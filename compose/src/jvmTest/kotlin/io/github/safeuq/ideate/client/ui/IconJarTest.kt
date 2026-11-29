@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARCULA
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARK
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_LIGHT
 import kotlin.test.Test
@@ -35,5 +36,14 @@ class IconJarTest {
     assertTrue("#C3C5CB" in IconJar.extra("/markdown/link.svg", ISLANDS_DARK)!!)
     assertTrue("#6C707E" in IconJar.extra("/markdown/link.svg", ISLANDS_LIGHT)!!)
     assertEquals(null, IconJar.extra("missing.svg", ISLANDS_LIGHT))
+  }
+
+  @Test
+  fun `every theme Theme menu lists has an icon palette`() {
+    for (theme in listOf(ISLANDS_DARK, ISLANDS_LIGHT, ISLANDS_DARCULA)) {
+      assertTrue(IconJar.extra("laf/checkBox.svg", theme) != null, theme.id)
+    }
+    val svg = IconJar.extra("laf/checkBox.svg", ISLANDS_DARCULA)!!
+    assertTrue("""fill="#363738" stroke="#6B6B6B"""" in svg, svg)
   }
 }

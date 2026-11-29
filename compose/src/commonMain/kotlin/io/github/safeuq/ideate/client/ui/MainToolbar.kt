@@ -58,10 +58,17 @@ import kotlin.math.roundToInt
  * avatar).
  */
 @Composable
-private fun ToolbarDropdown(
+internal fun ToolbarDropdown(
   control: Modifier,
   modifier: Modifier = Modifier,
   onClick: (() -> Unit)? = null,
+  /**
+   * The box's height; null: as tall as the content plus MainToolbar.Dropdown's 5 above and below,
+   * as a `ToolbarComboButton` outside the main toolbar (the welcome footer) is.
+   */
+  height: Dp? = Islands.toolbarButton,
+  /** Filled as when hovered, e.g. while its popup is open (`MyPopupModel.isSelected`). */
+  selected: Boolean = false,
   content: @Composable () -> Unit,
 ) {
   val interaction = remember { MutableInteractionSource() }
@@ -70,17 +77,25 @@ private fun ToolbarDropdown(
   Row(
     modifier
       .then(control)
-      .height(Islands.toolbarButton)
+      .then(if (height != null) Modifier.height(height) else Modifier)
       .clip(shape)
-      .background(if (hovered) Islands.toolbarHover else Color.Transparent)
+      .background(if (hovered || selected) Islands.toolbarHover else Color.Transparent)
       .hoverable(interaction)
       .then(onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier)
-      .padding(start = Islands.toolbarDropdownStart, end = Islands.toolbarDropdownEnd),
+      .padding(
+        start = Islands.toolbarDropdownStart,
+        end = Islands.toolbarDropdownEnd,
+        top = if (height == null) TOOLBAR_DROPDOWN_VERTICAL else 0.dp,
+        bottom = if (height == null) TOOLBAR_DROPDOWN_VERTICAL else 0.dp,
+      ),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     content()
   }
 }
+
+/** `MainToolbar.Dropdown.margin()`'s top and bottom. */
+private val TOOLBAR_DROPDOWN_VERTICAL = 5.dp
 
 private const val INACTIVE_STOP = "InactiveStopActionPlaceholder"
 

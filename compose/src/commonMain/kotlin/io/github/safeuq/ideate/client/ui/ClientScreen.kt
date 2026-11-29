@@ -995,21 +995,21 @@ private fun EditorIsland(
             ?: Islands.popupBorder,
         )
     } else {
-      Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        if (state.welcomeProject)
-          FeatureGrid(IDEA_FEATURE_BUTTONS) { model ->
-            if (model.featureKey == TERMINAL_FEATURE_KEY)
-              session.showToolWindow(ToolWindow.TERMINAL.id)
-            else session.welcomeFeatureClick(model.featureKey)
-          }
-        else
+      if (state.welcomeProject)
+        WelcomeScreenRightTab(IDEA_FEATURE_BUTTONS, Modifier.fillMaxSize()) { model ->
+          if (model.featureKey == TERMINAL_FEATURE_KEY)
+            session.showToolWindow(ToolWindow.TERMINAL.id)
+          else session.welcomeFeatureClick(model.featureKey)
+        }
+      else
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
           BasicText(
             if (state.tree.nodes.isEmpty()) "Connecting…"
             else "Double-tap a file in the Project tool window to open it",
             style = fonts.label(Islands.textSecondary),
             modifier = Modifier.padding(16.dp),
           )
-      }
+        }
     }
   }
 }

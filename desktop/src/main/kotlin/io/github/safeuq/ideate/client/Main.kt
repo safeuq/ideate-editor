@@ -35,6 +35,7 @@ import io.github.safeuq.ideate.client.ui.lux.luxScreenScale
 import io.github.safeuq.ideate.client.ui.lux.pngDecoder
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
 import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.SyncThemeWithOs
 import java.awt.GraphicsEnvironment
 import java.io.File
@@ -101,6 +102,10 @@ fun main(arguments: Array<String>) {
       )
     }
   }
+  // IntelliJ's laf.xml (LafManager), before the first composition.
+  val lafText = FileText(dataFolder.resolve("laf.xml"))
+  LafManager.storage = lafText
+  LafManager.loadState(lafText.read())
   val controller =
     ConnectController(
       history = ConnectionHistory(FileText(dataFolder.resolve("connection-history.json"))),

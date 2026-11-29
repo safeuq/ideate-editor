@@ -145,7 +145,8 @@ data class RowInsets(
 class PopupRow(
   iconPath: String?,
   val text: String,
-  internal val line: BeTreeGridLine,
+  /** The backend's line; null for a list the client makes itself (the welcome footer's Theme ▾). */
+  internal val line: BeTreeGridLine? = null,
   /** A separator with this title above the row, e.g. "Configuration" over More Actions' Edit…. */
   val header: String? = null,
   /** The lines under [text], e.g. a project's path and its branch in the project widget's popup. */
@@ -493,8 +494,8 @@ internal class BackendPopups(
   /** A tap on [row]: it becomes the list's selected row, as a click selects it in IntelliJ. */
   fun select(list: PopupList, row: PopupRow) {
     if (list.listPopup) return choose(list, list.wizard, row)
-    list.rows.forEach { each -> if (each !== row) each.line.isSelected.set(false) }
-    row.line.isSelected.set(true)
+    list.rows.forEach { each -> if (each !== row) each.line?.isSelected?.set(false) }
+    row.line?.isSelected?.set(true)
   }
 
   /** A list popup's row chosen, as `DefaultLineStep.onChosen` does. */

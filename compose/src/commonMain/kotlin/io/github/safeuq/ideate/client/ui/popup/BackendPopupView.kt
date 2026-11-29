@@ -62,6 +62,7 @@ import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.session.PopupLabel
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupLux
+import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.PopupTextField
 import io.github.safeuq.ideate.client.ui.LocalBackHandler
 import io.github.safeuq.ideate.client.ui.LocalIcons
@@ -135,7 +136,8 @@ private fun BackendPopupView(popup: BackendPopup, session: ClientSession) {
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         // A list popup's keys stay in the client, as in IntelliJ's ListPopupImpl: its selection
         // and its speed search are not sent to the backend.
-        if (list != null && listKey(list, event, session)) return@onPreviewKeyEvent true
+        if (list != null && listKey(list, event) { row -> session.popupSelect(list, row) })
+          return@onPreviewKeyEvent true
         when (event.key) {
           Key.Enter,
           Key.NumPadEnter -> {
@@ -173,7 +175,7 @@ private fun BackendPopupView(popup: BackendPopup, session: ClientSession) {
       when (item) {
         is PopupLabel -> BasicText(item.text, style = text)
         is PopupLux -> LuxSurface(item.surface, session)
-        is PopupList -> PopupListView(item, session)
+        is PopupList -> PopupListView(item) { row -> session.popupSelect(item, row) }
         is PopupTextField -> {
           val focus = remember { FocusRequester() }
           TextField(
@@ -202,6 +204,37 @@ private fun BackendPopupView(popup: BackendPopup, session: ClientSession) {
   }
 }
 
+/**
+ * A list popup the client makes itself (IntelliJ's `ListPopupImpl` for a `BaseListPopupStep`, e.g.
+ * the welcome footer's Theme ▾): the backend list popup's box, keys and [PopupListView], with
+ * [onChoose] and [onCancel] in place of the backend.
+ */
+@Composable
+internal fun ClientListPopupView(
+  list: PopupList,
+  onChoose: (PopupRow) -> Unit,
+  onCancel: () -> Unit,
+) {
+  val popupFocus = remember { FocusRequester() }
+  LaunchedEffect(Unit) { runCatching { popupFocus.requestFocus() } }
+  Column(
+    Modifier.width(IntrinsicSize.Max)
+      .popupContainer(Look.radius)
+      .focusRequester(popupFocus)
+      .onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        if (listKey(list, event, onChoose)) return@onPreviewKeyEvent true
+        if (event.key == Key.Escape || event.key == Key.Back) {
+          onCancel()
+          true
+        } else false
+      }
+      .padding(Look.listInset),
+  ) {
+    PopupListView(list, onChoose)
+  }
+}
+
 /** IntelliJ's New ▸ File popup (`NewItemSimplePopupPanel`), in dp. */
 private object Look {
   val width = 300.dp
@@ -227,12 +260,12 @@ private object Look {
  */
 // ponytail: hardware keys only; an on-screen keyboard needs a text field, add one when the
 // project popup is used on a phone without a keyboard.
-private fun listKey(list: PopupList, event: KeyEvent, session: ClientSession): Boolean {
+internal fun listKey(list: PopupList, event: KeyEvent, onChoose: (PopupRow) -> Unit): Boolean {
   when (event.key) {
     Key.DirectionUp -> list.move(-1)
     Key.DirectionDown -> list.move(1)
     Key.Enter,
-    Key.NumPadEnter -> list.rows.getOrNull(list.selected)?.let { session.popupSelect(list, it) }
+    Key.NumPadEnter -> list.rows.getOrNull(list.selected)?.let(onChoose)
     Key.Escape -> if (list.filter.isEmpty()) return false else list.type("")
     Key.Backspace -> if (list.filter.isEmpty()) return false else list.type(list.filter.dropLast(1))
     else -> {
@@ -247,7 +280,7 @@ private fun listKey(list: PopupList, event: KeyEvent, session: ClientSession): B
 }
 
 @Composable
-private fun PopupListView(list: PopupList, session: ClientSession) {
+internal fun PopupListView(list: PopupList, onChoose: (PopupRow) -> Unit) {
   val text = LocalClientFonts.current.label()
   val icons = LocalIcons.current
   // As PopupFactoryImpl's ActionItem: once any row has an icon, a row without one gets an empty
@@ -298,9 +331,7 @@ private fun PopupListView(list: PopupList, session: ClientSession) {
             if (index == list.selected) Islands.selectionBackground else Color.Transparent,
             RoundedCornerShape(Look.selectionRadius),
           )
-          .clickable(interaction, indication = null) {
-            session.popupSelect(list, row)
-          }
+          .clickable(interaction, indication = null) { onChoose(row) }
           .padding(
             start = (insets.left - inside).coerceAtLeast(0).dp,
             top = insets.top.dp,

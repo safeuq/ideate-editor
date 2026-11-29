@@ -479,3 +479,27 @@ selection again. Checked headlessly on a fresh project (`demo.iml` + `src/Main.j
 configurations) against the IntelliJ 2026.3 backend: before the fix, Run stayed grey 8 s after
 opening `Main.java`; after it, Run 'Main.java' within 1 s, and on `demo.iml` "The file in the
 editor is not runnable".
+
+## Addendum (2026-11-30): Welcome footer: Theme ▾ (row 51, phase A)
+
+The welcome project's empty editor area is now IntelliJ's `WelcomeScreenRightTabImpl`
+(`ui/WelcomeScreenRightTabImpl.kt`, renamed from `WelcomeFeatureGrid.kt`): the feature grid, and
+under it a footer with Theme ▾. Plan: `docs/plans/welcome-theme-keymap.md`.
+
+| Piece | IntelliJ | Ideate |
+|---|---|---|
+| Tab layout | `topY = max(0, (height - footerHeight - 16 - contentHeight) / 2)`; `bottomY = max(height - footerHeight - 16, contentBottom + 16)`; both centred | `WelcomeScreenRightTab`, a `Layout` with the same two formulas |
+| Footer | `createFooter()`: one `ActionToolbar` row, `NOWRAP_STRATEGY` | `Footer`: a `Row` |
+| Models | Plugins, Theme, Keymap | Theme only; Plugins left out (no client plugins), Keymap in phase C |
+| Combo | `ComboBoxInfoPanelAction` (`ExpandableComboAction`, `ToolbarComboButton`), `emptyRight(16)` after all but the last | `ComboBoxInfoPanelAction` on `ToolbarDropdown`: margins 5, 10, 5, 6, icon 16, gap 6, `Theme: ` + name, gap 2, chevron 16; filled while hovered or while its popup is open |
+| Icon | `ThemeModel.getIcon()`: `meetNewUi/lightTheme.svg` when bright, else `darkTheme.svg` | `ThemeModel.getIcon()` |
+| Popup | `BaseListPopupStep`, speed search, current item selected, `showUnderneathOf` | a client `PopupList` (`listPopup`, `searchEnabled`) through `PopupListView` (`ClientListPopupView`), placed by `DropDownPosition` |
+| Choice | `setByIndex` → `QuickChangeLookAndFeel.switchLafAndUpdateUI` | the same, saving `laf.xml` through `LafManager` |
+
+Measured live on JetBrains Client 263.7307.200: the hovered Keymap box is about 29 pt high and 193 pt
+wide for "Keymap: macOS copy"; the Theme popup in Islands Dark has rows 22 pt high, is 175 pt wide,
+and its first row is 8 pt below its top.
+
+`LafManager` (`ui/theme/UiTheme.kt`) now keeps `LafManagerImpl`'s state in `laf.xml` (desktop
+`~/.ideate/laf.xml`, Android preferences `ideate`/`laf.xml`). Without that file Ideate starts in
+Islands Dark with Sync with OS off, as IntelliJ does; before, Ideate always followed the OS.

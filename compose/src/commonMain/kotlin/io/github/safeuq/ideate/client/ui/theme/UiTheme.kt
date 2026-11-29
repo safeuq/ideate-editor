@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import io.github.safeuq.ideate.client.connect.StoredText
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -14,7 +15,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  * editor color scheme it brings along ([editorSchemeId], the theme JSON's `editorScheme`, e.g.
  * Islands Light → "Light"), and its `UIManager` colors.
  *
- * Generated from JetBrains Client itself (tools/ui-colors/): [ISLANDS_DARK], [ISLANDS_LIGHT].
+ * Generated from JetBrains Client itself (tools/ui-colors/): [ISLANDS_DARK], [ISLANDS_LIGHT],
+ * [ISLANDS_DARCULA].
  */
 class UiTheme
 internal constructor(
@@ -38,26 +40,47 @@ internal constructor(
 }
 
 /**
- * IntelliJ's `LafManager`: the current theme. Snapshot state, so whatever reads it while composing
- * or drawing is redone when it changes; code outside Compose registers a listener, as with
- * `LafManagerListener`.
+ * IntelliJ's `LafManager` (`LafManagerImpl`): the current theme, "Sync with OS" ([autodetect]) and
+ * the preferred light and dark themes, saved as `laf.xml`. Snapshot state, so whatever reads it
+ * while composing or drawing is redone when it changes; code outside Compose registers a listener,
+ * as with `LafManagerListener`.
  */
 object LafManager {
   var currentTheme: UiTheme by mutableStateOf(ISLANDS_DARK)
     private set
 
+  /** "Sync with OS", `LafManagerImpl.autodetect`. */
+  var autodetect: Boolean = false
+
+  var preferredLightThemeId: String? = null
+
+  var preferredDarkThemeId: String? = null
+
+  /**
+   * Where [getState] goes after each change: `laf.xml`. Set once at startup, before [loadState].
+   */
+  var storage: StoredText? = null
+
   private val listeners = CopyOnWriteArrayList<(UiTheme) -> Unit>()
 
-  /** The themes Ideate has, as IntelliJ's default pair for "Sync with OS". */
+  /** The Theme ▾ list, in its order ([ThemeListProvider.getShownThemes]). */
+  val themes: List<UiTheme>
+    get() = ThemeListProvider.getShownThemes()
+
+  /** IntelliJ's default pair for "Sync with OS" (`defaultDarkLaf`, `defaultLightLaf`). */
   val defaultDarkTheme: UiTheme
     get() = ISLANDS_DARK
 
   val defaultLightTheme: UiTheme
     get() = ISLANDS_LIGHT
 
+  /** `UiThemeProviderListManager.findThemeById`. */
+  fun findTheme(id: String): UiTheme? = themes.firstOrNull { theme -> theme.id == id }
+
   fun setCurrentLookAndFeel(theme: UiTheme) {
     if (theme == currentTheme) return
     currentTheme = theme
+    storage?.write(getState())
     listeners.forEach { listener -> listener(theme) }
   }
 
@@ -66,13 +89,96 @@ object LafManager {
     listeners += listener
     return { listeners -= listener }
   }
+
+  /**
+   * `LafManagerImpl.loadState` from `laf.xml`'s text; null or text without the `LafManager`
+   * component is `noStateLoaded`. A theme id Ideate doesn't have gives the default theme, as
+   * `loadThemeState` does.
+   */
+  fun loadState(xml: String?) {
+    val component = xml?.let { COMPONENT.find(it) }
+    if (component == null) {
+      noStateLoaded()
+      return
+    }
+    val attributes = component.groupValues[1]
+    val body = component.groupValues[2]
+    autodetect = AUTODETECT.containsMatchIn(attributes)
+    preferredLightThemeId = themeId(body, ELEMENT_PREFERRED_LIGHT_LAF)
+    preferredDarkThemeId = themeId(body, ELEMENT_PREFERRED_DARK_LAF)
+    currentTheme = themeId(body, ELEMENT_LAF)?.let(::findTheme) ?: defaultDarkTheme
+  }
+
+  /** `LafManagerImpl.noStateLoaded`: the default theme, Islands Dark, and no "Sync with OS". */
+  fun noStateLoaded() {
+    currentTheme = defaultDarkTheme
+    preferredLightThemeId = null
+    preferredDarkThemeId = null
+    autodetect = false
+  }
+
+  /**
+   * `LafManagerImpl.getState` as the whole `laf.xml`: `autodetect` only when true, `laf` only when
+   * it isn't the default theme, the preferred themes only when they aren't the defaults.
+   */
+  fun getState(): String = buildString {
+    append("<application>\n  <component name=\"LafManager\"")
+    if (autodetect) append(" autodetect=\"true\"")
+    append(">\n")
+    if (currentTheme.id != defaultDarkTheme.id) element(ELEMENT_LAF, currentTheme.id)
+    preferredLightThemeId
+      ?.takeIf { it != defaultLightTheme.id }
+      ?.let { element(ELEMENT_PREFERRED_LIGHT_LAF, it) }
+    preferredDarkThemeId
+      ?.takeIf { it != defaultDarkTheme.id }
+      ?.let { element(ELEMENT_PREFERRED_DARK_LAF, it) }
+    append("  </component>\n</application>\n")
+  }
+
+  /**
+   * `LafManagerImpl.syncTheme`: only with [autodetect], switches to the preferred dark or light
+   * theme when the OS mode and the current theme's darkness differ, or the current theme isn't the
+   * preferred one.
+   */
+  fun syncTheme(systemIsDark: Boolean) {
+    if (!autodetect) return
+    val expectedTheme =
+      if (systemIsDark) preferredDarkThemeId?.let(::findTheme) ?: defaultDarkTheme
+      else preferredLightThemeId?.let(::findTheme) ?: defaultLightTheme
+    if (currentTheme.isDark != systemIsDark || currentTheme != expectedTheme) {
+      QuickChangeLookAndFeel.switchLafAndUpdateUI(expectedTheme)
+    }
+  }
+
+  private fun StringBuilder.element(name: String, themeId: String) {
+    append("    <").append(name).append(" themeId=\"").append(themeId).append("\" />\n")
+  }
+
+  private fun themeId(body: String, element: String): String? =
+    Regex("""<$element\s[^>]*themeId="([^"]*)"""").find(body)?.groupValues?.get(1)
+
+  private const val ELEMENT_LAF = "laf"
+  private const val ELEMENT_PREFERRED_LIGHT_LAF = "preferred-light-laf"
+  private const val ELEMENT_PREFERRED_DARK_LAF = "preferred-dark-laf"
+  private val COMPONENT =
+    Regex(
+      """<component\s+name="LafManager"([^>]*?)(?:/>|>(.*?)</component>)""",
+      RegexOption.DOT_MATCHES_ALL,
+    )
+  private val AUTODETECT = Regex("""\sautodetect="true"""")
+}
+
+/** IntelliJ's `QuickChangeLookAndFeel`. */
+object QuickChangeLookAndFeel {
+  /** `switchLafAndUpdateUI`: makes [theme] current, which saves `laf.xml` and redraws. */
+  fun switchLafAndUpdateUI(theme: UiTheme) = LafManager.setCurrentLookAndFeel(theme)
 }
 
 /**
- * IntelliJ's "Sync with OS" (Settings | Appearance | Theme): the OS's dark or light mode picks
- * [LafManager.defaultDarkTheme] or [LafManager.defaultLightTheme], and a switch while the app runs
- * switches the theme too. Called at the top of every window's content, so what it composes already
- * reads the new theme.
+ * The OS listener for IntelliJ's "Sync with OS" (Settings | Appearance | Theme): tells
+ * [LafManager.syncTheme] the OS's dark or light mode, which switches the theme only when
+ * [LafManager.autodetect] is on. Called at the top of every window's content, so what it composes
+ * already reads the new theme.
  *
  * Only when this window's reading changes: a window behind another (Android's connect screen behind
  * the editor) isn't told of a switch until it shows again, and setting its stale mode on every
@@ -81,11 +187,7 @@ object LafManager {
 @Composable
 fun SyncThemeWithOs() {
   val dark = isSystemInDarkTheme()
-  remember(dark) {
-    LafManager.setCurrentLookAndFeel(
-      if (dark) LafManager.defaultDarkTheme else LafManager.defaultLightTheme,
-    )
-  }
+  remember(dark) { LafManager.syncTheme(dark) }
 }
 
 /** [named]: `UIManager` key to color; [wildcard]: the `"*"` map's suffixes, in its order. */

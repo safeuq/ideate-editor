@@ -1,0 +1,110 @@
+package io.github.safeuq.ideate.client.ui.theme
+
+import io.github.safeuq.ideate.client.connect.StoredText
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class LafManagerTest {
+  private class MemoryText(var text: String? = null) : StoredText {
+    override fun read(): String? = text
+
+    override fun write(text: String) {
+      this.text = text
+    }
+  }
+
+  @AfterTest
+  fun reset() {
+    LafManager.storage = null
+    LafManager.noStateLoaded()
+  }
+
+  @Test
+  fun `laf xml round trip keeps autodetect, the preferred themes and the current one`() {
+    val xml =
+      """
+      <application>
+        <component name="LafManager" autodetect="true">
+          <laf themeId="Islands Darcula" />
+          <preferred-light-laf themeId="Islands Light" />
+          <preferred-dark-laf themeId="Islands Darcula" />
+        </component>
+      </application>
+      """
+        .trimIndent()
+    LafManager.loadState(xml)
+    assertTrue(LafManager.autodetect)
+    assertEquals(ISLANDS_DARCULA, LafManager.currentTheme)
+    assertEquals("Islands Light", LafManager.preferredLightThemeId)
+    assertEquals("Islands Darcula", LafManager.preferredDarkThemeId)
+    // The default light theme is left out, as LafManagerImpl.getState does.
+    assertEquals(
+      """
+      <application>
+        <component name="LafManager" autodetect="true">
+          <laf themeId="Islands Darcula" />
+          <preferred-dark-laf themeId="Islands Darcula" />
+        </component>
+      </application>
+      """
+        .trimIndent() + "\n",
+      LafManager.getState(),
+    )
+    val saved = LafManager.getState()
+    LafManager.noStateLoaded()
+    LafManager.loadState(saved)
+    assertEquals(saved, LafManager.getState())
+  }
+
+  @Test
+  fun `no state gives Islands Dark without Sync with OS`() {
+    LafManager.loadState(null)
+    assertEquals(ISLANDS_DARK, LafManager.currentTheme)
+    assertFalse(LafManager.autodetect)
+    LafManager.loadState("not xml")
+    assertEquals(ISLANDS_DARK, LafManager.currentTheme)
+  }
+
+  @Test
+  fun `an unknown theme id gives Islands Dark`() {
+    LafManager.loadState("""<component name="LafManager"><laf themeId="Nope" /></component>""")
+    assertEquals(ISLANDS_DARK, LafManager.currentTheme)
+  }
+
+  @Test
+  fun `defaults are left out of the state`() {
+    LafManager.noStateLoaded()
+    LafManager.preferredLightThemeId = "Islands Light"
+    LafManager.preferredDarkThemeId = "Islands Dark"
+    assertEquals(
+      "<application>\n  <component name=\"LafManager\">\n  </component>\n</application>\n",
+      LafManager.getState(),
+    )
+  }
+
+  @Test
+  fun `syncTheme does nothing without autodetect`() {
+    LafManager.loadState(null)
+    LafManager.syncTheme(systemIsDark = false)
+    assertEquals(ISLANDS_DARK, LafManager.currentTheme)
+  }
+
+  @Test
+  fun `syncTheme switches to the preferred theme and saves`() {
+    val storage = MemoryText()
+    LafManager.storage = storage
+    LafManager.loadState(
+      """<component name="LafManager" autodetect="true"><preferred-dark-laf themeId="Islands Darcula" /></component>""",
+    )
+    assertNull(storage.text)
+    LafManager.syncTheme(systemIsDark = false)
+    assertEquals(ISLANDS_LIGHT, LafManager.currentTheme)
+    LafManager.syncTheme(systemIsDark = true)
+    assertEquals(ISLANDS_DARCULA, LafManager.currentTheme)
+    assertTrue("""<laf themeId="Islands Darcula" />""" in storage.text!!, storage.text)
+  }
+}

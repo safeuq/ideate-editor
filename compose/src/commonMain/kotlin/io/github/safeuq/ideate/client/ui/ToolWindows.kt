@@ -414,7 +414,7 @@ internal fun DropDownMenu(entries: List<MenuEntry>, beside: Boolean, onDismiss: 
   }
 }
 
-private class DropDownPosition(private val beside: Boolean) : PopupPositionProvider {
+internal class DropDownPosition(private val beside: Boolean) : PopupPositionProvider {
   override fun calculatePosition(
     anchorBounds: IntRect,
     windowSize: IntSize,

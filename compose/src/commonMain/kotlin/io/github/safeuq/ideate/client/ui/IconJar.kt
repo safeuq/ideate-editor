@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARCULA
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARK
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_LIGHT
 import io.github.safeuq.ideate.client.ui.theme.LafManager
@@ -127,6 +128,24 @@ class IconJar(file: File) {
                 "Checkbox.Foreground.Disabled" to "#C9CCD6",
                 "Checkbox.Background.Disabled" to "#F7F8FA",
                 "Checkbox.Border.Disabled" to "#DFE1E5",
+              ),
+          ),
+        // ManyIslandsDarcula.theme.json's palette over its parent ExperimentalDark's, which has
+        // none (expUI_dark.theme.json), as UITheme loading merges a parent's palette.
+        ISLANDS_DARCULA.id to
+          IconPalette(
+            colors = emptyMap(),
+            checkbox =
+              mapOf(
+                "Checkbox.Background.Default" to "#363738",
+                "Checkbox.Border.Default" to "#6B6B6B",
+                "Checkbox.Border.Selected" to "#6B6B6B",
+                "Checkbox.Foreground.Selected" to "#A7A7A7",
+                "Checkbox.Focus.Wide" to "#366799",
+                "Checkbox.Background.Disabled" to "#43494A",
+                "Checkbox.Background.Selected" to "#363738",
+                "Checkbox.Border.Disabled" to "#545556",
+                "Checkbox.Foreground.Disabled" to "#606060",
               ),
           ),
       )

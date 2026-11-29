@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
-class WelcomeFeatureGridTest {
+class WelcomeScreenRightTabImplTest {
   @Test
   fun `the three buttons carry JetBrains Client's feature keys`() {
     assertEquals(

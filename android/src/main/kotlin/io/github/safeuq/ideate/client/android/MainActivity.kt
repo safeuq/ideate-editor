@@ -28,6 +28,7 @@ import io.github.safeuq.ideate.client.ui.lux.PngDecoder
 import io.github.safeuq.ideate.client.ui.lux.luxScreenScale
 import io.github.safeuq.ideate.client.ui.lux.luxScreenSize
 import io.github.safeuq.ideate.client.ui.lux.pngDecoder
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 
 /**
  * The connections window: the connect screen (link prompt, backends on this phone, history;
@@ -64,6 +65,12 @@ class MainActivity : ComponentActivity() {
       BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
     }
     luxScreenScale = resources.displayMetrics.density
+    // IntelliJ's laf.xml (LafManager), read once per process before the first composition.
+    if (LafManager.storage == null) {
+      val lafText = preferenceText("ideate", "laf.xml")
+      LafManager.storage = lafText
+      LafManager.loadState(lafText.read())
+    }
     luxScreenSize =
       IntSize(resources.configuration.screenWidthDp, resources.configuration.screenHeightDp)
     val fonts = AndroidResources.fonts(this)

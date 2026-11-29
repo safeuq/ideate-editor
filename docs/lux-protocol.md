@@ -692,3 +692,13 @@ Request (user, via the runtime session): the line was 1 device pixel. It is now 
 - **Colour:** `OnePixelDivider` paints `BACKGROUND = JBColor.border()`, which is `namedColor("Borders.color", …)`. It doesn't read `OnePixelDivider.background`, although both are #26282C in Islands Dark. The colour now comes from `ThemeKeys.color("Borders.color")`, as IntelliJ's code reads it.
 
 Emulator (2.75 px per dp): the line went from 1 row (y 1436) to 3 rows (y 1434–1436) of (38,40,44).
+
+## Addendum (2026-11-30): one table per theme, from one client (row 51)
+
+`tools/ui-colors/tables/*.tsv` holds one table per theme that JetBrains Client 263.7307.200 lists in Theme ▾: `islands-dark`, `islands-light`, `islands-darcula`, `high-contrast`, `dark`, `light`, `light-with-light-header`, `darcula`. They were made on 2026-11-30 inside one scratch client with `tools/ui-colors/ThemeDumpAll.java`: it is built and attached as `UiColorsDump` is (above), with `Agent-Class: ThemeDumpAll`, and its argument names each theme and its output file, e.g. `Islands Darcula=/tmp/islands-darcula.tsv;Darcula=/tmp/darcula.tsv`. For each one it calls `QuickChangeLookAndFeel.switchLafAndUpdateUI` and then writes the table as `UiColorsDump` does.
+
+The Kotlin files come from these tables; the fourth argument is the `val` name:
+```
+java tools/ui-colors/GenerateUiColors.java tools/ui-colors/tables/islands-darcula.tsv compose/src/commonMain/kotlin/io/github/safeuq/ideate/client/ui/theme/IslandsDarculaUiColors.kt 263.7307.200 ISLANDS_DARCULA
+```
+`IslandsDarkUiColors.kt`, `IslandsLightUiColors.kt` and `IslandsDarculaUiColors.kt` are all generated from this dump (the dark and light files came out the same as before). The five other tables wait for the non-Islands layout (phase B of `docs/plans/welcome-theme-keymap.md`).
