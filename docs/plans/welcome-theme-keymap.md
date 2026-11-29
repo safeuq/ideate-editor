@@ -294,3 +294,70 @@ Where Ideate already has a fallback, it is fine; every strict `Islands.color(key
 2. `JBTabPainter.TOOL_WINDOW` and the default editor tab painting: underline height and colours, tab insets.
 3. Icon palettes for the five themes (`IconJar`), and High Contrast's icons.
 4. The 1 pt lines: Ideate's `SplitPane` `gap`/`gapColor` (0df4599) with `OnePixelDivider.background`; stripe and toolbar lines.
+
+## Addendum (2026-11-30, 02:05 IST): phase B research, second pass
+
+### Correction to the missing-colours table above
+
+The first table checked only named keys. Ideate's `UiTheme.color` also matches the theme's `"*"` wildcard entries by key suffix, as `JBColor.namedColor` does (for example Dark's `*.underlineColor = #3574F0`). With the wildcard counted, these keys that Ideate reads are still missing:
+
+| Theme | Missing (wildcard counted) |
+|---|---|
+| Islands Dark, Islands Light, High Contrast | `ActionButton.iconTextForeground`, `DialogWrapper.southPanelDivider` |
+| Dark | those two, plus `EditorTabs.inactiveUnderlinedTabBackground`, `EditorTabs.inactiveUnderlinedTabBorderColor`, `EditorTabs.underlinedBorderColor`, `Label.successForeground` |
+| Light, Light with Light Header | the Dark list plus `EditorTabs.underTabsBorderColor` |
+| Darcula (no wildcard entries at all) | 20: the Light list plus `Borders.color`, `EditorTabs.hoverBackground`, `Label.errorForeground`, `Popup.separatorColor`, `Popup.separatorForeground`, `SearchMatch.startBackground`, `Slider.buttonColor`, `StatusBar.Widget.hoverBackground`, `StatusBar.Widget.hoverForeground`, `ToolBar.separatorColor`, `ToolTip.shortcutForeground`, `ToolWindow.Header.borderColor`, `Tree.hoverBackground` |
+
+### IntelliJ's default for each missing key
+
+Read from `JBColor.namedColor(key, default)` at the place IntelliJ reads the key (`/Users/safeuq/Files/Libraries/intellij-community-263.7307.200/platform`). `JBColor(light, dark)` picks by the theme's darkness.
+
+| Key | Default |
+|---|---|
+| `ActionButton.iconTextForeground` | `UIUtil.getContextHelpForeground()` |
+| `DialogWrapper.southPanelDivider` | `JBColor.border()`, i.e. `Borders.color` |
+| `Borders.color` | `JBColor(Gray._192, Gray._50)`: `#C0C0C0` / `#323232` |
+| `EditorTabs.inactiveUnderlinedTabBackground` | none (null) |
+| `EditorTabs.inactiveUnderlinedTabBorderColor` | `#7F99C3` at alpha `0x80`, both modes |
+| `EditorTabs.underlinedBorderColor` | `#7F99C3`, both modes |
+| `EditorTabs.underTabsBorderColor` | `JBUI.CurrentTheme.EditorTabs.borderColor()` |
+| `EditorTabs.hoverBackground` | `DefaultTabs.hoverBackground()` |
+| `Label.successForeground` | `#368746` / `#50A661` |
+| `Label.errorForeground` | `JBColor(#C7222D, RED)` |
+| `Popup.separatorColor` | `JBColor(Color.gray.brighter(), Gray.x51)`: `#B6B6B6` / `#515151` |
+| `Popup.separatorForeground` | `Color.gray` (`#808080`) |
+| `SearchMatch.startBackground` | `SearchMatch.startColor`, else `#FFEAA2` at alpha `0xB3` |
+| `Slider.buttonColor` | `#FFFFFF` / `#9B9E9E` |
+| `StatusBar.Widget.hoverBackground` | `ActionButton.hoverBackground` |
+| `StatusBar.Widget.hoverForeground` | `Label.foreground` |
+| `ToolBar.separatorColor` | `CustomFrameDecorations.separatorForeground()` |
+| `ToolTip.shortcutForeground` | `#787878` / `#999999` |
+| `ToolWindow.Header.borderColor` | `DefaultTabs.borderColor()`, i.e. `DefaultTabs.borderColor` else `Borders.color` |
+| `Tree.hoverBackground` | `DEFAULT_RENDERER_HOVER_BACKGROUND` |
+| `MainWindow.background`, `ToolWindow.background` | `JBColor.PanelBackground` (`Panel.background`) |
+| `TitlePane.background` | `paneBackground()` |
+
+### Tool window header tabs without Islands
+
+`TabContentLayout` and `SingleContentLayout` paint a header tab with `InternalUICustomization.toolWindowTabPainter`. With Islands off, that falls to `JBTabPainter.TOOL_WINDOW` = `JBDefaultTabPainter(ToolWindowTabTheme())`:
+
+- A tab that isn't selected gets a fill only when hovered: `ToolWindow.HeaderTab.hoverBackground` (default `DefaultTabs.hoverBackground`), or `…hoverInactiveBackground` when its tool window isn't active.
+- The selected tab is filled with `ToolWindow.HeaderTab.underlinedTabBackground` (none in all five themes), then underlined: a bar `underlineHeight` tall across the tab's bottom edge, with corners `ToolWindow.HeaderTab.underlineArc` (default 4).
+- Underline colour: `ToolWindow.HeaderTab.underlineColor` when active, `ToolWindow.HeaderTab.inactiveUnderlineColor` when not. The defaults are `DefaultTabs.underlineColor` (`#4083C9` / `#4A88C7`) and `DefaultTabs.inactiveUnderlineColor` (`#9CA7B8` / `#747A80`).
+- `underlineHeight`: `ToolWindow.HeaderTab.underlineHeight`, else `DefaultTabs.underlineHeight` (3).
+
+| Theme | Active underline | Inactive underline | Where from |
+|---|---|---|---|
+| Dark | `#3574F0` | `#5A5D63` | wildcard |
+| Light, Light with Light Header | `#3574F0` | `#A8ADBD` | named and wildcard |
+| Darcula | `#4A88C7` | `#747A80` | code defaults |
+| High Contrast | `#1AEBFF` | `#AA6E28` | named |
+
+High Contrast also draws a 1 pt box around the selected tab in the screenshot; where that comes from is still open.
+
+### Still open after this pass
+
+1. The editor tab painting without Islands (`IslandsTabPainterAdapter(false, false, false)` and `JBEditorTabPainter`).
+2. Where High Contrast's box around the selected tab comes from.
+3. Icon palettes for the five themes.
+4. The 1 pt lines between panels, stripes and the toolbar: Ideate's `SplitPane` `gap`/`gapColor` with `OnePixelDivider.background`.
