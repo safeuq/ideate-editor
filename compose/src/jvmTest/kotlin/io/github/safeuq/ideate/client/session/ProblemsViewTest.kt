@@ -77,7 +77,7 @@ class ProblemsViewTest {
     assertEquals(
       listOf(
         StatusItem("S400", listOf("error.svg"), 2, "Error"),
-        StatusItem("S300", emptyList(), 1, null),
+        StatusItem("S300", listOf("expui/status/warning.svg"), 1, null),
       ),
       items,
     )

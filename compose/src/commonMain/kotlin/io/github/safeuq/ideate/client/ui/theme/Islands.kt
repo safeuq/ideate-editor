@@ -115,6 +115,11 @@ object Islands {
   val textSecondary
     get() = color("Component.infoForeground") // *.infoForeground = text-secondary = gray-80
 
+  // ActionButton.iconTextForeground, default UIUtil.getContextHelpForeground
+  // (EditorMarkupModelImpl.ICON_TEXT_COLOR)
+  val iconTextForeground
+    get() = color("ActionButton.iconTextForeground") { textSecondary }
+
   val textDisabled
     get() = color("Label.disabledForeground") // *.disabledForeground = text-disabled = gray-60
 

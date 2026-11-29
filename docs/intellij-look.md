@@ -1241,3 +1241,61 @@ What changed in Ideate:
 - Live check (compact density, 2x): pill 24 high, 8 + 1 glyph bearing to the text, 3 from × to the
   edge, 4 between pills, about 19 from the title text to the first pill.
 - Hover-while-popup-open (`isPopupOpenedForContent`) is not built: header tabs have no popup yet.
+
+## Addendum (2026-11-29, 23:50 IST): the problem counter at the editor's corner
+
+Seen on a real JetBrains Client 263.7307.200 (own backend on port 5997, scratch project
+`problems-demo`, `Main.java` with one error, one warning and one weak warning), read through
+accessibility (`cmux-cua`) and a window screenshot, and matched against
+`platform/platform-impl/src/com/intellij/openapi/editor/impl/EditorMarkupModelImpl.kt` and
+`EditorInspectionsActionToolbar.kt`.
+
+- The client shows the classic look (`TrafficLightAction` with its `TrafficLightButton`), not the
+  redesigned `InspectionsGroup`. The items are plain labels, the two arrows are buttons.
+- Order, left to right: error, warning, weak warning (most severe first), each as icon and count,
+  then Previous Highlighted Error (chevron up) and Next Highlighted Error (chevron down).
+
+| Part | Measured on screen (pt) | From the sources |
+|---|---|---|
+| Whole toolbar | flush with the editor's top right corner, over the text | `JBScrollPane.setStatusComponent`; `toolbar.setBorder(JBUI.Borders.empty(2))` |
+| One item (icon, gap, one digit) | 22 wide, 18 high | icon, `iconTextGap` 1, label font 2 smaller than the default |
+| Step from item to item | 28, so 6 between items | `INTER_GROUP_OFFSET = 6` |
+| Before the first and after the last item | 5 | `LEFT_RIGHT_INDENT = 5`; the button's insets are 2, 2, 2, 0 while the arrows show |
+| Button height | 22 | `statusIconSize` 18 plus insets 2 and 2 |
+| Previous arrow | 21 wide, 22 high | 18 plus insets 1 left, 2 right (`ToolbarActionButton.getInsets`) |
+| Next arrow | 20 wide, 22 high | 18 plus insets 1 and 1 |
+| Arrow icons | | `expui/general/chevronUp.svg`, `expui/general/chevronDown.svg` (`FindAndShowPrevMatchesSmall`, `FindAndShowNextMatchesSmall`) |
+| Count colour | | `ActionButton.iconTextForeground`, default the context help grey (`ICON_TEXT_COLOR`) |
+| While the analysis runs | | the items at half opacity (`TRANSLUCENT_STATE`) |
+
+Behaviour checked live on the real client:
+
+- A click on the items opened the Problems tool window on its File tab; a second click closed it
+  (`TrafficLightAction.actionPerformed` → `toggleProblemsView`).
+- With the pointer on the items, a rounded grey background shows behind the items only, not behind
+  the arrows (`EditorToolbarButtonLook`).
+- A click sent in the background (without bringing the window to the front) does nothing in the
+  Swing client; the click has to be a foreground one.
+
+Not checked on the real client: the hover popup (`TrafficLightPopup`), the single-icon states (no
+problems, analysing, paused, off) and the arrows' effect.
+
+What Ideate draws (`ui/InspectionsWidget.kt`, used in `EditorIsland` in `ui/ClientScreen.kt`):
+the same parts with the numbers above, the item icon at 14 dp (22 minus the gap and one digit),
+`IconButtonLook`'s hover and pressed backgrounds. Checked live against the same backend: the three
+items show with their counts, a click toggles Problems on the File tab, the next arrow ran the
+backend's `GotoNextError` and the caret went from 10:1 to 6:5 (the error), and the backend then
+sent its own hover popup for that problem ("Cannot resolve symbol 'Strin'", "Set variable type to
+'String'", "More actions…"), which Ideate drew as a backend popup.
+
+Differences left:
+
+- The weak warning's icon is white in Ideate and yellow in the client: the tint of an icon that
+  arrives as an rd `IconModel` is still lost (already listed in pending row 44).
+- The backend sends no icon paths for the error and warning severities, so both the counter and the
+  Problems rows use `expui/status/error.svg` and `expui/status/warning.svg`
+  (`ProblemsView.severityIconPaths`, now shared by the two).
+- The single-icon states draw the icon only; IntelliJ adds "Analyzing…", "Paused" or "Off".
+- No tooltip on an item and no `TrafficLightPopup` on hover.
+- The backend's hover popup after the arrow was drawn near the editor's top, over the tab row, not
+  under the problem's line. Its place was not looked into.

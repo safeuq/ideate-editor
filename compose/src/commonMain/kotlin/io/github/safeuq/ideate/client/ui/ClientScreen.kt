@@ -72,7 +72,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.ErrorStripe
 import io.github.safeuq.ideate.client.session.FocusedPane
+import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.ui.component.IconButton
@@ -493,6 +495,10 @@ fun ClientScreen(
         editorScroll,
         tabRow,
         breadcrumbsFooter = layout == ScreenLayout.PORTRAIT,
+        onToggleProblems = {
+          problemsTab = ProblemsTab.FILE
+          barClick(ToolWindow.PROBLEMS)
+        },
         modifier,
         localClipboardEntries,
       )
@@ -909,6 +915,8 @@ private fun EditorIsland(
   tabRow: TabRowScroll,
   /** A phone held upright: the breadcrumbs under the editor, not in the status bar. */
   breadcrumbsFooter: Boolean,
+  /** A click on the problem counter at the editor's corner. */
+  onToggleProblems: () -> Unit,
   modifier: Modifier,
   /** Set by the editor to its Cut, Copy and Paste mapping for the main menu. */
   localClipboardEntries: MutableState<((List<MenuEntry>) -> List<MenuEntry>)?>,
@@ -952,20 +960,32 @@ private fun EditorIsland(
             session::caretFromTop,
           )
         }
-      EditorView(
-        selected,
-        scheme,
-        actions,
-        Modifier.fillMaxWidth().weight(1f).onFocusChanged {
-          if (it.hasFocus) session.paneFocused(FocusedPane.EDITOR)
-        },
-        state.lookup?.takeIf { it.path == selected.path },
-        state.usages?.takeIf { it.path == selected.path },
-        editorScroll,
-        backendMenu = { state.contextMenu?.entries },
-        onStickyShown = { stickyShown = it },
-        localClipboardEntries = localClipboardEntries,
-      )
+      Box(Modifier.fillMaxWidth().weight(1f)) {
+        EditorView(
+          selected,
+          scheme,
+          actions,
+          Modifier.fillMaxSize().onFocusChanged {
+            if (it.hasFocus) session.paneFocused(FocusedPane.EDITOR)
+          },
+          state.lookup?.takeIf { it.path == selected.path },
+          state.usages?.takeIf { it.path == selected.path },
+          editorScroll,
+          backendMenu = { state.contextMenu?.entries },
+          onStickyShown = { stickyShown = it },
+          localClipboardEntries = localClipboardEntries,
+        )
+        InspectionsWidget(
+          remember(selected.highlights, state.severities) {
+            ProblemsView.statusItems(selected.highlights, state.severities)
+          },
+          selected.analysis,
+          onToggleProblems,
+          session::runEditorAction,
+          // Over the editor's top right corner, left of the scrollbar's marks strip.
+          Modifier.align(Alignment.TopEnd).padding(end = ErrorStripe.THICKNESS.dp),
+        )
+      }
       if (breadcrumbsFooter)
         EditorBreadcrumbs(
           state,

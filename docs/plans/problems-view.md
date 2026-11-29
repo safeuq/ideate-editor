@@ -297,3 +297,17 @@ mode, the redesigned look if step 1 shows the classic one (or the other way roun
 - Correction to step 5: a click on the counter does not only open the Problems tool window, it
   toggles it (`TrafficLightAction.actionPerformed` → `analyzerStatus.controller.toggleProblemsView()`).
 - Steps 1 and 3 to 6 are open.
+
+## Addendum (2026-11-29, 23:50 IST): counter plan, steps 1 and 3 to 5 done
+
+- Step 1: the real client shows the classic look. Sizes and behaviour are in
+  `docs/intellij-look.md`, addendum of the same time.
+- Steps 3 to 5 are built in `ui/InspectionsWidget.kt` and checked live. Two changes from the plan:
+  the widget is placed in `EditorIsland` (`ui/ClientScreen.kt`), in a `Box` around `EditorView`, so
+  `ui/EditorView.kt` is untouched; and the arrows go through `session.runEditorAction`, which is
+  what `EditorActions.runAction` is bound to.
+- `ProblemsView.severityIconPaths(severityId, severity, severities)` is new: the backend's icon for
+  a severity, else IntelliJ's error icon from 400 up and the warning icon below. `statusItems` and
+  the Problems rows both use it; before, the counter had no icon for errors and warnings.
+- Left for later, as planned: the hover popup, the texts beside the single icon, item tooltips,
+  merging of items.

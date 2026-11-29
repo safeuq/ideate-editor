@@ -280,12 +280,7 @@ internal fun problemsTree(
   )
 }
 
-/** The backend's icon for the severity; before its list arrives, IntelliJ's two usual ones. */
 private fun severityIconPaths(
   problem: HighlightingProblem,
   severities: List<HighlightSeverity>,
-): List<String> =
-  severities.firstOrNull { it.id == problem.severityId }?.iconPaths?.takeIf { it.isNotEmpty() }
-    ?: listOf(
-      if (problem.severity >= 400) "expui/status/error.svg" else "expui/status/warning.svg",
-    )
+): List<String> = ProblemsView.severityIconPaths(problem.severityId, problem.severity, severities)

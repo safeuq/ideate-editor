@@ -135,9 +135,26 @@ object ProblemsView {
       .sortedByDescending { it.key.second }
       .map { (severity, count) ->
         val known = severities.firstOrNull { it.id == severity.first }
-        StatusItem(severity.first, known?.iconPaths.orEmpty(), count, known?.displayName)
+        StatusItem(
+          severity.first,
+          severityIconPaths(severity.first, severity.second, severities),
+          count,
+          known?.displayName,
+        )
       }
   }
+
+  /**
+   * The backend's icon for the severity; when it sent none (or its list has not arrived),
+   * IntelliJ's two usual ones: the error icon from ERROR (400) up, the warning icon below.
+   */
+  fun severityIconPaths(
+    severityId: String,
+    severity: Int,
+    severities: List<HighlightSeverity>,
+  ): List<String> =
+    severities.firstOrNull { it.id == severityId }?.iconPaths?.takeIf { it.isNotEmpty() }
+      ?: listOf(if (severity >= 400) "expui/status/error.svg" else "expui/status/warning.svg")
 
   /**
    * The offset of [line] and [column] (both from 0) in [text], e.g. line 5, column 4 of a build
