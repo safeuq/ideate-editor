@@ -361,3 +361,57 @@ High Contrast also draws a 1 pt box around the selected tab in the screenshot; w
 2. Where High Contrast's box around the selected tab comes from.
 3. Icon palettes for the five themes.
 4. The 1 pt lines between panels, stripes and the toolbar: Ideate's `SplitPane` `gap`/`gapColor` with `OnePixelDivider.background`.
+
+## Addendum (2026-11-30, 02:25 IST): phase B research, third pass
+
+### Editor tabs without Islands
+
+`IslandsTabPainterAdapter(isDefault = false, debugger = false, isEnabled = false)` hands painting to `EditorTabPainterAdapter`, which uses `JBEditorTabPainter` with `EditorTabTheme`: the same underline painting as `JBDefaultTabPainter` above, with these values.
+
+| Value | Key, then default |
+|---|---|
+| Strip background | `EditorTabs.background`, else `DefaultTabs.background` (`#ECECEC` / `#3C3F41`) |
+| Selected tab fill | editor scheme `TAB_SELECTED` background, else `EditorTabs.underlinedTabBackground` |
+| Underline colour | editor scheme `TAB_UNDERLINE`, else `EditorTabs.underlineColor`, else `DefaultTabs.underlineColor` |
+| Inactive underline | editor scheme `TAB_UNDERLINE_INACTIVE`, else `EditorTabs.inactiveUnderlineColor`, else `DefaultTabs.inactiveUnderlineColor` |
+| Underline height | `EditorTabs.underlineHeight`, else `DefaultTabs.underlineHeight` (3); Dark and Light set 4 in their theme.json |
+| Underline corners | `EditorTabs.underlineArc` (0) |
+| Line under the tabs | `EditorTabs.underTabsBorderColor`, else `EditorTabs.borderColor`, else `DefaultTabs.borderColor` |
+| Tab insets (new UI) | `EditorTabs.tabInsets` (-7, 8) |
+
+From the theme tables:
+
+| Theme | Strip | Selected fill | Hover |
+|---|---|---|---|
+| Dark | `#1E1F22` | `#1E1F22` | `#001E1F22` (none) |
+| Light, Light with Light Header | `#FFFFFF` | `#FFFFFF` | `#00FFFFFF` (none) |
+| Darcula | `#3C3F41` | `#4E5254` | default |
+| High Contrast | `#000000` | `#2121A6` | `#17FFFFFF` |
+
+### High Contrast
+
+`themes/islands/HighContrast.theme.json` names Islands Dark as its parent but has no `"Islands": 1`, and the screenshot has no islands.
+
+Its underlines are `#1AEBFF` both active and inactive, 5 pt tall (`underlineHeight: 5`), and its editor tab `underlinedBorderColor` is `#5959FF`.
+
+The 1 pt cyan box around the focused Terminal tab in the screenshot is most likely the focus ring (`toggle-focus-border` / `Component.focusColor` = `#1AEBFF`), drawn because the tab held keyboard focus. Check it live before building.
+
+### Icon colours
+
+The theme.json `icons.ColorPalette` maps colours inside the SVGs:
+
+| Theme | Palette |
+|---|---|
+| Islands Dark | `#CED0D6` → `icon-default-stroke` (`gray-120`) |
+| Islands Light | 9 checkbox colours |
+| Dark (`expUI_dark`), Darcula | none: icons as drawn (stroke `#CED0D6`) |
+| Light (`expUI_light`) | the same 9 checkbox keys, as palette names (`Gray14`, `Blue4`, …) |
+| Light with Light Header | none of its own; inherits Light's |
+| High Contrast | 25: `Actions.*`, `Objects.*` (bright colours, e.g. `Actions.Red` `#FF3633`) and checkbox entries, plus `#CED0D6` → `#FFFFFF` |
+
+`IconJar` needs a palette entry per theme: none for Dark and Darcula, Light's checkbox entries for Light and Light with Light Header, and the 25 High Contrast entries.
+
+### Phase B research left
+
+- The 1 pt lines (between panels, beside the stripes, under the toolbar): Ideate's `SplitPane` `gap`/`gapColor` (0df4599) with `OnePixelDivider.background`. Borders on the stripes and toolbar come from `ToolWindowPane` / `MainFrame` borders (to read).
+- Check the High Contrast focus box live.
