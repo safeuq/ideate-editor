@@ -1299,3 +1299,22 @@ Differences left:
 - No tooltip on an item and no `TrafficLightPopup` on hover.
 - The backend's hover popup after the arrow was drawn near the editor's top, over the tab row, not
   under the problem's line. Its place was not looked into.
+
+## Addendum (2026-11-30): a dialog's parts and sizes
+
+IntelliJ's `COMPACT` dialog (Settings, Run/Debug Configurations), as Ideate's `DialogWrapper` now
+draws every dialog. Top to bottom, in dp:
+
+| Part | Size | Colour (Islands Dark) |
+|---|---|---|
+| Title bar | 32 high on a Mac; 40 elsewhere, 32 in compact density. Title left, 12 from the edge, regular label font | `TitlePane.background`, else the dialog's `#191A1C` |
+| Line | 1 | `Separator.separatorColor` `#33353B` |
+| Center panel | 12 above and below (Ideate's own number), 14 at the sides | the dialog's |
+| Error text | 8 above, 12 below, 14 at the sides | `textError` |
+| Line | 1 | `DialogWrapper.southPanelDivider`, else `Borders.color` `#26282C` |
+| South panel | 8 above and below the buttons, 12 at the sides, buttons 12 apart | the dialog's |
+
+Sources: `DialogWrapper.createSouthPanel` (`JBUI.Borders.empty(8, 12)` under a one pixel line),
+`CustomHeader.H` = 12, `CustomWindowHeaderUtil` (`HEADER_HEIGHT_NORMAL` 40,
+`HEADER_HEIGHT_COMPACT` 32). The two lines differ in colour in IntelliJ too. A modal dialog does
+not close on a click outside it.

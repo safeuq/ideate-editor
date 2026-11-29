@@ -333,3 +333,32 @@ close button, `DialogTitleBar` has no use for `ui/component/IconButton.kt`.
 
 Live checks to add to step 6: a click outside "Connect to SSH" leaves it open with the typed text
 intact; Escape still closes it; on Android, Back still closes it.
+
+## Addendum (2026-11-30): what was built
+
+Built as the plan and the two addenda above say, in `ui/dialog/DialogWrapper.kt`,
+`ui/dialog/MessageDialog.kt`, `ui/theme/Islands.kt` and `ui/lux/LuxDialogView.kt`. Not committed by
+the builder; the user reviews and pushes.
+
+What differed from the plan:
+
+- `MessageDialog` does not close on a click outside either, not as the addendum expected. `AlertDialog` in
+  `AlertMessagesManager.kt` is a modal `DialogWrapper` (`IdeModalityType.IDE`) with no handling for
+  a click outside, so IntelliJ's alert stays open, as its other dialogs do. With both callers wanting
+  `false`, `DialogWindow` has no parameter for it: it always sets
+  `DialogProperties(dismissOnClickOutside = false)`.
+- The title bar's fill is drawn with `DialogLook.shape` with square bottom corners. A plain
+  rectangle painted over the frame's rounded top corners, outside the outline, although the colour
+  is the same as the frame's.
+- The error text gets `padding(top = 8.dp, bottom = DialogLook.contentVertical)` also when the
+  center panel has no inset (the folder chooser); only the center panel's own vertical padding
+  depends on the inset.
+- `LuxDialogWindow` no longer reads `LocalClientFonts`; its unused imports went with the old title
+  row.
+
+Checks: `./gradlew :compose:jvmTest :desktop:compileKotlin` passed (`DialogFitTest` included).
+Before/After pictures of the gallery's `SampleDialog` and of "Connect to SSH", and an After picture
+of "Choose IDE and Project", were rendered headlessly at density 2 from hand-built state. A
+temporary headless test (deleted afterwards) showed a click outside "Connect to SSH" keeps it open
+with the typed text, and Escape closes it; it failed on `origin/main`. The live checks of step 6
+(compact density, Android, a backend dialog, Rename) were not run.

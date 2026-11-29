@@ -444,3 +444,49 @@ now also writes `<out>-progress.png` (900 dp) and `<out>-progress-narrow.png` (4
 upright are slid by the generic `SlidePager` in `ui/SlidePager.kt`, which also slides the open
 projects on a phone. The behaviour described above is unchanged; its parameters and how each of
 the two uses fills them are in `docs/plans/project-tabs.md`, the addendum of 2026-11-24, 12:40 IST.
+
+## Addendum (2026-11-30): dialogs get a title bar and two lines (pending row 55)
+
+`DialogWrapper` (`ui/dialog/DialogWrapper.kt`) now draws, top to bottom: the title bar, a line, the
+center panel, the error text (when there is one), a line, the buttons. This copies IntelliJ's
+`COMPACT` dialog style as Windows draws it (`DialogWrapper.DialogStyle.COMPACT`, for example the
+Settings dialog). The plan and the user's decisions are in `docs/plans/dialog-look.md`.
+
+New composable `DialogTitleBar(title: String)`, in the same file, after IntelliJ's `DialogHeader`
+(platform-impl/…/customFrameDecorations/header/DialogHeader.kt). `DialogWrapper` and the backend's
+dialogs (`LuxDialogWindow` in `ui/lux/LuxDialogView.kt`) both use it. It draws the title left, in
+the regular `fonts.label()` weight, on every system (the earlier semibold title is gone), then a
+1 dp line. No close button and no product icon: Escape, Cancel and Android's Back close a dialog.
+
+The three new colours, in `ui/theme/Islands.kt` next to `popupBorder`:
+
+| Getter | Theme key, then fallback | Islands Dark | Used for |
+|---|---|---|---|
+| `Islands.separator` | `Separator.separatorColor`, else `popupBorder` | `#33353B` (`popup-border`) | the line under the title bar (`CustomFrameDecorations.separatorForeground`) |
+| `Islands.southPanelDivider` | `DialogWrapper.southPanelDivider`, else `Borders.color` | `#26282C` (`dialog-border`; the key is not in the theme) | the line above the buttons (`OnePixelDivider.BACKGROUND`) |
+| `Islands.titlePaneBackground` | `TitlePane.background`, else `islandBackground` | `#191A1C`, the same as the content | the title bar's fill |
+
+The sizes, in `DialogLook`:
+
+| Value | Size | Where it comes from |
+|---|---|---|
+| `titleHeight` | 32 dp on a Mac; elsewhere 40 dp, 32 dp in compact density (`Islands.byDensity`) | 32 measured on macOS; 40 and 32 are `HEADER_HEIGHT_NORMAL` and `HEADER_HEIGHT_COMPACT` in `CustomWindowHeaderUtil` |
+| `titleInset` | 12 dp before the title | `CustomHeader.H` |
+| `contentVertical` | 12 dp above and below the center panel | ours; IntelliJ leaves it to each dialog. Not applied when `contentPadding` has no start inset (the folder chooser), so its tree reaches both lines |
+| `southPadding` | 12 dp at the sides, 8 dp above and below the buttons | the `COMPACT` south panel's `JBUI.Borders.empty(8, 12)` |
+| line thickness | 1 dp | `OnePixelDivider` |
+
+`southTop` and `bottomInset` are removed. The title bar's fill is rounded at the top like the frame
+(`DialogLook.shape` with square bottom corners), so it stays inside the outline.
+
+A click outside no longer closes a dialog: `DialogWindow`, used by `DialogWrapper` and
+`MessageDialog`, sets `DialogProperties(dismissOnClickOutside = false)`, as IntelliJ's modal dialogs and its alert (`AlertDialog` in
+`AlertMessagesManager.kt`, a modal `DialogWrapper` with `IdeModalityType.IDE`) do not close on a
+click outside. Escape, Cancel and Android's Back still call `onCancel`. `MessageDialog`'s look is
+unchanged.
+
+Checked: Before/After pictures of the gallery's `SampleDialog` (`CLIENT_GALLERY=<out>.png`, the
+`<out>-dialog.png` file) and of "Connect to SSH" and "Choose IDE and Project" rendered headlessly
+with hand-built state, at density 2. A headless test showed that a click outside "Connect to SSH"
+keeps it open with the typed username, and Escape closes it; the same test fails on the code before
+this change. Not yet checked live: compact density, Android, and a backend dialog in the running app.

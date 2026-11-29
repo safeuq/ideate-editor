@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
@@ -31,7 +33,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -49,7 +53,8 @@ class DialogAction(val label: String, val enabled: Boolean = true, val onClick: 
  * IntelliJ's `DialogWrapper` (platform-api/…/openapi/ui/DialogWrapper.java): the [title] row, the
  * center panel ([content]), the error text and the south panel with [actions]. [actions] are in
  * `createActions()` order, the first being the default (OK: filled, and Enter); macOS puts it
- * rightmost (`sortActionsOnMac`). Escape and a click outside call [onCancel].
+ * rightmost (`sortActionsOnMac`). Escape and Android's Back call [onCancel]; a click outside does
+ * nothing, as in IntelliJ.
  *
  * [contentPadding] is the center panel's inset: 14 at the sides for a form (Kotlin UI DSL panels
  * bring their own; 14 is what IntelliJ's dialogs measure); a dialog that places its parts itself,
@@ -75,22 +80,20 @@ fun DialogWrapper(
   val fonts = LocalClientFonts.current
   DialogWindow(actions, onCancel, focusFrame = false) {
     Column(modifier.width(width).heightIn(max = maxHeight).dialogFrame()) {
-      Box(
-        Modifier.fillMaxWidth()
-          .height(DialogLook.titleHeight)
-          .padding(start = DialogLook.sideInset),
-        contentAlignment = Alignment.CenterStart,
-      ) {
-        // The window title: macOS draws it in the title bar, semibold label size.
-        BasicText(
-          title,
-          style =
-            fonts.label().copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-        )
-      }
+      DialogTitleBar(title)
+      // A center panel with no inset of its own (the folder chooser) reaches both lines.
+      val padded = contentPadding.calculateStartPadding(LayoutDirection.Ltr) > 0.dp
       Column(
         Modifier.weight(1f, fill = false)
           .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+          .then(
+            if (padded)
+              Modifier.padding(
+                top = DialogLook.contentVertical,
+                bottom = if (error == null) DialogLook.contentVertical else 0.dp,
+              )
+            else Modifier,
+          )
           .padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
@@ -99,27 +102,51 @@ fun DialogWrapper(
         BasicText(
           it,
           style = fonts.label(Islands.textError),
-          modifier = Modifier.padding(horizontal = DialogLook.sideInset).padding(top = 8.dp),
+          modifier =
+            Modifier.padding(horizontal = DialogLook.sideInset)
+              .padding(top = 8.dp, bottom = DialogLook.contentVertical),
         )
       }
-      DialogButtons(
-        actions,
-        Modifier.padding(
-          start = DialogLook.sideInset,
-          end = DialogLook.sideInset,
-          top = DialogLook.southTop,
-          bottom = DialogLook.bottomInset,
-        ),
-      )
+      // The COMPACT south panel's line (DialogWrapper.createSouthPanel).
+      Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.southPanelDivider))
+      DialogButtons(actions, Modifier.padding(DialogLook.southPadding))
     }
   }
 }
 
 /**
- * The dialog window both [DialogWrapper] and [MessageDialog] use: Escape (and a click outside)
- * cancels, Enter runs the first, default action when it is enabled. A multi-line field keeps its
- * Enter, as it handles the key before the window sees it. [focusFrame]: a dialog without fields
- * takes the focus itself, so the keys reach it.
+ * IntelliJ's `DialogHeader` (platform-impl/…/customFrameDecorations/header/DialogHeader.kt): the
+ * title, left and in the label font, on `TitlePane.background`, then a 1 dp line in
+ * `Separator.separatorColor`. No close button and no product icon: Escape, Cancel and Android's
+ * Back close the dialog.
+ */
+@Composable
+internal fun DialogTitleBar(title: String) {
+  val fonts = LocalClientFonts.current
+  Column(Modifier.fillMaxWidth()) {
+    Box(
+      Modifier.fillMaxWidth()
+        .height(DialogLook.titleHeight)
+        // Rounded at the top as the frame, so the fill stays inside its outline.
+        .background(
+          Islands.titlePaneBackground,
+          DialogLook.shape.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp)),
+        )
+        .padding(start = DialogLook.titleInset),
+      contentAlignment = Alignment.CenterStart,
+    ) {
+      BasicText(title, style = fonts.label(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.separator))
+  }
+}
+
+/**
+ * The dialog window both [DialogWrapper] and [MessageDialog] use: Escape and Android's Back cancel;
+ * a click outside does nothing, as for IntelliJ's modal dialogs (`AlertDialog` too). Enter runs the
+ * first, default action when it is enabled. A multi-line field keeps its Enter, as it handles the
+ * key before the window sees it. [focusFrame]: a dialog without fields takes the focus itself, so
+ * the keys reach it.
  */
 @Composable
 internal fun DialogWindow(
@@ -131,7 +158,11 @@ internal fun DialogWindow(
   val focus = remember { FocusRequester() }
   Dialog(
     onDismissRequest = onCancel,
-    properties = DialogProperties(usePlatformDefaultWidth = false),
+    properties =
+      DialogProperties(
+        usePlatformDefaultWidth = false,
+        dismissOnClickOutside = false,
+      ),
   ) {
     Box(
       Modifier.then(if (focusFrame) Modifier.focusRequester(focus).focusable() else Modifier)
@@ -197,8 +228,16 @@ internal object DialogLook {
   val maxHeight = 600.dp
   val shape = RoundedCornerShape(10.dp)
   val outline = Color(0xFF393B40)
-  val titleHeight = 32.dp
+  // 32 measured on macOS; elsewhere HEADER_HEIGHT_NORMAL 40, HEADER_HEIGHT_COMPACT 32
+  // (CustomWindowHeaderUtil).
+  val titleHeight
+    get() = if (IS_MAC) 32.dp else Islands.byDensity(40.dp, 32.dp)
+
+  val titleInset = 12.dp // CustomHeader.H
   val sideInset = 14.dp
-  val southTop = 12.dp
-  val bottomInset = 11.dp
+  // Above and below the center panel, between the two lines; ours, IntelliJ leaves it to each
+  // dialog.
+  val contentVertical = 12.dp
+  // The COMPACT south panel's JBUI.Borders.empty(8, 12).
+  val southPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
 }

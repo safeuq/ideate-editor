@@ -30,9 +30,9 @@ enum class MessageKind(val iconPath: String) {
  * New UI draws it (`AlertDialog` in platform/platform-impl/…/ui/messages/AlertMessagesManager.kt):
  * no title bar, the 32 px [kind] icon at the left, the bold [title] (`JBFont.h4`) above the
  * [message], the buttons at the bottom right. [actions] go in IntelliJ's order, the first being the
- * default; [DialogWrapper]'s south panel orders them for the platform. Escape and a click outside
- * call [onCancel], like the dialog's close. [focused] is `Messages`' `focusedOptionIndex`: that
- * button starts with the focus ring.
+ * default; [DialogWrapper]'s south panel orders them for the platform. Escape calls [onCancel],
+ * like the dialog's close; a click outside does nothing (AlertDialog is a modal DialogWrapper).
+ * [focused] is `Messages`' `focusedOptionIndex`: that button starts with the focus ring.
  *
  * Example: the SSH host key question, `title = "Connecting To Remote Host"`, `kind = QUESTION`,
  * actions OK and Cancel, Cancel focused; shown as `[Cancel] [OK]` on a Mac, `[OK] [Cancel]`

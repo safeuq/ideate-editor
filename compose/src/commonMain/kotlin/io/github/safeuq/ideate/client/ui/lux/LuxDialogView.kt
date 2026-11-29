@@ -8,13 +8,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.IntState
@@ -27,7 +24,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -58,7 +54,6 @@ import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -93,11 +88,10 @@ import io.github.safeuq.ideate.client.ui.SidewaysScroll
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.console.ConsoleEditor
-import io.github.safeuq.ideate.client.ui.dialog.DialogLook
+import io.github.safeuq.ideate.client.ui.dialog.DialogTitleBar
 import io.github.safeuq.ideate.client.ui.dialog.dialogFrame
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.ThemeKeys
-import io.github.safeuq.ideate.client.ui.theme.label
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -153,14 +147,12 @@ private fun LuxOwnerlessPopup(popup: LuxDialog, session: ClientSession) {
 }
 
 /**
- * One backend dialog: IntelliJ's title row (macOS draws it in the title bar; the backend paints
- * only the content), then the content the backend paints, replayed onto a bitmap, with [popups]
- * over it. A backend pixel is a dp; a dialog wider than the screen is scaled down to fit (see
- * [dialogFit]), and input scaled back.
+ * One backend dialog: [DialogTitleBar], then the content the backend paints, replayed onto a
+ * bitmap, with [popups] over it. A backend pixel is a dp; a dialog wider than the screen is scaled
+ * down to fit (see [dialogFit]), and input scaled back.
  */
 @Composable
 private fun LuxDialogWindow(dialog: LuxDialog, session: ClientSession, popups: List<LuxDialog>) {
-  val fonts = LocalClientFonts.current
   fun send(event: LxEvent) = session.luxEvent(dialog.id, event)
   Dialog(
     onDismissRequest = { closeWindow(::send) },
@@ -181,15 +173,7 @@ private fun LuxDialogWindow(dialog: LuxDialog, session: ClientSession, popups: L
       )
       // As wide as the backend laid the dialog out; the title row mustn't widen it.
       Column(Modifier.width(min(dialog.width * fit, room).dp).dialogFrame()) {
-        if (!dialog.popup && !dialog.undecorated)
-          Box(
-            Modifier.fillMaxWidth()
-              .height(DialogLook.titleHeight)
-              .padding(start = DialogLook.sideInset),
-            contentAlignment = Alignment.CenterStart,
-          ) {
-            BasicText(dialog.title, style = fonts.label().copy(fontWeight = FontWeight.SemiBold))
-          }
+        if (!dialog.popup && !dialog.undecorated) DialogTitleBar(dialog.title)
         // A finger pans what is still wider than the window; a mouse drag stays the backend's.
         Box(Modifier.horizontalScroll(rememberScrollState())) {
           LuxSurface(dialog, session, fit, ::send, softKeyboard = !dialog.popup)

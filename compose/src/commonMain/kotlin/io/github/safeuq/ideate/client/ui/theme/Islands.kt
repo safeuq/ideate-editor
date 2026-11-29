@@ -159,6 +159,20 @@ object Islands {
   val popupBorder
     get() = color("Popup.borderColor")
 
+  // Separator.separatorColor = popup-border: the line under a dialog's title bar
+  // (JBUI.CurrentTheme.CustomFrameDecorations.separatorForeground).
+  val separator
+    get() = color("Separator.separatorColor") { popupBorder }
+
+  // DialogWrapper.southPanelDivider, else OnePixelDivider.BACKGROUND = Borders.color =
+  // dialog-border.
+  val southPanelDivider
+    get() = color("DialogWrapper.southPanelDivider") { color("Borders.color") }
+
+  // TitlePane.background, else the panel's (CustomFrameDecorations.titlePaneBackground).
+  val titlePaneBackground
+    get() = color("TitlePane.background") { islandBackground }
+
   // *.selectionBackground = selection-bg-active = blue-50
   val selectionBackground
     get() = color("Tree.selectionBackground")
