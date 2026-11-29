@@ -1572,11 +1572,16 @@ class ClientSession(
           // refused ("Attempt to select already gone editor", ~0.2 s early on the Mac backend); the
           // backend then
           // has no selected editor, which the Structure tool window needs. Now the editor exists:
-          // send it again.
-          if (selected != null)
+          // send it again. The run widget's "Current File" comes from the backend's selected files
+          // (IntelliJ's `ExecutorAction.getRunCurrentFileActionStatus` reads
+          // `FileEditorManager.getSelectedFiles()`), so it is asked again now; its earlier answer
+          // said "the editor is not in focus".
+          if (selected != null) {
             newSolution.fileEditorsModel.selectionChanged.fire(
               FileEditorManagerEventModel(OriginKind.Frontend, null, selected),
             )
+            runToolbar?.refresh()
+          }
         }
       }
       newSolution.fileEditorsModel.selectionChanged.advise(solutionLifetime) { event ->

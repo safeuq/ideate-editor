@@ -51,7 +51,8 @@ private const val EXECUTOR_ACTION_STATUS = "EXECUTOR_ACTION_STATUS"
  * place `NewUiRunToolbar`, asked for as JetBrains Client does: one composite group id that names
  * the buttons' groups, so a single answer holds every button's state. Asked again when the selected
  * configuration or the running ones change (the backend then has new text for Run and Stop), when
- * the selected editor changes, and after a button's action ran. Called on the rd thread.
+ * the selected editor changes, when the backend accepts the selection of a just-opened editor, and
+ * after a button's action ran. Called on the rd thread.
  */
 internal class RunToolbar(
   private val model: AsyncActionsModel,

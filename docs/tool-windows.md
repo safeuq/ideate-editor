@@ -465,3 +465,17 @@ Side finding, not fixed here: with the app started on `problems-demo.iml` and th
 `Main.java` tab, the run widget's More Actions popup said "Nothing here" and Run stayed grey, even
 after closing the `.iml` tab. Started on `Main.java` directly, the popup listed Run 'Main.java'.
 The cause was not looked into.
+
+### Addendum 2026-11-29: run widget after switching from the `.iml` to `Main.java`
+
+Cause of the side finding above: the selection sent when a file opens can reach the backend before
+the backend made the editor, and is then refused. Ideate sends the selection again once the editor
+exists, but did not ask the run widget again. IntelliJ's `ExecutorAction` reads
+`FileEditorManager.getSelectedFiles()`, so the widget kept its old answer, "Cannot run the current
+file: the editor is not in focus".
+
+Fix: `ClientSession` asks the run widget again (`runToolbar?.refresh()`) right after it sends the
+selection again. Checked headlessly on a fresh project (`demo.iml` + `src/Main.java`, no run
+configurations) against the IntelliJ 2026.3 backend: before the fix, Run stayed grey 8 s after
+opening `Main.java`; after it, Run 'Main.java' within 1 s, and on `demo.iml` "The file in the
+editor is not runnable".
