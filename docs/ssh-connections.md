@@ -764,3 +764,7 @@ Seen from the Galaxy Tab S6 Lite connecting to the S24 at 18:29 IST. No backend 
 | another exit code, no JSON | "No reply from the worker: …" | "Couldn't start the IDE Backend." (stderr in the log) |
 
 `WorkerHost.launch` now runs `host-launch` itself and only fails on a JSON line or a non-zero exit. Tests: `RemoteHostTest.launchWithoutAReplyIsStarted` and `launchErrorsStillFail`. The other worker commands (`installed-ides`, `recent-projects-data`, `active-projects`, `host-status`) did print their JSON reply over SSH on the S24 that day.
+
+## Addendum 2026-11-30: gap above New Project on the empty SSH page (pending row 59)
+
+Measured on a running Gateway 2026.3: on the SSH page with no hosts, the New Project button's box starts 23 pt below the box of the second line ("another host using SSH"), and Darcula draws the button 3 pt inside its box, so the drawn button is 26 pt below the text. The earlier reading of `BottomGap.MEDIUM` + `TopGap.MEDIUM` (20 + 20 = 40) did not match the running app. Ideate's `DefaultButton` is drawn at the edge of its box, so `EmptySshPage` in `SshPage.kt` now uses a 26 dp spacer instead of 40 dp.

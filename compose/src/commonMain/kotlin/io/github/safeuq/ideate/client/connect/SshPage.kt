@@ -99,9 +99,13 @@ internal fun SshPage(state: SshPageState, actions: SshActions, styles: ConnectSt
  * Gateway's SSH page with no hosts (`RemoteRecentConnectionsPanel.createEmptyRecentProjectsPanel`):
  * the title without New Project or the search row, then the 64 px SSH icon, "Work on your code on"
  * / "another host using SSH" and one default New Project button, centred. Gaps from Gateway: the
- * group starts 137 below the title, the two lines sit with no gap between them, then
- * `BottomGap.MEDIUM` and `TopGap.MEDIUM` (20 each) around the button. Gateway's button also has a
- * "Connect to Host…" drop-down; Ideate's New Project has none, so it is left out here too.
+ * group starts 137 below the title and the two lines sit with no gap between them. Measured on a
+ * running Gateway 2026.3 (2026-11-30), the New Project button's box starts 23 pt below the second
+ * line's box, and Darcula draws the button 3 pt inside its box, so the drawn button is 26 pt below
+ * the text. Ideate's DefaultButton is drawn at the edge of its box, so the spacer is 26 dp. (The
+ * earlier reading of `BottomGap.MEDIUM` + `TopGap.MEDIUM` = 40 did not match the running app.)
+ * Gateway's button also has a "Connect to Host…" drop-down; Ideate's New Project has none, so it is
+ * left out here too.
  */
 @Composable
 private fun EmptySshPage(actions: SshActions, styles: ConnectStyles) {
@@ -116,7 +120,7 @@ private fun EmptySshPage(actions: SshActions, styles: ConnectStyles) {
     Spacer(Modifier.height(6.dp))
     BasicText("Work on your code on", style = styles.body)
     BasicText("another host using SSH", style = styles.body)
-    Spacer(Modifier.height(20.dp + 20.dp))
+    Spacer(Modifier.height(26.dp))
     DefaultButton("New Project", onClick = actions.newConnection)
   }
 }
