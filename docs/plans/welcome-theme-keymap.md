@@ -1,0 +1,194 @@
+# Plan: the welcome footer's Theme ▾ and Keymap ▾ (row 51)
+
+Row 51 in intellij-backend-android `docs/pending.md`. The user's words (2026-11-30): "Build for theme & keymap. Follow exactly what JB client does, including the same files. No need of client's own plugins though". On the theme list, the user chose "All 8, with both layouts": every theme the client lists, with IntelliJ's non-Islands layout for the five themes that use it. On the layout, the user added: "The pills in non-island theme: remember we added a specific logic for run's divider? We can do the same when there no space inbetween".
+
+Sources: IntelliJ 263.7307.200 in `/Users/safeuq/Files/Libraries/intellij-community-263.7307.200` (tag `idea/263.7307.200`), below shortened to `IC/`. JetBrains Client 263.7307.200 was checked live on 2026-11-30 (scratch backend on port 5994, cmux-cua screenshots, System Events for the popups).
+
+## 1. What JetBrains Client does
+
+### The footer
+
+`IC/platform/non-modal-welcome-screen/src/com/intellij/platform/ide/nonModalWelcomeScreen/rightTab/WelcomeScreenRightTabImpl.kt`:
+
+| Piece | Code | What it does |
+|---|---|---|
+| Tab layout | `component.layout` (an `AbstractLayoutManager`) | Child 0 (the feature grid) is centred in the height above the footer: `topY = (height - footerHeight - 16 - contentHeight) / 2`, at least 0. Child 1 (the footer) sits 16 above the tab's bottom: `bottomY = max(height - footerHeight - 16, contentBottom + 16)`. Both are centred horizontally. |
+| `createFooter()` | `ActionManager.createActionToolbar("WelcomeScreenRightTabFooter", DefaultActionGroup(actions), true)`, `NOWRAP_STRATEGY`, not opaque, in a `VerticalLayout(UIUtil.DEFAULT_VGAP, CENTER)` | One horizontal toolbar row. |
+| `createFooterModels()` | Plugins (`ButtonInfoPanelModel`), then `ComboBoxInfoPanelModel(ThemeModel.getIcon(), "welcome.screen.right.tab.theme.switch.prefix", ThemeModel())`, then `ComboBoxInfoPanelModel(AllIcons.General.Keyboard, "welcome.screen.right.tab.keymap.switch.prefix", KeymapModel())` | **Ideate leaves Plugins out** (user: no client plugins). |
+| `ComboBoxInfoPanelAction` | an `ExpandableComboAction`; `createCustomComponent` adds `JBUI.Borders.emptyRight(16)` to every item except the last | So Theme has 16 after it and Keymap none. |
+| `update()` | text = `itemPrefix + current item's name`; icon = `ThemeModel.getIcon()` for Theme | "Theme: Islands Dark", "Keymap: macOS copy". |
+| `createPopup()` | `BaseListPopupStep(null, model.itemNames())`, `isSpeedSearchEnabled = true`, `defaultOptionIndex = currentItemIndex()`, `onChosen` → `doFinalStep { model.setByIndex(index, name) }` when the index changed | A list popup with speed search, the current item selected, shown with `showUnderneathOf(combo)` (`ExpandableComboAction`), so above the combo when there is no room below (always, at the tab's bottom). |
+
+Prefix texts (`NonModalWelcomeScreenBundle`): `Theme: ` and `Keymap: `, each with the trailing space.
+
+Icons: Theme is `expui/meetNewUi/lightTheme.svg` when the theme is bright (`JBColor.isBright()`, i.e. not dark) and `expui/meetNewUi/darkTheme.svg` otherwise. Keymap is `expui/general/keyboard.svg`. Chevron: `AllIcons.General.ChevronDown` (`expui/general/chevronDown.svg`), 2 after the text (`BEFORE_CHEVRON_GAP`).
+
+The combo is `ToolbarComboButton` (`IC/platform/platform-impl/src/com/intellij/openapi/wm/impl/ToolbarComboButton.kt`, `.../ide/ui/laf/darcula/ui/ToolbarComboButtonUI.kt`). It is the same component as Ideate's `ToolbarDropdown` in `ui/MainToolbar.kt`:
+- margin `MainToolbar.Dropdown.margin()` = insets 5, 10, 5, 6 (`Islands.toolbarDropdownStart` 10, `toolbarDropdownEnd` 6);
+- `iconTextGap` 6;
+- hover fill `MainToolbar.Dropdown` hover background, arc `MainToolbar.Dropdown.arc` 12 (radius 6);
+- height = 5 + max(icon 16, text line, chevron 16) + 5. The footer has no `preferredHeightSupplier`, unlike the main toolbar.
+
+Measured live: the hovered Keymap box is about 29 pt high and 193 pt wide for "Keymap: macOS copy".
+
+### Theme ▾ list
+
+`ThemeModel` (`WelcomeScreenRightTabComboBoxModel.kt`):
+- `items`: `ThemeListProvider.getShownThemes()` flattened.
+- `currentItem`: get → `LafManager.lookAndFeelReference`; set → when it differs, `QuickChangeLookAndFeel.switchLafAndUpdateUI(laf, newLaf, true)` then `LafManager.checkRestart()`.
+
+`ThemeListProviderImpl.getShownThemes()` (`IC/platform/platform-impl/src/com/intellij/ide/ui/laf/ThemeListProviderImpl.kt`), New UI on, gives in this order. Live, the client showed exactly these 8, then a custom group from theme plugins that the scratch backend had synced, which Ideate leaves out:
+
+| # | Name | Theme id | File (`intellij.platform.ide.impl.jar`) | Dark | Editor scheme | Islands layout (`"Islands": 1`) |
+|---|---|---|---|---|---|---|
+| 1 | Islands Dark | `Islands Dark` | `themes/islands/ManyIslandsDark.theme.json` | yes | Islands Dark | yes |
+| 2 | Islands Light | `Islands Light` | `themes/islands/ManyIslandsLight.theme.json` | no | Light | yes |
+| 3 | Islands Darcula | `Islands Darcula` | `themes/islands/ManyIslandsDarcula.theme.json` | yes | Darcula | yes |
+| 4 | High Contrast | `JetBrainsHighContrastTheme` | `themes/islands/HighContrast.theme.json` | yes | High contrast | no |
+| 5 | Dark | `ExperimentalDark` | `themes/expUI/expUI_dark.theme.json` | yes | Dark | no |
+| 6 | Light | `ExperimentalLight` | `themes/expUI/expUI_light.theme.json` | no | Light | no |
+| 7 | Light with Light Header | `ExperimentalLightWithLightHeader` | `themes/expUI/expUI_light_with_light_header.theme.json` | no | Light | no |
+| 8 | Darcula | `Darcula` | `themes/darcula.theme.json` | yes | (none: IntelliJ's default dark scheme, Darcula) | no |
+
+Whether the Islands layout is on: `IslandsUICustomization.isManyIslandEnabled` (`IC/platform/platform-impl/src/com/intellij/openapi/application/impl/islands/IslandsUICustomization.kt`) is `JBUI.getInt("Islands", 0) == 1` for these themes.
+
+Live popup (Islands Dark): rows 22 pt high, popup 175 pt wide, first row 8 pt below the popup's top.
+
+### LafManager: saving and Sync with OS
+
+`IC/platform/platform-impl/src/com/intellij/ide/ui/laf/LafManagerImpl.kt`, state `LafManager` in `laf.xml`:
+
+```xml
+<application>
+  <component name="LafManager" autodetect="true">
+    <laf themeId="Islands Darcula" />
+    <preferred-light-laf themeId="Islands Light" />
+    <preferred-dark-laf themeId="Islands Dark" />
+  </component>
+</application>
+```
+
+- `autodetect` ("Sync with OS") is written only when true. `preferred-light-laf` and `preferred-dark-laf` are written only when they differ from the defaults (`defaultLightLaf` Islands Light, `defaultDarkLaf` Islands Dark). `laf` is the current theme.
+- No saved state (`noStateLoaded`): the current theme is `loadDefaultTheme()` = Islands Dark, and `autodetect = false`.
+- `syncTheme(systemIsDark)` runs only with `autodetect`. It switches to the preferred dark or light theme when the OS mode changes or the current theme's darkness differs. **Picking a theme in the welcome combo does not turn autodetect off.** The theme switches, and the next OS change switches it back to the preferred theme.
+
+Ideate today has `SyncThemeWithOs()` (`ui/theme/UiTheme.kt`): always following the OS, as if `autodetect` were true with the default pair.
+
+### Keymap ▾ list
+
+`KeymapModel`:
+- `items`: `KeymapManagerImpl.getKeymaps(KeymapSchemeManager.FILTER).sortedWith(keymapComparator)`. `FILTER` hides `$default` on a Mac.
+- `currentItem`: `activeKeymap`.
+- names: `Mac OS X 10.5+` → "IntelliJ (macOS)", `$default` → "IntelliJ (Windows)", others → `toString()` (the keymap's presentable name).
+
+Saved in `keymap.xml` (`KeymapManagerImpl`, state `KeymapManager`, per OS): `<active_keymap name="…"/>`, written only when it differs from `DefaultKeymap.defaultKeymapName`.
+
+Live on a Mac, in this order: IntelliJ (macOS), macOS copy (the user's own keymap, a child of macOS), Eclipse, Eclipse (macOS), Emacs, IntelliJ IDEA Classic, macOS System Shortcuts, NetBeans, Sublime Text, Sublime Text (macOS), Visual Studio, Visual Studio (macOS).
+
+Bundled keymap files in the client:
+- `intellij.platform.ide.impl.jar` `bundledKeymap`: `$default`, `Default for GNOME`, `Default for KDE`, `Default for XWin`, `Emacs`, `Mac OS X 10.5+`, `Mac OS X`, `macOS System Shortcuts`, `Sublime Text (Mac OS X)`, `Sublime Text`.
+- `keymap-eclipse`: `Eclipse (Mac OS X)`, `Eclipse`.
+- `keymap-netbeans`: `NetBeans 6.5`.
+- `keymap-visualStudio`: `Visual Studio OSX`, `Visual Studio`.
+
+## 2. Phases
+
+Each phase is pushed on its own, with its Before/After and a pending.md update. The non-Islands themes are listed only once phase B can draw them.
+
+| Phase | What | Status |
+|---|---|---|
+| A | Footer row; Theme ▾ with the three Islands themes; LafManager state, saving and Sync with OS as IntelliJ | planned below, ready to build |
+| B | Non-Islands layout; the five other themes join Theme ▾ | research to do (IslandsUICustomization's overrides, live screenshots of each theme) |
+| C | Keymap ▾; keymaps loaded from the client's XML files; every shortcut Ideate shows or handles taken from the active keymap | research to do |
+
+## 3. Phase A: build
+
+Standing rules:
+- Work in the worktree given in the brief.
+- No abbreviated names.
+- `./gradlew --offline -q spotlessApply :compose:jvmTest` before committing.
+- KDoc names the IntelliJ class each piece mirrors.
+- Reuse existing code: `ToolbarDropdown`, `PopupListView`, `StoredText`, `IconJar`. No new popup code.
+- Ask the coordinator (SendMessage `main`) rather than guess.
+
+### A1. Theme colour tables
+
+Dumps from JetBrains Client 263.7307.200 are in `tools/ui-colors/tables/*.tsv`, one per theme, made 2026-11-30 by switching the theme inside one scratch client with `QuickChangeLookAndFeel.switchLafAndUpdateUI` and dumping as `UiColorsDump` does. The fresh Islands Dark and Light dumps match the shipped tables except for 3 keys that only the new dumps have.
+- Generate `ui/theme/IslandsDarculaUiColors.kt` (`val ISLANDS_DARCULA`) with `java tools/ui-colors/GenerateUiColors.java tools/ui-colors/tables/islands-darcula.tsv compose/src/commonMain/kotlin/io/github/safeuq/ideate/client/ui/theme/IslandsDarculaUiColors.kt 263.7307.200 ISLANDS_DARCULA`.
+- Regenerate `IslandsDarkUiColors.kt` and `IslandsLightUiColors.kt` from `islands-dark.tsv` and `islands-light.tsv`, so all three come from the same dump.
+- Keep the five other tables in `tools/ui-colors/tables/` for phase B. Don't generate them yet.
+- Add `ThemeDumpAll.java` (in the brief) to `tools/ui-colors/` and a short section to `docs/lux-protocol.md` (dated addendum, append-only) saying how the tables were made.
+
+### A2. Icon palette for Islands Darcula
+
+`IconJar.ICON_PALETTES` (`ui/IconJar.kt`) gets `ISLANDS_DARCULA.id`. Build it from `IC/platform/platform-impl/resources/themes/islands/ManyIslandsDarcula.theme.json` `icons.ColorPalette` merged over its parent's (`parentTheme` `ExperimentalDark`, `expUI_dark.theme.json`), as `UITheme` loading merges a parent's palette under the child's. Split the result into `colors` (`#RRGGBB` keys) and `checkbox` (`Checkbox.*` keys), as the existing two entries are. Add a test in `IconJarTest` (or the existing icon test file) that the palette exists for all three themes.
+
+### A3. LafManager (`ui/theme/UiTheme.kt`)
+
+Mirror `LafManagerImpl`'s state, with the same names:
+- `LafManager.themes`: the Theme ▾ order, from a new `ThemeListProvider.getShownThemes()` in a new file `ui/theme/ThemeListProvider.kt`. For phase A: Islands Dark, Islands Light, Islands Darcula. KDoc lists the full order from §1 and says phase B adds the rest.
+- `var autodetect: Boolean`, `preferredLightThemeId: String?`, `preferredDarkThemeId: String?`; `defaultDarkTheme` Islands Dark, `defaultLightTheme` Islands Light (already there).
+- `findTheme(id)`.
+- `loadState(xml: String?)` and `getState(): String`: the `laf.xml` component XML above, element and attribute names exactly as `LafManagerImpl` (`laf`, `preferred-light-laf`, `preferred-dark-laf`, `themeId`, `autodetect`). Read it with a small regex or `kotlinx` XML-free parsing; no new dependency.
+- Missing or unreadable state: `noStateLoaded()` → Islands Dark, `autodetect = false`. Unknown theme id → Islands Dark.
+- `syncTheme(systemIsDark)`: as `LafManagerImpl.syncTheme`, only with `autodetect`.
+- Saving: `LafManager.storage: StoredText?`, set once at startup. Each change writes `getState()`.
+
+`SyncThemeWithOs()` becomes the OS listener: it calls `LafManager.syncTheme(isSystemInDarkTheme())` when the reading changes. Keep its comment about windows behind others.
+
+Storage, named `laf.xml` as IntelliJ's file:
+- desktop: `~/.ideate/laf.xml` through `Main.kt`'s `FileText`;
+- Android: `MainActivity.preferenceText("ideate", "laf.xml")` or the existing preferences file the activity uses.
+
+Find where the desktop and Android apps create their `StoredText`s and do the same, before the first composition.
+
+Note for the report: Ideate today follows the OS. With IntelliJ's rules, a first start without `laf.xml` gives Islands Dark with Sync with OS off. Write that as written, and the coordinator will tell the user.
+
+### A4. Combo models (new file `ui/WelcomeScreenRightTabComboBoxModel.kt`)
+
+Mirror IntelliJ's file:
+- `internal abstract class WelcomeScreenRightTabComboBoxModel<T>` with `items`, `currentItem`, `toName`, `itemNames()`, `currentItemIndex()`, `setByIndex(index, itemName)`.
+- `ThemeModel`: items `LafManager.themes`; get `LafManager.currentTheme`; set → `QuickChangeLookAndFeel.switchLafAndUpdateUI` as a plain function in `UiTheme.kt` that calls `LafManager.setCurrentLookAndFeel` and saves; `toName` = `name`. `companion object { fun getIcon() }` gives the light or dark meetNewUi icon path.
+- `KeymapModel` is phase C. Leave it out.
+
+### A5. Footer and layout (`ui/WelcomeFeatureGrid.kt` → `ui/WelcomeScreenRightTabImpl.kt`)
+
+Rename the file with `git mv`, so the grid and the footer sit in one file as in IntelliJ. Keep `FeatureGrid` and `DisclosureButton` as they are.
+- New `WelcomeScreenRightTab(models, onFeatureClick)` composable: IntelliJ's layout. It is a custom `Layout` with two children, the grid and the footer, placed by the two formulas in §1 (16 dp offset).
+- `Footer`: a `Row` of `ComboBoxInfoPanelAction`s with 16 dp after every item but the last.
+- `ComboBoxInfoPanelAction(prefix, iconPath, model)`: Ideate's `ToolbarDropdown` from `MainToolbar.kt` (make it `internal`). Inside it: the icon 16, a 6 gap, `prefix + name`, a 2 gap, `expui/general/chevronDown.svg` 16. The text is `LocalClientFonts.current.label(Islands.text)`, as the main toolbar's dropdowns. Height: no fixed toolbar height; 5 dp above and below the content, per the margins in §1. The hover fill shows while hovered or while its popup is open (`MyPopupModel.isSelected`).
+- Popup: a local `PopupList` (`session/BackendPopups.kt`) with `listPopup = true`, `searchEnabled = true`, `selected = currentItemIndex()`, one `PopupRow` per item name. Show it through the same `PopupListView` the backend's list popups use. Make `PopupListView` and `listKey` take an `onChoose: (PopupRow) -> Unit` in place of `session.popupSelect`, with the backend path passing `{ session.popupSelect(list, it) }`. Anchor it above the combo when there is no room below, as `DropDownPosition` does in `ToolWindows.kt`; reuse that class.
+- Choosing a row: `model.setByIndex(index, name)` when the index changed, then close.
+
+`ClientScreen.kt`, empty-editor branch: when `state.welcomeProject`, show `WelcomeScreenRightTab(IDEA_FEATURE_BUTTONS, …)` filling the editor area, in place of the centred `FeatureGrid`. The non-welcome text stays as it is. Rebase on intellij-fable's row 44 edit of `EditorIsland` before touching the file.
+
+### A6. Tests (`compose/src/jvmTest`)
+
+- `LafManagerTest`:
+  - `laf.xml` round trip (autodetect, preferred ids, current);
+  - no state → Islands Dark, autodetect off;
+  - an unknown id → Islands Dark;
+  - `syncTheme` does nothing without autodetect, and switches to the preferred theme with it;
+  - `getState()` leaves out defaults as `LafManagerImpl.getState` does.
+- `WelcomeScreenRightTabComboBoxModelTest`: `ThemeModel.itemNames()` = the three names in order; `setByIndex` with a wrong name changes nothing; `getIcon()` per theme.
+- `IconJar` palette test from A2.
+- Existing `WelcomeFeatureGridTest`: rename to `WelcomeScreenRightTabImplTest` with the file.
+
+### A7. Docs and report
+
+- `docs/tool-windows.md`: dated addendum "Welcome footer: Theme ▾ (row 51, phase A)" with §1's footer table and the live measurements.
+- In the report, give: the files changed, the test counts, and a Before shot (parent build) and an After shot of the welcome project's editor area. The After also shows the open Theme popup and the light theme after picking Islands Light.
+
+## 4. Phase B: research to do (coordinator)
+
+- Every `IslandsUICustomization` override (`configureToolWindowPane`, `configureMainFrame`, `configureEditorsSplitters`, the tab painters, `getProjectTabContentInsets`, …): what changes with Islands off.
+- Live screenshots of JetBrains Client in Dark, Light, Light with Light Header, Darcula and High Contrast (scratch client with `ThemeDumpAll`'s switch, and a scratch backend for a project).
+- Splitters with no gap between panels: `SplitPane`'s `gap`/`gapColor` (commit `0df4599`, the Build split's 1 px `Borders.color` line, `OnePixelSplitter`). The touch pill already widens the line while a finger drags, so it needs no new logic (user, 2026-11-30).
+- `Islands.*` keys that read `checkNotNull` from the theme table: which ones the non-Islands tables lack, and IntelliJ's fallback for each.
+- Icon palettes for the five themes, and High Contrast's own icon handling.
+
+## 5. Phase C: research to do (coordinator)
+
+- `KeymapImpl` parent chains and the XML format (`IC/platform/platform-impl/src/com/intellij/openapi/keymap/impl/KeymapImpl.kt`); `DefaultKeymap` hiding per OS; `keymapComparator.compareByName`; presentable names.
+- Every place Ideate shows or handles a shortcut: `ActionMenus.shortcut` (`MAC_KEYMAPS`, `DEFAULT_KEYMAP`), `EditorView` (`onKey`, the navigation shortcuts), `ClientScreen` window keys, `ContextMenu`, `TerminalKeyBar`/`TerminalView`, `SearchEverywherePopup`, `DialogWrapper`. How JetBrains Client routes a key: `IdeKeyEventDispatcher` → the active keymap's action ids → a frontend action or the backend.
+- Whether the backend's `keymapShortcutsList` carries every keymap Ideate lists, or Ideate needs the client's keymap XML files bundled as it bundles icons.
