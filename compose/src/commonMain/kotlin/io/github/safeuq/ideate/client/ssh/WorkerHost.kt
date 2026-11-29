@@ -93,7 +93,7 @@ class WorkerHost(
           "project-path" to projectPath,
           "stdout-file" to "$logs/stdout.log",
           "stderr-file" to "$logs/stderr.log",
-        )
+        ),
       )
     // A started backend gets no reply: exit 0 and an empty stdout (the S24, 2026-11-26). Only a
     // JSON line (an `error`) or another exit code is a failure.

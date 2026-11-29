@@ -100,8 +100,8 @@ internal fun SshPage(state: SshPageState, actions: SshActions, styles: ConnectSt
  * the title without New Project or the search row, then the 64 px SSH icon, "Work on your code on"
  * / "another host using SSH" and one default New Project button, centred. Gaps from Gateway: the
  * group starts 137 below the title, the two lines sit with no gap between them, then
- * `BottomGap.MEDIUM` and `TopGap.MEDIUM` (20 each) around the button. Gateway's button also has a "Connect to Host…"
- * drop-down; Ideate's New Project has none, so it is left out here too.
+ * `BottomGap.MEDIUM` and `TopGap.MEDIUM` (20 each) around the button. Gateway's button also has a
+ * "Connect to Host…" drop-down; Ideate's New Project has none, so it is left out here too.
  */
 @Composable
 private fun EmptySshPage(actions: SshActions, styles: ConnectStyles) {

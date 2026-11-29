@@ -257,7 +257,7 @@ class RemoteHostTest {
           "get-logs-dir" to ExecResult(0, "REMOTE_EXEC_OUTPUT_MARKER_ gone\n$remoteDev/logs\n", ""),
           "mkdir -p" to ExecResult(0, "", ""),
           "host-launch" to launchReply,
-        )
+        ),
     )
 
   @Test
