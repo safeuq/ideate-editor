@@ -107,4 +107,11 @@ class LafManagerTest {
     assertEquals(ISLANDS_DARCULA, LafManager.currentTheme)
     assertTrue("""<laf themeId="Islands Darcula" />""" in storage.text!!, storage.text)
   }
+
+  @Test
+  fun `every listed theme has its bundled theme json`() {
+    for (theme in LafManager.themes) {
+      assertTrue(theme.themeJson().decodeToString().contains("\"name\""), theme.themeJsonPath)
+    }
+  }
 }

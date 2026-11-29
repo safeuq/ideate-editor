@@ -192,3 +192,34 @@ Rename the file with `git mv`, so the grid and the footer sit in one file as in 
 - `KeymapImpl` parent chains and the XML format (`IC/platform/platform-impl/src/com/intellij/openapi/keymap/impl/KeymapImpl.kt`); `DefaultKeymap` hiding per OS; `keymapComparator.compareByName`; presentable names.
 - Every place Ideate shows or handles a shortcut: `ActionMenus.shortcut` (`MAC_KEYMAPS`, `DEFAULT_KEYMAP`), `EditorView` (`onKey`, the navigation shortcuts), `ClientScreen` window keys, `ContextMenu`, `TerminalKeyBar`/`TerminalView`, `SearchEverywherePopup`, `DialogWrapper`. How JetBrains Client routes a key: `IdeKeyEventDispatcher` → the active keymap's action ids → a frontend action or the backend.
 - Whether the backend's `keymapShortcutsList` carries every keymap Ideate lists, or Ideate needs the client's keymap XML files bundled as it bundles icons.
+
+## Addendum (2026-11-30): phase A step A8, send the theme to the backend
+
+Found live: after picking Islands Light, Ideate's own UI turned light but the backend-painted Lux panes ("Projects and Files") stayed dark until a restart. JetBrains Client tells the backend its theme; Ideate did not.
+
+What the client does (`com.jetbrains.thinclient.unattendedHost.UnattendedHostSession` in `remdev-plugin/lib/modules/intellij.platform.frontend.split.jar`): on connect and on every `LafManagerListener.lookAndFeelChanged` it calls `RemoteControlSession.setHostTheme(RemoteControlUiTheme(...))` on `protocol.codeWithMeUnattendedHostControlModel.session`.
+
+| Field | Client sends (Islands Light example) | Ideate sends |
+|---|---|---|
+| `themeId` | `"Islands Light"` | `LafManager.currentTheme.id` |
+| `themeJson` | bytes of `/themes/islands/ManyIslandsLight.theme.json` (`UiThemeProviderListManager.getThemeJson(id)`, the raw file) | the same file's bytes, bundled in Ideate |
+| `editorColorScheme` | the client's scheme (`RemoteControlEditorColorScheme`) | `null` (nullable in the model; Ideate paints the editor itself) |
+| `name` | `"Islands Light"` | `currentTheme.name` |
+| `uiFontName`, `uiFontSize` | the client's UI font | `null`, `null` |
+
+What the backend does with it (`UnattendedHostRemoteControlHandler.setHostTheme` in `remdev-plugin/lib/modules/intellij.platform.remoteController.backend.jar`): sets the UI font, then only for a `RemoteControlUiTheme` finds its own theme by `themeId`, loads `UITheme.loadFromJsonWithParent(themeJson, themeId, classLoader)`, and calls `QuickChangeLookAndFeel.switchLafAndUpdateUI`, which repaints every panel, so Lux sends fresh batches. A `RemoteControlLafTheme` changes only the font.
+
+Theme id to file (from `<themeProvider>` in `intellij.platform.ide.impl.jar`):
+
+| Theme id | File |
+|---|---|
+| Islands Dark | `themes/islands/ManyIslandsDark.theme.json` |
+| Islands Light | `themes/islands/ManyIslandsLight.theme.json` |
+| Islands Darcula | `themes/islands/ManyIslandsDarcula.theme.json` |
+
+Build:
+1. Copy the three files unchanged from the client's `lib/intellij.platform.resources.jar` into Ideate's bundled resources under the same `themes/islands/` names, next to how Ideate already bundles the client's icons. Add `val themeJsonPath: String` to `UiTheme` with the paths above.
+2. In `session/LuxDialogs.kt`, inside the existing `codeWithMeUnattendedHostControlModel.session.viewNotNull(lifetime) { _, session -> ... }` (where `graphicsDevices` is set), send `session.setHostTheme.fire(RemoteControlUiTheme(...))` once, then again on every change of `LafManager.currentTheme` for that session's lifetime (`snapshotFlow { LafManager.currentTheme }`), skipping the first value only if it was already sent. Check the call's real shape (`setHostTheme` may be a signal or a call) in `intellij.platform.split.protocol.jar`.
+3. `ui/lux/LuxPainter.kt` `resolveLuxColor`: `is DualColor -> resolveLuxColor(if (LafManager.currentTheme.isDark) color.darkColor else color.lightColor)`, as `JBColor` picks by the current theme. Update the KDoc line that says it always gives the dark color.
+4. Test: a `LuxPainterTest` case that a `DualColor` resolves to its light color under Islands Light and its dark color under Islands Dark (restore `currentTheme` after).
+5. Live check: scratch backend, open Ideate on Islands Dark, pick Islands Light: the "Projects and Files" pane must turn light without a restart, and its icons must match the client's.

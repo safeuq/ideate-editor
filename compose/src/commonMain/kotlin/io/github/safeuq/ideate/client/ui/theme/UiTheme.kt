@@ -36,7 +36,32 @@ internal constructor(
   fun color(key: String): Color? =
     colors.named[key] ?: colors.wildcard.firstOrNull { (suffix) -> key.endsWith(suffix) }?.second
 
+  /**
+   * The theme's file as `UiThemeProviderListManager.getThemeJson` gives it, bundled unchanged from
+   * JetBrains Client's `intellij.platform.resources.jar`, e.g.
+   * `themes/islands/ManyIslandsLight.theme.json`.
+   */
+  val themeJsonPath: String
+    get() = checkNotNull(THEME_JSON_PATHS[id]) { "No theme.json for theme $id" }
+
+  /** The bytes of [themeJsonPath]. */
+  fun themeJson(): ByteArray =
+    checkNotNull(UiTheme::class.java.classLoader.getResourceAsStream(themeJsonPath)) {
+        "Missing resource $themeJsonPath"
+      }
+      .use { it.readBytes() }
+
   override fun toString() = name
+
+  private companion object {
+    /** Theme id to file, from `<themeProvider>` in `intellij.platform.ide.impl.jar`. */
+    val THEME_JSON_PATHS =
+      mapOf(
+        "Islands Dark" to "themes/islands/ManyIslandsDark.theme.json",
+        "Islands Light" to "themes/islands/ManyIslandsLight.theme.json",
+        "Islands Darcula" to "themes/islands/ManyIslandsDarcula.theme.json",
+      )
+  }
 }
 
 /**

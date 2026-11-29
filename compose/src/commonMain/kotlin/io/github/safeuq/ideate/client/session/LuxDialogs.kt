@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.jetbrains.codeWithMe.model.RemoteControlSession
+import com.jetbrains.codeWithMe.model.RemoteControlUiTheme
 import com.jetbrains.codeWithMe.model.RemoteGraphicsConfigurationModel
 import com.jetbrains.codeWithMe.model.RemoteGraphicsDeviceModel
 import com.jetbrains.codeWithMe.model.codeWithMeUnattendedHostControlModel
@@ -28,6 +30,8 @@ import com.jetbrains.rd.util.reactive.viewNotNull
 import io.github.safeuq.ideate.client.ui.lux.LuxImages
 import io.github.safeuq.ideate.client.ui.lux.luxScreenScale
 import io.github.safeuq.ideate.client.ui.lux.luxScreenSize
+import io.github.safeuq.ideate.client.ui.theme.LafManager
+import io.github.safeuq.ideate.client.ui.theme.UiTheme
 import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
@@ -102,6 +106,8 @@ internal class LuxDialogs(
   private val lifetime: Lifetime,
   private val protocol: IProtocol,
   private val log: (String) -> Unit,
+  /** Runs an action on the protocol's thread. */
+  private val onRd: (() -> Unit) -> Unit,
   private val publish: (List<LuxDialog>) -> Unit,
 ) {
   /** The image cache the painters share; `LuxModel.cleanImagesFromCache` empties parts of it. */
@@ -109,12 +115,32 @@ internal class LuxDialogs(
   private val components = mutableMapOf<Int, LxAbstractComponent>()
   private val dialogs = linkedMapOf<Int, LuxDialog>()
 
+  /**
+   * `RemoteControlSession.setHostTheme` with a `RemoteControlUiTheme`: the theme's id, name and raw
+   * theme.json, which the backend's `UnattendedHostRemoteControlHandler` loads and switches to. No
+   * editor scheme (Ideate paints the editor itself) and no UI font.
+   */
+  private fun sendHostTheme(session: RemoteControlSession, theme: UiTheme) {
+    log("Host theme: ${theme.id}")
+    session.setHostTheme.fire(
+      RemoteControlUiTheme(theme.id, theme.themeJson(), null, theme.name, null, null),
+    )
+  }
+
   fun bind() {
     // Lux binds windows only for a client that reported its screens
     // (RemoteGraphicsEnvironment.handleNewSession sets LuxHostConnection.attached).
-    protocol.codeWithMeUnattendedHostControlModel.session.viewNotNull(lifetime) { _, session ->
+    protocol.codeWithMeUnattendedHostControlModel.session.viewNotNull(lifetime) {
+      sessionLifetime,
+      session ->
       session.graphicsDevices.set(
         listOf(RemoteGraphicsDeviceModel(DEVICE, listOf(CONFIGURATION), 0)),
+      )
+      // As JetBrains Client's UnattendedHostSession: the theme on connect and on every
+      // LafManagerListener.lookAndFeelChanged, so the backend repaints its Lux panels in it.
+      sendHostTheme(session, LafManager.currentTheme)
+      sessionLifetime.onTermination(
+        LafManager.addListener { theme -> onRd { sendHostTheme(session, theme) } },
       )
     }
     val lux = protocol.luxModel

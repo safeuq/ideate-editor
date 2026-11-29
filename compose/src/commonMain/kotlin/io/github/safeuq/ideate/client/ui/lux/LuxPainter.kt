@@ -83,6 +83,7 @@ import com.jetbrains.rd.ide.model.LxTransformStateChange
 import com.jetbrains.rd.ide.model.NamedColor
 import com.jetbrains.rd.ide.model.RgbaColor
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.ThemeKeys
 
 /**
@@ -372,8 +373,9 @@ class LuxPainter(
 
 /**
  * A theme key resolved as JetBrains Client does ([ThemeKeys]), else down the fallback chain the
- * backend sent: `NamedColor(name, fallback)` → … → `RgbaColor`; a `DualColor` gives its dark color.
- * A name without a fallback is transparent, as `JBColor.namedColor(name)` is.
+ * backend sent: `NamedColor(name, fallback)` → … → `RgbaColor`; a `DualColor` gives its dark or
+ * light color by the current theme, as `JBColor` does. A name without a fallback is transparent, as
+ * `JBColor.namedColor(name)` is.
  */
 internal fun resolveLuxColor(color: AbstractColor?): Color? =
   when (color) {
@@ -383,7 +385,8 @@ internal fun resolveLuxColor(color: AbstractColor?): Color? =
           if (fallback == null) Color.Transparent else resolveLuxColor(fallback)
         }
     is RgbaColor -> Color(color.red, color.green, color.blue, color.alpha)
-    is DualColor -> resolveLuxColor(color.darkColor)
+    is DualColor ->
+      resolveLuxColor(if (LafManager.currentTheme.isDark) color.darkColor else color.lightColor)
     else -> null
   }
 

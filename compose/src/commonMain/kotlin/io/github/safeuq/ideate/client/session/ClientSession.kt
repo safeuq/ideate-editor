@@ -1241,7 +1241,7 @@ class ClientSession(
   private fun createModels(protocol: IProtocol) {
     luxProtocol = protocol
     luxDialogs =
-      LuxDialogs(lifetime, protocol, ::log) { dialogs ->
+      LuxDialogs(lifetime, protocol, ::log, ::onRd) { dialogs ->
           mutableState.update { it.copy(luxDialogs = dialogs) }
         }
         .also { it.bind() }
