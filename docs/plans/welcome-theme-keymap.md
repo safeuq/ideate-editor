@@ -415,3 +415,26 @@ The theme.json `icons.ColorPalette` maps colours inside the SVGs:
 
 - The 1 pt lines (between panels, beside the stripes, under the toolbar): Ideate's `SplitPane` `gap`/`gapColor` (0df4599) with `OnePixelDivider.background`. Borders on the stripes and toolbar come from `ToolWindowPane` / `MainFrame` borders (to read).
 - Check the High Contrast focus box live.
+
+## Addendum (2026-11-30, 02:40 IST): phase B research, the 1 pt lines
+
+Where IntelliJ draws them with Islands off:
+
+- **Beside the stripes:** `ToolWindowLeftToolbar.createBorder` = `customLineRight`, and `ToolWindowRightToolbar` = `customLineLeft`, in `ToolWindow.Stripe.borderColor`, else `JBColor.border()`.
+- **Under the toolbar:** `ToolWindowToolbar`'s top wrapper has `customLineTop(MainToolbar.borderColor)`, else `JBColor.border()`. `ToolbarFrameHeader`'s own bottom line is only for `ShowMode.MENU`.
+- **Between panels:** the splitter line.
+
+Measured on the screenshots: each line is a 1 pt line blended across two pixels, because the shots are scaled. Every one matches `Borders.color` (`JBColor.border()`, default `#C0C0C0` / `#323232`), not `OnePixelDivider.background`:
+
+| Theme | Line seen | `Borders.color` | `OnePixelDivider.background` | Stripe / toolbar keys |
+|---|---|---|---|---|
+| Dark | ≈ `#1F2023` | `#1E1F22` | `#393B40` | `#1E1F22` |
+| Light, Light with Light Header | ≈ `#ECEDF0` | `#EBECF0` | `#EBECF0` | `#EBECF0` |
+| Darcula | `#323333` | none, default `#323232` | `#3C3F41` | none, default `#323232` |
+| High Contrast | ≈ `#BBBBBB` between panels, a grey line beside the stripe | `#C4C4C4` | `#000000` | transparent `#00000000` |
+
+For Ideate:
+- draw all three kinds of line 1 dp in `Borders.color`, with IntelliJ's default when the theme lacks it;
+- for the gaps between panels, use `SplitPane`'s `gap = 1.dp`, `gapColor = Borders.color` (as 0df4599 does for the Build split).
+
+Still open, to check live before building: High Contrast's line beside the stripe is visible although `ToolWindow.Stripe.borderColor` is transparent, so it comes from some other border. Open it in the client's UI inspector.
