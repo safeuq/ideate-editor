@@ -280,3 +280,38 @@ One implementer can do all of it in one commit. The files to edit: `ui/dialog/Di
   active one whenever it is visible.
 - The product icon in the title bar.
 - `MessageDialog`.
+
+## Addendum (2026-11-30, 11:40 IST): a real IntelliJ dialog on macOS, and three corrections
+
+Checked live: IntelliJ's Settings dialog (a `COMPACT` dialog) in JetBrains Client 263.7307.200 on
+macOS, Islands Dark, compact mode on, window screenshot through `cmux-cua`.
+
+What it shows:
+
+- The title ("Settings – problems-demo") is **left**, directly after the three round window
+  buttons, in the regular label weight. It is not centred.
+- The title bar has the **same background as the content and no line under it**. The title runs
+  straight into the search field and the breadcrumb row.
+- There is a 1 px line above the south panel (Cancel, Apply, OK), across the dialog's full width.
+- The buttons sit about 12 pt from the right edge and about 8 pt above the bottom edge, as the
+  sources say (`JBUI.Borders.empty(8, 12)`). Read off the screenshot by eye, not measured.
+
+Corrections to the plan above:
+
+1. "On macOS … the title centred and bold": wrong for this build. The title is left and regular.
+   So decision 1's recommended option ("centred and semibold on a Mac") does not copy IntelliJ.
+   Following IntelliJ, the title is left on every system. The user picked option A before this was
+   known; ask again.
+2. Decision 4 said the system's title bar on a Mac already looks separate from the content. It does
+   not: it is merged with the content. The top line is therefore a real departure from IntelliJ on
+   a Mac (and on Linux), made because the user asked for a divider there.
+3. Decision 2: on Windows the close button is the system's too (`WindowsDialogButtons` adds only a
+   maximize button; the close button is the native one). So no system gives Ideate's in-window
+   dialog a close button, and the choice is "a × Ideate draws itself, on every system" or "none on
+   any system", not a per-system one.
+
+New finding, not in the plan above: `DialogWindow` uses Compose's `Dialog` with its default
+`dismissOnClickOutside = true`, so a click outside "Connect to SSH" cancels it and what was typed
+is lost. IntelliJ's modal dialogs do not close on a click outside. That is popup behaviour and part
+of what makes these windows feel like popups; `DialogProperties(dismissOnClickOutside = false)`
+for `DialogWrapper` (not for `MessageDialog`'s callers that rely on it, to be checked) fixes it.
