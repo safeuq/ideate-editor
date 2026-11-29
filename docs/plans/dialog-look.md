@@ -362,3 +362,10 @@ of "Choose IDE and Project", were rendered headlessly at density 2 from hand-bui
 temporary headless test (deleted afterwards) showed a click outside "Connect to SSH" keeps it open
 with the typed text, and Escape closes it; it failed on `origin/main`. The live checks of step 6
 (compact density, Android, a backend dialog, Rename) were not run.
+
+## Addendum (2026-11-30): the error text is replaced by an error popup (pending row 61)
+
+The red error text between the center panel and the south panel's line, and the content padding
+that changed with it, are gone. A dialog's error now opens IntelliJ's error message dialog
+(`MessageDialog`, `MessageKind.ERROR`, OK) over the dialog; OK or Escape clears the error through
+`DialogWrapper`'s `onErrorClosed`. See docs/ui-components.md, addendum for row 61.

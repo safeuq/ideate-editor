@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -151,6 +150,8 @@ fun FolderChooser(
     maxHeight = Chooser.maxHeight,
     contentPadding = PaddingValues(0.dp),
     scrollable = false,
+    error = error,
+    onErrorClosed = { error = null },
   ) {
     Row(
       Modifier.fillMaxWidth()
@@ -213,13 +214,6 @@ fun FolderChooser(
         },
         onOpen = { node -> node.path?.let(onChoose) },
         modifier = Modifier.fillMaxSize(),
-      )
-    }
-    error?.let { message ->
-      BasicText(
-        message,
-        style = text.copy(color = Islands.textSecondary),
-        modifier = Modifier.padding(horizontal = Chooser.sideInset, vertical = 4.dp),
       )
     }
   }

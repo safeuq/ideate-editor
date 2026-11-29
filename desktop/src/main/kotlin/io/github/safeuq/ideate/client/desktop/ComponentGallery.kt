@@ -146,7 +146,7 @@ private fun Backdrop(content: @Composable () -> Unit) {
   Box(Modifier.fillMaxSize().background(Islands.windowBackground)) { content() }
 }
 
-/** DialogWrapper.kt with fields, radio buttons, an error and the south panel. */
+/** DialogWrapper.kt with fields, radio buttons, the south panel and its error popup over it. */
 @Composable
 private fun SampleDialog() {
   DialogWrapper(

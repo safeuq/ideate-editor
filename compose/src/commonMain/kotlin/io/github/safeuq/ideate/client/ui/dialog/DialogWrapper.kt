@@ -51,10 +51,11 @@ class DialogAction(val label: String, val enabled: Boolean = true, val onClick: 
 
 /**
  * IntelliJ's `DialogWrapper` (platform-api/…/openapi/ui/DialogWrapper.java): the [title] row, the
- * center panel ([content]), the error text and the south panel with [actions]. [actions] are in
- * `createActions()` order, the first being the default (OK: filled, and Enter); macOS puts it
- * rightmost (`sortActionsOnMac`). Escape and Android's Back call [onCancel]; a click outside does
- * nothing, as in IntelliJ.
+ * center panel ([content]) and the south panel with [actions]. An [error] shows as an error
+ * [MessageDialog] over the dialog, titled [title]; its OK or Escape calls [onErrorClosed], which
+ * clears the error. The dialog stays open under it. [actions] are in `createActions()` order, the
+ * first being the default (OK: filled, and Enter); macOS puts it rightmost (`sortActionsOnMac`).
+ * Escape and Android's Back call [onCancel]; a click outside does nothing, as in IntelliJ.
  *
  * [contentPadding] is the center panel's inset: 14 at the sides for a form (Kotlin UI DSL panels
  * bring their own; 14 is what IntelliJ's dialogs measure); a dialog that places its parts itself,
@@ -73,11 +74,11 @@ fun DialogWrapper(
   width: Dp = DialogLook.width,
   maxHeight: Dp = DialogLook.maxHeight,
   error: String? = null,
+  onErrorClosed: () -> Unit = {},
   contentPadding: PaddingValues = PaddingValues(horizontal = DialogLook.sideInset),
   scrollable: Boolean = true,
   content: @Composable ColumnScope.() -> Unit,
 ) {
-  val fonts = LocalClientFonts.current
   DialogWindow(actions, onCancel, focusFrame = false) {
     Column(modifier.width(width).heightIn(max = maxHeight).dialogFrame()) {
       DialogTitleBar(title)
@@ -87,30 +88,25 @@ fun DialogWrapper(
         Modifier.weight(1f, fill = false)
           .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
           .then(
-            if (padded)
-              Modifier.padding(
-                top = DialogLook.contentVertical,
-                bottom = if (error == null) DialogLook.contentVertical else 0.dp,
-              )
-            else Modifier,
+            if (padded) Modifier.padding(vertical = DialogLook.contentVertical) else Modifier,
           )
           .padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
       )
-      error?.let {
-        BasicText(
-          it,
-          style = fonts.label(Islands.textError),
-          modifier =
-            Modifier.padding(horizontal = DialogLook.sideInset)
-              .padding(top = 8.dp, bottom = DialogLook.contentVertical),
-        )
-      }
       // The COMPACT south panel's line (DialogWrapper.createSouthPanel).
       Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.southPanelDivider))
       DialogButtons(actions, Modifier.padding(DialogLook.southPadding))
     }
+  }
+  error?.let {
+    MessageDialog(
+      title = title,
+      message = it,
+      kind = MessageKind.ERROR,
+      actions = listOf(DialogAction("OK", onClick = onErrorClosed)),
+      onCancel = onErrorClosed,
+    )
   }
 }
 

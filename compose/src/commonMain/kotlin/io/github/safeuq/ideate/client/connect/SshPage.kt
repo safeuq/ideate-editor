@@ -299,6 +299,7 @@ private fun NewConnectionDialog(
       ),
     onCancel = actions.cancelDialog,
     error = dialog.error,
+    onErrorClosed = actions.dialogErrorClosed,
   ) {
     LabeledField("Username:", form.user, { actions.formChanged(form.copy(user = it)) })
     LabeledField("Host:", form.host, { actions.formChanged(form.copy(host = it)) })
@@ -416,6 +417,7 @@ private fun ChooseIdeDialog(
       ),
     onCancel = actions.cancelDialog,
     error = dialog.error,
+    onErrorClosed = actions.dialogErrorClosed,
   ) {
     BasicText(
       if (dialog.host.id == LOCAL_HOST_ID) THIS_DEVICE else dialog.host.name,
@@ -458,6 +460,7 @@ private fun AuthenticateDialog(
       ),
     onCancel = actions.cancelDialog,
     error = dialog.error,
+    onErrorClosed = actions.dialogErrorClosed,
   ) {
     BasicText("Authenticating to: ${dialog.host.name}", style = fonts.label())
     LabeledField(dialog.prompt, typed, { typed = it }, secret = true)

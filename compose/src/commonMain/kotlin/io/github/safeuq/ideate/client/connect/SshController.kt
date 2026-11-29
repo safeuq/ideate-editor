@@ -183,6 +183,8 @@ class SshActions(
   val startAndConnect: () -> Unit,
   val authenticate: (String) -> Unit,
   val cancelDialog: () -> Unit,
+  /** OK or Escape on the dialog's error popup: clears the error, the dialog stays. */
+  val dialogErrorClosed: () -> Unit,
   val openProject: (SshHostEntry, RecentProject) -> Unit,
   val removeRecent: (SshHostEntry, RecentProject) -> Unit,
   /** Stops a **Running** project's backend, then refreshes the host. */
@@ -255,6 +257,15 @@ class SshController(
       startAndConnect = ::startAndConnect,
       authenticate = ::authenticate,
       cancelDialog = { state = state.copy(dialog = null) },
+      dialogErrorClosed = {
+        updateDialog<SshDialog> { dialog ->
+          when (dialog) {
+            is SshDialog.NewConnection -> dialog.copy(error = null)
+            is SshDialog.ChooseIde -> dialog.copy(error = null)
+            is SshDialog.Authenticate -> dialog.copy(error = null)
+          }
+        }
+      },
       openProject = { entry, project -> openProject(entry, project.idePath, project.projectPath) },
       removeRecent = ::removeRecent,
       stopProject = ::stopProject,

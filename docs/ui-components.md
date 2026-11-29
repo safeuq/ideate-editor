@@ -490,3 +490,17 @@ Checked: Before/After pictures of the gallery's `SampleDialog` (`CLIENT_GALLERY=
 with hand-built state, at density 2. A headless test showed that a click outside "Connect to SSH"
 keeps it open with the typed username, and Escape closes it; the same test fails on the code before
 this change. Not yet checked live: compact density, Android, and a backend dialog in the running app.
+
+## Addendum (2026-11-30): dialog errors are an error popup (pending row 61)
+
+`DialogWrapper` no longer draws `error` as red text above the south panel's line. When `error` is
+set, an error `MessageDialog` (`MessageKind.ERROR`, one OK button) opens over the dialog, titled
+with the dialog's title, with the error as its message. OK or Escape calls the new
+`onErrorClosed`, and the caller clears its error there; the dialog under it stays open with what
+was typed. Because the error is cleared, the same error set again (for example "Choose IDE" twice)
+opens the popup again. The center panel now always gets its 12 dp bottom inset.
+
+Example: "Connect to SSH" with `error = "SSH Connection Check Failed: Auth fail for methods
+'publickey'"` shows a popup titled "Connect to SSH" with that text; the SSH dialogs clear it
+through `SshActions.dialogErrorClosed`, the folder chooser through its own `error` state, which is
+no longer drawn as grey text under the tree either.
