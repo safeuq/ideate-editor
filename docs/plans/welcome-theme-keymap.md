@@ -223,3 +223,14 @@ Build:
 3. `ui/lux/LuxPainter.kt` `resolveLuxColor`: `is DualColor -> resolveLuxColor(if (LafManager.currentTheme.isDark) color.darkColor else color.lightColor)`, as `JBColor` picks by the current theme. Update the KDoc line that says it always gives the dark color.
 4. Test: a `LuxPainterTest` case that a `DualColor` resolves to its light color under Islands Light and its dark color under Islands Dark (restore `currentTheme` after).
 5. Live check: scratch backend, open Ideate on Islands Dark, pick Islands Light: the "Projects and Files" pane must turn light without a restart, and its icons must match the client's.
+
+## Addendum (2026-11-30, 01:30 IST): Ideate follows the system on first start
+
+The user's decision on the first-start default: "Let Ideate follow system". This is a deliberate difference from IntelliJ.
+
+| | No `laf.xml` | Effect |
+|---|---|---|
+| IntelliJ / JetBrains Client | `noStateLoaded`: Islands Dark, `autodetect = false` | stays Islands Dark whatever the system mode |
+| Ideate | `noStateLoaded`: Islands Dark, `autodetect = true` | `syncTheme` picks Islands Dark on a dark system, Islands Light on a light one |
+
+Everything else is as in the client. Picking a theme in the footer's Theme ▾ only switches it (`QuickChangeLookAndFeel.switchLafAndUpdateUI`), as the client's `ThemeModel` does. It does not change the preferred light or dark theme. So with Sync with OS on, a theme picked by hand lasts until the system mode changes or Ideate starts again. The client behaves the same once Sync with OS is on. Once `laf.xml` exists, it is read as IntelliJ reads it: no `autodetect="true"` attribute means Sync with OS is off.

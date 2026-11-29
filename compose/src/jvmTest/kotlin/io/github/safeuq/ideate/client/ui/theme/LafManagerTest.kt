@@ -4,7 +4,6 @@ import io.github.safeuq.ideate.client.connect.StoredText
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -61,10 +60,12 @@ class LafManagerTest {
   }
 
   @Test
-  fun `no state gives Islands Dark without Sync with OS`() {
+  fun `no state follows the system`() {
     LafManager.loadState(null)
     assertEquals(ISLANDS_DARK, LafManager.currentTheme)
-    assertFalse(LafManager.autodetect)
+    assertTrue(LafManager.autodetect)
+    LafManager.syncTheme(systemIsDark = false)
+    assertEquals(ISLANDS_LIGHT, LafManager.currentTheme)
     LafManager.loadState("not xml")
     assertEquals(ISLANDS_DARK, LafManager.currentTheme)
   }
@@ -78,6 +79,7 @@ class LafManagerTest {
   @Test
   fun `defaults are left out of the state`() {
     LafManager.noStateLoaded()
+    LafManager.autodetect = false
     LafManager.preferredLightThemeId = "Islands Light"
     LafManager.preferredDarkThemeId = "Islands Dark"
     assertEquals(
@@ -88,7 +90,7 @@ class LafManagerTest {
 
   @Test
   fun `syncTheme does nothing without autodetect`() {
-    LafManager.loadState(null)
+    LafManager.loadState("""<component name="LafManager"></component>""")
     LafManager.syncTheme(systemIsDark = false)
     assertEquals(ISLANDS_DARK, LafManager.currentTheme)
   }

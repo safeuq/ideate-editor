@@ -134,12 +134,16 @@ object LafManager {
     currentTheme = themeId(body, ELEMENT_LAF)?.let(::findTheme) ?: defaultDarkTheme
   }
 
-  /** `LafManagerImpl.noStateLoaded`: the default theme, Islands Dark, and no "Sync with OS". */
+  /**
+   * `LafManagerImpl.noStateLoaded`, except that "Sync with OS" starts on (user, 2026-11-30: "Let
+   * Ideate follow system"); IntelliJ starts it off. [syncTheme] then picks Islands Dark or Islands
+   * Light from the system's mode.
+   */
   fun noStateLoaded() {
     currentTheme = defaultDarkTheme
     preferredLightThemeId = null
     preferredDarkThemeId = null
-    autodetect = false
+    autodetect = true
   }
 
   /**
