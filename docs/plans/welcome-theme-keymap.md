@@ -234,3 +234,63 @@ The user's decision on the first-start default: "Let Ideate follow system". This
 | Ideate | `noStateLoaded`: Islands Dark, `autodetect = true` | `syncTheme` picks Islands Dark on a dark system, Islands Light on a light one |
 
 Everything else is as in the client. Picking a theme in the footer's Theme ▾ only switches it (`QuickChangeLookAndFeel.switchLafAndUpdateUI`), as the client's `ThemeModel` does. It does not change the preferred light or dark theme. So with Sync with OS on, a theme picked by hand lasts until the system mode changes or Ideate starts again. The client behaves the same once Sync with OS is on. Once `laf.xml` exists, it is read as IntelliJ reads it: no `autodetect="true"` attribute means Sync with OS is off.
+
+## Addendum (2026-11-30, 01:45 IST): phase B research, first pass
+
+### What decides the layout
+
+`IslandsUICustomization.isManyIslandEnabled` (IntelliJ `platform/platform-impl/src/com/intellij/openapi/application/impl/islands/IslandsUICustomization.kt`) is true when the theme sets `"Islands": 1`. Only Islands Dark, Islands Light and Islands Darcula do. A custom theme with no key is also Islands when the advanced setting `ide.ui.theme.custom.islands` is on, but Ideate ships no custom themes.
+
+What each override does when Islands is off:
+
+| Override | Islands on | Islands off (the 5 themes) |
+|---|---|---|
+| `configureToolWindowPane` | border `Islands.emptyGap` (4) left and right when a stripe is hidden | no border: panels touch the window edge |
+| `createCustomDivider` (`ManyIslandDivider`) | `DividerWidth` 0, nothing painted | `OnePixelDivider`: a 1 px line in `OnePixelDivider.background` |
+| `configureMainFrame`, `registerWindowBackgroundComponent` | window background components painted `MainWindow.background` | left as they are |
+| `toolWindowTabPainter` | Islands pill (`IslandsTabPainter`) | `JBTabPainter.TOOL_WINDOW`: selected tab underlined |
+| `editorTabPainterAdapter`, `commonTabPainterAdapter`, `debuggerTabPainterAdapter` | `IslandsTabPainterAdapter(…, true)` | same adapter with `false`: default underline painting |
+| `paintTab`, `paintTabBorder` | Islands painting | `false`: the caller paints |
+| `getCustomMainBackgroundColor`, gradient, `transformGraphics` | main background and project gradient | none |
+| `isMainMenuBottomBorder`, `isProjectCustomDecorationGradientPaint` | false | true |
+| `getProjectTabContentInsets`, `createProjectTab`, `paintProjectTab` | Islands project tabs | default |
+| `onStatusBarVisibilityChanged` | Islands bottom inset | nothing |
+
+### Live screenshots (JetBrains Client 263.7307.200, same scratch backend and demo project)
+
+Files in the session scratchpad, `be33/`: `jbcB-islands-dark.png`, `jbcB-dark.png`, `jbcB-light.png`, `jbcB-light-header.png`, `jbcB-darcula.png`, `jbcB-high-contrast.png`. Window 1400 × 1000 pt, captured at 1568 px wide, so 1 pt lines are blended across two pixels.
+
+What changes from Islands Dark to Dark:
+
+| Place | Islands Dark | Dark |
+|---|---|---|
+| Between Project, editor and Terminal | 4 pt gaps in the window colour, rounded panels | panels touch; one 1 pt line between them |
+| Tool window stripes to panels | gap | panel starts right after the stripe; 1 pt line |
+| Main toolbar to panels | gap | 1 pt line under the toolbar |
+| Terminal's selected tab | filled pill with a border | no fill; a coloured underline (`ToolWindow.HeaderTab.underlineColor` in Light, `TabbedPane.underlineColor` otherwise) |
+| High Contrast's selected tab | — | a 1 pt cyan (`#1AEBFF`) border around the tab |
+| Corners | rounded islands | square |
+
+Light and Light with Light Header differ only in the main toolbar (dark `#27282E` against light `#F7F8FA`). Darcula draws the Project tree about 10 pt further left.
+
+### Colours Ideate reads that the theme tables lack
+
+From Ideate's `Islands.color("…")` keys (72) against `tools/ui-colors/tables/*.tsv`:
+
+| Theme | Missing |
+|---|---|
+| Islands Dark | `ActionButton.iconTextForeground`, `DialogWrapper.southPanelDivider`, `Popup.separatorColor`, `Popup.separatorForeground` |
+| Islands Light | `ActionButton.iconTextForeground`, `DialogWrapper.southPanelDivider` |
+| High Contrast | `ActionButton.iconTextForeground`, `DialogWrapper.southPanelDivider`, `Popup.separatorColor` |
+| Light, Light with Light Header | the Islands Light ones plus `EditorTabs.inactiveUnderlinedTabBackground`, `EditorTabs.inactiveUnderlinedTabBorderColor`, `EditorTabs.underlinedBorderColor`, `EditorTabs.underTabsBorderColor`, `Label.successForeground`, `MainWindow.background`, `ToolWindow.Header.borderColor` |
+| Dark | the Light list minus `EditorTabs.underTabsBorderColor`, plus `Popup.separatorColor`, `Popup.separatorForeground`, `StatusBar.Widget.hoverBackground`, `ToolWindow.background`, `Tree.hoverBackground` |
+| Darcula | 23: the Dark list plus `Borders.color`, `EditorTabs.hoverBackground`, `Label.errorForeground`, `SearchMatch.startBackground`, `Slider.buttonColor`, `StatusBar.Widget.hoverForeground`, `TitlePane.background`, `ToolBar.separatorColor`, `ToolTip.shortcutForeground` |
+
+Where Ideate already has a fallback, it is fine; every strict `Islands.color(key)` on one of these keys needs IntelliJ's own fallback for it (the `JBColor.namedColor(key, default)` at the place IntelliJ reads it).
+
+### Still to research
+
+1. For each missing key above: where IntelliJ reads it and its default.
+2. `JBTabPainter.TOOL_WINDOW` and the default editor tab painting: underline height and colours, tab insets.
+3. Icon palettes for the five themes (`IconJar`), and High Contrast's icons.
+4. The 1 pt lines: Ideate's `SplitPane` `gap`/`gapColor` (0df4599) with `OnePixelDivider.background`; stripe and toolbar lines.
