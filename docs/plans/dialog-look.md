@@ -315,3 +315,21 @@ New finding, not in the plan above: `DialogWindow` uses Compose's `Dialog` with 
 is lost. IntelliJ's modal dialogs do not close on a click outside. That is popup behaviour and part
 of what makes these windows feel like popups; `DialogProperties(dismissOnClickOutside = false)`
 for `DialogWrapper` (not for `MessageDialog`'s callers that rely on it, to be checked) fixes it.
+
+## Addendum (2026-11-30, 12:30 IST): the user's final decisions
+
+These replace the "Decisions for the user" table and the parts of "Design" that depend on it.
+
+| # | Decision | What it changes in "Design" |
+|---|---|---|
+| 1 | The title is **left on every system**, regular label weight | `DialogTitleBar`: no `IS_MAC` branch; the title at `Alignment.CenterStart` with `padding(start = DialogLook.titleInset)` (12 dp), `fonts.label()` unchanged. On a Mac too, so today's semibold goes |
+| 2 | **No close button on any system** | `DialogTitleBar(title: String)` takes no `onClose`; no `IconButton`, no `padding(end = 40.dp)` on the title. `LuxDialogWindow` calls `DialogTitleBar(dialog.title)` |
+| 3 | No product icon | as planned |
+| 4 | **Both dividers on every system** | as planned: `Islands.separator` under the title bar, `Islands.southPanelDivider` above the buttons |
+| 5 | **A click outside does not close the dialog** | `DialogWindow` gets a parameter `dismissOnClickOutside: Boolean`; `DialogWrapper` passes `false`, `MessageDialog` keeps today's behaviour (`true`) unless IntelliJ's alert differs, which the builder checks in `AlertMessagesManager`. Passed on as `DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = …)`. Escape, Cancel and Android's Back still cancel (`onDismissRequest`) |
+
+`DialogLook.titleHeight` stays as planned: 32 dp on a Mac, 40 dp (32 compact) elsewhere. With no
+close button, `DialogTitleBar` has no use for `ui/component/IconButton.kt`.
+
+Live checks to add to step 6: a click outside "Connect to SSH" leaves it open with the typed text
+intact; Escape still closes it; on Android, Back still closes it.
