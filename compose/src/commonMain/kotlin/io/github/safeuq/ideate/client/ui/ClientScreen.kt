@@ -342,7 +342,12 @@ fun ClientScreen(
         (buttons.byPlace.values.flatten() + buttons.more).filter { it.id in neverListed }
       if (arrived.isEmpty()) return@LaunchedEffect
       for (window in arrived) {
-        if (layout != ScreenLayout.PORTRAIT || window.place.side != Side.BOTTOM)
+        // Only into an empty place (in COMPACT, only when nothing is open): a window the user
+        // opened while waiting stays.
+        val free =
+          if (layout == ScreenLayout.COMPACT) windows.open.isEmpty()
+          else window.place !in windows.open
+        if (free && (layout != ScreenLayout.PORTRAIT || window.place.side != Side.BOTTOM))
           windows.open(window, layout)
       }
       neverListed = neverListed - arrived.map { it.id }.toSet()
