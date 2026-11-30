@@ -686,3 +686,10 @@ Standing rules for every step:
   - the right-click menu then shows Emacs shortcuts (Copy's first Emacs shortcut is `control INSERT`, so ⌃Insert on a Mac, where macOS shows ⌘C);
   - restarting Ideate keeps Emacs (`~/.ideate/keymap.xml`).
 - Before/After: the footer before (Theme ▾ alone), then after with Keymap ▾, its popup, and a menu in Emacs.
+
+## Addendum (2026-11-30, 23:00 IST): phase C, what was built
+
+### C1
+
+- The keymap files in `compose/src/commonMain/resources/keymaps/` are copied byte for byte (`unzip`, no changes) from JetBrains Client 263.7307.200: `lib/intellij.platform.resources.jar` and `plugins/keymap-{eclipse,netbeans,visualStudio}/lib/*.jar` under `~/Library/Caches/JetBrains/JetBrainsClientDist/JetBrainsClient-263.7307.200-aarch64.sit-89c5c2813f.ide.d/IntelliJ IDEA.app/Contents/`.
+- There are 15 files, not 16: the table in the research addendum lists 10 + 2 + 1 + 2, and the jars hold exactly those.
