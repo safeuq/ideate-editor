@@ -180,3 +180,14 @@ Enter on Reformat Code closed the popup, and the log shows `Running ReformatCode
   - "project": `Project  View | Tool Windows  ⌘1` first; Enter opened the Project window.
 - Not covered: actions that Ideate's editor takes itself (`KeyContext.perform` of the editor view). They run on the backend with the editor's context, as before. Frontend-only actions Ideate doesn't have (no handler, and the backend doesn't register them) don't show. Nothing to do there.
 - Open for step 8: "project" also lists groups such as "Project View Popup Menu" and "Project View Popup Menu Run Group". IntelliJ leaves out only groups marked `searchable="false"`, and `ProjectViewPopupMenu` isn't marked, so JetBrains Client may list them too.
+
+## Addendum 2026-12-01 03:18 IST: step 6, the row as JetBrains Client draws it, the switch and the check box
+
+- The row now follows `SeActionItemPresentationRenderer`:
+  - the icon, then the name, then the shortcut just after the name (smaller, bold, grey), then the group on the right;
+  - a toggle reads "group: text" (`getName`), e.g. `View | Active Editor: Soft-Wrap`, with its switch on the right instead of the group;
+  - colours as `GotoActionModel.defaultActionForeground`: the selection's foreground when selected; when disabled, grey text (`Component.infoForeground`), with icon and shortcut dimmed (`Label.disabledForeground`).
+- The switch copies `OnOffButton`'s `DefaultOnOffButtonUI`: a rounded box in `ToggleButton.onBackground`/`offBackground`, a square knob in `ToggleButton.buttonColor`, and "ON"/"OFF" beside it. Islands' `INTELLIJ_DEFAULTS` gained the five `ToggleButton.*` defaults from `OnOffButton`, for themes that leave them out. "ON", "OFF" and "Include disabled actions" are more texts for row 50.
+- "Include disabled actions" (`SeActionsFilterEditor`) is at the end of the tab header, on the Actions tab only. A click searches again; the box ticks itself when nothing enabled matched.
+- Live (be33): "stop" lists toggles with ON/OFF switches and groups aligned on the right. With the box ticked, the disabled "Stop ⌘F2  Run" comes first: it is an exact match, and a better match comes before an available one, as in `compareWeights`.
+- Left: the All tab's action rows.

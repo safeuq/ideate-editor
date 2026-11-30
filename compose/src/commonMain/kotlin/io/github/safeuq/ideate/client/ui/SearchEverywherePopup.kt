@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -65,6 +66,7 @@ import io.github.safeuq.ideate.client.session.SearchRow
 import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.TargetRow
 import io.github.safeuq.ideate.client.session.TextRow
+import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.popupContainer
@@ -138,6 +140,16 @@ internal fun SearchEverywherePopup(
               focus.requestFocus()
             },
           )
+        }
+        // SeActionsTab's filter: the "Include disabled actions" check box at the header's end,
+        // ticked
+        // by itself when nothing enabled matched (SeActionsFilter.isAutoTogglePossible).
+        if (popup.tab == SearchTab.ACTIONS) {
+          Spacer(Modifier.weight(1f))
+          CheckboxRow("Include disabled actions", popup.includeDisabled) {
+            search.includeDisabled(it)
+            focus.requestFocus()
+          }
         }
       }
       Separator()
@@ -367,53 +379,106 @@ private fun RowScope.SeDefaultListItemRenderer(row: BasicRow, selected: Boolean)
 }
 
 /**
- * IntelliJ's `SeActionItemPresentationRenderer` (frontend/src/presentations/actions): icon, the
- * action's text, the group in grey after it, the shortcut on the right; a disabled action dimmed
- * (`Islands.textDisabled`, `MenuItem.disabledForeground` as a disabled menu row). Example:
- * `Reformat Code Code` … `⌥⌘L`.
+ * IntelliJ's `SeActionItemPresentationRenderer` (frontend/src/tabs/actions): icon, the action's
+ * text, its shortcut just after it (smaller, bold, grey), and on the right the group in grey; a
+ * toggle reads "group: text" and has its on/off switch on the right instead of the group. A
+ * disabled action, unless selected, has grey text and its icon and shortcut dimmed
+ * (`Label.disabledForeground`). Example: `Reformat Code ⌥⌘L` … `Code`.
  */
 @Composable
 private fun RowScope.SeActionItemPresentationRenderer(row: ActionRow, selected: Boolean) {
   val fonts = LocalClientFonts.current
-  val text = if (row.enabled) Islands.text else Islands.textDisabled
-  val secondary = if (row.enabled && selected) Islands.text else Islands.textSecondary
-  Icon(row.iconPath)
+  val disabled = !selected && !row.enabled
+  // GotoActionModel.defaultActionForeground: the selection's foreground when selected, the
+  // inactive text colour (Component.infoForeground) when disabled.
+  val text = if (selected || row.enabled) Islands.text else Islands.textSecondary
+  val group =
+    when {
+      selected -> Islands.text
+      disabled -> Islands.textDisabled
+      else -> Islands.textSecondary
+    }
+  val name =
+    if (row.toggle != null && !row.location.isNullOrEmpty()) "${row.location}: ${row.text}"
+    else row.text
+  Box(Modifier.alpha(if (disabled) 0.5f else 1f)) { Icon(row.iconPath) }
   Spacer(Modifier.width(Looks.gap))
-  // The text, then the group in grey; both give way to the shortcut on the right.
+  // The name and the shortcut take what the right-hand group or switch leaves.
   Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
     BasicText(
-      row.text,
+      name,
       style = fonts.label(text),
       maxLines = 1,
       softWrap = false,
       modifier = Modifier.weight(1f, fill = false),
     )
-    row.location?.let {
+    row.shortcut?.let {
+      val label = fonts.label(group)
       BasicText(
         it,
-        style = fonts.label(secondary),
+        // SimpleTextAttributes.STYLE_SMALLER | STYLE_BOLD
+        style = label.copy(fontWeight = FontWeight.Bold, fontSize = label.fontSize * 0.9f),
         maxLines = 1,
         softWrap = false,
-        modifier = Modifier.padding(start = Looks.gap).weight(1f, fill = false),
+        modifier = Modifier.padding(start = Looks.gap),
       )
     }
   }
-  row.toggle?.let { on ->
-    // ponytail: the on/off state as text; IntelliJ draws an OnOffButton switch (step 6).
-    BasicText(
-      if (on) "ON" else "OFF",
-      style = fonts.label(secondary),
-      modifier = Modifier.padding(start = Looks.gap),
-    )
-  }
-  row.shortcut?.let {
-    BasicText(
-      it,
-      style = fonts.label(secondary),
-      maxLines = 1,
-      softWrap = false,
-      modifier = Modifier.padding(start = Looks.gap),
-    )
+  if (row.toggle != null) OnOffSwitch(row.toggle)
+  else
+    row.location?.let {
+      BasicText(
+        it,
+        style = fonts.label(if (selected) Islands.text else Islands.textSecondary),
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier.padding(start = Looks.gap),
+      )
+    }
+}
+
+/**
+ * IntelliJ's `OnOffButton` (`DefaultOnOffButtonUI.paint`): a rounded box, 5 round, in
+ * `ToggleButton.onBackground` or `offBackground`, with a square knob (3 round,
+ * `ToggleButton.buttonColor`) on the right when on, on the left when off, and "ON" or "OFF" beside
+ * it.
+ */
+@Composable
+private fun OnOffSwitch(on: Boolean) {
+  val fonts = LocalClientFonts.current
+  val knob = 12.dp
+  Row(
+    Modifier.padding(horizontal = 1.dp, vertical = 2.dp)
+      .height(knob)
+      .background(
+        Islands.color(if (on) "ToggleButton.onBackground" else "ToggleButton.offBackground"),
+        RoundedCornerShape(2.5.dp),
+      ),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    @Composable
+    fun knobBox() =
+      Box(
+        Modifier.size(knob)
+          .background(Islands.color("ToggleButton.buttonColor"), RoundedCornerShape(1.5.dp)),
+      )
+    @Composable
+    fun label(value: String, key: String) =
+      BasicText(
+        value,
+        style =
+          fonts
+            .label(Islands.color(key))
+            .copy(fontSize = fonts.label(Islands.text).fontSize * 0.75f),
+        modifier = Modifier.padding(horizontal = 3.dp),
+      )
+    if (on) {
+      label("ON", "ToggleButton.onForeground")
+      knobBox()
+    } else {
+      knobBox()
+      label("OFF", "ToggleButton.offForeground")
+    }
   }
 }
 
