@@ -32,7 +32,7 @@ enum class SearchTab(val title: String, val providerId: String?) {
 
 `ui/ClientScreen.kt:144`: `val unsupported = { what: String -> notice = "$what isn't supported in this client yet" }`.
 
-So a click on All, Actions or Text sets the notice "The All tab isn't supported in this client yet" and leaves the tab as it is. intellij-fable's row 73 clicks were on exactly those two tabs (All at 281,187 and Actions at 537,187), so the click reached the tab and this branch ran; the `ideate-window` click tool is not at fault. Clicks on Classes, Files and Symbols switch. Whether the notice is visible while the popup is open is still to be checked live.
+So a click on All, Actions or Text sets the notice "The All tab isn't supported in this client yet" and leaves the tab as it is. The notice is not a popup: `ClientScreen.kt:137-143` keeps it for 3 seconds (`delay(3000)`, then null), and `ClientScreen.kt:770` shows it as the status bar's info text in place of the last log line. intellij-fable's screenshots after each click still showed the log line ("Menu MainMenu: 114 requests, 203 ms"), so either each screenshot came more than 3 seconds after its click (likely: an agent's next tool call takes a few seconds) or the notice was not set. Either way it is easy to miss while Search Everywhere covers the middle of the window. intellij-fable's row 73 clicks were on exactly those two tabs (All at 281,187 and Actions at 537,187), so the click reached the tab and this branch ran; the `ideate-window` click tool is not at fault. Clicks on Classes, Files and Symbols switch. Whether the notice is visible while the popup is open is still to be checked live.
 
 ### 2. The Tab key isn't handled
 
@@ -68,6 +68,6 @@ Open point: Ideate's selected tab today is filled with `SearchEverywhere.Tab.sel
 1. **Hover and selection:** draw each Search Everywhere tab with `HeaderTab(isSelected, isActive = true, onSelect)` from `ui/HeaderTabs.kt` instead of the hand-made `Box` + `.clickable`. Its height and insets stay as `Looks.tabHeight` / `Looks.tabPadding` unless the IntelliJ screenshot shows the header tab sizes. Keep `SearchEverywhere.Tab.selected*` only if the screenshot shows the blue fill.
 2. **Tab key:** in the search field's `onPreviewKeyEvent`, Tab → next tab, Shift+Tab → previous tab, wrapping as `SeTabsModel.selectNextTab` does. A new `SearchEverywhere.nextTab(forward: Boolean)` next to `tab(tab)`.
 3. **Unsupported tabs (decision for the user):** Tab and clicks reach All, Actions and Text too. Either
-   - a. keep them as now (notice, no switch), and make sure the notice shows above the popup; Tab then skips them, or
+   - a. keep them as now (no switch), but say so where the eye is: e.g. the tab drawn disabled, or the result list's empty text ("The Actions tab isn't supported in this client yet") instead of a 3-second status bar line; Tab then skips them, or
    - b. wire them up: Actions and Text as single backend contributors like Classes (`providerId` = the backend contributor id, to be found), All as IntelliJ's `SeAllTab` (every contributor's results merged). Larger; a plan of its own.
 4. **Checks:** a unit test for the wrap-around of next/previous tab; live: hover and selected look beside IntelliJ's in Islands Dark and one non-Islands theme, Tab / Shift+Tab, a click on each tab.
