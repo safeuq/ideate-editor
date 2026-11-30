@@ -171,11 +171,29 @@ object Islands {
   val islandBackground
     get() = color("ToolWindow.background") // layer-0-bg: tool windows and editor
 
-  val islandRadius
-    get() = byDensity(10.dp, 8.dp) // Island.arc 20 (compact 16), halved
+  /** Whether the current theme draws islands ([UiTheme.isIslands]). */
+  val isIslands
+    get() = LafManager.currentTheme.isIslands
 
+  // Island.arc 20 (compact 16), halved; square panels without Islands.
+  val islandRadius
+    get() = if (isIslands) byDensity(10.dp, 8.dp) else 0.dp
+
+  // Island.borderWidth 6 (compact 4); none without Islands, where panels touch.
   val islandGap
-    get() = byDensity(6.dp, 4.dp) // Island.borderWidth 6 (compact 4)
+    get() = if (isIslands) byDensity(6.dp, 4.dp) else 0.dp
+
+  /**
+   * Without Islands, the 1 dp line between panels (`OnePixelDivider` from `createCustomDivider`),
+   * beside the stripes (`ToolWindowLeftToolbar`'s `customLineRight`) and under the main toolbar
+   * (`customLineTop`); 0 with Islands. Measured on the client, all of them are [panelLineColor].
+   */
+  val panelLine
+    get() = if (isIslands) 0.dp else 1.dp
+
+  /** `JBColor.border()`, the colour of every [panelLine]. */
+  val panelLineColor
+    get() = borders
 
   val text
     get() = color("Label.foreground") // *.foreground = text-default = gray-130

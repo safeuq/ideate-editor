@@ -76,8 +76,9 @@ fun SplitPane(
   proportion: Float,
   onProportion: (Float) -> Unit,
   modifier: Modifier = Modifier,
-  gap: Dp = Islands.islandGap,
-  gapColor: Color = Color.Unspecified,
+  // Without Islands, a 1 dp line in Borders.color, as IntelliJ's OnePixelDivider.
+  gap: Dp = if (Islands.panelLine > 0.dp) Islands.panelLine else Islands.islandGap,
+  gapColor: Color = if (Islands.panelLine > 0.dp) Islands.panelLineColor else Color.Unspecified,
   first: @Composable () -> Unit,
   second: @Composable () -> Unit,
 ) {

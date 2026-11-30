@@ -548,6 +548,7 @@ fun ClientScreen(
         mainMenuOpen = mainMenuOpen,
         onMainMenuOpen = openMainMenu,
       )
+      PanelLine(vertical = false)
       if (layout == ScreenLayout.WIDE && state.openProjects.size > 1)
         ProjectTabs(
           state.openProjects,
@@ -635,8 +636,10 @@ fun ClientScreen(
           }
           // A docked keyboard leaves little height, so the bar and the status bar give way to the
           // keyboard bar; a floating keyboard changes nothing.
-          if (!keyboardDocked)
+          if (!keyboardDocked) {
+            PanelLine(vertical = false)
             ToolWindowBar(buttons, shown, ::barClick, vertical = false, Modifier.fillMaxWidth())
+          }
         }
         ScreenLayout.WIDE ->
           Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -649,6 +652,7 @@ fun ClientScreen(
               top = listOf(Place.LEFT_TOP, Place.LEFT_BOTTOM),
               foot = listOf(Place.BOTTOM_LEFT),
             )
+            PanelLine(vertical = true)
             // Left pane | editor | right pane, with the bottom area under all three, as IntelliJ's
             // default layout. Both sides open: left | (editor | right), so a drag on one border
             // leaves the other pane's width as it is (weights are of the whole width).
@@ -693,6 +697,7 @@ fun ClientScreen(
                 first = { Panes(Modifier.fillMaxSize()) },
                 second = { Area(Side.BOTTOM, stacked = false, Modifier.fillMaxSize()) },
               )
+            PanelLine(vertical = true)
             ToolWindowBar(
               buttons,
               shown,
@@ -709,6 +714,7 @@ fun ClientScreen(
             // One bar with every group; left windows open left of the editor, right and bottom
             // ones right of it, at full height.
             ToolWindowBar(buttons, shown, ::barClick, vertical = true, Modifier.fillMaxHeight())
+            PanelLine(vertical = true)
             val main = Modifier.weight(1f).fillMaxHeight().padding(end = Islands.islandGap)
             val window = Place.entries.firstNotNullOfOrNull { windows.open[it] }
             when {
@@ -778,6 +784,21 @@ private fun Modifier.island(radius: Dp) =
  * The islands' corner radius: IntelliJ's everywhere, except on a phone held upright, where a page
  * with one island at rest draws it square and flush with the screen's sides ([SwipePager]).
  */
+/**
+ * Without Islands, the 1 dp line in [Islands.panelLineColor] on a stripe's or the main toolbar's
+ * side that faces the panels (`ToolWindowLeftToolbar`'s `customLineRight`, `ToolWindowToolbar`'s
+ * `customLineTop`); nothing with Islands.
+ */
+@Composable
+private fun PanelLine(vertical: Boolean) {
+  if (Islands.panelLine == 0.dp) return
+  Box(
+    (if (vertical) Modifier.fillMaxHeight().width(Islands.panelLine)
+      else Modifier.fillMaxWidth().height(Islands.panelLine))
+      .background(Islands.panelLineColor),
+  )
+}
+
 private val LocalIslandRadius = compositionLocalOf { Islands.islandRadius }
 
 /** `RdProjectViewAsyncPane` "ProjectPane": the Project view, the one with [SessionState.tree]. */
