@@ -351,6 +351,19 @@ class ClientSession(
    * Unknown): the backend draws them in a Lux panel, so they get no tab.
    */
   private val untabbedDocuments = mutableSetOf<RdDocumentId>()
+  /** The untabbed documents with an edit session, by [embeddedEditorKey] of their text control. */
+  private val embeddedKeys = mutableMapOf<RdDocumentId, String>()
+  /**
+   * The [embeddedEditorKey] of the embedded editor that has the focus; null for the main editor.
+   */
+  private var focusedEmbedded: String? = null
+
+  /**
+   * An embedded editor (e.g. the commit message box) took or lost the focus: while [key] is set,
+   * typing, keys, caret moves and undo go to its edit session instead of the selected tab's.
+   */
+  fun focusEmbedded(key: String?) = onRd { focusedEmbedded = key }
+
   private var requestIds
     get() = connection.requestIds
     set(value) {
@@ -608,6 +621,7 @@ class ClientSession(
    */
   fun setActiveToolWindow(id: String?, contentName: String?) = onRd {
     val current = solution ?: return@onRd
+    log("Active tool window: $id")
     current.toolWindowModel.active.set(
       id?.let { RdActiveToolWindow(it, contentName?.let(::RdContentTabName)) },
     )
@@ -737,7 +751,8 @@ class ClientSession(
   fun type(character: Char) = onRd {
     val session = selectedEditSession() ?: return@onRd
     // While the completion popup is open, identifier letters narrow it down.
-    if (completion?.typed(session, character) != true) {
+    if (focusedEmbedded != null) session.type(character)
+    else if (completion?.typed(session, character) != true) {
       session.type(character)
       mutableState.value.selectedEditor?.let { path ->
         completion?.afterTyped(path, session, character)
@@ -1366,6 +1381,9 @@ class ClientSession(
   }
 
   private fun selectedEditSession(): EditSession? {
+    focusedEmbedded?.let { key ->
+      return embeddedKeys.entries.firstOrNull { it.value == key }?.let { editSessions[it.key] }
+    }
     val path = mutableState.value.selectedEditor ?: return null
     return editSessions.entries.firstOrNull { pathOf(it.key) == path }?.value
   }
@@ -1556,6 +1574,11 @@ class ClientSession(
           TextControlLocation.EditorTab -> createEditSession(controlLifetime, documentId, controlId)
           else -> {
             untabbedDocuments += documentId
+            // The commit message box: documentId RdDocumentIdWithFileId(RdFileIdInMem), controlId
+            // KernelAwareTextControlId(kind Unknown). It gets an edit session but no tab.
+            log("Untabbed text control: document $documentId, control $controlId")
+            embeddedKeys[documentId] = embeddedEditorKey(controlId)
+            createEditSession(controlLifetime, documentId, controlId)
             earlyPatches.remove(documentId)
             val path = pathOf(documentId)
             mutableState.update { state ->
@@ -1589,6 +1612,9 @@ class ClientSession(
         editSessions.remove(documentId)
         foreignDocuments.remove(documentId)
         untabbedDocuments.remove(documentId)
+        embeddedKeys.remove(documentId)?.let { key ->
+          mutableState.update { it.copy(embeddedEditors = it.embeddedEditors - key) }
+        }
         earlyPatches.remove(documentId)
         documentTexts.remove(documentId)
         consoles.kernelEditorId(documentId)?.let { id ->
@@ -2526,7 +2552,7 @@ class ClientSession(
 
   private fun publishDocument(documentId: RdDocumentId) {
     if (documentId in consoles) return publishConsole(documentId)
-    if (documentId in untabbedDocuments) return
+    if (documentId in untabbedDocuments && documentId !in embeddedKeys) return
     val session = editSessions[documentId]?.takeIf { it.isReady }
     // The caret may have moved into another class or method.
     if (session != null && pathOf(documentId) == mutableState.value.selectedEditor) {
@@ -2615,6 +2641,10 @@ class ClientSession(
               "$key ${raw.start}-${raw.end} layer=${raw.layer} model=${raw.modelName} keys=${raw.keyChains.map { it.first() }} '${text.substring(raw.start, raw.end).take(30)}'"
             },
         )
+    }
+    embeddedKeys[documentId]?.let { key ->
+      mutableState.update { it.copy(embeddedEditors = it.embeddedEditors + (key to file)) }
+      return
     }
     mutableState.update { state ->
       val editors =

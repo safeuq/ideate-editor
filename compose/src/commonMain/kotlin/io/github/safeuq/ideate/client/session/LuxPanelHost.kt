@@ -4,6 +4,7 @@ import com.jetbrains.codeWithMe.model.BePortForwardingPanel
 import com.jetbrains.ide.model.uiautomation.BeConsoleViewImpl
 import com.jetbrains.ide.model.uiautomation.BeContextActionBehavior
 import com.jetbrains.ide.model.uiautomation.BeControl
+import com.jetbrains.ide.model.uiautomation.BeEditorImpl
 import com.jetbrains.ide.model.uiautomation.BeGrid
 import com.jetbrains.ide.model.uiautomation.BeSplitComponentControl
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
@@ -15,6 +16,7 @@ import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxPoint
 import com.jetbrains.rd.ide.model.LxRect
 import com.jetbrains.rd.ide.model.LxSize
+import com.jetbrains.rd.ide.model.TextControlId
 import com.jetbrains.rd.util.lifetime.Lifetime
 
 /**
@@ -32,6 +34,20 @@ data class PanelConsole(val kernelEditorId: String, override val bounds: LxRect)
  * `BuildTreeApi` (`BuildViewId.uid`, e.g. 5).
  */
 data class PanelBuildTree(val modelUid: Int, override val bounds: LxRect) : PanelLocal
+
+/**
+ * An editor the panel shows without a tab (`BeEditorImpl`), e.g. the Commit window's message box;
+ * [key] is its [embeddedEditorKey] in `SessionState.embeddedEditors`.
+ */
+data class PanelEditor(val key: String, override val bounds: LxRect) : PanelLocal
+
+/**
+ * A stable key for an embedded editor's text control: `"kernel:pecp68j6afdfimptnf61"` for a
+ * `KernelAwareTextControlId` with that kernel editor id, else the id's own text.
+ */
+fun embeddedEditorKey(controlId: TextControlId): String =
+  (controlId as? KernelAwareTextControlId)?.kernelEditorId?.let { "kernel:$it" }
+    ?: controlId.toString()
 
 /** The Commit window's changes list (`BeSplitComponentControl` "ChangesView"). */
 data class PanelChangesView(override val bounds: LxRect) : PanelLocal
@@ -121,6 +137,10 @@ internal class LuxPanelHost(
           log("Lux panel ${surface.id}: console without a kernel editor id: ${control.editorId}")
           emptyList()
         } else listOf { bounds -> PanelConsole(kernelEditorId, bounds) }
+      }
+      is BeEditorImpl -> {
+        val key = embeddedEditorKey(control.editorId)
+        listOf { bounds -> PanelEditor(key, bounds) }
       }
       // ponytail: empty unless a port is forwarded; lift with port forwarding.
       is BePortForwardingPanel -> emptyList()

@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Canvas as GraphicsCanvas
 import androidx.compose.ui.graphics.ImageBitmap
@@ -76,14 +77,18 @@ import com.jetbrains.rd.ide.model.LxMouseWheelEvent
 import com.jetbrains.rd.ide.model.LxWindowEvent
 import com.jetbrains.rd.ide.model.LxWindowEventType
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.session.PanelBuildTree
 import io.github.safeuq.ideate.client.session.PanelChangesView
 import io.github.safeuq.ideate.client.session.PanelConsole
+import io.github.safeuq.ideate.client.session.PanelEditor
 import io.github.safeuq.ideate.client.session.PanelLocal
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.changes.changesTree
+import io.github.safeuq.ideate.client.ui.EditorActions
 import io.github.safeuq.ideate.client.ui.EditorTextTarget
+import io.github.safeuq.ideate.client.ui.EditorView
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.LocalLandscapeRequest
 import io.github.safeuq.ideate.client.ui.ProjectTreeView
@@ -937,8 +942,38 @@ private fun PanelLocalView(
     }
     is PanelBuildTree -> BuildTreeView(local.modelUid, state, session, modifier)
     is PanelChangesView -> ChangesListView(state, session, modifier)
+    is PanelEditor -> {
+      val file = state.embeddedEditors[local.key]
+      val scheme = state.scheme
+      // ponytail: blank until the edit session has the text and the scheme is here.
+      if (file != null && scheme != null)
+        EditorView(
+          file,
+          scheme,
+          EditorActions(
+            type = session::type,
+            key = session::key,
+            moveCaret = session::moveCaret,
+            undo = session::undo,
+            redo = session::redo,
+            paste = session::paste,
+            pasteSimple = session::pasteSimple,
+            copied = session::copied,
+          ),
+          // Keys go to this editor's edit session while it has the focus, not to the Lux panel.
+          modifier.onFocusChanged { focus ->
+            session.focusEmbedded(if (focus.hasFocus) local.key else null)
+          },
+          kind = EditorKind.EMBEDDED,
+          // BeEditorSettings (BeIdeaEditorSettings) carries no hint; JetBrains Client shows this.
+          hint = COMMIT_MESSAGE_HINT,
+        )
+    }
   }
 }
+
+/** The grey text of the empty commit message box, as JetBrains Client shows it. */
+internal const val COMMIT_MESSAGE_HINT = "Commit Message"
 
 /**
  * The Commit window's changes list (`FrontendCommitChangesViewWithToolbarPanel`): `Changes 1 file`

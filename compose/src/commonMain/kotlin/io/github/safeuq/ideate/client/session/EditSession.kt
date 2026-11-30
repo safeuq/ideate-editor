@@ -34,6 +34,7 @@ import com.jetbrains.rd.ide.model.RdEditorVersion
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileEditorId
 import com.jetbrains.rd.ide.model.RdFileEditorIdStrict
+import com.jetbrains.rd.ide.model.RdFileId
 import com.jetbrains.rd.ide.model.RdPatch
 import com.jetbrains.rd.ide.model.RdPatchCmdFinish
 import com.jetbrains.rd.ide.model.RdPatchCmdStart
@@ -55,6 +56,7 @@ import com.jetbrains.rd.ide.model.RdUndoConfirmationPolicy
 import com.jetbrains.rd.ide.model.RdUndoMeta
 import com.jetbrains.rd.ide.model.RdUndoRedoRequest
 import com.jetbrains.rd.ide.model.TextControlId
+import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.VirtualFileArrayTimestampModel
 import com.jetbrains.rd.ide.model.VirtualFileTimestampModel
 
@@ -84,11 +86,17 @@ class CommandChain {
 class EditorIdentity(
   val documentId: RdDocumentId,
   val editorId: TextControlId,
-  val fileEditorId: RdFileEditorId,
+  /**
+   * Null for an editor outside any file editor, e.g. the Commit window's message box: JetBrains
+   * Client then sends `RdFileEditorIdStrict(null, false)` (`RdCmdModelSupport.toModel(FileEditor)`
+   * with no focused file editor).
+   */
+  val fileEditorId: RdFileEditorId?,
   val projectId: RdProjectId,
+  /** `RdFileIdNew(backendId = 17)` for Main.java; `RdFileIdInMem(descriptor = "…")` for the box. */
+  val fileId: RdFileId =
+    requireNotNull(fileEditorId) { "fileEditorId or fileId needed" }.compositeId.fileId,
 ) {
-  val fileId
-    get() = fileEditorId.compositeId.fileId
 
   companion object {
     const val TEXT_EDITOR_PROVIDER = "text-editor"
@@ -115,6 +123,8 @@ class EditorIdentity(
       val control = editorId as? KernelAwareTextControlId ?: return null
       val fileId = (control.documentId as? RdDocumentIdWithFileId)?.fileId ?: return null
       val projectId = control.projectId ?: return null
+      if (control.kind != TextControlLocation.EditorTab)
+        return EditorIdentity(documentId, editorId, null, projectId, fileId)
       val composite =
         knownComposite
           ?: RdFileEditorCompositeId(fileId, control.clientId, control.tabIndex, projectId)
@@ -1126,7 +1136,7 @@ class EditSession(
             ),
           ),
         ),
-        FileEditorTimestampModel(identity.fileEditorId),
+        *listOfNotNull(identity.fileEditorId?.let(::FileEditorTimestampModel)).toTypedArray(),
         ProjectTimestampModel(identity.projectId),
         VirtualFileTimestampModel(identity.fileId),
         ControlTimestampModel(EditorComponentId(identity.editorId)),

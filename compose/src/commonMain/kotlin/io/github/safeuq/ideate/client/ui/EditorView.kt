@@ -210,8 +210,14 @@ fun EditorView(
    * Ideate's own too; back to null when it goes.
    */
   localClipboardEntries: MutableState<((List<MenuEntry>) -> List<MenuEntry>)?>? = null,
+  /** Grey text shown while the document is empty, e.g. "Commit Message" in the Commit window. */
+  hint: String? = null,
 ) {
   val isConsole = kind == EditorKind.CONSOLE
+  // IntelliJ's hint grey for an empty EditorTextField (Component.infoForeground), from the theme.
+  val hintColor = Islands.textSecondary
+  // A console and an embedded editor (the commit message box) have no line numbers or icons.
+  val showGutter = kind == EditorKind.MAIN_EDITOR
   val fonts = LocalClientFonts.current
   val density = LocalDensity.current
   val measurer = rememberTextMeasurer(cacheSize = 512)
@@ -230,7 +236,7 @@ fun EditorView(
     }
 
   val metrics =
-    remember(textStyle, lines.count, density, isConsole) {
+    remember(textStyle, lines.count, density, kind) {
       with(density) {
         // IntelliJ: lineHeight = ceil(fontMetricsHeight × lineSpacing); the extra space is split
         // above and below.
@@ -261,6 +267,8 @@ fun EditorView(
           // folding outline on) keeps only the folding column, empty: the fold icon's 9 + 2 = 11
           // (EditorGutterLayout, getFoldingAreaWidth), text right after it.
           if (isConsole) 11.dp.toPx()
+          // EditorTextField's editor (the commit message box): no gutter, a small inset.
+          else if (kind == EditorKind.EMBEDDED) 4.dp.toPx()
           else iconAreaLeft + 17.dp.toPx() + Islands.gutterGap.toPx() + 11.dp.toPx() + 6.dp.toPx()
         EditorMetrics(
           lineHeight = lineHeight,
@@ -919,7 +927,14 @@ fun EditorView(
           .background(Color(background))
           .drawWithContent {
             drawContent()
-            if (isConsole) return@drawWithContent
+            if (hint != null && currentFile.text.isEmpty())
+              drawText(
+                measurer,
+                hint,
+                topLeft = Offset(metrics.gutterWidth, metrics.caretTop),
+                style = textStyle.copy(color = hintColor),
+              )
+            if (!showGutter) return@drawWithContent
             // The gutter's border line, the editor's full height (New UI,
             // EditorGutterComponentImpl.paint): 1 px in the scheme's INDENT_GUIDE color at
             // getWhitespaceSeparatorOffset() = gutter width - 3, over the caret row.
@@ -1080,7 +1095,7 @@ fun EditorView(
           caretColumn =
             if (!isConsole && lines.lineOf(caret) == line) caret - lines.starts[line] else null,
           caretVisible = !isConsole && focused && caretOn && line == caretLine,
-          showGutter = !isConsole,
+          showGutter = showGutter,
           selectionStart = if (inSelection) selectionStart else -1,
           selectionEnd = if (inSelection) selectionEnd else -1,
           scroll = scroll,
@@ -1164,7 +1179,7 @@ fun EditorView(
                 lineNumberStyle = lineNumberStyle,
                 caretColumn = null,
                 caretVisible = false,
-                showGutter = !isConsole,
+                showGutter = showGutter,
                 selectionStart = -1,
                 selectionEnd = -1,
                 scroll = scroll,

@@ -183,3 +183,45 @@ Plan:
 
 Checks: type "Fix the greeting", the box shows it; tick Main.java; Commit enables and, when pressed,
 commits (`git log` in vcs-demo shows the message). Then Amend's text.
+
+## Addendum (2026-12-01, 01:52 IST): row 83 findings
+
+The open question of step 2, settled before building.
+
+What the backend sends for the commit message box (logged live, backend 263.7307.200 on vcs-demo):
+
+| Piece | Value |
+|---|---|
+| `documentId` | `RdDocumentIdWithFileId(fileId = RdFileIdInMem(descriptor = "08e9bdd2-5703-4b4d-b5a9-9921ebdac3f6"))` |
+| `controlId` | `KernelAwareTextControlId(kernelEditorId = "1j70qrc21lvfadohcusr", documentId = the same, tabIndex = 1, kind = Unknown, clientId = "…-1796070018022", projectId = RdProjectId("23888a6f-…:3Mq9…"))` |
+
+So the file id (an in-memory one) and the project id are both there. Only the file editor id is missing:
+there is no composite for this editor.
+
+What JetBrains Client sends when there is no file editor (`RdCmdModelSupport`, intellij.rd.platform.jar,
+javap; `RdCmdModelSupport.toModel(FileEditor?)`):
+
+| Focused file editor | `RdFileEditorIdStrict` sent |
+|---|---|
+| none (`null`), e.g. the focus is in the commit message box | `RdFileEditorIdStrict(id = null, false)` |
+| `UnknownFileEditor` | `RdFileEditorIdStrict(null, true)` |
+| a file editor with no id | `RdFileEditorIdStrict(null, true)` |
+| Main.java's text editor | `RdFileEditorIdStrict(RdFileEditorId(composite, "text-editor", 1), false)` |
+
+The rd model allows these nulls (no `checkNotNullParameter` for them in the generated constructors):
+`RdFileEditorIdStrict.id`, `RdPatchCmdStart` / `RdPatchCmdFinish` project and group id, `RdUndoMeta.undoProjectId`.
+A document group id is `RdDocGroupId(fileId)` from `FileDocumentManager.getFile(document)`, so the in-memory
+file id works there too. Typing itself (`RdTypeKeyRequest(char, editorId, patch)`) needs only the text control id.
+
+So no new request type is needed. Built:
+- `EditorIdentity.fileEditorId` is nullable and `fileId` is its own field. For a text control whose kind is not
+  `EditorTab`, `EditorIdentity.of` gives `fileEditorId = null`, `fileId` from the document id. Undo meta then
+  carries `RdFileEditorIdStrict(null, false)`, and the action timestamps leave out `FileEditorTimestampModel`.
+- `BeIdeaEditorSettings` (the only `BeEditorSettings`) has no hint field, so the box's hint is always
+  "Commit Message".
+
+Live result (port 5999, vcs-demo): typed "Fix the greeting", the backend took every key (no out-of-step or
+not-applied log lines), and Commit with Main.java ticked made commit `Fix the greeting`.
+
+Still open: once the box has had the focus, the status bar's breadcrumbs show `Dummy.txt` (the backend now
+treats the in-memory editor as selected; the same name as Part 3). Not handled in row 83.

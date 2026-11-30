@@ -211,6 +211,11 @@ data class ConsoleText(val text: String, val highlights: List<Highlight>)
 enum class EditorKind {
   MAIN_EDITOR,
   CONSOLE,
+  /**
+   * An editor inside a tool window, as IntelliJ's `EditorTextField`, e.g. the Commit window's
+   * message box: no gutter, caret and typing as the main editor.
+   */
+  EMBEDDED,
 }
 
 @Serializable
@@ -313,6 +318,11 @@ data class SessionState(
    * `g9ojv29tmj8vgr2tv7gf`.
    */
   val consoles: Map<String, ConsoleText> = emptyMap(),
+  /**
+   * Editors without a tab that a Lux panel draws, by [embeddedEditorKey] of their text control,
+   * e.g. the Commit window's message box `"kernel:pecp68j6afdfimptnf61"`.
+   */
+  val embeddedEditors: Map<String, EditorFile> = emptyMap(),
   /** The Build trees shown, by the backend's model id (`BeSplitComponentControl.modelUid`). */
   val buildTrees: Map<Int, ProjectTree> = emptyMap(),
   /** The Commit window's changes list, while it shows. */
