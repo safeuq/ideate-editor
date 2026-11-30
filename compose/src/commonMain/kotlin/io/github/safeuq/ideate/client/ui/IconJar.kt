@@ -1,8 +1,13 @@
 package io.github.safeuq.ideate.client.ui
 
+import io.github.safeuq.ideate.client.ui.theme.DARCULA
+import io.github.safeuq.ideate.client.ui.theme.DARK
+import io.github.safeuq.ideate.client.ui.theme.HIGH_CONTRAST
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARCULA
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARK
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_LIGHT
+import io.github.safeuq.ideate.client.ui.theme.LIGHT
+import io.github.safeuq.ideate.client.ui.theme.LIGHT_WITH_LIGHT_HEADER
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
 import java.io.File
@@ -110,8 +115,70 @@ class IconJar(file: File) {
 
     private val TAG_WITH_ID = Regex("""<[^>]*\sid="([^"]+)"[^>]*>""")
 
+    /**
+     * `expUI_light.theme.json`'s checkbox palette, its names (`Gray14`, `Blue4`, …) resolved
+     * through the theme's `colors`, as `UiThemePaletteScopeManager` does.
+     */
+    private val EXPERIMENTAL_LIGHT_CHECKBOX =
+      mapOf(
+        "Checkbox.Background.Default" to "#FFFFFF",
+        "Checkbox.Border.Default" to "#A8ADBD",
+        "Checkbox.Foreground.Selected" to "#FFFFFF",
+        "Checkbox.Background.Selected" to "#3574F0",
+        "Checkbox.Border.Selected" to "#3574F0",
+        "Checkbox.Focus.Wide" to "#3574F0",
+        "Checkbox.Foreground.Disabled" to "#C9CCD6",
+        "Checkbox.Background.Disabled" to "#F7F8FA",
+        "Checkbox.Border.Disabled" to "#DFE1E5",
+      )
+
     private val ICON_PALETTES =
       mapOf(
+        // expUI_dark.theme.json and darcula.theme.json have no palette: icons as drawn.
+        DARK.id to IconPalette(colors = emptyMap(), checkbox = emptyMap()),
+        DARCULA.id to IconPalette(colors = emptyMap(), checkbox = emptyMap()),
+        LIGHT.id to IconPalette(colors = emptyMap(), checkbox = EXPERIMENTAL_LIGHT_CHECKBOX),
+        // expUI_light_with_light_header.theme.json has none of its own; its parent Light's.
+        LIGHT_WITH_LIGHT_HEADER.id to
+          IconPalette(colors = emptyMap(), checkbox = EXPERIMENTAL_LIGHT_CHECKBOX),
+        // HighContrast.theme.json's palette over its parent Islands Dark's. A named key is the
+        // colour UITheme.toColorString gives it in a dark theme (colorPaletteClassic, its
+        // ".Dark" entry first), e.g. Actions.Red → #C75450; its own #CED0D6 wins over the
+        // parent's.
+        HIGH_CONTRAST.id to
+          IconPalette(
+            colors =
+              mapOf(
+                "#CED0D6" to "#FFFFFF",
+                "#AFB1B3" to "#FFFFFF", // Actions.Grey
+                "#C75450" to "#FF3633", // Actions.Red
+                "#F0A732" to "#FFD333", // Actions.Yellow
+                "#499C54" to "#00E61F", // Actions.Green
+                "#3592C4" to "#00EAFF", // Actions.Blue
+                "#7F8B91" to "#FFFFFF", // Actions.GreyInline.Dark
+                "#9AA7B0" to "#FFFFFF", // Objects.Grey
+                "#E05555" to "#FF4340", // Objects.RedStatus
+                "#F26522" to "#FF4340", // Objects.Red
+                "#F98B9E" to "#FF8FA2", // Objects.Pink
+                "#F4AF3D" to "#FFD333", // Objects.Yellow
+                "#62B543" to "#00E61F", // Objects.Green
+                "#40B6E0" to "#00EAFF", // Objects.Blue
+                "#B99BF8" to "#A880FF", // Objects.Purple
+                "#231F20" to "#000000", // Objects.BlackText
+                "#D9A343" to "#FFD333", // Objects.YellowDark
+                "#3DDC84" to "#00E61F", // Objects.GreenAndroid
+              ),
+            checkbox =
+              mapOf(
+                "Checkbox.Background.Default" to "#000000",
+                "Checkbox.Border.Default" to "#FFFFFF",
+                "Checkbox.Foreground.Selected" to "#FFFFFF",
+                "Checkbox.Focus.Wide" to "#1AEBFF",
+                "Checkbox.Background.Disabled" to "#000000",
+                "Checkbox.Border.Disabled" to "#AA6E28",
+                "Checkbox.Foreground.Disabled" to "#AA6E28",
+              ),
+          ),
         ISLANDS_DARK.id to
           IconPalette(colors = mapOf("#CED0D6" to "#C3C5CB"), checkbox = emptyMap()),
         ISLANDS_LIGHT.id to

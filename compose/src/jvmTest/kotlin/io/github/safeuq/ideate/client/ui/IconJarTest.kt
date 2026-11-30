@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.ui
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARCULA
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARK
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_LIGHT
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -40,7 +41,7 @@ class IconJarTest {
 
   @Test
   fun `every theme Theme menu lists has an icon palette`() {
-    for (theme in listOf(ISLANDS_DARK, ISLANDS_LIGHT, ISLANDS_DARCULA)) {
+    for (theme in LafManager.themes) {
       assertTrue(IconJar.extra("laf/checkBox.svg", theme) != null, theme.id)
     }
     val svg = IconJar.extra("laf/checkBox.svg", ISLANDS_DARCULA)!!
