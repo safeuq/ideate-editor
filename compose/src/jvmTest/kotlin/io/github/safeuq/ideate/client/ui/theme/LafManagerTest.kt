@@ -116,4 +116,22 @@ class LafManagerTest {
       assertTrue(theme.themeJson().decodeToString().contains("\"name\""), theme.themeJsonPath)
     }
   }
+
+  @Test
+  fun `findTheme finds all 8 themes, and only the three Islands ones draw islands`() {
+    val ids =
+      listOf(
+        "Islands Dark",
+        "Islands Light",
+        "Islands Darcula",
+        "JetBrainsHighContrastTheme",
+        "ExperimentalDark",
+        "ExperimentalLight",
+        "ExperimentalLightWithLightHeader",
+        "Darcula",
+      )
+    assertEquals(ids, ids.map { id -> LafManager.findTheme(id)?.id })
+    assertEquals(ids.take(3), LafManager.themes.filter { it.isIslands }.map { it.id })
+    assertEquals("Darcula", DARCULA.editorSchemeId)
+  }
 }

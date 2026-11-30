@@ -16,17 +16,30 @@ import java.util.concurrent.CopyOnWriteArrayList
  * Islands Light → "Light"), and its `UIManager` colors.
  *
  * Generated from JetBrains Client itself (tools/ui-colors/): [ISLANDS_DARK], [ISLANDS_LIGHT],
- * [ISLANDS_DARCULA].
+ * [ISLANDS_DARCULA], [HIGH_CONTRAST], [DARK], [LIGHT], [LIGHT_WITH_LIGHT_HEADER], [DARCULA].
  */
 class UiTheme
 internal constructor(
   val id: String,
   val name: String,
   val isDark: Boolean,
-  val editorSchemeId: String,
+  editorSchemeId: String,
   colorTable: List<String>,
 ) {
   private val colors by lazy { UiColorTable.parse(colorTable) }
+
+  /**
+   * The theme JSON's `editorScheme`. A theme without one (Darcula: the table says "null") gets the
+   * scheme IntelliJ falls back to for its darkness: Darcula when dark, Default when light.
+   */
+  val editorSchemeId: String =
+    editorSchemeId.takeIf { it != "null" } ?: if (isDark) "Darcula" else "Default"
+
+  /**
+   * IntelliJ's `IslandsUICustomization.isManyIslandEnabled`: the theme JSON sets `"Islands": 1`.
+   * Only the three Islands themes do; the others draw panels edge to edge with 1 dp lines between.
+   */
+  val isIslands: Boolean by lazy { ISLANDS_KEY.containsMatchIn(themeJson().decodeToString()) }
 
   /**
    * [key] as `JBColor.namedColor` resolves it (`JBColor.calculateColorOrNull`): the `UIManager`
@@ -54,12 +67,20 @@ internal constructor(
   override fun toString() = name
 
   private companion object {
+    val ISLANDS_KEY = Regex(""""Islands"\s*:\s*1\b""")
+
     /** Theme id to file, from `<themeProvider>` in `intellij.platform.ide.impl.jar`. */
     val THEME_JSON_PATHS =
       mapOf(
         "Islands Dark" to "themes/islands/ManyIslandsDark.theme.json",
         "Islands Light" to "themes/islands/ManyIslandsLight.theme.json",
         "Islands Darcula" to "themes/islands/ManyIslandsDarcula.theme.json",
+        "JetBrainsHighContrastTheme" to "themes/islands/HighContrast.theme.json",
+        "ExperimentalDark" to "themes/expUI/expUI_dark.theme.json",
+        "ExperimentalLight" to "themes/expUI/expUI_light.theme.json",
+        "ExperimentalLightWithLightHeader" to
+          "themes/expUI/expUI_light_with_light_header.theme.json",
+        "Darcula" to "themes/darcula.theme.json",
       )
   }
 }

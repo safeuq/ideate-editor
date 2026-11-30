@@ -15,9 +15,18 @@ class WelcomeScreenRightTabComboBoxModelTest {
   @AfterTest fun reset() = LafManager.noStateLoaded()
 
   @Test
-  fun `Theme lists the three Islands themes in IntelliJ's order`() {
+  fun `Theme lists the 8 themes in IntelliJ's order`() {
     assertEquals(
-      listOf("Islands Dark", "Islands Light", "Islands Darcula"),
+      listOf(
+        "Islands Dark",
+        "Islands Light",
+        "Islands Darcula",
+        "High Contrast",
+        "Dark",
+        "Light",
+        "Light with Light Header",
+        "Darcula",
+      ),
       ThemeModel().itemNames(),
     )
   }
