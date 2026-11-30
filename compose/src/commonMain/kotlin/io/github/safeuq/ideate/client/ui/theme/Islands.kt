@@ -66,6 +66,8 @@ object Islands {
       "Borders.color" to { lightOrDark(0xFFC0C0C0, 0xFF323232) },
       // JBUI.CurrentTheme.EditorTabs.inactiveUnderlinedTabBackground(): none
       "EditorTabs.inactiveUnderlinedTabBackground" to { Color.Transparent },
+      // UIManager.getColor("EditorTabs.underlinedTabBackground"): none
+      "EditorTabs.underlinedTabBackground" to { Color.Transparent },
       "EditorTabs.inactiveUnderlinedTabBorderColor" to { Color(0x807F99C3) },
       "EditorTabs.underlinedBorderColor" to { Color(0xFF7F99C3) },
       // EditorTabTheme.borderColor: EditorTabs.borderColor, DefaultTabs.borderColor, border()

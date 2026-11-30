@@ -50,8 +50,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -1119,8 +1121,13 @@ private fun EditorTabs(state: SessionState, session: ClientSession, tabRow: TabR
       left + width > scroll.value + viewport -> scroll.animateScrollTo(left + width - viewport)
     }
   }
+  // Without Islands, JBEditorTabPainter with EditorTabTheme: the strip in EditorTabs.background,
+  // full-height tabs, the selected one filled and underlined.
+  val islands = Islands.isIslands
   Row(
-    Modifier.fillMaxWidth().height(Islands.tabRowHeight),
+    Modifier.fillMaxWidth()
+      .height(Islands.tabRowHeight)
+      .then(if (islands) Modifier else Modifier.background(Islands.color("EditorTabs.background"))),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Row(
@@ -1143,13 +1150,30 @@ private fun EditorTabs(state: SessionState, session: ClientSession, tabRow: TabR
         ) {
           ContextMenuArea(entries = { tabMenu(editor.path, editor.name) }) {
             Box(
-              Modifier.height(Islands.tabHeight)
-                .clip(pill)
+              Modifier.then(
+                  if (islands) Modifier.height(Islands.tabHeight).clip(pill)
+                  else Modifier.height(Islands.tabRowHeight),
+                )
                 .then(
-                  if (selected)
-                    Modifier.background(Islands.tabSelectedBackground)
-                      .border(1.dp, Islands.tabSelectedBorder, pill)
-                  else Modifier,
+                  when {
+                    !selected -> Modifier
+                    islands ->
+                      Modifier.background(Islands.tabSelectedBackground)
+                        .border(1.dp, Islands.tabSelectedBorder, pill)
+                    // ponytail: always the active underline colour; IntelliJ uses
+                    // EditorTabs.inactiveUnderlineColor while the editor isn't focused.
+                    else ->
+                      Modifier.background(Islands.tabSelectedBackground).drawBehind {
+                        val height = Islands.editorTabUnderlineHeight.toPx()
+                        val radius = Islands.editorTabUnderlineRadius.toPx()
+                        drawRoundRect(
+                          Islands.color("EditorTabs.underlineColor"),
+                          topLeft = Offset(0f, size.height - height),
+                          size = Size(size.width, height),
+                          cornerRadius = CornerRadius(radius, radius),
+                        )
+                      }
+                  },
                 )
                 .clickable { session.selectEditor(editor.path) }
                 .padding(start = 8.dp, end = 4.dp),
