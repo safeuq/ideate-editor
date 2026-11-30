@@ -32,6 +32,7 @@ import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.SubMenu
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
+import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 
 /**
  * Context menus the backend builds, as JetBrains Client gets them (docs/action-protocol.md): the
@@ -340,8 +341,11 @@ internal class ActionMenus(
     }
 
     /** The first keyboard shortcut of the active keymap ([KeymapManager.activeKeymap]). */
-    fun shortcutOf(action: ActionBaseModel): String? {
-      val shortcut = firstShortcut(action) ?: return null
+    fun shortcutOf(action: ActionBaseModel): String? = shortcutText(action.actionId)
+
+    /** [actionId]'s first keyboard shortcut as a menu shows it, e.g. `⌘C` or `Ctrl+C`. */
+    fun shortcutText(actionId: String): String? {
+      val shortcut = firstShortcut(actionId) ?: return null
       val first = KeyStrokes.text(shortcut.firstKeyStroke, IS_MAC) ?: return null
       val second = shortcut.secondKeyStroke ?: return first
       return KeyStrokes.text(second, IS_MAC)?.let { "$first, $it" }
@@ -352,21 +356,18 @@ internal class ActionMenus(
      * shortcut has a second stroke, or is Enter (`MacNativeActionMenuItem.isEnterKeyStroke`).
      */
     fun keyStrokeOf(action: ActionBaseModel): KeyStrokeModel? {
-      val shortcut = firstShortcut(action) ?: return null
+      val shortcut = firstShortcut(action.actionId) ?: return null
       if (shortcut.secondKeyStroke != null) return null
       return shortcut.firstKeyStroke.takeIf { it.keyCode != ENTER }
     }
 
     /**
-     * The backend sends each action's shortcuts per keymap, under the keymap's name
-     * (`BackendActionConverter.createKeymapShortcutsList`). No entry for the active keymap means it
-     * has no shortcut for the action; there is no fallback to another keymap, as in IntelliJ.
+     * The client's own keymap files decide, as in JetBrains Client: Emacs Copy's first shortcut is
+     * `control INSERT`, which the backend's entry leaves out. The backend's entry only fills in
+     * actions the files don't cover ([KeymapShortcuts]).
      */
-    private fun firstShortcut(action: ActionBaseModel): KeyboardShortcutModel? {
-      val activeName = KeymapManager.activeKeymap.name
-      val keymap = action.keymapShortcutsList.firstOrNull { it.keymapName == activeName }
-      return keymap?.shortcuts?.filterIsInstance<KeyboardShortcutModel>()?.firstOrNull()
-    }
+    private fun firstShortcut(actionId: String): KeyboardShortcutModel? =
+      KeymapShortcuts.shortcutsOf(actionId).firstOrNull()
 
     private const val ENTER = 0x0A
   }

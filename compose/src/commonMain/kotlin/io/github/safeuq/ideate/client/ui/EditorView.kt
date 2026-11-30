@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorKind
@@ -758,7 +759,9 @@ fun EditorView(
   }
 
   // IntelliJ's editor context menu (EditorPopupMenu), what Ideate can do enabled, the rest greyed
-  // out (docs/intellij-look.md, section 13).
+  // out (docs/intellij-look.md, section 13). Shortcuts are the active keymap's.
+  fun keymapShortcut(actionId: String) = ActionMenus.shortcutText(actionId)
+
   fun menu(): List<MenuEntry> {
     val current = currentFile
     val hasSelection = current.selectionStart != current.selectionEnd
@@ -766,7 +769,7 @@ fun EditorView(
       return listOf(
         MenuItem(
           "Copy",
-          shortcut("⌘C", "Ctrl+C"),
+          keymapShortcut("\$Copy"),
           enabled = hasSelection,
           iconPath = "expui/general/copy.svg",
           onClick = ::copy,
@@ -775,26 +778,26 @@ fun EditorView(
     return listOf(
       MenuItem(
         "Show Context Actions",
-        shortcut("⌥⏎", "Alt+Enter"),
+        keymapShortcut("ShowIntentionActions"),
         enabled = false,
         iconPath = "expui/codeInsight/intentionBulb.svg",
       ),
       SubMenu(
         "Copy / Paste Special",
         listOf(
-          MenuItem("Copy Absolute Path", shortcut("⇧⌘C", "Ctrl+Shift+C")) {
+          MenuItem("Copy Absolute Path", keymapShortcut("CopyPaths")) {
             clipboard.setText(AnnotatedString(current.path))
           },
           MenuItem("Copy File Name") { clipboard.setText(AnnotatedString(current.name)) },
-          MenuItem("Copy Reference", shortcut("⌥⇧⌘C", "Ctrl+Alt+Shift+C"), enabled = false),
+          MenuItem("Copy Reference", keymapShortcut("CopyReference"), enabled = false),
           MenuSeparator,
           MenuItem("Copy as Plain Text", enabled = hasSelection) { copy() },
           MenuItem("Copy as Rich Text", enabled = false),
           MenuSeparator,
-          MenuItem("Paste from History…", shortcut("⇧⌘V", "Ctrl+Shift+V"), enabled = false),
+          MenuItem("Paste from History…", keymapShortcut("PasteMultiple"), enabled = false),
           MenuItem(
             "Paste as Plain Text",
-            shortcut("⌥⇧⌘V", "Ctrl+Alt+Shift+V"),
+            keymapShortcut("EditorPasteSimple"),
             enabled = current.editable,
             onClick = ::pasteSimple,
           ),
@@ -802,41 +805,41 @@ fun EditorView(
       ),
       MenuItem(
         "Cut",
-        shortcut("⌘X", "Ctrl+X"),
+        keymapShortcut("\$Cut"),
         enabled = current.editable,
         iconPath = "expui/general/cut.svg",
         onClick = ::cut,
       ),
       MenuItem(
         "Copy",
-        shortcut("⌘C", "Ctrl+C"),
+        keymapShortcut("\$Copy"),
         iconPath = "expui/general/copy.svg",
         onClick = ::copy,
       ),
       MenuItem(
         "Paste",
-        shortcut("⌘V", "Ctrl+V"),
+        keymapShortcut("\$Paste"),
         enabled = current.editable,
         iconPath = "expui/general/paste.svg",
         onClick = ::paste,
       ),
-      MenuItem("Column Selection Mode", shortcut("⇧⌘8", "Alt+Shift+Insert"), enabled = false),
+      MenuItem("Column Selection Mode", keymapShortcut("EditorToggleColumnMode"), enabled = false),
       MenuSeparator,
-      MenuItem("Find Usages", shortcut("⌥F7", "Alt+F7"), enabled = false),
+      MenuItem("Find Usages", keymapShortcut("FindUsages"), enabled = false),
       SubMenu("Go To", emptyList(), enabled = false),
       SubMenu("Folding", emptyList(), enabled = false),
       SubMenu("Refactor", emptyList(), enabled = false),
-      MenuItem("Generate…", shortcut("⌘N", "Alt+Insert"), enabled = false),
+      MenuItem("Generate…", keymapShortcut("Generate"), enabled = false),
       MenuSeparator,
       MenuItem(
         "Run…",
-        shortcut("⌃⇧R", "Ctrl+Shift+F10"),
+        keymapShortcut("RunClass"),
         enabled = false,
         iconPath = "expui/run/run.svg",
       ),
       MenuItem(
         "Debug…",
-        shortcut("⌃⇧D", "Ctrl+Shift+F9"),
+        keymapShortcut("DebugClass"),
         enabled = false,
         iconPath = "expui/run/debug.svg",
       ),

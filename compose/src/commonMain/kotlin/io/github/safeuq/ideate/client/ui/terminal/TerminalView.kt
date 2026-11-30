@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jediterm.core.input.InputEvent
 import com.jediterm.core.input.KeyEvent as TerminalKey
+import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.terminal.TerminalCursorShape
 import io.github.safeuq.ideate.client.session.terminal.TerminalKeyInput
@@ -69,7 +70,6 @@ import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
-import io.github.safeuq.ideate.client.ui.shortcut
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.math.ceil
@@ -335,11 +335,11 @@ fun TerminalView(
       listOf(
         MenuItem(
           "Copy",
-          shortcut("⌘C", "Ctrl+Shift+C"),
+          ActionMenus.shortcutText("Terminal.CopySelectedText"),
           enabled = selection != null,
           onClick = ::copy,
         ),
-        MenuItem("Paste", shortcut("⌘V", "Ctrl+Shift+V"), onClick = ::paste),
+        MenuItem("Paste", ActionMenus.shortcutText("Terminal.Paste"), onClick = ::paste),
         MenuItem("Select All", onClick = ::selectAll),
         MenuSeparator,
         MenuItem("Clear Buffer", onClick = actions.clearBuffer),

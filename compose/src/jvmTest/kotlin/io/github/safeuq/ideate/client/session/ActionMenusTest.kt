@@ -20,7 +20,6 @@ import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 
 /** The main menu's items: toggles' check marks and who runs a chosen item (MenuTree). */
 class ActionMenusTest {
@@ -139,8 +138,9 @@ class ActionMenusTest {
   }
 
   @Test
-  fun `menus show the active keymap's shortcut and no other`() {
-    // Copy: Ctrl+C in $default, Meta+C in Mac OS X 10.5+, nothing sent for Emacs.
+  fun `menus show the active keymap file's shortcut`() {
+    // Copy: Ctrl+C in $default, Meta+C in Mac OS X 10.5+, nothing sent for Emacs; the keymap files
+    // decide, and Emacs.xml's first Copy shortcut is Ctrl+Insert.
     fun shortcut(keyCode: Int, modifiers: Int) =
       KeyboardShortcutModel(KeyStrokeModel('\uFFFF', keyCode, modifiers, false), null)
     val copy =
@@ -166,7 +166,8 @@ class ActionMenusTest {
       KeymapManager.loadState("""<active_keymap name="${'$'}default" />""")
       assertEquals(0x80, ActionMenus.keyStrokeOf(copy)?.modifiers)
       KeymapManager.loadState("""<active_keymap name="Emacs" />""")
-      assertNull(ActionMenus.keyStrokeOf(copy))
+      assertEquals(0x9B, ActionMenus.keyStrokeOf(copy)?.keyCode)
+      assertEquals(0x80, ActionMenus.keyStrokeOf(copy)?.modifiers)
     } finally {
       KeymapManager.loadState(null)
     }
