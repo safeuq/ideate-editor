@@ -301,3 +301,7 @@ Asked for after the matcher change (rows 18 and 19 are about typing on the phone
   - Checked live: "reset font" showed "Reset Font Size in All Editors" (View, greyed) above the backend's own disabled "Reset Font Size in Terminal", with "Include disabled actions" ticked by itself. Before: only the Terminal row.
   - Still different from JetBrains Client: there these rows are enabled and run. Each needs a handler in Ideate first; a handler makes the row an ordinary client action.
 - **Settings options, parked:** JetBrains Client's `OptionDescription` rows come from `SearchableOptionsRegistrar` and `OptionsTopHitProvider` on its own settings: an index read from its own jars, plus its frontend Settings pages. Ideate has neither the index nor a Settings window to open at an option, so this waits for a Settings window in Ideate.
+
+## Addendum 2026-12-01 05:00 IST: row 92, choosing a frontend-only row
+
+Fable's review: choosing a greyed frontend-only row now shows the status bar notice "<label> is not supported in Ideate yet", in the same words and through the same `Notice` the main menu's unsupported items use. The popup closes first, as it does today for a disabled backend row: that one closes and the backend's "disabled" answer is only logged. So the notice is the one difference, and it is what tells the user why nothing ran. The label comes from the row's text, not from the id, because labels can hold "/" ("Data Source from File/Folder").

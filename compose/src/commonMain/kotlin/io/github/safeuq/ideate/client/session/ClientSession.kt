@@ -1272,10 +1272,20 @@ class ClientSession(
    */
   fun runFoundAction(actionId: String) = onRd {
     // A frontend-only row (greyed): JetBrains Client runs it on its side; Ideate has no handler.
-    if (actionId.startsWith(FRONTEND_ONLY_ID_PREFIX))
-      return@onRd log(
-        "${actionId.removePrefix(FRONTEND_ONLY_ID_PREFIX)} is not supported in Ideate",
-      )
+    // The status bar says so, in the words the main menu's unsupported items use.
+    if (actionId.startsWith(FRONTEND_ONLY_ID_PREFIX)) {
+      // From the row's text, not the id: a label can hold "/" ("Data Source from File/Folder").
+      val label =
+        actionSearch.clientPresentations()[actionId]?.let(ActionMenus::label)
+          ?: actionId.removePrefix(FRONTEND_ONLY_ID_PREFIX)
+      log("${actionId.removePrefix(FRONTEND_ONLY_ID_PREFIX)} is a frontend-only action; not run")
+      mutableState.update {
+        it.copy(
+          notice = Notice("$label is not supported in Ideate yet", (it.notice?.serial ?: 0) + 1),
+        )
+      }
+      return@onRd
+    }
     val context = actionContext() ?: return@onRd log("No project is open; $actionId not run")
     actionMenus?.runAction(
       actionId,
