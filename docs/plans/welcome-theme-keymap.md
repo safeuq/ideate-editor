@@ -525,3 +525,87 @@ Check that `EditorScheme.resolve` finds the backend scheme for each new `editorS
 - Add an addendum to `docs/tool-windows.md` covering the non-Islands layout.
 - Run `:compose:jvmTest`, `spotlessApply` and `:android:compileDebugKotlin`.
 - Before shot: main build, Islands Dark. After shots: the welcome footer popup with 8 themes, then Dark, Light, Darcula and High Contrast with the Project tool window and the Terminal open.
+
+## Addendum (2026-11-30, 21:40 IST): phase C research, keymaps
+
+Sources: IntelliJ community 263.7307.200 (`platform/platform-impl/src/com/intellij/openapi/keymap/impl/`), and bytecode of JetBrains Client 263.7307.200 and of the IntelliJ IDEA 2026.3 backend (javap). The class and jar names are given with each finding.
+
+### What the client lists in Keymap ▾
+
+- `KeymapModel.items` = `KeymapManagerImpl.getKeymaps(KeymapSchemeManager.FILTER).sortedWith(keymapComparator)`.
+  - `getKeymaps` drops every keymap whose presentable name starts with `$`.
+  - `FILTER` drops `$default` on a Mac only.
+- Which bundled keymaps load at all is decided per system by `DefaultKeymap` (`keymap.current.os.only`, true by default):
+
+| System | Hidden | Default keymap (`defaultKeymapName`) |
+|---|---|---|
+| macOS | `Default for XWin`, `Default for GNOME`, `Default for KDE` | `Mac OS X 10.5+` |
+| Windows | the same three Linux keymaps, and every macOS keymap (`Mac OS X`, `Mac OS X 10.5+`, `macOS System Shortcuts`, `Eclipse (Mac OS X)`, `Sublime Text (Mac OS X)`, `Visual Studio OSX`, …) | `$default` |
+| Linux, and Android, where `SystemInfo.isMac` and `isWindows` are false | every macOS keymap | `Default for GNOME` on GNOME, `Default for KDE` on KDE, otherwise `Default for XWin` |
+
+- Names shown in the popup (`KeymapModel.toName`): `Mac OS X 10.5+` → "IntelliJ (macOS)", `$default` → "IntelliJ (Windows)", and any other keymap → its presentable name (`DefaultKeymap.getKeymapPresentableName`).
+- Order (`keymapComparator`): a keymap the user made sits right after its parent; the rest are sorted by name.
+- Of the live Mac list in section 2, "macOS copy" and "IntelliJ IDEA Classic" are not part of the client's own files. "macOS copy" is the user's keymap: `macOS copy.xml` in `~/Library/Application Support/JetBrains/IntelliJIdea2026.3/keymaps/`, and `options/mac/keymap.xml` there holds `<active_keymap name="macOS copy" />`. "IntelliJ IDEA Classic" comes from the user's setup, not from the client distribution: no jar in the client has it. Ideate has no keymap editor, so it has no user keymaps and lists only the bundled files below.
+
+### The client's keymap files
+
+These are the files to bundle, following the user's rule "including the same files":
+
+| Jar in the client | Files |
+|---|---|
+| `lib/intellij.platform.resources.jar` | `keymaps/$default.xml`, `Default for GNOME.xml`, `Default for KDE.xml`, `Default for XWin.xml`, `Emacs.xml`, `Mac OS X.xml`, `Mac OS X 10.5+.xml`, `macOS System Shortcuts.xml`, `Sublime Text.xml`, `Sublime Text (Mac OS X).xml` |
+| `plugins/keymap-eclipse/lib/keymap-eclipse.jar` | `keymaps/Eclipse.xml`, `Eclipse (Mac OS X).xml` |
+| `plugins/keymap-netbeans/lib/keymap-netbeans.jar` | `keymaps/NetBeans 6.5.xml` |
+| `plugins/keymap-visualStudio/lib/keymap-visualStudio.jar` | `keymaps/Visual Studio.xml`, `Visual Studio OSX.xml` |
+
+Each file has the form `<keymap version="1" name="…" parent="…">` followed by `<action id="…"><keyboard-shortcut first-keystroke="…" second-keystroke="…"/><mouse-shortcut …/></action>` entries. A child file lists only the actions it changes from its parent. Example: `Mac OS X 10.5+` has the parent `Mac OS X`, whose parent is `$default`.
+
+### Saving the choice
+
+`KeymapManagerImpl` keeps the choice in `keymap.xml`, stored once per system (`RoamingType.PER_OS`, so `options/mac/keymap.xml` on a Mac). It holds `<application><component name="KeymapManager"><active_keymap name="…"/></component></application>`. The element is written only when the keymap differs from `defaultKeymapName`, and a missing or blank value means the default keymap. Ideate keeps `laf.xml` in `~/.ideate/` (phase A), so `keymap.xml` goes there too.
+
+### What the client sends the backend (`UnattendedHostSession`, `remdev-plugin/lib/modules/intellij.platform.frontend.split.jar`)
+
+- When the session view opens, `viewSession$updateHostKeymap` sends the active keymap. It sends it again on every `KeymapManagerListener.TOPIC` event, in the same block that sends the theme (`setHostTheme`) and the editor colour scheme (`updateHostEditorColorScheme`).
+- Signal: `RemoteControlSession.setHostKeymap` (an `ISignal<RemoteControlKeymap>`) on `codeWithMeUnattendedHostControlModel.session`.
+- `convertKeymapToModel(keymap)` builds `RemoteControlKeymap(name, xmlText: ByteArray, parentName: String?, parentKeymap: RemoteControlKeymap?)`:
+  - `xmlText` is `JDOMUtil.write(keymap.copy().writeScheme())` in UTF-8. For `$default` it is empty (`""`).
+  - The parent is converted the same way, recursively, so the whole chain goes along. Example: `Mac OS X 10.5+` → `Mac OS X` → `$default`.
+- Ideate already has the same session for `setHostTheme` (`session/LuxDialogs.kt`, `sendHostTheme`).
+
+### What the backend does with it (`UnattendedHostRemoteControlHandler`, `remdev-plugin/lib/modules/intellij.platform.remoteController.backend.jar`)
+
+- It advises `setHostKeymap` once per session. On each value it calls `convertKeymapsFromProtocol`, then `KeymapManagerEx.setActiveKeymap(result)`, then `scheduleSaveSettings`.
+- `convertKeymapsFromProtocol(model)`:
+  1. If the backend already has a keymap with that name, it uses its own and ignores the XML.
+  2. Otherwise it converts the parent first, falling back to `DefaultKeymap.defaultKeymapName` and failing with "Can't get default keymap" if neither exists.
+  3. It then builds a `RemoteKeymapImpl(name, xmlText, parent)` and adds it to the scheme manager. When the backend and the client do not share a config folder, that keymap is removed again when the session ends.
+- When the session ends, the backend sets back the keymap it had before (`createControlModelOnProtocol$lambda$12`).
+- So for every keymap that the backend also has (the Mac IntelliJ backend has `keymap-eclipse`, `keymap-netbeans` and `keymap-visualStudio`), the name alone decides. The XML matters only for a keymap the backend lacks. Whether the phone backend still has the three keymap plugins after our install script is not checked yet.
+
+### Shortcuts the backend sends for each action (`BackendActionConverter.createKeymapShortcutsList`, `remdev-plugin/lib/modules/intellij.platform.backend.split.jar`)
+
+- For every keymap in `KeymapManagerEx.getAllKeymaps()`, it takes `keymap.getShortcuts(actionId)`, drops blacklisted shortcuts (`isBlackListed`), and converts the rest (`toProtocol`).
+- A keymap with no shortcuts left for that action is left out. `getShortcuts` already includes what the keymap inherits from its parents.
+- So `ActionModel.keymapShortcutsList` already carries every keymap the backend has, under the backend's keymap names. A keymap added by `setHostKeymap` is included only for actions converted after it was added. A missing entry for the active keymap means "no shortcut in that keymap", provided the backend has that keymap.
+
+### What Ideate does today
+
+- Menus show the first keyboard shortcut of `MAC_KEYMAPS` (`"macOS"`, `"Mac OS X 10.5+"`) on a Mac, otherwise of `$default` (`session/ActionMenus.kt` `shortcut`, lines 341–370). The active keymap is not considered.
+- Keys are handled by fixed code, not through a keymap:
+  - `EditorView.navigationAction`: ⌘B / Ctrl+B, ⌥⌘B / Ctrl+Alt+B, ⌘[ ⌘] / Ctrl+Alt+← →;
+  - `ClientScreen` window keys;
+  - `LuxDialogView`, `BackendPopupView`, `TerminalView`.
+- Counting `isMetaPressed`/`isCtrlPressed` gives 16 uses in `EditorView`, 6 in `TerminalView`, 4 in `LuxDialogView`, 3 in `ClientScreen` and 3 in `BackendPopupView`.
+- JetBrains Client sends every key through `IdeKeyEventDispatcher`, which looks the key up in the active keymap to find action ids. Ideate has nothing like that.
+
+### What phase C needs, and the open question
+
+Settled by the findings:
+- C1: Keymap ▾ in the footer after Theme ▾, listing the keymaps above per system, with the client's names and order, its prefix "Keymap: " and the `expui/general/keyboard.svg` icon.
+- C2: `~/.ideate/keymap.xml` in IntelliJ's form.
+- C3: bundle the 16 keymap XML files.
+- C4: send `setHostKeymap` with the XML chain when the session binds and on every change.
+- C5: menus show the active keymap's shortcut from `keymapShortcutsList`.
+
+Open, for the user to decide: whether picking a keymap should also change which keys do what in Ideate. Following the client exactly means dispatching each key through the active keymap's shortcuts to action ids, as `IdeKeyEventDispatcher` does, and replacing the fixed key code in the five views above. That is much larger than C1–C5, and should be a step or row of its own.
