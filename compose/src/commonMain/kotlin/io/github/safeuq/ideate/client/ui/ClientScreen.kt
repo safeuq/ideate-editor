@@ -519,8 +519,16 @@ fun ClientScreen(
     }
     LocalBackHandler.current(editorCovered) { backToEditor() }
 
+    // The window the focus is in, IntelliJ's activeToolWindowId; null: the editor or nothing.
+    var activeWindow by remember { mutableStateOf<String?>(null) }
+    // Asked for after the window closes; the editor composed anew without the bottom area would
+    // drop a focus given before that.
+    var editorFocusRequests by remember { mutableStateOf(0) }
     // Closes [window]; on a phone upright the last one of a side page takes you back to the middle.
+    // The window that had the focus gives it to the editor, as ToolWindowManagerImpl.hideToolWindow
+    // does (moveFocusAfter → activateEditorComponent).
     fun closeWindow(window: ToolWindow) {
+      if (activeWindow == window.id) editorFocusRequests++
       windows.close(window)
       if (
         layout == ScreenLayout.PORTRAIT &&
@@ -560,8 +568,6 @@ fun ClientScreen(
       }
     }
 
-    // The window the focus is in, IntelliJ's activeToolWindowId; null: the editor or nothing.
-    var activeWindow by remember { mutableStateOf<String?>(null) }
     // Told to the backend as JetBrains Client does (toolWindowModel.active): the window's id and,
     // for Project, its view's name; the other windows' tab names are not sent (null, as the trace's
     // Commit line).
@@ -580,9 +586,6 @@ fun ClientScreen(
       focusRequest = null
     }
     val editorFocus = remember { FocusRequester() }
-    // Asked for after the window closes; the editor composed anew without the bottom area would
-    // drop a focus given before that.
-    var editorFocusRequests by remember { mutableStateOf(0) }
     LaunchedEffect(editorFocusRequests) {
       if (editorFocusRequests == 0) return@LaunchedEffect
       // The root keeps the keys working where the editor is off screen (phone upright).

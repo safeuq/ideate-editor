@@ -945,6 +945,8 @@ private fun PanelLocalView(
     is PanelEditor -> {
       val file = state.embeddedEditors[local.key]
       val scheme = state.scheme
+      // Hiding the window drops the box without a focus change; its document stays alive.
+      DisposableEffect(local.key) { onDispose { session.embeddedEditorLeft(local.key) } }
       // ponytail: blank until the edit session has the text and the scheme is here.
       if (file != null && scheme != null)
         EditorView(

@@ -32,13 +32,9 @@ fun MainMenuButton(
       size = Islands.toolbarButton,
       iconSize = BURGER_ICON_SIZE,
     )
-    if (open)
-      DropDownMenu(
-        menus.ifEmpty { listOf(MenuItem("Loading…", enabled = false)) },
-        beside = false,
-      ) {
-        onOpenChange(false)
-      }
+    // While [menus] is empty the button stays open with no popup and no spinner, as IntelliJ
+    // shows none for the menu bar's menus; the menu appears when they arrive.
+    if (open && menus.isNotEmpty()) DropDownMenu(menus, beside = false) { onOpenChange(false) }
   }
 }
 

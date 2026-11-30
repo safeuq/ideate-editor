@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,8 +31,10 @@ import androidx.compose.ui.window.PopupPositionProvider
 import com.jetbrains.rd.ide.model.KeyStrokeModel
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.Menu
+import io.github.safeuq.ideate.client.ui.component.SpinningProgress
 import io.github.safeuq.ideate.client.ui.component.keep
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /** One line of a context menu: plain data, so items can also come from the backend later. */
 sealed interface MenuEntry
@@ -81,8 +84,9 @@ data object MenuSeparator : MenuEntry
  * there is little room.
  *
  * [entries] is read while the menu shows, so a caller backed by Compose state can fill it in later;
- * null shows "Loading…". [onOpen] gets the press position in [content]'s coordinates first (the
- * editor moves its caret there, as IntelliJ does on a right click).
+ * while it is null no menu shows, only a spinner after a moment (MenuOrSpinner). [onOpen] gets the
+ * press position in [content]'s coordinates first (the editor moves its caret there, as IntelliJ
+ * does on a right click).
  */
 @Composable
 fun ContextMenuArea(
@@ -144,9 +148,7 @@ fun ContextMenuArea(
       val phone =
         with(density) { minOf(windowSize.width, windowSize.height).toDp() } < PHONE_SMALLEST_SIDE
       val centered = menu.byTouch || phone
-      AppPopup(MenuPosition(menu.anchor, centered), onDismissRequest = { open = null }) {
-        Menu(entries, cascade = !centered) { open = null }
-      }
+      MenuOrSpinner(menu.anchor, centered, entries, cascade = !centered) { open = null }
     }
   }
 }
@@ -163,8 +165,76 @@ internal fun MenuAt(anchor: Offset?, entries: () -> List<MenuEntry>?, close: () 
     with(LocalDensity.current) { minOf(windowSize.width, windowSize.height).toDp() } <
       PHONE_SMALLEST_SIDE
   val centered = anchor == null || phone
-  AppPopup(MenuPosition(anchor ?: Offset.Zero, centered), onDismissRequest = close) {
-    Menu(entries, cascade = !centered, close = close)
+  MenuOrSpinner(anchor, centered, entries, cascade = !centered, close = close)
+}
+
+/**
+ * The menu once [entries] is there. Until then no menu: after [MENU_SPINNER_DELAY] a 32 dp spinner
+ * centred on [anchor] (the window's centre when null), as IntelliJ's `Utils.addLoadingIcon` does
+ * for a context menu. The spinner goes at the press point even when the menu will open [centered].
+ * A tap outside or Escape runs [close], which drops the request.
+ */
+@Composable
+internal fun MenuOrSpinner(
+  anchor: Offset?,
+  centered: Boolean,
+  entries: () -> List<MenuEntry>?,
+  cascade: Boolean,
+  close: () -> Unit,
+) {
+  if (entries() == null) {
+    LoadingSpinnerPopup(anchor, close)
+    return
+  }
+  AppPopup(
+    MenuPosition(anchor ?: Offset.Zero, centered || anchor == null),
+    onDismissRequest = close,
+  ) {
+    Menu(entries, cascade = cascade, close = close)
+  }
+}
+
+/**
+ * Nothing for [MENU_SPINNER_DELAY], then the 32 dp [SpinningProgress] centred on [anchor] (in px
+ * from the parent's top left), or on the window's centre when [anchor] is null. A tap outside or
+ * Escape runs [close].
+ */
+@Composable
+internal fun LoadingSpinnerPopup(anchor: Offset?, close: () -> Unit) {
+  var shown by remember { mutableStateOf(false) }
+  LaunchedEffect(Unit) {
+    delay(MENU_SPINNER_DELAY)
+    shown = true
+  }
+  if (!shown) return
+  AppPopup(SpinnerPosition(anchor), onDismissRequest = close) {
+    SpinningProgress(SPINNER_SIZE)
+  }
+}
+
+/** The registry's `actionSystem.popup.progress.icon.delay`. */
+internal const val MENU_SPINNER_DELAY = 500L
+
+/** `AnimatedIcon.Big`. */
+private val SPINNER_SIZE = 32.dp
+
+/** Centred on [anchor] from the parent's top left, or on the window when [anchor] is null. */
+private class SpinnerPosition(private val anchor: Offset?) : PopupPositionProvider {
+  override fun calculatePosition(
+    anchorBounds: IntRect,
+    windowSize: IntSize,
+    layoutDirection: LayoutDirection,
+    popupContentSize: IntSize,
+  ): IntOffset {
+    if (anchor == null)
+      return IntOffset(
+        (windowSize.width - popupContentSize.width) / 2,
+        (windowSize.height - popupContentSize.height) / 2,
+      )
+    return IntOffset(
+      anchorBounds.left + anchor.x.roundToInt() - popupContentSize.width / 2,
+      anchorBounds.top + anchor.y.roundToInt() - popupContentSize.height / 2,
+    )
   }
 }
 

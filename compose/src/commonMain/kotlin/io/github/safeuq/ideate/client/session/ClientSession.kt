@@ -364,6 +364,11 @@ class ClientSession(
    */
   fun focusEmbedded(key: String?) = onRd { focusedEmbedded = key }
 
+  /** The embedded editor [key] left the screen (its window hidden): it no longer takes the keys. */
+  fun embeddedEditorLeft(key: String) = onRd {
+    if (focusedEmbedded == key) focusedEmbedded = null
+  }
+
   private var requestIds
     get() = connection.requestIds
     set(value) {
@@ -1349,7 +1354,7 @@ class ClientSession(
     }
   }
 
-  /** Clears the last menu at once, so the new one shows "Loading…" until the backend answers. */
+  /** Clears the last menu at once, so the new one waits (a spinner) until the backend answers. */
   private fun startMenu(): Int {
     val serial = menuSerials.incrementAndGet()
     mutableState.update { it.copy(contextMenu = BackendMenu(serial, null)) }
@@ -1613,6 +1618,9 @@ class ClientSession(
         foreignDocuments.remove(documentId)
         untabbedDocuments.remove(documentId)
         embeddedKeys.remove(documentId)?.let { key ->
+          // The box ends while it has the focus (Commit hidden, a new commit panel): typing goes
+          // back to the main editor at once instead of waiting for a focus event.
+          if (focusedEmbedded == key) focusedEmbedded = null
           mutableState.update { it.copy(embeddedEditors = it.embeddedEditors - key) }
         }
         earlyPatches.remove(documentId)

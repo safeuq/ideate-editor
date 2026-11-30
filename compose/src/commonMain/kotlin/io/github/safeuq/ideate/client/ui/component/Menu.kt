@@ -55,10 +55,10 @@ import kotlinx.coroutines.delay
  * platform/platform-impl/src/com/intellij/ui/popup/list/), Jewel's `Menu`: [entries] in a popup
  * frame. Submenus open in place with a back row on top, or with [cascade] beside their parent as
  * IntelliJ's `ListPopupImpl.showNextStepPopup` does (a window with room for it; the main menu
- * plan's addendum of 2026-11-26). [entries] returns null while the items are still loading
- * ("Loading…"). Rows are IntelliJ's 24 dp whether a mouse or a finger opened the menu: Ideate keeps
- * IntelliJ's sizes and adds no padding for touch. [close] runs after an item is chosen.
- * Measurements: docs/intellij-look.md, section 13.
+ * plan's addendum of 2026-11-26). [entries] null draws no rows; callers wait for the items before
+ * they show the menu (MenuOrSpinner). Rows are IntelliJ's 24 dp whether a mouse or a finger opened
+ * the menu: Ideate keeps IntelliJ's sizes and adds no padding for touch. [close] runs after an item
+ * is chosen. Measurements: docs/intellij-look.md, section 13.
  */
 @Composable
 fun Menu(
@@ -96,16 +96,8 @@ fun Menu(
       Separator()
     }
     val current = path.lastOrNull()?.entries ?: entries()
-    if (current == null) {
-      Box(Modifier.fillMaxWidth().height(rowHeight).padding(horizontal = Menus.textInset)) {
-        BasicText(
-          "Loading…",
-          style = text.copy(color = Menus.disabled),
-          modifier = Modifier.align(Alignment.CenterStart),
-        )
-      }
-      return@Column
-    }
+    // Callers show the menu only once the entries are there (MenuOrSpinner).
+    if (current == null) return@Column
     for (entry in current) {
       when (entry) {
         MenuSeparator -> Separator()

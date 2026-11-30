@@ -160,6 +160,10 @@ object Islands {
   val projectTabSelectedForeground
     get() = color("MainWindow.Tab.selectedForeground", 0xFFC9CCD6, 0xFFCED0D6)
 
+  /** SpinningProgressIcon's colour (`ProgressIcon.color`); Islands Dark leaves the key out. */
+  val progressIcon
+    get() = color("ProgressIcon.color", 0xFFA8ADBD, 0xFF6F737A)
+
   val projectTabHoverForeground
     get() = color("MainWindow.Tab.hoverForeground", 0xFFC9CCD6, 0xFFCED0D6)
 

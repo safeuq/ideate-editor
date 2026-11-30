@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.session.ExecutorStatus
@@ -221,7 +223,8 @@ fun MainToolbar(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         var selectorOpen by remember { mutableStateOf(false) }
-        Box(Modifier.weight(1f, fill = false)) {
+        var selectorSize by remember { mutableStateOf(IntSize.Zero) }
+        Box(Modifier.weight(1f, fill = false).onSizeChanged { selectorSize = it }) {
           ToolbarDropdown(
             control,
             onClick = {
@@ -244,13 +247,15 @@ fun MainToolbar(
               Image(it, null, Modifier.padding(start = 2.dp).size(16.dp))
             }
           }
-          if (selectorOpen)
-            DropDownMenu(
-              runConfigurationEntries ?: listOf(MenuItem("Loading…", enabled = false)),
-              beside = false,
-            ) {
-              selectorOpen = false
-            }
+          if (selectorOpen) {
+            val entries = runConfigurationEntries
+            if (entries == null)
+              LoadingSpinnerPopup(
+                Offset(selectorSize.width / 2f, selectorSize.height / 2f),
+                close = { selectorOpen = false },
+              )
+            else DropDownMenu(entries, beside = false) { selectorOpen = false }
+          }
         }
         Row(control) {
           runButtons.forEach { button ->

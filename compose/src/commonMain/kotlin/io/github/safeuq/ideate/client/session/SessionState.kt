@@ -400,7 +400,10 @@ data class SessionState(
   val loaded: Boolean = false,
 )
 
-/** Context menu number [serial]; [entries] null until the backend has answered ("Loading…"). */
+/**
+ * Context menu number [serial]; [entries] null until the backend has answered (a spinner shows
+ * meanwhile).
+ */
 data class BackendMenu(
   val serial: Int,
   val entries: List<MenuEntry>?,
