@@ -550,3 +550,17 @@ Found while looking at a user report (IntelliJ opens a project with a tool windo
 Not known: why Commit is 0 px wide in the backend's frame, and what makes the backend save. In a live check (own backend, own settings folder, project `vcs-demo`) neither Ideate nor JetBrains Client made the backend write a layout file: not after 9 minutes, not on `kill`, not when the client closed.
 
 The client sends no sizes: `BeToolWindow` has `state`, `position`, `sideTool` and no weight, so Ideate cannot correct the value over the protocol.
+
+## Addendum (2026-11-30, 20:50 IST): `remote-dev-server.sh stop` saves the layout; JetBrains Client sizes the backend's frame
+
+Second live check for pending row 72 (own backend with its own settings folder, project `vcs-demo`, the same steps in both clients: open Commit and Git, back to Project, close Git).
+
+- What saves: `remote-dev-server.sh stop <project>`, the command Ideate's This device page runs (`ShellHost.stop`). A plain `kill`, a client closing and 9 minutes of waiting saved nothing.
+- `ShellHost.launch` runs `remote-dev-server.sh run <project>` with no settings folder of its own, so a backend started from This device writes into IntelliJ's own layout file.
+
+| Client | Project | Commit | Version Control | Total the weights are a share of |
+|---|---|---|---|---|
+| Ideate (window 1200 wide) | 0.250498 | 0.250498 | 0.33035713 | 1004, the backend frame's default |
+| JetBrains Client (window 1400 wide) | 0.17964286 | 0.25035715 | 0.3305 | 1400, the client's window (350.5 / 1400) |
+
+JetBrains Client therefore makes the backend's frame as wide as its own window, and the sizes the backend saves are the ones the user saw. Ideate does not, so the backend lays its tool windows out in a frame the user never sees. How JetBrains Client sends its window size is not found yet. The 0 px Commit width from the user's file did not come back in this short run.
