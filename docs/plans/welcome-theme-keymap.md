@@ -866,3 +866,39 @@ IntelliJ's `IdeKeyEventDispatcher` with INIT and WAIT_FOR_SECOND_KEYSTROKE.
 ### Correction to the C6 checks above
 
 The Emacs shortcut `control X`, `control F` is `GotoFile`, not OpenFile (`Emacs.xml`: `<action id="GotoFile"><keyboard-shortcut first-keystroke="control X" second-keystroke="control F"/>`). The test and the live check use GotoFile, which in Ideate opens Search Everywhere on the Files tab.
+
+## Addendum (2026-11-30): step C6, what was built
+
+One commit per step: C6a `3d47eb2`, C6b `e34d0ec`, C6c `c906e88`, C6h `94baefa`, C6d `b1839b2`, C6e `74e3abb`, C6f `6f45b02`, C6g `8628002`. `:compose:jvmTest` passes (353 tests).
+
+### What was built
+
+- C6a: `ui/keymap/KeymapShortcuts.kt` holds `KeyStrokeText` (`KeyStrokeAdapter.getKeyStroke`) and `object KeymapShortcuts` with `shortcutsOf`, `actionIdsFor`, `hasSecondStroke`, `gestureActionIds`, plus `backendRegistered` and `isBackendAction`. `ClientSession` advises `asyncActionsModel.registerActions` just before `ActionMenus` is made and keeps only `actionId → keymapShortcutsList`. The table is built again when the active keymap's name or the backend map changes; it reads `KeymapManager.activeKeymap` when asked, so no listener is needed (`loadState` sets the keymap without calling listeners). Tests: `KeymapShortcutsTest`.
+- C6b: `ui/keymap/KeyEventStrokes.kt`, `keyStrokeOf(event)` and a `keyStrokeOf(key, shift, control, alt, meta)` the test can call without building a Compose `KeyEvent`. Tests: `KeyEventStrokesTest`.
+- C6c: `ui/keymap/KeymapDispatcher.kt`, `interface KeyContext` and `object KeymapDispatcher` (`dispatch`, `performOwn`, `isWaiting`, `doubleShiftActionIds`, `waitingText`). Tests: `KeymapDispatcherTest` (Emacs `control X`, `control F` → GotoFile, the two-second timeout, ⌘O / Ctrl+N → GotoClass, a letter in editable text types).
+- C6h: `ActionMenus.firstShortcut` reads `KeymapShortcuts.shortcutsOf`; new `ActionMenus.shortcutText(actionId)`. The editor's own menu and the terminal menu take their shortcut texts from it.
+- C6d: `EditorView.onKey` keeps the usages and lookup blocks, then calls the dispatcher; `performEditorAction` maps the ids. `navigationAction` is deleted. `EditorActions.runAction` now takes a `disabled` callback; `ClientSession.runEditorAction(actionId, disabled = {})`.
+- C6e: the root's `rootKeys` context in `ClientScreen`; `ClientSession.runWindowAction`.
+- C6f: `TerminalView.onKey` with IntelliJ's allowed list (`TERMINAL_ALLOWED_ACTION_IDS`, Mac and non-Mac changes, the Ctrl+E rule).
+- C6g: Tab and Shift+Tab in Search Everywhere are `SearchEverywhere.NextTab` and `PrevTab` from the keymap.
+
+### Where the build differs from the plan
+
+1. **Mac OS X keymaps swap Ctrl and ⌘ in what they inherit.** The plan said "otherwise use the parent's". `DefaultKeymap.kt` makes every keymap whose name starts with "Mac OS X" a `MacOSDefaultKeymap`, whose `convertShortcut` swaps Ctrl and Meta in the parent's shortcuts (`mapModifiers`). So `$default`'s Reformat Code `control alt L` is `meta alt L` in "Mac OS X 10.5+" (the live check of C5 saw ⌥⌘L). `KeymapShortcuts` does the same; a test checks it.
+2. **Keymap files are read case-insensitively and with spaces around `=`.** `KeyStrokeAdapter` lower-cases names (the files have `shift f2`, `Enter`, `left`), and `$default.xml` has `<action id ="…">` and `<action  id="…">`. The test reads every stroke in the 15 files and also compares each with AWT's `KeyStroke.getKeyStroke`.
+3. **No Terminal.* action is in the keymap files.** Their shortcuts are in the terminal plugin's `plugin.xml` (`Terminal.CopySelectedText`: `control C` and `control INSERT` for `$default`, plus `control shift C` for XWin; `Terminal.ClearBuffer`: `meta K` for the Mac keymaps only). So the terminal's copy, paste and clear keys come only from the backend's `registerActions`; until those arrive the terminal has none. Ctrl+Shift+K no longer clears the buffer on Linux, because no keymap gives Clear Buffer a shortcut there.
+4. **Copy in the terminal is off without a selection**, as `TerminalCopyTextAction` is, so where the keymap makes Ctrl+C Copy (`$default`, XWin) Ctrl+C still reaches the shell when nothing is selected.
+5. **The root takes only its own actions before the focused view, and the rest after it.** Compose's `onPreviewKeyEvent` runs at the root before the editor, so a root that sent every id to the backend would take the editor's keys. The root's preview handler calls `performOwn` (Go to Class, File, Symbol, Search Everywhere, the main menu; nothing sent to the backend and no waiting started), as it took ⌘O before. A new `onKeyEvent` on the root runs the whole dispatcher for keys no view took and for the root's own keys when it has the focus; this is the "goes up to the root dispatcher" of C6f. That is one line outside the root `onPreviewKeyEvent` handler, plus the `rootKeys` context, the double Shift lambda (the `DoubleShift` instance moved into the dispatcher) and one `LaunchedEffect` that shows `waitingText` as the screen's notice. The backend actions the root runs get the project's context only (`runWindowAction`), not the editor's, so an editor action is disabled there as in IntelliJ with the focus elsewhere.
+6. **One dispatcher for the window** (`object KeymapDispatcher`), so the root can finish a two-stroke shortcut the editor started: Emacs `control X` waits in the editor, and the root's preview handler runs GotoFile on `control F`.
+7. **The root's Go to ids are taken even when Search Everywhere can't open** (no project yet, or it is already open), so the editor never sends GotoClass to the backend.
+8. **The terminal eats ⌘ keys it doesn't use** instead of letting them up, as IntelliJ's terminal sends every key not on the allowed list to the shell; otherwise ⌘W and similar would now reach the root dispatcher and the backend.
+9. **A wrong second stroke is eaten and the wait goes on**, as `inSecondStrokeInProgressState` does, until the two-second timeout, checked when the next key comes (no timer).
+10. **"Waiting for second stroke" shows as the screen's notice** (3 s), since Ideate has no status bar text.
+11. **Smaller changes in the editor.** ⌘← (`EditorLineStart`) is now the smart Home too, as in IntelliJ. A read-only file's edit keys are taken and do nothing. Keys the keymap gives a backend action Ideate doesn't run itself (Tab → `EditorTab`, Escape → `EditorEscape`, ⌥← → `EditorPreviousWord`, ⌘D → `EditorDuplicate`, …) now go to the backend through `runEditorAction`; before, they did nothing or moved one character. The console now takes the moves and `$SelectAll` too.
+12. **`ActionMenusTest`** now expects Emacs Copy's first shortcut to be Ctrl+Insert (`Emacs.xml`), not none.
+13. **Only double Shift is detected** of the keymaps' `dblClick` gestures (ponytail in the dispatcher); double Ctrl and `meta 1` are not.
+
+### Not done
+
+- intellij-android-ui was not told before `SearchEverywherePopup.kt` was edited (C6g); the coordinator does that.
+- Not checked live: everything in the C6 checks (Emacs and macOS keys, ⌃Y paste, ⌥⇧, `EditorTextStart`, the terminal's Ctrl+C and ⌘C, the backend actions the editor now sends, Android with a hardware keyboard).
