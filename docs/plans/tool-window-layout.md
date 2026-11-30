@@ -674,3 +674,44 @@ What the backend does with the value was not checked further. JetBrains Client s
 - Result: only the **frontend's** file changed: `~/Library/Application Support/JetBrains/IntelliJIdea2026.3/options/ui.lnf.xml` gained `<option name="REMEMBER_SIZE_FOR_EACH_TOOL_WINDOW_NEW_UI" value="true" />` in `UISettings`. The backend's `<config>/options/ui.lnf.xml` stayed the same. The client's per-process folder (`~/Library/Caches/JetBrains/IntelliJIdea2026.3/frontend/per_process_config_0/options`) holds only `applicationLibraries.xml`, `jdk.table.xml` and `path.macros.xml`; its `idea.config.path` points there, but app-level settings such as `UISettings` are saved to the IDE's own config folder.
 - So Ideate is right to read `<root>/options/ui.lnf.xml` with root `IntelliJIdea2026.3` (the folder that holds `projects/`). Row 77 is done; no code change.
 - Caution for later runs: JetBrains Client of this install shares the user's `IntelliJIdea2026.3` folder. Pressing OK in Settings rewrote several files there (`other.xml`, `jdk.table.xml`, `applicationLibraries.xml`, …). I unticked the box again and the user's `ui.lnf.xml` is byte for byte as before. A test that changes client settings needs the client started with a copied config folder.
+
+## Addendum 2026-12-01 03:47 IST: incident, my JetBrains Client runs wrote into the user's IntelliJ settings
+
+- What happened: every JetBrains Client I started tonight on the Mac (`jetbrains_client thinClient <link>` with no config flags) used the user's own `~/Library/Application Support/JetBrains/IntelliJIdea2026.3` for app settings. Five runs, all mine (each log under `~/Library/Logs/JetBrains/IntelliJIdea2026.3/frontend/2026-12-01_at_*` names port 5994): 01:27:04–01:28:35, 03:22:01–03:23:06, 03:23:07–03:23:22, 03:23:50–03:37:33 (row 74 step 8), 03:42:22–03:45:56 (row 77). The user's own IntelliJ was not running (its idea.log was last written at 00:58).
+- Files under that folder with a modification time from 01:27:00 to 03:47:30, names, sizes and times only (`find -newermt`); contents not opened:
+
+| Time (IST) | Size | File, under `IntelliJIdea2026.3/` | Run | Known state |
+|---|---|---|---|---|
+| 01:28:26 | 273 | `projects/291d6041…/.idea/inspectionProfiles/Project_Default.xml` | client 01:27:04–01:28:35 | no copy from before; cannot vouch |
+| 01:28:29 | 1377 | `options/filetypes.xml` | client 01:27:04–01:28:35 | no copy from before; cannot vouch |
+| 01:37:41 | 98 | `projects/a29a978d…/.idea/workspace.xml` | none of mine running | not written by my clients (no client ran 01:28:35–03:22:01); source unknown |
+| 01:38:11 | 572 | `workspace/3l9st0RKxs542kShaCHdmt6eqGh.xml` | none of mine running | same: source unknown |
+| 01:59:40 | 98 | `projects/b2080e69…/.idea/workspace.xml` | none of mine running | same: source unknown |
+| 03:22:34 | 475 | `workspace/3nsHjLhmyVhhK6KvsoFn189V88x.xml` | client 03:22:01–03:23:06 | no copy from before; cannot vouch |
+| 03:32:48 | 10316 | `options/features.usage.statistics.xml` | client 03:23:50–03:37:33 (step 8) | no copy from before; cannot vouch |
+| 03:32:48 | 12621 | `options/trusted-paths.xml` | same | cannot vouch (may now list the be33 scratch project as trusted) |
+| 03:32:48 | 13506 | `options/dataSources.local.xml` | same | cannot vouch |
+| 03:32:48 | 160367 | `options/actionSummary.xml` | same | cannot vouch (action use counts) |
+| 03:32:48 | 268219 | `options/KeyPromoterXStatistic.xml` | same | cannot vouch (plugin statistics) |
+| 03:32:48 | 3317 | `options/airRecentProjectDirectories.xml` | same | cannot vouch |
+| 03:32:48 | 744 | `options/find.xml` | same | cannot vouch (find history: my Find Action queries) |
+| 03:32:48 | 7562 | `options/inline.factors.completion.xml` | same | cannot vouch |
+| 03:36:49 | 5923 | `options/debugger.xml` | same | cannot vouch |
+| 03:42:23 | 166 | `early-access-registry.txt` | client 03:42:22–03:45:56 (row 77) | written at client start; cannot vouch |
+| 03:43:51 | 1051 | `projects/291d6041…/.idea/workspace.xml` | same, first Settings OK | cannot vouch |
+| 03:43:51 | 4 | `projects/291d6041…/.idea/.name` | same | cannot vouch |
+| 03:43:51 | 106426 | `options/other.xml` | same | cannot vouch |
+| 03:43:51 | 21576 | `options/pluginUpdateSources.xml` | same | cannot vouch |
+| 03:43:51 | 23730 | `keymaps/macOS copy.xml` | same | same bytes as `settingsSync/keymaps/macOS copy.xml` (Nov 18 copy); very likely unchanged |
+| 03:43:51 | 26032 | `options/applicationLibraries.xml` | same | cannot vouch |
+| 03:43:51 | 317339 | `options/jdk.table.xml` | same | cannot vouch |
+| 03:43:51 | 7698 | `options/frontendRecentProjects.xml` | same | cannot vouch (likely lists the be33 scratch project) |
+| 03:44:38 | 274 | `options/ui.lnf.xml` | same, second Settings OK | **changed back**: copied at 03:41:53 before the client started; now the same bytes (`diff` empty, SHA-256 `7105d593…` before and after) |
+| 03:44:38 | 10433 | `options/dataSources.xml` | same | same bytes as `settingsSync/options/dataSources.xml`; very likely unchanged |
+| 03:44:38 | 1480 | `options/databaseDrivers.xml` | same | same bytes as the settingsSync copy; very likely unchanged |
+| 03:44:38 | 512 | `options/usage.statistics.xml` | same | cannot vouch |
+| 03:44:38 | 7561 | `workspace/3oPTrWtmiwGlfklgbV7ErWwC2W7.xml` | same | cannot vouch |
+| 03:44:56 | 7520 | `settingsSync/.git/index` | same | git index refresh; the settingsSync repo has no new commit (last 2026-11-18) and its tree is clean |
+
+- Only `ui.lnf.xml` had a copy from before. Nothing else in the folder was repaired or reverted. Pending row 94 asks the user to check.
+- Rule from now on (fable): a JetBrains Client starts only with its own `-Didea.config.path`, `-Didea.system.path`, `-Didea.log.path` and `-Didea.plugins.path` through `IJ_JAVA_OPTIONS`. Before clicking anything in its Settings, check the config path in its log. A check that needs the shared folder is parked for the user.
