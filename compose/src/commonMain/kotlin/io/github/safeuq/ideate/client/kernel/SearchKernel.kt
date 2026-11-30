@@ -78,7 +78,7 @@ private constructor(
   private val kernelProjectId: String,
   private val dataContext: String,
   private val log: (String) -> Unit,
-) {
+) : io.github.safeuq.ideate.client.session.SearchBackend {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
   /** The database's coroutine context (without its job) and the services, once connected. */
@@ -104,7 +104,7 @@ private constructor(
    * `SeFilterState` JSON. Cancel the job to stop it, e.g. when the query changes. [onEnd] comes
    * when every provider has finished.
    */
-  fun search(
+  override fun search(
     providerIds: List<String>,
     isAllTab: Boolean,
     filter: JsonObject,
@@ -145,16 +145,20 @@ private constructor(
    * Opens [item] (`SeItemData` JSON from [search]) as a click on its row does; the backend opens
    * the file or runs the action. [onDone] gets whether the popup should close.
    */
-  fun choose(item: JsonObject, query: String, isAllTab: Boolean, onDone: (Boolean) -> Unit): Job =
-    inKernel { search ->
-      onDone(search.itemSelected(projectId(), sessionJson(), item, 0, query, isAllTab))
-    }
+  override fun choose(
+    item: JsonObject,
+    query: String,
+    isAllTab: Boolean,
+    onDone: (Boolean) -> Unit,
+  ): Job = inKernel { search ->
+    onDone(search.itemSelected(projectId(), sessionJson(), item, 0, query, isAllTab))
+  }
 
   /**
    * The backend's providers as `SeSortedProviderIds` JSON (`SeRemoteApi.getAvailableProviderIds`),
    * asked once per popup session as `SeTabDelegate.initializeProviders` does, then kept.
    */
-  fun availableProviderIds(onResult: (JsonElement?) -> Unit): Job = inKernel { search ->
+  override fun availableProviderIds(onResult: (JsonElement?) -> Unit): Job = inKernel { search ->
     val known =
       sortedProviderIds
         ?: try {
@@ -176,7 +180,7 @@ private constructor(
   }
 
   /** Deletes the popup's session, as `SeFrontendService` does when the popup closes. */
-  fun endSession() {
+  override fun endSession() {
     val ended = session ?: return
     session = null
     sortedProviderIds = null

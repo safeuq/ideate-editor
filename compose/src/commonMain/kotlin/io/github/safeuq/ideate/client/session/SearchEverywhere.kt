@@ -1,6 +1,5 @@
 package io.github.safeuq.ideate.client.session
 
-import io.github.safeuq.ideate.client.kernel.SearchKernel
 import kotlinx.coroutines.Job
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -78,10 +77,13 @@ data class SortedProviderIds(
    * The All tab's providers, as `SeTabDelegate.initializeProviders` gathers them: essential,
    * nonEssentialNonAdapted and `adaptedWithPresentationOrFetchable(…).allTab`. The fetchable
    * adapted ones need the frontend's own legacy contributors, which Ideate has none of, so only
-   * `adaptedWithPresentation.allTab` counts; nor has Ideate frontend-only providers to leave out.
+   * `adaptedWithPresentation.allTab` counts. [FRONTEND_ONLY_IDS] are left out, as
+   * `initializeProviders` leaves out `frontendOnlyIds`.
    */
   val allTab: List<String>
-    get() = (essential + nonEssentialNonAdapted + adaptedWithPresentationAllTab).toList()
+    get() =
+      (essential + nonEssentialNonAdapted + adaptedWithPresentationAllTab - FRONTEND_ONLY_IDS)
+        .toList()
 
   /**
    * The providers [tab] asks, as `SeTabDelegate.initializeProviders` keeps them: the All tab's
@@ -94,10 +96,20 @@ data class SortedProviderIds(
     if (tab.isAllTab) allTab
     else
       tab.providerIds.filter {
-        it in essential || it in nonEssentialNonAdapted || it in adaptedWithPresentationSeparateTab
+        it !in FRONTEND_ONLY_IDS &&
+          (it in essential ||
+            it in nonEssentialNonAdapted ||
+            it in adaptedWithPresentationSeparateTab)
       }
 
   companion object {
+    /**
+     * Providers that run on the client only, which `SeTabDelegate.initializeProviders` removes
+     * (`frontendOnlyIds`) from every backend list: IntelliJ's `SeActionsProviderFactory`. Ideate
+     * has no client-side actions provider yet, so these are never asked.
+     */
+    val FRONTEND_ONLY_IDS = setOf("ActionSearchEverywhereContributor")
+
     /**
      * When the backend's list can't be had: every tab's own provider as essential, except Actions
      * (adapted, see [forTab]), so Classes, Files, Symbols, Text and All still search.
@@ -134,6 +146,28 @@ data class SortedProviderIds(
       )
     }
   }
+}
+
+/**
+ * The backend calls [SearchEverywhere] makes, as
+ * [io.github.safeuq.ideate.client.kernel.SearchKernel] does them; an interface so the tests can
+ * count them.
+ */
+interface SearchBackend {
+  fun search(
+    providerIds: List<String>,
+    isAllTab: Boolean,
+    filter: JsonObject,
+    query: String,
+    onItem: (JsonObject) -> Unit,
+    onEnd: () -> Unit,
+  ): Job
+
+  fun choose(item: JsonObject, query: String, isAllTab: Boolean, onDone: (Boolean) -> Unit): Job
+
+  fun availableProviderIds(onResult: (JsonElement?) -> Unit): Job
+
+  fun endSession()
 }
 
 /** The open Search Everywhere popup. */
@@ -226,11 +260,20 @@ data class ColorRef(val key: String?, val argb: Long)
  * the chosen row opened by the backend.
  */
 class SearchEverywhere(
-  private val kernel: SearchKernel,
+  private val kernel: SearchBackend,
   private val log: (String) -> Unit,
   private val update: ((SearchPopup?) -> SearchPopup?) -> Unit,
 ) {
   private var job: Job? = null
+
+  /**
+   * The one `availableProviderIds` call of this popup, started by [open] and cancelled only by
+   * [close], as `SeTabDelegate` asks once per delegate, not once per query.
+   */
+  private var providerIdsJob: Job? = null
+
+  /** The latest search asked for while the provider ids are still on their way. */
+  @Volatile private var waiting: Pair<SearchTab, String>? = null
 
   /** Counts searches, so an answer for an older one is dropped. */
   @Volatile private var generation = 0
@@ -243,6 +286,22 @@ class SearchEverywhere(
 
   fun open(tab: SearchTab) {
     update { SearchPopup(tab) }
+    providerIdsJob?.cancel()
+    providerIdsJob = kernel.availableProviderIds { json ->
+      if (loggedProviderIds.add(Unit)) log("Search Everywhere: provider ids $json")
+      val sorted =
+        (json as? JsonObject)?.let(SortedProviderIds::from)
+          ?: SortedProviderIds.WITHOUT_BACKEND_LIST
+      // Locked with search(): a query typed at the same moment either is the waiting one here or
+      // finds the ids itself, and no older search can replace a newer one's job.
+      synchronized(this) {
+        available = sorted
+        waiting?.let { (latestTab, latestQuery) ->
+          waiting = null
+          job = startSearch(sorted.forTab(latestTab), latestTab, latestQuery)
+        }
+      }
+    }
     search(tab, "")
   }
 
@@ -283,8 +342,12 @@ class SearchEverywhere(
     kernel.choose(item, current.query, current.tab.isAllTab) { closes -> if (closes) close() }
   }
 
+  @Synchronized
   fun close() {
     job?.cancel()
+    providerIdsJob?.cancel()
+    providerIdsJob = null
+    waiting = null
     generation++
     items.clear()
     available = null
@@ -292,28 +355,21 @@ class SearchEverywhere(
     update { null }
   }
 
+  @Synchronized
   private fun search(tab: SearchTab, query: String) {
     job?.cancel()
     items.clear()
-    val current = ++generation
+    waiting = null
+    ++generation
     // ponytail: an empty query shows nothing; IntelliJ's Files tab shows recent files there.
     if (query.isBlank()) {
       update { it?.copy(rows = emptyList(), selected = 0, searching = false, unavailable = false) }
       return
     }
     update { it?.copy(rows = emptyList(), selected = 0, searching = true, unavailable = false) }
+    // The ids on their way (open() asked): their callback runs the latest search.
     val known = available
-    job =
-      if (known != null) startSearch(known.forTab(tab), tab, query)
-      else
-        kernel.availableProviderIds { json ->
-          if (loggedProviderIds.add(Unit)) log("Search Everywhere: provider ids $json")
-          val sorted =
-            (json as? JsonObject)?.let(SortedProviderIds::from)
-              ?: SortedProviderIds.WITHOUT_BACKEND_LIST
-          available = sorted
-          if (current == generation) job = startSearch(sorted.forTab(tab), tab, query)
-        }
+    if (known != null) job = startSearch(known.forTab(tab), tab, query) else waiting = tab to query
   }
 
   private fun startSearch(providerIds: List<String>, tab: SearchTab, query: String): Job? {

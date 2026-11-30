@@ -111,6 +111,59 @@ fun HeaderTab(
 }
 
 /**
+ * One tab of a `TabbedPaneHeader` (ui/dsl/builder/components/TabbedPaneHeader.kt), Search
+ * Everywhere's tab row. Its `HeaderTabbedPaneUI` is a `DarculaTabbedPaneUI`: with Islands,
+ * `paintTabBackground` hands the tab to the Islands customization, which draws the [HeaderTab]
+ * pill. Otherwise the underline style: the selected tab keeps the pane's background and gets a
+ * `TabbedPane.underlineColor` bar `TabbedPane.tabSelectionHeight` (3 dp) high along its bottom; a
+ * hovered tab that isn't selected is filled with `TabbedPane.hoverColor`. The tab pane never has
+ * the focus here (the search field keeps it), so `TabbedPane.focusColor` is not used.
+ */
+@Composable
+fun TabbedPaneHeaderTab(title: String, isSelected: Boolean, onSelect: () -> Unit) {
+  if (Islands.isIslands) {
+    HeaderTab(
+      title,
+      isSelected = isSelected,
+      isActive = true,
+      onSelect = onSelect,
+      onClose = null,
+      labelHeight = TABBED_PANE_TAB_HEIGHT,
+    )
+    return
+  }
+  val interaction = remember { MutableInteractionSource() }
+  val hovered by interaction.collectIsHoveredAsState()
+  Box(
+    Modifier.height(TABBED_PANE_TAB_HEIGHT)
+      .drawBehind {
+        if (isSelected) {
+          val height = TABBED_PANE_SELECTION_HEIGHT.toPx()
+          drawRect(
+            Islands.color("TabbedPane.underlineColor"),
+            topLeft = Offset(0f, size.height - height),
+            size = Size(size.width, height),
+          )
+        } else if (hovered) drawRect(Islands.color("TabbedPane.hoverColor"))
+      }
+      .hoverable(interaction)
+      .clickable(interaction, indication = null, onClick = onSelect)
+      // TabbedPane.tabInsets 0,12,0,12; getTabLabelShiftY moves the label 1 down.
+      .padding(start = 12.dp, end = 12.dp, top = 1.dp),
+    contentAlignment = Alignment.Center,
+  ) {
+    BasicText(title, style = LocalClientFonts.current.label(), maxLines = 1, softWrap = false)
+  }
+}
+
+// ponytail: sizes are fixed, as the theme's number keys aren't read: TabbedPane.tabHeight 32
+// (darcula.theme.json and the JBUI.CurrentTheme default) and TabbedPane.tabSelectionHeight 3. The
+// expUI themes set tabHeight 40, which IntelliJ's TabbedPaneHeader uses; read the theme's numbers
+// to match them (pending row 75).
+private val TABBED_PANE_TAB_HEIGHT = 32.dp
+private val TABBED_PANE_SELECTION_HEIGHT = 3.dp
+
+/**
  * The tabs of a backend tool window with a painted panel (Run, Build) in its header: a chip per
  * `BeTab`, e.g. "Main" and "Slow". [onClose] gets the index of a tab closed by its button (only
  * tabs that are closeable have one).

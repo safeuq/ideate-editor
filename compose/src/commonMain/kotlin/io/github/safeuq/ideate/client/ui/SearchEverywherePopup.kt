@@ -124,21 +124,16 @@ internal fun SearchEverywherePopup(
           .height(Looks.headerHeight),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        // SePopupHeaderPane's tabbedPaneHeader(): DarculaTabbedPaneUI paints each tab with
-        // IslandsUICustomization.paintTab, the tool window header tabs' IslandsTabPainter, always
-        // active.
+        // SePopupHeaderPane's tabbedPaneHeader().
         SearchTab.entries.forEach { tab ->
-          HeaderTab(
+          TabbedPaneHeaderTab(
             tab.title,
             isSelected = tab == popup.tab,
-            isActive = true,
             // The search field keeps the focus, as SePopupContentPane's does.
             onSelect = {
               search.tab(tab)
               focus.requestFocus()
             },
-            onClose = null,
-            labelHeight = Looks.headerHeight,
           )
         }
       }

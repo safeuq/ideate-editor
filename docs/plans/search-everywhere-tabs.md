@@ -234,3 +234,37 @@ IntelliJ's tabs send a scope filter (project / all places); Ideate sends none on
 ### J. "Classes Main found nothing"
 
 To rule out A, check Classes "Main" again after the fix, 30 s after opening, in a project whose `src` is a source root.
+
+## Addendum (2026-11-30, 22:06 IST): review fixes built (A, B, D) and checked (F, J)
+
+### What was built
+
+- **A** — `SearchEverywhere.open()` starts `availableProviderIds` once in `providerIdsJob`; only `close()` cancels it. While the ids are on their way `search()` keeps the latest tab and query in `waiting`; the ids' callback runs that one. `search()`, `close()` and the callback hold the same lock, so an older search can't replace a newer one's job. `SearchEverywhere` takes a `SearchBackend` (an interface `SearchKernel` implements) so the test can count calls. Test `queriesBeforeProviderIdsAskOnceAndSearchTheLatest`: "Mai" then "Main" before the ids → one ids call, one search, for "Main".
+- **D** — `SortedProviderIds.FRONTEND_ONLY_IDS = setOf("ActionSearchEverywhereContributor")` is taken out of `allTab` and `forTab`.
+- **B** — `TabbedPaneHeaderTab` (ui/HeaderTabs.kt), used by `SearchEverywherePopup`: Islands → the `HeaderTab` pill as before; otherwise the selected tab gets a 3 dp `TabbedPane.underlineColor` bar, and a hovered, unselected tab is filled with `TabbedPane.hoverColor`. 12 dp side padding (`TabbedPane.tabInsets` 0,12,0,12), label 1 dp lower. Fallbacks in `Islands`: `TabbedPane.underlineColor` → `TabbedPane.selectedColor` → 0xFF4083C9; `TabbedPane.hoverColor` → 0xFFD9D9D9.
+
+### F. The provider ids the test backend returned (project "demo", port 5998)
+
+```json
+{"essential":[{"value":"FileSearchEverywhereContributor"},{"value":"RecentFilesSEContributor"},{"value":"ClassSearchEverywhereContributor"}],
+ "adapted":{"allTab":[{"value":"ActionSearchEverywhereContributor"}],"separateTab":[{"providerId":{"value":"ActionSearchEverywhereContributor"},"tabSortWeight":400,"tabName":"Actions"}]},
+ "adaptedWithPresentation":{"allTab":[{"value":"CalculatorSEContributor"}],"separateTab":[]},
+ "nonEssentialNonAdapted":[{"value":"NonIndexableFilesSEContributor"},{"value":"TextSearchContributor"},{"value":"SymbolSearchEverywhereContributor"},{"value":"TopHitSEContributor-Host"},{"value":"RunConfigurationsSEContributor"},{"value":"FuzzyFileSearch"},{"value":"YAMLKeysSearchEverywhereContributor"},{"value":"UrlSearchEverywhereContributor"},{"value":"DbObjectsSEContributor"},{"value":"Vcs.Git"}],
+ "fetchTestItemData":{…SeAdaptedItemEmptyPresentation…}}
+```
+
+(line breaks added; `fetchTestItemData` shortened.) Actions is `adapted` only, so it needs the frontend's provider (row 74).
+
+### J and the live check
+
+| Check | Result |
+|---|---|
+| Classes "Main", 30 s after opening, demo project with `src` as a source root (demo.iml added) | `Main` (demo) shown — the earlier "nothing found" was the missing source root, not A |
+| Files, fresh popup, "Mai" then "n" quickly | `Main.java` about 1–2 s after the last key: one ids wait, not one per key |
+| Islands Dark tabs | pill unchanged |
+| Darcula and ExperimentalLight tabs (selected, hover) | drawn by a temporary `runDesktopComposeUiTest` of `TabbedPaneHeaderTab`, not the live app: in a joined project Ideate's theme picker is only on the welcome screen |
+
+### Open
+
+- The expUI themes set `TabbedPane.tabHeight` 40, which IntelliJ's `TabbedPaneHeader` uses; Ideate draws 32 dp for every theme, as it doesn't read theme numbers yet (pending row 75).
+- E and G stay unchecked.

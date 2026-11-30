@@ -139,4 +139,44 @@ class SearchEverywhereTest {
     assertEquals(emptyList(), fallback.forTab(SearchTab.ACTIONS))
     assertTrue("ClassSearchEverywhereContributor" in fallback.forTab(SearchTab.ALL))
   }
+
+  @Test
+  fun queriesBeforeProviderIdsAskOnceAndSearchTheLatest() {
+    val providerIdCalls = mutableListOf<(kotlinx.serialization.json.JsonElement?) -> Unit>()
+    val searchedQueries = mutableListOf<String>()
+    val backend =
+      object : SearchBackend {
+        override fun search(
+          providerIds: List<String>,
+          isAllTab: Boolean,
+          filter: kotlinx.serialization.json.JsonObject,
+          query: String,
+          onItem: (kotlinx.serialization.json.JsonObject) -> Unit,
+          onEnd: () -> Unit,
+        ) = kotlinx.coroutines.Job().also { searchedQueries += query }
+
+        override fun choose(
+          item: kotlinx.serialization.json.JsonObject,
+          query: String,
+          isAllTab: Boolean,
+          onDone: (Boolean) -> Unit,
+        ) = kotlinx.coroutines.Job()
+
+        override fun availableProviderIds(
+          onResult: (kotlinx.serialization.json.JsonElement?) -> Unit,
+        ) = kotlinx.coroutines.Job().also { providerIdCalls += onResult }
+
+        override fun endSession() {}
+      }
+    var popup: SearchPopup? = null
+    val search = SearchEverywhere(backend, {}, { change -> popup = change(popup) })
+    search.open(SearchTab.FILES)
+    search.query("Mai")
+    search.query("Main")
+    assertEquals(1, providerIdCalls.size)
+    assertEquals(emptyList(), searchedQueries)
+    providerIdCalls.single()(null)
+    assertEquals(listOf("Main"), searchedQueries)
+    assertEquals(1, providerIdCalls.size)
+  }
 }

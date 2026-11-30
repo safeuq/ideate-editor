@@ -118,6 +118,13 @@ object Islands {
       "RunWidget.runningIconColor" to { Color.White },
       // UIUtil.getLabelInfoForeground: JBColor(Gray._120, Gray._135)
       "Label.infoForeground" to { lightOrDark(0xFF787878, 0xFF878787) },
+      // JBUI.CurrentTheme.TabbedPane.UNDERLINE_COLOR: TabbedPane.selectedColor, else 0x4083C9
+      "TabbedPane.underlineColor" to
+        {
+          LafManager.currentTheme.color("TabbedPane.selectedColor") ?: Color(0xFF4083C9)
+        },
+      // JBUI.CurrentTheme.TabbedPane.HOVER_COLOR: Gray.xD9
+      "TabbedPane.hoverColor" to { Color(0xFFD9D9D9) },
       // JBColor.PanelBackground
       "MainWindow.background" to { color("Panel.background") },
       "ToolWindow.background" to { color("Panel.background") },
