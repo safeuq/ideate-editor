@@ -225,3 +225,29 @@ not-applied log lines), and Commit with Main.java ticked made commit `Fix the gr
 
 Still open: once the box has had the focus, the status bar's breadcrumbs show `Dummy.txt` (the backend now
 treats the in-memory editor as selected; the same name as Part 3). Not handled in row 83.
+
+## Addendum 2026-12-01 05:21 IST: row 84, part-ticked group, selection, Select Path
+
+Plan and what was built:
+- A group with some of its files ticked shows IntelliJ's part-ticked box (`checkBoxIndeterminateSelected.svg`,
+  copied from the expUI dark icons into `IconJar`). `TreeNode.partlyChecked` is set by `changesTree` when
+  some, but not all, of the group's files are included. The box uses `triStateToggleable`
+  (`ToggleableState.Indeterminate` for that case); a click on a part-ticked group ticks all its files, as
+  IntelliJ's `CheckboxTree` does.
+- A tap on a row selects it (`ChangesViewClient.select`, `ChangesView.selected`). Enter or F4 on a file row
+  opens the file, as JetBrains Client's Jump to Source. Double click does the same until row 81 makes it open
+  the diff.
+- `BackendChangesViewEvent.SelectPath(ChangesTreePath(filePath, changeId))` selects that file's row and opens
+  the group it is in. Covered by `ChangesViewClientTest`; not seen live, since it needs the backend to send it
+  (e.g. "Select in Commit").
+- `setIncluded` logs `Changes view: include N of M files`.
+
+Finding: the box did not "stop getting clicks". My test clicks missed it. I turned screenshot crops into
+window points with `sips --cropOffset 60 40` read as x 60, y 40, but sips takes the Y offset first. Every point
+was 10 dp off, so the click landed on the row and selected it. The semantics tree from the compose-hot-reload
+MCP (`get_semantic_tree`) gives the box's bounds in pixels (Main.java's box: x 168..200, y 180..212, so dp
+92,98). Clicked there, the box ticks and unticks, on the old `toggleable` and on `triStateToggleable`. Nothing
+tonight broke clicks in Lux panels; the Project tree's chevron also works when hit.
+
+Live result (be33, port 5994): Main.java ticked and unticked; one unversioned file ticked showed the group
+part-ticked; a tap on modules.xml selected it and F4 opened it in a tab.

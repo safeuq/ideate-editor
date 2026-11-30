@@ -89,4 +89,22 @@ class ChangesViewClientTest {
       tree.children(groups[1].id).map { row -> row.fragments.map { it.text } },
     )
   }
+
+  @Test
+  fun aGroupWithSomeFilesTickedIsPartlyCheckedAndTheSelectedPathIsTheSelectedRow() {
+    val view =
+      ChangesView(
+        lists = parseChangeLists(lists),
+        unversioned = parseUnversioned(unversioned),
+        included = setOf("/p/notes/b.txt"),
+        expandedUnversioned = true,
+        selected = "/p/notes/b.txt",
+      )
+    val tree = changesTree(view, "/p") { "icon.svg" }
+    val unversionedGroup = tree.children(null)[1]
+    assertEquals(false, unversionedGroup.checked)
+    assertEquals(true, unversionedGroup.partlyChecked)
+    assertEquals(false, tree.children(null)[0].partlyChecked)
+    assertEquals("/p/notes/b.txt", tree.nodes[tree.selected]?.path)
+  }
 }

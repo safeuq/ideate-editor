@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +51,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -153,6 +154,8 @@ fun ProjectTreeView(
           else node.parentId?.let { parent -> tree.nodes[parent]?.let(onSelect) }
         }
       Key.Enter -> current?.let(::openOrToggle)
+      // Jump to Source: opens a file row, as Enter does; a group row stays as it is.
+      Key.F4 -> current?.takeIf { !it.hasChildren }?.let(onOpen)
       else -> return false
     }
     return true
@@ -327,20 +330,36 @@ private fun TreeRow(
           }
         }
         node.checked?.let { checked ->
-          icons.painter(if (checked) "laf/checkBoxSelected.svg" else "laf/checkBox.svg")?.let {
+          val icon =
+            when {
+              checked -> "laf/checkBoxSelected.svg"
+              node.partlyChecked -> "laf/checkBoxIndeterminateSelected.svg"
+              else -> "laf/checkBox.svg"
+            }
+          icons.painter(icon)?.let {
             Image(
               it,
-              contentDescription = if (checked) "Checked" else "Not checked",
+              contentDescription =
+                when {
+                  checked -> "Checked"
+                  node.partlyChecked -> "Partly checked"
+                  else -> "Not checked"
+                },
               modifier =
                 Modifier.offset(x = checkX)
                   .size(16.dp)
                   .align(Alignment.CenterStart)
-                  .toggleable(
-                    value = checked,
+                  .triStateToggleable(
+                    state =
+                      when {
+                        checked -> ToggleableState.On
+                        node.partlyChecked -> ToggleableState.Indeterminate
+                        else -> ToggleableState.Off
+                      },
                     role = Role.Checkbox,
                     interactionSource = null,
                     indication = null,
-                    onValueChange = { onCheck() },
+                    onClick = onCheck,
                   ),
             )
           }

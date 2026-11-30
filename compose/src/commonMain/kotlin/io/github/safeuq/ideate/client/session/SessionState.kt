@@ -52,6 +52,11 @@ data class TreeNode(
   val trailing: String? = null,
   /** A check box before the icon (the Commit window's rows): checked or not; null: none. */
   val checked: Boolean? = null,
+  /**
+   * With [checked] false: some of the row's children are checked, so the box shows a dash
+   * (`ThreeStateCheckBox.State.DONT_CARE`, e.g. a change list with 1 of 3 files ticked).
+   */
+  val partlyChecked: Boolean = false,
 )
 
 @Serializable

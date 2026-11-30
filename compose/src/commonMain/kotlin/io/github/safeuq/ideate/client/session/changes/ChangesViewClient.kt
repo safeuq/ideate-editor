@@ -43,6 +43,8 @@ data class ChangesView(
   val included: Set<String> = emptySet(),
   val collapsed: Set<String> = emptySet(),
   val expandedUnversioned: Boolean = false,
+  /** The selected row: a file's path, or a group's key; null: none. */
+  val selected: String? = null,
 )
 
 const val GROUP_UNVERSIONED = "unversioned"
@@ -140,6 +142,7 @@ private fun filesText(count: Int) = if (count == 1) "  1 file" else "  $count fi
 fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> String): ProjectTree {
   val nodes = linkedMapOf<Int, TreeNode>()
   val expanded = mutableSetOf<Int>()
+  var selected: Int? = null
   val groups =
     view.lists.filter { it.changes.isNotEmpty() }.map { Triple(it.id, it.name, it.changes) } +
       listOfNotNull(
@@ -164,7 +167,10 @@ fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> Str
         path = key,
         sortKey = groupId,
         checked = files.all { it.path in view.included },
+        partlyChecked =
+          files.any { it.path in view.included } && !files.all { it.path in view.included },
       )
+    if (view.selected == key) selected = groupId
     val open = if (key == GROUP_UNVERSIONED) view.expandedUnversioned else key !in view.collapsed
     if (open) expanded += groupId
     files.forEachIndexed { place, file ->
@@ -188,9 +194,10 @@ fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> Str
           fileStatus = file.fileStatus,
           checked = file.path in view.included,
         )
+      if (view.selected == file.path && open) selected = id
     }
   }
-  return ProjectTree(nodes, expanded)
+  return ProjectTree(nodes, expanded, selected)
 }
 
 /** `src/demo` for `/p/src/demo/Main.java` under `/p`; null for a file at the root. */
@@ -209,8 +216,8 @@ internal fun folderOf(path: String, projectRoot: String?): String? {
  * The Commit window's changes list, fed by `ChangeListsApi` and `ChangesViewApi` over [kernel]
  * while it shows ([open] / [close]); [publish] gets the view after every change.
  *
- * ponytail: `SelectPath`, `canExcludeFromCommit` and the toolbar's calls are not handled; lift with
- * the toolbar row.
+ * ponytail: `canExcludeFromCommit` and the toolbar's calls are not handled; lift with the toolbar
+ * row.
  */
 class ChangesViewClient(
   private val kernel: SearchKernel,
@@ -260,6 +267,19 @@ class ChangesViewClient(
           }
         kernel.notifyRefreshPerformed(counter)
       }
+      // `{"path": {"filePath": {"path": "/p/src/Main.java", …}, "changeId": …}}`: the backend asks
+      // for that row to be selected (e.g. Commit File… from the editor); its group opens.
+      type.endsWith("SelectPath") -> {
+        val path =
+          requireNotNull(
+            ((event["path"] as? JsonObject)?.get("filePath") as? JsonObject)?.let {
+              (it["path"] as? JsonPrimitive)?.contentOrNull
+            },
+          ) {
+            "SelectPath without a path: $event"
+          }
+        select(path)
+      }
       else -> log("Changes view: event not handled: ${event.toString().take(300)}")
     }
   }
@@ -267,6 +287,9 @@ class ChangesViewClient(
   /** Checks or unchecks [paths] for the commit: the files themselves, or a group's files. */
   fun setIncluded(paths: Collection<String>, included: Boolean) {
     val files = (view.lists.flatMap { it.changes } + view.unversioned).filter { it.path in paths }
+    log(
+      "Changes view: ${if (included) "include" else "exclude"} ${files.size} of ${paths.size} files",
+    )
     if (files.isEmpty()) return
     update {
       it.copy(included = if (included) it.included + paths else it.included - paths.toSet())
@@ -279,6 +302,20 @@ class ChangesViewClient(
     (if (key == GROUP_UNVERSIONED) view.unversioned
       else view.lists.firstOrNull { it.id == key }?.changes.orEmpty())
       .map { it.path }
+
+  /**
+   * Selects the row of [key], a file's path or a group's key, opening the group a file is in so the
+   * row shows.
+   */
+  fun select(key: String) = update { current ->
+    val unversioned = current.unversioned.any { it.path == key }
+    val list = current.lists.firstOrNull { list -> list.changes.any { it.path == key } }
+    current.copy(
+      selected = key,
+      expandedUnversioned = current.expandedUnversioned || unversioned,
+      collapsed = list?.let { current.collapsed - it.id } ?: current.collapsed,
+    )
+  }
 
   fun toggleGroup(key: String) = update {
     if (key == GROUP_UNVERSIONED) it.copy(expandedUnversioned = !it.expandedUnversioned)

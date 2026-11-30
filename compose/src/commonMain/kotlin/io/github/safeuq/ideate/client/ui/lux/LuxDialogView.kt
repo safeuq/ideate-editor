@@ -1085,8 +1085,10 @@ private fun ChangesListView(state: SessionState, session: ClientSession, modifie
   ProjectTreeView(
     tree,
     onToggle = { node -> node.path?.let(client::toggleGroup) },
-    onSelect = {},
-    onOpen = {},
+    // A tap selects a row; Enter or F4 on a file row opens the file, as JetBrains Client does.
+    // Double click does the same until it opens the diff (row 81).
+    onSelect = { node -> node.path?.let(client::select) },
+    onOpen = { node -> node.path?.takeIf { node.parentId != null }?.let(session::open) },
     modifier = modifier,
     fileStatusColor = { status ->
       state.scheme?.color("FILESTATUS_$status")?.let { androidx.compose.ui.graphics.Color(it) }
