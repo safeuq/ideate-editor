@@ -61,11 +61,51 @@ internal class ActionSearch {
   }
 
   /**
+   * The ids of the first [limit] actions matching [pattern] by their registered presentation: the
+   * ones to ask the backend's `update` for (`ActionAsyncProvider` updates only what it shows).
+   */
+  fun candidates(
+    pattern: String,
+    groupNames: Map<String, List<String>> = emptyMap(),
+    limit: Int = UPDATED_MATCHES,
+  ): List<String> =
+    matchActions(actions.values, pattern, emptyMap(), groupNames).take(limit).map {
+      it.action.actionId
+    }
+
+  /**
+   * [search] as JetBrains Client's Actions tab: disabled actions are left out unless
+   * [includeDisabled]; with nothing enabled left, it turns [includeDisabled] on by itself
+   * (`SeActionsFilter.isAutoTogglePossible`), as [ActionResults.includeDisabled] tells.
+   */
+  fun results(
+    pattern: String,
+    includeDisabled: Boolean,
+    presentations: Map<String, PresentationModel>,
+    groupNames: Map<String, List<String>> = emptyMap(),
+    shortcutOf: (String) -> String? = { null },
+    iconPath: (IconModel) -> String? = { null },
+  ): ActionResults {
+    val only = presentations.keys
+    val rows =
+      search(pattern, includeDisabled, presentations, groupNames, shortcutOf, iconPath, only)
+    if (includeDisabled || rows.isNotEmpty())
+      return ActionResults(rows, includeDisabled, autoIncluded = false)
+    val withDisabled = search(pattern, true, presentations, groupNames, shortcutOf, iconPath, only)
+    return ActionResults(
+      withDisabled,
+      withDisabled.isNotEmpty(),
+      autoIncluded = withDisabled.isNotEmpty(),
+    )
+  }
+
+  /**
    * The rows for [pattern], best first. [presentations] holds the state the backend computed for
-   * the place `GoToAction` (empty until step 3 asks for it; the registered presentation is used
-   * where one is missing). [groupNames] holds each action's group names, closest first (empty until
-   * step 4 builds them). [shortcutOf] gives the active keymap's shortcut text, [iconPath] the
-   * icon's file, as for the menus.
+   * the place `GoToAction` (the registered presentation is used where one is missing); an action
+   * the backend made invisible there is left out. [only], when given, keeps just those ids (the
+   * ones the backend was asked about). [groupNames] holds each action's group names, closest first
+   * (empty until step 4 builds them). [shortcutOf] gives the active keymap's shortcut text,
+   * [iconPath] the icon's file, as for the menus.
    */
   fun search(
     pattern: String,
@@ -74,9 +114,15 @@ internal class ActionSearch {
     groupNames: Map<String, List<String>> = emptyMap(),
     shortcutOf: (String) -> String? = { null },
     iconPath: (IconModel) -> String? = { null },
+    only: Set<String>? = null,
   ): List<ActionRow> =
-    matchActions(actions.values, pattern, presentations, groupNames)
-      .filter { includeDisabled || it.available }
+    matchActions(
+        if (only == null) actions.values else actions.values.filter { it.actionId in only },
+        pattern,
+        presentations,
+        groupNames,
+      )
+      .filter { it.presentation.isVisible && (includeDisabled || it.available) }
       .map { matched ->
         val presentation = matched.presentation
         ActionRow(
@@ -90,6 +136,25 @@ internal class ActionSearch {
         )
       }
 }
+
+/**
+ * The Actions tab's rows and whether disabled ones are included: [autoIncluded] when that was
+ * turned on because nothing enabled matched (the client ticks "Include disabled actions" then).
+ */
+internal data class ActionResults(
+  val rows: List<ActionRow>,
+  val includeDisabled: Boolean,
+  val autoIncluded: Boolean,
+)
+
+/**
+ * How many of the best matches get the backend's live state: the first 50, as fable chose
+ * (docs/plans/search-everywhere-actions.md section 4, choice 2).
+ */
+internal const val UPDATED_MATCHES = 50
+
+/** `ActionPlaces.ACTION_SEARCH`: the place JetBrains Client updates and runs found actions in. */
+internal const val ACTION_SEARCH_PLACE = "GoToAction"
 
 /** An action that matched: `ActionAsyncProvider.MatchedAction` plus what the sort reads. */
 internal class MatchedAction(

@@ -183,6 +183,37 @@ internal class ActionMenus(
   }
 
   /**
+   * The backend's presentation of each of [actionIds] in [place] and the context [timestamps], at
+   * most [UPDATES_AT_ONCE] asked at a time (the client limits its own updates too,
+   * `ActionAsyncProvider.kt:259`). [done] gets the answers once every request is settled; an action
+   * whose update failed is missing from them.
+   */
+  fun updateAll(
+    actionIds: List<String>,
+    place: String,
+    timestamps: ActionTimestampSetModel,
+    done: (Map<String, PresentationModel>) -> Unit,
+  ) {
+    val answers = mutableMapOf<String, PresentationModel>()
+    val queue = ArrayDeque(actionIds)
+    var unsettled = actionIds.size
+    if (unsettled == 0) return done(answers)
+    fun next() {
+      val actionId = queue.removeFirstOrNull() ?: return
+      val request =
+        AsyncActionUpdateRequest(actionId, timestamps, place, PopupKindModel(false, false), null)
+      model.update.start(lifetime, request).result.advise(lifetime) { result ->
+        runCatching { result.unwrap() }
+          .onSuccess { presentation -> presentation?.let { answers[actionId] = it } }
+          .onFailure { failure -> log("$actionId not updated: ${failure.message}") }
+        unsettled--
+        if (unsettled == 0) done(answers) else next()
+      }
+    }
+    repeat(minOf(UPDATES_AT_ONCE, actionIds.size)) { next() }
+  }
+
+  /**
    * Runs [actionId] in [place] and the context [timestamps] without a menu, as a shortcut does: the
    * backend's `update` gives the presentation for that context, and the action runs only when it is
    * enabled there (e.g. `GotoDeclaration` with the caret on a reference). [disabled] is called
@@ -230,6 +261,9 @@ internal class ActionMenus(
   }
 
   internal companion object {
+    /** At most this many `update` requests out at once, from [updateAll]. */
+    const val UPDATES_AT_ONCE = 8
+
     /**
      * A group id that asks as JetBrains Client does, e.g. `composite:RunConfigurationsActionGroup`:
      * the answer's children are listed under the plain id, `RunConfigurationsActionGroup`.

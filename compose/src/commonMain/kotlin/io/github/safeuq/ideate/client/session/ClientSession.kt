@@ -1181,6 +1181,32 @@ class ClientSession(
       ?: projectId?.let { ActionTimestampSetModel(listOf(ProjectTimestampModel(it))) }
 
   /**
+   * Search Everywhere's Actions tab for [pattern]: the best [UPDATED_MATCHES] matches, updated by
+   * the backend in the place `GoToAction` and the selected editor's context (else the project's),
+   * then matched and ordered again with that state. [answer] runs on the rd thread.
+   */
+  internal fun searchActions(
+    pattern: String,
+    includeDisabled: Boolean,
+    answer: (ActionResults) -> Unit,
+  ) = onRd {
+    val context = actionContext() ?: return@onRd log("No project is open; no action search")
+    val menus = actionMenus ?: return@onRd
+    val candidates = actionSearch.candidates(pattern)
+    menus.updateAll(candidates, ACTION_SEARCH_PLACE, context) { presentations ->
+      answer(
+        actionSearch.results(
+          pattern,
+          includeDisabled,
+          presentations,
+          shortcutOf = { ActionMenus.shortcutText(it) },
+          iconPath = { icon -> iconPaths(icon).firstOrNull() },
+        ),
+      )
+    }
+  }
+
+  /**
    * A shortcut no view took (the window root's keymap dispatcher): runs [actionId] on the backend
    * in the project's context, without the editor's, so an editor action is disabled there as in
    * IntelliJ with the focus elsewhere. [disabled] when it is off.

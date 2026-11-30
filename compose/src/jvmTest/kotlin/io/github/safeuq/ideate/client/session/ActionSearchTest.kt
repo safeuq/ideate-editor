@@ -125,4 +125,38 @@ class ActionSearchTest {
   fun `a blank pattern finds nothing`() {
     assertEquals(emptyList(), ids(" "))
   }
+
+  @Test
+  fun `the backend's state replaces the registered one, and invisible actions go`() {
+    val presentations =
+      mapOf(
+        "ReformatCode" to presentation("Reformat Code", enabled = false),
+        "ShowReformatFileDialog" to
+          PresentationModel(0x0, "Reformat File...", null, null, null, false),
+        "ReformatWithPrettierAction" to presentation("Reformat with Prettier"),
+      )
+    val results = search.results("refo", includeDisabled = false, presentations)
+    assertEquals(listOf("ReformatWithPrettierAction"), results.rows.map { it.actionId })
+    assertEquals(false, results.autoIncluded)
+    val all = search.results("refo", includeDisabled = true, presentations)
+    assertEquals(listOf("ReformatWithPrettierAction", "ReformatCode"), all.rows.map { it.actionId })
+  }
+
+  @Test
+  fun `with nothing enabled, disabled actions are included by themselves`() {
+    val presentations = mapOf("Vcs.Push" to presentation("Push...", enabled = false))
+    val results = search.results("push", includeDisabled = false, presentations)
+    assertEquals(listOf("Vcs.Push"), results.rows.map { it.actionId })
+    assertEquals(true, results.includeDisabled)
+    assertEquals(true, results.autoIncluded)
+  }
+
+  @Test
+  fun `only the first matches are asked about`() {
+    assertEquals(
+      listOf("ReformatCode", "ShowReformatFileDialog"),
+      search.candidates("refo", limit = 2),
+    )
+    assertEquals(listOf("Vcs.Push"), search.candidates("push"))
+  }
 }

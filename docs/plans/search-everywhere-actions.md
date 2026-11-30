@@ -107,3 +107,12 @@ Correction (2026-12-01 02:49 IST): the addendum above is dated 02:40 IST, but it
 - Groups (`GroupBaseModel`) are searched like other actions, as IntelliJ does for a searchable `ActionGroup`; the backend doesn't send `isSearchable`, so a group IntelliJ marks not searchable would show here. To compare in step 8.
 - Tests (`ActionSearchTest`, 7): "refo" gives Reformat Code, Reformat File..., Reformat with Prettier in that order and nothing else; "format" puts Format first; "refactor rename" matches Rename... by GROUP only with the group name; "the project" matches a description; a disabled action is left out unless asked for; a row has no mnemonic mark and a toggle shows its state; a blank pattern finds nothing.
 - Not live-checked: no UI calls it yet.
+
+## Addendum 2026-12-01 02:51 IST: step 3, the backend's live state
+
+- `ClientSession.searchActions(pattern, includeDisabled, answer)`: takes the first 50 matches by the registered presentation (`ActionSearch.candidates`), asks the backend's `update` for each in the place `GoToAction` (`ACTION_SEARCH_PLACE`), then matches and orders those 50 again with the answers (`ActionSearch.results`). Nothing calls it yet; step 5 does.
+- The context is the selected editor's (else the project's), as `actionContext()` gives the run widget. This is a guess: JetBrains Client uses the data context of the moment Search Everywhere opened, which is usually the editor. To compare in step 8.
+- `ActionMenus.updateAll` keeps at most 8 `update` requests out at once (`UPDATES_AT_ONCE`) and answers when all are settled. A failed update, or one that answers null, leaves the action out of the rows.
+- Rows: an action the backend made invisible is left out; disabled ones are left out unless "Include disabled actions" is on. When nothing enabled is left, `results` turns that on by itself and says so (`ActionResults.autoIncluded`), as `SeActionsFilter.isAutoTogglePossible`.
+- fable's note on 40e4a74: `compareWeights` drops only a trailing "...", not the single "…" character. IntelliJ does the same (`StringUtil.trimEnd(text, "...")`), so Ideate keeps it. Step 8 should still look at an action whose text ends in "…".
+- Tests (`ActionSearchTest`, now 10): the backend's state replaces the registered one and invisible actions go; with nothing enabled, disabled ones are included by themselves; only the first matches are asked about. `updateAll` has no unit test, because the test model isn't bound to a protocol. It is checked live in step 5.
