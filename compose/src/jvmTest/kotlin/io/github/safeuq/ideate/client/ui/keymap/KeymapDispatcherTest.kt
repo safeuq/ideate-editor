@@ -1,0 +1,91 @@
+package io.github.safeuq.ideate.client.ui.keymap
+
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class KeymapDispatcherTest {
+  private class RecordingContext(
+    override val editableText: Boolean = false,
+    private val known: Set<String> = emptySet(),
+  ) : KeyContext {
+    val performed = mutableListOf<String>()
+    val asked = mutableListOf<String>()
+
+    override fun perform(actionId: String): Boolean {
+      asked += actionId
+      if (actionId !in known) return false
+      performed += actionId
+      return true
+    }
+
+    override fun runOnBackend(actionId: String, disabled: () -> Unit) {
+      performed += "backend:$actionId"
+    }
+  }
+
+  private fun stroke(text: String) = checkNotNull(KeyStrokeText.parse(text))
+
+  @AfterTest
+  fun reset() {
+    KeymapDispatcher.reset()
+    KeymapManager.loadState(null)
+  }
+
+  @Test
+  fun `Emacs C-x waits, then C-f finds GotoFile`() {
+    KeymapManager.loadState("""<active_keymap name="Emacs" />""")
+    val context = RecordingContext(known = setOf("GotoFile"))
+    assertTrue(KeymapDispatcher.dispatch(stroke("control X"), context, now = 1_000))
+    assertNotNull(KeymapDispatcher.waitingText)
+    assertEquals(emptyList(), context.performed)
+    assertTrue(KeymapDispatcher.dispatch(stroke("control F"), context, now = 1_500))
+    assertEquals(listOf("GotoFile"), context.performed)
+    assertNull(KeymapDispatcher.waitingText)
+  }
+
+  @Test
+  fun `a second stroke after two seconds is a first stroke again`() {
+    KeymapManager.loadState("""<active_keymap name="Emacs" />""")
+    val context = RecordingContext(known = setOf("GotoFile"))
+    KeymapDispatcher.dispatch(stroke("control X"), context, now = 1_000)
+    KeymapDispatcher.dispatch(stroke("control F"), context, now = 3_500)
+    assertFalse("GotoFile" in context.performed)
+  }
+
+  @Test
+  fun `the go-to shortcuts find GotoClass`() {
+    val context = RecordingContext(known = setOf("GotoClass"))
+    KeymapManager.loadState(null)
+    val goToClass =
+      if (KeymapManager.activeKeymap.name == Keymap.MAC_OS_X_10_5_PLUS_KEYMAP) "meta O"
+      else "control N"
+    assertTrue(KeymapDispatcher.dispatch(stroke(goToClass), context, now = 0))
+    assertEquals(listOf("GotoClass"), context.performed)
+    // macOS's ⌘O, wherever the Mac keymap is loaded.
+    if (KeymapManager.findKeymap(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP) != null) {
+      KeymapManager.loadState("""<active_keymap name="Mac OS X 10.5+" />""")
+      context.performed.clear()
+      assertTrue(KeymapDispatcher.dispatch(stroke("meta O"), context, now = 0))
+      assertEquals(listOf("GotoClass"), context.performed)
+    }
+  }
+
+  @Test
+  fun `a letter in editable text types`() {
+    val context = RecordingContext(editableText = true, known = setOf("\$SelectAll"))
+    assertFalse(KeymapDispatcher.dispatch(stroke("A"), context, now = 0))
+    assertFalse(KeymapDispatcher.dispatch(stroke("7"), context, now = 0))
+    assertEquals(emptyList(), context.asked)
+  }
+
+  @Test
+  fun `a stroke no keymap names is not a shortcut`() {
+    val context = RecordingContext()
+    assertFalse(KeymapDispatcher.dispatch(stroke("control alt shift meta F11"), context, now = 0))
+  }
+}

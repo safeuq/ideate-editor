@@ -1,0 +1,158 @@
+package io.github.safeuq.ideate.client.ui.keymap
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.type
+import com.jetbrains.rd.ide.model.KeyStrokeModel
+import io.github.safeuq.ideate.client.ui.DoubleShift
+
+/** What a view does with the actions a key stroke finds, IntelliJ's focused component context. */
+interface KeyContext {
+  /** Runs [actionId] if this view handles it itself; false for an id it doesn't know. */
+  fun perform(actionId: String): Boolean
+
+  /** Plain letters and digits are typing here, never shortcuts. */
+  val editableText: Boolean
+
+  /** Runs [actionId] on the backend in this view's place and context; [disabled] if it is off. */
+  fun runOnBackend(actionId: String, disabled: () -> Unit)
+}
+
+/**
+ * IntelliJ's `IdeKeyEventDispatcher`: a key stroke is looked up in the active keymap
+ * ([KeymapShortcuts]) and runs the first action the focused view handles, else the backend's.
+ * States INIT and WAIT_FOR_SECOND_KEYSTROKE: the first stroke of a two-stroke shortcut, e.g. Emacs
+ * `control X`, `control F`, waits for the second, for up to two seconds
+ * (`actionSystem.secondKeystrokeTimeout`).
+ *
+ * One for the whole window, so a first stroke one view took can be finished by another (the root's
+ * Go to File after the editor's `control X`). Touched on the UI thread only.
+ */
+object KeymapDispatcher {
+  /** The status text while waiting for the second stroke; null otherwise. */
+  var waitingText: String? by mutableStateOf(null)
+    private set
+
+  private var firstStroke: KeyStrokeModel? = null
+  private var waitStarted = 0L
+  private val doubleShift = DoubleShift()
+
+  /**
+   * [event] as a shortcut for [context]: true when it matched one (it never types then), or started
+   * or ended a two-stroke shortcut. [allowed] limits the actions looked at (the terminal's list).
+   */
+  fun dispatch(
+    event: KeyEvent,
+    context: KeyContext,
+    allowed: (String) -> Boolean = { true },
+  ): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+    val stroke = keyStrokeOf(event) ?: return false
+    return dispatch(stroke, context, System.currentTimeMillis(), allowed)
+  }
+
+  internal fun dispatch(
+    stroke: KeyStrokeModel,
+    context: KeyContext,
+    now: Long,
+    allowed: (String) -> Boolean = { true },
+  ): Boolean {
+    val first = waitingFirstStroke(now)
+    if (first != null) {
+      val ids = secondStrokeIds(first, stroke).filter(allowed)
+      // IntelliJ eats a second stroke that matches nothing and keeps waiting.
+      if (ids.isEmpty()) return true
+      reset()
+      run(ids, context)
+      return true
+    }
+    if (context.editableText && stroke.modifiers == 0 && isLetterOrDigit(stroke.keyCode)) {
+      return false
+    }
+    val ids = KeymapShortcuts.actionIdsFor(stroke).filter(allowed)
+    if (ids.isEmpty()) {
+      if (!KeymapShortcuts.hasSecondStroke(stroke, allowed)) return false
+      firstStroke = stroke
+      waitStarted = now
+      waitingText = WAITING_TEXT
+      return true
+    }
+    run(ids, context)
+    return true
+  }
+
+  /**
+   * Only [context]'s own actions for [event], nothing sent to the backend and no waiting started:
+   * the window root sees every key before the focused view does, and takes only what it handles
+   * itself (Go to Class, File, Symbol), as it did before keymaps.
+   */
+  fun performOwn(event: KeyEvent, context: KeyContext): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+    val stroke = keyStrokeOf(event) ?: return false
+    val first = waitingFirstStroke(System.currentTimeMillis())
+    val ids =
+      if (first != null) secondStrokeIds(first, stroke) else KeymapShortcuts.actionIdsFor(stroke)
+    if (!ids.any(context::perform)) return false
+    reset()
+    return true
+  }
+
+  /**
+   * The actions of the double Shift gesture (`shift SHIFT`, `dblClick`) when this key event
+   * completes one, else none; [DoubleShift] tells. ponytail: only double Shift is detected; the
+   * keymaps' other gestures (double Ctrl, `meta 1`) are not.
+   */
+  fun doubleShiftActionIds(
+    shift: Boolean,
+    down: Boolean,
+    time: Long,
+    beforeSoftKeyboard: Boolean,
+  ): List<String> {
+    if (!doubleShift.onKey(shift, down, time, beforeSoftKeyboard)) return emptyList()
+    return KeymapShortcuts.gestureActionIds()[DOUBLE_SHIFT].orEmpty()
+  }
+
+  /**
+   * IntelliJ asks every candidate's `update` and runs the first enabled one. ponytail: Ideate asks
+   * the backend one id at a time, the next only after `disabled`, since each update is a round
+   * trip.
+   */
+  private fun run(ids: List<String>, context: KeyContext) {
+    if (ids.any(context::perform)) return
+    val backendIds = ids.filter(KeymapShortcuts::isBackendAction)
+    fun runFrom(index: Int) {
+      if (index < backendIds.size) context.runOnBackend(backendIds[index]) { runFrom(index + 1) }
+    }
+    runFrom(0)
+  }
+
+  /**
+   * The actions for [first] then [second]; when none and both have modifiers, also [second] without
+   * them, for a user still holding the first stroke's (`updateCurrentContext`'s "little trick").
+   */
+  private fun secondStrokeIds(first: KeyStrokeModel, second: KeyStrokeModel): List<String> {
+    val ids = KeymapShortcuts.actionIdsFor(first, second)
+    if (ids.isNotEmpty() || second.modifiers == 0 || first.modifiers == 0) return ids
+    val bare = KeyStrokeModel(second.keyChar, second.keyCode, 0, second.onKeyRelease)
+    return KeymapShortcuts.actionIdsFor(first, bare)
+  }
+
+  private fun waitingFirstStroke(now: Long): KeyStrokeModel? {
+    if (firstStroke != null && now - waitStarted > SECOND_STROKE_TIMEOUT_MS) reset()
+    return firstStroke
+  }
+
+  internal fun reset() {
+    firstStroke = null
+    waitingText = null
+  }
+
+  private fun isLetterOrDigit(keyCode: Int) = keyCode in 0x30..0x39 || keyCode in 0x41..0x5A
+
+  private const val SECOND_STROKE_TIMEOUT_MS = 2_000L
+  private const val DOUBLE_SHIFT = "shift SHIFT"
+  private const val WAITING_TEXT = "Waiting for second stroke"
+}
