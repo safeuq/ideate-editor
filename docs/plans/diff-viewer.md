@@ -78,3 +78,52 @@ user change it in any case, and the choice would be remembered as IntelliJ's `Di
 
 Also open: is a first version that is read only (no applying changes with the arrows, no editing)
 acceptable?
+
+## Addendum (2026-12-01, 05:50 IST): the ranges come from the backend; what carries the diff
+
+fable decided: build it as JetBrains Client, side by side and read-only in every layout, in steps.
+Only the phone layout (A, B or C above) waits for the user. The inferred link is now closed
+from bytecode (`intellij.platform.vcs.frontend.split.jar` and
+`intellij.platform.vcs.protocol.split.generated.jar` in plugins/platform-vcs-plugin):
+
+- **What the tab's editor is:** `com.jetbrains.rd.ide.model.diffViewer.DiffRequestChainEditorModel`
+  (extends `FileEditorModel`). Its fields:
+  - `viewer: IOptProperty<DiffViewerModel>`;
+  - `hasPrev`, `hasNext`, `index`;
+  - the calls `goPrev` and `goNext`.
+
+  The client's `DiffViewerFrontendFileEditorModelHandler` accepts it and builds the editor.
+- **The viewer:** `TwoSideDiffViewerModel(content1, content2)` with `settings: TextDiffSettings` and
+  `state: TwoSideState(side, caretOffset)`. Each content is `DiffViewerContentModel(editorId:
+  TextControlId, title: String)`. So the two `kind Diff` text controls are paired with the tab by
+  `content1.editorId` / `content2.editorId`; no guessing by order. `OneSideDiffViewerModel` and
+  `ErrorDiffViewerModel` are the other viewers.
+- **Where the ranges come from:** the backend sends them as markup on each side's editor:
+  `DiffMarkHighlighterModel` highlighters with a `DiffMarkerType` and
+  `DiffPaintMode`, read by `FrontendDiffMarkModelSupport` → `DiffMarkModelHandler` (an
+  `IProtocolHighlighterModelHandler`) into `DiffLineModel(type, editorMode, gutterMode, isEmptyRange,
+  isEOF)` and `DiffInnerModel(type)` for inner word changes. `FrontendTwoSideDiffViewer` pairs them
+  into `ChangedBlock(highlighter1, highlighter2, …)` for the divider. The client computes nothing,
+  so step 3 of the first outline (ComparisonManager in Ideate) is dropped.
+- **Why the model "never came":** Ideate bundles only `intellij.rd.ide.model.generated.jar`. The
+  diff types and their serializers live in `intellij.platform.vcs.protocol.split.generated.jar`
+  (the `DiffViewersModel` extension's serializers owner). Without them Ideate can't read the
+  composite's editor list. That's inferred: no serializer error showed in the run's log; step 1
+  confirms it.
+
+### Steps (each pushed and sent to fable)
+
+1. **Bundle and register.**
+   - Add `intellij.platform.vcs.protocol.split.generated.jar` to the protocol jars in build.gradle.kts
+     (its size is checked in the step; Android too).
+   - Register its serializers as the other extensions' are.
+   - A composite whose editor is a `DiffRequestChainEditorModel` opens a diff tab titled by
+     `tabPresentation`. It has two plain read-only panes, `content1` and `content2`, with their
+     titles above them, each fed by the edit session of the text control whose id matches.
+   - Those two text controls never touch an EditorTab (row 89's rule).
+2. **Colours.** The `DiffMarkHighlighterModel` highlighters → line backgrounds and inner-word fills in
+   IntelliJ's diff colours (`DIFF_MODIFIED`, `DIFF_INSERTED`, `DIFF_DELETED`, `DIFF_CONFLICT`, and
+   the `…_IGNORED` ones, from the editor scheme), per `DiffPaintMode`.
+3. **Divider and scrolling.** The curved divider between the panes from the paired blocks, and
+   synced scrolling as IntelliJ's `SyncScrollSupport.TwosideSyncScrollSupport`. Then prev/next
+   change and `goPrev`/`goNext` for the chain.
