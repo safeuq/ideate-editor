@@ -142,4 +142,62 @@ class IslandsTest {
     // Islands has no regularBackground or regularBorderColor
     assertEquals(listOf(Color.Transparent, Color.Transparent), colors(false, true, false))
   }
+
+  /**
+   * Every colour getter, and every key other files read through [Islands.color], in all 8 themes.
+   */
+  @Test
+  fun everyColorResolvesInEveryTheme() {
+    val getters =
+      Islands::class.java.methods.filter { method ->
+        method.parameterCount == 0 &&
+          method.name.startsWith("get") &&
+          method.returnType == Long::class.javaPrimitiveType
+      }
+    // Color is a value class: its getters return the packed Long.
+    kotlin.test.assertTrue(getters.size > 30, "${getters.size} getters")
+    val keys =
+      listOf(
+        "ActionButton.hoverBackground",
+        "ActionButton.pressedBackground",
+        "Button.disabledBorderColor",
+        "Button.focusedBorderColor",
+        "CompletionPopup.foreground",
+        "CompletionPopup.matchForeground",
+        "Component.disabledBorderColor",
+        "DisclosureButton.defaultBackground",
+        "DisclosureButton.hoverOverlay",
+        "DisclosureButton.pressedOverlay",
+        "MainWindow.Tab.selectedInactiveBackground",
+        "Popup.separatorColor",
+        "Popup.separatorForeground",
+        "ProgressBar.indeterminateEndColor",
+        "ProgressBar.indeterminateStartColor",
+        "ProgressBar.progressColor",
+        "ProgressBar.trackColor",
+        "RunWidget.hoverBackground",
+        "RunWidget.pressedBackground",
+        "RunWidget.runningBackground",
+        "RunWidget.stopBackground",
+        "SearchEverywhere.Tab.selectedBackground",
+        "SearchEverywhere.Tab.selectedForeground",
+        "SearchMatch.startBackground",
+        "Slider.buttonColor",
+        "StatusBar.Widget.foreground",
+        "StatusBar.Widget.hoverBackground",
+        "StatusBar.Widget.hoverForeground",
+        "TextField.background",
+      )
+    for (theme in LafManager.themes) {
+      LafManager.setCurrentLookAndFeel(theme)
+      for (getter in getters) {
+        runCatching { getter.invoke(Islands) }
+          .onFailure { failure -> throw AssertionError("${getter.name} in ${theme.name}", failure) }
+      }
+      for (key in keys) Islands.color(key)
+      for (selected in listOf(true, false)) for (active in listOf(true, false)) {
+        for (hovered in listOf(true, false)) Islands.headerTabColors(selected, active, hovered)
+      }
+    }
+  }
 }

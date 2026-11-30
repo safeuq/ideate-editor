@@ -42,11 +42,79 @@ enum class UiDensity {
  * map, e.g. `Component.borderColor = control-border = gray-50`.
  */
 object Islands {
-  /** [key] in the current theme; both themes have every key this file names. */
+  /**
+   * [key] in the current theme, else IntelliJ's default for it ([INTELLIJ_DEFAULTS], the
+   * `JBColor.namedColor(key, default)` where IntelliJ reads the key). A key with neither fails.
+   */
   fun color(key: String): Color =
-    checkNotNull(LafManager.currentTheme.color(key)) {
-      "$key is missing from ${LafManager.currentTheme.name}"
-    }
+    LafManager.currentTheme.color(key)
+      ?: INTELLIJ_DEFAULTS[key]?.invoke()
+      ?: error("$key is missing from ${LafManager.currentTheme.name}")
+
+  /** IntelliJ's `JBColor(light, dark)`: [light] or [dark] by the current theme. */
+  private fun lightOrDark(light: Long, dark: Long) =
+    Color(if (LafManager.currentTheme.isDark) dark else light)
+
+  /**
+   * Defaults for keys that some non-Islands themes leave out (Dark, Light, Darcula, …), from the
+   * place IntelliJ 263.7307.200 reads each one. The Islands themes set all of them, so their
+   * colours don't change.
+   */
+  private val INTELLIJ_DEFAULTS: Map<String, () -> Color> =
+    mapOf(
+      // JBColor.border()
+      "Borders.color" to { lightOrDark(0xFFC0C0C0, 0xFF323232) },
+      // JBUI.CurrentTheme.EditorTabs.inactiveUnderlinedTabBackground(): none
+      "EditorTabs.inactiveUnderlinedTabBackground" to { Color.Transparent },
+      "EditorTabs.inactiveUnderlinedTabBorderColor" to { Color(0x807F99C3) },
+      "EditorTabs.underlinedBorderColor" to { Color(0xFF7F99C3) },
+      // EditorTabTheme.borderColor: EditorTabs.borderColor, DefaultTabs.borderColor, border()
+      "EditorTabs.underTabsBorderColor" to { color("EditorTabs.borderColor") },
+      "EditorTabs.borderColor" to { color("DefaultTabs.borderColor") },
+      "DefaultTabs.borderColor" to { color("Borders.color") },
+      "EditorTabs.hoverBackground" to { color("DefaultTabs.hoverBackground") },
+      // DefaultTabs.hoverBackground(): black at 10 % (light) or 35 % (dark)
+      "DefaultTabs.hoverBackground" to { lightOrDark(0x1A000000, 0x59000000) },
+      "EditorTabs.background" to { color("DefaultTabs.background") },
+      "DefaultTabs.background" to { lightOrDark(0xFFECECEC, 0xFF3C3F41) },
+      "EditorTabs.underlineColor" to { color("DefaultTabs.underlineColor") },
+      "EditorTabs.inactiveUnderlineColor" to { color("DefaultTabs.inactiveUnderlineColor") },
+      "DefaultTabs.underlineColor" to { lightOrDark(0xFF4083C9, 0xFF4A88C7) },
+      "DefaultTabs.inactiveUnderlineColor" to { lightOrDark(0xFF9CA7B8, 0xFF747A80) },
+      "ToolWindow.HeaderTab.underlineColor" to { color("DefaultTabs.underlineColor") },
+      "ToolWindow.HeaderTab.inactiveUnderlineColor" to
+        {
+          color("DefaultTabs.inactiveUnderlineColor")
+        },
+      "ToolWindow.HeaderTab.hoverBackground" to { color("DefaultTabs.hoverBackground") },
+      "ToolWindow.HeaderTab.hoverInactiveBackground" to
+        {
+          color("ToolWindow.HeaderTab.hoverBackground")
+        },
+      "Label.successForeground" to { lightOrDark(0xFF368746, 0xFF50A661) },
+      "Label.errorForeground" to { lightOrDark(0xFFC7222D, 0xFFFF0000) },
+      // JBColor(Color.gray.brighter(), Gray.x51)
+      "Popup.separatorColor" to { lightOrDark(0xFFB6B6B6, 0xFF515151) },
+      "Popup.separatorForeground" to { Color(0xFF808080) },
+      // UIUtil: SearchMatch.startColor, else #FFEAA2 at alpha B3
+      "SearchMatch.startBackground" to
+        {
+          LafManager.currentTheme.color("SearchMatch.startColor") ?: Color(0xB3FFEAA2)
+        },
+      "Slider.buttonColor" to { lightOrDark(0xFFFFFFFF, 0xFF9B9E9E) },
+      "StatusBar.Widget.hoverBackground" to { color("ActionButton.hoverBackground") },
+      "StatusBar.Widget.hoverForeground" to { color("Label.foreground") },
+      // CustomFrameDecorations.separatorForeground() = Separator.color()
+      "ToolBar.separatorColor" to { separator },
+      "ToolTip.shortcutForeground" to { lightOrDark(0xFF787878, 0xFF999999) },
+      // DefaultTabs.borderColor(), else Borders.color
+      "ToolWindow.Header.borderColor" to { color("DefaultTabs.borderColor") },
+      // JBUI.CurrentTheme.List DEFAULT_RENDERER_HOVER_BACKGROUND
+      "Tree.hoverBackground" to { lightOrDark(0xFFEDF5FC, 0xFF464A4D) },
+      // JBColor.PanelBackground
+      "MainWindow.background" to { color("Panel.background") },
+      "ToolWindow.background" to { color("Panel.background") },
+    )
 
   /** [key] in the current theme, or [fallback] when the theme doesn't set it. */
   private fun color(key: String, fallback: () -> Color): Color =
@@ -116,9 +184,12 @@ object Islands {
     get() = color("Component.infoForeground") // *.infoForeground = text-secondary = gray-80
 
   // ActionButton.iconTextForeground, default UIUtil.getContextHelpForeground
-  // (EditorMarkupModelImpl.ICON_TEXT_COLOR)
+  // (EditorMarkupModelImpl.ICON_TEXT_COLOR) = Label.infoForeground, else #787878 / #8C8C8C
   val iconTextForeground
-    get() = color("ActionButton.iconTextForeground") { textSecondary }
+    get() =
+      color("ActionButton.iconTextForeground") {
+        color("Label.infoForeground", 0xFF787878, 0xFF8C8C8C)
+      }
 
   val textDisabled
     get() = color("Label.disabledForeground") // *.disabledForeground = text-disabled = gray-60
@@ -168,6 +239,10 @@ object Islands {
   // dialog-border.
   val southPanelDivider
     get() = color("DialogWrapper.southPanelDivider") { color("Borders.color") }
+
+  /** `JBColor.border()`: `Borders.color`, the 1 dp lines between panels without Islands. */
+  val borders
+    get() = color("Borders.color")
 
   // TitlePane.background, else the panel's (CustomFrameDecorations.titlePaneBackground).
   val titlePaneBackground
