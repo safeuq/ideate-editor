@@ -250,12 +250,41 @@ object KeymapShortcuts {
               "Missing keymap resource $path"
             }
             .use { it.readBytes().decodeToString() }
-        PARENT.find(text)?.groupValues?.get(1) to parseKeymap(text, path)
+        val own = parseKeymap(text, path)
+        PLUGIN_SHORTCUTS[keymapName]?.forEach { (actionId, strokes) ->
+          val added = strokes.map { KeyboardShortcutModel(checkNotNull(KeyStrokeText.parse(it)), null) }
+          val listed = own[actionId]
+          own[actionId] =
+            Entry((listed?.keyboard.orEmpty() + added).distinct(), listed?.gestures.orEmpty())
+        }
+        PARENT.find(text)?.groupValues?.get(1) to own
       }
     }
 
+  /**
+   * The terminal plugin's own `<keyboard-shortcut keymap="…">` lines for the actions the terminal
+   * runs itself (`plugin.xml` and `intellij.terminal.frontend.xml`). The backend never registers
+   * these, and IntelliJ adds them to the named keymap, so its children inherit them: Emacs gets
+   * Ctrl+C from `$default`, and the macOS keymaps get ⌘C through the Ctrl/⌘ swap.
+   */
+  private val PLUGIN_SHORTCUTS: Map<String, Map<String, List<String>>> =
+    mapOf(
+      "\$default" to
+        mapOf(
+          "Terminal.CopySelectedText" to listOf("control C", "control INSERT"),
+          "Terminal.Paste" to listOf("control V", "shift INSERT"),
+        ),
+      "Default for XWin" to
+        mapOf(
+          "Terminal.CopySelectedText" to listOf("control shift C", "control C", "control INSERT"),
+          "Terminal.Paste" to listOf("control shift V", "control V", "shift INSERT"),
+        ),
+      "Mac OS X" to mapOf("Terminal.ClearBuffer" to listOf("meta K")),
+      "Mac OS X 10.5+" to mapOf("Terminal.ClearBuffer" to listOf("meta K")),
+    )
+
   /** The `<action>` elements of a keymap file, in file order. */
-  private fun parseKeymap(text: String, path: String): Map<String, Entry> {
+  private fun parseKeymap(text: String, path: String): MutableMap<String, Entry> {
     val result = LinkedHashMap<String, Entry>()
     var actionId: String? = null
     val keyboard = mutableListOf<KeyboardShortcutModel>()

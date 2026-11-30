@@ -331,6 +331,15 @@ fun TerminalView(
       typed { input.key(keyCode, modifiers) }
       return true
     }
+    // Ctrl+letter from the key, not the character: the character can be missing (a synthetic
+    // event) or already a control character.
+    if (event.isCtrlPressed && !event.isAltPressed) {
+      val letter = CONTROL_LETTER_KEYS.indexOf(key)
+      if (letter >= 0) {
+        typed { input.text((letter + 1).toChar().toString()) }
+        return true
+      }
+    }
     val codePoint = event.utf16CodePoint
     if (codePoint == 0) return false
     val character = String(Character.toChars(codePoint))
@@ -554,6 +563,13 @@ private fun DrawScope.drawScreen(
     }
   }
 }
+
+/** Key.A..Key.Z; Ctrl plus the key at index i sends the control character i + 1. */
+private val CONTROL_LETTER_KEYS =
+  listOf(
+    Key.A, Key.B, Key.C, Key.D, Key.E, Key.F, Key.G, Key.H, Key.I, Key.J, Key.K, Key.L, Key.M,
+    Key.N, Key.O, Key.P, Key.Q, Key.R, Key.S, Key.T, Key.U, Key.V, Key.W, Key.X, Key.Y, Key.Z,
+  )
 
 /** The actions [performTerminalAction] runs. */
 private val TERMINAL_OWN_ACTION_IDS =

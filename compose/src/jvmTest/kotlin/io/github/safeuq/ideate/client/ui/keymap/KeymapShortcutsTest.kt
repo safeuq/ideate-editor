@@ -77,11 +77,23 @@ class KeymapShortcutsTest {
   }
 
   @Test
+  fun `the terminal plugin's own shortcuts go into the named keymaps and are inherited`() {
+    val copy = "Terminal.CopySelectedText"
+    assertTrue(copy in ids("\$default", "control C"))
+    assertTrue(copy in ids("Emacs", "control C"))
+    assertTrue(copy in ids("Mac OS X 10.5+", "meta C"))
+    assertTrue(copy !in ids("Mac OS X 10.5+", "control C"))
+    assertTrue(copy in ids("Default for XWin", "control shift C"))
+    assertTrue("Terminal.Paste" in ids("Mac OS X 10.5+", "meta V"))
+    assertTrue("Terminal.ClearBuffer" in ids("Mac OS X 10.5+", "meta K"))
+  }
+
+  @Test
   fun `the backend fills in actions the keymap doesn't cover, without Shift letters`() {
     fun shortcut(text: String) = KeyboardShortcutModel(stroke(text), null)
     val backend =
       mapOf(
-        "Terminal.CopySelectedText" to
+        "Terminal.SmartCommandExecution.Run" to
           listOf(
             KeymapShortcutsModel("\$default", listOf(shortcut("control C"), shortcut("shift C"))),
             KeymapShortcutsModel("Emacs", listOf(shortcut("alt W"))),
@@ -92,7 +104,7 @@ class KeymapShortcutsTest {
     val table = KeymapShortcuts.tableFor(Keymap.DEFAULT_IDEA_KEYMAP, backend)
     assertEquals(
       listOf(stroke("control C")),
-      table.shortcuts.getValue("Terminal.CopySelectedText").map { it.firstKeyStroke },
+      table.shortcuts.getValue("Terminal.SmartCommandExecution.Run").map { it.firstKeyStroke },
     )
     assertEquals(
       listOf(stroke("control C"), stroke("control INSERT")),
