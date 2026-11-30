@@ -34,7 +34,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -67,6 +66,8 @@ import io.github.safeuq.ideate.client.session.TextRow
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.popupContainer
+import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
+import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.UiDensity
@@ -144,9 +145,14 @@ internal fun SearchEverywherePopup(
         Modifier.focusRequester(focus)
           .onPreviewKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-            // SePopupContentPane: SearchEverywhere.NextTab (Tab) and PrevTab (Shift+Tab).
-            if (event.key == Key.Tab) {
-              if (event.isShiftPressed) search.selectPreviousTab(popup)
+            // SePopupContentPane: SearchEverywhere.NextTab and PrevTab, Tab and Shift+Tab in the
+            // keymaps.
+            val tabAction =
+              keyStrokeOf(event)?.let(KeymapShortcuts::actionIdsFor)?.firstOrNull {
+                it == "SearchEverywhere.NextTab" || it == "SearchEverywhere.PrevTab"
+              }
+            if (tabAction != null) {
+              if (tabAction == "SearchEverywhere.PrevTab") search.selectPreviousTab(popup)
               else search.selectNextTab(popup)
               return@onPreviewKeyEvent true
             }
