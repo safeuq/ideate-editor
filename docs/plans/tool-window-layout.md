@@ -227,3 +227,25 @@ Checked by the tests only (`:compose:jvmTest`); the live run of 6ea730f is not r
 ## Addendum (2026-11-30, 23:03 IST): late restore only into an empty place
 
 From fable's read of f93e619: a late window opens only where nothing is open now (in COMPACT only when no window is open), so a window the user opened during the wait is not replaced. Checked by reading and the existing tests only.
+
+## Addendum (2026-11-30, 23:28 IST): row 76 item 1 — per-window sizes, following IntelliJ's setting (user: "Yes, apply proposal")
+
+Explainer page with drawings: https://claude.ai/artifact/BeAMjiv7sGh2cF1FjTZDmP (section 1).
+
+### Facts
+
+- The setting is `UISettings.rememberSizeForEachToolWindowNewUI`, option `REMEMBER_SIZE_FOR_EACH_TOOL_WINDOW_NEW_UI`, default **false** (`UISettingsState.kt:97`), stored in `<root>/options/ui.lnf.xml` (`@State(storages = [Storage("ui.lnf.xml")])`, `UISettings.kt:40`), written only when not the default: `<component name="UISettings"><option name="REMEMBER_SIZE_FOR_EACH_TOOL_WINDOW_NEW_UI" value="true" /></component>`. The user's `IntelliJIdea2026.3/options/ui.lnf.xml` does not have it (off).
+- Off (the default): `ToolWindowManagerImpl.activateToolWindow` (line 619) sets the window's `weight` to its side's `unified_weights` value: one width per side, which is what Ideate does since row 71.
+- On: the window keeps its own `window_info weight`. `ToolWindowManagerDecorators.movedOrResized` writes both the window's `weight` and the side's unified weight in either mode.
+
+### Build
+
+| What | Where | Detail |
+|---|---|---|
+| Read the setting | `JetBrainsWorkspace.rememberSizeForEachToolWindow(projectId): Boolean` | `<rootFor(projectId)>/options/ui.lnf.xml`, component `UISettings`, option `REMEMBER_SIZE_FOR_EACH_TOOL_WINDOW_NEW_UI` `value="true"`; missing file or option → false |
+| Per-window weights | `SavedLayout.windowWeights: Map<String, Float>` | read from every `window_info weight`; on save, every window in it gets its own `weight` (open or closed, as IntelliJ keeps it); `unified_weights` still written as now |
+| The screen | `ClientScreen`, only when the setting is on | per side (left, right, bottom; for a split side the first window, `LEFT_TOP` / `RIGHT_TOP` / `BOTTOM_LEFT`): when the side's window changes, `weights.<side>` becomes that window's saved width (none saved → keep the current one, as IntelliJ's `WindowInfoImpl` default 0.33 is what a new window has anyway); when `weights.<side>` changes with the same window, record it as that window's width. The switch must not record the old width under the new window. Off: nothing changes from today |
+
+Example, setting on: Commit widened to 0.40, then Project clicked → left becomes Project's 0.20; back to Commit → 0.40. File: `<window_info id="Commit" weight="0.4"/> <window_info id="Project" visible="true" weight="0.2"/> <unified_weights left="0.2"/>`.
+
+Items 2 to 5 are not part of this; item 5 (tablet turned) is suggested as a fix and waits for the user's word.
