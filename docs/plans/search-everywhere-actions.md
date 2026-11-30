@@ -240,3 +240,11 @@ Same backend, JetBrains Client, Navigate > Search Everywhere, All tab:
 - Seven rows show in both, above the preview pane. I didn't scroll, so whether more rows load below is not known yet.
 - On "main" no class or symbol row (`Main`, `main(String[])`) showed in the first seven, where Ideate shows them first.
 - Ideate's All tab (15 enabled actions after the backend's rows) differs. This is pending row 93.
+
+## Addendum 2026-12-01 03:54 IST: row 86, completion matches with IntelliJ's own matcher
+
+- `Completion.kt` `matchedIndices` (the filter for items the backend hasn't ranked yet, and the blue letters in the popup) now builds the matcher as `CamelHumpMatcher` does: `NameUtil.buildMatcher("*" + prefix)` (middle matching; `ide.completion.middle.matching` is on by default; a `.` becomes `". "`), with `MatchingMode.FIRST_LETTER` (`CodeInsightSettings.COMPLETION_CASE_SENSITIVE` defaults to `FIRST_LETTER`). The blue letters are the matcher's `match(name)` fragments.
+- Best guess: the protocol doesn't say whether an item is case-sensitive (`LookupElement.isCaseSensitive`), so every item also gets `prefixMatchersInternal`'s second try for case-insensitive items: the same pattern with `IGNORE_CASE`. "gre" then paints `Greeting` too. The backend's matched set still decides what shows once it has answered.
+- Left out: typo tolerance (`typoTolerant`, off for the normal completion pass) and the leading-`_` first-letter rule.
+- Live (be33): "gre" → `greeting` with "gre" blue; "ild" → `builder` with "ild" blue. With the old code, "ild" painted no letters, because the old matcher only matched from the start.
+- Seen in passing, not from this change: in the first Ideate run, the completion items showed the Java file icon instead of the variable icon. After a restart they showed "V", and the old code showed "V" too. Pending row 95.

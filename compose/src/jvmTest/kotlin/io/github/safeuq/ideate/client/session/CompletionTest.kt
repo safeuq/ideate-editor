@@ -14,7 +14,16 @@ class CompletionTest {
     assertEquals(setOf(0, 3, 4), matchedIndices("gre", "getRegistry"))
     assertEquals(setOf(0, 3, 4), matchedIndices("gre", "getReceiver"))
     assertNull(matchedIndices("gx", "greeting"))
-    assertNull(matchedIndices("re", "greeting"))
+  }
+
+  @Test
+  fun matchesAsIntelliJsCompletionDoes() {
+    // CamelHumpMatcher's defaults: middle matching; a case-insensitive item also matches
+    // ignoring case.
+    assertEquals(setOf(1, 2), matchedIndices("re", "greeting"))
+    assertEquals(setOf(0, 1, 2), matchedIndices("Gre", "greeting"))
+    assertEquals(setOf(0, 1, 2), matchedIndices("gre", "Greeting"))
+    assertEquals(setOf(0, 1, 6, 7), matchedIndices("StBu", "StringBuilder"))
   }
 
   @Test

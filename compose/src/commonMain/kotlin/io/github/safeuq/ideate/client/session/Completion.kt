@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
+import com.intellij.psi.codeStyle.NameUtil
+import com.intellij.util.text.matching.MatchingMode
 import java.util.Base64
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -529,32 +531,24 @@ internal fun colorizeColor(bytes: ByteArray): String? {
 const val COLORIZE_PREFIX = "colorize/"
 
 /**
- * IntelliJ-style camel-hump matching, close enough to show the right rows while the backend's order
- * is on its way: each typed letter matches the next letter of [name], or the start of a later word
- * part (an upper-case letter, or the letter after `_` or `.`). Case is ignored. Returns the matched
- * positions (painted blue in the popup), or null. Examples: "gre" in "greeting" → {0, 1, 2}; "gre"
- * in "getRegistry" → {0, 3, 4}; "gx" in "greeting" → null.
+ * IntelliJ's completion matcher (`CamelHumpMatcher`, as `BaseCompletionService.createMatcher`
+ * builds it): `NameUtil.buildMatcher` over `"*" + prefix` (middle matching,
+ * `ide.completion.middle.matching` is on by default; a `.` becomes `". "`), the first letter's case
+ * counting (`CodeInsightSettings.COMPLETION_CASE_SENSITIVE` defaults to `FIRST_LETTER`). The
+ * protocol doesn't say whether an item is case-sensitive, so every item gets
+ * `prefixMatchersInternal`'s second try for case-insensitive items: the same pattern ignoring case.
+ * Returns the matched positions (painted blue in the popup), or null. Examples: "gre" in "greeting"
+ * → {0, 1, 2}; "gre" in "getRegistry" → {0, 3, 4}; "re" in "greeting" → {1, 2}; "gre" in "Greeting"
+ * → {0, 1, 2}; "gx" in "greeting" → null.
  */
 internal fun matchedIndices(prefix: String, name: String): Set<Int>? {
   if (prefix.isEmpty()) return emptySet()
-  if (name.isEmpty() || !name[0].equals(prefix[0], ignoreCase = true)) return null
-  val matched = mutableSetOf(0)
-  var index = 1
-  for (character in prefix.drop(1)) {
-    val position =
-      if (index < name.length && name[index].equals(character, ignoreCase = true)) {
-        index
-      } else {
-        (index until name.length).firstOrNull { candidate ->
-          (name[candidate].isUpperCase() ||
-            name[candidate - 1] == '_' ||
-            name[candidate - 1] == '.') && name[candidate].equals(character, ignoreCase = true)
-        } ?: return null
-      }
-    matched += position
-    index = position + 1
-  }
-  return matched
+  val pattern = "*" + prefix.replace(".", ". ").trim()
+  val fragments =
+    listOf(MatchingMode.FIRST_LETTER, MatchingMode.IGNORE_CASE).firstNotNullOfOrNull {
+      NameUtil.buildMatcher(pattern).withMatchingMode(it).build().match(name)
+    }
+  return fragments?.flatMapTo(mutableSetOf()) { it.startOffset until it.endOffset }
 }
 
 internal fun matchesPrefix(prefix: String, name: String) = matchedIndices(prefix, name) != null
