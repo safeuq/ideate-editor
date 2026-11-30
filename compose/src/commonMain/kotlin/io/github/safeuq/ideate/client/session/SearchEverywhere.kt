@@ -261,19 +261,24 @@ data class BasicRow(
 ) : SearchRow()
 
 /**
- * A found action ([ActionRow]), drawn as `SeActionItemPresentationRenderer`; [uuid] is its id. Rows
- * come already in `compareWeights` order, so [weight] is empty.
+ * A found action ([ActionRow]), drawn as `SeActionItemPresentationRenderer`; [uuid] is its id. Its
+ * [weight] is the action's match weight alone, as the adapted actions provider gives it
+ * (`FoundItemDescriptor(element, element.matchingDegree)`), so on the All tab it goes in among the
+ * backend's rows by weight. Example: "main" → Maintenance (matchWeight 11052) above `Main.java`.
  */
 data class ActionItemRow(val action: ActionRow) : SearchRow() {
   override val uuid: String
     get() = action.actionId
 
   override val weight: Map<Pair<Int, String>, Int>
-    get() = emptyMap()
+    get() = mapOf(MATCH_WEIGHT to action.weight)
 
   override val weightDefaults: Map<Pair<Int, String>, Int>
-    get() = emptyMap()
+    get() = mapOf(MATCH_WEIGHT to 0)
 }
+
+/** `SeWeightKey.MATCH`: order 0, id "matchWeight", default 0. */
+private val MATCH_WEIGHT = 0 to "matchWeight"
 
 /**
  * `SerializableTextChunk`: [text] with its foreground (`ColorId`, null: the list's) and `fontType`
@@ -449,7 +454,8 @@ class SearchEverywhere(
     val serial = generation
     var includeDisabled = false
     update { popup -> popup.also { includeDisabled = it?.includeDisabled ?: false } }
-    // The All tab has no check box: enabled actions only, the first ALL_TAB_ACTIONS of them.
+    // The All tab has no check box: enabled actions only, each put in among the other rows by
+    // weight, as `SeResultListModel` does (`shouldInsertAbove`), with no count limit.
     actions.search(query, includeDisabled && !allTab, isCurrent = { generation == serial }) {
       results ->
       if (generation != serial) return@search
@@ -459,8 +465,10 @@ class SearchEverywhere(
           allTab ->
             popup.copy(
               rows =
-                popup.rows.filterNot { it is ActionItemRow } +
-                  results.rows.filter { it.enabled }.take(ALL_TAB_ACTIONS).map(::ActionItemRow),
+                results.rows
+                  .filter { it.enabled }
+                  .map(::ActionItemRow)
+                  .fold(popup.rows.filterNot { it is ActionItemRow }, ::insertByWeight),
             )
           else ->
             popup.copy(
@@ -490,11 +498,7 @@ class SearchEverywhere(
           val replaced =
             item["uuidsToReplace"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty().toSet()
           update { popup ->
-            // The All tab's action rows stay after the backend's rows.
-            val (actionRows, others) = popup?.rows.orEmpty().partition { it is ActionItemRow }
-            popup?.copy(
-              rows = insertByWeight(others.filter { it.uuid !in replaced }, row) + actionRows,
-            )
+            popup?.copy(rows = insertByWeight(popup.rows.filter { it.uuid !in replaced }, row))
           }
         },
       onEnd = { update { it?.copy(searching = false) } },
@@ -502,12 +506,6 @@ class SearchEverywhere(
   }
 
   private companion object {
-    /**
-     * The All tab's action rows. ponytail: best guess, the old popup's per-provider limit
-     * (`SearchEverywhereUI.MULTIPLE_CONTRIBUTORS_ELEMENTS_LIMIT`); step 8 compares with the client.
-     */
-    const val ALL_TAB_ACTIONS = 15
-
     /** The provider ids are logged once per run. */
     val loggedProviderIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Unit>()
   }

@@ -240,4 +240,27 @@ class SearchEverywhereTest {
     search.choose(popup!!.rows.single(), popup!!)
     assertEquals(listOf("ReformatCode"), ran)
   }
+
+  @Test
+  fun allTabActionRowsGoInAmongTheBackendRowsByMatchWeight() {
+    // As JetBrains Client's All tab for "main": Maintenance above Main.java, Mark File Dirty below.
+    val file =
+      TargetRow(
+        "file",
+        null,
+        "Main.java",
+        emptyList(),
+        null,
+        null,
+        null,
+        mapOf((0 to "matchWeight") to 9000, (200 to "notDeprecated") to 1),
+        mapOf((0 to "matchWeight") to 0, (200 to "notDeprecated") to 1),
+      )
+    fun action(id: String, weight: Int) =
+      ActionItemRow(ActionRow(id, id, null, null, null, null, true, weight))
+    val rows =
+      listOf(action("Maintenance", 11052), action("MarkFileDirty", 1000))
+        .fold(listOf<SearchRow>(file), ::insertByWeight)
+    assertEquals(listOf("Maintenance", "file", "MarkFileDirty"), rows.map { it.uuid })
+  }
 }

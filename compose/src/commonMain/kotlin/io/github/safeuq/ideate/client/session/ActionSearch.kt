@@ -22,7 +22,8 @@ import com.jetbrains.rd.ide.model.ToggleActionModel
  * One row of Search Everywhere's Actions tab, as JetBrains Client's `SeActionPresentationProvider`
  * builds it: [text] without the mnemonic mark, [location] the grey group name (`Refactor`),
  * [toggle] the switch of a `ToggleAction` (null for other actions), and [enabled] false for a
- * dimmed row.
+ * dimmed row. [weight] is `calcElementWeight`'s degree, the row's `SeComposedWeight` match weight
+ * on the All tab.
  */
 data class ActionRow(
   val actionId: String,
@@ -32,6 +33,7 @@ data class ActionRow(
   val shortcut: String?,
   val toggle: Boolean?,
   val enabled: Boolean,
+  val weight: Int = 0,
 )
 
 /**
@@ -245,6 +247,7 @@ internal class ActionSearch {
           shortcut = shortcutOf(matched.action.actionId),
           toggle = if (matched.action is ToggleActionModel) presentation.isSelected else null,
           enabled = presentation.isEnabled,
+          weight = matched.weight,
         )
       }
 }
