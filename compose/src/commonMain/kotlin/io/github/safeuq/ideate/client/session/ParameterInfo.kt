@@ -24,6 +24,9 @@ class ParameterInfo(
 ) {
   private var shown: ParameterInfoContextsModel? = null
 
+  /** Signature item classes Ideate doesn't know, each logged once. */
+  private val unknownKinds = mutableSetOf<String>()
+
   fun attach(controlLifetime: Lifetime, path: String, control: TextControlModel) {
     control.parameterInfoModel.parameterInfo.viewNotNull(controlLifetime) { lifetime, contexts ->
       shown = contexts
@@ -51,6 +54,11 @@ class ParameterInfo(
   }
 
   private fun show(path: String, context: ParameterInfoContext) {
+    context.items.filterNot(::isKnown).forEach { item ->
+      val name = item::class.simpleName ?: item::class.toString()
+      if (unknownKinds.add(name))
+        log("Parameter info: unknown signature item $name, shown by its class name")
+    }
     log(
       "Parameter info: ${context.items.size} signatures, current ${context.items.map { it.currentArgumentIdx }}, " +
         "range ${context.range.from}..${context.range.to}, matched ${context.matchedSignature}",
@@ -72,6 +80,12 @@ class ParameterInfo(
 
     /** IntelliJ's `CodeInsightBundle` "parameter.info.no.parameters". */
     const val NO_PARAMETERS = "<no parameters>"
+
+    fun isKnown(item: SignatureItemModel) =
+      item is SignatureItem ||
+        item is HtmlRawSignatureItem ||
+        item is RawSignaturePresentationItem ||
+        item is RichTextRawSignatureItem
 
     fun toRow(item: SignatureItemModel): SignatureRow {
       val index = item.currentArgumentIdx
@@ -100,7 +114,9 @@ class ParameterInfo(
             item.signature.lines.joinToString("\n") { line ->
               line.parts.joinToString("") { it.text }
             } to null
-          else -> "" to null
+          // A kind this code doesn't know (the model's SignatureItemModel_Unknown, or a new one):
+          // [show] logs its class once, and the row shows the class name rather than a blank line.
+          else -> (item::class.simpleName ?: "?") to null
         }
       return SignatureRow(text, bold, item.isDeprecated, item.isDisabled)
     }
