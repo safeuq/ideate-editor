@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,7 +33,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -424,7 +429,7 @@ private fun RowScope.SeActionItemPresentationRenderer(row: ActionRow, selected: 
       )
     }
   }
-  if (row.toggle != null) OnOffSwitch(row.toggle)
+  if (row.toggle != null) OnOffSwitch(row.toggle, row.enabled)
   else
     row.location?.let {
       BasicText(
@@ -438,47 +443,31 @@ private fun RowScope.SeActionItemPresentationRenderer(row: ActionRow, selected: 
 }
 
 /**
- * IntelliJ's `OnOffButton` (`DefaultOnOffButtonUI.paint`): a rounded box, 5 round, in
- * `ToggleButton.onBackground` or `offBackground`, with a square knob (3 round,
- * `ToggleButton.buttonColor`) on the right when on, on the left when off, and "ON" or "OFF" beside
- * it.
+ * IntelliJ's `OnOffButton` as the new UI draws it (`DarculaOnOffButtonUI`, the `toggleOn.svg` and
+ * `toggleOff.svg` icons): on a 32 x 22 canvas, a 26 x 16 pill in `ColorPalette.toggle-on-bg` with a
+ * 10 dp white dot on the right when on; in `toggle-off-bg` with an 8 dp ring (2 dp line) on the
+ * left when off. A disabled row uses the `toggle-on-disabled-*` and `toggle-off-disabled-*`
+ * colours, e.g. `toggle-on-bg = #3871E1` in Islands Dark.
  */
 @Composable
-private fun OnOffSwitch(on: Boolean) {
-  val fonts = LocalClientFonts.current
-  val knob = 12.dp
-  Row(
-    Modifier.padding(horizontal = 1.dp, vertical = 2.dp)
-      .height(knob)
-      .background(
-        Islands.color(if (on) "ToggleButton.onBackground" else "ToggleButton.offBackground"),
-        RoundedCornerShape(2.5.dp),
-      ),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    @Composable
-    fun knobBox() =
-      Box(
-        Modifier.size(knob)
-          .background(Islands.color("ToggleButton.buttonColor"), RoundedCornerShape(1.5.dp)),
-      )
-    @Composable
-    fun label(value: String, key: String) =
-      BasicText(
-        value,
-        style =
-          fonts
-            .label(Islands.color(key))
-            .copy(fontSize = fonts.label(Islands.text).fontSize * 0.75f),
-        modifier = Modifier.padding(horizontal = 3.dp),
-      )
-    if (on) {
-      label("ON", "ToggleButton.onForeground")
-      knobBox()
-    } else {
-      knobBox()
-      label("OFF", "ToggleButton.offForeground")
-    }
+private fun OnOffSwitch(on: Boolean, enabled: Boolean) {
+  val prefix = "ColorPalette.toggle-" + (if (on) "on" else "off") + if (enabled) "" else "-disabled"
+  val fill = Islands.color("$prefix-bg")
+  val border = Islands.color("$prefix-border")
+  val notch = Islands.color("$prefix-notch")
+  Canvas(Modifier.size(32.dp, 22.dp)) {
+    val unit = size.width / 32f
+    val track = Size(26 * unit, 16 * unit)
+    drawRoundRect(fill, Offset(3 * unit, 3 * unit), track, CornerRadius(8 * unit))
+    drawRoundRect(
+      border,
+      Offset(3.5f * unit, 3.5f * unit),
+      Size(25 * unit, 15 * unit),
+      CornerRadius(7.5f * unit),
+      style = Stroke(unit),
+    )
+    if (on) drawCircle(notch, 5 * unit, Offset(21 * unit, 11 * unit))
+    else drawCircle(notch, 3 * unit, Offset(11 * unit, 11 * unit), style = Stroke(2 * unit))
   }
 }
 

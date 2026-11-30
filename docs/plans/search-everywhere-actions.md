@@ -219,3 +219,10 @@ Findings:
 - **Order for "project":** the client puts New Project… before Project ⌘1; both are name matches, so the tie is on text. Ideate's client row is put in a way that ranks first. Check once client rows have no group.
 - **Not in Ideate, left as is:** settings options (the client lists `OptionDescription` rows from the frontend settings), Reset Font Size and other frontend-only actions Ideate has no handler for, the footer with the description and "Assign Shortcut ⌥↩", and the match highlight in the selected row. These are new pending rows.
 - The "Project View Popup Menu" groups do show in the client, so the step 5 open item is closed: Ideate is right to list them.
+
+## Addendum 2026-12-01 03:39 IST: step 8 fixes, the pill switch and tool windows without a group
+
+- The toggle's switch is now the new UI's `DarculaOnOffButtonUI` (the `toggleOn.svg`/`toggleOff.svg` shapes on a 32 x 22 canvas): a 26 x 16 pill, a 10 dp dot on the right when on, an 8 dp ring on the left when off. Colours come from the theme's `ColorPalette.toggle-{on,off}[-disabled]-{bg,border,notch}` keys, which all eight themes set (e.g. `toggle-on-bg = #3871E1`). The `ToggleButton.*` defaults and the "ON"/"OFF" texts are gone, so they are not row 50 texts any more.
+- A tool window's `Activate…ToolWindow` row has no group now ("Terminal ⌥F12", as in the client). The Go to rows keep `Navigate`: not checked in the client, best guess.
+- Live (be33): "stop" shows the pills, on and off; "terminal" shows `Terminal ⌥F12` with no group, then Create Terminal.
+- Still open, as pending rows: a group path only when all its groups are visible (Push… shows `Git | Git`, disabled rows show a group); the footer (description, "Assign Shortcut ⌥↩"); the match highlight in the selected row; settings options; frontend-only actions such as Reset Font Size.

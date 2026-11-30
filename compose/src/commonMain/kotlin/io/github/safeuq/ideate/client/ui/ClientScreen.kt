@@ -93,7 +93,6 @@ import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.SessionState
-import io.github.safeuq.ideate.client.session.TOOL_WINDOWS_GROUP
 import io.github.safeuq.ideate.client.session.hasTabLabels
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
@@ -609,7 +608,7 @@ fun ClientScreen(
     LaunchedEffect(allButtons) {
       session.actionSearch.clientActionsShown(
         allButtons.map {
-          ClientAction(activateToolWindowActionId(it.id), it.title, it.icon, TOOL_WINDOWS_GROUP)
+          ClientAction(activateToolWindowActionId(it.id), it.title, it.icon)
         } + NAVIGATION_CLIENT_ACTIONS,
       )
     }

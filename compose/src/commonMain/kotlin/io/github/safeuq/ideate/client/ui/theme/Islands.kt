@@ -64,12 +64,6 @@ object Islands {
     mapOf(
       // JBColor.border()
       "Borders.color" to { lightOrDark(0xFFC0C0C0, 0xFF323232) },
-      // OnOffButton.DefaultOnOffButtonUI (a toggle's switch in Search Everywhere's Actions tab)
-      "ToggleButton.buttonColor" to { lightOrDark(0xFFC8C8C8, 0xFF646464) },
-      "ToggleButton.onBackground" to { lightOrDark(0xFF4A9249, 0xFF4D694C) },
-      "ToggleButton.onForeground" to { color("List.selectionForeground") },
-      "ToggleButton.offBackground" to { color("Panel.background") },
-      "ToggleButton.offForeground" to { color("Label.disabledForeground") },
       // JBUI.CurrentTheme.EditorTabs.inactiveUnderlinedTabBackground(): none
       "EditorTabs.inactiveUnderlinedTabBackground" to { Color.Transparent },
       // UIManager.getColor("EditorTabs.underlinedTabBackground"): none

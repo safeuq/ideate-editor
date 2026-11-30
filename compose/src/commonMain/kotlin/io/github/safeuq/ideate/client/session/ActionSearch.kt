@@ -90,7 +90,7 @@ internal class ActionSearch {
         )
     }
     clientIcons = windows.mapNotNull { w -> w.iconPath?.let { w.actionId to it } }.toMap()
-    clientGroups = windows.associate { it.actionId to listOf(it.group) }
+    clientGroups = windows.mapNotNull { w -> w.group?.let { w.actionId to listOf(it) } }.toMap()
   }
 
   @Volatile private var clientGroups: Map<String, List<String>> = emptyMap()
@@ -287,18 +287,15 @@ internal const val UPDATED_MATCHES = 50
 internal const val ACTION_SEARCH_PLACE = "GoToAction"
 
 /**
- * An action Ideate runs itself, e.g. `ActivateTerminalToolWindow`, "Terminal", in [group] `View |
- * Tool Windows`.
+ * An action Ideate runs itself, e.g. `GotoFile`, "Go to File…", in [group] `Navigate`. A tool
+ * window's `Activate…ToolWindow` has no group: JetBrains Client shows "Terminal ⌥F12" with none.
  */
 data class ClientAction(
   val actionId: String,
   val text: String,
   val iconPath: String?,
-  val group: String,
+  val group: String? = null,
 )
-
-/** `View | Tool Windows`: where IntelliJ's `ActivateToolWindowActions` group sits. */
-const val TOOL_WINDOWS_GROUP = "View | Tool Windows"
 
 /**
  * The Go to actions Ideate opens Search Everywhere for (`rootKeys`), with IntelliJ's texts
