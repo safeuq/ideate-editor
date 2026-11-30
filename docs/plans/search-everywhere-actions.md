@@ -116,3 +116,21 @@ Correction (2026-12-01 02:49 IST): the addendum above is dated 02:40 IST, but it
 - Rows: an action the backend made invisible is left out; disabled ones are left out unless "Include disabled actions" is on. When nothing enabled is left, `results` turns that on by itself and says so (`ActionResults.autoIncluded`), as `SeActionsFilter.isAutoTogglePossible`.
 - fable's note on 40e4a74: `compareWeights` drops only a trailing "...", not the single "…" character. IntelliJ does the same (`StringUtil.trimEnd(text, "...")`), so Ideate keeps it. Step 8 should still look at an action whose text ends in "…".
 - Tests (`ActionSearchTest`, now 10): the backend's state replaces the registered one and invisible actions go; with nothing enabled, disabled ones are included by themselves; only the first matches are asked about. `updateAll` has no unit test, because the test model isn't bound to a protocol. It is checked live in step 5.
+
+## Addendum 2026-12-01 02:54 IST: step 4, group names; fable's notes on step 3
+
+**Group names.**
+- `ActionMenus.childrenOf` walks `MainMenu` and `Other.KeymapGroup` with `AsyncActionsModel.getChildren` (the group's static children), at most 8 requests out at once. It runs once per session, from the first `searchActions` query; queries before its answer go without group names.
+- `groupNames` (ActionSearch.kt) copies `GotoActionModel.collectActions` and `GroupMapping.getPathName`:
+  - Every path to an action is named by the popup groups on it, joined with " | " (`Code | Folding`).
+  - Under `Other.KeymapGroup`, every group is named, the root too (`Other | Version Control`).
+  - An action under both roots keeps the main menu's names.
+  - "Name (3)" is named "Name".
+  - A child given only by id (`ActionReferenceModel`) is looked up among the registered actions.
+- The row's location is the first path's name. IntelliJ shows the first path whose groups are all visible in the context (`updateBeforeShow`); Ideate doesn't ask for the groups' state. To compare in step 8.
+- The walk needs the backend to answer `getChildren` for `MainMenu`. This is not live-checked yet; step 5 shows it. If JetBrains Client builds `MainMenu` on the frontend, the backend may answer with nothing, and the rows go without locations.
+- Test: `group names are the popup groups on the path, the main menu's first` (`ActionSearchTest`, now 11).
+
+**fable's notes on bb6bcf6, for step 5.**
+- `searchActions` can't drop an old query. Step 5 gives each query a serial and stops sending a stale query's remaining updates (`updateAll` checks before each request). It ignores a late answer, and waits for the same debounce as the other tabs before the first update.
+- Known ceiling: only the first 50 matches by registered state are updated. If those 50 are all disabled while an enabled match sits at place 51, the tab shows the disabled ones (the "include disabled" switch turns on by itself) and not the enabled one.

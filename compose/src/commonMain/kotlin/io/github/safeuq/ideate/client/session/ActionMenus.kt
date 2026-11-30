@@ -183,6 +183,50 @@ internal class ActionMenus(
   }
 
   /**
+   * The children of [roots] and of every group under them (`AsyncActionsModel.getChildren`, the
+   * group's static children as `ActionGroup.getChildren` gives them), by group id. [isGroup] says
+   * which children to walk into. At most [UPDATES_AT_ONCE] requests out at once; [done] gets the
+   * lists once every request is settled, and a group whose request failed has none.
+   */
+  fun childrenOf(
+    roots: List<String>,
+    place: String,
+    timestamps: ActionTimestampSetModel,
+    isGroup: (ActionRegistrationModel) -> Boolean,
+    done: (Map<String, List<ActionRegistrationModel>>) -> Unit,
+  ) {
+    val answers = mutableMapOf<String, List<ActionRegistrationModel>>()
+    val requested = roots.toMutableSet()
+    val queue = ArrayDeque(roots)
+    var inFlight = 0
+    if (queue.isEmpty()) return done(answers)
+    fun fill() {
+      while (inFlight < UPDATES_AT_ONCE && queue.isNotEmpty()) {
+        val groupId = queue.removeFirst()
+        inFlight++
+        val request =
+          AsyncActionUpdateRequest(groupId, timestamps, place, PopupKindModel(false, false), null)
+        model.getChildren.start(lifetime, request).result.advise(lifetime) { result ->
+          inFlight--
+          val children = runCatching {
+            result.unwrap()
+          }
+            .onFailure { failure -> log("$groupId children not read: ${failure.message}") }
+            .getOrNull()
+            .orEmpty()
+          answers[groupId] = children
+          for (child in children) {
+            val childId = (child as? ActionModelWithId)?.actionId ?: continue
+            if (isGroup(child) && requested.add(childId)) queue += childId
+          }
+          if (inFlight == 0 && queue.isEmpty()) done(answers) else fill()
+        }
+      }
+    }
+    fill()
+  }
+
+  /**
    * The backend's presentation of each of [actionIds] in [place] and the context [timestamps], at
    * most [UPDATES_AT_ONCE] asked at a time (the client limits its own updates too,
    * `ActionAsyncProvider.kt:259`). [done] gets the answers once every request is settled; an action

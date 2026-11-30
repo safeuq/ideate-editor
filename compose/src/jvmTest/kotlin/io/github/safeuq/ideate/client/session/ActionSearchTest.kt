@@ -2,6 +2,8 @@ package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.rd.ide.model.ActionBehaviourSpecificationModel
 import com.jetbrains.rd.ide.model.ActionModel
+import com.jetbrains.rd.ide.model.ActionReferenceModel
+import com.jetbrains.rd.ide.model.GroupModel
 import com.jetbrains.rd.ide.model.NameBooleanValue
 import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
@@ -158,5 +160,71 @@ class ActionSearchTest {
       search.candidates("refo", limit = 2),
     )
     assertEquals(listOf("Vcs.Push"), search.candidates("push"))
+  }
+
+  private fun group(id: String, text: String, popup: Boolean) =
+    GroupModel(
+      false,
+      PresentationModel(if (popup) 0x13 else 0x3, text, null, null, null, false),
+      emptyList(),
+      OwnerAccessRequirementsModel(),
+      ActionBehaviourSpecificationModel.BackendOnly,
+      false,
+      false,
+      false,
+      id,
+    )
+
+  @Test
+  fun `group names are the popup groups on the path, the main menu's first`() {
+    val mainMenu = group("MainMenu", "Main Menu", popup = false)
+    val code = group("CodeMenu", "_Code", popup = true)
+    val folding = group("FoldingGroup", "Folding", popup = true)
+    val inline = group("CodeFormatGroup", "Format", popup = false)
+    val refactor = group("RefactoringMenu", "_Refactor", popup = true)
+    val other = group("Other.KeymapGroup", "Other", popup = false)
+    val vcs = group("VcsGroups", "Version Control", popup = false)
+    val reformat = action("ReformatCode", presentation("Reformat Code"))
+    val rename = action("RenameElement", presentation("Rena_me..."))
+    val push = action("Vcs.Push", presentation("Push..."))
+    val collapse = action("CollapseAllRegions", presentation("Collapse All"))
+    val registered =
+      listOf(
+          mainMenu,
+          code,
+          folding,
+          inline,
+          refactor,
+          other,
+          vcs,
+          reformat,
+          rename,
+          push,
+          collapse,
+        )
+        .associateBy { it.actionId }
+    val children =
+      mapOf(
+        "MainMenu" to listOf(code, refactor),
+        "CodeMenu" to listOf(inline, folding),
+        "CodeFormatGroup" to listOf(ActionReferenceModel("ReformatCode")),
+        "FoldingGroup" to listOf(collapse),
+        "RefactoringMenu" to listOf(ActionReferenceModel("RenameElement")),
+        "Other.KeymapGroup" to listOf(vcs, ActionReferenceModel("ReformatCode")),
+        "VcsGroups" to listOf(push),
+      )
+    val names = groupNames(children, registered)
+    assertEquals(listOf("Code"), names["ReformatCode"])
+    assertEquals(listOf("Code | Folding"), names["CollapseAllRegions"])
+    assertEquals(listOf("Refactor"), names["RenameElement"])
+    assertEquals(listOf("Other | Version Control"), names["Vcs.Push"])
+
+    val search = ActionSearch().apply { backendRegistered(registered.values.toList()) }
+    search.groupsRead(children)
+    assertEquals(
+      listOf("RenameElement"),
+      search.search("refactor rename", false).map { it.actionId },
+    )
+    assertEquals("Refactor", search.search("rename", false).single().location)
   }
 }

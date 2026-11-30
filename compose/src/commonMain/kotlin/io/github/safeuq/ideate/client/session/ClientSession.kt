@@ -463,6 +463,9 @@ class ClientSession(
    * (docs/plans/search-everywhere-actions.md).
    */
   internal val actionSearch = ActionSearch()
+
+  /** Whether the Actions tab's group walk ([ActionMenus.childrenOf]) has been started. */
+  private var groupWalkStarted = false
   private var luxDialogs: LuxDialogs? = null
   private var backendPopups: BackendPopups? = null
   private var terminalSessions: TerminalSessions? = null
@@ -1192,6 +1195,18 @@ class ClientSession(
   ) = onRd {
     val context = actionContext() ?: return@onRd log("No project is open; no action search")
     val menus = actionMenus ?: return@onRd
+    if (!groupWalkStarted) {
+      // Once per session, on the first query, as `buildGroupMappings`; queries before the answer
+      // go without group names.
+      groupWalkStarted = true
+      menus.childrenOf(
+        GROUP_ROOTS.map { it.first },
+        ACTION_SEARCH_PLACE,
+        context,
+        actionSearch::isGroup,
+        actionSearch::groupsRead,
+      )
+    }
     val candidates = actionSearch.candidates(pattern)
     menus.updateAll(candidates, ACTION_SEARCH_PLACE, context) { presentations ->
       answer(
