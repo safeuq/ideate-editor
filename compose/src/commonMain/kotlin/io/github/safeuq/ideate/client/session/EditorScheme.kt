@@ -113,10 +113,19 @@ class EditorScheme(
     }
 
     /**
-     * Parents of the bundled schemes. ponytail: hard-coded; the protocol doesn't send a scheme's
-     * parent.
+     * Parents of the bundled schemes, their `parent_scheme` in `intellij.platform.resources.jar`
+     * (`themes/islands/IslandSchemeDark.xml`, `themes/expUI/expUI_darkScheme.xml`,
+     * `expUI_lightScheme.xml`, `themes/islands/highContrastScheme.xml`); Darcula and Default have
+     * none. ponytail: hard-coded; the protocol doesn't send a scheme's parent.
      */
-    private val PARENTS = mapOf("Islands Dark" to "Darcula", "Islands Light" to "Default")
+    private val PARENTS =
+      mapOf(
+        "Islands Dark" to "Darcula",
+        "Islands Light" to "Default",
+        "Dark" to "Darcula",
+        "Light" to "Default",
+        "High contrast" to "Darcula",
+      )
 
     fun resolve(name: String, schemes: Map<String, ColorsSchemeModel>): EditorScheme? {
       val chain = generateSequence(name) { PARENTS[it] }.map(schemes::get).toList()
