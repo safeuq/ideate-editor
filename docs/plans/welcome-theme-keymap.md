@@ -693,3 +693,14 @@ Standing rules for every step:
 
 - The keymap files in `compose/src/commonMain/resources/keymaps/` are copied byte for byte (`unzip`, no changes) from JetBrains Client 263.7307.200: `lib/intellij.platform.resources.jar` and `plugins/keymap-{eclipse,netbeans,visualStudio}/lib/*.jar` under `~/Library/Caches/JetBrains/JetBrainsClientDist/JetBrainsClient-263.7307.200-aarch64.sit-89c5c2813f.ide.d/IntelliJ IDEA.app/Contents/`.
 - There are 15 files, not 16: the table in the research addendum lists 10 + 2 + 1 + 2, and the jars hold exactly those.
+
+### C2–C5, and where the build differs from the plan
+
+- C2: `compose/.../ui/keymap/Keymap.kt` holds `Keymap`, `KeymapManager` and `UnixDesktop` (IntelliJ's `UnixDesktopEnv`, only GNOME and KDE matter; the `XDG_CURRENT_DESKTOP` names are tried longest first, then `GDMSESSION`, then `KDE_FULL_SESSION`). `keymap.xml` is read at startup in `desktop/.../Main.kt` (`~/.ideate/keymap.xml`) and `android/.../MainActivity.kt` (preference `keymap.xml`). Tests: `KeymapManagerTest`.
+- The plan was wrong about the parent chain. `Mac OS X 10.5+.xml` says `parent="$default"`, the same as `Mac OS X.xml`; it does not extend `Mac OS X`. So the chain sent for "macOS" is `Mac OS X 10.5+` → `$default`. The tests check a three-step chain instead: `Eclipse (Mac OS X)` → `Mac OS X 10.5+` → `$default` on a Mac, `Default for GNOME` → `Default for XWin` → `$default` elsewhere.
+- `keymapComparator` (`compareByName`) puts the default keymap first, then sorts by presentable name with `NaturalComparator`. Ideate sorts case-insensitively; no bundled name has digits, so the result is the same.
+- `presentableName` is a function taking `isMac` (default: this system), as are `allKeymaps`, `popupKeymaps` and `defaultKeymapName`, so the tests can check the Mac and non-Mac lists on any machine.
+- C3: `KeymapModel` in `ui/WelcomeScreenRightTabComboBoxModel.kt`, and Keymap ▾ after Theme ▾ in `Footer()`. `expui/general/keyboard.svg` (and `keyboard_dark.svg`) is in the client's `intellij.platform.icons.jar`; the icon test now checks it.
+- C4: `sendHostKeymap` in `session/LuxDialogs.kt`, sent on bind and on every change; `toModel` is a top-level `internal` function there so `HostKeymapTest` can check it. It fails fast when a keymap names a parent Ideate does not have.
+- C5: `ActionMenus.firstShortcut` takes the entry named after the active keymap, with no fallback. `MAC_KEYMAPS` and `DEFAULT_KEYMAP` were used nowhere else and are removed. A Mac's `$default` is loaded (only left out of the popup), so the test checks `$default` on every system and `Mac OS X 10.5+` on a Mac only.
+- Not checked live yet: the popup's list and order, "Host keymap: Emacs" in the log, Emacs shortcuts in a menu, and Emacs kept after a restart.
