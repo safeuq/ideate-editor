@@ -46,10 +46,8 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -94,6 +92,8 @@ import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.TooltipPanel
 import io.github.safeuq.ideate.client.ui.component.htmlText
+import io.github.safeuq.ideate.client.ui.keymap.KeyContext
+import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.math.ceil
@@ -165,8 +165,11 @@ class EditorActions(
   val copied: (String) -> Unit = {},
   /** Ask the backend for the editor's context menu (the caret is already at the click). */
   val openMenu: () -> Unit = {},
-  /** Run a backend action at the caret by id, as its shortcut does, e.g. `GotoDeclaration`. */
-  val runAction: (String) -> Unit = {},
+  /**
+   * Run a backend action at the caret by id, as its shortcut does, e.g. `GotoDeclaration`; the
+   * second argument is called when the backend says the action is disabled there.
+   */
+  val runAction: (String, () -> Unit) -> Unit = { _, _ -> },
   /**
    * The range a ⌘-click (Ctrl-click) at this offset would go to, for the underline; null for none.
    */
@@ -628,11 +631,70 @@ fun EditorView(
       }
     }
 
+  /**
+   * The editor actions Ideate runs itself, by the id the keymap gives the key (IntelliJ's
+   * `EditorActionHandler`s). Others, e.g. `GotoDeclaration` or `EditorDuplicate`, go to the
+   * backend. The console takes only the moves, `$Copy` and `$SelectAll`. An edit in a read-only
+   * file is taken and does nothing, as before keymaps.
+   */
+  fun performEditorAction(actionId: String): Boolean {
+    val line = lines.lineOf(caret)
+    fun lineOffset(targetLine: Int) =
+      lines.starts[targetLine] +
+        minOf(preferredColumn, lines.end(targetLine) - lines.starts[targetLine])
+    fun up(extend: Boolean) =
+      if (line > 0) moveTo(lineOffset(line - 1), extend, keepColumn = true) else moveTo(0, extend)
+    fun down(extend: Boolean) =
+      if (line + 1 < lines.count) moveTo(lineOffset(line + 1), extend, keepColumn = true)
+      else moveTo(file.text.length, extend)
+    // IntelliJ's smart Home: the first non-space character, then column 0 when already there.
+    fun lineStart(extend: Boolean) {
+      val start = lines.starts[line]
+      val firstNonSpace =
+        (start until lines.end(line)).firstOrNull { !file.text[it].isWhitespace() } ?: start
+      moveTo(if (file.caret == firstNonSpace) start else firstNonSpace, extend)
+    }
+    when (actionId) {
+      "EditorLeft" -> moveTo(caret - 1, false)
+      "EditorLeftWithSelection" -> moveTo(caret - 1, true)
+      "EditorRight" -> moveTo(caret + 1, false)
+      "EditorRightWithSelection" -> moveTo(caret + 1, true)
+      "EditorUp" -> up(false)
+      "EditorUpWithSelection" -> up(true)
+      "EditorDown" -> down(false)
+      "EditorDownWithSelection" -> down(true)
+      "EditorLineStart" -> lineStart(false)
+      "EditorLineStartWithSelection" -> lineStart(true)
+      "EditorLineEnd" -> moveTo(lines.end(line), false)
+      "EditorLineEndWithSelection" -> moveTo(lines.end(line), true)
+      "EditorTextStart" -> moveTo(0, false)
+      "EditorTextStartWithSelection" -> moveTo(0, true)
+      "EditorTextEnd" -> moveTo(file.text.length, false)
+      "EditorTextEndWithSelection" -> moveTo(file.text.length, true)
+      "\$Copy" -> copy()
+      "\$SelectAll" -> actions.moveCaret(file.text.length, 0)
+      else -> {
+        if (isConsole) return false
+        val editable = file.editable
+        when (actionId) {
+          "EditorEnter" -> if (editable) actions.key(EditorKey.ENTER)
+          "EditorBackSpace" -> if (editable) actions.key(EditorKey.BACKSPACE)
+          "EditorDelete" -> if (editable) actions.key(EditorKey.DELETE)
+          "\$Cut" -> if (editable) cut()
+          "\$Paste" -> if (editable) paste()
+          "EditorPasteSimple" -> if (editable) pasteSimple()
+          "\$Undo" -> if (editable) actions.undo()
+          "\$Redo" -> if (editable) actions.redo()
+          "CodeCompletion" -> if (editable) actions.complete()
+          else -> return false
+        }
+      }
+    }
+    return true
+  }
+
   fun onKey(event: KeyEvent): Boolean {
     val key = event.key
-    val shift = event.isShiftPressed
-    val meta = event.isMetaPressed
-    val line = lines.lineOf(caret)
     if (usages != null) {
       when (key) {
         Key.DirectionUp -> actions.usagesKey(LookupKey.UP)
@@ -665,71 +727,17 @@ fun EditorView(
         }
       }
     }
-    if ((meta || event.isCtrlPressed) && key == Key.C) {
-      copy()
-      return true
-    }
-    if (isConsole) return false
-    navigationAction(event)?.let { actionId ->
-      actions.runAction(actionId)
-      return true
-    }
-    if (file.editable && event.isCtrlPressed && key == Key.Spacebar) {
-      actions.complete()
-      return true
-    }
-    if (file.editable) {
-      when {
-        key == Key.Enter -> {
-          actions.key(EditorKey.ENTER)
-          return true
-        }
-        key == Key.Backspace -> {
-          actions.key(EditorKey.BACKSPACE)
-          return true
-        }
-        key == Key.Delete -> {
-          actions.key(EditorKey.DELETE)
-          return true
-        }
-        (meta || event.isCtrlPressed) && key == Key.V -> {
-          paste()
-          return true
-        }
-        (meta || event.isCtrlPressed) && key == Key.X -> {
-          cut()
-          return true
-        }
-        // IntelliJ's $Undo and $Redo: ⌘Z and ⇧⌘Z on a Mac, Ctrl+Z and Ctrl+Shift+Z elsewhere.
-        (if (IS_MAC) meta else event.isCtrlPressed) && key == Key.Z -> {
-          if (shift) actions.redo() else actions.undo()
-          return true
-        }
+    val keyContext =
+      object : KeyContext {
+        override val editableText = file.editable && !isConsole
+
+        override fun perform(actionId: String) = performEditorAction(actionId)
+
+        // The console has no backend editor to run actions in.
+        override fun runOnBackend(actionId: String, disabled: () -> Unit) =
+          if (isConsole) disabled() else actions.runAction(actionId, disabled)
       }
-    }
-    fun lineOffset(targetLine: Int) =
-      lines.starts[targetLine] +
-        minOf(preferredColumn, lines.end(targetLine) - lines.starts[targetLine])
-    when (key) {
-      Key.DirectionLeft -> moveTo(if (meta) lines.starts[line] else caret - 1, shift)
-      Key.DirectionRight -> moveTo(if (meta) lines.end(line) else caret + 1, shift)
-      Key.DirectionUp ->
-        if (line > 0) moveTo(lineOffset(line - 1), shift, keepColumn = true) else moveTo(0, shift)
-      Key.DirectionDown ->
-        if (line + 1 < lines.count) moveTo(lineOffset(line + 1), shift, keepColumn = true)
-        else moveTo(file.text.length, shift)
-      Key.MoveHome -> {
-        // IntelliJ's smart Home: the first non-space character, then column 0 when already there.
-        val start = lines.starts[line]
-        val firstNonSpace =
-          (start until lines.end(line)).firstOrNull { !file.text[it].isWhitespace() } ?: start
-        moveTo(if (file.caret == firstNonSpace) start else firstNonSpace, shift)
-      }
-      Key.MoveEnd -> moveTo(lines.end(line), shift)
-      Key.A -> if (meta) actions.moveCaret(file.text.length, 0) else return typeCharacter(event)
-      else -> return typeCharacter(event)
-    }
-    return true
+    return KeymapDispatcher.dispatch(event, keyContext) || typeCharacter(event)
   }
 
   /** Whether [position] is on a line's characters, not in the empty space after or below them. */
@@ -1036,7 +1044,7 @@ fun EditorView(
                 down.consume()
                 focusRequester.requestFocus()
                 moveTo(offsetAt(down.position), extend = false)
-                actions.runAction("GotoDeclaration")
+                actions.runAction("GotoDeclaration") {}
                 return@awaitEachGesture
               }
               dragAnchor = offsetAt(down.position)
@@ -1435,32 +1443,4 @@ private fun bucketByLine(highlights: List<Highlight>, lines: Lines): Map<Int, Li
     } += highlight
   }
   return result
-}
-
-/**
- * IntelliJ's navigation shortcuts, macOS keymap on a Mac and the default keymap elsewhere: ⌘B /
- * Ctrl+B Declaration or Usages, ⌥⌘B / Ctrl+Alt+B Implementation(s), ⌘[ and ⌘] / Ctrl+Alt+← and →
- * Back and Forward. Null for any other key.
- */
-internal fun navigationAction(event: KeyEvent): String? {
-  val key = event.key
-  val alt = event.isAltPressed
-  return if (IS_MAC) {
-    if (!event.isMetaPressed || event.isCtrlPressed || event.isShiftPressed) return null
-    when {
-      key == Key.B -> if (alt) "GotoImplementation" else "GotoDeclaration"
-      alt -> null
-      key == Key.LeftBracket -> "Back"
-      key == Key.RightBracket -> "Forward"
-      else -> null
-    }
-  } else {
-    if (!event.isCtrlPressed || event.isMetaPressed || event.isShiftPressed) return null
-    when {
-      key == Key.B -> if (alt) "GotoImplementation" else "GotoDeclaration"
-      alt && key == Key.DirectionLeft -> "Back"
-      alt && key == Key.DirectionRight -> "Forward"
-      else -> null
-    }
-  }
 }

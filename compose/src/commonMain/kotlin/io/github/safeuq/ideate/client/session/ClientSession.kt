@@ -1090,14 +1090,19 @@ class ClientSession(
 
   /**
    * A shortcut in the editor, e.g. ⌘B: runs [actionId] on the backend at the selected editor's
-   * caret. Where it navigates arrives as a caret move (same file) or as a backend editor selection
-   * ([followBackendSelection]).
+   * caret; [disabled] when it is off there. Where it navigates arrives as a caret move (same file)
+   * or as a backend editor selection ([followBackendSelection]).
    */
-  fun runEditorAction(actionId: String) = onRd {
+  fun runEditorAction(actionId: String, disabled: () -> Unit = {}) = onRd {
     completion?.cancel()
     val session = selectedEditSession() ?: return@onRd log("No editor; $actionId not run")
     log("$actionId at offset ${session.caret}")
-    actionMenus?.runAction(actionId, KEYBOARD_PLACE, session.actionTimestamps())
+    actionMenus?.runAction(
+      actionId,
+      KEYBOARD_PLACE,
+      session.actionTimestamps(),
+      disabled = disabled,
+    )
   }
 
   /**
