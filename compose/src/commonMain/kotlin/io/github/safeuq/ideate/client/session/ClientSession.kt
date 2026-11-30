@@ -1046,13 +1046,19 @@ class ClientSession(
     }
     log("Backend menu $groupId at ${menu.context}")
     val serial = menuSerials.incrementAndGet()
-    // ponytail: only a Lux panel position is placed; other context types open in the middle of
-    // the window, add them when a backend menu with one shows up.
+    // A panel of a shown tool window is placed by that window; any other place by the popup
+    // context, as BackendPopups places popups.
+    // ponytail: context types anchorOf doesn't know (e.g. TreeOrTableSelectedItem) open in the
+    // middle of the window; add them when one shows up in the log below.
     val direct = menu.context as? BePopupPositionDirectTransferContext
     val place = direct?.let { backendViews.panelPlace(it.luxId) }
     val anchor =
-      if (direct == null || place == null) null
-      else DpOffset((place.second.x + direct.x).dp, (place.second.y + direct.y).dp)
+      if (direct != null && place != null)
+        DpOffset((place.second.x + direct.x).dp, (place.second.y + direct.y).dp)
+      else backendPopups?.anchorOf(menu.context)?.let { DpOffset(it.x.dp, it.y.dp) }
+    if (anchor == null) {
+      log("Backend menu $groupId: no place for ${menu.context?.let { it::class.simpleName }}")
+    }
     // As JetBrains Client's timestamp providers for a component in a tool window: the window's id
     // (BeToolWindowIdTimestampModelProvider) and the window as a control
     // (ControlsIdTimestampProvider

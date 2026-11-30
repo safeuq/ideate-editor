@@ -34,6 +34,7 @@ import com.jetbrains.rd.ide.model.AvatarIconModel
 import com.jetbrains.rd.ide.model.BeAbstractPopup
 import com.jetbrains.rd.ide.model.BeListPopupLine
 import com.jetbrains.rd.ide.model.BePopupPositionComponentContext
+import com.jetbrains.rd.ide.model.BePopupPositionContext
 import com.jetbrains.rd.ide.model.BePopupPositionDirectTransferContext
 import com.jetbrains.rd.ide.model.BePopupPositionScreenPointContext
 import com.jetbrains.rd.ide.model.DefaultPopupContent
@@ -442,30 +443,36 @@ internal class BackendPopups(
 
   /**
    * [popup]'s [BackendPopup.anchor], when the backend placed it at a point of a Lux component it
-   * paints: that component's place in the window (an `LxPanel`'s `position`, e.g. the welcome
-   * panel's, set by `ProjectViews.resizePanel`) plus the point.
+   * paints (see [anchorOf]).
    */
   private fun place(popup: BackendPopup) {
-    val position = popup.model.context.valueOrNull
+    anchorOf(popup.model.context.valueOrNull)?.let { popup.anchor = it }
+  }
+
+  /**
+   * Where a backend popup or menu with [position] goes, in window dp, or null when Ideate can't
+   * place it: a Lux component's place in the window (an `LxPanel`'s `position`, e.g. the welcome
+   * panel's, set by `ProjectViews.resizePanel`) plus the point.
+   */
+  internal fun anchorOf(position: BePopupPositionContext?): LxPoint? {
     // A popup the client asked for with a click: the backend answers with the point of that click
     // (the run widget's More Actions), in the coordinates the click was sent in (window dp).
     if (position is BePopupPositionScreenPointContext) {
-      popup.anchor = LxPoint(position.x.toDouble(), position.y.toDouble())
-      return
+      return LxPoint(position.x.toDouble(), position.y.toDouble())
     }
     if (position is BePopupPositionComponentContext) {
-      popup.anchor =
-        componentPlace(position.point.ownerID.let { (it as? UIElementId)?.id ?: it.toString() })
-      return
+      return componentPlace(
+        position.point.ownerID.let { (it as? UIElementId)?.id ?: it.toString() },
+      )
     }
-    val context = position as? BePopupPositionDirectTransferContext ?: return
+    val context = position as? BePopupPositionDirectTransferContext ?: return null
     val panel = protocol.luxModel.components[context.luxId] as? LxPanel
     val origin = panel?.position?.valueOrNull
     if (origin == null) {
-      log("Backend popup ${popup.id}: placed at lux ${context.luxId}, which Ideate doesn't show")
-      return
+      log("Backend popup placed at lux ${context.luxId}, which Ideate doesn't show")
+      return null
     }
-    popup.anchor = LxPoint(origin.x + context.x, origin.y + context.y)
+    return LxPoint(origin.x + context.x, origin.y + context.y)
   }
 
   private fun close(id: Int) {
