@@ -300,3 +300,7 @@ Not covered: a window restored without its own width keeps the side's unified we
 4. **Project switch:** `buttonsLayout` is cleared before the new project's file is read, so its buttons never take the previous project's sides and order.
 
 New pending rows: 77 (point 2), 78 (a newly opened window with no own width keeps the current width; IntelliJ gives 0.33), 79 (Structure moved to the right showed "Loading…").
+
+## Addendum (2026-11-30, 23:47 IST): bar buttons follow IntelliJ's own rule (fable's follow-up on 230f38b)
+
+The "has an order" guess is replaced by the source. `ToolWindowManagerImpl.isButtonNeeded` (line 1213) uses `info?.isShowStripeButton` for a window listed in the layout, and `WindowInfoImpl.isShowStripeButton` defaults to true (line 80); `order` defaults to -1 and only sorts (line 100); an open window always gets a button (line 1650). So: a window listed in `layoutV2` is on the bar unless `show_stripe_button="false"`; an open window is always on the bar; a window not listed follows `DEFAULT_LAYOUT` and the backend's `onStripe` as before. The backend's `available` still filters first. Test: `ToolWindowButtonsTest.aHiddenButtonGoesUnderMoreAndAListedOneOnTheBar` (Learn listed with no order → on the bar). Pending row 77 is now only the `ui.lnf.xml` check.
