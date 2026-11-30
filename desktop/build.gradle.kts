@@ -132,6 +132,8 @@ compose {
 }
 
 tasks {
+  // The agent MCP server's port file: the app writes its port here, agentWindowMcp reads it.
+  val agentMcpPortFile = layout.buildDirectory.file("run/main/agent-mcp.port")
   // Every Compose task that reads javaHome needs the SDK 26 folder first; `run` is a plain
   // JavaExec.
   matching {
@@ -164,7 +166,8 @@ tasks {
     }
   }
   // `:desktop:hotRunAgent` / `hotRunAgentAsync`: hotRun with the agent MCP server from the test
-  // sources (AgentMain.kt, docs/client.md). -PagentMcpPort picks its port, 5979 by default.
+  // sources (AgentMain.kt, docs/client.md). It takes any free port and writes it to agent-mcp.port;
+  // -PagentMcpPort pins one.
   register<ComposeHotRun>("hotRunAgent") {
     mainClass = "io.github.safeuq.ideate.client.desktop.AgentMainKt"
     // The test classes and the test-only libraries, without a second copy of the main classes:
@@ -177,6 +180,17 @@ tasks {
     )
     dependsOn("testClasses")
     providers.gradleProperty("agentMcpPort").orNull?.let { jvmArgs("-Dideate.agent.mcp.port=$it") }
+    jvmArgs("-Dideate.agent.mcp.portFile=${agentMcpPortFile.get().asFile.absolutePath}")
+  }
+  // `:desktop:agentWindowMcp`: the `ideate-window` MCP server for agents, over stdio. A bridge
+  // (AgentWindowBridge.kt, test sources) that reads the app's port from agent-mcp.port on each
+  // call and forwards it over HTTP; started by the compose-hot-reload proxy's use_project.
+  register<JavaExec>("agentWindowMcp") {
+    mainClass = "io.github.safeuq.ideate.client.desktop.AgentWindowBridgeKt"
+    classpath = sourceSets.test.get().runtimeClasspath
+    standardInput = System.`in`
+    systemProperty("ideate.agent.mcp.portFile", agentMcpPortFile.get().asFile.absolutePath)
+    dependsOn("testClasses")
   }
 }
 

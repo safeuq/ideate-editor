@@ -321,3 +321,19 @@ To run the app with the server, use the new `hotRunAgent` task:
 | `:desktop:run -PagentMcpPort=5979` | off (the flag does nothing now) |
 
 `hotRunAgent` uses the same main compilation as `hotRun`, so hot reload and `hotMcpServer` work the same. `kotlinx-serialization-json` is now a test-only dependency of `:desktop`.
+
+## Addendum (2026-11-30, 19:46 IST): agent MCP port file and the stdio bridge
+
+The app started by `hotRunAgentAsync` no longer listens on a fixed port. It takes any free port and writes that port, just the number, into `desktop/build/run/main/agent-mcp.port`, for example `51874`. The file is deleted when the app exits. The path is set once in `desktop/build.gradle.kts` and handed to the app and to the bridge as the system property `ideate.agent.mcp.portFile`; it is not written anywhere else.
+
+`./gradlew :desktop:agentWindowMcp` is a stdio MCP server (`AgentWindowBridge.kt`, test sources). It answers `initialize` and `tools/list` itself, so the tool list is there before the app starts. For every `tools/call` it reads the port file again and forwards the call to `http://127.0.0.1:<port>/mcp`. With no port file, or a stale one from an app that stopped, the call returns a tool error: "The Ideate app isn't running in this worktree; start it with ./gradlew :desktop:hotRunAgentAsync". This copies how Compose Hot Reload's `hotMcpServer` finds the app through `main.pid`.
+
+The fixed registration of `ideate-window` at `http://127.0.0.1:5979/mcp` is replaced by a second copy of the compose-hot-reload proxy:
+
+| Step | Example |
+|---|---|
+| Register once | `claude mcp add ideate-window -s local -e JAVA_HOME=<a JBR 25> -e COMPOSE_HOT_RELOAD_TASK=:desktop:agentWindowMcp -- python3 <proxy clone>/compose_hot_reload_proxy.py` (proxy a3a2b60 or newer: it keeps this registration's tool list apart from compose-ui's) |
+| Point it at a worktree | `use_project {"path": "<worktree>"}` (the task defaults to the one it was registered with) |
+| Start the app | `./gradlew :desktop:hotRunAgentAsync -PjoinLink='<join link>'` |
+
+Two apps in two worktrees no longer collide: each writes its own port file. `-PagentMcpPort=5979` still pins the port for anyone still using the old URL.

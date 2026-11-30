@@ -36,8 +36,10 @@ import kotlinx.serialization.json.put
  * are not picked.
  */
 object AgentMcp {
-  fun install(port: Int) {
-    val server = AgentMcpServer().also { it.start(port) }
+  /** Starts the server on [port] (0: any free port) and returns the port it listens on. */
+  fun install(port: Int): Int {
+    val server = AgentMcpServer()
+    val httpServer = server.start(port)
     val listener = AWTEventListener { awtEvent ->
       val event = awtEvent as WindowEvent
       when (event.id) {
@@ -47,6 +49,7 @@ object AgentMcp {
       }
     }
     Toolkit.getDefaultToolkit().addAWTEventListener(listener, AWTEvent.WINDOW_EVENT_MASK)
+    return httpServer.address.port
   }
 }
 
