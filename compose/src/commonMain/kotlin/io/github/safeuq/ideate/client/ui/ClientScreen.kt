@@ -99,10 +99,12 @@ import io.github.safeuq.ideate.client.ui.terminal.TerminalToolWindow
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 // Only common Compose APIs here (no AWT, no desktop-only modules), so this screen can move to
@@ -286,12 +288,20 @@ fun ClientScreen(
     // The project whose layout was read from JetBrains Client's workspace file; saving waits for
     // it.
     var layoutRestoredFor by remember { mutableStateOf<String?>(null) }
+    // Saved open windows the backend never listed within LAYOUT_WAIT_MS (a plugin removed, Commit
+    // in a project without version control), by id with the place the file gave them: the next
+    // save closes them, so the next open doesn't wait for them again.
+    var neverListed by remember { mutableStateOf<Map<String, Place>>(emptyMap()) }
     val latestButtons = rememberUpdatedState(buttons)
+    val latestLayout = rememberUpdatedState(layout)
     LaunchedEffect(state.projectId) {
       val projectId = state.projectId ?: return@LaunchedEffect
       if (layoutRestoredFor == projectId) return@LaunchedEffect
       // Nothing saved: the defaults, or the older connection-keyed panes rememberPaneWeights read.
-      val saved = if (windowsRestored) null else session.savedLayout()
+      // ponytail: parsed off the main thread; the tabs' own read still runs on the session's.
+      val saved =
+        if (windowsRestored) null else withContext(Dispatchers.IO) { session.savedLayout() }
+      neverListed = emptyMap()
       if (saved != null) {
         // The backend's windows (Commit, Problems View) come some time after the client's own: wait
         // for every saved one, at most LAYOUT_WAIT_MS, so none is left closed.
@@ -305,20 +315,43 @@ fun ClientScreen(
         val buttons = latestButtons.value
         weights = saved.toPaneWeights(weights, buttons)
         val known = buttons.byPlace.values.flatten() + buttons.more
+        val knownIds = known.map { it.id }.toSet()
+        neverListed =
+          (saved.visible - knownIds).mapNotNull { id -> saved.places[id]?.let { id to it } }.toMap()
+        val currentLayout = latestLayout.value
         windows.restore(
-          known.filter { it.id in saved.visible }.associate { it.place.name to it.id },
+          known
+            .filter { it.id in saved.visible }
+            // Phone upright: start on the editor; a bottom window would cover it (the middle page
+            // shows the bottom windows while any is open).
+            .filter { currentLayout != ScreenLayout.PORTRAIT || it.place.side != Side.BOTTOM }
+            .associate { it.place.name to it.id },
           buttons,
         )
+        // COMPACT shows one window at a time; a layout saved wide may have three open.
+        windows.fit(currentLayout)
       }
       layoutRestoredFor = projectId
     }
-    // Only the wide layout writes JetBrains Client's file, so a phone's sizes never reach it.
-    LaunchedEffect(layoutRestoredFor, layout == ScreenLayout.WIDE) {
-      if (layoutRestoredFor == null || layout != ScreenLayout.WIDE) return@LaunchedEffect
-      snapshotFlow { windows.saved() to weights }
+    // Only the wide layout writes JetBrains Client's file, so a phone's sizes never reach it. Runs
+    // only once this project's layout was restored: after a project switch, nothing of the old
+    // project's screen is saved into the new project's file while the restore waits.
+    LaunchedEffect(layoutRestoredFor, state.projectId, layout == ScreenLayout.WIDE) {
+      if (
+        layoutRestoredFor == null ||
+          layoutRestoredFor != state.projectId ||
+          layout != ScreenLayout.WIDE
+      )
+        return@LaunchedEffect
+      // The buttons are read when saving, not when this started: a window the backend lists later
+      // and that was opened and closed again must be written closed.
+      snapshotFlow { Triple(windows.saved(), weights, latestButtons.value) }
         .drop(1)
         .debounce(PaneWeights.SAVE_DELAY_MS)
-        .collect { (_, saved) -> session.saveLayout(savedLayout(windows, saved, buttons)) }
+        .collect { (_, saved, buttons) ->
+          val layout = savedLayout(windows, saved, buttons, neverListed)
+          withContext(Dispatchers.IO) { session.saveLayout(layout) }
+        }
     }
     // After a rotation: keep what the new layout can show; a phone held upright starts on the
     // editor.
@@ -1366,11 +1399,13 @@ private val MAIN_MENU_BUTTON_SWITCH = System.getenv("CLIENT_MAIN_MENU_BUTTON") =
  * a button and its place; a split side's two open windows get `sideWeight` = the split and 1 minus
  * it, as IntelliJ's `ToolWindowManagerDecorators.movedOrResized` stores them. Example: Project and
  * Structure open, `leftSplit` 0.6 → `sideWeights = {"Project": 0.6, "Structure": 0.4}`.
+ * [neverListed]: saved open windows the backend never listed, written closed.
  */
-private fun savedLayout(
+internal fun savedLayout(
   windows: ToolWindowState,
   weights: PaneWeights,
   buttons: ToolWindowButtons,
+  neverListed: Map<String, Place> = emptyMap(),
 ): SavedLayout {
   val sideWeights = mutableMapOf<String, Float>()
   for (side in Side.entries) {
@@ -1386,9 +1421,10 @@ private fun savedLayout(
       mapOf("left" to weights.left, "right" to weights.right, "bottom" to weights.bottom),
     sideWeights = sideWeights,
     places =
-      (buttons.byPlace.values.flatten() + buttons.more + windows.open.values).associate {
-        it.id to it.place
-      },
+      neverListed +
+        (buttons.byPlace.values.flatten() + buttons.more + windows.open.values).associate {
+          it.id to it.place
+        },
   )
 }
 

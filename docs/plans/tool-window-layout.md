@@ -208,3 +208,12 @@ The project id is `<backend id>:<ProjectId>`, e.g. `23888a6f-a97e-4246-b9a9-20a8
 ### Still open
 
 Part 1 step 5 (per-window weights, moved windows, `order`, `active`) is for the user.
+
+## Addendum (2026-11-30, 23:00 IST): fable's review of 6ea730f, fixed
+
+1. **A closed window came back open.** The save effect used the tool window buttons from when it started; a window the backend listed later, opened and closed again, was in neither those buttons nor `windows.open`, so `saveLayout` never reached it and the file kept `visible="true"`. The save now reads the latest buttons (`latestButtons.value`, also in the `snapshotFlow`, so a late list saves too). Test: `SavedLayoutTest.aWindowOpenedThenClosedIsSavedClosed`.
+2. **Restore in a narrow layout.** After `windows.restore`, `windows.fit(layout)` runs, so COMPACT keeps one window. On a phone held upright the bottom windows are not restored, so it starts on the editor (the middle page would show an open bottom window instead). Whether a phone should restore more is part of pending row 76.
+3. **A saved window that never comes.** Saved open windows still missing after the 5 s wait (`neverListed`, with the place the file gave them) are written closed by the next save, so the next open does not wait for them again. Test: `SavedLayoutTest.aSavedWindowTheBackendNeverListedIsSavedClosed`. The save effect now also waits for `layoutRestoredFor == state.projectId`, so after a project switch nothing of the old screen is saved into the new project's file while its restore waits.
+4. The file is read and written on `Dispatchers.IO`.
+
+Checked by the tests only (`:compose:jvmTest`); the live run of 6ea730f is not repeated.
