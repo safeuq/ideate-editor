@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import com.intellij.psi.codeStyle.MinusculeMatcher
 import com.intellij.psi.codeStyle.NameUtil
 import com.intellij.util.text.matching.MatchingMode
 import java.util.Base64
@@ -543,12 +544,22 @@ const val COLORIZE_PREFIX = "colorize/"
  */
 internal fun matchedIndices(prefix: String, name: String): Set<Int>? {
   if (prefix.isEmpty()) return emptySet()
-  val pattern = "*" + prefix.replace(".", ". ").trim()
-  val fragments =
-    listOf(MatchingMode.FIRST_LETTER, MatchingMode.IGNORE_CASE).firstNotNullOfOrNull {
-      NameUtil.buildMatcher(pattern).withMatchingMode(it).build().match(name)
-    }
+  val fragments = matchersFor(prefix).firstNotNullOfOrNull { it.match(name) }
   return fragments?.flatMapTo(mutableSetOf()) { it.startOffset until it.endOffset }
+}
+
+/** The last prefix's two matchers, so a 500-item lookup builds them once per typed letter. */
+@Volatile private var lastMatchers: Pair<String, List<MinusculeMatcher>>? = null
+
+private fun matchersFor(prefix: String): List<MinusculeMatcher> {
+  lastMatchers?.let { (cached, matchers) -> if (cached == prefix) return matchers }
+  val pattern = "*" + prefix.replace(".", ". ").trim()
+  val matchers =
+    listOf(MatchingMode.FIRST_LETTER, MatchingMode.IGNORE_CASE).map {
+      NameUtil.buildMatcher(pattern).withMatchingMode(it).build()
+    }
+  lastMatchers = prefix to matchers
+  return matchers
 }
 
 internal fun matchesPrefix(prefix: String, name: String) = matchedIndices(prefix, name) != null
