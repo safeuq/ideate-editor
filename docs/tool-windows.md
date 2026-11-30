@@ -564,3 +564,9 @@ Second live check for pending row 72 (own backend with its own settings folder, 
 | JetBrains Client (window 1400 wide) | 0.17964286 | 0.25035715 | 0.3305 | 1400, the client's window (350.5 / 1400) |
 
 JetBrains Client therefore makes the backend's frame as wide as its own window, and the sizes the backend saves are the ones the user saw. Ideate does not, so the backend lays its tool windows out in a frame the user never sees. How JetBrains Client sends its window size is not found yet. The 0 px Commit width from the user's file did not come back in this short run.
+
+## Addendum (2026-11-30, 21:05 IST): how JetBrains Client sends its window size; a correction
+
+`docs/plans/tool-window-layout.md` now holds all of this research. In short: the client sets `solution.ideFrameSynchronizerModel.frameSize` (`LxSize`) and `frameLocation` (`LxPoint`) from `FrontendIdeFrameSynchronizer`, and the backend's `UnattendedHostFrameSyncProtocolListener` calls `IdeFrameImpl.setSize` and `setLocation` for a `ClientType.CONTROLLER` session.
+
+Correction to the addendum of 20:50 IST above: "the sizes the backend saves are the ones the user saw" is wrong. The backend only gets the frame's size; Commit's saved 350.5 / 1400 is IntelliJ's default 0.25 of that frame, not the width shown in the client.
