@@ -82,3 +82,45 @@ JetBrains Client opens editor tabs only for `EditorTab` controls. Plan: log `con
 each control; make a tab only for `EditorTab` (an `Unknown` keeps today's behaviour until seen);
 the others get no tab. The status bar's file follows the current tab, so `Dummy.txt` goes with it.
 Check live which kind the commit message box has and write it here.
+
+## Addendum (2026-12-01, 01:17 IST): built
+
+Parts 1 and 3, checked live against a Mac backend with a git project (one commit with
+`src/demo/Main.java`, then Main.java changed and untracked files added).
+
+Part 1, the changes list:
+
+- The three APIs answer as the table above says. The JSON uses kotlinx's `type` with the full
+  class name, nested classes with a dot. First value of each flow (shortened):
+  - `getChangeLists`: `[{"name":"Changes","comment":"","id":"c6da655e-…","isDefault":true,
+    "changes":[{"type":"com.intellij.platform.vcs.impl.shared.rpc.ChangelistChangeDto",
+    "beforeRevision":{"revisionString":"2ecff64…","filePath":{"virtualFileId":{"serializedValue":
+    "RErg…"},"path":"/…/vcs-demo/src/demo/Main.java","isDirectory":false}},
+    "afterRevision":{"revisionString":"","filePath":{…}},"fileStatusId":"MODIFIED"}]}]`. The
+    local after revision has an empty `revisionString`.
+  - `getUnversionedFiles`: `[{"virtualFileId":{"serializedValue":"RErg…"},
+    "path":"/…/vcs-demo/.idea/.gitignore","isDirectory":false}, …]` (8 files: the 3 added
+    ones and the backend's own `.idea` files).
+  - `getBackendChangesViewEvents`: `{"type":"com.intellij.platform.vcs.impl.shared.rpc.
+    BackendChangesViewEvent.InclusionChanged","inclusionState":[]}` at once, nothing checked.
+- Ticking Main.java sends `ChangesViewInclusionModelApi.add` with
+  `[{"type":"….InclusionDto.Change","changeId":{"type":"….ChangeListChangeId",
+  "changeListId":"c6da655e-…","filePath":"/…/Main.java"}}]`; the backend accepts it: the Commit
+  panel shows "1 modified" next to Amend and Commit becomes the default button.
+- Rows: `Changes  1 file` (open), `Main.java  src/demo` in the modified blue,
+  `Unversioned Files  8 files` (closed), check boxes on all three. The folder is relative to
+  the Project tree's root node's path.
+
+Part 3, the stray tab:
+
+- The commit message box's text control has kind `Unknown` and an in-memory document
+  (`RdFileIdInMem`); a file opened in the editor (Main.java) has kind `EditorTab`. So the plan's
+  "Unknown keeps the tab" would have kept the stray tab: only `EditorTab` makes a tab now.
+- An edit session alone was not the only way in: `publishDocument` made a tab for any document
+  with text. Documents whose control is not a tab are now kept out of it (`untabbedDocuments`),
+  like other projects' documents.
+- After: no `document-…` tab, and the status bar no longer shows `Dummy.txt`.
+- The message box itself is a local `BeEditorImpl` in the Lux panel, which Ideate does not draw
+  (`Lux panel 1: no drawing for local control BeEditorImpl`), before and after this change. A
+  click focuses it (blue border, Commit becomes the default button), but typed text does not
+  show. Drawing it is separate work.

@@ -1,0 +1,297 @@
+package io.github.safeuq.ideate.client.session.changes
+
+import io.github.safeuq.ideate.client.kernel.SearchKernel
+import io.github.safeuq.ideate.client.session.ProjectTree
+import io.github.safeuq.ideate.client.session.TextFragment
+import io.github.safeuq.ideate.client.session.TreeNode
+import kotlinx.coroutines.Job
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+
+private const val RPC_PACKAGE = "com.intellij.platform.vcs.impl.shared.rpc"
+
+/**
+ * One file in the Commit window's list, e.g. `/Users/me/vcs-demo/src/demo/Main.java` with status
+ * `MODIFIED`. [inclusion] is the `InclusionDto` JSON that `add` / `remove` take for it.
+ */
+data class ChangedFile(val path: String, val fileStatus: String, val inclusion: JsonObject)
+
+/** A change list (`ChangeListDto`), e.g. `Changes` (the default list) with one file. */
+data class ChangeListGroup(
+  val id: String,
+  val name: String,
+  val isDefault: Boolean,
+  val changes: List<ChangedFile>,
+)
+
+/**
+ * The Commit window's changes, as JetBrains Client's `FrontendCommitChangesViewWithToolbarPanel`
+ * gets them: the change lists, the unversioned files, the paths checked for the commit, and the
+ * groups the user opened ([GROUP_UNVERSIONED] or a list id).
+ */
+data class ChangesView(
+  val lists: List<ChangeListGroup> = emptyList(),
+  val unversioned: List<ChangedFile> = emptyList(),
+  val included: Set<String> = emptySet(),
+  val collapsed: Set<String> = emptySet(),
+  val expandedUnversioned: Boolean = false,
+)
+
+const val GROUP_UNVERSIONED = "unversioned"
+
+/** `getChangeLists` JSON: `[{"name": "Changes", "id": "…", "isDefault": true, "changes": […]}]`. */
+fun parseChangeLists(json: JsonElement): List<ChangeListGroup> =
+  json.jsonArray.map { element ->
+    val list = element.jsonObject
+    val id = list.text("id")
+    ChangeListGroup(
+      id = id,
+      name = list.text("name"),
+      isDefault = (list["isDefault"] as? JsonPrimitive)?.content == "true",
+      changes = list.getValue("changes").jsonArray.map { changeOf(it.jsonObject, id) },
+    )
+  }
+
+/**
+ * One `ChangeDto`: `{"type": "…ChangelistChangeDto", "beforeRevision": {"revisionString": "a1b2",
+ * "filePath": {"path": "/p/Main.java", …}}, "afterRevision": {…}, "fileStatusId": "MODIFIED"}`. Its
+ * id for the commit, as IntelliJ's `ChangeId.getId`: Git's `ChangelistChangeDto` gives
+ * `ChangeListChangeId(changeListId, filePath)`, a `PlainChangeDto` gives
+ * `NonChangeListChangeId(filePath, beforeRevision, afterRevision)`.
+ */
+private fun changeOf(change: JsonObject, listId: String): ChangedFile {
+  val before = change["beforeRevision"] as? JsonObject
+  val after = change["afterRevision"] as? JsonObject
+  val path =
+    requireNotNull((after ?: before)?.get("filePath")?.jsonObject?.text("path")) {
+      "Change without a revision: $change"
+    }
+  val changeId =
+    if (change.text("type").endsWith("ChangelistChangeDto"))
+      buildJsonObject {
+        put("type", "$RPC_PACKAGE.ChangeListChangeId")
+        put("changeListId", listId)
+        put("filePath", path)
+      }
+    else
+      buildJsonObject {
+        put("type", "$RPC_PACKAGE.NonChangeListChangeId")
+        put("filePath", path)
+        put("beforeRevision", before?.text("revisionString"))
+        put("afterRevision", after?.text("revisionString"))
+      }
+  return ChangedFile(
+    path,
+    change.text("fileStatusId"),
+    buildJsonObject {
+      put("type", "$RPC_PACKAGE.InclusionDto.Change")
+      put("changeId", changeId)
+    },
+  )
+}
+
+/**
+ * `getUnversionedFiles` JSON: `[{"virtualFileId": …, "path": "/p/a.txt", "isDirectory": false}]`.
+ */
+fun parseUnversioned(json: JsonElement): List<ChangedFile> =
+  json.jsonArray.map { element ->
+    val file = element.jsonObject
+    ChangedFile(
+      file.text("path"),
+      "UNKNOWN",
+      buildJsonObject {
+        put("type", "$RPC_PACKAGE.InclusionDto.File")
+        put("path", file)
+      },
+    )
+  }
+
+/**
+ * The paths of an `InclusionChanged` event's `inclusionState`: a `Change` item's
+ * `changeId.filePath`, a `File` item's `path.path`.
+ */
+fun includedPaths(event: JsonObject): Set<String> =
+  event.getValue("inclusionState").jsonArray.mapTo(mutableSetOf()) { element ->
+    val item = element.jsonObject
+    (item["changeId"] as? JsonObject)?.text("filePath")
+      ?: item.getValue("path").jsonObject.text("path")
+  }
+
+private fun JsonObject.text(key: String): String =
+  requireNotNull((get(key) as? JsonPrimitive)?.contentOrNull) { "No $key in $this" }
+
+/** `Islands.textSecondary`, ARGB: the folder and the file count. */
+private const val GREY = 0xFF73767CL
+
+private fun filesText(count: Int) = if (count == 1) "  1 file" else "  $count files"
+
+/**
+ * The rows of [view], as JetBrains Client draws them with no grouping: one group per change list
+ * that has changes, e.g. `Changes 1 file`, then `Unversioned Files 6 files` (closed until opened);
+ * a file row is its name in its status colour and its folder relative to [projectRoot] in grey,
+ * e.g. `Main.java src/demo`. [iconOf] gives a file's icon path. Group ids are 1, 2, …; a file's id
+ * is its group's times 10 000 plus its place.
+ */
+fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> String): ProjectTree {
+  val nodes = linkedMapOf<Int, TreeNode>()
+  val expanded = mutableSetOf<Int>()
+  val groups =
+    view.lists.filter { it.changes.isNotEmpty() }.map { Triple(it.id, it.name, it.changes) } +
+      listOfNotNull(
+        view.unversioned
+          .takeIf { it.isNotEmpty() }
+          ?.let { Triple(GROUP_UNVERSIONED, "Unversioned Files", it) },
+      )
+  groups.forEachIndexed { index, (key, name, files) ->
+    val groupId = index + 1
+    nodes[groupId] =
+      TreeNode(
+        id = groupId,
+        parentId = null,
+        fragments =
+          listOf(TextFragment(name, 0, null), TextFragment(filesText(files.size), 0, GREY)),
+        iconPaths = emptyList(),
+        hasChildren = true,
+        isDirectory = true,
+        path = key,
+        sortKey = groupId,
+        checked = files.all { it.path in view.included },
+      )
+    val open = if (key == GROUP_UNVERSIONED) view.expandedUnversioned else key !in view.collapsed
+    if (open) expanded += groupId
+    files.forEachIndexed { place, file ->
+      val id = groupId * 10_000 + place
+      nodes[id] =
+        TreeNode(
+          id = id,
+          parentId = groupId,
+          fragments =
+            listOfNotNull(
+              TextFragment(file.path.substringAfterLast('/'), 0, null),
+              folderOf(file.path, projectRoot)?.let { TextFragment("  $it", 0, GREY) },
+            ),
+          iconPaths = listOf(iconOf(file.path)),
+          hasChildren = false,
+          isDirectory = false,
+          path = file.path,
+          sortKey = place,
+          fileStatus = file.fileStatus,
+          checked = file.path in view.included,
+        )
+    }
+  }
+  return ProjectTree(nodes, expanded)
+}
+
+/** `src/demo` for `/p/src/demo/Main.java` under `/p`; null for a file at the root. */
+internal fun folderOf(path: String, projectRoot: String?): String? {
+  val parent = path.substringBeforeLast('/', "")
+  val root = projectRoot?.trimEnd('/')
+  return when {
+    root == null -> parent
+    parent == root -> null
+    parent.startsWith("$root/") -> parent.removePrefix("$root/")
+    else -> parent
+  }
+}
+
+/**
+ * The Commit window's changes list, fed by `ChangeListsApi` and `ChangesViewApi` over [kernel]
+ * while it shows ([open] / [close]); [publish] gets the view after every change.
+ *
+ * ponytail: `SelectPath`, `canExcludeFromCommit` and the toolbar's calls are not handled; lift with
+ * the toolbar row.
+ */
+class ChangesViewClient(
+  private val kernel: SearchKernel,
+  private val publish: (ChangesView) -> Unit,
+  private val log: (String) -> Unit,
+) {
+  @Volatile private var view = ChangesView()
+  private var jobs: List<Job> = emptyList()
+  private val loggedFlows = mutableSetOf<String>()
+
+  @Synchronized
+  fun open() {
+    if (jobs.isNotEmpty()) return
+    jobs =
+      listOf(
+        kernel.changeLists { json ->
+          logFirst("getChangeLists", json)
+          update { it.copy(lists = parseChangeLists(json)) }
+        },
+        kernel.unversionedFiles { json ->
+          logFirst("getUnversionedFiles", json)
+          update { it.copy(unversioned = parseUnversioned(json)) }
+        },
+        kernel.changesViewEvents { json ->
+          logFirst("getBackendChangesViewEvents", json)
+          onEvent(json.jsonObject)
+        },
+      )
+  }
+
+  @Synchronized
+  fun close() {
+    jobs.forEach(Job::cancel)
+    jobs = emptyList()
+  }
+
+  private fun onEvent(event: JsonObject) {
+    val type = (event["type"] as? JsonPrimitive)?.content.orEmpty()
+    when {
+      type.endsWith("InclusionChanged") -> {
+        update { it.copy(included = includedPaths(event)) }
+        kernel.notifyInclusionUpdateApplied()
+      }
+      type.endsWith("RefreshRequested") -> {
+        val counter =
+          requireNotNull((event["refreshCounter"] as? JsonPrimitive)?.intOrNull) {
+            "RefreshRequested without a counter: $event"
+          }
+        kernel.notifyRefreshPerformed(counter)
+      }
+      else -> log("Changes view: event not handled: ${event.toString().take(300)}")
+    }
+  }
+
+  /** Checks or unchecks [paths] for the commit: the files themselves, or a group's files. */
+  fun setIncluded(paths: Collection<String>, included: Boolean) {
+    val files = (view.lists.flatMap { it.changes } + view.unversioned).filter { it.path in paths }
+    if (files.isEmpty()) return
+    update {
+      it.copy(included = if (included) it.included + paths else it.included - paths.toSet())
+    }
+    kernel.setIncluded(buildJsonArray { files.forEach { add(it.inclusion) } }, included)
+  }
+
+  /** The files of the group [key] (a list id or [GROUP_UNVERSIONED]). */
+  fun groupPaths(key: String): List<String> =
+    (if (key == GROUP_UNVERSIONED) view.unversioned
+      else view.lists.firstOrNull { it.id == key }?.changes.orEmpty())
+      .map { it.path }
+
+  fun toggleGroup(key: String) = update {
+    if (key == GROUP_UNVERSIONED) it.copy(expandedUnversioned = !it.expandedUnversioned)
+    else it.copy(collapsed = if (key in it.collapsed) it.collapsed - key else it.collapsed + key)
+  }
+
+  @Synchronized
+  private fun update(change: (ChangesView) -> ChangesView) {
+    view = change(view)
+    publish(view)
+  }
+
+  private fun logFirst(flow: String, json: JsonElement) {
+    if (synchronized(loggedFlows) { loggedFlows.add(flow) })
+      log("Changes view: first $flow: ${json.toString().take(2000)}")
+  }
+}

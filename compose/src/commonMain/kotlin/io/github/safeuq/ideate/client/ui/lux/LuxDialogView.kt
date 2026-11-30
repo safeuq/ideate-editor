@@ -78,9 +78,11 @@ import com.jetbrains.rd.ide.model.LxWindowEventType
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.session.PanelBuildTree
+import io.github.safeuq.ideate.client.session.PanelChangesView
 import io.github.safeuq.ideate.client.session.PanelConsole
 import io.github.safeuq.ideate.client.session.PanelLocal
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.session.changes.changesTree
 import io.github.safeuq.ideate.client.ui.EditorTextTarget
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.LocalLandscapeRequest
@@ -934,7 +936,45 @@ private fun PanelLocalView(
         )
     }
     is PanelBuildTree -> BuildTreeView(local.modelUid, state, session, modifier)
+    is PanelChangesView -> ChangesListView(state, session, modifier)
   }
+}
+
+/**
+ * The Commit window's changes list (`FrontendCommitChangesViewWithToolbarPanel`): `Changes 1 file`
+ * with its files, `Unversioned Files 6 files` closed, a check box on each row that adds or removes
+ * it from the commit. Folders show relative to the Project tree's root.
+ */
+@Composable
+private fun ChangesListView(state: SessionState, session: ClientSession, modifier: Modifier) {
+  val client = session.changesView ?: return
+  DisposableEffect(client) {
+    client.open()
+    onDispose { client.close() }
+  }
+  val view = state.changesView ?: return
+  val projectRoot = state.tree.children(null).firstOrNull()?.path
+  val tree =
+    remember(view, projectRoot) {
+      changesTree(view, projectRoot) { path ->
+        io.github.safeuq.ideate.client.ui.fileIconPath(state, path)
+      }
+    }
+  ProjectTreeView(
+    tree,
+    onToggle = { node -> node.path?.let(client::toggleGroup) },
+    onSelect = {},
+    onOpen = {},
+    modifier = modifier,
+    fileStatusColor = { status ->
+      state.scheme?.color("FILESTATUS_$status")?.let { androidx.compose.ui.graphics.Color(it) }
+    },
+    onCheck = { node ->
+      val path = node.path ?: return@ProjectTreeView
+      val paths = if (node.parentId == null) client.groupPaths(path) else listOf(path)
+      client.setIncluded(paths, node.checked != true)
+    },
+  )
 }
 
 /**

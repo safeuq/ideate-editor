@@ -294,10 +294,22 @@ class ToolWindowState {
   /**
    * The window COMPACT shows for [side]: of the side's open windows, the one first in [recent]
    * (most recently used first, e.g. `["Structure", "Project"]` → Structure), else the top or left
-   * half's (`split = false`), else the other; null when [side] is null or has nothing open.
+   * half's (`split = false`), else the other; null when the side has nothing open.
+   *
+   * No [side] saved (first run, or only ever saved wide): the side of the first id in [recent] that
+   * is open (e.g. `["Terminal", "Project"]` with both open → BOTTOM), else LEFT when it has a
+   * window open, else null (the editor alone).
    */
   fun compactWindow(side: Side?, recent: List<String>): ToolWindow? {
-    val candidates = openOn(side ?: return null).sortedBy { it.place.split }
+    val shownSide =
+      side
+        ?: recent
+          .firstNotNullOfOrNull { id -> open.values.firstOrNull { it.id == id } }
+          ?.place
+          ?.side
+        ?: Side.LEFT.takeIf { openOn(it).isNotEmpty() }
+        ?: return null
+    val candidates = openOn(shownSide).sortedBy { it.place.split }
     return candidates.minByOrNull { window ->
       recent.indexOf(window.id).let { if (it < 0) Int.MAX_VALUE else it }
     }

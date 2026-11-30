@@ -83,6 +83,16 @@ class SavedLayoutTest {
     assertEquals(ToolWindow.PROJECT, windows.compactWindow(Side.LEFT, emptyList()))
     windows.close(ToolWindow.PROJECT)
     assertEquals(ToolWindow.STRUCTURE, windows.compactWindow(Side.LEFT, emptyList()))
+    // No compact page saved: the left side, which still has Structure open.
+    assertEquals(ToolWindow.STRUCTURE, windows.compactWindow(null, emptyList()))
+    // The first open id in recent picks the side.
+    windows.open(ToolWindow.PROBLEMS)
+    assertEquals(
+      ToolWindow.PROBLEMS,
+      windows.compactWindow(null, listOf("Missing", ToolWindow.PROBLEMS.id)),
+    )
+    // Nothing open on the left and nothing in recent: the editor alone.
+    windows.close(ToolWindow.STRUCTURE)
     assertEquals(null, windows.compactWindow(null, emptyList()))
   }
 

@@ -130,6 +130,7 @@ import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.kernel.SearchKernel
 import io.github.safeuq.ideate.client.session.EditorScheme.Companion.toStyle
 import io.github.safeuq.ideate.client.session.buildtree.BuildTrees
+import io.github.safeuq.ideate.client.session.changes.ChangesViewClient
 import io.github.safeuq.ideate.client.session.console.ConsoleDocuments
 import io.github.safeuq.ideate.client.session.terminal.TerminalSessions
 import io.github.safeuq.ideate.client.ui.IS_MAC
@@ -341,6 +342,12 @@ class ClientSession(
 
   /** Documents whose editor is another open project's; their text is that project's session's. */
   private val foreignDocuments = mutableSetOf<RdDocumentId>()
+
+  /**
+   * Documents whose text control is not an editor tab, e.g. the Commit window's message box (kind
+   * Unknown): the backend draws them in a Lux panel, so they get no tab.
+   */
+  private val untabbedDocuments = mutableSetOf<RdDocumentId>()
   private var requestIds
     get() = connection.requestIds
     set(value) {
@@ -422,6 +429,10 @@ class ClientSession(
   fun selectBuildStep(uid: Int, nodeId: Int) = buildTrees?.select(uid, nodeId)
 
   fun toggleBuildStep(uid: Int, nodeId: Int) = buildTrees?.toggle(uid, nodeId)
+
+  /** The Commit window's changes list, once the kernel connection is made. */
+  var changesView: ChangesViewClient? = null
+    private set
 
   private var requestResponse: RequestResponseModel? = null
   private var actionMenus: ActionMenus? = null
@@ -1418,7 +1429,12 @@ class ClientSession(
       handled.forEach { it.backendPatch(patch) }
       for (change in patch.changes) {
         val documentId = (change as? RdDocumentChangeBase)?.documentId ?: continue
-        if (documentId in consoles || documentId in foreignDocuments) continue
+        if (
+          documentId in consoles ||
+            documentId in foreignDocuments ||
+            documentId in untabbedDocuments
+        )
+          continue
         if (editSessions[documentId] == null) {
           earlyPatches.getOrPut(documentId) { mutableListOf() } += patch
           if (change is RdResetDocumentChange) {
@@ -1513,9 +1529,27 @@ class ClientSession(
           }
           return@view
         }
-        if (controlId.kind == TextControlLocation.Console) {
-          registerConsole(documentId, controlId)
-        } else createEditSession(controlLifetime, documentId, controlId)
+        log("Text control for document $documentId: kind ${controlId.kind}")
+        when (controlId.kind) {
+          TextControlLocation.Console -> registerConsole(documentId, controlId)
+          // JetBrains Client opens an editor tab only for an EditorTab control (a file, e.g.
+          // Main.java). Others get no tab: the Commit window's message box comes as Unknown, with
+          // an in-memory document (RdFileIdInMem), seen 2026-12-01.
+          TextControlLocation.EditorTab -> createEditSession(controlLifetime, documentId, controlId)
+          else -> {
+            untabbedDocuments += documentId
+            earlyPatches.remove(documentId)
+            val path = pathOf(documentId)
+            mutableState.update { state ->
+              val editors = state.editors.filterNot { it.path == path }
+              state.copy(
+                editors = editors,
+                selectedEditor =
+                  state.selectedEditor.takeIf { it != path } ?: editors.firstOrNull()?.path,
+              )
+            }
+          }
+        }
         val markupExtension =
           control.extensions.filterIsInstance<MarkupTextControlExtension>().firstOrNull()
             ?: return@view log("Editor has no markup extension; no highlighting")
@@ -1536,6 +1570,7 @@ class ClientSession(
       documentLifetime.onTermination {
         editSessions.remove(documentId)
         foreignDocuments.remove(documentId)
+        untabbedDocuments.remove(documentId)
         earlyPatches.remove(documentId)
         documentTexts.remove(documentId)
         consoles.kernelEditorId(documentId)?.let { id ->
@@ -1652,6 +1687,13 @@ class ClientSession(
             },
           )
         solutionLifetime.onTermination { buildTrees = null }
+        changesView =
+          ChangesViewClient(
+            kernel,
+            publish = { view -> mutableState.update { it.copy(changesView = view) } },
+            ::log,
+          )
+        solutionLifetime.onTermination { changesView = null }
         searchEverywhere =
           SearchEverywhere(kernel, ::log) { change ->
             mutableState.update { it.copy(search = change(it.search)) }
@@ -2466,6 +2508,7 @@ class ClientSession(
 
   private fun publishDocument(documentId: RdDocumentId) {
     if (documentId in consoles) return publishConsole(documentId)
+    if (documentId in untabbedDocuments) return
     val session = editSessions[documentId]?.takeIf { it.isReady }
     // The caret may have moved into another class or method.
     if (session != null && pathOf(documentId) == mutableState.value.selectedEditor) {

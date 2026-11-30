@@ -36,6 +36,9 @@ private val panelFields =
     PanelField("buildTrees", { new, _ -> new.buildTrees.isNotEmpty() }) { old, new ->
       new.copy(buildTrees = old.buildTrees)
     },
+    PanelField("changesView", { new, _ -> new.changesView != null }) { old, new ->
+      new.copy(changesView = old.changesView)
+    },
     PanelField("scheme", { new, _ -> new.scheme != null }) { old, new ->
       new.copy(scheme = old.scheme)
     },

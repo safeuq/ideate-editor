@@ -299,6 +299,20 @@ fun ClientScreen(
     var showBottom by remember { mutableStateOf(false) }
     // Phone sideways: the side whose window shows beside the editor; null: the editor alone.
     var compactPage by remember { mutableStateOf<Side?>(null) }
+    // Phone upright on a page whose side has no open window (e.g. LEFT after Project closed):
+    // back to the editor. Used after a restore and after a rotation.
+    fun leaveEmptyPage() {
+      val side =
+        when (page) {
+          Page.LEFT -> Side.LEFT
+          Page.RIGHT -> Side.RIGHT
+          Page.MIDDLE -> Side.BOTTOM.takeIf { showBottom }
+        }
+      if (side != null && windows.openOn(side).isEmpty()) {
+        page = Page.MIDDLE
+        showBottom = false
+      }
+    }
     // Window ids, most recently used first, as JetBrains Client's <recentWindows>: ["Structure",
     // "Project"]. COMPACT shows the side's window that comes first here.
     var recent by remember { mutableStateOf(emptyList<String>()) }
@@ -381,6 +395,7 @@ fun ClientScreen(
             null -> Page.MIDDLE
           }
         showBottom = ideate?.portraitPage == Side.BOTTOM
+        leaveEmptyPage()
         compactPage = ideate?.compactPage
         ideate?.compactWidth?.let { weights = weights.copy(compact = it) }
       }
@@ -479,16 +494,7 @@ fun ClientScreen(
     // to the editor.
     LaunchedEffect(layout) {
       if (layout != ScreenLayout.PORTRAIT) return@LaunchedEffect
-      val side =
-        when (page) {
-          Page.LEFT -> Side.LEFT
-          Page.RIGHT -> Side.RIGHT
-          Page.MIDDLE -> Side.BOTTOM.takeIf { showBottom }
-        }
-      if (side != null && windows.openOn(side).isEmpty()) {
-        page = Page.MIDDLE
-        showBottom = false
-      }
+      leaveEmptyPage()
     }
     // Phone upright: the middle page shows the bottom windows instead of the editor when asked to
     // and any is open.
@@ -1571,7 +1577,7 @@ class TabRowScroll {
 }
 
 /** The file's icon from the Project tree, or the plain text icon. */
-private fun fileIconPath(state: SessionState, path: String) =
+internal fun fileIconPath(state: SessionState, path: String) =
   state.tabIcons[path]
     ?: state.tree.nodes.values.firstOrNull { it.path == path }?.iconPaths?.firstOrNull()
     ?: "expui/fileTypes/text.svg"

@@ -46,6 +46,8 @@ data class TreeNode(
   val backgroundName: String? = null,
   /** Gray text at the row's right edge, e.g. a Build step's `1 sec, 251 ms`; null: none. */
   val trailing: String? = null,
+  /** A check box before the icon (the Commit window's rows): checked or not; null: none. */
+  val checked: Boolean? = null,
 )
 
 @Serializable
@@ -309,6 +311,8 @@ data class SessionState(
   val consoles: Map<String, ConsoleText> = emptyMap(),
   /** The Build trees shown, by the backend's model id (`BeSplitComponentControl.modelUid`). */
   val buildTrees: Map<Int, ProjectTree> = emptyMap(),
+  /** The Commit window's changes list, while it shows. */
+  val changesView: io.github.safeuq.ideate.client.session.changes.ChangesView? = null,
   /**
    * Text the backend put on the clipboard (`ClipboardModel.content` set by the backend, e.g. its
    * Copy Reference); the UI copies it to the system clipboard. [ClipboardText.serial] tells two

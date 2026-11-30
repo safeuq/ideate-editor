@@ -1,0 +1,92 @@
+package io.github.safeuq.ideate.client.session.changes
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+
+private const val RPC = "com.intellij.platform.vcs.impl.shared.rpc"
+
+class ChangesViewClientTest {
+  private val lists =
+    Json.parseToJsonElement(
+      """[{"name": "Changes", "comment": null, "id": "list-1", "isDefault": true, "changes": [
+        {"type": "$RPC.ChangelistChangeDto",
+         "beforeRevision": {"revisionString": "a1b2", "filePath":
+           {"virtualFileId": null, "path": "/p/src/demo/Main.java", "isDirectory": false}},
+         "afterRevision": {"revisionString": "a1b2", "filePath":
+           {"virtualFileId": null, "path": "/p/src/demo/Main.java", "isDirectory": false}},
+         "fileStatusId": "MODIFIED"}]},
+       {"name": "Empty", "comment": null, "id": "list-2", "isDefault": false, "changes": []}]""",
+    )
+
+  private val unversioned =
+    Json.parseToJsonElement(
+      """[{"virtualFileId": null, "path": "/p/a.txt", "isDirectory": false},
+          {"virtualFileId": null, "path": "/p/notes/b.txt", "isDirectory": false}]""",
+    )
+
+  @Test
+  fun parsesAChangeListWithOneGitChange() {
+    val parsed = parseChangeLists(lists)
+    assertEquals(listOf("Changes", "Empty"), parsed.map { it.name })
+    val change = parsed.first().changes.single()
+    assertEquals("/p/src/demo/Main.java", change.path)
+    assertEquals("MODIFIED", change.fileStatus)
+    assertEquals(
+      Json.parseToJsonElement(
+        """{"type": "$RPC.InclusionDto.Change", "changeId":
+          {"type": "$RPC.ChangeListChangeId", "changeListId": "list-1",
+           "filePath": "/p/src/demo/Main.java"}}""",
+      ),
+      change.inclusion,
+    )
+  }
+
+  @Test
+  fun parsesUnversionedFiles() {
+    val parsed = parseUnversioned(unversioned)
+    assertEquals(listOf("/p/a.txt", "/p/notes/b.txt"), parsed.map { it.path })
+    assertEquals("$RPC.InclusionDto.File", parsed.first().inclusion["type"]!!.toString().trim('"'))
+  }
+
+  @Test
+  fun readsInclusionChanged() {
+    val event =
+      Json.parseToJsonElement(
+          """{"type": "$RPC.BackendChangesViewEvent.InclusionChanged", "inclusionState": [
+            {"type": "$RPC.InclusionDto.Change", "changeId":
+              {"type": "$RPC.ChangeListChangeId", "changeListId": "list-1", "filePath": "/p/M.java"}},
+            {"type": "$RPC.InclusionDto.File", "path":
+              {"virtualFileId": null, "path": "/p/a.txt", "isDirectory": false}}]}""",
+        )
+        .jsonObject
+    assertEquals(setOf("/p/M.java", "/p/a.txt"), includedPaths(event))
+  }
+
+  @Test
+  fun buildsGroupsWithCountsAndRelativeFolders() {
+    val view =
+      ChangesView(
+        lists = parseChangeLists(lists),
+        unversioned = parseUnversioned(unversioned),
+        included = setOf("/p/src/demo/Main.java"),
+      )
+    val tree = changesTree(view, "/p") { "icon.svg" }
+    val groups = tree.children(null)
+    assertEquals(
+      listOf("Changes  1 file", "Unversioned Files  2 files"),
+      groups.map { group -> group.fragments.joinToString("") { it.text } },
+    )
+    // Changes is open, Unversioned Files closed, as JetBrains Client shows them.
+    assertEquals(setOf(groups[0].id), tree.expanded)
+    assertEquals(listOf(true, false), groups.map { it.checked })
+    val main = tree.children(groups[0].id).single()
+    assertEquals(listOf("Main.java", "  src/demo"), main.fragments.map { it.text })
+    assertEquals("MODIFIED", main.fileStatus)
+    assertEquals(
+      listOf(listOf("a.txt"), listOf("b.txt", "  notes")),
+      tree.children(groups[1].id).map { row -> row.fragments.map { it.text } },
+    )
+  }
+}

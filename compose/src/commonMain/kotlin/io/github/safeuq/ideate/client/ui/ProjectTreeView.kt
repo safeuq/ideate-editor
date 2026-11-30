@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +50,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -109,6 +111,8 @@ fun ProjectTreeView(
    * rows go to their element, as IntelliJ's do.
    */
   opensParents: Boolean = false,
+  /** A tap on a row's check box ([TreeNode.checked] not null), e.g. the Commit window's files. */
+  onCheck: (TreeNode) -> Unit = {},
 ) {
   val rows = remember(tree) { tree.visibleRows() }
   fun openOrToggle(node: TreeNode) =
@@ -201,6 +205,7 @@ fun ProjectTreeView(
           },
           onDoubleClick = { openOrToggle(node) },
           onChevron = { onToggle(node) },
+          onCheck = { onCheck(node) },
           scrolling = { listState.isScrollInProgress || scroll.scrollable.isScrollInProgress },
           scroll = scroll,
           onRight = { right -> rowRights[node.id] = right },
@@ -233,6 +238,7 @@ private fun TreeRow(
   onPress: () -> Unit,
   onDoubleClick: () -> Unit,
   onChevron: () -> Unit,
+  onCheck: () -> Unit,
   /** Whether the tree is moving: a press then only stops it. */
   scrolling: () -> Boolean,
   scroll: SidewaysScroll,
@@ -253,7 +259,9 @@ private fun TreeRow(
     }
   val chevronX = Islands.treeChevronInset + Islands.treeIndent * (depth - 1)
   val rendererX = Islands.treeChevronInset + Islands.treeIndent * depth
-  val iconX = rendererX + Islands.treeIconTextGap
+  val checkX = rendererX + Islands.treeIconTextGap
+  // A check box takes 16 and a 4 gap before the icon (CheckboxTree's renderer).
+  val iconX = checkX + if (node.checked != null) 20.dp else 0.dp
   val textX = iconX + 16.dp + Islands.treeTextGap
 
   Box(
@@ -315,6 +323,25 @@ private fun TreeRow(
                     onPress = { if (!scrolling() && tryAwaitRelease()) onChevron() },
                   )
                 },
+            )
+          }
+        }
+        node.checked?.let { checked ->
+          icons.painter(if (checked) "laf/checkBoxSelected.svg" else "laf/checkBox.svg")?.let {
+            Image(
+              it,
+              contentDescription = if (checked) "Checked" else "Not checked",
+              modifier =
+                Modifier.offset(x = checkX)
+                  .size(16.dp)
+                  .align(Alignment.CenterStart)
+                  .toggleable(
+                    value = checked,
+                    role = Role.Checkbox,
+                    interactionSource = null,
+                    indication = null,
+                    onValueChange = { onCheck() },
+                  ),
             )
           }
         }

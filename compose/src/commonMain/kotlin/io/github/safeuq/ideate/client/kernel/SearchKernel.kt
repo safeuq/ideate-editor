@@ -88,6 +88,9 @@ private constructor(
     val context: CoroutineContext,
     val search: SearchApi,
     val buildTree: BuildTreeApi,
+    val changeLists: ChangeListsApi,
+    val changesView: ChangesViewApi,
+    val inclusion: ChangesViewInclusionModelApi,
   )
 
   /** The popup's session, created with its first search and deleted when the popup closes. */
@@ -204,6 +207,36 @@ private constructor(
   fun selectBuildNode(uid: Int, nodeId: Int?): Job =
     inKernel("Build tree") { it.buildTree.onSelectionChange(buildViewId(uid), nodeId) }
 
+  /**
+   * Streams the project's change lists (`List<ChangeListDto>` JSON) to [onLists] until the job is
+   * cancelled.
+   */
+  fun changeLists(onLists: (JsonElement) -> Unit): Job =
+    inKernel("Changes") { it.changeLists.getChangeLists(projectId()).collect(onLists) }
+
+  /** Streams the unversioned files (`List<FilePathDto>` JSON) to [onFiles]. */
+  fun unversionedFiles(onFiles: (JsonElement) -> Unit): Job =
+    inKernel("Changes") { it.changeLists.getUnversionedFiles(projectId()).collect(onFiles) }
+
+  /** Streams `BackendChangesViewEvent` JSON to [onEvent]. */
+  fun changesViewEvents(onEvent: (JsonElement) -> Unit): Job =
+    inKernel("Changes") { it.changesView.getBackendChangesViewEvents(projectId()).collect(onEvent) }
+
+  /** The answer to `RefreshRequested(refreshCounter)`. */
+  fun notifyRefreshPerformed(refreshCounter: Int): Job =
+    inKernel("Changes") { it.changesView.notifyRefreshPerformed(projectId(), refreshCounter) }
+
+  /** Checks ([included]) or unchecks [items] (`InclusionDto` JSON) for the commit. */
+  fun setIncluded(items: JsonElement, included: Boolean): Job =
+    inKernel("Changes") {
+      if (included) it.inclusion.add(projectId(), items)
+      else it.inclusion.remove(projectId(), items)
+    }
+
+  /** The answer to `InclusionChanged`. */
+  fun notifyInclusionUpdateApplied(): Job =
+    inKernel("Changes") { it.inclusion.notifyInclusionUpdateApplied(projectId()) }
+
   private fun buildViewId(uid: Int) = buildJsonObject {
     put("uid", uid)
     put("modelIsOnClient", false)
@@ -285,6 +318,21 @@ private constructor(
                       BuildTreeApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(BuildTreeApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      ChangeListsApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(ChangeListsApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      ChangesViewApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(ChangesViewApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      ChangesViewInclusionModelApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(ChangesViewInclusionModelApiDescriptor.getApiFqn()),
                     ),
                   ),
                 )
@@ -516,3 +564,125 @@ class SearchSessionEntity(override val eid: EID) : Entity {
       ::SearchSessionEntity,
     )
 }
+
+private const val VCS_RPC_PACKAGE = "com.intellij.platform.vcs.impl.shared.rpc"
+
+/**
+ * The Commit window's APIs as JSON: a call by method name, `projectId` first (`{"id": "…"}`), the
+ * other parameters as JSON or Int. Each API lists its methods' signatures in [signatures].
+ */
+private abstract class VcsJsonApiDescriptor<Api : RemoteApi<Unit>>(
+  private val apiName: String,
+  private val stub: (suspend (String, Array<Any?>) -> Any?) -> Api,
+  private val signatures: Map<String, RpcSignature>,
+) : RemoteApiDescriptor<Api> {
+  override fun getSignature(methodName: String): RpcSignature =
+    signatures[methodName] ?: error("$apiName has no $methodName")
+
+  override fun clientStub(proxy: suspend (String, Array<Any?>) -> Any?) = stub(proxy)
+
+  override fun getApiFqn() = "$VCS_RPC_PACKAGE.$apiName"
+
+  override suspend fun call(impl: Api, methodName: String, args: Array<Any?>): Any? =
+    error("$apiName is a client only")
+}
+
+private val vcsJson = RemoteKind.Data(JsonElement.serializer())
+private val vcsUnit = RemoteKind.Data(Unit.serializer())
+
+private fun vcsSignature(
+  methodName: String,
+  returns: RemoteKind,
+  vararg parameters: Pair<String, RemoteKind>,
+) =
+  methodName to
+    RpcSignature(
+      methodName,
+      arrayOf(ParameterDescriptor("projectId", vcsJson)) +
+        parameters.map { ParameterDescriptor(it.first, it.second) },
+      returns,
+    )
+
+/**
+ * IntelliJ's `ChangeListsApi` (platform/vcs-impl/shared/.../rpc/ChangeListsApi.kt), the two flows
+ * Ideate reads: `getChangeLists` (`List<ChangeListDto>`) and `getUnversionedFiles`
+ * (`List<FilePathDto>`).
+ */
+class ChangeListsApi(private val proxy: suspend (String, Array<Any?>) -> Any?) : RemoteApi<Unit> {
+  @Suppress("UNCHECKED_CAST")
+  suspend fun getChangeLists(projectId: JsonElement): Flow<JsonElement> =
+    proxy("getChangeLists", arrayOf(projectId)) as Flow<JsonElement>
+
+  @Suppress("UNCHECKED_CAST")
+  suspend fun getUnversionedFiles(projectId: JsonElement): Flow<JsonElement> =
+    proxy("getUnversionedFiles", arrayOf(projectId)) as Flow<JsonElement>
+}
+
+private object ChangeListsApiDescriptor :
+  VcsJsonApiDescriptor<ChangeListsApi>(
+    "ChangeListsApi",
+    ::ChangeListsApi,
+    mapOf(
+      vcsSignature("getChangeLists", RemoteKind.Flow(vcsJson, nullable = false)),
+      vcsSignature("getUnversionedFiles", RemoteKind.Flow(vcsJson, nullable = false)),
+    ),
+  )
+
+/**
+ * IntelliJ's `ChangesViewApi` (platform/vcs-impl/shared/.../rpc/ChangesViewApi.kt):
+ * `getBackendChangesViewEvents` and the answer to a refresh, `notifyRefreshPerformed`.
+ */
+class ChangesViewApi(private val proxy: suspend (String, Array<Any?>) -> Any?) : RemoteApi<Unit> {
+  @Suppress("UNCHECKED_CAST")
+  suspend fun getBackendChangesViewEvents(projectId: JsonElement): Flow<JsonElement> =
+    proxy("getBackendChangesViewEvents", arrayOf(projectId)) as Flow<JsonElement>
+
+  suspend fun notifyRefreshPerformed(projectId: JsonElement, refreshCounter: Int) {
+    proxy("notifyRefreshPerformed", arrayOf(projectId, refreshCounter))
+  }
+}
+
+private object ChangesViewApiDescriptor :
+  VcsJsonApiDescriptor<ChangesViewApi>(
+    "ChangesViewApi",
+    ::ChangesViewApi,
+    mapOf(
+      vcsSignature("getBackendChangesViewEvents", RemoteKind.Flow(vcsJson, nullable = false)),
+      vcsSignature(
+        "notifyRefreshPerformed",
+        vcsUnit,
+        "refreshCounter" to RemoteKind.Data(Int.serializer()),
+      ),
+    ),
+  )
+
+/**
+ * IntelliJ's `ChangesViewInclusionModelApi`
+ * (platform/vcs-impl/shared/.../rpc/ChangesViewInclusionModelApi.kt): `add` / `remove` take a
+ * `List<InclusionDto>` JSON array; `notifyInclusionUpdateApplied` answers `InclusionChanged`.
+ */
+class ChangesViewInclusionModelApi(private val proxy: suspend (String, Array<Any?>) -> Any?) :
+  RemoteApi<Unit> {
+  suspend fun add(projectId: JsonElement, items: JsonElement) {
+    proxy("add", arrayOf(projectId, items))
+  }
+
+  suspend fun remove(projectId: JsonElement, items: JsonElement) {
+    proxy("remove", arrayOf(projectId, items))
+  }
+
+  suspend fun notifyInclusionUpdateApplied(projectId: JsonElement) {
+    proxy("notifyInclusionUpdateApplied", arrayOf(projectId))
+  }
+}
+
+private object ChangesViewInclusionModelApiDescriptor :
+  VcsJsonApiDescriptor<ChangesViewInclusionModelApi>(
+    "ChangesViewInclusionModelApi",
+    ::ChangesViewInclusionModelApi,
+    mapOf(
+      vcsSignature("add", vcsUnit, "items" to vcsJson),
+      vcsSignature("remove", vcsUnit, "items" to vcsJson),
+      vcsSignature("notifyInclusionUpdateApplied", vcsUnit),
+    ),
+  )

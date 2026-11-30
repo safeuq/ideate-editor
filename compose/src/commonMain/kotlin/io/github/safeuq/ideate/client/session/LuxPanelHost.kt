@@ -33,6 +33,9 @@ data class PanelConsole(val kernelEditorId: String, override val bounds: LxRect)
  */
 data class PanelBuildTree(val modelUid: Int, override val bounds: LxRect) : PanelLocal
 
+/** The Commit window's changes list (`BeSplitComponentControl` "ChangesView"). */
+data class PanelChangesView(override val bounds: LxRect) : PanelLocal
+
 /**
  * One shown Lux panel, as JetBrains Client's `BeneluxViewControl` shows it (spec 7.1): it is drawn
  * once it has a screen, a place and `visible`; its size is the tool window's ([resize]) when its
@@ -122,9 +125,11 @@ internal class LuxPanelHost(
       // ponytail: empty unless a port is forwarded; lift with port forwarding.
       is BePortForwardingPanel -> emptyList()
       is BeSplitComponentControl ->
-        if (control.placeId == "BuildTree")
-          listOf { bounds -> PanelBuildTree(control.modelUid, bounds) }
-        else logged(control)
+        when (control.placeId) {
+          "BuildTree" -> listOf { bounds -> PanelBuildTree(control.modelUid, bounds) }
+          "ChangesView" -> listOf { bounds -> PanelChangesView(bounds) }
+          else -> logged(control)
+        }
       else -> logged(control)
     }
 
