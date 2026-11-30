@@ -95,3 +95,15 @@ Moving completion onto IntelliJ's matcher, so there is only one, is a separate p
 ## Addendum 2026-12-01 02:40 IST: one util slice for every module
 
 fable's review of fe49865: desktop had the whole util-8.jar (16.6 MB, with its own slf4j and Kotlin stdlib) on the class path. The slice moved from android's `PrepareProtocolJars` to a root task `sliceUtilJars` (root `build.gradle.kts`, writes `build/util-slice/util-8.jar` 162 KB and `util_rt.jar` 48 KB); the root's `protocolJarFiles` hands the sliced files to compose, desktop and android. It keeps 126 classes of util-8.jar and util_rt.jar; the matching jar's own 46 come on top (172 in all). Result: `:desktop:packageDmg` builds `Ideate-0.1.0.dmg`, and `Ideate.app/Contents/app/util-8.jar` is the 162 KB slice with no `org/slf4j` or `kotlin/` classes, so a second slf4j binding can't happen. Not run live: the check is on the packaged jar's contents.
+
+Correction (2026-12-01 02:49 IST): the addendum above is dated 02:40 IST, but it was written at about 01:50 IST (`date` read 01:51 IST right after the push). Times from here on are taken from `date`.
+
+## Addendum 2026-12-01 02:49 IST: step 2, `session/ActionSearch.kt`
+
+- `ActionSearch` keeps the backend's actions by id from `registerActions` (`ClientSession.actionSearch`, advised next to `KeymapShortcuts`). Nothing calls `search` yet; step 5 routes the Actions tab to it.
+- `search(pattern, includeDisabled, presentations, groupNames, shortcutOf, iconPath)` returns `ActionRow`s best first. `presentations` (step 3) and `groupNames` (step 4) are empty for now, so the registered presentation is used and GROUP never matches.
+- Copied from IntelliJ, each named in its KDoc: `buildMatcher`, `buildWeightMatcher`, `actionMatches` (NAME, DESCRIPTION, GROUP; the backend sends no synonyms), `calcElementWeight` (the "retry on the English text" step is left out: the backend sends only the shown text), `MatchMode` in IntelliJ's order, and `compareWeights` (weight, then available before unavailable, then mode, text, length, group names).
+- `getRank` is not used: `MatchedValue` takes `calcElementWeight`'s degree when there is one, and Ideate always has the text.
+- Groups (`GroupBaseModel`) are searched like other actions, as IntelliJ does for a searchable `ActionGroup`; the backend doesn't send `isSearchable`, so a group IntelliJ marks not searchable would show here. To compare in step 8.
+- Tests (`ActionSearchTest`, 7): "refo" gives Reformat Code, Reformat File..., Reformat with Prettier in that order and nothing else; "format" puts Format first; "refactor rename" matches Rename... by GROUP only with the group name; "the project" matches a description; a disabled action is left out unless asked for; a row has no mnemonic mark and a toggle shows its state; a blank pattern finds nothing.
+- Not live-checked: no UI calls it yet.

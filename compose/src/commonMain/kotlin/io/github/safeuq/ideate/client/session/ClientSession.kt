@@ -457,6 +457,12 @@ class ClientSession(
 
   private var requestResponse: RequestResponseModel? = null
   private var actionMenus: ActionMenus? = null
+
+  /**
+   * Search Everywhere's Actions tab, searched on the client
+   * (docs/plans/search-everywhere-actions.md).
+   */
+  internal val actionSearch = ActionSearch()
   private var luxDialogs: LuxDialogs? = null
   private var backendPopups: BackendPopups? = null
   private var terminalSessions: TerminalSessions? = null
@@ -1488,6 +1494,7 @@ class ClientSession(
     // Every backend action with its shortcuts per keymap, for the actions the client's keymap files
     // don't cover (FrontendActionsRegistrationHost.registerKeymapShortcuts).
     protocol.asyncActionsModel.registerActions.advise(lifetime, KeymapShortcuts::backendRegistered)
+    protocol.asyncActionsModel.registerActions.advise(lifetime, actionSearch::backendRegistered)
     actionMenus =
       ActionMenus(
         lifetime,

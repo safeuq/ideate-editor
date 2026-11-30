@@ -1,0 +1,128 @@
+package io.github.safeuq.ideate.client.session
+
+import com.jetbrains.rd.ide.model.ActionBehaviourSpecificationModel
+import com.jetbrains.rd.ide.model.ActionModel
+import com.jetbrains.rd.ide.model.NameBooleanValue
+import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
+import com.jetbrains.rd.ide.model.PresentationModel
+import com.jetbrains.rd.ide.model.ToggleActionModel
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/** The Actions tab's matching and order, as JetBrains Client's ActionAsyncProvider. */
+class ActionSearchTest {
+  private fun presentation(
+    text: String,
+    enabled: Boolean = true,
+    description: String? = null,
+    selected: Boolean? = null,
+  ) =
+    PresentationModel(
+      if (enabled) 0x3 else 0x2,
+      text,
+      null,
+      description,
+      listOfNotNull(selected?.let { NameBooleanValue(it, "selected") }),
+      false,
+    )
+
+  private fun action(id: String, presentation: PresentationModel) =
+    ActionModel(
+      presentation,
+      emptyList(),
+      OwnerAccessRequirementsModel(),
+      ActionBehaviourSpecificationModel.BackendOnly,
+      false,
+      false,
+      false,
+      id,
+    )
+
+  private fun toggle(id: String, presentation: PresentationModel) =
+    ToggleActionModel(
+      presentation,
+      emptyList(),
+      OwnerAccessRequirementsModel(),
+      ActionBehaviourSpecificationModel.BackendOnly,
+      false,
+      false,
+      false,
+      id,
+    )
+
+  private val search =
+    ActionSearch().apply {
+      backendRegistered(
+        listOf(
+          action("ReformatCode", presentation("_Reformat Code")),
+          action("ShowReformatFileDialog", presentation("Reformat File...")),
+          action("Format", presentation("Format")),
+          action("ReformatWithPrettierAction", presentation("Reformat with Prettier")),
+          action("RenameElement", presentation("Rena_me...")),
+          action("Vcs.Push", presentation("Push...", enabled = false)),
+          action("Unrelated", presentation("Close Project", description = "Close the project")),
+          toggle("EditorToggleUseSoftWraps", presentation("Soft-Wrap", selected = true)),
+        ),
+      )
+    }
+
+  private fun ids(
+    pattern: String,
+    includeDisabled: Boolean = false,
+    groups: Map<String, List<String>> = emptyMap(),
+  ) = search.search(pattern, includeDisabled, groupNames = groups).map { it.actionId }
+
+  @Test
+  fun `refo puts Reformat Code first and keeps only the matches`() {
+    assertEquals(
+      listOf("ReformatCode", "ShowReformatFileDialog", "ReformatWithPrettierAction"),
+      ids("refo"),
+    )
+  }
+
+  @Test
+  fun `an exact name comes before names that only start with it`() {
+    assertEquals("Format", ids("format").first())
+  }
+
+  @Test
+  fun `a group name and the action's name together match by GROUP`() {
+    val groups = mapOf("RenameElement" to listOf("Refactor"))
+    assertEquals(emptyList(), ids("refactor rename"))
+    assertEquals(listOf("RenameElement"), ids("refactor rename", groups = groups))
+    val matched =
+      matchActions(
+        listOf(action("RenameElement", presentation("Rena_me..."))),
+        "refactor rename",
+        emptyMap(),
+        groups,
+      )
+    assertEquals(MatchMode.GROUP, matched.single().mode)
+  }
+
+  @Test
+  fun `the description matches by word prefixes`() {
+    assertEquals(listOf("Unrelated"), ids("the project"))
+  }
+
+  @Test
+  fun `disabled actions are left out unless asked for, and then come last`() {
+    assertEquals(emptyList(), ids("push"))
+    val rows = search.search("push", includeDisabled = true)
+    assertEquals(listOf("Vcs.Push"), rows.map { it.actionId })
+    assertEquals(false, rows.single().enabled)
+  }
+
+  @Test
+  fun `a row has no mnemonic mark, and a toggle shows its state`() {
+    assertEquals("Rename...", search.search("rename", false).single().text)
+    val softWrap = search.search("soft", false).single()
+    assertEquals(true, softWrap.toggle)
+    assertEquals(null, search.search("rename", false).single().toggle)
+  }
+
+  @Test
+  fun `a blank pattern finds nothing`() {
+    assertEquals(emptyList(), ids(" "))
+  }
+}
