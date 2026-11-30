@@ -66,3 +66,28 @@ The Actions tab will therefore show the backend's actions only. That is the bulk
 
 - Whether JetBrains Client's location text for a main-menu action is the closest group (for example `Code`) or the whole path.
 - What the All tab shows first when both files and actions match.
+
+## Addendum (2026-12-01, 02:15 IST): fable's choices and step 1 (the matcher) built
+
+**Choices.** fable said yes to all four (a)s in section 4 (matcher (a), updates (a), group names (a), the code layout as listed). They are fable's best-guess choices under the night rules and can be overruled by the user.
+
+**The matcher Ideate already had.** `Completion.kt` `matchedIndices` is a camel-hump prefix match for the completion popup. It is not enough here:
+- It can't match inside a name: "format" against "Reformat Code".
+- It has no word mode for a pattern with a space.
+- It gives no matching degree, which `compareWeights` orders by.
+
+Moving completion onto IntelliJ's matcher, so there is only one, is a separate pending row (fable).
+
+**What step 1 adds** (root `build.gradle.kts` `protocolJars`): `intellij.platform.util.text.matching.jar`, `util-8.jar` and `util_rt.jar` from the JetBrains Client install.
+- **Compose** compiles against all three.
+- **Desktop** loads them whole, as it loads the other protocol jars.
+- **Android:** the whole `util-8.jar` (16.6 MB) broke `assembleDebug` with duplicate classes, because it carries its own slf4j and more. `android/build.gradle.kts` `PrepareProtocolJars.sliceClosure` now keeps only the classes of `util-8.jar` and `util_rt.jar` that the matching jar reaches. It walks every class reference with ASM's `ClassRemapper` (`asm-commons` 9.9 added to the buildscript). The build fails, naming the class, when a reached `com/intellij/` class is in no jar, or when more than 400 classes are reached. For IntelliJ 263.7307.200 it keeps 126 classes. Names outside `com/intellij/` (the JDK, fastutil, annotations) are not followed.
+
+**Checks:**
+
+| Check | Result |
+|---|---|
+| `:android:assembleDebug` | passes; log `[util-8.jar, util_rt.jar]: kept 126 classes reached from intellij.platform.util.text.matching.jar`; APK 66.89 MB → 67.17 MB (+277 KB) |
+| JVM: `NameUtil.buildMatcher("*refo").withMatchingMode(IGNORE_CASE).preferringStartMatches()` on "Reformat Code" | matches, degree 11001 |
+| ART: the same calls in a probe dexed with D8 (`--min-api 34`) from the sliced jars and run with `dalvikvm` on the Pixel_3a_API_34 emulator | `refo matches=true degree=11001`, `format matches=true`, `WordPrefixMatcher("code ref") matches=true` |
+| `:compose:jvmTest`, `:desktop:compileKotlin`, spotless | pass |

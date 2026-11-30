@@ -32,6 +32,12 @@ val protocolJars by
       // The terminal emulator (docs/terminal-and-consoles-spec.md section 4); no UI classes. Its
       // only AWT use is TtyConnector.resize(java.awt.Dimension), which nothing here calls.
       "intellij.libraries.jediterm.core.jar",
+      // IntelliJ's name matcher (NameUtil, MinusculeMatcher, WordPrefixMatcher) for Search
+      // Everywhere's actions (docs/plans/search-everywhere-actions.md) and the util jars it uses.
+      // Android keeps only the util classes the matcher reaches (android PrepareProtocolJars).
+      "intellij.platform.util.text.matching.jar",
+      "util-8.jar",
+      "util_rt.jar",
       "intellij.platform.split.protocol.jar",
       "intellij.rd.ide.model.generated.jar",
     ),
