@@ -862,3 +862,7 @@ IntelliJ's `IdeKeyEventDispatcher` with INIT and WAIT_FOR_SECOND_KEYSTROKE.
   - ⌥⇧, (Emacs `EditorTextStart`), arrows, ⌃Y paste and ⌘O in macOS;
   - the terminal keeps Ctrl+C as the interrupt on the Mac, and ⌘C copies.
 - On Android with a hardware keyboard if one is at hand; otherwise say it was not checked.
+
+### Correction to the C6 checks above
+
+The Emacs shortcut `control X`, `control F` is `GotoFile`, not OpenFile (`Emacs.xml`: `<action id="GotoFile"><keyboard-shortcut first-keystroke="control X" second-keystroke="control F"/>`). The test and the live check use GotoFile, which in Ideate opens Search Everywhere on the Files tab.
