@@ -191,3 +191,10 @@ Enter on Reformat Code closed the popup, and the log shows `Running ReformatCode
 - "Include disabled actions" (`SeActionsFilterEditor`) is at the end of the tab header, on the Actions tab only. A click searches again; the box ticks itself when nothing enabled matched.
 - Live (be33): "stop" lists toggles with ON/OFF switches and groups aligned on the right. With the box ticked, the disabled "Stop ⌘F2  Run" comes first: it is an exact match, and a better match comes before an available one, as in `compareWeights`.
 - Left: the All tab's action rows.
+
+## Addendum 2026-12-01 03:21 IST: step 6, the All tab's action rows
+
+- The All tab runs the action search next to its backend search. It shows enabled actions only (the All tab has no check box), at most 15 of them (`ALL_TAB_ACTIONS`), after the backend's rows. A backend row that arrives later goes in among the backend rows, and the action rows stay last.
+- 15 is a best guess: the old popup's per-provider limit (`SearchEverywhereUI.MULTIPLE_CONTRIBUTORS_ELEMENTS_LIMIT`). The new code shows no limit for the All tab. "Actions after the backend's rows" also needs checking (`search-everywhere-tabs.md` item E). Both are for step 8.
+- `refreshActions` runs the All tab's query again too once the group names arrive, so its action rows get their groups. This asks the backend providers again as well.
+- Live (be33), All tab, "main": `main(String[]) of Main`, `Main`, the text match `public static void main(String[] args) {  Main.java 2`, then the actions: Main Menu, Main Toolbar, Add Action to Main Toolbar, Customize Main Toolbar, Remove Actions From Main Toolbar, and Move Caret to Matching Brace ^M (Navigate | Navigate in File).

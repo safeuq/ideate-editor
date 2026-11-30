@@ -375,11 +375,16 @@ class SearchEverywhere(
     }
   }
 
-  /** Searches the Actions tab's query again, e.g. once the group names have been read. */
+  /**
+   * Searches the Actions or All tab's query again, e.g. once the group names have been read (the
+   * All tab asks its backend providers again too).
+   */
   fun refreshActions() {
     var current: SearchPopup? = null
     update { popup -> popup.also { current = it } }
-    current?.takeIf { it.tab == SearchTab.ACTIONS }?.let { search(it.tab, it.query) }
+    current
+      ?.takeIf { it.tab == SearchTab.ACTIONS || it.tab.isAllTab }
+      ?.let { search(it.tab, it.query) }
   }
 
   /** The Actions tab's "Include disabled actions" check box, as the user set it. */
@@ -432,6 +437,7 @@ class SearchEverywhere(
     // The ids on their way (open() asked): their callback runs the latest search.
     val known = available
     if (known != null) job = startSearch(known.forTab(tab), tab, query) else waiting = tab to query
+    if (tab.isAllTab && actions != null) searchActions(actions, query, allTab = true)
   }
 
   /**
@@ -439,19 +445,31 @@ class SearchEverywhere(
    * and [ActionSearchBackend.search] stops that query's updates, as IntelliJ's `mapLatest` cancels
    * the older search (JetBrains Client waits for nothing before it searches either).
    */
-  private fun searchActions(actions: ActionSearchBackend, query: String) {
+  private fun searchActions(actions: ActionSearchBackend, query: String, allTab: Boolean = false) {
     val serial = generation
     var includeDisabled = false
     update { popup -> popup.also { includeDisabled = it?.includeDisabled ?: false } }
-    actions.search(query, includeDisabled, isCurrent = { generation == serial }) { results ->
+    // The All tab has no check box: enabled actions only, the first ALL_TAB_ACTIONS of them.
+    actions.search(query, includeDisabled && !allTab, isCurrent = { generation == serial }) {
+      results ->
       if (generation != serial) return@search
       update { popup ->
-        popup?.copy(
-          rows = results.rows.map(::ActionItemRow),
-          selected = 0,
-          searching = false,
-          includeDisabled = results.includeDisabled,
-        )
+        when {
+          popup == null -> null
+          allTab ->
+            popup.copy(
+              rows =
+                popup.rows.filterNot { it is ActionItemRow } +
+                  results.rows.filter { it.enabled }.take(ALL_TAB_ACTIONS).map(::ActionItemRow),
+            )
+          else ->
+            popup.copy(
+              rows = results.rows.map(::ActionItemRow),
+              selected = 0,
+              searching = false,
+              includeDisabled = results.includeDisabled,
+            )
+        }
       }
     }
   }
@@ -472,7 +490,11 @@ class SearchEverywhere(
           val replaced =
             item["uuidsToReplace"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty().toSet()
           update { popup ->
-            popup?.copy(rows = insertByWeight(popup.rows.filter { it.uuid !in replaced }, row))
+            // The All tab's action rows stay after the backend's rows.
+            val (actionRows, others) = popup?.rows.orEmpty().partition { it is ActionItemRow }
+            popup?.copy(
+              rows = insertByWeight(others.filter { it.uuid !in replaced }, row) + actionRows,
+            )
           }
         },
       onEnd = { update { it?.copy(searching = false) } },
@@ -480,6 +502,12 @@ class SearchEverywhere(
   }
 
   private companion object {
+    /**
+     * The All tab's action rows. ponytail: best guess, the old popup's per-provider limit
+     * (`SearchEverywhereUI.MULTIPLE_CONTRIBUTORS_ELEMENTS_LIMIT`); step 8 compares with the client.
+     */
+    const val ALL_TAB_ACTIONS = 15
+
     /** The provider ids are logged once per run. */
     val loggedProviderIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Unit>()
   }
