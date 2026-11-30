@@ -1,0 +1,54 @@
+# A long press opens the context menu in a backend-painted panel (pending row 65)
+
+Written 2026-12-01, 03:05 IST, by ui.
+
+## The gap
+
+`luxPointer` (ui/lux/LuxDialogView.kt) sends a finger's press to the backend as a left press
+(`BUTTON1`). Only a mouse's right button sends `BUTTON3` with `popupTrigger = true`, which the
+backend's `PopupHandler` opens its menu on. So on a phone or tablet, a commit row in the Git log (a
+Lux panel) has no way to its context menu. Ideate's own trees already open theirs on a long press
+(`ContextMenuArea`, ui/ContextMenu.kt).
+
+JetBrains Client runs on a desktop and has no touch path to copy. This is a best guess, written down
+as the night plan allows. AWT on macOS and Linux sends a right click as
+`Pressed(BUTTON3, popupTrigger = true)`, `Released(BUTTON3)`, `Clicked(BUTTON3)`, and Ideate already
+sends exactly that for a mouse.
+
+## What Ideate does
+
+In `luxPointer`, only for `PointerType.Touch`, only while the press hasn't been taken by a pan
+(`panned` false), and only while the finger has stayed within 8 dp of `downAt`:
+
+1. **Wait for the long press.** After the left `Pressed` goes out, the next
+   `awaitPointerEvent(PointerEventPass.Final)` is wrapped in `withTimeoutOrNull(remaining)`, where
+   `remaining = viewConfiguration.longPressTimeoutMillis - (now - lastPress)`. Use a local
+   `pressDeadline: Long?` set on a touch press and cleared on release, pan or move past the slop.
+   `AwaitPointerEventScope.withTimeoutOrNull` is the suspending one that works inside the scope.
+2. **On timeout, the long press:**
+   - Send `Released` for `BUTTON1` (clicks as today, modifiers 0) with no `Clicked`. The row is
+     already selected by the left press, as a right click selects it first.
+   - Set `button = BUTTON3` and send `Pressed(count 1, BUTTON3_DOWN, popupTrigger = true)`, then
+     `Released(1, 0)` and `Clicked(1, 0)`, all at the press point.
+   - Set `longPressed = true`.
+3. **On the finger's release after a long press:** send only `Exited` (the finger leaves). No
+   second `Released` or `Clicked`. Reset `longPressed` and `button = BUTTON1`. Moves after the long
+   press are ignored until the release, so the menu that opens isn't dragged over.
+4. **Feedback:** none in Ideate. The menu the backend opens is the feedback, as in Ideate's own
+   trees.
+
+Constants: no new one. Use `viewConfiguration.longPressTimeoutMillis` and the existing 8 dp slop.
+
+Leave alone: a mouse's path, `dragScrolls` panning, and the double-click counting.
+
+## Checks
+
+- **Unit test:** pull the decision into
+  `internal fun touchLongPressEvents(x: Int, y: Int, clicks: Int): List<Triple<LxMouseEventType, Int, Boolean>>`
+  (or one similar), giving the type, the button and popupTrigger of each event in order. Assert it
+  is Released(BUTTON1, false), Pressed(BUTTON3, true), Released(BUTTON3, false),
+  Clicked(BUTTON3, false). The timing itself is checked live.
+- **Live:** the desktop app has no finger. Check through the agent MCP if it can send a touch
+  pointer, else on the Android emulator if one is already set up for this. If neither works,
+  check only that a mouse right click still opens the Git log's commit menu, and say the touch path
+  is unchecked.

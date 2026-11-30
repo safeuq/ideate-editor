@@ -379,12 +379,77 @@ internal fun Modifier.luxPointer(
     // The pressed button, AWT's numbering: BUTTON3 for a right click, so the backend's
     // PopupHandler opens its menu, e.g. a commit's in the Git log.
     var button = BUTTON1
+    // A finger held still on its press: when the long press is due (uptime millis), and whether
+    // it was sent as a right click, which opens the backend's context menu.
+    var pressDeadline: Long? = null
+    var lastEventTime = 0L
+    var longPressed = false
     awaitPointerEventScope {
       while (true) {
         // After the pan around the content, which takes a finger's drag once it passes the
         // touch slop.
-        val event = awaitPointerEvent(PointerEventPass.Final)
+        val deadline = pressDeadline
+        val event =
+          if (deadline == null) awaitPointerEvent(PointerEventPass.Final)
+          else
+            withTimeoutOrNull(maxOf(1L, deadline - lastEventTime)) {
+              awaitPointerEvent(PointerEventPass.Final)
+            }
+        if (event == null) {
+          // The long press: let go of the left press without a click (the row stays selected),
+          // then right click at the press point.
+          pressDeadline = null
+          longPressed = true
+          val pressX = origin.x + (downAt.x * toBackend).roundToInt()
+          val pressY = origin.y + (downAt.y * toBackend).roundToInt()
+          for ((type, pressedButton, popupTrigger) in touchLongPressEvents()) {
+            button = pressedButton
+            send(
+              LxMouseEvent(
+                type,
+                pressX,
+                pressY,
+                dialog.x + pressX,
+                dialog.y + pressY,
+                if (pressedButton == BUTTON1) clicks else 1,
+                true,
+                pressedButton,
+                popupTrigger,
+                if (type == LxMouseEventType.Pressed) downMask(pressedButton) else 0,
+              ),
+            )
+          }
+          continue
+        }
         val change = event.changes.firstOrNull() ?: continue
+        lastEventTime = change.uptimeMillis
+        if (longPressed) {
+          // Moves after the long press are ignored, so the menu isn't dragged over; the
+          // release only leaves.
+          if (event.type == PointerEventType.Release) {
+            longPressed = false
+            button = BUTTON1
+            inside = false
+            val x = origin.x + (change.position.x * toBackend).roundToInt()
+            val y = origin.y + (change.position.y * toBackend).roundToInt()
+            send(
+              LxMouseEvent(
+                LxMouseEventType.Exited,
+                x,
+                y,
+                dialog.x + x,
+                dialog.y + y,
+                0,
+                true,
+                button,
+                false,
+                0,
+              ),
+            )
+          }
+          event.changes.forEach { it.consume() }
+          continue
+        }
         val x = origin.x + (change.position.x * toBackend).roundToInt()
         val y = origin.y + (change.position.y * toBackend).roundToInt()
         val touch = change.type == PointerType.Touch
@@ -457,11 +522,15 @@ internal fun Modifier.luxPointer(
               // when the drag leaves it (an Exited for the window alone doesn't); e.g. a
               // checkbox pressed at (300, 90) is dragged to (-10000, -10000) and released there.
               panned = true
+              pressDeadline = null
               inside = false
               mouse(LxMouseEventType.Moved, 0, BUTTON1_DOWN, atX = OFF_WINDOW, atY = OFF_WINDOW)
               mouse(LxMouseEventType.Released, clicks, 0, atX = OFF_WINDOW, atY = OFF_WINDOW)
               mouse(LxMouseEventType.Exited, 0, 0, atX = OFF_WINDOW, atY = OFF_WINDOW)
-            } else mouse(LxMouseEventType.Moved, 0, if (change.pressed) downMask(button) else 0)
+            } else {
+              if ((change.position - downAt).getDistance() > 8 * density) pressDeadline = null
+              mouse(LxMouseEventType.Moved, 0, if (change.pressed) downMask(button) else 0)
+            }
           PointerEventType.Scroll -> {
             val delta = change.scrollDelta.y
             if (delta != 0f) wheel(if (delta > 0) 1 else -1, delta.toDouble())
@@ -504,9 +573,12 @@ internal fun Modifier.luxPointer(
               downMask(button),
               popupTrigger = button == BUTTON3,
             )
+            if (touch)
+              pressDeadline = change.uptimeMillis + viewConfiguration.longPressTimeoutMillis
           }
           PointerEventType.Release ->
             if (!panned) {
+              pressDeadline = null
               mouse(LxMouseEventType.Released, clicks, 0)
               if ((change.position - downAt).getDistance() < 8 * density)
                 mouse(LxMouseEventType.Clicked, clicks, 0)
@@ -522,6 +594,19 @@ internal fun Modifier.luxPointer(
       }
     }
   }
+
+/**
+ * What a finger's long press sends after its left press, as (type, button, popupTrigger): the left
+ * button let go without a click, then a right click as AWT sends one on macOS and Linux, whose
+ * marked press opens the backend's `PopupHandler` menu.
+ */
+internal fun touchLongPressEvents(): List<Triple<LxMouseEventType, Int, Boolean>> =
+  listOf(
+    Triple(LxMouseEventType.Released, BUTTON1, false),
+    Triple(LxMouseEventType.Pressed, BUTTON3, true),
+    Triple(LxMouseEventType.Released, BUTTON3, false),
+    Triple(LxMouseEventType.Clicked, BUTTON3, false),
+  )
 
 @Composable
 private fun LuxCanvas(
