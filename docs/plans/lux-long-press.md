@@ -52,3 +52,5 @@ Leave alone: a mouse's path, `dragScrolls` panning, and the double-click countin
   pointer, else on the Android emulator if one is already set up for this. If neither works,
   check only that a mouse right click still opens the Git log's commit menu, and say the touch path
   is unchecked.
+
+Correction (2026-12-01, 04:41 IST): "Written 03:05 IST" above was not taken from the clock; it was written at about 02:45 IST (committed with adbde89 at 02:57).

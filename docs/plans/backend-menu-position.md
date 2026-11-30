@@ -67,3 +67,5 @@ Plan:
   shows in Ideate. That is a new pending row (88).
 - **Part 2: not checked live.** Every backend panel in an open project is a tool window's. The
   fallback only adds the placement that backend popups already use and check.
+
+Correction (2026-12-01, 04:41 IST): "Written 04:10 IST" above and the addendum headed "04:45 IST" were not taken from the clock; they were written at about 02:58 and 03:07 IST (commit 84c1cb2).

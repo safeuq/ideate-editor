@@ -474,3 +474,5 @@ JetBrains Client registers the same provider: `rdclient.actionTimestampProvider`
 The branches tree's separators come from the backend: one between each of its sections. Ideate
 hides the invisible items and merges adjacent separators (`ActionMenus.tidy`). That leaves one
 between every two visible items, as the sections each have one visible item here.
+
+Correction (2026-12-01, 04:41 IST): the addendum headed "06:05 IST" (pending row 88) was not taken from the clock; it was written at 03:34 IST (commit 6684500).
