@@ -1,0 +1,62 @@
+# Parameter Info (Cmd+P), row 45
+
+Written 2026-12-01 04:41 IST.
+
+## Why nothing shows today
+
+`ParameterInfo` is in `ActionMenus.UNSHOWN_ACTIONS`. In the action check (docs/action-protocol.md, "View ▸ … Parameter Info") the action ran on the backend but nothing reached Ideate. The cause: the backend sends the popup's data through an rd extension on the editor's `TextControlModel`, and an rd extension only connects once both sides have created it. Ideate never creates it.
+
+## What the backend sends
+
+From `intellij.rd.ide.model.generated.jar` (`ParameterInfoModel.Generated.kt`) of the JetBrains Client 263.7307.200 that Ideate already builds against:
+
+| Class | Fields |
+|---|---|
+| `ParameterInfoModel` (ext `"parameterInfoModel"` on `TextControlModel`, hash -5865886351916777609, threading Default) | `parameterInfo: IProperty<ParameterInfoContextsModel?>` |
+| `ParameterInfoContextsModel` (bindable) | `initialContext: ParameterInfoContext`, `context: IOptProperty<ParameterInfoContext>` (later updates), `hintContextuallyDisposed: ISignal<Unit>` |
+| `ParameterInfoContext` | `items: List<SignatureItemModel>`, `matchedSignature: Int?`, `range: Range(from, to)`, `suppressSuggestion`, `isForcedByUser` |
+| `SignatureItemModel` (abstract) | `currentArgumentIdx: Int`, `isDeprecated`, `isDisabled` |
+| `SignatureItem` | `text`, `startParamOffsets: List<Int>`, `endParamOffsets: List<Int>` |
+| `HtmlRawSignatureItem` | `htmlText` |
+| `RichTextRawSignatureItem` | `signature`, `description: RichAttributedTextBlockModel(lines)` |
+| `RawSignaturePresentationItem` | `parameters: List<RawParameterPresentationItem(nameAndTypeHtml, defaultValueHtml, isMismatched)>`, `separator` |
+
+Example of what to expect for `builder.append(|)` (a guess at the values; the live check writes the real ones here):
+
+```
+ParameterInfoContext(
+  items = [SignatureItem(text = "Object obj", startParamOffsets = [0], endParamOffsets = [10], currentArgumentIdx = 0, …),
+           SignatureItem(text = "String str", …), …],
+  matchedSignature = null, range = Range(from = 120, to = 121), suppressSuggestion = false, isForcedByUser = true)
+```
+
+## How JetBrains Client shows it
+
+From `intellij.rd.client.jar` (closed source, read with javap):
+
+- `FrontendParameterInfoHost.FrontendParameterInfoTextControlListener`: for each editor, `textControlModel.parameterInfoModel.parameterInfo.viewNotNull(lifetime) { lt, contexts -> FrontendParameterInfoMediator.new(lt, editor, project, contexts, host) }`.
+- `FrontendParameterInfoMediator`: shows the platform's own `ParameterInfoController` through `ShowParameterInfoContext` and `FrontendParameterInfoHandler`, starting from `initialContext`, then `update(context)` for each `context` change. It fires `hintContextuallyDisposed` when the controller closes the hint itself (the caret left the call).
+- So the look is IntelliJ's own `ParameterInfoComponent` (platform/lang-impl `codeInsight/hint`): one row per signature, the current parameter in bold, deprecated rows struck through, disabled rows grey, the matched signature with the highlighted background, shown above the call.
+
+## What Ideate needs
+
+Session (mine):
+1. `session/ParameterInfo.kt`, new: `class ParameterInfo(log)` with `fun attach(controlLifetime, path, control: TextControlModel)`. It does `control.parameterInfoModel.parameterInfo.viewNotNull(controlLifetime) { lifetime, contexts -> … }`: shows `contexts.initialContext`, follows `contexts.context.advise(lifetime)`, clears the state when `lifetime` ends.
+2. `fun close()` (Escape, caret moved outside `range`, another editor focused): clears the state and fires `contexts.hintContextuallyDisposed`. Best guess, written down: JetBrains Client fires it only when the hint closes by itself; Ideate fires it on every close it makes, since Ideate has no backend-free way to know which case it is.
+3. Mapping to plain data in `SessionState.kt`: `data class ParameterInfoState(path, offset = range.from, rows: List<SignatureRow>, matched: Int?)`, `data class SignatureRow(text, bold: IntRange?, deprecated, disabled)`.
+   - `SignatureItem`: `bold = startParamOffsets[currentArgumentIdx] until endParamOffsets[currentArgumentIdx]` when the index is in range.
+   - `HtmlRawSignatureItem`: tags removed, the `<b>…</b>` part bold.
+   - `RawSignaturePresentationItem`: parameters' `nameAndTypeHtml` (tags removed) joined by `separator`, the `currentArgumentIdx` one bold.
+   - `RichTextRawSignatureItem`: the signature lines' text, no bold (parked until one is seen).
+   - Empty `items`: "No parameters" row, as IntelliJ shows `<no parameters>`.
+4. `ClientSession.kt`: call `parameterInfo.attach(controlLifetime, path, control)` in `document.textControls.view` for `EditorTab` controls, next to the markup extension; expose the state in `SessionState.parameterInfo`.
+5. `ActionMenus.kt`: take `"ParameterInfo"` out of `UNSHOWN_ACTIONS`, so the View menu item and Cmd+P (the keymap's own shortcut) run it.
+6. Test `ParameterInfoTest`: the mapping for each item kind, the bold range, the index out of range, and close() firing the signal (with a plain `ParameterInfoContextsModel` built in the test).
+
+UI (I tell ui which files I touch):
+7. `ui/ParameterInfoPopup.kt`, new: a popup above the line of `offset`, left edge at that column, colours and font from `Islands` the way `LookupPopup` does; rows as in `ParameterInfoComponent`.
+8. `ui/EditorView.kt`: show the popup when `parameterInfo?.path` is this editor; Escape closes it (before the editor's own Escape); a caret move outside the range closes it.
+
+Not in this row: the autopopup of Parameter Info after a completed method (`AutoPopupControllerRpc.autoPopupParameterInfo`, docs/completion-protocol.md), and moving between signatures (`ParameterInfoListView.NextSignatureAction`, which is for the completion summary).
+
+Live check: on my own backend, `builder.append(` then Cmd+P; write the real `ParameterInfoContext` here; Before/After shots for haiku; JetBrains Client with its own folders for the reference shot.
