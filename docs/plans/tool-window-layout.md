@@ -217,3 +217,9 @@ Part 1 step 5 (per-window weights, moved windows, `order`, `active`) is for the 
 4. The file is read and written on `Dispatchers.IO`.
 
 Checked by the tests only (`:compose:jvmTest`); the live run of 6ea730f is not repeated.
+
+## Addendum (2026-11-30, 23:02 IST): fable's re-read of b6ae87d — late restore, and a live check
+
+- **Late restore.** A saved open window the backend lists only after the 5 s wait (`LAYOUT_WAIT_MS`; a slow backend, a phone backend, a host still indexing) was treated as never coming and written closed by the next save. Now, when an id in `neverListed` shows up in the tool window list later in the same session, it opens at its place (not a bottom window on a phone held upright) and leaves `neverListed`. Only ids still missing when the layout is next saved are written closed. Not checked live (a window later than 5 s can't be made to happen on the test backend) and not covered by a test. How late Commit and Problems arrive on the phone backend is not measured.
+- **Live check of b6ae87d plus the late restore** (own backend 5998, project "demo", test JetBrains folder): the saved layout (Commit, Problems View, `left="0.3397691"`) came back on connecting; closing Problems wrote it closed within 2 s (only Commit left with `visible="true"`).
+- **For row 76:** a tablet restored upright (bottom windows left out) and then turned wide starts saving, and its first change writes the layout without those bottom windows.

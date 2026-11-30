@@ -288,9 +288,10 @@ fun ClientScreen(
     // The project whose layout was read from JetBrains Client's workspace file; saving waits for
     // it.
     var layoutRestoredFor by remember { mutableStateOf<String?>(null) }
-    // Saved open windows the backend never listed within LAYOUT_WAIT_MS (a plugin removed, Commit
-    // in a project without version control), by id with the place the file gave them: the next
-    // save closes them, so the next open doesn't wait for them again.
+    // Saved open windows the backend hadn't listed within LAYOUT_WAIT_MS (a plugin removed, Commit
+    // in a project without version control, or just a slow backend), by id with the place the file
+    // gave them. One that comes later opens then (the late restore below); the ones still missing
+    // when the layout is next saved are written closed, so the next open doesn't wait for them.
     var neverListed by remember { mutableStateOf<Map<String, Place>>(emptyMap()) }
     val latestButtons = rememberUpdatedState(buttons)
     val latestLayout = rememberUpdatedState(layout)
@@ -332,6 +333,19 @@ fun ClientScreen(
         windows.fit(currentLayout)
       }
       layoutRestoredFor = projectId
+    }
+    // A late restore: a saved open window the backend lists only after LAYOUT_WAIT_MS (a slow
+    // backend still indexing) opens at its place when it comes, instead of being written closed.
+    LaunchedEffect(buttons) {
+      if (neverListed.isEmpty()) return@LaunchedEffect
+      val arrived =
+        (buttons.byPlace.values.flatten() + buttons.more).filter { it.id in neverListed }
+      if (arrived.isEmpty()) return@LaunchedEffect
+      for (window in arrived) {
+        if (layout != ScreenLayout.PORTRAIT || window.place.side != Side.BOTTOM)
+          windows.open(window, layout)
+      }
+      neverListed = neverListed - arrived.map { it.id }.toSet()
     }
     // Only the wide layout writes JetBrains Client's file, so a phone's sizes never reach it. Runs
     // only once this project's layout was restored: after a project switch, nothing of the old
