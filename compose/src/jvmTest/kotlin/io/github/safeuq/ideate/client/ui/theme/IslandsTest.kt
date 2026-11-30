@@ -200,4 +200,38 @@ class IslandsTest {
       }
     }
   }
+
+  /**
+   * Every string literal in compose/src/commonMain that names a key of some theme table resolves
+   * through [Islands.color] in all 8 themes: a key read in one place (RunWidget.iconColor in
+   * MainToolbar's `when`) is caught as well as a getter.
+   */
+  @Test
+  fun everyKeyTheSourcesNameResolvesInEveryTheme() {
+    val compose = java.io.File(System.getProperty("user.dir"))
+    val tables = compose.resolve("../tools/ui-colors/tables")
+    val tableKeys =
+      checkNotNull(tables.listFiles { file -> file.name.endsWith(".tsv") })
+        .flatMap { table -> table.readLines().drop(1).map { it.substringBefore('\t') } }
+        .filter { it != "*" }
+        .toSet()
+    val literal = Regex(""""([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)+)"""")
+    val named =
+      compose
+        .resolve("src/commonMain/kotlin")
+        .walk()
+        .filter { it.extension == "kt" && !it.name.endsWith("UiColors.kt") }
+        .flatMap { source -> literal.findAll(source.readText()).map { it.groupValues[1] } }
+        .filter { it in tableKeys }
+        .toSortedSet()
+    kotlin.test.assertTrue(named.size > 50, "${named.size} keys")
+    val missing =
+      LafManager.themes.flatMap { theme ->
+        LafManager.setCurrentLookAndFeel(theme)
+        named
+          .filter { key -> runCatching { Islands.color(key) }.isFailure }
+          .map { "$it in ${theme.name}" }
+      }
+    assertEquals(emptyList(), missing)
+  }
 }

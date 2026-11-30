@@ -113,6 +113,11 @@ object Islands {
       "ToolWindow.Header.borderColor" to { color("DefaultTabs.borderColor") },
       // JBUI.CurrentTheme.List DEFAULT_RENDERER_HOVER_BACKGROUND
       "Tree.hoverBackground" to { lightOrDark(0xFFEDF5FC, 0xFF464A4D) },
+      // RunWidget's icon colours: Color.WHITE
+      "RunWidget.iconColor" to { Color.White },
+      "RunWidget.runningIconColor" to { Color.White },
+      // UIUtil.getLabelInfoForeground: JBColor(Gray._120, Gray._135)
+      "Label.infoForeground" to { lightOrDark(0xFF787878, 0xFF878787) },
       // JBColor.PanelBackground
       "MainWindow.background" to { color("Panel.background") },
       "ToolWindow.background" to { color("Panel.background") },
