@@ -183,6 +183,9 @@ fun ClientScreen(
     mainMenuOpen = open
   }
   mainMenuBar?.invoke(mainMenu, session::refreshMainMenu)
+  // The tool windows' Activate…ToolWindow keys (Alt+F12 Terminal, ⌘1 Project, …), set below where
+  // the windows are laid out.
+  val toolWindowKeys = remember { ToolWindowKeys() }
   // The window's own actions for the keymap's keys; any other goes to the backend in the project's
   // context (IntelliJ runs it with the focused component's data, here none).
   val rootKeys =
@@ -209,7 +212,7 @@ fun ClientScreen(
           openMainMenu(true)
           return true
         }
-        return false
+        return toolWindowKeys.activate(actionId)
       }
 
       override fun runOnBackend(actionId: String, disabled: () -> Unit) =
@@ -535,6 +538,44 @@ fun ClientScreen(
       }
     }
 
+    // The window the focus is in, IntelliJ's activeToolWindowId; null: the editor or nothing.
+    var activeWindow by remember { mutableStateOf<String?>(null) }
+    // Each window on screen's focus, by id; a window that comes on screen takes it once composed.
+    val windowFocus = remember { mutableMapOf<String, FocusRequester>() }
+    var focusRequest by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(focusRequest) {
+      val id = focusRequest ?: return@LaunchedEffect
+      windowFocus[id]?.requestFocus()
+      focusRequest = null
+    }
+    val editorFocus = remember { FocusRequester() }
+    // Asked for after the window closes; the editor composed anew without the bottom area would
+    // drop a focus given before that.
+    var editorFocusRequests by remember { mutableStateOf(0) }
+    LaunchedEffect(editorFocusRequests) {
+      if (editorFocusRequests == 0) return@LaunchedEffect
+      // The root keeps the keys working where the editor is off screen (phone upright).
+      if (!editorFocus.requestFocus()) rootFocus.requestFocus()
+    }
+    // JetBrains Client's ActivateToolWindowAction, which runs on the frontend: the window that has
+    // the focus hides and the focus goes back to the editor (hideToolWindow, moveFocus = true); any
+    // other window opens, shows and takes the focus (activateToolWindow, autoFocusContents).
+    toolWindowKeys.activate = activate@{ actionId ->
+      val window =
+        (buttons.byPlace.values.flatten() + buttons.more).firstOrNull {
+          activateToolWindowActionId(it.id) == actionId
+        } ?: return@activate false
+      if (activeWindow == window.id) {
+        closeWindow(window)
+        activeWindow = null
+        editorFocusRequests++
+      } else {
+        if (window in shown) touched(window) else barClick(window)
+        focusRequest = window.id
+      }
+      true
+    }
+
     // The backend builds the Structure tree only while the tool window shows. It hears of a hide
     // 30 s late: on a phone held upright a swipe to the editor and back would otherwise make the
     // phone's backend build the whole tree again.
@@ -620,6 +661,14 @@ fun ClientScreen(
     fun Window(window: ToolWindow, modifier: Modifier) {
       // Project's header picks the view: Project, Packages, Project Files, ….
       val views = state.projectViews.takeIf { window == ToolWindow.PROJECT && it.options.size > 1 }
+      val focus = remember(window.id) { FocusRequester() }
+      DisposableEffect(window.id) {
+        windowFocus[window.id] = focus
+        onDispose {
+          if (windowFocus[window.id] === focus) windowFocus.remove(window.id)
+          if (activeWindow == window.id) activeWindow = null
+        }
+      }
       ToolWindowPanel(
         window,
         headerLine =
@@ -633,13 +682,19 @@ fun ClientScreen(
                 true,
             portrait = layout == ScreenLayout.PORTRAIT,
           ),
-        modifier.island(LocalIslandRadius.current).pointerInput(window.id) {
-          // A touch anywhere in the pane makes it the most recently used; never consumed.
-          awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            touched(window)
+        modifier
+          .island(LocalIslandRadius.current)
+          .onFocusChanged {
+            if (it.hasFocus) activeWindow = window.id
+            else if (activeWindow == window.id) activeWindow = null
           }
-        },
+          .pointerInput(window.id) {
+            // A touch anywhere in the pane makes it the most recently used; never consumed.
+            awaitEachGesture {
+              awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+              touched(window)
+            }
+          },
         title = views?.current?.name ?: window.title,
         views =
           views?.options?.map { option ->
@@ -687,7 +742,12 @@ fun ClientScreen(
         onHide = { barClick(window) },
       ) {
         val scroll = scrollOf(window)
-        Box(Modifier.fillMaxSize().onGloballyPositioned { scroll.bounds = it.boundsInRoot() }) {
+        // The focus goes to the content, the tree or the shell, not to the header's buttons.
+        Box(
+          Modifier.fillMaxSize().focusRequester(focus).onGloballyPositioned {
+            scroll.bounds = it.boundsInRoot()
+          },
+        ) {
           ToolWindowContent(
             window,
             state,
@@ -754,6 +814,7 @@ fun ClientScreen(
         },
         modifier,
         localClipboardEntries,
+        editorFocus,
       )
 
     Column(Modifier.fillMaxSize()) {
@@ -1204,6 +1265,10 @@ private fun EditorIsland(
   modifier: Modifier,
   /** Set by the editor to its Cut, Copy and Paste mapping for the main menu. */
   localClipboardEntries: MutableState<((List<MenuEntry>) -> List<MenuEntry>)?>,
+  /**
+   * The editor's text area alone, not the tabs before it: where a hidden tool window's focus goes.
+   */
+  editorFocus: FocusRequester,
 ) {
   val fonts = LocalClientFonts.current
   // What the backend copies (ClipboardModel) goes to the system clipboard, as in JetBrains Client.
@@ -1249,7 +1314,7 @@ private fun EditorIsland(
           selected,
           scheme,
           actions,
-          Modifier.fillMaxSize().onFocusChanged {
+          Modifier.fillMaxSize().focusRequester(editorFocus).onFocusChanged {
             if (it.hasFocus) session.paneFocused(FocusedPane.EDITOR)
           },
           state.lookup?.takeIf { it.path == selected.path },
@@ -1681,3 +1746,16 @@ private fun SavedLayout.toPaneWeights(
     )
   return fixed.copy(compact = current.compact)
 }
+
+/** Where the root's key handler finds the tool windows' Activate…ToolWindow actions. */
+private class ToolWindowKeys {
+  /** Runs one; false when [actionId] is not one of the bar's windows. */
+  var activate: (actionId: String) -> Boolean = { false }
+}
+
+/**
+ * IntelliJ's `ActivateToolWindowAction.Manager.getActionIdForToolWindow`: `Problems View` →
+ * `ActivateProblemsViewToolWindow`.
+ */
+internal fun activateToolWindowActionId(windowId: String) =
+  "Activate${windowId.replace(" ", "")}ToolWindow"

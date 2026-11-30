@@ -142,4 +142,13 @@ class KeymapShortcutsTest {
       return (modifiers + words.last().uppercase()).joinToString(" ")
     }
   }
+
+  @Test
+  fun `the tool window keys reach Ideate's windows by IntelliJ's action ids`() {
+    val id = io.github.safeuq.ideate.client.ui.activateToolWindowActionId("Problems View")
+    assertEquals("ActivateProblemsViewToolWindow", id)
+    assertTrue("ActivateTerminalToolWindow" in ids("\$default", "alt F12"))
+    assertTrue(id in ids("\$default", "alt 6"))
+    assertTrue("ActivateProjectToolWindow" in ids("Mac OS X 10.5+", "meta 1"))
+  }
 }

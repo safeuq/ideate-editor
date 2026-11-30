@@ -971,3 +971,53 @@ So `UnattendedHostRemoteControlHandler` puts the old keymap back when the sessio
 | `Sublime Text.xml` | `6f09720a39ba3318` |
 | `Visual Studio OSX.xml` | `3713841c0c727c4f` |
 | `Visual Studio.xml` | `d3f15d76a506ebe2` |
+
+## Addendum (2026-12-01, 01:05 IST): row 51 (i), the tool window keys
+
+### What JetBrains Client does
+
+`ActivateToolWindowAction` (platform-impl `com/intellij/ide/actions/ActivateToolWindowAction.kt`) is `ActionRemoteBehaviorSpecification.Frontend`, so in split mode JetBrains Client runs it itself, on its own tool windows. The backend never gets the action. There is one action per tool window, and `Manager.getActionIdForToolWindow` builds its id as `"Activate" + id.replace(" ", "") + "ToolWindow"`:
+
+| Window id | Action id | `$default` | `Mac OS X 10.5+` |
+|---|---|---|---|
+| `Project` | `ActivateProjectToolWindow` | alt 1 | meta 1 |
+| `Problems View` | `ActivateProblemsViewToolWindow` | alt 6 | meta 6 |
+| `Terminal` | `ActivateTerminalToolWindow` | alt F12 | alt F12 |
+
+`actionPerformed` handles two cases:
+- **Focus in the editor, or in another window:** the action runs `activateToolWindow(id, autoFocusContents = true)`. The window opens, shows, and the focus moves into its content.
+- **Focus already in this window** (`id == activeToolWindowId`): the action runs `hideToolWindow(id, moveFocus = true)`. The window hides and the focus goes back to the editor.
+
+### What Ideate does now (`ClientScreen.kt`)
+
+- **Who takes the key:** `rootKeys.perform` gives the action id to `ToolWindowKeys.activate`. That looks the id up among the bar's windows, using `activateToolWindowActionId`, IntelliJ's rule above. The root sees every key first (`performOwn` in `onPreviewKeyEvent`), so the keys work from the editor, the terminal and the trees. That matches IntelliJ, and the terminal's `TERMINAL_ALLOWED_ACTION_IDS` lets these ids through as well. An id that is not one of Ideate's windows still goes to the backend, as before.
+- **Which window is active:** each window's `onFocusChanged` sets `activeWindow`, Ideate's version of `activeToolWindowId`.
+- **Not active:** if the window isn't on screen, `barClick` opens and shows it, using the same rule as its stripe button. Then the window's content takes the focus. The `FocusRequester` sits on the content box and not on the whole panel; on the panel, the first focusable thing inside, a header button, took the focus. The request runs in a `LaunchedEffect` once the window has been composed.
+- **Active:** `closeWindow`, then the focus goes to the editor's text area. The `FocusRequester` is on `EditorView`, not on the island, whose tabs come first. This also runs in a `LaunchedEffect`, after the next composition: closing the bottom area composes the editor anew, and a focus given before that was dropped (seen live: `editorTook=true`, then focus false). If the editor is off screen (a phone held upright on a side page), the root takes the focus so the keys keep working.
+
+### Live check (desktop, macOS keymap, own backend `be33` on port 5994, driven through the agent MCP)
+
+| Step | Result |
+|---|---|
+| Editor focused, ⌥F12 | Terminal opens at the bottom; `type "echo term51i"` lands in the shell |
+| ⌥F12 again | Terminal hides; `type "ed51i"` lands in the editor at the caret (8:6) |
+| Editor focused, Project open, ⌘1 | Project takes the focus; ↓ selects the first row, `demo` |
+| ⌘1 again | Project hides; the caret shows in the editor |
+| ⌘6 | Problems opens in place of the Terminal, as in IntelliJ: same place, one window per place |
+
+Found along the way: the agent MCP's `press` of a letter types nothing, because it sends `CHAR_UNDEFINED`. Use `type` for text.
+
+Test: `KeymapShortcutsTest` "the tool window keys reach Ideate's windows by IntelliJ's action ids".
+
+### fable's question on `KeymapDispatcher.dispatch` (checked by reading, not live)
+
+`dispatch` returns true as soon as the keymap names an action for the stroke, even when the backend then answers that the action is disabled. IntelliJ's `IdeKeyEventDispatcher` lets the key through in that case.
+
+In Ideate this matters only at the window root (`onKeyEvent` in `ClientScreen`). That handler runs last, after the focused view. A tree or list handles Enter, Delete and the arrows in its own key handler, which runs first, so the root never sees those keys.
+
+A key that does reach the root and is taken there would otherwise go:
+- in Compose, nowhere;
+- on desktop, to AWT, which then gives the system menu bar's accelerators a chance;
+- on Android, to the Activity.
+
+The menu bar runs the same action ids, so nothing is lost there. Not changed; noted in pending row 51 as (l), so it is checked live on Android with a hardware keyboard.
