@@ -1,0 +1,133 @@
+package io.github.safeuq.ideate.client.ui.keymap
+
+import com.jetbrains.rd.ide.model.KeyboardShortcutModel
+import com.jetbrains.rd.ide.model.KeymapShortcutsModel
+import java.awt.event.InputEvent
+import java.awt.event.KeyEvent
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class KeymapShortcutsTest {
+  private fun stroke(text: String) = checkNotNull(KeyStrokeText.parse(text)) { "No stroke $text" }
+
+  private fun ids(keymapName: String, first: String, second: String? = null) =
+    KeymapShortcuts.actionIdsFor(
+      KeymapShortcuts.tableFor(keymapName),
+      stroke(first),
+      second?.let(::stroke),
+    )
+
+  @Test
+  fun `every key stroke in the 15 keymap files parses`() {
+    val folder = File(checkNotNull(javaClass.classLoader.getResource("keymaps")).toURI())
+    val files = folder.listFiles { file -> file.name.endsWith(".xml") }.orEmpty()
+    assertEquals(15, files.size)
+    val strokes = Regex("""(?:first-|second-)keystroke="([^"]*)"""")
+    for (file in files) {
+      for (match in strokes.findAll(file.readText())) {
+        val text = match.groupValues[1]
+        val parsed = KeyStrokeText.parse(text)
+        checkNotNull(parsed) { "${file.name}: $text" }
+        // The same as AWT's own reading of it.
+        val awt = javax.swing.KeyStroke.getKeyStroke(text.uppercaseKeyName())
+        assertEquals(awt.keyCode, parsed.keyCode, "${file.name}: $text")
+        assertEquals(awt.modifiers and ALL_DOWN_MASKS, parsed.modifiers, "${file.name}: $text")
+      }
+      // Reading the whole file (and its parents) fails on any stroke it can't read.
+      KeymapShortcuts.tableFor(file.name.removeSuffix(".xml"))
+    }
+  }
+
+  @Test
+  fun `the key names are AWT's`() {
+    for ((name, code) in KeyStrokeText.KEY_CODES) {
+      assertEquals(KeyEvent::class.java.getField("VK_" + name.uppercase()).getInt(null), code, name)
+    }
+  }
+
+  @Test
+  fun `macOS meta O is GotoClass`() {
+    assertEquals("GotoClass", ids(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP, "meta O").first())
+    assertEquals("GotoClass", ids(Keymap.DEFAULT_IDEA_KEYMAP, "control N").first())
+  }
+
+  @Test
+  fun `a Mac OS X keymap swaps Ctrl and Meta in what it takes from its parent`() {
+    // $default's Reformat Code is Ctrl+Alt+L; Mac OS X 10.5+ doesn't list it.
+    assertEquals(listOf("ReformatCode"), ids(Keymap.DEFAULT_IDEA_KEYMAP, "control alt L"))
+    assertTrue("ReformatCode" in ids(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP, "meta alt L"))
+  }
+
+  @Test
+  fun `an action the keymap lists empty has no shortcut`() {
+    // Mac OS X 10.5+: <action id="MainMenuButton.ShowMenu" />.
+    assertEquals(
+      emptyList(),
+      KeymapShortcuts.tableFor(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP)
+        .shortcuts["MainMenuButton.ShowMenu"],
+    )
+  }
+
+  @Test
+  fun `Emacs C-x C-f is a two-stroke GotoFile`() {
+    assertEquals(listOf("GotoFile"), ids("Emacs", "control X", "control F"))
+    assertEquals(emptyList(), ids("Emacs", "control F").filter { it == "GotoFile" })
+  }
+
+  @Test
+  fun `the backend fills in actions the keymap doesn't cover, without Shift letters`() {
+    fun shortcut(text: String) = KeyboardShortcutModel(stroke(text), null)
+    val backend =
+      mapOf(
+        "Terminal.CopySelectedText" to
+          listOf(
+            KeymapShortcutsModel("\$default", listOf(shortcut("control C"), shortcut("shift C"))),
+            KeymapShortcutsModel("Emacs", listOf(shortcut("alt W"))),
+          ),
+        // Listed by the keymap: the backend's entry is not used.
+        "\$Copy" to listOf(KeymapShortcutsModel("\$default", listOf(shortcut("alt C")))),
+      )
+    val table = KeymapShortcuts.tableFor(Keymap.DEFAULT_IDEA_KEYMAP, backend)
+    assertEquals(
+      listOf(stroke("control C")),
+      table.shortcuts.getValue("Terminal.CopySelectedText").map { it.firstKeyStroke },
+    )
+    assertEquals(
+      listOf(stroke("control C"), stroke("control INSERT")),
+      table.shortcuts.getValue("\$Copy").map { it.firstKeyStroke },
+    )
+  }
+
+  @Test
+  fun `the double Shift gesture is SearchEverywhere`() {
+    assertEquals(
+      listOf("SearchEverywhere"),
+      KeymapShortcuts.tableFor(Keymap.DEFAULT_IDEA_KEYMAP).gestures["shift SHIFT"],
+    )
+  }
+
+  private companion object {
+    const val ALL_DOWN_MASKS =
+      InputEvent.SHIFT_DOWN_MASK or
+        InputEvent.CTRL_DOWN_MASK or
+        InputEvent.META_DOWN_MASK or
+        InputEvent.ALT_DOWN_MASK or
+        InputEvent.ALT_GRAPH_DOWN_MASK
+
+    /** AWT's `getKeyStroke` wants the key name in capitals and `ctrl`, not `control`. */
+    fun String.uppercaseKeyName(): String {
+      val words = split(' ').filter { it.isNotEmpty() }
+      val modifiers =
+        words.dropLast(1).map {
+          when (it.lowercase()) {
+            "control" -> "ctrl"
+            "altgr" -> "altGraph"
+            else -> it.lowercase()
+          }
+        }
+      return (modifiers + words.last().uppercase()).joinToString(" ")
+    }
+  }
+}

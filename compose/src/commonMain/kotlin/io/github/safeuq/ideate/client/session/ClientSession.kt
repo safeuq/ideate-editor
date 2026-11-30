@@ -133,6 +133,7 @@ import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.SubMenu
+import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
 import io.github.safeuq.ideate.client.ui.toolWindowButtons
@@ -1370,6 +1371,9 @@ class ClientSession(
         }
       }
     }
+    // Every backend action with its shortcuts per keymap, for the actions the client's keymap files
+    // don't cover (FrontendActionsRegistrationHost.registerKeymapShortcuts).
+    protocol.asyncActionsModel.registerActions.advise(lifetime, KeymapShortcuts::backendRegistered)
     actionMenus =
       ActionMenus(
         lifetime,
