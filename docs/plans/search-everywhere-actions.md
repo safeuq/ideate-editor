@@ -1,0 +1,68 @@
+# Search Everywhere: the Actions tab and the All tab's action rows (pending row 74)
+
+Written 2026-12-01, 01:55 IST, by the runtime session (assigned by intellij-fable). This is a plan only; nothing has been built. Read together with `search-everywhere-tabs.md`, which covers the tabs, the provider ids and the "not available" message on the Actions tab today.
+
+## 1. What JetBrains Client does
+
+| Piece | Where (IntelliJ 263.7307.200 sources in `/Users/safeuq/Files/Libraries/intellij-community-263.7307.200`) | What it does |
+|---|---|---|
+| Provider | `platform/searchEverywhere/frontend/src/providers/actions/SeActionsProviderFactory.kt` (the only `SeFrontendOnlyItemsProviderFactory`, `intellij.platform.searchEverywhere.frontend.xml:62`) | Runs on the client and wraps the client's own `ActionSearchEverywhereContributor` as `SeActionsAdaptedProvider` (id `SeProviderIdUtils.ACTIONS_ID`). The backend's copy is adapted with no presentation, so Ideate gets empty rows (row 74). |
+| Search | `platform/lang-impl/src/com/intellij/ide/util/gotoByName/ActionAsyncProvider.kt` `filterElements` → `runFilterJobs` | Runs five jobs and merges them: abbreviations, matched actions and stubs (`processMatchedActionsAndStubs`), top hits (`processTopHits`), intentions (`processIntentions`), and settings options (`processOptions`). |
+| Match | `GotoActionModel.actionMatches(pattern, matcher, action)`, `GotoActionModel.java:523` | Tried in order: `NAME` (the matcher on the template text, after `applyTextOverride(ACTION_SEARCH)`); `SYNONYM` (`getSynonyms()`); `DESCRIPTION` (a `WordPrefixMatcher` on the description, when it differs from the text); `GROUP` (`"<group> <text>"` or `"<text> <group>"`, for every group name the action has; a `ToggleAction` counts as `NAME`); then the `GotoActionAliasMatcher` extensions. |
+| Matchers | `ActionSearchUtil.kt:49` `buildMatcher`, `ActionAsyncProvider.kt:599` `buildWeightMatcher` | If the pattern has a space, `WordPrefixMatcher(pattern)`; otherwise `NameUtil.buildMatcher("*" + pattern, IGNORE_CASE)`. The weight matcher is `NameUtil.buildMatcher("*" + pattern).withMatchingMode(IGNORE_CASE).preferringStartMatches()`. |
+| Weight | `ActionSearchUtil.calcElementWeight` | The weight matcher's degree on the text with non-letters trimmed from both ends. If that is 0, it tries the action's original (not localized) text. A space in the pattern adds `BONUS_FOR_SPACE_IN_PATTERN`. |
+| Order | `GotoActionModel.MatchedValue.compareWeights`, `GotoActionModel.java:331` | By, in this order: matching degree (`getRank`: 3 = equal ignoring a trailing "...", 2 = starts with, 1 = contains, +1 for an action that is not a group); type weight (an available action 0, a boolean option 1, an unavailable action 2, another option 3); the actions' own weights; shorter text first. |
+| Group names | `GotoActionModel.buildGroupMappings`, `GotoActionModel.java:161` | Every action is mapped to the groups that hold it, walking `MainMenu` and then `Other.KeymapGroup`. The row's grey location text is `value.getGroupName()`, for example `Refactor` or `Main Menu`. |
+| Disabled actions | `SeActionsFilter(includeDisabled, isAutoTogglePossible)` | Disabled actions are left out unless "Include disabled actions" is on. With `isAutoTogglePossible`, the box turns itself on when nothing enabled matches. |
+| Row | `SeActionPresentationProvider.get` | The text (HTML removed), the location (group name), the icon (if `showIconsInMenus`), the shortcut (`KeymapUtil.getPreferredShortcutText` of the active keymap), an on/off switch for a `ToggleAction` (`Toggleable.isSelected`), `isEnabled` (dimmed when false), and the description as tooltip. |
+| Run | `SeActionsAdaptedProvider.itemSelected` → `contributor.processSelectedItem` | Closes the popup, then runs the action (`GotoActionAction.openOptionOrPerformAction`) in the place `ActionPlaces.ACTION_SEARCH` (`"GoToAction"`). |
+
+## 2. What Ideate already has
+
+| Need | In Ideate today |
+|---|---|
+| Every backend action's id, template text, description, icon and shortcuts | `protocol.asyncActionsModel.registerActions`: `ActionBaseModel(presentation: PresentationModel(flags, text, icon, description, clientProperties), keymapShortcutsList, …, actionId)`. `KeymapShortcuts.backendRegistered` already reads it, but keeps only the shortcuts. |
+| Live enabled, visible and selected state per action | `asyncActionsModel.update` (`AsyncActionUpdateRequest(actionId, timestamps, place, uiKind, factoryId)` → `PresentationModel`), as `ActionMenus` uses it (`ActionMenus.kt:140, 200`; `SELECTED` client property, line 526). |
+| Group children, for the group mapping | `asyncActionsModel.getChildren` / `expandGroup`, as `ActionMenus` walks the main menu. |
+| Running an action | `ClientSession.runWindowAction(actionId, disabled)`. |
+| Shortcut text in the active keymap | `KeymapShortcuts.shortcutsOf(actionId)` and `ActionMenus.firstShortcut` (row 51 C5). |
+| Tabs, rows and the "not available" message | `SearchEverywhere.kt` (`SearchTab.ACTIONS`, provider `ActionSearchEverywhereContributor`) and `SearchEverywherePopup.kt` (ui's file). |
+| A name matcher | None. Ideate has no `MinusculeMatcher`. |
+
+## 3. What is not reachable from Ideate (left out, and why)
+
+- **Settings options** (`processOptions`, `processTopHits`): these come from `SearchableOptionsRegistrar` and `OptionsTopHitProvider` on the client's own settings. Ideate has no settings model.
+- **Intentions** (`processIntentions`): these need the editor's PSI on the client.
+- **Abbreviations**: a client setting (`AbbreviationManager`) with none set by default.
+- **Synonyms**: `getSynonyms()` is not in `ActionBaseModel`.
+- **The client's own actions**, such as JetBrains Client's Frontend settings: Ideate has none of those.
+
+The Actions tab will therefore show the backend's actions only. That is the bulk of what JetBrains Client lists for an ordinary query such as "reformat".
+
+## 4. Choices for fable (each with a recommendation)
+
+| # | Question | Options | Recommended |
+|---|---|---|---|
+| 1 | Matcher | **(a)** Bundle IntelliJ's own `intellij.platform.util.text.matching.jar` (46 classes: `NameUtil`, `MinusculeMatcherImpl`, `WordPrefixMatcher`, …) plus the `intellij.platform.util` classes it calls (`StringUtil`, `Strings`, `containers`). **(b)** Port `MinusculeMatcherImpl` and `WordPrefixMatcher` to Kotlin in `compose/commonMain`, about 700 lines. | **(a)** if those jars load on Android: the same matcher as the client, no port to keep in step. Step 1 checks this; fall back to (b) only if they don't. |
+| 2 | Enabled state | **(a)** `asyncActionsModel.update` for the first 50 matches of each query, at most 8 at once (the client limits its own updates as well, `ActionAsyncProvider.kt:259`). **(b)** Template state only (every action enabled). | **(a)**: the client hides disabled actions by default, so it needs the real state. |
+| 3 | Group names (the grey location text and `GROUP` matches) | **(a)** Walk `MainMenu` and `Other.KeymapGroup` once per session with `getChildren`, as `buildGroupMappings` does. **(b)** No group names. | **(a)**, cached per session and built on the first Actions query. |
+| 4 | Where the code lives | A new `session/ActionSearch.kt`: the index of `ActionBaseModel`s, matching, order, group mapping and updates. `SearchEverywhere.kt` routes `SearchTab.ACTIONS`, and the All tab's action rows, to it in place of the backend provider. Rows go to `SearchEverywherePopup.kt` as a new row kind. | As listed. `SearchEverywherePopup.kt` is ui's file: I'll tell ui before touching it, and keep the change to one row composable plus the "Include disabled actions" checkbox. |
+
+## 5. Build steps (after fable says yes)
+
+1. **Matcher check.** Add `intellij.platform.util.text.matching.jar` and the util jar it needs to `compose`'s dependencies, the way the protocol jars are added (root `build.gradle.kts` line 35). Run `:android:compileDebugKotlin` and a JVM test calling `NameUtil.buildMatcher("*refo", IGNORE_CASE).matches("Reformat Code")`. If Android can't load them, port (b) instead.
+2. **`session/ActionSearch.kt`.**
+   - `class ActionSearch` keeps `Map<String, ActionBaseModel>` from `registerActions`, the same signal `KeymapShortcuts` reads.
+   - `suspend fun search(pattern, includeDisabled): List<ActionRow>` runs `actionMatches` (NAME, DESCRIPTION, GROUP), `calcElementWeight`, `getRank`, the type weight and `compareWeights`, all copied with their IntelliJ names in KDoc.
+   - `ActionRow(actionId, text, location, iconPath, shortcut, toggle: Boolean?, enabled)`.
+3. **Updates.** For the first 50 matches, `update` with place `"GoToAction"`. Read the enabled and visible flags from `PresentationModel.flags` and the switch from the `selected` client property (the reading `ActionMenus` already does). Drop the invisible ones, and the disabled ones unless `includeDisabled`. Turn on `includeDisabled` automatically when nothing is left (`isAutoTogglePossible`).
+4. **Group mapping.** Walk `MainMenu` and `Other.KeymapGroup` with `getChildren`, keeping each action's parent group names. The location shown is the closest group's text, as `getGroupName`.
+5. **`SearchEverywhere.kt`.** `SearchTab.ACTIONS` uses `ActionSearch` and drops the "not available" message. The All tab adds the action rows after the backend's own rows in the client's provider order (the order check is item E of `search-everywhere-tabs.md`).
+6. **`SearchEverywherePopup.kt`** (tell ui first). An action row shows the icon, the text, the grey location, the shortcut on the right, a switch for a toggle, and dims when disabled. Add the "Include disabled actions" checkbox in the tab's header. Enter or a click closes the popup, then `runWindowAction(actionId)`.
+7. **Tests.** Matching and order on a fixed list: "refo" puts Reformat Code first; "code reformat" matches by `GROUP`; disabled rows are left out; an exact name comes before a prefix match.
+8. **Live check** against JetBrains Client on my own backend: the same three queries, "reformat", "git push" and "show line", in both clients, comparing the first 10 rows (text, location, shortcut, enabled).
+
+## 6. Open, to be checked live in step 8
+
+- Whether JetBrains Client's location text for a main-menu action is the closest group (for example `Code`) or the whole path.
+- What the All tab shows first when both files and actions match.
