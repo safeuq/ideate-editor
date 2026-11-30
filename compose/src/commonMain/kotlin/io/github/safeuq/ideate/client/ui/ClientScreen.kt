@@ -141,7 +141,6 @@ fun ClientScreen(
       notice = null
     }
   }
-  val unsupported = { what: String -> notice = "$what isn't supported in this client yet" }
   // The session's notices, e.g. "Type Hierarchy is not supported in Ideate yet".
   LaunchedEffect(state.notice) { state.notice?.let { notice = it.text } }
 
@@ -794,7 +793,6 @@ fun ClientScreen(
         top = Islands.toolbarHeight + Islands.islandGap,
         maxHeight = maxHeight * 0.6f,
         onChosen = ::onNavigated,
-        onUnsupported = unsupported,
         history = searchHistories.getOrPut(state.search.tab) { SearchHistory(size = 50) },
       )
     }

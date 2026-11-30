@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.BackendToolWindowView
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -38,9 +39,10 @@ import io.github.safeuq.ideate.client.ui.theme.label
  * IslandsTabPainter.paintTab fills a pill inside it, [Islands.headerTabHOffset] in from each side
  * and max(height - 28, 8) shorter, then outlines it in 1 dp. Its colours follow
  * [Islands.headerTabColors]: [isActive] is whether the tool window has the focus
- * (`window.isActive()` in TabContentLayout). [onClose] null: no close button; otherwise the close
- * button is on the tab all the time, as ContentTabLabel's CloseContentTabAction is available
- * whenever the content can be closed (canBeClosed).
+ * (`window.isActive()` in TabContentLayout). [labelHeight]: the label's height, the tool window
+ * header's by default; Search Everywhere's tabs are 32 high. [onClose] null: no close button;
+ * otherwise the close button is on the tab all the time, as ContentTabLabel's CloseContentTabAction
+ * is available whenever the content can be closed (canBeClosed).
  */
 @Composable
 fun HeaderTab(
@@ -49,6 +51,7 @@ fun HeaderTab(
   isActive: Boolean,
   onSelect: () -> Unit,
   onClose: (() -> Unit)?,
+  labelHeight: Dp = Islands.headerHeight,
 ) {
   val pill = RoundedCornerShape(Islands.headerTabRadius)
   val interaction = remember { MutableInteractionSource() }
@@ -57,7 +60,6 @@ fun HeaderTab(
   val (fill, border) =
     if (islands) Islands.headerTabColors(isSelected, isActive, hovered)
     else Pair(Color.Transparent, Color.Transparent)
-  val labelHeight = Islands.headerHeight
   // Without Islands, JBDefaultTabPainter fills the whole label and underlines it.
   val verticalOffset =
     if (islands) maxOf(labelHeight - Islands.headerTabFullHeight, Islands.headerTabMinVOffset)

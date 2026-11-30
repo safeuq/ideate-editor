@@ -94,11 +94,20 @@ private constructor(
   @Volatile private var session: DurableRef<SearchSessionEntity>? = null
 
   /**
-   * Streams the items of [providerId] for [query], as `SeItemData` JSON. Cancel the job to stop it,
-   * e.g. when the query changes. [onEnd] comes when every provider has finished.
+   * The backend's `SeSortedProviderIds` JSON, asked once per session (see [availableProviderIds]).
+   */
+  @Volatile private var sortedProviderIds: JsonElement? = null
+
+  /**
+   * Streams the items of [providerIds] for [query], as `SeItemData` JSON, as `SeRemoteApi.getItems`
+   * (shared/src/impl/SeRemoteApi.kt); [isAllTab] for the All tab, [filter] the tab's
+   * `SeFilterState` JSON. Cancel the job to stop it, e.g. when the query changes. [onEnd] comes
+   * when every provider has finished.
    */
   fun search(
-    providerId: String,
+    providerIds: List<String>,
+    isAllTab: Boolean,
+    filter: JsonObject,
     query: String,
     onItem: (JsonObject) -> Unit,
     onEnd: () -> Unit,
@@ -111,12 +120,12 @@ private constructor(
       .getItems(
         projectId(),
         sessionJson(),
-        buildJsonArray { addJsonObject { put("value", providerId) } },
-        isAllTab = false,
+        buildJsonArray { providerIds.forEach { id -> addJsonObject { put("value", id) } } },
+        isAllTab = isAllTab,
         params =
           buildJsonObject {
             put("inputQuery", query)
-            putJsonObject("filter") { put("type", "$SEARCH_PACKAGE.SeFilterState.Empty") }
+            put("filter", filter)
           },
         dataContextId = buildJsonObject { put("serializedValue", dataContext) },
         requestedCountChannel = requestedCount,
@@ -136,14 +145,41 @@ private constructor(
    * Opens [item] (`SeItemData` JSON from [search]) as a click on its row does; the backend opens
    * the file or runs the action. [onDone] gets whether the popup should close.
    */
-  fun choose(item: JsonObject, query: String, onDone: (Boolean) -> Unit): Job = inKernel { search ->
-    onDone(search.itemSelected(projectId(), sessionJson(), item, 0, query, isAllTab = false))
+  fun choose(item: JsonObject, query: String, isAllTab: Boolean, onDone: (Boolean) -> Unit): Job =
+    inKernel { search ->
+      onDone(search.itemSelected(projectId(), sessionJson(), item, 0, query, isAllTab))
+    }
+
+  /**
+   * The backend's providers as `SeSortedProviderIds` JSON (`SeRemoteApi.getAvailableProviderIds`),
+   * asked once per popup session as `SeTabDelegate.initializeProviders` does, then kept.
+   */
+  fun availableProviderIds(onResult: (JsonElement?) -> Unit): Job = inKernel { search ->
+    val known =
+      sortedProviderIds
+        ?: try {
+          search
+            .getAvailableProviderIds(
+              projectId(),
+              sessionJson(),
+              buildJsonObject { put("serializedValue", dataContext) },
+            )
+            ?.also { sortedProviderIds = it }
+        } catch (failure: Exception) {
+          // Soft path: the caller falls back to the tabs' own provider ids, so a failed call
+          // doesn't leave the popup searching forever.
+          if (failure is kotlinx.coroutines.CancellationException) throw failure
+          log("Search Everywhere: getAvailableProviderIds: $failure")
+          null
+        }
+    onResult(known)
   }
 
   /** Deletes the popup's session, as `SeFrontendService` does when the popup closes. */
   fun endSession() {
     val ended = session ?: return
     session = null
+    sortedProviderIds = null
     inKernel { _ ->
       withContext(NonCancellable) { change { shared { ended.derefOrNull()?.delete() } } }
     }
@@ -284,7 +320,7 @@ private const val SEARCH_API = "$SEARCH_PACKAGE.impl.SeRemoteApi"
 private val KERNEL_API = RemoteKernel._generated_RemoteApiDescriptor.getApiFqn()
 
 /**
- * IntelliJ's `SeRemoteApi` (platform/searchEverywhere/shared/src/impl/SeRemoteApi.kt), the two
+ * IntelliJ's `SeRemoteApi` (platform/searchEverywhere/shared/src/impl/SeRemoteApi.kt), the three
  * calls Ideate makes, with arguments and items as JSON so Ideate needs no IntelliJ platform jars.
  * JetBrains' RPC plugin generates this class for IntelliJ; here it is written by hand.
  */
@@ -323,6 +359,13 @@ class SearchApi(private val proxy: suspend (String, Array<Any?>) -> Any?) : Remo
   ): Boolean =
     proxy("itemSelected", arrayOf(projectId, session, itemData, modifiers, searchText, isAllTab))
       as Boolean
+
+  suspend fun getAvailableProviderIds(
+    projectId: JsonElement,
+    session: JsonElement,
+    dataContextId: JsonElement,
+  ): JsonElement? =
+    proxy("getAvailableProviderIds", arrayOf(projectId, session, dataContextId)) as JsonElement?
 }
 
 private object SearchApiDescriptor : RemoteApiDescriptor<SearchApi> {
@@ -363,6 +406,16 @@ private object SearchApiDescriptor : RemoteApiDescriptor<SearchApi> {
             ParameterDescriptor("isAllTab", boolean),
           ),
           boolean,
+        )
+      "getAvailableProviderIds" ->
+        RpcSignature(
+          methodName,
+          arrayOf(
+            ParameterDescriptor("projectId", json),
+            ParameterDescriptor("session", json),
+            ParameterDescriptor("dataContextId", json),
+          ),
+          RemoteKind.Data(JsonElement.serializer().nullable),
         )
       else -> error("SearchApi has no $methodName")
     }

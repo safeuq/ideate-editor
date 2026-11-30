@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,6 +34,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -40,6 +42,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -51,11 +55,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import io.github.safeuq.ideate.client.session.BasicRow
+import io.github.safeuq.ideate.client.session.ColorRef
 import io.github.safeuq.ideate.client.session.LookupKey
 import io.github.safeuq.ideate.client.session.SearchEverywhere
 import io.github.safeuq.ideate.client.session.SearchPopup
 import io.github.safeuq.ideate.client.session.SearchRow
 import io.github.safeuq.ideate.client.session.SearchTab
+import io.github.safeuq.ideate.client.session.TargetRow
+import io.github.safeuq.ideate.client.session.TextRow
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.popupContainer
@@ -78,7 +86,6 @@ internal fun SearchEverywherePopup(
   top: Dp,
   maxHeight: Dp,
   onChosen: () -> Unit,
-  onUnsupported: (String) -> Unit,
   /** The tab's earlier searches (SearchHistoryList: per tab, newest first, at most 50). */
   history: SearchHistory,
 ) {
@@ -96,7 +103,7 @@ internal fun SearchEverywherePopup(
       listState.scrollToItem(popup.selected)
   }
   fun choose(row: SearchRow) {
-    search.choose(row, popup.query)
+    search.choose(row, popup)
     onChosen()
   }
   Popup(
@@ -117,27 +124,22 @@ internal fun SearchEverywherePopup(
           .height(Looks.headerHeight),
         verticalAlignment = Alignment.CenterVertically,
       ) {
+        // SePopupHeaderPane's tabbedPaneHeader(): DarculaTabbedPaneUI paints each tab with
+        // IslandsUICustomization.paintTab, the tool window header tabs' IslandsTabPainter, always
+        // active.
         SearchTab.entries.forEach { tab ->
-          val selected = tab == popup.tab
-          Box(
-            Modifier.height(Looks.tabHeight)
-              .background(
-                if (selected) Looks.tabSelected else Color.Transparent,
-                RoundedCornerShape(Looks.tabRadius),
-              )
-              .clickable {
-                if (tab.providerId == null) onUnsupported("The ${tab.title} tab")
-                else search.tab(tab)
-              }
-              .padding(horizontal = Looks.tabPadding),
-            contentAlignment = Alignment.Center,
-          ) {
-            BasicText(
-              tab.title,
-              style = fonts.label(if (selected) Looks.tabSelectedText else Islands.text),
-              maxLines = 1,
-            )
-          }
+          HeaderTab(
+            tab.title,
+            isSelected = tab == popup.tab,
+            isActive = true,
+            // The search field keeps the focus, as SePopupContentPane's does.
+            onSelect = {
+              search.tab(tab)
+              focus.requestFocus()
+            },
+            onClose = null,
+            labelHeight = Looks.headerHeight,
+          )
         }
       }
       Separator()
@@ -147,6 +149,12 @@ internal fun SearchEverywherePopup(
         Modifier.focusRequester(focus)
           .onPreviewKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            // SePopupContentPane: SearchEverywhere.NextTab (Tab) and PrevTab (Shift+Tab).
+            if (event.key == Key.Tab) {
+              if (event.isShiftPressed) search.selectPreviousTab(popup)
+              else search.selectNextTab(popup)
+              return@onPreviewKeyEvent true
+            }
             val key =
               when (event.key) {
                 Key.DirectionUp -> LookupKey.UP
@@ -175,7 +183,9 @@ internal fun SearchEverywherePopup(
       if (popup.rows.isEmpty() && popup.query.isNotBlank() && !popup.searching) {
         // SeEmptyResultInfo's text when nothing matched in the tab.
         BasicText(
-          "Nothing found.",
+          if (popup.unavailable)
+            "Searching ${popup.tab.title.lowercase()} isn't available in Ideate yet"
+          else "Nothing found.",
           style = fonts.label(Islands.textSecondary),
           modifier = Modifier.padding(horizontal = Looks.rowInset * 2, vertical = 12.dp),
         )
@@ -202,12 +212,12 @@ private fun Separator() {
   Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
 }
 
+/**
+ * The selectable row every renderer draws into, 24 high (`List.rowHeight`), the selection a rounded
+ * fill inset as `SelectablePanel` insets it; the content is the renderer of the row's presentation.
+ */
 @Composable
 private fun ResultRow(row: SearchRow, selected: Boolean, onClick: () -> Unit) {
-  val fonts = LocalClientFonts.current
-  val icons = LocalIcons.current
-  val style = fonts.label(Islands.text)
-  val secondary = if (selected) Islands.text else Islands.textSecondary
   Row(
     Modifier.fillMaxWidth()
       .height(Looks.rowHeight)
@@ -220,85 +230,185 @@ private fun ResultRow(row: SearchRow, selected: Boolean, onClick: () -> Unit) {
       .padding(horizontal = Looks.rowInset),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    // SeTargetItemPresentationRenderer: the name in full, the folder shortened to what is left
-    // after the name and the location (less 16 and 20), the location last and cut at the row's end.
-    BoxWithConstraints(Modifier.weight(1f)) {
-      val measurer = rememberTextMeasurer()
-      val density = LocalDensity.current
-      fun width(value: String) = measurer.measure(value, style).size.width
-      val container =
-        remember(row, constraints.maxWidth) {
-          row.container?.let { text ->
-            val room =
-              with(density) {
-                constraints.maxWidth -
-                  (Looks.iconSize + Looks.gap * 2).roundToPx() -
-                  width(row.name) -
-                  16.dp.roundToPx() -
-                  (row.location?.let(::width) ?: 0) -
-                  20.dp.roundToPx()
-              }
-            shortenContainerText(text, room, ::width)
-          }
+    when (row) {
+      is TargetRow -> SeTargetItemPresentationRenderer(row, selected)
+      is TextRow -> SeTextSearchItemPresentationRenderer(row, selected)
+      is BasicRow -> SeDefaultListItemRenderer(row, selected)
+    }
+  }
+}
+
+/**
+ * IntelliJ's `SeTargetItemPresentationRenderer` (frontend/src/presentations): icon, name, the
+ * folder in grey, the location on the right.
+ */
+@Composable
+private fun RowScope.SeTargetItemPresentationRenderer(row: TargetRow, selected: Boolean) {
+  val fonts = LocalClientFonts.current
+  val style = fonts.label(Islands.text)
+  val secondary = if (selected) Islands.text else Islands.textSecondary
+  // SeTargetItemPresentationRenderer: the name in full, the folder shortened to what is left
+  // after the name and the location (less 16 and 20), the location last and cut at the row's end.
+  BoxWithConstraints(Modifier.weight(1f)) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    fun width(value: String) = measurer.measure(value, style).size.width
+    val container =
+      remember(row, constraints.maxWidth) {
+        row.container?.let { text ->
+          val room =
+            with(density) {
+              constraints.maxWidth -
+                (Looks.iconSize + Looks.gap * 2).roundToPx() -
+                width(row.name) -
+                16.dp.roundToPx() -
+                (row.location?.let(::width) ?: 0) -
+                20.dp.roundToPx()
+            }
+          shortenContainerText(text, room, ::width)
         }
-      // The location's icon only when the name and the folder leave the row some room, as the
-      // renderer does (nonLocationContentWidth < width). The room goes, in order, to the name, the
-      // location's icon, the folder and last the location's text, which is cut at the row's end.
-      val widths =
-        remember(row, container, constraints.maxWidth) {
-          with(density) {
-            val gap = Looks.gap.roundToPx()
-            val icon = Looks.iconSize.roundToPx()
-            val name = width(row.name)
-            val folder = container?.let { gap + width(it) } ?: 0
-            var left = constraints.maxWidth - icon - gap - name
-            val locationIcon =
-              if (row.locationIconPath != null && left - folder > 0) gap + icon else 0
-            left -= locationIcon
-            val folderShown = folder.coerceIn(0, maxOf(left, 0))
-            left -= folderShown
-            RowWidths(folderShown, maxOf(left, 0), locationIcon > 0)
-          }
+      }
+    // The location's icon only when the name and the folder leave the row some room, as the
+    // renderer does (nonLocationContentWidth < width). The room goes, in order, to the name, the
+    // location's icon, the folder and last the location's text, which is cut at the row's end.
+    val widths =
+      remember(row, container, constraints.maxWidth) {
+        with(density) {
+          val gap = Looks.gap.roundToPx()
+          val icon = Looks.iconSize.roundToPx()
+          val name = width(row.name)
+          val folder = container?.let { gap + width(it) } ?: 0
+          var left = constraints.maxWidth - icon - gap - name
+          val locationIcon =
+            if (row.locationIconPath != null && left - folder > 0) gap + icon else 0
+          left -= locationIcon
+          val folderShown = folder.coerceIn(0, maxOf(left, 0))
+          left -= folderShown
+          RowWidths(folderShown, maxOf(left, 0), locationIcon > 0)
         }
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(row.iconPath)
-        Spacer(Modifier.width(Looks.gap))
+      }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Icon(row.iconPath)
+      Spacer(Modifier.width(Looks.gap))
+      BasicText(
+        if (selected) matched(row.name, row.nameMatches) else AnnotatedString(row.name),
+        style = style,
+        maxLines = 1,
+        softWrap = false,
+      )
+      if (container != null && widths.folder > 0) {
         BasicText(
-          if (selected) matched(row.name, row.nameMatches) else AnnotatedString(row.name),
-          style = style,
+          container,
+          style = style.copy(color = Islands.textSecondary),
           maxLines = 1,
           softWrap = false,
+          modifier =
+            Modifier.width(with(density) { widths.folder.toDp() }).padding(start = Looks.gap),
         )
-        if (container != null && widths.folder > 0) {
-          BasicText(
-            container,
-            style = style.copy(color = Islands.textSecondary),
-            maxLines = 1,
-            softWrap = false,
-            modifier =
-              Modifier.width(with(density) { widths.folder.toDp() }).padding(start = Looks.gap),
-          )
-        }
-        Spacer(Modifier.weight(1f))
-        row.location?.let {
-          BasicText(
-            it,
-            style = style.copy(color = secondary),
-            maxLines = 1,
-            softWrap = false,
-            modifier =
-              Modifier.widthIn(max = with(density) { widths.location.toDp() })
-                .padding(start = Looks.gap),
-          )
-        }
-        if (widths.locationIcon) {
-          Spacer(Modifier.width(Looks.gap))
-          Icon(row.locationIconPath)
-        }
+      }
+      Spacer(Modifier.weight(1f))
+      row.location?.let {
+        BasicText(
+          it,
+          style = style.copy(color = secondary),
+          maxLines = 1,
+          softWrap = false,
+          modifier =
+            Modifier.widthIn(max = with(density) { widths.location.toDp() })
+              .padding(start = Looks.gap),
+        )
+      }
+      if (widths.locationIcon) {
+        Spacer(Modifier.width(Looks.gap))
+        Icon(row.locationIconPath)
       }
     }
   }
 }
+
+/**
+ * IntelliJ's `SeDefaultListItemRenderer` (frontend/src/ui) for `SeBasicItemPresentationImpl`: icon,
+ * the text chunk in its colour and font style (the selected chunk on the selected row), the
+ * description on the right in grey (`GRAYED_ATTRIBUTES`).
+ */
+@Composable
+private fun RowScope.SeDefaultListItemRenderer(row: BasicRow, selected: Boolean) {
+  val fonts = LocalClientFonts.current
+  val chunk = if (selected) row.selectedChunk ?: row.chunk else row.chunk
+  Icon(row.iconPath)
+  Spacer(Modifier.width(Looks.gap))
+  BasicText(
+    chunk.text,
+    style =
+      fonts
+        .label(chunk.foreground?.color() ?: Islands.text)
+        .copy(
+          fontWeight = if (chunk.bold) FontWeight.Bold else null,
+          fontStyle = if (chunk.italic) FontStyle.Italic else null,
+        ),
+    maxLines = 1,
+    softWrap = false,
+    modifier = Modifier.weight(1f, fill = false),
+  )
+  Spacer(Modifier.weight(1f))
+  row.description?.let {
+    BasicText(
+      it,
+      style = fonts.label(Islands.textSecondary),
+      maxLines = 1,
+      softWrap = false,
+      modifier = Modifier.padding(start = Looks.gap),
+    )
+  }
+}
+
+/**
+ * IntelliJ's `SeTextSearchItemPresentationRenderer` (frontend/src/tabs/text), which draws a
+ * `UsagePresentation` with `TextSearchListAgnosticRenderer`: the TextArea icon, the line's chunks
+ * after the first (the first is the line number) in their colours, the match (the bold chunk) not
+ * bold but on the search-match background when the row is selected; on the right
+ * `FileAndLineTextRenderer`: the file and the line number in `Component.infoForeground`. Example:
+ * `class Main { void run() {} }` … `Main.java 1`.
+ */
+@Composable
+private fun RowScope.SeTextSearchItemPresentationRenderer(row: TextRow, selected: Boolean) {
+  val fonts = LocalClientFonts.current
+  Icon("expui/nodes/textArea.svg")
+  Spacer(Modifier.width(Looks.gap))
+  BasicText(
+    buildAnnotatedString {
+      for (chunk in row.chunks.drop(1)) {
+        val match = chunk.bold && !chunk.italic
+        withStyle(
+          if (match && selected) SpanStyle(background = Looks.matchBackground, color = Color.Black)
+          else
+            SpanStyle(
+              color = chunk.foreground?.color() ?: Color.Unspecified,
+              fontWeight = if (chunk.bold && !match) FontWeight.Bold else null,
+              fontStyle = if (chunk.italic) FontStyle.Italic else null,
+            ),
+        ) {
+          append(chunk.text)
+        }
+      }
+    },
+    style = fonts.label(Islands.text),
+    maxLines = 1,
+    softWrap = false,
+    modifier = Modifier.weight(1f),
+  )
+  BasicText(
+    row.fileString + (row.chunks.firstOrNull()?.let { " ${it.text}" } ?: ""),
+    style = fonts.label(Islands.textSecondary),
+    maxLines = 1,
+    softWrap = false,
+    modifier = Modifier.padding(start = Looks.gap),
+  )
+}
+
+/** A `ColorId`'s colour: its theme key in the current theme, else its own colour. */
+private fun ColorRef.color(): Color =
+  key?.let { runCatching { Islands.color(it) }.getOrNull() } ?: Color(argb)
 
 /** A result row's widths in px: the folder (with its gap), the location's text, its icon. */
 private class RowWidths(val folder: Int, val location: Int, val locationIcon: Boolean)
@@ -402,15 +512,6 @@ private object Looks {
   val headerEnd = 9.dp
   val headerTop = 2.dp
   val headerHeight = 32.dp
-  val tabHeight = 24.dp
-  val tabPadding = 12.dp // BigPopup.tabInsets 0,12
-  val tabRadius = 4.dp
-  val tabSelected
-    get() = Islands.color("SearchEverywhere.Tab.selectedBackground") // blue-40
-
-  val tabSelectedText
-    get() = Islands.color("SearchEverywhere.Tab.selectedForeground") // text-over-accent
-
   // ComplexPopup.TextField.borderInsets 0,12, then textFieldInputInsets' 2 inside: the icon is 14
   // in.
   val fieldPadding = 14.dp

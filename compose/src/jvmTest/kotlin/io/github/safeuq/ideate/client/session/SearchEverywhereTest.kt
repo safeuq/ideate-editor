@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.session
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
@@ -26,7 +27,7 @@ class SearchEverywhereTest {
 
   @Test
   fun rowFromItem() {
-    val row = searchRow(item("8d19", "Main.java", 11052))!!
+    val row = searchRow(item("8d19", "Main.java", 11052)) as TargetRow
     assertEquals("Main.java", row.name)
     assertEquals(listOf(0 until 4), row.nameMatches)
     assertEquals("src/demo", row.container)
@@ -46,5 +47,96 @@ class SearchEverywhereTest {
         item("c", "MainOld.java", 11052, notDeprecated),
       )) rows = insertByWeight(rows, searchRow(next)!!)
     assertEquals(listOf("b", "c", "a"), rows.map { it.uuid })
+  }
+
+  /**
+   * A Text tab row as the backend sent it for "class" (the path in extendedInfo cut to the name).
+   */
+  private val textItem =
+    Json.parseToJsonElement(
+        """
+        {"type":"com.intellij.platform.searchEverywhere.SeItemDataImpl","uuid":"6b6fb6eb",
+         "providerId":{"value":"TextSearchContributor"},
+         "composedWeight":{"components":[{"key":{"id":"matchWeight","order":0,"defaultWeight":0},"weight":0}]},
+         "presentation":{"type":"com.intellij.platform.searchEverywhere.presentations.SeTextSearchItemPresentation",
+          "text":"1class Main { void run() {} }",
+          "extendedInfo":{"type":"com.intellij.platform.searchEverywhere.SeExtendedInfoImpl","text":"Main.java",
+           "actionText":"Open In Right Split","actionDescription":null,"keyCode":null,"modifiers":null},
+          "textChunks":[
+           {"text":"1","foregroundColorId":{"serializedValue":"HSSGcTP1PgBhAAAAGAAAAEMAbwBtAHAAbwBuAGUAbgB0AC4AaQBuAGYAbwBGAG8AcgBlAGcAcgBvAHUAbgBkAAF0efbEpAACACAAAAB4AAAAeAAAAHgAAAD/AAAAeAAAAHgAAAB4AAAA/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},"fontType":0,"effectType":null,"effectColor":null},
+           {"text":"class","foregroundColorId":{"serializedValue":"vAOFVCcLAgAQAAAAzwAAAI4AAABtAAAA/wAAAAAAAAAAAAAAAAAAAA=="},"fontType":1,"effectType":"BOXED","effectColor":null},
+           {"text":" Main { ","foregroundColorId":{"serializedValue":"vAOFVCcLAgAQAAAAvAAAAL4AAADEAAAA/wAAAAAAAAAAAAAAAAAAAA=="},"fontType":0,"effectType":"BOXED","effectColor":null}],
+          "backgroundColorId":null,"fileString":"Main.java","isMultiSelectionSupported":false},
+         "uuidsToReplace":[],"additionalInfo":{},"itemRef":{"uid":"m0772n75328p3iahnupl"}}
+        """,
+      )
+      .jsonObject
+
+  @Test
+  fun textRowFromItem() {
+    val row = searchRow(textItem) as TextRow
+    assertEquals("Main.java", row.fileString)
+    assertEquals(listOf("1", "class", " Main { "), row.chunks.map { it.text })
+    assertEquals(ColorRef("Component.infoForeground", 0xFF787878), row.chunks[0].foreground)
+    assertEquals(ColorRef(null, 0xFFCF8E6D), row.chunks[1].foreground)
+    assertEquals(true, row.chunks[1].bold)
+  }
+
+  @Test
+  fun unknownPresentationIsDropped() {
+    val adapted =
+      Json.parseToJsonElement(
+          """{"uuid":"a","presentation":{"type":"com.intellij.platform.searchEverywhere.presentations.SeAdaptedItemEmptyPresentation","isMultiSelectionSupported":false}}""",
+        )
+        .jsonObject
+    assertEquals(null, searchRow(adapted))
+  }
+
+  /** `SeSortedProviderIds` as the test backend returned it (fetchTestItemData left out). */
+  private val sorted =
+    SortedProviderIds.from(
+      Json.parseToJsonElement(
+          """
+          {"essential":[{"value":"FileSearchEverywhereContributor"},{"value":"RecentFilesSEContributor"},{"value":"ClassSearchEverywhereContributor"}],
+           "adapted":{"allTab":[{"value":"ActionSearchEverywhereContributor"}],
+            "separateTab":[{"providerId":{"value":"ActionSearchEverywhereContributor"},"tabSortWeight":400,"tabName":"Actions"}]},
+           "adaptedWithPresentation":{"allTab":[{"value":"CalculatorSEContributor"}],"separateTab":[]},
+           "nonEssentialNonAdapted":[{"value":"TextSearchContributor"},{"value":"SymbolSearchEverywhereContributor"}]}
+          """,
+        )
+        .jsonObject,
+    )
+
+  @Test
+  fun providersPerTab() {
+    assertEquals(
+      listOf(
+        "FileSearchEverywhereContributor",
+        "RecentFilesSEContributor",
+        "ClassSearchEverywhereContributor",
+        "TextSearchContributor",
+        "SymbolSearchEverywhereContributor",
+        "CalculatorSEContributor",
+      ),
+      sorted.forTab(SearchTab.ALL),
+    )
+    assertEquals(listOf("TextSearchContributor"), sorted.forTab(SearchTab.TEXT))
+    // Adapted without a presentation: Ideate has no legacy contributor to draw it.
+    assertEquals(emptyList(), sorted.forTab(SearchTab.ACTIONS))
+  }
+
+  @Test
+  fun tabsWrapAround() {
+    assertEquals(SearchTab.ALL, nextTab(SearchTab.TEXT, 1))
+    assertEquals(SearchTab.TEXT, nextTab(SearchTab.ALL, -1))
+    assertEquals(SearchTab.FILES, nextTab(SearchTab.CLASSES, 1))
+  }
+
+  @Test
+  fun withoutTheBackendListEveryTabButActionsStillSearches() {
+    val fallback = SortedProviderIds.WITHOUT_BACKEND_LIST
+    assertEquals(listOf("FileSearchEverywhereContributor"), fallback.forTab(SearchTab.FILES))
+    assertEquals(emptyList(), fallback.forTab(SearchTab.ACTIONS))
+    assertTrue("ClassSearchEverywhereContributor" in fallback.forTab(SearchTab.ALL))
   }
 }

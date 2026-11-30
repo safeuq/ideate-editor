@@ -119,3 +119,67 @@ getItems(projectId, session, allTabProviders, isAllTab = true, params, dataConte
 7. Live, on a test backend on port 5998: each tab with a query that has results ("Save" on Actions, a word from a file on Text, "Main" on All), Enter on an action runs it, Enter on a text match opens the file at the line; Before/After screenshots of the tab row hover and of each new row kind beside IntelliJ's.
 
 Open points to settle in the live run: whether `TextSearchContributor` returns rows with `SeFilterState.Empty` or needs its text filter (`SeTextFilter`: scope, case, words, regex); whether the All tab shows group headers in 263 (compare with IntelliJ).
+
+## Addendum (2026-11-30, 21:47 IST): built
+
+### What was built
+
+- `SearchTab` holds `providerIds` (`SeProviderIdUtils`): All = `com.intellij.WildcardProviderId`, Actions = `ActionSearchEverywhereContributor`, Text = `TextSearchContributor`. `isAllTab` is true when the ids hold the wildcard. The "isn't supported in this client yet" branch and `ClientScreen`'s `unsupported` are gone.
+- `SearchKernel`: `SearchApi.getAvailableProviderIds` (as `SeRemoteApi`), asked once per popup session and kept; `search(providerIds, isAllTab, filter, …)` and `choose(…, isAllTab, …)` pass `isAllTab` through to `getItems` / `itemSelected`.
+- `SortedProviderIds` (as `SeSortedProviderIds`) with `forTab(tab)`, the provider choice of `SeTabDelegate.initializeProviders`:
+  - All: `essential + nonEssentialNonAdapted + adaptedWithPresentation.allTab`.
+  - Other tabs: the tab's own ids that are essential, nonEssentialNonAdapted or `adaptedWithPresentation.separateTab`. An adapted provider without a presentation is left out, because only a frontend with its own legacy contributor can draw it.
+- `SearchRow` is sealed: `TargetRow` (as before), `TextRow` (`SeTextSearchItemPresentation`), `BasicRow` (`SeBasicItemPresentationImpl`). Any other type is dropped and logged once. One raw sample per new type is logged on first sight.
+- The popup draws one composable per IntelliJ renderer: `SeTargetItemPresentationRenderer`, `SeTextSearchItemPresentationRenderer` (as `TextSearchListAgnosticRenderer`: TextArea icon, chunks after the first, the bold chunk shown as the match on the selected row, "Main.java 1" on the right), `SeDefaultListItemRenderer` (icon, text chunk, description). Rows stay 24 dp.
+- `ColorId` blobs are decoded: a theme key with fallback (e.g. `Component.infoForeground`, 120,120,120) or a fixed colour (e.g. 207,142,109 = `0xFFCF8E6D`, the keyword orange).
+- Tabs are `HeaderTab(isActive = true)` with a 32 dp label (pill 24 dp), as `IslandsUICustomization.paintTab` → `IslandsTabPainter` draws `TabbedPaneHeader` tabs. The old blue `SearchEverywhere.Tab.selectedBackground` / `selectedForeground` fill is gone. A click on a tab keeps the focus in the search field.
+- Tab / Shift+Tab call `selectNextTab` / `selectPreviousTab`, wrapping as `SeTabsModel` does (Text → All, All → Text).
+
+### Provider ids the test backend returned
+
+| Field | Ids |
+|---|---|
+| essential | FileSearchEverywhereContributor, RecentFilesSEContributor, ClassSearchEverywhereContributor |
+| adapted.allTab / separateTab | ActionSearchEverywhereContributor (tab "Actions", weight 400) |
+| adaptedWithPresentation.allTab | CalculatorSEContributor |
+| nonEssentialNonAdapted | NonIndexableFilesSEContributor, TextSearchContributor, SymbolSearchEverywhereContributor, TopHitSEContributor-Host, RunConfigurationsSEContributor, FuzzyFileSearch, YAMLKeysSearchEverywhereContributor, UrlSearchEverywhereContributor, DbObjectsSEContributor, Vcs.Git |
+
+### Actions tab
+
+The backend's actions provider is adapted without a presentation: `getItems` on it returns rows of `SeAdaptedItemEmptyPresentation` (no text, only an `itemRef`). JetBrains Client searches actions on its own side (`SeActionsProviderFactory`, a frontend-only factory) and fills adapted rows in with its local legacy contributor (`SeTabVm.checkAndAddMissingPresentationIfPossible`). Ideate has neither, so the Actions tab asks nothing and shows "Searching actions isn't available in Ideate yet" where "Nothing found." goes. No action row renderer was kept. A pending row for a client-side actions provider is the coordinator's to add. Actions still come on the All tab through `TopHitSEContributor-Host` as basic rows, e.g. "Toggle 'Power Save Mode' Widget".
+
+### Text tab filter
+
+The Text tab sends `SeTextFilter(null, null, false, false, false).toState()`:
+
+```
+{"type": "com.intellij.platform.searchEverywhere.SeFilterState.Data",
+ "map": {"TEXT_FILTER": ["true"], "MATCH_CASE": ["false"], "WORDS": ["false"], "REGEX": ["false"]}}
+```
+
+With a null scope `SeTextItemsProvider` keeps the contributor's own scope (the project), and rows came back. The scope chooser (`getSearchScopesInfoForProviders`, the default `selectedScopeId`) and the file mask are not built yet.
+
+### Live checks (test backend, project "demo")
+
+| Check | Result |
+|---|---|
+| Hover on a tab that isn't selected: the Islands pill | pass |
+| Files "Main" → Main.java | pass |
+| All "Main" → Main.java (file) and the text match `class Main { void run() {} }`, Main.java 1 | pass |
+| Text "Main" / "class" → text match with keyword colours | pass |
+| Enter on the text match opens Main.java at 1:7 | pass |
+| All "Save" → "Toggle 'Power Save Mode' Widget"; Enter runs it (status bar widget appeared; toggled back) | pass |
+| Actions "Save" → the "isn't available" text | pass (by design) |
+| Tab ×4 from Files → All (wraps); Shift+Tab from All → Text; Shift+Tab from Files → Classes | pass |
+| Click on All, Classes, Files, Actions, Text switches | pass |
+| Classes "Main" | "Nothing found." (also no class row on All); `src` is probably not a source root in the demo project, not checked |
+
+### Open points
+
+- The first search of a popup waits for `getAvailableProviderIds`; the first answer after connecting took about 20 s, later ones are quick.
+- Classes finds nothing for "Main" in the demo project (see above).
+- Not compared side by side with a live IntelliJ 263 screenshot; group headers on the All tab not checked.
+
+## Addendum (2026-11-30, 21:49 IST): review fix
+
+If `getAvailableProviderIds` fails, `SearchKernel.availableProviderIds` now logs it and answers null instead of leaving the popup searching forever, and `SearchEverywhere` then uses `SortedProviderIds.WITHOUT_BACKEND_LIST`: every tab's own provider as essential except Actions, so Classes, Files, Symbols, Text and All still search as before this change. The Actions tab's client-side provider is pending row 74.

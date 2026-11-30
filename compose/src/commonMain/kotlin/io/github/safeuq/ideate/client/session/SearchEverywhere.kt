@@ -3,24 +3,137 @@ package io.github.safeuq.ideate.client.session
 import io.github.safeuq.ideate.client.kernel.SearchKernel
 import kotlinx.coroutines.Job
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /**
- * Search Everywhere's tabs, with the backend provider each one asks (`SeProviderId`). All, Actions
- * and Text are not supported yet: All mixes providers in groups, Actions and Text have rows of
- * their own kinds.
+ * Search Everywhere's tabs, with the backend providers each one asks (`SeProviderIdUtils`):
+ * `SeClassesTabFactory`, `SeActionsTabFactory`, `SeTextTabFactory` and so on. The All tab
+ * (`SeAllTabFactory`) asks [WILDCARD_ID], which [SortedProviderIds.allTab] resolves.
  */
-enum class SearchTab(val title: String, val providerId: String?) {
-  ALL("All", null),
-  CLASSES("Classes", "ClassSearchEverywhereContributor"),
-  FILES("Files", "FileSearchEverywhereContributor"),
-  SYMBOLS("Symbols", "SymbolSearchEverywhereContributor"),
-  ACTIONS("Actions", null),
-  TEXT("Text", null),
+enum class SearchTab(val title: String, val providerIds: List<String>) {
+  ALL("All", listOf(WILDCARD_ID)),
+  CLASSES("Classes", listOf("ClassSearchEverywhereContributor")),
+  FILES("Files", listOf("FileSearchEverywhereContributor")),
+  SYMBOLS("Symbols", listOf("SymbolSearchEverywhereContributor")),
+  ACTIONS("Actions", listOf("ActionSearchEverywhereContributor")),
+  TEXT("Text", listOf(TEXT_ID));
+
+  /** `SeProviderId.isWildcard` on any of the tab's ids, as `SeTabDelegate` decides it. */
+  val isAllTab
+    get() = WILDCARD_ID in providerIds
+
+  /**
+   * The tab's `SeFilterState` as JSON. The Text tab sends `SeTextFilter(null, null, false, false,
+   * false).toState()`: `TextSearchContributor` reads its filter with `SeTextFilter.from`, which
+   * gives null for `SeFilterState.Empty`. Example: `{"type": "…SeFilterState.Data", "map":
+   * {"TEXT_FILTER": ["true"], "MATCH_CASE": ["false"], …}}`.
+   */
+  val filter: JsonObject
+    get() =
+      if (this == TEXT)
+        buildJsonObject {
+          put("type", "$SEARCH_PACKAGE.SeFilterState.Data")
+          putJsonObject("map") {
+            put("TEXT_FILTER", buildJsonArray { add("true") })
+            for (key in listOf("MATCH_CASE", "WORDS", "REGEX")) put(
+              key,
+              buildJsonArray { add("false") },
+            )
+          }
+        }
+      else buildJsonObject { put("type", "$SEARCH_PACKAGE.SeFilterState.Empty") }
+}
+
+/** `SeProviderIdUtils.WILDCARD_ID`: the All tab's provider id. */
+const val WILDCARD_ID = "com.intellij.WildcardProviderId"
+
+/** `SeProviderIdUtils.TEXT_ID`, `TextSearchContributor.ID`. */
+const val TEXT_ID = "TextSearchContributor"
+
+private const val SEARCH_PACKAGE = "com.intellij.platform.searchEverywhere"
+
+/**
+ * IntelliJ's `SeSortedProviderIds` (shared/src/providers/SeSortedProviderIds.kt), the parts the All
+ * tab reads. Example: essential `[FileSearchEverywhereContributor, …]`.
+ */
+data class SortedProviderIds(
+  val essential: Set<String>,
+  val adaptedWithPresentationAllTab: Set<String>,
+  val adaptedWithPresentationSeparateTab: Set<String>,
+  val nonEssentialNonAdapted: Set<String>,
+) {
+  /**
+   * The All tab's providers, as `SeTabDelegate.initializeProviders` gathers them: essential,
+   * nonEssentialNonAdapted and `adaptedWithPresentationOrFetchable(…).allTab`. The fetchable
+   * adapted ones need the frontend's own legacy contributors, which Ideate has none of, so only
+   * `adaptedWithPresentation.allTab` counts; nor has Ideate frontend-only providers to leave out.
+   */
+  val allTab: List<String>
+    get() = (essential + nonEssentialNonAdapted + adaptedWithPresentationAllTab).toList()
+
+  /**
+   * The providers [tab] asks, as `SeTabDelegate.initializeProviders` keeps them: the All tab's
+   * [allTab]; another tab's own ids that the backend serves with a presentation (essential,
+   * nonEssentialNonAdapted, `adaptedWithPresentation.separateTab`). An adapted provider without
+   * one, such as `ActionSearchEverywhereContributor`, needs the frontend's own legacy contributor;
+   * Ideate has none, so it is left out and the Actions tab asks nothing.
+   */
+  fun forTab(tab: SearchTab): List<String> =
+    if (tab.isAllTab) allTab
+    else
+      tab.providerIds.filter {
+        it in essential || it in nonEssentialNonAdapted || it in adaptedWithPresentationSeparateTab
+      }
+
+  companion object {
+    /**
+     * When the backend's list can't be had: every tab's own provider as essential, except Actions
+     * (adapted, see [forTab]), so Classes, Files, Symbols, Text and All still search.
+     */
+    val WITHOUT_BACKEND_LIST =
+      SortedProviderIds(
+        essential =
+          SearchTab.entries
+            .filter { !it.isAllTab && it != SearchTab.ACTIONS }
+            .flatMap { it.providerIds }
+            .toSet(),
+        adaptedWithPresentationAllTab = emptySet(),
+        adaptedWithPresentationSeparateTab = emptySet(),
+        nonEssentialNonAdapted = emptySet(),
+      )
+
+    /** From `SeSortedProviderIds` JSON, each id as `{"value": "…"}`. */
+    fun from(json: JsonObject): SortedProviderIds {
+      fun ids(element: JsonElement?) =
+        (element as? JsonArray).orEmpty().mapNotNull { it.jsonObject.text("value") }.toSet()
+      val withPresentation = json["adaptedWithPresentation"] as? JsonObject
+      return SortedProviderIds(
+        ids(json["essential"]),
+        ids(withPresentation?.get("allTab")),
+        // separateTab: SeLegacyTabInfo, e.g. {"providerId": {"value": "…"}, "tabName": "Actions"}
+        ids(
+          JsonArray(
+            (withPresentation?.get("separateTab") as? JsonArray).orEmpty().mapNotNull {
+              it.jsonObject["providerId"]
+            },
+          ),
+        ),
+        ids(json["nonEssentialNonAdapted"]),
+      )
+    }
+  }
 }
 
 /** The open Search Everywhere popup. */
@@ -31,26 +144,82 @@ data class SearchPopup(
   val selected: Int = 0,
   /** The backend is still sending rows for [query]. */
   val searching: Boolean = false,
+  /** The backend has no provider Ideate can show for [tab] (the Actions tab). */
+  val unavailable: Boolean = false,
 )
 
 /**
- * A row as IntelliJ's `SeTargetItemPresentationRenderer` draws it: icon, [name] (the matched ranges
- * highlighted on the selected row), [container] in grey, [location] on the right with its icon.
- * Example: `Main.java`, `src/demo`, `smoke`.
+ * A result row, one kind per `SeItemPresentation` the backend sends, drawn by the renderer of the
+ * same name. [weight]: `SeComposedWeight`'s components as (order, id) to weight; rows are sorted by
+ * it. [weightDefaults]: the defaults of those keys, for keys another row lacks.
  */
-data class SearchRow(
-  val uuid: String,
+sealed class SearchRow {
+  abstract val uuid: String
+  abstract val weight: Map<Pair<Int, String>, Int>
+  abstract val weightDefaults: Map<Pair<Int, String>, Int>
+}
+
+/**
+ * `SeTargetItemPresentation`, as `SeTargetItemPresentationRenderer` draws it: icon, [name] (the
+ * matched ranges highlighted on the selected row), [container] in grey, [location] on the right
+ * with its icon. Example: `Main.java`, `src/demo`, `smoke`.
+ */
+data class TargetRow(
+  override val uuid: String,
   val iconPath: String?,
   val name: String,
   val nameMatches: List<IntRange>,
   val container: String?,
   val location: String?,
   val locationIconPath: String?,
-  /** `SeComposedWeight`'s components as (order, id) to weight; rows are sorted by it. */
-  val weight: Map<Pair<Int, String>, Int>,
-  /** `SeComposedWeight` defaults of the keys in [weight], for keys another row lacks. */
-  val weightDefaults: Map<Pair<Int, String>, Int>,
+  override val weight: Map<Pair<Int, String>, Int>,
+  override val weightDefaults: Map<Pair<Int, String>, Int>,
+) : SearchRow()
+
+/**
+ * `SeTextSearchItemPresentation`, as `SeTextSearchItemPresentationRenderer` draws it: the line's
+ * [chunks], then [fileString] on the right. Example: `System.out.println("Hi");`, `Main.java 3`.
+ */
+data class TextRow(
+  override val uuid: String,
+  val chunks: List<TextChunk>,
+  val fileString: String,
+  override val weight: Map<Pair<Int, String>, Int>,
+  override val weightDefaults: Map<Pair<Int, String>, Int>,
+) : SearchRow()
+
+/**
+ * `SeBasicItemPresentationImpl` (recent files, run configurations, top hits…), as
+ * `SeDefaultListItemRenderer` draws it: icon, the text chunk ([selectedChunk] on the selected row
+ * when there is one), [description] on the right in grey. Example: `Main`, description
+ * `Application`.
+ */
+data class BasicRow(
+  override val uuid: String,
+  val iconPath: String?,
+  val chunk: TextChunk,
+  val selectedChunk: TextChunk?,
+  val description: String?,
+  override val weight: Map<Pair<Int, String>, Int>,
+  override val weightDefaults: Map<Pair<Int, String>, Int>,
+) : SearchRow()
+
+/**
+ * `SerializableTextChunk`: [text] with its foreground (`ColorId`, null: the list's) and `fontType`
+ * (`Font.BOLD` 1, `ITALIC` 2). In a text match the bold chunk is the match.
+ */
+data class TextChunk(
+  val text: String,
+  val foreground: ColorRef?,
+  val bold: Boolean,
+  val italic: Boolean,
 )
+
+/**
+ * A `ColorId`: a theme key ([key], e.g. `Component.infoForeground`) with its fallback, or a fixed
+ * colour; [argb] e.g. `0xFFCF8E6D`.
+ */
+data class ColorRef(val key: String?, val argb: Long)
 
 /**
  * The popup's state and its calls to [kernel]: one search per query, the rows in IntelliJ's order,
@@ -58,9 +227,16 @@ data class SearchRow(
  */
 class SearchEverywhere(
   private val kernel: SearchKernel,
+  private val log: (String) -> Unit,
   private val update: ((SearchPopup?) -> SearchPopup?) -> Unit,
 ) {
   private var job: Job? = null
+
+  /** Counts searches, so an answer for an older one is dropped. */
+  @Volatile private var generation = 0
+
+  /** The backend's providers once it has said them, for this popup. */
+  @Volatile private var available: SortedProviderIds? = null
 
   /** `SeItemData` JSON by uuid, sent back when a row is chosen. */
   private val items = java.util.concurrent.ConcurrentHashMap<String, JsonObject>()
@@ -82,6 +258,12 @@ class SearchEverywhere(
     query?.let { search(tab, it) }
   }
 
+  /** `SeTabsModel.selectNextTab` (vm/SePopupVm.kt): the next tab, from the last to the first. */
+  fun selectNextTab(current: SearchPopup) = tab(nextTab(current.tab, 1))
+
+  /** `SeTabsModel.selectPreviousTab`: the tab before, from the first to the last. */
+  fun selectPreviousTab(current: SearchPopup) = tab(nextTab(current.tab, -1))
+
   fun key(key: LookupKey, current: SearchPopup) {
     when (key) {
       LookupKey.UP,
@@ -90,21 +272,22 @@ class SearchEverywhere(
         val step = if (key == LookupKey.UP) -1 else 1
         update { it?.copy(selected = (it.selected + step).mod(it.rows.size)) }
       }
-      LookupKey.ACCEPT ->
-        current.rows.getOrNull(current.selected)?.let { choose(it, current.query) }
+      LookupKey.ACCEPT -> current.rows.getOrNull(current.selected)?.let { choose(it, current) }
       LookupKey.CANCEL -> close()
     }
   }
 
   /** Enter or a tap: the backend opens the item and says whether the popup closes. */
-  fun choose(row: SearchRow, query: String) {
+  fun choose(row: SearchRow, current: SearchPopup) {
     val item = items[row.uuid] ?: return
-    kernel.choose(item, query) { closes -> if (closes) close() }
+    kernel.choose(item, current.query, current.tab.isAllTab) { closes -> if (closes) close() }
   }
 
   fun close() {
     job?.cancel()
+    generation++
     items.clear()
+    available = null
     kernel.endSession()
     update { null }
   }
@@ -112,39 +295,72 @@ class SearchEverywhere(
   private fun search(tab: SearchTab, query: String) {
     job?.cancel()
     items.clear()
-    val providerId = tab.providerId
+    val current = ++generation
     // ponytail: an empty query shows nothing; IntelliJ's Files tab shows recent files there.
-    if (providerId == null || query.isBlank()) {
-      update { it?.copy(rows = emptyList(), selected = 0, searching = false) }
+    if (query.isBlank()) {
+      update { it?.copy(rows = emptyList(), selected = 0, searching = false, unavailable = false) }
       return
     }
-    update { it?.copy(rows = emptyList(), selected = 0, searching = true) }
+    update { it?.copy(rows = emptyList(), selected = 0, searching = true, unavailable = false) }
+    val known = available
     job =
-      kernel.search(
-        providerId,
-        query,
-        onItem = item@{ item ->
-            val row = searchRow(item) ?: return@item
-            items[row.uuid] = item
-            val replaced =
-              item["uuidsToReplace"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty().toSet()
-            update { popup ->
-              popup?.copy(rows = insertByWeight(popup.rows.filter { it.uuid !in replaced }, row))
-            }
-          },
-        onEnd = { update { it?.copy(searching = false) } },
-      )
+      if (known != null) startSearch(known.forTab(tab), tab, query)
+      else
+        kernel.availableProviderIds { json ->
+          if (loggedProviderIds.add(Unit)) log("Search Everywhere: provider ids $json")
+          val sorted =
+            (json as? JsonObject)?.let(SortedProviderIds::from)
+              ?: SortedProviderIds.WITHOUT_BACKEND_LIST
+          available = sorted
+          if (current == generation) job = startSearch(sorted.forTab(tab), tab, query)
+        }
+  }
+
+  private fun startSearch(providerIds: List<String>, tab: SearchTab, query: String): Job? {
+    if (providerIds.isEmpty()) {
+      update { it?.copy(searching = false, unavailable = true) }
+      return null
+    }
+    return kernel.search(
+      providerIds,
+      tab.isAllTab,
+      tab.filter,
+      query,
+      onItem = item@{ item ->
+          val row = searchRow(item, log) ?: return@item
+          items[row.uuid] = item
+          val replaced =
+            item["uuidsToReplace"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty().toSet()
+          update { popup ->
+            popup?.copy(rows = insertByWeight(popup.rows.filter { it.uuid !in replaced }, row))
+          }
+        },
+      onEnd = { update { it?.copy(searching = false) } },
+    )
+  }
+
+  private companion object {
+    /** The provider ids are logged once per run. */
+    val loggedProviderIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Unit>()
   }
 }
+
+/** [from] moved by [step] tabs, wrapping round as `SeTabsModel` does. */
+internal fun nextTab(from: SearchTab, step: Int): SearchTab =
+  SearchTab.entries[(from.ordinal + step).mod(SearchTab.entries.size)]
+
+/** Presentation types already logged (one raw sample each), and unknown types already reported. */
+private val loggedTypes = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
 /**
  * The row of an `SeItemDataImpl`, e.g. `{"uuid": "8d19…", "presentation": {"type":
  * "…SeTargetItemPresentationImpl", "presentableText": "Main.java", "containerText": "src/demo",
- * …}}`. Null for presentations without a `presentableText` (actions, text matches).
+ * …}}`, by its presentation's type. Null, logged once, for a type Ideate doesn't draw.
  */
-internal fun searchRow(item: JsonObject): SearchRow? {
+internal fun searchRow(item: JsonObject, log: (String) -> Unit = {}): SearchRow? {
   val presentation = item["presentation"] as? JsonObject ?: return null
-  val name = presentation.text("presentableText") ?: return null
+  val type = presentation.text("type").orEmpty().substringAfterLast('.')
+  val uuid = item.text("uuid") ?: return null
   val weight = mutableMapOf<Pair<Int, String>, Int>()
   val defaults = mutableMapOf<Pair<Int, String>, Int>()
   (item["composedWeight"] as? JsonObject)?.get("components")?.jsonArray?.forEach { component ->
@@ -153,21 +369,91 @@ internal fun searchRow(item: JsonObject): SearchRow? {
     weight[id] = component.jsonObject.getValue("weight").jsonPrimitive.int
     defaults[id] = key["defaultWeight"]?.jsonPrimitive?.int ?: 0
   }
-  return SearchRow(
-    uuid = item.text("uuid") ?: return null,
-    iconPath = iconPath(presentation["iconId"]),
-    name = name,
-    nameMatches =
-      (presentation["presentableTextMatchedRanges"] as? JsonArray).orEmpty().map { range ->
-        val start = range.jsonObject.getValue("startOffset").jsonPrimitive.int
-        start until range.jsonObject.getValue("endOffset").jsonPrimitive.int
-      },
-    container = presentation.text("containerText"),
-    location = presentation.text("locationText"),
-    locationIconPath = iconPath(presentation["locationIconId"]),
-    weight = weight,
-    weightDefaults = defaults,
+  val row =
+    when {
+      presentation.text("presentableText") != null ->
+        TargetRow(
+          uuid = uuid,
+          iconPath = iconPath(presentation["iconId"]),
+          name = presentation.text("presentableText")!!,
+          nameMatches =
+            (presentation["presentableTextMatchedRanges"] as? JsonArray).orEmpty().map { range ->
+              val start = range.jsonObject.getValue("startOffset").jsonPrimitive.int
+              start until range.jsonObject.getValue("endOffset").jsonPrimitive.int
+            },
+          container = presentation.text("containerText"),
+          location = presentation.text("locationText"),
+          locationIconPath = iconPath(presentation["locationIconId"]),
+          weight = weight,
+          weightDefaults = defaults,
+        )
+      type == "SeTextSearchItemPresentation" ->
+        TextRow(
+          uuid = uuid,
+          chunks =
+            (presentation["textChunks"] as? JsonArray).orEmpty().map { textChunk(it.jsonObject) },
+          fileString = presentation.text("fileString").orEmpty(),
+          weight = weight,
+          weightDefaults = defaults,
+        )
+      type == "SeBasicItemPresentationImpl" ->
+        BasicRow(
+          uuid = uuid,
+          iconPath = iconPath(presentation["iconId"]),
+          chunk = textChunk(presentation["textChunk"] as? JsonObject ?: return null),
+          selectedChunk = (presentation["selectedTextChunk"] as? JsonObject)?.let(::textChunk),
+          description = presentation.text("description"),
+          weight = weight,
+          weightDefaults = defaults,
+        )
+      else -> {
+        if (loggedTypes.add("unknown $type")) log("Search Everywhere: rows of $type not drawn")
+        return null
+      }
+    }
+  if (row !is TargetRow && loggedTypes.add(type)) log("Search Everywhere: $type sample $item")
+  return row
+}
+
+/** A `SerializableTextChunk` JSON. */
+private fun textChunk(fields: JsonObject): TextChunk {
+  val fontType = (fields["fontType"] as? JsonPrimitive)?.intOrNull ?: 0
+  return TextChunk(
+    text = fields.text("text").orEmpty(),
+    foreground = colorRef(fields["foregroundColorId"]),
+    bold = fontType and 1 != 0,
+    italic = fontType and 2 != 0,
   )
+}
+
+/**
+ * A `ColorId` JSON, `{"serializedValue": "<base 64>"}`. The blob (IntelliJ's binary form) holds
+ * either a theme key as UTF-16LE with its fallback colours, or the colour alone, each colour as
+ * four little-endian ints R, G, B, A. Examples: `Component.infoForeground` then 120, 120, 120, 255;
+ * or 207, 142, 109, 255 (the keyword orange). The first such colour is the one used.
+ */
+internal fun colorRef(json: JsonElement?): ColorRef? {
+  val blob =
+    ((json as? JsonObject)?.get("serializedValue") as? JsonPrimitive)
+      ?.takeIf { it.isString }
+      ?.content ?: return null
+  val bytes = java.util.Base64.getDecoder().decode(blob)
+  fun int(at: Int) =
+    (0 until 4).fold(0L) { value, index ->
+      value or ((bytes[at + index].toLong() and 0xFF) shl (8 * index))
+    }
+  val colour =
+    (0..bytes.size - 16).firstOrNull { at ->
+      (0 until 4).all { int(at + it * 4) in 0..255 } && int(at + 12) == 255L
+    } ?: return null
+  val argb =
+    (int(colour + 12) shl 24) or (int(colour) shl 16) or (int(colour + 4) shl 8) or int(colour + 8)
+  val key =
+    Regex("(?:[\\x20-\\x7E]\\x00){4,}")
+      .find(String(bytes, Charsets.ISO_8859_1).substring(0, colour))
+      ?.value
+      ?.filterIndexed { index, _ -> index % 2 == 0 }
+  return ColorRef(key, argb)
 }
 
 /**

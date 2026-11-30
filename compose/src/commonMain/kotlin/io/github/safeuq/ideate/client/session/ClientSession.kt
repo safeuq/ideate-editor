@@ -1586,7 +1586,7 @@ class ClientSession(
           )
         solutionLifetime.onTermination { buildTrees = null }
         searchEverywhere =
-          SearchEverywhere(kernel) { change ->
+          SearchEverywhere(kernel, ::log) { change ->
             mutableState.update { it.copy(search = change(it.search)) }
           }
         mutableState.update { it.copy(searchAvailable = true) }
