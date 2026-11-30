@@ -369,3 +369,23 @@ The red error text between the center panel and the south panel's line, and the 
 that changed with it, are gone. A dialog's error now opens IntelliJ's error message dialog
 (`MessageDialog`, `MessageKind.ERROR`, OK) over the dialog; OK or Escape clears the error through
 `DialogWrapper`'s `onErrorClosed`. See docs/ui-components.md, addendum for row 61.
+
+## Addendum 2026-12-01 04:03 IST: step 6 live checks (pending row 60)
+
+Run by the runtime session on origin/main (ed6512e), against a scratch backend on port 5994. Desktop Ideate on macOS, then the Android app on the Pixel 3a emulator (1080 x 2220, 440 dpi, so 393 dp wide).
+
+| Check | Result |
+|---|---|
+| Backend dialog on desktop: Rename (Shift+F6 twice on a local variable) | Pass. The title "Rename" is left, in the regular label weight (the 12:30 decision); a line under a title bar about 32 dp high; the backend's content unchanged; no south line from Ideate (Rename isn't `COMPACT`, so the backend draws none, as planned). Size 331 x 146 dp |
+| "Connect to SSH" (SSH → New Project) | Pass. Title bar, line, form, line, Cancel and "Check Connection and Continue" |
+| A click outside "Connect to SSH" | Pass. Two clicks outside left it open, with "testuser" still in Username |
+| Escape on "Connect to SSH" | Pass. It closes |
+| "Choose IDE and Project" (the "+" on the saved localhost host) | Pass. Same parts |
+| Folder chooser (the "…" button) | Pass. The tree's frame reaches the south line, and there is one line, not two |
+| Android: Rename (long press on Main in the Project tree → Rename…) | Pass. It fits the 393 dp phone with no panning |
+| Android title bar height | 32 dp: 85 px between the frame and the line, plus the 1 dp frame, at 2.75 px per dp. That is the compact value. Android never sets `Islands.density`, so it keeps the default `COMPACT`; the plan's "40 dp on Android" holds only in normal density |
+| Android Back | Pass. The first Back hides the keyboard; the second closes the dialog |
+| Normal density, 40 dp | Not checked live. A Mac always uses 32 dp, and Android has no density setting. It needs a Linux desktop with `UI_DENSITY` unset; `UiDensityTest` covers the switch |
+| Optional: IntelliJ's Settings south panel measured in JetBrains Client | Not done. It needs a JetBrains Client with its own config folders (the new rule, pending row 94), and it's optional |
+
+No code change came out of these checks.
