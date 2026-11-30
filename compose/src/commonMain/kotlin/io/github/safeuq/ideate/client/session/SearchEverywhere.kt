@@ -284,6 +284,7 @@ class SearchEverywhere(
   /** `SeItemData` JSON by uuid, sent back when a row is chosen. */
   private val items = java.util.concurrent.ConcurrentHashMap<String, JsonObject>()
 
+  @Synchronized
   fun open(tab: SearchTab) {
     update { SearchPopup(tab) }
     providerIdsJob?.cancel()

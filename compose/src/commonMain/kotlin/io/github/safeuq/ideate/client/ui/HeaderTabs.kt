@@ -116,8 +116,8 @@ fun HeaderTab(
  * `paintTabBackground` hands the tab to the Islands customization, which draws the [HeaderTab]
  * pill. Otherwise the underline style: the selected tab keeps the pane's background and gets a
  * `TabbedPane.underlineColor` bar `TabbedPane.tabSelectionHeight` (3 dp) high along its bottom; a
- * hovered tab that isn't selected is filled with `TabbedPane.hoverColor`. The tab pane never has
- * the focus here (the search field keeps it), so `TabbedPane.focusColor` is not used.
+ * hovered tab, selected or not, is filled with `TabbedPane.hoverColor`. The tab pane never has the
+ * focus here (the search field keeps it), so `TabbedPane.focusColor` is not used.
  */
 @Composable
 fun TabbedPaneHeaderTab(title: String, isSelected: Boolean, onSelect: () -> Unit) {
@@ -137,6 +137,9 @@ fun TabbedPaneHeaderTab(title: String, isSelected: Boolean, onSelect: () -> Unit
   Box(
     Modifier.height(TABBED_PANE_TAB_HEIGHT)
       .drawBehind {
+        // paintTabBackground fills a hovered tab, selected or not; paintTabBorder then draws the
+        // bar.
+        if (hovered) drawRect(Islands.color("TabbedPane.hoverColor"))
         if (isSelected) {
           val height = TABBED_PANE_SELECTION_HEIGHT.toPx()
           drawRect(
@@ -144,7 +147,7 @@ fun TabbedPaneHeaderTab(title: String, isSelected: Boolean, onSelect: () -> Unit
             topLeft = Offset(0f, size.height - height),
             size = Size(size.width, height),
           )
-        } else if (hovered) drawRect(Islands.color("TabbedPane.hoverColor"))
+        }
       }
       .hoverable(interaction)
       .clickable(interaction, indication = null, onClick = onSelect)

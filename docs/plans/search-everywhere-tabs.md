@@ -268,3 +268,9 @@ To rule out A, check Classes "Main" again after the fix, 30 s after opening, in 
 
 - The expUI themes set `TabbedPane.tabHeight` 40, which IntelliJ's `TabbedPaneHeader` uses; Ideate draws 32 dp for every theme, as it doesn't read theme numbers yet (pending row 75).
 - E and G stay unchecked.
+
+## Addendum (2026-11-30, 22:07 IST): fable's re-read
+
+- A selected tab under the pointer now gets the hover fill and the underline, as `DarculaTabbedPaneUI.paintTabBackground` fills a hovered tab whether or not it is selected (only a focused tab pane's selected tab gets `focusColor`, which Search Everywhere never has).
+- `open()` holds the same lock as `search()` and `close()`.
+- Row 75 matters for the default theme: the Islands themes are expUI themes with `TabbedPane.tabHeight` 40 (ManyIslandsDark.theme.json:1069), so IntelliJ's Search Everywhere tab row is probably 40 there while Ideate's is 32. Not compared live.
