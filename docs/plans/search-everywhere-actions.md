@@ -277,3 +277,17 @@ What was checked, on my own backend (port 5994, own config), typing `gre` on lin
 - The items have `hasExpensiveRenderer = false` (none of 79 class items had it either). Handling `ExpensivePresentations` and calling `scheduleExpensiveRendering` changed nothing, so that path is not the cause. The change was not kept.
 - Still open: why the backend's first answer to Ideate holds the file icon while JetBrains Client shows "V". A likely cause is an icon the backend works out lazily (a deferred icon), which on the first run is still the file's icon when it is serialised; JetBrains Client may get a later update or ask for it in a way Ideate does not. The sender code is closed source, so this needs a protocol trace of JetBrains Client on a fresh backend. Parked, low priority: it shows once per backend start and corrects itself.
 - Protocol gap, noted for later: `scheduleExpensiveRendering(requestId, completionItemId)` and the `ExpensivePresentations` event are not handled. Add them when an item with `hasExpensiveRenderer = true` is seen.
+
+## Addendum 2026-12-01 04:38 IST: emulator typing check for the completion matcher (dc5ce33, ed6512e)
+
+Asked for after the matcher change (rows 18 and 19 are about typing on the phone). Checked on the Pixel 3a emulator (API 34, `Pixel_3a_API_34_runtime`, no window) against my own backend on port 5994 through `adb reverse`. Line 5 of `Main.java` was empty, `S` typed and the popup left to open (3 s), then `tringBuil` sent in one burst with `adb shell input text`, so the popup filters a full class list on every key. Frame times come from `dumpsys gfxinfo`, reset just before the burst.
+
+| Build | Runs | Frames | 50th percentile | 90th percentile | Slow UI thread |
+|---|---|---|---|---|---|
+| main (with ed6512e) | 6 | 17–27 | 23–65 ms | 48–81 ms | 6–16 |
+| 4fd6456 (before dc5ce33) | 3 | 18–22 | 30–48 ms | 48–81 ms | 6–11 |
+
+- The ranges overlap; the run-to-run noise on the emulator is larger than any difference. So the matcher change adds no typing lag I can measure there. Both builds ended with the same popup (`StringBuilder`, blue letters on `StringBuil`).
+- Most frames miss the deadline in both builds; that is the emulator's rendering, not this change.
+- The autopopup opened on every typed letter at the start of a statement. In `gre Strin`, `Strin` is in a variable-name position, so "No suggestions" there is right (as in IntelliJ).
+- Not checked: the real phone (rows 18 and 19 stay with the user).
