@@ -1578,12 +1578,7 @@ class ClientSession(
       handled.forEach { it.backendPatch(patch) }
       for (change in patch.changes) {
         val documentId = (change as? RdDocumentChangeBase)?.documentId ?: continue
-        if (
-          documentId in consoles ||
-            documentId in foreignDocuments ||
-            documentId in untabbedDocuments
-        )
-          continue
+        if (documentId in consoles || documentId in foreignDocuments) continue
         if (editSessions[documentId] == null) {
           earlyPatches.getOrPut(documentId) { mutableListOf() } += patch
           if (change is RdResetDocumentChange) {
@@ -1687,8 +1682,53 @@ class ClientSession(
           // JetBrains Client opens an editor tab only for an EditorTab control (a file, e.g.
           // Main.java). Others get no tab: the Commit window's message box comes as Unknown, with
           // an in-memory document (RdFileIdInMem), seen 2026-12-01.
-          TextControlLocation.EditorTab -> createEditSession(controlLifetime, documentId, controlId)
+          TextControlLocation.EditorTab -> {
+            // A diff control may have come first, for a file that wasn't open (Compare with Same
+            // Repository Version on a closed file), and marked the document tabless. Now the file
+            // is opened in a tab, so undo those marks before the tab gets its edit session.
+            val diffCameFirst = untabbedDocuments.remove(documentId)
+            embeddedKeys.remove(documentId)?.let { key ->
+              if (focusedEmbedded == key) focusedEmbedded = null
+              mutableState.update { it.copy(embeddedEditors = it.embeddedEditors - key) }
+            }
+            createEditSession(controlLifetime, documentId, controlId)
+            // The backend sends a document's full text once, when the document opens. If the diff
+            // opened it first and that text came before Ideate kept it, the tab's session has no
+            // text and version and can't edit: ask the backend for this one editor's state, once,
+            // as recoverEditors does for all of them.
+            val session = editSessions[documentId]
+            if (diffCameFirst && session != null && !session.isReady) {
+              log("Editor tab for $documentId after a diff: taking its state from the backend")
+              requestResponse
+                ?.getEditorStates
+                ?.start(controlLifetime, listOf(session.editorId))
+                ?.result
+                ?.advise(controlLifetime) { result ->
+                  session.recovered(runCatching { result.unwrap() }.getOrNull())
+                }
+            }
+          }
           else -> {
+            // A file with an editor tab (e.g. Main.java under Compare with Same Repository
+            // Version) gets a second control from the diff viewer. JetBrains Client never lets a
+            // diff side replace a file's tab, so this control is left alone: no edit session, no
+            // markup, and no visible range from a pane Ideate doesn't show. The diff viewer
+            // (row 69, docs/plans/diff-viewer.md) will give such a control its own pane.
+            if (document.textControls.keys.any { it.kind == TextControlLocation.EditorTab }) {
+              log(
+                "Text control ${controlId.kind} for document $documentId left alone: " +
+                  "the file has an editor tab",
+              )
+              return@view
+            }
+            // A diff side of a file that isn't open (Compare on a closed file, Show Diff): no
+            // tab and no edit session either. Its text keeps collecting in earlyPatches, so the
+            // file's tab, if the user opens it later, starts from the backend's first full text.
+            if (controlId.kind == TextControlLocation.Diff) {
+              untabbedDocuments += documentId
+              log("Diff text control for document $documentId: kept for the diff viewer (row 69)")
+              return@view
+            }
             untabbedDocuments += documentId
             // The commit message box: documentId RdDocumentIdWithFileId(RdFileIdInMem), controlId
             // KernelAwareTextControlId(kind Unknown). It gets an edit session but no tab.
