@@ -226,3 +226,17 @@ Findings:
 - A tool window's `Activate…ToolWindow` row has no group now ("Terminal ⌥F12", as in the client). The Go to rows keep `Navigate`: not checked in the client, best guess.
 - Live (be33): "stop" shows the pills, on and off; "terminal" shows `Terminal ⌥F12` with no group, then Create Terminal.
 - Still open, as pending rows: a group path only when all its groups are visible (Push… shows `Git | Git`, disabled rows show a group); the footer (description, "Assign Shortcut ⌥↩"); the match highlight in the selected row; settings options; frontend-only actions such as Reset Font Size.
+
+## Addendum 2026-12-01 03:46 IST: the All tab in JetBrains Client (fable's question on step 8)
+
+Same backend, JetBrains Client, Navigate > Search Everywhere, All tab:
+
+| Query | JetBrains Client, top to bottom |
+|---|---|
+| main | Maintenance, Main Menu, Main Toolbar (actions), Main.java (file), Mark File Dirty in VCS (action), main live template, maina live template (Settings options) |
+| refo | Reformat Code (Code), Reformat File… ⌥⇧⌘L (Code), Reset Font Size in All Editors (View), Reset Font Size, then options: Reformat code (Settings > Commit), Reformat block (Settings > Smart Keys), Reformat table (Settings > Intentions) |
+
+- The client mixes actions in among the other results by weight: an action that matches better comes before a file. It doesn't put them in a block after the backend's rows.
+- Seven rows show in both, above the preview pane. I didn't scroll, so whether more rows load below is not known yet.
+- On "main" no class or symbol row (`Main`, `main(String[])`) showed in the first seven, where Ideate shows them first.
+- Ideate's All tab (15 enabled actions after the backend's rows) differs. This is pending row 93.

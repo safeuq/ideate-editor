@@ -667,3 +667,10 @@ fable decided to build it, following JetBrains Client.
 | ⌘1 again | null |
 
 What the backend does with the value was not checked further. JetBrains Client sends it, and the saved file is not affected (see 01:35).
+
+## Addendum 2026-12-01 03:46 IST: row 77, which ui.lnf.xml JetBrains Client writes
+
+- Run: my own backend (`remote-dev-server.sh run`, its own `idea.config.path` in a scratch folder) and JetBrains Client 263.7307.200 (`jetbrains_client thinClient <link>`) on the Mac. In the client: Settings, search "remember size", tick "Remember size for each tool window", OK.
+- Result: only the **frontend's** file changed: `~/Library/Application Support/JetBrains/IntelliJIdea2026.3/options/ui.lnf.xml` gained `<option name="REMEMBER_SIZE_FOR_EACH_TOOL_WINDOW_NEW_UI" value="true" />` in `UISettings`. The backend's `<config>/options/ui.lnf.xml` stayed the same. The client's per-process folder (`~/Library/Caches/JetBrains/IntelliJIdea2026.3/frontend/per_process_config_0/options`) holds only `applicationLibraries.xml`, `jdk.table.xml` and `path.macros.xml`; its `idea.config.path` points there, but app-level settings such as `UISettings` are saved to the IDE's own config folder.
+- So Ideate is right to read `<root>/options/ui.lnf.xml` with root `IntelliJIdea2026.3` (the folder that holds `projects/`). Row 77 is done; no code change.
+- Caution for later runs: JetBrains Client of this install shares the user's `IntelliJIdea2026.3` folder. Pressing OK in Settings rewrote several files there (`other.xml`, `jdk.table.xml`, `applicationLibraries.xml`, …). I unticked the box again and the user's `ui.lnf.xml` is byte for byte as before. A test that changes client settings needs the client started with a copied config folder.
