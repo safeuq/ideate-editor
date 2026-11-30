@@ -1,3 +1,20 @@
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.Opcodes
+import org.objectweb.asm.commons.ClassRemapper
+import org.objectweb.asm.commons.Remapper
+
+buildscript {
+  repositories { mavenCentral() }
+  dependencies {
+    classpath("org.ow2.asm:asm:9.9")
+    classpath("org.ow2.asm:asm-commons:9.9")
+  }
+}
+
 plugins {
   alias(libs.plugins.kotlin.jvm) apply false
   alias(libs.plugins.kotlin.compose) apply false
@@ -33,14 +50,121 @@ val protocolJars by
       // only AWT use is TtyConnector.resize(java.awt.Dimension), which nothing here calls.
       "intellij.libraries.jediterm.core.jar",
       // IntelliJ's name matcher (NameUtil, MinusculeMatcher, WordPrefixMatcher) for Search
-      // Everywhere's actions (docs/plans/search-everywhere-actions.md) and the util jars it uses.
-      // Android keeps only the util classes the matcher reaches (android PrepareProtocolJars).
+      // Everywhere's actions (docs/plans/search-everywhere-actions.md) and the util jars it uses,
+      // cut down to the classes the matcher reaches (sliceUtilJars, [protocolJarFiles]).
       "intellij.platform.util.text.matching.jar",
       "util-8.jar",
       "util_rt.jar",
       "intellij.platform.split.protocol.jar",
       "intellij.rd.ide.model.generated.jar",
     ),
+  )
+
+/**
+ * Cuts [SLICED_JARS] down to the classes [SLICE_ROOT_JAR]'s classes reach, directly or through each
+ * other, e.g. `com/intellij/openapi/util/text/Strings`. util-8.jar is IntelliJ's whole util library
+ * (16.6 MB) and carries its own copies of slf4j and the Kotlin standard library, which clash with
+ * the app's: on Android as duplicate classes (the build fails), on desktop as two copies on the
+ * class path. Names outside `com/intellij/` (the JDK, fastutil, annotations) aren't followed: the
+ * matcher never runs the fastutil maps util-8 refers to. Fails on a reached `com/intellij/` class
+ * no jar has, or past [SLICE_LIMIT] kept classes, so a new IntelliJ build can't pull half of util-8
+ * in unseen. With 263.7307.200 it keeps 126 classes of util-8.jar and util_rt.jar (the matching
+ * jar's own 46 come on top, unchanged).
+ */
+abstract class SliceUtilJars : DefaultTask() {
+  @get:InputFile abstract val rootJar: RegularFileProperty
+  @get:InputFiles abstract val slicedJars: ConfigurableFileCollection
+  @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+
+  @TaskAction
+  fun slice() {
+    val output =
+      outputDirectory.get().asFile.apply {
+        deleteRecursively()
+        mkdirs()
+      }
+    val rootClasses = classesOf(rootJar.get().asFile)
+    val available =
+      slicedJars.files.flatMap { jar -> classesOf(jar).entries }.associate { it.toPair() }
+    val kept = mutableSetOf<String>()
+    val pending = ArrayDeque(rootClasses.values.toList())
+    while (pending.isNotEmpty()) {
+      for (name in referencedClasses(pending.removeFirst())) {
+        if (!name.startsWith("com/intellij/") || name in rootClasses || name in kept) continue
+        val data =
+          checkNotNull(available[name]) {
+            "$name, reached from $SLICE_ROOT_JAR, is in none of $SLICED_JARS"
+          }
+        kept += name
+        check(kept.size <= SLICE_LIMIT) {
+          "More than $SLICE_LIMIT classes of $SLICED_JARS reached from $SLICE_ROOT_JAR (last: $name)"
+        }
+        pending += data
+      }
+    }
+    for (jar in slicedJars.files) {
+      val classes = classesOf(jar).filterKeys { it in kept }
+      ZipOutputStream(output.resolve(jar.name).outputStream()).use { zip ->
+        for ((name, data) in classes) {
+          zip.putNextEntry(ZipEntry("$name.class"))
+          zip.write(data)
+          zip.closeEntry()
+        }
+      }
+    }
+    logger.lifecycle("$SLICED_JARS: kept ${kept.size} classes reached from $SLICE_ROOT_JAR")
+  }
+
+  private fun classesOf(jar: File): Map<String, ByteArray> =
+    ZipFile(jar).use { zip ->
+      zip
+        .entries()
+        .asSequence()
+        .filter { it.name.endsWith(".class") && !it.name.startsWith("META-INF/") }
+        .associate { entry ->
+          entry.name.removeSuffix(".class") to zip.getInputStream(entry).use { it.readBytes() }
+        }
+    }
+
+  /** Every class name [data] mentions: its own, supertypes, fields, methods and code. */
+  private fun referencedClasses(data: ByteArray): Set<String> {
+    val names = mutableSetOf<String>()
+    val recorder =
+      object : Remapper(Opcodes.ASM9) {
+        override fun map(internalName: String): String {
+          names += internalName
+          return internalName
+        }
+      }
+    // A ClassWriter underneath, so the remapper also walks fields, methods and their code.
+    ClassReader(data).accept(ClassRemapper(ClassWriter(0), recorder), 0)
+    return names
+  }
+
+  companion object {
+    const val SLICE_ROOT_JAR = "intellij.platform.util.text.matching.jar"
+    val SLICED_JARS = setOf("util-8.jar", "util_rt.jar")
+    const val SLICE_LIMIT = 400
+  }
+}
+
+val sliceUtilJars by
+  tasks.registering(SliceUtilJars::class) {
+    rootJar = file("$jetbrainsClientLib/${SliceUtilJars.SLICE_ROOT_JAR}")
+    slicedJars.from(SliceUtilJars.SLICED_JARS.map { "$jetbrainsClientLib/$it" })
+    outputDirectory = layout.buildDirectory.dir("util-slice")
+  }
+
+/**
+ * [protocolJars] as files for every module: from [jetbrainsClientLib], except util-8.jar and
+ * util_rt.jar, which come cut down from sliceUtilJars.
+ */
+val protocolJarFiles by
+  extra(
+    protocolJars.map { name ->
+      if (name in SliceUtilJars.SLICED_JARS) sliceUtilJars.flatMap { it.outputDirectory.file(name) }
+      else file("$jetbrainsClientLib/$name")
+    },
   )
 
 /**

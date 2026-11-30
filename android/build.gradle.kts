@@ -6,15 +6,10 @@ import org.objectweb.asm.ClassVisitor
 import org.objectweb.asm.ClassWriter
 import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes
-import org.objectweb.asm.commons.ClassRemapper
-import org.objectweb.asm.commons.Remapper
 
 buildscript {
   repositories { mavenCentral() }
-  dependencies {
-    classpath("org.ow2.asm:asm:9.9")
-    classpath("org.ow2.asm:asm-commons:9.9")
-  }
+  dependencies { classpath("org.ow2.asm:asm:9.9") }
 }
 
 plugins {
@@ -27,6 +22,8 @@ plugins {
 // and its JBR (fonts).
 val jetbrainsClientLib: String by rootProject.extra
 val protocolJars: List<String> by rootProject.extra
+@Suppress("UNCHECKED_CAST")
+val protocolJarFiles = rootProject.extra["protocolJarFiles"] as List<Any>
 val fleetJars: List<String> by rootProject.extra
 
 fun clientFile(path: String): File =
@@ -71,14 +68,11 @@ abstract class PrepareProtocolJars : DefaultTask() {
         deleteRecursively()
         mkdirs()
       }
-    val keptSliceClasses = sliceClosure()
     for (jar in jars) {
       var rewrittenCalls = 0
-      val sliced = jar.name in SLICED_JARS
       ZipFile(jar).use { input ->
         ZipOutputStream(output.resolve(jar.name).outputStream()).use { zip ->
           for (entry in input.entries()) {
-            if (sliced && entry.name.removeSuffix(".class") !in keptSliceClasses) continue
             var data = input.getInputStream(entry).use { it.readBytes() }
             if (
               entry.name.startsWith("com/jetbrains/rd/framework/UnsafeBuffer") &&
@@ -114,72 +108,6 @@ abstract class PrepareProtocolJars : DefaultTask() {
         )
       }
     }
-  }
-
-  /**
-   * The classes of [SLICED_JARS] that [SLICE_ROOT_JAR]'s classes reach, directly or through each
-   * other, e.g. `com/intellij/openapi/util/text/Strings` (172 with the matching jar of
-   * 263.7307.200). util-8.jar is IntelliJ's whole util library (16.6 MB, with its own slf4j and
-   * more, which clash with the APK's), so the APK gets only these. Names outside `com/intellij/`
-   * (the JDK, fastutil, annotations) aren't followed: the matcher's code never runs the fastutil
-   * maps util-8 refers to. Fails the build on a reached `com/intellij/` class no jar has, or past
-   * [SLICE_LIMIT] classes, so a new IntelliJ build can't pull half of util-8 in unseen.
-   */
-  private fun sliceClosure(): Set<String> {
-    val rootJar = jars.single { it.name == SLICE_ROOT_JAR }
-    val sliceClasses = mutableMapOf<String, ByteArray>()
-    jars.filter { it.name in SLICED_JARS }.forEach { jar -> sliceClasses += classesOf(jar) }
-    val rootClasses = classesOf(rootJar)
-    val kept = mutableSetOf<String>()
-    val pending = ArrayDeque(rootClasses.values.toList())
-    while (pending.isNotEmpty()) {
-      for (name in referencedClasses(pending.removeFirst())) {
-        if (!name.startsWith("com/intellij/") || name in rootClasses || name in kept) continue
-        val data =
-          checkNotNull(sliceClasses[name]) {
-            "$name, reached from $SLICE_ROOT_JAR, is in none of $SLICED_JARS"
-          }
-        kept += name
-        check(kept.size <= SLICE_LIMIT) {
-          "More than $SLICE_LIMIT classes of $SLICED_JARS reached from $SLICE_ROOT_JAR (last: $name)"
-        }
-        pending += data
-      }
-    }
-    logger.lifecycle("$SLICED_JARS: kept ${kept.size} classes reached from $SLICE_ROOT_JAR")
-    return kept
-  }
-
-  private fun classesOf(jar: File): Map<String, ByteArray> =
-    ZipFile(jar).use { zip ->
-      zip
-        .entries()
-        .asSequence()
-        .filter { it.name.endsWith(".class") && !it.name.startsWith("META-INF/") }
-        .associate { entry ->
-          entry.name.removeSuffix(".class") to zip.getInputStream(entry).use { it.readBytes() }
-        }
-    }
-
-  /** Every class name [data] mentions: its own, supertypes, fields, methods and code. */
-  private fun referencedClasses(data: ByteArray): Set<String> {
-    val names = mutableSetOf<String>()
-    val recorder =
-      object : Remapper(Opcodes.ASM9) {
-        override fun map(internalName: String): String {
-          names += internalName
-          return internalName
-        }
-      }
-    // A ClassWriter underneath, so the remapper also walks fields, methods and their code.
-    ClassReader(data).accept(ClassRemapper(ClassWriter(0), recorder), 0)
-    return names
-  }
-
-  private companion object {
-    const val SLICE_ROOT_JAR = "intellij.platform.util.text.matching.jar"
-    val SLICED_JARS = setOf("util-8.jar", "util_rt.jar")
-    const val SLICE_LIMIT = 400
   }
 
   private fun lowerClassVersion(data: ByteArray): ByteArray {
@@ -258,7 +186,7 @@ abstract class PrepareProtocolJars : DefaultTask() {
 
 val prepareProtocolJars by
   tasks.registering(PrepareProtocolJars::class) {
-    jars.from((protocolJars + fleetJars).map(::clientFile))
+    jars.from(protocolJarFiles, fleetJars.map(::clientFile))
     shimClasses.from(compileArtShim)
     outputDirectory = layout.buildDirectory.dir("protocol-jars")
   }

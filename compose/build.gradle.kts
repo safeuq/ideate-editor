@@ -11,13 +11,15 @@ val jetbrainsClientLib: String by rootProject.extra
 val protocolJars: List<String> by rootProject.extra
 val fleetJars: List<String> by rootProject.extra
 
-val protocolJarFiles = protocolJars.map { name ->
-  file("$jetbrainsClientLib/$name").also { jar ->
-    check(jar.isFile) {
-      "Missing $jar: is jetbrains.client.lib (local.properties) the client's Contents/lib folder?"
-    }
+// util-8.jar and util_rt.jar come cut down from the root's sliceUtilJars (a provider).
+@Suppress("UNCHECKED_CAST")
+val protocolJarFiles =
+  (rootProject.extra["protocolJarFiles"] as List<Any>).onEach { jar ->
+    if (jar is File)
+      check(jar.isFile) {
+        "Missing $jar: is jetbrains.client.lib (local.properties) the client's Contents/lib folder?"
+      }
   }
-}
 
 kotlin {
   jvm {

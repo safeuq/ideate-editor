@@ -91,3 +91,7 @@ Moving completion onto IntelliJ's matcher, so there is only one, is a separate p
 | JVM: `NameUtil.buildMatcher("*refo").withMatchingMode(IGNORE_CASE).preferringStartMatches()` on "Reformat Code" | matches, degree 11001 |
 | ART: the same calls in a probe dexed with D8 (`--min-api 34`) from the sliced jars and run with `dalvikvm` on the Pixel_3a_API_34 emulator | `refo matches=true degree=11001`, `format matches=true`, `WordPrefixMatcher("code ref") matches=true` |
 | `:compose:jvmTest`, `:desktop:compileKotlin`, spotless | pass |
+
+## Addendum 2026-12-01 02:40 IST: one util slice for every module
+
+fable's review of fe49865: desktop had the whole util-8.jar (16.6 MB, with its own slf4j and Kotlin stdlib) on the class path. The slice moved from android's `PrepareProtocolJars` to a root task `sliceUtilJars` (root `build.gradle.kts`, writes `build/util-slice/util-8.jar` 162 KB and `util_rt.jar` 48 KB); the root's `protocolJarFiles` hands the sliced files to compose, desktop and android. It keeps 126 classes of util-8.jar and util_rt.jar; the matching jar's own 46 come on top (172 in all). Result: `:desktop:packageDmg` builds `Ideate-0.1.0.dmg`, and `Ideate.app/Contents/app/util-8.jar` is the 162 KB slice with no `org/slf4j` or `kotlin/` classes, so a second slf4j binding can't happen. Not run live: the check is on the packaged jar's contents.
