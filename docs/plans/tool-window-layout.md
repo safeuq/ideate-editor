@@ -513,3 +513,14 @@ closed; item 5 for PORTRAIT and COMPACT). Live on 5998: wide → upright → rec
 saved page; short sideways shows Problems beside the editor with Project and Structure still open;
 back to wide shows all three at the same widths. JetBrains Client keeps the component: fable's
 00:45 addendum.
+
+## Addendum (2026-12-01, 00:58 IST): fable's review of 29cb7d8
+
+Accepted, with two fixes:
+
+1. Phone sideways with no `<compact page>` (first run, or only ever saved wide) showed the editor
+   alone. Now: no page → the side of the first id in `recent` that is open, else the left side if
+   it has a window open, else the editor.
+2. The restore took `<portrait page>` without checking that side still has an open window (e.g.
+   JetBrains Client closed Project since). Now the same check as after a rotation: an empty side →
+   the editor.
