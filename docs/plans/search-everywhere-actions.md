@@ -198,3 +198,24 @@ Enter on Reformat Code closed the popup, and the log shows `Running ReformatCode
 - 15 is a best guess: the old popup's per-provider limit (`SearchEverywhereUI.MULTIPLE_CONTRIBUTORS_ELEMENTS_LIMIT`). The new code shows no limit for the All tab. "Actions after the backend's rows" also needs checking (`search-everywhere-tabs.md` item E). Both are for step 8.
 - `refreshActions` runs the All tab's query again too once the group names arrive, so its action rows get their groups. This asks the backend providers again as well.
 - Live (be33), All tab, "main": `main(String[]) of Main`, `Main`, the text match `public static void main(String[] args) {  Main.java 2`, then the actions: Main Menu, Main Toolbar, Add Action to Main Toolbar, Customize Main Toolbar, Remove Actions From Main Toolbar, and Move Caret to Matching Brace ^M (Navigate | Navigate in File).
+
+## Addendum 2026-12-01 03:34 IST: step 8, JetBrains Client next to Ideate
+
+My own JetBrains Client on be33 (port 5994), Help > Find Action, compared with Ideate's Actions tab on the same backend.
+
+| Query | JetBrains Client | Ideate |
+|---|---|---|
+| refo | Reformat Code, Reformat File… ⌥⇧⌘L (Code), Reset Font Size rows, settings options, the Repomap rows, Introduce Parameter Object… (Refactor \| Extract/Introduce) | Same order and groups, without Reset Font Size (a frontend action) and without the settings options |
+| push | `Push… ⇧⌘K` with no group; Push Members Down… (Refactor) | `Push…  Git \| Git` |
+| terminal | `Terminal ⌥F12` with no group | `Terminal  View \| Tool Windows ⌥F12` |
+| project | New Project… first, Project ⌘1 second; the "Project View Popup Menu" groups are listed; Close Project ⌥⌘W (File) | Project first (the client row Ideate adds); the rest matches |
+| refo, box ticked | disabled rows grey, without a group | disabled rows grey, with their group |
+
+Findings:
+- **The switch is a blue pill.** The live client (new UI) draws toggles with the new-UI switch, not `OnOffButton`'s ON/OFF box. Ideate's `OnOffSwitch` must change to the pill. "ON" and "OFF" then drop off row 50's list.
+- **Groups: show a path only when all its groups are visible.** Push… has a path through `Git` popups that are hidden in this project, so the client shows no group; Ideate shows `Git | Git`. This is `GotoActionModel.ActionWrapper`'s group check in `updateBeforeShow` (the first path whose groups are all visible). Ideate would need `update` answers for the groups too.
+- **Frontend actions show without a group.** Terminal (a tool window) has no location in the client. Ideate's client rows should drop `TOOL_WINDOWS_GROUP`. Go to File was not checked in the client (another app's dialog was over the screen).
+- **Disabled rows show no group** in the client. Same cause as Push… most likely (the group check), so it goes with that fix.
+- **Order for "project":** the client puts New Project… before Project ⌘1; both are name matches, so the tie is on text. Ideate's client row is put in a way that ranks first. Check once client rows have no group.
+- **Not in Ideate, left as is:** settings options (the client lists `OptionDescription` rows from the frontend settings), Reset Font Size and other frontend-only actions Ideate has no handler for, the footer with the description and "Assign Shortcut ⌥↩", and the match highlight in the selected row. These are new pending rows.
+- The "Project View Popup Menu" groups do show in the client, so the step 5 open item is closed: Ideate is right to list them.
