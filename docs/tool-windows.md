@@ -533,3 +533,20 @@ before the theme JSON was read:
 ## Addendum 2026-11-30: a tab's Lux panel replaced in place (row 62)
 
 The backend can replace a tab's Lux panel without any change in the layout. When the Git window opens, the Log tab first gets Lux panel 1 and then, about 0.2 s later, Lux panel 2 in the same `BeGrid`. Ideate's layout does not change, so the UI does not call `resizePanel` again, and the new panel never got its size: the Log stayed empty until the user switched tabs. `BackendToolWindowViews.Shown.area` now keeps the last `resizePanel` area (an `LxRect(x, y, width, height)` of the tab's content in dp) and gives it to each new panel host. Live check: the Log is drawn the first time the Git window opens.
+
+## Addendum (2026-11-30, 20:45 IST): the backend saves tool window sizes measured in its own frame
+
+Found while looking at a user report (IntelliJ opens a project with a tool window at its smallest width after the project was open in Ideate; pending row 72).
+
+- A backend started from an IntelliJ install on macOS uses IntelliJ's own settings folder (`~/Library/Application Support/JetBrains/IntelliJIdea2026.3`); only its caches are per project (`~/Library/Caches/JetBrains/RemoteDev-IU/<project path>`). Backend and IntelliJ therefore share the layout file `workspace/<project workspace id>.xml` (component `ToolWindowManager`, section 2 above).
+- `BackendServerToolWindowManager` (in `intellij.platform.backend.split.jar`) extends `ToolWindowManagerImpl`. When a client sets `BeToolWindow.state`, it calls the inherited `showToolWindow`, `hideToolWindow` and `activateToolWindow` on the backend's own tool window, which lives in a frame that is never on screen.
+- `ToolWindowManagerDecorators.movedOrResized` then stores the window's share of that frame: `weight = ToolWindowManagerImpl.getAdjustedRatio(partSize, totalSize, 1)` = `(partSize + 0.5) / totalSize`. The frame's tool window area is 1004 wide.
+
+| Where | Saved value | Meaning |
+|---|---|---|
+| test backend, Project | `weight="0.17978087"` | 180.5 / 1004: 180 px wide |
+| the user's xtool layout file, Commit | `weight="4.98008E-4"` | 0.5 / 1004: 0 px wide, so IntelliJ shows Commit at its smallest width |
+
+Not known: why Commit is 0 px wide in the backend's frame, and what makes the backend save. In a live check (own backend, own settings folder, project `vcs-demo`) neither Ideate nor JetBrains Client made the backend write a layout file: not after 9 minutes, not on `kill`, not when the client closed.
+
+The client sends no sizes: `BeToolWindow` has `state`, `position`, `sideTool` and no weight, so Ideate cannot correct the value over the protocol.
