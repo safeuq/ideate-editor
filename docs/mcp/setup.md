@@ -127,3 +127,13 @@ claude mcp remove compose-hot-reload -s local
 claude mcp remove ideate-window -s local
 rm ~/.claude/agents/ideate-ui.md    # if you made it
 ```
+
+## Addendum 2026-11-30: `ideate-window` needs `hotRunAgentAsync`
+
+The agent MCP server behind `ideate-window` now lives in the desktop module's test sources (docs/client.md, "Addendum 2026-11-30"). Start the app with:
+
+```sh
+./gradlew :desktop:hotRunAgentAsync -PjoinLink='tcp://127.0.0.1:5990#jt=…'
+```
+
+It listens on port 5979 by default; add `-PagentMcpPort=5978` for another port. `hotRunAsync -PagentMcpPort=…` no longer starts the server, so `ideate-window` cannot connect to an app started that way.

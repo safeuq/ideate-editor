@@ -302,3 +302,22 @@ host.
 ## Addendum (2026-11-30): keyboard focus at start (row 46)
 
 On a freshly opened client nothing had the focus, so no key event reached the root's `onPreviewKeyEvent` in `ClientScreen` and ⌘O (Go to Class) did nothing until something was clicked. The root box now has `.focusRequester(rootFocus).focusable()` after its key modifiers (a key modifier sees events only for focused nodes below it in the chain), and `LaunchedEffect(Unit)` asks for the focus once when the screen first shows. A focusable box opens no soft keyboard on Android. A click on the editor or the tree moves the focus there as before. Seen live: ⌘O before any click opens Search Everywhere on Classes; typing in the editor and arrows in the Project tree still work.
+
+## Addendum 2026-11-30: the agent MCP server moved to the test sources
+
+The agent MCP server is a test tool, so the shipped app no longer contains it. `AgentMcpServer.kt` and `ComposeWindowInput.kt` moved from `desktop/src/main/…/client/desktop/` to `desktop/src/test/…/client/desktop/` (same package), and `Main.kt` no longer has any hook for it. A new test-source file, `AgentMain.kt`, starts the server and then calls the app's own `main`. The server finds the window by itself: it listens for AWT window events and drives the last main window (a `Frame`) that opened, so the connect screen and the editor still hand over as before, and popups (dialogs) are never picked.
+
+To run the app with the server, use the new `hotRunAgent` task:
+
+```sh
+./gradlew :desktop:hotRunAgentAsync -PjoinLink='tcp://127.0.0.1:5990#jt=…'
+```
+
+| Command | Agent MCP server |
+|---|---|
+| `hotRunAgentAsync -PjoinLink='…'` | on, port 5979 |
+| `hotRunAgentAsync -PjoinLink='…' -PagentMcpPort=5978` | on, port 5978 |
+| `hotRunAsync -PjoinLink='…' -PagentMcpPort=5979` | off (the flag does nothing now) |
+| `:desktop:run -PagentMcpPort=5979` | off (the flag does nothing now) |
+
+`hotRunAgent` uses the same main compilation as `hotRun`, so hot reload and `hotMcpServer` work the same. `kotlinx-serialization-json` is now a test-only dependency of `:desktop`.

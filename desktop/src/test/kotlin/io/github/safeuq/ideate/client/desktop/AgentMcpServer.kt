@@ -2,12 +2,16 @@ package io.github.safeuq.ideate.client.desktop
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import java.awt.AWTEvent
 import java.awt.Dialog
 import java.awt.Frame
+import java.awt.Toolkit
 import java.awt.Window
+import java.awt.event.AWTEventListener
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
+import java.awt.event.WindowEvent
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.Base64
@@ -26,25 +30,23 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
- * Lets an agent drive the running app at screen points (docs/client.md, "Agent MCP server"). Off
- * unless the system property `ideate.agent.mcp.port` is set; then it listens on 127.0.0.1 only.
- * [IdeateLocals]' window registers here when it shows.
+ * Lets an agent drive the running app at screen points (docs/client.md, "Agent MCP server"). Off in
+ * the app: only [main] in AgentMain.kt starts it, from the `hotRunAgent` task. It listens on
+ * 127.0.0.1 only and drives the last main window (a [Frame]) that opened; popups are dialogs and
+ * are not picked.
  */
 object AgentMcp {
-  private var server: AgentMcpServer? = null
-
-  /** Makes [window] the one the tools drive; starts the server on the first call if enabled. */
-  @Synchronized
-  fun register(window: Window) {
-    server?.input = ComposeWindowInput(window)
-    if (server != null) return
-    val port = System.getProperty("ideate.agent.mcp.port")?.toInt() ?: return
-    server = AgentMcpServer().also { it.input = ComposeWindowInput(window) }.also { it.start(port) }
-  }
-
-  @Synchronized
-  fun unregister(window: Window) {
-    if (server?.input?.window === window) server?.input = null
+  fun install(port: Int) {
+    val server = AgentMcpServer().also { it.start(port) }
+    val listener = AWTEventListener { awtEvent ->
+      val event = awtEvent as WindowEvent
+      when (event.id) {
+        WindowEvent.WINDOW_OPENED ->
+          if (event.window is Frame) server.input = ComposeWindowInput(event.window)
+        WindowEvent.WINDOW_CLOSED -> if (server.input?.window === event.window) server.input = null
+      }
+    }
+    Toolkit.getDefaultToolkit().addAWTEventListener(listener, AWTEvent.WINDOW_EVENT_MASK)
   }
 }
 

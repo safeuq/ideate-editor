@@ -29,10 +29,10 @@ dependencies {
   // sets coroutines-core: 1.11, which JetBrains' Fleet jars are built against (1.9 lacks
   // SendChannel.close's default-argument bridge they call).
   implementation(libs.kotlinx.coroutines.swing)
-  // JsonElement for AgentMcpServer; the version :compose already uses.
-  implementation(libs.kotlinx.serialization.json)
   // Pixel tests of the Lux painter need Skia, which only this module has.
   testImplementation(kotlin("test"))
+  // JsonElement for AgentMcpServer (test sources only); the version :compose already uses.
+  testImplementation(libs.kotlinx.serialization.json)
   // DesktopDriverTest: Compose's in-process UI test layer drives the real screens.
   testImplementation(libs.compose.ui.test)
 }
@@ -127,9 +127,6 @@ compose {
       if (isMac) javaHome = sdk26JbrHome.get().asFile.path
       // Fonts and icons are read from the same JetBrains Client install as the protocol jars.
       jvmArgs("-Djetbrains.client.lib=$jetbrainsClientLib")
-      providers.gradleProperty("agentMcpPort").orNull?.let {
-        jvmArgs("-Dideate.agent.mcp.port=$it")
-      }
     }
   }
 }
@@ -159,14 +156,27 @@ tasks {
     // hotRun has no --args: -PjoinLink='tcp://…' connects at once, as the app's first argument
     // does.
     providers.gradleProperty("joinLink").orNull?.let { args(it) }
-    // -PagentMcpPort=5979 turns on the agent MCP server (docs/client.md); off without it.
-    providers.gradleProperty("agentMcpPort").orNull?.let { jvmArgs("-Dideate.agent.mcp.port=$it") }
     doFirst {
       val runtime = javaLauncher.get().metadata
       check(runtime.vendor.contains("JetBrains") && runtime.languageVersion.asInt() >= 25) {
         "Hot reload runs on ${runtime.vendor} ${runtime.languageVersion}; set JAVA_HOME to a JetBrains Runtime 25 or newer (IntelliJ's: Contents/jbr/Contents/Home)"
       }
     }
+  }
+  // `:desktop:hotRunAgent` / `hotRunAgentAsync`: hotRun with the agent MCP server from the test
+  // sources (AgentMain.kt, docs/client.md). -PagentMcpPort picks its port, 5979 by default.
+  register<ComposeHotRun>("hotRunAgent") {
+    mainClass = "io.github.safeuq.ideate.client.desktop.AgentMainKt"
+    // The test classes and the test-only libraries, without a second copy of the main classes:
+    // hot reload swaps those in its own folder.
+    classpath(
+      sourceSets.test.get().output,
+      configurations.testRuntimeClasspath.get() -
+        configurations.runtimeClasspath.get() -
+        sourceSets.main.get().output,
+    )
+    dependsOn("testClasses")
+    providers.gradleProperty("agentMcpPort").orNull?.let { jvmArgs("-Dideate.agent.mcp.port=$it") }
   }
 }
 

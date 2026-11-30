@@ -1,7 +1,6 @@
 package io.github.safeuq.ideate.client
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -17,7 +16,6 @@ import io.github.safeuq.ideate.client.connect.ConnectionHistory
 import io.github.safeuq.ideate.client.connect.EditorApp
 import io.github.safeuq.ideate.client.connect.SshSetup
 import io.github.safeuq.ideate.client.connect.StoredText
-import io.github.safeuq.ideate.client.desktop.AgentMcp
 import io.github.safeuq.ideate.client.desktop.ComponentGallery
 import io.github.safeuq.ideate.client.desktop.DesktopOpenSshFiles
 import io.github.safeuq.ideate.client.desktop.DesktopResources
@@ -186,10 +184,6 @@ private fun IdeateWindow(
   content: @Composable () -> Unit,
 ) {
   Window(onCloseRequest = onClose, title = "Ideate", state = windowState) {
-    DisposableEffect(window) {
-      AgentMcp.register(window)
-      onDispose { AgentMcp.unregister(window) }
-    }
     SyncThemeWithOs()
     // While the window is resized, AWT fills the newly uncovered strip with the window's own
     // background before Compose has drawn the new size; AWT's default is white.
