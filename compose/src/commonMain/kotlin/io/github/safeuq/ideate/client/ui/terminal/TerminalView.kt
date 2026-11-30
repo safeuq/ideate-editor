@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jediterm.core.input.InputEvent
 import com.jediterm.core.input.KeyEvent as TerminalKey
+import com.jetbrains.rd.ide.model.KeyStrokeModel
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.terminal.TerminalCursorShape
@@ -70,6 +71,10 @@ import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
+import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
+import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
+import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
+import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.math.ceil
@@ -282,23 +287,42 @@ fun TerminalView(
       override fun selectedText() = selectedTextNow()
     }
 
+  /**
+   * The terminal's own actions for a key the keymap gives them; false for an id it doesn't run
+   * here. Copy without a selection is off, as `TerminalCopyTextAction` is, so Ctrl+C stays the
+   * interrupt where the keymap also makes it Copy.
+   */
+  fun performTerminalAction(actionId: String): Boolean {
+    when (actionId) {
+      "Terminal.CopySelectedText" -> if (selection == null) return false else copy()
+      "Terminal.Paste" -> typed(::paste)
+      "Terminal.ClearBuffer" -> actions.clearBuffer()
+      else -> return false
+    }
+    return true
+  }
+
   fun onKey(event: KeyEvent): Boolean {
     if (event.type != KeyEventType.KeyDown) return false
     val key = event.key
-    // Copy and paste: ⌘C / ⌘V on the Mac, where Ctrl+C stays the interrupt key; Ctrl+Shift+C / V
-    // elsewhere (IntelliJ's terminal keymaps).
-    val clipboardKey =
+    // Select All stays ⌘A on the Mac and Ctrl+Shift+A elsewhere, as before keymaps.
+    val selectAllKey =
       if (IS_MAC) event.isMetaPressed else event.isCtrlPressed && event.isShiftPressed
-    if (clipboardKey) {
-      return when (key) {
-        Key.C -> command('c')
-        Key.V -> command('v')
-        Key.A -> command('a')
-        Key.K -> command('k')
-        else -> false
-      }
+    if (selectAllKey && key == Key.A) return command('a')
+    // A second stroke the window's dispatcher waits for is its own.
+    if (KeymapDispatcher.isWaiting()) return false
+    // IntelliJ's TerminalEventDispatcher: only the allowed actions' shortcuts are the IDE's; every
+    // other key goes to the shell.
+    val stroke = keyStrokeOf(event)
+    if (stroke != null) {
+      val allowed = { actionId: String -> isAllowedInTerminal(actionId, stroke) }
+      val ids = KeymapShortcuts.actionIdsFor(stroke).filter(allowed)
+      if (ids.any(::performTerminalAction)) return true
+      // The other allowed actions go up to the window's dispatcher.
+      if (ids.any { it !in TERMINAL_OWN_ACTION_IDS }) return false
+      if (ids.isEmpty() && KeymapShortcuts.hasSecondStroke(stroke, allowed)) return false
     }
-    if (event.isMetaPressed) return false
+    if (event.isMetaPressed) return true
     var modifiers = 0
     if (event.isShiftPressed) modifiers = modifiers or InputEvent.SHIFT_DOWN_MASK
     if (event.isCtrlPressed) modifiers = modifiers or InputEvent.CTRL_DOWN_MASK
@@ -529,6 +553,115 @@ private fun DrawScope.drawScreen(
       }
     }
   }
+}
+
+/** The actions [performTerminalAction] runs. */
+private val TERMINAL_OWN_ACTION_IDS =
+  setOf("Terminal.CopySelectedText", "Terminal.Paste", "Terminal.ClearBuffer")
+
+/**
+ * `TerminalEventDispatcher.ALLOWED_ACTION_IDS` with `getAllowedActionIds`' platform changes: on a
+ * Mac CheckinProject too; elsewhere not NextTab and PreviousTab, which the shell uses (Alt+← and
+ * Alt+→).
+ */
+private val TERMINAL_ALLOWED_ACTION_IDS: Set<String> =
+  listOf(
+      "ActivateTerminalToolWindow",
+      "ActivateProjectToolWindow",
+      "ActivateFavoritesToolWindow",
+      "ActivateBookmarksToolWindow",
+      "ActivateFindToolWindow",
+      "ActivateRunToolWindow",
+      "ActivateDebugToolWindow",
+      "ActivateProblemsViewToolWindow",
+      "ActivateTODOToolWindow",
+      "ActivateStructureToolWindow",
+      "ActivateHierarchyToolWindow",
+      "ActivateServicesToolWindow",
+      "ActivateCommitToolWindow",
+      "ActivateVersionControlToolWindow",
+      "HideActiveWindow",
+      "HideAllWindows",
+      "NextWindow",
+      "PreviousWindow",
+      "NextProjectWindow",
+      "PreviousProjectWindow",
+      "ShowBookmarks",
+      "ShowTypeBookmarks",
+      "FindInPath",
+      "GotoBookmark0",
+      "GotoBookmark1",
+      "GotoBookmark2",
+      "GotoBookmark3",
+      "GotoBookmark4",
+      "GotoBookmark5",
+      "GotoBookmark6",
+      "GotoBookmark7",
+      "GotoBookmark8",
+      "GotoBookmark9",
+      "GotoAction",
+      "GotoFile",
+      "GotoClass",
+      "GotoSymbol",
+      "Vcs.Push",
+      "ShowSettings",
+      "RecentFiles",
+      "Switcher",
+      "ResizeToolWindowLeft",
+      "ResizeToolWindowRight",
+      "ResizeToolWindowUp",
+      "ResizeToolWindowDown",
+      "MaximizeToolWindow",
+      "NextTab",
+      "PreviousTab",
+      "ShowContent",
+      "TW.CloseOtherTabs",
+      "TW.CloseAllTabs",
+      "TW.SplitRight",
+      "TW.SplitDown",
+      "TW.SplitAndMoveRight",
+      "TW.SplitAndMoveDown",
+      "TW.Unsplit",
+      "TW.MoveToNextSplitter",
+      "TW.MoveToPreviousSplitter",
+      "MoveToolWindowTabToEditorAction",
+      "TerminalIncreaseFontSize",
+      "TerminalDecreaseFontSize",
+      "TerminalResetFontSize",
+      "Terminal.MoveToEditor",
+      "Terminal.Escape",
+      "Terminal.SwitchFocusToEditor",
+      "Terminal.CopySelectedText",
+      "Terminal.Paste",
+      "Terminal.PasteFromHistory",
+      "Terminal.LineUp",
+      "Terminal.LineDown",
+      "Terminal.PageUp",
+      "Terminal.PageDown",
+      "Terminal.RenameSession",
+      "Terminal.NewTab",
+      "Terminal.CloseTab",
+      "Terminal.MoveToolWindowTabLeft",
+      "Terminal.MoveToolWindowTabRight",
+      "Terminal.ClearBuffer",
+      "Terminal.Find",
+      "Terminal.CommandCompletion.Invoke",
+      "Terminal.CommandCompletion.InsertSuggestion",
+      "Terminal.CommandCompletion.SelectSuggestionAbove",
+      "Terminal.CommandCompletion.SelectSuggestionBelow",
+      "Terminal.InsertInlineCompletion",
+    )
+    .toSet()
+    .let { ids -> if (IS_MAC) ids + "CheckinProject" else ids - "NextTab" - "PreviousTab" }
+
+/**
+ * `isAllowedActionShortcut`: [actionId] is on the allowed list; on Windows and Linux Ctrl+E is not
+ * RecentFiles in the terminal (registry `terminal.Ctrl-E.opens.RecentFiles.popup`, off).
+ */
+private fun isAllowedInTerminal(actionId: String, stroke: KeyStrokeModel): Boolean {
+  if (actionId !in TERMINAL_ALLOWED_ACTION_IDS) return false
+  val controlE = stroke.modifiers == KeyStrokeText.CONTROL && stroke.keyCode == 0x45
+  return !(actionId == "RecentFiles" && !IS_MAC && controlE)
 }
 
 /** The AWT-numbered code (JediTerm's `KeyEvent.VK_*`) of a key with no character, else null. */

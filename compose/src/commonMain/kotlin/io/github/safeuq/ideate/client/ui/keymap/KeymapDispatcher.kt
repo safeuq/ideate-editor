@@ -84,6 +84,9 @@ object KeymapDispatcher {
     return true
   }
 
+  /** Whether a first stroke waits for its second. */
+  fun isWaiting(): Boolean = waitingFirstStroke(System.currentTimeMillis()) != null
+
   /**
    * Only [context]'s own actions for [event], nothing sent to the backend and no waiting started:
    * the window root sees every key before the focused view does, and takes only what it handles
