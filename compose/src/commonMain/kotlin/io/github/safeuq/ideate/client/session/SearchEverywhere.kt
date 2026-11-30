@@ -170,6 +170,26 @@ interface SearchBackend {
   fun endSession()
 }
 
+/**
+ * The Actions tab's search and run, done on the client ([ActionSearch], [ClientSession]) as
+ * JetBrains Client's `SeActionsAdaptedProvider` does them.
+ */
+interface ActionSearchBackend {
+  /**
+   * Searches [pattern]; [isCurrent] turns false once a newer query or tab replaced this one, and
+   * then no more backend updates are sent for it. [answer] gets the rows.
+   */
+  fun search(
+    pattern: String,
+    includeDisabled: Boolean,
+    isCurrent: () -> Boolean,
+    answer: (ActionResults) -> Unit,
+  )
+
+  /** Runs [actionId] in the place `GoToAction`, after the popup has closed. */
+  fun run(actionId: String)
+}
+
 /** The open Search Everywhere popup. */
 data class SearchPopup(
   val tab: SearchTab,
@@ -178,8 +198,10 @@ data class SearchPopup(
   val selected: Int = 0,
   /** The backend is still sending rows for [query]. */
   val searching: Boolean = false,
-  /** The backend has no provider Ideate can show for [tab] (the Actions tab). */
+  /** The backend has no provider Ideate can show for [tab]. */
   val unavailable: Boolean = false,
+  /** The Actions tab's "Include disabled actions" check box. */
+  val includeDisabled: Boolean = false,
 )
 
 /**
@@ -239,6 +261,21 @@ data class BasicRow(
 ) : SearchRow()
 
 /**
+ * A found action ([ActionRow]), drawn as `SeActionItemPresentationRenderer`; [uuid] is its id. Rows
+ * come already in `compareWeights` order, so [weight] is empty.
+ */
+data class ActionItemRow(val action: ActionRow) : SearchRow() {
+  override val uuid: String
+    get() = action.actionId
+
+  override val weight: Map<Pair<Int, String>, Int>
+    get() = emptyMap()
+
+  override val weightDefaults: Map<Pair<Int, String>, Int>
+    get() = emptyMap()
+}
+
+/**
  * `SerializableTextChunk`: [text] with its foreground (`ColorId`, null: the list's) and `fontType`
  * (`Font.BOLD` 1, `ITALIC` 2). In a text match the bold chunk is the match.
  */
@@ -262,6 +299,7 @@ data class ColorRef(val key: String?, val argb: Long)
 class SearchEverywhere(
   private val kernel: SearchBackend,
   private val log: (String) -> Unit,
+  private val actions: ActionSearchBackend? = null,
   private val update: ((SearchPopup?) -> SearchPopup?) -> Unit,
 ) {
   private var job: Job? = null
@@ -337,8 +375,30 @@ class SearchEverywhere(
     }
   }
 
-  /** Enter or a tap: the backend opens the item and says whether the popup closes. */
+  /** Searches the Actions tab's query again, e.g. once the group names have been read. */
+  fun refreshActions() {
+    var current: SearchPopup? = null
+    update { popup -> popup.also { current = it } }
+    current?.takeIf { it.tab == SearchTab.ACTIONS }?.let { search(it.tab, it.query) }
+  }
+
+  /** The Actions tab's "Include disabled actions" check box, as the user set it. */
+  fun includeDisabled(on: Boolean) {
+    var current: SearchPopup? = null
+    update { popup -> popup?.copy(includeDisabled = on).also { current = it } }
+    current?.let { search(it.tab, it.query) }
+  }
+
+  /**
+   * Enter or a tap: the backend opens the item and says whether the popup closes. A found action
+   * closes the popup first and then runs, as `SeActionsAdaptedProvider.itemSelected`.
+   */
   fun choose(row: SearchRow, current: SearchPopup) {
+    if (row is ActionItemRow) {
+      close()
+      actions?.run(row.action.actionId)
+      return
+    }
     val item = items[row.uuid] ?: return
     kernel.choose(item, current.query, current.tab.isAllTab) { closes -> if (closes) close() }
   }
@@ -368,9 +428,32 @@ class SearchEverywhere(
       return
     }
     update { it?.copy(rows = emptyList(), selected = 0, searching = true, unavailable = false) }
+    if (tab == SearchTab.ACTIONS && actions != null) return searchActions(actions, query)
     // The ids on their way (open() asked): their callback runs the latest search.
     val known = available
     if (known != null) job = startSearch(known.forTab(tab), tab, query) else waiting = tab to query
+  }
+
+  /**
+   * The Actions tab on the client. An answer for an older query or tab is dropped by [generation],
+   * and [ActionSearchBackend.search] stops that query's updates, as IntelliJ's `mapLatest` cancels
+   * the older search (JetBrains Client waits for nothing before it searches either).
+   */
+  private fun searchActions(actions: ActionSearchBackend, query: String) {
+    val serial = generation
+    var includeDisabled = false
+    update { popup -> popup.also { includeDisabled = it?.includeDisabled ?: false } }
+    actions.search(query, includeDisabled, isCurrent = { generation == serial }) { results ->
+      if (generation != serial) return@search
+      update { popup ->
+        popup?.copy(
+          rows = results.rows.map(::ActionItemRow),
+          selected = 0,
+          searching = false,
+          includeDisabled = results.includeDisabled,
+        )
+      }
+    }
   }
 
   private fun startSearch(providerIds: List<String>, tab: SearchTab, query: String): Job? {

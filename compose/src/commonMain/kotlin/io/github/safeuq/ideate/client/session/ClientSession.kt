@@ -1191,24 +1191,36 @@ class ClientSession(
   internal fun searchActions(
     pattern: String,
     includeDisabled: Boolean,
+    isCurrent: () -> Boolean = { true },
     answer: (ActionResults) -> Unit,
   ) = onRd {
+    if (!isCurrent()) return@onRd
     val context = actionContext() ?: return@onRd log("No project is open; no action search")
     val menus = actionMenus ?: return@onRd
     if (!groupWalkStarted) {
       // Once per session, on the first query, as `buildGroupMappings`; queries before the answer
       // go without group names.
       groupWalkStarted = true
+      val started = System.nanoTime()
       menus.childrenOf(
         GROUP_ROOTS.map { it.first },
         ACTION_SEARCH_PLACE,
         context,
         actionSearch::isGroup,
-        actionSearch::groupsRead,
-      )
+      ) { children ->
+        actionSearch.groupsRead(children)
+        // The rows already shown went without group names.
+        searchEverywhere?.refreshActions()
+        log(
+          "Action search: ${children.size} groups read in " +
+            "${(System.nanoTime() - started) / 1_000_000} ms, " +
+            "${actionSearch.groupNames?.size} actions named",
+        )
+      }
     }
     val candidates = actionSearch.candidates(pattern)
-    menus.updateAll(candidates, ACTION_SEARCH_PLACE, context) { presentations ->
+    menus.updateAll(candidates, ACTION_SEARCH_PLACE, context, isCurrent) { presentations ->
+      if (!isCurrent()) return@updateAll
       answer(
         actionSearch.results(
           pattern,
@@ -1219,6 +1231,24 @@ class ClientSession(
         ),
       )
     }
+  }
+
+  /**
+   * A row of the Actions tab was chosen: runs [actionId] in the place `GoToAction` and the selected
+   * editor's context, as `GotoActionAction.openOptionOrPerformAction`.
+   */
+  fun runFoundAction(actionId: String) = onRd {
+    val context = actionContext() ?: return@onRd log("No project is open; $actionId not run")
+    actionMenus?.runAction(
+      actionId,
+      ACTION_SEARCH_PLACE,
+      context,
+      disabled = { log("$actionId is disabled") },
+      done = {
+        refreshMainMenu()
+        runToolbar?.refresh()
+      },
+    )
   }
 
   /**
@@ -1536,6 +1566,8 @@ class ClientSession(
     // don't cover (FrontendActionsRegistrationHost.registerKeymapShortcuts).
     protocol.asyncActionsModel.registerActions.advise(lifetime, KeymapShortcuts::backendRegistered)
     protocol.asyncActionsModel.registerActions.advise(lifetime, actionSearch::backendRegistered)
+    // A new ActionMenus (new protocol): the Actions tab's group names are read again through it.
+    groupWalkStarted = false
     actionMenus =
       ActionMenus(
         lifetime,
@@ -1795,7 +1827,20 @@ class ClientSession(
           )
         solutionLifetime.onTermination { changesView = null }
         searchEverywhere =
-          SearchEverywhere(kernel, ::log) { change ->
+          SearchEverywhere(
+            kernel,
+            ::log,
+            object : ActionSearchBackend {
+              override fun search(
+                pattern: String,
+                includeDisabled: Boolean,
+                isCurrent: () -> Boolean,
+                answer: (ActionResults) -> Unit,
+              ) = searchActions(pattern, includeDisabled, isCurrent, answer)
+
+              override fun run(actionId: String) = runFoundAction(actionId)
+            },
+          ) { change ->
             mutableState.update { it.copy(search = change(it.search)) }
           }
         mutableState.update { it.copy(searchAvailable = true) }

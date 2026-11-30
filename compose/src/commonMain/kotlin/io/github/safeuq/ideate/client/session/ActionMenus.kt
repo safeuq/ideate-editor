@@ -200,26 +200,49 @@ internal class ActionMenus(
     val queue = ArrayDeque(roots)
     var inFlight = 0
     if (queue.isEmpty()) return done(answers)
-    fun fill() {
+    fun received(groupId: String, children: List<ActionRegistrationModel>) {
+      answers[groupId] = children
+      for (child in children) {
+        val childId = (child as? ActionModelWithId)?.actionId ?: continue
+        if (isGroup(child) && requested.add(childId)) queue += childId
+      }
+    }
+    lateinit var fill: () -> Unit
+    fun settled() {
+      inFlight--
+      if (inFlight == 0 && queue.isEmpty()) done(answers) else fill()
+    }
+    fill = {
       while (inFlight < UPDATES_AT_ONCE && queue.isNotEmpty()) {
         val groupId = queue.removeFirst()
+        // Already listed by an expandGroup answer of the group above it.
+        if (groupId in answers) continue
         inFlight++
         val request =
           AsyncActionUpdateRequest(groupId, timestamps, place, PopupKindModel(false, false), null)
         model.getChildren.start(lifetime, request).result.advise(lifetime) { result ->
-          inFlight--
           val children = runCatching {
             result.unwrap()
           }
             .onFailure { failure -> log("$groupId children not read: ${failure.message}") }
             .getOrNull()
             .orEmpty()
-          answers[groupId] = children
-          for (child in children) {
-            val childId = (child as? ActionModelWithId)?.actionId ?: continue
-            if (isGroup(child) && requested.add(childId)) queue += childId
+          if (children.isNotEmpty()) {
+            received(groupId, children)
+            return@advise settled()
           }
-          if (inFlight == 0 && queue.isEmpty()) done(answers) else fill()
+          // Seen 2026-12-01 (263.7307.200): getChildren answers CodeMenu, GoToMenu, BuildMenu,
+          // WindowMenu and HelpMenu with nothing, while expandGroup (the main menu's call) lists
+          // them, with each inline group's children under its own id.
+          model.expandGroup.start(lifetime, request).result.advise(lifetime) { expanded ->
+            runCatching { expanded.unwrap() }
+              .onFailure { failure -> log("$groupId not expanded: ${failure.message}") }
+              .getOrNull()
+              ?.children
+              ?.forEach { group -> received(group.id, group.children) }
+            if (groupId !in answers) answers[groupId] = emptyList()
+            settled()
+          }
         }
       }
     }
@@ -230,12 +253,14 @@ internal class ActionMenus(
    * The backend's presentation of each of [actionIds] in [place] and the context [timestamps], at
    * most [UPDATES_AT_ONCE] asked at a time (the client limits its own updates too,
    * `ActionAsyncProvider.kt:259`). [done] gets the answers once every request is settled; an action
-   * whose update failed is missing from them.
+   * whose update failed is missing from them. Once [isCurrent] is false, no more requests go out
+   * and [done] isn't called.
    */
   fun updateAll(
     actionIds: List<String>,
     place: String,
     timestamps: ActionTimestampSetModel,
+    isCurrent: () -> Boolean = { true },
     done: (Map<String, PresentationModel>) -> Unit,
   ) {
     val answers = mutableMapOf<String, PresentationModel>()
@@ -243,6 +268,8 @@ internal class ActionMenus(
     var unsettled = actionIds.size
     if (unsettled == 0) return done(answers)
     fun next() {
+      // A newer query replaced this one: send nothing more; done is never called.
+      if (!isCurrent()) return
       val actionId = queue.removeFirstOrNull() ?: return
       val request =
         AsyncActionUpdateRequest(actionId, timestamps, place, PopupKindModel(false, false), null)

@@ -21,7 +21,7 @@ import com.jetbrains.rd.ide.model.ToggleActionModel
  * [toggle] the switch of a `ToggleAction` (null for other actions), and [enabled] false for a
  * dimmed row.
  */
-internal data class ActionRow(
+data class ActionRow(
   val actionId: String,
   val text: String,
   val location: String?,
@@ -225,7 +225,7 @@ private val INNER_GROUP_WITH_IDS = Regex("(.*) \\(\\d+\\)")
  * The Actions tab's rows and whether disabled ones are included: [autoIncluded] when that was
  * turned on because nothing enabled matched (the client ticks "Include disabled actions" then).
  */
-internal data class ActionResults(
+data class ActionResults(
   val rows: List<ActionRow>,
   val includeDisabled: Boolean,
   val autoIncluded: Boolean,

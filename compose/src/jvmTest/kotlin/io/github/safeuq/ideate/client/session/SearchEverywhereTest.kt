@@ -169,7 +169,7 @@ class SearchEverywhereTest {
         override fun endSession() {}
       }
     var popup: SearchPopup? = null
-    val search = SearchEverywhere(backend, {}, { change -> popup = change(popup) })
+    val search = SearchEverywhere(backend, {}, update = { change -> popup = change(popup) })
     search.open(SearchTab.FILES)
     search.query("Mai")
     search.query("Main")
@@ -178,5 +178,66 @@ class SearchEverywhereTest {
     providerIdCalls.single()(null)
     assertEquals(listOf("Main"), searchedQueries)
     assertEquals(1, providerIdCalls.size)
+  }
+
+  @Test
+  fun actionsTabSearchesOnTheClientDropsOldAnswersAndRunsAfterClosing() {
+    val backend =
+      object : SearchBackend {
+        override fun search(
+          providerIds: List<String>,
+          isAllTab: Boolean,
+          filter: kotlinx.serialization.json.JsonObject,
+          query: String,
+          onItem: (kotlinx.serialization.json.JsonObject) -> Unit,
+          onEnd: () -> Unit,
+        ) = kotlinx.coroutines.Job()
+
+        override fun choose(
+          item: kotlinx.serialization.json.JsonObject,
+          query: String,
+          isAllTab: Boolean,
+          onDone: (Boolean) -> Unit,
+        ) = kotlinx.coroutines.Job()
+
+        override fun availableProviderIds(
+          onResult: (kotlinx.serialization.json.JsonElement?) -> Unit,
+        ) = kotlinx.coroutines.Job()
+
+        override fun endSession() {}
+      }
+    val asked = mutableListOf<Triple<String, () -> Boolean, (ActionResults) -> Unit>>()
+    val ran = mutableListOf<String>()
+    var popup: SearchPopup? = null
+    val actions =
+      object : ActionSearchBackend {
+        override fun search(
+          pattern: String,
+          includeDisabled: Boolean,
+          isCurrent: () -> Boolean,
+          answer: (ActionResults) -> Unit,
+        ) {
+          asked += Triple(pattern, isCurrent, answer)
+        }
+
+        override fun run(actionId: String) {
+          assertEquals(null, popup, "the popup closes before the action runs")
+          ran += actionId
+        }
+      }
+    fun row(id: String) = ActionRow(id, id, null, null, null, null, true)
+    val search = SearchEverywhere(backend, {}, actions) { change -> popup = change(popup) }
+    search.open(SearchTab.ACTIONS)
+    search.query("ref")
+    search.query("refo")
+    assertEquals(listOf("ref", "refo"), asked.map { it.first })
+    assertEquals(false, asked[0].second(), "the older query is no longer current")
+    assertEquals(true, asked[1].second())
+    asked[1].third(ActionResults(listOf(row("ReformatCode")), false, false))
+    asked[0].third(ActionResults(listOf(row("Late")), false, false))
+    assertEquals(listOf("ReformatCode"), popup!!.rows.map { it.uuid })
+    assertEquals(false, popup!!.unavailable)
+    search.choose(popup!!.rows.single(), popup!!)
+    assertEquals(listOf("ReformatCode"), ran)
   }
 }

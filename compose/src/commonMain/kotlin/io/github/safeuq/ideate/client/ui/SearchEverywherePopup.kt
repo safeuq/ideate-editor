@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import io.github.safeuq.ideate.client.session.ActionItemRow
+import io.github.safeuq.ideate.client.session.ActionRow
 import io.github.safeuq.ideate.client.session.BasicRow
 import io.github.safeuq.ideate.client.session.ColorRef
 import io.github.safeuq.ideate.client.session.LookupKey
@@ -235,6 +237,7 @@ private fun ResultRow(row: SearchRow, selected: Boolean, onClick: () -> Unit) {
       is TargetRow -> SeTargetItemPresentationRenderer(row, selected)
       is TextRow -> SeTextSearchItemPresentationRenderer(row, selected)
       is BasicRow -> SeDefaultListItemRenderer(row, selected)
+      is ActionItemRow -> SeActionItemPresentationRenderer(row.action, selected)
     }
   }
 }
@@ -356,6 +359,57 @@ private fun RowScope.SeDefaultListItemRenderer(row: BasicRow, selected: Boolean)
     BasicText(
       it,
       style = fonts.label(Islands.textSecondary),
+      maxLines = 1,
+      softWrap = false,
+      modifier = Modifier.padding(start = Looks.gap),
+    )
+  }
+}
+
+/**
+ * IntelliJ's `SeActionItemPresentationRenderer` (frontend/src/presentations/actions): icon, the
+ * action's text, the group in grey after it, the shortcut on the right; a disabled action dimmed
+ * (`Islands.textDisabled`, `MenuItem.disabledForeground` as a disabled menu row). Example:
+ * `Reformat Code Code` … `⌥⌘L`.
+ */
+@Composable
+private fun RowScope.SeActionItemPresentationRenderer(row: ActionRow, selected: Boolean) {
+  val fonts = LocalClientFonts.current
+  val text = if (row.enabled) Islands.text else Islands.textDisabled
+  val secondary = if (row.enabled && selected) Islands.text else Islands.textSecondary
+  Icon(row.iconPath)
+  Spacer(Modifier.width(Looks.gap))
+  // The text, then the group in grey; both give way to the shortcut on the right.
+  Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+    BasicText(
+      row.text,
+      style = fonts.label(text),
+      maxLines = 1,
+      softWrap = false,
+      modifier = Modifier.weight(1f, fill = false),
+    )
+    row.location?.let {
+      BasicText(
+        it,
+        style = fonts.label(secondary),
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier.padding(start = Looks.gap).weight(1f, fill = false),
+      )
+    }
+  }
+  row.toggle?.let { on ->
+    // ponytail: the on/off state as text; IntelliJ draws an OnOffButton switch (step 6).
+    BasicText(
+      if (on) "ON" else "OFF",
+      style = fonts.label(secondary),
+      modifier = Modifier.padding(start = Looks.gap),
+    )
+  }
+  row.shortcut?.let {
+    BasicText(
+      it,
+      style = fonts.label(secondary),
       maxLines = 1,
       softWrap = false,
       modifier = Modifier.padding(start = Looks.gap),

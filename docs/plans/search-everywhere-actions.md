@@ -134,3 +134,36 @@ Correction (2026-12-01 02:49 IST): the addendum above is dated 02:40 IST, but it
 **fable's notes on bb6bcf6, for step 5.**
 - `searchActions` can't drop an old query. Step 5 gives each query a serial and stops sending a stale query's remaining updates (`updateAll` checks before each request). It ignores a late answer, and waits for the same debounce as the other tabs before the first update.
 - Known ceiling: only the first 50 matches by registered state are updated. If those 50 are all disabled while an enabled match sits at place 51, the tab shows the disabled ones (the "include disabled" switch turns on by itself) and not the enabled one.
+
+## Addendum 2026-12-01 03:05 IST: steps 5 and 6 (first part), first live run
+
+**Built.**
+- `SearchEverywhere` sends the Actions tab to a new `ActionSearchBackend` (`ClientSession.searchActions`, `runFoundAction`) in place of the backend provider, and the "not available" message is gone. The All tab doesn't show action rows yet.
+- Each query carries the popup's `generation` as its serial. `updateAll` stops sending updates for a query once it is no longer current, and a late answer is dropped. Test: `actionsTabSearchesOnTheClientDropsOldAnswersAndRunsAfterClosing`.
+- No debounce. fable asked for "the same debounce the other tabs use", but Ideate's other tabs have none. JetBrains Client has none for the query either: `SeTabVm` cancels the older search (`mapLatest`), and its only `delay(300)` is for back pressure. The serial plays that cancelling part.
+- Choosing a row closes the popup, then runs the action in `GoToAction` with the selected editor's context (`runFoundAction`).
+- Row (`SeActionItemPresentationRenderer` in `SearchEverywherePopup.kt`): icon, text, grey location, shortcut on the right, text dimmed (`Islands.textDisabled`) when disabled. A toggle shows "ON"/"OFF" as text for now; IntelliJ draws an `OnOffButton`.
+- `groupWalkStarted` is reset where `actionMenus` is replaced (fable's note on f0ce1c0). When the walk answers, the open Actions query runs again, so its rows get their locations (`SearchEverywhere.refreshActions`).
+
+**Found live, and fixed.** `getChildren` answers `CodeMenu`, `GoToMenu`, `BuildMenu`, `WindowMenu` and `HelpMenu` with an empty list (no error). `childrenOf` now falls back to `expandGroup` for a group whose `getChildren` is empty, and takes each listed group's children under its own id.
+- Before the fallback: 154 groups read in 173 ms, 305 actions named, Reformat Code unnamed.
+- After: 329 groups read in about 325 ms, 923 actions named, `ReformatCode → [Code]`.
+- fable's question (1): that is once per session, and it doesn't hold up the first rows.
+- Since `expandGroup` lists only what is visible in the context, those five menus' names follow the context of the first query.
+
+**Live run** (own backend `be33` on 5994, demo project, Ideate from this worktree, driven through the agent MCP):
+
+| Query | Rows (text, location, shortcut) |
+|---|---|
+| `refo` | Reformat Code, Code, ⌥⌘L; Reformat File..., Code, ⌥⇧⌘L; Build a Repomap for a Project Using All References; Build a Repomap for a Project Using Imports; Introduce Parameter Object..., Refactor \| Extract/Introduce; Replace Method With Method Object..., Refactor \| Extract/Introduce |
+| `soft-wrap` | Soft-Wrap, View \| Active Editor, OFF |
+| `push` | Push..., Git \| Git, ⇧⌘K; Push Members Down..., Refactor; Prefill Recent Push Targets; Update Force-Pushed Branch; Share Project on GitHub, Git \| Git \| GitHub |
+
+Enter on Reformat Code closed the popup, and the log shows `Running ReformatCode`, then `ReformatCode ran`.
+
+**Open, for step 8 against JetBrains Client:**
+- the doubled `Git | Git` location;
+- whether the last two `refo` rows (GROUP matches) show there;
+- a disabled action (every `push` row was enabled, since the demo project has Git).
+
+**Still to do in step 6:** the "Include disabled actions" check box, an on/off switch drawn in place of the text, and the All tab's action rows.
