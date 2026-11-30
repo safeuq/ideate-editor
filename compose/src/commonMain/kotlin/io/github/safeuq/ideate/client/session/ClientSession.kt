@@ -593,6 +593,11 @@ class ClientSession(
    * `windowLostFocus`, sent as an [LxWindowEvent] with no opposite window (Ideate has no Lux
    * windows to name).
    */
+  fun setFrameFocused(focused: Boolean) = onRd {
+    val type = if (focused) LxWindowEventType.GainedFocus else LxWindowEventType.LostFocus
+    solution?.ideFrameSynchronizerModel?.transferEvent?.fire(LxWindowEvent(type, null))
+  }
+
   /**
    * The tool window the focus is in, e.g. `Project` with its view's name `Project`, or null when
    * the focus is elsewhere (the editor): `toolWindowModel.active`, as JetBrains Client's
@@ -606,11 +611,6 @@ class ClientSession(
     current.toolWindowModel.active.set(
       id?.let { RdActiveToolWindow(it, contentName?.let(::RdContentTabName)) },
     )
-  }
-
-  fun setFrameFocused(focused: Boolean) = onRd {
-    val type = if (focused) LxWindowEventType.GainedFocus else LxWindowEventType.LostFocus
-    solution?.ideFrameSynchronizerModel?.transferEvent?.fire(LxWindowEvent(type, null))
   }
 
   /**
