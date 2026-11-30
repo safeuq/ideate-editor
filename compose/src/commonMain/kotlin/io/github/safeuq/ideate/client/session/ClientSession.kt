@@ -1271,6 +1271,11 @@ class ClientSession(
    * `GotoActionAction.openOptionOrPerformAction`.
    */
   fun runFoundAction(actionId: String) = onRd {
+    // A frontend-only row (greyed): JetBrains Client runs it on its side; Ideate has no handler.
+    if (actionId.startsWith(FRONTEND_ONLY_ID_PREFIX))
+      return@onRd log(
+        "${actionId.removePrefix(FRONTEND_ONLY_ID_PREFIX)} is not supported in Ideate",
+      )
     val context = actionContext() ?: return@onRd log("No project is open; $actionId not run")
     actionMenus?.runAction(
       actionId,

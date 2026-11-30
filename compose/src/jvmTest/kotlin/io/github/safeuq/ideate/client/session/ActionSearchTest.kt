@@ -145,6 +145,19 @@ class ActionSearchTest {
   }
 
   @Test
+  fun `frontend-only client actions show disabled, and not twice when the backend has the same text`() {
+    search.clientActionsShown(FRONTEND_ONLY_CLIENT_ACTIONS)
+    val results =
+      search.results("reset font", includeDisabled = false, search.clientPresentations())
+    val row = results.rows.first()
+    assertEquals("Reset Font Size in All Editors", row.text)
+    assertEquals(false, row.enabled)
+    assertEquals(true, results.autoIncluded)
+    // "Close Project" is in MainMenuClientItems and the backend registers it here too.
+    assertEquals(listOf("Unrelated"), ids("close project", includeDisabled = true))
+  }
+
+  @Test
   fun `with nothing enabled, disabled actions are included by themselves`() {
     val presentations = mapOf("Vcs.Push" to presentation("Push...", enabled = false))
     val results = search.results("push", includeDisabled = false, presentations)

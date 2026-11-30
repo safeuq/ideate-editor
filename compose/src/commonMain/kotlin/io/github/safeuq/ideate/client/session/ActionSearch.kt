@@ -81,7 +81,14 @@ internal class ActionSearch {
     clientActions = windows.associate { window ->
       window.actionId to
         ActionModel(
-          PresentationModel(ENABLED_AND_VISIBLE, window.text, null, null, null, false),
+          PresentationModel(
+            if (window.enabled) ENABLED_AND_VISIBLE else VISIBLE_ONLY,
+            window.text,
+            null,
+            null,
+            null,
+            false,
+          ),
           emptyList(),
           OwnerAccessRequirementsModel(),
           ActionBehaviourSpecificationModel.FrontendOnly,
@@ -99,13 +106,31 @@ internal class ActionSearch {
 
   fun isClientAction(actionId: String) = actionId in clientActions
 
-  /** The client actions' presentations, always enabled, for [results]. */
+  /** The client actions' presentations (disabled for the frontend-only ones), for [results]. */
   fun clientPresentations(): Map<String, PresentationModel> = clientActions.mapValues {
     it.value.presentation
   }
 
-  private val allActions
-    get() = actions.values + clientActions.values
+  /**
+   * The backend's actions and Ideate's, without a disabled frontend-only row whose text the backend
+   * already has (e.g. "Close Project"): one row per action, as in JetBrains Client.
+   */
+  private val allActions: List<ActionBaseModel>
+    get() {
+      val backend = actions.values
+      val backendTexts = backend.mapTo(HashSet()) { sameText(it.presentation) }
+      return backend +
+        clientActions.values.filterNot {
+          it.actionId.startsWith(FRONTEND_ONLY_ID_PREFIX) &&
+            sameText(it.presentation) in backendTexts
+        }
+    }
+
+  /**
+   * The text as shown, without the mnemonic, with "…" as "...": "_Plugins..." and "Plugins…" meet.
+   */
+  private fun sameText(presentation: PresentationModel) =
+    ActionMenus.label(presentation).replace("\u2026", "...")
 
   /** [groupNames], plus the client actions' groups. */
   private fun groups(): Map<String, List<String>> = groupNames.orEmpty() + clientGroups
@@ -366,7 +391,37 @@ data class ClientAction(
   val text: String,
   val iconPath: String?,
   val group: String? = null,
+  /**
+   * False for a JetBrains Client frontend action Ideate has no handler for
+   * ([FRONTEND_ONLY_CLIENT_ACTIONS]).
+   */
+  val enabled: Boolean = true,
 )
+
+/** The id prefix of [FRONTEND_ONLY_CLIENT_ACTIONS]: rows Ideate shows but cannot run. */
+internal const val FRONTEND_ONLY_ID_PREFIX = "ideate.frontendOnly:"
+
+/**
+ * JetBrains Client's frontend actions that the backend never registers and Ideate has no handler
+ * for, e.g. "Reset Font Size in All Editors" (row 92): the main menu items of
+ * [MainMenuClientItems], which Ideate's main menu already shows greyed. The Actions tab lists them
+ * disabled the same way, so they show with "Include disabled actions" (or when nothing enabled
+ * matches). Grouped under their submenu, else their top-level menu. JetBrains Client runs them; a
+ * handler in Ideate makes one an ordinary client action.
+ */
+internal val FRONTEND_ONLY_CLIENT_ACTIONS =
+  MainMenuClientItems.ROWS.filter { it.kind == MainMenuClientItems.Kind.ITEM }
+    // "Search In Selection" sits in two submenus; one row, as one action.
+    .distinctBy { it.label }
+    .map {
+      ClientAction(
+        "$FRONTEND_ONLY_ID_PREFIX${it.menu}/${it.parent}/${it.label}",
+        it.label,
+        null,
+        it.parent.ifEmpty { it.menu },
+        enabled = false,
+      )
+    }
 
 /**
  * The Go to actions Ideate opens Search Everywhere for (`rootKeys`), with IntelliJ's texts
@@ -383,6 +438,9 @@ val NAVIGATION_CLIENT_ACTIONS =
 
 /** `Presentation`'s IS_ENABLED and IS_VISIBLE flags. */
 private const val ENABLED_AND_VISIBLE = 0x3
+
+/** `Presentation`'s IS_VISIBLE flag alone: shown, not enabled. */
+private const val VISIBLE_ONLY = 0x2
 
 /** An action that matched: `ActionAsyncProvider.MatchedAction` plus what the sort reads. */
 internal class MatchedAction(

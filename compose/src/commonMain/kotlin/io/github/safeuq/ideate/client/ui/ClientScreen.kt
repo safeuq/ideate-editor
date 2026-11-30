@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.ClientAction
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.ErrorStripe
+import io.github.safeuq.ideate.client.session.FRONTEND_ONLY_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.FocusedPane
 import io.github.safeuq.ideate.client.session.IdeateLayout
 import io.github.safeuq.ideate.client.session.NAVIGATION_CLIENT_ACTIONS
@@ -609,7 +610,7 @@ fun ClientScreen(
       session.actionSearch.clientActionsShown(
         allButtons.map {
           ClientAction(activateToolWindowActionId(it.id), it.title, it.icon)
-        } + NAVIGATION_CLIENT_ACTIONS,
+        } + NAVIGATION_CLIENT_ACTIONS + FRONTEND_ONLY_CLIENT_ACTIONS,
       )
     }
     // JetBrains Client's ActivateToolWindowAction, which runs on the frontend: the window that has
