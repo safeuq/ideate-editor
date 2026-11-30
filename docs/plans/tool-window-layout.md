@@ -607,3 +607,39 @@ Live check: the window opened at 1200 × 800, which sends that size, then was re
 These are shares of 1200 × 800 and not of 411 × 891.
 
 Not covered: an Android phone that never shows a WIDE layout sends no size at all, so its backend keeps 1004, the same as before row 72.
+
+## Addendum (2026-12-01, 01:35 IST): row 85 — JetBrains Client leaves the backend's Project hidden too
+
+The question was whether JetBrains Client tells the backend which of its own windows show, so that the backend's saved `workspace/<id>.xml` keeps `visible="true"` on Project, while Ideate does not.
+
+### Live run
+
+Backend `be33` on port 5994 with its own settings folder, project `demo`. JetBrains Client 263.7307.200 was started with `thinClient '<link>'` and `IJ_JAVA_OPTIONS='-Didea.log.trace.categories=protocol.SEND,protocol.RECV'`, and driven through cmux-cua by pid.
+
+Steps: Commit stripe button → Commit shows. Project stripe button → Project shows again. Then `remote-dev-server.sh stop` while the client is connected.
+
+The backend's own file, written at 01:28:26:
+
+```
+<window_info content_ui="combo" id="Project" order="0" weight="0.11464286" />            ← no visible="true"
+<window_info id="Commit" order="1" weight="0.24964285" />
+<window_info active="true" anchor="bottom" id="Terminal" order="3" visible="true" weight="0.19350001" />
+```
+
+That is the same as Ideate: Project is not visible in the backend's file. Its weight, 160.5 / 1400, is a share of the client's 1400-wide window, as row 72 expects.
+
+### What JetBrains Client sent (rd trace, `protocol.SEND`, all of the tool-window lines)
+
+| Time | Property | Value |
+|---|---|---|
+| 01:28:03 | `toolWindowModel.availableToolWindows.[Commit].toolWindow.state` | `Active`, then `ActiveAndFocused` |
+| 01:28:03 | `toolWindowModel.active` | `RdActiveToolWindow(toolWindowId = "Commit", contentName = null)` |
+| 01:28:17 | `toolWindowModel.availableToolWindows.[Commit].toolWindow.state` | `Hidden` |
+| 01:28:17 | `toolWindowModel.active` | `RdActiveToolWindow(toolWindowId = "Project", contentName = RdContentTabName(name = "Project"))` |
+
+So JetBrains Client sends `BeToolWindow.state` only for the backend's windows (`availableToolWindows`). For a window it draws itself, such as Project, it sends only `toolWindowModel.active` (from `FrontendActiveToolWindowTracker`, via `ActiveToolWindowTracker`). `active` does not make the backend's Project visible. The file above shows that.
+
+### Conclusion
+
+- **`visible`:** nothing to build. Ideate already does what JetBrains Client does, and the backend's file losing Project's `visible` happens with the real client too. So it is not the missing half of row 72. IntelliJ opening the project with other windows than the client showed is the backend's behaviour with both clients.
+- **`toolWindowModel.active`:** a small gap. Ideate never sends it, while JetBrains Client sends the active window's id and its selected tab name on every change. The backend uses it for the active tool window of a client (`ToolWindowModel.activeClients` lists one per client). Not built; whether to build it is a question for fable (row 85).
