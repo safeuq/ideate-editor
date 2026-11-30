@@ -7,8 +7,8 @@ import kotlin.test.assertEquals
  * [nextSideWeights]: "Remember size for each tool window" on, the plan's Commit/Project example.
  */
 class NextSideWeightsTest {
-  private val commitOnLeft = mapOf(Side.LEFT to "Commit")
-  private val projectOnLeft = mapOf(Side.LEFT to "Project")
+  private val commitOnLeft = mapOf(Side.LEFT to listOf("Commit"))
+  private val projectOnLeft = mapOf(Side.LEFT to listOf("Project"))
 
   @Test
   fun aDragIsRecordedForTheWindowShown() {
@@ -56,5 +56,15 @@ class NextSideWeightsTest {
       )
     assertEquals(0.4f, weights.left)
     assertEquals(mapOf("Commit" to 0.4f), windowWeights)
+  }
+
+  @Test
+  fun aDragOnASplitSideIsRecordedForBothWindows() {
+    val both = mapOf(Side.LEFT to listOf("Project", "Structure"))
+    val before = PaneWeights(left = 0.3f)
+    val after = PaneWeights(left = 0.45f)
+    val (_, recorded) =
+      nextSideWeights(both, both, before, after, mapOf("Project" to 0.3f, "Structure" to 0.2f))
+    assertEquals(mapOf("Project" to 0.45f, "Structure" to 0.45f), recorded)
   }
 }

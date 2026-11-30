@@ -72,6 +72,8 @@ data class SavedLayout(
   val windowWeights: Map<String, Float> = emptyMap(),
   /** Each window's button `order` among its anchor's windows, when 0 or more: `{"Commit": 0}`. */
   val orders: Map<String, Int> = emptyMap(),
+  /** Windows whose bar button the user hid (`show_stripe_button="false"`): `{"Database"}`. */
+  val hiddenButtons: Set<String> = emptySet(),
 )
 
 /**
@@ -166,6 +168,11 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
               }
           }
           .toMap(),
+      hiddenButtons =
+        windows
+          .filter { it.getAttribute("show_stripe_button") == "false" }
+          .map { it.getAttribute("id") }
+          .toSet(),
       places =
         windows.associate { window ->
           window.getAttribute("id") to

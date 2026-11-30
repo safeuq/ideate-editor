@@ -291,3 +291,12 @@ Tests: `toolWindowButtons` with a saved layout moves Structure to `RIGHT_BOTTOM`
 After the last step Commit's own `weight="0.40282413"` stayed in the file untouched while closed. The Structure pane on the right showed "Loading…" in the screenshot; whether it fills on the right side was not checked.
 
 Not covered: a window restored without its own width keeps the side's unified weight; a newly opened window with no own width keeps the current width (IntelliJ would give 0.33).
+
+## Addendum (2026-11-30, 23:46 IST): fable's review of 03f2838
+
+1. **`show_stripe_button`** is now read: `SavedLayout.hiddenButtons` (`show_stripe_button="false"`) puts that window under ⋯; a window with an `order` of 0 or more in the file is on the bar even when it isn't in `DEFAULT_LAYOUT` or the backend's `onStripe`. "Has an order" standing for "added to the bar" is a guess from the sample file (`Pull Requests` there has no order and no button); not checked against a JetBrains Client run. Test: `ToolWindowButtonsTest.aHiddenButtonGoesUnderMoreAndAPlacedOneOnTheBar`.
+2. **Which `ui.lnf.xml` JetBrains Client reads** for "Remember size for each tool window" is not proven: Ideate reads `<root>/options/ui.lnf.xml`, the root being the folder that holds `projects/` (on the user's Mac `IntelliJIdea2026.3`, IntelliJ's own settings). The live check used a hand-made test folder. Pending row 77: toggle the setting in a real JetBrains Client on a copied settings folder and see which file changes.
+3. **Split side, setting on:** a drag is now recorded for every open window of the side, as `movedOrResized` resizes both decorators (`sideWindows` returns all open windows of a side, the first one deciding the width). Test: `NextSideWeightsTest.aDragOnASplitSideIsRecordedForBothWindows`.
+4. **Project switch:** `buttonsLayout` is cleared before the new project's file is read, so its buttons never take the previous project's sides and order.
+
+New pending rows: 77 (point 2), 78 (a newly opened window with no own width keeps the current width; IntelliJ gives 0.33), 79 (Structure moved to the right showed "Loading…").

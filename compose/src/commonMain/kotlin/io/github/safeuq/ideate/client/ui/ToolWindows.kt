@@ -201,7 +201,15 @@ fun toolWindowButtons(
           } ?: window
       }
   val onStripe = windows.filter { it.onStripe == true }.map { it.id }.toSet()
-  val (stripe, more) = available.partition { it.id in DEFAULT_LAYOUT || it.id in onStripe }
+  // JetBrains Client's layout: a button the user hid (`show_stripe_button="false"`) goes under ⋯;
+  // a window with a bar position (`order` 0 or more) is on the bar.
+  // ponytail: "has an order" stands for "added to the bar"; check against a JetBrains Client run.
+  val hidden = saved?.hiddenButtons.orEmpty()
+  val placed = saved?.orders.orEmpty().keys
+  val (stripe, more) =
+    available.partition {
+      it.id !in hidden && (it.id in DEFAULT_LAYOUT || it.id in onStripe || it.id in placed)
+    }
   val orders = saved?.orders.orEmpty()
   val ordered =
     stripe.sortedWith(

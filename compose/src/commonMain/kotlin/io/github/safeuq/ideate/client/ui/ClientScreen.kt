@@ -309,6 +309,8 @@ fun ClientScreen(
     LaunchedEffect(state.projectId) {
       val projectId = state.projectId ?: return@LaunchedEffect
       if (layoutRestoredFor == projectId) return@LaunchedEffect
+      // The previous project's sides and order must not apply to this one while its file is read.
+      buttonsLayout = null
       // Nothing saved: the defaults, or the older connection-keyed panes rememberPaneWeights read.
       // ponytail: parsed off the main thread; the tabs' own read still runs on the session's.
       val saved =
@@ -374,7 +376,7 @@ fun ClientScreen(
     // windows, so the restored ones take their own widths too.
     LaunchedEffect(layoutRestoredFor, rememberSizeForEachWindow) {
       if (!rememberSizeForEachWindow || layoutRestoredFor == null) return@LaunchedEffect
-      var previousWindows = emptyMap<Side, String>()
+      var previousWindows = emptyMap<Side, List<String>>()
       var previousWeights = weights
       snapshotFlow { sideWindows(windows) to weights }
         .collect { (currentWindows, currentWeights) ->
@@ -1499,15 +1501,19 @@ internal fun savedLayout(
 
 /**
  * The window each side's width belongs to: left is the `LEFT_TOP` window, else `LEFT_BOTTOM`; right
- * likewise; bottom is `BOTTOM_LEFT`, else `BOTTOM_RIGHT`. A side with nothing open is left out,
- * e.g. `{LEFT: "Commit", BOTTOM: "Run"}`.
+ * likewise; bottom is `BOTTOM_LEFT`, else `BOTTOM_RIGHT`. The list holds every open window of the
+ * side, that one first; a side with nothing open is left out, e.g. `{LEFT: ["Commit", "Structure"],
+ * BOTTOM: ["Run"]}`.
  */
-internal fun sideWindows(windows: ToolWindowState): Map<Side, String> =
+internal fun sideWindows(windows: ToolWindowState): Map<Side, List<String>> =
   Side.entries
     .mapNotNull { side ->
-      val first = windows.open[Place.entries.first { it.side == side && !it.split }]
-      val second = windows.open[Place.entries.first { it.side == side && it.split }]
-      (first ?: second)?.let { side to it.id }
+      val open =
+        Place.entries
+          .filter { it.side == side }
+          .sortedBy { it.split }
+          .mapNotNull { windows.open[it]?.id }
+      open.takeIf { it.isNotEmpty() }?.let { side to it }
     }
     .toMap()
 
@@ -1516,13 +1522,14 @@ internal fun sideWindows(windows: ToolWindowState): Map<Side, String> =
  * `activateToolWindow`, which leaves a window its own `weight` when the setting is on, and
  * `ToolWindowManagerDecorators.movedOrResized`, which records it). Per side: when its window
  * changes, the side takes the new window's saved width (none saved: the width stays); when the
- * width changes and the window stays, the width is recorded for that window. A switch never records
- * the old width under the new window. Example: left Commit at 0.4, `{"Project": 0.2}` saved,
- * Project opened → left 0.2; dragged to 0.25 → `{"Commit": 0.4, "Project": 0.25}`.
+ * width changes and the window stays, the width is recorded for every open window of that side
+ * (both halves of a split side, as `movedOrResized` resizes both decorators). A switch never
+ * records the old width under the new window. Example: left Commit at 0.4, `{"Project": 0.2}`
+ * saved, Project opened → left 0.2; dragged to 0.25 → `{"Commit": 0.4, "Project": 0.25}`.
  */
 internal fun nextSideWeights(
-  previousWindows: Map<Side, String>,
-  currentWindows: Map<Side, String>,
+  previousWindows: Map<Side, List<String>>,
+  currentWindows: Map<Side, List<String>>,
   previousWeights: PaneWeights,
   currentWeights: PaneWeights,
   windowWeights: Map<String, Float>,
@@ -1530,8 +1537,9 @@ internal fun nextSideWeights(
   var nextWeights = currentWeights
   val nextWindowWeights = windowWeights.toMutableMap()
   for (side in Side.entries) {
-    val window = currentWindows[side] ?: continue
-    if (window != previousWindows[side]) {
+    val open = currentWindows[side] ?: continue
+    val window = open.first()
+    if (window != previousWindows[side]?.firstOrNull()) {
       val own = windowWeights[window] ?: continue
       nextWeights =
         when (side) {
@@ -1541,7 +1549,8 @@ internal fun nextSideWeights(
         }
     } else {
       val width = currentWeights.width(side)
-      if (width != previousWeights.width(side)) nextWindowWeights[window] = width
+      // As movedOrResized does for every resized decorator: both windows of a split side.
+      if (width != previousWeights.width(side)) open.forEach { nextWindowWeights[it] = width }
     }
   }
   return nextWeights to nextWindowWeights

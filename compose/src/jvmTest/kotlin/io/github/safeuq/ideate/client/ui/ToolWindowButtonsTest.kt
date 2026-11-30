@@ -110,4 +110,26 @@ class ToolWindowButtonsTest {
     assertEquals(true, portrait.reopen(Side.LEFT))
     assertEquals(listOf("Project", "Structure"), ids(portrait))
   }
+
+  @Test
+  fun aHiddenButtonGoesUnderMoreAndAPlacedOneOnTheBar() {
+    val backend =
+      listOf(
+        BackendToolWindow("Database", "Database", null, "RIGHT"),
+        BackendToolWindow("Learn", "Learn", null, "LEFT"),
+      )
+    // Database's button hidden in JetBrains Client; Learn added to the bar (it has an order).
+    val saved =
+      SavedLayout(
+        visible = emptySet(),
+        unifiedWeights = emptyMap(),
+        sideWeights = emptyMap(),
+        orders = mapOf("Learn" to 2),
+        hiddenButtons = setOf("Database"),
+      )
+    val buttons = toolWindowButtons(backend, saved)
+    assertEquals(listOf("Database"), buttons.more.map { it.id })
+    // A saved order comes before windows without one.
+    assertEquals(listOf("Learn", "Project"), buttons.byPlace[Place.LEFT_TOP]?.map { it.id })
+  }
 }
