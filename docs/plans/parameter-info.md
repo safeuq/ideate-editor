@@ -60,3 +60,18 @@ UI (I tell ui which files I touch):
 Not in this row: the autopopup of Parameter Info after a completed method (`AutoPopupControllerRpc.autoPopupParameterInfo`, docs/completion-protocol.md), and moving between signatures (`ParameterInfoListView.NextSignatureAction`, which is for the completion summary).
 
 Live check: on my own backend, `builder.append(` then Cmd+P; write the real `ParameterInfoContext` here; Before/After shots for haiku; JetBrains Client with its own folders for the reference shot.
+
+## Addendum 2026-12-01 04:53 IST: built, live check
+
+Done as planned, with these findings and changes:
+
+- **What the backend really sent** (Cmd+P inside `builder.insert(0, greeting)` with the caret on `greeting`): first a placeholder context with no items, range 0..0 and matched 0; then the real one: 12 `SignatureItem`s, `currentArgumentIdx = 1` on each, `range = 158..171`, `matchedSignature = null`. For example `SignatureItem(text = "int offset, @Nullable Object obj", startParamOffsets = [0, 11], endParamOffsets = [11, 32])`. So the placeholder shows nothing, and the bold part skips the space that the offsets take in after the comma (12..32). The trailing comma stays bold, as IntelliJ shows it for Java.
+- **The autopopup comes free:** typing `greeting.indexOf(` opened it without Cmd+P (6 signatures, range 193..195). It opens next to the completion popup, above the line, with the lookup under it.
+- **Placement:** `PopupPlacement(above = true)` puts it above the call's line, at the column of `range.from`, and under the line when there is no room above. That happened for line 5 of the demo file: a 240 dp popup with about 145 dp above it.
+- **Closing:** Escape closes it, and so does a caret outside `from..to` for 300 ms. Each close fires `hintContextuallyDisposed` (the best guess above).
+- **Look**, as ui advised: the `tooltipBox` modifier (taken out of `TooltipPanel`), the `ParameterInfo.*` theme keys through new `Islands.parameterInfo*` getters, and the editor font.
+- **Phone** (Pixel 3a emulator, 393 dp): typing `builder.insert(` opened it at full width, with the long `int dstOffset, @Nullable CharSequence s, int start, int end` wrapped onto two lines and the popup under the line.
+- `matchedSignature` was null in every context seen, so the `currentOverloadBackground` row has not been seen live.
+- Not checked: a JetBrains Client reference shot. The look comes from `ParameterInfoComponent`'s source (paddings 2/10, separator line, colours).
+
+Tests: `ParameterInfoTest` covers each item kind, the bold range, an index past the parameters, the no-parameters text and the context-to-state mapping.

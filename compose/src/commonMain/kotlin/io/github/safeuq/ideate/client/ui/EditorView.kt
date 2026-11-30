@@ -85,6 +85,7 @@ import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.IndentGuide
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupKey
+import io.github.safeuq.ideate.client.session.ParameterInfoState
 import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.TextEffect
 import io.github.safeuq.ideate.client.session.UsagesPopup
@@ -182,6 +183,8 @@ class EditorActions(
   val closeUsages: () -> Unit = {},
   /** Where the caret line's top is: this file's path and dp below the view's top. */
   val caretFromTop: (String, Int) -> Unit = { _, _ -> },
+  /** Escape, or the caret left the call: close the Parameter Info popup. */
+  val closeParameterInfo: () -> Unit = {},
 )
 
 @Composable
@@ -193,6 +196,8 @@ fun EditorView(
   lookup: Lookup? = null,
   usages: UsagesPopup? = null,
   scroll: SidewaysScroll = remember { SidewaysScroll() },
+  /** The Parameter Info popup of this file (Cmd+P), if one is open. */
+  parameterInfo: ParameterInfoState? = null,
   /**
    * The backend's context menu (`EditorPopupMenu`), read while the menu shows; null entries show
    * "Loading…". Without it the editor shows its own list.
@@ -353,6 +358,14 @@ fun EditorView(
     if (file.selectionStart == file.selectionEnd) null
     else if (file.selectionStart == caret) file.selectionEnd else file.selectionStart
   var preferredColumn by remember(file.path) { mutableIntStateOf(0) }
+  // ParameterInfoController closes the hint when the caret leaves the call's argument range. The
+  // backend widens the range as you type inside it; the wait lets that update arrive first.
+  LaunchedEffect(caret, parameterInfo?.from, parameterInfo?.to) {
+    val info = parameterInfo ?: return@LaunchedEffect
+    if (caret in info.from..info.to) return@LaunchedEffect
+    delay(PARAMETER_INFO_CLOSE_DELAY_MILLIS)
+    actions.closeParameterInfo()
+  }
   var dragAnchor by remember(file.path) { mutableIntStateOf(0) }
   var focused by remember { mutableStateOf(false) }
   var caretOn by remember { mutableStateOf(true) }
@@ -713,6 +726,11 @@ fun EditorView(
       }?.let {
         return true
       }
+    }
+    // ParameterInfoController closes the hint on Escape, after the lookup's own Escape.
+    if (key == Key.Escape && lookup == null && parameterInfo != null) {
+      actions.closeParameterInfo()
+      return true
     }
     if (lookup != null) {
       when (key) {
@@ -1219,6 +1237,23 @@ fun EditorView(
           LookupPopup(current, actions.chooseLookupItem)
         }
       }
+    // Parameter Info sits above the line of the call's argument range, at its first column, like
+    // IntelliJ's hint; under the line when there is no room above.
+    parameterInfo?.let { current ->
+      val line = lines.lineOf(current.from)
+      val item =
+        listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == line } ?: return@let
+      val x =
+        (metrics.gutterWidth + (current.from - lines.starts[line]) * metrics.charWidth - scroll.x)
+          .roundToInt()
+          .coerceAtLeast(0)
+      AppPopup(
+        PopupPlacement(IntOffset(x, item.offset), item.size, above = true),
+        focusable = false,
+      ) {
+        ParameterInfoPopup(current)
+      }
+    }
     // A problem's text under the line the pointer rests on.
     hoverShown?.let { (highlight, position) ->
       val item =
@@ -1459,3 +1494,6 @@ private fun bucketByLine(highlights: List<Highlight>, lines: Lines): Map<Int, Li
   }
   return result
 }
+
+/** How long a caret outside the Parameter Info range waits for the backend's wider range. */
+private const val PARAMETER_INFO_CLOSE_DELAY_MILLIS = 300L

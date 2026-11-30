@@ -160,6 +160,29 @@ object Islands {
   val projectTabSelectedForeground
     get() = color("MainWindow.Tab.selectedForeground", 0xFFC9CCD6, 0xFFCED0D6)
 
+  // Parameter Info (ParameterInfoComponent): IntelliJ's ParameterInfo.* keys; the fallbacks are
+  // its defaults (Light / Islands Dark values).
+  val parameterInfoBackground
+    get() = color("ParameterInfo.background", 0xFFEBECF0, 0xFF393B40)
+
+  val parameterInfoBorder
+    get() = color("ParameterInfo.borderColor", 0xFFA8ADBD, 0xFF5A5D63)
+
+  val parameterInfoForeground
+    get() = color("ParameterInfo.foreground", 0xFF383A42, 0xFFCED0D6)
+
+  val parameterInfoCurrentParameter
+    get() = color("ParameterInfo.currentParameterForeground", 0xFF383A42, 0xFFDFE1E5)
+
+  val parameterInfoDisabled
+    get() = color("ParameterInfo.disabledForeground", 0xFFA8ADBD, 0xFF6F737A)
+
+  val parameterInfoCurrentOverload
+    get() = color("ParameterInfo.currentOverloadBackground", 0xFFA0BDF8, 0xFF35538F)
+
+  val parameterInfoSeparator
+    get() = color("ParameterInfo.lineSeparatorColor", 0xFFEBECF0, 0xFF393B40)
+
   /** SpinningProgressIcon's colour (`ProgressIcon.color`); Islands Dark leaves the key out. */
   val progressIcon
     get() = color("ProgressIcon.color", 0xFFA8ADBD, 0xFF6F737A)

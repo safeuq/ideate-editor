@@ -62,8 +62,15 @@ internal fun IntSize.keep(x: Int, y: Int, size: IntSize) =
  * goes above, [flipBy] px higher than its own top (the caret line's height), as IntelliJ's editor
  * popups do.
  */
-class PopupPlacement(private val offset: IntOffset, private val flipBy: Int) :
-  PopupPositionProvider {
+class PopupPlacement(
+  private val offset: IntOffset,
+  private val flipBy: Int,
+  /**
+   * Above [offset] first (its bottom at [offset]), under the line ([flipBy] lower) only with no
+   * room above: IntelliJ's Parameter Info hint.
+   */
+  private val above: Boolean = false,
+) : PopupPositionProvider {
   override fun calculatePosition(
     anchorBounds: IntRect,
     windowSize: IntSize,
@@ -72,7 +79,11 @@ class PopupPlacement(private val offset: IntOffset, private val flipBy: Int) :
   ): IntOffset {
     val x = anchorBounds.left + offset.x
     var y = anchorBounds.top + offset.y
-    if (y + popupContentSize.height > windowSize.height) y -= flipBy + popupContentSize.height
+    if (above) {
+      y -= popupContentSize.height
+      if (y < 0) y += popupContentSize.height + flipBy
+    } else if (y + popupContentSize.height > windowSize.height)
+      y -= flipBy + popupContentSize.height
     return windowSize.keep(x, y, popupContentSize)
   }
 }

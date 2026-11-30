@@ -338,6 +338,8 @@ data class SessionState(
   val severities: List<HighlightSeverity> = emptyList(),
   /** The completion popup, if one is open. */
   val lookup: Lookup? = null,
+  /** The Parameter Info popup (Cmd+P), if one is open. */
+  val parameterInfo: ParameterInfoState? = null,
   /** IntelliJ's Show Usages popup, if one is open (⌘B or ⌘-click on a declaration). */
   val usages: UsagesPopup? = null,
   /** The open Search Everywhere popup. */
@@ -440,6 +442,28 @@ data class StructureNode(
   /** Start of the element in the document; -1 when it isn't a PSI element (the file root). */
   val offset: Int,
   val children: List<Int>,
+)
+
+/**
+ * IntelliJ's Parameter Info popup for the editor of [path], from the backend's
+ * `ParameterInfoContext` (docs/plans/parameter-info.md). [from]..[to] is the call's argument range:
+ * the popup sits above [from] and closes when the caret leaves the range. [matched] is the row of
+ * the signature that fits the arguments, if the backend knows it.
+ */
+data class ParameterInfoState(
+  val path: String,
+  val from: Int,
+  val to: Int,
+  val rows: List<SignatureRow>,
+  val matched: Int?,
+)
+
+/** One signature, e.g. `"int a, String b"` with [bold] `7 until 15` while the caret is on `b`. */
+data class SignatureRow(
+  val text: String,
+  val bold: IntRange?,
+  val deprecated: Boolean = false,
+  val disabled: Boolean = false,
 )
 
 /**

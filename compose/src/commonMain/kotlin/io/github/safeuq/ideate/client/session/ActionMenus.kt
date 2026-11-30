@@ -399,7 +399,6 @@ internal class ActionMenus(
         "QuickImplementations",
         "QuickTypeDefinition",
         "ShowSiblings",
-        "ParameterInfo",
         "ExpressionTypeInfo",
         "EditorContextInfo",
         "BytecodeViewer",

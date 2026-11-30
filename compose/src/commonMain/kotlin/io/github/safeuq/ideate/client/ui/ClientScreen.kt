@@ -1366,6 +1366,7 @@ private fun EditorIsland(
             session::chooseUsage,
             session::closeUsages,
             session::caretFromTop,
+            session::closeParameterInfo,
           )
         }
       Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -1379,6 +1380,7 @@ private fun EditorIsland(
           state.lookup?.takeIf { it.path == selected.path },
           state.usages?.takeIf { it.path == selected.path },
           editorScroll,
+          state.parameterInfo?.takeIf { it.path == selected.path },
           backendMenu = { state.contextMenu?.entries },
           onStickyShown = { stickyShown = it },
           localClipboardEntries = localClipboardEntries,

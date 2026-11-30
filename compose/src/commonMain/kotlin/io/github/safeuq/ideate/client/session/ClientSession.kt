@@ -389,6 +389,8 @@ class ClientSession(
   /** The shown project's kernel id, e.g. "m3nniruk9k7j4qsibjui", which Fleet RPC names it by. */
   private var kernelProjectId: String? = null
   private var completion: Completion? = null
+  private val parameterInfo =
+    ParameterInfo({ shown -> mutableState.update { it.copy(parameterInfo = shown) } }, ::log)
 
   /** Opens a terminal tab (a shell on the backend); it shows up in [SessionState.terminals]. */
   fun openTerminal() = onRd { checkNotNull(terminalSessions) { "No project yet" }.open() }
@@ -1343,6 +1345,9 @@ class ClientSession(
 
   fun lookupKey(key: LookupKey) = onRd { completion?.key(key) }
 
+  /** Escape, or the caret left the call: closes the Parameter Info popup. */
+  fun closeParameterInfo() = onRd { parameterInfo.close() }
+
   /** The image cache backend dialogs share (docs/lux-protocol.md); null before connecting. */
   val luxImages: io.github.safeuq.ideate.client.ui.lux.LuxImages?
     get() = luxDialogs?.images
@@ -1747,6 +1752,8 @@ class ClientSession(
             }
           }
         }
+        if (controlId.kind == TextControlLocation.EditorTab)
+          parameterInfo.attach(controlLifetime, pathOf(documentId), control)
         val markupExtension =
           control.extensions.filterIsInstance<MarkupTextControlExtension>().firstOrNull()
             ?: return@view log("Editor has no markup extension; no highlighting")

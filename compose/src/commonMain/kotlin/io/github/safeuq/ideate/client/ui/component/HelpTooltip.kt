@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
@@ -102,15 +103,18 @@ private fun TooltipPanel(title: String, shortcut: String?) =
 /** The tooltip's box around [text], for tooltips that are not tied to one component. */
 @Composable
 fun TooltipPanel(text: AnnotatedString) {
-  val shape = RoundedCornerShape(4.dp)
   Box(
-    Modifier.clip(shape)
-      .background(Islands.tooltipBackground)
-      .border(1.dp, Islands.tooltipBackground, shape)
+    Modifier.tooltipBox(Islands.tooltipBackground, Islands.tooltipBackground)
       .padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 9.dp),
   ) {
     BasicText(text, style = LocalClientFonts.current.label())
   }
+}
+
+/** The hint box shared by tooltips and Parameter Info: 4 dp corners, a 1 dp [border]. */
+fun Modifier.tooltipBox(background: Color, border: Color): Modifier {
+  val shape = RoundedCornerShape(4.dp)
+  return clip(shape).background(background).border(1.dp, border, shape)
 }
 
 /** `HelpTooltip.Alignment.getPointFor`: 5 dp off the component, 1 dp along it. */
