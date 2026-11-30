@@ -567,8 +567,32 @@ private fun DrawScope.drawScreen(
 /** Key.A..Key.Z; Ctrl plus the key at index i sends the control character i + 1. */
 private val CONTROL_LETTER_KEYS =
   listOf(
-    Key.A, Key.B, Key.C, Key.D, Key.E, Key.F, Key.G, Key.H, Key.I, Key.J, Key.K, Key.L, Key.M,
-    Key.N, Key.O, Key.P, Key.Q, Key.R, Key.S, Key.T, Key.U, Key.V, Key.W, Key.X, Key.Y, Key.Z,
+    Key.A,
+    Key.B,
+    Key.C,
+    Key.D,
+    Key.E,
+    Key.F,
+    Key.G,
+    Key.H,
+    Key.I,
+    Key.J,
+    Key.K,
+    Key.L,
+    Key.M,
+    Key.N,
+    Key.O,
+    Key.P,
+    Key.Q,
+    Key.R,
+    Key.S,
+    Key.T,
+    Key.U,
+    Key.V,
+    Key.W,
+    Key.X,
+    Key.Y,
+    Key.Z,
   )
 
 /** The actions [performTerminalAction] runs. */

@@ -252,7 +252,9 @@ object KeymapShortcuts {
             .use { it.readBytes().decodeToString() }
         val own = parseKeymap(text, path)
         PLUGIN_SHORTCUTS[keymapName]?.forEach { (actionId, strokes) ->
-          val added = strokes.map { KeyboardShortcutModel(checkNotNull(KeyStrokeText.parse(it)), null) }
+          val added = strokes.map {
+            KeyboardShortcutModel(checkNotNull(KeyStrokeText.parse(it)), null)
+          }
           val listed = own[actionId]
           own[actionId] =
             Entry((listed?.keyboard.orEmpty() + added).distinct(), listed?.gestures.orEmpty())
