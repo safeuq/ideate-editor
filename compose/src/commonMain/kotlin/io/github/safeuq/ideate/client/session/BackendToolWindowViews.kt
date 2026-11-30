@@ -18,6 +18,7 @@ import com.jetbrains.rd.ide.model.ActionTimestampSetModel
 import com.jetbrains.rd.ide.model.IconModel
 import com.jetbrains.rd.ide.model.LxEvent
 import com.jetbrains.rd.ide.model.LxPanel
+import com.jetbrains.rd.ide.model.LxRect
 import com.jetbrains.rd.ide.model.ProjectTimestampModel
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.Solution
@@ -85,6 +86,12 @@ internal class BackendToolWindowViews(
     /** The tab whose content shows; null before the first. */
     var tab: BeTab? = null
     var host: LuxPanelHost? = null
+    /**
+     * The content area the UI last gave ([resizePanel]), for a panel that comes later. The backend
+     * can replace a tab's panel in place, e.g. the Git Log's (Lux panel 1, then 2 a moment later,
+     * in the same BeGrid): the UI's layout doesn't change, so it doesn't send the area again.
+     */
+    var area: LxRect? = null
   }
 
   private var projectId: RdProjectId? = null
@@ -176,10 +183,23 @@ internal class BackendToolWindowViews(
   }
 
   /** The window's content area; see [LuxPanelHost.resize]. */
-  fun resizePanel(windowId: String, x: Int, y: Int, width: Int, height: Int) =
-    shown[windowId]?.host?.resize(x, y, width, height)
+  fun resizePanel(windowId: String, x: Int, y: Int, width: Int, height: Int) {
+    val window = shown[windowId] ?: return
+    window.area = LxRect(x, y, width, height)
+    window.host?.resize(x, y, width, height)
+  }
 
   fun repaintPanel(windowId: String) = shown[windowId]?.host?.repaint()
+
+  /**
+   * The shown window whose Lux panel is [luxId], e.g. `("Version Control", surface)` for the Git
+   * log's panel 2. `surface.x` / `surface.y` are the panel's place in Ideate's window in dp (set by
+   * [resizePanel]). Null when no shown window has that panel.
+   */
+  fun panelPlace(luxId: Int): Pair<String, LuxDialog>? =
+    shown.entries.firstNotNullOfOrNull { (windowId, window) ->
+      window.host?.surface?.takeIf { it.id == luxId }?.let { windowId to it }
+    }
 
   fun panelEvent(windowId: String, event: LxEvent) = shown[windowId]?.host?.event(event)
 
@@ -277,6 +297,7 @@ internal class BackendToolWindowViews(
         if (panel == null) log("Tool window $id: no Lux panel ${control.luxId}")
         else {
           val host = LuxPanelHost(panel, lifetime, control.luxId, log)
+          window.area?.let { host.resize(it.x, it.y, it.width, it.height) }
           window.host = host
           update(id) { copy(panel = host.surface) }
         }

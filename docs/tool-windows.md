@@ -529,3 +529,7 @@ before the theme JSON was read:
 - `expUI_dark` and `expUI_light` set `EditorTabs.underlineArc` 4, not 0.
 - High Contrast's editor-tab underline is 4, taken from its parent Islands Dark; its 5 is for
   `DefaultTabs` and the tool window header tabs.
+
+## Addendum 2026-11-30: a tab's Lux panel replaced in place (row 62)
+
+The backend can replace a tab's Lux panel without any change in the layout. When the Git window opens, the Log tab first gets Lux panel 1 and then, about 0.2 s later, Lux panel 2 in the same `BeGrid`. Ideate's layout does not change, so the UI does not call `resizePanel` again, and the new panel never got its size: the Log stayed empty until the user switched tabs. `BackendToolWindowViews.Shown.area` now keeps the last `resizePanel` area (an `LxRect(x, y, width, height)` of the tab's content in dp) and gives it to each new panel host. Live check: the Log is drawn the first time the Git window opens.

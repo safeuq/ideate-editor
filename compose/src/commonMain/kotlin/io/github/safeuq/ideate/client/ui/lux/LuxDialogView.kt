@@ -45,6 +45,7 @@ import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -368,6 +369,9 @@ internal fun Modifier.luxPointer(
     // dragScrolls: wheel notches not yet sent, in backend pixels.
     var scrollRemainder = 0f
     var lastDragY = 0f
+    // The pressed button, AWT's numbering: BUTTON3 for a right click, so the backend's
+    // PopupHandler opens its menu, e.g. a commit's in the Git log.
+    var button = BUTTON1
     awaitPointerEventScope {
       while (true) {
         // After the pan around the content, which takes a finger's drag once it passes the
@@ -404,6 +408,7 @@ internal fun Modifier.luxPointer(
           modifiers: Int,
           atX: Int = x,
           atY: Int = y,
+          popupTrigger: Boolean = false,
         ) =
           send(
             LxMouseEvent(
@@ -414,8 +419,8 @@ internal fun Modifier.luxPointer(
               dialog.y + atY,
               count,
               touch,
-              BUTTON1,
-              false,
+              button,
+              popupTrigger,
               modifiers,
             ),
           )
@@ -449,7 +454,7 @@ internal fun Modifier.luxPointer(
               mouse(LxMouseEventType.Moved, 0, BUTTON1_DOWN, atX = OFF_WINDOW, atY = OFF_WINDOW)
               mouse(LxMouseEventType.Released, clicks, 0, atX = OFF_WINDOW, atY = OFF_WINDOW)
               mouse(LxMouseEventType.Exited, 0, 0, atX = OFF_WINDOW, atY = OFF_WINDOW)
-            } else mouse(LxMouseEventType.Moved, 0, if (change.pressed) BUTTON1_DOWN else 0)
+            } else mouse(LxMouseEventType.Moved, 0, if (change.pressed) downMask(button) else 0)
           PointerEventType.Scroll -> {
             val delta = change.scrollDelta.y
             if (delta != 0f) wheel(if (delta > 0) 1 else -1, delta.toDouble())
@@ -483,7 +488,15 @@ internal fun Modifier.luxPointer(
             lastPress = change.uptimeMillis
             lastPressAt = change.position
             downAt = change.position
-            mouse(LxMouseEventType.Pressed, clicks, BUTTON1_DOWN)
+            button = if (event.buttons.isSecondaryPressed) BUTTON3 else BUTTON1
+            // AWT on macOS and Linux marks the press of a right click as the popup trigger; the
+            // release and click that follow aren't (PopupHandler opens on the one marked).
+            mouse(
+              LxMouseEventType.Pressed,
+              clicks,
+              downMask(button),
+              popupTrigger = button == BUTTON3,
+            )
           }
           PointerEventType.Release ->
             if (!panned) {
@@ -712,6 +725,12 @@ private const val META = 256 // META_DOWN_MASK
 private const val ALT = 512 // ALT_DOWN_MASK
 private const val BUTTON1 = 1 // MouseEvent.BUTTON1
 private const val BUTTON1_DOWN = 1024 // BUTTON1_DOWN_MASK
+private const val BUTTON3 = 3 // MouseEvent.BUTTON3
+private const val BUTTON3_DOWN = 4096 // BUTTON3_DOWN_MASK
+
+/** AWT's modifier for [button] held down, e.g. BUTTON3_DOWN_MASK while a right click is pressed. */
+private fun downMask(button: Int) = if (button == BUTTON3) BUTTON3_DOWN else BUTTON1_DOWN
+
 private const val DOUBLE_CLICK_MILLIS = 500L
 /** A point well outside any dialog, where a press is let go of without a click. */
 private const val OFF_WINDOW = -10000

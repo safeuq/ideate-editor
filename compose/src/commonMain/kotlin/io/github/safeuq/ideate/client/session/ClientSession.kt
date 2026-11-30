@@ -1,6 +1,8 @@
 package io.github.safeuq.ideate.client.session
 
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.dp
 import com.jediterm.core.util.TermSize
 import com.jetbrains.codeWithMe.model.CwmRunConfigurationExecuteArgs
 import com.jetbrains.codeWithMe.model.RdFileIconParams
@@ -17,13 +19,18 @@ import com.jetbrains.codeWithMe.model.projectViewModel
 import com.jetbrains.codeWithMe.model.vfsModel
 import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeModel
 import com.jetbrains.ide.model.highlighterRegistration.HighlightSeverityModel
+import com.jetbrains.ide.model.uiautomation.BeToolWindowIdTimestampModel
+import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
 import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.framework.SerializationCtx
 import com.jetbrains.rd.framework.UnsafeBuffer
+import com.jetbrains.rd.ide.model.ActionModelWithId
 import com.jetbrains.rd.ide.model.ActionTimestampSetModel
 import com.jetbrains.rd.ide.model.AvatarIconModel
 import com.jetbrains.rd.ide.model.BackendDaemonStateEnum
 import com.jetbrains.rd.ide.model.BadgeIconModel
+import com.jetbrains.rd.ide.model.BeActionMenu
+import com.jetbrains.rd.ide.model.BePopupPositionDirectTransferContext
 import com.jetbrains.rd.ide.model.BrowseMode
 import com.jetbrains.rd.ide.model.ClipboardContent
 import com.jetbrains.rd.ide.model.ClipboardModel
@@ -112,6 +119,7 @@ import com.jetbrains.rd.util.lifetime.isAlive
 import com.jetbrains.rd.util.reactive.AddRemove
 import com.jetbrains.rd.util.reactive.IScheduler
 import com.jetbrains.rd.util.reactive.hasTrueValue
+import com.jetbrains.rd.util.reactive.viewNotNull
 import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.kernel.SearchKernel
@@ -922,6 +930,63 @@ class ClientSession(
       null,
     )
 
+  /**
+   * A menu the backend opened itself (BeActionMenu on `UIAutomationInteractionModel.contextMenu`),
+   * as JetBrains Client's `ThinClientPopupsHost.showBeMenu` shows it: e.g. a right click on a
+   * commit in the Git log gives `Vcs.Log.ContextMenu` with its items already in
+   * [BeActionMenu.response]. The property is only read, never set back to null; each new menu
+   * replaces the open one.
+   */
+  private fun showBackendMenu(menu: BeActionMenu) {
+    val groupId = (menu.group as? ActionModelWithId)?.actionId
+    if (groupId == null) {
+      log("Backend menu without a group id: ${menu.group::class.simpleName}")
+      return
+    }
+    val project = solution?.projectId
+    if (project == null) {
+      log("Backend menu $groupId with no project open")
+      return
+    }
+    log("Backend menu $groupId at ${menu.context}")
+    val serial = menuSerials.incrementAndGet()
+    // ponytail: only a Lux panel position is placed; other context types open in the middle of
+    // the window, add them when a backend menu with one shows up.
+    val direct = menu.context as? BePopupPositionDirectTransferContext
+    val place = direct?.let { backendViews.panelPlace(it.luxId) }
+    val anchor =
+      if (direct == null || place == null) null
+      else DpOffset((place.second.x + direct.x).dp, (place.second.y + direct.y).dp)
+    // As JetBrains Client's timestamp providers for a component in a tool window: the window's id
+    // (BeToolWindowIdTimestampModelProvider) and the window as a control
+    // (ControlsIdTimestampProvider
+    // with ToolWindowComponentIdOwner). The backend reads the second as the selected tab's
+    // component, so an action sees that panel's data, e.g. the Git log's selected commits for Copy
+    // Revision Number. Without it the action ran and copied "".
+    val timestamps =
+      ActionTimestampSetModel(
+        listOf(ProjectTimestampModel(project)) +
+          place
+            ?.first
+            ?.let { windowId ->
+              listOf(
+                BeToolWindowIdTimestampModel(windowId),
+                ControlTimestampModel(ToolWindowComponentId(project, windowId)),
+              )
+            }
+            .orEmpty(),
+      )
+    mutableState.update {
+      it.copy(contextMenu = BackendMenu(serial, null, sentByBackend = true, anchor = anchor))
+    }
+    actionMenus?.showSent(serial, groupId, menu.place, timestamps, menu.response)
+  }
+
+  /** Closes the menu the backend opened ([showBackendMenu]); Ideate's own menus stay. */
+  fun closeBackendMenu() = mutableState.update {
+    if (it.contextMenu?.sentByBackend == true) it.copy(contextMenu = null) else it
+  }
+
   /** The run configuration selector's click: its popup as [SessionState.contextMenu]. */
   fun runConfigurationsMenu() {
     val serial = startMenu()
@@ -1323,7 +1388,7 @@ class ClientSession(
             }
             mutableState.update {
               if (it.contextMenu?.serial == serial)
-                it.copy(contextMenu = BackendMenu(serial, entries))
+                it.copy(contextMenu = it.contextMenu.copy(entries = entries))
               else it
             }
           },
@@ -1331,6 +1396,9 @@ class ClientSession(
           editSessions.values.filter { it.concerns(patch) }.forEach { it.backendPatch(patch) }
         },
       )
+    protocol.uIAutomationInteractionModel.contextMenu.viewNotNull(lifetime) { _, menu ->
+      showBackendMenu(menu)
+    }
     requestResponseModel.responsesWithTime.advise(lifetime) { responses ->
       for (response in responses.responses) {
         // The backend ignores requests sent with an older retry timestamp than its own.

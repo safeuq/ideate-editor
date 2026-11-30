@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import androidx.compose.ui.unit.DpOffset
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.SubMenu
@@ -377,7 +378,20 @@ data class SessionState(
 )
 
 /** Context menu number [serial]; [entries] null until the backend has answered ("Loading…"). */
-data class BackendMenu(val serial: Int, val entries: List<MenuEntry>?)
+data class BackendMenu(
+  val serial: Int,
+  val entries: List<MenuEntry>?,
+  /**
+   * The backend opened this menu itself (BeActionMenu), e.g. on a right click in the Git log's Lux
+   * panel, rather than Ideate asking for it. The client screen shows it on its own.
+   */
+  val sentByBackend: Boolean = false,
+  /**
+   * Where the backend asked for it, in dp of Ideate's window, e.g. `DpOffset(412.dp, 236.dp)` for a
+   * click 236 dp down the window. Null: the middle of the window.
+   */
+  val anchor: DpOffset? = null,
+)
 
 /**
  * The structure of [path] as the backend sends it (`CodeStructureTreeModel.treeNodes`,

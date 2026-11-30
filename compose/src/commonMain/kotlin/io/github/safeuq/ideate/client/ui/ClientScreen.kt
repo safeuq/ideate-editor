@@ -777,6 +777,14 @@ fun ClientScreen(
     }
     // Over everything: the backend's BeControl popups (New ▸ File's name).
     io.github.safeuq.ideate.client.ui.popup.BackendPopups(state.backendPopups, session)
+    // The backend's own menu (a right click in the Git log); this Box fills the window.
+    state.contextMenu
+      ?.takeIf { it.sentByBackend }
+      ?.let { menu ->
+        val anchor =
+          menu.anchor?.let { with(LocalDensity.current) { Offset(it.x.toPx(), it.y.toPx()) } }
+        MenuAt(anchor, { state.contextMenu?.entries }, session::closeBackendMenu)
+      }
     val search = session.searchEverywhere
     if (state.search != null && search != null) {
       SearchEverywherePopup(

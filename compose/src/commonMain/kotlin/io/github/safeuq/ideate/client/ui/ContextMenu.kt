@@ -20,6 +20,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -147,6 +148,23 @@ fun ContextMenuArea(
         Menu(entries, cascade = !centered) { open = null }
       }
     }
+  }
+}
+
+/**
+ * A menu someone else opened, e.g. the backend's own menu on a right click in the Git log: at
+ * [anchor] in px of the window (as ContextMenuArea places its menu), or in the middle of the window
+ * when [anchor] is null or the window is a phone's.
+ */
+@Composable
+internal fun MenuAt(anchor: Offset?, entries: () -> List<MenuEntry>?, close: () -> Unit) {
+  val windowSize = LocalWindowInfo.current.containerSize
+  val phone =
+    with(LocalDensity.current) { minOf(windowSize.width, windowSize.height).toDp() } <
+      PHONE_SMALLEST_SIDE
+  val centered = anchor == null || phone
+  AppPopup(MenuPosition(anchor ?: Offset.Zero, centered), onDismissRequest = close) {
+    Menu(entries, cascade = !centered, close = close)
   }
 }
 

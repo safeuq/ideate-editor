@@ -83,6 +83,8 @@ internal class ActionMenus(
    * false)`). [onItem]: when set, a chosen item calls it with its action id instead of running the
    * presentation the menu showed (the main menu runs it with the context at the click).
    * [shownActions]: items of [UNSHOWN_ACTIONS] left enabled here ([MAIN_MENU_SHOWN_ACTIONS]).
+   * [firstAnswer]: [groupId]'s items when the backend already sent them, so only submenus are asked
+   * for.
    */
   fun expand(
     groupId: String,
@@ -93,6 +95,7 @@ internal class ActionMenus(
     onItem: ((actionId: String) -> Unit)? = null,
     shownActions: Set<String> = emptySet(),
     reshow: (() -> Unit)? = null,
+    firstAnswer: AsyncActionGroupExpandResponse? = null,
     result: (List<MenuEntry>) -> Unit,
   ) {
     val menu =
@@ -106,8 +109,31 @@ internal class ActionMenus(
     val started = System.nanoTime()
     val requested = mutableSetOf<String>()
     var pending = 0
-    fun expand(id: String) {
-      if (!requested.add(id)) return
+    fun finishIfDone() {
+      if (pending != 0) return
+      val milliseconds = (System.nanoTime() - started) / 1_000_000
+      log("Menu $groupId: ${requested.size} requests, $milliseconds ms")
+      // Debug aid: CLIENT_MENU_DUMP=1 logs each item's action id, text and flags.
+      if (System.getenv("CLIENT_MENU_DUMP") != null) menu.dump()
+      result(tidy(menu.entries(groupId.removePrefix(COMPOSITE), inUnshownGroup = false)))
+    }
+    lateinit var expand: (String) -> Unit
+    fun received(response: AsyncActionGroupExpandResponse) {
+      menu.add(response)
+      val submenus =
+        response.children
+          .flatMap { it.children }
+          .filterIsInstance<GroupModel>()
+          .filter { group ->
+            val presentation = menu.presentationOf(group)
+            // An inline group the answer left unfilled is asked for too: the backend sent
+            // Build's `Java.BuildMenu` (Build Project, Rebuild, …) without its children.
+            presentation.isVisible && group.actionId !in menu.children
+          }
+      if (requested.size < maxRequests) submenus.forEach { expand(it.actionId) }
+    }
+    expand = expand@{ id ->
+      if (!requested.add(id)) return@expand
       pending++
       val request = AsyncActionUpdateRequest(id, timestamps, place, uiKind, null)
       model.expandGroup.start(lifetime, request).result.advise(lifetime) { answer ->
@@ -115,30 +141,32 @@ internal class ActionMenus(
         runCatching { answer.unwrap() }
           .onFailure { failure -> log("Menu $id not built: ${failure.message}") }
           .getOrNull()
-          ?.let { response ->
-            menu.add(response)
-            val submenus =
-              response.children
-                .flatMap { it.children }
-                .filterIsInstance<GroupModel>()
-                .filter { group ->
-                  val presentation = menu.presentationOf(group)
-                  // An inline group the answer left unfilled is asked for too: the backend sent
-                  // Build's `Java.BuildMenu` (Build Project, Rebuild, …) without its children.
-                  presentation.isVisible && group.actionId !in menu.children
-                }
-            if (requested.size < maxRequests) submenus.forEach { expand(it.actionId) }
-          }
-        if (pending == 0) {
-          val milliseconds = (System.nanoTime() - started) / 1_000_000
-          log("Menu $groupId: ${requested.size} requests, $milliseconds ms")
-          // Debug aid: CLIENT_MENU_DUMP=1 logs each item's action id, text and flags.
-          if (System.getenv("CLIENT_MENU_DUMP") != null) menu.dump()
-          result(tidy(menu.entries(groupId.removePrefix(COMPOSITE), inUnshownGroup = false)))
-        }
+          ?.let(::received)
+        finishIfDone()
       }
     }
-    expand(groupId)
+    if (firstAnswer == null) expand(groupId)
+    else {
+      // The backend already sent the top group's items (BeActionMenu.response): no request.
+      requested += groupId
+      received(firstAnswer)
+      finishIfDone()
+    }
+  }
+
+  /**
+   * The backend's own menu (BeActionMenu), as JetBrains Client's `ThinClientPopupsHost.showBeMenu`
+   * builds it: the top level is [response] as sent, e.g. the Git log's `Vcs.Log.ContextMenu`;
+   * submenus are asked for as in [show]. Published as menu number [serial].
+   */
+  fun showSent(
+    serial: Int,
+    groupId: String,
+    place: String,
+    timestamps: ActionTimestampSetModel,
+    response: AsyncActionGroupExpandResponse,
+  ) {
+    expand(groupId, place, timestamps, firstAnswer = response) { publish(serial, it) }
   }
 
   /** The backend's answer to a chosen item; false when it isn't one. */
