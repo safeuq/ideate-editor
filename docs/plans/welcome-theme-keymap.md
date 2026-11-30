@@ -902,3 +902,72 @@ One commit per step: C6a `3d47eb2`, C6b `e34d0ec`, C6c `c906e88`, C6h `94baefa`,
 
 - intellij-android-ui was not told before `SearchEverywherePopup.kt` was edited (C6g); the coordinator does that.
 - Not checked live: everything in the C6 checks (Emacs and macOS keys, ⌃Y paste, ⌥⇧, `EditorTextStart`, the terminal's Ctrl+C and ⌘C, the backend actions the editor now sends, Android with a hardware keyboard).
+
+## Addendum (2026-11-30, 22:50 IST): step C6 live check, two fixes, the backend's saved keymap
+
+### Live check (desktop, demo backend on 5994, driven through the agent MCP)
+
+| Keymap | Key | Result |
+|---|---|---|
+| Mac OS X 10.5+ | ⌘← / typing / Tab / ⌘Z / ⌘O / SE Tab | smart Home, types, backend `EditorTab`, undo, SE Classes, SE Files |
+| Emacs | ⌥⇧, | caret to 1:1 (`EditorTextStart`) |
+| Emacs | Ctrl+X then Ctrl+F | "Waiting for second stroke", then SE Files (`GotoFile`) |
+| Emacs | Ctrl+/ | undo |
+| Emacs | Ctrl+C on `sleep 30` in the terminal | interrupts (after fix 1) |
+| Mac OS X 10.5+ | Ctrl+C on `sleep 30` | interrupts |
+| Mac OS X 10.5+ | select "mac-copy", ⌘C | clipboard holds `mac-copy` (after fix 2) |
+| Mac OS X 10.5+ | ⌘V | pastes at the prompt |
+| Mac OS X 10.5+ | ⌘K | `clearBuffer` runs: scrollback cleared, screen kept, as on main |
+
+### Fixes (commit "C6: terminal plugin shortcuts in the named keymaps; Ctrl+letter from the key")
+
+1. **Ctrl+letter in the terminal comes from the key, not the character.** The agent MCP's `press` sends `KeyEvent.CHAR_UNDEFINED`, so `controlCharacter('￿')` was null and Ctrl+C did nothing. `TerminalView.onKey` now maps `Key.A..Key.Z` (with Ctrl, without Alt) to control characters 1..26 before reading the character. This also covers a real keyboard that already reports `\u0003`.
+2. **Item 3 of "Where the build differs from the plan" was wrong: the backend never registers the terminal's own actions.** A debug line showed `isBackendAction("Terminal.CopySelectedText") == false` and no shortcut for it, so ⌘C in the terminal did nothing. In JetBrains Client these shortcuts come from the client's own terminal plugin (`plugins/terminal/resources/META-INF/plugin.xml` and `frontend/resources/intellij.terminal.frontend.xml`), whose `<keyboard-shortcut keymap="…">` lines IntelliJ adds to the named keymap; children inherit them. `KeymapShortcuts.PLUGIN_SHORTCUTS` now holds those lines for the three actions Ideate's terminal runs itself and merges them when the named keymap file is read:
+
+   | Keymap | Terminal.CopySelectedText | Terminal.Paste | Terminal.ClearBuffer |
+   |---|---|---|---|
+   | `$default` | `control C`, `control INSERT` | `control V`, `shift INSERT` | none |
+   | `Default for XWin` | `control shift C`, `control C`, `control INSERT` | `control shift V`, `control V`, `shift INSERT` | none |
+   | `Mac OS X`, `Mac OS X 10.5+` | inherited and swapped: `meta C`, `meta INSERT` | `meta V`, `shift INSERT` | `meta K` |
+   | `Emacs` | inherited: `control C` (no selection → the shell gets it) | inherited: `control V` | none |
+
+   Test: `KeymapShortcutsTest` "the terminal plugin's own shortcuts go into the named keymaps and are inherited". The backend-fill test now uses `Terminal.SmartCommandExecution.Run` as its example. 354 tests pass.
+
+### Not fixed, noted in pending
+
+- **Alt+F12 (`ActivateTerminalToolWindow`) does nothing.** The root sends it to the backend (`runWindowAction`), which activates its own tool window; Ideate's terminal panel is its own and doesn't follow. Same for the other `Activate…ToolWindow` ids. Opening tool windows by key never existed before C6.
+
+### fable's risk check (1): does the keymap Ideate sends stay on the backend?
+
+Backend `be33` with its own config folder; on a Mac the setting is `config/options/mac/keymap.xml` (per-OS storage), and the default keymap (`Mac OS X 10.5+`) writes no file.
+
+| Run | What happened | `options/mac/keymap.xml` after |
+|---|---|---|
+| 1 | Ideate connects with Emacs (22:38), backend stopped with `remote-dev-server.sh stop` while connected | `<active_keymap name="Emacs" />` (written 22:38, kept after stop) |
+| 2 | file removed, backend started, Ideate connects with Emacs (22:45), Ideate quits (22:46), wait 60 s, backend stopped | no file: the keymap went back to the default when the client left |
+
+So `UnattendedHostRemoteControlHandler` puts the old keymap back when the session ends, but a backend stopped while a client is connected keeps the client's keymap for its next start. This is the backend's own code, so JetBrains Client does the same. Noted in pending; nothing to change in Ideate.
+
+### Android, Mac keyboards, and the 15 files
+
+- **Android uses `Default for XWin`** as its first keymap (decided in C2, `Keymap.defaultKeymapName`): `SystemInfo` on Android is neither Mac nor GNOME/KDE, the same branch IntelliJ takes on any other Unix.
+- **Open question for the user:** a phone with a Mac keyboard (⌘ keys) still starts on XWin, and the Keymap ▾ list hides the macOS keymaps there (`isBundledKeymapHidden`), so a Mac keyboard user can't pick one. Noted in pending as a question.
+- **Checksums** (SHA-256, first 16 hex digits) of the 15 files in `compose/src/commonMain/resources/keymaps/`, copied unchanged from IntelliJ 263.7307.200:
+
+| File | SHA-256 (first 16) |
+|---|---|
+| `$default.xml` | `e19ba094debcfcad` |
+| `Default for GNOME.xml` | `bbb3c598d9e44df1` |
+| `Default for KDE.xml` | `d8e5ca7739be74d3` |
+| `Default for XWin.xml` | `4b7863f55ce7d46d` |
+| `Eclipse (Mac OS X).xml` | `8e96fcabf392eed4` |
+| `Eclipse.xml` | `71018c91fb179663` |
+| `Emacs.xml` | `195f1dfbb4626b6d` |
+| `Mac OS X 10.5+.xml` | `c15f4ddcacbf5835` |
+| `Mac OS X.xml` | `f98fdcba5763d0da` |
+| `macOS System Shortcuts.xml` | `8ad566fe91bc6835` |
+| `NetBeans 6.5.xml` | `f526663f377f0fe5` |
+| `Sublime Text (Mac OS X).xml` | `28d9732d85e814bc` |
+| `Sublime Text.xml` | `6f09720a39ba3318` |
+| `Visual Studio OSX.xml` | `3713841c0c727c4f` |
+| `Visual Studio.xml` | `d3f15d76a506ebe2` |
