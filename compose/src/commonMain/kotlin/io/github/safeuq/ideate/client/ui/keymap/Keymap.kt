@@ -101,11 +101,17 @@ object KeymapManager {
   fun isBundledKeymapHidden(name: String, isMac: Boolean = IS_MAC): Boolean =
     if (isMac) name in LINUX_KEYMAPS else name in MAC_KEYMAPS
 
-  /** The keymaps `DefaultKeymap` loads on this system; hidden files are never read. */
+  /**
+   * The keymaps `DefaultKeymap` loads on this system, read once; hidden files are never read.
+   * Another system's list ([isMac] not this one's, for tests) is read on each call.
+   */
   fun allKeymaps(isMac: Boolean = IS_MAC): List<Keymap> =
+    if (isMac == IS_MAC) keymaps else loadKeymaps(isMac)
+
+  private fun loadKeymaps(isMac: Boolean): List<Keymap> =
     BUNDLED_NAMES.filterNot { isBundledKeymapHidden(it, isMac) }.map(::loadKeymap)
 
-  private val keymaps: List<Keymap> by lazy { allKeymaps() }
+  private val keymaps: List<Keymap> by lazy { loadKeymaps(IS_MAC) }
 
   private fun loadKeymap(name: String): Keymap {
     val path = "keymaps/$name.xml"

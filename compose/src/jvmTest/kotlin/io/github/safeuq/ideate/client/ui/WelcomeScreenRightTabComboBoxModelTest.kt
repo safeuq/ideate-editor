@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
 import io.github.safeuq.ideate.client.ui.WelcomeScreenRightTabComboBoxModel.ThemeModel
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARCULA
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARK
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_LIGHT
@@ -51,10 +52,27 @@ class WelcomeScreenRightTabComboBoxModelTest {
     val jar = IconJar(File(clientLib, "intellij.platform.icons.jar"))
     for (theme in listOf(ISLANDS_DARK, ISLANDS_LIGHT)) {
       for (path in
-        listOf(ThemeModel.getIcon(theme), "expui/general/chevronDown.svg")) assertNotNull(
+        listOf(
+          ThemeModel.getIcon(theme),
+          WelcomeScreenRightTabComboBoxModel.KeymapModel.ICON,
+          "expui/general/chevronDown.svg",
+        )) assertNotNull(
         jar.svg(path, theme),
         "$path (${theme.id})",
       )
+    }
+  }
+
+  @Test
+  fun `choosing a keymap makes it active`() {
+    val model = WelcomeScreenRightTabComboBoxModel.KeymapModel()
+    try {
+      val index = model.itemNames().indexOf("Emacs")
+      model.setByIndex(index, "Emacs")
+      assertEquals("Emacs", KeymapManager.activeKeymap.name)
+      assertEquals(index, model.currentItemIndex())
+    } finally {
+      KeymapManager.loadState(null)
     }
   }
 }

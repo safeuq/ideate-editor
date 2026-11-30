@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
+import io.github.safeuq.ideate.client.ui.keymap.Keymap
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.QuickChangeLookAndFeel
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
@@ -45,6 +47,31 @@ internal abstract class WelcomeScreenRightTabComboBoxModel<T> {
        */
       fun getIcon(theme: UiTheme = LafManager.currentTheme): String =
         if (theme.isDark) "expui/meetNewUi/darkTheme.svg" else "expui/meetNewUi/lightTheme.svg"
+    }
+  }
+
+  /**
+   * `KeymapModel`: [KeymapManager.popupKeymaps]; choosing one makes it active. The two IntelliJ
+   * keymaps get the client's names, the rest their presentable names.
+   */
+  class KeymapModel : WelcomeScreenRightTabComboBoxModel<Keymap>() {
+    override val items: List<Keymap>
+      get() = KeymapManager.popupKeymaps()
+
+    override var currentItem: Keymap
+      get() = KeymapManager.activeKeymap
+      set(value) = KeymapManager.setActiveKeymap(value)
+
+    override fun Keymap.toName(): String =
+      when (name) {
+        Keymap.MAC_OS_X_10_5_PLUS_KEYMAP -> "IntelliJ (macOS)"
+        Keymap.DEFAULT_IDEA_KEYMAP -> "IntelliJ (Windows)"
+        else -> presentableName()
+      }
+
+    companion object {
+      /** `AllIcons.General.Keyboard`. */
+      const val ICON = "expui/general/keyboard.svg"
     }
   }
 }

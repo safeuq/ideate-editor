@@ -153,20 +153,32 @@ internal fun WelcomeScreenRightTab(
 
 /**
  * `WelcomeScreenRightTabImpl.createFooter`: one toolbar row of the footer models' combos. Ideate
- * leaves out Plugins (no client plugins); Keymap ▾ comes with phase C
+ * leaves out Plugins (no client plugins), so the row is Theme ▾ then Keymap ▾
  * (docs/plans/welcome-theme-keymap.md).
  */
 @Composable
 private fun Footer() {
   val themeModel = remember { WelcomeScreenRightTabComboBoxModel.ThemeModel() }
-  val items: List<@Composable (Modifier) -> Unit> = listOf { itemModifier ->
-    ComboBoxInfoPanelAction(
-      "Theme: ",
-      WelcomeScreenRightTabComboBoxModel.ThemeModel.getIcon(),
-      themeModel,
-      itemModifier,
+  val keymapModel = remember { WelcomeScreenRightTabComboBoxModel.KeymapModel() }
+  val items: List<@Composable (Modifier) -> Unit> =
+    listOf(
+      { itemModifier ->
+        ComboBoxInfoPanelAction(
+          "Theme: ",
+          WelcomeScreenRightTabComboBoxModel.ThemeModel.getIcon(),
+          themeModel,
+          itemModifier,
+        )
+      },
+      { itemModifier ->
+        ComboBoxInfoPanelAction(
+          "Keymap: ",
+          WelcomeScreenRightTabComboBoxModel.KeymapModel.ICON,
+          keymapModel,
+          itemModifier,
+        )
+      },
     )
-  }
   Row(verticalAlignment = Alignment.CenterVertically) {
     items.forEachIndexed { index, item ->
       item(if (index < items.lastIndex) Modifier.padding(end = FOOTER_ITEM_GAP) else Modifier)
