@@ -485,3 +485,31 @@ In the file after the client saved:
 | Is `<recentWindows>` read? | yes: Project, which the client activated on opening, moved to the front, and the hand-written order of the other two (Structure before Commit) was kept. One `<recentWindows>` element in the file |
 
 Not checked: activating a second window in the client (the accessibility click on the Commit button failed), and the Recent Tool Windows popup itself. Also seen: a backend refuses the same client a second time until it is restarted (the second client start ended at once), and `kill` on the client saves nothing; only quitting through the menu does.
+
+## Addendum (2026-12-01, 00:48 IST): row 76 item 4 built
+
+Built as the 00:35 addendum says, with fable's review points:
+
+- One rule for every button (`barAction` in ToolWindows.kt): open and on screen → close; open but off
+  screen → show it, never close; closed → open and show. The bar, the ⋯ popup, the pane header's hide
+  button, the editor's Problems toggle and the backend's show request (which is how IntelliJ's
+  tool window shortcuts reach the client) all go through `barClick`. There is no client-side
+  shortcut that toggles a tool window (`rootKeys` handles Goto, Search Everywhere and the main menu).
+- `ToolWindowState.compactWindow(side, recent)` picks COMPACT's window. Closing it shows the side's
+  other open window, else the editor.
+- Removed: `ToolWindowState.fit`, `toggle`, `closeSide`, and `open`'s `layout` parameter.
+- Turning the device alone writes nothing (the save effect skips its first value); the page is
+  saved with the next change.
+- `<portrait page>` keeps its last upright value while the screen is sideways, and the reverse.
+
+Expected, not a bug (fable): the open windows only grow on a phone unless the user closes them,
+including ones off screen. When the same window turns wide (a tablet turned, a desktop window made
+wide), everything opened while narrow shows at once.
+
+Checked: jvmTest (JetBrainsWorkspaceTest: recentWindows and the component read; a narrow save
+leaves `unified_weights` and `weight` alone; `ideate = null` leaves the component; recentWindows
+after layoutV2. SavedLayoutTest: COMPACT keeps other windows open; open but off screen is shown, not
+closed; item 5 for PORTRAIT and COMPACT). Live on 5998: wide → upright → reconnect opens on the
+saved page; short sideways shows Problems beside the editor with Project and Structure still open;
+back to wide shows all three at the same widths. JetBrains Client keeps the component: fable's
+00:45 addendum.

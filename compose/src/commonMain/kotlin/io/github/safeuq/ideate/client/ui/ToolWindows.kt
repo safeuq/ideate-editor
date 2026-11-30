@@ -256,8 +256,11 @@ fun screenLayout(widthDp: Float, heightDp: Float) =
  * window of the same place replaces it. The layout adds its own rule:
  * - [ScreenLayout.WIDE]: no more; both side panes and the bottom area can be open together, each
  *   opened or closed on its own.
- * - [ScreenLayout.COMPACT]: one tool window at a time.
- * - [ScreenLayout.PORTRAIT]: no more; the screen shows one page at a time anyway.
+ * - [ScreenLayout.COMPACT]: no more; the screen shows one window of one side, the others stay open.
+ * - [ScreenLayout.PORTRAIT]: no more; the screen shows one page at a time.
+ *
+ * Every layout keeps the same open windows: Project, Structure and Problems open wide stay open
+ * upright and sideways on a phone, whichever of them is on screen.
  */
 class ToolWindowState {
   val open = mutableStateMapOf(Place.LEFT_TOP to ToolWindow.PROJECT)
@@ -279,25 +282,26 @@ class ToolWindowState {
       ?.let { open[Place.valueOf(place)] = it }
   }
 
-  fun open(window: ToolWindow, layout: ScreenLayout) {
+  fun open(window: ToolWindow) {
     open[window.place] = window
     last[window.place] = window
-    when (layout) {
-      ScreenLayout.COMPACT -> open.keys.filter { it != window.place }.forEach(open::remove)
-      ScreenLayout.WIDE,
-      ScreenLayout.PORTRAIT -> Unit
-    }
   }
 
   fun close(window: ToolWindow) {
     if (isOpen(window)) open.remove(window.place)
   }
 
-  /** Tapping a window's button: closes it when open, opens it otherwise. */
-  fun toggle(window: ToolWindow, layout: ScreenLayout) =
-    if (isOpen(window)) close(window) else open(window, layout)
-
-  fun closeSide(side: Side) = Place.entries.filter { it.side == side }.forEach(open::remove)
+  /**
+   * The window COMPACT shows for [side]: of the side's open windows, the one first in [recent]
+   * (most recently used first, e.g. `["Structure", "Project"]` → Structure), else the top or left
+   * half's (`split = false`), else the other; null when [side] is null or has nothing open.
+   */
+  fun compactWindow(side: Side?, recent: List<String>): ToolWindow? {
+    val candidates = openOn(side ?: return null).sortedBy { it.place.split }
+    return candidates.minByOrNull { window ->
+      recent.indexOf(window.id).let { if (it < 0) Int.MAX_VALUE else it }
+    }
+  }
 
   fun openOn(side: Side): List<ToolWindow> =
     Place.entries.filter { it.side == side }.mapNotNull { open[it] }
@@ -314,16 +318,27 @@ class ToolWindowState {
   /** Whether a swipe can show [side]: it has a window open or one to open again. */
   fun canShow(side: Side) =
     Place.entries.any { it.side == side && (open[it] != null || last[it] != null) }
-
-  /** After a rotation: drops what the new [layout] can't show (all but one window in compact). */
-  fun fit(layout: ScreenLayout) {
-    when (layout) {
-      ScreenLayout.COMPACT -> Place.entries.filter { it in open }.drop(1).forEach(open::remove)
-      ScreenLayout.WIDE,
-      ScreenLayout.PORTRAIT -> Unit
-    }
-  }
 }
+
+/** What a tap on a window's button does: see [barAction]. */
+enum class BarAction {
+  CLOSE,
+  SHOW,
+  OPEN,
+}
+
+/**
+ * The one rule for a window's button, the ⋯ popup and the backend's show request, in every layout:
+ * open and on screen → [BarAction.CLOSE]; open but off screen (COMPACT showing Structure while
+ * Project is open too, or PORTRAIT on the editor page) → [BarAction.SHOW], never closed; closed →
+ * [BarAction.OPEN], which also shows it.
+ */
+fun barAction(open: Boolean, onScreen: Boolean) =
+  when {
+    open && onScreen -> BarAction.CLOSE
+    open -> BarAction.SHOW
+    else -> BarAction.OPEN
+  }
 
 /**
  * A tool window bar: the buttons of [top]'s places from the start, separated by lines where a group

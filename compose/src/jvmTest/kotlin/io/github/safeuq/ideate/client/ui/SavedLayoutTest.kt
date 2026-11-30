@@ -22,7 +22,7 @@ class SavedLayoutTest {
     val windows = ToolWindowState()
     // Commit is listed by the backend only now, after the save effect started.
     val listed = buttons(ToolWindow.PROJECT, commit)
-    windows.open(commit, ScreenLayout.WIDE)
+    windows.open(commit)
     workspace.saveLayout(projectId, savedLayout(windows, PaneWeights(), listed))
     assertTrue("Commit" in workspace.readLayout(projectId)!!.visible)
     windows.close(commit)
@@ -53,5 +53,63 @@ class SavedLayoutTest {
       ),
     )
     assertEquals(emptySet(), workspace.readLayout(projectId)!!.visible)
+  }
+
+  @Test
+  fun compactOpenKeepsTheOtherPlacesOpen() {
+    val windows = ToolWindowState()
+    windows.open(ToolWindow.STRUCTURE)
+    windows.open(ToolWindow.PROBLEMS)
+    assertEquals(
+      setOf(ToolWindow.PROJECT, ToolWindow.STRUCTURE, ToolWindow.PROBLEMS),
+      windows.open.values.toSet(),
+    )
+  }
+
+  @Test
+  fun openButOffScreenIsShownNotClosed() {
+    val windows = ToolWindowState()
+    windows.open(ToolWindow.STRUCTURE)
+    // COMPACT on the left side, Structure used last: Project is open but off screen.
+    val shown = windows.compactWindow(Side.LEFT, listOf(ToolWindow.STRUCTURE.id))
+    assertEquals(ToolWindow.STRUCTURE, shown)
+    assertEquals(
+      BarAction.SHOW,
+      barAction(windows.isOpen(ToolWindow.PROJECT), ToolWindow.PROJECT == shown),
+    )
+    assertEquals(BarAction.CLOSE, barAction(windows.isOpen(ToolWindow.STRUCTURE), true))
+    assertEquals(BarAction.OPEN, barAction(windows.isOpen(ToolWindow.PROBLEMS), false))
+    // Nothing in recent: the top half's window; closing it shows the other.
+    assertEquals(ToolWindow.PROJECT, windows.compactWindow(Side.LEFT, emptyList()))
+    windows.close(ToolWindow.PROJECT)
+    assertEquals(ToolWindow.STRUCTURE, windows.compactWindow(Side.LEFT, emptyList()))
+    assertEquals(null, windows.compactWindow(null, emptyList()))
+  }
+
+  /** Item 5: Problems saved open, restored upright or sideways, saved again wide: still open. */
+  @Test
+  fun aBottomWindowRestoredNarrowStaysOpen() {
+    for (layout in listOf(ScreenLayout.PORTRAIT, ScreenLayout.COMPACT)) {
+      val workspace = JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile())
+      val listed = buttons(ToolWindow.PROJECT, ToolWindow.PROBLEMS)
+      val wide = ToolWindowState().apply { open(ToolWindow.PROBLEMS) }
+      workspace.saveLayout(projectId, savedLayout(wide, PaneWeights(), listed))
+      val saved = workspace.readLayout(projectId)!!
+      val restored = ToolWindowState()
+      restored.restore(
+        listOf(ToolWindow.PROJECT, ToolWindow.PROBLEMS)
+          .filter { it.id in saved.visible }
+          .associate { it.place.name to it.id },
+        listed,
+      )
+      // A narrow save, then wide again.
+      workspace.saveLayout(
+        projectId,
+        savedLayout(restored, PaneWeights(), listed).copy(unifiedWeights = emptyMap()),
+      )
+      restored.open(ToolWindow.PROJECT)
+      workspace.saveLayout(projectId, savedLayout(restored, PaneWeights(), listed))
+      assertTrue(ToolWindow.PROBLEMS.id in workspace.readLayout(projectId)!!.visible, "$layout")
+    }
   }
 }

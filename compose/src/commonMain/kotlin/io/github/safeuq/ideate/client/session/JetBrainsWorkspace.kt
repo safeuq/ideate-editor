@@ -74,6 +74,27 @@ data class SavedLayout(
   val orders: Map<String, Int> = emptyMap(),
   /** Windows whose bar button the user hid (`show_stripe_button="false"`): `{"Database"}`. */
   val hiddenButtons: Set<String> = emptySet(),
+  /**
+   * JetBrains Client's `<recentWindows>`, most recently used first: `["Structure", "Project"]`.
+   * Empty when saved: the file's list stays as it is.
+   */
+  val recent: List<String> = emptyList(),
+  /** Ideate's own `IdeateToolWindowLayout` component; null when saved: the component stays. */
+  val ideate: IdeateLayout? = null,
+)
+
+/**
+ * What the phone layouts show, kept in the workspace file as `<component
+ * name="IdeateToolWindowLayout"><portrait page="left"/><compact width="0.42"
+ * page="bottom"/></component>`. [portraitPage]: the upright page, null for the editor.
+ * [compactWidth]: the COMPACT pane's share of the screen, e.g. 0.42; null keeps Ideate's own
+ * `panes.compact`. [compactPage]: the side shown beside the editor when sideways, null for the
+ * editor alone.
+ */
+data class IdeateLayout(
+  val portraitPage: Side? = null,
+  val compactWidth: Float? = null,
+  val compactPage: Side? = null,
 )
 
 /**
@@ -128,8 +149,12 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     val workspaceFile =
       workspaceFile(root, workspaceId(root, projectId, create = false) ?: return null)
     if (!workspaceFile.isFile) return null
-    val component = parse(workspaceFile).documentElement.component(WINDOW_MANAGER) ?: return null
+    val document = parse(workspaceFile)
+    val component = document.documentElement.component(WINDOW_MANAGER) ?: return null
     val layout = component.children(LAYOUT).firstOrNull()
+    val ideate = document.documentElement.component(IDEATE_LAYOUT)
+    val portrait = ideate?.children("portrait")?.firstOrNull()
+    val compact = ideate?.children("compact")?.firstOrNull()
     val windows = layout?.children("window_info").orEmpty()
     val unified = layout?.children("unified_weights")?.firstOrNull()
     return SavedLayout(
@@ -173,6 +198,18 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
           .filter { it.getAttribute("show_stripe_button") == "false" }
           .map { it.getAttribute("id") }
           .toSet(),
+      recent =
+        component.children(RECENT).firstOrNull()?.children("value").orEmpty().map {
+          it.textContent.trim()
+        },
+      ideate =
+        ideate?.let {
+          IdeateLayout(
+            portraitPage = portrait?.side("page"),
+            compactWidth = compact?.getAttribute("width")?.toFloatOrNull(),
+            compactPage = compact?.side("page"),
+          )
+        },
       places =
         windows.associate { window ->
           window.getAttribute("id") to
@@ -193,7 +230,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * [SavedLayout.sideWeights]; a window in [SavedLayout.windowWeights] gets that as its own
    * `weight` instead, open or closed (`ToolWindowManagerDecorators.movedOrResized` keeps each
    * window's own weight); `unified_weights` left, right and bottom are replaced. Every other
-   * element, attribute and window stays as it is.
+   * element, attribute and window stays as it is. Empty [SavedLayout.unifiedWeights] and
+   * [SavedLayout.windowWeights] (the phone layouts) write no `weight` and no `unified_weights`.
+   * [SavedLayout.recent] non-empty replaces `<recentWindows>` (made right after `layoutV2` when
+   * missing); [SavedLayout.ideate] non-null replaces the `IdeateToolWindowLayout` component.
    */
   @Synchronized
   fun saveLayout(projectId: String, layout: SavedLayout) {
@@ -211,7 +251,8 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         ?: component.insertBefore(document.createElement(LAYOUT), component.firstChild) as Element
     val unified =
       layoutElement.children("unified_weights").firstOrNull()
-        ?: layoutElement.append(document.createElement("unified_weights"))
+        ?: if (layout.unifiedWeights.isEmpty()) null
+        else layoutElement.append(document.createElement("unified_weights"))
     val stored = layoutElement.children("window_info").associateBy { it.getAttribute("id") }
     for ((id, place) in layout.places) {
       // A closed window the file doesn't list stays out: JetBrains Client keeps its own default
@@ -238,7 +279,28 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     }
     for (side in Side.entries) {
       val name = side.name.lowercase()
-      layout.unifiedWeights[name]?.let { unified.setAttribute(name, "$it") }
+      layout.unifiedWeights[name]?.let { unified?.setAttribute(name, "$it") }
+    }
+    if (layout.recent.isNotEmpty()) {
+      val recent =
+        component.children(RECENT).firstOrNull()
+          ?: component.insertBefore(document.createElement(RECENT), layoutElement.nextSibling)
+            as Element
+      while (recent.hasChildNodes()) recent.removeChild(recent.firstChild)
+      for (id in layout.recent) recent.append(document.createElement("value")).textContent = id
+    }
+    layout.ideate?.let { ideate ->
+      val element =
+        document.createElement("component").apply { setAttribute("name", IDEATE_LAYOUT) }
+      // Replaced where it stands; a new one goes after the other components.
+      document.documentElement.component(IDEATE_LAYOUT)?.let {
+        document.documentElement.replaceChild(element, it)
+      } ?: document.documentElement.append(element)
+      val portrait = element.append(document.createElement("portrait"))
+      ideate.portraitPage?.let { portrait.setAttribute("page", it.name.lowercase()) }
+      val compact = element.append(document.createElement("compact"))
+      ideate.compactWidth?.let { compact.setAttribute("width", "$it") }
+      ideate.compactPage?.let { compact.setAttribute("page", it.name.lowercase()) }
     }
     write(workspaceFile, document)
   }
@@ -421,6 +483,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
 
   private fun <T : Node> Node.append(child: T): T = appendChild(child) as T
 
+  /** `left`, `right` or `bottom` as a [Side]; anything else is null. */
+  private fun Element.side(name: String) =
+    Side.entries.firstOrNull { it.name.lowercase() == getAttribute(name) }
+
   private fun Element.int(name: String) = getAttribute(name).toIntOrNull() ?: 0
 
   private fun Element.putInt(name: String, value: Int) =
@@ -431,6 +497,8 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     const val PROJECT_ID = "ProjectId"
     const val WINDOW_MANAGER = "ToolWindowManager"
     const val LAYOUT = "layoutV2"
+    const val RECENT = "recentWindows"
+    const val IDEATE_LAYOUT = "IdeateToolWindowLayout"
     const val TEXT_EDITOR = "text-editor"
     const val URL_PREFIX = "cwm://"
     const val ID_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"

@@ -83,32 +83,29 @@ class ToolWindowButtonsTest {
 
     // Desktop: both side panes and the bottom area stay open together.
     val wide = ToolWindowState()
-    wide.open(ToolWindow.STRUCTURE, ScreenLayout.WIDE)
-    wide.open(terminal, ScreenLayout.WIDE)
+    wide.open(ToolWindow.STRUCTURE)
+    wide.open(terminal)
     assertEquals(listOf("Project", "Structure", "Terminal"), ids(wide))
-    wide.open(database, ScreenLayout.WIDE)
-    assertEquals(listOf("Project", "Structure", "Terminal", "Database"), ids(wide))
-    wide.fit(ScreenLayout.WIDE)
+    wide.open(database)
     assertEquals(listOf("Project", "Structure", "Terminal", "Database"), ids(wide))
 
-    // Phone sideways: one tool window.
+    // Phone sideways: the others stay open; the screen shows one of them.
     val compact = ToolWindowState()
-    compact.open(terminal, ScreenLayout.COMPACT)
-    assertEquals(listOf("Terminal"), ids(compact))
+    compact.open(terminal)
+    assertEquals(listOf("Project", "Terminal"), ids(compact))
 
-    // Phone upright: everything stays; a rotation to sideways keeps the first.
+    // Phone upright: everything stays, a rotation too.
     val portrait = ToolWindowState()
-    portrait.open(ToolWindow.STRUCTURE, ScreenLayout.PORTRAIT)
-    portrait.open(database, ScreenLayout.PORTRAIT)
+    portrait.open(ToolWindow.STRUCTURE)
+    portrait.open(database)
     assertEquals(listOf("Project", "Structure", "Database"), ids(portrait))
-    portrait.fit(ScreenLayout.COMPACT)
-    assertEquals(listOf("Project"), ids(portrait))
 
-    // A tapped open window closes; an emptied side opens its last windows again.
-    portrait.toggle(ToolWindow.PROJECT, ScreenLayout.PORTRAIT)
-    assertEquals(emptyList(), ids(portrait))
+    // An emptied side opens its last windows again.
+    portrait.close(ToolWindow.PROJECT)
+    portrait.close(ToolWindow.STRUCTURE)
+    assertEquals(listOf("Database"), ids(portrait))
     assertEquals(true, portrait.reopen(Side.LEFT))
-    assertEquals(listOf("Project", "Structure"), ids(portrait))
+    assertEquals(listOf("Project", "Structure", "Database"), ids(portrait))
   }
 
   @Test

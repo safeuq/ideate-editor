@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
 import io.github.safeuq.ideate.client.ui.Place
+import io.github.safeuq.ideate.client.ui.Side
 import java.io.File
 import java.nio.file.Files
 import javax.xml.parsers.DocumentBuilderFactory
@@ -406,5 +407,91 @@ class JetBrainsWorkspaceTest {
         it.getAttribute("id") == "Learn"
       },
     )
+  }
+
+  /** The phone layouts' save: open windows, recent and Ideate's component, no widths. */
+  private fun narrowLayout(ideate: IdeateLayout?, recent: List<String> = emptyList()) =
+    SavedLayout(
+      visible = setOf("Project", "Run"),
+      unifiedWeights = emptyMap(),
+      sideWeights = emptyMap(),
+      places = mapOf("Project" to Place.LEFT_TOP, "Run" to Place.BOTTOM_LEFT),
+      recent = recent,
+      ideate = ideate,
+    )
+
+  @Test
+  fun readsRecentWindowsAndIdeateLayout() {
+    val root = rootWithLayoutSample()
+    val file = File(root, "workspace/3M6sfp1V.xml")
+    file.writeText(
+      file
+        .readText()
+        .replace(
+          "</project>",
+          """<component name="IdeateToolWindowLayout"><portrait page="left"/>""" +
+            """<compact width="0.42" page="bottom"/></component></project>""",
+        ),
+    )
+    val layout = JetBrainsWorkspace(emptyList(), root).readLayout(projectId)!!
+    assertEquals(listOf("Run", "Project"), layout.recent)
+    assertEquals(IdeateLayout(Side.LEFT, 0.42f, Side.BOTTOM), layout.ideate)
+    assertEquals(
+      null,
+      JetBrainsWorkspace(emptyList(), rootWithLayoutSample()).readLayout(projectId)!!.ideate,
+    )
+  }
+
+  @Test
+  fun narrowSaveWritesNoWidths() {
+    val root = rootWithLayoutSample()
+    JetBrainsWorkspace(emptyList(), root).saveLayout(projectId, narrowLayout(IdeateLayout()))
+    // Run is visible and keeps its own weight; Project gets none written.
+    assertEquals("true", windowInfo(root, "Run").getAttribute("visible"))
+    assertEquals("0.32979703", windowInfo(root, "Run").getAttribute("weight"))
+    assertEquals("0.20283565", windowInfo(root, "Project").getAttribute("weight"))
+    val unified = xml(File(root, "workspace/3M6sfp1V.xml")).all("unified_weights").single()
+    assertEquals("0.20283565", unified.getAttribute("left"))
+    assertEquals("0.32979703", unified.getAttribute("bottom"))
+  }
+
+  @Test
+  fun aNewVisibleWindowGetsNoWeightWhenNarrow() {
+    val workspace = JetBrainsWorkspace(emptyList(), newRoot())
+    workspace.saveLayout(projectId, narrowLayout(null))
+    val layout = workspace.readLayout(projectId)!!
+    assertEquals(setOf("Project", "Run"), layout.visible)
+    assertEquals(emptyMap(), layout.windowWeights)
+    assertEquals(emptyMap(), layout.unifiedWeights)
+  }
+
+  @Test
+  fun ideateNullLeavesTheComponent() {
+    val workspace = JetBrainsWorkspace(emptyList(), newRoot())
+    workspace.saveLayout(projectId, narrowLayout(IdeateLayout(Side.RIGHT, 0.4f, null)))
+    workspace.saveLayout(projectId, narrowLayout(null))
+    assertEquals(IdeateLayout(Side.RIGHT, 0.4f, null), workspace.readLayout(projectId)!!.ideate)
+    workspace.saveLayout(projectId, narrowLayout(IdeateLayout(compactPage = Side.LEFT)))
+    assertEquals(IdeateLayout(compactPage = Side.LEFT), workspace.readLayout(projectId)!!.ideate)
+  }
+
+  @Test
+  fun recentIsWrittenAfterLayoutV2() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    workspace.saveLayout(projectId, narrowLayout(null, recent = listOf("Run", "Project")))
+    assertEquals(listOf("Run", "Project"), workspace.readLayout(projectId)!!.recent)
+    val manager =
+      File(root, "workspace").listFiles()!!.single().let(::xml).all("component").first {
+        it.getAttribute("name") == "ToolWindowManager"
+      }
+    val children =
+      (0 until manager.childNodes.length).mapNotNull {
+        (manager.childNodes.item(it) as? Element)?.tagName
+      }
+    assertEquals(listOf("layoutV2", "recentWindows"), children)
+    // Empty recent leaves the list as it is.
+    workspace.saveLayout(projectId, narrowLayout(null))
+    assertEquals(listOf("Run", "Project"), workspace.readLayout(projectId)!!.recent)
   }
 }

@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -67,6 +69,8 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
@@ -81,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.ErrorStripe
 import io.github.safeuq.ideate.client.session.FocusedPane
+import io.github.safeuq.ideate.client.session.IdeateLayout
 import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.session.SearchTab
@@ -276,6 +281,16 @@ fun ClientScreen(
     // A phone, not a tablet: narrower than Android's tablet line (sw600dp), as in screenLayout.
     val phoneWidth = maxWidth.value < 600f
     var page by remember { mutableStateOf(Page.MIDDLE) }
+    // Phone upright: the middle page shows the bottom windows instead of the editor.
+    var showBottom by remember { mutableStateOf(false) }
+    // Phone sideways: the side whose window shows beside the editor; null: the editor alone.
+    var compactPage by remember { mutableStateOf<Side?>(null) }
+    // Window ids, most recently used first, as JetBrains Client's <recentWindows>: ["Structure",
+    // "Project"]. COMPACT shows the side's window that comes first here.
+    var recent by remember { mutableStateOf(emptyList<String>()) }
+    fun touched(window: ToolWindow) {
+      if (recent.firstOrNull() != window.id) recent = listOf(window.id) + (recent - window.id)
+    }
     var weights by rememberPaneWeights(session)
     // One per screen, shared by the layouts: the pager asks it whether a sideways swipe scrolls the
     // editor or switches to a tool window.
@@ -338,18 +353,22 @@ fun ClientScreen(
         val knownIds = known.map { it.id }.toSet()
         neverListed =
           (saved.visible - knownIds).mapNotNull { id -> saved.places[id]?.let { id to it } }.toMap()
-        val currentLayout = latestLayout.value
         windows.restore(
-          known
-            .filter { it.id in saved.visible }
-            // Phone upright: start on the editor; a bottom window would cover it (the middle page
-            // shows the bottom windows while any is open).
-            .filter { currentLayout != ScreenLayout.PORTRAIT || it.place.side != Side.BOTTOM }
-            .associate { it.place.name to it.id },
+          known.filter { it.id in saved.visible }.associate { it.place.name to it.id },
           buttons,
         )
-        // COMPACT shows one window at a time; a layout saved wide may have three open.
-        windows.fit(currentLayout)
+        recent = saved.recent
+        val ideate = saved.ideate
+        page =
+          when (ideate?.portraitPage) {
+            Side.LEFT -> Page.LEFT
+            Side.RIGHT -> Page.RIGHT
+            Side.BOTTOM,
+            null -> Page.MIDDLE
+          }
+        showBottom = ideate?.portraitPage == Side.BOTTOM
+        compactPage = ideate?.compactPage
+        ideate?.compactWidth?.let { weights = weights.copy(compact = it) }
       }
       layoutRestoredFor = projectId
     }
@@ -361,13 +380,8 @@ fun ClientScreen(
         (buttons.byPlace.values.flatten() + buttons.more).filter { it.id in neverListed }
       if (arrived.isEmpty()) return@LaunchedEffect
       for (window in arrived) {
-        // Only into an empty place (in COMPACT, only when nothing is open): a window the user
-        // opened while waiting stays.
-        val free =
-          if (layout == ScreenLayout.COMPACT) windows.open.isEmpty()
-          else window.place !in windows.open
-        if (free && (layout != ScreenLayout.PORTRAIT || window.place.side != Side.BOTTOM))
-          windows.open(window, layout)
+        // Only into an empty place: a window the user opened while waiting stays.
+        if (window.place !in windows.open) windows.open(window)
       }
       neverListed = neverListed - arrived.map { it.id }.toSet()
     }
@@ -394,51 +408,89 @@ fun ClientScreen(
           if (nextWeights != currentWeights) weights = nextWeights
         }
     }
-    // Only the wide layout writes JetBrains Client's file, so a phone's sizes never reach it. Runs
-    // only once this project's layout was restored: after a project switch, nothing of the old
-    // project's screen is saved into the new project's file while the restore waits.
-    LaunchedEffect(layoutRestoredFor, state.projectId, layout == ScreenLayout.WIDE) {
-      if (
-        layoutRestoredFor == null ||
-          layoutRestoredFor != state.projectId ||
-          layout != ScreenLayout.WIDE
-      )
-        return@LaunchedEffect
+    // Every layout writes the open windows (`visible`), each split's `sideWeight` and
+    // <recentWindows>. WIDE also writes the widths (`unified_weights`, each window's `weight`), so
+    // a phone's sizes never reach JetBrains Client; PORTRAIT and COMPACT write instead Ideate's own
+    // component, e.g. <portrait page="left"/> <compact width="0.42" page="bottom"/>. Runs only once
+    // this project's layout was restored: after a project switch, nothing of the old project's
+    // screen is saved into the new project's file while the restore waits.
+    LaunchedEffect(layoutRestoredFor, state.projectId, layout) {
+      if (layoutRestoredFor == null || layoutRestoredFor != state.projectId) return@LaunchedEffect
       // The buttons are read when saving, not when this started: a window the backend lists later
       // and that was opened and closed again must be written closed.
-      snapshotFlow { Triple(windows.saved(), weights, latestButtons.value) }
+      snapshotFlow {
+          listOf(
+            windows.saved(),
+            weights,
+            latestButtons.value,
+            recent,
+            page,
+            showBottom,
+            compactPage,
+          )
+        }
         .drop(1)
         .debounce(PaneWeights.SAVE_DELAY_MS)
-        .collect { (_, saved, buttons) ->
-          val layout =
+        .collect {
+          val wide =
             savedLayout(
               windows,
-              saved,
-              buttons,
+              weights,
+              latestButtons.value,
               neverListed,
               if (rememberSizeForEachWindow) windowWeights else emptyMap(),
             )
-          withContext(Dispatchers.IO) { session.saveLayout(layout) }
+          val saved =
+            if (layout == ScreenLayout.WIDE) wide.copy(recent = recent)
+            else {
+              val portraitPage =
+                when {
+                  page == Page.LEFT -> Side.LEFT
+                  page == Page.RIGHT -> Side.RIGHT
+                  showBottom -> Side.BOTTOM
+                  else -> null
+                }
+              wide.copy(
+                unifiedWeights = emptyMap(),
+                windowWeights = emptyMap(),
+                recent = recent,
+                ideate = IdeateLayout(portraitPage, weights.compact, compactPage),
+              )
+            }
+          withContext(Dispatchers.IO) { session.saveLayout(saved) }
         }
     }
-    // After a rotation: keep what the new layout can show; a phone held upright starts on the
-    // editor.
+    // After a rotation: the open windows stay; a phone held upright on a page with nothing open
+    // goes
+    // to the editor.
     LaunchedEffect(layout) {
-      windows.fit(layout)
-      if (layout == ScreenLayout.PORTRAIT) page = Page.MIDDLE
+      if (layout != ScreenLayout.PORTRAIT) return@LaunchedEffect
+      val side =
+        when (page) {
+          Page.LEFT -> Side.LEFT
+          Page.RIGHT -> Side.RIGHT
+          Page.MIDDLE -> Side.BOTTOM.takeIf { showBottom }
+        }
+      if (side != null && windows.openOn(side).isEmpty()) {
+        page = Page.MIDDLE
+        showBottom = false
+      }
     }
-    // Phone upright: the middle page shows the bottom windows instead of the editor while any is
-    // open.
-    val bottomShown = layout == ScreenLayout.PORTRAIT && windows.openOn(Side.BOTTOM).isNotEmpty()
+    // Phone upright: the middle page shows the bottom windows instead of the editor when asked to
+    // and any is open.
+    val bottomShown =
+      layout == ScreenLayout.PORTRAIT && showBottom && windows.openOn(Side.BOTTOM).isNotEmpty()
+    // Phone sideways: the one window beside the editor.
+    val compactWindow =
+      if (layout == ScreenLayout.COMPACT) windows.compactWindow(compactPage, recent) else null
     val editorCovered = layout == ScreenLayout.PORTRAIT && (page != Page.MIDDLE || bottomShown)
     // A tool window covering the editor takes the keyboard away with it.
     val focusManager = LocalFocusManager.current
     LaunchedEffect(editorCovered) { if (editorCovered) focusManager.clearFocus() }
 
-    // Phone upright, back to the editor: from a side page to the middle; from the bottom windows,
-    // closes them.
+    // Phone upright, back to the editor: from a side page or the bottom windows, which stay open.
     fun backToEditor() {
-      if (page != Page.MIDDLE) page = Page.MIDDLE else windows.closeSide(Side.BOTTOM)
+      if (page != Page.MIDDLE) page = Page.MIDDLE else showBottom = false
     }
     LocalBackHandler.current(editorCovered) { backToEditor() }
 
@@ -453,25 +505,35 @@ fun ClientScreen(
         page = Page.MIDDLE
     }
 
-    fun barClick(window: ToolWindow) {
-      if (layout != ScreenLayout.PORTRAIT) return windows.toggle(window, layout)
-      val target = window.place.side.page()
-      when {
-        // Open on another page: show that page.
-        windows.isOpen(window) && page != target -> page = target
-        // On screen: close it.
-        windows.isOpen(window) -> closeWindow(window)
-        else -> {
-          windows.open(window, layout)
-          page = target
-        }
-      }
-    }
     // The windows on screen, whose buttons are highlighted.
     val shown =
-      windows.open.values
-        .filter { layout != ScreenLayout.PORTRAIT || it.place.side.page() == page }
-        .toSet()
+      when (layout) {
+        ScreenLayout.COMPACT -> setOfNotNull(compactWindow)
+        ScreenLayout.PORTRAIT ->
+          windows.open.values
+            .filter {
+              it.place.side.page() == page && (it.place.side != Side.BOTTOM || bottomShown)
+            }
+            .toSet()
+        ScreenLayout.WIDE -> windows.open.values.toSet()
+      }
+
+    // Every way of showing, opening or closing a window goes through here: its button, the ⋯
+    // popup, its header's hide button and the backend's show request (barAction).
+    fun barClick(window: ToolWindow) {
+      val action = barAction(windows.isOpen(window), window in shown)
+      if (action == BarAction.CLOSE) return closeWindow(window)
+      if (action == BarAction.OPEN) windows.open(window)
+      touched(window)
+      when (layout) {
+        ScreenLayout.PORTRAIT -> {
+          page = window.place.side.page()
+          if (window.place.side == Side.BOTTOM) showBottom = true
+        }
+        ScreenLayout.COMPACT -> compactPage = window.place.side
+        ScreenLayout.WIDE -> Unit
+      }
+    }
 
     // The backend builds the Structure tree only while the tool window shows. It hears of a hide
     // 30 s late: on a phone held upright a swipe to the editor and back would otherwise make the
@@ -513,7 +575,7 @@ fun ClientScreen(
     fun onNavigated() {
       if (layout != ScreenLayout.PORTRAIT) return
       page = Page.MIDDLE
-      windows.closeSide(Side.BOTTOM)
+      showBottom = false
     }
 
     // Which terminal has the keyboard, for the keyboard bar under the tool window bar.
@@ -571,7 +633,13 @@ fun ClientScreen(
                 true,
             portrait = layout == ScreenLayout.PORTRAIT,
           ),
-        modifier.island(LocalIslandRadius.current),
+        modifier.island(LocalIslandRadius.current).pointerInput(window.id) {
+          // A touch anywhere in the pane makes it the most recently used; never consumed.
+          awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            touched(window)
+          }
+        },
         title = views?.current?.name ?: window.title,
         views =
           views?.options?.map { option ->
@@ -893,7 +961,7 @@ fun ClientScreen(
             ToolWindowBar(buttons, shown, ::barClick, vertical = true, Modifier.fillMaxHeight())
             PanelLine(vertical = true)
             val main = Modifier.weight(1f).fillMaxHeight().padding(end = Islands.islandGap)
-            val window = Place.entries.firstNotNullOfOrNull { windows.open[it] }
+            val window = compactWindow
             when {
               window == null -> Editor(main)
               window.place.side == Side.LEFT ->
