@@ -137,3 +137,16 @@ The agent MCP server behind `ideate-window` now lives in the desktop module's te
 ```
 
 It listens on port 5979 by default; add `-PagentMcpPort=5978` for another port. `hotRunAsync -PagentMcpPort=…` no longer starts the server, so `ideate-window` cannot connect to an app started that way.
+
+## Addendum (2026-11-30, 18:37 IST): old commands that no longer start `ideate-window`
+
+The text above (the server table, the start command, the subagent brief and the troubleshooting table) still names `hotRunAsync -PagentMcpPort=5979`. That command now starts the app without the agent MCP server. Read every such mention as `hotRunAgentAsync`:
+
+| Old command | What it does now | Use instead |
+|---|---|---|
+| `hotRunAsync -PjoinLink='…' -PagentMcpPort=5979` | the app, no agent MCP server | `hotRunAgentAsync -PjoinLink='…'` (port 5979 by default) |
+| `:desktop:run --args='…' -PagentMcpPort=5979` | the app, no agent MCP server; `run` has no way to start it any more | `hotRunAgentAsync -PjoinLink='…'` |
+
+The troubleshooting row "`ideate-window` tools fail to connect" now reads: the app isn't running, or was started with something other than `hotRunAgentAsync`, or with another `-PagentMcpPort`; start it with `hotRunAgentAsync`.
+
+`hotRunAgentAsync` is a hot reload task, so `JAVA_HOME` must be a JetBrains Runtime 25 or newer, for example IntelliJ's `Contents/jbr/Contents/Home`. A Temurin 25 that worked for `:desktop:run` is refused by the task's runtime check.
