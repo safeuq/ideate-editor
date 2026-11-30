@@ -62,6 +62,17 @@ object Islands {
    */
   private val INTELLIJ_DEFAULTS: Map<String, () -> Color> =
     mapOf(
+      // ParameterInfoComponent (Darcula leaves these out): BORDER_COLOR is
+      // ParameterInfo.borderColor, else HintUtil.INFORMATION_BORDER_COLOR.
+      "ParameterInfo.borderColor" to
+        {
+          LafManager.currentTheme.color("InformationHint.borderColor")
+            ?: lightOrDark(0xFFE0E0E0, 0xFF5C5E61)
+        },
+      "ParameterInfo.currentOverloadBackground" to { color("ParameterInfo.borderColor") },
+      "ParameterInfo.lineSeparatorColor" to { color("ParameterInfo.borderColor") },
+      "ParameterInfo.currentParameterForeground" to { lightOrDark(0xFF1D1D1D, 0xFFE8E8E8) },
+      "ParameterInfo.disabledForeground" to { lightOrDark(0xFFA8A8A8, 0xFF777777) },
       // JBColor.border()
       "Borders.color" to { lightOrDark(0xFFC0C0C0, 0xFF323232) },
       // JBUI.CurrentTheme.EditorTabs.inactiveUnderlinedTabBackground(): none
