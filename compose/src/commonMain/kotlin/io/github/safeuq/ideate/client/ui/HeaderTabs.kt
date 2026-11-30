@@ -21,6 +21,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.BackendToolWindowView
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -48,11 +53,34 @@ fun HeaderTab(
   val pill = RoundedCornerShape(Islands.headerTabRadius)
   val interaction = remember { MutableInteractionSource() }
   val hovered by interaction.collectIsHoveredAsState()
-  val (fill, border) = Islands.headerTabColors(isSelected, isActive, hovered)
+  val islands = Islands.isIslands
+  val (fill, border) =
+    if (islands) Islands.headerTabColors(isSelected, isActive, hovered)
+    else Pair(Color.Transparent, Color.Transparent)
   val labelHeight = Islands.headerHeight
-  val verticalOffset = maxOf(labelHeight - Islands.headerTabFullHeight, Islands.headerTabMinVOffset)
+  // Without Islands, JBDefaultTabPainter fills the whole label and underlines it.
+  val verticalOffset =
+    if (islands) maxOf(labelHeight - Islands.headerTabFullHeight, Islands.headerTabMinVOffset)
+    else 0.dp
+  val underline =
+    if (islands) Modifier
+    else
+      Modifier.drawBehind {
+        Islands.headerTabUnderlineHover(isSelected, isActive, hovered)?.let { drawRect(it) }
+        if (isSelected) {
+          val height = Islands.headerTabUnderlineHeight.toPx()
+          val radius = Islands.headerTabUnderlineRadius.toPx()
+          drawRoundRect(
+            Islands.headerTabUnderlineColor(isActive),
+            topLeft = Offset(0f, size.height - height),
+            size = Size(size.width, height),
+            cornerRadius = CornerRadius(radius, radius),
+          )
+        }
+      }
   Box(
     Modifier.height(labelHeight)
+      .then(underline)
       .hoverable(interaction)
       .clickable(interaction, indication = null, onClick = onSelect)
       .padding(horizontal = Islands.headerTabHOffset),

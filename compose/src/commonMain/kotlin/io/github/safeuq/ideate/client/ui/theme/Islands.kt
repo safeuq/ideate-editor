@@ -382,6 +382,45 @@ object Islands {
           colorOrTransparent("EditorTabs.regularBorderColor")
     }
 
+  /**
+   * Without Islands, `JBDefaultTabPainter` with `ToolWindowTabTheme`: a tab that isn't selected is
+   * filled only while hovered (`ToolWindow.HeaderTab.hoverBackground`, or `hoverInactiveBackground`
+   * when its tool window isn't active); null: no fill.
+   */
+  fun headerTabUnderlineHover(selected: Boolean, active: Boolean, hovered: Boolean): Color? =
+    if (selected || !hovered) null
+    else if (active) color("ToolWindow.HeaderTab.hoverBackground")
+    else color("ToolWindow.HeaderTab.hoverInactiveBackground")
+
+  /** The selected tab's underline: `ToolWindow.HeaderTab.underlineColor`, or the inactive one. */
+  fun headerTabUnderlineColor(active: Boolean): Color =
+    if (active) color("ToolWindow.HeaderTab.underlineColor")
+    else color("ToolWindow.HeaderTab.inactiveUnderlineColor")
+
+  /**
+   * `ToolWindow.HeaderTab.underlineHeight`, else `DefaultTabs.underlineHeight` 3. The colour tables
+   * hold no numbers, so the theme JSON values are written here: High Contrast sets 5.
+   */
+  val headerTabUnderlineHeight
+    get() = if (LafManager.currentTheme.id == "JetBrainsHighContrastTheme") 5.dp else 3.dp
+
+  /** `ToolWindow.HeaderTab.underlineArc` 4, an arc diameter: radius 2. */
+  val headerTabUnderlineRadius = 2.dp
+
+  /**
+   * `EditorTabs.underlineHeight`, else `DefaultTabs.underlineHeight` 3, from the theme JSON: Dark,
+   * Light and Light with Light Header set 4; High Contrast takes 4 from its parent Islands Dark.
+   */
+  val editorTabUnderlineHeight
+    get() = if (LafManager.currentTheme.id == "Darcula") 3.dp else 4.dp
+
+  /**
+   * `EditorTabs.underlineArc` as a radius: the expUI themes and Islands Dark (High Contrast's
+   * parent) set 4, Darcula leaves the default 0.
+   */
+  val editorTabUnderlineRadius
+    get() = if (LafManager.currentTheme.id == "Darcula") 0.dp else 2.dp
+
   val treeSelectionRadius = 4.dp // Tree.Selection.arc 8 passed as arc diameter
 
   // Main toolbar: MainToolbar.Button.size 30 (code default; compact 26), iconSize 20 (compact
