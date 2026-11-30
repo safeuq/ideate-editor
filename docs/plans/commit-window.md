@@ -142,3 +142,44 @@ Part 3, the stray tab:
 - Text controls other than Console and EditorTab get no tab (the JetBrains Client rule). The log
   line `Text control for document …: kind …` is how to notice a kind that should have had one:
   check it first for the diff viewer (row 69), decompiled files and scratch files.
+
+## Addendum (2026-12-01, 01:34 IST): row 83, the commit message box (plan)
+
+What JetBrains Client shows: an editor box with the grey hint "Commit Message" (client-b3.png); typing
+goes into it and Commit uses it. In Ideate the box is a frame with nothing in it, and typed text
+doesn't show.
+
+What the backend sends (seen with row 63):
+
+| Piece | Value |
+|---|---|
+| Lux panel local control | `BeEditorImpl(editorId: TextControlId)`, plus `settings: IProperty<BeEditorSettings>`, `scrollPaneCustomization`, `contextMenuGroupId`, `transferAllKeyEvents`, `keyEvent: ISignal<BeKeyEvent>` (javap, intellij.rd.ide.model.generated.jar, client 263.7307.200) |
+| Its text control | in `documentsModel.documents[documentId].textControls`, kind `Unknown`, an in-memory document (`RdFileIdInMem`); since row 63 it gets no tab and no edit session (`untabbedDocuments`) |
+
+The `editorId` of the `BeEditorImpl` is the `TextControlId` key of that text control: the two meet there.
+
+Plan:
+
+1. `LuxPanelHost.kindsOf`: `BeEditorImpl` → new `PanelEditor(editorId: TextControlId, bounds)`.
+2. `ClientSession`: a non-tab text control that a `PanelEditor` names gets an edit session but no
+   tab. Keep it out of `state.editors` (tabs) and publish it in a new
+   `SessionState.embeddedEditors: Map<String, EditorFile>`, keyed by a stable string of the text
+   control id (e.g. the kernel editor id when it is a `KernelAwareTextControlId`, else
+   `controlId.toString()`).
+   - Open question, to settle first: `EditorIdentity.of` needs a file id and a project id
+     (`RdDocumentIdWithFileId`, `KernelAwareTextControlId.projectId`) to build the
+     `RdFileEditorId` the edit requests carry. Log the classes of `documentId` and `controlId`
+     for the commit message box and check whether `RdFileIdInMem` works there. If the requests
+     need a file editor id that an in-memory document doesn't have, find what JetBrains Client
+     sends for it (its `FrontendTextControlHost` / request executor) and write it here before
+     building on.
+3. UI: `LuxDialogView` draws an `EditorView` at the `PanelEditor` bounds, with a new
+   `EditorKind.EMBEDDED`: no gutter, no line numbers, no breadcrumbs, the editor's own background,
+   caret and typing as the main editor. When the text is empty, the hint from
+   `BeEditorSettings` (if it carries one; else "Commit Message", as JetBrains Client shows) in
+   the grey hint colour.
+4. Focus: a tap focuses this editor; keys go to its edit session. The Lux panel must not also take
+   the keys (`acceptsText` / `event`).
+
+Checks: type "Fix the greeting", the box shows it; tick Main.java; Commit enables and, when pressed,
+commits (`git log` in vcs-demo shows the message). Then Amend's text.
