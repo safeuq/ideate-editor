@@ -438,3 +438,90 @@ For Ideate:
 - for the gaps between panels, use `SplitPane`'s `gap = 1.dp`, `gapColor = Borders.color` (as 0df4599 does for the Build split).
 
 Still open, to check live before building: High Contrast's line beside the stripe is visible although `ToolWindow.Stripe.borderColor` is transparent, so it comes from some other border. Open it in the client's UI inspector.
+
+## Addendum (2026-11-30, 02:55 IST): phase B build steps
+
+Read the four phase B research addenda above first. Every step names its file; nothing outside them changes. Build on `origin/main`, in one branch.
+
+### B1. Five more themes
+
+- **Colour files:** generate `ui/theme/DarkUiColors.kt`, `LightUiColors.kt`, `LightWithLightHeaderUiColors.kt`, `DarculaUiColors.kt` and `HighContrastUiColors.kt`. Use `tools/ui-colors/GenerateUiColors.java` on `tools/ui-colors/tables/{dark,light,light-with-light-header,darcula,high-contrast}.tsv`, exactly as `IslandsDarculaUiColors.kt` was made. Do not edit the generated files by hand.
+- **Theme constants:** add them in `ui/theme/UiTheme.kt` next to `ISLANDS_DARCULA`:
+
+  | Constant | id | name | isDark | editorSchemeId |
+  |---|---|---|---|---|
+  | `HIGH_CONTRAST` | `JetBrainsHighContrastTheme` | High Contrast | true | `High contrast` |
+  | `DARK` | `ExperimentalDark` | Dark | true | `Dark` |
+  | `LIGHT` | `ExperimentalLight` | Light | false | `Light` |
+  | `LIGHT_WITH_LIGHT_HEADER` | `ExperimentalLightWithLightHeader` | Light with Light Header | false | `Light` |
+  | `DARCULA` | `Darcula` | Darcula | true | `Darcula` |
+
+- **`UiTheme.isIslands: Boolean`:** a new constructor parameter, true only for the three Islands themes. It is IntelliJ's `"Islands": 1`.
+- **`ThemeListProvider.getShownThemes()`:** list all 8 in the client's order: Islands Dark, Islands Light, Islands Darcula, High Contrast, Dark, Light, Light with Light Header, Darcula.
+- **Theme files:** in `THEME_JSON_PATHS` (in `UiTheme.kt`), add the client's `<themeProvider>` paths. Copy each file unchanged from the client's `lib/intellij.platform.resources.jar` into `compose/src/commonMain/resources/`, under the same path.
+
+  | Theme id | File |
+  |---|---|
+  | `JetBrainsHighContrastTheme` | `themes/islands/HighContrast.theme.json` |
+  | `ExperimentalDark` | `themes/expUI/expUI_dark.theme.json` |
+  | `ExperimentalLight` | `themes/expUI/expUI_light.theme.json` |
+  | `ExperimentalLightWithLightHeader` | `themes/expUI/expUI_light_with_light_header.theme.json` |
+  | `Darcula` | `themes/darcula.theme.json` |
+
+- **Tests:** in `LafManagerTest`, every listed theme's JSON loads (the existing test covers the new ones once they are listed), and `findTheme` finds all 8 ids.
+
+### B2. Missing colours get IntelliJ's defaults (`ui/theme/Islands.kt`)
+
+For every key in the "Correction" table of the second-pass addendum, the getter that reads it uses `color(key) { default }` or `color(key, light, dark)`, with the default from the "IntelliJ's default for each missing key" table.
+- Where the default is another key, read that key through its own getter. For example, `DialogWrapper.southPanelDivider` falls back to the `Borders.color` getter, and `Borders.color` falls back to `#C0C0C0` / `#323232`.
+- Do not change any value an Islands theme already resolves.
+
+Test: a new `IslandsTest` that, for each of the 8 themes, reads every public colour getter in `Islands` without an exception. Set `LafManager.currentTheme` for each and restore Islands Dark after.
+
+### B3. Layout without Islands (`ui/theme/Islands.kt`, `ui/component/SplitPane.kt`, `ui/ClientScreen.kt`)
+
+| Getter | Islands | Not Islands |
+|---|---|---|
+| `islandGap` | as now | 0.dp |
+| `islandRadius` | as now | 0.dp |
+| new `panelLine` | 0.dp | 1.dp |
+| new `panelLineColor` | — | `Borders.color` (with B2's default) |
+
+- `SplitPane`: when `Islands.panelLine > 0`, its gap is `panelLine` and is painted in `panelLineColor`, the way the Build split does it (0df4599, `gap`/`gapColor`). The touch handle needs no change (user, 2026-11-30).
+- `ClientScreen`: the stripes and the main toolbar get a 1 dp line in `panelLineColor` on the side that faces the panels: right of the left stripe, left of the right stripe, under the toolbar. Draw it only when not Islands.
+- Everything that already reads `islandGap` or `islandRadius` follows by itself; do not add other branches.
+
+### B4. Tool window header tabs (`ui/HeaderTabs.kt`)
+
+Not Islands: no pill. Follow `JBDefaultTabPainter` with `ToolWindowTabTheme`:
+- a tab that isn't selected gets `ToolWindow.HeaderTab.hoverBackground` only while hovered (`…hoverInactiveBackground` when its tool window isn't active);
+- the selected tab gets an underline across its bottom edge, `ToolWindow.HeaderTab.underlineHeight` tall (else 3), corners `ToolWindow.HeaderTab.underlineArc` (else 4), in `underlineColor` when active and `inactiveUnderlineColor` when not.
+
+The fallbacks and per-theme values are in the second-pass addendum. Islands keeps today's pill.
+
+### B5. Editor tabs (`ui/ClientScreen.kt`, the tab strip at the `RoundedCornerShape(Islands.tabRadius)` pill)
+
+Not Islands: follow `EditorTabTheme` from the third-pass addendum:
+- strip background `EditorTabs.background`;
+- the selected tab filled with `EditorTabs.underlinedTabBackground` and underlined `EditorTabs.underlineHeight` tall (Dark and Light: 4) in `EditorTabs.underlineColor` (inactive: `inactiveUnderlineColor`), corners 0;
+- a line under the strip in `EditorTabs.underTabsBorderColor` (else `EditorTabs.borderColor`, else `Borders.color`).
+
+### B6. Icon palettes (`ui/IconJar.kt`, `ICON_PALETTES`)
+
+| Theme | `colors` | `checkbox` |
+|---|---|---|
+| Dark, Darcula | none | none |
+| Light, Light with Light Header | none | the 9 `Checkbox.*` entries of `expUI_light.theme.json`, resolved through its named palette (`Gray14`, `Blue4`, …) as `UiThemePaletteScopeManager` does |
+| High Contrast | `#CED0D6` → `#FFFFFF`, plus the `Actions.*` and `Objects.*` entries | its `Checkbox.*` entries |
+
+Read the exact values from the files bundled in B1.
+
+### B7. Editor scheme names (`session/EditorScheme.kt`, `PARENTS`)
+
+Check that `EditorScheme.resolve` finds the backend scheme for each new `editorSchemeId` (`Dark`, `Light`, `High contrast`, `Darcula`), and add the parent chain IntelliJ uses for each. Look up the bundled schemes' `parent_scheme`.
+
+### B8. Docs and checks
+
+- Add an addendum to `docs/tool-windows.md` covering the non-Islands layout.
+- Run `:compose:jvmTest`, `spotlessApply` and `:android:compileDebugKotlin`.
+- Before shot: main build, Islands Dark. After shots: the welcome footer popup with 8 themes, then Dark, Light, Darcula and High Contrast with the Project tool window and the Terminal open.
