@@ -45,7 +45,7 @@ class NextSideWeightsTest {
   }
 
   @Test
-  fun aWindowWithNoSavedWidthKeepsTheCurrentOne() {
+  fun aWindowWithNoSavedWidthTakesIntelliJsDefault() {
     val (weights, windowWeights) =
       nextSideWeights(
         commitOnLeft,
@@ -54,7 +54,7 @@ class NextSideWeightsTest {
         PaneWeights(left = 0.4f),
         mapOf("Commit" to 0.4f),
       )
-    assertEquals(0.4f, weights.left)
+    assertEquals(0.33f, weights.left)
     assertEquals(mapOf("Commit" to 0.4f), windowWeights)
   }
 

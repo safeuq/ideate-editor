@@ -1689,14 +1689,20 @@ internal fun sideWindows(windows: ToolWindowState): Map<Side, List<String>> =
     .toMap()
 
 /**
+ * The width a tool window has before it was ever resized: IntelliJ's
+ * `WindowInfoImpl.DEFAULT_WEIGHT`.
+ */
+private const val DEFAULT_WINDOW_WEIGHT = 0.33f
+
+/**
  * One step of "Remember size for each tool window" (IntelliJ's `ToolWindowManagerImpl`
  * `activateToolWindow`, which leaves a window its own `weight` when the setting is on, and
  * `ToolWindowManagerDecorators.movedOrResized`, which records it). Per side: when its window
- * changes, the side takes the new window's saved width (none saved: the width stays); when the
- * width changes and the window stays, the width is recorded for every open window of that side
- * (both halves of a split side, as `movedOrResized` resizes both decorators). A switch never
- * records the old width under the new window. Example: left Commit at 0.4, `{"Project": 0.2}`
- * saved, Project opened → left 0.2; dragged to 0.25 → `{"Commit": 0.4, "Project": 0.25}`.
+ * changes, the side takes the new window's saved width (none saved: 0.33); when the width changes
+ * and the window stays, the width is recorded for every open window of that side (both halves of a
+ * split side, as `movedOrResized` resizes both decorators). A switch never records the old width
+ * under the new window. Example: left Commit at 0.4, `{"Project": 0.2}` saved, Project opened →
+ * left 0.2; dragged to 0.25 → `{"Commit": 0.4, "Project": 0.25}`.
  */
 internal fun nextSideWeights(
   previousWindows: Map<Side, List<String>>,
@@ -1711,7 +1717,7 @@ internal fun nextSideWeights(
     val open = currentWindows[side] ?: continue
     val window = open.first()
     if (window != previousWindows[side]?.firstOrNull()) {
-      val own = windowWeights[window] ?: continue
+      val own = windowWeights[window] ?: DEFAULT_WINDOW_WEIGHT
       nextWeights =
         when (side) {
           Side.LEFT -> nextWeights.copy(left = own)
