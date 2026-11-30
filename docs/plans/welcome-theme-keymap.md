@@ -716,3 +716,149 @@ The check ran against a scratch IntelliJ 2026.3 backend, with Ideate from this b
 | Welcome footer | "Theme: Islands Dark ▾" then "Keymap: Emacs ▾" |
 | Keymap ▾ popup | IntelliJ (macOS), Eclipse, Eclipse (macOS), Emacs, IntelliJ IDEA Classic, macOS System Shortcuts, NetBeans, Sublime Text, Sublime Text (macOS), Visual Studio, Visual Studio (macOS), with Emacs selected. This is the client's live list without the user's own "macOS copy" |
 | Picking IntelliJ (macOS) in the popup | the log says "Host keymap: Mac OS X 10.5+" at once; `keymap.xml` is left with an empty `KeymapManager` component, as IntelliJ writes it for the default keymap |
+
+## Addendum (2026-11-30, 22:10 IST): step C6 research, keys follow the keymap
+
+User decision (row 51 g): the chosen keymap decides which keys do what, as in JetBrains Client.
+
+### How JetBrains Client registers backend actions and their shortcuts
+
+Source: `com.jetbrains.rdclient.actions.cwm.FrontendActionsRegistrationHost` in the client's `lib/intellij.rd.client.jar` (javap).
+
+- `bindModel` advises `AsyncActionsModel.registerActions`, an `ISignal<List<ActionRegistrationModel>>`. The backend fires it with every action and group it has, each with its presentation and `keymapShortcutsList`. In the recorded session that came to 5.8 MB of log text (`docs/split-protocol.md`, "The heaviest rd messages"). Ideate does not listen to this signal today.
+- Every backend action becomes a client action. If the client already has an action with that id, `shallKeepFrontendAction` decides whether the client keeps its own, comparing `ActionRemoteBehaviorSpecification` with the model's `remoteBehaviour`. Otherwise `createDelegatingActionOrActionHandler` makes one that sends the call to the backend.
+- `registerKeymapShortcuts(actionId, keymapShortcutsList)`:
+  1. For each entry, in reverse order, if the client has a keymap with that name, it calls `registerShortcuts(keymap, actionId, shortcuts)`. That returns at once when the client's keymap already has any shortcut for the action, and otherwise adds the backend's shortcuts. So the client's own keymap files win, and the backend only fills in actions they don't cover, mostly plugin actions whose shortcuts come from the plugins' `plugin.xml`.
+  2. Then, for every client keymap, `removeUpperLetterShortcuts(keymap, actionId)` drops each single-stroke shortcut that is Shift plus a letter or common symbol (`com.jetbrains.rd.actions.ShortcutsKt.isUpperLetter`, `lib/intellij.rd.platform.jar`).
+
+### How a key becomes an action in the client (`IdeKeyEventDispatcher`, `platform/platform-impl/src/com/intellij/openapi/keymap/impl/IdeKeyEventDispatcher.kt`)
+
+- **States.** INIT, then WAIT_FOR_SECOND_KEYSTROKE after the first stroke of a two-stroke shortcut, such as Emacs `control X` then `control F`, then back to INIT.
+- **Order of lookup** (`updateCurrentContext`):
+  1. "Local" shortcuts first: actions registered on the focused component and its parents. In Ideate these are the lookup, usages, list and dialog keys each view handles itself today.
+  2. Then the active keymap's action ids for the stroke (`keymap.getActionIdList(shortcut)`), in the keymap's order.
+  3. If the user still holds the modifiers of the first stroke, the second stroke is also tried without them, so `control X`, `control F` matches an Emacs shortcut written as `control X`, `F`.
+- **Running.** `processAction` updates the candidates and performs the first one that is enabled in the focused context. If none is enabled, the key goes on to the component as typing.
+- **Typing guard.** In an editable text component, a letter or digit with no modifiers is never looked up as a shortcut. When a speed search is showing, plain letters, digits, Space and Backspace go to it.
+- **Double Shift.** It is a keymap entry too: `$default.xml` has `<action id="SearchEverywhere"><keyboard-gesture-shortcut keystroke="shift SHIFT" modifier="dblClick"/>`, which `KeyboardGestureProcessor` handles.
+
+### The terminal (`TerminalEventDispatcher`, `plugins/terminal/frontend/src/com/intellij/terminal/frontend/view/impl/TerminalEventDispatcher.kt`)
+
+With "Override IDE shortcuts" on, which is the default, every key goes to the shell except the shortcuts of an allowed list (`isAllowedActionShortcut`, looked up in the active keymap):
+- `ALLOWED_ACTION_IDS`: the tool window activators, Hide/Next/Previous window, Find in Path, GotoAction/File/Class/Symbol, RecentFiles, Switcher, the tool window tab actions, and the terminal's own actions: Terminal.CopySelectedText, Terminal.Paste, Terminal.ClearBuffer, Terminal.Find, Terminal.NewTab, Terminal.CloseTab, Terminal.LineUp/LineDown/PageUp/PageDown, Terminal.Escape, Terminal.SwitchFocusToEditor and the others in that list.
+- Platform changes (`getAllowedActionIds`): on a Mac it adds CheckinProject; elsewhere it removes NextTab and PreviousTab, because the shell uses Alt+← and Alt+→.
+- On Windows and Linux, Ctrl+E is not RecentFiles in the terminal.
+
+So Ideate's fixed ⌘C/⌘V or Ctrl+Shift+C/V terminal code becomes the shortcuts of Terminal.CopySelectedText and Terminal.Paste in the active keymap.
+
+### Backend-drawn dialogs and popups
+
+Keys in `LuxDialogView` and `BackendPopupView` are sent to the backend as key events. The backend runs its own dispatcher with its own active keymap, which `setHostKeymap` (C4) now keeps the same as Ideate's. These two views need no change for C6.
+
+### Ideate's key code today (origin/main 226c504)
+
+| Where | What it does by fixed keys |
+|---|---|
+| `ui/ClientScreen.kt` root `onPreviewKeyEvent` | double Shift → Search Everywhere; Alt+\ → main menu (not on a Mac); ⌘O, ⇧⌘O, ⌥⌘O / Ctrl+N, Ctrl+Shift+N, Ctrl+Alt+Shift+N → Go to Class, File, Symbol |
+| `ui/EditorView.kt` `onKey` | usages and lookup popups' Up/Down/Enter/Tab/Escape (local); ⌘C/Ctrl+C copy; `navigationAction` (⌘B, ⌥⌘B, ⌘[ ⌘]); Ctrl+Space completion; Enter, Backspace, Delete; ⌘V, ⌘X; ⌘Z, ⇧⌘Z; arrows, ⌘←/→, Home (smart), End, with Shift to select; ⌘A; otherwise typing |
+| `ui/terminal/TerminalView.kt` `onKey` | ⌘C/V/A/K or Ctrl+Shift+C/V/A/K → copy, paste, select all, clear; everything else to the shell |
+| `ui/SearchEverywherePopup.kt` | Tab and Shift+Tab → next and previous tab (SearchEverywhere.NextTab/PrevTab), plus list keys (local) |
+| `ui/ProjectTreeView.kt` | tree keys (local: arrows, Enter) |
+| `ui/dialog/DialogWrapper.kt` | Enter and Escape (local, IntelliJ's dialog keys) |
+| `ui/lux/LuxDialogView.kt`, `ui/popup/BackendPopupView.kt` | sent to the backend (no change) |
+
+`ActionMenus.runAction(actionId, place, timestamps, inputEvent, done, disabled)` already does what the dispatcher needs for a backend action: it asks the backend's `update` for the context, runs the action only when it is enabled, and calls `disabled()` otherwise.
+
+## Addendum (2026-11-30, 22:10 IST): step C6 build steps
+
+Standing rules: the same as C1–C5. Every class names in its KDoc the IntelliJ class it copies.
+
+### C6a. The shortcut table (`ui/keymap/KeymapShortcuts.kt`)
+
+IntelliJ's `KeymapImpl.getShortcuts` and `getActionIdList`, for the active keymap.
+
+- **Parse.** `<action id>` → list of `<keyboard-shortcut first-keystroke="…" second-keystroke="…"/>`, and `<keyboard-gesture-shortcut keystroke="shift SHIFT" modifier="dblClick"/>`. Skip `mouse-shortcut`.
+- **Key strokes.** A key stroke string is AWT's `KeyStroke.getKeyStroke` form: `meta shift O`, `control alt LEFT`, `alt BACK_SPACE`. Write `KeyStrokeText.parse(text): KeyStrokeModel?` that maps the modifier words (`shift`, `control`/`ctrl`, `meta`, `alt`, `altGraph`) to the `InputEvent.*_DOWN_MASK` bits and the key name to its `KeyEvent.VK_*` code. Use the names of every key that appears in the 15 files; a test reads all 15 and must parse every stroke.
+- **Parent chain.** If the keymap lists an action, its shortcuts are exactly those; otherwise use the parent's, recursively (`KeymapImpl.getOwnOrBoundShortcuts`, read it). An `<action id="X"/>` with no children removes X's shortcuts.
+- **Backend fill-in.** Listen to `AsyncActionsModel.registerActions` in the session (next to where `ActionMenus` is set up) and keep the latest `actionId → keymapShortcutsList` map. For an action that the chain gives no shortcuts, take the backend entry for the active keymap's name. Then drop single-stroke Shift+letter or Shift+common-symbol shortcuts from every action (`isUpperLetter`).
+- **API.** `object KeymapShortcuts` with:
+  - `fun shortcutsOf(actionId): List<KeyboardShortcutModel>` (the menus use this);
+  - `fun actionIdsFor(first: KeyStrokeModel, second: KeyStrokeModel? = null): List<String>` in keymap file order, then the backend's ids;
+  - `fun hasSecondStroke(first): Boolean`;
+  - `fun gestureActionIds(): Map<String, List<String>>` for `shift SHIFT` and the other `dblClick` gestures.
+- Rebuild when `KeymapManager.activeKeymap` changes, and when the backend's registrations arrive.
+
+### C6b. Key event to key stroke (`ui/keymap/KeyEventStrokes.kt`)
+
+- `fun keyStrokeOf(event: KeyEvent): KeyStrokeModel?` maps Compose `Key` constants to `KeyEvent.VK_*` codes with one `when`, in common code (letters, digits, F1–F12, arrows, Home, End, Page Up/Down, Enter, Tab, Escape, Backspace, Delete, Insert, Space, punctuation). Modifiers come from `isShiftPressed`, `isCtrlPressed`, `isAltPressed` and `isMetaPressed`.
+- The modifier keys alone give null.
+- A test covers ⌘O, Ctrl+Shift+N, Alt+Backspace and F12.
+
+### C6c. The dispatcher (`ui/keymap/KeymapDispatcher.kt`)
+
+IntelliJ's `IdeKeyEventDispatcher` with INIT and WAIT_FOR_SECOND_KEYSTROKE.
+
+- `fun dispatch(event: KeyEvent, context: KeyContext): Boolean`.
+- `interface KeyContext { fun perform(actionId: String): Boolean; val editableText: Boolean; fun runOnBackend(actionId: String, disabled: () -> Unit) }`.
+  - `perform` runs an action the view handles itself and returns false for an id it doesn't know.
+  - `runOnBackend` calls `ActionMenus.runAction` with the view's place and timestamps.
+- **Order.**
+  1. With `editableText` and no modifiers, a letter or digit returns false at once (typing).
+  2. Find the ids for the stroke. If any has a second stroke and none is single-stroke, wait for the second stroke, show "Waiting for second stroke" in the status bar text, and return true.
+  3. Try each id with `context.perform`.
+  4. If none ran, send the first id the backend registered to `runOnBackend`; on `disabled()`, try the next one. This is a ponytail point: IntelliJ updates all candidates first and runs the first enabled one, while Ideate goes through the list one by one, because each update is a backend round trip.
+  5. Return whether any id matched, so a matched key never types.
+- Double Shift and the other `dblClick` gestures come from `gestureActionIds()`. Move `onDoubleShiftKey`'s timing into the dispatcher unchanged.
+
+### C6d. Editor (`ui/EditorView.kt`)
+
+- Keep the usages and lookup blocks first: they are local shortcuts.
+- Then call the dispatcher, with a `KeyContext` whose `perform` maps action ids to the existing functions:
+  - `EditorLeft`, `EditorRight`, `EditorUp`, `EditorDown` and their `WithSelection` forms;
+  - `EditorLineStart`, `EditorLineEnd` (+ `WithSelection`); `EditorTextStart`, `EditorTextEnd` if the keymap has them;
+  - `EditorEnter`, `EditorBackSpace`, `EditorDelete`;
+  - `$Copy`, `$Cut`, `$Paste`, `EditorPasteSimple`, `$Undo`, `$Redo`, `$SelectAll`;
+  - `CodeCompletion`.
+- `GotoDeclaration`, `GotoImplementation`, `Back` and `Forward` go to the backend through `runOnBackend`, as `navigationAction` does today. Delete `navigationAction`.
+- The console (read-only) accepts only `$Copy`, `$SelectAll` and the moves.
+- Typing stays where it is: `typeCharacter` when the dispatcher returns false.
+- Smart Home stays inside `EditorLineStart`.
+
+### C6e. Window keys (`ui/ClientScreen.kt`)
+
+- Replace the fixed ⌘O and Alt+\ code with a root `KeyContext`:
+  - `GotoClass`, `GotoFile` and `GotoSymbol` open Search Everywhere on that tab;
+  - `SearchEverywhere` (the gesture) opens it as today;
+  - `MainMenuButton.ShowMenu` opens the main menu, with the existing `mainMenuButton` check.
+- Any other id goes to `runOnBackend` with the root's place.
+
+### C6f. Terminal (`ui/terminal/TerminalView.kt`)
+
+- Before sending a key to the shell, check whether the stroke starts a shortcut of an allowed id (C6 research list, with the Mac and non-Mac changes) in the active keymap.
+  - `Terminal.CopySelectedText` → `copy`, `Terminal.Paste` → `paste`, `Terminal.ClearBuffer` → `actions.clearBuffer`; `$SelectAll` stays as today's ⌘A.
+  - Any other allowed id goes up to the root dispatcher.
+- Everything else goes to the shell as today.
+- The context menu's shortcut texts come from `KeymapShortcuts.shortcutsOf`.
+
+### C6g. Search Everywhere (`ui/SearchEverywherePopup.kt`)
+
+- Tab and Shift+Tab become `SearchEverywhere.NextTab` and `SearchEverywhere.PrevTab` from the keymap.
+- The list keys stay local.
+- Tell intellij-android-ui before editing this file.
+
+### C6h. Menus (`session/ActionMenus.kt`)
+
+- `firstShortcut` reads `KeymapShortcuts.shortcutsOf(actionId)` instead of the backend's entry, so a menu shows the client's own keymap file. Example: Emacs Copy's first shortcut is `control INSERT`, which the backend drops.
+- Also the editor and terminal context menus' fixed shortcut texts.
+
+### C6 checks
+
+- Unit tests for C6a–C6c:
+  - every stroke in the 15 files parses;
+  - Emacs `control X`, `control F` waits and then finds OpenFile;
+  - macOS ⌘O is GotoClass;
+  - a letter in an editable text types.
+- Live, in Emacs and in macOS:
+  - ⌥⇧, (Emacs `EditorTextStart`), arrows, ⌃Y paste and ⌘O in macOS;
+  - the terminal keeps Ctrl+C as the interrupt on the Mac, and ⌘C copies.
+- On Android with a hardware keyboard if one is at hand; otherwise say it was not checked.
