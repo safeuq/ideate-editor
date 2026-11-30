@@ -503,3 +503,29 @@ and its first row is 8 pt below its top.
 `LafManager` (`ui/theme/UiTheme.kt`) now keeps `LafManagerImpl`'s state in `laf.xml` (desktop
 `~/.ideate/laf.xml`, Android preferences `ideate`/`laf.xml`). Without that file Ideate starts in
 Islands Dark with Sync with OS off, as IntelliJ does; before, Ideate always followed the OS.
+
+## Addendum (2026-11-30): the layout without Islands (row 51, phase B)
+
+Theme ▾ now lists all 8 themes JetBrains Client lists. Only Islands Dark, Islands Light and Islands
+Darcula set `"Islands": 1` in their theme JSON. `UiTheme.isIslands` reads that key from the bundled
+file, as `IslandsUICustomization.isManyIslandEnabled` does. The other five (High Contrast, Dark,
+Light, Light with Light Header, Darcula) draw IntelliJ's layout without islands:
+
+| Piece | Islands | Without Islands (IntelliJ class) | Ideate |
+|---|---|---|---|
+| Gap between panels | `Islands.islandGap` (6, compact 4) | `OnePixelDivider`, 1 px | `SplitPane` gap 1 dp in `Islands.panelLineColor` (`Borders.color`) |
+| Panel corners | `Islands.islandRadius` (10, compact 8) | square | `islandRadius` 0 |
+| Beside the stripes, under the toolbar | gap | `customLineRight`/`customLineLeft`/`customLineTop`, measured in `Borders.color` | `PanelLine` in `ClientScreen.kt` |
+| Tool window header tabs | `IslandsTabPainter` pill | `JBDefaultTabPainter` + `ToolWindowTabTheme`: hover fill, underline 3 (High Contrast 5), arc 4 | `HeaderTab` underline |
+| Editor tabs | pill | `JBEditorTabPainter` + `EditorTabTheme`: strip in `EditorTabs.background`, selected tab filled and underlined 4 (Darcula 3), arc 4 (Darcula 0) | `EditorTabs` in `ClientScreen.kt` |
+
+Colours a non-Islands theme leaves out (for example Darcula's `Borders.color`) take IntelliJ's
+`JBColor.namedColor(key, default)` value through `Islands.color`'s table of defaults; the Islands
+themes set every one of those keys, so they look the same as before.
+
+The underline heights and arcs are numbers from the theme JSON files, which the colour tables don't
+hold, so `Islands.kt` writes them per theme. Two values differ from the plan, which was written
+before the theme JSON was read:
+- `expUI_dark` and `expUI_light` set `EditorTabs.underlineArc` 4, not 0.
+- High Contrast's editor-tab underline is 4, taken from its parent Islands Dark; its 5 is for
+  `DefaultTabs` and the tool window header tabs.
