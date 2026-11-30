@@ -304,3 +304,143 @@ New pending rows: 77 (point 2), 78 (a newly opened window with no own width keep
 ## Addendum (2026-11-30, 23:47 IST): bar buttons follow IntelliJ's own rule (fable's follow-up on 230f38b)
 
 The "has an order" guess is replaced by the source. `ToolWindowManagerImpl.isButtonNeeded` (line 1213) uses `info?.isShowStripeButton` for a window listed in the layout, and `WindowInfoImpl.isShowStripeButton` defaults to true (line 80); `order` defaults to -1 and only sorts (line 100); an open window always gets a button (line 1650). So: a window listed in `layoutV2` is on the bar unless `show_stripe_button="false"`; an open window is always on the bar; a window not listed follows `DEFAULT_LAYOUT` and the backend's `onStripe` as before. The backend's `available` still filters first. Test: `ToolWindowButtonsTest.aHiddenButtonGoesUnderMoreAndAListedOneOnTheBar` (Learn listed with no order → on the bar). Pending row 77 is now only the `ui.lnf.xml` check.
+
+## Addendum (2026-12-01, 00:35 IST): row 76 item 4 approved, with item 5 folded in
+
+The user approved proposal A in a changed form (artifact "Tool Window Layout Extras", threads on the
+`IdeateToolWindowLayout` spec, 2026-11-30). Item 5 needs no separate fix: it came from upright
+closing windows it wasn't showing, and this removes that.
+
+### The model
+
+Every layout opens the same windows: the ones `visible` in `layoutV2`. Layouts differ only in how
+much of that set is on screen. An open window that isn't on screen stays open.
+
+| Layout | On screen | Example, Project + Structure (left) and Problems (bottom) open |
+|---|---|---|
+| WIDE | all open windows | all three |
+| PORTRAIT | one page: `left`, `right`, `bottom` (both halves of that side), or the editor | `page="left"`: Project above, Structure below; Problems stays open |
+| COMPACT | one window of one side next to the editor | `page="left"`: Structure, if it is ahead of Project in `<recentWindows>` |
+
+What each layout writes:
+
+| Value | WIDE | PORTRAIT, COMPACT |
+|---|---|---|
+| `layoutV2` `visible`, `sideWeight` | yes | yes |
+| `layoutV2` `unified_weights`, `weight` | yes | never |
+| `<recentWindows>` (in `ToolWindowManager`, after `layoutV2`) | yes | yes |
+| `IdeateToolWindowLayout` | never | yes |
+
+The new component, in the same workspace file:
+
+```xml
+<component name="IdeateToolWindowLayout">
+  <portrait page="left"/>
+  <compact width="0.42" page="bottom"/>
+</component>
+```
+
+- `portrait page`: `left`, `right` or `bottom`; left out for the editor.
+- `compact width`: the COMPACT pane's share of the screen (today `PaneWeights.compact`, kept in
+  Ideate's JSON as `panes.compact`; that value is used when the component has no `width`).
+- `compact page`: the side shown next to the editor; left out for the editor alone. The window shown
+  is the side's open window that comes first in `<recentWindows>`; none listed → the `split = false`
+  place's window, else the other one.
+- A `page` whose side has no open window → the editor.
+
+`<recentWindows>` is JetBrains Client's list (`ToolWindowManagerState.kt:79-85`, written as
+`<recentWindows><value>Project</value>…</recentWindows>`), most recently activated first
+(`ToolWindowManagerImpl.activateToolWindow`, lines 628-629, moves the id to the front). Ideate moves
+an id to the front when the user opens a window, taps its bar button while it is open, or touches
+inside its pane.
+
+### Changes, by file
+
+`session/JetBrainsWorkspace.kt`
+- New `data class IdeateLayout(val portraitPage: Side? = null, val compactWidth: Float? = null,
+  val compactPage: Side? = null)`.
+- `SavedLayout` gains `val recent: List<String> = emptyList()` and `val ideate: IdeateLayout? = null`.
+- `readLayout`: fill `recent` from `ToolWindowManager` → `recentWindows` → `value` texts in order;
+  fill `ideate` from component `IdeateToolWindowLayout` (`portrait`/`page`, `compact`/`width`,
+  `compact`/`page`; side names lower case; an unknown name is null). Component missing → `ideate =
+  null`.
+- `saveLayout`:
+  - `unified_weights` and per-window `weight` are written only when present, as today; narrow
+    layouts pass empty `unifiedWeights` and `windowWeights`, so nothing of either is written.
+  - `recent` non-empty → replace `<recentWindows>`'s children with `<value>` per id, creating the
+    element right after `layoutV2` when missing. Empty → leave it as it is.
+  - `ideate` non-null → replace component `IdeateToolWindowLayout` with the new values (create it at
+    the end of the document's components when missing); an attribute whose value is null is left
+    out. `ideate` null → the component is left as it is.
+
+`ui/ToolWindows.kt`, `ToolWindowState`
+- `open(window, layout)`: COMPACT no longer removes the other places; same as WIDE.
+- `fit(layout)`: delete, and both calls in `ClientScreen`.
+- Update the class KDoc: COMPACT shows one window; it doesn't close the others.
+
+`ui/ClientScreen.kt`
+- New state next to `page`: `var showBottom by remember { mutableStateOf(false) }` (PORTRAIT, the
+  middle page shows the bottom windows instead of the editor), `var compactPage by remember {
+  mutableStateOf<Side?>(null) }`, `var recent by remember { mutableStateOf(emptyList<String>()) }`.
+  `fun touched(window: ToolWindow) { recent = listOf(window.id) + (recent - window.id) }`.
+- `bottomShown` = `layout == PORTRAIT && showBottom && windows.openOn(Side.BOTTOM).isNotEmpty()`.
+- Restore effect: delete the `currentLayout != ScreenLayout.PORTRAIT || … Side.BOTTOM` filter and
+  `windows.fit(currentLayout)`. After `windows.restore`: `recent = saved.recent`; from
+  `saved.ideate`: `portraitPage` LEFT → `page = Page.LEFT`, RIGHT → `Page.RIGHT`, BOTTOM → `page =
+  Page.MIDDLE; showBottom = true`, null → `Page.MIDDLE`; `compactPage = saved.ideate?.compactPage`;
+  `compactWidth?.let { weights = weights.copy(compact = it) }`.
+- Late restore effect: `free` is `window.place !in windows.open` in every layout; delete the
+  PORTRAIT bottom check.
+- `LaunchedEffect(layout)` after a rotation: delete `windows.fit(layout)` and `page = Page.MIDDLE`;
+  instead, when PORTRAIT and the current page's side has no open window (`showBottom` included),
+  go to `Page.MIDDLE` with `showBottom = false`.
+- `backToEditor()`: `if (page != Page.MIDDLE) page = Page.MIDDLE else showBottom = false` (no
+  `closeSide`).
+- `onNavigated()`: `page = Page.MIDDLE; showBottom = false` (no `closeSide`).
+- `closeWindow`: unchanged; also `showBottom` needs nothing (bottomShown checks for open windows).
+- `barClick(window)`:
+  - PORTRAIT: open and on screen → `closeWindow`; open, not on screen → show its page (`page =
+    target`, bottom: `showBottom = true`) and `touched(window)`; closed → `windows.open`, show its
+    page, `touched(window)`.
+  - COMPACT: on screen (the `compactWindow` below) → `closeWindow`; open, not on screen →
+    `compactPage = window.place.side`, `touched(window)`; closed → `windows.open(window, layout)`,
+    `compactPage = side`, `touched(window)`.
+  - WIDE: as today (`toggle`), plus `touched(window)` when it opens.
+- `compactWindow` (derived, COMPACT): the open windows of `compactPage`'s side, the one first in
+  `recent`, else the `split = false` one, else the other; null when `compactPage` is null or the
+  side has nothing open. The COMPACT branch (now `Place.entries.firstNotNullOfOrNull {
+  windows.open[it] }`) uses it.
+- `shown`: COMPACT → `setOfNotNull(compactWindow)`; PORTRAIT → the open windows of the page's side
+  (MIDDLE: bottom windows only when `bottomShown`); WIDE → all open.
+- The backend's show request (`state.showRequest`) goes through `barClick` as today, so it also
+  shows the window's page or `compactPage`.
+- Touching inside a pane: in the composable that draws a tool window (`Window(window, …)`), add
+  `Modifier.pointerInput(window.id) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false,
+  pass = PointerEventPass.Initial); touched(window) } }` (never consumes).
+- Save effect: key on `layoutRestoredFor, state.projectId, layout` (not `layout == WIDE`); include
+  `recent`, `page`, `showBottom`, `compactPage` in the `snapshotFlow`. Build with `savedLayout(…)`,
+  then for WIDE `.copy(recent = recent)`; for PORTRAIT and COMPACT `.copy(unifiedWeights =
+  emptyMap(), windowWeights = emptyMap(), recent = recent, ideate = IdeateLayout(portraitPage,
+  weights.compact, compactPage))`, where `portraitPage` is LEFT/RIGHT from `page`, BOTTOM when
+  `page == MIDDLE && showBottom`, else null. Remove the comment "Only the wide layout writes…" and
+  say what each layout writes.
+
+### Tests (jvmTest)
+
+- `JetBrainsWorkspaceTest`: `recentWindows` and `IdeateToolWindowLayout` read; saved with `ideate =
+  null` leaves the component untouched; saved with empty `unifiedWeights` leaves `unified_weights`
+  and every `weight` untouched; `recent` written after `layoutV2`.
+- `SavedLayoutTest` or a new `ToolWindowStateTest`: COMPACT `open` keeps the other places open.
+- The item 5 case: restore upright with Problems saved open, turn wide, save → Problems still
+  `visible="true"`; the same with COMPACT.
+
+### Live checks (backend on 5998, `-PjetbrainsConfig=scratchpad/r71-jb`)
+
+1. Desktop window wide: open Project, Structure (left bottom), Problems; resize to upright (taller
+   than wide); the editor shows; swipe left: Project above Structure. Close Ideate, open again
+   upright → left page with both. The file: all three `visible="true"`, `<portrait page="left"/>`.
+2. Resize to short sideways (under 600 dp tall): tap Problems' button → Problems beside the editor;
+   Project and Structure still open (their buttons stay highlighted as open in the file after save).
+3. Back to wide: all three show, widths as before (`unified_weights` unchanged by steps 1 and 2).
+4. JetBrains Client keeps the component: not possible here without the user's JetBrains Client;
+   leave it to the user and note it in pending.md.
