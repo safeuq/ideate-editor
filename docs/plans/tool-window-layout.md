@@ -643,3 +643,27 @@ So JetBrains Client sends `BeToolWindow.state` only for the backend's windows (`
 
 - **`visible`:** nothing to build. Ideate already does what JetBrains Client does, and the backend's file losing Project's `visible` happens with the real client too. So it is not the missing half of row 72. IntelliJ opening the project with other windows than the client showed is the backend's behaviour with both clients.
 - **`toolWindowModel.active`:** a small gap. Ideate never sends it, while JetBrains Client sends the active window's id and its selected tab name on every change. The backend uses it for the active tool window of a client (`ToolWindowModel.activeClients` lists one per client). Not built; whether to build it is a question for fable (row 85).
+
+## Addendum (2026-12-01, 01:40 IST): row 85, `toolWindowModel.active` built
+
+fable decided to build it, following JetBrains Client.
+
+**JetBrains Client's rule** (bytecode, `intellij.platform.split.jar` `ActiveToolWindowTracker`):
+- On every change of `UserFocusManager.currentFocus`, it sets `active`. If the focus is an `RdToolWindowFocusLocation` and `isVisible(id)` holds, the value is `RdActiveToolWindow(toolWindowId, contentTabName)`. Otherwise it is **null**, which is the case for the focus in the editor.
+- `FrontendActiveToolWindowTracker.isVisible` is true except for a backend window whose `accessLevel` is `Disabled`.
+
+**Ideate:**
+- `ClientSession.setActiveToolWindow(id, contentName)` sets `solution.toolWindowModel.active`.
+- `ClientScreen` sends its `activeWindow` (the window the focus is in, from row 51 (i)). The content name is the selected Project view's name for Project, for example `Project`. It is null for every other window, as the trace's Commit line shows.
+- Not copied: the `accessLevel == Disabled` check. Ideate has no Disabled window to focus.
+
+**Live check, own backend.** Ideate printed the values it sent:
+
+| Action | Sent |
+|---|---|
+| ⌥F12 | `Terminal`, null |
+| ⌥F12 again (focus back to the editor) | null |
+| ⌘1 | `Project`, `Project` |
+| ⌘1 again | null |
+
+What the backend does with the value was not checked further. JetBrains Client sends it, and the saved file is not affected (see 01:35).

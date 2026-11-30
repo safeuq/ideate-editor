@@ -71,7 +71,9 @@ import com.jetbrains.rd.ide.model.PopupKindModel
 import com.jetbrains.rd.ide.model.ProjectFileIconModel
 import com.jetbrains.rd.ide.model.ProjectTimestampModel
 import com.jetbrains.rd.ide.model.ProjectViewTimestampModel
+import com.jetbrains.rd.ide.model.RdActiveToolWindow
 import com.jetbrains.rd.ide.model.RdCodeWithMeProject
+import com.jetbrains.rd.ide.model.RdContentTabName
 import com.jetbrains.rd.ide.model.RdDocumentChangeBase
 import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
@@ -119,6 +121,7 @@ import com.jetbrains.rd.ide.model.ideFrameSynchronizerModel
 import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import com.jetbrains.rd.ide.model.solutionModel
+import com.jetbrains.rd.ide.model.toolWindowModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import com.jetbrains.rd.util.lifetime.isAlive
 import com.jetbrains.rd.util.reactive.AddRemove
@@ -590,6 +593,21 @@ class ClientSession(
    * `windowLostFocus`, sent as an [LxWindowEvent] with no opposite window (Ideate has no Lux
    * windows to name).
    */
+  /**
+   * The tool window the focus is in, e.g. `Project` with its view's name `Project`, or null when
+   * the focus is elsewhere (the editor): `toolWindowModel.active`, as JetBrains Client's
+   * `ActiveToolWindowTracker` sets it on every focus change (`RdToolWindowFocusLocation` → id and
+   * content tab name, anything else → null). Traced: `RdActiveToolWindow("Commit", null)`, then
+   * `RdActiveToolWindow("Project", RdContentTabName("Project"))` (docs/plans/tool-window-layout.md,
+   * row 85).
+   */
+  fun setActiveToolWindow(id: String?, contentName: String?) = onRd {
+    val current = solution ?: return@onRd
+    current.toolWindowModel.active.set(
+      id?.let { RdActiveToolWindow(it, contentName?.let(::RdContentTabName)) },
+    )
+  }
+
   fun setFrameFocused(focused: Boolean) = onRd {
     val type = if (focused) LxWindowEventType.GainedFocus else LxWindowEventType.LostFocus
     solution?.ideFrameSynchronizerModel?.transferEvent?.fire(LxWindowEvent(type, null))

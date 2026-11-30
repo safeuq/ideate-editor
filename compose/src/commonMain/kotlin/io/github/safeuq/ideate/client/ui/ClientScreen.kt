@@ -561,6 +561,15 @@ fun ClientScreen(
 
     // The window the focus is in, IntelliJ's activeToolWindowId; null: the editor or nothing.
     var activeWindow by remember { mutableStateOf<String?>(null) }
+    // Told to the backend as JetBrains Client does (toolWindowModel.active): the window's id and,
+    // for Project, its view's name; the other windows' tab names are not sent (null, as the trace's
+    // Commit line).
+    val activeContentName =
+      if (activeWindow == ToolWindow.PROJECT.id) state.projectViews.current?.name ?: "Project"
+      else null
+    LaunchedEffect(activeWindow, activeContentName) {
+      session.setActiveToolWindow(activeWindow, activeContentName)
+    }
     // Each window on screen's focus, by id; a window that comes on screen takes it once composed.
     val windowFocus = remember { mutableMapOf<String, FocusRequester>() }
     var focusRequest by remember { mutableStateOf<String?>(null) }
