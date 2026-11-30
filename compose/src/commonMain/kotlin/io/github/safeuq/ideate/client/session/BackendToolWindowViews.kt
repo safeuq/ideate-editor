@@ -50,6 +50,15 @@ data class BackendToolWindowView(
   val panel: LuxDialog? = null,
 )
 
+/**
+ * Whether the header shows this view's tabs, as IntelliJ's `TabContentLayout.isToDrawTabs`
+ * (platform-impl, com/intellij/openapi/wm/impl/content/TabContentLayout.java, lines 342-359): more
+ * than one tab, or one with a non-blank title; a single tab without a name shows the window's title
+ * only. `[""]` (Commit, Database): false; `["Main"]`, `["Main", "Slow"]`: true.
+ */
+fun BackendToolWindowView.hasTabLabels(): Boolean =
+  tabs.size > 1 || tabs.singleOrNull()?.isNotBlank() == true
+
 /** The names of [tabs], e.g. `["Main", "Slow"]`; a tab without a name has "". */
 internal fun tabNames(tabs: List<BeTab>) = tabs.map { it.tabName.text.value }
 
@@ -251,7 +260,9 @@ internal class BackendToolWindowViews(
     // The tabs and the selection change together, e.g. Gradle replaces its "Initializing" tab; only
     // a different tab starts over, so a loaded toolbar isn't dropped.
     val names = tabNames(content.tabs.toList())
-    log("Tool window $id: tabs $names, selected ${content.selectedIndex.valueOrNull}")
+    log(
+      "Tool window $id: tabs ${names.map { "\"$it\"" }}, selected ${content.selectedIndex.valueOrNull}",
+    )
     val selected = content.tabs.indexOf(tab).coerceAtLeast(0)
     val canClose = models[id]?.canCloseContents == true
     val closeable = content.tabs.map { it.isCloseable && canClose }

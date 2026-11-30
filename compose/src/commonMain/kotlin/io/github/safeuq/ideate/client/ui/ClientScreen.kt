@@ -91,6 +91,7 @@ import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.session.hasTabLabels
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SplitPane
@@ -706,7 +707,11 @@ fun ClientScreen(
             bottom = window.place.side == Side.BOTTOM,
             tabCount =
               if (window == ToolWindow.TERMINAL) state.terminals.size
-              else state.backendViews[window.id]?.takeIf { it.panel != null }?.tabs?.size ?: 0,
+              else
+                state.backendViews[window.id]
+                  ?.takeIf { it.panel != null && it.hasTabLabels() }
+                  ?.tabs
+                  ?.size ?: 0,
             toolbar =
               state.backendViews[window.id]?.let { it.panel == null && it.toolbar.isNotEmpty() } ==
                 true,
@@ -755,7 +760,7 @@ fun ClientScreen(
             }
           } else
             state.backendViews[window.id]
-              ?.takeIf { it.panel != null }
+              ?.takeIf { it.panel != null && it.hasTabLabels() }
               ?.let { view ->
                 { isActive ->
                   BackendHeaderTabs(

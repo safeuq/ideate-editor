@@ -17,6 +17,10 @@ data class TextFragment(
   val style: Int,
   /** ARGB, or null for the tree's default foreground. */
   val foreground: Long?,
+  /**
+   * Drawn in the theme's secondary text colour (`Islands.textSecondary`) when [foreground] is null.
+   */
+  val secondary: Boolean = false,
 )
 
 /** One row of the Project view, as `RdProjectViewItem` describes it. */

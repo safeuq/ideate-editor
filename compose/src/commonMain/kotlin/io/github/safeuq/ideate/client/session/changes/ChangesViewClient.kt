@@ -128,9 +128,6 @@ fun includedPaths(event: JsonObject): Set<String> =
 private fun JsonObject.text(key: String): String =
   requireNotNull((get(key) as? JsonPrimitive)?.contentOrNull) { "No $key in $this" }
 
-/** `Islands.textSecondary`, ARGB: the folder and the file count. */
-private const val GREY = 0xFF73767CL
-
 private fun filesText(count: Int) = if (count == 1) "  1 file" else "  $count files"
 
 /**
@@ -157,7 +154,10 @@ fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> Str
         id = groupId,
         parentId = null,
         fragments =
-          listOf(TextFragment(name, 0, null), TextFragment(filesText(files.size), 0, GREY)),
+          listOf(
+            TextFragment(name, 0, null),
+            TextFragment(filesText(files.size), 0, null, secondary = true),
+          ),
         iconPaths = emptyList(),
         hasChildren = true,
         isDirectory = true,
@@ -176,7 +176,9 @@ fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> Str
           fragments =
             listOfNotNull(
               TextFragment(file.path.substringAfterLast('/'), 0, null),
-              folderOf(file.path, projectRoot)?.let { TextFragment("  $it", 0, GREY) },
+              folderOf(file.path, projectRoot)?.let {
+                TextFragment("  $it", 0, null, secondary = true)
+              },
             ),
           iconPaths = listOf(iconOf(file.path)),
           hasChildren = false,
@@ -224,18 +226,17 @@ class ChangesViewClient(
     if (jobs.isNotEmpty()) return
     jobs =
       listOf(
-        kernel.changeLists { json ->
-          logFirst("getChangeLists", json)
-          update { it.copy(lists = parseChangeLists(json)) }
-        },
-        kernel.unversionedFiles { json ->
-          logFirst("getUnversionedFiles", json)
-          update { it.copy(unversioned = parseUnversioned(json)) }
-        },
-        kernel.changesViewEvents { json ->
-          logFirst("getBackendChangesViewEvents", json)
-          onEvent(json.jsonObject)
-        },
+        kernel.changeLists(
+          guarded("getChangeLists") { json -> update { it.copy(lists = parseChangeLists(json)) } },
+        ),
+        kernel.unversionedFiles(
+          guarded("getUnversionedFiles") { json ->
+            update { it.copy(unversioned = parseUnversioned(json)) }
+          },
+        ),
+        kernel.changesViewEvents(
+          guarded("getBackendChangesViewEvents") { json -> onEvent(json.jsonObject) },
+        ),
       )
   }
 
@@ -289,6 +290,22 @@ class ChangesViewClient(
     view = change(view)
     publish(view)
   }
+
+  /**
+   * [handle] for the kernel flow [flow], logging the first value. A value it can't read (a
+   * `requireNotNull` in [parseChangeLists] or [onEvent], a non-object event) is logged as
+   * `ChangesView getChangeLists: No id in {…}` and skipped, so the flow keeps collecting; left to
+   * throw, it would end the collection ([SearchKernel]'s `inKernel` only logs `Changes: …`).
+   */
+  private fun guarded(flow: String, handle: (JsonElement) -> Unit): (JsonElement) -> Unit =
+    { json ->
+      logFirst(flow, json)
+      try {
+        handle(json)
+      } catch (failure: IllegalArgumentException) {
+        log("ChangesView $flow: ${failure.message}")
+      }
+    }
 
   private fun logFirst(flow: String, json: JsonElement) {
     if (synchronized(loggedFlows) { loggedFlows.add(flow) })

@@ -352,15 +352,16 @@ private fun TreeRow(
             modifier = Modifier.offset(x = iconX).size(16.dp).align(Alignment.CenterStart),
           )
         }
+        val secondaryColor = Islands.textSecondary
         val label =
-          remember(node.fragments, nameColor) {
+          remember(node.fragments, nameColor, secondaryColor) {
             buildAnnotatedString {
               for (fragment in node.fragments) {
                 withStyle(
                   SpanStyle(
                     color =
                       fragment.foreground?.let { androidx.compose.ui.graphics.Color(it) }
-                        ?: nameColor,
+                        ?: if (fragment.secondary) secondaryColor else nameColor,
                     // Inter has no Bold file; IntelliJ draws "bold" UI text with Inter SemiBold.
                     fontWeight =
                       if (fragment.style and 1 != 0) FontWeight.SemiBold else FontWeight.Normal,

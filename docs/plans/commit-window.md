@@ -124,3 +124,21 @@ Part 3, the stray tab:
   (`Lux panel 1: no drawing for local control BeEditorImpl`), before and after this change. A
   click focuses it (blue border, Commit becomes the default button), but typed text does not
   show. Drawing it is separate work.
+
+## Addendum (2026-12-01, 01:22 IST): fable's review of 13c24be
+
+- Bad JSON from a kernel flow: before, a `requireNotNull` in `parseChangeLists`, `changeOf` or
+  `onEvent` threw inside the flow's collector. `SearchKernel.inKernel` caught it and logged
+  `Changes: java.lang.IllegalArgumentException: No id in {…}` without the flow's name, and that
+  flow stopped collecting for good (the session itself went on). Now `ChangesViewClient.guarded`
+  catches it per value and logs `ChangesView getChangeLists: No id in {…}`; the bad value is
+  skipped and the flow keeps collecting.
+- The grey of the folder and file count is no longer a hard-coded `0xFF73767C` in the session
+  layer: `TextFragment.secondary = true`, and the tree draws it in `Islands.textSecondary`.
+- "Sideways with no `IdeateToolWindowLayout`" is covered by
+  `SavedLayoutTest.aBottomWindowRestoredNarrowStaysOpen`: it restores in `ScreenLayout.COMPACT`
+  from a layout saved by `savedLayout(…)`, which never sets `ideate`, so the file has no
+  `IdeateToolWindowLayout` component.
+- Text controls other than Console and EditorTab get no tab (the JetBrains Client rule). The log
+  line `Text control for document …: kind …` is how to notice a kind that should have had one:
+  check it first for the diff viewer (row 69), decompiled files and scratch files.
