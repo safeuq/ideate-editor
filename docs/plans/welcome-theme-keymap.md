@@ -704,3 +704,15 @@ Standing rules for every step:
 - C4: `sendHostKeymap` in `session/LuxDialogs.kt`, sent on bind and on every change; `toModel` is a top-level `internal` function there so `HostKeymapTest` can check it. It fails fast when a keymap names a parent Ideate does not have.
 - C5: `ActionMenus.firstShortcut` takes the entry named after the active keymap, with no fallback. `MAC_KEYMAPS` and `DEFAULT_KEYMAP` were used nowhere else and are removed. A Mac's `$default` is loaded (only left out of the popup), so the test checks `$default` on every system and `Mac OS X 10.5+` on a Mac only.
 - Not checked live yet: the popup's list and order, "Host keymap: Emacs" in the log, Emacs shortcuts in a menu, and Emacs kept after a restart.
+
+### Live check (2026-11-30, 21:50–21:56 IST, runtime session)
+
+The check ran against a scratch IntelliJ 2026.3 backend, with Ideate from this branch driven through its agent MCP.
+
+| Check | Result |
+|---|---|
+| First start, no `keymap.xml` | the log says "Host keymap: Mac OS X 10.5+"; the Project tree's right-click menu shows ⌘X, ⌘C, ⌘V, ⌥⌘L, ⇧⌘F9 |
+| `keymap.xml` set to Emacs, restart | the log says "Host keymap: Emacs"; the same menu shows Cut ⇧⌦, Copy ⌥C, Paste ⌃Y, Reload from Disk ⌥U, and Reformat Code has no shortcut. These are the backend's Emacs entries; the backend drops `control INSERT` for Copy (`isBlackListed`) |
+| Welcome footer | "Theme: Islands Dark ▾" then "Keymap: Emacs ▾" |
+| Keymap ▾ popup | IntelliJ (macOS), Eclipse, Eclipse (macOS), Emacs, IntelliJ IDEA Classic, macOS System Shortcuts, NetBeans, Sublime Text, Sublime Text (macOS), Visual Studio, Visual Studio (macOS), with Emacs selected. This is the client's live list without the user's own "macOS copy" |
+| Picking IntelliJ (macOS) in the popup | the log says "Host keymap: Mac OS X 10.5+" at once; `keymap.xml` is left with an empty `KeymapManager` component, as IntelliJ writes it for the default keymap |
