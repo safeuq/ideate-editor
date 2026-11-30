@@ -444,3 +444,44 @@ inside its pane.
 3. Back to wide: all three show, widths as before (`unified_weights` unchanged by steps 1 and 2).
 4. JetBrains Client keeps the component: not possible here without the user's JetBrains Client;
    leave it to the user and note it in pending.md.
+
+## Addendum (2026-12-01, 00:45 IST): JetBrains Client keeps `IdeateToolWindowLayout` and reads `<recentWindows>` (live)
+
+Checked by the intellij-fable session for row 76 item 4, with a real JetBrains Client 263.7307.200 run on its own settings folder against an own backend (port 5997, project `vcs-demo`). The client's workspace file was first saved by the client itself, then edited by hand, then the client opened the project again and was quit through its menu (Quit, "Close and Keep Running"), which rewrote the file (5065 → 5053 bytes).
+
+Written by hand before the second run:
+
+```xml
+<recentWindows>
+  <value>Structure</value>
+  <value>Commit</value>
+  <value>Project</value>
+</recentWindows>
+…
+<component name="IdeateToolWindowLayout">
+  <portrait page="left" />
+  <compact width="0.42" page="bottom" />
+</component>
+```
+
+In the file after the client saved:
+
+```xml
+<component name="IdeateToolWindowLayout">
+  <portrait page="left" />
+  <compact width="0.42" page="bottom" />
+</component>
+…
+<recentWindows>
+  <value>Project</value>
+  <value>Structure</value>
+  <value>Commit</value>
+</recentWindows>
+```
+
+| Question | Result |
+|---|---|
+| Does JetBrains Client keep a component it does not know? | yes, unchanged. It writes the components in name order, so `IdeateToolWindowLayout` now sits between `IdeDocumentHistory` and `ProjectView`; where Ideate creates it does not matter |
+| Is `<recentWindows>` read? | yes: Project, which the client activated on opening, moved to the front, and the hand-written order of the other two (Structure before Commit) was kept. One `<recentWindows>` element in the file |
+
+Not checked: activating a second window in the client (the accessibility click on the Commit button failed), and the Recent Tool Windows popup itself. Also seen: a backend refuses the same client a second time until it is restarted (the second client start ended at once), and `kill` on the client saves nothing; only quitting through the menu does.
