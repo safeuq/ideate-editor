@@ -127,3 +127,54 @@ sent); check live on an own backend with its own settings folder and compare the
 `workspace/<id>.xml` against a JetBrains Client run of the same steps; never test on the user's
 backend or edit the user's layout files; append findings here and in `docs/tool-windows.md` as
 dated addenda.
+
+## Addendum (2026-11-30, 22:44 IST): row 71 started — the layout goes into JetBrains Client's own workspace file (user's choice)
+
+The user asked (through intellij-fable) to start row 71. Checked against the code and a real JetBrains Client file before building.
+
+### Facts checked
+
+- Part 1's table holds: `ToolWindowState.open` starts as `{LEFT_TOP: Project}` (`ui/ToolWindows.kt` `ToolWindowState`); `PaneWeights` has one weight per area; `OpenEditors.slot(connection)` keeps the panes under the connection key, the tabs under the project id.
+- The tabs are not in Ideate's JSON but in **JetBrains Client's own files** (`session/JetBrainsWorkspace.kt`): `<root>/projects/<sha1 of project id>/.idea/workspace.xml` names the workspace id, and the tabs are the `FileEditorManager` component of `<root>/workspace/<id>.xml`, root e.g. `~/Library/Application Support/JetBrains/IntelliJIdea2026.3`.
+- The same file holds JetBrains Client's tool window layout, component `ToolWindowManager`. Example from a JetBrains Client project on this Mac (`workspace/3M6sfp1V….xml`, shortened):
+
+```xml
+<component name="ToolWindowManager">
+  <layoutV2>
+    <window_info content_ui="combo" id="Project" order="0" visible="true" weight="0.20283565" />
+    <window_info id="Commit" order="2" weight="0.25" />
+    <window_info id="Structure" order="3" side_tool="true" weight="0.25" />
+    <window_info active="true" anchor="bottom" id="Run" order="5" visible="true" weight="0.32979703" />
+    <window_info anchor="right" id="Notifications" order="0" weight="0.25028935" />
+    <unified_weights bottom="0.32979703" left="0.20283565" right="0.25028935" />
+  </layoutV2>
+  <recentWindows><value>Run</value><value>Project</value></recentWindows>
+</component>
+```
+
+- IntelliJ sources (263.7307.200, `platform-impl/.../openapi/wm/impl`):
+  - `ToolWindowManagerState` writes `layoutV2` in the new UI (`writeLayout(layout, element, isV2 = isNewUi)`, line 69).
+  - `WindowInfoImpl` attributes: `id`, `anchor` (left is the default and left out), `visible`, `weight`, `sideWeight` (default 0.5, left out), `side_tool` (the split, second window), `order`, `active`, `content_ui`.
+  - `UnifiedToolWindowWeights` (`unified_weights`: `top`, `left`, `bottom`, `right`, default 0.33): with unified sizes on (the default, `!isIndependentToolWindowResizeEnabled()`), `activateToolWindow` sets a window's `weight` to its side's unified weight (`ToolWindowManagerImpl.kt:619`). `ToolWindowManagerDecorators.movedOrResized` writes both the window's `weight` and the side's unified weight.
+  - `sideWeight` is each window's own share of its split side: `movedOrResized` stores it for the first and the second window (`direction` 1 or -1); `ToolWindowPane.setSideWeight` turns it into the splitter proportion, `1 - sideWeight` for the `side_tool` window.
+- Ideate's places map one to one: `Place.of(anchor, split)`, e.g. `LEFT_BOTTOM` = `anchor` left + `side_tool="true"`; window ids are IntelliJ's ("Project", "Version Control", "Commit").
+
+### Decision (user, 2026-11-30)
+
+The layout goes into that `ToolWindowManager` component, as the tabs went into `FileEditorManager`, so Ideate and an installed JetBrains Client share it per project. **Only the wide layout (`ScreenLayout.WIDE`: desktop, tablet sideways) writes it**, so a phone's sizes never reach JetBrains Client. Part 1 step 1's JSON is replaced by this; the phone-sideways weight `compact` stays in Ideate's JSON.
+
+### Build plan (replaces Part 1 steps 1 to 4)
+
+| What | Where | Detail |
+|---|---|---|
+| Read and write the layout | `JetBrainsWorkspace.readLayout(projectId): SavedLayout?`, `saveLayout(projectId, SavedLayout)` | `SavedLayout(visible: Set<String>, unifiedWeights: Map<String, Float>, sideWeights: Map<String, Float>)`; e.g. `visible = {"Project", "Run"}`, `unifiedWeights = {"left": 0.2028, "bottom": 0.3298, "right": 0.2503}`, `sideWeights = {"Project": 0.6}`. Read: `window_info` with `visible="true"`, `unified_weights` attributes, `sideWeight` attributes. Write: merge into `layoutV2` (create component and element when missing). For each window Ideate knows: `visible="true"` or the attribute removed; a window not in the file gets `<window_info id anchor side_tool order="-1"…>` (anchor and side_tool from its `Place`; left out when default). Visible windows get `weight` = their side's unified weight; `sideWeight` set on both windows of a split side when both are open (first = `leftSplit`, second = `1 - leftSplit`). `unified_weights` left, right, bottom from `PaneWeights`; `top` kept. Every other element, attribute and window stays as it is. Both `save` and `saveLayout` rewrite the same file: make them `@Synchronized` |
+| Pass through | `OpenEditors.Slot`: `readLayout(projectId)`, `saveLayout(projectId, layout)`; `ClientSession.savedLayout()` / `saveLayout(…)` keyed by `projectId` (nothing while it is null) | as `readTabs` / `saveTabs` |
+| Restore once | `ClientScreen`: an effect keyed on the project id and the tool window buttons | when the project id is known and `state.toolWindows` is not empty, once per project: `windows.restore(saved places, buttons)` (window ids → their `Place`), and `weights = weights.copy(left, right, bottom, leftSplit, rightSplit, bottomSplit)` from the file. Skipped when `ConnectController.restoredWindows` (Android's process restore) already set the windows. A project with nothing saved keeps the defaults |
+| Save on change | `ClientScreen`, `snapshotFlow { windows.saved() to weights }`, `debounce(PaneWeights.SAVE_DELAY_MS)` | only after the restore ran, and only while `layout == ScreenLayout.WIDE`. `compact` keeps going to Ideate's JSON as now (`savePanes`) |
+| Older sizes | `OpenEditors.readPanes(connection)` | for a project whose file has no `ToolWindowManager` yet, the connection-keyed panes are used, as today (Part 1 step 4) |
+
+Not in this step (Part 1 step 5, for the user): per-window weights in Ideate, moved windows (an `anchor` in the file other than the window's `Place`), `order`, `active`, `recentWindows`.
+
+Tests: `JetBrainsWorkspaceTest`-style round trip on a temp folder: save → read gives the same; saving into the sample above keeps `content_ui`, `order`, `Notifications`, `recentWindows` and `unified_weights top` untouched; `sideWeight` pair for a split side.
+
+Live check: own backend, project "demo", own JetBrains-root temp folder (never the user's real `IntelliJIdea2026.3` folder for writing; the app's root is chosen by `productRoots`, so the check must point it at a copy or at Ideate's own root): open Commit and Run, drag the left pane, quit, reconnect with a fresh link → the same windows and sizes; the file shows the values.
