@@ -7,6 +7,9 @@ import com.jetbrains.rd.ide.model.ActionTimestampSetModel
 import com.jetbrains.rd.ide.model.AsyncActionGroupExpandResponse
 import com.jetbrains.rd.ide.model.AsyncActionsModel
 import com.jetbrains.rd.ide.model.GroupIdAndChildrenModel
+import com.jetbrains.rd.ide.model.KeyStrokeModel
+import com.jetbrains.rd.ide.model.KeyboardShortcutModel
+import com.jetbrains.rd.ide.model.KeymapShortcutsModel
 import com.jetbrains.rd.ide.model.NameBooleanValue
 import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
@@ -14,8 +17,10 @@ import com.jetbrains.rd.ide.model.ToggleActionModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 /** The main menu's items: toggles' check marks and who runs a chosen item (MenuTree). */
 class ActionMenusTest {
@@ -131,5 +136,39 @@ class ActionMenusTest {
     assertEquals(listOf(7), published.map { it.first })
     assertEquals(listOf("Save All"), published.single().second.map { (it as MenuItem).label })
     assertEquals(emptyList(), requests)
+  }
+
+  @Test
+  fun `menus show the active keymap's shortcut and no other`() {
+    // Copy: Ctrl+C in $default, Meta+C in Mac OS X 10.5+, nothing sent for Emacs.
+    fun shortcut(keyCode: Int, modifiers: Int) =
+      KeyboardShortcutModel(KeyStrokeModel('\uFFFF', keyCode, modifiers, false), null)
+    val copy =
+      ActionModel(
+        presentation("Copy"),
+        listOf(
+          KeymapShortcutsModel("\$default", listOf(shortcut(0x43, 0x80))),
+          KeymapShortcutsModel("Mac OS X 10.5+", listOf(shortcut(0x43, 0x100))),
+        ),
+        OwnerAccessRequirementsModel(),
+        ActionBehaviourSpecificationModel.BackendOnly,
+        false,
+        false,
+        false,
+        "\$Copy",
+      )
+    try {
+      KeymapManager.loadState("""<active_keymap name="Mac OS X 10.5+" />""")
+      // Mac OS X 10.5+ is loaded only on a Mac.
+      if (KeymapManager.activeKeymap.name == "Mac OS X 10.5+") {
+        assertEquals(0x100, ActionMenus.keyStrokeOf(copy)?.modifiers)
+      }
+      KeymapManager.loadState("""<active_keymap name="${'$'}default" />""")
+      assertEquals(0x80, ActionMenus.keyStrokeOf(copy)?.modifiers)
+      KeymapManager.loadState("""<active_keymap name="Emacs" />""")
+      assertNull(ActionMenus.keyStrokeOf(copy))
+    } finally {
+      KeymapManager.loadState(null)
+    }
   }
 }
