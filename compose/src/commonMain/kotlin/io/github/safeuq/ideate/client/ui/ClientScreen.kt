@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.coroutines.FlowPreview::class)
+
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.Image
@@ -42,7 +44,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,6 +82,7 @@ import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.ErrorStripe
 import io.github.safeuq.ideate.client.session.FocusedPane
 import io.github.safeuq.ideate.client.session.ProblemsView
+import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.ui.component.IconButton
@@ -95,6 +100,10 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 // Only common Compose APIs here (no AWT, no desktop-only modules), so this screen can move to
 // Android as is.
@@ -131,6 +140,8 @@ fun ClientScreen(
   insets: Modifier = Modifier,
   /** The open tool windows; the caller keeps it to save the layout (`ConnectController`). */
   windows: ToolWindowState = remember { ToolWindowState() },
+  /** True when [windows] came from Android's process restore; the saved layout is then not read. */
+  windowsRestored: Boolean = false,
 ) {
   val fonts = LocalClientFonts.current
   var notice by remember { mutableStateOf<String?>(null) }
@@ -272,6 +283,43 @@ fun ClientScreen(
     val windowScrolls = remember { mutableMapOf<ToolWindow, SidewaysScroll>() }
     fun scrollOf(window: ToolWindow) = windowScrolls.getOrPut(window) { SidewaysScroll() }
     val buttons = remember(state.toolWindows) { toolWindowButtons(state.toolWindows) }
+    // The project whose layout was read from JetBrains Client's workspace file; saving waits for
+    // it.
+    var layoutRestoredFor by remember { mutableStateOf<String?>(null) }
+    val latestButtons = rememberUpdatedState(buttons)
+    LaunchedEffect(state.projectId) {
+      val projectId = state.projectId ?: return@LaunchedEffect
+      if (layoutRestoredFor == projectId) return@LaunchedEffect
+      // Nothing saved: the defaults, or the older connection-keyed panes rememberPaneWeights read.
+      val saved = if (windowsRestored) null else session.savedLayout()
+      if (saved != null) {
+        // The backend's windows (Commit, Problems View) come some time after the client's own: wait
+        // for every saved one, at most LAYOUT_WAIT_MS, so none is left closed.
+        withTimeoutOrNull(LAYOUT_WAIT_MS) {
+          snapshotFlow { latestButtons.value }
+            .first { buttons ->
+              val ids = (buttons.byPlace.values.flatten() + buttons.more).map { it.id }.toSet()
+              ids.isNotEmpty() && ids.containsAll(saved.visible)
+            }
+        }
+        val buttons = latestButtons.value
+        weights = saved.toPaneWeights(weights, buttons)
+        val known = buttons.byPlace.values.flatten() + buttons.more
+        windows.restore(
+          known.filter { it.id in saved.visible }.associate { it.place.name to it.id },
+          buttons,
+        )
+      }
+      layoutRestoredFor = projectId
+    }
+    // Only the wide layout writes JetBrains Client's file, so a phone's sizes never reach it.
+    LaunchedEffect(layoutRestoredFor, layout == ScreenLayout.WIDE) {
+      if (layoutRestoredFor == null || layout != ScreenLayout.WIDE) return@LaunchedEffect
+      snapshotFlow { windows.saved() to weights }
+        .drop(1)
+        .debounce(PaneWeights.SAVE_DELAY_MS)
+        .collect { (_, saved) -> session.saveLayout(savedLayout(windows, saved, buttons)) }
+    }
     // After a rotation: keep what the new layout can show; a phone held upright starts on the
     // editor.
     LaunchedEffect(layout) {
@@ -1312,3 +1360,85 @@ private const val STRUCTURE_HIDE_DELAY_MS = 30_000L
 
 /** CLIENT_MAIN_MENU_BUTTON=1: the main menu button also where the system menu bar has the menu. */
 private val MAIN_MENU_BUTTON_SWITCH = System.getenv("CLIENT_MAIN_MENU_BUTTON") == "1"
+
+/**
+ * The layout as JetBrains Client's `ToolWindowManager` keeps it ([SavedLayout]): every window with
+ * a button and its place; a split side's two open windows get `sideWeight` = the split and 1 minus
+ * it, as IntelliJ's `ToolWindowManagerDecorators.movedOrResized` stores them. Example: Project and
+ * Structure open, `leftSplit` 0.6 → `sideWeights = {"Project": 0.6, "Structure": 0.4}`.
+ */
+private fun savedLayout(
+  windows: ToolWindowState,
+  weights: PaneWeights,
+  buttons: ToolWindowButtons,
+): SavedLayout {
+  val sideWeights = mutableMapOf<String, Float>()
+  for (side in Side.entries) {
+    val first = windows.open[Place.entries.first { it.side == side && !it.split }] ?: continue
+    val second = windows.open[Place.entries.first { it.side == side && it.split }] ?: continue
+    val split = weights.split(side)
+    sideWeights[first.id] = split
+    sideWeights[second.id] = 1f - split
+  }
+  return SavedLayout(
+    visible = windows.open.values.map { it.id }.toSet(),
+    unifiedWeights =
+      mapOf("left" to weights.left, "right" to weights.right, "bottom" to weights.bottom),
+    sideWeights = sideWeights,
+    places =
+      (buttons.byPlace.values.flatten() + buttons.more + windows.open.values).associate {
+        it.id to it.place
+      },
+  )
+}
+
+/** How long the layout restore waits for the backend's tool windows to be listed. */
+private const val LAYOUT_WAIT_MS = 5000L
+
+private fun PaneWeights.split(side: Side) =
+  when (side) {
+    Side.LEFT -> leftSplit
+    Side.RIGHT -> rightSplit
+    Side.BOTTOM -> bottomSplit
+  }
+
+/**
+ * [current] with the sizes from the file: the unified weights, and each split from the first
+ * window's `sideWeight` (or 1 minus the second's). Windows go by their buttons' places.
+ */
+private fun SavedLayout.toPaneWeights(
+  current: PaneWeights,
+  buttons: ToolWindowButtons,
+): PaneWeights {
+  val known = buttons.byPlace.values.flatten() + buttons.more
+  fun split(side: Side, default: Float): Float {
+    val onSide = known.filter { it.place.side == side }
+    onSide
+      .firstOrNull { !it.place.split && it.id in visible }
+      ?.let { window ->
+        sideWeights[window.id]?.let {
+          return it
+        }
+      }
+    onSide
+      .firstOrNull { it.place.split && it.id in visible }
+      ?.let { window ->
+        sideWeights[window.id]?.let {
+          return 1f - it
+        }
+      }
+    return default
+  }
+  val fixed =
+    PaneWeights.from(
+      mapOf(
+        "left" to (unifiedWeights["left"] ?: current.left),
+        "right" to (unifiedWeights["right"] ?: current.right),
+        "bottom" to (unifiedWeights["bottom"] ?: current.bottom),
+        "leftSplit" to split(Side.LEFT, current.leftSplit),
+        "rightSplit" to split(Side.RIGHT, current.rightSplit),
+        "bottomSplit" to split(Side.BOTTOM, current.bottomSplit),
+      ),
+    )
+  return fixed.copy(compact = current.compact)
+}

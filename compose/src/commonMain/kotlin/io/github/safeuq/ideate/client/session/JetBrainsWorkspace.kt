@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.ui.Place
+import io.github.safeuq.ideate.client.ui.Side
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -51,6 +53,23 @@ data class WorkspaceTab(
 )
 
 /**
+ * A project's tool window layout as JetBrains Client keeps it in the `layoutV2` element of its
+ * `ToolWindowManager` component (IntelliJ's `ToolWindowManagerState`, `DesktopLayout`), e.g.
+ * `visible = {"Project", "Run"}`, `unifiedWeights = {"left": 0.2028, "bottom": 0.3298, "right":
+ * 0.2503}` (`UnifiedToolWindowWeights`), `sideWeights = {"Project": 0.6}` (each window's share of
+ * its split side, `WindowInfoImpl.sideWeight`), `places = {"Commit": LEFT_TOP, "Run": BOTTOM_LEFT}`
+ * (from `anchor` and `side_tool`; on save, where a window new to the file goes). The screen
+ * restores each window at its own button's place, not at the one read here: moved windows are not
+ * handled yet.
+ */
+data class SavedLayout(
+  val visible: Set<String>,
+  val unifiedWeights: Map<String, Float>,
+  val sideWeights: Map<String, Float>,
+  val places: Map<String, Place> = emptyMap(),
+)
+
+/**
  * The editor tabs in JetBrains Client's own files, so Ideate and an installed JetBrains Client
  * share them for the same backend project. A project's folder is `<root>/projects/<sha1 of the
  * project id>` (`ThinClientProjectUtil.createProjectDir`), e.g. `projects/90838c85…ba48`; its
@@ -75,6 +94,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   }
 
   /** Makes [tabs] the project's tabs, creating its folder and workspace file when missing. */
+  @Synchronized
   fun save(projectId: String, tabs: List<WorkspaceTab>) {
     val root = rootFor(projectId)
     val workspaceFile =
@@ -92,6 +112,101 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     leaf.removeAttribute("ideFingerprint")
     files.forEach(leaf::removeChild)
     for (tab in tabs) leaf.append(updated(document, stored[URL_PREFIX + tab.path], tab))
+    write(workspaceFile, document)
+  }
+
+  /** [projectId]'s tool window layout; null when its file has no `ToolWindowManager` yet. */
+  fun readLayout(projectId: String): SavedLayout? {
+    val root = rootFor(projectId)
+    val workspaceFile =
+      workspaceFile(root, workspaceId(root, projectId, create = false) ?: return null)
+    if (!workspaceFile.isFile) return null
+    val component = parse(workspaceFile).documentElement.component(WINDOW_MANAGER) ?: return null
+    val layout = component.children(LAYOUT).firstOrNull()
+    val windows = layout?.children("window_info").orEmpty()
+    val unified = layout?.children("unified_weights")?.firstOrNull()
+    return SavedLayout(
+      visible =
+        windows
+          .filter { it.getAttribute("visible") == "true" }
+          .map { it.getAttribute("id") }
+          .toSet(),
+      unifiedWeights =
+        listOf("top", "left", "bottom", "right")
+          .mapNotNull { side -> unified?.getAttribute(side)?.toFloatOrNull()?.let { side to it } }
+          .toMap(),
+      sideWeights =
+        windows
+          .mapNotNull { window ->
+            window.getAttribute("sideWeight").toFloatOrNull()?.let {
+              window.getAttribute("id") to it
+            }
+          }
+          .toMap(),
+      places =
+        windows.associate { window ->
+          window.getAttribute("id") to
+            Place.of(
+              window.getAttribute("anchor").uppercase(),
+              window.getAttribute("side_tool") == "true",
+            )
+        },
+    )
+  }
+
+  /**
+   * Merges [layout] into the project's `ToolWindowManager` `layoutV2`, as IntelliJ's
+   * `WindowInfoImpl` writes it: each window in [SavedLayout.places] gets `visible="true"` or loses
+   * the attribute (a closed window the file doesn't list is left out); a visible window's `weight`
+   * is its side's unified weight; a window new to the file gets `<window_info id="Commit"
+   * order="-1" …>` with `anchor` ("left" left out) and `side_tool`. `sideWeight` is set from
+   * [SavedLayout.sideWeights]; `unified_weights` left, right and bottom are replaced. Every other
+   * element, attribute and window stays as it is.
+   */
+  @Synchronized
+  fun saveLayout(projectId: String, layout: SavedLayout) {
+    val root = rootFor(projectId)
+    val workspaceFile =
+      workspaceFile(root, checkNotNull(workspaceId(root, projectId, create = true)))
+    val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
+    val component =
+      document.documentElement.component(WINDOW_MANAGER)
+        ?: document.documentElement.append(document.createElement("component")).apply {
+          setAttribute("name", WINDOW_MANAGER)
+        }
+    val layoutElement =
+      component.children(LAYOUT).firstOrNull()
+        ?: component.insertBefore(document.createElement(LAYOUT), component.firstChild) as Element
+    val unified =
+      layoutElement.children("unified_weights").firstOrNull()
+        ?: layoutElement.append(document.createElement("unified_weights"))
+    val stored = layoutElement.children("window_info").associateBy { it.getAttribute("id") }
+    for ((id, place) in layout.places) {
+      // A closed window the file doesn't list stays out: JetBrains Client keeps its own default
+      // for it, as for any window its layout hasn't met.
+      if (id !in stored && id !in layout.visible) continue
+      val window =
+        stored[id]
+          ?: document.createElement("window_info").also { created ->
+            val anchor = place.side.name.lowercase()
+            if (anchor != "left") created.setAttribute("anchor", anchor)
+            created.setAttribute("id", id)
+            created.setAttribute("order", "-1")
+            if (place.split) created.setAttribute("side_tool", "true")
+            layoutElement.insertBefore(created, unified)
+          }
+      if (id in layout.visible) {
+        window.setAttribute("visible", "true")
+        layout.unifiedWeights[place.side.name.lowercase()]?.let {
+          window.setAttribute("weight", "$it")
+        }
+      } else window.removeAttribute("visible")
+      layout.sideWeights[id]?.let { window.setAttribute("sideWeight", "$it") }
+    }
+    for (side in Side.entries) {
+      val name = side.name.lowercase()
+      layout.unifiedWeights[name]?.let { unified.setAttribute(name, "$it") }
+    }
     write(workspaceFile, document)
   }
 
@@ -262,6 +377,8 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   private companion object {
     const val EDITOR_MANAGER = "FileEditorManager"
     const val PROJECT_ID = "ProjectId"
+    const val WINDOW_MANAGER = "ToolWindowManager"
+    const val LAYOUT = "layoutV2"
     const val TEXT_EDITOR = "text-editor"
     const val URL_PREFIX = "cwm://"
     const val ID_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"

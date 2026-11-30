@@ -233,6 +233,12 @@ class ClientSession(
     Thread(runnable, "markup-publish").apply { isDaemon = true }
   }
   private var projectId: RdProjectId? = null
+    set(value) {
+      field = value
+      // The screen restores the tool window layout once it knows the project.
+      mutableState.update { it.copy(projectId = value?.value) }
+    }
+
   private var solution: Solution? = null
   /** The shown solution's lifetime: ends when the backend removes it. */
   private var shownSolutionLifetime: Lifetime? = null
@@ -1994,6 +2000,22 @@ class ClientSession(
     mutableState.update { it.copy(tree = it.tree.copy(expanded = it.tree.expanded + nodeId)) }
     // The backend adds the children to `items` (with parentId = nodeId) before it answers.
     if (loadedChildren.add(nodeId)) currentPane.expand.start(lifetime, nodeId)
+  }
+
+  /**
+   * The shown project's tool window layout from JetBrains Client's workspace file
+   * ([JetBrainsWorkspace.readLayout]); null while no project is shown, when none was saved, or
+   * without [savedEditors].
+   */
+  fun savedLayout(): SavedLayout? {
+    val id = projectId?.value ?: return null
+    return savedEditors?.readLayout(id)
+  }
+
+  /** Writes [layout] for the shown project; nothing while no project is shown. */
+  fun saveLayout(layout: SavedLayout) {
+    val id = projectId?.value ?: return
+    savedEditors?.saveLayout(id, layout)
   }
 
   /**

@@ -180,6 +180,9 @@ tasks {
     )
     dependsOn("testClasses")
     providers.gradleProperty("agentMcpPort").orNull?.let { jvmArgs("-Dideate.agent.mcp.port=$it") }
+    providers.gradleProperty("jetbrainsConfig").orNull?.let {
+      jvmArgs("-Dideate.jetbrains.config=$it")
+    }
     jvmArgs("-Dideate.agent.mcp.portFile=${agentMcpPortFile.get().asFile.absolutePath}")
   }
   // `:desktop:agentWindowMcp`: the `ideate-window` MCP server for agents, over stdio. A bridge

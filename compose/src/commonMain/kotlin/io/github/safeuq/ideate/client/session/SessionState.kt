@@ -290,6 +290,11 @@ data class SessionState(
   val openProjects: List<OpenProject> = emptyList(),
   /** The [OpenProject.hostPath] of the project this session shows; null until one is bound. */
   val shownProject: String? = null,
+  /**
+   * The shown project's id on the backend (`Solution.projectId`), e.g.
+   * `23888a6f-…:3MDuM4gn3BvOPth1xHooNd9f6Q3`; null until one is bound.
+   */
+  val projectId: String? = null,
   /** True while the shown project is the welcome project (IntelliJ IDEA Home). */
   val welcomeProject: Boolean = false,
   val tree: ProjectTree = ProjectTree(),

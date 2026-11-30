@@ -1277,7 +1277,14 @@ fun EditorApp(
       }
     }
     controller.windows = windows
-    if (!phone) ClientScreen(state, session, insets = modifier, windows = windows)
+    if (!phone)
+      ClientScreen(
+        state,
+        session,
+        insets = modifier,
+        windows = windows,
+        windowsRestored = controller.restoredWindows != null,
+      )
     else {
       // A phone has no project tabs: the projects are pages that slide, title bar included, as
       // the island pages do (SlidePager). A drag that starts on the title bar moves them with the
@@ -1307,7 +1314,13 @@ fun EditorApp(
         val shape = RoundedCornerShape(radius)
         Box(Modifier.fillMaxSize().clip(shape)) {
           CompositionLocalProvider(LocalProjectSwipeArea provides titleBar) {
-            ClientScreen(shownState, shownSession, insets = modifier, windows = windows)
+            ClientScreen(
+              shownState,
+              shownSession,
+              insets = modifier,
+              windows = windows,
+              windowsRestored = controller.restoredWindows != null,
+            )
           }
           // An outline while the project slides, fading in and out with the corners: the backdrop
           // alone is nearly the editor's colour, so the gap would not show between two editors.

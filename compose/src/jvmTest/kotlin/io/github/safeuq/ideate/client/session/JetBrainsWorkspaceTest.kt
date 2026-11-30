@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.ui.Place
 import java.io.File
 import java.nio.file.Files
 import javax.xml.parsers.DocumentBuilderFactory
@@ -204,5 +205,151 @@ class JetBrainsWorkspaceTest {
     // Past the end of a line or of the text.
     assertEquals(5, offsetOf(text, TextPosition(1, 40)))
     assertEquals(text.length, offsetOf(text, TextPosition(40, 0)))
+  }
+
+  /** The plan's sample (docs/plans/tool-window-layout.md, row 71 addendum). */
+  private fun rootWithLayoutSample(): File {
+    val root = newRoot()
+    File(root, "$projectFolder/.idea").mkdirs()
+    File(root, "$projectFolder/.idea/workspace.xml")
+      .writeText("""<project version="4"><component name="ProjectId" id="3M6sfp1V" /></project>""")
+    File(root, "workspace").mkdirs()
+    File(root, "workspace/3M6sfp1V.xml")
+      .writeText(
+        """
+        |<project version="4"><component name="ToolWindowManager"><layoutV2>
+        |<window_info content_ui="combo" id="Project" order="0" visible="true" weight="0.20283565" />
+        |<window_info id="Commit" order="2" weight="0.25" />
+        |<window_info id="Structure" order="3" side_tool="true" weight="0.25" />
+        |<window_info active="true" anchor="bottom" id="Run" order="5" visible="true" weight="0.32979703" />
+        |<window_info anchor="right" id="Notifications" order="0" weight="0.25028935" />
+        |<unified_weights bottom="0.32979703" left="0.20283565" right="0.25028935" top="0.4" />
+        |</layoutV2><recentWindows><value>Run</value><value>Project</value></recentWindows></component></project>
+        """
+          .trimMargin(),
+      )
+    return root
+  }
+
+  private fun windowInfo(root: File, id: String) =
+    xml(File(root, "workspace/3M6sfp1V.xml")).all("window_info").first {
+      it.getAttribute("id") == id
+    }
+
+  @Test
+  fun layoutRoundTrip() {
+    val workspace = JetBrainsWorkspace(emptyList(), newRoot())
+    val layout =
+      SavedLayout(
+        visible = setOf("Commit", "Run"),
+        unifiedWeights = mapOf("left" to 0.4f, "right" to 0.33f, "bottom" to 0.3f),
+        sideWeights = emptyMap(),
+        places =
+          mapOf(
+            "Commit" to Place.LEFT_TOP,
+            "Run" to Place.BOTTOM_LEFT,
+            "Project" to Place.LEFT_TOP,
+          ),
+      )
+    workspace.saveLayout(projectId, layout)
+    // Project is closed and was not in the file, so it is not written.
+    assertEquals(
+      layout.copy(places = layout.places - "Project"),
+      workspace.readLayout(projectId),
+    )
+  }
+
+  @Test
+  fun savingIntoTheSampleKeepsTheRest() {
+    val root = rootWithLayoutSample()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    workspace.saveLayout(
+      projectId,
+      SavedLayout(
+        visible = setOf("Commit", "Run"),
+        unifiedWeights = mapOf("left" to 0.3f, "right" to 0.25f, "bottom" to 0.35f),
+        sideWeights = emptyMap(),
+        places =
+          mapOf(
+            "Project" to Place.LEFT_TOP,
+            "Commit" to Place.LEFT_TOP,
+            "Run" to Place.BOTTOM_LEFT,
+          ),
+      ),
+    )
+    val project = windowInfo(root, "Project")
+    assertEquals("combo", project.getAttribute("content_ui"))
+    assertEquals("0", project.getAttribute("order"))
+    assertFalse(project.hasAttribute("visible"))
+    assertEquals("true", windowInfo(root, "Commit").getAttribute("visible"))
+    assertEquals("0.3", windowInfo(root, "Commit").getAttribute("weight"))
+    assertEquals("5", windowInfo(root, "Run").getAttribute("order"))
+    assertEquals("0.35", windowInfo(root, "Run").getAttribute("weight"))
+    val notifications = windowInfo(root, "Notifications")
+    assertEquals("right", notifications.getAttribute("anchor"))
+    assertEquals("0.25028935", notifications.getAttribute("weight"))
+    val document = xml(File(root, "workspace/3M6sfp1V.xml"))
+    assertEquals(listOf("Run", "Project"), document.all("value").map { it.textContent })
+    val unified = document.all("unified_weights").single()
+    assertEquals("0.4", unified.getAttribute("top"))
+    assertEquals("0.3", unified.getAttribute("left"))
+  }
+
+  @Test
+  fun aSplitSideGetsASideWeightPair() {
+    val root = rootWithLayoutSample()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    workspace.saveLayout(
+      projectId,
+      SavedLayout(
+        visible = setOf("Project", "Structure"),
+        unifiedWeights = mapOf("left" to 0.3f),
+        sideWeights = mapOf("Project" to 0.6f, "Structure" to 0.4f),
+        places = mapOf("Project" to Place.LEFT_TOP, "Structure" to Place.LEFT_BOTTOM),
+      ),
+    )
+    assertEquals("0.6", windowInfo(root, "Project").getAttribute("sideWeight"))
+    assertEquals("0.4", windowInfo(root, "Structure").getAttribute("sideWeight"))
+    assertEquals(
+      mapOf("Project" to 0.6f, "Structure" to 0.4f),
+      workspace.readLayout(projectId)?.sideWeights,
+    )
+  }
+
+  @Test
+  fun aNewWindowGetsItsPlace() {
+    val root = rootWithLayoutSample()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    workspace.saveLayout(
+      projectId,
+      SavedLayout(
+        visible = setOf("Terminal", "Git", "Gradle"),
+        unifiedWeights = mapOf("bottom" to 0.3f),
+        sideWeights = emptyMap(),
+        places =
+          mapOf(
+            "Terminal" to Place.BOTTOM_LEFT,
+            "Gradle" to Place.RIGHT_TOP,
+            "Git" to Place.LEFT_BOTTOM,
+            "Learn" to Place.LEFT_TOP,
+          ),
+      ),
+    )
+    val terminal = windowInfo(root, "Terminal")
+    assertEquals("bottom", terminal.getAttribute("anchor"))
+    assertEquals("-1", terminal.getAttribute("order"))
+    assertEquals("true", terminal.getAttribute("visible"))
+    assertEquals("0.3", terminal.getAttribute("weight"))
+    assertFalse(terminal.hasAttribute("side_tool"))
+    assertEquals("right", windowInfo(root, "Gradle").getAttribute("anchor"))
+    val git = windowInfo(root, "Git")
+    assertFalse(git.hasAttribute("anchor"))
+    assertEquals("true", git.getAttribute("side_tool"))
+    // Closed and not in the file: left out, so JetBrains Client keeps its own default for it.
+    assertTrue(
+      xml(File(root, "workspace/3M6sfp1V.xml")).all("window_info").none {
+        it.getAttribute("id") == "Learn"
+      },
+    )
   }
 }

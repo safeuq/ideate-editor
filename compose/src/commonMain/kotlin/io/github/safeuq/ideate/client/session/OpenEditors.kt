@@ -83,6 +83,11 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
       override fun saveTabs(projectId: String, tabs: List<WorkspaceTab>) =
         workspace.save(projectId, tabs)
 
+      override fun readLayout(projectId: String) = workspace.readLayout(projectId)
+
+      override fun saveLayout(projectId: String, layout: SavedLayout) =
+        workspace.saveLayout(projectId, layout)
+
       override fun readSavedEditors(projectId: String): SavedEditors? =
         this@OpenEditors.read(PROJECT_PREFIX + projectId)
 
@@ -97,6 +102,11 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
     fun readTabs(projectId: String): List<WorkspaceTab>?
 
     fun saveTabs(projectId: String, tabs: List<WorkspaceTab>)
+
+    /** The project's tool window layout; null when none was ever saved. */
+    fun readLayout(projectId: String): SavedLayout?
+
+    fun saveLayout(projectId: String, layout: SavedLayout)
 
     /** What an older version saved, for a project with no tabs saved yet. */
     fun readSavedEditors(projectId: String): SavedEditors?

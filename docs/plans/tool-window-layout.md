@@ -178,3 +178,33 @@ Not in this step (Part 1 step 5, for the user): per-window weights in Ideate, mo
 Tests: `JetBrainsWorkspaceTest`-style round trip on a temp folder: save → read gives the same; saving into the sample above keeps `content_ui`, `order`, `Notifications`, `recentWindows` and `unified_weights top` untouched; `sideWeight` pair for a split side.
 
 Live check: own backend, project "demo", own JetBrains-root temp folder (never the user's real `IntelliJIdea2026.3` folder for writing; the app's root is chosen by `productRoots`, so the check must point it at a copy or at Ideate's own root): open Commit and Run, drag the left pane, quit, reconnect with a fresh link → the same windows and sizes; the file shows the values.
+
+## Addendum (2026-11-30, 22:57 IST): row 71 built and checked
+
+### What was built
+
+- `JetBrainsWorkspace.readLayout` / `saveLayout` and `SavedLayout(visible, unifiedWeights, sideWeights, places)`. `places` (window id → `Place`) was added so a window new to the file gets its `anchor` and `side_tool`; the restore still uses each button's own `Place`, not the one read. `save` and `saveLayout` are `@Synchronized`.
+- A closed window the file doesn't list is not written (JetBrains Client keeps its own default for it). An open one new to the file gets `<window_info id order="-1" [anchor] [side_tool]>`.
+- `OpenEditors.Slot.readLayout` / `saveLayout`, `ClientSession.savedLayout()` / `saveLayout()`, and `SessionState.projectId` (set where `ClientSession.projectId` is set, null when the project closes) so the screen knows when to restore.
+- `ClientScreen`: the restore runs once per project id, after waiting up to 5 s (`LAYOUT_WAIT_MS`) for every saved open window to be in the tool window list — Commit and Problems View arrive from the backend a moment after the client's own windows, and the first build restored too early and left them closed. If a saved window never arrives (a plugin removed), the others open after 5 s. The save runs `SAVE_DELAY_MS` after the last change, only after the restore and only in `ScreenLayout.WIDE`. Android's process restore (`ConnectController.restoredWindows`) skips the read.
+- `desktop/build.gradle.kts`: `hotRunAgent` takes `-PjetbrainsConfig=<folder>` → `-Dideate.jetbrains.config`, so live checks write into a test folder, never the real JetBrains folder.
+
+### Live check (own backend 5998, project "demo", test JetBrains folder)
+
+Run 1: Commit (left) and Problems (bottom) open, the left pane dragged to 0.34; within about 1 s the file had:
+
+```xml
+<window_info id="Commit" order="-1" visible="true" weight="0.3397691"/>
+<window_info anchor="bottom" id="Problems View" order="-1" visible="true" weight="0.33"/>
+<unified_weights bottom="0.33" left="0.3397691" right="0.33"/>
+```
+
+Run 2, after a backend restart and a fresh link: Commit and Problems open, left pane at the same width. Nothing under the real `~/Library/Application Support/JetBrains/*/projects` or `*/workspace` changed.
+
+### Finding: the layout and the tabs need a stable backend project id
+
+The project id is `<backend id>:<ProjectId>`, e.g. `23888a6f-a97e-4246-b9a9-20a835ed6667:3MptQEsYzELrAACqloXr9RVId40`; the second part is the `ProjectId` component of the project's own `.idea/workspace.xml`, which the backend writes only when it saves (`remote-dev-server.sh stop`). A backend that was only ever killed never saved it, so every start made a new id (`…:3Mpt9vgt…`, then `…:3MptQEsY…`) and Ideate (like JetBrains Client) found no saved tabs or layout. Same cause as Part 2 step 6. The test backend script now stops with `remote-dev-server.sh stop`.
+
+### Still open
+
+Part 1 step 5 (per-window weights, moved windows, `order`, `active`) is for the user.
