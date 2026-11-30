@@ -6,8 +6,10 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.net.http.HttpTimeoutException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -59,22 +61,34 @@ class AgentWindowBridge(private val portFile: Path) {
 
   private fun forward(line: String, id: JsonElement): String =
     try {
-      val port = Files.readString(portFile).trim().toInt()
+      val (port, processId) =
+        Files.readString(portFile).trim().split(" ").let { it[0].toInt() to it[1].toLong() }
+      check(ProcessHandle.of(processId).isPresent) { "the app (process $processId) has exited" }
       val httpRequest =
         HttpRequest.newBuilder(URI("http://127.0.0.1:$port/mcp"))
+          .timeout(ANSWER_TIMEOUT)
           .header("Content-Type", "application/json")
           .POST(HttpRequest.BodyPublishers.ofString(line))
           .build()
       httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString()).body()
+    } catch (timeout: HttpTimeoutException) {
+      // The app is up but its event thread doesn't answer; one stuck call must not stop the loop.
+      System.err.println("agentWindowMcp: no answer: $timeout")
+      toolError(id, NO_ANSWER)
     } catch (failure: Exception) {
-      // Soft path: no port file, a stale one from an app that stopped (IOException), or one caught
-      // half-written (NumberFormatException). The agent gets a tool error it can act on instead of
-      // a dead MCP server.
+      // Soft path: no port file, one left by an app that exited (dead process id, refused
+      // connection), or one caught half-written. The agent gets a tool error it can act on instead
+      // of a dead MCP server.
       System.err.println("agentWindowMcp: the app is not reachable: $failure")
-      """{"jsonrpc":"2.0","id":$id,"result":{"content":[{"type":"text","text":"$NOT_RUNNING"}],"isError":true}}"""
+      toolError(id, NOT_RUNNING)
     }
 
+  private fun toolError(id: JsonElement, text: String) =
+    """{"jsonrpc":"2.0","id":$id,"result":{"content":[{"type":"text","text":"$text"}],"isError":true}}"""
+
   companion object {
+    val ANSWER_TIMEOUT: Duration = Duration.ofSeconds(30)
+    const val NO_ANSWER = "The Ideate app didn't answer within 30 seconds; its window may be stuck"
     const val NOT_RUNNING =
       "The Ideate app isn't running in this worktree; start it with ./gradlew :desktop:hotRunAgentAsync"
   }

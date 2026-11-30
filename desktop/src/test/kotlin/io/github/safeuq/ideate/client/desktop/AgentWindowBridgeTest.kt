@@ -30,7 +30,7 @@ class AgentWindowBridgeTest {
   fun `tools call is forwarded to the app's port`() {
     val httpServer = AgentMcpServer().start(0)
     try {
-      Files.writeString(portFile, httpServer.address.port.toString())
+      Files.writeString(portFile, "${httpServer.address.port} ${ProcessHandle.current().pid()}")
       val reply = bridge(listWindows)
       assertTrue("No Ideate window is open" in reply, reply)
     } finally {
@@ -41,16 +41,28 @@ class AgentWindowBridgeTest {
   @Test
   fun `a stale port file says the app is not running`() {
     val httpServer = AgentMcpServer().start(0)
-    Files.writeString(portFile, httpServer.address.port.toString())
+    Files.writeString(portFile, "${httpServer.address.port} ${ProcessHandle.current().pid()}")
     httpServer.stop(0)
     assertTrue(AgentWindowBridge.NOT_RUNNING in bridge(listWindows))
   }
 
   @Test
-  fun `the port file holds just the port`() {
+  fun `a port file left by a killed app is not forwarded to another app on the same port`() {
+    val otherApp = AgentMcpServer().start(0)
+    try {
+      val exited = ProcessBuilder("true").start().apply { waitFor() }.pid()
+      Files.writeString(portFile, "${otherApp.address.port} $exited")
+      assertTrue(AgentWindowBridge.NOT_RUNNING in bridge(listWindows))
+    } finally {
+      otherApp.stop(0)
+    }
+  }
+
+  @Test
+  fun `the port file holds the port and the process id`() {
     val file = folder.resolve("run/main/agent-mcp.port")
-    writePortFile(file.toFile(), 51874)
-    assertEquals("51874", file.readText())
+    writePortFile(file.toFile(), 51874, 98323)
+    assertEquals("51874 98323", file.readText())
   }
 
   private fun bridge(vararg lines: String): String {
