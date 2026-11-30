@@ -609,3 +609,80 @@ Settled by the findings:
 - C5: menus show the active keymap's shortcut from `keymapShortcutsList`.
 
 Open, for the user to decide: whether picking a keymap should also change which keys do what in Ideate. Following the client exactly means dispatching each key through the active keymap's shortcuts to action ids, as `IdeKeyEventDispatcher` does, and replacing the fixed key code in the five views above. That is much larger than C1–C5, and should be a step or row of its own.
+
+## Addendum (2026-11-30, 22:00 IST): phase C, the user's decision and build steps C1–C5
+
+The user's decision on the open question above (2026-11-30): yes. The chosen keymap also decides which keys do what in Ideate, as in the client. That part is step C6. It needs its own research (`IdeKeyEventDispatcher`, and which actions the client runs itself and which it sends to the backend), and it touches files that intellij-android-ui is changing for row 73, so it comes after C1–C5. Steps C1–C5 below do not touch EditorView, ClientScreen, TerminalView, LuxDialogView, BackendPopupView or SearchEverywherePopup.
+
+### Correction to the phase C research addendum above
+
+"IntelliJ IDEA Classic" is not from the user's setup. It is the presentable name of the client's own `Mac OS X.xml` keymap (`DefaultKeymap.getKeymapPresentableName`). Only "macOS copy" comes from the user's config folder. So the client's 16 files give every entry of the live Mac list except "macOS copy".
+
+Standing rules for every step:
+- No abbreviated names.
+- `final`-style `val` everywhere.
+- Fail fast with a message naming what is missing.
+- Each class says in its KDoc which IntelliJ class it copies.
+- Run `spotlessApply`, `:compose:jvmTest` and `:android:compileDebugKotlin` before every commit.
+
+### C1. The 16 keymap files (resources)
+
+- Copy the 16 files listed in "The client's keymap files" above, byte for byte, from JetBrains Client 263.7307.200 into `compose/src/commonMain/resources/keymaps/`, keeping their names (`$default.xml`, `Mac OS X 10.5+.xml`, …). The client's jars are under `~/Library/Caches/JetBrains/JetBrainsClientDist/JetBrainsClient-263.7307.200-aarch64.sit-89c5c2813f.ide.d/IntelliJ IDEA.app/Contents/`: `lib/intellij.platform.resources.jar` and `plugins/keymap-{eclipse,netbeans,visualStudio}/lib/*.jar`.
+- Add a line to `docs/plans/welcome-theme-keymap.md` naming where they came from.
+
+### C2. `ui/keymap/Keymap.kt`: the keymaps and the manager
+
+- `class Keymap(val name: String, val parentName: String?, val resourcePath: String)`, IntelliJ's `KeymapImpl` with only what C1–C5 need.
+  - `presentableName`: `DefaultKeymap.getKeymapPresentableName` (`DefaultKeymap.kt` line 124), every branch: `Mac OS X 10.5+` → "macOS", `$default` → "Windows", `Default for GNOME` → "GNOME", `Default for KDE` → "KDE", `Default for XWin` → "XWin", `Mac OS X` → "IntelliJ IDEA Classic" on a Mac and "IntelliJ IDEA Classic (macOS)" elsewhere, `NetBeans 6.5` → "NetBeans". Any other name loses a ` (Mac OS X)` or ` OSX` ending and gets ` (macOS)` instead: `Eclipse (Mac OS X)` → "Eclipse (macOS)", `Visual Studio OSX` → "Visual Studio (macOS)".
+  - `fun xmlText(): ByteArray` reads the resource, like `UiTheme.themeJson()`. `$default` gives an empty array, as the client sends it.
+- `object KeymapManager`, IntelliJ's `KeymapManagerImpl` plus `DefaultKeymap`:
+  - `val allKeymaps: List<Keymap>`: the 16 files with the per-system hiding of `DefaultKeymap.isBundledKeymapHidden`, using `IS_MAC`. On Windows and Linux, including Android, there is no Mac. Ideate has no Windows-only case, because Android and Linux behave the same here. `parentName` comes from each file's root `parent="…"` attribute, read once with a regex. Never read a file whose parent is hidden.
+  - `val defaultKeymapName`: `Mac OS X 10.5+` on a Mac, otherwise `Default for XWin`. Android is a generic Unix, neither GNOME nor KDE. On Linux desktop, use `XDG_CURRENT_DESKTOP` to pick GNOME or KDE, as `UnixDesktopEnv` does; read `UnixDesktopEnv.kt` and copy its test.
+  - `var activeKeymap: Keymap by mutableStateOf(...)` with `fun setActiveKeymap(keymap)`. It saves through `storage` and calls the listeners, exactly as `LafManager.setCurrentLookAndFeel` does.
+  - `fun addListener(listener: (Keymap) -> Unit): () -> Unit`, the same as `LafManager.addListener`.
+  - `var storage: StoredText?`, `fun loadState(xml: String?)` and `fun getState(): String` for `keymap.xml`:
+    - The form is `<application>\n  <component name="KeymapManager">\n    <active_keymap name="…" />\n  </component>\n</application>\n`.
+    - `active_keymap` is written only when the keymap is not `defaultKeymapName`.
+    - A name Ideate does not have, or a missing or blank one, loads `defaultKeymapName`, as `getActiveKeymapName` does.
+  - `fun popupKeymaps(): List<Keymap>`: `KeymapModel.items`. Drop names starting with `$`, and drop `$default` on a Mac (`FILTER`). Sort with `keymapComparator` (for bundled keymaps only, that is by `presentableName`, case-insensitive as `compareByName`; read `KeymapManagerImpl.kt` lines 234–260 and copy it exactly).
+- Startup (`desktop/.../Main.kt` next to `laf.xml`, and `android/.../MainActivity.kt` next to its `laf.xml` block): `KeymapManager.storage = FileText(dataFolder.resolve("keymap.xml"))` (Android: `preferenceText("ideate", "keymap.xml")`), then `loadState(storage.read())`.
+- Tests in `compose/src/jvmTest/.../ui/keymap/KeymapManagerTest.kt`:
+  - the Mac list equals the client's live list without the user's own entries: IntelliJ (macOS), Eclipse, Eclipse (macOS), Emacs, IntelliJ IDEA Classic, macOS System Shortcuts, NetBeans, Sublime Text, Sublime Text (macOS), Visual Studio, Visual Studio (macOS), in the client's order;
+  - `getState` and `loadState` round-trip;
+  - the default keymap writes no element;
+  - an unknown name loads the default;
+  - the parent chain of `Mac OS X 10.5+` is `Mac OS X` and then `$default`.
+
+### C3. Keymap ▾ in the footer (`ui/WelcomeScreenRightTabComboBoxModel.kt`, `ui/WelcomeScreenRightTabImpl.kt`)
+
+- `class KeymapModel : WelcomeScreenRightTabComboBoxModel<Keymap>()`:
+  - `items = KeymapManager.popupKeymaps()`;
+  - `currentItem` get and set through `KeymapManager.activeKeymap` and `setActiveKeymap`;
+  - `toName`: `Mac OS X 10.5+` → "IntelliJ (macOS)", `$default` → "IntelliJ (Windows)", otherwise `presentableName`.
+- `Footer()`: add a second item, `ComboBoxInfoPanelAction("Keymap: ", "expui/general/keyboard.svg", keymapModel, itemModifier)`, after Theme. The existing loop already gives Theme its 16 dp end gap and gives the last item none. Check that `expui/general/keyboard.svg` is in the icon jar Ideate reads (`IconJar`); if it isn't, stop and report.
+- Update the KDoc on `Footer`, which currently says "Keymap ▾ comes with phase C".
+
+### C4. Send the keymap to the backend (`session/LuxDialogs.kt`, beside `sendHostTheme`)
+
+- `private fun sendHostKeymap(session: RemoteControlSession, keymap: Keymap)`:
+  - log `"Host keymap: ${keymap.name}"`;
+  - `session.setHostKeymap.fire(toModel(keymap))`, where `toModel` builds `RemoteControlKeymap(keymap.name, keymap.xmlText(), keymap.parentName, parent?.let(::toModel))` recursively along the parent chain, as `convertKeymapToModel` does.
+- In `bind()`, inside the same `session.viewNotNull` block, right after the theme: send the active keymap, and add `KeymapManager.addListener { keymap -> onRd { sendHostKeymap(session, keymap) } }` to `sessionLifetime.onTermination`, as the theme does.
+- Test in `jvmTest`: `toModel(Mac OS X 10.5+)` has parent `Mac OS X`, whose parent is `$default` with empty bytes and no parent.
+
+### C5. Menus show the active keymap's shortcut (`session/ActionMenus.kt` `firstShortcut`)
+
+- Pick the entry whose `keymapName == KeymapManager.activeKeymap.name`. Drop `MAC_KEYMAPS` and `DEFAULT_KEYMAP` if nothing else uses them; use `git grep` to check.
+- No fallback to another keymap. A missing entry means that keymap has no shortcut for the action, as in IntelliJ.
+- Menus that are already open are rebuilt from snapshot state, so a keymap change shows the next time a menu opens. Do not add more than that.
+- Update `ActionMenusTest`, or add a test, for one action with `$default` and `Mac OS X 10.5+` entries under each active keymap.
+
+### C-docs and checks
+
+- Add an addendum to this plan saying what was built and where it differs.
+- Live check, against the JetBrains Client on the same scratch backend:
+  - the Keymap ▾ popup's list and order;
+  - picking Emacs logs "Host keymap: Emacs";
+  - the right-click menu then shows Emacs shortcuts (Copy's first Emacs shortcut is `control INSERT`, so ⌃Insert on a Mac, where macOS shows ⌘C);
+  - restarting Ideate keeps Emacs (`~/.ideate/keymap.xml`).
+- Before/After: the footer before (Theme ▾ alone), then after with Keymap ▾, its popup, and a menu in Emacs.
