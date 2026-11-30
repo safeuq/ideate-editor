@@ -28,6 +28,7 @@ import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.ClientScreen
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.lux.PngDecoder
 import io.github.safeuq.ideate.client.ui.lux.luxScreenScale
 import io.github.safeuq.ideate.client.ui.lux.pngDecoder
@@ -104,6 +105,10 @@ fun main(arguments: Array<String>) {
   val lafText = FileText(dataFolder.resolve("laf.xml"))
   LafManager.storage = lafText
   LafManager.loadState(lafText.read())
+  // IntelliJ's keymap.xml (KeymapManager).
+  val keymapText = FileText(dataFolder.resolve("keymap.xml"))
+  KeymapManager.storage = keymapText
+  KeymapManager.loadState(keymapText.read())
   val controller =
     ConnectController(
       history = ConnectionHistory(FileText(dataFolder.resolve("connection-history.json"))),
