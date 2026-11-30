@@ -284,7 +284,14 @@ fun ClientScreen(
     // One per tool window, so each keeps its position; the pager asks the ones on screen.
     val windowScrolls = remember { mutableMapOf<ToolWindow, SidewaysScroll>() }
     fun scrollOf(window: ToolWindow) = windowScrolls.getOrPut(window) { SidewaysScroll() }
-    val buttons = remember(state.toolWindows) { toolWindowButtons(state.toolWindows) }
+    // The project's layout as read from JetBrains Client's file: the bars take its places and
+    // order.
+    var buttonsLayout by remember { mutableStateOf<SavedLayout?>(null) }
+    val buttons =
+      remember(state.toolWindows, buttonsLayout) {
+        toolWindowButtons(state.toolWindows, buttonsLayout)
+      }
+    val latestToolWindows = rememberUpdatedState(state.toolWindows)
     // The project whose layout was read from JetBrains Client's workspace file; saving waits for
     // it.
     var layoutRestoredFor by remember { mutableStateOf<String?>(null) }
@@ -293,6 +300,10 @@ fun ClientScreen(
     // gave them. One that comes later opens then (the late restore below); the ones still missing
     // when the layout is next saved are written closed, so the next open doesn't wait for them.
     var neverListed by remember { mutableStateOf<Map<String, Place>>(emptyMap()) }
+    // IntelliJ's "Remember size for each tool window", read with the layout; while on, each
+    // window's own width by id, e.g. {"Commit": 0.4, "Project": 0.2}.
+    var rememberSizeForEachWindow by remember { mutableStateOf(false) }
+    var windowWeights by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
     val latestButtons = rememberUpdatedState(buttons)
     val latestLayout = rememberUpdatedState(layout)
     LaunchedEffect(state.projectId) {
@@ -303,17 +314,23 @@ fun ClientScreen(
       val saved =
         if (windowsRestored) null else withContext(Dispatchers.IO) { session.savedLayout() }
       neverListed = emptyMap()
+      rememberSizeForEachWindow =
+        withContext(Dispatchers.IO) { session.rememberSizeForEachToolWindow() }
+      windowWeights = saved?.windowWeights.orEmpty()
+      buttonsLayout = saved
       if (saved != null) {
         // The backend's windows (Commit, Problems View) come some time after the client's own: wait
         // for every saved one, at most LAYOUT_WAIT_MS, so none is left closed.
         withTimeoutOrNull(LAYOUT_WAIT_MS) {
-          snapshotFlow { latestButtons.value }
+          snapshotFlow { toolWindowButtons(latestToolWindows.value, saved) }
             .first { buttons ->
               val ids = (buttons.byPlace.values.flatten() + buttons.more).map { it.id }.toSet()
               ids.isNotEmpty() && ids.containsAll(saved.visible)
             }
         }
-        val buttons = latestButtons.value
+        // Built here with the layout just read, not the previous composition's buttons, so a moved
+        // window opens on its saved side.
+        val buttons = toolWindowButtons(latestToolWindows.value, saved)
         weights = saved.toPaneWeights(weights, buttons)
         val known = buttons.byPlace.values.flatten() + buttons.more
         val knownIds = known.map { it.id }.toSet()
@@ -352,6 +369,29 @@ fun ClientScreen(
       }
       neverListed = neverListed - arrived.map { it.id }.toSet()
     }
+    // "Remember size for each tool window" on: a side takes its new window's own width when the
+    // window changes, and a drag is recorded for the window shown (nextSideWeights). Starts from no
+    // windows, so the restored ones take their own widths too.
+    LaunchedEffect(layoutRestoredFor, rememberSizeForEachWindow) {
+      if (!rememberSizeForEachWindow || layoutRestoredFor == null) return@LaunchedEffect
+      var previousWindows = emptyMap<Side, String>()
+      var previousWeights = weights
+      snapshotFlow { sideWindows(windows) to weights }
+        .collect { (currentWindows, currentWeights) ->
+          val (nextWeights, nextWindowWeights) =
+            nextSideWeights(
+              previousWindows,
+              currentWindows,
+              previousWeights,
+              currentWeights,
+              windowWeights,
+            )
+          windowWeights = nextWindowWeights
+          previousWindows = currentWindows
+          previousWeights = nextWeights
+          if (nextWeights != currentWeights) weights = nextWeights
+        }
+    }
     // Only the wide layout writes JetBrains Client's file, so a phone's sizes never reach it. Runs
     // only once this project's layout was restored: after a project switch, nothing of the old
     // project's screen is saved into the new project's file while the restore waits.
@@ -368,7 +408,14 @@ fun ClientScreen(
         .drop(1)
         .debounce(PaneWeights.SAVE_DELAY_MS)
         .collect { (_, saved, buttons) ->
-          val layout = savedLayout(windows, saved, buttons, neverListed)
+          val layout =
+            savedLayout(
+              windows,
+              saved,
+              buttons,
+              neverListed,
+              if (rememberSizeForEachWindow) windowWeights else emptyMap(),
+            )
           withContext(Dispatchers.IO) { session.saveLayout(layout) }
         }
     }
@@ -1418,13 +1465,15 @@ private val MAIN_MENU_BUTTON_SWITCH = System.getenv("CLIENT_MAIN_MENU_BUTTON") =
  * a button and its place; a split side's two open windows get `sideWeight` = the split and 1 minus
  * it, as IntelliJ's `ToolWindowManagerDecorators.movedOrResized` stores them. Example: Project and
  * Structure open, `leftSplit` 0.6 → `sideWeights = {"Project": 0.6, "Structure": 0.4}`.
- * [neverListed]: saved open windows the backend never listed, written closed.
+ * [neverListed]: saved open windows the backend never listed, written closed. [windowWeights]: each
+ * window's own width, empty unless "Remember size for each tool window" is on.
  */
 internal fun savedLayout(
   windows: ToolWindowState,
   weights: PaneWeights,
   buttons: ToolWindowButtons,
   neverListed: Map<String, Place> = emptyMap(),
+  windowWeights: Map<String, Float> = emptyMap(),
 ): SavedLayout {
   val sideWeights = mutableMapOf<String, Float>()
   for (side in Side.entries) {
@@ -1439,6 +1488,7 @@ internal fun savedLayout(
     unifiedWeights =
       mapOf("left" to weights.left, "right" to weights.right, "bottom" to weights.bottom),
     sideWeights = sideWeights,
+    windowWeights = windowWeights,
     places =
       neverListed +
         (buttons.byPlace.values.flatten() + buttons.more + windows.open.values).associate {
@@ -1446,6 +1496,63 @@ internal fun savedLayout(
         },
   )
 }
+
+/**
+ * The window each side's width belongs to: left is the `LEFT_TOP` window, else `LEFT_BOTTOM`; right
+ * likewise; bottom is `BOTTOM_LEFT`, else `BOTTOM_RIGHT`. A side with nothing open is left out,
+ * e.g. `{LEFT: "Commit", BOTTOM: "Run"}`.
+ */
+internal fun sideWindows(windows: ToolWindowState): Map<Side, String> =
+  Side.entries
+    .mapNotNull { side ->
+      val first = windows.open[Place.entries.first { it.side == side && !it.split }]
+      val second = windows.open[Place.entries.first { it.side == side && it.split }]
+      (first ?: second)?.let { side to it.id }
+    }
+    .toMap()
+
+/**
+ * One step of "Remember size for each tool window" (IntelliJ's `ToolWindowManagerImpl`
+ * `activateToolWindow`, which leaves a window its own `weight` when the setting is on, and
+ * `ToolWindowManagerDecorators.movedOrResized`, which records it). Per side: when its window
+ * changes, the side takes the new window's saved width (none saved: the width stays); when the
+ * width changes and the window stays, the width is recorded for that window. A switch never records
+ * the old width under the new window. Example: left Commit at 0.4, `{"Project": 0.2}` saved,
+ * Project opened → left 0.2; dragged to 0.25 → `{"Commit": 0.4, "Project": 0.25}`.
+ */
+internal fun nextSideWeights(
+  previousWindows: Map<Side, String>,
+  currentWindows: Map<Side, String>,
+  previousWeights: PaneWeights,
+  currentWeights: PaneWeights,
+  windowWeights: Map<String, Float>,
+): Pair<PaneWeights, Map<String, Float>> {
+  var nextWeights = currentWeights
+  val nextWindowWeights = windowWeights.toMutableMap()
+  for (side in Side.entries) {
+    val window = currentWindows[side] ?: continue
+    if (window != previousWindows[side]) {
+      val own = windowWeights[window] ?: continue
+      nextWeights =
+        when (side) {
+          Side.LEFT -> nextWeights.copy(left = own)
+          Side.RIGHT -> nextWeights.copy(right = own)
+          Side.BOTTOM -> nextWeights.copy(bottom = own)
+        }
+    } else {
+      val width = currentWeights.width(side)
+      if (width != previousWeights.width(side)) nextWindowWeights[window] = width
+    }
+  }
+  return nextWeights to nextWindowWeights
+}
+
+private fun PaneWeights.width(side: Side) =
+  when (side) {
+    Side.LEFT -> left
+    Side.RIGHT -> right
+    Side.BOTTOM -> bottom
+  }
 
 /** How long the layout restore waits for the backend's tool windows to be listed. */
 private const val LAYOUT_WAIT_MS = 5000L

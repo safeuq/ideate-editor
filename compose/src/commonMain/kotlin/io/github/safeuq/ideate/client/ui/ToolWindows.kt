@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.session.BackendToolWindow
+import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
@@ -166,27 +167,47 @@ private val DEFAULT_LAYOUT =
  * The buttons for the backend's [windows] plus Project and Terminal. Example: on a Mac backend with
  * no version control, left top: Project; left bottom: Structure; bottom left: Version Control,
  * Problems; right top: AI Chat, Database, Gradle; under ⋯: Coverage, Database Output, Endpoints,
- * Learn, Profiler, …; Commit is unavailable, so nowhere.
+ * Learn, Profiler, …; Commit is unavailable, so nowhere. With [saved] (JetBrains Client's
+ * `ToolWindowManager`, IntelliJ's `WindowInfoImpl.anchor`/`side_tool`/`order`), a window the file
+ * places takes that place, e.g. `anchor="right" side_tool="true"` puts Structure at RIGHT_BOTTOM;
+ * within a place, windows with a saved `order` come first by it (Commit 0, Project 1), the rest
+ * after them in DEFAULT_LAYOUT order.
  */
-fun toolWindowButtons(windows: List<BackendToolWindow>): ToolWindowButtons {
+fun toolWindowButtons(
+  windows: List<BackendToolWindow>,
+  saved: SavedLayout? = null,
+): ToolWindowButtons {
   val own = listOf(ToolWindow.PROJECT, ToolWindow.TERMINAL)
   val available =
-    own +
-      windows
-        .filter { window -> window.available && own.none { it.id == window.id } }
-        .map { window ->
-          ToolWindow(
-            window.id,
-            window.title,
-            window.iconPath,
-            Place.of(window.anchor, window.split),
-          )
-        }
+    (own +
+        windows
+          .filter { window -> window.available && own.none { it.id == window.id } }
+          .map { window ->
+            ToolWindow(
+              window.id,
+              window.title,
+              window.iconPath,
+              Place.of(window.anchor, window.split),
+            )
+          })
+      // A window JetBrains Client's layout puts on another side goes there (row 76 item 2).
+      .map { window ->
+        saved
+          ?.places
+          ?.get(window.id)
+          ?.takeIf { it != window.place }
+          ?.let {
+            ToolWindow(window.id, window.title, window.icon, it)
+          } ?: window
+      }
   val onStripe = windows.filter { it.onStripe == true }.map { it.id }.toSet()
   val (stripe, more) = available.partition { it.id in DEFAULT_LAYOUT || it.id in onStripe }
-  val ordered = stripe.sortedBy {
-    DEFAULT_LAYOUT.indexOf(it.id).let { at -> if (at < 0) Int.MAX_VALUE else at }
-  }
+  val orders = saved?.orders.orEmpty()
+  val ordered =
+    stripe.sortedWith(
+      compareBy<ToolWindow> { orders[it.id] ?: Int.MAX_VALUE }
+        .thenBy { DEFAULT_LAYOUT.indexOf(it.id).let { at -> if (at < 0) Int.MAX_VALUE else at } },
+    )
   return ToolWindowButtons(
     byPlace = ordered.groupBy { it.place },
     more = more.sortedBy { it.title.lowercase() },

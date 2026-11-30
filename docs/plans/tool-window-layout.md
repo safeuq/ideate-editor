@@ -269,3 +269,25 @@ Explainer: https://claude.ai/artifact/BeAMjiv7sGh2cF1FjTZDmP, sections 2 and 3. 
 | Saving | `JetBrainsWorkspace.saveLayout` | unchanged: an existing `window_info` keeps its `anchor`, `side_tool` and `order`; a new one is written with the window's current `Place` and `order="-1"` |
 
 Tests: `toolWindowButtons` with a saved layout moves Structure to `RIGHT_BOTTOM` and orders Commit before Project on the left; without one, the result is as today.
+
+## Addendum (2026-11-30, 23:42 IST): row 76 items 1 to 3 built and checked
+
+### What was built
+
+- `JetBrainsWorkspace.rememberSizeForEachToolWindow(projectId)` reads `options/ui.lnf.xml`. `SavedLayout.windowWeights` (each `window_info weight`, written back for every window that has one, open or closed) and `SavedLayout.orders` (`order` ≥ 0).
+- `ClientScreen`, setting on only: `sideWindows(windows)` (per side the first place's window, else the second) and `nextSideWeights(…)` — a side whose window changed takes the new window's saved width (none saved: the width stays) and records nothing; the same window with a new width records it. Setting off: no per-window weights are passed, behaviour as before.
+- `toolWindowButtons(windows, saved)`: a window listed in the file takes the file's side (Ideate's own Project and Terminal too); within a place, saved orders first, then `DEFAULT_LAYOUT`. The restore builds its buttons from the layout it just read.
+- Tests: `JetBrainsWorkspaceTest` (`eachWindowKeepsItsOwnWeight`, `readsRememberSizeForEachToolWindow`), `NextSideWeightsTest` (3), `ToolWindowButtonsTest.aSavedLayoutMovesAndOrdersTheButtons`.
+
+### Live check (own backend 5998, project "demo", test JetBrains folder)
+
+| Step | Result |
+|---|---|
+| Setting on: Commit dragged to about 0.40, Project clicked | Project kept the current width (it had no own width yet) |
+| Project dragged to about 0.19, Commit clicked | Commit back at about 0.40. File: `Project weight="0.18968028"`, `Commit visible="true" weight="0.40282413"` |
+| Fresh connection, `unified_weights left` set to 0.3 by hand first | Commit opened at its own 0.40, not 0.3 |
+| Setting off; file edited: Commit `order="0"`, Project `order="1"`, Structure `anchor="right"` | left bar Commit then Project; Structure's button on the right bar, its pane opened on the right; Commit at the side width 0.3 and Project at the same width |
+
+After the last step Commit's own `weight="0.40282413"` stayed in the file untouched while closed. The Structure pane on the right showed "Loading…" in the screenshot; whether it fills on the right side was not checked.
+
+Not covered: a window restored without its own width keeps the side's unified weight; a newly opened window with no own width keeps the current width (IntelliJ would give 0.33).

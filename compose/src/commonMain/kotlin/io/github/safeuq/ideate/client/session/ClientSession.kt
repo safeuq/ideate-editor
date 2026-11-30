@@ -2012,6 +2012,15 @@ class ClientSession(
     return savedEditors?.readLayout(id)
   }
 
+  /**
+   * IntelliJ's "Remember size for each tool window"
+   * ([JetBrainsWorkspace.rememberSizeForEachToolWindow]); false while no project is shown.
+   */
+  fun rememberSizeForEachToolWindow(): Boolean {
+    val id = projectId?.value ?: return false
+    return savedEditors?.rememberSizeForEachToolWindow(id) ?: false
+  }
+
   /** Writes [layout] for the shown project; nothing while no project is shown. */
   fun saveLayout(layout: SavedLayout) {
     val id = projectId?.value ?: return

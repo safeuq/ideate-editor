@@ -88,6 +88,9 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
       override fun saveLayout(projectId: String, layout: SavedLayout) =
         workspace.saveLayout(projectId, layout)
 
+      override fun rememberSizeForEachToolWindow(projectId: String) =
+        workspace.rememberSizeForEachToolWindow(projectId)
+
       override fun readSavedEditors(projectId: String): SavedEditors? =
         this@OpenEditors.read(PROJECT_PREFIX + projectId)
 
@@ -107,6 +110,9 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
     fun readLayout(projectId: String): SavedLayout?
 
     fun saveLayout(projectId: String, layout: SavedLayout)
+
+    /** IntelliJ's "Remember size for each tool window" for the project's JetBrains folder. */
+    fun rememberSizeForEachToolWindow(projectId: String): Boolean
 
     /** What an older version saved, for a project with no tabs saved yet. */
     fun readSavedEditors(projectId: String): SavedEditors?

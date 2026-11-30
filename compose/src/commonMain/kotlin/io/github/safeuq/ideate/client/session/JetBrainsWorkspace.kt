@@ -60,13 +60,18 @@ data class WorkspaceTab(
  * its split side, `WindowInfoImpl.sideWeight`), `places = {"Commit": LEFT_TOP, "Run": BOTTOM_LEFT}`
  * (from `anchor` and `side_tool`; on save, where a window new to the file goes). The screen
  * restores each window at its own button's place, not at the one read here: moved windows are not
- * handled yet.
+ * handled yet. [windowWeights] is each window's own `weight` (`WindowInfoImpl.weight`), e.g.
+ * `{"Commit": 0.4, "Project": 0.2}`; the screen uses it only when IntelliJ's "Remember size for
+ * each tool window" is on ([JetBrainsWorkspace.rememberSizeForEachToolWindow]).
  */
 data class SavedLayout(
   val visible: Set<String>,
   val unifiedWeights: Map<String, Float>,
   val sideWeights: Map<String, Float>,
   val places: Map<String, Place> = emptyMap(),
+  val windowWeights: Map<String, Float> = emptyMap(),
+  /** Each window's button `order` among its anchor's windows, when 0 or more: `{"Commit": 0}`. */
+  val orders: Map<String, Int> = emptyMap(),
 )
 
 /**
@@ -143,6 +148,24 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
             }
           }
           .toMap(),
+      windowWeights =
+        windows
+          .mapNotNull { window ->
+            window.getAttribute("weight").toFloatOrNull()?.let { window.getAttribute("id") to it }
+          }
+          .toMap(),
+      orders =
+        windows
+          .mapNotNull { window ->
+            window
+              .getAttribute("order")
+              .toIntOrNull()
+              ?.takeIf { it >= 0 }
+              ?.let {
+                window.getAttribute("id") to it
+              }
+          }
+          .toMap(),
       places =
         windows.associate { window ->
           window.getAttribute("id") to
@@ -160,7 +183,9 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * the attribute (a closed window the file doesn't list is left out); a visible window's `weight`
    * is its side's unified weight; a window new to the file gets `<window_info id="Commit"
    * order="-1" …>` with `anchor` ("left" left out) and `side_tool`. `sideWeight` is set from
-   * [SavedLayout.sideWeights]; `unified_weights` left, right and bottom are replaced. Every other
+   * [SavedLayout.sideWeights]; a window in [SavedLayout.windowWeights] gets that as its own
+   * `weight` instead, open or closed (`ToolWindowManagerDecorators.movedOrResized` keeps each
+   * window's own weight); `unified_weights` left, right and bottom are replaced. Every other
    * element, attribute and window stays as it is.
    */
   @Synchronized
@@ -184,7 +209,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     for ((id, place) in layout.places) {
       // A closed window the file doesn't list stays out: JetBrains Client keeps its own default
       // for it, as for any window its layout hasn't met.
-      if (id !in stored && id !in layout.visible) continue
+      if (id !in stored && id !in layout.visible && id !in layout.windowWeights) continue
       val window =
         stored[id]
           ?: document.createElement("window_info").also { created ->
@@ -201,6 +226,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
           window.setAttribute("weight", "$it")
         }
       } else window.removeAttribute("visible")
+      layout.windowWeights[id]?.let { window.setAttribute("weight", "$it") }
       layout.sideWeights[id]?.let { window.setAttribute("sideWeight", "$it") }
     }
     for (side in Side.entries) {
@@ -208,6 +234,25 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       layout.unifiedWeights[name]?.let { unified.setAttribute(name, "$it") }
     }
     write(workspaceFile, document)
+  }
+
+  /**
+   * IntelliJ's "Remember size for each tool window"
+   * (`UISettings.rememberSizeForEachToolWindowNewUI`, `UISettingsState.kt:97`, default false), read
+   * from `<root>/options/ui.lnf.xml`, where it is written only when on: `<component
+   * name="UISettings"><option name="REMEMBER_SIZE_FOR_EACH_TOOL_WINDOW_NEW_UI" value="true"
+   * /></component>`. Off, every window of a side takes the side's unified weight
+   * (`ToolWindowManagerImpl.activateToolWindow`); on, each keeps its own. A missing file or option
+   * is off.
+   */
+  fun rememberSizeForEachToolWindow(projectId: String): Boolean {
+    val file = File(rootFor(projectId), "options/ui.lnf.xml")
+    if (!file.isFile) return false
+    val component = parse(file).documentElement.component("UISettings") ?: return false
+    return component.children("option").any {
+      it.getAttribute("name") == "REMEMBER_SIZE_FOR_EACH_TOOL_WINDOW_NEW_UI" &&
+        it.getAttribute("value") == "true"
+    }
   }
 
   private fun rootFor(projectId: String): File {

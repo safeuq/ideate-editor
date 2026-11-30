@@ -250,6 +250,7 @@ class JetBrainsWorkspaceTest {
             "Run" to Place.BOTTOM_LEFT,
             "Project" to Place.LEFT_TOP,
           ),
+        windowWeights = mapOf("Commit" to 0.4f, "Run" to 0.3f),
       )
     workspace.saveLayout(projectId, layout)
     // Project is closed and was not in the file, so it is not written.
@@ -293,6 +294,60 @@ class JetBrainsWorkspaceTest {
     val unified = document.all("unified_weights").single()
     assertEquals("0.4", unified.getAttribute("top"))
     assertEquals("0.3", unified.getAttribute("left"))
+  }
+
+  @Test
+  fun eachWindowKeepsItsOwnWeight() {
+    val root = rootWithLayoutSample()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    // Commit (closed) widened to 0.4 earlier; Project open at 0.2; Learn closed and new to the
+    // file.
+    workspace.saveLayout(
+      projectId,
+      SavedLayout(
+        visible = setOf("Project"),
+        unifiedWeights = mapOf("left" to 0.2f),
+        sideWeights = emptyMap(),
+        places =
+          mapOf(
+            "Project" to Place.LEFT_TOP,
+            "Commit" to Place.LEFT_TOP,
+            "Learn" to Place.LEFT_TOP,
+            "Gradle" to Place.RIGHT_TOP,
+          ),
+        windowWeights = mapOf("Commit" to 0.4f, "Project" to 0.2f, "Learn" to 0.3f),
+      ),
+    )
+    assertEquals("0.4", windowInfo(root, "Commit").getAttribute("weight"))
+    assertFalse(windowInfo(root, "Commit").hasAttribute("visible"))
+    assertEquals("0.2", windowInfo(root, "Project").getAttribute("weight"))
+    // A closed window with its own weight is written; one with neither stays out.
+    assertEquals("0.3", windowInfo(root, "Learn").getAttribute("weight"))
+    assertTrue(
+      xml(File(root, "workspace/3M6sfp1V.xml")).all("window_info").none {
+        it.getAttribute("id") == "Gradle"
+      },
+    )
+    val read = workspace.readLayout(projectId)!!
+    assertEquals(0.4f, read.windowWeights["Commit"])
+    assertEquals(0.25028935f, read.windowWeights["Notifications"])
+  }
+
+  @Test
+  fun readsRememberSizeForEachToolWindow() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    assertFalse(workspace.rememberSizeForEachToolWindow(projectId))
+    File(root, "options").mkdirs()
+    val settings = File(root, "options/ui.lnf.xml")
+    settings.writeText(
+      """<application><component name="UISettings"><option name="SHOW_MAIN_TOOLBAR" value="true" /></component></application>""",
+    )
+    assertFalse(workspace.rememberSizeForEachToolWindow(projectId))
+    settings.writeText(
+      """<application><component name="UISettings"><option name="REMEMBER_SIZE_FOR_EACH_TOOL_WINDOW_NEW_UI" value="true" /></component></application>""",
+    )
+    assertTrue(workspace.rememberSizeForEachToolWindow(projectId))
   }
 
   @Test

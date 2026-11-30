@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
 import io.github.safeuq.ideate.client.session.BackendToolWindow
+import io.github.safeuq.ideate.client.session.SavedLayout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -32,6 +33,46 @@ class ToolWindowButtonsTest {
       buttons.byPlace.mapValues { (_, group) -> group.map { it.id } },
     )
     assertEquals(listOf("Bookmarks", "Coverage"), buttons.more.map { it.id })
+  }
+
+  @Test
+  fun aSavedLayoutMovesAndOrdersTheButtons() {
+    val backend =
+      listOf(
+        BackendToolWindow("Commit", "Commit", null, "LEFT"),
+        BackendToolWindow("Structure", "Structure", null, "LEFT", split = true),
+        BackendToolWindow("Database", "Database", null, "RIGHT"),
+      )
+    // JetBrains Client's file: Structure moved to the right's second group, Commit before Project.
+    val saved =
+      SavedLayout(
+        visible = emptySet(),
+        unifiedWeights = emptyMap(),
+        sideWeights = emptyMap(),
+        places = mapOf("Structure" to Place.RIGHT_BOTTOM, "Commit" to Place.LEFT_TOP),
+        orders = mapOf("Commit" to 0, "Project" to 1),
+      )
+    fun ids(buttons: ToolWindowButtons) =
+      buttons.byPlace.mapValues { (_, group) -> group.map { it.id } }
+    assertEquals(
+      mapOf(
+        Place.LEFT_TOP to listOf("Commit", "Project"),
+        Place.BOTTOM_LEFT to listOf("Terminal"),
+        Place.RIGHT_TOP to listOf("Database"),
+        Place.RIGHT_BOTTOM to listOf("Structure"),
+      ),
+      ids(toolWindowButtons(backend, saved)),
+    )
+    // No saved layout: as before.
+    assertEquals(
+      mapOf(
+        Place.LEFT_TOP to listOf("Project", "Commit"),
+        Place.LEFT_BOTTOM to listOf("Structure"),
+        Place.BOTTOM_LEFT to listOf("Terminal"),
+        Place.RIGHT_TOP to listOf("Database"),
+      ),
+      ids(toolWindowButtons(backend)),
+    )
   }
 
   @Test
