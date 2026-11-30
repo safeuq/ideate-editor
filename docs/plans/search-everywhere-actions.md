@@ -263,3 +263,17 @@ Same backend, JetBrains Client, Navigate > Search Everywhere, All tab:
 - Ideate: `ActionRow.weight` carries that degree, and `ActionItemRow.weight` is `{(0, matchWeight): degree}`. The All tab inserts each enabled action row with `insertByWeight`, as the backend's rows already are. The 15-row cap (`ALL_TAB_ACTIONS`) is gone.
 - Live (be33), All tab, "main": main(String[]) of Main, Main, Main Menu, Main Toolbar, Add Action to Main Toolbar, Customize Main Toolbar, Remove Actions From Main Toolbar, the text match `public static void main(String[] args) {`, Move Caret to Matching Brace. The text match now sits among the actions by weight, not after all of them.
 - Still different from the client, and not from the merge: the client shows Maintenance (most likely a frontend action Ideate doesn't have), and the file Main.java where Ideate shows the class Main and the symbol main(String[]). The client's first seven rows had no class or symbol row. Which providers the client's All tab asks, and how it removes duplicates (the class and its file), is left in pending row 93.
+
+## Addendum 2026-12-01 04:28 IST: row 95, completion icons on the first run
+
+What was checked, on my own backend (port 5994, own config), typing `gre` on line 5 of `Main.java`:
+
+| Client | First completion after the backend starts | Later completions |
+|---|---|---|
+| Ideate | `greeting` shows the Java file icon | `greeting` shows the variable icon "V" |
+| JetBrains Client (own config, system, log and plugins folders) | `greeting` shows "V" | "V" |
+
+- The first-run `NewItems` blob that Ideate got (kept in `CompletionTest`) holds the icon path `expui/fileTypes/java.svg` and nothing else for that item. So the backend really sent the file icon to Ideate; Ideate's icon cache does not mix paths.
+- The items have `hasExpensiveRenderer = false` (none of 79 class items had it either). Handling `ExpensivePresentations` and calling `scheduleExpensiveRendering` changed nothing, so that path is not the cause. The change was not kept.
+- Still open: why the backend's first answer to Ideate holds the file icon while JetBrains Client shows "V". A likely cause is an icon the backend works out lazily (a deferred icon), which on the first run is still the file's icon when it is serialised; JetBrains Client may get a later update or ask for it in a way Ideate does not. The sender code is closed source, so this needs a protocol trace of JetBrains Client on a fresh backend. Parked, low priority: it shows once per backend start and corrects itself.
+- Protocol gap, noted for later: `scheduleExpensiveRendering(requestId, completionItemId)` and the `ExpensivePresentations` event are not handled. Add them when an item with `hasExpensiveRenderer = true` is seen.
