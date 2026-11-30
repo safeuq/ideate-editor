@@ -19,6 +19,8 @@ import com.jetbrains.codeWithMe.model.projectViewModel
 import com.jetbrains.codeWithMe.model.vfsModel
 import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeModel
 import com.jetbrains.ide.model.highlighterRegistration.HighlightSeverityModel
+import com.jetbrains.ide.model.uiautomation.BeContextIdTimestampModel
+import com.jetbrains.ide.model.uiautomation.BePoint
 import com.jetbrains.ide.model.uiautomation.BeToolWindowIdTimestampModel
 import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
 import com.jetbrains.rd.framework.IProtocol
@@ -1064,7 +1066,10 @@ class ClientSession(
     // (ControlsIdTimestampProvider
     // with ToolWindowComponentIdOwner). The backend reads the second as the selected tab's
     // component, so an action sees that panel's data, e.g. the Git log's selected commits for Copy
-    // Revision Number. Without it the action ran and copied "".
+    // Revision Number. Without it the action ran and copied "". A menu placed in a Lux panel also
+    // gets the panel's control with the click point (`BeContextIdTimestampModel`), so the backend
+    // reads the data of the component under it: the branches tree's selected branch for New Branch
+    // from 'master'… and Rename…, which otherwise ran without a branch and showed no dialog.
     val timestamps =
       ActionTimestampSetModel(
         listOf(ProjectTimestampModel(project)) +
@@ -1076,7 +1081,14 @@ class ClientSession(
                 ControlTimestampModel(ToolWindowComponentId(project, windowId)),
               )
             }
-            .orEmpty(),
+            .orEmpty() +
+          listOfNotNull(
+            direct?.let { position ->
+              backendViews.panelContextId(position.luxId)?.let { contextId ->
+                BeContextIdTimestampModel(contextId, BePoint(position.x, position.y))
+              }
+            },
+          ),
       )
     mutableState.update {
       it.copy(contextMenu = BackendMenu(serial, null, sentByBackend = true, anchor = anchor))

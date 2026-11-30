@@ -454,3 +454,23 @@ Ideate does the same: `ClientSession.showBackendMenu` gives the response to `Act
 The timestamps Ideate sends with the items are what JetBrains Client's timestamp providers give for a component in a tool window: `ProjectTimestampModel(projectId)`, `BeToolWindowIdTimestampModel("Version Control")` (`BeToolWindowIdTimestampModelProvider`) and `ControlTimestampModel(ToolWindowComponentId(projectId, "Version Control"))` (`ControlsIdTimestampProvider` with `ToolWindowComponentIdOwner`). The backend reads the last one as the window's selected tab's component, so an action sees that panel's data, e.g. the Git log's selected commits. The client's `ContextComponentTimestampModel` is a `TransientTimestampModel` and is never sent.
 
 Live check on 263.7307.200: the right click on "Second commit" opened Copy Revision Number, Create Patch…, Cherry-Pick, Checkout Revision, Reset Current Branch to Here…, New Branch… and the rest at the click, with no submenus. Escape closes it, a left click selects the row with no menu, and the Project tree's menu is unchanged. Copy Revision Number copies the clicked commit: `6393906ee2f2…` for "Second commit" and `6318209548a0…` for "First commit". Without the `ControlTimestampModel` it ran but copied "". Not covered here: Show Diff in the changes tree's menu runs, but Ideate has no diff viewer and opens a plain `document-…` editor tab (as in pending row 63). A right click in a Run or Git console reaches Ideate's own console menu, because Ideate draws the console text itself.
+
+## Addendum (2026-12-01, 06:05 IST): the context id of the panel under the click (pending row 88)
+
+The items of a backend menu from a Lux panel in a tool window also need
+`BeContextIdTimestampModel(contextId, BePoint(x, y))`:
+- `contextId` is the `dataId` of the `BeneluxView` that holds the panel, e.g. 23 for the Version
+  Control window's.
+- `(x, y)` is the menu's `BePopupPositionDirectTransferContext` point, e.g. (131, 101).
+
+JetBrains Client registers the same provider: `rdclient.actionTimestampProvider`
+`com.jetbrains.rd.ui.bindable.views.BeContextIdTimestampModelProvider` in `intellij.rd.client.xml`.
+
+| Timestamps sent | Example action | What happens |
+|---|---|---|
+| only `ToolWindowComponentId` | Branches tree → New Branch from 'master'… | the backend sees the Log tab's component, which has no selected branch. `GitSingleRefAction.getRef(e) ?: return` returns quietly: `GitCheckoutAsNewBranch ran`, but no dialog. |
+| with `BeContextIdTimestampModel` | the same | the backend sees the branches tree under the click, and the dialog "Create Branch from master" opens. Rename… is the same. |
+
+The branches tree's separators come from the backend: one between each of its sections. Ideate
+hides the invisible items and merges adjacent separators (`ActionMenus.tidy`). That leaves one
+between every two visible items, as the sections each have one visible item here.

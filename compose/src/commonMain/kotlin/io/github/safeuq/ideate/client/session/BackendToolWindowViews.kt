@@ -95,6 +95,8 @@ internal class BackendToolWindowViews(
     /** The tab whose content shows; null before the first. */
     var tab: BeTab? = null
     var host: LuxPanelHost? = null
+    /** The `BeneluxView` that holds [host]'s panel, for its `dataId`; see [panelContextId]. */
+    var hostControl: BeneluxView? = null
     /**
      * The content area the UI last gave ([resizePanel]), for a panel that comes later. The backend
      * can replace a tab's panel in place, e.g. the Git Log's (Lux panel 1, then 2 a moment later,
@@ -210,6 +212,13 @@ internal class BackendToolWindowViews(
       window.host?.surface?.takeIf { it.id == luxId }?.let { windowId to it }
     }
 
+  /**
+   * The `dataId` of the `BeneluxView` showing Lux panel [luxId], e.g. the Git window's branches
+   * tree and log; null when no shown window has that panel or the control has no id.
+   */
+  fun panelContextId(luxId: Int): Int? =
+    shown.values.firstOrNull { it.host?.surface?.id == luxId }?.hostControl?.dataId?.valueOrNull
+
   fun panelEvent(windowId: String, event: LxEvent) = shown[windowId]?.host?.event(event)
 
   /** The toolbar's items the backend sent for [windowId]. */
@@ -310,6 +319,7 @@ internal class BackendToolWindowViews(
           val host = LuxPanelHost(panel, lifetime, control.luxId, log)
           window.area?.let { host.resize(it.x, it.y, it.width, it.height) }
           window.host = host
+          window.hostControl = control
           update(id) { copy(panel = host.surface) }
         }
       }
