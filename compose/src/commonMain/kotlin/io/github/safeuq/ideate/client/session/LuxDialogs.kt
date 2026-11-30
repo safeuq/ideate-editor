@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.jetbrains.codeWithMe.model.RemoteControlKeymap
 import com.jetbrains.codeWithMe.model.RemoteControlSession
 import com.jetbrains.codeWithMe.model.RemoteControlUiTheme
 import com.jetbrains.codeWithMe.model.RemoteGraphicsConfigurationModel
@@ -27,6 +28,8 @@ import com.jetbrains.rd.ide.model.LxWindowEventType
 import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import com.jetbrains.rd.util.reactive.viewNotNull
+import io.github.safeuq.ideate.client.ui.keymap.Keymap
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.lux.LuxImages
 import io.github.safeuq.ideate.client.ui.lux.luxScreenScale
 import io.github.safeuq.ideate.client.ui.lux.luxScreenSize
@@ -127,6 +130,15 @@ internal class LuxDialogs(
     )
   }
 
+  /**
+   * `RemoteControlSession.setHostKeymap`, as JetBrains Client's `UnattendedHostSession`
+   * (`updateHostKeymap`): the backend uses its own keymap of that name, or else loads the XML.
+   */
+  private fun sendHostKeymap(session: RemoteControlSession, keymap: Keymap) {
+    log("Host keymap: ${keymap.name}")
+    session.setHostKeymap.fire(toModel(keymap))
+  }
+
   fun bind() {
     // Lux binds windows only for a client that reported its screens
     // (RemoteGraphicsEnvironment.handleNewSession sets LuxHostConnection.attached).
@@ -141,6 +153,11 @@ internal class LuxDialogs(
       sendHostTheme(session, LafManager.currentTheme)
       sessionLifetime.onTermination(
         LafManager.addListener { theme -> onRd { sendHostTheme(session, theme) } },
+      )
+      // The keymap too, on connect and on every KeymapManagerListener event.
+      sendHostKeymap(session, KeymapManager.activeKeymap)
+      sessionLifetime.onTermination(
+        KeymapManager.addListener { keymap -> onRd { sendHostKeymap(session, keymap) } },
       )
     }
     val lux = protocol.luxModel
@@ -272,4 +289,18 @@ internal class LuxDialogs(
 
     private const val DEVICE = "ideate"
   }
+}
+
+/**
+ * `UnattendedHostSession.convertKeymapToModel`: the keymap's name, its XML (empty for `$default`)
+ * and its parent, converted the same way, so the whole chain goes along.
+ */
+internal fun toModel(keymap: Keymap): RemoteControlKeymap {
+  val parent = KeymapManager.parentOf(keymap)
+  return RemoteControlKeymap(
+    keymap.name,
+    keymap.xmlText(),
+    keymap.parentName,
+    parent?.let(::toModel),
+  )
 }
