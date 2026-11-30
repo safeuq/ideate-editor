@@ -249,3 +249,23 @@ Explainer page with drawings: https://claude.ai/artifact/BeAMjiv7sGh2cF1FjTZDmP 
 Example, setting on: Commit widened to 0.40, then Project clicked → left becomes Project's 0.20; back to Commit → 0.40. File: `<window_info id="Commit" weight="0.4"/> <window_info id="Project" visible="true" weight="0.2"/> <unified_weights left="0.2"/>`.
 
 Items 2 to 5 are not part of this; item 5 (tablet turned) is suggested as a fix and waits for the user's word.
+
+## Addendum (2026-11-30, 23:30 IST): row 76 items 2 and 3 — side and button order from the file (user: "Apply the proposal" on both)
+
+Explainer: https://claude.ai/artifact/BeAMjiv7sGh2cF1FjTZDmP, sections 2 and 3. Only reading: moving a window or rearranging buttons inside Ideate stays a separate feature. The keyboard stays in the editor on connect; `active` is not used.
+
+### Facts
+
+- Ideate builds its bars in `toolWindowButtons(windows)` (`ui/ToolWindows.kt`): each window's `Place` comes from the backend (`Place.of(BeToolWindow.anchor, split)`), the order from `DEFAULT_LAYOUT` (IntelliJ's `addPlatformDefaultsV2` list).
+- JetBrains Client's file has per window `anchor` (left left out; `top` goes left in Ideate as now), `side_tool` (the second, split group) and `order` (the button's place among the windows of the same anchor, from 0; `-1` or missing: not placed yet). Example: `<window_info anchor="right" id="Structure" order="2" side_tool="true"/>` → Structure at `RIGHT_BOTTOM`, third on the right bar.
+
+### Build
+
+| What | Where | Detail |
+|---|---|---|
+| Order in the layout | `SavedLayout.orders: Map<String, Int>` | from `window_info order` when it is 0 or more |
+| Bars from the file | `toolWindowButtons(windows, saved: SavedLayout?)` | a window listed in `saved.places` takes that `Place` instead of the backend's; within each place, windows with a saved order come first by that order, the rest after them in `DEFAULT_LAYOUT` order as now. Which windows get a button (`DEFAULT_LAYOUT` or `onStripe`) is unchanged |
+| The screen | `ClientScreen` | the buttons are built with the project's saved layout; the restore must use buttons built with it (build them in the restore effect from `state.toolWindows` and the layout just read, not from the buttons of the composition before), so a moved window opens on its saved side |
+| Saving | `JetBrainsWorkspace.saveLayout` | unchanged: an existing `window_info` keeps its `anchor`, `side_tool` and `order`; a new one is written with the window's current `Place` and `order="-1"` |
+
+Tests: `toolWindowButtons` with a saved layout moves Structure to `RIGHT_BOTTOM` and orders Commit before Project on the left; without one, the result is as today.
