@@ -1089,6 +1089,21 @@ class ClientSession(
       ?: projectId?.let { ActionTimestampSetModel(listOf(ProjectTimestampModel(it))) }
 
   /**
+   * A shortcut no view took (the window root's keymap dispatcher): runs [actionId] on the backend
+   * in the project's context, without the editor's, so an editor action is disabled there as in
+   * IntelliJ with the focus elsewhere. [disabled] when it is off.
+   */
+  fun runWindowAction(actionId: String, disabled: () -> Unit) = onRd {
+    val project = projectId ?: return@onRd log("No project is open; $actionId not run")
+    actionMenus?.runAction(
+      actionId,
+      KEYBOARD_PLACE,
+      ActionTimestampSetModel(listOf(ProjectTimestampModel(project))),
+      disabled = disabled,
+    )
+  }
+
+  /**
    * A shortcut in the editor, e.g. ⌘B: runs [actionId] on the backend at the selected editor's
    * caret; [disabled] when it is off there. Where it navigates arrives as a caret move (same file)
    * or as a backend editor selection ([followBackendSelection]).

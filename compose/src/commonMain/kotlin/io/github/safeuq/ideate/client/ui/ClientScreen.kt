@@ -58,11 +58,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -86,6 +83,8 @@ import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SplitPane
+import io.github.safeuq.ideate.client.ui.keymap.KeyContext
+import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.terminal.TerminalFocus
 import io.github.safeuq.ideate.client.ui.terminal.TerminalHeaderTabs
@@ -150,7 +149,6 @@ fun ClientScreen(
   // The main toolbar's bottom edge in the window, px: how far the non-Islands header fill reaches.
   var toolbarBottom by remember { mutableFloatStateOf(0f) }
   val projectColor = state.projectName?.let(::projectGradientColor)
-  val doubleShift = remember { DoubleShift() }
   // The main menu with the selected editor's own Cut, Copy and Paste (EditorView sets it while it
   // shows a main editor); the backend's items stay as they are without one.
   val localClipboardEntries = remember {
@@ -167,18 +165,55 @@ fun ClientScreen(
     mainMenuOpen = open
   }
   mainMenuBar?.invoke(mainMenu, session::refreshMainMenu)
+  // The window's own actions for the keymap's keys; any other goes to the backend in the project's
+  // context (IntelliJ runs it with the focused component's data, here none).
+  val rootKeys =
+    object : KeyContext {
+      override val editableText = false
+
+      override fun perform(actionId: String): Boolean {
+        val searchTab =
+          when (actionId) {
+            "GotoClass" -> SearchTab.CLASSES
+            "GotoFile",
+            "SearchEverywhere" -> SearchTab.FILES
+            "GotoSymbol" -> SearchTab.SYMBOLS
+            else -> null
+          }
+        if (searchTab != null) {
+          // Taken even when Search Everywhere can't open now, so the backend's own Go to popup
+          // never starts from a view below.
+          val search = session.searchEverywhere
+          if (search != null && state.search == null) search.open(searchTab)
+          return true
+        }
+        if (actionId == "MainMenuButton.ShowMenu" && mainMenuButton && !IS_MAC) {
+          openMainMenu(true)
+          return true
+        }
+        return false
+      }
+
+      override fun runOnBackend(actionId: String, disabled: () -> Unit) =
+        session.runWindowAction(actionId, disabled)
+    }
   // Called by both key modifiers below; true when the event opens Search Everywhere.
   val onDoubleShiftKey =
     onDoubleShiftKey@{ event: androidx.compose.ui.input.key.KeyEvent, beforeSoftKeyboard: Boolean ->
-      val search = session.searchEverywhere ?: return@onDoubleShiftKey false
+      if (session.searchEverywhere == null) return@onDoubleShiftKey false
       if (state.search != null) return@onDoubleShiftKey false
       val shift = event.key == Key.ShiftLeft || event.key == Key.ShiftRight
       val down = event.type == KeyEventType.KeyDown
-      if (!doubleShift.onKey(shift, down, System.currentTimeMillis(), beforeSoftKeyboard))
-        return@onDoubleShiftKey false
-      search.open(SearchTab.FILES)
-      true
+      KeymapDispatcher.doubleShiftActionIds(
+          shift,
+          down,
+          System.currentTimeMillis(),
+          beforeSoftKeyboard,
+        )
+        .any(rootKeys::perform)
     }
+  // "Waiting for second stroke" after the first stroke of a two-stroke shortcut.
+  LaunchedEffect(KeymapDispatcher.waitingText) { KeymapDispatcher.waitingText?.let { notice = it } }
   // Search Everywhere's earlier searches, per tab, for as long as this screen lives.
   val searchHistories = remember { mutableMapOf<SearchTab, SearchHistory>() }
   // The root takes the focus when the screen first shows, so ⌘O and double Shift work before
@@ -196,34 +231,12 @@ fun ClientScreen(
       }
       .onPreviewKeyEvent { event ->
         if (onDoubleShiftKey(event, false)) return@onPreviewKeyEvent true
-        // MainMenuButton.ShowMenu: Alt+\ in the default keymap, none on macOS.
-        if (
-          mainMenuButton &&
-            !IS_MAC &&
-            event.type == KeyEventType.KeyDown &&
-            event.isAltPressed &&
-            event.key == Key.Backslash
-        ) {
-          openMainMenu(true)
-          return@onPreviewKeyEvent true
-        }
-        val search = session.searchEverywhere ?: return@onPreviewKeyEvent false
-        if (state.search != null) return@onPreviewKeyEvent false
-        val down = event.type == KeyEventType.KeyDown
-        // IntelliJ's Go to Class / File / Symbol: ⌘O, ⇧⌘O, ⌥⌘O (Ctrl+N, Ctrl+Shift+N,
-        // Ctrl+Alt+Shift+N elsewhere).
-        val command = if (IS_MAC) event.isMetaPressed else event.isCtrlPressed
-        val key = if (IS_MAC) Key.O else Key.N
-        if (!down || !command || event.key != key) return@onPreviewKeyEvent false
-        search.open(
-          when {
-            event.isAltPressed -> SearchTab.SYMBOLS
-            event.isShiftPressed -> SearchTab.FILES
-            else -> SearchTab.CLASSES
-          },
-        )
-        true
+        // The root sees a key before the focused view: it takes only its own actions here (Go to
+        // Class, File, Symbol, the main menu), whichever keys the keymap gives them.
+        KeymapDispatcher.performOwn(event, rootKeys)
       }
+      // A key no view took, or the root's own when it has the focus: the whole keymap.
+      .onKeyEvent { event -> KeymapDispatcher.dispatch(event, rootKeys) }
       // After the key handlers: they see the root's own events only as its parents.
       .focusRequester(rootFocus)
       .focusable()
