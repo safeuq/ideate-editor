@@ -183,3 +183,54 @@ With a null scope `SeTextItemsProvider` keeps the contributor's own scope (the p
 ## Addendum (2026-11-30, 21:49 IST): review fix
 
 If `getAvailableProviderIds` fails, `SearchKernel.availableProviderIds` now logs it and answers null instead of leaving the popup searching forever, and `SearchEverywhere` then uses `SortedProviderIds.WITHOUT_BACKEND_LIST`: every tab's own provider as essential except Actions, so Classes, Files, Symbols, Text and All still search as before this change. The Actions tab's client-side provider is pending row 74.
+
+## Addendum (2026-11-30, 21:55 IST): fable's review and fix plan
+
+intellij-fable read bf8ed73 against the IntelliJ 263 sources. Its findings, A to J, are below with what each needs.
+
+### A. A new keystroke cancels the pending provider-id call (bug)
+
+`SearchEverywhere.search` cancels `job`, and while `available` is null `job` is the `kernel.availableProviderIds` call itself. So each key restarts the call. Example: typing "Main" quickly makes four calls, three cancelled; the first rows come about 20 s after the last key, not after the first. Since bf8ed73 every tab waits for this call, so Classes, Files and Symbols got slower too.
+
+Fix: `open()` starts `availableProviderIds` once, in its own job (`providerIdsJob`) that `search()` never cancels; `close()` cancels it. While `available` is null, `search()` only remembers the latest tab and query; when the ids arrive, the latest remembered search runs (if its generation is still current). This matches IntelliJ, where `SeTabDelegate` asks `getAvailableProviderIds` once per tab delegate, not once per query.
+
+Test: two queries before the ids arrive → one `availableProviderIds` call, one `search` call, for the second query.
+
+### B. Without Islands, the tabs must look like DarculaTabbedPaneUI's underline tabs
+
+Search Everywhere's tabs are `tabbedPaneHeader()` (`SePopupHeaderPane.kt:83`) → `TabbedPaneHeader` with `HeaderTabbedPaneUI : DarculaTabbedPaneUI` (`ui/dsl/builder/components/TabbedPaneHeader.kt`). `paintTabBackground` (`DarculaTabbedPaneUI.java:383`) first asks `InternalUICustomization.paintTab`; only the Islands customization answers it (the pill Ideate already draws). Otherwise, underline style:
+
+| Tab state | Fill (`paintTabBackground`) | Underline (`paintTabBorder` → `paintUnderline`) |
+|---|---|---|
+| selected, tab pane focused | `TabbedPane.focusColor` | `TabbedPane.underlineColor` |
+| selected (focus is in the search field, the usual case) | tab pane background | `TabbedPane.underlineColor` |
+| hovered, not selected | `TabbedPane.hoverColor` | none |
+| other | tab pane background | none |
+
+Keys and fallbacks (`JBUI.CurrentTheme.TabbedPane`, `JBUI.java:1743-1758`): `TabbedPane.underlineColor` → `TabbedPane.selectedColor` → 0x4083C9; `TabbedPane.hoverColor` → Gray.xD9; `TabbedPane.focusColor` → 0xDAE4ED; `TabbedPane.tabSelectionHeight` 3 (underline height, full tab width, at the bottom); `TabbedPane.tabSelectionArc` 0; `TabbedPane.tabHeight` 32 (expUI themes: 40, arc 4). Example values: Darcula `underlineColor` #4A88C7, `hoverColor` #2E3133, `focusColor` #3D4B5C. `HeaderTabbedPaneUI.getOffset()` is 0 and the label shifts down 1 px (`getTabLabelShiftY`).
+
+Ideate's `HeaderTab` without Islands draws the tool-window look (`ToolWindow.HeaderTab.*`, JBDefaultTabPainter) instead, which is right for tool-window headers but not here. Fix: a Search Everywhere tab composable (named after IntelliJ: `TabbedPaneHeaderTab`) used by `SearchEverywherePopup`: Islands → the existing `HeaderTab` pill; otherwise the table above, colours read with `Islands.color(key)` and the fallbacks added to its table if a theme lacks them.
+
+### C. The All tab has no action rows (row 74)
+
+In IntelliJ the only frontend-only provider is `SeActionsProviderFactory` (`frontend/src/providers/actions`, registered in `intellij.platform.searchEverywhere.frontend.xml:62`, the one `SeFrontendOnlyItemsProviderFactory`). JetBrains Client runs it on the client for both the Actions tab and the All tab. Ideate has no client-side actions provider, so action rows are missing from both. Pending row 74 covers both tabs.
+
+### D. Leave frontend-only ids out explicitly
+
+`SeTabDelegate.initializeProviders` (`SeTabDelegate.kt:423-445`) removes `frontendOnlyIds` from every backend list. Ideate's `allTab` only drops ActionSearchEverywhereContributor because the backend reports it as `adapted`. Fix: `SortedProviderIds` filters `FRONTEND_ONLY_IDS = setOf("ActionSearchEverywhereContributor")` out of `allTab` and `forTab`, with a comment naming `SeTabDelegate`.
+
+### E. Row order on the All tab — not checked
+
+IntelliJ orders and balances All-tab rows with `SeResultsAccumulator` and `SeResultsCountBalancer`; Ideate shows them in arrival order. Not compared yet.
+
+### F. Proof of the provider-id split
+
+The live check after the A fix logs the `getAvailableProviderIds` JSON ("Search Everywhere: provider ids …"); it is quoted in the next addendum.
+
+### G. The scope filter of Classes, Files and Symbols — not checked
+
+IntelliJ's tabs send a scope filter (project / all places); Ideate sends none on these tabs. Not compared yet.
+
+### J. "Classes Main found nothing"
+
+To rule out A, check Classes "Main" again after the fix, 30 s after opening, in a project whose `src` is a source root.
