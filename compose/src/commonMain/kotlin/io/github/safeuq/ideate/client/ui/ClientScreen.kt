@@ -163,12 +163,16 @@ fun ClientScreen(
   // The session's notices, e.g. "Type Hierarchy is not supported in Ideate yet".
   LaunchedEffect(state.notice) { state.notice?.let { notice = it.text } }
   // The window's size in dp and its focus, for the backend's frame, as JetBrains Client sends its
-  // frame's (row 72; ClientSession.setFrameSize).
+  // frame's (row 72; ClientSession.setFrameSize). Only in the WIDE layout: a phone's 411 dp would
+  // make the backend save Project at 45% of the width for IntelliJ (fable's choice, 2026-12-01);
+  // the backend keeps the last wide size, or its own 1004.
   val windowInfo = LocalWindowInfo.current
   val density = LocalDensity.current.density
   LaunchedEffect(windowInfo.containerSize, density) {
-    val size = windowInfo.containerSize
-    session.setFrameSize((size.width / density).roundToInt(), (size.height / density).roundToInt())
+    val width = windowInfo.containerSize.width / density
+    val height = windowInfo.containerSize.height / density
+    if (screenLayout(width, height) == ScreenLayout.WIDE)
+      session.setFrameSize(width.roundToInt(), height.roundToInt())
   }
   LaunchedEffect(windowInfo.isWindowFocused) { session.setFrameFocused(windowInfo.isWindowFocused) }
 

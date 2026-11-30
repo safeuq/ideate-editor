@@ -591,3 +591,19 @@ What the table shows:
 A write at 01:17 came from neither run: Project 0.15541667 = 186.5 / 1200. The row 56 check had a 1200-wide `:desktop:run` connected then, which I stopped with `kill`, and the backend saved at that moment. Earlier, a client leaving was seen to write nothing (Part 2, step 6). So that finding may not hold every time.
 
 **`visible="true"` on Project:** it is missing from the backend's own file after every run here (01:09 and 01:20), even though Ideate showed Project. Commit and Project share the left top place. Opening Commit hides the backend's own Project, and when Commit is hidden again nothing shows the backend's Project. Ideate draws Project itself and probably sends no `BeToolWindow.state` for it, which was not checked. This file is the backend's, not the JetBrains Client file that row 71 writes.
+
+## Addendum (2026-12-01, 01:30 IST): row 72, the size is sent only in the WIDE layout
+
+This is fable's choice, made as a best guess under the night rules: a phone-sized frame makes the backend save Project at 45% of the width for IntelliJ (see the addendum of 01:25). `ClientScreen` now calls `setFrameSize` only when `screenLayout(width, height)` of the window's dp size is `WIDE`. `PORTRAIT` (phone upright) and `COMPACT` (phone sideways) send nothing. The backend then keeps the last wide size it was sent, or its own default of 1004 if none was ever sent. `ClientSession.setFrameSize` is unchanged.
+
+Live check: the window opened at 1200 × 800, which sends that size, then was resized to 411 × 891. Commit was opened, then Project, then the backend was stopped with `stop`. The backend's own file, written at 01:24:18:
+
+| Window | Saved weight |
+|---|---|
+| Project | 0.15541667 = 186.5 / 1200 |
+| Commit | 0.24958333 = 299.5 / 1200 |
+| Terminal | 0.248125 = 198.5 / 800 |
+
+These are shares of 1200 × 800 and not of 411 × 891.
+
+Not covered: an Android phone that never shows a WIDE layout sends no size at all, so its backend keeps 1004, the same as before row 72.
