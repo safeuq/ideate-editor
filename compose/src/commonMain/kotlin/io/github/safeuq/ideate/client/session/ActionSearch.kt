@@ -122,9 +122,40 @@ internal class ActionSearch {
     return (child as? ActionBaseModel ?: actions[id]) is GroupBaseModel
   }
 
+  /** Each action's paths from [GROUP_ROOTS], first path first; null until [groupsRead]. */
+  @Volatile private var groupPaths: Map<String, List<GroupPath>>? = null
+
   /** The children of [GROUP_ROOTS] and every group under them, as `childrenOf` read them. */
   fun groupsRead(children: Map<String, List<ActionRegistrationModel>>) {
-    groupNames = groupNames(children, actions)
+    val paths = groupPaths(children, actions)
+    groupPaths = paths
+    groupNames = paths.mapValues { (_, actionPaths) -> actionPaths.mapNotNull(GroupPath::name) }
+  }
+
+  /**
+   * The groups on [actionIds]' paths: what `GroupMapping.updateBeforeShowSuspend` updates before a
+   * row shows its location.
+   */
+  fun pathGroupIds(actionIds: Collection<String>): Set<String> =
+    actionIds.flatMapTo(linkedSetOf()) { id ->
+      groupPaths?.get(id).orEmpty().flatMap { path -> path.groups.map { it.actionId } }
+    }
+
+  /**
+   * The row's grey location, as `GroupMapping.updateBeforeShowSuspend` and
+   * `ActionWrapper.getGroupName`: the first path whose groups are all visible in
+   * [groupPresentations] (the backend's state at `GoToAction`; the registered one where missing),
+   * named with that state's texts. None when no path is visible, e.g. Push… under a hidden `Git`
+   * group. A group action named like its location has none.
+   */
+  fun location(
+    action: ActionBaseModel,
+    groupPresentations: Map<String, PresentationModel>,
+  ): String? {
+    val paths = groupPaths?.get(action.actionId) ?: return clientGroups[action.actionId]?.first()
+    val name = paths.firstNotNullOfOrNull { it.visibleName(groupPresentations) } ?: return null
+    if (action is GroupBaseModel && ActionMenus.label(action.presentation) == name) return null
+    return name
   }
 
   /**
@@ -149,16 +180,27 @@ internal class ActionSearch {
     pattern: String,
     includeDisabled: Boolean,
     presentations: Map<String, PresentationModel>,
+    groupPresentations: Map<String, PresentationModel> = emptyMap(),
     groupNames: Map<String, List<String>> = groups(),
     shortcutOf: (String) -> String? = { null },
     iconPath: (IconModel) -> String? = { null },
   ): ActionResults {
     val only = presentations.keys
-    val rows =
-      search(pattern, includeDisabled, presentations, groupNames, shortcutOf, iconPath, only)
+    fun rows(withDisabled: Boolean) =
+      search(
+        pattern,
+        withDisabled,
+        presentations,
+        groupNames,
+        shortcutOf,
+        iconPath,
+        only,
+        groupPresentations,
+      )
+    val rows = rows(includeDisabled)
     if (includeDisabled || rows.isNotEmpty())
       return ActionResults(rows, includeDisabled, autoIncluded = false)
-    val withDisabled = search(pattern, true, presentations, groupNames, shortcutOf, iconPath, only)
+    val withDisabled = rows(true)
     return ActionResults(
       withDisabled,
       withDisabled.isNotEmpty(),
@@ -173,6 +215,8 @@ internal class ActionSearch {
    * ones the backend was asked about). [groupNames] holds each action's group names, first path
    * first ([ActionSearch.groupNames], empty until the walk has answered). [shortcutOf] gives the
    * active keymap's shortcut text, [iconPath] the icon's file, as for the menus.
+   * [groupPresentations] holds the backend's state of the groups on the rows' paths, for
+   * [location].
    */
   fun search(
     pattern: String,
@@ -182,6 +226,7 @@ internal class ActionSearch {
     shortcutOf: (String) -> String? = { null },
     iconPath: (IconModel) -> String? = { null },
     only: Set<String>? = null,
+    groupPresentations: Map<String, PresentationModel> = emptyMap(),
   ): List<ActionRow> =
     matchActions(
         if (only == null) allActions else allActions.filter { it.actionId in only },
@@ -195,7 +240,7 @@ internal class ActionSearch {
         ActionRow(
           actionId = matched.action.actionId,
           text = matched.text,
-          location = matched.groupNames.firstOrNull(),
+          location = location(matched.action, groupPresentations),
           iconPath = clientIcons[matched.action.actionId] ?: presentation.icon?.icon?.let(iconPath),
           shortcut = shortcutOf(matched.action.actionId),
           toggle = if (matched.action is ToggleActionModel) presentation.isSelected else null,
@@ -212,20 +257,50 @@ internal class ActionSearch {
 internal val GROUP_ROOTS = listOf("MainMenu" to false, "Other.KeymapGroup" to true)
 
 /**
- * `GotoActionModel.collectActions` and `GroupMapping`: every path from a [GROUP_ROOTS] root to each
- * action, named by the popup groups on it (all groups under `Other.KeymapGroup`) joined with " | ",
- * e.g. `Code | Folding`. A group with no registered child is mapped too, as in IntelliJ. Empty
- * names are dropped. IntelliJ shows the first path whose groups are all visible in the context
- * (`updateBeforeShow`); Ideate shows the first path.
+ * One path from a [GROUP_ROOTS] root down to an action (`GroupMapping`'s `myPaths` entry): the
+ * groups on it, root first, and whether non-popup groups are named too (under `Other.KeymapGroup`).
  */
-internal fun groupNames(
+internal class GroupPath(val groups: List<ActionBaseModel>, val showNonPopupGroups: Boolean) {
+  /** `GroupMapping.getPathName`: named by the registered texts, e.g. `Code | Folding`. */
+  val name: String?
+    get() = name { it.presentation }
+
+  /**
+   * `GroupMapping.getActualPathNameSuspend`: null when a group is invisible in [presentations],
+   * else named by their texts.
+   */
+  fun visibleName(presentations: Map<String, PresentationModel>): String? {
+    fun presentationOf(group: ActionBaseModel) = presentations[group.actionId] ?: group.presentation
+    if (groups.any { !presentationOf(it).isVisible }) return null
+    return name(::presentationOf)
+  }
+
+  /** `appendGroupName`: the popup groups (all, [showNonPopupGroups]) joined with " | ". */
+  private fun name(presentationOf: (ActionBaseModel) -> PresentationModel): String? =
+    groups
+      .filter { it.presentation.isPopup || showNonPopupGroups }
+      .mapNotNull { group ->
+        ActionMenus.label(presentationOf(group))
+          .ifBlank { null }
+          ?.let { text -> INNER_GROUP_WITH_IDS.matchEntire(text)?.groupValues?.get(1) ?: text }
+      }
+      .joinToString(" | ")
+      .ifEmpty { null }
+}
+
+/**
+ * `GotoActionModel.collectActions`: every path from a [GROUP_ROOTS] root to each action, e.g.
+ * `ReformatCode → [MainMenu, CodeMenu, CodeFormatGroup]`. A group with no registered child is
+ * mapped too, as in IntelliJ. An action under both roots keeps the main menu's paths only.
+ */
+internal fun groupPaths(
   children: Map<String, List<ActionRegistrationModel>>,
   registered: Map<String, ActionBaseModel>,
-): Map<String, List<String>> {
+): Map<String, List<GroupPath>> {
   fun modelOf(child: ActionRegistrationModel): ActionBaseModel? =
     child as? ActionBaseModel ?: (child as? ActionModelWithId)?.actionId?.let(registered::get)
 
-  val names = linkedMapOf<String, List<String>>()
+  val all = linkedMapOf<String, List<GroupPath>>()
   for ((rootId, showNonPopupGroups) in GROUP_ROOTS) {
     val root = registered[rootId] ?: continue
     val paths = linkedMapOf<String, MutableList<List<ActionBaseModel>>>()
@@ -243,26 +318,19 @@ internal fun groupNames(
     }
     collect(root, emptyList())
     for ((actionId, actionPaths) in paths) {
-      if (actionId in names) continue
-      names[actionId] = actionPaths.mapNotNull { pathName(it, showNonPopupGroups) }
+      if (actionId in all) continue
+      all[actionId] = actionPaths.map { GroupPath(it, showNonPopupGroups) }
     }
   }
-  return names
+  return all
 }
 
-/** `GroupMapping.getPathName`: the path's popup groups (or all, [showNonPopupGroups]) by text. */
-private fun pathName(path: List<ActionBaseModel>, showNonPopupGroups: Boolean): String? =
-  path
-    .filter { it.presentation.isPopup || showNonPopupGroups }
-    .mapNotNull { group ->
-      ActionMenus.label(group.presentation)
-        .ifBlank { null }
-        ?.let { text ->
-          INNER_GROUP_WITH_IDS.matchEntire(text)?.groupValues?.get(1) ?: text
-        }
-    }
-    .joinToString(" | ")
-    .ifEmpty { null }
+/** Each action's group names by the registered texts (`GroupMapping.getAllGroupNames`). */
+internal fun groupNames(
+  children: Map<String, List<ActionRegistrationModel>>,
+  registered: Map<String, ActionBaseModel>,
+): Map<String, List<String>> =
+  groupPaths(children, registered).mapValues { (_, paths) -> paths.mapNotNull(GroupPath::name) }
 
 /** `GroupMapping.INNER_GROUP_WITH_IDS`: "Recent Projects (3)" is named "Recent Projects". */
 private val INNER_GROUP_WITH_IDS = Regex("(.*) \\(\\d+\\)")

@@ -227,4 +227,40 @@ class ActionSearchTest {
     )
     assertEquals("Refactor", search.search("rename", false).single().location)
   }
+
+  @Test
+  fun `a row shows the first path whose groups are all visible, else no location`() {
+    val mainMenu = group("MainMenu", "Main Menu", popup = false)
+    val vcsMenu = group("VcsGroups", "_Git", popup = true)
+    val gitMenu = group("Git.MainMenu", "Git", popup = true)
+    val other = group("Other.KeymapGroup", "Other", popup = false)
+    val push = action("Vcs.Push", presentation("Push..."))
+    val registered = listOf(mainMenu, vcsMenu, gitMenu, other, push).associateBy { it.actionId }
+    val children =
+      mapOf(
+        "MainMenu" to listOf(vcsMenu),
+        "VcsGroups" to listOf(gitMenu),
+        "Git.MainMenu" to listOf(push),
+      )
+    val search = ActionSearch().apply { backendRegistered(registered.values.toList()) }
+    search.groupsRead(children)
+    assertEquals(
+      setOf("MainMenu", "VcsGroups", "Git.MainMenu"),
+      search.pathGroupIds(listOf("Vcs.Push")),
+    )
+    fun location(groupPresentations: Map<String, PresentationModel>) =
+      search
+        .results("push", false, mapOf("Vcs.Push" to push.presentation), groupPresentations)
+        .rows
+        .single()
+        .location
+    // Registered state: all visible, named by the registered texts.
+    assertEquals("Git | Git", location(emptyMap()))
+    // The backend hides Git in this project (as JetBrains Client on be33): no location.
+    val hidden = PresentationModel(0x0, "Git", null, null, null, false)
+    assertEquals(null, location(mapOf("Git.MainMenu" to hidden)))
+    // The backend's text wins.
+    val renamed = PresentationModel(0x13, "VCS", null, null, null, false)
+    assertEquals("VCS | Git", location(mapOf("VcsGroups" to renamed)))
+  }
 }

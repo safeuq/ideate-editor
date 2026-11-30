@@ -1238,15 +1238,21 @@ class ClientSession(
     }
     val candidates = actionSearch.candidates(pattern)
     val backendCandidates = candidates.filterNot(actionSearch::isClientAction)
-    menus.updateAll(backendCandidates, ACTION_SEARCH_PLACE, context, isCurrent) { answers ->
+    // The groups on their paths too, in the same round: a row shows the first path whose groups
+    // are all visible (`GroupMapping.updateBeforeShowSuspend`).
+    val groupIds = actionSearch.pathGroupIds(backendCandidates) - backendCandidates.toSet()
+    menus.updateAll(backendCandidates + groupIds, ACTION_SEARCH_PLACE, context, isCurrent) { answers
+      ->
       if (!isCurrent()) return@updateAll
       val presentations =
-        answers + actionSearch.clientPresentations().filterKeys { it in candidates }
+        answers.filterKeys { it in candidates } +
+          actionSearch.clientPresentations().filterKeys { it in candidates }
       answer(
         actionSearch.results(
           pattern,
           includeDisabled,
           presentations,
+          groupPresentations = answers,
           shortcutOf = { ActionMenus.shortcutText(it) },
           iconPath = { icon -> iconPaths(icon).firstOrNull() },
         ),
