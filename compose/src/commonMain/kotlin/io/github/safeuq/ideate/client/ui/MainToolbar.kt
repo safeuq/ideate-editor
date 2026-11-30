@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -142,198 +143,209 @@ fun MainToolbar(
   onMainMenuOpen: (Boolean) -> Unit = {},
 ) {
   val fonts = LocalClientFonts.current
-  val icons = LocalIcons.current
-  val text = fonts.label().copy(fontSize = Islands.toolbarFontSize.sp)
+  // Over a dark header in a light theme (Light), MainToolbar.adjustIconForHeader's dark icons and
+  // MainToolbar.foreground text.
+  val themeIcons = LocalIcons.current
+  val icons =
+    if (Islands.isDarkHeader) IconProvider { path -> themeIcons.darkPainter(path) } else themeIcons
+  val text = fonts.label(Islands.headerText).copy(fontSize = Islands.toolbarFontSize.sp)
   // In the window's title bar (TitleBar.kt): leave the window's buttons their room, be at least as
   // tall as the system's caption bar, and keep the controls from dragging the window.
   val titleBar = LocalTitleBarArea.current
   val control = titleBar?.control ?: Modifier
-  Row(
-    modifier
-      .fillMaxWidth()
-      .height(maxOf(Islands.toolbarHeight, titleBar?.height ?: 0.dp))
-      // After the window's buttons when they are in this row (macOS); else lined up with the
-      // islands.
-      .padding(
-        start = titleBar?.start?.takeIf { it > 0.dp } ?: islandsStart,
-        end = (titleBar?.end ?: 0.dp) + 6.dp,
-      ),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    mainMenu?.let { menus ->
-      MainMenuButton(menus, mainMenuOpen, onMainMenuOpen, control)
-      Spacer(Modifier.width(4.dp))
-    }
-    val name = projectWidget?.text?.takeIf { it.isNotEmpty() } ?: projectName ?: "…"
-    // The project widget keeps its width (up to 200 dp); the run configurations give way first.
-    var projectBounds by remember { mutableStateOf(IntRect.Zero) }
-    val density = LocalDensity.current
-    ToolbarDropdown(
-      control,
-      Modifier.widthIn(max = 200.dp).padding(end = 8.dp).onGloballyPositioned { coordinates ->
-        // The popup's place is in dp.
-        val box = coordinates.boundsInWindow()
-        projectBounds =
-          with(density) {
-            IntRect(
-              box.left.toDp().value.roundToInt(),
-              box.top.toDp().value.roundToInt(),
-              box.right.toDp().value.roundToInt(),
-              box.bottom.toDp().value.roundToInt(),
-            )
-          }
-      },
-      onClick = { onProject(projectBounds) },
-    ) {
-      // Sized like the toolbar icons (RecentProject.Avatar.iconSize falls back to
-      // MainToolbar.Button.iconSize).
-      val iconPlace = Modifier.onGloballyPositioned { coordinates ->
-        onProjectIconCenter(coordinates.positionInWindow().x + coordinates.size.width / 2f)
-      }
-      // An icon of the icon jar (the welcome project's home icon, a project's own icon file) is
-      // 16 dp in the avatar's box; otherwise the avatar the backend names, or the name's.
-      val widgetIcon = projectWidget?.iconPath?.let(icons::painter)
-      if (widgetIcon != null)
-        Box(iconPlace.size(Islands.toolbarIcon), contentAlignment = Alignment.Center) {
-          Image(widgetIcon, null, Modifier.size(16.dp))
-        }
-      else ProjectAvatar(projectWidget?.avatar ?: name, Islands.toolbarIcon, iconPlace)
-      BasicText(
-        name,
-        style = text.copy(fontWeight = FontWeight.SemiBold),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(start = 6.dp),
-      )
-      icons.painter("expui/general/chevronDown.svg")?.let {
-        Image(it, null, Modifier.padding(start = 2.dp).size(16.dp))
-      }
-    }
+  CompositionLocalProvider(LocalIcons provides icons) {
     Row(
-      Modifier.weight(1f),
-      horizontalArrangement = Arrangement.End,
+      modifier
+        .fillMaxWidth()
+        .height(maxOf(Islands.toolbarHeight, titleBar?.height ?: 0.dp))
+        // After the window's buttons when they are in this row (macOS); else lined up with the
+        // islands.
+        .padding(
+          start = titleBar?.start?.takeIf { it > 0.dp } ?: islandsStart,
+          end = (titleBar?.end ?: 0.dp) + 6.dp,
+        ),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      var selectorOpen by remember { mutableStateOf(false) }
-      Box(Modifier.weight(1f, fill = false)) {
-        ToolbarDropdown(
-          control,
-          onClick = {
-            selectorOpen = true
-            onRunConfigurations()
-          },
-        ) {
-          runSelector.iconPath?.let { path ->
-            icons.painter(path)?.let {
-              Image(it, null, Modifier.padding(end = 6.dp).size(Islands.toolbarIcon))
+      mainMenu?.let { menus ->
+        MainMenuButton(menus, mainMenuOpen, onMainMenuOpen, control)
+        Spacer(Modifier.width(4.dp))
+      }
+      val name = projectWidget?.text?.takeIf { it.isNotEmpty() } ?: projectName ?: "…"
+      // The project widget keeps its width (up to 200 dp); the run configurations give way first.
+      var projectBounds by remember { mutableStateOf(IntRect.Zero) }
+      val density = LocalDensity.current
+      ToolbarDropdown(
+        control,
+        Modifier.widthIn(max = 200.dp).padding(end = 8.dp).onGloballyPositioned { coordinates ->
+          // The popup's place is in dp.
+          val box = coordinates.boundsInWindow()
+          projectBounds =
+            with(density) {
+              IntRect(
+                box.left.toDp().value.roundToInt(),
+                box.top.toDp().value.roundToInt(),
+                box.right.toDp().value.roundToInt(),
+                box.bottom.toDp().value.roundToInt(),
+              )
+            }
+        },
+        onClick = { onProject(projectBounds) },
+      ) {
+        // Sized like the toolbar icons (RecentProject.Avatar.iconSize falls back to
+        // MainToolbar.Button.iconSize).
+        val iconPlace = Modifier.onGloballyPositioned { coordinates ->
+          onProjectIconCenter(coordinates.positionInWindow().x + coordinates.size.width / 2f)
+        }
+        // An icon of the icon jar (the welcome project's home icon, a project's own icon file) is
+        // 16 dp in the avatar's box; otherwise the avatar the backend names, or the name's.
+        val widgetIcon = projectWidget?.iconPath?.let(icons::painter)
+        if (widgetIcon != null)
+          Box(iconPlace.size(Islands.toolbarIcon), contentAlignment = Alignment.Center) {
+            Image(widgetIcon, null, Modifier.size(16.dp))
+          }
+        else ProjectAvatar(projectWidget?.avatar ?: name, Islands.toolbarIcon, iconPlace)
+        BasicText(
+          name,
+          style = text.copy(fontWeight = FontWeight.SemiBold),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.padding(start = 6.dp),
+        )
+        icons.painter("expui/general/chevronDown.svg")?.let {
+          Image(it, null, Modifier.padding(start = 2.dp).size(16.dp))
+        }
+      }
+      Row(
+        Modifier.weight(1f),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        var selectorOpen by remember { mutableStateOf(false) }
+        Box(Modifier.weight(1f, fill = false)) {
+          ToolbarDropdown(
+            control,
+            onClick = {
+              selectorOpen = true
+              onRunConfigurations()
+            },
+          ) {
+            runSelector.iconPath?.let { path ->
+              icons.painter(path)?.let {
+                Image(it, null, Modifier.padding(end = 6.dp).size(Islands.toolbarIcon))
+              }
+            }
+            BasicText(
+              runSelector.name,
+              style = text,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            icons.painter("expui/general/chevronDown.svg")?.let {
+              Image(it, null, Modifier.padding(start = 2.dp).size(16.dp))
             }
           }
-          BasicText(runSelector.name, style = text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-          icons.painter("expui/general/chevronDown.svg")?.let {
-            Image(it, null, Modifier.padding(start = 2.dp).size(16.dp))
-          }
+          if (selectorOpen)
+            DropDownMenu(
+              runConfigurationEntries ?: listOf(MenuItem("Loading…", enabled = false)),
+              beside = false,
+            ) {
+              selectorOpen = false
+            }
         }
-        if (selectorOpen)
-          DropDownMenu(
-            runConfigurationEntries ?: listOf(MenuItem("Loading…", enabled = false)),
-            beside = false,
-          ) {
-            selectorOpen = false
-          }
-      }
-      Row(control) {
-        runButtons.forEach { button ->
-          val iconPath = button.iconPath
-          // The placeholder keeps Stop's place while nothing runs: an empty slot of a button's
-          // size.
-          if (button.actionId == INACTIVE_STOP || iconPath == null)
-            Spacer(
-              Modifier.size(
-                Islands.runButtonWidth + Islands.runButtonGap * 2,
-                Islands.toolbarButton,
-              ),
-            )
-          else {
-            val label = button.description ?: button.text ?: button.actionId
-            // RunWidgetButtonLook: a running Run (and Debug) and Stop are filled; the strokes are
-            // white on a fill, green on the other execution buttons, grey on the rest.
-            val execution = button.executorStatus != null
-            val filled =
-              button.enabled &&
-                (button.actionId == "Stop" || button.executorStatus == ExecutorStatus.RUNNING)
-            val fill =
-              when {
-                !filled -> null
-                button.actionId == "Stop" -> Islands.color("RunWidget.stopBackground")
-                else -> Islands.color("RunWidget.runningBackground")
-              }
-            val tint =
-              Islands.color(
-                when {
-                  filled -> "RunWidget.runningIconColor"
-                  execution -> "RunWidget.runIconColor"
-                  else -> "RunWidget.iconColor"
-                },
+        Row(control) {
+          runButtons.forEach { button ->
+            val iconPath = button.iconPath
+            // The placeholder keeps Stop's place while nothing runs: an empty slot of a button's
+            // size.
+            if (button.actionId == INACTIVE_STOP || iconPath == null)
+              Spacer(
+                Modifier.size(
+                  Islands.runButtonWidth + Islands.runButtonGap * 2,
+                  Islands.toolbarButton,
+                ),
               )
-            var bounds by remember { mutableStateOf(IntRect.Zero) }
-            val density = LocalDensity.current
-            IconButton(
-              iconPath,
-              label,
-              onClick = { onRunButton(button.actionId, bounds) },
-              modifier =
-                Modifier.onGloballyPositioned { coordinates ->
-                    // The popup's place is in dp; the bounds include the gaps, as the button
-                    // component's do in IntelliJ.
-                    val box = coordinates.boundsInWindow()
-                    bounds =
-                      with(density) {
-                        IntRect(
-                          box.left.toDp().value.roundToInt(),
-                          box.top.toDp().value.roundToInt(),
-                          box.right.toDp().value.roundToInt(),
-                          box.bottom.toDp().value.roundToInt(),
-                        )
-                      }
-                  }
-                  // RunWidgetButtonLook paints the highlight inside the button's border gaps.
-                  .padding(horizontal = Islands.runButtonGap),
-              size = Islands.toolbarButton,
-              iconSize = Islands.toolbarIcon,
-              enabled = button.enabled,
-              width = Islands.runButtonWidth,
-              fill = fill,
-              tint = tint,
-            )
+            else {
+              val label = button.description ?: button.text ?: button.actionId
+              // RunWidgetButtonLook: a running Run (and Debug) and Stop are filled; the strokes are
+              // white on a fill, green on the other execution buttons, grey on the rest.
+              val execution = button.executorStatus != null
+              val filled =
+                button.enabled &&
+                  (button.actionId == "Stop" || button.executorStatus == ExecutorStatus.RUNNING)
+              val fill =
+                when {
+                  !filled -> null
+                  button.actionId == "Stop" -> Islands.color("RunWidget.stopBackground")
+                  else -> Islands.color("RunWidget.runningBackground")
+                }
+              val tint =
+                Islands.color(
+                  when {
+                    filled -> "RunWidget.runningIconColor"
+                    execution -> "RunWidget.runIconColor"
+                    else -> "RunWidget.iconColor"
+                  },
+                )
+              var bounds by remember { mutableStateOf(IntRect.Zero) }
+              val density = LocalDensity.current
+              IconButton(
+                iconPath,
+                label,
+                onClick = { onRunButton(button.actionId, bounds) },
+                modifier =
+                  Modifier.onGloballyPositioned { coordinates ->
+                      // The popup's place is in dp; the bounds include the gaps, as the button
+                      // component's do in IntelliJ.
+                      val box = coordinates.boundsInWindow()
+                      bounds =
+                        with(density) {
+                          IntRect(
+                            box.left.toDp().value.roundToInt(),
+                            box.top.toDp().value.roundToInt(),
+                            box.right.toDp().value.roundToInt(),
+                            box.bottom.toDp().value.roundToInt(),
+                          )
+                        }
+                    }
+                    // RunWidgetButtonLook paints the highlight inside the button's border gaps.
+                    .padding(horizontal = Islands.runButtonGap),
+                size = Islands.toolbarButton,
+                iconSize = Islands.toolbarIcon,
+                enabled = button.enabled,
+                width = Islands.runButtonWidth,
+                fill = fill,
+                tint = tint,
+              )
+            }
           }
         }
-      }
-      onSearch?.let { search ->
-        IconButton(
-          "expui/general/search.svg",
-          "Search Everywhere",
-          onClick = search,
-          modifier = control.padding(start = 6.dp),
-          size = Islands.toolbarButton,
-          iconSize = Islands.toolbarIcon,
-        )
-      }
-      // A divider, then the way back to the editor; the run controls move left to make room.
-      back?.let { target ->
-        Box(
-          Modifier.padding(horizontal = 4.dp)
-            .size(1.dp, Islands.toolbarIcon)
-            .background(Islands.toolbarSeparator),
-        )
-        IconButton(
-          if (target.pointsRight) "expui/general/chevronRight.svg"
-          else "expui/general/chevronLeft.svg",
-          "Back to the editor",
-          onClick = target.onClick,
-          modifier = control,
-          size = Islands.toolbarButton,
-          iconSize = Islands.toolbarIcon,
-        )
+        onSearch?.let { search ->
+          IconButton(
+            "expui/general/search.svg",
+            "Search Everywhere",
+            onClick = search,
+            modifier = control.padding(start = 6.dp),
+            size = Islands.toolbarButton,
+            iconSize = Islands.toolbarIcon,
+          )
+        }
+        // A divider, then the way back to the editor; the run controls move left to make room.
+        back?.let { target ->
+          Box(
+            Modifier.padding(horizontal = 4.dp)
+              .size(1.dp, Islands.toolbarIcon)
+              .background(Islands.toolbarSeparator),
+          )
+          IconButton(
+            if (target.pointsRight) "expui/general/chevronRight.svg"
+            else "expui/general/chevronLeft.svg",
+            "Back to the editor",
+            onClick = target.onClick,
+            modifier = control,
+            size = Islands.toolbarButton,
+            iconSize = Islands.toolbarIcon,
+          )
+        }
       }
     }
   }

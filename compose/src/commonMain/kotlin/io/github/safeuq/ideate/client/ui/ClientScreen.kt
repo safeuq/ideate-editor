@@ -55,6 +55,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -147,6 +148,8 @@ fun ClientScreen(
   // Where the project gradient peaks: the project widget's icon, once laid out (IntelliJ's default
   // before that is 150).
   var gradientCenter by remember { mutableFloatStateOf(Float.NaN) }
+  // The main toolbar's bottom edge in the window, px: how far the non-Islands header fill reaches.
+  var toolbarBottom by remember { mutableFloatStateOf(0f) }
   val projectColor = state.projectName?.let(::projectGradientColor)
   val doubleShift = remember { DoubleShift() }
   // The main menu with the selected editor's own Cut, Copy and Paste (EditorView sets it while it
@@ -227,10 +230,18 @@ fun ClientScreen(
       .focusable()
       .background(Islands.windowBackground)
       .drawBehind {
-        if (projectColor != null) {
-          val center = if (gradientCenter.isNaN()) 150.dp.toPx() else gradientCenter
-          drawProjectGradient(Islands.windowBackground, projectColor, center)
-        }
+        val center = if (gradientCenter.isNaN()) 150.dp.toPx() else gradientCenter
+        if (Islands.isIslands) {
+          if (projectColor != null)
+            drawProjectGradient(Islands.windowBackground, projectColor, center)
+        } else
+        // Without Islands the main toolbar is filled with MainToolbar.background (Light's is
+        // dark), the project gradient over it, both only as tall as the toolbar.
+        clipRect(bottom = toolbarBottom) {
+            drawRect(Islands.headerBackground)
+            if (projectColor != null)
+              drawProjectGradient(Islands.headerBackground, projectColor, center)
+          }
       }
       .then(insets),
   ) {
@@ -523,13 +534,16 @@ fun ClientScreen(
         // Phone layouts have no project tab bar; a sideways drag that starts on this row slides
         // between the projects (EditorApp's SlidePager), so the row says where it is.
         modifier =
-          LocalProjectSwipeArea.current?.let { area ->
-            Modifier.onGloballyPositioned {
-              val bounds = it.boundsInRoot()
-              area.top = bounds.top
-              area.bottom = bounds.bottom
-            }
-          } ?: Modifier,
+          Modifier.onGloballyPositioned { toolbarBottom = it.boundsInRoot().bottom }
+            .then(
+              LocalProjectSwipeArea.current?.let { area ->
+                Modifier.onGloballyPositioned {
+                  val bounds = it.boundsInRoot()
+                  area.top = bounds.top
+                  area.bottom = bounds.bottom
+                }
+              } ?: Modifier,
+            ),
         onSearch =
           if (state.searchAvailable) {
             { session.searchEverywhere?.open(SearchTab.FILES) }

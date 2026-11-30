@@ -124,12 +124,16 @@ object DesktopResources {
     }
 
     /** Reads [LafManager.currentTheme], so a composable asking for an icon redraws on a switch. */
-    override fun painter(path: String): Painter? {
+    override fun painter(path: String): Painter? = painter(path, LafManager.currentTheme.isDark)
+
+    override fun darkPainter(path: String): Painter? = painter(path, isDark = true)
+
+    private fun painter(path: String, isDark: Boolean): Painter? {
       val theme = LafManager.currentTheme
-      return cache.computeIfAbsent("${theme.id}:$path") {
-        (jar.svg(path, theme)
-            ?: otherJars[path.removePrefix("/")]?.svg(path, theme)
-            ?: IconJar.extra(path, theme))
+      return cache.computeIfAbsent("${theme.id}:$isDark:$path") {
+        (jar.svg(path, theme, isDark)
+            ?: otherJars[path.removePrefix("/")]?.svg(path, theme, isDark)
+            ?: IconJar.extra(path, theme, isDark))
           ?.let { svg -> loadSvgPainter(svg.byteInputStream(), density) }
       }
     }

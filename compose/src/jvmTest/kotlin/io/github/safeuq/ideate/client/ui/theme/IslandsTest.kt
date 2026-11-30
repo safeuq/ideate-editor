@@ -234,4 +234,15 @@ class IslandsTest {
       }
     assertEquals(emptyList(), missing)
   }
+
+  /** IntelliJ's isDarkHeader() without Islands: only Light has a dark toolbar in a light theme. */
+  @Test
+  fun onlyLightHasADarkHeader() {
+    val dark =
+      LafManager.themes.filter { theme ->
+        LafManager.setCurrentLookAndFeel(theme)
+        Islands.isDarkHeader
+      }
+    assertEquals(listOf("ExperimentalLight"), dark.map { it.id })
+  }
 }

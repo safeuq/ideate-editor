@@ -11,6 +11,12 @@ import androidx.compose.ui.graphics.painter.Painter
  */
 fun interface IconProvider {
   fun painter(path: String): Painter?
+
+  /**
+   * [path]'s dark variant whatever the theme, as `IconLoader.getDarkIcon(icon, dark = true)`: the
+   * main toolbar's icons over a dark header in a light theme (Light).
+   */
+  fun darkPainter(path: String): Painter? = painter(path)
 }
 
 val LocalIcons = staticCompositionLocalOf { IconProvider { null } }

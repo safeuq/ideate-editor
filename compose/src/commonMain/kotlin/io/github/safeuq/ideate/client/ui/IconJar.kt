@@ -27,14 +27,18 @@ class IconJar(file: File) {
    * The SVG text for [path] in [theme], e.g. `expui/nodes/folder.svg`, or null when the jar has no
    * such icon.
    */
-  fun svg(path: String, theme: UiTheme = LafManager.currentTheme): String? {
+  fun svg(
+    path: String,
+    theme: UiTheme = LafManager.currentTheme,
+    isDark: Boolean = theme.isDark,
+  ): String? {
     // A tinted icon, as `ColorizeProxyIcon` paints it: every painted colour becomes the tint.
     COLORIZED.matchEntire(path)?.let { match ->
       val (color, base) = match.destructured
-      return svg(base, theme)?.replace(PAINT, "$1=\"#$color\"")
+      return svg(base, theme, isDark)?.replace(PAINT, "$1=\"#$color\"")
     }
     val palette = iconPalette(theme)
-    val files = imageFiles(path, theme.isDark)
+    val files = imageFiles(path, isDark)
     val body =
       files.firstNotNullOfOrNull { name ->
         jar.getEntry(name)?.let { entry ->
@@ -62,9 +66,13 @@ class IconJar(file: File) {
     }
 
     /** [path]'s icon from [EXTRA_ICONS] in [theme], or null when it isn't one of them. */
-    fun extra(path: String, theme: UiTheme = LafManager.currentTheme): String? {
+    fun extra(
+      path: String,
+      theme: UiTheme = LafManager.currentTheme,
+      isDark: Boolean = theme.isDark,
+    ): String? {
       val palette = iconPalette(theme)
-      return imageFiles(path, theme.isDark).firstNotNullOfOrNull(EXTRA_ICONS::get)?.let {
+      return imageFiles(path, isDark).firstNotNullOfOrNull(EXTRA_ICONS::get)?.let {
         palette.patch(path, it)
       }
     }

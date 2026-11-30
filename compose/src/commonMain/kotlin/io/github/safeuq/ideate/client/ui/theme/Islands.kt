@@ -327,8 +327,34 @@ object Islands {
   val treeHover
     get() = color("Tree.hoverBackground") // selection-bg-hovered
 
+  // toolbar-bg-hovered = transparent-white-20. Over a dark header (Light) HeaderToolbarButtonLook
+  // takes MainToolbar.Dropdown.transparentHoverBackground, as the project gradient is shown.
   val toolbarHover
-    get() = color("ActionButton.hoverBackground") // toolbar-bg-hovered = transparent-white-20
+    get() =
+      if (isDarkHeader) color("MainToolbar.Dropdown.transparentHoverBackground")
+      else color("ActionButton.hoverBackground")
+
+  /** `MainToolbar.background`: the main toolbar's fill without Islands. */
+  val headerBackground
+    get() = color("MainToolbar.background")
+
+  /**
+   * IntelliJ's `isDarkHeader()` (`ColorUtil.isDark(MainToolbar.background)`) in a light theme
+   * without Islands: Light's toolbar is #27282E, so its icons use their dark variants and its text
+   * `MainToolbar.foreground`. Islands keeps its own toolbar.
+   */
+  val isDarkHeader: Boolean
+    get() {
+      if (isIslands || LafManager.currentTheme.isDark) return false
+      val background = headerBackground
+      // ColorUtil.isDark: brightness (299 r + 587 g + 114 b) / 1000 under 128.
+      return (background.red * 299 + background.green * 587 + background.blue * 114) * 255 / 1000 <
+        128
+    }
+
+  /** The main toolbar's text: `MainToolbar.foreground` over a dark header, else [text]. */
+  val headerText
+    get() = if (isDarkHeader) color("MainToolbar.foreground") else text
 
   val tabRowHeight = 32.dp // measured: editor tabs row
   val tabHeight = 24.dp
