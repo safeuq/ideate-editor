@@ -58,6 +58,10 @@ import com.jetbrains.rd.ide.model.ImageIconModel
 import com.jetbrains.rd.ide.model.IndicatorIconModel
 import com.jetbrains.rd.ide.model.InputEventModel
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.LxPoint
+import com.jetbrains.rd.ide.model.LxSize
+import com.jetbrains.rd.ide.model.LxWindowEvent
+import com.jetbrains.rd.ide.model.LxWindowEventType
 import com.jetbrains.rd.ide.model.MarkupDocumentExtension
 import com.jetbrains.rd.ide.model.MarkupTextControlExtension
 import com.jetbrains.rd.ide.model.NavigatablesArrayTimestampModel
@@ -111,6 +115,7 @@ import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.ide.model.findUsagesHost
 import com.jetbrains.rd.ide.model.fleetRpcModel
 import com.jetbrains.rd.ide.model.hyperlinkHighlightingModel
+import com.jetbrains.rd.ide.model.ideFrameSynchronizerModel
 import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import com.jetbrains.rd.ide.model.solutionModel
@@ -552,6 +557,32 @@ class ClientSession(
    * while they show.
    */
   fun setBackendToolWindowsShown(ids: Set<String>) = onRd { backendViews.setShown(ids) }
+
+  /**
+   * Ideate's window size in dp, e.g. 1200 × 800, sent as JetBrains Client's
+   * `FrontendIdeFrameSynchronizer` sends its frame's size: when the project opens and again on
+   * every change. The backend sizes its own, never shown, frame to it
+   * (`UnattendedHostFrameSyncProtocolListener`), so the tool window weights it saves are shares of
+   * Ideate's window and not of its default 1004 (row 72).
+   */
+  private var frameSize: LxSize? = null
+
+  fun setFrameSize(width: Int, height: Int) = onRd {
+    val size = LxSize(width, height)
+    if (size == frameSize) return@onRd
+    frameSize = size
+    solution?.ideFrameSynchronizerModel?.frameSize?.set(size)
+  }
+
+  /**
+   * The window gained or lost the focus: `FrontendIdeFrameSynchronizer`'s `windowGainedFocus` and
+   * `windowLostFocus`, sent as an [LxWindowEvent] with no opposite window (Ideate has no Lux
+   * windows to name).
+   */
+  fun setFrameFocused(focused: Boolean) = onRd {
+    val type = if (focused) LxWindowEventType.GainedFocus else LxWindowEventType.LostFocus
+    solution?.ideFrameSynchronizerModel?.transferEvent?.fire(LxWindowEvent(type, null))
+  }
 
   /**
    * A tap on status bar widget [id], e.g. `Encoding`; [x], [y], [width], [height]: where it is in
@@ -1544,6 +1575,12 @@ class ClientSession(
       mutableState.update { it.copy(shownProject = hostPath) }
       mutableState.update { it.copy(welcomeProject = isWelcomeProject(newSolution)) }
       kernelProjectId = description?.kernelProjectId
+      // JetBrains Client sends its frame's place on screen and size as soon as the project's frame
+      // is there. Ideate's window has no place the backend could use, so (0, 0).
+      newSolution.ideFrameSynchronizerModel.let { frame ->
+        frame.frameLocation.set(LxPoint(0.0, 0.0))
+        frameSize?.let(frame.frameSize::set)
+      }
       // Its Project tree names it (the root row): IdeaHome, then smoke after This Window.
       mutableState.update { it.copy(projectName = null) }
       solutionLifetime.onTermination {

@@ -524,3 +524,52 @@ Accepted, with two fixes:
 2. The restore took `<portrait page>` without checking that side still has an open window (e.g.
    JetBrains Client closed Project since). Now the same check as after a rotation: an empty side →
    the editor.
+
+## Addendum (2026-12-01, 01:15 IST): row 72 option A built — Ideate sends its window size as JetBrains Client does
+
+Assigned by fable (night plan). Built in `session/ClientSession.kt` and `ui/ClientScreen.kt`.
+
+### What JetBrains Client sends (bytecode of `FrontendIdeFrameSynchronizer`, `plugins/remdev-plugin/lib/modules/intellij.platform.frontend.split.jar`)
+
+| Model member | Value | When |
+|---|---|---|
+| `frameLocation` (`LxPoint(x: Double, y: Double)`) | `frame.locationOnScreen.toLx()` | once in `connectIdeFrame`, again on `componentMoved` |
+| `frameSize` (`LxSize(width: Int, height: Int)`) | `frame.size.toLx()`: the AWT frame size, in points on a Mac | once in `connectIdeFrame`, again on `componentResized` |
+| `transferEvent` (`LxEvent`) | `LxWindowEvent(type, oppositeWindow)`, type `GainedFocus` / `LostFocus`, `oppositeWindow` a nullable `LxWindowRef` (`LuxClientService.wrapWindowToLxRef`) | `windowGainedFocus`, `windowLostFocus` |
+
+### What Ideate sends
+
+| Member | Ideate | Where |
+|---|---|---|
+| `frameSize` | the window's content size in dp: `LocalWindowInfo.containerSize` divided by the density, rounded, e.g. `LxSize(1200, 800)`. Sent when the project binds and again on every change; the same size twice is sent once | `ClientScreen` → `ClientSession.setFrameSize`; `bindSolution` sends the last size to a new project |
+| `frameLocation` | `LxPoint(0.0, 0.0)`, once per project | `bindSolution` |
+| `transferEvent` | `LxWindowEvent(GainedFocus or LostFocus, null)` on every change of `LocalWindowInfo.isWindowFocused`, the first value included | `ClientScreen` → `ClientSession.setFrameFocused` |
+
+Differences from JetBrains Client, all guesses written down per the night rules:
+- **Height:** JetBrains Client's `frame.size` includes the title bar. Ideate sends its content height, about 28 pt less on a Mac. Widths are the same.
+- **Location:** always (0, 0), and not updated on a move. Ideate draws every backend popup itself from the bounds it already sends, so no popup reads the backend frame's place. Checked live: the run widget's popup still opens right under "Current File", and the Commit Lux panel draws in place.
+- **Opposite window:** always null, because Ideate has no Lux windows to name.
+
+### Live check (own backend `be33` on port 5994 with its own settings folder, project `demo`, Ideate window 1200 × 800)
+
+Steps:
+1. Open Commit from its stripe button.
+2. Go back to Project.
+3. `remote-dev-server.sh stop <project>` with the same `IJ_JAVA_OPTIONS`.
+
+| `config/workspace/3Mplws….xml` | Before (01:02, old Ideate) | After (01:09, this change) | Share of |
+|---|---|---|---|
+| Project | 0.250498 = 251.5 / 1004 | 0.20958333 = 251.5 / 1200 | Ideate's width |
+| Commit | 0.25 | 0.25041667 = 300.5 / 1200 | Ideate's width |
+| Terminal (bottom) | 0.33035713 | 0.30062503 = 240.5 / 800 | Ideate's height |
+
+The saved weights are now shares of Ideate's window and no longer of 1004, as with JetBrains Client (the 1400 row in "Live comparison" above).
+
+Still open, not part of option A:
+- The cause of the user's 0 px Commit (option C).
+- What a phone-sized frame, for example `LxSize(411, 914)`, does to the backend's layout.
+- Whether Ideate's session is a `CONTROLLER` on every way of connecting. This run was a join link.
+
+Seen along the way:
+- `visible="true"` on Project was gone after this run. Ideate showed Project at the time of the stop, so the backend's own Project window was probably hidden. Not checked further; this may come from how Ideate sends `BeToolWindow.state`, and is noted in row 72.
+- Opening Commit added a `document-…` editor tab. That is row 63, which intellij-android-ui is fixing.

@@ -79,6 +79,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -104,6 +105,7 @@ import io.github.safeuq.ideate.client.ui.terminal.TerminalToolWindow
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
@@ -160,6 +162,15 @@ fun ClientScreen(
   }
   // The session's notices, e.g. "Type Hierarchy is not supported in Ideate yet".
   LaunchedEffect(state.notice) { state.notice?.let { notice = it.text } }
+  // The window's size in dp and its focus, for the backend's frame, as JetBrains Client sends its
+  // frame's (row 72; ClientSession.setFrameSize).
+  val windowInfo = LocalWindowInfo.current
+  val density = LocalDensity.current.density
+  LaunchedEffect(windowInfo.containerSize, density) {
+    val size = windowInfo.containerSize
+    session.setFrameSize((size.width / density).roundToInt(), (size.height / density).roundToInt())
+  }
+  LaunchedEffect(windowInfo.isWindowFocused) { session.setFrameFocused(windowInfo.isWindowFocused) }
 
   // Where the project gradient peaks: the project widget's icon, once laid out (IntelliJ's default
   // before that is 150).
