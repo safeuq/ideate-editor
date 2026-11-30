@@ -573,3 +573,21 @@ Still open, not part of option A:
 Seen along the way:
 - `visible="true"` on Project was gone after this run. Ideate showed Project at the time of the stop, so the backend's own Project window was probably hidden. Not checked further; this may come from how Ideate sends `BeToolWindow.state`, and is noted in row 72.
 - Opening Commit added a `document-…` editor tab. That is row 63, which intellij-android-ui is fixing.
+
+## Addendum (2026-12-01, 01:25 IST): row 72, phone-sized frame (fable's check)
+
+Same backend `be33` with its own settings folder. The Ideate window was resized with the Compose Hot Reload MCP's `resize_window`. Ideate logged the `frameSize` values it sent, for example `LxSize(width=1000, height=700)`. Each run: open Commit, go back to Project, with Terminal open at the bottom, then `remote-dev-server.sh stop`. All files below are the **backend's own** `be33/config/workspace/3Mplws….xml`, not JetBrains Client's file.
+
+| Ideate window (layout) | Project | Commit | Terminal | Shares of |
+|---|---|---|---|---|
+| 1200 × 800 (WIDE), 01:09 | 0.20958333 = 251.5 / 1200 | 0.25041667 = 300.5 / 1200 | 0.30062503 = 240.5 / 800 | 1200 × 800 |
+| 411 × 891 (PORTRAIT, phone upright), 01:18 | 0.4537713 = 186.5 / 411 | 0.24939173 = 102.5 / 411 | 0.2553311 = 227.5 / 891 | 411 × 891 |
+| 1000 × 700 (WIDE), 01:20 | 0.18650001 = 186.5 / 1000 | 0.2495 = 249.5 / 1000 | 0.28357142 = 198.5 / 700 | 1000 × 700 |
+
+What the table shows:
+- **The backend takes every size it is sent.** No pane came out at 0 px (0.5 / width), so the user's 4.98008E-4 is not reproduced by a phone-sized frame.
+- **On a phone the saved shares are large.** Project kept its 186 px in pixels, which is 45% of a 411 frame, so IntelliJ would open Project at 45% of its own window. That is wide but not broken. fable's alternative, sending the size only in the WIDE layout, would keep phone shares out of the file. Not done; it is a choice for fable or the user (row 72).
+
+A write at 01:17 came from neither run: Project 0.15541667 = 186.5 / 1200. The row 56 check had a 1200-wide `:desktop:run` connected then, which I stopped with `kill`, and the backend saved at that moment. Earlier, a client leaving was seen to write nothing (Part 2, step 6). So that finding may not hold every time.
+
+**`visible="true"` on Project:** it is missing from the backend's own file after every run here (01:09 and 01:20), even though Ideate showed Project. Commit and Project share the left top place. Opening Commit hides the backend's own Project, and when Commit is hidden again nothing shows the backend's Project. Ideate draws Project itself and probably sends no `BeToolWindow.state` for it, which was not checked. This file is the backend's, not the JetBrains Client file that row 71 writes.

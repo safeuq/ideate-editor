@@ -141,6 +141,15 @@ tasks {
       it.javaClass.name.startsWith("org.jetbrains.compose.desktop.application.tasks.")
   }
     .configureEach { if (isMac) dependsOn(prepareSdk26Jbr) }
+  // -PjoinLink='tcp://…' connects at once, as on hotRun (row 56). Added when the task starts: the
+  // Compose plugin sets `run`'s args (application.args, empty) after this file's configureEach.
+  // --args, when given, wins.
+  withType<JavaExec>()
+    .matching { it.name == "run" }
+    .configureEach {
+      val joinLink = providers.gradleProperty("joinLink").orNull
+      if (joinLink != null) doFirst { if (args.isNullOrEmpty()) args(joinLink) }
+    }
 
   test {
     useJUnitPlatform()

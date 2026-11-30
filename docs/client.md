@@ -341,3 +341,13 @@ Two apps in two worktrees no longer collide: each writes its own port file. `-Pa
 ## Addendum (2026-11-30, 19:52 IST): the port file also names the app's process
 
 `agent-mcp.port` now holds the port and the app's process id, for example `51874 98323`. A `kill -9` skips the delete on exit, so the file can stay behind; if another worktree's app later gets the same free port, the bridge would have sent clicks to that app. The bridge now checks that the process still exists before forwarding, and answers "The Ideate app isn't running in this worktree" when it doesn't. Each forwarded call also has a 30-second limit: an app whose window is stuck gets the tool error "The Ideate app didn't answer within 30 seconds" instead of stopping the bridge for every later call. Both points came from intellij-fable's review of 9da87d9.
+
+## Addendum (2026-12-01, 01:25 IST): `:desktop:run -PjoinLink` (row 56)
+
+`./gradlew :desktop:run -PjoinLink='tcp://…'` now hands the link to the app as its first argument, the same as `hotRun` and `--args`. Before, `run` had no such property, so the app opened on the connect page.
+
+The property is added in a `doFirst`, because the Compose plugin sets `run`'s args (`application.args`, which are empty) after `desktop/build.gradle.kts` configures the task. If `--args` is given as well, `--args` wins.
+
+Checked live on an own backend on port 5994. The app's command line ended in `MainKt tcp://127.0.0.1:5994#jt=…`, and the backend logged the new client's editor.
+
+The note in the agent MCP section, "`:desktop:run` takes `-PagentMcpPort` too", is out of date: the agent MCP now starts only with `hotRunAgent` and `hotRunAgentAsync` (see the table further down).
