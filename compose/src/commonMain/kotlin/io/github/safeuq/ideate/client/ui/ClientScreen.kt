@@ -83,14 +83,17 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.ClientAction
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.ErrorStripe
 import io.github.safeuq.ideate.client.session.FocusedPane
 import io.github.safeuq.ideate.client.session.IdeateLayout
+import io.github.safeuq.ideate.client.session.NAVIGATION_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.session.TOOL_WINDOWS_GROUP
 import io.github.safeuq.ideate.client.session.hasTabLabels
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
@@ -234,6 +237,14 @@ fun ClientScreen(
       override fun runOnBackend(actionId: String, disabled: () -> Unit) =
         session.runWindowAction(actionId, disabled)
     }
+  // An action chosen in Search Everywhere's Actions tab, run once the popup has closed (so Go to
+  // File
+  // can open it again): Ideate's own handler first, as KeymapDispatcher.run, else the backend.
+  LaunchedEffect(state.chosenAction) {
+    val actionId = state.chosenAction ?: return@LaunchedEffect
+    session.foundActionTaken()
+    if (!rootKeys.perform(actionId)) session.runFoundAction(actionId)
+  }
   // Called by both key modifiers below; true when the event opens Search Everywhere.
   val onDoubleShiftKey =
     onDoubleShiftKey@{ event: androidx.compose.ui.input.key.KeyEvent, beforeSoftKeyboard: Boolean ->
@@ -590,6 +601,17 @@ fun ClientScreen(
       if (editorFocusRequests == 0) return@LaunchedEffect
       // The root keeps the keys working where the editor is off screen (phone upright).
       if (!editorFocus.requestFocus()) rootFocus.requestFocus()
+    }
+    // Ideate's own actions for Search Everywhere's Actions tab, the windows' Activate…ToolWindow
+    // and Go to File and the like: in JetBrains Client they are frontend actions, which the backend
+    // never registers.
+    val allButtons = buttons.byPlace.values.flatten() + buttons.more
+    LaunchedEffect(allButtons) {
+      session.actionSearch.clientActionsShown(
+        allButtons.map {
+          ClientAction(activateToolWindowActionId(it.id), it.title, it.icon, TOOL_WINDOWS_GROUP)
+        } + NAVIGATION_CLIENT_ACTIONS,
+      )
     }
     // JetBrains Client's ActivateToolWindowAction, which runs on the frontend: the window that has
     // the focus hides and the focus goes back to the editor (hideToolWindow, moveFocus = true); any

@@ -1225,8 +1225,11 @@ class ClientSession(
       }
     }
     val candidates = actionSearch.candidates(pattern)
-    menus.updateAll(candidates, ACTION_SEARCH_PLACE, context, isCurrent) { presentations ->
+    val backendCandidates = candidates.filterNot(actionSearch::isClientAction)
+    menus.updateAll(backendCandidates, ACTION_SEARCH_PLACE, context, isCurrent) { answers ->
       if (!isCurrent()) return@updateAll
+      val presentations =
+        answers + actionSearch.clientPresentations().filterKeys { it in candidates }
       answer(
         actionSearch.results(
           pattern,
@@ -1239,9 +1242,13 @@ class ClientSession(
     }
   }
 
+  /** The screen has taken [SessionState.chosenAction]. */
+  fun foundActionTaken() = mutableState.update { it.copy(chosenAction = null) }
+
   /**
-   * A row of the Actions tab was chosen: runs [actionId] in the place `GoToAction` and the selected
-   * editor's context, as `GotoActionAction.openOptionOrPerformAction`.
+   * A row of the Actions tab was chosen and no Ideate handler took it: runs [actionId] in the place
+   * `GoToAction` and the selected editor's context, as
+   * `GotoActionAction.openOptionOrPerformAction`.
    */
   fun runFoundAction(actionId: String) = onRd {
     val context = actionContext() ?: return@onRd log("No project is open; $actionId not run")
@@ -1844,7 +1851,11 @@ class ClientSession(
                 answer: (ActionResults) -> Unit,
               ) = searchActions(pattern, includeDisabled, isCurrent, answer)
 
-              override fun run(actionId: String) = runFoundAction(actionId)
+              // To the screen: Ideate's own handler for the id first, as a shortcut
+              // (KeymapDispatcher.run); runFoundAction when none takes it.
+              override fun run(actionId: String) = mutableState.update {
+                it.copy(chosenAction = actionId)
+              }
             },
           ) { change ->
             mutableState.update { it.copy(search = change(it.search)) }

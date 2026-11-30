@@ -342,6 +342,11 @@ data class SessionState(
   val usages: UsagesPopup? = null,
   /** The open Search Everywhere popup. */
   val search: SearchPopup? = null,
+  /**
+   * An action chosen in Search Everywhere's Actions tab, after the popup closed: the screen runs it
+   * as a shortcut would, Ideate's own handler first ([foundActionTaken] clears it).
+   */
+  val chosenAction: String? = null,
   /** Search Everywhere can be opened: the project has a kernel id (SearchEverywhere.kt). */
   val searchAvailable: Boolean = false,
   /** The Structure tool window's tree, for the file the backend sees as selected. */

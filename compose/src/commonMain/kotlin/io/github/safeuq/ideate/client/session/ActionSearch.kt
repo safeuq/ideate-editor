@@ -7,11 +7,14 @@ import com.intellij.psi.codeStyle.WordPrefixMatcher
 import com.intellij.util.text.Matcher
 import com.intellij.util.text.matching.MatchingMode
 import com.jetbrains.rd.ide.model.ActionBaseModel
+import com.jetbrains.rd.ide.model.ActionBehaviourSpecificationModel
+import com.jetbrains.rd.ide.model.ActionModel
 import com.jetbrains.rd.ide.model.ActionModelWithId
 import com.jetbrains.rd.ide.model.ActionRegistrationModel
 import com.jetbrains.rd.ide.model.GroupBaseModel
 import com.jetbrains.rd.ide.model.IconModel
 import com.jetbrains.rd.ide.model.NameBooleanValue
+import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
 import com.jetbrains.rd.ide.model.ToggleActionModel
 
@@ -63,6 +66,49 @@ internal class ActionSearch {
   }
 
   /**
+   * Actions Ideate runs itself that the backend doesn't register: in JetBrains Client the
+   * `Activate…ToolWindow` actions are frontend actions (`ActivateToolWindowAction`), so the backend
+   * never sends them. By id; never sent to the backend's `update`.
+   */
+  @Volatile private var clientActions: Map<String, ActionBaseModel> = emptyMap()
+
+  @Volatile private var clientIcons: Map<String, String> = emptyMap()
+
+  /** Ideate's own actions: the tool windows it shows, Go to File and the like. */
+  fun clientActionsShown(windows: List<ClientAction>) {
+    clientActions = windows.associate { window ->
+      window.actionId to
+        ActionModel(
+          PresentationModel(ENABLED_AND_VISIBLE, window.text, null, null, null, false),
+          emptyList(),
+          OwnerAccessRequirementsModel(),
+          ActionBehaviourSpecificationModel.FrontendOnly,
+          false,
+          false,
+          false,
+          window.actionId,
+        )
+    }
+    clientIcons = windows.mapNotNull { w -> w.iconPath?.let { w.actionId to it } }.toMap()
+    clientGroups = windows.associate { it.actionId to listOf(it.group) }
+  }
+
+  @Volatile private var clientGroups: Map<String, List<String>> = emptyMap()
+
+  fun isClientAction(actionId: String) = actionId in clientActions
+
+  /** The client actions' presentations, always enabled, for [results]. */
+  fun clientPresentations(): Map<String, PresentationModel> = clientActions.mapValues {
+    it.value.presentation
+  }
+
+  private val allActions
+    get() = actions.values + clientActions.values
+
+  /** [groupNames], plus the client actions' groups. */
+  private fun groups(): Map<String, List<String>> = groupNames.orEmpty() + clientGroups
+
+  /**
    * Each action's group names, closest path first (`GroupMapping.getAllGroupNames`), e.g.
    * `RenameElement → [Refactor]`; null until [groupsRead] has had the walk's answer.
    */
@@ -87,10 +133,10 @@ internal class ActionSearch {
    */
   fun candidates(
     pattern: String,
-    groupNames: Map<String, List<String>> = this.groupNames.orEmpty(),
+    groupNames: Map<String, List<String>> = groups(),
     limit: Int = UPDATED_MATCHES,
   ): List<String> =
-    matchActions(actions.values, pattern, emptyMap(), groupNames).take(limit).map {
+    matchActions(allActions, pattern, emptyMap(), groupNames).take(limit).map {
       it.action.actionId
     }
 
@@ -103,7 +149,7 @@ internal class ActionSearch {
     pattern: String,
     includeDisabled: Boolean,
     presentations: Map<String, PresentationModel>,
-    groupNames: Map<String, List<String>> = this.groupNames.orEmpty(),
+    groupNames: Map<String, List<String>> = groups(),
     shortcutOf: (String) -> String? = { null },
     iconPath: (IconModel) -> String? = { null },
   ): ActionResults {
@@ -132,13 +178,13 @@ internal class ActionSearch {
     pattern: String,
     includeDisabled: Boolean,
     presentations: Map<String, PresentationModel> = emptyMap(),
-    groupNames: Map<String, List<String>> = this.groupNames.orEmpty(),
+    groupNames: Map<String, List<String>> = groups(),
     shortcutOf: (String) -> String? = { null },
     iconPath: (IconModel) -> String? = { null },
     only: Set<String>? = null,
   ): List<ActionRow> =
     matchActions(
-        if (only == null) actions.values else actions.values.filter { it.actionId in only },
+        if (only == null) allActions else allActions.filter { it.actionId in only },
         pattern,
         presentations,
         groupNames,
@@ -150,7 +196,7 @@ internal class ActionSearch {
           actionId = matched.action.actionId,
           text = matched.text,
           location = matched.groupNames.firstOrNull(),
-          iconPath = presentation.icon?.icon?.let(iconPath),
+          iconPath = clientIcons[matched.action.actionId] ?: presentation.icon?.icon?.let(iconPath),
           shortcut = shortcutOf(matched.action.actionId),
           toggle = if (matched.action is ToggleActionModel) presentation.isSelected else null,
           enabled = presentation.isEnabled,
@@ -239,6 +285,36 @@ internal const val UPDATED_MATCHES = 50
 
 /** `ActionPlaces.ACTION_SEARCH`: the place JetBrains Client updates and runs found actions in. */
 internal const val ACTION_SEARCH_PLACE = "GoToAction"
+
+/**
+ * An action Ideate runs itself, e.g. `ActivateTerminalToolWindow`, "Terminal", in [group] `View |
+ * Tool Windows`.
+ */
+data class ClientAction(
+  val actionId: String,
+  val text: String,
+  val iconPath: String?,
+  val group: String,
+)
+
+/** `View | Tool Windows`: where IntelliJ's `ActivateToolWindowActions` group sits. */
+const val TOOL_WINDOWS_GROUP = "View | Tool Windows"
+
+/**
+ * The Go to actions Ideate opens Search Everywhere for (`rootKeys`), with IntelliJ's texts
+ * (ActionsBundle) in Navigate. They are frontend actions in JetBrains Client, so the backend
+ * doesn't register them.
+ */
+val NAVIGATION_CLIENT_ACTIONS =
+  listOf(
+    ClientAction("SearchEverywhere", "Search Everywhere", null, "Navigate"),
+    ClientAction("GotoClass", "Go to Class\u2026", null, "Navigate"),
+    ClientAction("GotoFile", "Go to File\u2026", null, "Navigate"),
+    ClientAction("GotoSymbol", "Go to Symbol\u2026", null, "Navigate"),
+  )
+
+/** `Presentation`'s IS_ENABLED and IS_VISIBLE flags. */
+private const val ENABLED_AND_VISIBLE = 0x3
 
 /** An action that matched: `ActionAsyncProvider.MatchedAction` plus what the sort reads. */
 internal class MatchedAction(

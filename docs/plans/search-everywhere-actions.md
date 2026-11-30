@@ -167,3 +167,16 @@ Enter on Reformat Code closed the popup, and the log shows `Running ReformatCode
 - a disabled action (every `push` row was enabled, since the demo project has Git).
 
 **Still to do in step 6:** the "Include disabled actions" check box, an on/off switch drawn in place of the text, and the All tab's action rows.
+
+## Addendum 2026-12-01 03:13 IST: a chosen row goes to Ideate's own handler first (fable's note on 20bead3)
+
+- A chosen row no longer goes straight to the backend. The popup closes and the id goes into `SessionState.chosenAction`. `ClientScreen` takes it in a `LaunchedEffect` and runs `rootKeys.perform` first, as a shortcut does (`KeymapDispatcher.run`). `runFoundAction` runs only when no Ideate handler takes the id. Waiting for the next composition means `rootKeys` sees the popup closed, so "Go to File…" can open it again.
+- Live, the tab had no row for Ideate's own actions. In JetBrains Client `Activate…ToolWindow`, `GotoFile`, `GotoClass`, `GotoSymbol` and `SearchEverywhere` are frontend actions, so the backend never registers them. "terminal" showed only Docker's "Create Terminal", and Enter ran it on the backend.
+  - `ActionSearch.clientActionsShown` now adds them: one row per tool window Ideate shows (its title and icon, group `View | Tool Windows`), and the four Go to actions (IntelliJ's ActionsBundle texts, group `Navigate`).
+  - They are never sent to the backend's `update` and are always enabled.
+- Live (be33, 5994):
+  - "terminal": `Terminal  View | Tool Windows  ⌥F12` first; Enter opened Terminal in Ideate with the focus, and nothing went to the backend.
+  - "go to file": `Go to File…  Navigate  ⇧⌘O`; Enter opened the Files tab.
+  - "project": `Project  View | Tool Windows  ⌘1` first; Enter opened the Project window.
+- Not covered: actions that Ideate's editor takes itself (`KeyContext.perform` of the editor view). They run on the backend with the editor's context, as before. Frontend-only actions Ideate doesn't have (no handler, and the backend doesn't register them) don't show. Nothing to do there.
+- Open for step 8: "project" also lists groups such as "Project View Popup Menu" and "Project View Popup Menu Run Group". IntelliJ leaves out only groups marked `searchable="false"`, and `ProjectViewPopupMenu` isn't marked, so JetBrains Client may list them too.
