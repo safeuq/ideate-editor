@@ -305,3 +305,7 @@ Asked for after the matcher change (rows 18 and 19 are about typing on the phone
 ## Addendum 2026-12-01 05:00 IST: row 92, choosing a frontend-only row
 
 Fable's review: choosing a greyed frontend-only row now shows the status bar notice "<label> is not supported in Ideate yet", in the same words and through the same `Notice` the main menu's unsupported items use. The popup closes first, as it does today for a disabled backend row: that one closes and the backend's "disabled" answer is only logged. So the notice is the one difference, and it is what tells the user why nothing ran. The label comes from the row's text, not from the id, because labels can hold "/" ("Data Source from File/Folder").
+
+## Addendum 2026-12-01 05:03 IST: row 91, the match highlight
+
+IntelliJ's rule (`SeActionItemPresentationRenderer.speedSearchRange`, platform/searchEverywhere/frontend): only the selected row gets a highlight, and it covers one range, the first place the whole query appears in the row's name, ignoring case (`StringUtil.indexOfIgnoreCase`). It is painted with speed search's highlight. A query that matched by words or initials ("refo co" for Reformat Code) highlights nothing. Ideate now does the same: `actionNameMatch` in SearchEverywherePopup.kt, painted by the existing `matched` (on `SearchMatch.startBackground`, in black, as the other tabs do). Checked live: "reset font" highlights "Reset Font" in the selected "Reset Font Size in All Editors". Test: `ActionNameMatchTest`. The footer (the description and "Assign Shortcut ⌥↩") stays with ui.

@@ -218,7 +218,7 @@ internal fun SearchEverywherePopup(
             .padding(vertical = if (popup.rows.isEmpty()) 0.dp else Looks.listVerticalPadding),
       ) {
         items(popup.rows.size, key = { popup.rows[it].uuid }) { position ->
-          ResultRow(popup.rows[position], position == popup.selected) {
+          ResultRow(popup.rows[position], position == popup.selected, popup.query.trim()) {
             choose(popup.rows[position])
           }
         }
@@ -237,7 +237,7 @@ private fun Separator() {
  * fill inset as `SelectablePanel` insets it; the content is the renderer of the row's presentation.
  */
 @Composable
-private fun ResultRow(row: SearchRow, selected: Boolean, onClick: () -> Unit) {
+private fun ResultRow(row: SearchRow, selected: Boolean, pattern: String, onClick: () -> Unit) {
   Row(
     Modifier.fillMaxWidth()
       .height(Looks.rowHeight)
@@ -254,7 +254,7 @@ private fun ResultRow(row: SearchRow, selected: Boolean, onClick: () -> Unit) {
       is TargetRow -> SeTargetItemPresentationRenderer(row, selected)
       is TextRow -> SeTextSearchItemPresentationRenderer(row, selected)
       is BasicRow -> SeDefaultListItemRenderer(row, selected)
-      is ActionItemRow -> SeActionItemPresentationRenderer(row.action, selected)
+      is ActionItemRow -> SeActionItemPresentationRenderer(row.action, selected, pattern)
     }
   }
 }
@@ -391,7 +391,11 @@ private fun RowScope.SeDefaultListItemRenderer(row: BasicRow, selected: Boolean)
  * (`Label.disabledForeground`). Example: `Reformat Code ⌥⌘L` … `Code`.
  */
 @Composable
-private fun RowScope.SeActionItemPresentationRenderer(row: ActionRow, selected: Boolean) {
+private fun RowScope.SeActionItemPresentationRenderer(
+  row: ActionRow,
+  selected: Boolean,
+  pattern: String,
+) {
   val fonts = LocalClientFonts.current
   val disabled = !selected && !row.enabled
   // GotoActionModel.defaultActionForeground: the selection's foreground when selected, the
@@ -411,7 +415,7 @@ private fun RowScope.SeActionItemPresentationRenderer(row: ActionRow, selected: 
   // The name and the shortcut take what the right-hand group or switch leaves.
   Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
     BasicText(
-      name,
+      actionNameMatch(name, pattern, selected),
       style = fonts.label(text),
       maxLines = 1,
       softWrap = false,
@@ -568,6 +572,19 @@ private fun Icon(path: String?) {
   Box(Modifier.requiredSize(Looks.iconSize)) {
     path?.let(icons::painter)?.let { Image(it, null, Modifier.size(Looks.iconSize)) }
   }
+}
+
+/**
+ * `SeActionItemPresentationRenderer.speedSearchRange`: on the selected row only, the first place
+ * the whole query appears in the name, ignoring case, e.g. "reformat code" in "Reformat Code" or
+ * "code" in "Reformat Code"; nothing when the query matched by its words or initials instead ("refo
+ * co").
+ */
+internal fun actionNameMatch(name: String, pattern: String, selected: Boolean): AnnotatedString {
+  if (!selected || pattern.isEmpty()) return AnnotatedString(name)
+  val start = name.indexOf(pattern, ignoreCase = true)
+  return if (start < 0) AnnotatedString(name)
+  else matched(name, listOf(start until start + pattern.length))
 }
 
 /**
