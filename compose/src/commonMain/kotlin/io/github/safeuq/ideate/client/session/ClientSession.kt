@@ -20,6 +20,7 @@ import com.jetbrains.codeWithMe.model.vfsModel
 import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeModel
 import com.jetbrains.ide.model.highlighterRegistration.HighlightSeverityModel
 import com.jetbrains.ide.model.uiautomation.BeContextIdTimestampModel
+import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BePoint
 import com.jetbrains.ide.model.uiautomation.BeToolWindowIdTimestampModel
 import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
@@ -46,9 +47,12 @@ import com.jetbrains.rd.ide.model.CustomDataTimestampModel
 import com.jetbrains.rd.ide.model.CustomImageIconModel
 import com.jetbrains.rd.ide.model.CustomStyleHighlighterModel
 import com.jetbrains.rd.ide.model.DefaultHighlighterModel
+import com.jetbrains.rd.ide.model.DeferredCompositeModel
 import com.jetbrains.rd.ide.model.DeferredIconModel
 import com.jetbrains.rd.ide.model.EmptyIconModel
 import com.jetbrains.rd.ide.model.FailedRequestComposite
+import com.jetbrains.rd.ide.model.FileEditorCompositeModel
+import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorManagerEventModel
 import com.jetbrains.rd.ide.model.GutterMarkHighlighterModel
 import com.jetbrains.rd.ide.model.HighlighterElement
@@ -114,6 +118,8 @@ import com.jetbrains.rd.ide.model.VisibleRange
 import com.jetbrains.rd.ide.model.asyncActionsModel
 import com.jetbrains.rd.ide.model.clipboardModel
 import com.jetbrains.rd.ide.model.codeStructureTreeModel
+import com.jetbrains.rd.ide.model.diffViewer.DiffBeFileEditorModel
+import com.jetbrains.rd.ide.model.diffViewer.diffViewersModel
 import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.ide.model.findUsagesHost
@@ -124,6 +130,7 @@ import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import com.jetbrains.rd.ide.model.solutionModel
 import com.jetbrains.rd.ide.model.toolWindowModel
+import com.jetbrains.rd.ide.model.vcsModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import com.jetbrains.rd.util.lifetime.isAlive
 import com.jetbrains.rd.util.reactive.AddRemove
@@ -353,6 +360,10 @@ class ClientSession(
    * Unknown): the backend draws them in a Lux panel, so they get no tab.
    */
   private val untabbedDocuments = mutableSetOf<RdDocumentId>()
+  /** Diff viewers' sides and their `kind Diff` text controls, which come in either order. */
+  private val diffPairing = DiffPairing()
+  /** Each diff tab's editor id (its `DiffBeFileEditorModel`), by the tab's path. */
+  private val diffEditorIds = mutableMapOf<String, RdFileEditorId>()
   /** The untabbed documents with an edit session, by [embeddedEditorKey] of their text control. */
   private val embeddedKeys = mutableMapOf<RdDocumentId, String>()
   /**
@@ -1716,16 +1727,9 @@ class ClientSession(
             // opened it first and that text came before Ideate kept it, the tab's session has no
             // text and version and can't edit: ask the backend for this one editor's state, once,
             // as recoverEditors does for all of them.
-            val session = editSessions[documentId]
-            if (diffCameFirst && session != null && !session.isReady) {
+            if (diffCameFirst) {
               log("Editor tab for $documentId after a diff: taking its state from the backend")
-              requestResponse
-                ?.getEditorStates
-                ?.start(controlLifetime, listOf(session.editorId))
-                ?.result
-                ?.advise(controlLifetime) { result ->
-                  session.recovered(runCatching { result.unwrap() }.getOrNull())
-                }
+              takeStateIfMissed(controlLifetime, documentId)
             }
           }
           else -> {
@@ -1739,14 +1743,27 @@ class ClientSession(
                 "Text control ${controlId.kind} for document $documentId left alone: " +
                   "the file has an editor tab",
               )
+              // editSessions is keyed by document, so the diff pane shows the tab's own text.
+              if (controlId.kind == TextControlLocation.Diff) {
+                val key = embeddedEditorKey(controlId)
+                diffPairing.controlArrived(key) { showDiffSideFile(key, pathOf(documentId)) }
+                controlLifetime.onTermination { diffPairing.controlGone(key) }
+              }
               return@view
             }
             // A diff side of a file that isn't open (Compare on a closed file, Show Diff): no
             // tab and no edit session either. Its text keeps collecting in earlyPatches, so the
             // file's tab, if the user opens it later, starts from the backend's first full text.
+            // A diff viewer that shows it gives it an edit session ([claimDiffControl]), which
+            // takes the collected patches.
             if (controlId.kind == TextControlLocation.Diff) {
               untabbedDocuments += documentId
-              log("Diff text control for document $documentId: kept for the diff viewer (row 69)")
+              log("Diff text control for document $documentId: waits for its diff viewer")
+              val key = embeddedEditorKey(controlId)
+              diffPairing.controlArrived(key) {
+                claimDiffControl(controlLifetime, documentId, controlId)
+              }
+              controlLifetime.onTermination { diffPairing.controlGone(key) }
               return@view
             }
             untabbedDocuments += documentId
@@ -1947,6 +1964,14 @@ class ClientSession(
         }
       }
       newSolution.editorTabsModel
+      // Creates the diff viewers' extension, which registers its serializers
+      // (intellij.platform.vcs.protocol.split.generated.jar) before a composite whose editor is a
+      // DiffBeFileEditorModel arrives; without them that composite's model can't be read.
+      newSolution.diffViewersModel
+      // The same for the diff tab's BeControls (BeSideBySideDiffViewer, BeDiffSplitter, …):
+      // VcsModel
+      // registers their serializers. Without it they arrive as BeControl_Unknown (seen live).
+      newSolution.vcsModel
       // The backend lists each open file's editor here; the client marks the one it shows as
       // visible.
       newSolution.fileEditorsModel.backendDeferredComposites.view(solutionLifetime) {
@@ -1957,7 +1982,21 @@ class ClientSession(
         // another file): `selectAsCurrent` true. Files Ideate opens itself come with false.
         if (deferred.openRequest.selectAsCurrent)
           followBackendSelection(EditorIdentity.textEditorId(compositeId))
+        log(
+          "Deferred composite $compositeId: initialization required " +
+            "${deferred.isInitializationRequired}",
+        )
         deferred.model.advise(compositeLifetime) { composite ->
+          log(
+            "Composite $compositeId model: editors " +
+              composite.editors.map { it.model::class.simpleName },
+          )
+          composite.editors
+            .firstOrNull { it.model is DiffBeFileEditorModel }
+            ?.let { editor ->
+              openDiff(compositeLifetime, compositeId, deferred, composite, editor)
+              return@advise
+            }
           // The same for a file that is already open.
           composite.openWithFocus.advise(compositeLifetime) { request ->
             if (request.selectAsCurrent)
@@ -2541,7 +2580,7 @@ class ClientSession(
     refreshMainMenu()
     val fileEditors = solution?.fileEditorsModel ?: return
     val compositeId = compositeIds[path] ?: return
-    val editorId = EditorIdentity.textEditorId(compositeId)
+    val editorId = diffEditorIds[path] ?: EditorIdentity.textEditorId(compositeId)
     if (editorId == selectedEditorId) return
     fileEditors.selectionChanged.fire(
       FileEditorManagerEventModel(OriginKind.Frontend, selectedEditorId, editorId),
@@ -2588,6 +2627,147 @@ class ClientSession(
         val iconPath = iconPaths(icon).firstOrNull() ?: return@advise
         mutableState.update { it.copy(tabIcons = it.tabIcons + (path to iconPath)) }
       }
+  }
+
+  /**
+   * A Show Diff composite (docs/plans/diff-viewer.md, 04:40 addendum): a diff tab in the files' tab
+   * strip, with the panes [DiffViewerTree] finds in the editor's BeControl content, read-only.
+   * Closing the tab removes the composite from `backendDeferredComposites` as for a file
+   * ([closeEditor]).
+   */
+  private fun openDiff(
+    compositeLifetime: Lifetime,
+    compositeId: RdFileEditorCompositeId,
+    deferred: DeferredCompositeModel,
+    composite: FileEditorCompositeModel,
+    editor: FileEditorIdAndModel,
+  ) {
+    val path = "diff:${compositeId.index}:${compositeId.fileId}"
+    val model = editor.model as DiffBeFileEditorModel
+    log("Diff tab $path for composite $compositeId")
+    compositeIds[path] = compositeId
+    diffEditorIds[path] = editor.id
+    fun title() =
+      model.tabTitle.value?.takeIf { it.isNotBlank() }
+        ?: composite.tabPresentation.value?.title?.takeIf { it.isNotBlank() }
+        ?: "Diff"
+    var sideKeys = emptyList<String>()
+    mutableState.update { state ->
+      state.copy(
+        editors = state.editors + EditorFile(path, "", emptyList(), emptyList(), title = title()),
+        diffs = state.diffs + (path to DiffTab()),
+        selectedEditor = state.selectedEditor ?: path,
+      )
+    }
+    // Reads the viewer again whenever a dynamic container in the tree gets its controls.
+    fun refresh() {
+      val diff = DiffViewerTree.read(model.content) { log("Diff tab $path: $it") }
+      log("Diff tab $path: panes ${diff.sides.map { it.title to it.key }}")
+      diffPairing.viewerGone(sideKeys)
+      sideKeys = diff.sides.map { it.key }
+      mutableState.update { state ->
+        val shown = state.diffs[path] ?: return@update state
+        // Keeps the open-file fallback of a side that was already claimed.
+        val sides =
+          diff.sides.map { side ->
+            side.copy(filePath = shown.sides.firstOrNull { it.key == side.key }?.filePath)
+          }
+        state.copy(diffs = state.diffs + (path to diff.copy(sides = sides)))
+      }
+      diffPairing.viewerArrived(sideKeys)
+    }
+    fun watch(control: BeControl) {
+      for (container in DiffViewerTree.dynamicContainers(control)) {
+        container.content.advise(compositeLifetime) { inner ->
+          watch(inner)
+          refresh()
+        }
+      }
+    }
+    val retitle = { _: Any? ->
+      mutableState.update { state ->
+        state.copy(
+          editors = state.editors.map { if (it.path == path) it.copy(title = title()) else it },
+        )
+      }
+    }
+    model.tabTitle.advise(compositeLifetime, retitle)
+    composite.tabPresentation.advise(compositeLifetime, retitle)
+    refresh()
+    watch(model.content)
+    composite.visible.set(selectedEditorId?.compositeId == compositeId)
+    if (deferred.openRequest.selectAsCurrent) {
+      pendingBackendSelection = null
+      showEditor(path)
+    }
+    compositeLifetime.onTermination {
+      log("Diff tab $path closed")
+      diffPairing.viewerGone(sideKeys)
+      compositeIds.remove(path)
+      diffEditorIds.remove(path)
+      if (selectedEditorId?.compositeId == compositeId) selectedEditorId = null
+      mutableState.update { state ->
+        val editors = state.editors.filterNot { it.path == path }
+        state.copy(
+          editors = editors,
+          diffs = state.diffs - path,
+          selectedEditor =
+            state.selectedEditor.takeIf { it != path } ?: editors.firstOrNull()?.path,
+        )
+      }
+    }
+  }
+
+  /**
+   * A diff side whose document has no editor tab: an edit session without a tab, like the commit
+   * message box, shown in the diff pane through [SessionState.embeddedEditors]. [createEditSession]
+   * replays and drops the patches collected in [earlyPatches].
+   */
+  private fun claimDiffControl(
+    controlLifetime: Lifetime,
+    documentId: RdDocumentId,
+    controlId: TextControlId,
+  ) {
+    if (editSessions[documentId] != null)
+      return showDiffSideFile(embeddedEditorKey(controlId), pathOf(documentId))
+    val key = embeddedEditorKey(controlId)
+    log("Diff side $key: edit session for document $documentId")
+    embeddedKeys[documentId] = key
+    createEditSession(controlLifetime, documentId, controlId)
+    showDiffSideFile(key, pathOf(documentId))
+    publishDocument(documentId)
+    // An in-memory side's full text can come before its control (Compare with Same Repository
+    // Version, seen live: no early patches), as for a file's tab after a diff.
+    takeStateIfMissed(controlLifetime, documentId)
+  }
+
+  /**
+   * The backend sends a document's full text once, when the document opens. If that came before
+   * Ideate kept it, [documentId]'s new session has no text and version: ask the backend for this
+   * one editor's state, once, as recoverEditors does for all of them.
+   */
+  private fun takeStateIfMissed(controlLifetime: Lifetime, documentId: RdDocumentId) {
+    val session = editSessions[documentId]?.takeIf { !it.isReady } ?: return
+    requestResponse
+      ?.getEditorStates
+      ?.start(controlLifetime, listOf(session.editorId))
+      ?.result
+      ?.advise(controlLifetime) { result ->
+        session.recovered(runCatching { result.unwrap() }.getOrNull())
+      }
+  }
+
+  /** The diff side [key] falls back to the open file at [path] when it has no text of its own. */
+  private fun showDiffSideFile(key: String, path: String) {
+    log("Diff side $key: file $path")
+    mutableState.update { state ->
+      state.copy(
+        diffs =
+          state.diffs.mapValues { (_, tab) ->
+            tab.copy(sides = tab.sides.map { if (it.key == key) it.copy(filePath = path) else it })
+          },
+      )
+    }
   }
 
   /** A backend selection whose file has no tab or path yet. */

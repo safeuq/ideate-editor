@@ -253,10 +253,29 @@ data class EditorFile(
   val canUndo: Boolean = false,
   /** Redo has something: right after an undo, until the next edit. */
   val canRedo: Boolean = false,
+  /** The tab's text when it isn't the file name, e.g. a diff tab's "Diff". */
+  val title: String? = null,
 ) {
   val name: String
-    get() = path.substringAfterLast('/')
+    get() = title ?: path.substringAfterLast('/')
 }
+
+/**
+ * A diff tab's two panes (docs/plans/diff-viewer.md, step 1), left then right, read-only. Its tab
+ * is an [EditorFile] whose path is the key of [SessionState.diffs].
+ */
+data class DiffTab(
+  val sides: List<DiffSide> = emptyList(),
+  /** Shown instead of panes, e.g. for a Unified viewer Ideate doesn't draw yet. */
+  val notice: String? = null,
+)
+
+/**
+ * One pane: [title] above it, e.g. "abc1234" or "Your version"; its text is
+ * [SessionState.embeddedEditors] under [key], or else the open file at [filePath] (the right side
+ * of Compare with Same Repository Version on an open file is that file's own tab).
+ */
+data class DiffSide(val title: String, val key: String, val filePath: String? = null)
 
 /**
  * A scope the backend marks with a `STICKY_LINE_MARKER` highlighter (`StickyLinesModelImpl`), in
@@ -323,6 +342,8 @@ data class SessionState(
    * e.g. the Commit window's message box `"kernel:pecp68j6afdfimptnf61"`.
    */
   val embeddedEditors: Map<String, EditorFile> = emptyMap(),
+  /** Diff tabs by their [EditorFile.path] in [editors], e.g. `diff:2:RdFileIdInMem(…)`. */
+  val diffs: Map<String, DiffTab> = emptyMap(),
   /** The Build trees shown, by the backend's model id (`BeSplitComponentControl.modelUid`). */
   val buildTrees: Map<Int, ProjectTree> = emptyMap(),
   /** The Commit window's changes list, while it shows. */

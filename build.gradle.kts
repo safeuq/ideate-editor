@@ -57,6 +57,10 @@ val protocolJars by
       "util_rt.jar",
       "intellij.platform.split.protocol.jar",
       "intellij.rd.ide.model.generated.jar",
+      // The diff viewer's rd types (com.jetbrains.rd.ide.model.diffViewer.*, DiffMarkHighlighterModel)
+      // and their serializers (docs/plans/diff-viewer.md). Without them a Show Diff composite's
+      // editor list can't be read. 820 KB, 49 classes. It sits in the VCS plugin, not in lib/.
+      "../plugins/platform-vcs-plugin/lib/modules/intellij.platform.vcs.protocol.split.generated.jar",
     ),
   )
 

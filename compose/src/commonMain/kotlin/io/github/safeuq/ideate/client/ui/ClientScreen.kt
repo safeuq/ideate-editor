@@ -1345,7 +1345,10 @@ private fun EditorIsland(
     var stickyShown by remember { mutableStateOf(false) }
     if (!stickyShown) EditorBorder(Islands.underTabsBorder)
     val scheme = state.scheme
-    if (selected != null && scheme != null) {
+    val diff = selected?.let { state.diffs[it.path] }
+    if (diff != null && scheme != null) {
+      DiffPanes(state, diff, scheme, Modifier.fillMaxWidth().weight(1f))
+    } else if (selected != null && scheme != null) {
       val actions =
         remember(session) {
           EditorActions(

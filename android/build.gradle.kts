@@ -307,7 +307,8 @@ dependencies {
   implementation(
     files(
       (protocolJars + fleetJars).map { name ->
-        prepareProtocolJars.flatMap { it.outputDirectory.file(name) }
+        // PrepareProtocolJars writes each jar under its file name only (some names are paths).
+        prepareProtocolJars.flatMap { it.outputDirectory.file(File(name).name) }
       },
     ),
   )

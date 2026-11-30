@@ -127,3 +127,62 @@ from bytecode (`intellij.platform.vcs.frontend.split.jar` and
 3. **Divider and scrolling.** The curved divider between the panes from the paired blocks, and
    synced scrolling as IntelliJ's `SyncScrollSupport.TwosideSyncScrollSupport`. Then prev/next
    change and `goPrev`/`goNext` for the chain.
+
+## Addendum (2026-12-01, 04:40 IST): the diff tab is a DiffBeFileEditorModel, seen live
+
+This corrects the addendum headed 05:50 (written 03:26). Once the vcs protocol jar was bundled and `solution.diffViewersModel`
+touched, Show Diff's deferred composite got its model:
+
+```
+Composite RdFileEditorCompositeId(fileId = RdFileIdInMem("8f4ab86c-…"), index = 2) model: editors [DiffBeFileEditorModel]
+```
+
+So the missing model was the serializers, as inferred. But the editor is
+`diffViewer.DiffBeFileEditorModel`: a `BeFileEditorModel` with `content: BeControl` and
+`tabTitle: IProperty<String>`. It is not `DiffRequestChainEditorModel`, which wasn't seen and
+stays unused until it is. `content` is a BeControl tree made of the vcs protocol's diff controls
+(`com.jetbrains.rd.ide.model`):
+
+| Control | Fields | Role |
+|---|---|---|
+| `BeDiffContentPanel` | `title`, `content`, `topBreadcrumbs`, `bottomBreadcrumbs` (BeControls) | one side's frame |
+| `BeDiffSplitter` | `firstPanel`, `secondPanel` | the two sides |
+| `BeDiffFilePathLabel` | `displayedPath`, `fullPath` | a side's title |
+| `BeSideBySideDiffViewer` | `content`; `editorId1` with `group1`, and `editorId2` with `group2`; `metadata`; `mapping: IProperty<SideBySideDiffMapping>`; `synchronizedScrolling`; `activeSide`; `foldingSettings` | the two-pane viewer |
+| `BeOneSideDiffViewer` | `content`, `editorId`, `group`, `side: DiffSide` (LEFT or RIGHT) | an added or removed file |
+| `BeUnifiedDiffViewer` | `content`, `editorId`, `rightDocumentId`, `state` | Unified mode |
+
+- **The ranges:** they come whole in `SideBySideDiffMapping(revision, leftDocumentVersion,
+  rightDocumentVersion, changes: List<DiffRange>, leftLineCount, rightLineCount)`. This comes on
+  top of the `DiffMarkHighlighterModel` markup, and step 2 can draw from `mapping.changes`.
+- **Pairing:** a side's text control is the `kind Diff` control whose id equals `editorId1` /
+  `editorId2`.
+- **Step 1, corrected:**
+  - Open the diff tab from a composite whose editor is a `DiffBeFileEditorModel`, titled by its `tabTitle`.
+  - Walk `content` for the viewer (`BeSideBySideDiffViewer`, or `BeOneSideDiffViewer` with one pane).
+  - Title each pane from the `BeDiffFilePathLabel` in its `BeDiffContentPanel.title`, if there is one.
+
+Correction (2026-12-01, 04:41 IST): the first section's "Written 05:20 IST" and the addendum headed "05:50 IST" were not taken from the clock. They were written at 03:23 and 03:26 IST (commits f3a5fb3 and bb91a8c).
+
+## Addendum (2026-12-01, 05:09 IST): step 1 built and checked live
+
+Step 1 works on vcs-demo for Show Diff from the Git log, Compare with Same Repository Version on an
+open file and on a closed file (then opening it), closing the diff tab, and the commit box. Three
+things the live runs needed beyond the 04:40 addendum:
+
+- **`solution.vcsModel` is touched too.** `VcsModel` registers the serializers of the diff
+  BeControls. Without it the viewer arrived as `BeControl_Unknown` at the end of
+  `[BeDynamicControlContainer, BeContextActionBehavior, BeGrid, BeneluxView, BeGrid,
+  BeDynamicControlContainer, BeGrid, BeContextActionBehavior, BeControl_Unknown]`.
+- **The viewer can come later.** It sits in a `BeDynamicControlContainer` whose `content` is set
+  after the composite arrives. `ClientSession.openDiff` watches every such container and reads
+  the tree again (`DiffViewerTree.read`) when its content comes.
+- **An in-memory side can miss its text.** In Compare with Same Repository Version the left side's
+  full text came before Ideate kept it (0 early patches). `claimDiffControl` then asks the backend
+  for that one editor's state (`getEditorStates`), the same request the "editor tab after a diff"
+  path makes; both now call `takeStateIfMissed`.
+
+A side whose file has an open tab shows that tab's text (`DiffSide.filePath`) instead of getting a
+second edit session. No `BeDiffFilePathLabel` was found under the panels' titles in these runs, so
+the panes have no title row for now. The Unified viewer shows the notice "Unified diff isn't
+supported in Ideate yet" (pending row).
