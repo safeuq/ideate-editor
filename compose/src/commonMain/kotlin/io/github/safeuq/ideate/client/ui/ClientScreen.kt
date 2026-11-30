@@ -5,6 +5,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -46,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -174,6 +177,11 @@ fun ClientScreen(
     }
   // Search Everywhere's earlier searches, per tab, for as long as this screen lives.
   val searchHistories = remember { mutableMapOf<SearchTab, SearchHistory>() }
+  // The root takes the focus when the screen first shows, so ⌘O and double Shift work before
+  // anything is clicked: with nothing focused, no key event reaches onPreviewKeyEvent (row 46). A
+  // click on the editor or a field moves the focus there; a focusable Box opens no soft keyboard.
+  val rootFocus = remember { FocusRequester() }
+  LaunchedEffect(Unit) { rootFocus.requestFocus() }
   BoxWithConstraints(
     Modifier.fillMaxSize()
       // On Android, while the editor or the terminal takes text, a key goes to the keyboard app
@@ -212,6 +220,9 @@ fun ClientScreen(
         )
         true
       }
+      // After the key handlers: they see the root's own events only as its parents.
+      .focusRequester(rootFocus)
+      .focusable()
       .background(Islands.windowBackground)
       .drawBehind {
         if (projectColor != null) {

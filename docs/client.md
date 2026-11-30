@@ -298,3 +298,7 @@ details go to the log only (`println`, the same full text as before).
 `ShellHost.checked(result, what, shown)` logs `what`, the exit code and the output, and throws
 `RemoteHostException(shown)`. SSH-page errors no longer start with `<host>: `; the log keeps the
 host.
+
+## Addendum (2026-11-30): keyboard focus at start (row 46)
+
+On a freshly opened client nothing had the focus, so no key event reached the root's `onPreviewKeyEvent` in `ClientScreen` and ⌘O (Go to Class) did nothing until something was clicked. The root box now has `.focusRequester(rootFocus).focusable()` after its key modifiers (a key modifier sees events only for focused nodes below it in the chain), and `LaunchedEffect(Unit)` asks for the focus once when the screen first shows. A focusable box opens no soft keyboard on Android. A click on the editor or the tree moves the focus there as before. Seen live: ⌘O before any click opens Search Everywhere on Classes; typing in the editor and arrows in the Project tree still work.

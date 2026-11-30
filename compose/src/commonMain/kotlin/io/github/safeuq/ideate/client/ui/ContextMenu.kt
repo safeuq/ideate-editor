@@ -53,6 +53,8 @@ data class MenuItem(
    * stroke.
    */
   val keyStroke: KeyStrokeModel? = null,
+  /** True: a click runs the item and the menu stays open (IntelliJ's `KeepPopupOnPerform`). */
+  val keepOpen: Boolean = false,
   val onClick: () -> Unit = {},
 ) : MenuEntry
 

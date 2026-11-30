@@ -123,7 +123,7 @@ fun Menu(
             // Resting on a plain item closes the open submenu, as ListPopupImpl's disposeChildren.
             onHoverRest = if (cascade) ({ child = null }) else null,
           ) {
-            close()
+            if (!entry.keepOpen) close()
             entry.onClick()
           }
         is SubMenu ->

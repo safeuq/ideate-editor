@@ -429,3 +429,9 @@ caret on `println`), desktop app from the worktree with `CLIENT_MAIN_MENU_BUTTON
 - Going back to the editor's context after clicking in the editor was not run live; it is the same `paneFocused` call.
 - Windows, Linux and the phone were not run.
 - The 5 s window is a time window, not the action's own answer: a popup with unknown content opened by something else within 5 s of a main menu item would be cancelled too.
+
+## Addendum (2026-11-30): the run popup's row filter and "All Configurations" (rows 46 and 48)
+
+The run popup (`composite:RunConfigurationsActionGroup` in `popup@RunToolbarPopup`) gives every configuration row a `SEARCH_TAG` client property (a `NameStringValue`): `recent`, `pinned`, `regular-hide`, `regular-show`, `regular-dupe` or `hidden`. The toggle row is `AllRunConfigurationsToggle`, with `selected` true when it is open. `MenuTree.entries` now keeps rows as `RunConfigurationsActionGroupPopup.shouldBeShowing` does (RunToolbarPopup.kt): `regular-show` always; toggle open, all but `hidden`; toggle closed, untagged, `pinned` and `recent` only. A menu without the toggle shows all but `hidden`. Ideate's menus have no type-to-filter, so IntelliJ's filtering branch (all but `regular-dupe`) is not used. `tidy` then drops separators left first, last or doubled.
+
+`AllRunConfigurationsToggle` has `KeepPopupOnPerform.Always` in IntelliJ, which the backend does not send. `ActionMenus.KEEP_POPUP_ACTIONS` names it: its `MenuItem` has `keepOpen = true`, so `Menu` does not close on its click, and once the backend has answered the run, `ActionMenus.show` asks for the same group again and publishes it under the same serial. Seen live on 263.7307.200 with Beta run once: closed, Beta / All Configurations 6 / Current File / Edit Configurations…; one click, the popup stays open and shows Alpha, Beta, Delta, Epsilon, Gamma, Zeta under it with a down chevron; a second click hides them.

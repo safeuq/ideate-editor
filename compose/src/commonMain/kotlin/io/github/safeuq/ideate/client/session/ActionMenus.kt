@@ -15,6 +15,7 @@ import com.jetbrains.rd.ide.model.InputEventModel
 import com.jetbrains.rd.ide.model.KeyStrokeModel
 import com.jetbrains.rd.ide.model.KeyboardShortcutModel
 import com.jetbrains.rd.ide.model.NameBooleanValue
+import com.jetbrains.rd.ide.model.NameStringValue
 import com.jetbrains.rd.ide.model.PopupKindModel
 import com.jetbrains.rd.ide.model.PresentationModel
 import com.jetbrains.rd.ide.model.RdCallActionRequest
@@ -68,8 +69,13 @@ internal class ActionMenus(
    * asks when the submenu opens; Ideate's menu needs them up front, so each visible submenu is
    * asked for too, and the menu is published when the last answer is in.
    */
-  fun show(serial: Int, groupId: String, place: String, timestamps: ActionTimestampSetModel) =
-    expand(groupId, place, timestamps) { publish(serial, it) }
+  fun show(serial: Int, groupId: String, place: String, timestamps: ActionTimestampSetModel) {
+    // An item of KEEP_POPUP_ACTIONS leaves the menu open: once it ran, the same menu is asked for
+    // again and published under the same serial, so its rows change in place.
+    expand(groupId, place, timestamps, reshow = { show(serial, groupId, place, timestamps) }) {
+      publish(serial, it)
+    }
+  }
 
   /**
    * [groupId]'s items in [place], every visible submenu filled, given to [result] when the last
@@ -86,12 +92,16 @@ internal class ActionMenus(
     maxRequests: Int = MAX_REQUESTS,
     onItem: ((actionId: String) -> Unit)? = null,
     shownActions: Set<String> = emptySet(),
+    reshow: (() -> Unit)? = null,
     result: (List<MenuEntry>) -> Unit,
   ) {
     val menu =
       MenuTree(place, timestamps, iconPath, log, shownActions) { actionId, presentation ->
         if (onItem != null) onItem(actionId)
-        else onRd { send(actionId, presentation, place, timestamps) }
+        else {
+          val done = reshow?.takeIf { actionId in KEEP_POPUP_ACTIONS } ?: {}
+          onRd { send(actionId, presentation, place, timestamps, done) }
+        }
       }
     val started = System.nanoTime()
     val requested = mutableSetOf<String>()
@@ -195,6 +205,12 @@ internal class ActionMenus(
      * the answer's children are listed under the plain id, `RunConfigurationsActionGroup`.
      */
     const val COMPOSITE = "composite:"
+
+    /**
+     * Actions whose click keeps the popup open (IntelliJ's `KeepPopupOnPerform.Always`), which the
+     * backend doesn't send: the run popup's "All Configurations" row (RunToolbarPopup.kt).
+     */
+    val KEEP_POPUP_ACTIONS = setOf(ALL_CONFIGURATIONS_TOGGLE)
 
     /** Bounds the submenu requests for one menu. */
     const val MAX_REQUESTS = 40
@@ -364,7 +380,39 @@ internal class MenuTree(
   }
 
   fun entries(groupId: String, inUnshownGroup: Boolean): List<MenuEntry> =
-    children[groupId].orEmpty().flatMap { child -> entry(child, inUnshownGroup) }
+    children[groupId]
+      .orEmpty()
+      .filter { child -> child !is ActionBaseModel || isShown(searchTagOf(presentationOf(child))) }
+      .flatMap { child -> entry(child, inUnshownGroup) }
+
+  /**
+   * The run popup's rows by their [SEARCH_TAG], as `RunConfigurationsActionGroupPopup
+   * .shouldBeShowing` (platform/execution-impl/.../ui/RunToolbarPopup.kt): with the popup's "All
+   * Configurations" toggle open, all but hidden rows; closed, untagged, pinned and recent rows and
+   * the regular rows IntelliJ shows anyway. A menu without the toggle shows all but hidden rows.
+   * ponytail: no type-to-filter branch (tag != regular-dupe); Ideate's menus have no speed search.
+   */
+  private fun isShown(tag: String?): Boolean {
+    if (tag == TAG_REGULAR_SHOW) return true
+    val expanded = allConfigurationsExpanded() ?: true
+    return if (expanded) tag != TAG_HIDDEN
+    else tag == null || tag == TAG_PINNED || tag == TAG_RECENT
+  }
+
+  /** The `selected` state of this menu's "All Configurations" toggle; null when it has none. */
+  private fun allConfigurationsExpanded(): Boolean? =
+    children.values
+      .flatten()
+      .filterIsInstance<ActionBaseModel>()
+      .firstOrNull { it.actionId == ALL_CONFIGURATIONS_TOGGLE }
+      ?.let { selectedOf(presentationOf(it)) }
+
+  private fun searchTagOf(presentation: PresentationModel): String? =
+    presentation.clientProperties
+      .orEmpty()
+      .filterIsInstance<NameStringValue>()
+      .firstOrNull { it.name == SEARCH_TAG }
+      ?.value
 
   private fun entry(child: ActionRegistrationModel, inUnshownGroup: Boolean): List<MenuEntry> =
     when (child) {
@@ -423,6 +471,7 @@ internal class MenuTree(
               enabled = presentation.isEnabled && !unshown,
               iconPath = presentation.icon?.icon?.let(iconPath),
               id = child.actionId,
+              keepOpen = child.actionId in ActionMenus.KEEP_POPUP_ACTIONS,
               onClick = { onItem(child.actionId, presentation) },
             ),
           )
@@ -438,18 +487,31 @@ internal class MenuTree(
 
   /** A toggle's state (`Toggleable`): the backend puts it in the presentation as `selected`. */
   private fun checkedOf(action: ActionBaseModel, presentation: PresentationModel): Boolean? =
-    if (action !is ToggleActionModel) null
-    else
-      presentation.clientProperties
-        .orEmpty()
-        .filterIsInstance<NameBooleanValue>()
-        .firstOrNull { it.name == SELECTED }
-        ?.value ?: false
+    if (action !is ToggleActionModel) null else selectedOf(presentation)
+
+  private fun selectedOf(presentation: PresentationModel): Boolean =
+    presentation.clientProperties
+      .orEmpty()
+      .filterIsInstance<NameBooleanValue>()
+      .firstOrNull { it.name == SELECTED }
+      ?.value ?: false
 
   private companion object {
     const val SELECTED = "selected"
+
+    // The run popup's row tags, named as in IntelliJ's RunToolbarPopup.kt.
+    const val SEARCH_TAG = "SEARCH_TAG"
+    const val TAG_PINNED = "pinned"
+    const val TAG_RECENT = "recent"
+    const val TAG_REGULAR_HIDE = "regular-hide"
+    const val TAG_REGULAR_SHOW = "regular-show"
+    const val TAG_REGULAR_DUPE = "regular-dupe"
+    const val TAG_HIDDEN = "hidden"
   }
 }
+
+/** The run popup's "All Configurations" row (RunToolbarPopup.kt). */
+internal const val ALL_CONFIGURATIONS_TOGGLE = "AllRunConfigurationsToggle"
 
 // PresentationModel.flags: IntelliJ's `Presentation.myFlags` as they are (ActionsKt in
 // intellij.rd.platform.jar), so the bits are Presentation's IS_ENABLED, IS_VISIBLE, IS_POPUP_GROUP
