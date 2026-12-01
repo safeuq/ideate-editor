@@ -93,6 +93,7 @@ import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.LocalLandscapeRequest
 import io.github.safeuq.ideate.client.ui.ProjectTreeView
 import io.github.safeuq.ideate.client.ui.SidewaysScroll
+import io.github.safeuq.ideate.client.ui.ToolWindowToolbar
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.console.ConsoleEditor
@@ -1072,6 +1073,7 @@ private fun ChangesListView(state: SessionState, session: ClientSession, modifie
   val client = session.changesView ?: return
   DisposableEffect(client) {
     client.open()
+    session.refreshChangesToolbar()
     onDispose { client.close() }
   }
   val view = state.changesView ?: return
@@ -1082,23 +1084,28 @@ private fun ChangesListView(state: SessionState, session: ClientSession, modifie
         io.github.safeuq.ideate.client.ui.fileIconPath(state, path)
       }
     }
-  ProjectTreeView(
-    tree,
-    onToggle = { node -> node.path?.let(client::toggleGroup) },
-    // A tap selects a row; Enter or F4 on a file row opens the file, as JetBrains Client does.
-    // Double click does the same until it opens the diff (row 81).
-    onSelect = { node -> node.path?.let(client::select) },
-    onOpen = { node -> node.path?.takeIf { node.parentId != null }?.let(session::open) },
-    modifier = modifier,
-    fileStatusColor = { status ->
-      state.scheme?.color("FILESTATUS_$status")?.let { androidx.compose.ui.graphics.Color(it) }
-    },
-    onCheck = { node ->
-      val path = node.path ?: return@ProjectTreeView
-      val paths = if (node.parentId == null) client.groupPaths(path) else listOf(path)
-      client.setIncluded(paths, node.checked != true)
-    },
-  )
+  // The toolbar row and the list fill the bounds the backend gave the changes view, as
+  // ChangesViewPanel puts its toolbar on top of the tree.
+  Column(modifier) {
+    ToolWindowToolbar(state.changesToolbar)
+    ProjectTreeView(
+      tree,
+      onToggle = { node -> node.path?.let(client::toggleGroup) },
+      // A tap selects a row; Enter or F4 on a file row opens the file, as JetBrains Client does.
+      // Double click does the same until it opens the diff (row 81).
+      onSelect = { node -> node.path?.let(client::select) },
+      onOpen = { node -> node.path?.takeIf { node.parentId != null }?.let(session::open) },
+      modifier = Modifier.fillMaxWidth().weight(1f),
+      fileStatusColor = { status ->
+        state.scheme?.color("FILESTATUS_$status")?.let { androidx.compose.ui.graphics.Color(it) }
+      },
+      onCheck = { node ->
+        val path = node.path ?: return@ProjectTreeView
+        val paths = if (node.parentId == null) client.groupPaths(path) else listOf(path)
+        client.setIncluded(paths, node.checked != true)
+      },
+    )
+  }
 }
 
 /**

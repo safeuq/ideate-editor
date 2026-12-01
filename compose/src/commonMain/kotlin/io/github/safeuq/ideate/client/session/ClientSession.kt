@@ -280,6 +280,8 @@ class ClientSession(
    * Toolbars being loaded for backend tool windows: the menu serial and the window, e.g. Gradle.
    */
   private val toolbarSerials = mutableMapOf<Int, String>()
+  /** The menu serial of the Commit window's toolbar being loaded; rd thread only. */
+  private var changesToolbarSerial = 0
   private val backendViews =
     BackendToolWindowViews(
       { icon -> iconPaths(icon).firstOrNull() },
@@ -1148,6 +1150,55 @@ class ClientSession(
     )
   }
 
+  /**
+   * Asks for the Commit window's toolbar (`ChangesViewToolbar.Shared`, the group JetBrains Client's
+   * `ChangesViewPanel` shows above the changes list) in the context of the list's selection, sent
+   * as the custom data `CHANGES_VIEW_SELECTION` as JetBrains Client does: Rollback, Shelve and Show
+   * Diff are enabled for a selected file and act on it.
+   */
+  fun refreshChangesToolbar() = onRd {
+    val project = projectId ?: return@onRd
+    val selection = changesView?.selectionJson() ?: return@onRd
+    changesToolbarSerial = menuSerials.incrementAndGet()
+    actionMenus?.show(
+      changesToolbarSerial,
+      CHANGES_TOOLBAR_GROUP,
+      CHANGES_TOOLBAR_PLACE,
+      ActionTimestampSetModel(
+        listOf(
+          ProjectTimestampModel(project),
+          CustomDataTimestampModel(
+            listOf(
+              CustomDataSerialized("TOOL_WINDOW_ID", "\"$COMMIT_TOOL_WINDOW\""),
+              CustomDataSerialized(CHANGES_VIEW_SELECTION_KEY, selection),
+            ),
+          ),
+        ),
+      ),
+    )
+  }
+
+  /**
+   * The backend's items, then Expand All and Collapse All on the client's own tree, as IntelliJ's
+   * `TreeExpander` does on JetBrains Client's. The backend hides its `ExpandAll`, `CollapseAll` and
+   * `ChangesView.SelectFile` here (it has no tree for them), so they are added; Select File is left
+   * out.
+   */
+  private fun changesToolbarEntries(entries: List<MenuEntry>): List<MenuEntry> =
+    entries.filterNot { (it as? MenuItem)?.id in setOf("ExpandAll", "CollapseAll") } +
+      listOf(
+        MenuItem(
+          "Expand All",
+          iconPath = "expui/general/expandAll.svg",
+          onClick = { changesView?.expandAll() },
+        ),
+        MenuItem(
+          "Collapse All",
+          iconPath = "expui/general/collapseAll.svg",
+          onClick = { changesView?.collapseAll() },
+        ),
+      )
+
   /** A main menu item that ran: its id, its label and when it started. */
   private class MainMenuRun(val actionId: String, val label: String, val started: Long)
 
@@ -1634,6 +1685,11 @@ class ClientSession(
         { icon -> iconPaths(icon).firstOrNull() },
         ::log,
         publish = publish@{ serial, entries ->
+            if (serial == changesToolbarSerial) {
+              val toolbar = changesToolbarEntries(afterEach(entries) { refreshChangesToolbar() })
+              mutableState.update { it.copy(changesToolbar = toolbar) }
+              return@publish
+            }
             toolbarSerials.remove(serial)?.let { windowId ->
               backendViews.toolbarLoaded(
                 windowId,
@@ -1934,6 +1990,7 @@ class ClientSession(
             kernel,
             publish = { view -> mutableState.update { it.copy(changesView = view) } },
             ::log,
+            selectionChanged = ::refreshChangesToolbar,
           )
         solutionLifetime.onTermination { changesView = null }
         searchEverywhere =
@@ -3182,6 +3239,14 @@ class ClientSession(
     const val MAIN_MENU_MAX_REQUESTS = 200
     /** The Project tool window's id, e.g. in `ToolWindowComponentId`. */
     const val PROJECT_TOOL_WINDOW = "Project"
+    /** The Commit tool window's id. */
+    const val COMMIT_TOOL_WINDOW = "Commit"
+    /** The Commit window's toolbar group, as `ChangesViewPanel` creates its toolbar. */
+    const val CHANGES_TOOLBAR_GROUP = "ChangesViewToolbar.Shared"
+    /** `ActionPlaces.CHANGES_VIEW_TOOLBAR`. */
+    const val CHANGES_TOOLBAR_PLACE = "ChangesViewToolbar"
+    /** `VcsTransferableDataKeys.CHANGES_VIEW_SELECTION`'s name, the custom data key. */
+    const val CHANGES_VIEW_SELECTION_KEY = "VcsTransferableDataKeys.CHANGES_VIEW_SELECTION"
     /** How long after a main menu item ran a popup or tool window is put on it: 5 s. */
     const val MAIN_MENU_REACTION_NANOS = 5_000_000_000L
     const val NAVIGATE_MENU = "GoToMenu"

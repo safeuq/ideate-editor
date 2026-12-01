@@ -353,6 +353,8 @@ data class SessionState(
   val buildTrees: Map<Int, ProjectTree> = emptyMap(),
   /** The Commit window's changes list, while it shows. */
   val changesView: io.github.safeuq.ideate.client.session.changes.ChangesView? = null,
+  /** The Commit window's toolbar above the changes list, from the backend's action group. */
+  val changesToolbar: List<MenuEntry> = emptyList(),
   /**
    * Text the backend put on the clipboard (`ClipboardModel.content` set by the backend, e.g. its
    * Copy Reference); the UI copies it to the system clipboard. [ClipboardText.serial] tells two

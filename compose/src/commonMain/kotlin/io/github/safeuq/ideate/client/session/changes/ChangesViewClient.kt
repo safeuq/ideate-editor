@@ -6,6 +6,7 @@ import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
 import kotlinx.coroutines.Job
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -20,9 +21,16 @@ private const val RPC_PACKAGE = "com.intellij.platform.vcs.impl.shared.rpc"
 
 /**
  * One file in the Commit window's list, e.g. `/Users/me/vcs-demo/src/demo/Main.java` with status
- * `MODIFIED`. [inclusion] is the `InclusionDto` JSON that `add` / `remove` take for it.
+ * `MODIFIED`. [inclusion] is the `InclusionDto` JSON that `add` / `remove` take for it; [treePath]
+ * its `ChangesTreePath` JSON, `{"filePath": <FilePathDto as the backend sent it>, "changeId": …}`
+ * (`null` for an unversioned file), which a selection is made of.
  */
-data class ChangedFile(val path: String, val fileStatus: String, val inclusion: JsonObject)
+data class ChangedFile(
+  val path: String,
+  val fileStatus: String,
+  val inclusion: JsonObject,
+  val treePath: JsonObject,
+)
 
 /** A change list (`ChangeListDto`), e.g. `Changes` (the default list) with one file. */
 data class ChangeListGroup(
@@ -72,10 +80,11 @@ fun parseChangeLists(json: JsonElement): List<ChangeListGroup> =
 private fun changeOf(change: JsonObject, listId: String): ChangedFile {
   val before = change["beforeRevision"] as? JsonObject
   val after = change["afterRevision"] as? JsonObject
-  val path =
-    requireNotNull((after ?: before)?.get("filePath")?.jsonObject?.text("path")) {
+  val filePath =
+    requireNotNull((after ?: before)?.get("filePath")?.jsonObject) {
       "Change without a revision: $change"
     }
+  val path = filePath.text("path")
   val changeId =
     if (change.text("type").endsWith("ChangelistChangeDto"))
       buildJsonObject {
@@ -97,6 +106,10 @@ private fun changeOf(change: JsonObject, listId: String): ChangedFile {
       put("type", "$RPC_PACKAGE.InclusionDto.Change")
       put("changeId", changeId)
     },
+    buildJsonObject {
+      put("filePath", filePath)
+      put("changeId", changeId)
+    },
   )
 }
 
@@ -112,6 +125,10 @@ fun parseUnversioned(json: JsonElement): List<ChangedFile> =
       buildJsonObject {
         put("type", "$RPC_PACKAGE.InclusionDto.File")
         put("path", file)
+      },
+      buildJsonObject {
+        put("filePath", file)
+        put("changeId", JsonNull)
       },
     )
   }
@@ -200,6 +217,50 @@ fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> Str
   return ProjectTree(nodes, expanded, selected)
 }
 
+/**
+ * The selected row as JetBrains Client's `ChangesViewSelection`, which it sends with every action
+ * as the custom data `VcsTransferableDataKeys.CHANGES_VIEW_SELECTION`; the backend's
+ * `VcsBackendTransferableKeysRule` turns it into `CHANGES`, `CHANGE_LISTS`, `FILE_PATHS`, ….
+ *
+ * |Selected row       |selectedChangeListsIds|selectedPaths (exactlySelected)|leadSelection          |
+ * |-------------------|----------------------|-------------------------------|-----------------------|
+ * |`Main.java`        |`[]`                  |Main.java (true)               |Main.java's FilePathDto|
+ * |the `Changes` list |`["<list id>"]`       |its files (false)              |null                   |
+ * |`Unversioned Files`|`[]`                  |its files (false)              |null                   |
+ * |none               |`[]`                  |`[]`                           |null                   |
+ */
+fun changesViewSelection(view: ChangesView): JsonObject {
+  val key = view.selected
+  val list = view.lists.firstOrNull { it.id == key }
+  val group =
+    when {
+      list != null -> list.changes
+      key == GROUP_UNVERSIONED -> view.unversioned
+      else -> null
+    }
+  val file = (view.lists.flatMap { it.changes } + view.unversioned).firstOrNull { it.path == key }
+  fun selection(files: List<ChangedFile>, exactly: Boolean) = buildJsonArray {
+    for (each in files) add(
+      buildJsonObject {
+        put("selectionPath", each.treePath)
+        put("exactlySelected", exactly)
+      },
+    )
+  }
+  return buildJsonObject {
+    put("selectedChangeListsIds", buildJsonArray { list?.let { add(JsonPrimitive(it.id)) } })
+    put(
+      "selectedPaths",
+      when {
+        group != null -> selection(group, false)
+        file != null -> selection(listOf(file), true)
+        else -> buildJsonArray {}
+      },
+    )
+    put("leadSelection", file?.treePath?.get("filePath") ?: JsonNull)
+  }
+}
+
 /** `src/demo` for `/p/src/demo/Main.java` under `/p`; null for a file at the root. */
 internal fun folderOf(path: String, projectRoot: String?): String? {
   val parent = path.substringBeforeLast('/', "")
@@ -216,13 +277,14 @@ internal fun folderOf(path: String, projectRoot: String?): String? {
  * The Commit window's changes list, fed by `ChangeListsApi` and `ChangesViewApi` over [kernel]
  * while it shows ([open] / [close]); [publish] gets the view after every change.
  *
- * ponytail: `canExcludeFromCommit` and the toolbar's calls are not handled; lift with the toolbar
- * row.
+ * ponytail: `canExcludeFromCommit` is not handled; every row has its check box.
  */
 class ChangesViewClient(
   private val kernel: SearchKernel,
   private val publish: (ChangesView) -> Unit,
   private val log: (String) -> Unit,
+  /** The selected row changed: the toolbar's actions are asked again for the new selection. */
+  private val selectionChanged: () -> Unit = {},
 ) {
   @Volatile private var view = ChangesView()
   private var jobs: List<Job> = emptyList()
@@ -307,13 +369,30 @@ class ChangesViewClient(
    * Selects the row of [key], a file's path or a group's key, opening the group a file is in so the
    * row shows.
    */
-  fun select(key: String) = update { current ->
-    val unversioned = current.unversioned.any { it.path == key }
-    val list = current.lists.firstOrNull { list -> list.changes.any { it.path == key } }
+  fun select(key: String) {
+    update { current ->
+      val unversioned = current.unversioned.any { it.path == key }
+      val list = current.lists.firstOrNull { list -> list.changes.any { it.path == key } }
+      current.copy(
+        selected = key,
+        expandedUnversioned = current.expandedUnversioned || unversioned,
+        collapsed = list?.let { current.collapsed - it.id } ?: current.collapsed,
+      )
+    }
+    selectionChanged()
+  }
+
+  /** The selection as `ChangesViewSelection` JSON text, see [changesViewSelection]. */
+  fun selectionJson(): String = changesViewSelection(view).toString()
+
+  /** The toolbar's Expand All: every group open, as IntelliJ's `TreeExpander` on this tree. */
+  fun expandAll() = update { it.copy(collapsed = emptySet(), expandedUnversioned = true) }
+
+  /** The toolbar's Collapse All: every group closed. */
+  fun collapseAll() = update { current ->
     current.copy(
-      selected = key,
-      expandedUnversioned = current.expandedUnversioned || unversioned,
-      collapsed = list?.let { current.collapsed - it.id } ?: current.collapsed,
+      collapsed = current.lists.mapTo(mutableSetOf()) { it.id },
+      expandedUnversioned = false,
     )
   }
 

@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.session.changes
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 
 private const val RPC = "com.intellij.platform.vcs.impl.shared.rpc"
@@ -106,5 +107,40 @@ class ChangesViewClientTest {
     assertEquals(true, unversionedGroup.partlyChecked)
     assertEquals(false, tree.children(null)[0].partlyChecked)
     assertEquals("/p/notes/b.txt", tree.nodes[tree.selected]?.path)
+  }
+
+  @Test
+  fun theSelectionIsSentAsJetBrainsClientsChangesViewSelection() {
+    val base =
+      ChangesView(lists = parseChangeLists(lists), unversioned = parseUnversioned(unversioned))
+    val mainPath =
+      """{"virtualFileId": null, "path": "/p/src/demo/Main.java", "isDirectory": false}"""
+    assertEquals(
+      Json.parseToJsonElement(
+        """{"selectedChangeListsIds": [], "selectedPaths": [{"selectionPath": {"filePath": $mainPath,
+          "changeId": {"type": "$RPC.ChangeListChangeId", "changeListId": "list-1",
+          "filePath": "/p/src/demo/Main.java"}}, "exactlySelected": true}],
+          "leadSelection": $mainPath}""",
+      ),
+      changesViewSelection(base.copy(selected = "/p/src/demo/Main.java")),
+    )
+    val list = changesViewSelection(base.copy(selected = "list-1"))
+    assertEquals("[\"list-1\"]", list["selectedChangeListsIds"].toString())
+    assertEquals(
+      "false",
+      list["selectedPaths"]!!.jsonArray.single().jsonObject["exactlySelected"].toString(),
+    )
+    assertEquals("null", list["leadSelection"].toString())
+    val group = changesViewSelection(base.copy(selected = GROUP_UNVERSIONED))
+    assertEquals(
+      """{"virtualFileId":null,"path":"/p/a.txt","isDirectory":false}""",
+      group["selectedPaths"]!!
+        .jsonArray
+        .first()
+        .jsonObject["selectionPath"]!!
+        .jsonObject["filePath"]
+        .toString(),
+    )
+    assertEquals("[]", changesViewSelection(base)["selectedPaths"].toString())
   }
 }

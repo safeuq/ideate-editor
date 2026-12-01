@@ -251,3 +251,48 @@ tonight broke clicks in Lux panels; the Project tree's chevron also works when h
 
 Live result (be33, port 5994): Main.java ticked and unticked; one unversioned file ticked showed the group
 part-ticked; a tap on modules.xml selected it and F4 opened it in a tab.
+
+## Addendum 2026-12-01 05:34 IST: row 80, the toolbar above the changes list
+
+What JetBrains Client does (IntelliJ 263 sources, and javap of the vcs backend.split jar):
+- `ChangesViewPanel` puts an `ActionToolbar` for the group `ChangesViewToolbar.Shared` above the tree, in the
+  place `ActionPlaces.CHANGES_VIEW_TOOLBAR` = `"ChangesViewToolbar"`. The group holds the backend's
+  `ChangesViewToolbar` (Refresh, Commit, Rollback, Show Diff, Changelists, Shelve Silently), View Options, a
+  separator, then Select File, Expand All and Collapse All.
+- The tree's selection reaches backend actions as the custom data key
+  `VcsTransferableDataKeys.CHANGES_VIEW_SELECTION` (`ChangesViewSelection`, JSON through
+  `ChangesViewSelectionDataContextSerializer`). On the backend, `VcsBackendTransferableKeysRule` turns it into
+  `CHANGES`, `CHANGE_LISTS`, `FILE_PATHS`, `VIRTUAL_FILES`, `VIRTUAL_FILE_ARRAY`, `NAVIGATABLE(_ARRAY)` and
+  `CHANGE_LEAD_SELECTION`.
+
+Example of what Ideate sends with Main.java selected:
+
+```
+{"selectedChangeListsIds": [],
+ "selectedPaths": [{"selectionPath": {"filePath": {"virtualFileId": …, "path": "/…/demo/src/Main.java", "isDirectory": false},
+                                      "changeId": {"type": "…rpc.ChangeListChangeId", "changeListId": "…", "filePath": "/…/demo/src/Main.java"}},
+                    "exactlySelected": true}],
+ "leadSelection": {"virtualFileId": …, "path": "/…/demo/src/Main.java", "isDirectory": false}}
+```
+
+A selected list sends its id with its files as `exactlySelected: false`. The Unversioned Files row sends its
+files the same way. With nothing selected, all three fields are empty.
+
+Built:
+- `ClientSession.refreshChangesToolbar` loads the group through `ActionMenus.show`, with `ProjectTimestampModel` and
+  `CustomDataTimestampModel` (`TOOL_WINDOW_ID` = `"Commit"` and the selection). The menu entries become
+  `SessionState.changesToolbar` and are drawn by `ToolWindowToolbar` above the list, inside the bounds the
+  backend gave the changes view. The toolbar loads again when the list opens, when the selection changes and after
+  each item runs.
+- The backend hides Expand All, Collapse All and Select File here, because it has no tree. Ideate adds Expand All
+  and Collapse All on its own tree (`ChangesViewClient.expandAll` / `collapseAll`). Select File is left out.
+- `ChangedFile.treePath` keeps the `FilePathDto` JSON exactly as the backend sent it, so the `virtualFileId`
+  round-trips.
+
+Live result (be33): with nothing selected, Show Diff and Shelve are disabled; selecting Main.java enables them.
+Show Diff opened Main.java's diff tab. Rollback opened the backend's "Rollback Changes" dialog with Main.java ticked,
+and Close left the file as it was. Refresh ran. Expand All opened both groups and Collapse All closed them.
+Shelve was not run, to keep the demo change.
+
+Left as it is: in a narrow window the row scrolls sideways (`ToolWindowToolbar`); IntelliJ moves the overflow into
+a "»" menu. Row 81 (double click → diff) can run the same `Diff.ShowDiff` with this selection.
