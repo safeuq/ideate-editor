@@ -41,7 +41,6 @@ import io.github.safeuq.ideate.client.session.matchedIndices
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
-import io.github.safeuq.ideate.client.ui.theme.UiDensity
 import io.github.safeuq.ideate.client.ui.theme.editor
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.medium
@@ -271,9 +270,7 @@ private object Lookups {
     get() = Islands.textSecondary // tail, type, group header, footer
 
   val rowHeight
-    get() =
-      if (Islands.density == UiDensity.COMPACT) 22.dp
-      else Islands.int("List.rowHeight", 24).dp // JBUI.CurrentTheme.List.rowHeight()
+    get() = Islands.int("List.rowHeight", 24).dp // JBUI.CurrentTheme.List.rowHeight()
 
   val maxRows = 11
   val radius = 6.dp // arc 12
@@ -292,10 +289,10 @@ private object Lookups {
   val footerInset = 12.dp
 
   val footerRightInset
-    get() = if (Islands.density == UiDensity.COMPACT) 8.dp else 12.dp
+    get() = Islands.insets("CompletionPopup.Advertiser.borderInsets", listOf(6, 12, 6, 12))[3].dp
 
   val footerVerticalPadding
-    get() = if (Islands.density == UiDensity.COMPACT) 2.dp else 6.dp
+    get() = Islands.insets("CompletionPopup.Advertiser.borderInsets", listOf(6, 12, 6, 12))[0].dp
 
   val minWidth = 160.dp
   val maxWidth = 640.dp

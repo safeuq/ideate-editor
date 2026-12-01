@@ -80,7 +80,6 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
-import io.github.safeuq.ideate.client.ui.theme.UiDensity
 import io.github.safeuq.ideate.client.ui.theme.label
 
 /**
@@ -682,9 +681,7 @@ private object Looks {
   val rowInset = 8.dp // Popup.Selection.leftRightInset, then innerInsets 0,8
 
   val rowHeight
-    get() =
-      if (Islands.density == UiDensity.COMPACT) 22.dp
-      else Islands.int("List.rowHeight", 24).dp // JBUI.CurrentTheme.List.rowHeight()
+    get() = Islands.int("List.rowHeight", 24).dp // JBUI.CurrentTheme.List.rowHeight()
 
   val selectionRadius = 4.dp // Popup.Selection.arc 8
   val iconSize = 16.dp

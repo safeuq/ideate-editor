@@ -123,3 +123,42 @@ These ran with row 111's scratch data folder, with `laf.xml` (`<laf themeId="Dar
 | Dark | Actions footer font | 1 sp below the list | smaller (29 px box against 31) ✔ |
 
 **Open:** Search Everywhere's rows stay 22 dp in Darcula, although `Looks.rowHeight` reads `List.rowHeight` (20) outside compact density. Either the density is COMPACT in that run (22 is the compact value), or the row's content sets a 22 dp minimum. Next step: log `Islands.density` and the row's measured content height in Darcula.
+
+## Addendum (2026-12-02, 02:22 IST): compact keys (row 75)
+
+**Cause.** This answers the "Open" item above. JetBrains Client reads one key for both Search Everywhere and ListPopup rows: `SEResultsListFactory` → `PopupUtil.configListRendererFixedHeight` → `JBUI.CurrentTheme.List.rowHeight()` = `UIManager.getInt("List.rowHeight")` (default 24). In compact density, `LafManagerImpl.kt` (about line 1482, IntelliJ 263.7307.200) copies every `<key>.compact` `UIManager` value onto `<key>`. Darcula has `List.rowHeight` = 20 and `List.rowHeight.compact` = 22 (tools/ui-colors/tables/darcula.tsv:803-804). So JetBrains Client shows 22 for both in compact, and 20 for both in normal. Ideate never applied `.compact` keys. Instead, `SearchEverywherePopup.kt` (`Looks.rowHeight`) and `LookupPopup.kt` (`Lookups.rowHeight`) hard-coded 22 dp in compact, while `BackendPopupView` read the plain key and got 20.
+
+**How a run picks its density.** `Main.kt` sets `Islands.density = DesktopResources.uiDensity()` once at startup. `uiDensity()` picks the first of these that applies:
+
+1. `IDEATE_UI_DENSITY` (`normal` or `compact`).
+2. The newest `IntelliJIdeaNNNN.N` folder in the JetBrains settings folder (`~/Library/Application Support/JetBrains` on macOS). It reads that folder's `options/ui.lnf.xml`. If the file is missing, the density is NORMAL.
+3. COMPACT, when there is no such folder.
+
+Step 2 uses `user.home`, not `-Dideate.jetbrains.config`. So an agent run without `IDEATE_UI_DENSITY` reads the user's own IntelliJ density setting. Row 111's scratch config folder does not cover this. The user's own app follows the same steps: it gets the density saved in their newest IntelliJ IDEA. The row 75 runs set `IDEATE_UI_DENSITY` every time.
+
+**Fix.** `UiTheme.int`, `float`, `insets` and `size` now go through one private `number(key)` function. In COMPACT it reads `"$key.compact"` first, then `key`, which is what `LafManagerImpl` does. The generated `*UiColors.kt` tables already hold the `.compact` lines because `UiColorTable.parse` keeps every `=` line. I removed both hard-coded 22s, so the rows are `Islands.int("List.rowHeight", 24).dp`. The completion footer's right inset and vertical padding (`8/12`, `2/6`) now read `CompletionPopup.Advertiser.borderInsets` (Islands Dark 6,12,6,12; compact 2,12,2,8; Darcula has only the compact key, so normal falls back to 6,12,6,12).
+
+**Audit.** Islands Dark has 76 `.compact` keys. Only five base keys are read through `Islands.int`/`insets` in the code. No reader read a key and also applied its own compact value. The `Islands.byDensity(…)` sites (tool window header, tree row, main toolbar, buttons, text fields, islands arc and gap) don't read theme keys, so they stay as they are.
+
+| Key | Reader | Before → after, compact |
+|---|---|---|
+| `List.rowHeight` | `BackendPopupView` `Look.rowHeight` | Darcula 20 → 22; Islands Dark 24 → 22 |
+| `List.rowHeight` | `UsagesPopup` row height | Darcula 20 → 22; Islands Dark 24 → 22 |
+| `List.rowHeight` | `SearchEverywherePopup` `Looks.rowHeight` | 22 (hard-coded) → 22 (key) |
+| `List.rowHeight` | `LookupPopup` `Lookups.rowHeight` | 22 (hard-coded) → 22 (key) |
+| `TabbedPane.tabHeight` | `HeaderTabs` (Search Everywhere tab strip) | Darcula 32 → 36; Islands Dark 40 → 36 |
+| `Popup.Advertiser.borderInsets` | `SearchEverywherePopup` footer | Islands Dark 8,12,8,12 → 4,20,5,20; Darcula default 6,20,6,20 → 4,20,5,20 |
+| `Popup.Advertiser.fontSizeOffset` | `SearchEverywherePopup` footer | no `.compact` key, so no change |
+| `CompletionPopup.Advertiser.borderInsets` | `LookupPopup` footer | 8 / 2 (hard-coded) → 8 / 2 (key) |
+
+**Test.** `ThemeNumbersTest.compactDensityReadsTheCompactKeyFirst`: Darcula `List.rowHeight` is 20 in NORMAL and 22 in COMPACT; `TabbedPane.tabHeight` is 36 in COMPACT; `Popup.Advertiser.borderInsets` is 4,20,5,20 in COMPACT. The test fails without the fix with `expected: <22> but was: <20>`. The older tests in that class now pin NORMAL, and every test restores `Islands.density` when it finishes.
+
+**Measured (Darcula, vcs-demo, own backend on 5999), row pitch in dp:**
+
+| Density | Search Everywhere | ListPopup (project widget) |
+|---|---|---|
+| compact, before | 22 | 20 |
+| compact, after | 22 | 22 |
+| normal, after | 20 | 20 |
+
+**Still open:** the popup menu row height in JetBrains Client. It was not measured here.

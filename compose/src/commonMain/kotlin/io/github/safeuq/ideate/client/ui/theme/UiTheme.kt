@@ -50,10 +50,10 @@ internal constructor(
     colors.named[key] ?: colors.wildcard.firstOrNull { (suffix) -> key.endsWith(suffix) }?.second
 
   /** [key]'s `UIManager` Integer, e.g. `TabbedPane.tabHeight` 40; null when the theme has none. */
-  fun int(key: String): Int? = colors.numbers[key]?.toIntOrNull()
+  fun int(key: String): Int? = number(key)?.toIntOrNull()
 
   /** [key]'s `UIManager` Float or Double (an Integer reads too); null when the theme has none. */
-  fun float(key: String): Float? = colors.numbers[key]?.toFloatOrNull()
+  fun float(key: String): Float? = number(key)?.toFloatOrNull()
 
   /** [key]'s unscaled `Insets` as top, left, bottom, right, e.g. `[8, 12, 8, 12]`. */
   fun insets(key: String): List<Int>? = ints(key, 4)
@@ -62,7 +62,16 @@ internal constructor(
   fun size(key: String): List<Int>? = ints(key, 2)
 
   private fun ints(key: String, count: Int): List<Int>? =
-    colors.numbers[key]?.split(',')?.takeIf { it.size == count }?.map { it.toInt() }
+    number(key)?.split(',')?.takeIf { it.size == count }?.map { it.toInt() }
+
+  /**
+   * [key]'s number text, the `.compact` value first in compact density, as `LafManagerImpl` copies
+   * every `<key>.compact` `UIManager` value onto `<key>` when `UI_DENSITY` is COMPACT; e.g. Darcula
+   * `List.rowHeight` 20, `List.rowHeight.compact` 22.
+   */
+  private fun number(key: String): String? =
+    (if (Islands.density == UiDensity.COMPACT) colors.numbers["$key.compact"] else null)
+      ?: colors.numbers[key]
 
   /**
    * The theme's file as `UiThemeProviderListManager.getThemeJson` gives it, bundled unchanged from
