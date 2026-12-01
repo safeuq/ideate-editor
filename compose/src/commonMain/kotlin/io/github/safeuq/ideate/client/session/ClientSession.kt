@@ -1785,7 +1785,7 @@ class ClientSession(
           is RdSuccessResponse -> session.response(response.requestId, response.patch)
           is RdRetryResponse -> {
             log("Request ${response.requestId} to be sent again: ${response.message}")
-            session.retry(response.requestId)
+            session.retry(response.requestId, response.message)
             // The backend now drops every request sent with the older timestamp, other editors'
             // too.
             editSessions.values.filter { it !== session }.forEach { it.resendPending() }

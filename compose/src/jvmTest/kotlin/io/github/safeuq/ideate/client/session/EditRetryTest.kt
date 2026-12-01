@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.rd.ide.model.DocOffsetAndVirtualModel
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.RdCallEditorActionRequest
 import com.jetbrains.rd.ide.model.RdCaret
 import com.jetbrains.rd.ide.model.RdCaretId
 import com.jetbrains.rd.ide.model.RdCaretState
@@ -241,6 +242,39 @@ class EditRetryTest {
     // The marker after 'a', then 'b' typed again at 0 with its marker.
     assertEquals(3, sent.size)
     assertEquals('b', typed(sent[1].first))
+  }
+
+  /** The id the Enter was last sent with. */
+  private fun lastEnter() = sent.last { it.second is RdCallEditorActionRequest }.first
+
+  /**
+   * Row 99 (docs/plans/typing-out-of-step.md): the backend can't find the version the Enter's caret
+   * timestamp names, on the first send and on the resend.
+   */
+  private fun typeEnterTheBackendCantPlace(message: String) {
+    session.type('a')
+    session.enter()
+    session.type('b')
+    session.response(1, insert(0, "a", 0, 1))
+    session.response(2, marker)
+    // Sent before those answers came: a stale retry, which only resends.
+    session.retry(lastEnter(), message)
+    // The Enter is now the head and nothing came since: first retry, then the second.
+    session.retry(lastEnter(), message)
+    session.retry(lastEnter(), message)
+  }
+
+  @Test
+  fun anEnterTheBackendCantPlaceTwiceTakesTheBackendsState() {
+    typeEnterTheBackendCantPlace("The offset was changed beyond recovering")
+    assertEquals(1, outOfStep.size)
+  }
+
+  @Test
+  fun otherSecondRetriesStillDropTheEdit() {
+    typeEnterTheBackendCantPlace("Caret position was changed")
+    assertTrue(outOfStep.isEmpty())
+    assertEquals("ab", session.text)
   }
 
   @Test

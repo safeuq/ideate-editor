@@ -65,6 +65,13 @@ private const val CHOOSE_LOOKUP_ITEM = "#Choose Lookup Item"
 private val EMPTY_PATCH = RdPatch(emptyList(), emptyList(), emptyList(), emptyList())
 
 /**
+ * The end of the backend's retry message when it can't shift an offset or range from the document
+ * version a request names: "The offset was changed beyond recovering", "Range was changed beyond
+ * recovering".
+ */
+private const val BEYOND_RECOVERING = "changed beyond recovering"
+
+/**
  * Ids of the client's commands, shared by all editors: negative and counting down, like JetBrains
  * Client's.
  */
@@ -587,11 +594,19 @@ class EditSession(
    * so every pending request goes again. A second retry of the same request gives up on it: its
    * local change is undone and the rest replayed and sent again (`FrontendAsyncRequestExecutorNew.
    * handleResponse`, docs/edit-protocol-client.md 4.4).
+   *
+   * Except when [message] says the backend can't find the document version the request names (an
+   * editor action's caret timestamp, docs/edit-protocol-backend.md 3.2) a second time: our versions
+   * are then not the backend's, so every later Enter would be dropped the same way while typed
+   * characters still land (pending row 99, docs/plans/typing-out-of-step.md). That is a failed
+   * version check, so the backend's state is taken instead.
    */
-  fun retry(requestId: Long) {
+  fun retry(requestId: Long, message: String = "") {
     val head = pending.firstOrNull() ?: return
     // A stale retry (not the oldest request, or something was applied since it went) only resends.
     if (head.requestId != requestId || head.sentAfter != applied) return resendPending()
+    if (head.retried && message.endsWith(BEYOND_RECOVERING))
+      return outOfStep("request #$requestId retried twice: $message")
     if (head.retried) {
       rebase(null, completesHead = true, resend = true)
       return runWhenAnswered()
