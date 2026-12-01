@@ -61,3 +61,21 @@ When the answer isn't `FINAL_CHOICE`, `executeOrOpenChildPopup` calls `openChild
 on a click as before, and an intention row runs, as in IntelliJ. Live, none of be33's lists has a group row (the run
 widget's More Actions, the project widget, Alt+Enter); the Git branch popup isn't reachable from Ideate's toolbar
 (no branch widget), and "Current File" is Ideate's own menu, not a backend list.
+
+## Addendum 2026-12-01 07:31 IST: step 2, the light bulb: research, parked
+
+What the JetBrains Client jars hold [bytecode, constant pools]:
+- `FrontendActionPopupHost` (`intellij.rd.client.jar`) draws a bulb gutter icon (`FrontendBulbRenderer`, package
+  `…gutterMarks.dotnet.bulbs`) from `solution.actionPopupSession.popupAction: IProperty<PopupActionModel?>`
+  (`PopupActionModel`: textControlId, startOffset, endOffset, displayOffset, icon, caption, anchoring, timestamps,
+  actionExecuted, escapeAndHighlight). `FrontendIntentionMenuContributor` (an `IntentionMenuContributor`) and
+  `AltEnterModel.altEnterPopup` belong to the same path.
+- Live probe on be33 (an advise on `popupAction`, removed again): only the initial `null`, also with the caret on
+  `gre` (error with fixes) for several seconds. So the IntelliJ backend doesn't fill it; the package name
+  (`dotnet`) says it is Rider's path.
+- No class in `intellij.platform.backend.split.jar` or the remdev plugin refers to `IntentionHintComponent` or a bulb;
+  neither log shows one.
+
+Open: whether JetBrains Client shows a bulb at all with an IntelliJ backend, and if so through what (a Lux overlay, a
+backend editor hint, a gutter mark in the markup model). That needs one trace of a real JetBrains Client on be33's
+kind of backend with the caret on an error; ui's implementer is using JetBrains Client on 5999 now, so it waits.
