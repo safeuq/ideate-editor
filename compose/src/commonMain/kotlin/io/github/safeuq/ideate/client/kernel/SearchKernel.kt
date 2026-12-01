@@ -50,6 +50,7 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
@@ -91,10 +92,12 @@ private constructor(
     val changeLists: ChangeListsApi,
     val changesView: ChangesViewApi,
     val inclusion: ChangesViewInclusionModelApi,
+    val languages: LanguageCustomizationApi,
   )
 
   /** The popup's session, created with its first search and deleted when the popup closes. */
   @Volatile private var session: DurableRef<SearchSessionEntity>? = null
+  private val sessionLock = kotlinx.coroutines.sync.Mutex()
 
   /**
    * The backend's `SeSortedProviderIds` JSON, asked once per session (see [availableProviderIds]).
@@ -182,6 +185,44 @@ private constructor(
     onResult(known)
   }
 
+  /**
+   * `SeRemoteApi.getSearchScopesInfoForProviders`, as `SeTabDelegate.getSearchScopesInfos` asks it
+   * for the Text tab's filter editor. Example: `[{"value": "TextSearchContributor"}, {"scopes":
+   * [{"scopeId": "…", "name": "Project Files", …}], "selectedScopeId": "…", …}]`.
+   */
+  override fun searchScopes(providerIds: List<String>, onResult: (JsonElement?) -> Unit): Job =
+    inKernel { search ->
+      val json =
+        search.getSearchScopesInfoForProviders(
+          projectId(),
+          sessionJson(),
+          buildJsonObject { put("serializedValue", dataContext) },
+          buildJsonArray { providerIds.forEach { id -> addJsonObject { put("value", id) } } },
+          isAllTab = false,
+        )
+      if (loggedScopes.add(Unit)) log("Search Everywhere: scopes $json")
+      onResult(json)
+    }
+
+  private val loggedScopes = java.util.concurrent.ConcurrentHashMap.newKeySet<Unit>()
+
+  /**
+   * `IdeLanguageCustomizationApi.getPrimaryIdeLanguagesExtensions`, which `LangFindSettingsImpl`
+   * asks for the type filter's masks. Asked once, then kept, as the client's settings keep them.
+   */
+  override fun primaryExtensions(onResult: (List<String>?) -> Unit): Job =
+    inKernel("Search Everywhere") { connected ->
+      val known =
+        extensions
+          ?: connected.languages.getPrimaryIdeLanguagesExtensions().toList().also {
+            log("Search Everywhere: primary extensions $it")
+            extensions = it
+          }
+      onResult(known)
+    }
+
+  @Volatile private var extensions: List<String>? = null
+
   /** Deletes the popup's session, as `SeFrontendService` does when the popup closes. */
   override fun endSession() {
     val ended = session ?: return
@@ -259,8 +300,11 @@ private constructor(
 
   /** `SeSessionImpl`, e.g. `{"type": "…SeSessionImpl", "ref": {"uid": "lu5lflrsb7pt7o8n5kgf"}}`. */
   private suspend fun sessionJson(): JsonElement {
-    val current =
+    // One session for the calls a popup starts together (the scopes and the first search): the
+    // backend's providers, and the scope ids they hand out, belong to the session.
+    val current = sessionLock.withLock {
       session ?: change { shared { SearchSessionEntity.new {} } }.ref().also { session = it }
+    }
     return buildJsonObject {
       put("type", "$SEARCH_PACKAGE.SeSessionImpl")
       putJsonObject("ref") { put("uid", current.uid.toString()) }
@@ -333,6 +377,11 @@ private constructor(
                       ChangesViewInclusionModelApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(ChangesViewInclusionModelApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      LanguageCustomizationApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(LanguageCustomizationApiDescriptor.getApiFqn()),
                     ),
                   ),
                 )
@@ -418,6 +467,54 @@ class SearchApi(private val proxy: suspend (String, Array<Any?>) -> Any?) : Remo
     dataContextId: JsonElement,
   ): JsonElement? =
     proxy("getAvailableProviderIds", arrayOf(projectId, session, dataContextId)) as JsonElement?
+
+  suspend fun getSearchScopesInfoForProviders(
+    projectId: JsonElement,
+    session: JsonElement,
+    dataContextId: JsonElement,
+    providerIds: JsonElement,
+    isAllTab: Boolean,
+  ): JsonElement =
+    proxy(
+      "getSearchScopesInfoForProviders",
+      arrayOf(projectId, session, dataContextId, providerIds, isAllTab),
+    )
+      as JsonElement
+}
+
+/**
+ * IntelliJ's `IdeLanguageCustomizationApi`
+ * (platform/lang-impl/src/com/intellij/find/impl/IdeLanguageCustomizationApi.kt).
+ */
+class LanguageCustomizationApi(private val proxy: suspend (String, Array<Any?>) -> Any?) :
+  RemoteApi<Unit> {
+  @Suppress("UNCHECKED_CAST")
+  suspend fun getPrimaryIdeLanguagesExtensions(): Set<String> =
+    proxy("getPrimaryIdeLanguagesExtensions", arrayOf()) as Set<String>
+}
+
+private object LanguageCustomizationApiDescriptor : RemoteApiDescriptor<LanguageCustomizationApi> {
+  override fun getSignature(methodName: String): RpcSignature =
+    when (methodName) {
+      "getPrimaryIdeLanguagesExtensions" ->
+        RpcSignature(
+          methodName,
+          arrayOf(),
+          RemoteKind.Data(kotlinx.serialization.builtins.SetSerializer(String.serializer())),
+        )
+      else -> error("IdeLanguageCustomizationApi has no $methodName")
+    }
+
+  override fun clientStub(proxy: suspend (String, Array<Any?>) -> Any?) =
+    LanguageCustomizationApi(proxy)
+
+  override fun getApiFqn() = "com.intellij.find.impl.IdeLanguageCustomizationApi"
+
+  override suspend fun call(
+    impl: LanguageCustomizationApi,
+    methodName: String,
+    args: Array<Any?>,
+  ): Any? = error("IdeLanguageCustomizationApi is a client only")
 }
 
 private object SearchApiDescriptor : RemoteApiDescriptor<SearchApi> {
@@ -468,6 +565,18 @@ private object SearchApiDescriptor : RemoteApiDescriptor<SearchApi> {
             ParameterDescriptor("dataContextId", json),
           ),
           RemoteKind.Data(JsonElement.serializer().nullable),
+        )
+      "getSearchScopesInfoForProviders" ->
+        RpcSignature(
+          methodName,
+          arrayOf(
+            ParameterDescriptor("projectId", json),
+            ParameterDescriptor("session", json),
+            ParameterDescriptor("dataContextId", json),
+            ParameterDescriptor("providerIds", json),
+            ParameterDescriptor("isAllTab", boolean),
+          ),
+          json,
         )
       else -> error("SearchApi has no $methodName")
     }

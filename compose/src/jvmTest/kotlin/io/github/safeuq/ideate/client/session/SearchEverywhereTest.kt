@@ -426,6 +426,91 @@ class SearchEverywhereTest {
     assertEquals(TextOptions(matchCase = true), popup?.textOptions)
   }
 
+  /**
+   * The header's scope and type go out as `SeTextFilter.toState` puts them, and a choice searches
+   * again; the scopes and masks come from the backend when the popup opens.
+   */
+  @Test
+  fun textHeaderFiltersGoInTheFilterAndSearchAgain() {
+    val filters = mutableListOf<kotlinx.serialization.json.JsonObject>()
+    var providerIds: (kotlinx.serialization.json.JsonElement?) -> Unit = {}
+    val backend =
+      object : SearchBackend {
+        override fun search(
+          providerIds: List<String>,
+          isAllTab: Boolean,
+          filter: kotlinx.serialization.json.JsonObject,
+          query: String,
+          onItem: (kotlinx.serialization.json.JsonObject) -> Unit,
+          onEnd: () -> Unit,
+        ) = kotlinx.coroutines.Job().also { filters += filter }
+
+        override fun choose(
+          item: kotlinx.serialization.json.JsonObject,
+          query: String,
+          isAllTab: Boolean,
+          onDone: (Boolean) -> Unit,
+        ) = kotlinx.coroutines.Job()
+
+        override fun availableProviderIds(
+          onResult: (kotlinx.serialization.json.JsonElement?) -> Unit,
+        ) = kotlinx.coroutines.Job().also { providerIds = onResult }
+
+        override fun searchScopes(
+          providerIds: List<String>,
+          onResult: (kotlinx.serialization.json.JsonElement?) -> Unit,
+        ) =
+          kotlinx.coroutines.Job().also {
+            onResult(
+              kotlinx.serialization.json.Json.parseToJsonElement(
+                """[{"value":"TextSearchContributor"},{"scopes":[
+                  {"scopeId":"p","name":"Project Files","isSeparator":false},
+                  {"scopeId":"s","name":"","isSeparator":true},
+                  {"scopeId":"o","name":"Open Files","isSeparator":false}],
+                  "selectedScopeId":"p","projectScopeId":"p","everywhereScopeId":"a"}]""",
+              ),
+            )
+          }
+
+        override fun primaryExtensions(onResult: (List<String>?) -> Unit) =
+          kotlinx.coroutines.Job().also { onResult(listOf("java")) }
+
+        override fun endSession() {}
+      }
+    var popup: SearchPopup? = null
+    val search = SearchEverywhere(backend, {}, update = { change -> popup = change(popup) })
+    search.open(SearchTab.TEXT)
+    providerIds(null)
+    assertEquals(
+      TextScopes(
+        listOf(
+          TextScope("p", "Project Files", false),
+          TextScope("s", "", true),
+          TextScope("o", "Open Files", false),
+        ),
+        "p",
+      ),
+      popup?.textScopes,
+    )
+    assertEquals(
+      listOf("*.java", "*.properties", "*.jsp", "*.xml", "*.html", "*.css"),
+      popup?.fileMasks,
+    )
+    search.query("hello")
+    val before = filters.size
+    search.textOptions(popup!!.textOptions.copy(scopeId = "o"))
+    search.textOptions(popup!!.textOptions.copy(fileMask = "*.xml"))
+    assertEquals(before + 2, filters.size)
+    val map = filters.last()["map"]!!.jsonObject
+    assertEquals("""["o"]""", map["SELECTED_SCOPE_ID"].toString())
+    assertEquals("""["*.xml"]""", map["SELECTED_TYPE"].toString())
+    search.close()
+    search.open(SearchTab.TEXT)
+    // The mask stays (FindSettings.fileMask); the scope comes from the backend's selectedScopeId,
+    // as scope ids belong to the session that made them.
+    assertEquals(TextOptions(fileMask = "*.xml"), popup?.textOptions)
+  }
+
   /** A [SearchEverywhere] on a fake backend, opened on [tab] with the provider ids answered. */
   private fun fakeSearch(tab: SearchTab): Pair<SearchEverywhere, Sink> {
     val sink = Sink()

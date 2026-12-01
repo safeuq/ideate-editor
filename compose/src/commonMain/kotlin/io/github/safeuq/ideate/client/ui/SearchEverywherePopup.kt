@@ -26,8 +26,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -175,6 +177,14 @@ internal fun SearchEverywherePopup(
         // header's end,
         // ticked
         // by itself when nothing enabled matched (SeActionsFilter.isAutoTogglePossible).
+        // SeTextFilterEditor.getHeaderActions: the scope chooser and the type filter.
+        if (popup.tab == SearchTab.TEXT) {
+          Spacer(Modifier.weight(1f))
+          TextHeaderFilters(popup) {
+            search.textOptions(it)
+            focus.requestFocus()
+          }
+        }
         if (popup.tab == SearchTab.ACTIONS) {
           Spacer(Modifier.weight(1f))
           CheckboxRow(
@@ -688,6 +698,53 @@ private fun TextToggles(options: TextOptions, onChange: (TextOptions) -> Unit) {
       options.regex,
       options.copy(regex = !options.regex),
     )
+  }
+}
+
+/**
+ * `SeTextFilterEditor.getHeaderActions`: `SeScopeChooserActionProvider`'s scope chooser (the
+ * backend's scopes, separators as lines) and `JComboboxAction`'s type filter ("All file types" then
+ * the masks), each a dropdown of the existing [DropDownMenu].
+ */
+@Composable
+private fun TextHeaderFilters(popup: SearchPopup, onChange: (TextOptions) -> Unit) {
+  val options = popup.textOptions
+  popup.textScopes?.let { info ->
+    val selected = options.scopeId ?: info.selectedId
+    HeaderDropdown(info.scopes.firstOrNull { it.id == selected }?.name.orEmpty()) {
+      info.scopes.map { scope ->
+        if (scope.separator) MenuSeparator
+        else
+          MenuItem(scope.name, checked = scope.id == selected) {
+            onChange(options.copy(scopeId = scope.id))
+          }
+      }
+    }
+  }
+  if (popup.fileMasks.isNotEmpty()) {
+    val all = IdeateBundle.message("search.everywhere.all.file.types")
+    HeaderDropdown(options.fileMask ?: all) {
+      (listOf<String?>(null) + popup.fileMasks).map { mask ->
+        MenuItem(mask ?: all, checked = mask == options.fileMask) {
+          onChange(options.copy(fileMask = mask))
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun HeaderDropdown(label: String, entries: () -> List<MenuEntry>) {
+  var open by remember { mutableStateOf(false) }
+  val icons = LocalIcons.current
+  Box {
+    ToolbarDropdown(Modifier, onClick = { open = true }, height = 24.dp, selected = open) {
+      BasicText(label, style = LocalClientFonts.current.label(), maxLines = 1)
+      icons.painter("expui/general/chevronDown.svg")?.let {
+        Image(it, null, Modifier.padding(start = 2.dp).size(16.dp))
+      }
+    }
+    if (open) DropDownMenu(entries(), beside = false) { open = false }
   }
 }
 

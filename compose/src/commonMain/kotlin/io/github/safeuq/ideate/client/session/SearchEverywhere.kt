@@ -61,6 +61,8 @@ enum class SearchTab(val providerIds: List<String>) {
           put("MATCH_CASE", buildJsonArray { add(options.matchCase.toString()) })
           put("WORDS", buildJsonArray { add(options.words.toString()) })
           put("REGEX", buildJsonArray { add(options.regex.toString()) })
+          options.scopeId?.let { put("SELECTED_SCOPE_ID", buildJsonArray { add(it) }) }
+          options.fileMask?.let { put("SELECTED_TYPE", buildJsonArray { add(it) }) }
         }
       }
     else buildJsonObject { put("type", "$SEARCH_PACKAGE.SeFilterState.Empty") }
@@ -76,7 +78,64 @@ data class TextOptions(
   val matchCase: Boolean = false,
   val words: Boolean = false,
   val regex: Boolean = false,
+  /**
+   * The header's scope (`SeTextFilter.selectedScopeId`), e.g. `"18508f60-…_Open Files"`; null until
+   * the user picks one in this popup, and then the backend keeps the one it shows selected.
+   */
+  val scopeId: String? = null,
+  /** The header's file type (`SeTextFilter.selectedType`), e.g. `*.java`; null: all file types. */
+  val fileMask: String? = null,
 )
+
+/** A scope of `SearchScopeData`: [separator] rows are `ScopeSeparator`s, shown as a line. */
+data class TextScope(val id: String, val name: String, val separator: Boolean)
+
+/**
+ * `SearchScopesInfo` (platform/scopes SearchScopeData.kt) of the Text provider, from
+ * `SeRemoteApi.getSearchScopesInfoForProviders`.
+ */
+data class TextScopes(val scopes: List<TextScope>, val selectedId: String?) {
+  companion object {
+    /**
+     * From the call's `Map<SeProviderId, SearchScopesInfo>` JSON: the first `SearchScopesInfo` in
+     * it, whether the map came as an object or as a `[key, value, …]` array.
+     */
+    fun from(json: JsonElement?): TextScopes? {
+      val info =
+        when (json) {
+          is JsonObject ->
+            if ("scopes" in json) json else return json.values.firstNotNullOfOrNull(::from)
+          is JsonArray -> return json.firstNotNullOfOrNull(::from)
+          else -> return null
+        }
+      return TextScopes(
+        info["scopes"]!!.jsonArray.mapNotNull { scope ->
+          val data = scope.jsonObject
+          val id = data.text("scopeId") ?: return@mapNotNull null
+          TextScope(
+            id,
+            data.text("name").orEmpty(),
+            data["isSeparator"]?.jsonPrimitive?.content == "true",
+          )
+        },
+        info.text("selectedScopeId"),
+      )
+    }
+  }
+}
+
+/**
+ * The type filter's masks, as `LangFindSettingsImpl` fills `recentFileMasks` from the backend's
+ * `IdeLanguageCustomizationApi.getPrimaryIdeLanguagesExtensions` and `JComboboxAction` lists them
+ * reversed: e.g. `[java]` gives `*.java, *.properties, *.jsp, *.xml, *.html, *.css`.
+ */
+fun fileMasks(primaryExtensions: Collection<String>): List<String> {
+  val extensions = primaryExtensions.toMutableSet()
+  if ("java" in extensions) extensions += listOf("properties", "jsp")
+  if ("sql" !in extensions) extensions += listOf("xml", "html", "css")
+  if ("py" in extensions) extensions += listOf("ipynb", "pyi", "pyx", "pxd", "pxi")
+  return extensions.map { "*.$it" }
+}
 
 /** `SeProviderIdUtils.WILDCARD_ID`: the All tab's provider id. */
 const val WILDCARD_ID = "com.intellij.WildcardProviderId"
@@ -190,6 +249,20 @@ interface SearchBackend {
 
   fun availableProviderIds(onResult: (JsonElement?) -> Unit): Job
 
+  /** `SeRemoteApi.getSearchScopesInfoForProviders` for [providerIds], as JSON. */
+  fun searchScopes(providerIds: List<String>, onResult: (JsonElement?) -> Unit): Job =
+    Job().also {
+      onResult(null)
+      it.complete()
+    }
+
+  /** `IdeLanguageCustomizationApi.getPrimaryIdeLanguagesExtensions`, e.g. `[java]`. */
+  fun primaryExtensions(onResult: (List<String>?) -> Unit): Job =
+    Job().also {
+      onResult(null)
+      it.complete()
+    }
+
   fun endSession()
 }
 
@@ -227,6 +300,10 @@ data class SearchPopup(
   val includeDisabled: Boolean = false,
   /** The Text tab's toggles in the search field. */
   val textOptions: TextOptions = TextOptions(),
+  /** The Text tab's scopes from the backend; null until they came. */
+  val textScopes: TextScopes? = null,
+  /** The Text tab's file masks ([fileMasks]); empty until the backend's languages came. */
+  val fileMasks: List<String> = emptyList(),
 ) {
   /**
    * `SeResultListMoreRow`: a spinner row under the results, from the first row until the backend
@@ -407,7 +484,19 @@ class SearchEverywhere(
 
   @Synchronized
   fun open(tab: SearchTab) {
+    // Scope ids are made per session (SeTargetItemsProvider.generateScopeId: a random UUID and the
+    // name), so the scope is not kept: the backend remembers the last one (TextSearchContributor's
+    // SE_TEXT_SELECTED_SCOPE) and sends it as selectedScopeId, which SeTextFilterEditor starts
+    // with.
+    textOptions = textOptions.copy(scopeId = null)
     update { SearchPopup(tab, textOptions = textOptions) }
+    // SeTextTab's filter editor: the scopes (SeTabDelegate.getSearchScopesInfos) and the masks.
+    kernel.searchScopes(SearchTab.TEXT.providerIds) { json ->
+      TextScopes.from(json)?.let { scopes -> update { it?.copy(textScopes = scopes) } }
+    }
+    kernel.primaryExtensions { extensions ->
+      extensions?.let { update { popup -> popup?.copy(fileMasks = fileMasks(it)) } }
+    }
     providerIdsJob?.cancel()
     providerIdsJob = kernel.availableProviderIds { json ->
       if (loggedProviderIds.add(Unit)) log("Search Everywhere: provider ids $json")
