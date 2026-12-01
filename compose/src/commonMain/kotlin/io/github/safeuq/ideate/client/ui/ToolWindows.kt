@@ -988,3 +988,71 @@ fun moveToMenu(current: Place, onMove: (Place) -> Unit): SubMenu =
         }
       },
   )
+
+/**
+ * IntelliJ's Resize group (`ResizeActionGroup`): Stretch to Left and Right for a window on a side,
+ * Top and Bottom for one at the bottom (`ResizeToolWindowAction.update`), then Maximize Tool
+ * Window, which reads Restore Tool Window Size and is checked while the window is maximized.
+ * [onStretch] gets true when the window grows: on the left, Stretch to Right; on the right, Stretch
+ * to Left; at the bottom, Stretch to Top.
+ */
+// ponytail: no shortcuts shown (IntelliJ shows ⌃⌥⇧ arrows), as Ideate doesn't bind those keys.
+fun resizeMenu(
+  side: Side,
+  maximized: Boolean,
+  onStretch: (grow: Boolean) -> Unit,
+  onMaximize: () -> Unit,
+): SubMenu {
+  val sideways = side != Side.BOTTOM
+  return SubMenu(
+    "Resize",
+    listOf(
+      MenuItem("Stretch to Left", enabled = sideways) { onStretch(side == Side.RIGHT) },
+      MenuItem("Stretch to Right", enabled = sideways) { onStretch(side == Side.LEFT) },
+      MenuItem("Stretch to Top", enabled = !sideways) { onStretch(true) },
+      MenuItem("Stretch to Bottom", enabled = !sideways) { onStretch(false) },
+      MenuItem(
+        if (maximized) "Restore Tool Window Size" else "Maximize Tool Window",
+        checked = maximized,
+        onClick = onMaximize,
+      ),
+    ),
+  )
+}
+
+/**
+ * [weights] with [side]'s size changed by [delta] (a share of the window, plus to grow), kept so
+ * the editor keeps [STRETCH_LEAST] of the room: the right pane's share counts from what the left
+ * pane leaves (`EditorAndRight`), so its limit is that room's.
+ */
+fun stretched(weights: PaneWeights, side: Side, delta: Float, leftOpen: Boolean): PaneWeights {
+  fun keep(value: Float, room: Float) = value.coerceIn(STRETCH_LEAST, room - STRETCH_LEAST)
+  return when (side) {
+    Side.LEFT -> weights.copy(left = keep(weights.left + delta, 1f))
+    Side.RIGHT ->
+      weights.copy(right = keep(weights.right + delta, if (leftOpen) 1f - weights.left else 1f))
+    Side.BOTTOM -> weights.copy(bottom = keep(weights.bottom + delta, 1f))
+  }
+}
+
+/** The least share a stretch or a maximize leaves to either pane of a split (2 %). */
+const val STRETCH_LEAST = 0.02f
+
+/**
+ * IntelliJ's View Mode group (`TW.ViewModeGroup`): Dock Pinned, Dock Unpinned, Undock, Float,
+ * Window, the window's mode checked. Ideate's windows are always docked and pinned, so that one is
+ * checked and the others are greyed out (best guess, agreed with fable: Ideate has no floating or
+ * separate windows, and no auto-hide).
+ */
+// ponytail: Dock Unpinned (hide when focus leaves) is the one a phone could use; add it then.
+val viewModeMenu: SubMenu =
+  SubMenu(
+    "View Mode",
+    listOf(
+      MenuItem("Dock Pinned", checked = true),
+      MenuItem("Dock Unpinned", enabled = false, checked = false),
+      MenuItem("Undock", enabled = false, checked = false),
+      MenuItem("Float", enabled = false, checked = false),
+      MenuItem("Window", enabled = false, checked = false),
+    ),
+  )

@@ -81,6 +81,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.ClientAction
@@ -347,6 +348,10 @@ fun ClientScreen(
     // The project's layout as read from JetBrains Client's file: the bars take its places and
     // order.
     var buttonsLayout by remember { mutableStateOf<SavedLayout?>(null) }
+    // The window Resize ▸ Maximize Tool Window maximized, with the sizes before.
+    var maximized by remember { mutableStateOf<Pair<String, PaneWeights>?>(null) }
+    // A "W" in the label font: IntelliJ's stretch step (WindowAction.getPreferredDelta), in px.
+    val letterW = rememberTextMeasurer().measure("W", LocalClientFonts.current.label()).size
     val buttons =
       remember(state.toolWindows, buttonsLayout) {
         toolWindowButtons(state.toolWindows, buttonsLayout)
@@ -574,6 +579,37 @@ fun ClientScreen(
       val base = buttonsLayout ?: SavedLayout(emptySet(), emptyMap(), emptyMap())
       buttonsLayout = base.copy(places = base.places + (window.id to place))
       if (wasOpen) windows.open(ToolWindow(window.id, window.title, window.icon, place))
+    }
+
+    // Resize ▸ Stretch: by five widths (or heights) of a "W" label, as ResizeToolWindowAction
+    // stretches by WindowAction.getPreferredDelta() × ide.windowSystem.hScrollChars (5).
+    fun stretch(window: ToolWindow, grow: Boolean) {
+      val side = window.place.side
+      val step =
+        if (side == Side.BOTTOM) 5f * letterW.height / constraints.maxHeight
+        else 5f * letterW.width / constraints.maxWidth
+      maximized = null
+      weights =
+        stretched(
+          weights,
+          side,
+          if (grow) step else -step,
+          windows.openOn(Side.LEFT).isNotEmpty(),
+        )
+    }
+
+    // Resize ▸ Maximize Tool Window: as ToolWindowPane.setMaximized, the side as large as the
+    // split allows; the second time its size before, and Restore Tool Window Size in between.
+    fun toggleMaximized(window: ToolWindow) {
+      val side = window.place.side
+      val (id, before) = maximized ?: (null to weights)
+      maximized = null
+      weights =
+        if (id == window.id) before
+        else {
+          maximized = window.id to weights
+          stretched(weights, side, 1f, windows.openOn(Side.LEFT).isNotEmpty())
+        }
     }
 
     fun barClick(window: ToolWindow) {
@@ -816,7 +852,15 @@ fun ClientScreen(
             ?.get(HeaderActions.GEAR)
             ?.takeIf { it.isNotEmpty() }
             ?.plus(MenuSeparator)
-            .orEmpty() + moveToMenu(window.place) { place -> moveWindow(window, place) },
+            .orEmpty() +
+            viewModeMenu +
+            moveToMenu(window.place) { place -> moveWindow(window, place) } +
+            resizeMenu(
+              window.place.side,
+              maximized?.first == window.id,
+              onStretch = { grow -> stretch(window, grow) },
+              onMaximize = { toggleMaximized(window) },
+            ),
         titleButtons = state.backendViews[window.id]?.header?.get(HeaderActions.TITLE).orEmpty(),
         toolbarButtons =
           state.backendViews[window.id]?.header?.get(HeaderActions.TOOLBAR).orEmpty(),

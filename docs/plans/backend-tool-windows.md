@@ -118,3 +118,26 @@ Row 47 is done as planned. Left: IntelliJ's own ⋮ items (View Mode, Move To, R
   Bottom: `anchor` removed, `side_tool="true"` kept.
 - Left out: a closed window the file doesn't list keeps its move only until the app restarts (the writer adds only
   open or sized windows, as before). Next: Resize, then View Mode.
+
+## Addendum 2026-12-01 09:58 IST: row 47 leftovers, step 2: Resize and View Mode; a note on the Move To check
+
+- **Correction to step 1's live check:** the file that changed was the user's own
+  `~/Library/Application Support/JetBrains/IntelliJIdea2026.3/workspace/<project id>.xml`, because a run without
+  `-PjetbrainsConfig` writes there (desktop Main.kt `jetBrainsWorkspace()`, Ideate's design since row 76). Pending row
+  110 holds what changed and the user's decision. From now on every run passes `-PjetbrainsConfig=<scratch folder>`
+  and checks the scratch file's time before a layout check; the checks below wrote only the scratch file (the user's
+  file kept its 09:49 IST time).
+- **Resize** (`ResizeActionGroup`, `resizeMenu` in ToolWindows.kt): Stretch to Left and Right for a window on a side,
+  Top and Bottom for one at the bottom, the others greyed out (`ResizeToolWindowAction.update`). A stretch moves the
+  side by 5 × a "W" in the label font (`WindowAction.getPreferredDelta` × `ide.windowSystem.hScrollChars`, 5), as a
+  share of the window (`stretched`): a left window grows with Stretch to Right, a right one with Stretch to Left, a
+  bottom one with Stretch to Top. Maximize Tool Window (`ToolWindowPane.setMaximized`) makes the side as large as
+  the split allows and keeps the sizes before; then the item reads Restore Tool Window Size, checked, and brings
+  them back. A stretch ends the maximized state. No shortcuts shown: Ideate doesn't bind IntelliJ's ⌃⌥⇧ arrows.
+- **View Mode** (`TW.ViewModeGroup`, `viewModeMenu`): Dock Pinned checked; Dock Unpinned, Undock, Float and Window
+  greyed out. Best guess agreed with fable: Ideate's windows are always docked and pinned.
+- The ⋮ menu now reads, as IntelliJ's: the window's own actions, a separator, View Mode ▸, Move To ▸, Resize ▸.
+  Speed Search, Close All, the toolbar toggles, Remove from Sidebar, Hide and Help are not added.
+- Live on be33 (scratch config): Project ⋮ ▸ Resize ▸ Stretch to Right: left 0.2146 → 0.2667 (a 62 dp step);
+  Maximize: left 0.98, the editor at the split's least width; Restore: left 0.2667 again. View Mode showed as above.
+- Test `StretchTest.aStretchMovesTheSideAndStopsShortOfTheEdge`.
