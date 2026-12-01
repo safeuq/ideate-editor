@@ -1,7 +1,5 @@
 package io.github.safeuq.ideate.client.android
 
-import io.github.safeuq.ideate.client.IdeateBundle
-
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -18,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.IntSize
 import androidx.core.content.edit
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.connect.ConnectApp
 import io.github.safeuq.ideate.client.connect.ConnectController
 import io.github.safeuq.ideate.client.connect.ConnectionHistory
@@ -111,8 +110,7 @@ class MainActivity : ComponentActivity() {
             openSsh = { if (termux.isInstalled && termux.hasPermission) termuxSsh else null },
             openSshLabel = IdeateBundle.message("ssh.openssh.termux.folder"),
             openSshFolder = IdeateBundle.message("ssh.openssh.termux.folder"),
-            openSshMakeKeyAdvice =
-              IdeateBundle.message("ssh.openssh.termux.make.key"),
+            openSshMakeKeyAdvice = IdeateBundle.message("ssh.openssh.termux.make.key"),
             openSshIsDefault = true,
             // Extra trust only: a Termux failure here must not stop hosts that don't use ~/.ssh.
             alsoKnownHosts = {
