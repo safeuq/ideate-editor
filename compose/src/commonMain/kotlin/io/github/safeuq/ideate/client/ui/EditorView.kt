@@ -196,9 +196,9 @@ class EditorActions(
   val openMenu: () -> Unit = {},
   /**
    * Run a backend action at the caret by id, as its shortcut does, e.g. `GotoDeclaration`; the
-   * second argument is called when the backend says the action is disabled there.
+   * second argument gets whether the backend says the action is enabled there.
    */
-  val runAction: (String, () -> Unit) -> Unit = { _, _ -> },
+  val runAction: (String, (enabled: Boolean) -> Unit) -> Unit = { _, _ -> },
   /**
    * The range a ⌘-click (Ctrl-click) at this offset would go to, for the underline; null for none.
    */
@@ -847,8 +847,8 @@ fun EditorView(
         override fun perform(actionId: String) = performEditorAction(actionId)
 
         // The console has no backend editor to run actions in.
-        override fun runOnBackend(actionId: String, disabled: () -> Unit) =
-          if (readOnly) disabled() else actions.runAction(actionId, disabled)
+        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Unit) =
+          if (readOnly) answered(false) else actions.runAction(actionId, answered)
       }
     return KeymapDispatcher.dispatch(event, keyContext) || typeCharacter(event)
   }

@@ -315,8 +315,8 @@ internal class ActionMenus(
   /**
    * Runs [actionId] in [place] and the context [timestamps] without a menu, as a shortcut does: the
    * backend's `update` gives the presentation for that context, and the action runs only when it is
-   * enabled there (e.g. `GotoDeclaration` with the caret on a reference). [disabled] is called
-   * otherwise. [done] is called when the backend has answered the run.
+   * enabled there (e.g. `GotoDeclaration` with the caret on a reference), after [enabled];
+   * [disabled] is called otherwise. [done] is called when the backend has answered the run.
    */
   fun runAction(
     actionId: String,
@@ -325,6 +325,7 @@ internal class ActionMenus(
     inputEvent: InputEventModel? = null,
     done: () -> Unit = {},
     disabled: () -> Unit = {},
+    enabled: () -> Unit = {},
   ) {
     val request =
       AsyncActionUpdateRequest(actionId, timestamps, place, PopupKindModel(false, false), null)
@@ -333,8 +334,10 @@ internal class ActionMenus(
         runCatching { result.unwrap() }
           .onFailure { failure -> log("$actionId not updated: ${failure.message}") }
           .getOrNull() ?: return@advise
-      if (presentation.isEnabled) send(actionId, presentation, place, timestamps, done, inputEvent)
-      else {
+      if (presentation.isEnabled) {
+        enabled()
+        send(actionId, presentation, place, timestamps, done, inputEvent)
+      } else {
         log("$actionId is disabled here")
         disabled()
       }

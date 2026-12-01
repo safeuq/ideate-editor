@@ -143,7 +143,7 @@ object KeymapShortcuts {
   /**
    * `actionId → keymapShortcutsList` from `AsyncActionsModel.registerActions`, the latest per id.
    */
-  @Volatile private var backend: Map<String, List<KeymapShortcutsModel>> = emptyMap()
+  @Volatile internal var backend: Map<String, List<KeymapShortcutsModel>> = emptyMap()
 
   @Volatile private var table: Table? = null
 

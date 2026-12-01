@@ -17,8 +17,11 @@ interface KeyContext {
   /** Plain letters and digits are typing here, never shortcuts. */
   val editableText: Boolean
 
-  /** Runs [actionId] on the backend in this view's place and context; [disabled] if it is off. */
-  fun runOnBackend(actionId: String, disabled: () -> Unit)
+  /**
+   * Runs [actionId] on the backend in this view's place and context if it is on there; [answered]
+   * gets whether it was, on any thread.
+   */
+  fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Unit)
 }
 
 /**
@@ -80,8 +83,7 @@ object KeymapDispatcher {
       waitingText = WAITING_TEXT
       return true
     }
-    run(ids, context)
-    return true
+    return run(ids, context)
   }
 
   /** Whether a first stroke waits for its second. */
@@ -119,17 +121,29 @@ object KeymapDispatcher {
   }
 
   /**
-   * IntelliJ asks every candidate's `update` and runs the first enabled one. ponytail: Ideate asks
-   * the backend one id at a time, the next only after `disabled`, since each update is a round
-   * trip.
+   * IntelliJ asks every candidate's `update` and runs the first enabled one, and keeps the key only
+   * when one ran: `IdeKeyEventDispatcher.processAction` returns `chosen != null`, after
+   * `Utils.runUpdateSessionForInputEvent` has waited for the updates on the UI thread. A key whose
+   * actions are all disabled goes on to the focused field or the system. Ideate waits the same way,
+   * for up to [BACKEND_ANSWER_MS]; the backend answers on the rd thread. ponytail: no answer in
+   * time keeps the key, as before; the backend is asked one id at a time, the next only after the
+   * previous was disabled, since each update is a round trip.
    */
-  private fun run(ids: List<String>, context: KeyContext) {
-    if (ids.any(context::perform)) return
+  private fun run(ids: List<String>, context: KeyContext): Boolean {
+    if (ids.any(context::perform)) return true
     val backendIds = ids.filter(KeymapShortcuts::isBackendAction)
+    if (backendIds.isEmpty()) return false
+    val answer = java.util.concurrent.CompletableFuture<Boolean>()
     fun runFrom(index: Int) {
-      if (index < backendIds.size) context.runOnBackend(backendIds[index]) { runFrom(index + 1) }
+      if (index == backendIds.size) answer.complete(false)
+      else
+        context.runOnBackend(backendIds[index]) { enabled ->
+          if (enabled) answer.complete(true) else runFrom(index + 1)
+        }
     }
     runFrom(0)
+    return runCatching { answer.get(BACKEND_ANSWER_MS, java.util.concurrent.TimeUnit.MILLISECONDS) }
+      .getOrDefault(true)
   }
 
   /**
@@ -156,6 +170,9 @@ object KeymapDispatcher {
   private fun isLetterOrDigit(keyCode: Int) = keyCode in 0x30..0x39 || keyCode in 0x41..0x5A
 
   private const val SECOND_STROKE_TIMEOUT_MS = 2_000L
+
+  /** How long a key waits for the backend's `update` before it is kept anyway. */
+  internal const val BACKEND_ANSWER_MS = 500L
   private const val DOUBLE_SHIFT = "shift SHIFT"
   private const val WAITING_TEXT = "Waiting for second stroke"
 }

@@ -1489,22 +1489,23 @@ class ClientSession(
    * in the project's context, without the editor's, so an editor action is disabled there as in
    * IntelliJ with the focus elsewhere. [disabled] when it is off.
    */
-  fun runWindowAction(actionId: String, disabled: () -> Unit) = onRd {
+  fun runWindowAction(actionId: String, answered: (enabled: Boolean) -> Unit) = onRd {
     val project = projectId ?: return@onRd log("No project is open; $actionId not run")
     actionMenus?.runAction(
       actionId,
       KEYBOARD_PLACE,
       ActionTimestampSetModel(listOf(ProjectTimestampModel(project))),
-      disabled = disabled,
+      disabled = { answered(false) },
+      enabled = { answered(true) },
     )
   }
 
   /**
    * A shortcut in the editor, e.g. ⌘B: runs [actionId] on the backend at the selected editor's
-   * caret; [disabled] when it is off there. Where it navigates arrives as a caret move (same file)
-   * or as a backend editor selection ([followBackendSelection]).
+   * caret; [answered] tells whether it is on there. Where it navigates arrives as a caret move
+   * (same file) or as a backend editor selection ([followBackendSelection]).
    */
-  fun runEditorAction(actionId: String, disabled: () -> Unit = {}) = onRd {
+  fun runEditorAction(actionId: String, answered: (enabled: Boolean) -> Unit = {}) = onRd {
     completion?.cancel()
     val session = selectedEditSession() ?: return@onRd log("No editor; $actionId not run")
     log("$actionId at offset ${session.caret}")
@@ -1512,7 +1513,8 @@ class ClientSession(
       actionId,
       KEYBOARD_PLACE,
       session.actionTimestamps(),
-      disabled = disabled,
+      disabled = { answered(false) },
+      enabled = { answered(true) },
     )
   }
 

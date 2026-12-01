@@ -12,6 +12,7 @@ class KeymapDispatcherTest {
   private class RecordingContext(
     override val editableText: Boolean = false,
     private val known: Set<String> = emptySet(),
+    private val backendEnabled: Boolean = true,
   ) : KeyContext {
     val performed = mutableListOf<String>()
     val asked = mutableListOf<String>()
@@ -23,8 +24,9 @@ class KeymapDispatcherTest {
       return true
     }
 
-    override fun runOnBackend(actionId: String, disabled: () -> Unit) {
+    override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Unit) {
       performed += "backend:$actionId"
+      answered(backendEnabled)
     }
   }
 
@@ -87,5 +89,26 @@ class KeymapDispatcherTest {
   fun `a stroke no keymap names is not a shortcut`() {
     val context = RecordingContext()
     assertFalse(KeymapDispatcher.dispatch(stroke("control alt shift meta F11"), context, now = 0))
+  }
+
+  /**
+   * `IdeKeyEventDispatcher.processAction` keeps a key only when an action ran: a key whose backend
+   * action is disabled goes on to the focused field or the system.
+   */
+  @Test
+  fun `a key whose backend action is disabled is not taken`() {
+    KeymapManager.loadState(null)
+    val gotoDeclaration =
+      if (KeymapManager.activeKeymap.name == Keymap.MAC_OS_X_10_5_PLUS_KEYMAP) "meta B"
+      else "control B"
+    KeymapShortcuts.backend = mapOf("GotoDeclaration" to emptyList())
+    try {
+      val off = RecordingContext(backendEnabled = false)
+      assertFalse(KeymapDispatcher.dispatch(stroke(gotoDeclaration), off, now = 0))
+      assertEquals(listOf("backend:GotoDeclaration"), off.performed)
+      assertTrue(KeymapDispatcher.dispatch(stroke(gotoDeclaration), RecordingContext(), now = 0))
+    } finally {
+      KeymapShortcuts.backend = emptyMap()
+    }
   }
 }

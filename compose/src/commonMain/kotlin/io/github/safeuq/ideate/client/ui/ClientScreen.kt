@@ -237,8 +237,8 @@ fun ClientScreen(
         return toolWindowKeys.activate(actionId)
       }
 
-      override fun runOnBackend(actionId: String, disabled: () -> Unit) =
-        session.runWindowAction(actionId, disabled)
+      override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Unit) =
+        session.runWindowAction(actionId, answered)
     }
   // An action chosen in Search Everywhere's Actions tab, run once the popup has closed (so Go to
   // File
