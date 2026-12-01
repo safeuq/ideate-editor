@@ -1325,6 +1325,18 @@ private fun EditorLine(
   Canvas(Modifier.fillMaxWidth().height(height)) {
     val isCaretLine = caretColumn != null
     if (isCaretLine) scheme.color("CARET_ROW_COLOR")?.let { drawRect(Color(it)) }
+    // Whole-line backgrounds (a diff block) across the full width, and an empty diff block's 1 dp
+    // line: at the top of line 0, else at the bottom of the line before it (bucketByLine).
+    for (highlight in highlights) {
+      if (!highlight.wholeLines) continue
+      val background = Color(highlight.style.background ?: continue)
+      if (!highlight.emptyBlock) drawRect(background)
+      else {
+        val thickness = 1.dp.toPx()
+        val top = if (highlight.start == 0) 0f else size.height - thickness
+        drawRect(background, Offset(0f, top), Size(size.width, thickness))
+      }
+    }
 
     val textLeft = metrics.gutterWidth
     // Read here, in drawing: scrolling sideways redraws the visible lines without recomposing them.
@@ -1354,6 +1366,7 @@ private fun EditorLine(
         }
         // Highlight backgrounds (identifier under caret, search results, matched braces, …).
         for (highlight in highlights) {
+          if (highlight.wholeLines) continue
           val background = highlight.style.background ?: continue
           val from = maxOf(highlight.start - lineStart, 0)
           val to = minOf(highlight.end - lineStart, lineText.length)
@@ -1485,8 +1498,20 @@ private fun styledLine(
 private fun bucketByLine(highlights: List<Highlight>, lines: Lines): Map<Int, List<Highlight>> {
   val result = HashMap<Int, MutableList<Highlight>>()
   for (highlight in highlights) {
-    if (highlight.end <= highlight.start) continue
-    for (line in lines.lineOf(highlight.start)..lines.lineOf(highlight.end - 1)) result.getOrPut(
+    val lineRange =
+      when {
+        // An empty block's line goes below the line before it, or above line 0.
+        highlight.emptyBlock -> {
+          val line = lines.lineOf(highlight.start)
+          val atLineStart = highlight.start == lines.starts[line]
+          if (atLineStart && line > 0) (line - 1)..(line - 1) else line..line
+        }
+        // LINES_IN_RANGE: every line from the start's to the end's, an empty line too.
+        highlight.wholeLines -> lines.lineOf(highlight.start)..lines.lineOf(highlight.end)
+        highlight.end <= highlight.start -> continue
+        else -> lines.lineOf(highlight.start)..lines.lineOf(highlight.end - 1)
+      }
+    for (line in lineRange) result.getOrPut(
       line,
     ) {
       mutableListOf()

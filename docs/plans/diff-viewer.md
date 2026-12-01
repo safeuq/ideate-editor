@@ -186,3 +186,64 @@ A side whose file has an open tab shows that tab's text (`DiffSide.filePath`) in
 second edit session. No `BeDiffFilePathLabel` was found under the panels' titles in these runs, so
 the panes have no title row for now. The Unified viewer shows the notice "Unified diff isn't
 supported in Ideate yet" (pending row).
+
+## Addendum (2026-12-01, 05:13 IST): step 2, the change colours
+
+**Where the ranges come from.** The backend sends them as highlighters in each side's document
+markup, through the same `highlightersAdded` path as syntax colours
+(`BeDiffMarkHighlighterModelCreator`, in `intellij.platform.vcs.backend.split.jar`). JetBrains
+Client's `DiffMarkModelHandler` turns them back into IntelliJ highlighters and paints them as
+`DiffDrawUtil` does. The classes are all in the vcs protocol jar, which step 1 already bundled:
+
+| Model | Extra fields | What IntelliJ draws |
+|---|---|---|
+| `DiffSideBySideChangeMarkHighlighterModel` | `changeId`, `type`, `isExcluded`, `isSkipped`, `isEmptyRange`, `isEOF` | one changed block on one side: the background of whole lines (`HighlighterTargetArea.LINES_IN_RANGE`), or a 1 px line when the block is empty on this side |
+| `DiffInnerMarkHighlighterModel` | `type` | a changed word inside a block: the background of that exact text range |
+| `DiffLineMarkHighlighterModel` | `type`, `editorMode`, `gutterMode`, `isEmptyRange`, `isEOF` | the same as a block, for other viewers; not seen in side by side, left for later |
+| `DiffUnifiedChangeMarkHighlighterModel` | `changeId`, `isEmptyRange`, `isEOF` | Unified viewer only (row 96) |
+
+`type` is a `DiffMarkerType`: `INSERTED`, `DELETED` or `MODIFIED`.
+
+**Colours (`DiffDrawUtil.LineHighlighterBuilder.done`, `TextDiffTypeFactory.TextDiffTypeImpl`).**
+The key is `DIFF_INSERTED`, `DIFF_DELETED` or `DIFF_MODIFIED` for the three types.
+
+- **Full colour:** the key's background (`getColor`), read from the scheme the backend sent,
+  e.g. `scheme.style(listOf(listOf("DIFF_MODIFIED"))).background`.
+- **Ignored colour:** the key's foreground if the scheme sets one, else the full colour mixed with
+  the editor background, 40 % colour and 60 % background (`ColorUtil.mix(fg, bg, 0.6)`).
+- **A block uses the ignored colour when the change has inner marks.** This is `DiffDrawUtil` line
+  317: `ignored = innerFragments != null`. A block without inner marks uses the full colour. The
+  model carries no flag for this, so Ideate decides it from whether any inner mark lies inside the
+  block's range (best guess; JetBrains Client's painter has the inner fragments at hand).
+- **Inner marks** use the full colour on their text.
+- **An empty block** (`isEmptyRange`, e.g. the left side of an insertion) has no background: a 1 dp
+  line in the full colour at the bottom of the line before it, or at the top of line 0.
+- `isExcluded` and `isSkipped` (partial commits) are drawn like other blocks for now.
+- Scrollbar marks, gutter marks and the divider between the panes wait for step 3.
+
+**Pane titles (fable, 05:10).** Show Diff from the Git log shows the revision and the path above
+each side in JetBrains Client. Step 1 found no `BeDiffFilePathLabel` there. Step 2 logs the control
+classes (and any text) under each `BeDiffContentPanel.title`, and draws that text.
+
+**Read-only panes stay read-only (fable, 05:10).** A diff side has an entry in `embeddedKeys`, the
+same map the commit box uses. A pane is a `ConsoleEditor`, which never calls
+`ClientSession.focusEmbedded`, so a tap in it cannot route the editor's keys to the side. Whether a
+side may become editable later is its own decision, not part of this row.
+
+## Addendum (2026-12-01, 05:35 IST): step 2 built and checked live
+
+- **The marks need a markup model and a visible control.** Step 1 gave a diff text control no
+  markup, so 0 marks came. Setting `MarkupTextControlExtension.markup` was not enough on its own:
+  marks came only once the control was also reported visible (`visibleChangedFromFrontend(true)`
+  and a whole-document `visibleRange`), as for a file editor. Focus is not reported: the pane is
+  read-only. Then each side got its marks (3 for Show Diff on Main.java).
+- **Kept apart from the file's tab.** A side's markup is kept under the source `diff:<side key>`.
+  The file's own tab leaves all `diff:` highlights out. A side over an open file tab draws the tab's
+  highlights plus only its own marks (`SessionState.diffMarks`); a side without a tab draws
+  everything from its own markup (`DiffMarks.ofSide`).
+- **Pane titles** sit under a `BeStyleControl` in `BeDiffContentPanel.title`. Compare with Same
+  Repository Version gives a `BeRichText` with the revision (`ef9ae2723facf4ee…`) and "Local".
+  Show Diff from the Git log gives `[BeStyleControl, BeGrid, BeRichText, BeHtmlViewer]` with an
+  empty `BeRichText`; its text is most likely in the `BeHtmlViewer`, not read yet (step 3).
+- **Not seen live:** the 1 dp line of an empty block (the test change only modified a line). It is
+  covered by `DiffMarksTest` and the code in `EditorView.bucketByLine`.

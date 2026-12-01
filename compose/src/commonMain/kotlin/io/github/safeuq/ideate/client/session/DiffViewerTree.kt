@@ -4,6 +4,10 @@ import com.jetbrains.ide.model.uiautomation.BeContextActionBehavior
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeDynamicControlContainer
 import com.jetbrains.ide.model.uiautomation.BeGrid
+import com.jetbrains.ide.model.uiautomation.BeLabel
+import com.jetbrains.ide.model.uiautomation.BeRichText
+import com.jetbrains.ide.model.uiautomation.BeStyleControl
+import com.jetbrains.ide.model.uiautomation.BeTextPanel
 import com.jetbrains.rd.ide.model.BeDiffContentPanel
 import com.jetbrains.rd.ide.model.BeDiffFilePathLabel
 import com.jetbrains.rd.ide.model.BeDiffSplitter
@@ -14,9 +18,9 @@ import com.jetbrains.rd.ide.model.BeUnifiedDiffViewer
 /**
  * Reads a `DiffBeFileEditorModel.content` BeControl tree (docs/plans/diff-viewer.md, 04:40
  * addendum) into the diff tab's panes: [BeSideBySideDiffViewer] gives two (`editorId1` left,
- * `editorId2` right), [BeOneSideDiffViewer] one. A pane's title is the
- * [BeDiffFilePathLabel.displayedPath] in its [BeDiffContentPanel.title], in panel order, else
- * `fallbackTitles`. [BeUnifiedDiffViewer] gives a notice instead of panes.
+ * `editorId2` right), [BeOneSideDiffViewer] one. A pane's title is the text under its
+ * [BeDiffContentPanel.title] ([BeDiffFilePathLabel.displayedPath], a label's text), in panel order,
+ * else `fallbackTitles`. [BeUnifiedDiffViewer] gives a notice instead of panes.
  */
 object DiffViewerTree {
   fun read(content: BeControl, log: (String) -> Unit): DiffTab {
@@ -39,11 +43,24 @@ object DiffViewerTree {
           return DiffTab()
         }
       }
+    val panels = walk(viewerContent).filterIsInstance<BeDiffContentPanel>().toList()
+    if (panels.isEmpty())
+      log(
+        "Diff viewer content: no panels in ${walk(viewerContent).map { it::class.simpleName }.toList()}",
+      )
     val titles =
       walk(viewerContent)
         .filterIsInstance<BeDiffContentPanel>()
-        .map { panel ->
-          walk(panel.title).filterIsInstance<BeDiffFilePathLabel>().firstOrNull()?.displayedPath
+        .mapIndexed { index, panel ->
+          // One line per panel: the control classes under the title and their texts, never the
+          // document's text (docs/plans/diff-viewer.md, 05:13 addendum).
+          val controls = walk(panel.title).toList()
+          val texts = controls.mapNotNull(::titleText)
+          log(
+            "Diff pane $index title: ${controls.map { it::class.simpleName }}" +
+              " texts ${texts.map { "\"$it\"" }}",
+          )
+          texts.joinToString("  ").ifBlank { null }
         }
         .toList()
     return DiffTab(
@@ -63,6 +80,19 @@ object DiffViewerTree {
   fun dynamicContainers(content: BeControl): List<BeDynamicControlContainer> =
     walk(content).filterIsInstance<BeDynamicControlContainer>().toList()
 
+  /**
+   * The text a title control shows: a path label's path, a label's, text panel's or rich text's
+   * text.
+   */
+  private fun titleText(control: BeControl): String? =
+    when (control) {
+      is BeDiffFilePathLabel -> control.displayedPath
+      is BeLabel -> control.text.value
+      is BeTextPanel -> control.text.value
+      is BeRichText -> control.text.valueOrNull?.parts.orEmpty().joinToString("") { it.text }
+      else -> null
+    }?.takeIf { it.isNotBlank() }
+
   /** [control] and the controls inside it, depth first. */
   private fun walk(control: BeControl): Sequence<BeControl> = sequence {
     yield(control)
@@ -71,8 +101,9 @@ object DiffViewerTree {
         is BeContextActionBehavior -> listOf(control.content)
         is BeGrid -> control.items.valueOrNull.orEmpty().map { it.content }
         is BeDynamicControlContainer -> listOfNotNull(control.content.valueOrNull)
+        is BeStyleControl -> listOf(control.content)
         is BeDiffSplitter -> listOf(control.firstPanel, control.secondPanel)
-        is BeDiffContentPanel -> listOf(control.content)
+        is BeDiffContentPanel -> listOf(control.title, control.content)
         is BeSideBySideDiffViewer -> listOf(control.content)
         is BeOneSideDiffViewer -> listOf(control.content)
         is BeUnifiedDiffViewer -> listOf(control.content)

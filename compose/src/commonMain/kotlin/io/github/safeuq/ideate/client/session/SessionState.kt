@@ -130,6 +130,16 @@ data class Highlight(
   val errorStripeColor: Long? = null,
   /** `isThinErrorStripeMark`: a narrow mark at the bar's left edge instead of a wide one. */
   val thinErrorStripeMark: Boolean = false,
+  /**
+   * IntelliJ's `HighlighterTargetArea.LINES_IN_RANGE`: [style]'s background covers every line from
+   * [start]'s to [end]'s across the editor's full width, under the text (a diff block).
+   */
+  val wholeLines: Boolean = false,
+  /**
+   * A diff block with no lines on this side: a 1 dp line in [style]'s background at the bottom of
+   * the line before [start], or at the top of line 0.
+   */
+  val emptyBlock: Boolean = false,
 )
 
 /**
@@ -349,6 +359,11 @@ data class SessionState(
   val embeddedEditors: Map<String, EditorFile> = emptyMap(),
   /** Diff tabs by their [EditorFile.path] in [editors], e.g. `diff:2:RdFileIdInMem(…)`. */
   val diffs: Map<String, DiffTab> = emptyMap(),
+  /**
+   * Change marks of a diff side whose file has a tab, by side key: the pane draws them over the
+   * tab's own highlights.
+   */
+  val diffMarks: Map<String, List<Highlight>> = emptyMap(),
   /** The Build trees shown, by the backend's model id (`BeSplitComponentControl.modelUid`). */
   val buildTrees: Map<Int, ProjectTree> = emptyMap(),
   /** The Commit window's changes list, while it shows. */

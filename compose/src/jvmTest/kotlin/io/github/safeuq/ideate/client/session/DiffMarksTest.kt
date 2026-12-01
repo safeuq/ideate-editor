@@ -1,0 +1,122 @@
+package io.github.safeuq.ideate.client.session
+
+import com.jetbrains.rd.ide.model.DiffMarkerType
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** The change colours of `DiffDrawUtil` and `TextDiffTypeFactory` (diff-viewer.md, 05:13). */
+class DiffMarksTest {
+  private val editorBackground = 0xFF1E1F22
+  private val modified = 0xFF2F3E5C
+  private val inserted = 0xFF294436
+  private val deletedForeground = 0xFF484A4A
+
+  private val scheme =
+    EditorScheme(
+      "Test",
+      listOf(
+        mapOf(
+          "TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = editorBackground),
+          "DIFF_MODIFIED" to TextStyle(background = modified),
+          "DIFF_INSERTED" to TextStyle(background = inserted),
+          "DIFF_DELETED" to TextStyle(foreground = deletedForeground, background = 0xFF484A4A),
+        ),
+      ),
+      listOf(emptyMap()),
+      emptyMap(),
+    )
+
+  private fun raw(id: Long, start: Int, end: Int, mark: DiffMark?) =
+    ClientSession.RawHighlight(
+      id,
+      start,
+      end,
+      0,
+      emptyList(),
+      emptyList(),
+      null,
+      false,
+      "Test",
+      diffMark = mark,
+    )
+
+  @Test
+  fun mixFollowsColorUtil() {
+    // Per channel: 0x29 + round(0.6 × (0x1E − 0x29)) = 0x22, and so on.
+    assertEquals(0xFF222E2A, DiffMarks.mix(inserted, editorBackground, 0.6))
+    assertEquals(inserted, DiffMarks.mix(inserted, editorBackground, 0.0))
+  }
+
+  @Test
+  fun ignoredColorIsTheForegroundElseTheMix() {
+    assertEquals(deletedForeground, DiffMarks.ignoredColor(0xFF484A4A, deletedForeground, 0))
+    assertEquals(0xFF222E2A, DiffMarks.ignoredColor(inserted, null, editorBackground))
+  }
+
+  @Test
+  fun blockWithoutInnerMarkHasTheFullColour() {
+    val block = raw(1, 0, 10, DiffMark(DiffMarkerType.INSERTED, block = true))
+    val highlight = DiffMarks.toHighlights(listOf(block), scheme).single()
+    assertEquals(inserted, highlight.style.background)
+    assertTrue(highlight.wholeLines)
+    assertFalse(highlight.emptyBlock)
+  }
+
+  @Test
+  fun blockWithInnerMarkHasTheIgnoredColourAndTheMarkTheFullOne() {
+    val block = raw(1, 0, 20, DiffMark(DiffMarkerType.MODIFIED, block = true))
+    val inner = raw(2, 5, 9, DiffMark(DiffMarkerType.MODIFIED, block = false))
+    // An inner mark of another block doesn't count.
+    val otherBlock = raw(3, 30, 40, DiffMark(DiffMarkerType.MODIFIED, block = true))
+    val (blockHighlight, innerHighlight, otherHighlight) =
+      DiffMarks.toHighlights(listOf(block, inner, otherBlock), scheme)
+    // 0x2F + round(0.6 × (0x1E − 0x2F)) = 0x25; 0x3E → 0x2B; 0x5C → 0x39.
+    assertEquals(0xFF252B39, blockHighlight.style.background)
+    assertEquals(modified, innerHighlight.style.background)
+    assertFalse(innerHighlight.wholeLines)
+    assertEquals(modified, otherHighlight.style.background)
+  }
+
+  @Test
+  fun emptyBlockIsMarkedWithTheFullColour() {
+    val empty = raw(1, 4, 4, DiffMark(DiffMarkerType.DELETED, block = true, emptyRange = true))
+    val highlight = DiffMarks.toHighlights(listOf(empty), scheme).single()
+    assertTrue(highlight.emptyBlock)
+    assertEquals(0xFF484A4A, highlight.style.background)
+  }
+
+  @Test
+  fun otherHighlightsAreUnchanged() {
+    val plain = raw(1, 0, 3, null).copy(keyChains = listOf(listOf("DIFF_INSERTED")))
+    val highlight = DiffMarks.toHighlights(listOf(plain), scheme).single()
+    assertEquals(plain.toHighlight(scheme), highlight)
+    assertFalse(highlight.wholeLines)
+  }
+
+  @Test
+  fun tabGetsNoDiffMarksAndEachPaneOnlyItsOwn() {
+    val syntax = raw(1, 0, 7, null)
+    val leftBlock = raw(2, 0, 7, DiffMark(DiffMarkerType.MODIFIED, block = true))
+    val leftSyntax = raw(3, 0, 7, null)
+    val rightBlock = raw(4, 0, 7, DiffMark(DiffMarkerType.MODIFIED, block = true))
+    val entries =
+      mapOf(
+        "editor:1" to syntax,
+        "${DiffMarks.source("kernel:left")}:2" to leftBlock,
+        "${DiffMarks.source("kernel:left")}:3" to leftSyntax,
+        "${DiffMarks.source("kernel:right")}:4" to rightBlock,
+      )
+    assertEquals("kernel:left", DiffMarks.sideKeyOf("diff:kernel:left:2"))
+    assertEquals(null, DiffMarks.sideKeyOf("editor:1"))
+    assertEquals(listOf(syntax), DiffMarks.withoutDiffSides(entries))
+    // A side without a tab takes everything its markup holds, nothing from another side.
+    assertEquals(listOf(leftBlock, leftSyntax), DiffMarks.ofSide(entries, "kernel:left"))
+    // A side over a tab adds only its own diff marks.
+    assertEquals(
+      mapOf("kernel:left" to listOf(leftBlock), "kernel:right" to listOf(rightBlock)),
+      DiffMarks.marksBySide(entries),
+    )
+  }
+}

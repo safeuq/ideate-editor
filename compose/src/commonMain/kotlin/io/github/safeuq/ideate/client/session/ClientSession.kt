@@ -49,6 +49,9 @@ import com.jetbrains.rd.ide.model.CustomStyleHighlighterModel
 import com.jetbrains.rd.ide.model.DefaultHighlighterModel
 import com.jetbrains.rd.ide.model.DeferredCompositeModel
 import com.jetbrains.rd.ide.model.DeferredIconModel
+import com.jetbrains.rd.ide.model.DiffInnerMarkHighlighterModel
+import com.jetbrains.rd.ide.model.DiffMarkHighlighterModel
+import com.jetbrains.rd.ide.model.DiffSideBySideChangeMarkHighlighterModel
 import com.jetbrains.rd.ide.model.EmptyIconModel
 import com.jetbrains.rd.ide.model.FailedRequestComposite
 import com.jetbrains.rd.ide.model.FileEditorCompositeModel
@@ -113,6 +116,7 @@ import com.jetbrains.rd.ide.model.Solution
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
 import com.jetbrains.rd.ide.model.TextControlId
 import com.jetbrains.rd.ide.model.TextControlLocation
+import com.jetbrains.rd.ide.model.TextControlModel
 import com.jetbrains.rd.ide.model.ToolWindowComponentId
 import com.jetbrains.rd.ide.model.VisibleRange
 import com.jetbrains.rd.ide.model.asyncActionsModel
@@ -1791,8 +1795,9 @@ class ClientSession(
           else -> {
             // A file with an editor tab (e.g. Main.java under Compare with Same Repository
             // Version) gets a second control from the diff viewer. JetBrains Client never lets a
-            // diff side replace a file's tab, so this control is left alone: no edit session, no
-            // markup, and no visible range from a pane Ideate doesn't show. The diff viewer
+            // diff side replace a file's tab, so this control gets no edit session and no
+            // visible range, only its own markup for the change marks (attachDiffMarkup) from a
+            // pane Ideate doesn't show. The diff viewer
             // (row 69, docs/plans/diff-viewer.md) will give such a control its own pane.
             if (document.textControls.keys.any { it.kind == TextControlLocation.EditorTab }) {
               log(
@@ -1802,6 +1807,7 @@ class ClientSession(
               // editSessions is keyed by document, so the diff pane shows the tab's own text.
               if (controlId.kind == TextControlLocation.Diff) {
                 val key = embeddedEditorKey(controlId)
+                attachDiffMarkup(controlLifetime, documentId, control, key)
                 diffPairing.controlArrived(key) { showDiffSideFile(key, pathOf(documentId)) }
                 controlLifetime.onTermination { diffPairing.controlGone(key) }
               }
@@ -1816,6 +1822,9 @@ class ClientSession(
               untabbedDocuments += documentId
               log("Diff text control for document $documentId: waits for its diff viewer")
               val key = embeddedEditorKey(controlId)
+              diffSideDocuments += documentId
+              controlLifetime.onTermination { diffSideDocuments -= documentId }
+              attachDiffMarkup(controlLifetime, documentId, control, key)
               diffPairing.controlArrived(key) {
                 claimDiffControl(controlLifetime, documentId, controlId)
               }
@@ -2716,10 +2725,16 @@ class ClientSession(
         selectedEditor = state.selectedEditor ?: path,
       )
     }
+    // The tree is read again each time a dynamic container fills (about 100 times for one Show
+    // Diff), so each log line is written once per tab.
+    val logged = mutableSetOf<String>()
+    fun logOnce(line: String) {
+      if (logged.add(line)) log("Diff tab $path: $line")
+    }
     // Reads the viewer again whenever a dynamic container in the tree gets its controls.
     fun refresh() {
-      val diff = DiffViewerTree.read(model.content) { log("Diff tab $path: $it") }
-      log("Diff tab $path: panes ${diff.sides.map { it.title to it.key }}")
+      val diff = DiffViewerTree.read(model.content, ::logOnce)
+      logOnce("panes ${diff.sides.map { it.title to it.key }}")
       diffPairing.viewerGone(sideKeys)
       sideKeys = diff.sides.map { it.key }
       mutableState.update { state ->
@@ -2928,6 +2943,37 @@ class ClientSession(
     }
   }
 
+  /**
+   * Like JetBrains Client, a diff side's editor gets its own markup model; the backend fills it
+   * with the change marks (and the side's syntax colours). Kept under [DiffMarks.source], so the
+   * file's own tab never shows them.
+   */
+  private fun attachDiffMarkup(
+    controlLifetime: Lifetime,
+    documentId: RdDocumentId,
+    control: TextControlModel,
+    key: String,
+  ) {
+    val markupExtension =
+      control.extensions.filterIsInstance<MarkupTextControlExtension>().firstOrNull()
+        ?: return log("Diff side $key has no markup extension; no change colours")
+    val markup = MarkupExtensions.editorMarkup()
+    markupExtension.markup.set(markup)
+    attachMarkup(controlLifetime, documentId, markup, DiffMarks.source(key))
+    // As for a file's editor: the backend fills only a visible editor's markup. No focus: the
+    // pane is read-only.
+    control.visibleChangedFromFrontend.fire(true)
+    control.visibleRange.set(
+      VisibleRange(0, documentTexts[documentId]?.length ?: Int.MAX_VALUE, emptyList()),
+    )
+  }
+
+  /** Documents shown only by a diff side: their highlights come from that side's markup alone. */
+  private val diffSideDocuments = mutableSetOf<RdDocumentId>()
+
+  /** The diff sides each document last gave marks to, so marks that went away are cleared. */
+  private val diffMarkSides = mutableMapOf<RdDocumentId, Set<String>>()
+
   private fun attachMarkup(
     markupLifetime: Lifetime,
     documentId: RdDocumentId,
@@ -2945,6 +2991,8 @@ class ClientSession(
     }
     markup.highlightersAdded.advise(markupLifetime) { list ->
       list.elements.forEach { highlights["$source:${it.highlighter.id}"] = it.toRaw() }
+      val diffMarks = list.elements.count { it.highlighter is DiffMarkHighlighterModel }
+      if (diffMarks > 0) log("Diff marks for ${pathOf(documentId)} ($source): $diffMarks added")
       publishMarkupLater(documentId)
     }
     markup.highlightersUpdated.advise(markupLifetime) { list ->
@@ -2996,13 +3044,20 @@ class ClientSession(
     val text = session?.text ?: documentTexts[documentId] ?: return
     documentTexts[documentId] = text
     val scheme = mutableState.value.scheme
-    val raw =
-      documentHighlights[documentId]?.values.orEmpty().filter {
+    val entries =
+      documentHighlights[documentId].orEmpty().filterValues {
         it.start in 0..it.end && it.end <= text.length
       }
+    val sideKey = embeddedKeys[documentId]
+    val raw =
+      if (sideKey != null && documentId in diffSideDocuments) DiffMarks.ofSide(entries, sideKey)
+      else DiffMarks.withoutDiffSides(entries)
     val highlights =
       if (scheme == null) emptyList()
-      else raw.map { it.toHighlight(scheme) }.sortedWith(compareBy({ it.layer }, { it.start }))
+      else DiffMarks.toHighlights(raw, scheme).sortedWith(compareBy({ it.layer }, { it.start }))
+    // A diff side over a file tab: the pane adds its own change marks to the tab's highlights.
+    if (scheme != null && documentId !in diffSideDocuments)
+      publishDiffMarks(documentId, entries, scheme)
     // Comment tokens from the backend's syntax highlighting: comment lines neither open nor close
     // blocks, like blank lines (IndentGuideCalculator).
     val comments =
@@ -3092,6 +3147,23 @@ class ClientSession(
     pendingBackendSelection?.let(::followBackendSelection)
   }
 
+  private fun publishDiffMarks(
+    documentId: RdDocumentId,
+    entries: Map<String, RawHighlight>,
+    scheme: EditorScheme,
+  ) {
+    val marks = DiffMarks.marksBySide(entries)
+    val gone = diffMarkSides[documentId].orEmpty() - marks.keys
+    if (marks.isEmpty() && gone.isEmpty()) return
+    diffMarkSides[documentId] = marks.keys
+    mutableState.update { state ->
+      state.copy(
+        diffMarks =
+          state.diffMarks - gone + marks.mapValues { DiffMarks.toHighlights(it.value, scheme) },
+      )
+    }
+  }
+
   private fun publishConsole(documentId: RdDocumentId) {
     val text = consoles.text(documentId) ?: return
     val id = requireNotNull(consoles.kernelEditorId(documentId))
@@ -3172,6 +3244,8 @@ class ClientSession(
      */
     val lightStyle: TextStyle? = null,
     val darkStyle: TextStyle? = null,
+    /** A diff change mark; [DiffMarks.toHighlights] gives it its colour. */
+    val diffMark: DiffMark? = null,
   ) {
     fun toHighlight(scheme: EditorScheme): Highlight {
       val style = (if (scheme.isDark) darkStyle else lightStyle) ?: scheme.style(keyChains)
@@ -3315,6 +3389,12 @@ class ClientSession(
         model.javaClass.simpleName,
         (model as? CustomStyleHighlighterModel)?.lightAttributes?.toStyle(dark = false),
         (model as? CustomStyleHighlighterModel)?.darkAttributes?.toStyle(dark = true),
+        when (model) {
+          is DiffSideBySideChangeMarkHighlighterModel ->
+            DiffMark(model.type, block = true, emptyRange = model.isEmptyRange)
+          is DiffInnerMarkHighlighterModel -> DiffMark(model.type, block = false)
+          else -> null
+        },
       )
     }
 

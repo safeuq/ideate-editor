@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.ConsoleText
 import io.github.safeuq.ideate.client.session.DiffTab
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.ui.console.ConsoleEditor
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -49,7 +50,7 @@ fun DiffPanes(state: SessionState, diff: DiffTab, scheme: EditorScheme, modifier
         if (file != null)
           ConsoleEditor(
             side.key,
-            ConsoleText(file.text, file.highlights),
+            ConsoleText(file.text, highlightsWithMarks(file.highlights, state.diffMarks[side.key])),
             scheme,
             Modifier.fillMaxSize(),
           )
@@ -57,3 +58,11 @@ fun DiffPanes(state: SessionState, diff: DiffTab, scheme: EditorScheme, modifier
     }
   }
 }
+
+/**
+ * A side over a file tab: the tab's highlights plus the side's own change marks, in layer order (a
+ * side without a tab has its marks in its own highlights already).
+ */
+private fun highlightsWithMarks(highlights: List<Highlight>, marks: List<Highlight>?) =
+  if (marks.isNullOrEmpty()) highlights
+  else (highlights + marks).sortedWith(compareBy({ it.layer }, { it.start }))
