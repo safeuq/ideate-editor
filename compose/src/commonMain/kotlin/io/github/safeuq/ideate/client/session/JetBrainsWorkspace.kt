@@ -143,6 +143,80 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     write(workspaceFile, document)
   }
 
+  /**
+   * [projectId]'s Problems View Options from IntelliJ's `ProblemsViewState` component, so Ideate
+   * and JetBrains Client share them (pending row 98); null when the file has none. `BaseState`
+   * writes only values that differ from the defaults, e.g. `<option name="sortByName" value="true"
+   * />` and, for the hidden severities (`@XCollection(style = v2)`), `<hideBySeverity><option
+   * value="200" /></hideBySeverity>`.
+   */
+  fun readProblemsOptions(projectId: String): ProblemsOptions? {
+    val root = rootFor(projectId)
+    val workspaceFile =
+      workspaceFile(root, workspaceId(root, projectId, create = false) ?: return null)
+    if (!workspaceFile.isFile) return null
+    val component = parse(workspaceFile).documentElement.component(PROBLEMS_STATE) ?: return null
+    val values =
+      component.children("option").associate { it.getAttribute("name") to it.getAttribute("value") }
+    fun flag(name: String, default: Boolean) = values[name]?.toBooleanStrictOrNull() ?: default
+    // The v2 element; an `<option name="hideBySeverity">` wrapper is read too.
+    val hidden =
+      component.children(HIDE_BY_SEVERITY) +
+        component.children("option").filter { it.getAttribute("name") == HIDE_BY_SEVERITY }
+    return ProblemsOptions(
+      hiddenSeverities =
+        hidden
+          .flatMap {
+            it.getElementsByTagName("option").let { nodes ->
+              List(nodes.length) { i -> nodes.item(i) as Element }
+            }
+          }
+          .mapNotNull { it.getAttribute("value").toIntOrNull() }
+          .toSet(),
+      bySeverity = flag(SORT_BY_SEVERITY, true),
+      byName = flag(SORT_BY_NAME, false),
+      groupByTool = flag(GROUP_BY_TOOL_ID, false),
+    )
+  }
+
+  /**
+   * Writes [options] into the project's `ProblemsViewState`, the way `BaseState` does: defaults
+   * left out, the component's other options (`selectedTabId`, `proportion`, …) kept.
+   */
+  @Synchronized
+  fun saveProblemsOptions(projectId: String, options: ProblemsOptions) {
+    val root = rootFor(projectId)
+    val workspaceFile =
+      workspaceFile(root, checkNotNull(workspaceId(root, projectId, create = true)))
+    val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
+    val component =
+      document.documentElement.component(PROBLEMS_STATE)
+        ?: document.documentElement.append(document.createElement("component")).apply {
+          setAttribute("name", PROBLEMS_STATE)
+        }
+    val ours = setOf(SORT_BY_SEVERITY, SORT_BY_NAME, GROUP_BY_TOOL_ID, HIDE_BY_SEVERITY)
+    (component.children("option").filter { it.getAttribute("name") in ours } +
+        component.children(HIDE_BY_SEVERITY))
+      .forEach(component::removeChild)
+    fun option(name: String, value: Boolean, default: Boolean) {
+      if (value != default)
+        component.append(document.createElement("option")).apply {
+          setAttribute("name", name)
+          setAttribute("value", "$value")
+        }
+    }
+    option(GROUP_BY_TOOL_ID, options.groupByTool, false)
+    option(SORT_BY_SEVERITY, options.bySeverity, true)
+    option(SORT_BY_NAME, options.byName, false)
+    if (options.hiddenSeverities.isNotEmpty()) {
+      val set = component.append(document.createElement(HIDE_BY_SEVERITY))
+      for (severity in options.hiddenSeverities.sorted()) set
+        .append(document.createElement("option"))
+        .setAttribute("value", "$severity")
+    }
+    write(workspaceFile, document)
+  }
+
   /** [projectId]'s tool window layout; null when its file has no `ToolWindowManager` yet. */
   fun readLayout(projectId: String): SavedLayout? {
     val root = rootFor(projectId)
@@ -494,6 +568,11 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
 
   private companion object {
     const val EDITOR_MANAGER = "FileEditorManager"
+    const val PROBLEMS_STATE = "ProblemsViewState"
+    const val HIDE_BY_SEVERITY = "hideBySeverity"
+    const val SORT_BY_SEVERITY = "sortBySeverity"
+    const val SORT_BY_NAME = "sortByName"
+    const val GROUP_BY_TOOL_ID = "groupByToolId"
     const val PROJECT_ID = "ProjectId"
     const val WINDOW_MANAGER = "ToolWindowManager"
     const val LAYOUT = "layoutV2"

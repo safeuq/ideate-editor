@@ -1262,9 +1262,13 @@ class ClientSession(
     }
   }
 
-  /** The Problems view's View Options changed. */
-  fun setProblemsOptions(options: ProblemsOptions) = mutableState.update {
-    it.copy(problemsOptions = options)
+  /**
+   * The Problems view's View Options changed; kept in JetBrains Client's workspace file as
+   * `ProblemsViewState` (read back in [reopenEditors]).
+   */
+  fun setProblemsOptions(options: ProblemsOptions) {
+    mutableState.update { it.copy(problemsOptions = options) }
+    projectId?.value?.let { id -> savedEditors?.saveProblemsOptions(id, options) }
   }
 
   /** A main menu item that ran: its id, its label and when it started. */
@@ -2555,6 +2559,9 @@ class ClientSession(
   private fun reopenEditors() {
     val id = projectId?.value ?: return
     val slot = savedEditors ?: return
+    slot.readProblemsOptions(id)?.let { options ->
+      mutableState.update { it.copy(problemsOptions = options) }
+    }
     val tabs = slot.readTabs(id)
     val older = if (tabs == null) slot.readSavedEditors(id) else null
     // [initialFile] keeps its saved place, caret and scroll; it is opened after this, on top.

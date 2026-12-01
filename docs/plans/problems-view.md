@@ -495,3 +495,28 @@ out: this tab has no folder rows. The toolbar also stays when the list is empty 
 Live on be33 after Build (Cmd+F9) with `gre` in Main.java: "not a statement :5" then "';' expected :5"; Name
 turned on swapped them; Collapse All folded Main.java; Expand All opened it again. Tests: `ProjectErrorsToolbarTest`.
 Full jvmTest: 436 total / 432 passed / 4 skipped / 0 failed.
+
+## Addendum 2026-12-01 06:53 IST: View Options kept in the workspace file (pending row 98)
+
+IntelliJ keeps the Problems view's options in `ProblemsViewState`, a `BaseState` stored in the workspace file
+(`WORKSPACE_FILE`). `BaseState` writes only values that differ from the defaults, so a project with the defaults has no
+options at all. Ideate now reads and writes the same component, in the same workspace file it already uses for tabs
+and the tool window layout (`JetBrainsWorkspace`), so JetBrains Client and Ideate share the options.
+
+| Option in Ideate | Written as | Default (left out) |
+|---|---|---|
+| Group by Inspection | `<option name="groupByToolId" value="true"/>` | false |
+| Sort by Severity off | `<option name="sortBySeverity" value="false"/>` | true |
+| Sort by Name | `<option name="sortByName" value="true"/>` | false |
+| Hidden severities, e.g. Warning (200) and Weak Warning (100) | `<hideBySeverity><option value="100"/><option value="200"/></hideBySeverity>` (`@XCollection(style = v2)`) | empty |
+
+- The component's other options (`selectedTabId`, `proportion`, `autoscrollToSource`, `showPreview`) are kept as they
+  are. On reading, an older `<option name="hideBySeverity"><set>…</set></option>` nesting is accepted too.
+- Read when the project is loaded (next to reopening the tabs); written on every change in View Options.
+- `sortFoldersFirst` is not shown in Ideate and is left untouched.
+- Test: `JetBrainsWorkspaceTest.problemsOptionsRoundTripKeepsTheRest`.
+- Live, be33 demo: Sort by Name on wrote `<option name="sortByName" value="true"/>`; after an app restart Name was
+  checked and the File tab listed `Variable 'builder'` before `Variable 'greeting'`. Turning it off left
+  `<component name="ProblemsViewState"/>`, as IntelliJ leaves it.
+- Not checked: JetBrains Client reading the file Ideate wrote (it reads the same component through the same
+  `BaseState`, so a best guess that it does).

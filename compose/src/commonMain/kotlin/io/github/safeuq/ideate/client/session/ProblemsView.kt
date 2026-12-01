@@ -35,8 +35,8 @@ data class HighlightingProblem(
 /**
  * The Problems view's View Options, as IntelliJ's `ProblemsViewState` with its defaults: the
  * severities whose problems are hidden (by `HighlightSeverity.myVal`), Sort By Severity / Name and
- * Group by Inspection. ponytail: kept for the session only; IntelliJ keeps them in the workspace
- * file (pending row).
+ * Group by Inspection. Kept in the workspace file as IntelliJ's `ProblemsViewState`
+ * ([JetBrainsWorkspace.readProblemsOptions]).
  */
 data class ProblemsOptions(
   val hiddenSeverities: Set<Int> = emptySet(),

@@ -494,4 +494,48 @@ class JetBrainsWorkspaceTest {
     workspace.saveLayout(projectId, narrowLayout(null))
     assertEquals(listOf("Run", "Project"), workspace.readLayout(projectId)!!.recent)
   }
+
+  @Test
+  fun problemsOptionsRoundTripKeepsTheRest() {
+    val root = rootWithSample()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    assertEquals(null, workspace.readProblemsOptions(projectId))
+    val file = File(root, "workspace").listFiles()!!.single()
+    // JetBrains Client's own options in the component stay.
+    file.writeText(
+      file
+        .readText()
+        .replace(
+          "</project>",
+          """<component name="ProblemsViewState"><option name="selectedTabId" value="ProjectErrors" />""" +
+            """<option name="sortByName" value="true" /></component></project>""",
+        ),
+    )
+    assertEquals(
+      ProblemsOptions(emptySet(), byName = true),
+      workspace.readProblemsOptions(projectId),
+    )
+    val options = ProblemsOptions(setOf(200, 100), bySeverity = false, groupByTool = true)
+    workspace.saveProblemsOptions(projectId, options)
+    assertEquals(options, workspace.readProblemsOptions(projectId))
+    val state = xml(file).all("component").first { it.getAttribute("name") == "ProblemsViewState" }
+    val named = state.all("option").map { it.getAttribute("name") }.filter { it.isNotEmpty() }
+    // Defaults left out, as BaseState does; sortByName is back to its default.
+    assertEquals(listOf("selectedTabId", "groupByToolId", "sortBySeverity"), named)
+    assertEquals(
+      listOf("100", "200"),
+      state.all("hideBySeverity").single().all("option").map { it.getAttribute("value") },
+    )
+    assertTrue(xml(file).all("component").any { it.getAttribute("name") == "FileEditorManager" })
+    // The old `<option name="hideBySeverity">` nesting reads too.
+    file.writeText(
+      file
+        .readText()
+        .replace(
+          Regex("<hideBySeverity>.*?</hideBySeverity>", RegexOption.DOT_MATCHES_ALL),
+          """<option name="hideBySeverity"><set><option value="300" /></set></option>""",
+        ),
+    )
+    assertEquals(setOf(300), workspace.readProblemsOptions(projectId)!!.hiddenSeverities)
+  }
 }
