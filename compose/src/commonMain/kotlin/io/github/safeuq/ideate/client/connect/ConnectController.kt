@@ -630,6 +630,10 @@ class ConnectController(
             sharedConnection = first.connection,
           )
         joined[hostPath] = made
+        main.launch {
+          made.state.first { it.startFailure != null }
+          projectFailed(made)
+        }
         made.start()
         made
       })
@@ -642,6 +646,34 @@ class ConnectController(
   fun projectPath(shownSession: ClientSession): String? =
     joined.entries.firstOrNull { it.value === shownSession }?.key
       ?: shownSession.state.value.shownProject
+
+  /** "Project closed: beta" over the remaining project after [projectFailed]; OK clears it. */
+  internal var closedProject by mutableStateOf<ConnectMessage?>(null)
+
+  /**
+   * A project's session failed to start (SessionState.startFailure, row 118). As JetBrains Client's
+   * IJ Light handover (IjLightHandoverNotifications): the project is closed, as its tab's close
+   * button does, through the session that opened the connection (the failed one has no models), and
+   * the user is told. The connection's only project shows the same text on the connect page.
+   */
+  internal fun projectFailed(failed: ClientSession) {
+    val current = attempt ?: return
+    val first = opener ?: session
+    val path = joined.entries.firstOrNull { it.value === failed }?.key
+    if (path == null) {
+      if (failed !== first) return // already closed
+      val name =
+        current.project ?: failed.state.value.shownProject ?: failed.state.value.projectName
+      leave()
+      message = closedProjectMessage(name)
+      return
+    }
+    joined.remove(path)
+    failed.stop()
+    first?.closeProject(path)
+    first?.state?.value?.shownProject?.let { if (session === failed) switchProject(current, it) }
+    closedProject = closedProjectMessage(path)
+  }
 
   /** Shows the open project at [hostPath] at once (the end of a slide on a phone). */
   fun showProject(hostPath: String) {
@@ -1336,6 +1368,13 @@ fun EditorApp(
         }
       }
     }
+    // The connection's first project failed to start (row 118); the joined ones close themselves.
+    LaunchedEffect(current.startFailure) {
+      if (current.startFailure != null) controller.projectFailed(session)
+    }
+    controller.closedProject?.let { closed ->
+      MessageDialogOk(closed) { controller.closedProject = null }
+    }
     controller.reconnecting?.let { attemptNumber ->
       val project = controller.switching
       if (project != null)
@@ -1376,3 +1415,19 @@ internal fun openProjectPath(
   val name = withoutSlash(wanted).substringAfterLast('/')
   return open.singleOrNull { withoutSlash(it).substringAfterLast('/') == name } ?: lastOpened
 }
+
+/**
+ * What JetBrains Client says when a project cannot be prepared for the remote session
+ * (PlatformFrontendSplitConnectionBundle `ij.light.handover.failed.title` / `.by.client`), e.g.
+ * title `Project closed: beta` for `/work/beta`.
+ */
+internal fun closedProjectMessage(project: String?) =
+  ConnectMessage(
+    "This project could not be prepared for the remote session, so it has been closed. See the " +
+      "log for details.",
+    MessageKind.ERROR,
+    // The first project's path is unknown before its models: then only "Project closed".
+    title =
+      project?.let { "Project closed: ${it.trimEnd('/').substringAfterLast('/')}" }
+        ?: "Project closed",
+  )

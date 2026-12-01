@@ -236,3 +236,51 @@ project; Search Everywhere's Close Project says it is not supported yet). alpha 
 through Search Everywhere, click and typing work, Cmd+Z undid. xtool, then commons from the popup:
 tabs xtool / commons, commons' tree and its README open. Row 112's diff case was not repeated
 (alpha had no changes to diff).
+
+## Addendum (2026-12-02, 02:31 IST): a project that fails to start shows the error (row 118)
+
+**What happens now.** A project whose session throws while it starts is closed, as its tab's close
+button closes it, and the user is told why. Before, the throw escaped into rd (row 114's bug) and
+the user saw a blank project ("Connecting…", empty tree, no tabs) with the trace only on stderr.
+
+**The guarded step.** `ClientSession.runStartStep(name) { … }` wraps `createModels` in both places
+it runs on the rd thread: the callback of `sharedConnection.attach` (a project joining the open
+connection, "Joined the open connection for …") and the callback of `connection.open` (the first
+project, "rd protocol up"). Those two callbacks are the only start-up code before the session is
+usable; the handlers bound in `createModels` already run through `onRd`, which catches. The step
+catches once, writes `FAILED to start (createModels): …` and the stack trace to stdout/stderr, which
+the app log (`ideate.log`, row 115) copies, and sets `SessionState.startFailure`, e.g.
+`createModels: java.lang.IllegalStateException: …`. The "models created" line is logged only on
+success.
+
+**The close and the message.** `ConnectController.projectFailed` reacts to `startFailure`:
+- a joined project (e.g. beta next to alpha): its session stops, the backend's `CloseProject` runs
+  through the session that opened the connection (the failed one has no models), the screen goes
+  back to that session's project, and a message shows over it;
+- the connection's only project (the first one failing in `createModels`): the editor window
+  leaves and the connect page shows the same text in its error dialog.
+Title `Project closed: <name>` (just `Project closed` when the first project's path is not known
+yet), text `This project could not be prepared for the remote session, so it has been closed. See
+the log for details.` Ideate has no notification balloon, so the message uses the connect pages'
+error component, `MessageDialogOk` (IntelliJ's message dialog, error icon, OK). There is no Retry:
+the user reopens the project from the project popup.
+
+**Source of the behaviour.** JetBrains Client
+`plugins/remdev-plugin/lib/modules/intellij.platform.frontend.split.connection.jar`, bundle
+`messages/PlatformFrontendSplitConnectionBundle.properties`, keys `ij.light.handover.failed.title`
+/ `ij.light.handover.failed.by.client`, classes `IjLightHandoverNotifications` and
+`LightModeConnectionServiceImpl` (`evolveLightProject`): the "IJ Light" handover path. For the
+plain thin client start no handling was found: keys `connection.status.failed.to.open.project` and
+`error.project.open.failed` are used by no class unpacked. Read from the jars only, not seen live.
+
+**Test.** `StartStepTest.failedStepSetsStartFailure` (compose jvmTest) throws inside
+`runStartStep` and checks `startFailure` and the message title. With `runStartStep` reduced to a
+plain call (origin/main's behaviour) it fails: `IllegalStateException at StartStepTest.kt:15`, the
+throw escapes. Full run: 466 tests, 462 passed, 4 skipped, 0 failed.
+
+**Live (port 6002, temporary uncommitted throw in `createModels`, once).** alpha, then beta from the
+popup (New Window): beta failed, the log had the stack trace, `CloseProject` ran, alpha stayed with
+"Project closed: beta"; after OK a click expanded `src` and typing in Main.java worked. beta again
+from the popup (throw used up): tabs alpha / beta, beta's tree. The first project failing: the
+connect page showed "Project closed" with the text above (read through the semantic tree; this run
+showed "Project closed: project" and the title was then changed to drop the placeholder).

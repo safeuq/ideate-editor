@@ -1777,12 +1777,33 @@ class ClientSession(
     val lost = { failure: Throwable -> fail(failure, connectionLost = true) }
     if (sharedConnection != null)
       return sharedConnection.attach(lifetime, lost) { protocol ->
-        createModels(protocol)
-        log("Joined the open connection for $project, models created")
+        runStartStep("createModels") {
+          createModels(protocol)
+          log("Joined the open connection for $project, models created")
+        }
       }
     connection.open(onAccepted, lost) { protocol ->
-      createModels(protocol)
-      log("rd protocol up, models created")
+      runStartStep("createModels") {
+        createModels(protocol)
+        log("rd protocol up, models created")
+      }
+    }
+  }
+
+  /**
+   * One start-up step on the rd thread, e.g. [createModels] when the connection opens or a second
+   * project joins it (row 118). It runs before [onRd] can catch anything, so a throw used to escape
+   * into rd and leave a blank project. Here it is logged with its stack trace (the app log,
+   * row 115) and [SessionState.startFailure] is set; ConnectController.projectFailed then closes
+   * the project and tells the user.
+   */
+  internal fun runStartStep(name: String, step: () -> Unit) {
+    try {
+      step()
+    } catch (failure: Exception) {
+      log("FAILED to start ($name): $failure")
+      failure.printStackTrace()
+      mutableState.update { it.copy(startFailure = "$name: $failure") }
     }
   }
 

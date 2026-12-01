@@ -394,6 +394,11 @@ data class SessionState(
    * after.
    */
   val connectionLost: String? = null,
+  /**
+   * A start-up step failed (ClientSession.runStartStep), e.g. `createModels:
+   * java.lang.IllegalStateException: …`; the project is closed and the user told (row 118).
+   */
+  val startFailure: String? = null,
   val projectName: String? = null,
   /** The backend's project widget button; null until it is loaded, then [projectName] gives way. */
   val projectWidget: ProjectWidgetLook? = null,
