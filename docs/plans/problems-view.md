@@ -637,3 +637,30 @@ Gaps, left for later:
 | Items with `checked = null` or false | plain icon | plain icon |
 
 Checked live on be33: Show Preview on shows the fill with the pointer away from it. This closes the "checked state not drawn" gap in the D part 1 addendum above.
+
+## Addendum 2026-12-01 07:49 IST: D part 2, the scrollbar stripe's editor fragment
+
+IntelliJ source read: `EditorMarkupModelImpl.showToolTipByMouseMove` and `EditorFragmentRenderer` (263.7307.200).
+
+| Case | IntelliJ | Ideate now |
+|---|---|---|
+| Pointer on the stripe at a line out of view | the fragment: from `PREVIEW_LINES` (5) above the line, at most 10 lines, left of the scrollbar, centred on the pointer | same, `EditorFragment` in ui/EditorView.kt |
+| First show | after 300 ms; later moves follow at once | same (`FRAGMENT_DELAY_MS`) |
+| Problems in the fragment | each problem with a stripe colour: its description in a small label after the end of its last line, `Notification.ToolWindow.warningBackground`, grey border (light `#808080`, dark `#C8C8C8`), editor font at 0.8 | same; labels on one line go left to right in the order the problems start |
+| Line in view | no fragment; the nearest mark's tooltip | no fragment; the mark tooltip is not built (left) |
+| Pointer back on the text, or out of the editor | hidden | hidden |
+
+How it is built:
+- `ErrorStripe.lineAt(y, lineCount, lineHeight, trackHeight)` is the opposite of `spots`. For example, 48 lines of 20 px on a 240 px track: y 220 → line 44. Tested in `ErrorStripeTest.lineAtIsTheOppositeOfSpots`.
+- The fragment is a second read-only `EditorView` (`EditorKind.DIFF_SIDE`) of the same file. Its own `LazyListState` starts at the first line, and `stickyRanges` is empty, so no sticky line covers the top row. It is only shown for `EditorKind.MAIN_EDITOR`, as IntelliJ shows it only for editors in a tab.
+- A popup layer that opens sends the editor an Exit and an Enter with a position the pointer is not at. On the agent MCP, the pointer was at x 1753, and the Exit said x 1117. The fragment closed straight after opening. So only Move events, and an Exit outside the editor's bounds, change the stripe state.
+
+Checked live on be33 with Scratch.java's top in view:
+- The pointer on the stripe at line 44 shows lines 39 to 47, with the labels "Method 'run()' is never used" (43), "Variable 'run' is never used", "';' expected" and "Expression expected" (44), and "Variable 'unused' is never used" (45).
+- A stripe point at a visible line shows nothing.
+- Moving back onto the text hides it.
+
+Gaps, left for later:
+- The fragment draws its own small stripe on the right, which IntelliJ's doesn't.
+- There is no tooltip for a mark at a visible line.
+- A tab in the line is counted as one column when placing a label.

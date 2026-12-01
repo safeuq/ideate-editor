@@ -53,4 +53,16 @@ class ErrorStripeTest {
     val onOneLine = spots(10, highlight(5, 0xFFFFFF00), highlight(5, 0xFFFF0000))
     assertEquals(0xFFFF0000, ErrorStripe.nearest(onOneLine, 101f, 2f)?.color)
   }
+
+  @Test
+  fun lineAtIsTheOppositeOfSpots() {
+    // 48 lines of 20 px on a 240 px track: scaled by 1/4, 5 px a line.
+    assertEquals(44, ErrorStripe.lineAt(220f, 48, 20f, 240f))
+    assertEquals(0, ErrorStripe.lineAt(-3f, 48, 20f, 240f))
+    assertEquals(47, ErrorStripe.lineAt(500f, 48, 20f, 240f))
+    // A file shorter than the track keeps its own positions: 10 lines of 20 px, y 101 → line 5.
+    assertEquals(5, ErrorStripe.lineAt(101f, 10, 20f, 400f))
+    val spot = spots(10, highlight(5, 0xFFFF0000)).single()
+    assertEquals(5, ErrorStripe.lineAt(spot.top, 10, 20f, 400f))
+  }
 }

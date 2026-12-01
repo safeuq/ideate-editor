@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
@@ -11,18 +12,23 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -107,6 +113,7 @@ import io.github.safeuq.ideate.client.ui.component.tooltipBox
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import kotlin.math.ceil
@@ -346,6 +353,19 @@ fun EditorView(
     hoverShown = null
     delay(TOOLTIP_DELAY_MS)
     hoverShown = resting
+  }
+  // The pointer over the scrollbar stripe at a line out of view, and the pointer's y: IntelliJ
+  // shows that part of the file (EditorMarkupModelImpl.showToolTipByMouseMove →
+  // EditorFragmentRenderer), the first time after 300 ms, then following the pointer at once.
+  var stripeLine by remember(file.path) { mutableStateOf<Pair<Int, Float>?>(null) }
+  var stripeShown by remember(file.path) { mutableStateOf<Pair<Int, Float>?>(null) }
+  LaunchedEffect(stripeLine != null) {
+    if (stripeLine == null) {
+      stripeShown = null
+      return@LaunchedEffect
+    }
+    delay(FRAGMENT_DELAY_MS)
+    snapshotFlow { stripeLine }.collect { stripeShown = it }
   }
   val linkStyle =
     remember(scheme) {
@@ -1044,6 +1064,38 @@ fun EditorView(
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val change = event.changes.first()
                 overGutter = change.position.x < metrics.gutterWidth
+                // Only moves and a real leave count: when a popup layer opens (this fragment
+                // itself), Compose sends an Exit and an Enter at a position the pointer is not at,
+                // and the fragment must not close because it appeared.
+                val leftEditor =
+                  event.type == PointerEventType.Exit &&
+                    (change.position.x !in 0f..size.width.toFloat() ||
+                      change.position.y !in 0f..size.height.toFloat())
+                if (event.type == PointerEventType.Move || leftEditor)
+                  stripeLine =
+                    if (
+                      readOnly ||
+                        kind != EditorKind.MAIN_EDITOR ||
+                        change.type != PointerType.Mouse ||
+                        leftEditor ||
+                        change.position.x < size.width - ErrorStripe.THICKNESS.dp.toPx() ||
+                        currentLines.count == 0
+                    )
+                      null
+                    else {
+                      val line =
+                        ErrorStripe.lineAt(
+                          change.position.y,
+                          currentLines.count,
+                          metrics.lineHeight,
+                          size.height.toFloat(),
+                        )
+                      val visible = listState.layoutInfo.visibleItemsInfo
+                      val outOfView =
+                        line < (visible.firstOrNull()?.index ?: 0) ||
+                          line > (visible.lastOrNull()?.index ?: 0)
+                      if (outOfView) line to change.position.y else null
+                    }
                 hovered =
                   if (
                     change.type != PointerType.Mouse ||
@@ -1332,6 +1384,21 @@ fun EditorView(
           },
           onPointerOver = { overHoverPopup = it },
         )
+      }
+    }
+    stripeShown?.let { (line, y) ->
+      // EditorFragmentRenderer: from PREVIEW_LINES above the line, at most 2 × PREVIEW_LINES
+      // lines, left of the stripe, centred on the pointer.
+      val firstLine = maxOf(0, line - FRAGMENT_LINES)
+      val lastLine = minOf(lines.count - 1, line + FRAGMENT_LINES)
+      val shownLines = minOf(2 * FRAGMENT_LINES, lastLine - firstLine).coerceAtLeast(1)
+      val height = shownLines * metrics.lineHeight
+      val width = viewport.width - with(density) { ErrorStripe.THICKNESS.dp.toPx() }
+      AppPopup(
+        PopupPlacement(IntOffset(0, (y - height / 2).roundToInt()), 0),
+        focusable = false,
+      ) {
+        EditorFragment(file, lines, scheme, metrics, firstLine, shownLines, width, height)
       }
     }
     // The backend's popups placed in the editor (Alt+Enter's list): under the caret line, at the
@@ -1673,4 +1740,105 @@ private fun HoverLink(text: String, shortcut: String, style: TextStyle, onClick:
     Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick),
     style = style,
   )
+}
+
+/** `EditorFragmentRenderer.PREVIEW_LINES`: lines shown above and below the line. */
+private const val FRAGMENT_LINES = 5
+
+/** `EditorFragmentRenderer.show`: the first fragment waits this long, later ones don't. */
+private const val FRAGMENT_DELAY_MS = 300L
+
+/**
+ * IntelliJ's editor fragment (`EditorFragmentPreviewPanel`): [shownLines] lines of [file] from
+ * [firstLine], drawn by a read-only [EditorView], in a 1 px frame of `CODE_LENS_BORDER_COLOR`. Each
+ * problem with a stripe mark gets its text in a small warning-coloured label after the end of its
+ * last line, as `paintComponent` draws them.
+ */
+@Composable
+private fun EditorFragment(
+  file: EditorFile,
+  lines: Lines,
+  scheme: EditorScheme,
+  metrics: EditorMetrics,
+  firstLine: Int,
+  shownLines: Int,
+  width: Float,
+  height: Float,
+) {
+  val density = LocalDensity.current
+  val listState = remember(file.path, firstLine) { LazyListState(firstLine) }
+  val start = lines.starts[firstLine]
+  val lastLine = firstLine + shownLines - 1
+  val end = lines.end(lastLine)
+  val border =
+    scheme.style(listOf(listOf("CODE_LENS_BORDER_COLOR"))).effectColor?.let(::Color)
+      ?: Color(scheme.foreground)
+  val labelStyle =
+    TextStyle(
+      fontFamily = LocalClientFonts.current.editor,
+      fontSize = (Islands.EDITOR_FONT_SIZE * 0.8f).sp,
+      color = Islands.text,
+    )
+  val labelBorder = Color(if (LafManager.currentTheme.isDark) 0xFFC8C8C8 else 0xFF808080)
+  // One row of labels per line, in the order the problems start.
+  val labels =
+    file.highlights
+      .filter { it.errorStripeColor != null && it.start < end && it.end > start }
+      .mapNotNull { highlight ->
+        val text = highlight.info?.description?.replace(Regex("\\s+"), " ")
+        if (text.isNullOrBlank()) null else lines.lineOf(highlight.end) to (highlight.start to text)
+      }
+      .filter { (line, _) -> line in firstLine..lastLine }
+      .groupBy({ it.first }, { it.second })
+      .mapValues { (_, found) -> found.sortedBy { it.first }.map { it.second } }
+  Box(
+    with(density) { Modifier.size(width.toDp(), height.toDp() + 2.dp) }
+      .border(1.dp, border)
+      .background(Color(scheme.background))
+      .padding(1.dp),
+  ) {
+    EditorView(
+      file.copy(
+        path = "stripe-fragment:${file.path}",
+        // The fragment shows the lines themselves, no sticky lines over them.
+        stickyRanges = emptyList(),
+        caret = start,
+        selectionStart = start,
+        selectionEnd = start,
+        caretToShow = 0,
+        caretFromTop = null,
+      ),
+      scheme,
+      EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {}),
+      Modifier.fillMaxSize(),
+      kind = EditorKind.DIFF_SIDE,
+      sharedListState = listState,
+    )
+    for ((line, texts) in labels) {
+      val x = metrics.gutterWidth + (lines.end(line) - lines.starts[line]) * metrics.charWidth
+      val y = (line - firstLine) * metrics.lineHeight + 1
+      Row(
+        with(density) {
+          Modifier.offset(x.toDp() + 9.dp, y.toDp()).height(metrics.lineHeight.toDp() - 2.dp)
+        },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        for (text in texts) {
+          BasicText(
+            text,
+            Modifier.fillMaxHeight()
+              .background(
+                Islands.color("Notification.ToolWindow.warningBackground"),
+                RoundedCornerShape(3.dp),
+              )
+              .border(1.dp, labelBorder, RoundedCornerShape(3.dp))
+              .padding(horizontal = 6.dp)
+              .wrapContentHeight(),
+            style = labelStyle,
+            maxLines = 1,
+          )
+        }
+      }
+    }
+  }
 }

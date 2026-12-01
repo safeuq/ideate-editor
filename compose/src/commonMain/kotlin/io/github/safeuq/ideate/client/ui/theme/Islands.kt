@@ -139,6 +139,8 @@ object Islands {
       // JBColor.PanelBackground
       "MainWindow.background" to { color("Panel.background") },
       "ToolWindow.background" to { color("Panel.background") },
+      // JBUI.CurrentTheme.NotificationWarning.backgroundColor (MessageType.WARNING's popups)
+      "Notification.ToolWindow.warningBackground" to { lightOrDark(0xFFF9F78E, 0xFF5A5221) },
     )
 
   /** [key] in the current theme, or [fallback] when the theme doesn't set it. */

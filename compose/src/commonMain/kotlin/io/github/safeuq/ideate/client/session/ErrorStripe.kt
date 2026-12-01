@@ -45,9 +45,7 @@ object ErrorStripe {
     trackHeight: Float,
     minMarkHeight: Float,
   ): List<ErrorStripeSpot> {
-    val sourceHeight = lineCount * lineHeight
-    val scale =
-      if (sourceHeight < trackHeight || sourceHeight == 0f) 1f else trackHeight / sourceHeight
+    val scale = scale(lineCount, lineHeight, trackHeight)
     return highlights.mapNotNull { highlight ->
       val color = highlight.errorStripeColor ?: return@mapNotNull null
       val startLine = lineOf(highlight.start)
@@ -62,6 +60,22 @@ object ErrorStripe {
       }
       ErrorStripeSpot(top, bottom, color, highlight.thinErrorStripeMark, highlight.start)
     }
+  }
+
+  /**
+   * The line the stripe stands for at [y] (`getVisualLineByEvent`), the opposite of [spots]: e.g.
+   * 48 lines of 20 px on a 240 px track, y 220 → line 44.
+   */
+  fun lineAt(y: Float, lineCount: Int, lineHeight: Float, trackHeight: Float): Int {
+    require(lineCount > 0) { "lineAt needs at least one line" }
+    return (y / (lineHeight * scale(lineCount, lineHeight, trackHeight)))
+      .toInt()
+      .coerceIn(0, lineCount - 1)
+  }
+
+  private fun scale(lineCount: Int, lineHeight: Float, trackHeight: Float): Float {
+    val sourceHeight = lineCount * lineHeight
+    return if (sourceHeight < trackHeight || sourceHeight == 0f) 1f else trackHeight / sourceHeight
   }
 
   /**
