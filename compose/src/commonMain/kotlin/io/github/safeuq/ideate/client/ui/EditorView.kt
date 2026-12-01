@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -11,12 +12,17 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -67,10 +73,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -82,6 +90,7 @@ import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.ErrorStripe
 import io.github.safeuq.ideate.client.session.Highlight
+import io.github.safeuq.ideate.client.session.HoverFix
 import io.github.safeuq.ideate.client.session.IndentGuide
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupKey
@@ -91,12 +100,13 @@ import io.github.safeuq.ideate.client.session.TextEffect
 import io.github.safeuq.ideate.client.session.UsagesPopup
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
-import io.github.safeuq.ideate.client.ui.component.TooltipPanel
 import io.github.safeuq.ideate.client.ui.component.htmlText
+import io.github.safeuq.ideate.client.ui.component.tooltipBox
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.label
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -185,6 +195,8 @@ class EditorActions(
   val caretFromTop: (String, Int) -> Unit = { _, _ -> },
   /** Escape, or the caret left the call: close the Parameter Info popup. */
   val closeParameterInfo: () -> Unit = {},
+  /** The fix the hover popup offers for the problem at this offset; null for none. */
+  val hoverFix: (Int, (HoverFix?) -> Unit) -> Unit = { _, found -> found(null) },
 )
 
 @Composable
@@ -300,9 +312,19 @@ fun EditorView(
   // TOOLTIP_DELAY_MS.
   var hovered by remember(file.path) { mutableStateOf<Pair<Highlight, Offset>?>(null) }
   var hoverShown by remember(file.path) { mutableStateOf<Pair<Highlight, Offset>?>(null) }
-  LaunchedEffect(hovered?.first?.id) {
+  // The pointer is over the popup: keep it, so its fix link can be clicked.
+  var overHoverPopup by remember(file.path) { mutableStateOf(false) }
+  LaunchedEffect(hovered?.first?.id, overHoverPopup) {
+    if (overHoverPopup) return@LaunchedEffect
+    val resting = hovered
+    if (resting == null) {
+      // Time to move the pointer from the problem down into the popup.
+      delay(HOVER_HIDE_DELAY_MS)
+      hoverShown = null
+      return@LaunchedEffect
+    }
+    if (resting.first.id == hoverShown?.first?.id) return@LaunchedEffect
     hoverShown = null
-    val resting = hovered ?: return@LaunchedEffect
     delay(TOOLTIP_DELAY_MS)
     hoverShown = resting
   }
@@ -1269,7 +1291,19 @@ fun EditorView(
         PopupPlacement(IntOffset(position.x.roundToInt(), item.offset + item.size), item.size),
         focusable = false,
       ) {
-        TooltipPanel(text)
+        var fix by remember(highlight.id) { mutableStateOf<HoverFix?>(null) }
+        LaunchedEffect(highlight.id) { actions.hoverFix(highlight.start) { fix = it } }
+        ProblemHoverPanel(
+          text,
+          fix,
+          onFix = { actionId ->
+            hoverShown = null
+            overHoverPopup = false
+            actions.moveCaret(highlight.start, highlight.start)
+            actions.runAction(actionId) {}
+          },
+          onPointerOver = { overHoverPopup = it },
+        )
       }
     }
     // The usages popup opens under the caret line, at the caret, like IntelliJ's.
@@ -1530,3 +1564,56 @@ private fun bucketByLine(highlights: List<Highlight>, lines: Lines): Map<Int, Li
 
 /** How long a caret outside the Parameter Info range waits for the backend's wider range. */
 private const val PARAMETER_INFO_CLOSE_DELAY_MILLIS = 300L
+
+/** How long the problem popup stays after the pointer leaves the problem (into the popup). */
+private const val HOVER_HIDE_DELAY_MS = 300L
+
+/**
+ * IntelliJ's problem popup (`DaemonTooltipWithActionRenderer`): the problem's text, then the fix as
+ * a link with its shortcut (⌥⇧⏎), as JetBrains Client shows it from `HoverTooltip`
+ * (docs/plans/problems-view.md, step C). ponytail: IntelliJ's "More actions ⌥⏎" link is left out
+ * until Ideate has the Alt+Enter popup (pending row 102).
+ */
+@Composable
+private fun ProblemHoverPanel(
+  text: AnnotatedString,
+  fix: HoverFix?,
+  onFix: (String) -> Unit,
+  onPointerOver: (Boolean) -> Unit,
+) {
+  val style = LocalClientFonts.current.label()
+  Column(
+    Modifier.tooltipBox(Islands.tooltipBackground, Islands.tooltipBackground)
+      .pointerInput(Unit) {
+        awaitPointerEventScope {
+          while (true) {
+            val event = awaitPointerEvent()
+            when (event.type) {
+              PointerEventType.Enter -> onPointerOver(true)
+              PointerEventType.Exit -> onPointerOver(false)
+            }
+          }
+        }
+      }
+      .padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 9.dp),
+  ) {
+    BasicText(text, style = style)
+    if (fix != null) {
+      Row(Modifier.padding(top = 8.dp)) {
+        HoverLink(fix.text, if (IS_MAC) "⌥⇧⏎" else "Alt+Shift+Enter", style) { onFix(fix.actionId) }
+      }
+    }
+  }
+}
+
+@Composable
+private fun HoverLink(text: String, shortcut: String, style: TextStyle, onClick: () -> Unit) {
+  BasicText(
+    buildAnnotatedString {
+      withStyle(SpanStyle(color = Islands.link)) { append(text) }
+      withStyle(SpanStyle(color = Islands.tooltipShortcut)) { append("  $shortcut") }
+    },
+    Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick),
+    style = style,
+  )
+}

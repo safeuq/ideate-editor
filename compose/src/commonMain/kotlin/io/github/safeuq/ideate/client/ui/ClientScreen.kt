@@ -1387,6 +1387,7 @@ private fun EditorIsland(
             session::closeUsages,
             session::caretFromTop,
             session::closeParameterInfo,
+            session::hoverFix,
           )
         }
       Box(Modifier.fillMaxWidth().weight(1f)) {

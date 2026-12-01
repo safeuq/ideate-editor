@@ -114,6 +114,7 @@ import com.jetbrains.rd.ide.model.RequestResponseModel
 import com.jetbrains.rd.ide.model.RotatedIconModel
 import com.jetbrains.rd.ide.model.RowIconModel
 import com.jetbrains.rd.ide.model.ScreenPointMouseEvent
+import com.jetbrains.rd.ide.model.SessionRequest
 import com.jetbrains.rd.ide.model.Solution
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
 import com.jetbrains.rd.ide.model.TextControlId
@@ -133,6 +134,7 @@ import com.jetbrains.rd.ide.model.fleetRpcModel
 import com.jetbrains.rd.ide.model.hyperlinkHighlightingModel
 import com.jetbrains.rd.ide.model.ideFrameSynchronizerModel
 import com.jetbrains.rd.ide.model.luxModel
+import com.jetbrains.rd.ide.model.quickDocHostModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import com.jetbrains.rd.ide.model.solutionModel
 import com.jetbrains.rd.ide.model.toolWindowModel
@@ -1473,6 +1475,25 @@ class ClientSession(
       session.actionTimestamps(),
       disabled = disabled,
     )
+  }
+
+  /**
+   * The fix the hover popup offers for the problem at [offset], as JetBrains Client's
+   * `ThinClientTooltipActionProvider` asks (docs/plans/problems-view.md, step C):
+   * `calcHoverTooltip` with `SessionRequest(editor, offset, forInlineDocumentation = false, "",
+   * "")`; [found] gets null when the backend has none.
+   */
+  fun hoverFix(offset: Int, found: (HoverFix?) -> Unit) = onRd {
+    val session = selectedEditSession() ?: return@onRd found(null)
+    val model = solution?.quickDocHostModel ?: return@onRd found(null)
+    model.calcHoverTooltip
+      .start(lifetime, SessionRequest(session.editorId, offset, false, "", ""))
+      .result
+      .advise(lifetime) { result ->
+        val tooltip = runCatching { result.unwrap() }.getOrNull()
+        log("Hover fix at $offset: ${tooltip?.text} (action ${tooltip?.actionId})")
+        found(tooltip?.let { HoverFix(it.text, it.actionId) })
+      }
   }
 
   /**

@@ -38,6 +38,13 @@ data class HighlightingProblem(
  * Group by Inspection. Kept in the workspace file as IntelliJ's `ProblemsViewState`
  * ([JetBrainsWorkspace.readProblemsOptions]).
  */
+/**
+ * The fix IntelliJ's hover popup offers under a problem (`HoverTooltip` from
+ * `QuickDocHostModel.calcHoverTooltip`), e.g. text "Create local variable 'gre'"; [actionId] runs
+ * it as a backend action.
+ */
+data class HoverFix(val text: String, val actionId: String)
+
 data class ProblemsOptions(
   val hiddenSeverities: Set<Int> = emptySet(),
   val bySeverity: Boolean = true,

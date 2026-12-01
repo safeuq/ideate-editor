@@ -587,3 +587,23 @@ frontend; no backend call.
    selected problem's file with the caret on it. IntelliJ's preview is editable; a first version can be the read-only
    `EditorFragment` scrolled to the problem, then an editable one if wanted (that needs a second view on the same
    `EditSession`).
+
+## Addendum 2026-12-01 07:17 IST: step C built (the hover popup's fix link)
+
+- `ClientSession.hoverFix(offset, found)`: `quickDocHostModel.calcHoverTooltip` with
+  `SessionRequest(editorId, offset, false, "", "")` → `HoverFix(text, actionId)` (`session/ProblemsView.kt`), wired as
+  `EditorActions.hoverFix`.
+- `EditorView.kt`: the problem popup (`ProblemHoverPanel`, in the shared `tooltipBox`) shows the problem text, then
+  the fix as a link with ⌥⇧⏎ (Alt+Shift+Enter off the Mac). A click moves the caret to the problem's start and runs
+  the action by id (`runEditorAction`), as `ThinClientTooltipAction.execute` does. The popup stays while the pointer
+  is over it, and for 300 ms after the pointer leaves the problem, so the pointer can reach it.
+- Seen on the wire: `actionId` is `tooltipAction:<n>:<fix text>`, e.g. `tooltipAction:4000:Create local variable 'gre'`
+  and `tooltipAction:110000:Initialize variable 'gre'`; the backend runs it as an ordinary action.
+- Live on be33, Main.java: hovering `gre` (error) showed "Cannot resolve symbol 'gre'" and "Create local variable
+  'gre'  ⌥⇧⏎"; the click ran it and the backend's file got `Object gre;` with the type selected for editing, as in
+  IntelliJ. Hovering the warning showed "Initialize variable 'gre'".
+- Correction to the research addendum above: Ideate has **no** Alt+Enter popup yet (the editor menu's "Show Context
+  Actions" is disabled; `ShowIntentionActions` runs on the backend, but the popup it opens isn't shown). So the
+  "More actions ⌥⏎" link is left out for now; new pending row 102.
+- Phone: the hover popup is mouse only, like the editor's existing problem tooltip, so nothing changes there.
+- No unit test: the logic is the rd call and the popup; checked live.
