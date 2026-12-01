@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ssh.LoginMethod
 import io.github.safeuq.ideate.client.ssh.OpenSshKeyState
 import io.github.safeuq.ideate.client.ui.LocalIcons
@@ -49,15 +50,16 @@ import io.github.safeuq.ideate.client.ui.theme.label
 import kotlinx.coroutines.delay
 
 /**
- * Gateway's SSH page (captured from Gateway 2026.3, 2026-11-17): "Recent SSH Projects" with New
- * Project, a search row, then one group per host (`user@host`, its state at the right, Reconnect,
- * Open Project, the host menu) with the host's recent projects under it. With no hosts it shows
- * [EmptySshPage] instead, as Gateway does.
+ * Gateway's SSH page (captured from Gateway 2026.3, 2026-11-17):
+ * IdeateBundle.message("ssh.recent.projects") with New Project, a search row, then one group per
+ * host (`user@host`, its state at the right, Reconnect, Open Project, the host menu) with the
+ * host's recent projects under it. With no hosts it shows [EmptySshPage] instead, as Gateway does.
  */
 @Composable
 internal fun SshPage(state: SshPageState, actions: SshActions, styles: ConnectStyles) {
   var search by remember { mutableStateOf("") }
-  // The host whose error popup is open, from a tap on its "Host unreachable".
+  // The host whose error popup is open, from a tap on its
+  // IdeateBundle.message("ssh.host.unreachable").
   var shownError by remember { mutableStateOf<SshHostView?>(null) }
   // Gateway's polling while the page shows: every 10 s, unreachable hosts every 30 s.
   LaunchedEffect(Unit) {
@@ -73,8 +75,8 @@ internal fun SshPage(state: SshPageState, actions: SshActions, styles: ConnectSt
     EmptySshPage(actions, styles)
     return
   }
-  Header("Recent SSH Projects", styles) {
-    OutlinedButton("New Project", onClick = actions.newConnection)
+  Header(IdeateBundle.message("ssh.recent.projects"), styles) {
+    OutlinedButton(IdeateBundle.message("connect.new.project"), onClick = actions.newConnection)
   }
   SearchRow(search, { search = it }, styles)
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -97,19 +99,19 @@ internal fun SshPage(state: SshPageState, actions: SshActions, styles: ConnectSt
 
 /**
  * Gateway's SSH page with no hosts (`RemoteRecentConnectionsPanel.createEmptyRecentProjectsPanel`):
- * the title without New Project or the search row, then the 64 px SSH icon, "Work on your code on"
- * / "another host using SSH" and one default New Project button, centred. Gaps from Gateway: the
- * group starts 137 below the title and the two lines sit with no gap between them. Measured on a
- * running Gateway 2026.3 (2026-11-30), the New Project button's box starts 23 pt below the second
- * line's box, and Darcula draws the button 3 pt inside its box, so the drawn button is 26 pt below
- * the text. Ideate's DefaultButton is drawn at the edge of its box, so the spacer is 26 dp. (The
- * earlier reading of `BottomGap.MEDIUM` + `TopGap.MEDIUM` = 40 did not match the running app.)
- * Gateway's button also has a "Connect to Host…" drop-down; Ideate's New Project has none, so it is
- * left out here too.
+ * the title without New Project or the search row, then the 64 px SSH icon,
+ * IdeateBundle.message("ssh.empty.line1") / IdeateBundle.message("ssh.empty.line2") and one default
+ * New Project button, centred. Gaps from Gateway: the group starts 137 below the title and the two
+ * lines sit with no gap between them. Measured on a running Gateway 2026.3 (2026-11-30), the New
+ * Project button's box starts 23 pt below the second line's box, and Darcula draws the button 3 pt
+ * inside its box, so the drawn button is 26 pt below the text. Ideate's DefaultButton is drawn at
+ * the edge of its box, so the spacer is 26 dp. (The earlier reading of `BottomGap.MEDIUM` +
+ * `TopGap.MEDIUM` = 40 did not match the running app.) Gateway's button also has a "Connect to
+ * Host…" drop-down; Ideate's New Project has none, so it is left out here too.
  */
 @Composable
 private fun EmptySshPage(actions: SshActions, styles: ConnectStyles) {
-  Header("Recent SSH Projects", styles, divider = false) {}
+  Header(IdeateBundle.message("ssh.recent.projects"), styles, divider = false) {}
   Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 137.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -118,10 +120,10 @@ private fun EmptySshPage(actions: SshActions, styles: ConnectStyles) {
       Image(it, contentDescription = null, modifier = Modifier.size(64.dp))
     }
     Spacer(Modifier.height(6.dp))
-    BasicText("Work on your code on", style = styles.body)
-    BasicText("another host using SSH", style = styles.body)
+    BasicText(IdeateBundle.message("ssh.empty.line1"), style = styles.body)
+    BasicText(IdeateBundle.message("ssh.empty.line2"), style = styles.body)
     Spacer(Modifier.height(26.dp))
-    DefaultButton("New Project", onClick = actions.newConnection)
+    DefaultButton(IdeateBundle.message("connect.new.project"), onClick = actions.newConnection)
   }
 }
 
@@ -142,10 +144,12 @@ internal fun HostSection(
   val reachable = host.phase == SshHostView.Phase.READY
   val (status, color) =
     when (host.phase) {
-      SshHostView.Phase.CONNECTING -> "Connecting…" to Islands.textSecondary
+      SshHostView.Phase.CONNECTING ->
+        IdeateBundle.message("connect.progress.connecting") to Islands.textSecondary
       SshHostView.Phase.READY -> null to Islands.textSecondary
-      SshHostView.Phase.UNREACHABLE -> "Host unreachable" to Gateway.error
-      SshHostView.Phase.AUTHENTICATE -> "Authenticate…" to Islands.link
+      SshHostView.Phase.UNREACHABLE -> IdeateBundle.message("ssh.host.unreachable") to Gateway.error
+      SshHostView.Phase.AUTHENTICATE ->
+        IdeateBundle.message("ssh.host.authenticate") to Islands.link
     }
   HostGroup(
     title,
@@ -154,22 +158,24 @@ internal fun HostSection(
       buildList {
         if (host.phase == SshHostView.Phase.UNREACHABLE) {
           add(
-            HeaderIcon("expui/general/refresh.svg", "Reconnect") {
+            HeaderIcon("expui/general/refresh.svg", IdeateBundle.message("ssh.reconnect")) {
               actions.reconnect(host.entry)
             },
           )
         }
         add(
-          HeaderIcon("expui/general/add.svg", "Open Project") {
+          HeaderIcon("expui/general/add.svg", IdeateBundle.message("ssh.open.project")) {
             actions.newProjectOn(host.entry)
           },
         )
       },
     menu =
       listOfNotNull(
-        MenuItem("Reconnect") { actions.reconnect(host.entry) },
-        MenuItem("Open Project") { actions.newProjectOn(host.entry) },
-        if (removable) MenuItem("Remove Host") { actions.removeHost(host.entry) } else null,
+        MenuItem(IdeateBundle.message("ssh.reconnect")) { actions.reconnect(host.entry) },
+        MenuItem(IdeateBundle.message("ssh.open.project")) { actions.newProjectOn(host.entry) },
+        if (removable)
+          MenuItem(IdeateBundle.message("ssh.remove.host")) { actions.removeHost(host.entry) }
+        else null,
       ),
     status = status,
     statusColor = color,
@@ -189,7 +195,7 @@ internal fun HostSection(
       search.isBlank() || it.projectPath.contains(search.trim(), ignoreCase = true)
     }
   if (reachable && host.projects.isEmpty())
-    Notice("Projects will appear after the first connection…", styles)
+    Notice(IdeateBundle.message("ssh.projects.after.first.connection"), styles)
   projects.forEach { project ->
     ProjectRowView(
       ProjectRow(
@@ -232,7 +238,7 @@ internal fun SshOverlays(state: SshPageState, actions: SshActions, fonts: Client
     is SshDialog.ChooseIde ->
       if (browsing) {
         FolderChooser(
-          title = "Choose Remote Project",
+          title = IdeateBundle.message("ssh.choose.remote.project"),
           initialPath = dialog.projectPath.ifBlank { dialog.home },
           listFolders = actions.listFolders(dialog.host),
           onChoose = { folder ->
@@ -260,10 +266,10 @@ internal fun SshOverlays(state: SshPageState, actions: SshActions, fonts: Client
  */
 @Composable
 private fun QuestionDialog(question: Question, actions: SshActions) {
-  val cancel = DialogAction("Cancel", onClick = actions.cancelQuestion)
+  val cancel = DialogAction(IdeateBundle.message("dialog.cancel"), onClick = actions.cancelQuestion)
   // Gateway's title; Cancel starts focused, so a stray Enter doesn't trust a key.
   MessageDialog(
-    title = "Connecting To Remote Host",
+    title = IdeateBundle.message("ssh.connecting.title"),
     message = question.text,
     kind = question.kind,
     actions = listOf(DialogAction(question.confirm, onClick = actions.answerQuestion), cancel),
@@ -273,7 +279,8 @@ private fun QuestionDialog(question: Question, actions: SshActions) {
 }
 
 /**
- * Gateway's "Connect to SSH": Username, Host, Port, how to log in, Check Connection and Continue.
+ * Gateway's IdeateBundle.message("ssh.connect.title"): Username, Host, Port, how to log in, Check
+ * Connection and Continue.
  */
 @Composable
 private fun NewConnectionDialog(
@@ -287,26 +294,39 @@ private fun NewConnectionDialog(
 ) {
   val form = dialog.form
   DialogWrapper(
-    "Connect to SSH",
+    IdeateBundle.message("ssh.connect.title"),
     actions =
       listOf(
         DialogAction(
-          if (dialog.checking) "Checking Connection…" else "Check Connection and Continue",
+          if (dialog.checking) IdeateBundle.message("ssh.checking.connection")
+          else IdeateBundle.message("ssh.check.connection"),
         ) {
           if (!dialog.checking) actions.checkAndContinue()
         },
-        DialogAction("Cancel", onClick = actions.cancelDialog),
+        DialogAction(IdeateBundle.message("dialog.cancel"), onClick = actions.cancelDialog),
       ),
     onCancel = actions.cancelDialog,
     error = dialog.error,
     onErrorClosed = actions.dialogErrorClosed,
   ) {
-    LabeledField("Username:", form.user, { actions.formChanged(form.copy(user = it)) })
-    LabeledField("Host:", form.host, { actions.formChanged(form.copy(host = it)) })
-    LabeledField("Port:", form.port, { actions.formChanged(form.copy(port = it)) })
-    BasicText("Authentication:", style = fonts.label())
+    LabeledField(
+      IdeateBundle.message("ssh.form.username"),
+      form.user,
+      { actions.formChanged(form.copy(user = it)) },
+    )
+    LabeledField(
+      IdeateBundle.message("ssh.form.host"),
+      form.host,
+      { actions.formChanged(form.copy(host = it)) },
+    )
+    LabeledField(
+      IdeateBundle.message("ssh.form.port"),
+      form.port,
+      { actions.formChanged(form.copy(port = it)) },
+    )
+    BasicText(IdeateBundle.message("ssh.form.authentication"), style = fonts.label())
     RadioButtonRow(
-      "Ideate key (add it to the host's ~/.ssh/authorized_keys)",
+      IdeateBundle.message("ssh.form.ideate.key"),
       form.method == LoginMethod.GENERATED_KEY,
     ) {
       actions.formChanged(form.copy(method = LoginMethod.GENERATED_KEY))
@@ -314,34 +334,37 @@ private fun NewConnectionDialog(
     if (form.method == LoginMethod.GENERATED_KEY) {
       dialog.publicKey?.let { publicKey -> PublicKeyBlock(publicKey, fonts) }
     }
-    RadioButtonRow("Specify private key", form.method == LoginMethod.KEY_FILE) {
+    RadioButtonRow(
+      IdeateBundle.message("ssh.form.private.key"),
+      form.method == LoginMethod.KEY_FILE,
+    ) {
       actions.formChanged(form.copy(method = LoginMethod.KEY_FILE))
     }
     if (form.method == LoginMethod.KEY_FILE) {
       LabeledField(
-        "Private key (paste the file's text):",
+        IdeateBundle.message("ssh.form.private.key.text"),
         form.privateKey,
         { actions.formChanged(form.copy(privateKey = it)) },
         singleLine = false,
       )
       LabeledField(
-        "Key passphrase, if any:",
+        IdeateBundle.message("ssh.form.passphrase"),
         form.passphrase,
         { actions.formChanged(form.copy(passphrase = it)) },
         secret = true,
       )
     }
-    RadioButtonRow("Password", form.method == LoginMethod.PASSWORD) {
+    RadioButtonRow(IdeateBundle.message("ssh.form.password"), form.method == LoginMethod.PASSWORD) {
       actions.formChanged(form.copy(method = LoginMethod.PASSWORD))
     }
     if (form.method == LoginMethod.PASSWORD) {
       LabeledField(
-        "Password:",
+        IdeateBundle.message("ssh.password.prompt"),
         form.password,
         { actions.formChanged(form.copy(password = it)) },
         secret = true,
       )
-      CheckboxRow("Save password", form.savePassword) { checked ->
+      CheckboxRow(IdeateBundle.message("ssh.form.save.password"), form.savePassword) { checked ->
         actions.formChanged(form.copy(savePassword = checked))
       }
     }
@@ -355,13 +378,13 @@ private fun NewConnectionDialog(
           null -> {}
           OpenSshKeyState.Loading ->
             BasicText(
-              "Reading $openSshFolder…",
+              IdeateBundle.message("ssh.form.openssh.reading", openSshFolder),
               style = note,
               modifier = Modifier.padding(start = 28.dp),
             )
           is OpenSshKeyState.Found -> {
             BasicText(
-              "Key from $openSshFolder (add it to the host's ~/.ssh/authorized_keys)",
+              IdeateBundle.message("ssh.form.openssh.key", openSshFolder),
               style = note,
               modifier = Modifier.padding(start = 28.dp),
             )
@@ -375,8 +398,7 @@ private fun NewConnectionDialog(
             )
           is OpenSshKeyState.Failed ->
             BasicText(
-              "Couldn't read $openSshFolder: ${key.reason}. Connecting may still work through " +
-                "the ssh-agent.",
+              IdeateBundle.message("ssh.form.openssh.failed", openSshFolder, key.reason),
               style = note,
               modifier = Modifier.padding(start = 28.dp),
             )
@@ -396,11 +418,16 @@ private fun PublicKeyBlock(publicKey: String, fonts: ClientFonts) {
     modifier = Modifier.padding(start = 28.dp),
   )
   Box(Modifier.padding(start = 28.dp)) {
-    OutlinedButton("Copy Public Key") { clipboard.setText(AnnotatedString(publicKey)) }
+    OutlinedButton(IdeateBundle.message("ssh.form.copy.public.key")) {
+      clipboard.setText(AnnotatedString(publicKey))
+    }
   }
 }
 
-/** Gateway's "Choose IDE and Project": IDE version, Project directory, Start IDE and Connect. */
+/**
+ * Gateway's IdeateBundle.message("ssh.choose.ide.title"): IDE version, Project directory, Start IDE
+ * and Connect.
+ */
 @Composable
 private fun ChooseIdeDialog(
   dialog: SshDialog.ChooseIde,
@@ -409,11 +436,14 @@ private fun ChooseIdeDialog(
   onBrowse: () -> Unit,
 ) {
   DialogWrapper(
-    "Choose IDE and Project",
+    IdeateBundle.message("ssh.choose.ide.title"),
     actions =
       listOf(
-        DialogAction("Start IDE and Connect", onClick = actions.startAndConnect),
-        DialogAction("Cancel", onClick = actions.cancelDialog),
+        DialogAction(
+          IdeateBundle.message("ssh.choose.ide.start"),
+          onClick = actions.startAndConnect,
+        ),
+        DialogAction(IdeateBundle.message("dialog.cancel"), onClick = actions.cancelDialog),
       ),
     onCancel = actions.cancelDialog,
     error = dialog.error,
@@ -423,16 +453,16 @@ private fun ChooseIdeDialog(
       if (dialog.host.id == LOCAL_HOST_ID) THIS_DEVICE else dialog.host.name,
       style = fonts.label(Islands.textSecondary),
     )
-    BasicText("IDE version:", style = fonts.label())
+    BasicText(IdeateBundle.message("ssh.choose.ide.version"), style = fonts.label())
     dialog.ides.forEach { ide ->
       RadioButtonRow(
-        "${ide.name} ${ide.version} (${ide.buildNumber}) installed",
+        IdeateBundle.message("ssh.choose.ide.installed", ide.name, ide.version, ide.buildNumber),
         ide == dialog.ide,
       ) {
         actions.ideChosen(ide)
       }
     }
-    BasicText("Project directory:", style = fonts.label())
+    BasicText(IdeateBundle.message("ssh.choose.ide.project.directory"), style = fonts.label())
     Row(verticalAlignment = Alignment.CenterVertically) {
       Box(Modifier.weight(1f)) {
         TextField(dialog.projectPath, actions.projectPathChanged)
@@ -443,7 +473,10 @@ private fun ChooseIdeDialog(
   }
 }
 
-/** Gateway's "Authentication": "Authenticating to:", then Password or Key passphrase. */
+/**
+ * Gateway's IdeateBundle.message("ssh.authentication.title"): "Authenticating to:", then Password
+ * or Key passphrase.
+ */
 @Composable
 private fun AuthenticateDialog(
   dialog: SshDialog.Authenticate,
@@ -452,17 +485,22 @@ private fun AuthenticateDialog(
 ) {
   var typed by remember(dialog) { mutableStateOf("") }
   DialogWrapper(
-    "Authentication",
+    IdeateBundle.message("ssh.authentication.title"),
     actions =
       listOf(
-        DialogAction("Authenticate") { actions.authenticate(typed) },
-        DialogAction("Cancel", onClick = actions.cancelDialog),
+        DialogAction(IdeateBundle.message("ssh.authentication.authenticate")) {
+          actions.authenticate(typed)
+        },
+        DialogAction(IdeateBundle.message("dialog.cancel"), onClick = actions.cancelDialog),
       ),
     onCancel = actions.cancelDialog,
     error = dialog.error,
     onErrorClosed = actions.dialogErrorClosed,
   ) {
-    BasicText("Authenticating to: ${dialog.host.name}", style = fonts.label())
+    BasicText(
+      IdeateBundle.message("ssh.authentication.to", dialog.host.name),
+      style = fonts.label(),
+    )
     LabeledField(dialog.prompt, typed, { typed = it }, secret = true)
   }
 }

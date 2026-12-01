@@ -11,6 +11,7 @@ import com.jetbrains.rd.ide.model.TextControlModel
 import com.jetbrains.rd.ide.model.parameterInfoModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import com.jetbrains.rd.util.reactive.viewNotNull
+import io.github.safeuq.ideate.client.IdeateBundle
 
 /**
  * Parameter Info (Cmd+P), docs/plans/parameter-info.md. The backend sends it through the
@@ -79,7 +80,7 @@ class ParameterInfo(
       )
 
     /** IntelliJ's `CodeInsightBundle` "parameter.info.no.parameters". */
-    const val NO_PARAMETERS = "<no parameters>"
+    val NO_PARAMETERS = IdeateBundle.message("parameter.info.no.parameters")
 
     fun isKnown(item: SignatureItemModel) =
       item is SignatureItem ||

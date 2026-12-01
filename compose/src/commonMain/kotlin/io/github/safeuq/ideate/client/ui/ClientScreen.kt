@@ -84,6 +84,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientAction
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.ErrorStripe
@@ -745,16 +746,22 @@ fun ClientScreen(
             HeaderAction("expui/general/expandAll.svg", "Expand Selected") {
               session.expandSelected()
             },
-            HeaderAction("expui/general/collapseAll.svg", "Collapse All") {
+            HeaderAction(
+              "expui/general/collapseAll.svg",
+              IdeateBundle.message("tree.collapse.all"),
+            ) {
               session.collapseProjectTree()
             },
           )
         window == ToolWindow.STRUCTURE ->
           listOf(
-            HeaderAction("expui/general/expandAll.svg", "Expand All") {
+            HeaderAction("expui/general/expandAll.svg", IdeateBundle.message("tree.expand.all")) {
               structureCollapsed = emptySet()
             },
-            HeaderAction("expui/general/collapseAll.svg", "Collapse All") {
+            HeaderAction(
+              "expui/general/collapseAll.svg",
+              IdeateBundle.message("tree.collapse.all"),
+            ) {
               structureCollapsed = allStructureParents(state.structure)
             },
           )

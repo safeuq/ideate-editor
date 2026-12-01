@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.IdeateBundle
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -202,15 +203,17 @@ object ProblemsView {
     if (items.isNotEmpty()) {
       val counts = items.joinToString(", ") { it.countMessage }
       return listOfNotNull(
-        "Performing code analysis".takeIf { running },
-        if (running) "$counts found so far" else counts,
+        IdeateBundle.message("problems.counter.performing.analysis").takeIf { running },
+        if (running) IdeateBundle.message("problems.counter.found.so.far", counts) else counts,
       )
     }
     return when (daemon.analysis) {
-      AnalysisState.OFF -> listOf("No analysis has been performed", daemon.reason)
-      AnalysisState.PAUSED -> listOf("Code analysis has been suspended", daemon.reason)
+      AnalysisState.OFF ->
+        listOf(IdeateBundle.message("problems.counter.no.analysis"), daemon.reason)
+      AnalysisState.PAUSED ->
+        listOf(IdeateBundle.message("problems.counter.analysis.suspended"), daemon.reason)
       AnalysisState.FINISHED,
-      AnalysisState.RUNNING -> listOf("No problems found")
+      AnalysisState.RUNNING -> listOf(IdeateBundle.message("problems.counter.no.problems"))
     }.filter { it.isNotEmpty() }
   }
 
@@ -221,9 +224,9 @@ object ProblemsView {
   fun textStatus(daemon: DaemonStatus): String? =
     when (daemon.analysis) {
       AnalysisState.FINISHED -> null
-      AnalysisState.RUNNING -> "Analyzing…"
-      AnalysisState.PAUSED -> daemon.heavyProcess ?: "Paused…"
-      AnalysisState.OFF -> "OFF"
+      AnalysisState.RUNNING -> IdeateBundle.message("problems.counter.analyzing")
+      AnalysisState.PAUSED -> daemon.heavyProcess ?: IdeateBundle.message("problems.counter.paused")
+      AnalysisState.OFF -> IdeateBundle.message("problems.counter.off")
     }
 
   /**

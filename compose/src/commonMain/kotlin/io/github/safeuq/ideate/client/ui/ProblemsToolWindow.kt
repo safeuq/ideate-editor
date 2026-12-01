@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKind
@@ -164,11 +165,14 @@ fun ProblemsToolWindow(
               listOf(
                 quickFixes,
                 MenuItem(
-                  "Copy Problem Description",
+                  IdeateBundle.message("problems.menu.copy.description"),
                   iconPath = "expui/general/copy.svg",
                   onClick = { clipboard.setText(AnnotatedString(problem.description)) },
                 ),
-                MenuItem("Jump to Source", onClick = { goTo(node) }),
+                MenuItem(
+                  IdeateBundle.message("problems.menu.jump.to.source"),
+                  onClick = { goTo(node) },
+                ),
               )
             }
           }
@@ -248,7 +252,7 @@ internal fun problemsToolbar(
           ?.let { values ->
             val shown = !options.hiddenSeverities.containsAll(values)
             MenuItem(
-              "Show Other Problems",
+              IdeateBundle.message("problems.toolbar.show.other.problems"),
               checked = shown,
               onClick = { setOptions(toggled(values, !shown)) },
             )
@@ -257,19 +261,19 @@ internal fun problemsToolbar(
   val sortBy =
     listOf(
       MenuItem(
-        "Severity",
+        IdeateBundle.message("problems.toolbar.sort.by.severity"),
         checked = options.bySeverity,
         onClick = { setOptions(options.copy(bySeverity = !options.bySeverity)) },
       ),
       MenuItem(
-        "Name",
+        IdeateBundle.message("problems.toolbar.sort.by.name"),
         checked = options.byName,
         onClick = { setOptions(options.copy(byName = !options.byName)) },
       ),
     )
   val viewOptions =
     SubMenu(
-      "View Options",
+      IdeateBundle.message("problems.toolbar.view.options"),
       if (!highlighting) sortBy
       else
         show +
@@ -278,7 +282,7 @@ internal fun problemsToolbar(
           listOf(
             MenuSeparator,
             MenuItem(
-              "Group by Inspection",
+              IdeateBundle.message("problems.toolbar.group.by.inspection"),
               checked = options.groupByTool,
               onClick = { setOptions(options.copy(groupByTool = !options.groupByTool)) },
             ),
@@ -290,14 +294,22 @@ internal fun problemsToolbar(
     quickFixes,
     // ProblemsView.Frontend.ShowPreview; the Project Errors tab has none yet (row 44 step D).
     MenuItem(
-        "Show Preview",
+        IdeateBundle.message("problems.toolbar.show.preview"),
         checked = options.showPreview,
         iconPath = "expui/general/previewVertically.svg",
         onClick = { setOptions(options.copy(showPreview = !options.showPreview)) },
       )
       .takeIf { highlighting },
-    MenuItem("Expand All", iconPath = "expui/general/expandAll.svg", onClick = expandAll),
-    MenuItem("Collapse All", iconPath = "expui/general/collapseAll.svg", onClick = collapseAll),
+    MenuItem(
+      IdeateBundle.message("tree.expand.all"),
+      iconPath = "expui/general/expandAll.svg",
+      onClick = expandAll,
+    ),
+    MenuItem(
+      IdeateBundle.message("tree.collapse.all"),
+      iconPath = "expui/general/collapseAll.svg",
+      onClick = collapseAll,
+    ),
   )
 }
 

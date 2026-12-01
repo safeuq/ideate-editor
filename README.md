@@ -43,6 +43,7 @@ docs/           all documentation (below)
 | [`plans/regression-tests.md`](docs/plans/regression-tests.md) | rows 113 and 116: a test for every fixed bug; replay tests without a backend, backend tests in `:compose:backendTest`, and how the backend (IntelliJ IDEA `idea-2026.3-aarch64.dmg`) would be downloaded like JetBrains Client; proposal, nothing built |
 | [`plans/backend-tool-windows.md`](docs/plans/backend-tool-windows.md) | row 47: every tool window the backend registers, whether Ideate shows it and its content draws, and the header actions (gear menu, title buttons, header toolbar) Ideate doesn't draw yet; plan to add them |
 | [`plans/intention-popup.md`](docs/plans/intention-popup.md) | row 102: the Alt+Enter list is the backend's list popup; why it showed at the top and ran nothing on a click, and the changes (at the caret, a click is a final choice, Show Context Actions enabled) |
+| [`plans/message-bundle.md`](docs/plans/message-bundle.md) | the message bundle (pending row 50): user-facing texts in `messages/IdeateBundle.properties` read by `IdeateBundle.message`, the Android packing check, key naming, the test, and the list of texts still in code |
 | [`mcp/setup.md`](docs/mcp/setup.md) | set up the two MCP servers that let an agent see and drive the running desktop app (Compose Hot Reload's, and Ideate's own for clicks at points) |
 
 Every finding goes into the matching doc in the same commit as the work; a new doc gets a row above.

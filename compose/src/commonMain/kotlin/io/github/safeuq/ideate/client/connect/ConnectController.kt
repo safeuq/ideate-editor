@@ -21,6 +21,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.session.ClientSession
@@ -171,8 +172,8 @@ class ConnectController(
   private var localBackends by mutableStateOf(emptyList<DiscoveredBackend>())
   private var termuxAccess by mutableStateOf<TermuxAccess?>(null)
   /**
-   * "Take over?" (another client has Termux's backend) or "Take back" (another client took it from
-   * us).
+   * "Take over?" (another client has Termux's backend) or
+   * IdeateBundle.message("connect.taken.over.take.back") (another client took it from us).
    */
   private val questionState = mutableStateOf<Question?>(null)
   private var question: Question?
@@ -222,7 +223,8 @@ class ConnectController(
 
   /**
    * The project a new session is being opened for after a choice in the project widget's popup,
-   * e.g. `beta`: the first try shows "Opening Project" instead of the lost-connection message.
+   * e.g. `beta`: the first try shows IdeateBundle.message("connect.reconnect.opening.project")
+   * instead of the lost-connection message.
    */
   var switching by mutableStateOf<String?>(null)
     private set
@@ -310,7 +312,7 @@ class ConnectController(
     pending = null
     stopSessions()
     endSession()
-    inform("Disconnected. The backend keeps running; tap it under History to reconnect.")
+    inform(IdeateBundle.message("connect.disconnected"))
   }
 
   /** No session any more: the editor window closes, and there is nothing to restore later. */
@@ -390,7 +392,7 @@ class ConnectController(
     val screen = saved.screen.toState()
     lastShown = standIn to screen
     handOverFrom = standIn to screen
-    reconnect(lost, saved.identity, "The app was closed in the background")
+    reconnect(lost, saved.identity, IdeateBundle.message("connect.lost.app.closed"))
     return true
   }
 
@@ -405,7 +407,7 @@ class ConnectController(
     stopSessions()
     // Like JetBrains Client ("No connection to IDE Backend. Trying to reconnect…"): keep the screen
     // and connect again with the same link and identity. Not when another client took the backend
-    // over (that asks "Take back").
+    // over (that asks IdeateBundle.message("connect.taken.over.take.back")).
     val identity = failed?.identity
     if (accepted && failed != null && identity != null && "Backend terminated the wire" !in lost)
       return reconnect(failed, identity, lost)
@@ -420,13 +422,17 @@ class ConnectController(
       accepted && failed?.kind == ConnectionKind.TERMUX && "Backend terminated the wire" in lost
     ) {
       question =
-        Question("Another device took over this backend.", "Take back", title = "Disconnected") {
+        Question(
+          IdeateBundle.message("connect.taken.over.message"),
+          IdeateBundle.message("connect.taken.over.take.back"),
+          title = IdeateBundle.message("connect.taken.over.title"),
+        ) {
           termuxStatus(failed.project, takingOver = true)
         }
       return
     }
-    if (accepted) warn("Connection lost: $lost. Tap it under History to reconnect.")
-    else fail("Couldn't connect: $lost")
+    if (accepted) warn(IdeateBundle.message("connect.lost", lost))
+    else fail(IdeateBundle.message("connect.failed", lost))
   }
 
   /**
@@ -469,7 +475,7 @@ class ConnectController(
       runCatching { ClientCertificate.decode(encoded) }
         .getOrElse { failure ->
           fail(
-            "The saved client identity can't be read (${failure.message}). Remove the entry and paste the link again.",
+            IdeateBundle.message("connect.identity.unreadable", failure.message.toString()),
           )
           return
         }
@@ -502,9 +508,9 @@ class ConnectController(
     opening =
       OpeningProgress(
         opening?.project ?: current.project ?: "${current.link.host}:${current.link.port}",
-        "Performing handshake with remote host",
+        IdeateBundle.message("connect.progress.handshake"),
         cancellable = true,
-        title = "Establishing connection",
+        title = IdeateBundle.message("connect.progress.title"),
       )
     var failure: Job? = null
     lateinit var candidate: ClientSession
@@ -752,7 +758,7 @@ class ConnectController(
     val certificate = runCatching { ClientCertificate.decode(identity) }.getOrNull()
     if (certificate == null) {
       endSession()
-      warn("Connection lost: $reason. Tap it under History to reconnect.")
+      warn(IdeateBundle.message("connect.lost", reason))
       return
     }
     reconnectJob?.cancel()
@@ -781,7 +787,7 @@ class ConnectController(
           reconnecting = null
           endSession()
           if (lost.kind == ConnectionKind.TERMUX) termuxStatus(lost.project, resumeTried = true)
-          else warn("The backend was restarted; connect to it again with its new link.")
+          else warn(IdeateBundle.message("connect.backend.restarted"))
           return@launch
         }
         delay(pause)
@@ -791,7 +797,7 @@ class ConnectController(
       reconnecting = null
       endSession()
       warn(
-        "Connection lost: $reason. Reconnecting didn't work for 2 minutes; tap it under History to try again.",
+        IdeateBundle.message("connect.lost.reconnect.failed", reason),
       )
     }
   }
@@ -924,8 +930,8 @@ class ConnectController(
     val termux = requireTermux()
     if (!termux.hasPermission) return termux.requestPermission()
     question = null
-    busy = "Retrieving the link from the IDE Backend"
-    step(project, "Retrieving the link from the IDE Backend")
+    busy = IdeateBundle.message("connect.termux.retrieving.link")
+    step(project, IdeateBundle.message("connect.termux.retrieving.link"))
     termux.run(listOf("status", "--json")) { result ->
       busy = null
       result.fold(
@@ -934,13 +940,13 @@ class ConnectController(
           when {
             output.exitCode != 0 || status == null ->
               failLogged(
-                "Couldn't get the IDE Backend's status.",
+                IdeateBundle.message("connect.termux.status.failed"),
                 "intellij-backend status failed (exit ${output.exitCode}): ${output.stderr.ifBlank { output.stdout }}",
               )
             // Like Gateway: opening a project whose backend isn't running starts it.
             !status.flag("running") ->
               if (project != null) startInTermux(project, takingOver, resumeTried)
-              else inform("No backend is running in Termux. Tap New Project to start one.")
+              else inform(IdeateBundle.message("connect.termux.not.running"))
             // After `start` the project is open, whatever its path looks like here: no second
             // `start`, which would loop.
             project != null && !started && openProject(status, project, started) == null ->
@@ -951,7 +957,7 @@ class ConnectController(
                   ?: openProjects(status).firstOrNull()
               if (shown == null)
                 failLogged(
-                  "The IDE Backend didn't name a project.",
+                  IdeateBundle.message("connect.termux.no.project"),
                   "intellij-backend status names no project: ${output.stdout}",
                 )
               else joinTermux(status, shown, takingOver, resumeTried)
@@ -987,7 +993,7 @@ class ConnectController(
           .maxByOrNull { it.lastConnected }
     val openFile =
       saved.firstOrNull { it.kind == ConnectionKind.TERMUX && it.project == project }?.openFile
-    step(project, "Connecting…")
+    step(project, IdeateBundle.message("connect.progress.connecting"))
     when {
       ours != null ->
         connect(
@@ -1002,9 +1008,9 @@ class ConnectController(
       else ->
         question =
           Question(
-            "Another device is connected to this backend (for example Gateway on a laptop). Take over? It will be disconnected.",
-            "Take over",
-            title = "IDE Backend In Use",
+            IdeateBundle.message("connect.take.over.message"),
+            IdeateBundle.message("connect.take.over"),
+            title = IdeateBundle.message("connect.take.over.title"),
           ) {
             connectTermux(joinLink, project)
           }
@@ -1056,7 +1062,7 @@ class ConnectController(
     startingOnRunningBackend = onRunningBackend
     step(
       project,
-      "Initializing the IDE Backend. This can take up to 3 minutes",
+      IdeateBundle.message("connect.termux.initializing"),
       cancellable = true,
     )
     requireTermux().run(listOf("start", project)) { result ->
@@ -1069,12 +1075,12 @@ class ConnectController(
             Termux.EXIT_SETTINGS_IN_USE ->
               fail(
                 output.stderr.trim().ifEmpty {
-                  "Another IntelliJ process is using the same settings, so a backend can't start. Close it, then try again."
+                  IdeateBundle.message("connect.termux.settings.in.use")
                 },
               )
             else ->
               failLogged(
-                "Couldn't start the IDE Backend.",
+                IdeateBundle.message("connect.termux.start.failed"),
                 "intellij-backend start failed (exit ${output.exitCode}): ${output.stderr}",
               )
           }
@@ -1094,7 +1100,7 @@ class ConnectController(
         onSuccess = { output ->
           if (output.exitCode != 0)
             failLogged(
-              "Couldn't stop the IDE Backend.",
+              IdeateBundle.message("connect.stop.failed"),
               "intellij-backend stop failed (exit ${output.exitCode}): ${output.stderr}",
             )
         },
@@ -1127,10 +1133,10 @@ class ConnectController(
       stopping = null
       result.fold(
         onSuccess = { output ->
-          if (output.exitCode == 0) inform("Start cancelled; the backend is stopped.")
+          if (output.exitCode == 0) inform(IdeateBundle.message("connect.termux.start.cancelled"))
           else
             failLogged(
-              "Couldn't stop the IDE Backend.",
+              IdeateBundle.message("connect.stop.failed"),
               "intellij-backend stop failed (exit ${output.exitCode}): ${output.stderr}",
             )
         },
@@ -1145,7 +1151,7 @@ class ConnectController(
    * phone it is `127.0.0.1`.
    */
   private fun connectTermux(printedLink: String, project: String?) {
-    step(project, "Connecting…")
+    step(project, IdeateBundle.message("connect.progress.connecting"))
     val text = printedLink.trim().replace("tcp://0.0.0.0:", "tcp://127.0.0.1:")
     val entry = saved.firstOrNull { it.kind == ConnectionKind.TERMUX && it.project == project }
     connect(
@@ -1179,7 +1185,7 @@ class ConnectController(
           when {
             output.exitCode != 0 || status == null ->
               failLogged(
-                "Couldn't get the IDE Backend's status.",
+                IdeateBundle.message("connect.termux.status.failed"),
                 "intellij-backend status failed (exit ${output.exitCode}): ${output.stderr.ifBlank { output.stdout }}",
               )
             status.flag("running") -> {
@@ -1379,15 +1385,15 @@ fun EditorApp(
       val project = controller.switching
       if (project != null)
         StartProgress(
-          "Opening Project",
-          "Reconnecting to the IDE Backend",
+          IdeateBundle.message("connect.reconnect.opening.project"),
+          IdeateBundle.message("connect.reconnect.detail"),
           fonts,
           onCancel = controller::leave,
         )
       else
         StartProgress(
-          "No connection to IDE Backend",
-          "Trying to reconnect… (attempt $attemptNumber)",
+          IdeateBundle.message("connect.reconnect.title"),
+          IdeateBundle.message("connect.reconnect.attempt", attemptNumber.toString()),
           fonts,
           onCancel = controller::leave,
         )
@@ -1423,11 +1429,12 @@ internal fun openProjectPath(
  */
 internal fun closedProjectMessage(project: String?) =
   ConnectMessage(
-    "This project could not be prepared for the remote session, so it has been closed. See the " +
-      "log for details.",
+    IdeateBundle.message("project.closed.message"),
     MessageKind.ERROR,
-    // The first project's path is unknown before its models: then only "Project closed".
+    // The first project's path is unknown before its models: then only
+    // IdeateBundle.message("project.closed.title.no.name").
     title =
-      project?.let { "Project closed: ${it.trimEnd('/').substringAfterLast('/')}" }
-        ?: "Project closed",
+      project?.let {
+        IdeateBundle.message("project.closed.title", it.trimEnd('/').substringAfterLast('/'))
+      } ?: IdeateBundle.message("project.closed.title.no.name"),
   )

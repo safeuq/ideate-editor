@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.component.IndeterminateHorizontalProgressBar
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
@@ -65,7 +66,11 @@ fun StartProgress(title: String, detail: String, fonts: ClientFonts, onCancel: (
       val cancelFocus = remember { FocusRequester() }
       val cancel: @Composable () -> Unit = {
         if (onCancel != null) {
-          OutlinedButton("Cancel", Modifier.focusRequester(cancelFocus), onClick = onCancel)
+          OutlinedButton(
+            IdeateBundle.message("dialog.cancel"),
+            Modifier.focusRequester(cancelFocus),
+            onClick = onCancel,
+          )
         }
       }
       val popup =
@@ -149,7 +154,11 @@ private fun StopButton(modifier: Modifier, onClick: () -> Unit) {
       .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     contentAlignment = Alignment.CenterEnd,
   ) {
-    Image(icon, contentDescription = "Cancel", modifier = Modifier.size(14.dp))
+    Image(
+      icon,
+      contentDescription = IdeateBundle.message("dialog.cancel"),
+      modifier = Modifier.size(14.dp),
+    )
   }
 }
 

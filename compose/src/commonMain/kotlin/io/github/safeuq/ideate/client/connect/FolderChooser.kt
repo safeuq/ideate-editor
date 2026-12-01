@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
@@ -142,8 +143,8 @@ fun FolderChooser(
     title,
     actions =
       listOf(
-        DialogAction("OK") { onChoose(path.trim().trimEnd('/')) },
-        DialogAction("Cancel", onClick = onCancel),
+        DialogAction(IdeateBundle.message("dialog.ok")) { onChoose(path.trim().trimEnd('/')) },
+        DialogAction(IdeateBundle.message("dialog.cancel"), onClick = onCancel),
       ),
     onCancel = onCancel,
     modifier = Modifier.fillMaxHeight(),
@@ -159,7 +160,11 @@ fun FolderChooser(
         .padding(start = Chooser.toolbarInset, end = Chooser.sideInset),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      IconButton("expui/nodes/homeFolder.svg", "Home", { reveal(home) })
+      IconButton(
+        "expui/nodes/homeFolder.svg",
+        IdeateBundle.message("folder.chooser.home"),
+        { reveal(home) },
+      )
       Box(
         Modifier.padding(horizontal = 6.dp)
           .width(1.dp)
@@ -168,7 +173,7 @@ fun FolderChooser(
       )
       IconButton(
         "expui/general/refresh.svg",
-        "Refresh",
+        IdeateBundle.message("connect.refresh"),
         {
           error = null
           val open = children.keys.toList()
@@ -178,12 +183,17 @@ fun FolderChooser(
       )
       IconButton(
         "expui/actions/toggleVisibility.svg",
-        "Show hidden files",
+        IdeateBundle.message("folder.chooser.show.hidden"),
         { showHidden = !showHidden },
         selected = showHidden,
       )
       Spacer(Modifier.weight(1f))
-      Link(if (showPath) "Hide path" else "Show path", { showPath = !showPath }, style = text)
+      Link(
+        if (showPath) IdeateBundle.message("folder.chooser.hide.path")
+        else IdeateBundle.message("folder.chooser.show.path"),
+        { showPath = !showPath },
+        style = text,
+      )
     }
     if (showPath) {
       TextField(path, { path = it }, Modifier.padding(horizontal = Chooser.sideInset))

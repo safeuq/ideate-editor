@@ -17,6 +17,7 @@ import com.jetbrains.rd.ide.model.NameBooleanValue
 import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
 import com.jetbrains.rd.ide.model.ToggleActionModel
+import io.github.safeuq.ideate.client.IdeateBundle
 
 /**
  * One row of Search Everywhere's Actions tab, as JetBrains Client's `SeActionPresentationProvider`
@@ -432,10 +433,30 @@ internal val FRONTEND_ONLY_CLIENT_ACTIONS =
  */
 val NAVIGATION_CLIENT_ACTIONS =
   listOf(
-    ClientAction("SearchEverywhere", "Search Everywhere", null, "Navigate"),
-    ClientAction("GotoClass", "Go to Class\u2026", null, "Navigate"),
-    ClientAction("GotoFile", "Go to File\u2026", null, "Navigate"),
-    ClientAction("GotoSymbol", "Go to Symbol\u2026", null, "Navigate"),
+    ClientAction(
+      "SearchEverywhere",
+      IdeateBundle.message("action.search.everywhere"),
+      null,
+      IdeateBundle.message("action.group.navigate"),
+    ),
+    ClientAction(
+      "GotoClass",
+      IdeateBundle.message("action.goto.class"),
+      null,
+      IdeateBundle.message("action.group.navigate"),
+    ),
+    ClientAction(
+      "GotoFile",
+      IdeateBundle.message("action.goto.file"),
+      null,
+      IdeateBundle.message("action.group.navigate"),
+    ),
+    ClientAction(
+      "GotoSymbol",
+      IdeateBundle.message("action.goto.symbol"),
+      null,
+      IdeateBundle.message("action.group.navigate"),
+    ),
   )
 
 /** `Presentation`'s IS_ENABLED and IS_VISIBLE flags. */

@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.connect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.ssh.HiddenRecentProjects
 import io.github.safeuq.ideate.client.ssh.HostKeyCheck
@@ -54,11 +55,11 @@ class SshSetup(
    */
   val openSsh: () -> OpenSshFiles?,
   /** The OPEN_SSH radio button's text. */
-  val openSshLabel: String = "OpenSSH config and authentication agent",
+  val openSshLabel: String = IdeateBundle.message("ssh.openssh.label"),
   /** Names `~/.ssh` in the New Connection dialog: `~/.ssh`, or `Termux's ~/.ssh`. */
   val openSshFolder: String = "~/.ssh",
   /** The sentence that says how to make a key, shown when `~/.ssh` has none. */
-  val openSshMakeKeyAdvice: String = "Make one with `ssh-keygen -t ed25519`",
+  val openSshMakeKeyAdvice: String = IdeateBundle.message("ssh.openssh.make.key"),
   /** Whether OPEN_SSH, when offered, is the log-in method a new connection starts with. */
   val openSshIsDefault: Boolean = false,
   /** More trusted known_hosts text (`~/.ssh/known_hosts`). Background threads only. */
@@ -148,8 +149,8 @@ sealed interface SshDialog {
 }
 
 /**
- * Gateway's deploy progress: title "Connecting to IDE Backend", detail the step, e.g. "Starting the
- * IDE Backend".
+ * Gateway's deploy progress: title IdeateBundle.message("connect.progress.connecting.to.backend"),
+ * detail the step, e.g. "Starting the IDE Backend".
  */
 data class SshProgress(val title: String, val detail: String)
 
@@ -278,7 +279,8 @@ class SshController(
         state =
           state.copy(
             progress = null,
-            message = ConnectMessage("Cancelled", MessageKind.INFORMATION),
+            message =
+              ConnectMessage(IdeateBundle.message("ssh.cancelled"), MessageKind.INFORMATION),
           )
       },
       dismissMessage = { state = state.copy(message = null) },
@@ -418,7 +420,11 @@ class SshController(
             state.copy(
               message =
                 ConnectMessage(
-                  "Couldn't remove ${project.projectPath}: ${it.message}",
+                  IdeateBundle.message(
+                    "ssh.remove.failed",
+                    project.projectPath,
+                    it.message.toString(),
+                  ),
                   MessageKind.ERROR,
                 ),
             )
@@ -438,7 +444,7 @@ class SshController(
             state.copy(
               message =
                 ConnectMessage(
-                  failure.message ?: "Couldn't stop the IDE Backend.",
+                  failure.message ?: IdeateBundle.message("connect.stop.failed"),
                   MessageKind.ERROR,
                 ),
             )
@@ -462,14 +468,14 @@ class SshController(
       KnownHosts.Verdict.KNOWN -> true
       KnownHosts.Verdict.UNKNOWN ->
         ask(
-            "The authenticity of host '$shown' cannot be established. $type key fingerprint is $fingerprint.\n\nAre you sure you want to continue connecting?",
-            "OK",
+            IdeateBundle.message("ssh.host.key.unknown", shown, type, fingerprint),
+            IdeateBundle.message("dialog.ok"),
           )
           .also { trusted -> if (trusted) knownHosts.trust(host, port, key) }
       KnownHosts.Verdict.CHANGED ->
         ask(
-            "Warning: remote host identification has changed! IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY! Someone could be eavesdropping on you right now (man-in-the-middle attack)! It is also possible that the host key has just been changed. The fingerprint for the $type key sent by the remote host is $fingerprint.\n\nDo you want to update the key in Ideate's known hosts and resume connecting?",
-            "Update and Connect",
+            IdeateBundle.message("ssh.host.key.changed", type, fingerprint),
+            IdeateBundle.message("ssh.host.key.update"),
             MessageKind.WARNING,
           )
           .also { trusted ->
@@ -508,7 +514,8 @@ class SshController(
   /** Gateway's "Authenticate…": asks for what isn't saved, then connects with it. */
   private fun askLogin(entry: SshHostEntry) {
     val prompt =
-      if (entry.method == LoginMethod.PASSWORD) "Password:" else "Key passphrase for the file:"
+      if (entry.method == LoginMethod.PASSWORD) IdeateBundle.message("ssh.password.prompt")
+      else IdeateBundle.message("ssh.passphrase.prompt")
     state = state.copy(dialog = SshDialog.Authenticate(entry, prompt))
   }
 
@@ -536,7 +543,12 @@ class SshController(
     val files = setup.openSsh()
     if (files == null) {
       updateDialog<SshDialog.NewConnection> {
-        it.copy(openSshKey = OpenSshKeyState.Failed("${setup.openSshFolder} isn't available now"))
+        it.copy(
+          openSshKey =
+            OpenSshKeyState.Failed(
+              IdeateBundle.message("ssh.openssh.unavailable", setup.openSshFolder),
+            ),
+        )
       }
       return
     }
@@ -587,12 +599,14 @@ class SshController(
     val port = form.port.trim().toIntOrNull()
     val problem =
       when {
-        form.host.isBlank() -> "Specify host"
-        form.user.isBlank() && form.method != LoginMethod.OPEN_SSH -> "Specify username"
-        port == null || port !in 1..65535 -> "The port must be a number from 1 to 65535"
+        form.host.isBlank() -> IdeateBundle.message("ssh.form.error.host")
+        form.user.isBlank() && form.method != LoginMethod.OPEN_SSH ->
+          IdeateBundle.message("ssh.form.error.username")
+        port == null || port !in 1..65535 -> IdeateBundle.message("ssh.form.error.port")
         form.method == LoginMethod.KEY_FILE && !form.privateKey.contains("PRIVATE KEY") ->
-          "Paste the private key (-----BEGIN OPENSSH PRIVATE KEY-----)"
-        form.method == LoginMethod.PASSWORD && form.password.isEmpty() -> "Enter the password"
+          IdeateBundle.message("ssh.form.error.private.key")
+        form.method == LoginMethod.PASSWORD && form.password.isEmpty() ->
+          IdeateBundle.message("ssh.form.error.password")
         else -> null
       }
     if (problem != null) return run { state = state.copy(dialog = dialog.copy(error = problem)) }
@@ -645,7 +659,7 @@ class SshController(
                 dialog =
                   dialog.copy(
                     checking = false,
-                    error = "SSH Connection Check Failed: ${failure.message}",
+                    error = IdeateBundle.message("ssh.check.failed", failure.message.toString()),
                   ),
               )
           },
@@ -666,7 +680,7 @@ class SshController(
             projectPath = "",
             home = home,
             root = root,
-            error = if (ides.isEmpty()) "No IDE Backend is installed on this host." else null,
+            error = if (ides.isEmpty()) IdeateBundle.message("ssh.no.ide") else null,
           ),
       )
   }
@@ -693,11 +707,15 @@ class SshController(
   private fun startAndConnect() {
     val dialog = state.dialog as? SshDialog.ChooseIde ?: return
     val ide =
-      dialog.ide ?: return run { state = state.copy(dialog = dialog.copy(error = "Choose IDE")) }
+      dialog.ide
+        ?: return run {
+          state =
+            state.copy(dialog = dialog.copy(error = IdeateBundle.message("ssh.choose.ide.error")))
+        }
     val path = dialog.projectPath.trim().replaceFirst(Regex("^~(?=/|$)"), dialog.home)
     if (!path.startsWith("/"))
       return run {
-        state = state.copy(dialog = dialog.copy(error = "Path should be rooted or start with ~"))
+        state = state.copy(dialog = dialog.copy(error = IdeateBundle.message("ssh.path.error")))
       }
     state = state.copy(dialog = null)
     openProject(dialog.host, ide.idePath, path)
@@ -735,20 +753,28 @@ class SshController(
         .firstOrNull { it.entry.id == entry.id }
         ?.ides
         ?.firstOrNull { it.idePath == idePath }
-        ?.name ?: "The IDE"
+        ?.name ?: IdeateBundle.message("ssh.the.ide")
     state =
       state.copy(
-        progress = SshProgress("Connecting to IDE Backend", "Connecting to the host"),
+        progress =
+          SshProgress(
+            IdeateBundle.message("connect.progress.connecting.to.backend"),
+            IdeateBundle.message("ssh.progress.connecting.host"),
+          ),
         message = null,
       )
     fun progress(detail: String) = main.launch {
       if (run == openRun)
-        state = state.copy(progress = SshProgress("Connecting to IDE Backend", detail))
+        state =
+          state.copy(
+            progress =
+              SshProgress(IdeateBundle.message("connect.progress.connecting.to.backend"), detail),
+          )
     }
     work.execute {
       val result = runCatching {
         val remote = remoteFor(entry)
-        progress("Checking for a running IDE Backend")
+        progress(IdeateBundle.message("ssh.progress.checking"))
         var status = anyStatus(remote, hostName, idePath, projectPath)
         // A running backend serves every project it has open over one join link; Gateway's launch
         // for another project hands it to that backend (the launcher exits 0 at once) and the
@@ -758,14 +784,14 @@ class SshController(
             candidate.projects.any { it.projectPath.trimEnd('/') == projectPath.trimEnd('/') }
         val wasRunning = status?.isReady == true
         if (!hasProject(status)) {
-          progress("Starting the IDE Backend")
+          progress(IdeateBundle.message("ssh.progress.starting"))
           val logs = remote.launch(idePath, projectPath)
-          progress("Waiting for the IDE Backend to start")
+          progress(IdeateBundle.message("ssh.progress.waiting"))
           val deadline = System.currentTimeMillis() + START_TIMEOUT_MILLIS
           while (!hasProject(status)) {
             check(run == openRun) { "Cancelled" }
             check(System.currentTimeMillis() < deadline) {
-              "The IDE Backend didn't start within ${START_TIMEOUT_MILLIS / 60_000} minutes"
+              IdeateBundle.message("ssh.start.timeout", (START_TIMEOUT_MILLIS / 60_000).toString())
             }
             Thread.sleep(1_000)
             status = anyStatus(remote, hostName, idePath, projectPath)
@@ -790,10 +816,11 @@ class SshController(
           wasRunning &&
             status.projects.firstOrNull { it.projectPath == projectPath }?.controllerConnected ==
               true
-        if (otherClient && !ask(TAKE_OVER, "Take over")) return@runCatching null
+        if (otherClient && !ask(TAKE_OVER, IdeateBundle.message("connect.take.over")))
+          return@runCatching null
         // This computer's backend already listens on 127.0.0.1: its link is used as is.
         if (isLocal) return@runCatching link
-        progress("Setting up port forwarding")
+        progress(IdeateBundle.message("ssh.progress.port.forwarding"))
         val joinLink = JoinLink.parse(link)
         val forward = sessions.getValue(entry.id).forward(joinLink.port)
         synchronized(forwards) { forwards += forward }
@@ -841,21 +868,20 @@ class SshController(
    * answers `status` itself, without a link, so without this check the wait runs to its timeout.
    */
   private fun launchFailureMessage(failure: LaunchFailure, ideName: String) =
-    if (failure.settingsInUse)
-      "Another $ideName process is using the same settings, so a backend can't start. " +
-        "Close it, then try again."
+    if (failure.settingsInUse) IdeateBundle.message("ssh.settings.in.use", ideName)
     else {
       println(
         "The IDE Backend stopped before it was ready (exit code ${failure.exitCode}):\n${failure.output}",
       )
-      "The IDE Backend stopped before it was ready."
+      IdeateBundle.message("ssh.stopped.before.ready")
     }
 
   private companion object {
     const val QUESTION_TIMEOUT_SECONDS = 120L
     /** The Termux page's words for the same question (ConnectController.termuxStatus). */
-    const val TAKE_OVER =
-      "Another device is connected to this backend (for example Gateway on a laptop). Take over? It will be disconnected."
+    val TAKE_OVER
+      get() = IdeateBundle.message("connect.take.over.message")
+
     /** Termux's `intellij-backend start` waits up to 180 s; a phone backend can take that long. */
     const val START_TIMEOUT_MILLIS = 180_000L
     const val TERMUX_FILES = "/data/data/com.termux/files"

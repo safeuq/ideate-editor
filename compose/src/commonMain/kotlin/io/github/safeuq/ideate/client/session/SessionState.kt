@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
 import androidx.compose.ui.unit.DpOffset
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.SubMenu
@@ -167,7 +168,10 @@ enum class AnalysisState {
   RUNNING,
   /** `UP_TO_DATE`, `IN_PROGRESS_GLOBAL`, `HIDDEN`. */
   FINISHED,
-  /** `SUSPENDED`, or no state from the backend yet ("Loading solution components"). */
+  /**
+   * `SUSPENDED`, or no state from the backend yet
+   * (IdeateBundle.message("problems.daemon.loading")).
+   */
   PAUSED,
   /** `UNSUPPORTED`, `DISABLED`: no analysis for this file. */
   OFF,
@@ -181,7 +185,7 @@ enum class AnalysisState {
 @Serializable
 data class DaemonStatus(
   val analysis: AnalysisState = AnalysisState.PAUSED,
-  val reason: String = "Loading solution components",
+  val reason: String = IdeateBundle.message("problems.daemon.loading"),
   val heavyProcess: String? = null,
 )
 

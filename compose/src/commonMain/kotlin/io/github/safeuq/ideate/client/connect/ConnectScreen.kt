@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.MenuItem
@@ -64,7 +65,7 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 
 /** The first page's label on both platforms. */
-const val THIS_DEVICE = "This device"
+val THIS_DEVICE = IdeateBundle.message("connect.this.device")
 
 /** What the connect screen shows; [ConnectController] owns it. */
 data class ConnectScreenState(
@@ -91,7 +92,10 @@ data class ConnectScreenState(
   val opening: OpeningProgress?,
   /** The SSH page (SshController). */
   val ssh: SshPageState = SshPageState(),
-  /** `intellij-backend stop` is running for this project: the "Stopping IDE Backend" popup. */
+  /**
+   * `intellij-backend stop` is running for this project: the
+   * IdeateBundle.message("connect.stopping.title") popup.
+   */
   val stopping: String? = null,
 )
 
@@ -124,7 +128,7 @@ enum class TermuxAccess {
 data class ConnectMessage(
   val text: String,
   val kind: MessageKind,
-  val title: String = "IDE Backend",
+  val title: String = IdeateBundle.message("connect.ide.backend"),
 )
 
 class Question(
@@ -133,7 +137,7 @@ class Question(
   /** The message dialog's icon: a question, or a warning for a changed host key. */
   val kind: MessageKind = MessageKind.QUESTION,
   /** The message dialog's bold title; the SSH page's host key questions bring their own. */
-  val title: String = "IDE Backend",
+  val title: String = IdeateBundle.message("connect.ide.backend"),
   val onConfirm: () -> Unit,
 )
 
@@ -208,7 +212,7 @@ fun ConnectScreen(state: ConnectScreenState, actions: ConnectActions, fonts: Cli
   }
   if (choosingFolder) {
     FolderChooser(
-      title = "Select Project Folder",
+      title = IdeateBundle.message("connect.termux.select.folder"),
       initialPath = "${Termux.HOME}/",
       listFolders = actions.listFolders,
       onChoose = { folder ->
@@ -220,7 +224,7 @@ fun ConnectScreen(state: ConnectScreenState, actions: ConnectActions, fonts: Cli
   }
   state.opening?.let { progress ->
     StartProgress(
-      progress.title ?: "Connecting to IDE Backend",
+      progress.title ?: IdeateBundle.message("connect.progress.connecting.to.backend"),
       progress.detail,
       fonts,
       if (progress.cancellable) actions.cancelStart else null,
@@ -228,15 +232,20 @@ fun ConnectScreen(state: ConnectScreenState, actions: ConnectActions, fonts: Cli
   }
   state.stopping?.let {
     StartProgress(
-      "Stopping IDE Backend",
-      "Stopping the IDE Backend",
+      IdeateBundle.message("connect.stopping.title"),
+      IdeateBundle.message("connect.stopping.detail"),
       fonts,
       onCancel = null,
     )
   }
   if (state.opening == null) {
     state.busy?.let { busy ->
-      StartProgress("Connecting to IDE Backend", busy, fonts, onCancel = null)
+      StartProgress(
+        IdeateBundle.message("connect.progress.connecting.to.backend"),
+        busy,
+        fonts,
+        onCancel = null,
+      )
     }
   }
   state.message?.let { message -> MessageDialogOk(message, actions.dismissMessage) }
@@ -254,7 +263,7 @@ internal fun MessageDialogOk(message: ConnectMessage, onDismiss: () -> Unit) =
     title = message.title,
     message = message.text,
     kind = message.kind,
-    actions = listOf(DialogAction("OK", onClick = onDismiss)),
+    actions = listOf(DialogAction(IdeateBundle.message("dialog.ok"), onClick = onDismiss)),
     onCancel = onDismiss,
   )
 
@@ -265,7 +274,7 @@ internal fun MessageDialogOk(message: ConnectMessage, onDismiss: () -> Unit) =
  */
 @Composable
 private fun BackendQuestionDialog(question: Question, actions: ConnectActions) {
-  val cancel = DialogAction("Cancel", onClick = actions.cancelQuestion)
+  val cancel = DialogAction(IdeateBundle.message("dialog.cancel"), onClick = actions.cancelQuestion)
   MessageDialog(
     title = question.title,
     message = question.text,
@@ -324,8 +333,8 @@ private fun pages(phone: Boolean) =
       if (phone) "ideate/phone.svg" else "expui/nodes/desktop.svg",
       THIS_DEVICE,
     ),
-    Triple(ConnectPage.SSH, "expui/nodes/ssh.svg", "SSH"),
-    Triple(ConnectPage.LINK, "markdown/link.svg", "Link"),
+    Triple(ConnectPage.SSH, "expui/nodes/ssh.svg", IdeateBundle.message("connect.page.ssh")),
+    Triple(ConnectPage.LINK, "markdown/link.svg", IdeateBundle.message("connect.page.link")),
   )
 
 @Composable
@@ -362,7 +371,7 @@ private fun Sidebar(
       Modifier.height(Gateway.sidebarRowHeight).padding(start = Gateway.sidebarTextInset),
       contentAlignment = Alignment.CenterStart,
     ) {
-      BasicText("Connections", style = styles.secondary)
+      BasicText(IdeateBundle.message("connect.connections"), style = styles.secondary)
     }
     val (device, ssh, link) = pages(phone)
     Item(device.first, device.second, device.third)
@@ -406,10 +415,12 @@ private fun PhonePage(
   var termuxDismissed by remember(state.termux) { mutableStateOf(false) }
   val termuxReady = state.termux == TermuxAccess.READY
   Header(
-    if (state.termux != null) "Recent Termux Projects" else "Backends on $THIS_DEVICE",
+    if (state.termux != null) IdeateBundle.message("connect.termux.recent.projects")
+    else IdeateBundle.message("connect.backends.on", THIS_DEVICE),
     styles,
   ) {
-    if (termuxReady) OutlinedButton("New Project", onClick = onNewProject)
+    if (termuxReady)
+      OutlinedButton(IdeateBundle.message("connect.new.project"), onClick = onNewProject)
   }
   SearchRow(search, { search = it }, styles)
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -418,7 +429,7 @@ private fun PhonePage(
         if (!termuxDismissed)
           MessageDialogOk(
             ConnectMessage(
-              "Termux isn't installed. Use Link to connect to a backend on another machine.",
+              IdeateBundle.message("connect.termux.not.installed"),
               MessageKind.WARNING,
             ),
           ) {
@@ -427,16 +438,16 @@ private fun PhonePage(
       TermuxAccess.NO_PERMISSION ->
         if (!termuxDismissed)
           MessageDialog(
-            title = "IDE Backend",
-            message = "This app needs permission to run intellij-backend in Termux.",
+            title = IdeateBundle.message("connect.ide.backend"),
+            message = IdeateBundle.message("connect.termux.permission"),
             kind = MessageKind.WARNING,
             actions =
               listOf(
-                DialogAction("Allow") {
+                DialogAction(IdeateBundle.message("connect.termux.permission.allow")) {
                   termuxDismissed = true
                   actions.allowTermux()
                 },
-                DialogAction("Cancel") { termuxDismissed = true },
+                DialogAction(IdeateBundle.message("dialog.cancel")) { termuxDismissed = true },
               ),
             onCancel = { termuxDismissed = true },
           )
@@ -485,17 +496,30 @@ private fun PhonePage(
       styles,
       icons =
         buildList {
-          if (termuxReady) add(HeaderIcon("expui/general/add.svg", "New Project", onNewProject))
-          add(HeaderIcon("expui/general/refresh.svg", "Refresh", actions.refresh))
+          if (termuxReady)
+            add(
+              HeaderIcon(
+                "expui/general/add.svg",
+                IdeateBundle.message("connect.new.project"),
+                onNewProject,
+              ),
+            )
+          add(
+            HeaderIcon(
+              "expui/general/refresh.svg",
+              IdeateBundle.message("connect.refresh"),
+              actions.refresh,
+            ),
+          )
         },
     )
     if (rows.isEmpty()) {
       Notice(
         when {
-          search.isNotBlank() -> "No projects"
-          termuxReady -> "No recent projects. Tap New Project to start a backend in Termux."
-          state.termux == null -> "Use SSH or Link."
-          else -> "No projects"
+          search.isNotBlank() -> IdeateBundle.message("connect.no.projects")
+          termuxReady -> IdeateBundle.message("connect.termux.no.recent.projects")
+          state.termux == null -> IdeateBundle.message("connect.use.ssh.or.link")
+          else -> IdeateBundle.message("connect.no.projects")
         },
         styles,
       )
@@ -518,8 +542,11 @@ private fun LocalPage(local: SshHostView, actions: SshActions, styles: ConnectSt
       delay(10_000)
     }
   }
-  Header("Recent Projects", styles) {
-    OutlinedButton("New Project", onClick = { actions.newProjectOn(localEntry) })
+  Header(IdeateBundle.message("connect.recent.projects"), styles) {
+    OutlinedButton(
+      IdeateBundle.message("connect.new.project"),
+      onClick = { actions.newProjectOn(localEntry) },
+    )
   }
   SearchRow(search, { search = it }, styles)
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -536,20 +563,20 @@ private fun LocalPage(local: SshHostView, actions: SshActions, styles: ConnectSt
 
 @Composable
 private fun LinkPage(state: ConnectScreenState, actions: ConnectActions, styles: ConnectStyles) {
-  Header("Connect by Link", styles) {}
+  Header(IdeateBundle.message("connect.link.title"), styles) {}
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
     Column(
       Modifier.padding(horizontal = Gateway.contentInset, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       BasicText(
-        "Join link (printed by intellij-backend link or remote-dev-server.sh)",
+        IdeateBundle.message("connect.link.join.link"),
         style = styles.secondary,
       )
       TextField(state.link, actions.linkChanged)
-      BasicText("File to open, optional (absolute path on the backend)", style = styles.secondary)
+      BasicText(IdeateBundle.message("connect.link.file.to.open"), style = styles.secondary)
       TextField(state.file, actions.fileChanged)
-      OutlinedButton("Connect", onClick = actions.connectLink)
+      OutlinedButton(IdeateBundle.message("connect.link.connect"), onClick = actions.connectLink)
     }
     // Grouped by address, like Gateway groups by user@host; LINK names are `<project> ·
     // <host>:<port>`.
@@ -694,9 +721,13 @@ internal fun ProjectRowView(row: ProjectRow, styles: ConnectStyles) {
   var menuOpen by remember { mutableStateOf(false) }
   val status =
     if (!row.enabled) ""
-    else if (row.running) "Running"
+    else if (row.running) IdeateBundle.message("connect.running")
     else
-      row.lastActive?.let { "Last active: ${lastActive(it, System.currentTimeMillis())}" }.orEmpty()
+      row.lastActive
+        ?.let {
+          IdeateBundle.message("connect.last.active", lastActive(it, System.currentTimeMillis()))
+        }
+        .orEmpty()
   val ideStyle = styles.body.copy(color = Islands.textSecondary)
   val statusStyle =
     styles.body.copy(color = if (row.running) Gateway.running else Islands.textSecondary)
@@ -747,10 +778,14 @@ internal fun ProjectRowView(row: ProjectRow, styles: ConnectStyles) {
           BasicText(status, style = statusStyle, maxLines = 1)
         }
       }
-      row.onStop?.let { stop -> RowIconButton("expui/run/stop.svg", "Stop", stop) }
+      row.onStop?.let { stop ->
+        RowIconButton("expui/run/stop.svg", IdeateBundle.message("connect.stop"), stop)
+      }
       if (row.onRemove != null && row.enabled) {
         Box {
-          RowIconButton("expui/general/moreVertical.svg", "More") { menuOpen = true }
+          RowIconButton("expui/general/moreVertical.svg", IdeateBundle.message("connect.more")) {
+            menuOpen = true
+          }
           if (menuOpen) ProjectMenu(onDismiss = { menuOpen = false }, items = menu)
         }
       }
@@ -764,10 +799,12 @@ internal fun ProjectRowView(row: ProjectRow, styles: ConnectStyles) {
  * the host's log folders and a zip, so it is shown greyed out.
  */
 private fun projectMenu(row: ProjectRow): List<MenuItem> = buildList {
-  add(MenuItem("Open", onClick = row.onOpen))
-  row.onStop?.let { add(MenuItem("Stop", onClick = it)) }
-  row.onRemove?.let { add(MenuItem("Remove from Recent Projects", onClick = it)) }
-  add(MenuItem("Collect Host and Client Logs", enabled = false))
+  add(MenuItem(IdeateBundle.message("connect.menu.open"), onClick = row.onOpen))
+  row.onStop?.let { add(MenuItem(IdeateBundle.message("connect.stop"), onClick = it)) }
+  row.onRemove?.let {
+    add(MenuItem(IdeateBundle.message("connect.menu.remove.from.recent"), onClick = it))
+  }
+  add(MenuItem(IdeateBundle.message("connect.menu.collect.logs"), enabled = false))
 }
 
 /**
@@ -819,9 +856,11 @@ internal fun locationRelativeToUserHome(path: String, home: String): String {
 
 /**
  * IntelliJ's `DateFormatUtil.formatPrettyDateTime`, which Gateway's "Last active:" uses (Community
- * 263.7307.200): within about an hour "Moments ago", "A minute ago", "52 minutes ago", "1 hour ago"
- * (UtilBundle `date.format.minutes.ago`); then "Today 1:02 pm" or "Yesterday 1:02 pm"; else the
- * short date and time, e.g. "15/11/26, 10:21 am" (in the locale's own formats).
+ * 263.7307.200): within about an hour IdeateBundle.message("connect.time.moments.ago"),
+ * IdeateBundle.message("connect.time.minute.ago"), "52 minutes ago",
+ * IdeateBundle.message("connect.time.hour.ago") (UtilBundle `date.format.minutes.ago`); then "Today
+ * 1:02 pm" or "Yesterday 1:02 pm"; else the short date and time, e.g. "15/11/26, 10:21 am" (in the
+ * locale's own formats).
  */
 internal fun lastActive(
   thenMillis: Long,
@@ -832,18 +871,18 @@ internal fun lastActive(
   val delta = nowMillis - thenMillis
   if (delta in 0..(61 * 60_000L)) {
     return when (val minutes = Math.rint(delta / 60_000.0).toInt()) {
-      0 -> "Moments ago"
-      1 -> "A minute ago"
-      in 2..59 -> "$minutes minutes ago"
-      else -> "1 hour ago"
+      0 -> IdeateBundle.message("connect.time.moments.ago")
+      1 -> IdeateBundle.message("connect.time.minute.ago")
+      in 2..59 -> IdeateBundle.message("connect.time.minutes.ago", minutes.toString())
+      else -> IdeateBundle.message("connect.time.hour.ago")
     }
   }
   val then = Instant.ofEpochMilli(thenMillis).atZone(zone)
   val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
   val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).format(then)
   return when (then.toLocalDate()) {
-    today -> "Today $time"
-    today.minusDays(1) -> "Yesterday $time"
+    today -> IdeateBundle.message("connect.time.today", time)
+    today.minusDays(1) -> IdeateBundle.message("connect.time.yesterday", time)
     else -> DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale).format(then)
   }
 }

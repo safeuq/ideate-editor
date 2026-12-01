@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionItemRow
 import io.github.safeuq.ideate.client.session.ActionRow
 import io.github.safeuq.ideate.client.session.BasicRow
@@ -162,12 +163,17 @@ internal fun SearchEverywherePopup(
             },
           )
         }
-        // SeActionsTab's filter: the "Include disabled actions" check box at the header's end,
+        // SeActionsTab's filter: the
+        // IdeateBundle.message("search.everywhere.include.disabled.actions") check box at the
+        // header's end,
         // ticked
         // by itself when nothing enabled matched (SeActionsFilter.isAutoTogglePossible).
         if (popup.tab == SearchTab.ACTIONS) {
           Spacer(Modifier.weight(1f))
-          CheckboxRow("Include disabled actions", popup.includeDisabled) {
+          CheckboxRow(
+            IdeateBundle.message("search.everywhere.include.disabled.actions"),
+            popup.includeDisabled,
+          ) {
             search.includeDisabled(it)
             focus.requestFocus()
           }

@@ -155,6 +155,7 @@ import com.jetbrains.rd.util.reactive.ISource
 import com.jetbrains.rd.util.reactive.adviseOnce
 import com.jetbrains.rd.util.reactive.hasTrueValue
 import com.jetbrains.rd.util.reactive.viewNotNull
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.kernel.SearchKernel
@@ -1266,12 +1267,12 @@ class ClientSession(
     entries.filterNot { (it as? MenuItem)?.id in setOf("ExpandAll", "CollapseAll") } +
       listOf(
         MenuItem(
-          "Expand All",
+          IdeateBundle.message("tree.expand.all"),
           iconPath = "expui/general/expandAll.svg",
           onClick = { changesView?.expandAll() },
         ),
         MenuItem(
-          "Collapse All",
+          IdeateBundle.message("tree.collapse.all"),
           iconPath = "expui/general/collapseAll.svg",
           onClick = { changesView?.collapseAll() },
         ),
@@ -4008,18 +4009,19 @@ internal fun daemonStatus(
     BackendDaemonStateEnum.IN_PROGRESS_GLOBAL,
     BackendDaemonStateEnum.UP_TO_DATE -> DaemonStatus(AnalysisState.FINISHED, "")
     BackendDaemonStateEnum.UNSUPPORTED ->
-      DaemonStatus(AnalysisState.OFF, "Analysis is unsupported for document")
+      DaemonStatus(AnalysisState.OFF, IdeateBundle.message("problems.daemon.unsupported"))
     BackendDaemonStateEnum.DISABLED -> DaemonStatus(AnalysisState.OFF, message.orEmpty().trimEnd())
     BackendDaemonStateEnum.SUSPENDED ->
       DaemonStatus(
         AnalysisState.PAUSED,
-        message ?: "Code analysis suspended",
+        message ?: IdeateBundle.message("problems.daemon.suspended"),
         // HeavyProcessLatch.Type.toString (heavyProcess.type.* in DaemonBundle)
         when (heavyProcess) {
           null -> null
-          HeavyProcessTypeModel.INDEXING -> "Indexing…"
-          HeavyProcessTypeModel.SYNCING -> "Syncing…"
-          HeavyProcessTypeModel.PROCESSING -> "Processing…"
+          HeavyProcessTypeModel.INDEXING -> IdeateBundle.message("problems.daemon.heavy.indexing")
+          HeavyProcessTypeModel.SYNCING -> IdeateBundle.message("problems.daemon.heavy.syncing")
+          HeavyProcessTypeModel.PROCESSING ->
+            IdeateBundle.message("problems.daemon.heavy.processing")
         },
       )
   }
