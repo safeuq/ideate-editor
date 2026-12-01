@@ -1021,3 +1021,20 @@ A key that does reach the root and is taken there would otherwise go:
 - on Android, to the Activity.
 
 The menu bar runs the same action ids, so nothing is lost there. Not changed; noted in pending row 51 as (l), so it is checked live on Android with a hardware keyboard.
+
+## Addendum 2026-12-02 02:27 IST: row 51 (c), why the client's theme popup rows were 22 pt
+
+- The footer's Theme ▾ popup is a plain list popup (`WelcomeScreenRightTabImpl` `createPopup`: `JBPopupFactory.createListPopup(BaseListPopupStep)`).
+  In the New UI its rows are `JBUI.CurrentTheme.List.rowHeight()` (`PopupListElementRenderer`, `PopupUtil.configListRendererFixedHeight`), the key
+  `List.rowHeight`. Islands Dark sets `"List": {"rowHeight": 24, "rowHeight.compact": 22}` (`themes/islands/ManyIslandsDark.theme.json`,
+  `intellij.platform.resources.jar`); `LafManagerImpl` uses the `.compact` values only when `UISettings.uiDensity` is `COMPACT`
+  (the default is `DEFAULT`, `UISettingsState`).
+- The scratch JetBrains Client (and the scratch backend) start with an empty config folder, so on first run they **import settings from the
+  user's own IntelliJ**: the client log says `Importing configs: oldConfigDir=[~/Library/Application Support/JetBrains/IntelliJIdea2026.3]`
+  (read only; the user's folder is not written). Both scratch configs then hold `<option name="UI_DENSITY" value="COMPACT" />` in
+  `options/ui.lnf.xml`: the user's IntelliJ runs in compact mode. That is where the live 22 pt came from.
+- So with IntelliJ's default density the rows are 24, as Ideate draws them; 22 is the user's compact mode. Ideate has no UI density setting.
+  The size is left at 24, and the choice is parked in pending row 51 (c) for the user: keep IntelliJ's default 24, or follow compact mode.
+- Measuring the popup live again tonight did not work: the client's windows were readable through accessibility, but the popup closes
+  when the agent tool hands focus back after its click.
+- Side note for test runs: any scratch backend or client started on an empty config imports the user's IntelliJ settings the same way.
