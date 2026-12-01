@@ -44,7 +44,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -216,8 +218,16 @@ internal fun SearchEverywherePopup(
                 it == "SearchEverywhere.NextTab" || it == "SearchEverywhere.PrevTab"
               }
             // SePopupContentPane.registerMnemonicShortcut: the Text toggles' mnemonics, Alt+C,
-            // Alt+W and Alt+X (with Ctrl as well on a Mac, KeymapUtil.getShortcutsForMnemonicCode).
-            if (popup.tab == SearchTab.TEXT && event.isAltPressed && !event.isMetaPressed) {
+            // Alt+W and Alt+X (KeymapUtil.getShortcutsForMnemonicCode, see isTextToggleMnemonic).
+            if (
+              popup.tab == SearchTab.TEXT &&
+                isTextToggleMnemonic(
+                  alt = event.isAltPressed,
+                  ctrl = event.isCtrlPressed,
+                  shift = event.isShiftPressed,
+                  meta = event.isMetaPressed,
+                )
+            ) {
               textToggleFor(event.key, popup.textOptions)?.let {
                 search.textOptions(it)
                 return@onPreviewKeyEvent true
@@ -755,6 +765,20 @@ private fun HeaderDropdown(label: String, entries: () -> List<MenuEntry>) {
 }
 
 /** The options after a mnemonic key: C, W or X flips its toggle; null for any other key. */
+/**
+ * Whether the modifiers make a mnemonic, as `KeymapUtil.getShortcutsForMnemonicCode` builds them:
+ * on a Mac Ctrl+Alt, or Alt alone (`ide.mac.alt.mnemonic.without.ctrl`, on by default); elsewhere
+ * Alt alone, since Ctrl+Alt is AltGr there and types letters such as ć (row 128). Never with Shift
+ * or Meta.
+ */
+internal fun isTextToggleMnemonic(
+  alt: Boolean,
+  ctrl: Boolean,
+  shift: Boolean,
+  meta: Boolean,
+  isMac: Boolean = IS_MAC,
+): Boolean = alt && !shift && !meta && (isMac || !ctrl)
+
 internal fun textToggleFor(key: Key, options: TextOptions): TextOptions? =
   when (key) {
     Key.C -> options.copy(matchCase = !options.matchCase)

@@ -444,3 +444,16 @@ The old "groups" item is dropped: the split Search Everywhere has no All-tab gro
 **Test.** `SearchEverywhereTest.textHeaderFiltersGoInTheFilterAndSearchAgain`: scopes and masks come in on open; choosing "o" then "*.xml" searches twice more with `SELECTED_SCOPE_ID ["o"]` and `SELECTED_TYPE ["*.xml"]`; reopening keeps the mask and clears the scope. Without the two `put` lines in `SearchTab.filter` it fails: `expected: <["o"]> but was: <null>`.
 
 **Live (6002, alpha, files `zeb.txt`, `Zeb.java`, `zeb.xml` with "zebrafish", `Zeb.java` open).** All file types + Project Files: 3 rows. `*.xml`: 1 row, zeb.xml. Open Files: 1 row, Zeb.java. Closing and opening again showed "Open Files" (from the backend) and still 1 row.
+
+## Addendum (2026-12-02, 03:46 IST): the Text toggles' mnemonic modifiers (row 128)
+
+Since 5ddaa20 the toggles flipped on any Alt combination without Meta, so Shift+Alt+C did too, and off a
+Mac Ctrl+Alt+C as well. Ctrl+Alt is AltGr on Windows, so typing ć (AltGr+C) flipped Match case. Now as
+`KeymapUtil.getShortcutsForMnemonicCode` (KeymapUtil.kt 475-492):
+
+| System | Toggles | Doesn't |
+|---|---|---|
+| macOS | ⌃⌥C, and ⌥C (`ide.mac.alt.mnemonic.without.ctrl`, true by default) | ⇧⌥C, ⌘⌥C |
+| Windows, Linux | Alt+C | Ctrl+Alt+C (AltGr+C), Shift+Alt+C |
+
+`isTextToggleMnemonic` holds the rule; `TextToggleMnemonicTest` fails with the old rule (2 of 2).
