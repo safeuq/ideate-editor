@@ -2920,6 +2920,12 @@ class ClientSession(
           refresh()
         }
       }
+      for (grid in DiffViewerTree.grids(control)) {
+        grid.items.change.advise(compositeLifetime) { elements ->
+          for (element in elements) watch(element.content)
+          refresh()
+        }
+      }
     }
     val loggedTitles = mutableSetOf<String>()
     fun retitle(source: String, value: String?) {

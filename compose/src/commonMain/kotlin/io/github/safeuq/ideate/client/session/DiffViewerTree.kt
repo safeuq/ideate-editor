@@ -115,6 +115,9 @@ object DiffViewerTree {
   fun dynamicContainers(content: BeControl): List<BeDynamicControlContainer> =
     walk(content).filterIsInstance<BeDynamicControlContainer>().toList()
 
+  /** The [BeGrid]s in [content]: a diff viewer switch sets a new list on one's `items` (row 96). */
+  fun grids(content: BeControl): List<BeGrid> = walk(content).filterIsInstance<BeGrid>().toList()
+
   /**
    * The text a title control shows: a path label's path, a label's, text panel's or rich text's
    * text.

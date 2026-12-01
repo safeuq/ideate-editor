@@ -510,3 +510,17 @@ Nothing arrives on `composites`, `dynamicallyAddedEditors`, the composite's prop
 **Fix:** in `watch`, also advise `items.change` of every BeGrid in the tree. On a new list, watch each new element's content and call `refresh()`.
 
 **Not seen:** the trace ended about 1 s after the switch back (Unified → side by side) and holds no `BeSideBySideDiffViewer` yet. I expect the same `items` replacement, and the fix's live check covers both directions.
+
+## Addendum (2026-12-01, 07:39 IST): viewer switch fixed (row 96 item 1)
+
+`openDiff`'s `watch` now also advises `items.change` on every BeGrid in the tree (`DiffViewerTree.grids`). On a new list it watches each element's content and calls `refresh()`. `change` fires only on new values, so the current items aren't watched twice.
+
+Live, on 5999 with vcs-demo and "Fix the greeting" Main.java:
+
+| Time (IST) | Panes line |
+|---|---|
+| 07:38:46 | one pane `2ecff640 src/demo/Main.java ef9ae272` (opened in Unified) |
+| 07:38:53 | two panes `2ecff640 src/demo/Main.java`, `ef9ae272` (after switching to side by side) |
+| 07:39:03 | one pane again, with a new kernel id (after switching to Unified) |
+
+Both directions draw the diff with colours. The colours come a few seconds after the click, once the new text controls and markup arrive; the first shot after a click was blank or uncoloured. The Unified pane still has one line-number column; the two-column gutter is row 96's remaining item.
