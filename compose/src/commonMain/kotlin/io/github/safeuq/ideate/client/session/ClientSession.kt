@@ -2187,17 +2187,22 @@ class ClientSession(
           // The backend's id for the text editor; its index is not always the composite's
           // (row 101: Main.java's select with index 1 was refused for minutes, so Structure
           // stayed on "Loading…").
-          composite.editors
-            .firstOrNull { it.id.providerId == EditorIdentity.TEXT_EDITOR_PROVIDER }
-            ?.id
-            ?.let { real ->
-              val guessed = EditorIdentity.textEditorId(compositeId)
-              if (real != guessed)
-                log("Composite $compositeId: text editor index ${real.index}, not ${guessed.index}")
-              textEditorIds[compositeId] = real
-              compositeLifetime.onTermination { textEditorIds.remove(compositeId) }
-              if (selectedEditorId == guessed) selectedEditorId = real
+          val guessed = EditorIdentity.textEditorId(compositeId)
+          val textEditor =
+            composite.editors.firstOrNull {
+              it.id.providerId == EditorIdentity.TEXT_EDITOR_PROVIDER
             }
+          // No text editor in the model: nothing better than the guess, so sessions held for it go
+          // on.
+          if (textEditor == null) editSessions.values.forEach { it.fileEditorArrived(guessed) }
+          textEditor?.id?.let { real ->
+            if (real != guessed)
+              log("Composite $compositeId: text editor index ${real.index}, not ${guessed.index}")
+            textEditorIds[compositeId] = real
+            compositeLifetime.onTermination { textEditorIds.remove(compositeId) }
+            if (selectedEditorId == guessed) selectedEditorId = real
+            editSessions.values.forEach { it.fileEditorArrived(real) }
+          }
           val selected = selectedEditorId?.takeIf { it.compositeId == compositeId }
           composite.visible.set(selected != null)
           // The selection sent when the file opened can come before the backend made this editor,
@@ -3001,6 +3006,8 @@ class ClientSession(
     val identity =
       EditorIdentity.of(documentId, controlId, compositeIds[pathOf(documentId)])
         ?: return log("Cannot edit $controlId: unknown editor id type")
+    // The composite's model may have come before this text control: take its id now.
+    identity.fileEditorId?.compositeId?.let(textEditorIds::get)?.let(identity::fileEditorArrived)
     // The patches collected before the session (earlyPatches) built the text the backend's
     // highlights already refer to. Replaying them must not move those highlights: a diff side's
     // marks came before its session, and the replayed full-text insert at 0 pushed every mark past

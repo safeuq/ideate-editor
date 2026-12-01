@@ -388,3 +388,43 @@ Main.java → Scratch.java were all accepted.
 - Still open: `EditorIdentity.of` also guesses the id for editor actions (`RdFileEditorIdStrict`,
   `FileEditorTimestampModel`), because the text control can arrive before the composite's model. Not seen to break
   anything; noted in pending row 101.
+
+## Addendum 2026-12-01 07:08 IST: one source for the file editor id (row 101, second part)
+
+The guessed id (`EditorIdentity.textEditorId`, the composite's index) was also sent with edits and actions. Now the
+backend's id from `FileEditorCompositeModel.editors` is the only one sent.
+
+**Where the id goes**, all through `EditorIdentity.fileEditorId`:
+
+| Sender | What it sends |
+|---|---|
+| `EditSession` typed key, Enter, Backspace, Delete, paste, completion (`commandStart`/`commandFinish` → `undoMeta()`) | `RdUndoMeta(…, RdFileEditorIdStrict(<id>, false), …)` in `RdPatchCmdStart` and `RdPatchCmdFinish` |
+| `EditSession.sendTransparentMarker` | the same `undoMeta()` |
+| `EditSession.undo` | `RdUndoRedoRequest(RdFileEditorIdStrict(<id>, false), …)` |
+| `EditSession.actionTimestamps()`: editor actions (`runEditorAction`, Enter as an action), the editor and Structure context menus (`editorMenu`, `structureMenu`), `actionContext()` (main menu, toolbars), breadcrumbs (`refreshBreadcrumbs`) | `FileEditorTimestampModel(<id>)` |
+| `ClientSession.showEditor`, `followBackendSelection`, the resend when the composite's model arrives | `FileEditorManagerEventModel(Frontend, old, <id>)` (part one, 4b6f200) |
+
+Caret moves, typed characters themselves (`RdTypeKeyRequest`) and the caret timestamps of actions name the text
+control (`KernelAwareTextControlId`), which comes from the backend and was never guessed.
+
+**Order of arrival** (07:00:55 IST run): the text control comes first (Main.java 55.715), the composite's model ~16 ms
+later (55.731). JetBrains Client makes its editor from the composite's model, so it never sends a request without
+the backend's id. Ideate now does the same for user actions:
+- `EditorIdentity.of` marks a tab's guessed id as not known (`fileEditorKnown = false`).
+- `EditSession.perform` holds user actions (typing, Enter, Backspace, Delete, paste, caret moves, completion) while the
+  id isn't known; `undo` is ignored then.
+- When the composite's model arrives, `ClientSession` calls `fileEditorArrived(<backend id>)` on every session; the
+  one whose composite it is takes the id and runs the held actions in order. A session made after the model came
+  takes the id at once (`textEditorIds`).
+- A composite model with no `text-editor` releases the held actions with the guess, so an editor can't stay stuck.
+- Not held: `actionTimestamps()` callers outside `EditSession` (menus, breadcrumbs). In the ~16 ms window they
+  would still send the guess; only an automatic breadcrumbs refresh can fall in it.
+
+**Checks.**
+- Test `FileEditorIdTest`: composite 3 whose text editor is `text-editor#2`; a typed key and a caret move before the
+  model go out only after `fileEditorArrived`, and the typed key, the action timestamps and a later key all name
+  index 2, none index 3. Another composite's id is ignored.
+- Live on be33, a start where the order differed: Scratch.java composite 3 with `text-editor#2`, modules.xml
+  composite 2 with `text-editor#3`. Typed text plus Duplicate Line (an editor action) in each: client text = backend
+  file. Undo of the modules.xml edit (`RdUndoRedoRequest`) restored the file byte for byte. ui's 40-line input at the
+  end of `public class Scratch {`: 47 lines on both sides, all 40 comment lines kept.

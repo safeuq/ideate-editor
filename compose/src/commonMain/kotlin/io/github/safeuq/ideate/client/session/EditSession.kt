@@ -98,21 +98,40 @@ class EditorIdentity(
    * Client then sends `RdFileEditorIdStrict(null, false)` (`RdCmdModelSupport.toModel(FileEditor)`
    * with no focused file editor).
    */
-  val fileEditorId: RdFileEditorId?,
+  fileEditorId: RdFileEditorId?,
   val projectId: RdProjectId,
   /** `RdFileIdNew(backendId = 17)` for Main.java; `RdFileIdInMem(descriptor = "…")` for the box. */
   val fileId: RdFileId =
     requireNotNull(fileEditorId) { "fileEditorId or fileId needed" }.compositeId.fileId,
+  /**
+   * False while [fileEditorId] is only guessed from the composite: the backend's id comes with the
+   * composite's model (`FileEditorCompositeModel.editors`), ~20 ms after the text control, and its
+   * index is not always the composite's (pending row 101: Main.java in composite 3 had
+   * `text-editor#2`). [EditSession] holds the user's actions until it is known.
+   */
+  fileEditorKnown: Boolean = true,
 ) {
+  var fileEditorId = fileEditorId
+    private set
+
+  var fileEditorKnown = fileEditorKnown
+    private set
+
+  /** The backend's id for this editor's text editor arrived; true when it was for this editor. */
+  fun fileEditorArrived(id: RdFileEditorId): Boolean {
+    if (fileEditorKnown || fileEditorId?.compositeId != id.compositeId) return false
+    fileEditorId = id
+    fileEditorKnown = true
+    return true
+  }
 
   companion object {
     const val TEXT_EDITOR_PROVIDER = "text-editor"
 
     /**
-     * The text editor in a composite. Its index is the composite's, not 1: the second file opened
-     * gets composite index 2 and editor `text-editor` index 2 (seen in
-     * `FileEditorCompositeModel.editors`, 2026-11-16). With index 1 the backend refused the
-     * selection ("Attempt to select already gone editor").
+     * A guess at the text editor in a composite: the composite's index. Often right (the second
+     * file opened gets composite 2 and `text-editor` 2, 2026-11-16), but not when tabs are reopened
+     * together (row 101). Only a stand-in until `FileEditorCompositeModel.editors` gives the id.
      */
     fun textEditorId(composite: RdFileEditorCompositeId) =
       RdFileEditorId(composite, TEXT_EDITOR_PROVIDER, composite.index)
@@ -135,7 +154,13 @@ class EditorIdentity(
       val composite =
         knownComposite
           ?: RdFileEditorCompositeId(fileId, control.clientId, control.tabIndex, projectId)
-      return EditorIdentity(documentId, editorId, textEditorId(composite), projectId)
+      return EditorIdentity(
+        documentId,
+        editorId,
+        textEditorId(composite),
+        projectId,
+        fileEditorKnown = false,
+      )
     }
   }
 }
@@ -519,7 +544,7 @@ class EditSession(
    * 1.6b): undo moves one step from the undo stacks to the redo stacks, redo the other way.
    */
   fun undo(isUndo: Boolean = true) {
-    if (!canEdit()) return
+    if (!canEdit() || !identity.fileEditorKnown) return
     val step = if (isUndo) -1 else 1
     val expectedUndo = undoSizes.map { maxOf(0, it + step) }
     val expectedRedo = redoSizes.map { maxOf(0, it - step) }
@@ -661,8 +686,28 @@ class EditSession(
 
   private fun canEdit() = isReady && !recovering
 
+  /** User actions that came before the backend's file editor id; run when it arrives. */
+  private val heldActions = mutableListOf<() -> Unit>()
+
+  /**
+   * The composite's model gave the backend's id for a text editor. When it is this editor's, the
+   * actions held until now run with it.
+   */
+  fun fileEditorArrived(id: RdFileEditorId) {
+    if (!identity.fileEditorArrived(id)) return
+    val held = heldActions.toList()
+    heldActions.clear()
+    held.forEach(::perform)
+  }
+
   /** Runs a user action, remembered for replay with the requests it sends. */
   private fun perform(body: () -> Unit) {
+    // JetBrains Client makes its editor from the composite's model, so it never sends a request
+    // without the backend's id. Here the text control can come first: hold the action.
+    if (canEdit() && !identity.fileEditorKnown) {
+      heldActions += body
+      return
+    }
     if (!canEdit()) return
     currentAction = Action(body)
     try {

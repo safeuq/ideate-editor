@@ -126,3 +126,21 @@ Not proved: the app log is gone and main does not reproduce it.
   22. Each retry sends every pending request again, so the queue lost 22 requests per retry round. With a typed key
   and its marker being 2 requests, about 11 keys (one `// line N` plus its newline) were completed or dropped
   per round, which fits Enters being given up one by one while the characters of each line went through.
+
+## Addendum 2026-12-01 07:08 IST: a wrong file editor id in edit requests (found under row 101)
+
+Row 101 found that Ideate guessed the text editor's id (`RdFileEditorId(composite, "text-editor", composite.index)`)
+and that the guess is wrong when tabs are reopened together: seen twice on be33, e.g. Main.java in composite 3 had
+`text-editor#2`. The guess went into every edit command (`RdUndoMeta` with `RdFileEditorIdStrict` in each
+`RdPatchCmdStart`/`RdPatchCmdFinish`), into undo and into the action timestamps (`FileEditorTimestampModel`).
+
+Could that explain ui's run? Partly fits, not proved:
+- ui's app had been restarted shortly before with tabs reopened, the case where the guess goes wrong.
+- But the "beyond recovering" retry is about the **document version** the Enter's caret timestamp names, and that
+  timestamp names the text control and the document, not the file editor. So a wrong file editor id alone would
+  not make the backend fail to shift the offset. It may change what the backend does with the command's undo
+  group or action context; not seen to.
+
+Fixed anyway (docs/structure-protocol.md, addendum "one source for the file editor id"): the backend's id is the only
+one sent, and user actions wait for it. ui's exact input re-run once on a tab whose id was swapped: no "beyond
+recovering", client text = backend text. Row 99 stays open for the version question.
