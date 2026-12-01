@@ -47,26 +47,36 @@ enum class SearchTab(val providerIds: List<String>) {
     get() = WILDCARD_ID in providerIds
 
   /**
-   * The tab's `SeFilterState` as JSON. The Text tab sends `SeTextFilter(null, null, false, false,
-   * false).toState()`: `TextSearchContributor` reads its filter with `SeTextFilter.from`, which
-   * gives null for `SeFilterState.Empty`. Example: `{"type": "…SeFilterState.Data", "map":
-   * {"TEXT_FILTER": ["true"], "MATCH_CASE": ["false"], …}}`.
+   * The tab's `SeFilterState` as JSON. The Text tab sends `SeTextFilter(null, null, matchCase,
+   * words, regex).toState()` with [options]: `TextSearchContributor` reads its filter with
+   * `SeTextFilter.from`, which gives null for `SeFilterState.Empty`. Example: `{"type":
+   * "…SeFilterState.Data", "map": {"TEXT_FILTER": ["true"], "MATCH_CASE": ["false"], …}}`.
    */
-  val filter: JsonObject
-    get() =
-      if (this == TEXT)
-        buildJsonObject {
-          put("type", "$SEARCH_PACKAGE.SeFilterState.Data")
-          putJsonObject("map") {
-            put("TEXT_FILTER", buildJsonArray { add("true") })
-            for (key in listOf("MATCH_CASE", "WORDS", "REGEX")) put(
-              key,
-              buildJsonArray { add("false") },
-            )
-          }
+  fun filter(options: TextOptions = TextOptions()): JsonObject =
+    if (this == TEXT)
+      buildJsonObject {
+        put("type", "$SEARCH_PACKAGE.SeFilterState.Data")
+        putJsonObject("map") {
+          put("TEXT_FILTER", buildJsonArray { add("true") })
+          put("MATCH_CASE", buildJsonArray { add(options.matchCase.toString()) })
+          put("WORDS", buildJsonArray { add(options.words.toString()) })
+          put("REGEX", buildJsonArray { add(options.regex.toString()) })
         }
-      else buildJsonObject { put("type", "$SEARCH_PACKAGE.SeFilterState.Empty") }
+      }
+    else buildJsonObject { put("type", "$SEARCH_PACKAGE.SeFilterState.Empty") }
 }
+
+/**
+ * The Text tab's search-field toggles, `SeTextFilterEditor.getSearchFieldActions`:
+ * `CaseSensitiveAction`, `WordAction`, `RegexpAction`. JetBrains Client keeps them in the project's
+ * `FindManager.findInProjectModel` (`SeTextTab.getTextSearchOptions`), so they stay set between
+ * popup openings; Ideate keeps them in [SearchEverywhere] for the project's session.
+ */
+data class TextOptions(
+  val matchCase: Boolean = false,
+  val words: Boolean = false,
+  val regex: Boolean = false,
+)
 
 /** `SeProviderIdUtils.WILDCARD_ID`: the All tab's provider id. */
 const val WILDCARD_ID = "com.intellij.WildcardProviderId"
@@ -215,6 +225,8 @@ data class SearchPopup(
   val unavailable: Boolean = false,
   /** The Actions tab's "Include disabled actions" check box. */
   val includeDisabled: Boolean = false,
+  /** The Text tab's toggles in the search field. */
+  val textOptions: TextOptions = TextOptions(),
 )
 
 /**
@@ -374,9 +386,20 @@ class SearchEverywhere(
       frozen = maxOf(frozen, rowsToFreeze)
   }
 
+  /** The Text tab's toggles, kept between popup openings as `findInProjectModel` keeps them. */
+  @Volatile private var textOptions = TextOptions()
+
+  /** A toggle in the Text tab's search field changed: search again, as `filterValue` does. */
+  fun textOptions(options: TextOptions) {
+    textOptions = options
+    var current: SearchPopup? = null
+    update { popup -> popup?.copy(textOptions = options).also { current = it } }
+    current?.let { search(it.tab, it.query) }
+  }
+
   @Synchronized
   fun open(tab: SearchTab) {
-    update { SearchPopup(tab) }
+    update { SearchPopup(tab, textOptions = textOptions) }
     providerIdsJob?.cancel()
     providerIdsJob = kernel.availableProviderIds { json ->
       if (loggedProviderIds.add(Unit)) log("Search Everywhere: provider ids $json")
@@ -543,7 +566,7 @@ class SearchEverywhere(
     return kernel.search(
       providerIds,
       tab.isAllTab,
-      tab.filter,
+      tab.filter(textOptions),
       query,
       onItem = item@{ item ->
           val row = searchRow(item, log) ?: return@item

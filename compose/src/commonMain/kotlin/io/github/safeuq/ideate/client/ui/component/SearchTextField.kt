@@ -58,6 +58,8 @@ fun SearchTextField(
    * Enter does something needs this too. Example: Search Everywhere opens the selected row.
    */
   onSubmit: (() -> Unit)? = null,
+  /** Buttons at the field's right end, after the clear icon: Search Everywhere's Text toggles. */
+  trailing: (@Composable () -> Unit)? = null,
 ) {
   val icons = LocalIcons.current
   val currentValue by rememberUpdatedState(value)
@@ -103,9 +105,16 @@ fun SearchTextField(
         }
       },
       trailingIcon =
-        if (value.isEmpty()) null
+        if (value.isEmpty() && trailing == null) null
         else {
-          { ClearButton { onValueChange("") } }
+          {
+            androidx.compose.foundation.layout.Row(
+              verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+              if (value.isNotEmpty()) ClearButton { onValueChange("") }
+              trailing?.invoke()
+            }
+          }
         },
     )
     if (history != null && historyShown) {

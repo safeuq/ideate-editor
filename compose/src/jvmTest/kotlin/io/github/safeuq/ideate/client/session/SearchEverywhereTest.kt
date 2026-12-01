@@ -349,6 +349,59 @@ class SearchEverywhereTest {
     var popup: SearchPopup? = null
   }
 
+  /** `SeTextFilter.toState` with every toggle on: the client's keys, each with "true". */
+  @Test
+  fun textFilterCarriesTheToggles() {
+    val map = SearchTab.TEXT.filter(TextOptions(matchCase = true, words = true, regex = true))
+    assertEquals(
+      """{"TEXT_FILTER":["true"],"MATCH_CASE":["true"],"WORDS":["true"],"REGEX":["true"]}""",
+      map["map"].toString(),
+    )
+  }
+
+  /** A toggle searches again with it, and the next popup opens with it, as `findInProjectModel`. */
+  @Test
+  fun textTogglesSearchAgainAndStayForTheNextPopup() {
+    val filters = mutableListOf<kotlinx.serialization.json.JsonObject>()
+    var providerIds: (kotlinx.serialization.json.JsonElement?) -> Unit = {}
+    val backend =
+      object : SearchBackend {
+        override fun search(
+          providerIds: List<String>,
+          isAllTab: Boolean,
+          filter: kotlinx.serialization.json.JsonObject,
+          query: String,
+          onItem: (kotlinx.serialization.json.JsonObject) -> Unit,
+          onEnd: () -> Unit,
+        ) = kotlinx.coroutines.Job().also { filters += filter }
+
+        override fun choose(
+          item: kotlinx.serialization.json.JsonObject,
+          query: String,
+          isAllTab: Boolean,
+          onDone: (Boolean) -> Unit,
+        ) = kotlinx.coroutines.Job()
+
+        override fun availableProviderIds(
+          onResult: (kotlinx.serialization.json.JsonElement?) -> Unit,
+        ) = kotlinx.coroutines.Job().also { providerIds = onResult }
+
+        override fun endSession() {}
+      }
+    var popup: SearchPopup? = null
+    val search = SearchEverywhere(backend, {}, update = { change -> popup = change(popup) })
+    search.open(SearchTab.TEXT)
+    providerIds(null)
+    search.query("hello")
+    search.textOptions(TextOptions(matchCase = true))
+    assertEquals(2, filters.size)
+    assertEquals("""["true"]""", filters.last()["map"]!!.jsonObject["MATCH_CASE"].toString())
+    assertEquals(TextOptions(matchCase = true), popup?.textOptions)
+    search.close()
+    search.open(SearchTab.TEXT)
+    assertEquals(TextOptions(matchCase = true), popup?.textOptions)
+  }
+
   /** A [SearchEverywhere] on a fake backend, opened on [tab] with the provider ids answered. */
   private fun fakeSearch(tab: SearchTab): Pair<SearchEverywhere, Sink> {
     val sink = Sink()

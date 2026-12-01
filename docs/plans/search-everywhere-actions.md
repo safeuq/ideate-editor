@@ -404,3 +404,23 @@ otherwise"); later items come one by one below it. Ideate gets items one at a ti
 when the 15th arrives or when the first item after 900 ms arrives (`batchFrozen`, `freezeBatch` in
 `SearchEverywhere`). Test `aTabsFirstBatchIsFrozenAtOnce` (fails without the rule). ponytail: the
 essential-providers throttle (`throttleUntilEssentialsArrive`, other delays) is not copied.
+
+## Addendum (2026-12-02, 03:08 IST): row 29 list brought up to date; Text tab toggles
+
+Row 29's open items, in order:
+
+1. **Text tab toggles** (this addendum, done in Ideate).
+2. **Text tab header:** the scope chooser and the file type filter (`SeTextFilterEditor.getHeaderActions`: `SeScopeChooserActionProvider`, `JComboboxAction`, plus `PreviewAction`).
+3. **Files, Classes and Symbols header:** the scope chooser and the type filter (`SeTargetsFilterEditor`, `SeScopeChooserActionProvider`, `SeTypeVisibilityStateHolder`).
+4. **The "more" row:** `SeResultListMoreRow` and `SeResultListModel.removeLoadingItem`.
+5. **Recent files for an empty query:** still to check what the client does (`SeTabDelegate`, `RecentFilesSEContributor`; the backend side is `SeRecentFilesProvider.collectItems`, which hands the pattern to `SeRecentFilesGotoItemProvider`).
+6. **Double ⇧ on a real keyboard:** needs the user to try it.
+
+The old "groups" item is dropped: the split Search Everywhere has no All-tab group headers. Its list rows are only `SeResultListItemRow` and `SeResultListMoreRow` (frontend/src/ui/SeResultListItem.kt, `sealed interface SeResultListRow`). There is no separator or group-title row.
+
+### Text tab toggles
+
+- **JetBrains Client:** `SeTextFilterEditor.getSearchFieldActions()` returns `caseSensitiveAction`, `wordAction` and `regexpAction`. These are `TextSearchRightActionAction.CaseSensitiveAction`, `WordAction` and `RegexpAction` (lang-impl `com/intellij/find/impl/TextSearchRightActionAction.kt`). Their texts are `FindBundle` `find.popup.case.sensitive` (`Match &case`), `find.whole.words` (`&Words`) and `find.regex` (`Rege&x`). Their icons are `AllIcons.Actions.MatchCase`, `Words` and `Regex`. In the New UI, `PlatformIconMappings.json` maps the plain, hovered and selected icon of each to one file: `expui/inline/matchCase.svg`, `expui/inline/exactWords.svg` and `expui/inline/regex.svg`. The tooltip is `getTooltip()`, which is the text and the first shortcut.
+- **Shortcuts:** `SePopupContentPane.registerMnemonicShortcut` registers each action's mnemonic through `KeymapUtil.getShortcutsForMnemonicCode`. That gives Alt+C, Alt+W and Alt+X. On a Mac it gives Ctrl+Alt (⌃⌥) plus, with `ide.mac.alt.mnemonic.without.ctrl`, Alt alone.
+- **State:** each toggle sets `filterValue = filterValue.cloneWithCase/Words/Regex(it)`. That sends `SeTextFilter.toState()`, with the keys `TEXT_FILTER`, `MATCH_CASE`, `WORDS` and `REGEX` (plus `SELECTED_SCOPE_ID` and `SELECTED_TYPE`), and the search runs again. The toggle also writes `FindManager.findInProjectModel` (`isCaseSensitive`, `isWholeWordsOnly`, `isRegularExpressions`). `SeTextTab.getTextSearchOptions` reads the model back when the next popup opens, so the toggles stay set between popup openings for the project, and they are shared with Find in Files.
+- **Ideate:** `SearchTab.filter(TextOptions)` sends the three flags, for example `{"TEXT_FILTER":["true"],"MATCH_CASE":["true"],"WORDS":["false"],"REGEX":["false"]}`. `SearchEverywhere.textOptions(…)` keeps them for the project session, copies them into `SearchPopup.textOptions` and searches again. `open` starts each popup with the kept toggles. `SearchEverywherePopup.TextToggles` draws three `IconButton`s after the clear icon on the Text tab only, filled when on, with a `HelpTooltip` that shows the name and the shortcut. Alt+C, Alt+W and Alt+X (with or without Ctrl) flip them. Ideate does not share them with a Find in Files dialog, because it has none.

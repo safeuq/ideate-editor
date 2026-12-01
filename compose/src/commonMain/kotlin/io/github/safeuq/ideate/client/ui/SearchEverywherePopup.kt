@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -73,10 +75,14 @@ import io.github.safeuq.ideate.client.session.SearchPopup
 import io.github.safeuq.ideate.client.session.SearchRow
 import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.TargetRow
+import io.github.safeuq.ideate.client.session.TextOptions
 import io.github.safeuq.ideate.client.session.TextRow
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
+import io.github.safeuq.ideate.client.ui.component.HelpTooltip
+import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
+import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
@@ -192,6 +198,14 @@ internal fun SearchEverywherePopup(
               keyStrokeOf(event)?.let(KeymapShortcuts::actionIdsFor)?.firstOrNull {
                 it == "SearchEverywhere.NextTab" || it == "SearchEverywhere.PrevTab"
               }
+            // SePopupContentPane.registerMnemonicShortcut: the Text toggles' mnemonics, Alt+C,
+            // Alt+W and Alt+X (with Ctrl as well on a Mac, KeymapUtil.getShortcutsForMnemonicCode).
+            if (popup.tab == SearchTab.TEXT && event.isAltPressed && !event.isMetaPressed) {
+              textToggleFor(event.key, popup.textOptions)?.let {
+                search.textOptions(it)
+                return@onPreviewKeyEvent true
+              }
+            }
             if (tabAction != null) {
               if (tabAction == "SearchEverywhere.PrevTab") search.selectPreviousTab(popup)
               else search.selectNextTab(popup)
@@ -220,6 +234,11 @@ internal fun SearchEverywherePopup(
         // The soft keyboard's action key, as Enter: opens the selected row (the first one
         // unless the arrows moved it).
         onSubmit = { popup.rows.getOrNull(popup.selected)?.let(::choose) },
+        trailing =
+          if (popup.tab != SearchTab.TEXT) null
+          else {
+            { TextToggles(popup.textOptions, search::textOptions) }
+          },
       )
       if (popup.rows.isNotEmpty() || (popup.query.isNotBlank() && !popup.searching)) Separator()
       if (popup.rows.isEmpty() && popup.query.isNotBlank() && !popup.searching) {
@@ -620,6 +639,53 @@ internal fun shortenContainerText(text: String, maxWidth: Int, width: (String) -
   val head = (keep - 1) / 2
   return whole.take(head) + "…" + whole.takeLast(keep - 1 - head)
 }
+
+/**
+ * `SeTextFilterEditor.getSearchFieldActions`: `CaseSensitiveAction`, `WordAction` and
+ * `RegexpAction` (`TextSearchRightActionAction`), with `AllIcons.Actions.MatchCase`, `Words` and
+ * `Regex` (New UI: `expui/inline/matchCase.svg`, `exactWords.svg`, `regex.svg` for the plain,
+ * hovered and selected icons alike) and the tooltip `getTooltip()`: the name and its shortcut.
+ */
+@Composable
+private fun TextToggles(options: TextOptions, onChange: (TextOptions) -> Unit) {
+  @Composable
+  fun Toggle(icon: String, name: String, key: Char, on: Boolean, toggled: TextOptions) =
+    HelpTooltip(name, TooltipAlignment.BOTTOM, shortcut = if (IS_MAC) "⌃⌥$key" else "Alt+$key") {
+      IconButton("expui/inline/$icon.svg", name, { onChange(toggled) }, selected = on)
+    }
+  Row(Modifier.padding(start = 4.dp)) {
+    Toggle(
+      "matchCase",
+      IdeateBundle.message("search.everywhere.match.case"),
+      'C',
+      options.matchCase,
+      options.copy(matchCase = !options.matchCase),
+    )
+    Toggle(
+      "exactWords",
+      IdeateBundle.message("search.everywhere.words"),
+      'W',
+      options.words,
+      options.copy(words = !options.words),
+    )
+    Toggle(
+      "regex",
+      IdeateBundle.message("search.everywhere.regex"),
+      'X',
+      options.regex,
+      options.copy(regex = !options.regex),
+    )
+  }
+}
+
+/** The options after a mnemonic key: C, W or X flips its toggle; null for any other key. */
+internal fun textToggleFor(key: Key, options: TextOptions): TextOptions? =
+  when (key) {
+    Key.C -> options.copy(matchCase = !options.matchCase)
+    Key.W -> options.copy(words = !options.words)
+    Key.X -> options.copy(regex = !options.regex)
+    else -> null
+  }
 
 @Composable
 private fun Icon(path: String?) {
