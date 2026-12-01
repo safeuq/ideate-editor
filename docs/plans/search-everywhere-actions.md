@@ -510,3 +510,14 @@ Not done: the All tab's "Include non-project items" also has an `autoToggle` (Se
 ## Addendum (2026-12-02, 05:08 IST): All tab auto toggle
 
 The All tab's "Include non-project items" check box now switches by itself, as `SeAllTab.autoToggle` does (SeAllTab.kt 101-118). It goes through the same code as the Files, Classes and Symbols scopes (d8c94fa): `SearchEverywhere.autoToggle` has an All-tab branch that sets the check box, the `onEnd` check in `startSearch` no longer limits itself to the target tabs, and the switch back on a query outside the not-found family is the existing `lastNotFound` check. A user's click on the check box (`everywhere(on)`) adds the All tab to `autoToggleOff` for that popup, as `setEverywhere` sets `isAutoToggleEnabled` false. Test: `SearchEverywhereTest.nothingFoundOnAllTabTicksIncludeNonProjectItems`.
+
+## Addendum (2026-12-02, 05:13 IST): where the Text tab's toggles are kept (correction)
+
+An earlier note said JetBrains Client keeps Match case, Words and Regex in "the backend's findInProjectModel, shared with Find in Files". That was wrong. In 263.7307.200:
+
+- **The client's own model:** the Text tab's filter editor reads and writes them in the client's own per-project `FindManager.getInstance(project).findInProjectModel` (frontend SeTextFilterEditor.kt 41, 57-105; the first value comes from SeTextTab.kt 41-42). That model lives in memory for the project.
+- **Where it starts:** it starts from the client's `FindSettings` (FindManagerBase.java 53-54 → `FindSettingsBase.initModelBySetings`, line 216), which only Find in Files writes. Search Everywhere never writes `FindSettings`.
+- **The backend keeps nothing:** its SeTextItemsProvider.kt 102-130 copies the filter into its own model for each search and restores the old model afterwards.
+- **No sync:** the split Find in Files API (platform/find FindInFilesApi.kt 34, 48) passes a `FindModel` on each call. Nothing syncs the model between client and backend.
+
+So Ideate keeping the toggles for the project's session (5ddaa20) already matches the client. The only difference is the starting value from `FindSettings`, and Ideate has no Find in Files to write it. Nothing to build.
