@@ -962,6 +962,19 @@ class SearchEverywhereTest {
     }
   }
 
+  /**
+   * JComboboxAction's field: a typed mask is the filter's type as it is; blank or "All file types"
+   * is none (`getNormalizedText`).
+   */
+  @Test
+  fun typedFileMaskIsNormalized() {
+    assertEquals("*.kt", fileMaskOf("*.kt", "All file types"))
+    assertEquals("Main*.java", fileMaskOf("Main*.java", "All file types"))
+    assertEquals(null, fileMaskOf("", "All file types"))
+    assertEquals(null, fileMaskOf("  ", "All file types"))
+    assertEquals(null, fileMaskOf("All file types", "All file types"))
+  }
+
   /** A [SearchEverywhere] on a fake backend, opened on [tab] with the provider ids answered. */
   private fun fakeSearch(
     tab: SearchTab,

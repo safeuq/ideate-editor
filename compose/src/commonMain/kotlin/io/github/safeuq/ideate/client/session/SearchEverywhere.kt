@@ -246,6 +246,14 @@ fun providerNames(json: JsonElement?): List<Pair<String, String>>? {
 private const val TOP_HIT_ID = "TopHitSEContributor"
 private const val TOP_HIT_HOST_ID = "TopHitSEContributor-Host"
 
+/**
+ * `ComboboxActionComponent.getNormalizedText`: the typed mask, or null (all file types) when it is
+ * blank or [allFileTypes] itself. Example: `*.kt` → `*.kt`; `""` → null.
+ */
+fun fileMaskOf(text: String, allFileTypes: String): String? = text.takeUnless {
+  it.isBlank() || it == allFileTypes
+}
+
 /** `SeProviderIdUtils.WILDCARD_ID`: the All tab's provider id. */
 const val WILDCARD_ID = "com.intellij.WildcardProviderId"
 

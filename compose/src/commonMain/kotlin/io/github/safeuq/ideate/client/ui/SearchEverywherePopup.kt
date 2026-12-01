@@ -87,12 +87,14 @@ import io.github.safeuq.ideate.client.session.TargetRow
 import io.github.safeuq.ideate.client.session.TextOptions
 import io.github.safeuq.ideate.client.session.TextRow
 import io.github.safeuq.ideate.client.session.TextScopes
+import io.github.safeuq.ideate.client.session.fileMaskOf
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.SpinningProgress
+import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
@@ -194,7 +196,7 @@ internal fun SearchEverywherePopup(
         // SeTextFilterEditor.getHeaderActions: the scope chooser and the type filter.
         if (popup.tab == SearchTab.TEXT) {
           Spacer(Modifier.weight(1f))
-          TextHeaderFilters(popup) {
+          TextHeaderFilters(popup, onType = search::textOptions) {
             search.textOptions(it)
             focus.requestFocus()
           }
@@ -754,7 +756,12 @@ private fun TextToggles(options: TextOptions, onChange: (TextOptions) -> Unit) {
  * the masks), each a dropdown of the existing [DropDownMenu].
  */
 @Composable
-private fun TextHeaderFilters(popup: SearchPopup, onChange: (TextOptions) -> Unit) {
+private fun TextHeaderFilters(
+  popup: SearchPopup,
+  /** A mask typed in the type filter's field: the field keeps the focus. */
+  onType: (TextOptions) -> Unit,
+  onChange: (TextOptions) -> Unit,
+) {
   val options = popup.textOptions
   popup.scopes[SearchTab.TEXT]?.let { info ->
     ScopeChooser(info, options.scopeId ?: info.selectedId) {
@@ -763,12 +770,33 @@ private fun TextHeaderFilters(popup: SearchPopup, onChange: (TextOptions) -> Uni
   }
   if (popup.fileMasks.isNotEmpty()) {
     val all = IdeateBundle.message("search.everywhere.all.file.types")
-    HeaderDropdown(options.fileMask ?: all) {
-      (listOf<String?>(null) + popup.fileMasks).map { mask ->
-        MenuItem(mask ?: all, checked = mask == options.fileMask) {
-          onChange(options.copy(fileMask = mask))
+    // JComboboxAction: an editable combo box, 125 wide; each typed letter filters again
+    // (ComboboxActionComponent.rebuild). An empty field shows "All file types", as its focusLost.
+    var open by remember { mutableStateOf(false) }
+    val icons = LocalIcons.current
+    Box {
+      TextField(
+        options.fileMask.orEmpty(),
+        { onType(options.copy(fileMask = fileMaskOf(it, all))) },
+        Modifier.padding(start = 4.dp).width(125.dp),
+        placeholder = all,
+        trailingIcon = {
+          icons.painter("expui/general/chevronDown.svg")?.let {
+            Image(it, null, Modifier.size(16.dp).clickable { open = true })
+          }
+        },
+      )
+      if (open)
+        DropDownMenu(
+          (listOf<String?>(null) + popup.fileMasks).map { mask ->
+            MenuItem(mask ?: all, checked = mask == options.fileMask) {
+              onChange(options.copy(fileMask = mask))
+            }
+          },
+          beside = false,
+        ) {
+          open = false
         }
-      }
     }
   }
 }
