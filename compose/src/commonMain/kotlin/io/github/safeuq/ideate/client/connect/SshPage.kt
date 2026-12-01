@@ -50,16 +50,16 @@ import io.github.safeuq.ideate.client.ui.theme.label
 import kotlinx.coroutines.delay
 
 /**
- * Gateway's SSH page (captured from Gateway 2026.3, 2026-11-17):
- * IdeateBundle.message("ssh.recent.projects") with New Project, a search row, then one group per
- * host (`user@host`, its state at the right, Reconnect, Open Project, the host menu) with the
- * host's recent projects under it. With no hosts it shows [EmptySshPage] instead, as Gateway does.
+ * Gateway's SSH page (captured from Gateway 2026.3, 2026-11-17): "Recent SSH Projects" with New
+ * Project, a search row, then one group per host (`user@host`, its state at the right, Reconnect,
+ * Open Project, the host menu) with the host's recent projects under it. With no hosts it shows
+ * [EmptySshPage] instead, as Gateway does.
  */
 @Composable
 internal fun SshPage(state: SshPageState, actions: SshActions, styles: ConnectStyles) {
   var search by remember { mutableStateOf("") }
   // The host whose error popup is open, from a tap on its
-  // IdeateBundle.message("ssh.host.unreachable").
+  // "Host unreachable".
   var shownError by remember { mutableStateOf<SshHostView?>(null) }
   // Gateway's polling while the page shows: every 10 s, unreachable hosts every 30 s.
   LaunchedEffect(Unit) {
@@ -99,15 +99,15 @@ internal fun SshPage(state: SshPageState, actions: SshActions, styles: ConnectSt
 
 /**
  * Gateway's SSH page with no hosts (`RemoteRecentConnectionsPanel.createEmptyRecentProjectsPanel`):
- * the title without New Project or the search row, then the 64 px SSH icon,
- * IdeateBundle.message("ssh.empty.line1") / IdeateBundle.message("ssh.empty.line2") and one default
- * New Project button, centred. Gaps from Gateway: the group starts 137 below the title and the two
- * lines sit with no gap between them. Measured on a running Gateway 2026.3 (2026-11-30), the New
- * Project button's box starts 23 pt below the second line's box, and Darcula draws the button 3 pt
- * inside its box, so the drawn button is 26 pt below the text. Ideate's DefaultButton is drawn at
- * the edge of its box, so the spacer is 26 dp. (The earlier reading of `BottomGap.MEDIUM` +
- * `TopGap.MEDIUM` = 40 did not match the running app.) Gateway's button also has a "Connect to
- * Host…" drop-down; Ideate's New Project has none, so it is left out here too.
+ * the title without New Project or the search row, then the 64 px SSH icon, "Work on your code on"
+ * / "another host using SSH" and one default New Project button, centred. Gaps from Gateway: the
+ * group starts 137 below the title and the two lines sit with no gap between them. Measured on a
+ * running Gateway 2026.3 (2026-11-30), the New Project button's box starts 23 pt below the second
+ * line's box, and Darcula draws the button 3 pt inside its box, so the drawn button is 26 pt below
+ * the text. Ideate's DefaultButton is drawn at the edge of its box, so the spacer is 26 dp. (The
+ * earlier reading of `BottomGap.MEDIUM` + `TopGap.MEDIUM` = 40 did not match the running app.)
+ * Gateway's button also has a "Connect to Host…" drop-down; Ideate's New Project has none, so it is
+ * left out here too.
  */
 @Composable
 private fun EmptySshPage(actions: SshActions, styles: ConnectStyles) {
@@ -279,8 +279,7 @@ private fun QuestionDialog(question: Question, actions: SshActions) {
 }
 
 /**
- * Gateway's IdeateBundle.message("ssh.connect.title"): Username, Host, Port, how to log in, Check
- * Connection and Continue.
+ * Gateway's "Connect to SSH": Username, Host, Port, how to log in, Check Connection and Continue.
  */
 @Composable
 private fun NewConnectionDialog(
@@ -424,10 +423,7 @@ private fun PublicKeyBlock(publicKey: String, fonts: ClientFonts) {
   }
 }
 
-/**
- * Gateway's IdeateBundle.message("ssh.choose.ide.title"): IDE version, Project directory, Start IDE
- * and Connect.
- */
+/** Gateway's "Choose IDE and Project": IDE version, Project directory, Start IDE and Connect. */
 @Composable
 private fun ChooseIdeDialog(
   dialog: SshDialog.ChooseIde,
@@ -473,10 +469,7 @@ private fun ChooseIdeDialog(
   }
 }
 
-/**
- * Gateway's IdeateBundle.message("ssh.authentication.title"): "Authenticating to:", then Password
- * or Key passphrase.
- */
+/** Gateway's "Authentication": "Authenticating to:", then Password or Key passphrase. */
 @Composable
 private fun AuthenticateDialog(
   dialog: SshDialog.Authenticate,

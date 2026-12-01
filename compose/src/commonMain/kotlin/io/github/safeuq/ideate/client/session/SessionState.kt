@@ -168,10 +168,7 @@ enum class AnalysisState {
   RUNNING,
   /** `UP_TO_DATE`, `IN_PROGRESS_GLOBAL`, `HIDDEN`. */
   FINISHED,
-  /**
-   * `SUSPENDED`, or no state from the backend yet
-   * (IdeateBundle.message("problems.daemon.loading")).
-   */
+  /** `SUSPENDED`, or no state from the backend yet ("Loading solution components"). */
   PAUSED,
   /** `UNSUPPORTED`, `DISABLED`: no analysis for this file. */
   OFF,

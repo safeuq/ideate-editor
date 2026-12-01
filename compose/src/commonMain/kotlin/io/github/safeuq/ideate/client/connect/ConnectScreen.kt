@@ -92,10 +92,7 @@ data class ConnectScreenState(
   val opening: OpeningProgress?,
   /** The SSH page (SshController). */
   val ssh: SshPageState = SshPageState(),
-  /**
-   * `intellij-backend stop` is running for this project: the
-   * IdeateBundle.message("connect.stopping.title") popup.
-   */
+  /** `intellij-backend stop` is running for this project: the "Stopping IDE Backend" popup. */
   val stopping: String? = null,
 )
 
@@ -856,11 +853,9 @@ internal fun locationRelativeToUserHome(path: String, home: String): String {
 
 /**
  * IntelliJ's `DateFormatUtil.formatPrettyDateTime`, which Gateway's "Last active:" uses (Community
- * 263.7307.200): within about an hour IdeateBundle.message("connect.time.moments.ago"),
- * IdeateBundle.message("connect.time.minute.ago"), "52 minutes ago",
- * IdeateBundle.message("connect.time.hour.ago") (UtilBundle `date.format.minutes.ago`); then "Today
- * 1:02 pm" or "Yesterday 1:02 pm"; else the short date and time, e.g. "15/11/26, 10:21 am" (in the
- * locale's own formats).
+ * 263.7307.200): within about an hour "Moments ago", "A minute ago", "52 minutes ago", "1 hour ago"
+ * (UtilBundle `date.format.minutes.ago`); then "Today 1:02 pm" or "Yesterday 1:02 pm"; else the
+ * short date and time, e.g. "15/11/26, 10:21 am" (in the locale's own formats).
  */
 internal fun lastActive(
   thenMillis: Long,

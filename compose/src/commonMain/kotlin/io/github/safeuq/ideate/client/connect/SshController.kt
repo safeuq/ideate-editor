@@ -149,8 +149,8 @@ sealed interface SshDialog {
 }
 
 /**
- * Gateway's deploy progress: title IdeateBundle.message("connect.progress.connecting.to.backend"),
- * detail the step, e.g. "Starting the IDE Backend".
+ * Gateway's deploy progress: title "Connecting to IDE Backend", detail the step, e.g. "Starting the
+ * IDE Backend".
  */
 data class SshProgress(val title: String, val detail: String)
 

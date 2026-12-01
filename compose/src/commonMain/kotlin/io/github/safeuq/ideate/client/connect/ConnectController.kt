@@ -172,8 +172,8 @@ class ConnectController(
   private var localBackends by mutableStateOf(emptyList<DiscoveredBackend>())
   private var termuxAccess by mutableStateOf<TermuxAccess?>(null)
   /**
-   * "Take over?" (another client has Termux's backend) or
-   * IdeateBundle.message("connect.taken.over.take.back") (another client took it from us).
+   * "Take over?" (another client has Termux's backend) or "Take back" (another client took it from
+   * us).
    */
   private val questionState = mutableStateOf<Question?>(null)
   private var question: Question?
@@ -223,8 +223,7 @@ class ConnectController(
 
   /**
    * The project a new session is being opened for after a choice in the project widget's popup,
-   * e.g. `beta`: the first try shows IdeateBundle.message("connect.reconnect.opening.project")
-   * instead of the lost-connection message.
+   * e.g. `beta`: the first try shows "Opening Project" instead of the lost-connection message.
    */
   var switching by mutableStateOf<String?>(null)
     private set
@@ -407,7 +406,7 @@ class ConnectController(
     stopSessions()
     // Like JetBrains Client ("No connection to IDE Backend. Trying to reconnect…"): keep the screen
     // and connect again with the same link and identity. Not when another client took the backend
-    // over (that asks IdeateBundle.message("connect.taken.over.take.back")).
+    // over (that asks "Take back").
     val identity = failed?.identity
     if (accepted && failed != null && identity != null && "Backend terminated the wire" !in lost)
       return reconnect(failed, identity, lost)
@@ -1432,7 +1431,7 @@ internal fun closedProjectMessage(project: String?) =
     IdeateBundle.message("project.closed.message"),
     MessageKind.ERROR,
     // The first project's path is unknown before its models: then only
-    // IdeateBundle.message("project.closed.title.no.name").
+    // "Project closed".
     title =
       project?.let {
         IdeateBundle.message("project.closed.title", it.trimEnd('/').substringAfterLast('/'))

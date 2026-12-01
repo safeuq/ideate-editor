@@ -10,15 +10,37 @@ import kotlin.test.assertTrue
 class IdeateBundleTest {
   private val root = File(System.getProperty("user.dir")).parentFile
 
-  /** Every `IdeateBundle.message("…")` key in the client's sources. */
-  private fun keysInCode(): Set<String> {
-    val call = Regex("""IdeateBundle\.message\(\s*"([^"]+)"""")
-    return listOf("compose/src/commonMain", "desktop/src/main", "android/src/main")
+  private val call = Regex("IdeateBundle\\.message\\(\\s*\"([^\"]+)\"")
+
+  /** A comment line: one starting with two slashes, a star, or slash-star. */
+  private val commentLine = Regex("""^\s*(//|/?\*)""")
+
+  private fun sourceFiles() =
+    listOf("compose/src/commonMain", "desktop/src/main", "android/src/main")
       .map { File(root, it) }
       .filter { it.isDirectory }
       .flatMap { folder -> folder.walk().filter { it.extension == "kt" }.toList() }
-      .flatMap { file -> call.findAll(file.readText()).map { it.groupValues[1] }.toList() }
+
+  /** Every `IdeateBundle.message("…")` key in the client's code, comments left out. */
+  private fun keysInCode(): Set<String> =
+    sourceFiles()
+      .flatMap { file ->
+        val code = file.readLines().filterNot(commentLine::containsMatchIn).joinToString("\n")
+        call.findAll(code).map { it.groupValues[1] }.toList()
+      }
       .toSet()
+
+  /** Row 129: a comment says the English text; a bundle call there neither reads nor counts. */
+  @Test
+  fun noCommentHoldsABundleCall() {
+    val inComments =
+      sourceFiles().flatMap { file ->
+        file.readLines().mapIndexedNotNull { index, line ->
+          "${file.name}:${index + 1}"
+            .takeIf { commentLine.containsMatchIn(line) && call.containsMatchIn(line) }
+        }
+      }
+    assertEquals(emptyList(), inComments)
   }
 
   private fun keysInBundle(): Set<String> =

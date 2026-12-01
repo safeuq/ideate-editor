@@ -179,7 +179,7 @@ internal fun SearchEverywherePopup(
           )
         }
         // SeActionsTab's filter: the
-        // IdeateBundle.message("search.everywhere.include.disabled.actions") check box at the
+        // "Include disabled actions" check box at the
         // header's end,
         // ticked
         // by itself when nothing enabled matched (SeActionsFilter.isAutoTogglePossible).
