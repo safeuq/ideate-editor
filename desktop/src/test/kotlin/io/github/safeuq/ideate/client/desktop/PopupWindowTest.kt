@@ -16,8 +16,11 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
+import io.github.safeuq.ideate.client.ui.MenuItem
+import io.github.safeuq.ideate.client.ui.SubMenu
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
+import io.github.safeuq.ideate.client.ui.component.Menu
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
@@ -101,6 +104,60 @@ class PopupWindowTest {
     } finally {
       SwingUtilities.invokeAndWait { frame.dispose() }
     }
+  }
+
+  /**
+   * Row 108: a cascade submenu stayed open only while its [SubMenu] was equal to the one clicked.
+   * Entries are rebuilt on every recomposition of the menu's caller, with new `onClick` lambdas, so
+   * any recomposition (seconds later, for an unrelated state change) closed the open submenu.
+   */
+  @Test
+  fun cascadeSubmenuSurvivesRebuiltEntries() {
+    if (GraphicsEnvironment.isHeadless()) return
+    lateinit var frame: ComposeWindow
+    val rebuilds = mutableStateOf(0)
+    SwingUtilities.invokeAndWait {
+      frame = ComposeWindow()
+      frame.bounds = Rectangle(100, 100, 400, 300)
+      frame.setContent {
+        CompositionLocalProvider(LocalPopupHost provides WindowPopupHost(frame)) {
+          // Built in the caller, as the tool window's ⋮ menu is: equal until the caller recomposes.
+          val rebuild = rebuilds.value
+          // Two submenus with one label: only the one clicked opens.
+          val entries =
+            List(2) { SubMenu("Move To", listOf(MenuItem("Left", onClick = { println(rebuild) }))) }
+          Menu(
+            { entries },
+            cascade = true,
+            close = {},
+          )
+        }
+      }
+      frame.isVisible = true
+    }
+    try {
+      Thread.sleep(500)
+      ComposeWindowInput(frame).click(40, 16)
+      val submenu = assertNotNull(waitForWindow(frame), "the click opened no submenu")
+      SwingUtilities.invokeAndWait { rebuilds.value++ }
+      Thread.sleep(500)
+      assertTrue(submenu.isShowing, "rebuilt entries closed the submenu")
+      assertEquals(1, frame.ownedWindows.count { it.isShowing }, "both same-label submenus opened")
+    } finally {
+      SwingUtilities.invokeAndWait { frame.dispose() }
+    }
+  }
+
+  private fun waitForWindow(owner: Window): Window? {
+    repeat(50) {
+      owner.ownedWindows
+        .firstOrNull { it.isShowing }
+        ?.let {
+          return it
+        }
+      Thread.sleep(100)
+    }
+    return null
   }
 
   private fun press(window: Window) = SwingUtilities.invokeAndWait {

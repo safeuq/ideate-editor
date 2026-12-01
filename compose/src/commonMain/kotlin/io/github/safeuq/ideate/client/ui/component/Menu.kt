@@ -71,7 +71,9 @@ fun Menu(
   // Open submenus, innermost last.
   var path by remember { mutableStateOf(emptyList<SubMenu>()) }
   // With [cascade]: the submenu open beside this menu (one at a time, as WizardPopup's myChild).
-  var child by remember { mutableStateOf<SubMenu?>(null) }
+  // Kept as (row index, label), not the SubMenu: callers rebuild their entries (new onClick
+  // lambdas) on any recomposition, and an equality check closed the open submenu (row 108).
+  var child by remember { mutableStateOf<Pair<Int, String>?>(null) }
   val text = fonts.label()
   Column(
     Modifier.width(IntrinsicSize.Max)
@@ -98,7 +100,7 @@ fun Menu(
     val current = path.lastOrNull()?.entries ?: entries()
     // Callers show the menu only once the entries are there (MenuOrSpinner).
     if (current == null) return@Column
-    for (entry in current) {
+    for ((index, entry) in current.withIndex()) {
       when (entry) {
         MenuSeparator -> Separator()
         is MenuItem ->
@@ -130,18 +132,18 @@ fun Menu(
                 true,
                 rowHeight,
                 text,
-                selected = child == entry,
-                onHoverRest = { child = entry },
-                onChevronClick = entry.onClick?.let { { child = entry } },
+                selected = child == index to entry.label,
+                onHoverRest = { child = index to entry.label },
+                onChevronClick = entry.onClick?.let { { child = index to entry.label } },
               ) {
                 val run = entry.onClick
-                if (run == null) child = entry
+                if (run == null) child = index to entry.label
                 else {
                   close()
                   run()
                 }
               }
-              if (child == entry) {
+              if (child == index to entry.label) {
                 val position =
                   with(LocalDensity.current) {
                     SubmenuPosition(STEP_X_PADDING.roundToPx(), Menus.verticalInset.roundToPx())

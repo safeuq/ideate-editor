@@ -69,6 +69,10 @@ class ComposeWindowInput(val window: Window, private val showCursor: Boolean = f
     // before the press, closing its submenu (row 108).
     sendMouse(inside, MouseEvent.MOUSE_MOVED, x, y)
     for (count in 1..clicks) {
+      // Compose ignores a second press within 40 ms (doubleTapMinTimeMillis) of the first
+      // release, so back-to-back pairs were two single taps (row 117). The events carry
+      // System.currentTimeMillis(), so the gap shows in their timestamps too.
+      if (count > 1) Thread.sleep(AgentCursorLook.DOUBLE_CLICK_GAP_MILLIS)
       sendMouse(inside, MouseEvent.MOUSE_PRESSED, x, y, button, count)
       sendMouse(inside, MouseEvent.MOUSE_RELEASED, x, y, button, count)
       sendMouse(inside, MouseEvent.MOUSE_CLICKED, x, y, button, count)

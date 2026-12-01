@@ -443,3 +443,83 @@ installed as the first step of `main` in Main.kt.
 - To read it: `tail -f ~/Library/Logs/Ideate/ideate.log`, or open it in Console.app (Log Reports).
 - To start the packaged app with a scratch data folder (the launcher passes no `-D` from `open`):
   `JAVA_TOOL_OPTIONS="-Dideate.data=<folder> -Dideate.jetbrains.config=<folder>/jb" Ideate.app/Contents/MacOS/Ideate '<join link>'`.
+
+## Addendum (2026-12-02, 02:47 IST): cascade menus and double click under the agent cursor (rows 108, 117)
+
+### Row 108: a cascade submenu closed by itself
+
+The steps: open ⋮ on the Project tool window, open Move To (the cascade), wait W with one
+`list_windows` call in the gap, then check whether the cascade is still there. "Fast" means Move To
+was clicked about 150 ms after ⋮. "Slow" means it was clicked in a separate turn, seconds later.
+Temporary logging (since removed) recorded overlay show and hide events, the popup watch, and
+every window open, close and focus event.
+
+| Variant | Fast, W ≈ 0.5–3 s | Slow, W ≈ 3 s | Slow, W ≈ 12 s |
+|---|---|---|---|
+| (a) origin/main | closed 3/3 (at 0.2–0.3 s) | kept 2/2 | closed 2/2 (at 7.1 s and 9.8 s) |
+| (d) cursor off (no overlay window at all) | closed 1/1 (at 0.23 s) | kept 1/1 | closed 1/1 (at 12.2 s) |
+
+Variants (b) (popup watch off) and (c) (idle hide off) were not run. Variant (d) still closed with
+no overlay window and no timer at all, so neither the overlay nor its timers is the cause.
+
+What the logs showed:
+
+- Overlay ruled out: in (d), `showPointer` returns null, so no `AgentCursorOverlay` exists, and the
+  cascade still closed. In (a), the idle hide of the menu's overlay came 185 ms *after* one close.
+- WindowPopupHost focus handling ruled out: every close looked like a focus move (the cascade's
+  `WINDOW_LOST_FOCUS` with opposite = parent menu, the parent's `WINDOW_GAINED_FOCUS`, then
+  `WINDOW_CLOSED`). But with a change that kept the submenu on focus loss to a parent, it still
+  closed, 19 s after it opened. Tracing showed that neither the cascade's `windowLostFocus` nor
+  its `onDismissRequest` ran. The window was disposed by composition first, and the focus move was
+  only the effect (`onDispose` calls `owner.toFront()` on the parent). That change was dropped.
+
+**Cause.** `Menu` remembered the open submenu as `child: SubMenu?` and showed it while
+`child == entry`. `SubMenu` is a data class whose `MenuItem`s hold `onClick` lambdas, and callers
+build their entries in composition (the ⋮ menu, `DropDownMenu`). So any recomposition of the caller
+(an analysis tick, the active tool window changing) made new lambdas, `child != entry`, and the
+cascade left the composition. The 0.2–19 s spread is just when the next unrelated recomposition
+happened. A real mouse user hits this too: any recomposition closes an open cascade. It was not
+checked with the system mouse.
+
+**Fix.** `Menu` keys the open submenu by its row index and label (`Pair<Int, String>`), not by
+equality (compose/.../ui/component/Menu.kt). Two submenus with the same label stay apart.
+
+**Test.** `PopupWindowTest.cascadeSubmenuSurvivesRebuiltEntries` builds a real `ComposeWindow`
+with a cascade `Menu` holding two same-label submenus whose items carry a lambda. It clicks the
+first one, makes the caller recompose, and asserts that the submenu window is still showing and
+that only one is open. Without the fix it fails: "rebuilt entries closed the submenu".
+
+**After the fix** (fast clicks, then `list_windows` at once and again after 12 s): with the cursor
+on, kept 3/3 at both checks; with the cursor off, kept 3/3 at both checks.
+
+Checked live after the fix:
+
+- Closing the parent (Escape in it) closes the cascade too, so no cascade is left behind.
+- Resting on another parent row (Resize) switches the cascade.
+- A click on a cascade item closes everything. The ⋮ menu has no plain item of its own to click.
+- Escape in the cascade closes only the cascade, as in IntelliJ.
+- Known difference: Left in a local `Menu` cascade does nothing. IntelliJ (and
+  `BackendPopupView`) close the submenu on Left.
+
+Same pattern elsewhere:
+
+- `BackendPopupView` matches the open submenu with `submenu?.first === row`. Its rows are session
+  state from the backend and are not rebuilt by recomposition, so this is fine.
+- Its keyboard selection is an index (`list.selected`), so this is fine.
+- In phone mode, `Menu`'s `path` keeps `SubMenu` objects. It never compares them, so it cannot
+  close a menu. After a rebuild it shows the entries from when the submenu was opened.
+
+### Row 117: `click` with `count: 2` did not open a file
+
+`ComposeWindowInput.click` sent the two press/release/click sets back to back on the event
+thread, so both carried the same `System.currentTimeMillis()`. Compose's `detectTapGestures` does
+not count a second press within `doubleTapMinTimeMillis` (40 ms, from Compose's default
+`ViewConfiguration`) of the first release as a double tap, so the tree saw two single taps. The
+fix makes `click` wait `AgentCursorLook.DOUBLE_CLICK_GAP_MILLIS` (120 ms, the ripple gap) between
+the sets, off the event thread. That is longer than 40 ms and well under the 300 ms double-tap
+timeout, and the events' timestamps move apart by the same gap.
+
+**Test.** `ComposeWindowInputTest` opens a `ComposeWindow` with
+`detectTapGestures(onDoubleTap = …)`, sends `click(count = 2)` and expects exactly one double tap.
+It fails without the fix. Live: `click` with count 2 on Main in the Project tree opened Main.java
+3/3.
