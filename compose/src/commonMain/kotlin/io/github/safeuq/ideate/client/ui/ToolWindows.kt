@@ -701,6 +701,8 @@ fun ToolWindowToolbar(
             entry.label,
             onClick = if (entry.enabled) entry.onClick else ({}),
             modifier = if (entry.enabled) Modifier else Modifier.alpha(DISABLED_ALPHA),
+            // A toggle that is on keeps the pressed fill (ActionButton's selected state).
+            selected = entry.checked == true,
           )
         }
         is SubMenu -> {

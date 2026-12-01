@@ -625,3 +625,15 @@ Gaps, left for later:
 - The problem's line is not highlighted and the caret is not drawn.
 - The toggle's checked state is not drawn on the toolbar icon (the menu item has `checked`, the icon button ignores it).
 - The Project Errors tab has no preview.
+
+## Addendum 2026-12-01 07:40 IST: a toolbar toggle that is on keeps the pressed fill
+
+`ToolWindowToolbar` (ui/ToolWindows.kt, the shared tool window toolbar) now passes `selected = entry.checked == true` to `IconButton`, which already drew a selected button with `ActionButton.pressedBackground`, as IntelliJ's `ActionButton` draws a `ToggleAction` that is on.
+
+| Toolbar item | Before | After |
+|---|---|---|
+| Problems, Show Preview on | plain icon, same as off | icon on the pressed fill |
+| Backend toolbars (e.g. Gradle), a toggle whose `checkedOf` is true | plain icon | icon on the pressed fill |
+| Items with `checked = null` or false | plain icon | plain icon |
+
+Checked live on be33: Show Preview on shows the fill with the pointer away from it. This closes the "checked state not drawn" gap in the D part 1 addendum above.
