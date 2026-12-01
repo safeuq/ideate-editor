@@ -87,7 +87,6 @@ import io.github.safeuq.ideate.client.session.TargetRow
 import io.github.safeuq.ideate.client.session.TextOptions
 import io.github.safeuq.ideate.client.session.TextRow
 import io.github.safeuq.ideate.client.session.TextScopes
-import io.github.safeuq.ideate.client.session.TypeState
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
@@ -218,6 +217,12 @@ internal fun SearchEverywherePopup(
             search.everywhere(it)
             focus.requestFocus()
           }
+          // SeAllFilterEditor.getFilterTypesAction: the providers, by name.
+          FilterFunnel(
+            popup.providers.map { (id, name) -> FilterChoice(id, name) },
+            popup.disabledProviders,
+            search::disabledProviders,
+          )
         }
         if (popup.tab == SearchTab.ACTIONS) {
           Spacer(Modifier.weight(1f))
@@ -794,31 +799,51 @@ private fun TargetHeaderFilters(
   popup.scopes[popup.tab]?.let { info ->
     ScopeChooser(info, target.scopeId) { onChange(target.copy(scopeId = it, autoToggle = false)) }
   }
-  val types = popup.types[popup.tab].orEmpty()
-  if (types.isEmpty()) return
+  FilterFunnel(
+    popup.types[popup.tab].orEmpty().map { FilterChoice(it.name, it.name, it.iconPath) },
+    target.hiddenTypes,
+  ) {
+    onChange(target.copy(hiddenTypes = it))
+  }
+}
+
+/**
+ * A row of `SearchEverywhereFiltersAction`'s list: [id] goes in the hidden list, e.g. a type name
+ * (`Java`) or a provider id (`TextSearchContributor`, shown as [name] `Text`).
+ */
+internal data class FilterChoice(val id: String, val name: String, val iconPath: String? = null)
+
+/**
+ * `SearchEverywhereFiltersAction`: a funnel, badged while something is unticked, opening the
+ * checkable list ([filterEntries]). Nothing when there is nothing to list.
+ */
+@Composable
+private fun FilterFunnel(
+  choices: List<FilterChoice>,
+  hidden: List<String>,
+  onHide: (List<String>) -> Unit,
+) {
+  if (choices.isEmpty()) return
   var open by remember { mutableStateOf(false) }
   val icons = LocalIcons.current
   Box {
     ToolbarDropdown(Modifier, onClick = { open = true }, height = 24.dp, selected = open) {
       icons.painter("expui/general/filter.svg")?.let {
-        Image(it, null, Modifier.size(16.dp).badge(typeFilterActive(types, target.hiddenTypes)))
+        Image(it, null, Modifier.size(16.dp).badge(filterActive(choices, hidden)))
       }
     }
-    if (open) {
-      val entries =
-        typeFilterEntries(types, target.hiddenTypes) { onChange(target.copy(hiddenTypes = it)) }
-      DropDownMenu(entries, beside = false) { open = false }
-    }
+    if (open) DropDownMenu(filterEntries(choices, hidden, onHide), beside = false) { open = false }
   }
 }
 
 /**
- * `SearchEverywhereFiltersAction.isActive`: some type is unticked (`getAllElements().size !=
+ * `SearchEverywhereFiltersAction.isActive`: something is unticked (`getAllElements().size !=
  * getSelectedElements().size`), e.g. Java and XML with `["XML"]` hidden.
  */
-internal fun typeFilterActive(types: List<TypeState>, hidden: List<String>): Boolean = types.any {
-  it.name in hidden
-}
+internal fun filterActive(choices: List<FilterChoice>, hidden: List<String>): Boolean =
+  choices.any {
+    it.id in hidden
+  }
 
 /**
  * `ShowFilterAction.update`'s `BadgeIconSupplier.getLiveIndicatorIcon(isActive())`: in the New UI
@@ -838,20 +863,20 @@ private fun Modifier.badge(shown: Boolean): Modifier =
     }
 
 /**
- * The type filter's rows: each type as `ElementsChooser` draws it (the tick, the type's icon, its
- * name), then "All", "None" and "Invert" (ShowFilterAction 115-131); every row keeps the menu open.
- * [hide] gets the type names to hide, e.g. `["XML"]`.
+ * The filter's rows: each choice as `ElementsChooser` draws it (the tick, the icon, the name), then
+ * "All", "None" and "Invert" (ShowFilterAction 115-131); every row keeps the menu open. [hide] gets
+ * the ids to hide, e.g. `["XML"]`.
  */
-internal fun typeFilterEntries(
-  types: List<TypeState>,
+internal fun filterEntries(
+  choices: List<FilterChoice>,
   hidden: List<String>,
   hide: (List<String>) -> Unit,
 ): List<MenuEntry> {
-  val names = types.map { it.name }
-  return types.map { type ->
-    val shown = type.name !in hidden
-    MenuItem(type.name, checked = shown, keepOpen = true, labelIconPath = type.iconPath) {
-      hide(if (shown) hidden + type.name else hidden - type.name)
+  val ids = choices.map { it.id }
+  return choices.map { choice ->
+    val shown = choice.id !in hidden
+    MenuItem(choice.name, checked = shown, keepOpen = true, labelIconPath = choice.iconPath) {
+      hide(if (shown) hidden + choice.id else hidden - choice.id)
     }
   } +
     MenuSeparator +
@@ -859,10 +884,10 @@ internal fun typeFilterEntries(
       hide(emptyList())
     } +
     MenuItem(IdeateBundle.message("search.everywhere.filter.none"), keepOpen = true) {
-      hide(names)
+      hide(ids)
     } +
     MenuItem(IdeateBundle.message("search.everywhere.filter.invert"), keepOpen = true) {
-      hide(names - hidden.toSet())
+      hide(ids - hidden.toSet())
     }
 }
 

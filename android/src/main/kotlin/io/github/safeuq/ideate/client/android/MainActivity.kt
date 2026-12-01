@@ -25,6 +25,7 @@ import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
+import io.github.safeuq.ideate.client.session.SearchSettings
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.lux.PngDecoder
@@ -85,6 +86,13 @@ class MainActivity : ComponentActivity() {
       val actionHistoryText = preferenceText("ideate", "action-history.xml")
       ActionHistory.storage = actionHistoryText
       ActionHistory.loadState(actionHistoryText.read())
+    }
+    // JetBrains Client's SearchEverywhereConfiguration and FindSettings: Search Everywhere's
+    // filters.
+    if (SearchSettings.storage == null) {
+      val searchSettingsText = preferenceText("ideate", "search-everywhere.json")
+      SearchSettings.storage = searchSettingsText
+      SearchSettings.loadState(searchSettingsText.read())
     }
     luxScreenSize =
       IntSize(resources.configuration.screenWidthDp, resources.configuration.screenHeightDp)

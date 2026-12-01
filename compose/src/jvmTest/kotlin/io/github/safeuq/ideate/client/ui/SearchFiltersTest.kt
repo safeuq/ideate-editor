@@ -1,6 +1,5 @@
 package io.github.safeuq.ideate.client.ui
 
-import io.github.safeuq.ideate.client.session.TypeState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -8,8 +7,8 @@ import kotlin.test.assertEquals
 class SearchFiltersTest {
   private val types =
     listOf(
-      TypeState("Java", "expui/fileTypes/java.svg", true),
-      TypeState("XML", "expui/fileTypes/xml.svg", false),
+      FilterChoice("Java", "Java", "expui/fileTypes/java.svg"),
+      FilterChoice("XML", "XML", "expui/fileTypes/xml.svg"),
     )
 
   /**
@@ -17,17 +16,17 @@ class SearchFiltersTest {
    */
   @Test
   fun funnelBadgeWhileATypeIsUnticked() {
-    assertEquals(false, typeFilterActive(types, emptyList()))
-    assertEquals(true, typeFilterActive(types, listOf("XML")))
+    assertEquals(false, filterActive(types, emptyList()))
+    assertEquals(true, filterActive(types, listOf("XML")))
     // A hidden name the backend no longer lists doesn't count.
-    assertEquals(false, typeFilterActive(types, listOf("Kotlin")))
+    assertEquals(false, filterActive(types, listOf("Kotlin")))
   }
 
   /** Each type row has the tick and the type's icon, as `ElementsChooser` draws it. */
   @Test
   fun typeRowsShowTheTickAndTheTypesIcon() {
     var hidden: List<String>? = null
-    val rows = typeFilterEntries(types, listOf("XML")) { hidden = it }.filterIsInstance<MenuItem>()
+    val rows = filterEntries(types, listOf("XML")) { hidden = it }.filterIsInstance<MenuItem>()
     assertEquals(
       listOf(
         Triple("Java", true, "expui/fileTypes/java.svg"),

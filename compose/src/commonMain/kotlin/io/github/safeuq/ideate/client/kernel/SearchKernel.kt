@@ -241,8 +241,32 @@ private constructor(
   private val loggedTypes = java.util.concurrent.ConcurrentHashMap.newKeySet<List<String>>()
 
   /**
-   * A failed scopes or types call answers null instead of nothing: the Files, Classes and Symbols
-   * searches wait for both answers, so a call that never answers would leave them waiting forever.
+   * `SeRemoteApi.getDisplayNameForProviders`, as `SeTabDelegate` asks it for the All tab's
+   * providers (their names in `SeAllFilterEditor`'s provider filter). Example: `[{"value":
+   * "FileSearchEverywhereContributor"}, "Files", …]` or `{"FileSearchEverywhereContributor":
+   * "Files"}`.
+   */
+  override fun providerNames(providerIds: List<String>, onResult: (JsonElement?) -> Unit): Job =
+    inKernel { search ->
+      val json =
+        answerOrNull("provider names") {
+          search.getDisplayNameForProviders(
+            projectId(),
+            sessionJson(),
+            buildJsonObject { put("serializedValue", dataContext) },
+            buildJsonArray { providerIds.forEach { id -> addJsonObject { put("value", id) } } },
+          )
+        }
+      if (loggedNames.add(Unit)) log("Search Everywhere: provider names $json")
+      onResult(json)
+    }
+
+  private val loggedNames = java.util.concurrent.ConcurrentHashMap.newKeySet<Unit>()
+
+  /**
+   * A failed scopes, types or provider names call answers null instead of nothing: the Files,
+   * Classes and Symbols searches wait for the scopes and types, so a call that never answers would
+   * leave them waiting forever; the All tab then shows no provider filter.
    */
   private suspend fun answerOrNull(what: String, call: suspend () -> JsonElement): JsonElement? =
     try {
@@ -551,6 +575,15 @@ class SearchApi(private val proxy: suspend (String, Array<Any?>) -> Any?) : Remo
       arrayOf(key, projectId, session, dataContextId, providerIds, isAllTab),
     )
       as JsonElement
+
+  suspend fun getDisplayNameForProviders(
+    projectId: JsonElement,
+    session: JsonElement,
+    dataContextId: JsonElement,
+    providerIds: JsonElement,
+  ): JsonElement =
+    proxy("getDisplayNameForProviders", arrayOf(projectId, session, dataContextId, providerIds))
+      as JsonElement
 }
 
 /**
@@ -659,6 +692,17 @@ private object SearchApiDescriptor : RemoteApiDescriptor<SearchApi> {
             ParameterDescriptor("dataContextId", json),
             ParameterDescriptor("providerIds", json),
             ParameterDescriptor("isAllTab", boolean),
+          ),
+          json,
+        )
+      "getDisplayNameForProviders" ->
+        RpcSignature(
+          methodName,
+          arrayOf(
+            ParameterDescriptor("projectId", json),
+            ParameterDescriptor("session", json),
+            ParameterDescriptor("dataContextId", json),
+            ParameterDescriptor("providerIds", json),
           ),
           json,
         )

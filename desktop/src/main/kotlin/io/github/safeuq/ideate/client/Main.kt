@@ -28,6 +28,7 @@ import io.github.safeuq.ideate.client.desktop.Snapshots
 import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
+import io.github.safeuq.ideate.client.session.SearchSettings
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.ClientScreen
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
@@ -123,6 +124,10 @@ fun main(arguments: Array<String>) {
   val actionHistoryText = FileText(dataFolder.resolve("action-history.xml"))
   ActionHistory.storage = actionHistoryText
   ActionHistory.loadState(actionHistoryText.read())
+  // JetBrains Client's SearchEverywhereConfiguration and FindSettings: Search Everywhere's filters.
+  val searchSettingsText = FileText(dataFolder.resolve("search-everywhere.json"))
+  SearchSettings.storage = searchSettingsText
+  SearchSettings.loadState(searchSettingsText.read())
   val controller =
     ConnectController(
       history = ConnectionHistory(FileText(dataFolder.resolve("connection-history.json"))),

@@ -861,6 +861,107 @@ class SearchEverywhereTest {
     assertEquals(empty, backend.searches.size)
   }
 
+  /**
+   * SeAllFilterEditor's provider filter: the names from `getDisplayNameForProviders` by name, the
+   * client's Top Hit left out; unticked providers are kept on the client
+   * (`SearchEverywhereConfiguration`), not asked, and sent as `ENABLED_PROVIDER_IDS` with the
+   * client's Top Hit following the backend's (`fixDisabledProviders`).
+   */
+  @Test
+  fun allTabProviderFilterLeavesOutTheUntickedProviders() {
+    SearchSettings.loadState(null)
+    try {
+      val searches = mutableListOf<Pair<List<String>, kotlinx.serialization.json.JsonObject>>()
+      var asked: List<String>? = null
+      val backend =
+        object : SearchBackend {
+          override fun search(
+            providerIds: List<String>,
+            isAllTab: Boolean,
+            filter: kotlinx.serialization.json.JsonObject,
+            query: String,
+            onItem: (kotlinx.serialization.json.JsonObject) -> Unit,
+            onProvider: (String, Boolean) -> Unit,
+            onEnd: () -> Unit,
+          ) = kotlinx.coroutines.Job().also { searches += providerIds to filter }
+
+          override fun choose(
+            item: kotlinx.serialization.json.JsonObject,
+            query: String,
+            isAllTab: Boolean,
+            onDone: (Boolean) -> Unit,
+          ) = kotlinx.coroutines.Job()
+
+          override fun availableProviderIds(
+            onResult: (kotlinx.serialization.json.JsonElement?) -> Unit,
+          ) =
+            kotlinx.coroutines.Job().also {
+              onResult(
+                Json.parseToJsonElement(
+                  """{"essential":[{"value":"FileSearchEverywhereContributor"}],
+                    "nonEssentialNonAdapted":[{"value":"TextSearchContributor"},
+                     {"value":"TopHitSEContributor-Host"}]}""",
+                ),
+              )
+            }
+
+          override fun providerNames(
+            providerIds: List<String>,
+            onResult: (kotlinx.serialization.json.JsonElement?) -> Unit,
+          ) =
+            kotlinx.coroutines.Job().also {
+              asked = providerIds
+              onResult(
+                Json.parseToJsonElement(
+                  """[{"value":"TextSearchContributor"},"Text",
+                    {"value":"FileSearchEverywhereContributor"},"Files",
+                    {"value":"TopHitSEContributor-Host"},"Top Hit",
+                    {"value":"TopHitSEContributor"},"Top Hit (On Client)"]""",
+                ),
+              )
+            }
+
+          override fun endSession() {}
+        }
+      var popup: SearchPopup? = null
+      val search = SearchEverywhere(backend, {}, update = { change -> popup = change(popup) })
+      search.open(SearchTab.ALL)
+      assertEquals(
+        listOf(
+          "FileSearchEverywhereContributor",
+          "TextSearchContributor",
+          "TopHitSEContributor-Host",
+        ),
+        asked,
+      )
+      assertEquals(
+        listOf(
+          "FileSearchEverywhereContributor" to "Files",
+          "TextSearchContributor" to "Text",
+          "TopHitSEContributor-Host" to "Top Hit",
+        ),
+        popup?.providers,
+      )
+      search.query("main")
+      search.disabledProviders(listOf("TextSearchContributor", "TopHitSEContributor-Host"))
+      val (ids, filter) = searches.last()
+      assertEquals(listOf("FileSearchEverywhereContributor"), ids)
+      assertEquals(
+        """["TextSearchContributor","TopHitSEContributor-Host","TopHitSEContributor"]""",
+        filter["map"]!!.jsonObject["ENABLED_PROVIDER_IDS"].toString(),
+      )
+      // Kept for the app: the next popup starts with them.
+      search.close()
+      search.open(SearchTab.ALL)
+      assertEquals(
+        listOf("TextSearchContributor", "TopHitSEContributor-Host"),
+        popup?.disabledProviders,
+      )
+    } finally {
+      SearchSettings.loadState(null)
+    }
+  }
+
   /** A [SearchEverywhere] on a fake backend, opened on [tab] with the provider ids answered. */
   private fun fakeSearch(
     tab: SearchTab,

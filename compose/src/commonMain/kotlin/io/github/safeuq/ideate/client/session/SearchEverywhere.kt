@@ -57,6 +57,10 @@ enum class SearchTab(val providerIds: List<String>) {
     options: TextOptions = TextOptions(),
     target: TargetFilter? = null,
     everywhere: Boolean = false,
+    /**
+     * The All tab's unticked providers ([withTopHit] applied), e.g. `["TextSearchContributor"]`.
+     */
+    disabledProviders: List<String> = emptyList(),
   ): JsonObject =
     if (this == TEXT)
       buildJsonObject {
@@ -78,7 +82,8 @@ enum class SearchTab(val providerIds: List<String>) {
         putJsonObject("map") {
           put("ALL_TAB", buildJsonArray { add("true") })
           put("IS_EVERYWHERE", buildJsonArray { add(everywhere.toString()) })
-          put("ENABLED_PROVIDER_IDS", buildJsonArray {})
+          // The key's name is the client's; it holds the disabled ids.
+          put("ENABLED_PROVIDER_IDS", buildJsonArray { disabledProviders.forEach(::add) })
         }
       }
     // SeTargetsFilter.toState() of SeTargetsFilterEditor (Files, Classes, Symbols).
@@ -205,8 +210,47 @@ fun fileMasks(primaryExtensions: Collection<String>): List<String> {
   return extensions.map { "*.$it" }
 }
 
+/**
+ * `SeTabDelegate.fixDisabledProviders`: the client's Top Hit goes with the backend's
+ * (`TopHitSEContributor-Host`), which is the one the filter lists. Example: `["TopHitSEContributor-
+ * Host"]` gives `["TopHitSEContributor-Host", "TopHitSEContributor"]`.
+ */
+internal fun withTopHit(disabled: List<String>): List<String> {
+  val all = disabled.toMutableSet()
+  if (TOP_HIT_HOST_ID in all) all += TOP_HIT_ID else all -= TOP_HIT_ID
+  return all.toList()
+}
+
+/**
+ * The All tab's provider filter rows, as `SeAllFilterEditor.getFilterTypesAction` makes them: the
+ * names from `getDisplayNameForProviders` without the client's Top Hit, sorted by name. [json] is
+ * the call's `Map<SeProviderId, String>`, as `[{"value": id}, name, …]` or `{id: name}`.
+ */
+fun providerNames(json: JsonElement?): List<Pair<String, String>>? {
+  val pairs =
+    when (json) {
+      is JsonObject ->
+        json.entries.mapNotNull { (id, name) -> (name as? JsonPrimitive)?.let { id to it.content } }
+      is JsonArray ->
+        json.chunked(2).mapNotNull { pair ->
+          val id = (pair.getOrNull(0) as? JsonObject)?.text("value") ?: return@mapNotNull null
+          val name = (pair.getOrNull(1) as? JsonPrimitive)?.content ?: return@mapNotNull null
+          id to name
+        }
+      else -> return null
+    }
+  return pairs.filter { it.first != TOP_HIT_ID }.sortedBy { it.second }
+}
+
+/** `SeProviderIdUtils.TOP_HIT_ID` and `TOP_HIT_HOST_ID`. */
+private const val TOP_HIT_ID = "TopHitSEContributor"
+private const val TOP_HIT_HOST_ID = "TopHitSEContributor-Host"
+
 /** `SeProviderIdUtils.WILDCARD_ID`: the All tab's provider id. */
 const val WILDCARD_ID = "com.intellij.WildcardProviderId"
+
+/** The actions provider's id, which Ideate runs on the client as JetBrains Client does. */
+const val ACTIONS_ID = "ActionSearchEverywhereContributor"
 
 /** `SeProviderIdUtils.TEXT_ID`, `TextSearchContributor.ID`. */
 const val TEXT_ID = "TextSearchContributor"
@@ -333,6 +377,13 @@ interface SearchBackend {
       it.complete()
     }
 
+  /** `SeRemoteApi.getDisplayNameForProviders` for [providerIds], as JSON. */
+  fun providerNames(providerIds: List<String>, onResult: (JsonElement?) -> Unit): Job =
+    Job().also {
+      onResult(null)
+      it.complete()
+    }
+
   /**
    * `SeRemoteApi.getTypeVisibilityStatesForProviders` with key `default` for [providerIds]: the
    * `SeTypeVisibilityStatePresentation` list as JSON.
@@ -388,6 +439,13 @@ data class SearchPopup(
   val targets: Map<SearchTab, TargetFilter> = emptyMap(),
   /** The All tab's "Include non-project items" check box (`SeEverywhereFilter.isEverywhere`). */
   val everywhere: Boolean = false,
+  /**
+   * The All tab's provider filter rows, (id, name) by name ([providerNames]); empty until the names
+   * came.
+   */
+  val providers: List<Pair<String, String>> = emptyList(),
+  /** The All tab's unticked providers, [SearchSettings.disabledProviders]. */
+  val disabledProviders: List<String> = emptyList(),
   /** The Text tab's file masks ([fileMasks]); empty until the backend's languages came. */
   val fileMasks: List<String> = emptyList(),
 ) {
@@ -694,6 +752,17 @@ class SearchEverywhere(
     if (popup.tab == tab) search(tab, popup.query)
   }
 
+  /**
+   * The All tab's provider filter changed: kept for the app as the client's
+   * `SearchEverywhereConfiguration` keeps it, and the All tab searches again without them.
+   */
+  fun disabledProviders(ids: List<String>) {
+    SearchSettings.disabledProviders(ids)
+    var current: SearchPopup? = null
+    update { popup -> popup?.copy(disabledProviders = ids).also { current = it } }
+    current?.takeIf { it.tab.isAllTab }?.let { search(it.tab, it.query) }
+  }
+
   /** The All tab's "Include non-project items" check box: search again. */
   fun everywhere(on: Boolean) {
     everywhere = on
@@ -786,7 +855,13 @@ class SearchEverywhere(
     autoToggleOff.clear()
     lastNotFound.clear()
     everywhere = false
-    update { SearchPopup(tab, textOptions = textOptions) }
+    update {
+      SearchPopup(
+        tab,
+        textOptions = textOptions,
+        disabledProviders = SearchSettings.disabledProviders,
+      )
+    }
     // SeTextTab's filter editor: the scopes (SeTabDelegate.getSearchScopesInfos) and the masks.
     kernel.searchScopes(SearchTab.TEXT.providerIds) { json ->
       if (opens != opened) return@searchScopes
@@ -822,6 +897,15 @@ class SearchEverywhere(
       synchronized(this) {
         available = sorted
         startWaiting()
+      }
+      // SeTabDelegate's getDisplayNameForProviders for the All tab's backend providers, and the
+      // client's own actions provider.
+      kernel.providerNames(sorted.allTab) { names ->
+        if (opens != opened) return@providerNames
+        val backend = providerNames(names) ?: return@providerNames
+        val local =
+          if (actions == null) emptyList() else listOf(ACTIONS_ID to SearchTab.ACTIONS.title)
+        update { it?.copy(providers = (backend + local).sortedBy { row -> row.second }) }
       }
     }
     search(tab, "")
@@ -931,7 +1015,12 @@ class SearchEverywhere(
     if (known != null && (tab !in SearchTab.TARGET_TABS || tab in targets))
       job = startSearch(known.forTab(tab), tab, query)
     else waiting = tab to query
-    if (tab.isAllTab && actions != null && query.isNotBlank())
+    if (
+      tab.isAllTab &&
+        actions != null &&
+        query.isNotBlank() &&
+        ACTIONS_ID !in SearchSettings.disabledProviders
+    )
       searchActions(actions, query, allTab = true)
   }
 
@@ -989,7 +1078,10 @@ class SearchEverywhere(
     }
   }
 
-  private fun startSearch(providerIds: List<String>, tab: SearchTab, query: String): Job? {
+  private fun startSearch(allIds: List<String>, tab: SearchTab, query: String): Job? {
+    // SeTabDelegate.getItems: the All tab's disabled providers are not asked.
+    val disabled = if (tab.isAllTab) withTopHit(SearchSettings.disabledProviders) else emptyList()
+    val providerIds = allIds - disabled.toSet()
     if (providerIds.isEmpty()) {
       update { it?.copy(searching = false, unavailable = true) }
       return null
@@ -1008,7 +1100,7 @@ class SearchEverywhere(
     return kernel.search(
       providerIds,
       tab.isAllTab,
-      tab.filter(textOptions, targets[tab], everywhere),
+      tab.filter(textOptions, targets[tab], everywhere, disabled),
       query,
       onItem = item@{ item ->
           val row = searchRow(item, log)
