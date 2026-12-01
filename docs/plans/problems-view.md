@@ -759,3 +759,22 @@ Where the state mapping above was read (fable's ask, 2026-12-02): it is not in t
 (`javap -p -c`): its `tableswitch` over `FrontendTrafficLightRenderer$WhenMappings.$EnumSwitchMapping$0` sets
 `errorAnalyzingFinished = false` for `INVALIDATED` and `IN_PROGRESS_LOCAL` and does nothing for `IN_PROGRESS_GLOBAL`
 and `UP_TO_DATE`; the reason strings are `RdClientBundle.properties` in the same jar.
+
+## Addendum 2026-12-02 02:49 IST: row 44's smaller gaps
+
+Each is its own commit, with a test that fails without it.
+
+- **Home folder as `~`:** `FileNode.update` writes a file row's folder with
+  `FileUtil.getLocationRelativeToUserHome`, and JetBrains Client runs it on its side, so with the client's home:
+  `/Users/me/demo/src` → `~/demo/src`. Ideate: `fileLocation` in `ui/ProblemsToolWindow.kt` (both tabs), with
+  `user.home`, or the Termux home on Android where `user.home` is blank (as the connect page shortens paths).
+- **`suppressOnErrorStripe`:** a problem whose `HighlightInfoModel.suppressOnErrorStripe` is set gets no scrollbar
+  mark (`ErrorStripe.spots`). The flag is only applied in the client's closed jar; "no mark" is what its name says.
+- **Tinted rd icons:** `ColorizedIconModel` now keeps its tint in `ClientSession.iconPaths` (`tinted` in
+  `Completion.kt`, the same `colorize/RRGGBB/<path>` form the serialized blobs already use).
+- **A tab in a project error's column:** `ProblemsView.offsetAt` counts a logical column, as `OpenFileDescriptor`
+  opens it: a tab reaches the next tab stop (4, `IndentGuides.TAB_SIZE`), a column inside a tab is the tab's
+  offset (`EditorUtil.calcOffset`). In `"\tStrin"` column 4 is `S`.
+- **`StatusItemMerger`:** nothing to build. The class is deprecated ("Statuses have been simplified, so there is
+  nothing to merge"), and no jar of JetBrains Client 263.7307.200 registers a `statusItemMerger` (all plugin XML
+  searched), so the client merges no items. The item tooltip is settled already: the classic counter has none.
