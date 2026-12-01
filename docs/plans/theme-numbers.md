@@ -110,3 +110,16 @@ measures it.
 What would measure it: fable's `dump-menus.applescript` once System Events sees the client's windows again (it did
 on 2026-11-26), or a debug log in the client (`-Didea.log.debug.categories`) is not enough; the bounds are needed.
 Stopped there to keep within the night's usage.
+
+## Addendum (2026-12-01, 10:14 IST): Darcula and Dark checked live
+
+These ran with row 111's scratch data folder, with `laf.xml` (`<laf themeId="Darcula"/>` / `"ExperimentalDark"`) written only into the worktree's `desktop/build/agent-data`.
+
+| Theme | What | Expected | Measured |
+|---|---|---|---|
+| Darcula | project widget `ListPopup` rows | 20 dp | 20 dp ✔ |
+| Darcula | Search Everywhere result rows | 20 dp | **22 dp** ✘ |
+| Dark | Actions footer padding, left / right / bottom / top | 20 / 20 / 6 / 6 | 20 / 20 / 6 / about 6 ✔ |
+| Dark | Actions footer font | 1 sp below the list | smaller (29 px box against 31) ✔ |
+
+**Open:** Search Everywhere's rows stay 22 dp in Darcula, although `Looks.rowHeight` reads `List.rowHeight` (20) outside compact density. Either the density is COMPACT in that run (22 is the compact value), or the row's content sets a 22 dp minimum. Next step: log `Islands.density` and the row's measured content height in Darcula.
