@@ -116,6 +116,7 @@ private constructor(
     filter: JsonObject,
     query: String,
     onItem: (JsonObject) -> Unit,
+    onProvider: (providerId: String, ended: Boolean) -> Unit,
     onEnd: () -> Unit,
   ): Job = inKernel { search ->
     // SeFrontendItemDataProvidersFacade: 50 items, then 50 more each time those arrived.
@@ -141,8 +142,15 @@ private constructor(
           pending = CHUNK
           requestedCount.send(CHUNK)
         }
-        if (event.jsonObject["type"]?.jsonPrimitive?.content == "$SEARCH_PACKAGE.SeTransferItem")
-          onItem(event.jsonObject.getValue("itemData").jsonObject)
+        val providerId = {
+          event.jsonObject["providerId"]?.jsonObject?.get("value")?.jsonPrimitive?.content ?: ""
+        }
+        when (event.jsonObject["type"]?.jsonPrimitive?.content) {
+          "$SEARCH_PACKAGE.SeTransferItem" ->
+            onItem(event.jsonObject.getValue("itemData").jsonObject)
+          "$SEARCH_PACKAGE.SeTransferEnd" -> onProvider(providerId(), true)
+          "$SEARCH_PACKAGE.SeTransferSkippedItem" -> onProvider(providerId(), false)
+        }
       }
     onEnd()
   }

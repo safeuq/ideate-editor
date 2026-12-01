@@ -152,6 +152,7 @@ class SearchEverywhereTest {
           filter: kotlinx.serialization.json.JsonObject,
           query: String,
           onItem: (kotlinx.serialization.json.JsonObject) -> Unit,
+          onProvider: (String, Boolean) -> Unit,
           onEnd: () -> Unit,
         ) = kotlinx.coroutines.Job().also { searchedQueries += query }
 
@@ -190,6 +191,7 @@ class SearchEverywhereTest {
           filter: kotlinx.serialization.json.JsonObject,
           query: String,
           onItem: (kotlinx.serialization.json.JsonObject) -> Unit,
+          onProvider: (String, Boolean) -> Unit,
           onEnd: () -> Unit,
         ) = kotlinx.coroutines.Job()
 
@@ -395,10 +397,38 @@ class SearchEverywhereTest {
     }
   }
 
+  /**
+   * `throttleUntilEssentialsArrive`: the All tab shows nothing until each essential provider has
+   * sent a row or ended, then 100 ms later all at once; the search's end shows them at once.
+   */
+  @Test
+  fun theAllTabWaitsForTheEssentialProviders() {
+    val (search, sink) = fakeSearch(SearchTab.ALL)
+    search.query("Main")
+    sink.onItem(item("main", "Main.java", 11000))
+    Thread.sleep(300)
+    assertEquals(emptyList(), sink.popup!!.rows.map { it.uuid }, "held for the other essentials")
+    SortedProviderIds.WITHOUT_BACKEND_LIST.essential
+      .filter { it != "FileSearchEverywhereContributor" }
+      .forEach { sink.onProvider(it, true) }
+    assertEquals(emptyList(), sink.popup!!.rows.map { it.uuid }, "100 ms after the last one")
+    Thread.sleep(400)
+    assertEquals(listOf("main"), sink.popup!!.rows.map { it.uuid })
+    sink.onItem(item("later", "Main2.java", 10000))
+    assertEquals(listOf("main", "later"), sink.popup!!.rows.map { it.uuid }, "then one by one")
+
+    search.query("Mai")
+    sink.onItem(item("mai", "Main.java", 11000))
+    assertEquals(emptyList(), sink.popup!!.rows.map { it.uuid })
+    sink.onEnd()
+    assertEquals(listOf("mai"), sink.popup!!.rows.map { it.uuid }, "the end sends the batch")
+  }
+
   /** What the fake backend got: the search's item callback and the popup's last state. */
   private class Sink {
     lateinit var onItem: (kotlinx.serialization.json.JsonObject) -> Unit
     lateinit var onEnd: () -> Unit
+    lateinit var onProvider: (String, Boolean) -> Unit
     var popup: SearchPopup? = null
   }
 
@@ -425,6 +455,7 @@ class SearchEverywhereTest {
           filter: kotlinx.serialization.json.JsonObject,
           query: String,
           onItem: (kotlinx.serialization.json.JsonObject) -> Unit,
+          onProvider: (String, Boolean) -> Unit,
           onEnd: () -> Unit,
         ) = kotlinx.coroutines.Job().also { filters += filter }
 
@@ -472,6 +503,7 @@ class SearchEverywhereTest {
           filter: kotlinx.serialization.json.JsonObject,
           query: String,
           onItem: (kotlinx.serialization.json.JsonObject) -> Unit,
+          onProvider: (String, Boolean) -> Unit,
           onEnd: () -> Unit,
         ) = kotlinx.coroutines.Job().also { filters += filter }
 
@@ -553,10 +585,12 @@ class SearchEverywhereTest {
           filter: kotlinx.serialization.json.JsonObject,
           query: String,
           onItem: (kotlinx.serialization.json.JsonObject) -> Unit,
+          onProvider: (String, Boolean) -> Unit,
           onEnd: () -> Unit,
         ) =
           kotlinx.coroutines.Job().also {
             sink.onItem = onItem
+            sink.onProvider = onProvider
             sink.onEnd = onEnd
           }
 

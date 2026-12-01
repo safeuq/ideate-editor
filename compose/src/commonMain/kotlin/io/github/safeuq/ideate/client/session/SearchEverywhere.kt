@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.session
 
 import io.github.safeuq.ideate.client.IdeateBundle
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -242,6 +243,8 @@ interface SearchBackend {
     filter: JsonObject,
     query: String,
     onItem: (JsonObject) -> Unit,
+    /** `SeTransferEnd` ([ended]) or `SeTransferSkippedItem` of one provider. */
+    onProvider: (providerId: String, ended: Boolean) -> Unit,
     onEnd: () -> Unit,
   ): Job
 
@@ -468,6 +471,76 @@ class SearchEverywhere(
     batchFrozen = true
   }
 
+  /**
+   * `throttleUntilEssentialsArrive` (SeTabVm), only the All tab has essential providers: its rows
+   * wait until every essential provider sent one (then 100 ms more), sent 15, or ended, or
+   * [ESSENTIALS_TIMEOUT_MS] passed; recent files and commands go after [FAST_PASS_MS]. Null when
+   * nothing is held. Locked by `this`.
+   */
+  // ponytail: the client's own action rows on the All tab aren't held; in IntelliJ the local
+  // actions provider's items go through the same throttle. Hold them too if they flash in first.
+  private var hold: Hold? = null
+
+  private inner class Hold(essential: Set<String>) {
+    val counts = essential.associateWith { 0 }.toMutableMap()
+    var fast: MutableList<() -> Unit>? = mutableListOf()
+    val rest = mutableListOf<() -> Unit>()
+    var stopScheduled = false
+    var fastScheduled = false
+
+    fun add(item: JsonObject, apply: () -> Unit) {
+      val fastBatch = fast
+      if (fastBatch != null && item.ignoresThrottling()) {
+        fastBatch += apply
+        if (!fastScheduled) {
+          fastScheduled = true
+          later(FAST_PASS_MS) { if (hold === this) runFast() }
+        }
+      } else rest += apply
+    }
+
+    fun runFast() {
+      fast?.forEach { it() }
+      fast = null
+    }
+
+    /** `shouldStopThrottlingAfterDelay`'s answer after [providerId]'s event. */
+    fun arrived(providerId: String?, ended: Boolean) {
+      if (ended) counts.remove(providerId)
+      else counts[providerId]?.let { counts[providerId!!] = it + 1 }
+      val stopDelay =
+        when {
+          counts.isEmpty() -> ESSENTIALS_DELAY_MS
+          counts.values.all { it >= BATCH_ITEMS } -> 0L
+          counts.values.all { it > 0 } -> ESSENTIALS_DELAY_MS
+          else -> null
+        } ?: return
+      if (stopDelay == 0L) release(this)
+      else if (!stopScheduled) {
+        stopScheduled = true
+        later(stopDelay) { release(this) }
+      }
+    }
+  }
+
+  private val timers = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+
+  private fun later(millis: Long, action: () -> Unit) {
+    timers.launch {
+      kotlinx.coroutines.delay(millis)
+      synchronized(this@SearchEverywhere) { action() }
+    }
+  }
+
+  /** `sendBatchIfNeeded`: the fast rows, then the rest, one by one; nothing is held after. */
+  @Synchronized
+  private fun release(held: Hold) {
+    if (hold !== held) return
+    hold = null
+    held.runFast()
+    held.rest.forEach { it() }
+  }
+
   /** After a row went in: freeze what the popup shows once the search is 800 ms old. */
   private fun freezeIfDue() {
     if (searchStart.elapsedNow().inWholeMilliseconds >= FREEZING_DELAY_MS)
@@ -605,6 +678,7 @@ class SearchEverywhere(
     frozen = 0
     // SeTabVm turns throttling off for an empty pattern, so nothing is frozen as a first batch.
     batchFrozen = tab.isAllTab || query.isEmpty()
+    hold = null
     searchStart = kotlin.time.TimeSource.Monotonic.markNow()
     waiting = null
     ++generation
@@ -663,40 +737,69 @@ class SearchEverywhere(
       update { it?.copy(searching = false, unavailable = true) }
       return null
     }
+    val essential =
+      if (tab.isAllTab) available?.essential.orEmpty() intersect providerIds else emptySet()
+    val held =
+      essential
+        .takeIf { it.isNotEmpty() }
+        ?.let { Hold(it) }
+        ?.also {
+          hold = it
+          later(ESSENTIALS_TIMEOUT_MS) { release(it) }
+        }
     return kernel.search(
       providerIds,
       tab.isAllTab,
       tab.filter(textOptions),
       query,
       onItem = item@{ item ->
-          val row = searchRow(item, log) ?: return@item
-          val replaced =
-            keepingRecentFiles(
-              item["uuidsToReplace"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty().toSet(),
-            ) {
-              items[it]?.providerId()
-            } ?: return@item
-          if (pendingReplaced.remove(row.uuid)) return@item
-          items[row.uuid] = item
-          update { popup ->
-            popup?.let {
-              // An item after the batch's 900 ms is the first one sent on its own.
-              if (!batchFrozen && searchStart.elapsedNow().inWholeMilliseconds >= BATCH_MS)
-                freezeBatch(it.rows.size)
-              pendingReplaced += replaced - it.rows.map(SearchRow::uuid).toSet()
-              // indexToAdd's shouldIgnoreFrozenElements: an exact match while the list is at its
-              // top may go above the frozen rows.
-              val keep = if (listAtTop && item.isExactMatch()) 0 else frozen
-              it.copy(rows = replaceOrInsert(it.rows, row, replaced, ::priorityOf, keep)).also {
-                next ->
-                if (!batchFrozen && next.rows.size >= BATCH_ITEMS) freezeBatch(next.rows.size)
+          val row = searchRow(item, log)
+          if (held != null)
+            synchronized(this) {
+              if (hold === held) {
+                if (row != null) held.add(item) { addRow(item, row) }
+                held.arrived(item.providerId(), ended = false)
+                return@item
               }
             }
-          }
-          freezeIfDue()
+          row ?: return@item
+          addRow(item, row)
         },
-      onEnd = { update { it?.copy(searching = false) } },
+      onProvider = { providerId, ended ->
+        if (held != null) synchronized(this) { if (hold === held) held.arrived(providerId, ended) }
+      },
+      onEnd = {
+        held?.let(::release)
+        update { it?.copy(searching = false) }
+      },
     )
+  }
+
+  /** `SeResultList.handleEvent` for one arrived [item] shown as [row]. */
+  private fun addRow(item: JsonObject, row: SearchRow) {
+    val replaced =
+      keepingRecentFiles(
+        item["uuidsToReplace"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty().toSet(),
+      ) {
+        items[it]?.providerId()
+      } ?: return
+    if (pendingReplaced.remove(row.uuid)) return
+    items[row.uuid] = item
+    update { popup ->
+      popup?.let {
+        // An item after the batch's 900 ms is the first one sent on its own.
+        if (!batchFrozen && searchStart.elapsedNow().inWholeMilliseconds >= BATCH_MS)
+          freezeBatch(it.rows.size)
+        pendingReplaced += replaced - it.rows.map(SearchRow::uuid).toSet()
+        // indexToAdd's shouldIgnoreFrozenElements: an exact match while the list is at its
+        // top may go above the frozen rows.
+        val keep = if (listAtTop && item.isExactMatch()) 0 else frozen
+        it.copy(rows = replaceOrInsert(it.rows, row, replaced, ::priorityOf, keep)).also { next ->
+          if (!batchFrozen && next.rows.size >= BATCH_ITEMS) freezeBatch(next.rows.size)
+        }
+      }
+    }
+    freezeIfDue()
   }
 
   /** [row]'s provider's pin, `SeResultList.prioritizedProvidersPriorities`; 0 for the others. */
@@ -712,6 +815,13 @@ class SearchEverywhere(
      */
     const val BATCH_MS = 900L
     const val BATCH_ITEMS = 15
+
+    /** SeTabVm `ESSENTIALS_THROTTLE_DELAY` and `FAST_PASS_THROTTLE`. */
+    const val ESSENTIALS_DELAY_MS = 100L
+    const val FAST_PASS_MS = 100L
+
+    /** Advanced setting `search.everywhere.contributors.wait.timeout`. */
+    const val ESSENTIALS_TIMEOUT_MS = 2000L
 
     /** The provider ids are logged once per run. */
     val loggedProviderIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Unit>()
@@ -868,6 +978,11 @@ internal fun providerPriority(providerId: String?): Int =
 
 /** `SeProviderIdUtils.RECENT_FILES_ID`. */
 const val RECENT_FILES_ID = "RecentFilesSEContributor"
+
+/** SeTabVm `shouldIgnoreThrottling`: a recent file (recent at top is on) or a command. */
+internal fun JsonObject.ignoresThrottling(): Boolean =
+  providerId() == RECENT_FILES_ID ||
+    (this["additionalInfo"] as? JsonObject)?.text("SeItemDataKeys.IsCommand")?.toBoolean() == true
 
 /** `SeItemDataImpl.isExactMatch`: `additionalInfo["SeItemDataKeys.IsExactMatch"]` is "true". */
 internal fun JsonObject.isExactMatch(): Boolean =
