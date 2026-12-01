@@ -296,3 +296,18 @@ Shelve was not run, to keep the demo change.
 
 Left as it is: in a narrow window the row scrolls sideways (`ToolWindowToolbar`); IntelliJ moves the overflow into
 a "»" menu. Row 81 (double click → diff) can run the same `Diff.ShowDiff` with this selection.
+
+## Addendum 2026-12-01 05:37 IST: row 82, the changes list's context menu
+
+`CommitChangesViewWithToolbarPanel.initPanel` installs `ChangesViewPopupMenuShared` as the tree's popup. In
+JetBrains Client its backend items read the same `CHANGES_VIEW_SELECTION` custom data as the toolbar (row 80).
+
+Built: a right click or long press on a row selects it, then `ClientSession.changesMenu` asks for
+`ChangesViewPopupMenuShared` at place `ChangesViewPopup` (`ActionPlaces.CHANGES_VIEW_POPUP`). The context is
+`changesContext()`, which the toolbar now shares. The menu shows through the existing `ContextMenuArea` /
+`SessionState.contextMenu` path, as the Project tree's does. Long press is `ContextMenuArea`'s own.
+
+Live result (be33, Main.java): the menu listed Commit File…, Rollback…, Move to Another Changelist…, Show Diff,
+Show Local Changes as UML, Jump to Source, Copy Path/Reference…, Delete…, Add to VCS, Create Patch…, Copy as Patch,
+Shelve Changes…, Refresh, Local History, Git, Run/Debug 'Main.main()' (disabled), More Run/Debug, Helm (disabled)
+and Show Affected Tests. Jump to Source (`ChangesView.EditSource`) brought Main.java's tab to the front.

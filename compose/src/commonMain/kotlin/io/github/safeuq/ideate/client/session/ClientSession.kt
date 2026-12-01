@@ -1161,21 +1161,39 @@ class ClientSession(
    * Diff are enabled for a selected file and act on it.
    */
   fun refreshChangesToolbar() = onRd {
-    val project = projectId ?: return@onRd
-    val selection = changesView?.selectionJson() ?: return@onRd
+    val context = changesContext() ?: return@onRd
     changesToolbarSerial = menuSerials.incrementAndGet()
-    actionMenus?.show(
-      changesToolbarSerial,
-      CHANGES_TOOLBAR_GROUP,
-      CHANGES_TOOLBAR_PLACE,
-      ActionTimestampSetModel(
-        listOf(
-          ProjectTimestampModel(project),
-          CustomDataTimestampModel(
-            listOf(
-              CustomDataSerialized("TOOL_WINDOW_ID", "\"$COMMIT_TOOL_WINDOW\""),
-              CustomDataSerialized(CHANGES_VIEW_SELECTION_KEY, selection),
-            ),
+    actionMenus?.show(changesToolbarSerial, CHANGES_TOOLBAR_GROUP, CHANGES_TOOLBAR_PLACE, context)
+  }
+
+  /**
+   * A right click or long press on a row of the Commit window's changes list, after it is selected:
+   * the backend's `ChangesViewPopupMenuShared` (Commit File…, Rollback…, Show Diff, Move to Another
+   * Changelist…, Jump to Source, Shelve Changes…, …) in [SessionState.contextMenu], in the same
+   * selection context as the toolbar, as `CommitChangesViewWithToolbarPanel` installs it.
+   */
+  fun changesMenu() {
+    val serial = startMenu()
+    onRd {
+      val context = changesContext() ?: return@onRd log("No changes list; no menu")
+      actionMenus?.show(serial, CHANGES_POPUP_GROUP, CHANGES_POPUP_PLACE, context)
+    }
+  }
+
+  /**
+   * The context JetBrains Client sends for the changes list: the project, the Commit window and the
+   * list's selection as `CHANGES_VIEW_SELECTION` ([ChangesViewClient.selectionJson]).
+   */
+  private fun changesContext(): ActionTimestampSetModel? {
+    val project = projectId ?: return null
+    val selection = changesView?.selectionJson() ?: return null
+    return ActionTimestampSetModel(
+      listOf(
+        ProjectTimestampModel(project),
+        CustomDataTimestampModel(
+          listOf(
+            CustomDataSerialized("TOOL_WINDOW_ID", "\"$COMMIT_TOOL_WINDOW\""),
+            CustomDataSerialized(CHANGES_VIEW_SELECTION_KEY, selection),
           ),
         ),
       ),
@@ -3319,6 +3337,10 @@ class ClientSession(
     const val CHANGES_TOOLBAR_GROUP = "ChangesViewToolbar.Shared"
     /** `ActionPlaces.CHANGES_VIEW_TOOLBAR`. */
     const val CHANGES_TOOLBAR_PLACE = "ChangesViewToolbar"
+    /** The changes list's context menu group (`CommitChangesViewWithToolbarPanel.initPanel`). */
+    const val CHANGES_POPUP_GROUP = "ChangesViewPopupMenuShared"
+    /** `ActionPlaces.CHANGES_VIEW_POPUP`. */
+    const val CHANGES_POPUP_PLACE = "ChangesViewPopup"
     /** `VcsTransferableDataKeys.CHANGES_VIEW_SELECTION`'s name, the custom data key. */
     const val CHANGES_VIEW_SELECTION_KEY = "VcsTransferableDataKeys.CHANGES_VIEW_SELECTION"
     /** How long after a main menu item ran a popup or tool window is put on it: 5 s. */

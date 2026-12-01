@@ -1095,6 +1095,9 @@ private fun ChangesListView(state: SessionState, session: ClientSession, modifie
       // Double click does the same until it opens the diff (row 81).
       onSelect = { node -> node.path?.let(client::select) },
       onOpen = { node -> node.path?.takeIf { node.parentId != null }?.let(session::open) },
+      // Right click or long press: the backend's menu for the row, which onMenu selects first.
+      onMenu = { session.changesMenu() },
+      menuEntries = { state.contextMenu?.entries },
       modifier = Modifier.fillMaxWidth().weight(1f),
       fileStatusColor = { status ->
         state.scheme?.color("FILESTATUS_$status")?.let { androidx.compose.ui.graphics.Color(it) }
