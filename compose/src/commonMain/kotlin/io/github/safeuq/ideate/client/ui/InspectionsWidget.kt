@@ -8,42 +8,92 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.session.AnalysisState
+import io.github.safeuq.ideate.client.session.DaemonStatus
+import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.StatusItem
+import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.IconButtonLook
+import io.github.safeuq.ideate.client.ui.component.keep
+import io.github.safeuq.ideate.client.ui.component.tooltipBox
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import kotlinx.coroutines.delay
 
 /**
  * IntelliJ's `TrafficLightButton` with its `NavigationGroup` (EditorMarkupModelImpl.kt): the
- * problem counts at the editor's corner.
+ * problem counts at the editor's corner, and `TrafficLightPopup` while the pointer rests on them.
  */
 @Composable
 internal fun InspectionsWidget(
   items: List<StatusItem>,
-  analysis: AnalysisState,
+  daemon: DaemonStatus,
   onToggleProblemsView: () -> Unit,
   runAction: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  // UNSUPPORTED, DISABLED and a heavy process clear the counts
+  // (fillDaemonCodeAnalyzerErrorsStatus).
+  val counted =
+    if (daemon.analysis == AnalysisState.OFF || daemon.heavyProcess != null) emptyList() else items
+  val running = daemon.analysis == AnalysisState.RUNNING
+  // TrafficLightAction.update: once an analysis has finished, a new one with nothing found yet
+  // keeps the last status, translucent, for QUICK_ANALYSIS_TIMEOUT_MS before "Analyzing…" shows.
+  var lastFinished by remember { mutableStateOf<List<StatusItem>?>(null) }
+  var holdExpired by remember { mutableStateOf(false) }
+  val emptyRun = running && counted.isEmpty()
+  LaunchedEffect(emptyRun) {
+    holdExpired = false
+    if (emptyRun) {
+      delay(InspectionsWidgetLook.QUICK_ANALYSIS_TIMEOUT_MS)
+      holdExpired = true
+    }
+  }
+  SideEffect {
+    when {
+      daemon.analysis == AnalysisState.FINISHED -> lastFinished = counted
+      daemon.analysis == AnalysisState.OFF -> lastFinished = null
+      emptyRun && holdExpired -> lastFinished = null
+    }
+  }
+  val held = lastFinished.takeIf { emptyRun }
+  val shownItems = held ?: counted
+  val textStatus = if (held != null) null else ProblemsView.textStatus(daemon)
+  // translucent unless AnalyzingType.COMPLETE: running, or paused with no items
+  val translucent = running || (counted.isEmpty() && daemon.analysis == AnalysisState.PAUSED)
+
   val interaction = remember { MutableInteractionSource() }
   val hovered by interaction.collectIsHoveredAsState()
   val pressed by interaction.collectIsPressedAsState()
@@ -53,7 +103,26 @@ internal fun InspectionsWidget(
       hovered -> IconButtonLook.hoverBackground
       else -> Color.Transparent
     }
+  // TrafficLightPopup.scheduleShow / scheduleHide: shown after ide.tooltip.initialReshowDelay,
+  // hidden ide.tooltip.initialDelay.highlighter after the pointer leaves the button and the popup.
+  var overPopup by remember { mutableStateOf(false) }
+  var popupShown by remember { mutableStateOf(false) }
+  val keepPopup = hovered || overPopup
+  LaunchedEffect(keepPopup, pressed) {
+    if (pressed) popupShown = false
+    else if (keepPopup && !popupShown) {
+      delay(InspectionsWidgetLook.SHOW_DELAY_MS)
+      popupShown = true
+    } else if (!keepPopup) {
+      delay(InspectionsWidgetLook.HIDE_DELAY_MS)
+      popupShown = false
+    }
+  }
   val icons = LocalIcons.current
+  val countStyle =
+    LocalClientFonts.current.label(Islands.iconTextForeground).let {
+      it.copy(fontSize = (Islands.UI_FONT_SIZE - 2).sp)
+    }
   Row(
     modifier.padding(InspectionsWidgetLook.toolbarPadding),
     verticalAlignment = Alignment.CenterVertically,
@@ -70,23 +139,20 @@ internal fun InspectionsWidget(
         .semantics { contentDescription = "Inspections" },
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      if (items.isNotEmpty()) {
+      if (shownItems.isNotEmpty() || textStatus != null) {
         Row(
           Modifier.padding(
               start = InspectionsWidgetLook.startPadding,
-              end = InspectionsWidgetLook.endPadding,
+              // insets right 2 when there are no arrows (showNavigation false)
+              end = InspectionsWidgetLook.endPadding + if (counted.isEmpty()) 2.dp else 0.dp,
             )
-            .alpha(
-              if (analysis == AnalysisState.RUNNING) InspectionsWidgetLook.runningAlpha else 1f,
-            ),
+            .alpha(if (translucent) InspectionsWidgetLook.translucentAlpha else 1f),
           horizontalArrangement = Arrangement.spacedBy(InspectionsWidgetLook.itemGap),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          val countStyle =
-            LocalClientFonts.current.label(Islands.iconTextForeground).let {
-              it.copy(fontSize = (Islands.UI_FONT_SIZE - 2).sp)
-            }
-          for (item in items) {
+          // A text status is one StatusItem with text and no icon (AnalyzerStatus.withTextStatus).
+          if (shownItems.isEmpty()) BasicText(textStatus.orEmpty(), style = countStyle)
+          for (item in shownItems) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               item.iconPaths.firstOrNull()?.let(icons::painter)?.let { icon ->
                 Image(
@@ -104,27 +170,26 @@ internal fun InspectionsWidget(
           }
         }
       } else {
-        // ponytail: icon only; IntelliJ adds the text "Analyzing…", "Paused", "Off" next to these
-        // three
-        val iconPath =
-          when (analysis) {
-            AnalysisState.FINISHED -> "expui/general/inspections/inspectionsOK.svg"
-            AnalysisState.RUNNING -> "expui/general/inspections/inspectionsEye.svg"
-            AnalysisState.PAUSED -> "expui/general/inspections/inspectionsPause.svg"
-            AnalysisState.OFF -> "expui/general/inspections/inspectionsTrafficOff.svg"
-          }
-        icons.painter(iconPath)?.let { icon ->
+        icons.painter("expui/general/inspections/inspectionsOK.svg")?.let { icon ->
           Image(
             icon,
             contentDescription = null,
             modifier =
               Modifier.padding(InspectionsWidgetLook.emptyPadding)
+                .alpha(if (translucent) InspectionsWidgetLook.translucentAlpha else 1f)
                 .size(InspectionsWidgetLook.iconSize),
           )
         }
       }
+      if (popupShown)
+        AppPopup(TrafficLightPopupPosition(LocalDensity.current.density), focusable = false) {
+          TrafficLightPopup(
+            ProblemsView.popupLines(counted, daemon),
+            onPointerOver = { overPopup = it },
+          )
+        }
     }
-    if (items.isNotEmpty()) {
+    if (counted.isNotEmpty()) {
       IconButton(
         "expui/general/chevronUp.svg",
         "Previous Highlighted Error",
@@ -145,6 +210,67 @@ internal fun InspectionsWidget(
   }
 }
 
+/**
+ * `TrafficLightPopup`'s content: each text row as a `JLabel` with insets 10 (the first) or 0 above
+ * and 10 left and below, at least 296 wide, on `Editor.ToolTip.background`.
+ */
+@Composable
+private fun TrafficLightPopup(lines: List<String>, onPointerOver: (Boolean) -> Unit) {
+  val style = LocalClientFonts.current.label()
+  Column(
+    Modifier.tooltipBox(Islands.editorTooltipBackground, Islands.popupBorder)
+      .pointerInput(Unit) {
+        awaitPointerEventScope {
+          while (true) {
+            val event = awaitPointerEvent()
+            when (event.type) {
+              PointerEventType.Enter -> onPointerOver(true)
+              PointerEventType.Exit -> onPointerOver(false)
+            }
+          }
+        }
+      }
+      .widthIn(min = InspectionsWidgetLook.popupMinWidth),
+  ) {
+    lines.forEachIndexed { index, line ->
+      BasicText(
+        line,
+        Modifier.padding(
+          start = 10.dp,
+          top = if (index == 0) 10.dp else 0.dp,
+          end = 6.dp,
+          bottom = 10.dp,
+        ),
+        style = style,
+      )
+    }
+  }
+}
+
+/**
+ * `TrafficLightPopup.getPopupPoint`: the popup's right edge [DELTA] right of the button's, its top
+ * [DELTA] under the button's bottom.
+ */
+private class TrafficLightPopupPosition(private val density: Float) : PopupPositionProvider {
+  override fun calculatePosition(
+    anchorBounds: IntRect,
+    windowSize: IntSize,
+    layoutDirection: LayoutDirection,
+    popupContentSize: IntSize,
+  ): IntOffset {
+    val delta = (DELTA * density).toInt()
+    return windowSize.keep(
+      anchorBounds.right + delta - popupContentSize.width,
+      anchorBounds.bottom + delta,
+      popupContentSize,
+    )
+  }
+
+  private companion object {
+    const val DELTA = 6 // TrafficLightPopup.DELTA_X, DELTA_Y
+  }
+}
+
 /** Sizes in dp, measured on the real JetBrains Client and read from IntelliJ's sources. */
 private object InspectionsWidgetLook {
   val toolbarPadding = 2.dp // the toolbar's JBUI.Borders.empty(2)
@@ -156,7 +282,11 @@ private object InspectionsWidgetLook {
     14.dp // measured: an item is 22 wide on the real JetBrains Client (icon, 1, one digit)
   val iconTextGap = 1.dp // iconTextGap (EditorMarkupModelImpl)
   val emptyPadding = 2.dp // the single status icon's insets
-  const val runningAlpha = 0.5f // translucent while the analysis runs
+  const val translucentAlpha = 0.5f // TrafficLightButton's translucent labels
+  const val QUICK_ANALYSIS_TIMEOUT_MS = 3000L // EditorMarkupModelImpl
+  const val SHOW_DELAY_MS = 500L // ide.tooltip.initialReshowDelay
+  const val HIDE_DELAY_MS = 150L // ide.tooltip.initialDelay.highlighter
+  val popupMinWidth = 296.dp // TrafficLightPopup.showPopup
   val arrowSize = 22.dp // ActionToolbar.DEFAULT_MINIMUM_BUTTON_SIZE (NavigationGroup)
   val previousWidth = 21.dp // measured on the real JetBrains Client
   val nextWidth = 20.dp // measured on the real JetBrains Client

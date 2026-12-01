@@ -1492,7 +1492,7 @@ private fun EditorIsland(
           remember(selected.highlights, state.severities) {
             ProblemsView.statusItems(selected.highlights, state.severities)
           },
-          selected.analysis,
+          selected.daemon,
           onToggleProblems,
           session::runEditorAction,
           // Over the editor's top right corner, left of the scrollbar's marks strip.

@@ -705,3 +705,50 @@ Ideate now has an `EditorKind.PREVIEW`:
 | after | `CARET_ROW_COLOR` background, line number in `LINE_NUMBER_ON_CARET_ROW_COLOR` |
 
 Checked live on be33 (Scratch.java). This closes the "problem line not highlighted" gap. The preview is still read-only.
+
+## Addendum 2026-12-02 02:11 IST: the counter's texts and its hover popup (row 44, runtime session)
+
+Read in `TrafficLightRenderer.getStatus`, `AnalyzerStatus`, `EditorMarkupModelImpl` (`TrafficLightAction`,
+`TrafficLightButton`, `changeStatus`), `TrafficLightPopup`, and JetBrains Client's
+`FrontendTrafficLightRenderer.fillDaemonCodeAnalyzerErrorsStatus` (bytecode, `intellij.rd.client.jar`).
+
+**Correction to the 2026-11-26 00:20 table.** The client maps the backend's daemon state like this; the old
+table had `INVALIDATED` and `IN_PROGRESS_GLOBAL` the other way round:
+
+| `RdDaemonModel.state` | Client status | Counter with no items | Popup rows |
+|---|---|---|---|
+| no value yet (or `HIDDEN` before the project loads) | suspended, reason "Loading solution components" | "Paused…" | "Code analysis has been suspended", "Loading solution components" |
+| `INVALIDATED`, `IN_PROGRESS_LOCAL` | running | "Analyzing…" | "No problems found" |
+| `HIDDEN`, `IN_PROGRESS_GLOBAL`, `UP_TO_DATE` | finished | the tick icon | "No problems found" |
+| `UNSUPPORTED` | off, "Analysis is unsupported for document", counts cleared | "OFF" | "No analysis has been performed", the reason |
+| `DISABLED` | off, `message` trimmed, counts cleared | "OFF" | same |
+| `SUSPENDED` | suspended, `message` or "Code analysis suspended"; `heavyProcessType` replaces the text and clears the counts | "Paused…", or "Indexing…", "Syncing…", "Processing…" | suspended rows |
+
+- **The texts are not beside an icon.** `AnalyzerStatus.withTextStatus` makes one `StatusItem` with text and no
+  icon, so "Analyzing…", "Paused…" and "OFF" show alone, in the count's font (label size − 2, `iconTextForeground`).
+  Translucent (alpha 0.5) unless the analysis is complete: running, or paused with no items.
+- **Hold after a finished run** (`changeStatus`, `hasAnalyzed`): once an analysis has finished, a new run with
+  nothing found yet keeps the last status, translucent, for `QUICK_ANALYSIS_TIMEOUT_MS` = 3000 ms before
+  "Analyzing…" shows.
+- **Hover popup** (`TrafficLightPopup`): shown 500 ms after the pointer enters the counter
+  (`ide.tooltip.initialReshowDelay`), hidden 150 ms after it leaves the counter and the popup
+  (`ide.tooltip.initialDelay.highlighter`); right edge 6 right of the counter's, top 6 under it; at least 296 wide;
+  `Editor.ToolTip.background`; each row a label with 10 left and below, 10 above the first. Rows: the title, then the
+  details, or the items' count messages joined with ", " ("1 error, 4 warnings", with "found so far" while running).
+- **Count messages:** `HighlightSeverity.countMessageTemplate` is a `MessageFormat` choice (`{0, choice, 1#{0} error|2#{0} errors}`);
+  `ProblemsView.countMessage` fills it.
+
+Built (ideate-editor, this addendum's commit): `daemonStatus()` in `ClientSession.kt` (state, `message`,
+`heavyProcessType` → `DaemonStatus` on `EditorFile.daemon`), `ProblemsView.textStatus`, `popupLines`,
+`countMessage`, and `InspectionsWidget` (text status, translucency, hold, popup). Test `CounterStatusTest`; the
+mapping test fails with the old mapping (1 of 4 failed when swapped back).
+
+Checked live (own backend on 5994, fresh scratch data and config folders): opening Long.java showed "Paused…"
+translucent while the backend loaded it, then "⚠ 41"; resting on Main.java's counter showed the popup
+"1 error, 4 warnings". Before this change: the pause icon, and no popup.
+
+Not built, left in row 44 (the client's own windows can't be read here, see the row 75 note in theme-numbers.md):
+the popup's lower strip (`createLowerPanel`: the "Highlight: All Problems" level link, whose effect on a frontend
+file is not known), the ⋮ menu (`DefaultUIController` actions: Configure Inspections, the go-to group, Show Import
+Popups), and the passes' progress bars (the client fills no passes from the backend's model, so most likely none).
+`StatusItemMerger` is still not applied.

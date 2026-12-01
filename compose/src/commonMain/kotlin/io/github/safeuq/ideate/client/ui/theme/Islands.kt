@@ -350,6 +350,10 @@ object Islands {
   val tooltipBackground
     get() = color("ToolTip.background")
 
+  // JBUI.CurrentTheme.Editor.Tooltip.BACKGROUND: Editor.ToolTip.background, else ToolTip.background
+  val editorTooltipBackground
+    get() = color("Editor.ToolTip.background") { tooltipBackground }
+
   // ToolTip.shortcutForeground = text-muted = gray-100
   val tooltipShortcut
     get() = color("ToolTip.shortcutForeground")

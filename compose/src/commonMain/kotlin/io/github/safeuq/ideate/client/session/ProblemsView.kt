@@ -146,8 +146,7 @@ object ProblemsView {
    * the severity's count message, e.g. "2 errors" from `{0, choice, 1#{0} error|2#{0} errors}`.
    */
   // ponytail: no StatusItemMerger (IntelliJ can merge e.g. grammar and typo items into one);
-  // add it when two items show where IntelliJ shows one. The tooltip is the display name, not the
-  // filled-in count message: filling ICU choice templates needs a formatter the client lacks.
+  // add it when two items show where IntelliJ shows one.
   fun statusItems(
     highlights: List<Highlight>,
     severities: List<HighlightSeverity>,
@@ -166,10 +165,66 @@ object ProblemsView {
           severity.first,
           severityIconPaths(severity.first, severity.second, severities),
           count,
-          known?.displayName,
+          known?.countMessageTemplate?.let { countMessage(it, count) }
+            ?: "$count ${known?.displayName ?: severity.first}",
         )
       }
   }
+
+  /**
+   * `HighlightSeverity.getCountMessage`: [template] filled in for [count], e.g. "2 errors" from
+   * `{0, choice, 1#{0} error|2#{0} errors}` (`MessageFormat`'s choice: the last limit not above the
+   * count). A template without a choice only gets `{0}` replaced.
+   */
+  fun countMessage(template: String, count: Int): String {
+    val choice = Regex("""\{0,\s*choice,\s*(.*)}""").find(template)
+    val text =
+      choice
+        ?.groupValues
+        ?.get(1)
+        ?.split('|')
+        ?.map { it.substringBefore('#').trim().toDouble() to it.substringAfter('#') }
+        ?.lastOrNull { it.first <= count }
+        ?.second
+        ?.let { template.replace(choice.value, it) } ?: template
+    return text.replace("{0}", count.toString())
+  }
+
+  /**
+   * The text rows of the counter's hover popup (`TrafficLightPopup.updateContentPanel`): the status
+   * title, then its details, or the items' count messages ("2 errors, 1 warning", with "found so
+   * far" while the analysis runs). Empty rows are left out.
+   */
+  // ponytail: no pass progress bars (the client fills no passes from the backend's model), no
+  // "Highlight:" level link and no ⋮ menu; see pending row 44.
+  fun popupLines(items: List<StatusItem>, daemon: DaemonStatus): List<String> {
+    val running = daemon.analysis == AnalysisState.RUNNING
+    if (items.isNotEmpty()) {
+      val counts = items.joinToString(", ") { it.countMessage }
+      return listOfNotNull(
+        "Performing code analysis".takeIf { running },
+        if (running) "$counts found so far" else counts,
+      )
+    }
+    return when (daemon.analysis) {
+      AnalysisState.OFF -> listOf("No analysis has been performed", daemon.reason)
+      AnalysisState.PAUSED -> listOf("Code analysis has been suspended", daemon.reason)
+      AnalysisState.FINISHED,
+      AnalysisState.RUNNING -> listOf("No problems found")
+    }.filter { it.isNotEmpty() }
+  }
+
+  /**
+   * The text the counter shows instead of an icon when there are no items
+   * (`AnalyzerStatus.withTextStatus`), or null for the "no problems" tick.
+   */
+  fun textStatus(daemon: DaemonStatus): String? =
+    when (daemon.analysis) {
+      AnalysisState.FINISHED -> null
+      AnalysisState.RUNNING -> "Analyzing…"
+      AnalysisState.PAUSED -> daemon.heavyProcess ?: "Paused…"
+      AnalysisState.OFF -> "OFF"
+    }
 
   /**
    * The backend's icon for the severity; when it sent none (or its list has not arrived),

@@ -62,6 +62,7 @@ import com.jetbrains.rd.ide.model.FileEditorCompositeModel
 import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorManagerEventModel
 import com.jetbrains.rd.ide.model.GutterMarkHighlighterModel
+import com.jetbrains.rd.ide.model.HeavyProcessTypeModel
 import com.jetbrains.rd.ide.model.HighlighterElement
 import com.jetbrains.rd.ide.model.HyperlinkHighlightingArgs
 import com.jetbrains.rd.ide.model.HyperlinkHighlightingResult
@@ -376,8 +377,8 @@ class ClientSession(
   private val caretsRestored = mutableMapOf<String, Int>()
   private var saveScheduled = false
   private val editSessions = mutableMapOf<RdDocumentId, EditSession>()
-  /** The backend's analysis state per document (`RdMarkupModel.daemon.state`). */
-  private val daemonStates = mutableMapOf<RdDocumentId, BackendDaemonStateEnum>()
+  /** The backend's analysis state per document (`RdMarkupModel.daemon`). */
+  private val daemonStates = mutableMapOf<RdDocumentId, DaemonStatus>()
   /** Console documents (Run, Build Output): text from patches only, no edit session. */
   private val consoles = ConsoleDocuments { reason -> log("Console out of step: $reason") }
   /**
@@ -3278,11 +3279,21 @@ class ClientSession(
     val highlights = documentHighlights.getOrPut(documentId) { mutableMapOf() }
     // The analysis state is read from the document's markup, as FrontendDaemonHost.documentBound.
     if (source == "document") {
-      markup.daemon.state.advise(markupLifetime) { state ->
-        daemonStates[documentId] = state
-        log("Analysis of ${pathOf(documentId)}: $state")
+      val daemon = markup.daemon
+      fun publishDaemon() {
+        val status =
+          daemonStatus(
+            daemon.state.valueOrNull,
+            daemon.message.value,
+            daemon.heavyProcessType.value,
+          )
+        if (daemonStates.put(documentId, status) == status) return
+        log("Analysis of ${pathOf(documentId)}: $status")
         publishMarkupLater(documentId)
       }
+      daemon.state.advise(markupLifetime) { publishDaemon() }
+      daemon.message.advise(markupLifetime) { publishDaemon() }
+      daemon.heavyProcessType.advise(markupLifetime) { publishDaemon() }
     }
     markup.highlightersAdded.advise(markupLifetime) { list ->
       list.elements.forEach { highlights["$source:${it.highlighter.id}"] = it.toRaw() }
@@ -3405,18 +3416,7 @@ class ClientSession(
         selectionStart = session?.selectionStart ?: 0,
         selectionEnd = session?.selectionEnd ?: 0,
         editable = session != null,
-        analysis =
-          when (daemonStates[documentId]) {
-            BackendDaemonStateEnum.IN_PROGRESS_LOCAL,
-            BackendDaemonStateEnum.IN_PROGRESS_GLOBAL -> AnalysisState.RUNNING
-            BackendDaemonStateEnum.UP_TO_DATE,
-            BackendDaemonStateEnum.INVALIDATED,
-            BackendDaemonStateEnum.HIDDEN -> AnalysisState.FINISHED
-            BackendDaemonStateEnum.UNSUPPORTED,
-            BackendDaemonStateEnum.DISABLED -> AnalysisState.OFF
-            BackendDaemonStateEnum.SUSPENDED,
-            null -> AnalysisState.PAUSED
-          },
+        daemon = daemonStates[documentId] ?: DaemonStatus(),
         caretToShow = caretToShow,
         caretFromTop =
           scrollsRestored[pathOf(documentId)]?.takeIf { it.first == caretToShow }?.second,
@@ -3947,3 +3947,37 @@ internal fun <K> MutableMap<K, RdFileEditorCompositeId>.recordComposite(
   this[path] = compositeId
   compositeLifetime.onTermination { if (this[path] == compositeId) remove(path) }
 }
+
+/**
+ * `FrontendTrafficLightRenderer.fillDaemonCodeAnalyzerErrorsStatus`: the backend's daemon model of
+ * a document as the counter shows it. No state yet is "Loading solution components";
+ * `IN_PROGRESS_GLOBAL` counts as finished and `INVALIDATED` as running, as the client maps them.
+ */
+internal fun daemonStatus(
+  state: BackendDaemonStateEnum?,
+  message: String?,
+  heavyProcess: HeavyProcessTypeModel?,
+): DaemonStatus =
+  when (state) {
+    null -> DaemonStatus()
+    BackendDaemonStateEnum.INVALIDATED,
+    BackendDaemonStateEnum.IN_PROGRESS_LOCAL -> DaemonStatus(AnalysisState.RUNNING, "")
+    BackendDaemonStateEnum.HIDDEN,
+    BackendDaemonStateEnum.IN_PROGRESS_GLOBAL,
+    BackendDaemonStateEnum.UP_TO_DATE -> DaemonStatus(AnalysisState.FINISHED, "")
+    BackendDaemonStateEnum.UNSUPPORTED ->
+      DaemonStatus(AnalysisState.OFF, "Analysis is unsupported for document")
+    BackendDaemonStateEnum.DISABLED -> DaemonStatus(AnalysisState.OFF, message.orEmpty().trimEnd())
+    BackendDaemonStateEnum.SUSPENDED ->
+      DaemonStatus(
+        AnalysisState.PAUSED,
+        message ?: "Code analysis suspended",
+        // HeavyProcessLatch.Type.toString (heavyProcess.type.* in DaemonBundle)
+        when (heavyProcess) {
+          null -> null
+          HeavyProcessTypeModel.INDEXING -> "Indexing…"
+          HeavyProcessTypeModel.SYNCING -> "Syncing…"
+          HeavyProcessTypeModel.PROCESSING -> "Processing…"
+        },
+      )
+  }

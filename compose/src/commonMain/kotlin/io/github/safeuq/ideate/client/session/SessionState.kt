@@ -160,25 +160,38 @@ data class HighlightInfo(
 
 /**
  * The backend's `BackendDaemonStateEnum` for a document, as `FrontendTrafficLightRenderer` reads it
- * into IntelliJ's `DaemonCodeAnalyzerStatus`.
+ * into IntelliJ's `DaemonCodeAnalyzerStatus` (`fillDaemonCodeAnalyzerErrorsStatus`).
  */
 enum class AnalysisState {
-  /** `IN_PROGRESS_LOCAL`, `IN_PROGRESS_GLOBAL`: `errorAnalyzingFinished` is false. */
+  /** `INVALIDATED`, `IN_PROGRESS_LOCAL`: `errorAnalyzingFinished` is false. */
   RUNNING,
-  /** `UP_TO_DATE`, `INVALIDATED`, `HIDDEN`. */
+  /** `UP_TO_DATE`, `IN_PROGRESS_GLOBAL`, `HIDDEN`. */
   FINISHED,
-  /** `SUSPENDED`, or no state from the backend yet. */
+  /** `SUSPENDED`, or no state from the backend yet ("Loading solution components"). */
   PAUSED,
   /** `UNSUPPORTED`, `DISABLED`: no analysis for this file. */
   OFF,
 }
+
+/**
+ * The analysis state with what the counter and its hover popup say about it: [reason] is
+ * `reasonWhySuspended` for [AnalysisState.PAUSED] and `reasonWhyDisabled` for [AnalysisState.OFF];
+ * [heavyProcess] replaces "Paused…" while the backend indexes, syncs or processes.
+ */
+@Serializable
+data class DaemonStatus(
+  val analysis: AnalysisState = AnalysisState.PAUSED,
+  val reason: String = "Loading solution components",
+  val heavyProcess: String? = null,
+)
 
 /** One entry of the counter at the editor's corner: IntelliJ's `StatusItem` for a severity. */
 data class StatusItem(
   val severityId: String,
   val iconPaths: List<String>,
   val count: Int,
-  val tooltip: String?,
+  /** `HighlightSeverity.getCountMessage`, e.g. "2 errors". */
+  val countMessage: String,
 )
 
 /** IntelliJ's `HighlightSeverity` with its icon, as the backend lists them once per connection. */
@@ -273,7 +286,7 @@ data class EditorFile(
    */
   val caretFromTop: Int? = null,
   /** Where the backend's code analysis of this file stands, for the counter at the corner. */
-  val analysis: AnalysisState = AnalysisState.PAUSED,
+  val daemon: DaemonStatus = DaemonStatus(),
   /** Undo may do something (true while the backend's undo stack is unknown). */
   val canUndo: Boolean = false,
   /** Redo has something: right after an undo, until the next edit. */
