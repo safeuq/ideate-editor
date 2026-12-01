@@ -209,6 +209,7 @@ fun Menu(
             onHover = { selected = key },
             // Resting on a plain item closes the open submenu, as ListPopupImpl's disposeChildren.
             onHoverRest = if (cascade) ({ child = null }) else null,
+            labelIconPath = entry.labelIconPath,
           ) {
             choose(key, entry)
           }
@@ -282,6 +283,7 @@ private fun MenuRow(
   onHoverRest: (() -> Unit)? = null,
   /** Set: the chevron is a target of its own (a [SubMenu] whose row click runs an action). */
   onChevronClick: (() -> Unit)? = null,
+  labelIconPath: String? = null,
   onClick: () -> Unit,
 ) {
   val icons = LocalIcons.current
@@ -327,6 +329,9 @@ private fun MenuRow(
       // IntelliJ keeps an icon column (Menu.maxGutterIconWidth 18) so labels line up.
       Box(Modifier.width(Menus.iconColumn), contentAlignment = Alignment.CenterStart) {
         iconPath?.let(icons::painter)?.let { Image(it, null, Modifier.size(16.dp)) }
+      }
+      labelIconPath?.let(icons::painter)?.let {
+        Image(it, null, Modifier.padding(end = Menus.labelIconGap).size(16.dp))
       }
       BasicText(
         swingText(label, colored = enabled),
@@ -437,6 +442,7 @@ private fun Separator() {
 
 internal object Menus {
   val rowHeight = 24.dp // PopupMenu rows, the same for mouse and touch
+  val labelIconGap = 2.dp // SimpleColoredComponent's iconTextGap (ElementsChooser's rows)
   val border
     get() = Islands.popupBorder // Separator.separatorColor = popup-border
 

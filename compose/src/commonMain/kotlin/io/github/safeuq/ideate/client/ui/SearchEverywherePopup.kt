@@ -796,7 +796,6 @@ private fun TargetHeaderFilters(
   }
   val types = popup.types[popup.tab].orEmpty()
   if (types.isEmpty()) return
-  val names = types.map { it.name }
   var open by remember { mutableStateOf(false) }
   val icons = LocalIcons.current
   Box {
@@ -806,26 +805,8 @@ private fun TargetHeaderFilters(
       }
     }
     if (open) {
-      fun hide(hidden: List<String>) = onChange(target.copy(hiddenTypes = hidden))
       val entries =
-        types.map { type ->
-          val shown = type.name !in target.hiddenTypes
-          // ponytail: the menu row has one icon column, so it shows the tick and not the type's
-          // icon (ElementsChooser shows both); a second column in MenuRow would give both.
-          MenuItem(type.name, checked = shown, keepOpen = true) {
-            hide(if (shown) target.hiddenTypes + type.name else target.hiddenTypes - type.name)
-          }
-        } +
-          MenuSeparator +
-          MenuItem(IdeateBundle.message("search.everywhere.filter.all"), keepOpen = true) {
-            hide(emptyList())
-          } +
-          MenuItem(IdeateBundle.message("search.everywhere.filter.none"), keepOpen = true) {
-            hide(names)
-          } +
-          MenuItem(IdeateBundle.message("search.everywhere.filter.invert"), keepOpen = true) {
-            hide(names - target.hiddenTypes.toSet())
-          }
+        typeFilterEntries(types, target.hiddenTypes) { onChange(target.copy(hiddenTypes = it)) }
       DropDownMenu(entries, beside = false) { open = false }
     }
   }
@@ -855,6 +836,35 @@ private fun Modifier.badge(shown: Boolean): Modifier =
       drawCircle(Color.Black, side * (3.5f + 1.5f) / 20, center, blendMode = BlendMode.Clear)
       drawCircle(Islands.color("IconBadge.successBackground"), side * 3.5f / 20, center)
     }
+
+/**
+ * The type filter's rows: each type as `ElementsChooser` draws it (the tick, the type's icon, its
+ * name), then "All", "None" and "Invert" (ShowFilterAction 115-131); every row keeps the menu open.
+ * [hide] gets the type names to hide, e.g. `["XML"]`.
+ */
+internal fun typeFilterEntries(
+  types: List<TypeState>,
+  hidden: List<String>,
+  hide: (List<String>) -> Unit,
+): List<MenuEntry> {
+  val names = types.map { it.name }
+  return types.map { type ->
+    val shown = type.name !in hidden
+    MenuItem(type.name, checked = shown, keepOpen = true, labelIconPath = type.iconPath) {
+      hide(if (shown) hidden + type.name else hidden - type.name)
+    }
+  } +
+    MenuSeparator +
+    MenuItem(IdeateBundle.message("search.everywhere.filter.all"), keepOpen = true) {
+      hide(emptyList())
+    } +
+    MenuItem(IdeateBundle.message("search.everywhere.filter.none"), keepOpen = true) {
+      hide(names)
+    } +
+    MenuItem(IdeateBundle.message("search.everywhere.filter.invert"), keepOpen = true) {
+      hide(names - hidden.toSet())
+    }
+}
 
 @Composable
 private fun HeaderDropdown(label: String, entries: () -> List<MenuEntry>) {

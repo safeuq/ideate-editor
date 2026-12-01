@@ -59,6 +59,11 @@ data class MenuItem(
   val keyStroke: KeyStrokeModel? = null,
   /** True: a click runs the item and the menu stays open (IntelliJ's `KeepPopupOnPerform`). */
   val keepOpen: Boolean = false,
+  /**
+   * An icon between the icon column and the label, as `ElementsChooser` draws a row: check box, the
+   * element's icon, its name. Example: the Java icon of a type filter row.
+   */
+  val labelIconPath: String? = null,
   val onClick: () -> Unit = {},
 ) : MenuEntry
 
