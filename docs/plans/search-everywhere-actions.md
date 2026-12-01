@@ -334,3 +334,7 @@ IntelliJ's rule (`SeActionItemPresentationRenderer.speedSearchRange`, platform/s
   - Padding 20 dp left/right and 6 dp top/bottom; colours from `Popup.Advertiser.background` and `Popup.Advertiser.foreground`; the font 2 sp smaller than the list's.
   - The text is shortened to 80 characters with "…" as IntelliJ does (a small `shortenWithEllipsis`), on one line.
 - **Test:** `ActionFooterTextTest`: an 81-character description becomes 79 characters + "…"; a short one is unchanged; null stays empty.
+
+## Addendum (2026-12-01, 09:07 IST): footer sizes, corrected (row 91)
+
+The earlier addendum's sizes were the code defaults. The Islands themes set their own (ManyIslandsDark.theme.json): `Popup.Advertiser.borderInsets` 8,12,8,12 and `Popup.Advertiser.fontSizeOffset` −1 (expUI Dark also −1). So the footer uses padding 12 dp left/right and 8 dp top/bottom, with the font 1 sp smaller than the list's, until theme numbers are read (row 75, docs/plans/theme-numbers.md). Mark those constants `ponytail:` with row 75.
