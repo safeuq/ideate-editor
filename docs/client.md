@@ -400,3 +400,11 @@ that folder; nobody else opens it.
 ## Addendum (2026-12-01, 09:59 IST): no glide onto the same point
 
 After the cursor came in (row 108), a `click` always waited for its 200 ms glide. So two `click` calls about 150 ms apart at the same point, the agents' way of double-clicking, came about 350 ms apart and opened nothing: a Project tree double click only selected the file. A click on the point the cursor is already at now skips the glide and the wait. `click` with `count: 2` was never affected.
+
+## Addendum (2026-12-01, 10:03 IST): a fresh agent data folder needs a fresh backend (row 111)
+
+Found by intellij-android at 10:00. A hotRunAgent run with row 111's defaults starts with an empty `build/agent-data`, so Ideate presents itself to the backend as a new client. A backend that another client (with another data folder) has already joined keeps that client's seat, and refuses the new one with "Backend refused the connection: USER_DECLINED". JetBrains Client behaves the same way.
+
+So a test run joins a backend that was started fresh for it, or one only that worktree's data folder has joined. For example, restart the backend with `backend.sh` before each run. Don't point `-PideateData` at the user's ~/.ideate to get around it.
+
+Also seen: `build/agent-jetbrains-config` exists only once the app first saves a layout. A run that never gets past the connect page leaves it missing, which is harmless.
