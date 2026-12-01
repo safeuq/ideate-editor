@@ -673,3 +673,19 @@ withKernel(middleware) {                                   // withTransactor { w
 | Text with matched ranges bold | 2 (usages), 4, 5 | completion already paints camel-hump matches |
 | A recording of JetBrains Client doing each feature | 2, 3, 4, 5 | one session, recorded as in `split-protocol.md`, "A recorded session" |
 | Touch entries: a magnifier in the main toolbar; the keyboard bar (below the tool window bar while the virtual keyboard is open) for Undo, Redo, Find…, Replace… | 1, 3, 4, 5 | the keyboard bar is decided, built later; never the run widget's ⋮ |
+
+## Addendum 2026-12-02 03:14 IST: Undo and Redo on the keyboard bar (row 30)
+
+Section 1, step 4 is built (ideate-editor 7b164f2). While the soft keyboard is open and the editor island has the
+focus, the keyboard bar holds Undo and Redo: IntelliJ's `AllIcons.Actions.Undo` and `Redo`
+(`expui/general/undo.svg`, `redo.svg`) on the bar's key caps, greyed at 0.4 alpha as `IconButton` greys a
+disabled action. They are enabled from `EditorFile.canUndo` / `canRedo`, which come from the backend's stack sizes
+(`RdStackSizeItem`, the table above). A tap runs `ClientSession.undo` / `redo` and doesn't take the focus, so
+the keyboard stays open. With a terminal focused the bar keeps the terminal's keys. Code: `EditorKeyBar` in
+`ui/terminal/TerminalKeyBar.kt`; the editor's focus comes from `onFocusChanged` on the editor island in
+`ClientScreen`.
+
+Checked on the Android emulator (soft keyboard, Main.java): before, no bar over the keyboard; after, Undo (enabled:
+the stack isn't known yet) and Redo (greyed). Typed `x` (`grex`), Undo gave `gre` with Undo still on and Redo on,
+Redo gave `grex` with Undo on and Redo greyed, and a last Undo left Undo greyed (stack 0) and Redo on. No unit test:
+the bar has no logic of its own beyond the existing `canUndo` / `canRedo` table.
