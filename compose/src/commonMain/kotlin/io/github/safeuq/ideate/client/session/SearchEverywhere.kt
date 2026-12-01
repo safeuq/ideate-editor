@@ -771,9 +771,15 @@ class SearchEverywhere(
     current?.takeIf { it.tab.isAllTab }?.let { search(it.tab, it.query) }
   }
 
-  /** The All tab's "Include non-project items" check box: search again. */
+  /**
+   * The All tab's "Include non-project items" check box: search again. A user's click turns its
+   * auto toggle off for this popup (`SeAllTab.setEverywhere`).
+   */
   fun everywhere(on: Boolean) {
-    everywhere = on
+    synchronized(this) {
+      everywhere = on
+      autoToggleOff += SearchTab.ALL
+    }
     var current: SearchPopup? = null
     update { popup -> popup?.copy(everywhere = on).also { current = it } }
     current?.takeIf { it.tab.isAllTab }?.let { search(it.tab, it.query) }
@@ -784,11 +790,19 @@ class SearchEverywhere(
    * scope and the everywhere scope, when the user hasn't picked a scope in this popup, the scope is
    * one of the two (`canToggleEverywhere`) and not already the one asked for. The scope is not kept
    * ([persistedScopes]), as `byUser` is false. `IS_AUTO_TOGGLE_POSSIBLE` goes false in everywhere
-   * (`isAutoToggleEnabled && !isEverywhere`). Searches nothing itself.
+   * (`isAutoToggleEnabled && !isEverywhere`). On the All tab it is `SeAllTab.autoToggle`: the
+   * "Include non-project items" check box (`canToggleEverywhere` always true). Searches nothing
+   * itself.
    */
   @Synchronized
   private fun autoToggle(tab: SearchTab, everywhere: Boolean): Boolean {
     if (tab in autoToggleOff) return false
+    if (tab.isAllTab) {
+      if (this.everywhere == everywhere) return false
+      this.everywhere = everywhere
+      update { popup -> popup?.copy(everywhere = everywhere) }
+      return true
+    }
     val filter = targets[tab] ?: return false
     var info: TextScopes? = null
     update { popup -> popup.also { info = it?.scopes?.get(tab) } }
@@ -1151,7 +1165,6 @@ class SearchEverywhere(
               popup.tab == tab &&
               popup.rows.isEmpty() &&
               query.isNotEmpty() &&
-              tab in SearchTab.TARGET_TABS &&
               autoToggle(tab, everywhere = true)
           ) {
             lastNotFound[tab] = query

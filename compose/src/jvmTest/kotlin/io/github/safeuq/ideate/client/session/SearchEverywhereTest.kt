@@ -865,6 +865,47 @@ class SearchEverywhereTest {
   }
 
   /**
+   * SeAllTab's `autoToggle`: nothing found on the All tab ticks "Include non-project items" and
+   * searches again with `IS_EVERYWHERE` true; a query outside that family unticks it; after the
+   * user clicks the check box, nothing switches.
+   */
+  @Test
+  fun nothingFoundOnAllTabTicksIncludeNonProjectItems() {
+    val backend = TargetBackend()
+    var popup: SearchPopup? = null
+    val search = SearchEverywhere(backend, {}, update = { change -> popup = change(popup) })
+    fun lastEverywhere() =
+      backend.searches
+        .last()
+        .first["map"]!!
+        .jsonObject["IS_EVERYWHERE"]!!
+        .jsonArray[0]
+        .jsonPrimitive
+        .content
+    search.open(SearchTab.ALL)
+    backend.providerIds(null)
+    search.query("zq")
+    assertEquals("false", lastEverywhere())
+    val before = backend.searches.size
+    backend.searches.last().second()
+    assertEquals(before + 1, backend.searches.size)
+    assertEquals("true", lastEverywhere())
+    assertEquals(true, popup?.everywhere)
+    search.query("zqx")
+    assertEquals("true", lastEverywhere())
+    search.query("main")
+    assertEquals("false", lastEverywhere())
+    assertEquals(false, popup?.everywhere)
+    // The user clicks the check box (on, then off): nothing found no longer switches.
+    search.everywhere(true)
+    search.everywhere(false)
+    val clicked = backend.searches.size
+    backend.searches.last().second()
+    assertEquals(clicked, backend.searches.size)
+    assertEquals("false", lastEverywhere())
+  }
+
+  /**
    * SeAllFilterEditor's provider filter: the names from `getDisplayNameForProviders` by name, the
    * client's Top Hit left out; unticked providers are kept on the client
    * (`SearchEverywhereConfiguration`), not asked, and sent as `ENABLED_PROVIDER_IDS` with the
