@@ -305,6 +305,8 @@ class ClientSession(
       log = ::log,
     )
   private var runToolbar: RunToolbar? = null
+  /** The selected problem's quick fixes (`ProblemsViewApi`); rd thread only. */
+  private var problemQuickFixes: ProblemQuickFixes? = null
   private var projectWidget: ProjectWidget? = null
   /** Host path to solution of every open project; rd thread only. */
   private val openSolutions = mutableMapOf<String, Solution>()
@@ -1232,6 +1234,30 @@ class ClientSession(
         ),
       )
 
+  /**
+   * The quick fixes of the problem at highlight [highlightId] in [path], as JetBrains Client loads
+   * them when a problem is selected, into [SessionState.problemFixes].
+   */
+  fun loadProblemQuickFixes(path: String, highlightId: Long) = onRd {
+    val fixes = problemQuickFixes ?: return@onRd
+    val fileId =
+      compositeIds[path]?.fileId as? RdFileIdNew
+        ?: return@onRd log("No backend file id for $path; no quick fixes")
+    mutableState.update { it.copy(problemFixes = null) }
+    fixes.load(fileId, highlightId) { loaded ->
+      mutableState.update { it.copy(problemFixes = ProblemFixes(highlightId, loaded)) }
+    }
+  }
+
+  /** Runs quick fix [intentionId] of the loaded problem, with the caret on the problem. */
+  fun runProblemQuickFix(offset: Int, intentionId: String) {
+    moveCaret(offset)
+    onRd {
+      problemQuickFixes?.execute(intentionId)
+      mutableState.update { it.copy(problemFixes = null) }
+    }
+  }
+
   /** The Problems view's View Options changed. */
   fun setProblemsOptions(options: ProblemsOptions) = mutableState.update {
     it.copy(problemsOptions = options)
@@ -2003,6 +2029,8 @@ class ClientSession(
             log = ::log,
           )
         solutionLifetime.onTermination { completion = null }
+        problemQuickFixes = ProblemQuickFixes(rpc, kernelProjectId, ::log)
+        solutionLifetime.onTermination { problemQuickFixes = null }
         ProjectErrors(
             rpc,
             kernelProjectId,

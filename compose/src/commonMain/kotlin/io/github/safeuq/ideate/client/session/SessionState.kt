@@ -392,6 +392,8 @@ data class SessionState(
   val scheme: EditorScheme? = null,
   /** Every severity the backend knows, highest [HighlightSeverity.value] first. */
   val severities: List<HighlightSeverity> = emptyList(),
+  /** The selected problem's quick fixes; null while none are loaded. */
+  val problemFixes: ProblemFixes? = null,
   /** The Problems view's View Options. */
   val problemsOptions: ProblemsOptions = ProblemsOptions(),
   /** The completion popup, if one is open. */

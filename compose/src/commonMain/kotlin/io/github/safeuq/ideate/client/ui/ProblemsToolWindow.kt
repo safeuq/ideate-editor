@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,7 @@ import io.github.safeuq.ideate.client.session.ProblemsOptions
 import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.ProjectProblem
 import io.github.safeuq.ideate.client.session.ProjectTree
+import io.github.safeuq.ideate.client.session.QuickFix
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
@@ -109,11 +111,24 @@ fun ProblemsToolWindow(
   val clipboard = LocalClipboardManager.current
   // The row the context menu is for; set before the menu asks for its entries.
   var menuNode by remember { mutableStateOf<TreeNode?>(null) }
+  // The selected problem's quick fixes load when it is selected, as
+  // FrontendProblemsViewQuickFixService.selectProblem / loadQuickFixes.
+  LaunchedEffect(file.path, selected) {
+    selected?.let { session.loadProblemQuickFixes(file.path, it) }
+  }
+  val selectedProblem = arranged.firstOrNull { it.highlightId == selected }
+  val quickFixes =
+    quickFixesEntry(
+      selectedProblem,
+      state.problemFixes?.takeIf { it.highlightId == selected }?.fixes.orEmpty(),
+      session::runProblemQuickFix,
+    )
   val toolbar =
     problemsToolbar(
       options,
       state.severities,
       session::setProblemsOptions,
+      quickFixes,
       expandAll = { collapsed = false },
       collapseAll = { collapsed = true },
     )
@@ -127,13 +142,14 @@ fun ProblemsToolWindow(
       onOpen = ::goTo,
       modifier = Modifier.fillMaxSize(),
       scroll = scroll,
-      // ProblemsView.Frontend.TreePopup on a problem row: Copy Problem Description, Jump to
-      // Source. Quick Fixes comes with row 44 step B.
+      // ProblemsView.Frontend.TreePopup on a problem row: Show Quick-Fixes, Copy Problem
+      // Description, Jump to Source.
       onMenu = { node -> menuNode = node },
       menuEntries = {
         menuNode?.let { node ->
           problemOf(node)?.let { problem ->
             listOf(
+              quickFixes,
               MenuItem(
                 "Copy Problem Description",
                 iconPath = "expui/general/copy.svg",
@@ -149,14 +165,15 @@ fun ProblemsToolWindow(
 }
 
 /**
- * `ProblemsView.Frontend.Toolbar` without Quick Fixes (row 44 step B) and Show Preview (step D):
- * View Options (Show: a toggle per severity and Show Other Problems; Sort By: Severity, Name; Group
- * by Inspection), Expand All, Collapse All.
+ * `ProblemsView.Frontend.Toolbar` without Show Preview (row 44 step D): View Options (Show: a
+ * toggle per severity and Show Other Problems; Sort By: Severity, Name; Group by Inspection), Show
+ * Quick-Fixes ([quickFixes]), Expand All, Collapse All.
  */
 internal fun problemsToolbar(
   options: ProblemsOptions,
   severities: List<HighlightSeverity>,
   setOptions: (ProblemsOptions) -> Unit,
+  quickFixes: MenuEntry,
   expandAll: () -> Unit,
   collapseAll: () -> Unit,
 ): List<MenuEntry> {
@@ -214,8 +231,32 @@ internal fun problemsToolbar(
     )
   return listOf(
     viewOptions,
+    quickFixes,
     MenuItem("Expand All", iconPath = "expui/general/expandAll.svg", onClick = expandAll),
     MenuItem("Collapse All", iconPath = "expui/general/collapseAll.svg", onClick = collapseAll),
+  )
+}
+
+/**
+ * Show Quick-Fixes (`FrontendShowProblemsViewQuickFixesAction`) as a submenu of the selected
+ * problem's [fixes]; disabled while none are loaded. A fix with options has them in its own
+ * submenu, after the fix itself. ponytail: a submenu, not IntelliJ's intention list popup.
+ */
+internal fun quickFixesEntry(
+  problem: HighlightingProblem?,
+  fixes: List<QuickFix>,
+  run: (offset: Int, intentionId: String) -> Unit,
+): MenuEntry {
+  fun item(fix: QuickFix) =
+    MenuItem(fix.text, onClick = { problem?.let { run(it.offset, fix.intentionId) } })
+  return SubMenu(
+    "Show Quick-Fixes",
+    fixes.map { fix ->
+      if (fix.options.isEmpty()) item(fix)
+      else SubMenu(fix.text, listOf(item(fix)) + fix.options.map(::item))
+    },
+    enabled = problem != null && fixes.isNotEmpty(),
+    iconPath = "expui/codeInsight/intentionBulb.svg",
   )
 }
 

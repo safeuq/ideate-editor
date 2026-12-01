@@ -416,3 +416,46 @@ Differences left: group rows show the inspection id (`unused`), not its display 
 out (one file in the File tab); the Project Errors tab has no toolbar yet; the top-row placement (side window,
 phone) was not checked live; the options are not saved (pending row, fable: `ProblemsViewState` in the workspace
 file). Seen once, not looked into: after Jump to Source the corner counter showed two error items (!1 !1 ▲4).
+
+## Addendum 2026-12-01 05:58 IST: row 44 step B built (quick fixes through ProblemsViewApi)
+
+As fable asked, the RPC is bound as JetBrains Client binds it (`FrontendProblemsViewQuickFixService`):
+- When a problem row is selected, `ClientSession.loadProblemQuickFixes` calls
+  `ProblemsViewApi.loadQuickFixes(projectId, fileId, highlighterId)` over Fleet RPC (`ProblemQuickFixes`). The
+  highlighter id is Ideate's `Highlight.id` (the rd highlighter model id), and the backend accepts it.
+- The answer `QuickFixModelDto(quickFixModelId, quickFixes: [QuickFixDto(text, familyName, intentionId,
+  options, …)])` becomes `SessionState.problemFixes`. A fix runs with `executeQuickFix(projectId, modelId,
+  intentionId)`, after the caret is moved to the problem. A model that is replaced is dropped with
+  `discardQuickFixModel`.
+- Show Quick-Fixes (bulb, `expui/codeInsight/intentionBulb.svg`) is in the toolbar between View Options and Expand
+  All, and first in a problem row's menu. It is a submenu of the fixes; a fix with options has them in its own
+  submenu after the fix itself. It is disabled until the fixes have loaded. ponytail: a submenu, not IntelliJ's
+  intention list popup.
+
+Finding: the fileId. `VirtualFileId` is `{"serializedValue": <Base64>}`. JetBrains Client writes the editor's
+`RdFileId` with `FrontendVirtualFileRpcSerializer` → `FrontendRdFileIdSerializer` (rd's `createRdKSerializer`,
+javap of intellij.platform.frontend.split.jar). A value the backend sent decodes as:
+
+| Bytes (little-endian) | Value |
+|---|---|
+| `444ae0d7 0381ab07` | `RdFileIdNew`'s type id |
+| `10000000` | 16 (body size) |
+| `e61c0000 e61c0000` | backendId 7398, frontendId 7398 |
+| `4a59172e a2010000` | managingFsCreationTimestamp 1796069611850 |
+| 12 zero bytes | always 0 so far |
+
+`virtualFileIdJson(RdFileIdNew)` writes the same bytes (`ProblemQuickFixesTest` checks them against that sample).
+Nothing the RPC needs was missing, so the Alt+Enter route was not needed.
+
+Live result (be33, Main.java): selecting "Variable 'builder' is never used" logged `Quick fixes for highlighter 7002:
+1`. The bulb listed "Remove local variable 'builder'" with its options (Edit inspection profile setting, Run
+inspection on…, Disable inspection, Fix all 'Unused declaration' problems in file, Suppress for …). Running it
+removed the line, both in the editor and on disk; the list went from 5 problems to 4. Undo put the line back.
+
+Testing note: the agent MCP's click jumped into the second-level submenu without the pointer passing over it, and
+that closed it. The run itself was confirmed from the semantics tree (4 problems, `gre` on line 4) and the file.
+
+Correction (same evening): the live run above sent a 36-byte value (8 zero bytes at the end), and the backend
+accepted it. The full jvmTest then showed that the backend's own value is 40 bytes, with 12 zero bytes at the end,
+and that its timestamp is 1796069611850 (I had worked it out wrong by hand). `virtualFileIdJson` now writes the
+40 bytes exactly; this was not run live again.
