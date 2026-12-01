@@ -374,6 +374,16 @@ class ClientSession(
   private val diffPairing = DiffPairing()
   /** Each diff tab's editor id (its `DiffBeFileEditorModel`), by the tab's path. */
   private val diffEditorIds = mutableMapOf<String, RdFileEditorId>()
+
+  /**
+   * Each composite's text editor id as the backend gives it in `FileEditorCompositeModel.editors`
+   * (pending row 101). Until the model arrives, [textEditorIdOf] guesses it from the composite.
+   */
+  private val textEditorIds = mutableMapOf<RdFileEditorCompositeId, RdFileEditorId>()
+
+  private fun textEditorIdOf(compositeId: RdFileEditorCompositeId) =
+    textEditorIds[compositeId] ?: EditorIdentity.textEditorId(compositeId)
+
   /** Each diff tab's toolbar panel (its `BeneluxView`), by the tab's path; rd thread only. */
   private val diffToolbars = mutableMapOf<String, LuxPanelHost>()
   /** The untabbed documents with an edit session, by [embeddedEditorKey] of their text control. */
@@ -2131,7 +2141,7 @@ class ClientSession(
         // The backend asks to show a file it opened for navigation (Go to Declaration into
         // another file): `selectAsCurrent` true. Files Ideate opens itself come with false.
         if (deferred.openRequest.selectAsCurrent)
-          followBackendSelection(EditorIdentity.textEditorId(compositeId))
+          followBackendSelection(textEditorIdOf(compositeId))
         log(
           "Deferred composite $compositeId: initialization required " +
             "${deferred.isInitializationRequired}",
@@ -2139,7 +2149,9 @@ class ClientSession(
         deferred.model.advise(compositeLifetime) { composite ->
           log(
             "Composite $compositeId model: editors " +
-              composite.editors.map { it.model::class.simpleName },
+              composite.editors.map {
+                "${it.id.providerId}#${it.id.index} ${it.model::class.simpleName}"
+              },
           )
           composite.editors
             .firstOrNull { it.model is DiffBeFileEditorModel }
@@ -2149,8 +2161,7 @@ class ClientSession(
             }
           // The same for a file that is already open.
           composite.openWithFocus.advise(compositeLifetime) { request ->
-            if (request.selectAsCurrent)
-              followBackendSelection(EditorIdentity.textEditorId(compositeId))
+            if (request.selectAsCurrent) followBackendSelection(textEditorIdOf(compositeId))
           }
           // A file the backend opened itself (e.g. from the Packages pane): ask the VFS for its
           // path.
@@ -2173,6 +2184,20 @@ class ClientSession(
                 }
             }
           }
+          // The backend's id for the text editor; its index is not always the composite's
+          // (row 101: Main.java's select with index 1 was refused for minutes, so Structure
+          // stayed on "Loading…").
+          composite.editors
+            .firstOrNull { it.id.providerId == EditorIdentity.TEXT_EDITOR_PROVIDER }
+            ?.id
+            ?.let { real ->
+              val guessed = EditorIdentity.textEditorId(compositeId)
+              if (real != guessed)
+                log("Composite $compositeId: text editor index ${real.index}, not ${guessed.index}")
+              textEditorIds[compositeId] = real
+              compositeLifetime.onTermination { textEditorIds.remove(compositeId) }
+              if (selectedEditorId == guessed) selectedEditorId = real
+            }
           val selected = selectedEditorId?.takeIf { it.compositeId == compositeId }
           composite.visible.set(selected != null)
           // The selection sent when the file opened can come before the backend made this editor,
@@ -2733,7 +2758,7 @@ class ClientSession(
     refreshMainMenu()
     val fileEditors = solution?.fileEditorsModel ?: return
     val compositeId = compositeIds[path] ?: return
-    val editorId = diffEditorIds[path] ?: EditorIdentity.textEditorId(compositeId)
+    val editorId = diffEditorIds[path] ?: textEditorIdOf(compositeId)
     if (editorId == selectedEditorId) return
     fileEditors.selectionChanged.fire(
       FileEditorManagerEventModel(OriginKind.Frontend, selectedEditorId, editorId),

@@ -341,3 +341,50 @@ Physical tree: when they differ, show the switch. Not built yet.
 - On a phone held upright, every swipe to the editor hid Structure, and the backend rebuilt the tree when the user came back. Ideate now sets `toolWindowVisible = false` 30 s after Structure leaves the screen (`STRUCTURE_HIDE_DELAY_MS` in `ClientScreen.kt`).
 - Ideate logs `Structure tree: <n> nodes for <path>, <ms> ms after showing` for the first tree after each show. On the Mac backend `Main.java` took 124 ms.
 - The phone's log of 2026-11-19 (pid 19639) showed four `Nothing received for 15 s` disconnects from 08:32 to 08:38 IST. Each reconnect rebuilds the tree, which would explain the slow loads seen there; not measured yet.
+
+## Addendum 2026-12-01 07:01 IST: Structure on "Loading…" for minutes (pending row 101)
+
+**Where the time goes.** The backend builds the tree only for its selected editor (`BackendFileStructureHost`, see
+above). In the slow runs the backend had no selected editor, because it refused every select Ideate sent for that
+file. be33's log (`idea.log`) for the run started at 06:40:42:
+
+| Time (IST) | Backend log | Meaning |
+|---|---|---|
+| 06:40:42.979 and 06:40:43.039 | `Attempt to select already gone editor: … Main.java … index = 1), providerId=text-editor, index=1)` | both selects for Main.java refused (on open, and again when the composite's model came) |
+| 06:41:37.651 | `Sending file structure to frontend` | Structure shown: an empty tree, "Loading…" |
+| 06:42:13.925 | `Changing selected editor: old null, new Editor: …/Scratch.java` | a click on the Scratch.java tab; its select works |
+| 06:42:13.983 | `Sending file structure to frontend` | Scratch.java's tree, 36 s after showing (the row 101 sighting) |
+| 06:42:17.966 | `Attempt to select already gone editor: … Main.java … index=1` then `old Scratch.java, new null` | a click on Main.java: refused again, 1.5 minutes after the file opened, so not a timing problem; Main.java never got a tree |
+
+**Why the select was refused.** Ideate built the text editor's id from the composite: `RdFileEditorId(composite,
+"text-editor", composite.index)` (`EditorIdentity.textEditorId`, from the 2026-11-16 finding "the second file gets
+composite index 2 and editor index 2"). That only holds when the backend makes the editors in the same order as the
+composites. When Ideate reopens several tabs at once, it doesn't. Seen at 07:00:55 IST, after the change below,
+from the new log line `Composite …: model: editors [text-editor#N …]`:
+
+| File | Composite index | Text editor in the composite's model | Guess before the change |
+|---|---|---|---|
+| modules.xml | 1 | `text-editor#1` | 1, right |
+| Main.java | 3 | `text-editor#2` | 3, refused every time |
+| Scratch.java | 2 | `text-editor#3` | 2, refused every time |
+
+**The change.** Ideate takes the text editor's id from `FileEditorCompositeModel.editors` when the composite's
+model arrives (`ClientSession.textEditorIds`, `textEditorIdOf`), uses it for every select (tab clicks, following
+the backend), and sends the select again with it. It logs `Composite …: text editor index 2, not 3` when the guess
+was wrong. Live on be33, same run: the first select for Main.java (guessed index 3) was refused at 07:00:55.658,
+the resend with index 2 was accepted at 07:00:55.736, and the tab clicks Main.java → Scratch.java → modules.xml →
+Main.java → Scratch.java were all accepted.
+
+**Other findings.**
+- Refusals with the right id also happen: right after opening, the select comes ~60 ms before the backend made
+  the editor (06:51:45.760 refused, 06:51:45.820 accepted, the same id). The resend on the model's arrival covers
+  that. This is the 2026-11-16 timing finding, unchanged.
+- A Build with a compile error makes the backend select the file itself (`Backend has a different selected editor,
+  overriding`); Ideate follows it (`Backend showed src/Main.java`). Tried on old and new code: no refusal from
+  that alone.
+- JetBrains Client: its Structure window is Lux, drawn by the backend (section "Logical and Physical"), so it does
+  not depend on a select of a text editor id from the client and can't wait in this way. Not run on be33 for this
+  check.
+- Still open: `EditorIdentity.of` also guesses the id for editor actions (`RdFileEditorIdStrict`,
+  `FileEditorTimestampModel`), because the text control can arrive before the composite's model. Not seen to break
+  anything; noted in pending row 101.
