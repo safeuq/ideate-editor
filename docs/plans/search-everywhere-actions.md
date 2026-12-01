@@ -394,3 +394,13 @@ Both "still different" points above that the sources settle are now built, read 
   Test `aLaterRowGoesBelowTheFrozenRows` (fails without the rule).
 - **Not copied:** the client's exception that lets an exact match go to the very top past frozen rows (marked
   `ponytail:` in `insertByWeight`). Add it if a late exact match shows up below the fold.
+
+## Addendum 2026-12-02 02:42 IST: a tab's first batch is frozen at once
+
+`SeResultListModel.addFromThrottledEvent` (line 68): on a tab other than All, the first
+`ThrottledAccumulatedItems` of a search (`throttlingUtils.kt`: everything that came in 900 ms, or the first 15
+items) is shown sorted and then frozen whole (`shouldFreezeImmediately`, "results flicker on every typed symbol
+otherwise"); later items come one by one below it. Ideate gets items one at a time, so it freezes the rows it has
+when the 15th arrives or when the first item after 900 ms arrives (`batchFrozen`, `freezeBatch` in
+`SearchEverywhere`). Test `aTabsFirstBatchIsFrozenAtOnce` (fails without the rule). ponytail: the
+essential-providers throttle (`throttleUntilEssentialsArrive`, other delays) is not copied.

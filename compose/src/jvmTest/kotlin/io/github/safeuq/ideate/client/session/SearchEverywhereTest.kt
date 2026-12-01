@@ -305,7 +305,53 @@ class SearchEverywhereTest {
    */
   @Test
   fun aRowReplacedBeforeItArrivesIsNotShown() {
-    val sink = arrayOfNulls<(kotlinx.serialization.json.JsonObject) -> Unit>(1)
+    val (search, sink) = fakeSearch(SearchTab.FILES)
+    search.query("Main")
+    val replacing =
+      kotlinx.serialization.json.JsonObject(
+        item("new", "Main.java", 11002) +
+          ("uuidsToReplace" to Json.parseToJsonElement("""["old"]""")),
+      )
+    sink.onItem(replacing)
+    sink.onItem(item("old", "Main", 11001))
+    assertEquals(listOf("new"), sink.popup!!.rows.map { it.uuid })
+  }
+
+  /** `SeResultList.indexToAdd` from `frozenCount`: rows already frozen keep their places. */
+  @Test
+  fun aLaterRowGoesBelowTheFrozenRows() {
+    val low = searchRow(item("low", "Low.java", 9000))!!
+    val high = searchRow(item("high", "High.java", 11000))!!
+    assertEquals(listOf("high", "low"), insertByWeight(listOf(low), high).map { it.uuid })
+    assertEquals(
+      listOf("low", "high"),
+      insertByWeight(listOf(low), high, frozen = 1).map { it.uuid },
+    )
+  }
+
+  /**
+   * `SeResultListModel.shouldFreezeImmediately`: a tab's first 15 rows stay; the 16th goes below.
+   */
+  @Test
+  fun aTabsFirstBatchIsFrozenAtOnce() {
+    val (search, sink) = fakeSearch(SearchTab.FILES)
+    search.query("Main")
+    for (index in 1..15) sink.onItem(
+      item("r$index", "Main$index.java", 10000 + index),
+    )
+    sink.onItem(item("best", "Main.java", 20000))
+    assertEquals("best", sink.popup!!.rows.last().uuid)
+  }
+
+  /** What the fake backend got: the search's item callback and the popup's last state. */
+  private class Sink {
+    lateinit var onItem: (kotlinx.serialization.json.JsonObject) -> Unit
+    var popup: SearchPopup? = null
+  }
+
+  /** A [SearchEverywhere] on a fake backend, opened on [tab] with the provider ids answered. */
+  private fun fakeSearch(tab: SearchTab): Pair<SearchEverywhere, Sink> {
+    val sink = Sink()
     var providerIds: (kotlinx.serialization.json.JsonElement?) -> Unit = {}
     val backend =
       object : SearchBackend {
@@ -316,7 +362,7 @@ class SearchEverywhereTest {
           query: String,
           onItem: (kotlinx.serialization.json.JsonObject) -> Unit,
           onEnd: () -> Unit,
-        ) = kotlinx.coroutines.Job().also { sink[0] = onItem }
+        ) = kotlinx.coroutines.Job().also { sink.onItem = onItem }
 
         override fun choose(
           item: kotlinx.serialization.json.JsonObject,
@@ -331,30 +377,10 @@ class SearchEverywhereTest {
 
         override fun endSession() {}
       }
-    var popup: SearchPopup? = null
-    val search = SearchEverywhere(backend, {}, update = { change -> popup = change(popup) })
-    search.open(SearchTab.FILES)
+    val search =
+      SearchEverywhere(backend, {}, update = { change -> sink.popup = change(sink.popup) })
+    search.open(tab)
     providerIds(null)
-    search.query("Main")
-    val replacing =
-      kotlinx.serialization.json.JsonObject(
-        item("new", "Main.java", 11002) +
-          ("uuidsToReplace" to Json.parseToJsonElement("""["old"]""")),
-      )
-    sink[0]!!(replacing)
-    sink[0]!!(item("old", "Main", 11001))
-    assertEquals(listOf("new"), popup!!.rows.map { it.uuid })
-  }
-
-  /** `SeResultList.indexToAdd` from `frozenCount`: rows already frozen keep their places. */
-  @Test
-  fun aLaterRowGoesBelowTheFrozenRows() {
-    val low = searchRow(item("low", "Low.java", 9000))!!
-    val high = searchRow(item("high", "High.java", 11000))!!
-    assertEquals(listOf("high", "low"), insertByWeight(listOf(low), high).map { it.uuid })
-    assertEquals(
-      listOf("low", "high"),
-      insertByWeight(listOf(low), high, frozen = 1).map { it.uuid },
-    )
+    return search to sink
   }
 }

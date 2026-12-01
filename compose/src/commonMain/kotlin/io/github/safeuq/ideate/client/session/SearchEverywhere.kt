@@ -342,6 +342,19 @@ class SearchEverywhere(
   /** `SeResultListModel.pendingReplacementElementUuids`: replaced before they arrived. */
   private val pendingReplaced = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+  /**
+   * `SeResultListModel.shouldFreezeImmediately`: on a tab other than All, the client shows the
+   * first batch (`throttledWithAccumulation`: 900 ms or 15 items) and freezes all of it, so the
+   * list does not jump on every typed letter. True once that batch is frozen, and always on the All
+   * tab.
+   */
+  @Volatile private var batchFrozen = false
+
+  private fun freezeBatch(rows: Int) {
+    frozen = maxOf(frozen, rows)
+    batchFrozen = true
+  }
+
   /** After a row went in: freeze what the popup shows once the search is 800 ms old. */
   private fun freezeIfDue() {
     if (searchStart.elapsedNow().inWholeMilliseconds >= FREEZING_DELAY_MS)
@@ -453,6 +466,7 @@ class SearchEverywhere(
     items.clear()
     pendingReplaced.clear()
     frozen = 0
+    batchFrozen = tab.isAllTab
     searchStart = kotlin.time.TimeSource.Monotonic.markNow()
     waiting = null
     ++generation
@@ -530,8 +544,14 @@ class SearchEverywhere(
           items[row.uuid] = item
           update { popup ->
             popup?.let {
+              // An item after the batch's 900 ms is the first one sent on its own.
+              if (!batchFrozen && searchStart.elapsedNow().inWholeMilliseconds >= BATCH_MS)
+                freezeBatch(it.rows.size)
               pendingReplaced += replaced - it.rows.map(SearchRow::uuid).toSet()
-              it.copy(rows = replaceOrInsert(it.rows, row, replaced, ::priorityOf, frozen))
+              it.copy(rows = replaceOrInsert(it.rows, row, replaced, ::priorityOf, frozen)).also {
+                next ->
+                if (!batchFrozen && next.rows.size >= BATCH_ITEMS) freezeBatch(next.rows.size)
+              }
             }
           }
           freezeIfDue()
@@ -546,6 +566,13 @@ class SearchEverywhere(
   private companion object {
     /** `SePopupContentPane.DEFAULT_FREEZING_DELAY_MS`. */
     const val FREEZING_DELAY_MS = 800L
+
+    /**
+     * `throttlingUtils.kt` `DEFAULT_RESULT_THROTTLING_MS` and
+     * `DEFAULT_RESULT_COUNT_TO_STOP_THROTTLING`.
+     */
+    const val BATCH_MS = 900L
+    const val BATCH_ITEMS = 15
 
     /** The provider ids are logged once per run. */
     val loggedProviderIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Unit>()
