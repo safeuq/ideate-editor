@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui.terminal
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -18,11 +19,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -34,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.jediterm.core.input.KeyEvent
 import io.github.safeuq.ideate.client.session.terminal.TerminalKeyInput
 import io.github.safeuq.ideate.client.ui.IS_MAC
+import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.component.IconButtonLook
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -81,6 +85,33 @@ fun TerminalKeyBar(keys: TerminalKeyInput, modifier: Modifier = Modifier) {
   }
 }
 
+/**
+ * The keyboard bar with the editor focused: Undo and Redo, IntelliJ's `AllIcons.Actions.Undo` and
+ * `Redo` (`expui/general/undo.svg`, `redo.svg`), greyed when the backend's stacks say there is
+ * nothing to undo or redo ([canUndo], [canRedo], from `RdStackSizeItem`).
+ */
+@Composable
+fun EditorKeyBar(
+  canUndo: Boolean,
+  canRedo: Boolean,
+  onUndo: () -> Unit,
+  onRedo: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Row(
+    modifier
+      .fillMaxWidth()
+      .height(KEY_BAR_HEIGHT)
+      .background(Islands.windowBackground)
+      .padding(horizontal = 6.dp),
+    horizontalArrangement = Arrangement.spacedBy(2.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    IconKey("expui/general/undo.svg", "Undo", canUndo, onUndo)
+    IconKey("expui/general/redo.svg", "Redo", canRedo, onRedo)
+  }
+}
+
 private val KEY_BAR_HEIGHT = 32.dp
 
 /**
@@ -93,6 +124,7 @@ private fun KeyButton(
   description: String,
   selected: Boolean,
   onTap: () -> Unit,
+  enabled: Boolean = true,
   icon: @Composable () -> Unit,
 ) {
   // Held down: the toolbar button's pressed background (ActionButton.pressedBackground), as
@@ -109,8 +141,10 @@ private fun KeyButton(
         contentDescription = description
         role = Role.Button
         this.selected = selected
+        if (!enabled) disabled()
       }
-      .pointerInput(onTap) {
+      .pointerInput(onTap, enabled) {
+        if (!enabled) return@pointerInput
         detectTapGestures(
           onPress = {
             pressed = true
@@ -124,6 +158,15 @@ private fun KeyButton(
     contentAlignment = Alignment.Center,
   ) {
     icon()
+  }
+}
+
+/** A key with an icon from the icons jar, at 0.4 alpha when [enabled] is false, as `IconButton`. */
+@Composable
+private fun IconKey(iconPath: String, description: String, enabled: Boolean, onTap: () -> Unit) {
+  val painter = LocalIcons.current.painter(iconPath) ?: return
+  KeyButton(description, selected = false, onTap = onTap, enabled = enabled) {
+    Image(painter, null, Modifier.size(16.dp).alpha(if (enabled) 1f else 0.4f))
   }
 }
 

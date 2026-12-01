@@ -104,6 +104,7 @@ import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
+import io.github.safeuq.ideate.client.ui.terminal.EditorKeyBar
 import io.github.safeuq.ideate.client.ui.terminal.TerminalFocus
 import io.github.safeuq.ideate.client.ui.terminal.TerminalHeaderTabs
 import io.github.safeuq.ideate.client.ui.terminal.TerminalKeyBar
@@ -726,6 +727,8 @@ fun ClientScreen(
 
     // Which terminal has the keyboard, for the keyboard bar under the tool window bar.
     val terminalFocus = remember { TerminalFocus() }
+    // Whether the editor island has the keyboard, for the keyboard bar's Undo and Redo.
+    var editorFocused by remember { mutableStateOf(false) }
     val terminalTabs = remember { TerminalTabsState() }
 
     // Structure's folded rows, here for its header's Expand All and Collapse All.
@@ -946,7 +949,7 @@ fun ClientScreen(
           problemsTab = ProblemsTab.FILE
           barClick(ToolWindow.PROBLEMS)
         },
-        modifier,
+        modifier.onFocusChanged { editorFocused = it.hasFocus },
         localClipboardEntries,
         editorFocus,
       )
@@ -1181,8 +1184,17 @@ fun ClientScreen(
           }
       }
       // The keyboard bar (docs/feature-parity-plan.md section 1): extra keys under the tool window
-      // bar while the soft keyboard is open. For now only a focused terminal has keys to show.
-      if (keyboardOpen) terminalFocus.focused?.let { TerminalKeyBar(it) }
+      // bar while the soft keyboard is open: a focused terminal's keys, or the editor's Undo and
+      // Redo.
+      if (keyboardOpen) {
+        val terminal = terminalFocus.focused
+        val editor = state.editors.firstOrNull { it.path == state.selectedEditor }
+        when {
+          terminal != null -> TerminalKeyBar(terminal)
+          editorFocused && editor != null ->
+            EditorKeyBar(editor.canUndo, editor.canRedo, session::undo, session::redo)
+        }
+      }
       // IntelliJ's status bar: breadcrumbs, the info text or the newest task, the backend's
       // widgets.
       if (!(keyboardDocked && layout == ScreenLayout.PORTRAIT))
