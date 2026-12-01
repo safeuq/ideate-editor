@@ -1347,6 +1347,22 @@ private fun EditorIsland(
     val scheme = state.scheme
     val diff = selected?.let { state.diffs[it.path] }
     if (diff != null && scheme != null) {
+      // The diff toolbar the backend paints (previous/next difference, viewer settings). Its panel
+      // is sized by the frontend: 30 dp, IntelliJ's toolbar row (it asks for 42; not tried yet).
+      diff.toolbar?.let { toolbar ->
+        val path = selected.path
+        LuxPaneView(
+          toolbar,
+          state,
+          onResize = { x, y, width, height ->
+            session.resizeDiffToolbar(path, x, y, width, height)
+          },
+          onRepaint = { session.repaintDiffToolbar(path) },
+          send = { event -> session.diffToolbarEvent(path, event) },
+          session = session,
+          modifier = Modifier.fillMaxWidth().height(30.dp),
+        )
+      }
       DiffPanes(state, diff, scheme, Modifier.fillMaxWidth().weight(1f))
     } else if (selected != null && scheme != null) {
       val actions =

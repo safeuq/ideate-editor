@@ -290,6 +290,8 @@ data class DiffTab(
   val notice: String? = null,
   /** `BeSideBySideDiffViewer.mapping`'s changed ranges, for the divider and synced scrolling. */
   val changes: List<DiffChange> = emptyList(),
+  /** The diff toolbar the backend paints (a `BeneluxView`), drawn above the panes. */
+  val toolbar: LuxDialog? = null,
 )
 
 /**

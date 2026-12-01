@@ -10,6 +10,7 @@ import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeRichText
 import com.jetbrains.ide.model.uiautomation.BeStyleControl
 import com.jetbrains.ide.model.uiautomation.BeTextPanel
+import com.jetbrains.ide.model.uiautomation.BeneluxView
 import com.jetbrains.rd.ide.model.BeDiffContentPanel
 import com.jetbrains.rd.ide.model.BeDiffFilePathLabel
 import com.jetbrains.rd.ide.model.BeDiffSplitter
@@ -82,6 +83,13 @@ object DiffViewerTree {
   /** The two-side viewers in [content]: [read] runs again when their `mapping` changes. */
   fun sideBySideViewers(content: BeControl): List<BeSideBySideDiffViewer> =
     walk(content).filterIsInstance<BeSideBySideDiffViewer>().toList()
+
+  /**
+   * The backend-painted panel in [content], e.g. the diff toolbar (Lux id 4 in a Show Diff tab,
+   * docs/plans/diff-viewer.md, step 5); null when there is none yet.
+   */
+  fun luxView(content: BeControl): BeneluxView? =
+    walk(content).filterIsInstance<BeneluxView>().firstOrNull()
 
   /**
    * [html] as plain text: tags removed and the common entities decoded, e.g.

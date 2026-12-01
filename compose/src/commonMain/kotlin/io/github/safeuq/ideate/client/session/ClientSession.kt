@@ -67,6 +67,7 @@ import com.jetbrains.rd.ide.model.ImageIconModel
 import com.jetbrains.rd.ide.model.IndicatorIconModel
 import com.jetbrains.rd.ide.model.InputEventModel
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxPoint
 import com.jetbrains.rd.ide.model.LxSize
 import com.jetbrains.rd.ide.model.LxWindowEvent
@@ -372,6 +373,8 @@ class ClientSession(
   private val diffPairing = DiffPairing()
   /** Each diff tab's editor id (its `DiffBeFileEditorModel`), by the tab's path. */
   private val diffEditorIds = mutableMapOf<String, RdFileEditorId>()
+  /** Each diff tab's toolbar panel (its `BeneluxView`), by the tab's path; rd thread only. */
+  private val diffToolbars = mutableMapOf<String, LuxPanelHost>()
   /** The untabbed documents with an edit session, by [embeddedEditorKey] of their text control. */
   private val embeddedKeys = mutableMapOf<RdDocumentId, String>()
   /**
@@ -1523,6 +1526,17 @@ class ClientSession(
 
   fun backendPanelEvent(windowId: String, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
     backendViews.panelEvent(windowId, event)
+  }
+
+  /** The diff tab [path]'s toolbar strip: its place and size; see [LuxPanelHost.resize]. */
+  fun resizeDiffToolbar(path: String, x: Int, y: Int, width: Int, height: Int) = onRd {
+    diffToolbars[path]?.resize(x, y, width, height)
+  }
+
+  fun repaintDiffToolbar(path: String) = onRd { diffToolbars[path]?.repaint() }
+
+  fun diffToolbarEvent(path: String, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
+    diffToolbars[path]?.event(event)
   }
 
   fun luxEvent(dialogId: Int, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
@@ -2795,6 +2809,16 @@ class ClientSession(
     // Reads the viewer again whenever a dynamic container in the tree gets its controls.
     fun refresh() {
       val diff = DiffViewerTree.read(model.content, ::logOnce)
+      DiffViewerTree.luxView(model.content)?.let { view ->
+        if (diffToolbars[path]?.surface?.id == view.luxId) return@let
+        val panel = luxProtocol?.luxModel?.components?.get(view.luxId) as? LxPanel
+        if (panel == null) return@let logOnce("no Lux panel ${view.luxId}")
+        logOnce(
+          "toolbar Lux panel ${view.luxId}: layoutSource ${panel.layoutSource}, preferred " +
+            "${panel.preferredSize.valueOrNull}",
+        )
+        diffToolbars[path] = LuxPanelHost(panel, compositeLifetime, view.luxId, ::log)
+      }
       logOnce("panes ${diff.sides.map { it.title to it.key }}")
       diffPairing.viewerGone(sideKeys)
       sideKeys = diff.sides.map { it.key }
@@ -2805,7 +2829,8 @@ class ClientSession(
           diff.sides.map { side ->
             side.copy(filePath = shown.sides.firstOrNull { it.key == side.key }?.filePath)
           }
-        state.copy(diffs = state.diffs + (path to diff.copy(sides = sides)))
+        val toolbar = diffToolbars[path]?.surface
+        state.copy(diffs = state.diffs + (path to diff.copy(sides = sides, toolbar = toolbar)))
       }
       diffPairing.viewerArrived(sideKeys)
     }
@@ -2847,6 +2872,7 @@ class ClientSession(
       diffPairing.viewerGone(sideKeys)
       compositeIds.remove(path)
       diffEditorIds.remove(path)
+      diffToolbars.remove(path)
       if (selectedEditorId?.compositeId == compositeId) selectedEditorId = null
       mutableState.update { state ->
         val editors = state.editors.filterNot { it.path == path }

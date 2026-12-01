@@ -347,3 +347,40 @@ with the diff toolbar (`goPrev`/`goNext` and the backend's toolbar actions).
     edge, with its gutter fixed.
   - The left side as follower can't be set up with this project: the left is always the 8-line
     HEAD revision. It needs a commit with a long file.
+
+## Addendum (2026-12-01, 06:20 IST): the replay finding is wider than diffs; the diff toolbar
+
+- **Not only diffs (fable).** The 3aacb28 fix is in `ClientSession.createEditSession`, which every
+  edit session goes through. Any file tab whose markup arrived before its edit session lost its
+  first highlights the same way: the replayed full-text insert moved them past the end of the
+  text. This may explain earlier sightings of a file with no highlighting until the first key was
+  typed.
+- **The toolbar, step 5.** The diff tab's tree holds one `BeneluxView` (Lux id 4) and no
+  `BeIdeToolbar`. Tool windows already draw a `BeneluxView` through `LuxPanelHost`
+  (`BackendToolWindowViews.find`, `is BeneluxView`). So the plan is to draw the diff tab's
+  `BeneluxView` the same way, above the panes. If it is the backend-drawn diff toolbar
+  (`DiffRequestProcessor`'s toolbar: previous/next difference, the viewer settings, …), every
+  button then works through the existing Lux input path, with no code per button. First check what
+  panel 4 holds: its `layoutSource`, preferred size and first drawing.
+
+## Addendum (2026-12-01, 06:31 IST): step 5, the diff toolbar, built and checked live
+
+- **The panel is the diff toolbar.** The tab's one `BeneluxView` (Lux id 5 in this run; the id
+  changes per run) has `layoutSource` Frontend and a preferred size of 295 × 42. Its first
+  batches are 9 to 12 draw operations (fill-shape, image, one text). It holds: previous and next
+  difference, edit, "1 file" with an arrow, "2 differences", side by side or one side, and the
+  settings gear.
+- **Built:** `ClientSession.openDiff` makes a `LuxPanelHost` for it, as tool windows do. Its
+  surface is drawn with `LuxPaneView` in a 30 dp strip above the panes (`EditorIsland`), with
+  `resizeDiffToolbar`, `repaintDiffToolbar` and `diffToolbarEvent` keyed by the tab's path.
+- **Checked live** on a two-change diff (Commit window's Show Diff):
+  - one press on next difference made the backend repaint the strip, with next greyed out and
+    previous enabled;
+  - the gear opened its popup (Synchronize Scrolling, Ignore, Highlighting, Appearance, Help)
+    through the existing backend list popup path, and Escape closed it.
+- **Open:**
+  - The 8-line file can't show a scroll or caret jump on next difference. The panes draw no caret,
+    so the backend's move has nothing to show yet; it needs a longer file and the caret's place
+    from the backend.
+  - The panel asks for 42 px but is drawn at 30 dp, which looked right. JetBrains Client's height
+    for it is not checked.
