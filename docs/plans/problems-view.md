@@ -778,3 +778,16 @@ Each is its own commit, with a test that fails without it.
 - **`StatusItemMerger`:** nothing to build. The class is deprecated ("Statuses have been simplified, so there is
   nothing to merge"), and no jar of JetBrains Client 263.7307.200 registers a `statusItemMerger` (all plugin XML
   searched), so the client merges no items. The item tooltip is settled already: the classic counter has none.
+
+## Addendum 2026-12-02 02:57 IST: Enter on Project Errors, and the counter popup in JetBrains Client
+
+- **Enter on a Project Errors row, checked live** (scratch backend, demo project, a build failed on `gre`): with the
+  caret at 1:20 and the row `';' expected :5` selected, Enter moved the caret to 5:8, after `gre`, as a double
+  click does.
+- **"More actions" in the hover popup** is back since ideate-editor 5cc26c6 (row 102 step 1); nothing left for it.
+- **The counter popup's lower strip, ⋮ menu and progress bars could not be read** from JetBrains Client 263.7307.200
+  (own config, system, log and plugins folders; config confirmed in its log). The counter's items are plain
+  `AXStaticText` with no action. A mouse move posted to the client's process (`CGEvent.postToPid`) gave the
+  counter its hover background but no `TrafficLightPopup`, also with the client in front, and no new window came.
+  An accessibility press on More Actions opened no popup either, so no popup row height was read (row 120). Reading
+  these needs a real pointer on the client.
