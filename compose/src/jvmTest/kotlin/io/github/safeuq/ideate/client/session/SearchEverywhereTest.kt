@@ -9,6 +9,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 class SearchEverywhereTest {
+  /** The client-side settings are the app's: each test starts without any. */
+  @kotlin.test.BeforeTest fun noSettings() = SearchSettings.loadState(null)
+
   /** An item as the backend sent it for "Main" (icons left out). */
   private fun item(uuid: String, name: String, match: Int, extra: String = "") =
     Json.parseToJsonElement(
@@ -973,6 +976,55 @@ class SearchEverywhereTest {
     assertEquals(null, fileMaskOf("", "All file types"))
     assertEquals(null, fileMaskOf("  ", "All file types"))
     assertEquals(null, fileMaskOf("All file types", "All file types"))
+  }
+
+  /**
+   * FindSettings.recentFileMasks: the mask in use when the popup closes (`saveMask`) is listed
+   * first next time, before the language masks; one used again moves to the top.
+   */
+  @Test
+  fun usedFileMasksAreListedFirst() {
+    val backend =
+      object : SearchBackend {
+        override fun search(
+          providerIds: List<String>,
+          isAllTab: Boolean,
+          filter: kotlinx.serialization.json.JsonObject,
+          query: String,
+          onItem: (kotlinx.serialization.json.JsonObject) -> Unit,
+          onProvider: (String, Boolean) -> Unit,
+          onEnd: () -> Unit,
+        ) = kotlinx.coroutines.Job()
+
+        override fun choose(
+          item: kotlinx.serialization.json.JsonObject,
+          query: String,
+          isAllTab: Boolean,
+          onDone: (Boolean) -> Unit,
+        ) = kotlinx.coroutines.Job()
+
+        override fun availableProviderIds(
+          onResult: (kotlinx.serialization.json.JsonElement?) -> Unit,
+        ) = kotlinx.coroutines.Job()
+
+        override fun primaryExtensions(onResult: (List<String>?) -> Unit) =
+          kotlinx.coroutines.Job().also { onResult(listOf("java")) }
+
+        override fun endSession() {}
+      }
+    var popup: SearchPopup? = null
+    val search = SearchEverywhere(backend, {}, update = { change -> popup = change(popup) })
+    val languages = listOf("*.java", "*.properties", "*.jsp", "*.xml", "*.html", "*.css")
+    search.open(SearchTab.TEXT)
+    assertEquals(languages, popup?.fileMasks)
+    search.textOptions(popup!!.textOptions.copy(fileMask = "*.kt"))
+    search.close()
+    search.open(SearchTab.TEXT)
+    assertEquals(listOf("*.kt") + languages, popup?.fileMasks)
+    search.textOptions(popup!!.textOptions.copy(fileMask = "*.xml"))
+    search.close()
+    search.open(SearchTab.TEXT)
+    assertEquals(listOf("*.xml", "*.kt") + (languages - "*.xml"), popup?.fileMasks)
   }
 
   /** A [SearchEverywhere] on a fake backend, opened on [tab] with the provider ids answered. */

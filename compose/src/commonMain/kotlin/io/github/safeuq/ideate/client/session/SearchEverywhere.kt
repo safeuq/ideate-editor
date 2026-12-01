@@ -892,7 +892,12 @@ class SearchEverywhere(
     }
     kernel.primaryExtensions { extensions ->
       if (opens != opened) return@primaryExtensions
-      extensions?.let { update { popup -> popup?.copy(fileMasks = fileMasks(it)) } }
+      extensions?.let {
+        defaultMasks = fileMasks(it)
+        // JComboboxAction lists FindSettings.recentFileMasks reversed: the last used first.
+        val masks = SearchSettings.recentFileMasks?.reversed() ?: defaultMasks
+        update { popup -> popup?.copy(fileMasks = masks) }
+      }
     }
     providerIdsJob?.cancel()
     providerIdsJob = kernel.availableProviderIds { json ->
@@ -984,8 +989,14 @@ class SearchEverywhere(
     kernel.choose(item, current.query, current.tab.isAllTab) { closes -> if (closes) close() }
   }
 
+  /** The language masks ([fileMasks]), which start the recent list. */
+  @Volatile private var defaultMasks: List<String> = emptyList()
+
   @Synchronized
   fun close() {
+    // JComboboxAction.saveMask when the popup goes: FindSettings.fileMask, which keeps it in the
+    // recent masks.
+    textOptions.fileMask?.let { SearchSettings.addRecentFileMask(it, defaultMasks) }
     job?.cancel()
     providerIdsJob?.cancel()
     providerIdsJob = null
