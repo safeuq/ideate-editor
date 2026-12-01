@@ -245,9 +245,9 @@ object ProblemsView {
    * The offset of [line] and [column] (both from 0) in [text], e.g. line 5, column 4 of a build
    * error. A line past the end gives the text's end, a column past the line's end that line's end.
    */
-  // ponytail: a column counts characters, so a tab is one column; IntelliJ's logical column counts
-  // a tab as its width. Add the tab width when a tab-indented file lands on the wrong column.
-  fun offsetAt(text: String, line: Int, column: Int): Int {
+  // A logical column, as OpenFileDescriptor opens it: a tab reaches the next tab stop, so in
+  // "\tStrin" column 4 is `S`. ponytail: IndentGuides.TAB_SIZE (4), not the file type's setting.
+  fun offsetAt(text: String, line: Int, column: Int, tabSize: Int = IndentGuides.TAB_SIZE): Int {
     var start = 0
     repeat(line) {
       val lineEnd = text.indexOf('\n', start)
@@ -255,7 +255,16 @@ object ProblemsView {
       start = lineEnd + 1
     }
     val end = text.indexOf('\n', start).let { if (it < 0) text.length else it }
-    return (start + column).coerceIn(start, end)
+    var offset = start
+    var current = 0
+    while (offset < end) {
+      val next = if (text[offset] == '\t') (current / tabSize + 1) * tabSize else current + 1
+      // EditorUtil.calcOffset: a column inside a tab is the tab's own offset.
+      if (next > column) break
+      current = next
+      offset++
+    }
+    return offset
   }
 
   /**

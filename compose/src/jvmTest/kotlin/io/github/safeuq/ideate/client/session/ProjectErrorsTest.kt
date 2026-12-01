@@ -57,4 +57,11 @@ class ProjectErrorsTest {
     assertEquals(13, ProblemsView.offsetAt(text, line = 0, column = 99))
     assertEquals(text.length, ProblemsView.offsetAt(text, line = 9, column = 0))
   }
+
+  @Test
+  fun aTabCountsToTheNextTabStop() {
+    // "\tStrin": the tab fills columns 0 to 3, so column 4 is `S` (offset 15), as IntelliJ opens
+    // it.
+    assertEquals(15, ProblemsView.offsetAt("package demo;\n\tStrin x;", line = 1, column = 4))
+  }
 }
