@@ -45,3 +45,19 @@ no list).
 - Keys in the list (Up, Down, Enter) need the popup window to have the keyboard; the agent MCP sends keys to the main
   window, so they were not checked by the agent.
 - Step 2 of row 102: the light bulb in the gutter at the caret line.
+
+## Addendum 2026-12-01 07:29 IST: rows that are only a submenu (checked in the backend's bytecode)
+
+Fable asked whether a click on a row that must open its submenu still does. Read with javap from
+`intellij.platform.backend.split.jar` (`BeWizardPopupContentProvider`) and IntelliJ's `ActionPopupStep` source:
+
+| Client side | Backend | Step's answer |
+|---|---|---|
+| `line.isExpanded = true` (the old click, now unused) | `addElement$lambda$0` → `doAction(collapse = false, finalChoice = false)` → `executeOrOpenChildPopup` → `step.onChosen(value, false)` | a group's sub-step |
+| `line.signal.fire()` (the click now) | `getPopupLine$lambda$2` → `doAction(collapse = false, finalChoice = true)` → `step.onChosen(value, true)` | `ActionPopupStep.onChosen`: for an `ActionGroup` that isn't `isPerformGroup` it still returns the sub-step (`!finalChoice \|\| !item.isPerformGroup()`); for an action or an intention, `FINAL_CHOICE` |
+
+When the answer isn't `FINAL_CHOICE`, `executeOrOpenChildPopup` calls `openChildPopup`, which sets `line.nextStep`;
+`BackendPopups.choose` advises `nextStep` for rows with `hasSubstep` and shows it. So a group row opens its submenu
+on a click as before, and an intention row runs, as in IntelliJ. Live, none of be33's lists has a group row (the run
+widget's More Actions, the project widget, Alt+Enter); the Git branch popup isn't reachable from Ideate's toolbar
+(no branch widget), and "Current File" is Ideate's own menu, not a backend list.
