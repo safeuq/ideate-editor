@@ -34,13 +34,17 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -83,6 +87,7 @@ import io.github.safeuq.ideate.client.session.TargetRow
 import io.github.safeuq.ideate.client.session.TextOptions
 import io.github.safeuq.ideate.client.session.TextRow
 import io.github.safeuq.ideate.client.session.TextScopes
+import io.github.safeuq.ideate.client.session.TypeState
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
@@ -796,7 +801,9 @@ private fun TargetHeaderFilters(
   val icons = LocalIcons.current
   Box {
     ToolbarDropdown(Modifier, onClick = { open = true }, height = 24.dp, selected = open) {
-      icons.painter("expui/general/filter.svg")?.let { Image(it, null, Modifier.size(16.dp)) }
+      icons.painter("expui/general/filter.svg")?.let {
+        Image(it, null, Modifier.size(16.dp).badge(typeFilterActive(types, target.hiddenTypes)))
+      }
     }
     if (open) {
       fun hide(hidden: List<String>) = onChange(target.copy(hiddenTypes = hidden))
@@ -823,6 +830,31 @@ private fun TargetHeaderFilters(
     }
   }
 }
+
+/**
+ * `SearchEverywhereFiltersAction.isActive`: some type is unticked (`getAllElements().size !=
+ * getSelectedElements().size`), e.g. Java and XML with `["XML"]` hidden.
+ */
+internal fun typeFilterActive(types: List<TypeState>, hidden: List<String>): Boolean = types.any {
+  it.name in hidden
+}
+
+/**
+ * `ShowFilterAction.update`'s `BadgeIconSupplier.getLiveIndicatorIcon(isActive())`: in the New UI
+ * the success badge (`IconManager.withIconBadge(icon, IconBadge.SUCCESS)`), a dot in
+ * `IconBadge.successBackground` at `BadgeDotProvider`'s place (x 16.5/20, y 3.5/20, radius 3.5/20
+ * of the icon) with a 1.5/20 ring cut out of the icon round it.
+ */
+private fun Modifier.badge(shown: Boolean): Modifier =
+  if (!shown) this
+  else
+    graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+      drawContent()
+      val side = size.minDimension
+      val center = Offset(size.width * 16.5f / 20, size.height * 3.5f / 20)
+      drawCircle(Color.Black, side * (3.5f + 1.5f) / 20, center, blendMode = BlendMode.Clear)
+      drawCircle(Islands.color("IconBadge.successBackground"), side * 3.5f / 20, center)
+    }
 
 @Composable
 private fun HeaderDropdown(label: String, entries: () -> List<MenuEntry>) {

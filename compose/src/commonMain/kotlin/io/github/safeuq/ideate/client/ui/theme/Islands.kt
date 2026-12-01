@@ -154,6 +154,8 @@ object Islands {
       "ToolWindow.background" to { color("Panel.background") },
       // JBUI.CurrentTheme.NotificationWarning.backgroundColor (MessageType.WARNING's popups)
       "Notification.ToolWindow.warningBackground" to { lightOrDark(0xFFF9F78E, 0xFF5A5221) },
+      // JBUI.CurrentTheme.IconBadge.SUCCESS (BadgeIconSupplier's live indicator in the New UI)
+      "IconBadge.successBackground" to { lightOrDark(0xFF55A76A, 0xFF5FAD65) },
     )
 
   /** [key] in the current theme, or [fallback] when the theme doesn't set it. */
