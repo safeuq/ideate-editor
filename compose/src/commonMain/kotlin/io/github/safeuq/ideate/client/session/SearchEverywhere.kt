@@ -558,8 +558,12 @@ class SearchEverywhere(
     current?.let { search(it.tab, it.query) }
   }
 
+  /** Counts the openings: a scopes or masks answer for an earlier opening is dropped (row 136). */
+  @Volatile private var opens = 0
+
   @Synchronized
   fun open(tab: SearchTab) {
+    val opened = ++opens
     // Scope ids are made per session (SeTargetItemsProvider.generateScopeId: a random UUID and the
     // name), so the scope is not kept: the backend remembers the last one (TextSearchContributor's
     // SE_TEXT_SELECTED_SCOPE) and sends it as selectedScopeId, which SeTextFilterEditor starts
@@ -568,9 +572,11 @@ class SearchEverywhere(
     update { SearchPopup(tab, textOptions = textOptions) }
     // SeTextTab's filter editor: the scopes (SeTabDelegate.getSearchScopesInfos) and the masks.
     kernel.searchScopes(SearchTab.TEXT.providerIds) { json ->
+      if (opens != opened) return@searchScopes
       TextScopes.from(json)?.let { scopes -> update { it?.copy(textScopes = scopes) } }
     }
     kernel.primaryExtensions { extensions ->
+      if (opens != opened) return@primaryExtensions
       extensions?.let { update { popup -> popup?.copy(fileMasks = fileMasks(it)) } }
     }
     providerIdsJob?.cancel()

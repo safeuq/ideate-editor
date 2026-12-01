@@ -81,30 +81,37 @@ fun Menu(
   close: () -> Unit,
 ) {
   val fonts = LocalClientFonts.current
-  // Open submenus, innermost last.
-  var path by remember { mutableStateOf(emptyList<SubMenu>()) }
-  // With [cascade]: the submenu open beside this menu (one at a time, as WizardPopup's myChild).
-  // Kept as (row index, label), not the SubMenu: callers rebuild their entries (new onClick
-  // lambdas) on any recomposition, and an equality check closed the open submenu (row 108).
-  var child by remember { mutableStateOf<Pair<Int, String>?>(null) }
-  // The keyboard selection: a row index in the shown entries. The pointer moves it too, and it
-  // stays on a submenu row while its cascade is open, so Left returns to that row.
-  var selected by remember { mutableStateOf<Int?>(null) }
+  // Open in-place submenus, innermost last, by label: callers rebuild their entries on any
+  // recomposition (new enabled states, new onClick lambdas), so they are looked up again in the
+  // current entries each time (row 135).
+  var pathLabels by remember { mutableStateOf(emptyList<String>()) }
+  val path = resolvePath(entries(), pathLabels)
+  // With [cascade]: the label of the submenu open beside this menu (one at a time, as
+  // WizardPopup's myChild). A label, not the SubMenu or its row index: an equality check closed
+  // the open submenu on every rebuild (row 108), and an index on any row added above it (row 135).
+  var child by remember { mutableStateOf<String?>(null) }
+  // The keyboard selection, by label as ListPopupImpl keeps the selected value: rows that appear
+  // or go above it don't move it to another row (row 133). The pointer moves it too, and it stays
+  // on a submenu row while its cascade is open, so Left returns to that row.
+  var selected by remember { mutableStateOf<String?>(null) }
   val focus = remember { FocusRequester() }
   val text = fonts.label()
   val shown = path.lastOrNull()?.entries ?: entries()
   // ponytail: the root menu starts with no selection (Ideate's menus so far); only a cascade
   // selects its first row as ListPopupImpl does.
   LaunchedEffect(path.size) {
-    selected = if (back != null || path.isNotEmpty()) shown?.indexOfFirst(::selectable) else null
+    selected =
+      if (back != null || path.isNotEmpty())
+        shown?.let { rows -> nextSelectable(rows, null, 1)?.let { rows[it].key() } }
+      else null
   }
   // Again when a cascade closes, so this menu takes the keys back.
   LaunchedEffect(child == null) { if (child == null) runCatching { focus.requestFocus() } }
-  fun open(index: Int, entry: SubMenu) {
-    if (cascade) child = index to entry.label else path = path + entry
+  fun open(entry: SubMenu) {
+    if (cascade) child = entry.label else pathLabels = path.map(SubMenu::label) + entry.label
   }
-  fun choose(index: Int, entry: MenuEntry) {
-    selected = index
+  fun choose(entry: MenuEntry) {
+    selected = entry.key()
     when (entry) {
       MenuSeparator -> {}
       is MenuItem -> {
@@ -116,7 +123,7 @@ fun Menu(
         if (run != null) {
           close()
           run()
-        } else open(index, entry)
+        } else open(entry)
       }
     }
   }
@@ -124,33 +131,30 @@ fun Menu(
     Modifier.onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         val rows = shown ?: return@onPreviewKeyEvent false
-        val index = selected?.takeIf { it in rows.indices }
+        val index = rowToChoose(rows, selected)
         when (event.key) {
           Key.DirectionDown,
           Key.DirectionUp -> {
             val step = if (event.key == Key.DirectionDown) 1 else -1
-            var next = index ?: if (step > 0) -1 else rows.size
-            do next += step while (next in rows.indices && !selectable(rows[next]))
-            if (next in rows.indices) selected = next
+            val from = rows.indexOfFirst { it.key() == selected }.takeIf { it >= 0 }
+            nextSelectable(rows, from, step)?.let { selected = rows[it].key() }
             true
           }
           Key.Enter,
           Key.NumPadEnter -> {
-            index?.let { choose(it, rows[it]) }
+            index?.let { choose(rows[it]) }
             true
           }
           // handleRightKeyPressed: handleSelect(false), which opens a submenu and chooses nothing.
           Key.DirectionRight -> {
             val entry = index?.let(rows::get)
-            if (entry is SubMenu && entry.enabled) {
-              if (cascade) child = index to entry.label else path = path + entry
-            }
+            if (entry is SubMenu) open(entry)
             true
           }
           Key.DirectionLeft ->
             when {
               path.isNotEmpty() -> {
-                path = path.dropLast(1)
+                pathLabels = path.dropLast(1).map(SubMenu::label)
                 true
               }
               back != null -> {
@@ -181,13 +185,13 @@ fun Menu(
         rowHeight = rowHeight,
         text = text,
       ) {
-        path = path.dropLast(1)
+        pathLabels = path.dropLast(1).map(SubMenu::label)
       }
       Separator()
     }
     // Callers show the menu only once the entries are there (MenuOrSpinner).
     val current = shown ?: return@Column
-    for ((index, entry) in current.withIndex()) {
+    for (entry in current) {
       when (entry) {
         MenuSeparator -> Separator()
         is MenuItem ->
@@ -201,12 +205,12 @@ fun Menu(
             false,
             rowHeight,
             text,
-            selected = selected == index,
-            onHover = { selected = index },
+            selected = selected == entry.label,
+            onHover = { selected = entry.label },
             // Resting on a plain item closes the open submenu, as ListPopupImpl's disposeChildren.
             onHoverRest = if (cascade) ({ child = null }) else null,
           ) {
-            choose(index, entry)
+            choose(entry)
           }
         is SubMenu ->
           if (cascade)
@@ -220,14 +224,14 @@ fun Menu(
                 true,
                 rowHeight,
                 text,
-                selected = selected == index || child == index to entry.label,
-                onHover = { selected = index },
-                onHoverRest = { child = index to entry.label },
-                onChevronClick = entry.onClick?.let { { open(index, entry) } },
+                selected = selected == entry.label || child == entry.label,
+                onHover = { selected = entry.label },
+                onHoverRest = { child = entry.label },
+                onChevronClick = entry.onClick?.let { { open(entry) } },
               ) {
-                choose(index, entry)
+                choose(entry)
               }
-              if (child == index to entry.label) {
+              if (child == entry.label) {
                 val position =
                   with(LocalDensity.current) {
                     SubmenuPosition(STEP_X_PADDING.roundToPx(), Menus.verticalInset.roundToPx())
@@ -253,11 +257,11 @@ fun Menu(
               true,
               rowHeight,
               text,
-              selected = selected == index,
-              onHover = { selected = index },
-              onChevronClick = entry.onClick?.let { { open(index, entry) } },
+              selected = selected == entry.label,
+              onHover = { selected = entry.label },
+              onChevronClick = entry.onClick?.let { { open(entry) } },
             ) {
-              choose(index, entry)
+              choose(entry)
             }
       }
     }
@@ -357,6 +361,53 @@ private fun MenuRow(
 
 private fun selectable(entry: MenuEntry) =
   (entry is MenuItem && entry.enabled) || (entry is SubMenu && entry.enabled)
+
+/** A row's label, the key of the selection and the open submenus; null for a separator. */
+internal fun MenuEntry.key(): String? =
+  when (this) {
+    is MenuItem -> label
+    is SubMenu -> label
+    MenuSeparator -> null
+  }
+
+/**
+ * The row Up or Down goes to from [from] by [step]: the next selectable one, wrapping from the last
+ * row to the first and back, as ScrollingUtil does with UISettings.cycleScrolling (the advanced
+ * setting `ide.cycle.scrolling`, on by default) for ListPopupImpl (row 134). Null when no row is
+ * selectable. Example: rows [A, separator, B], from B down → A.
+ */
+internal fun nextSelectable(rows: List<MenuEntry>, from: Int?, step: Int): Int? {
+  var next = from ?: if (step > 0) -1 else rows.size
+  repeat(rows.size) {
+    next = (next + step).mod(rows.size)
+    if (selectable(rows[next])) return next
+  }
+  return null
+}
+
+/**
+ * The row Enter chooses: the one with the selected label, only while it can be chosen
+ * (ListPopupImpl.handleSelect checks isSelectable). Null when it is gone or disabled (row 133).
+ * ponytail: the first row with that label; two rows with one label in a menu level would share it.
+ */
+internal fun rowToChoose(rows: List<MenuEntry>, selected: String?): Int? =
+  rows.indexOfFirst { it.key() == selected }.takeIf { it >= 0 && selectable(rows[it]) }
+
+/**
+ * The open in-place submenus for [labels] in the current [entries], outermost first: each label is
+ * looked up among the previous level's rows, so their enabled states and actions are the current
+ * ones (row 135); the path stops at the first label no longer there.
+ */
+internal fun resolvePath(entries: List<MenuEntry>?, labels: List<String>): List<SubMenu> {
+  val path = mutableListOf<SubMenu>()
+  var rows = entries ?: return path
+  for (label in labels) {
+    val submenu = rows.firstOrNull { it is SubMenu && it.label == label } as? SubMenu ?: break
+    path += submenu
+    rows = submenu.entries
+  }
+  return path
+}
 
 @Composable
 private fun Separator() {

@@ -96,7 +96,7 @@ private constructor(
   )
 
   /** The popup's session, created with its first search and deleted when the popup closes. */
-  @Volatile private var session: DurableRef<SearchSessionEntity>? = null
+  private val session = SessionSlot<DurableRef<SearchSessionEntity>>()
   private val sessionLock = kotlinx.coroutines.sync.Mutex()
 
   /**
@@ -233,8 +233,7 @@ private constructor(
 
   /** Deletes the popup's session, as `SeFrontendService` does when the popup closes. */
   override fun endSession() {
-    val ended = session ?: return
-    session = null
+    val ended = session.end() ?: return
     sortedProviderIds = null
     inKernel { _ ->
       withContext(NonCancellable) { change { shared { ended.derefOrNull()?.delete() } } }
@@ -310,8 +309,19 @@ private constructor(
   private suspend fun sessionJson(): JsonElement {
     // One session for the calls a popup starts together (the scopes and the first search): the
     // backend's providers, and the scope ids they hand out, belong to the session.
+    val started = session.closes
     val current = sessionLock.withLock {
-      session ?: change { shared { SearchSessionEntity.new {} } }.ref().also { session = it }
+      session.current
+        ?: change { shared { SearchSessionEntity.new {} } }
+          .ref()
+          .also { created ->
+            // A late call of a popup that closed meanwhile: its session is not kept for the next
+            // one.
+            if (!session.keep(started, created)) {
+              withContext(NonCancellable) { change { shared { created.derefOrNull()?.delete() } } }
+              throw kotlinx.coroutines.CancellationException("Search Everywhere closed")
+            }
+          }
     }
     return buildJsonObject {
       put("type", "$SEARCH_PACKAGE.SeSessionImpl")
@@ -803,3 +813,31 @@ private object ChangesViewInclusionModelApiDescriptor :
       vcsSignature("notifyInclusionUpdateApplied", vcsUnit),
     ),
   )
+
+/**
+ * The popup's search session, and how many times the popup closed, so a session made by a call that
+ * started before a close is not kept for the next popup (row 136). Example: the scopes call of a
+ * popup starts (closes 3), the popup closes (closes 4, nothing to delete yet), then the call makes
+ * its session: [keep] says false and the caller deletes it.
+ */
+internal class SessionSlot<T : Any> {
+  @Volatile
+  var closes = 0
+    private set
+
+  @Volatile
+  var current: T? = null
+    private set
+
+  /** Keeps [created] unless the popup closed since [started]; false: the caller deletes it. */
+  @Synchronized
+  fun keep(started: Int, created: T): Boolean =
+    (closes == started).also { if (it) current = created }
+
+  /** The popup closed: the session to delete, if one was made. */
+  @Synchronized
+  fun end(): T? {
+    closes++
+    return current.also { current = null }
+  }
+}
