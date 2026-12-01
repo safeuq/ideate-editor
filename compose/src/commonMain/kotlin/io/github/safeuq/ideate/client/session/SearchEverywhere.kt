@@ -477,8 +477,8 @@ class SearchEverywhere(
    * [ESSENTIALS_TIMEOUT_MS] passed; recent files and commands go after [FAST_PASS_MS]. Null when
    * nothing is held. Locked by `this`.
    */
-  // ponytail: the client's own action rows on the All tab aren't held; in IntelliJ the local
-  // actions provider's items go through the same throttle. Hold them too if they flash in first.
+  // The client's own action rows on the All tab are held too: in IntelliJ the local actions
+  // provider's items go through the same throttle.
   private var hold: Hold? = null
 
   private inner class Hold(essential: Set<String>) {
@@ -707,11 +707,10 @@ class SearchEverywhere(
     actions.search(query, includeDisabled && !allTab, isCurrent = { generation == serial }) {
       results ->
       if (generation != serial) return@search
-      update { popup ->
-        when {
-          popup == null -> null
-          allTab ->
-            popup.copy(
+      if (allTab) {
+        val apply = {
+          update { popup ->
+            popup?.copy(
               rows =
                 results.rows
                   .filter { it.enabled }
@@ -720,6 +719,22 @@ class SearchEverywhere(
                     insertByWeight(rows, row, ::priorityOf, frozen)
                   },
             )
+          }
+        }
+        // While the essentials throttle holds the backend's rows, these wait with them.
+        synchronized(this) {
+          val held = hold
+          if (held != null) {
+            held.rest += apply
+            return@search
+          }
+        }
+        apply()
+        return@search
+      }
+      update { popup ->
+        when {
+          popup == null -> null
           else ->
             popup.copy(
               rows = results.rows.map(::ActionItemRow),

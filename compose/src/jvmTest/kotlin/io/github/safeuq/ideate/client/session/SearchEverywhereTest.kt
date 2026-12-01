@@ -424,6 +424,34 @@ class SearchEverywhereTest {
     assertEquals(listOf("mai"), sink.popup!!.rows.map { it.uuid }, "the end sends the batch")
   }
 
+  /** The All tab's own action rows wait with the backend's while the essentials throttle holds. */
+  @Test
+  fun allTabActionRowsWaitForTheEssentials() {
+    val actions =
+      object : ActionSearchBackend {
+        override fun search(
+          pattern: String,
+          includeDisabled: Boolean,
+          isCurrent: () -> Boolean,
+          answer: (ActionResults) -> Unit,
+        ) =
+          answer(
+            ActionResults(
+              listOf(ActionRow("Maintenance", "Maintenance", null, null, null, null, true)),
+              false,
+              false,
+            ),
+          )
+
+        override fun run(actionId: String) {}
+      }
+    val (search, sink) = fakeSearch(SearchTab.ALL, actions)
+    search.query("Main")
+    assertEquals(emptyList(), sink.popup!!.rows.map { it.uuid }, "held with the backend's rows")
+    sink.onEnd()
+    assertEquals(listOf("Maintenance"), sink.popup!!.rows.map { it.uuid })
+  }
+
   /** What the fake backend got: the search's item callback and the popup's last state. */
   private class Sink {
     lateinit var onItem: (kotlinx.serialization.json.JsonObject) -> Unit
@@ -574,7 +602,10 @@ class SearchEverywhereTest {
   }
 
   /** A [SearchEverywhere] on a fake backend, opened on [tab] with the provider ids answered. */
-  private fun fakeSearch(tab: SearchTab): Pair<SearchEverywhere, Sink> {
+  private fun fakeSearch(
+    tab: SearchTab,
+    actions: ActionSearchBackend? = null,
+  ): Pair<SearchEverywhere, Sink> {
     val sink = Sink()
     var providerIds: (kotlinx.serialization.json.JsonElement?) -> Unit = {}
     val backend =
@@ -608,7 +639,7 @@ class SearchEverywhereTest {
         override fun endSession() {}
       }
     val search =
-      SearchEverywhere(backend, {}, update = { change -> sink.popup = change(sink.popup) })
+      SearchEverywhere(backend, {}, actions, update = { change -> sink.popup = change(sink.popup) })
     search.open(tab)
     providerIds(null)
     return search to sink
