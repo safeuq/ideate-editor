@@ -1768,6 +1768,9 @@ class ClientSession(
     lifetime.onTermination(LafManager.addListener { theme -> onRd { applyEditorScheme(theme) } })
 
     val documentsModel = protocol.documentsOperationModel
+    controlKinds = { documentId ->
+      documentsModel.documents[documentId]?.textControls?.keys?.map { it.kind }.orEmpty()
+    }
     val requestResponseModel = documentsModel.requestResponseModel
     requestResponse = requestResponseModel
     requestResponseModel.backendPatches.advise(lifetime) { patchWithMetadata ->
@@ -3218,6 +3221,9 @@ class ClientSession(
     )
   }
 
+  /** The kinds of [documentId]'s text controls, e.g. `[EditorTab, Diff]`. */
+  private var controlKinds: (RdDocumentId) -> List<TextControlLocation> = { emptyList() }
+
   private fun publishDocument(documentId: RdDocumentId) {
     if (documentId in consoles) return publishConsole(documentId)
     if (documentId in untabbedDocuments && documentId !in embeddedKeys) return
@@ -3329,6 +3335,9 @@ class ClientSession(
       mutableState.update { it.copy(embeddedEditors = it.embeddedEditors + (key to file)) }
       return
     }
+    val hasTab = mutableState.value.editors.any { it.path == file.path }
+    if (!hasTab && !opensFileTab(controlKinds(documentId)))
+      return log("Document $documentId has no EditorTab control: no file tab")
     mutableState.update { state ->
       val editors =
         if (state.editors.any { it.path == file.path })
@@ -3781,3 +3790,12 @@ internal fun IScheduler.queueUnlessStopped(log: (String) -> Unit, action: () -> 
     log("Session stopped; dropped an action")
   }
 }
+
+/**
+ * Whether a document whose text controls are of [kinds] gets a file tab. As in JetBrains Client,
+ * only an EditorTab control makes one. A new diff side's document gets its full text from the
+ * backend before its `kind Diff` control arrives (a viewer switch or a reopened diff tab, seen live
+ * in row 96); publishing that text must not make a `document-NNNN` tab.
+ */
+internal fun opensFileTab(kinds: Collection<TextControlLocation>): Boolean =
+  TextControlLocation.EditorTab in kinds

@@ -439,3 +439,40 @@ jar, javap):
   - **Stray `document-NNNN` tabs** appear after closing and reopening diff tabs or switching
     viewers: a side document seems to fall back to a file tab.
   - **The two-column gutter** (left and right line numbers) from the segments.
+
+## Addendum (2026-12-01, 06:53 IST): row 96, the viewer switch and the stray tabs
+
+- **Lead for the blank tab after a viewer switch.** `DiffBeFileEditorModel` adds only `tabTitle`
+  to `BeFileEditorModel`, and `DiffViewersModel` has no fields of its own. JetBrains Client's
+  `DiffViewerFrontendFileEditorModelHandler` only advises properties. But
+  `FileEditorCompositeModel` has `dynamicallyAddedEditors: IMutableViewableList<FileEditorIdAndModel>`,
+  which Ideate never watches (`openDiff` reads `composite.editors` once). The next run checks
+  whether a switch adds a new `DiffBeFileEditorModel` there, or removes and adds one. If so,
+  `openDiff` follows the newest diff editor of the composite: its id in `diffEditorIds`, its
+  content read and watched as now.
+- **Stray `document-NNNN` tabs** (rows 63 and 89 came back by another path). The run logs each text
+  control's kind, its document and the order things arrive in, then closes that path with a unit
+  test where the logic is pure.
+
+## Addendum (2026-12-01, 07:24 IST): row 96, results for the viewer switch and the stray tabs
+
+- **Stray `document-NNNN` tabs: cause and fix.** A new diff side's document gets its full text
+  (`RdResetDocumentChange`) before its `kind Diff` text control arrives. That happens on a viewer
+  switch and on a reopened diff tab. At that point the document is neither untabbed nor embedded,
+  so the reset branch of `backendPatches` published it, and `publishDocument` made a plain tab
+  named `document-NNNN`. The log showed `kinds [] untabbed false`.
+  - **The fix:** `publishDocument` makes a new file tab only when the document has an EditorTab
+    control (`opensFileTab`, unit-tested).
+  - **Normal file opens still work:** their text waits in `earlyPatches`, and
+    `createEditSession` replays it once the EditorTab control exists, which publishes the tab.
+  - **Checked live:** two reopens and two switches made no stray tab.
+- **The blank tab after a switch: the lead was wrong.** Nothing arrives in the diff composite's
+  `dynamicallyAddedEditors`, and none of its properties change. Neither do
+  `fileEditorsModel.composites`, `backendDeferredComposites` or `selectionChanged`.
+  - **What does arrive:** new `kind Diff` text controls (one for Unified, with an
+    `RdAbstractDocumentId` document; two for side by side, with `RdFileIdInMem` documents).
+  - **What stays the same:** the tab's `DiffBeFileEditorModel`. Its `content` is a plain
+    `BeControl`.
+  - **Next:** where the new viewer reaches the client is not known yet. The next step is to watch
+    what JetBrains Client receives on a switch (rd protocol trace), not to guess.
+  - Diff sides still load their text and marks after 2a8a6b0 (the file editor id change).
