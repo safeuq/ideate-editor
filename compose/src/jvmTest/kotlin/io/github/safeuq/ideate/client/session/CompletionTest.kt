@@ -66,4 +66,16 @@ class CompletionTest {
     // Popup opened on an empty prefix (after a '.').
     assertEquals(BackspaceInLookup.HIDE, backspaceInLookup(prefixLength = 0, typedSinceOpen = 0))
   }
+
+  /** An rd `ColorizedIconModel` keeps its tint, as the serialized blob does. */
+  @Test
+  fun aColorizedIconModelKeepsItsTint() {
+    assertEquals(
+      listOf("colorize/D64D5B/expui/general/inspections/inspectionsError.svg"),
+      tinted(
+        com.jetbrains.rd.ide.model.RgbaColor(214, 77, 91, 255),
+        listOf("expui/general/inspections/inspectionsError.svg"),
+      ),
+    )
+  }
 }

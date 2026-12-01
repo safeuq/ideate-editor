@@ -3799,12 +3799,12 @@ class ClientSession(
         is EmptyIconModel -> emptyList()
         // A project's avatar is drawn, not loaded from the icon jar (BackendPopups' avatarProject).
         is AvatarIconModel -> emptyList()
-        // An icon with something on or around it (a badge dot, an overlay, a tint, an offset):
-        // the icon itself, without the extra. E.g. a tool window button with a badge.
+        // An icon with something on or around it (a badge dot, an overlay, an offset): the icon
+        // itself, without the extra. E.g. a tool window button with a badge. A tint is kept.
         is BadgeIconModel -> iconPaths(icon.icon)
         is IconWithOverlayModel -> iconPaths(icon.mainIcon)
         is IndicatorIconModel -> icon.base?.let(::iconPaths).orEmpty()
-        is ColorizedIconModel -> iconPaths(icon.base)
+        is ColorizedIconModel -> tinted(icon.color, iconPaths(icon.base))
         is OffsetIconModel -> iconPaths(icon.icon)
         is CropIconModel -> iconPaths(icon.base)
         is RotatedIconModel -> iconPaths(icon.staticNode)

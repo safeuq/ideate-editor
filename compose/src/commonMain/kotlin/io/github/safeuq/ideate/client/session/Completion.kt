@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import androidx.compose.ui.graphics.toArgb
 import com.intellij.psi.codeStyle.MinusculeMatcher
 import com.intellij.psi.codeStyle.NameUtil
 import com.intellij.util.text.matching.MatchingMode
@@ -530,6 +531,23 @@ internal fun colorizeColor(bytes: ByteArray): String? {
  * `colorize/D64D5B/expui/general/inspections/inspectionsError.svg`.
  */
 const val COLORIZE_PREFIX = "colorize/"
+
+/**
+ * A `ColorizedIconModel`'s icons with its tint kept, e.g. `RgbaColor(214, 77, 91, 255)` and
+ * `expui/general/inspections/inspectionsError.svg` →
+ * `colorize/D64D5B/expui/general/inspections/inspectionsError.svg`. A tint that doesn't resolve (a
+ * name the theme lacks) leaves the paths as they are.
+ */
+internal fun tinted(
+  color: com.jetbrains.rd.ide.model.AbstractColor,
+  paths: List<String>,
+): List<String> {
+  val tint =
+    io.github.safeuq.ideate.client.ui.lux.resolveLuxColor(color)?.let {
+      "%06X".format(it.toArgb() and 0xFFFFFF)
+    } ?: return paths
+  return paths.map { "$COLORIZE_PREFIX$tint/$it" }
+}
 
 /**
  * IntelliJ's completion matcher (`CamelHumpMatcher`, as `BaseCompletionService.createMatcher`
