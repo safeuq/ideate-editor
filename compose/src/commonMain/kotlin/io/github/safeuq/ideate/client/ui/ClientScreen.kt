@@ -1524,8 +1524,8 @@ private fun EditorIsland(
       else
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
           BasicText(
-            if (state.tree.nodes.isEmpty()) "Connecting…"
-            else "Double-tap a file in the Project tool window to open it",
+            if (state.tree.nodes.isEmpty()) IdeateBundle.message("editor.connecting")
+            else IdeateBundle.message("editor.empty.hint"),
             style = fonts.label(Islands.textSecondary),
             modifier = Modifier.padding(16.dp),
           )
@@ -1552,32 +1552,54 @@ private fun EditorTabs(state: SessionState, session: ClientSession, tabRow: TabR
     val index = paths.indexOf(path)
     fun close(targets: List<String>) = targets.forEach(session::closeEditor)
     return listOf(
-      MenuItem("Close", shortcut("⌘W", "Ctrl+F4")) { session.closeEditor(path) },
-      MenuItem("Close Other Tabs", enabled = paths.size > 1) {
+      MenuItem(IdeateBundle.message("editor.tabs.close"), shortcut("⌘W", "Ctrl+F4")) {
+        session.closeEditor(path)
+      },
+      MenuItem(IdeateBundle.message("editor.tabs.close.others"), enabled = paths.size > 1) {
         session.selectEditor(path)
         close(paths - path)
       },
-      MenuItem("Close All Tabs") { close(paths) },
-      MenuItem("Close Tabs to the Left", enabled = index > 0) { close(paths.take(index)) },
-      MenuItem("Close Tabs to the Right", enabled = index < paths.size - 1) {
+      MenuItem(IdeateBundle.message("editor.tabs.close.all")) { close(paths) },
+      MenuItem(IdeateBundle.message("editor.tabs.close.left"), enabled = index > 0) {
+        close(paths.take(index))
+      },
+      MenuItem(IdeateBundle.message("editor.tabs.close.right"), enabled = index < paths.size - 1) {
         close(paths.drop(index + 1))
       },
       MenuSeparator,
-      MenuItem("Pin Tab", enabled = false, iconPath = "expui/general/pin.svg"),
+      MenuItem(
+        IdeateBundle.message("editor.tabs.pin"),
+        enabled = false,
+        iconPath = "expui/general/pin.svg",
+      ),
       MenuSeparator,
-      MenuItem("Split Right", enabled = false, iconPath = "expui/general/splitVertically.svg"),
-      MenuItem("Split Down", enabled = false, iconPath = "expui/general/splitHorizontally.svg"),
-      MenuItem("Split and Move Right", enabled = false),
-      MenuItem("Split and Move Down", enabled = false),
+      MenuItem(
+        IdeateBundle.message("editor.tabs.split.right"),
+        enabled = false,
+        iconPath = "expui/general/splitVertically.svg",
+      ),
+      MenuItem(
+        IdeateBundle.message("editor.tabs.split.down"),
+        enabled = false,
+        iconPath = "expui/general/splitHorizontally.svg",
+      ),
+      MenuItem(IdeateBundle.message("editor.tabs.split.move.right"), enabled = false),
+      MenuItem(IdeateBundle.message("editor.tabs.split.move.down"), enabled = false),
       MenuSeparator,
-      MenuItem("Copy Absolute Path", shortcut("⇧⌘C", "Ctrl+Shift+C")) {
+      MenuItem(IdeateBundle.message("editor.copy.absolute.path"), shortcut("⇧⌘C", "Ctrl+Shift+C")) {
         clipboard.setText(AnnotatedString(path))
       },
-      MenuItem("Copy File Name") { clipboard.setText(AnnotatedString(name)) },
-      MenuItem("Select In…", shortcut("⌥F1", "Alt+F1"), enabled = false),
-      SubMenu("Open In", emptyList(), enabled = false),
+      MenuItem(IdeateBundle.message("editor.copy.file.name")) {
+        clipboard.setText(AnnotatedString(name))
+      },
+      MenuItem(
+        IdeateBundle.message("editor.tabs.select.in"),
+        shortcut("⌥F1", "Alt+F1"),
+        enabled = false,
+      ),
+      SubMenu(IdeateBundle.message("editor.open.in"), emptyList(), enabled = false),
       MenuSeparator,
-      MenuItem("Configure Editor Tabs…", enabled = false),
+      MenuItem(IdeateBundle.message("editor.tabs.configure"), enabled = false),
     )
   }
 
@@ -1685,7 +1707,7 @@ private fun EditorTabs(state: SessionState, session: ClientSession, tabRow: TabR
       Box {
         IconButton(
           "expui/general/chevronDownLarge.svg",
-          "Show Hidden Tabs",
+          IdeateBundle.message("editor.tabs.show.hidden"),
           onClick = { open = true },
           modifier = Modifier.padding(horizontal = 4.dp),
           size = Islands.tabHeight,
@@ -1751,7 +1773,11 @@ internal fun TabCloseButton(fileName: String, onClose: () -> Unit) {
       .clickable(interactionSource = interaction, indication = null, onClick = onClose),
     contentAlignment = Alignment.Center,
   ) {
-    Image(icon, contentDescription = "Close $fileName", modifier = Modifier.size(16.dp))
+    Image(
+      icon,
+      contentDescription = IdeateBundle.message("editor.tabs.close.named", fileName),
+      modifier = Modifier.size(16.dp),
+    )
   }
 }
 

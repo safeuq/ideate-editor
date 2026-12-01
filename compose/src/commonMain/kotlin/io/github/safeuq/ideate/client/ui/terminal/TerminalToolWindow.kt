@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.terminal.TerminalKeyInput
@@ -76,7 +77,7 @@ fun TerminalHeaderTabs(
     }
     IconButton(
       "expui/general/add.svg",
-      "New Tab",
+      IdeateBundle.message("terminal.new.tab"),
       onClick = { if (state.terminalsReady) session.openTerminal() },
       modifier = Modifier.padding(horizontal = 4.dp),
       size = Islands.tabHeight,

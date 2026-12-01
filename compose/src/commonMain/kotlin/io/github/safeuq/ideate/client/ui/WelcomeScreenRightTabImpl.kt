@@ -29,6 +29,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.ui.component.AppPopup
@@ -164,7 +165,7 @@ private fun Footer() {
     listOf(
       { itemModifier ->
         ComboBoxInfoPanelAction(
-          "Theme: ",
+          IdeateBundle.message("welcome.theme"),
           WelcomeScreenRightTabComboBoxModel.ThemeModel.getIcon(),
           themeModel,
           itemModifier,
@@ -172,7 +173,7 @@ private fun Footer() {
       },
       { itemModifier ->
         ComboBoxInfoPanelAction(
-          "Keymap: ",
+          IdeateBundle.message("welcome.keymap"),
           WelcomeScreenRightTabComboBoxModel.KeymapModel.ICON,
           keymapModel,
           itemModifier,

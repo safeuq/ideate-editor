@@ -332,3 +332,74 @@ window ids in `ToolWindows.kt`); check each when moving it.
 | compose …/session/terminal/TerminalTitle.kt:16 | Local |
 | MacMenuBar.kt:39 | Mac |
 | MainActivity.kt:113 | Make one in Termux with `ssh-keygen -t ed25519` (or run `intellij-backend setup`) |
+
+## Addendum (2026-12-02, 02:54 IST): the rest of the texts (row 121)
+
+The 238 rows above were checked one by one. A text moved when nothing compares it (`==`, `when`,
+`startsWith`, map keys) and the backend doesn't send it or match it. The bundle went from 170 to
+295 keys (125 added); code now has 140 more `IdeateBundle.message` calls.
+
+| Batch | Calls moved | Keys added | `:compose:jvmTest` (total / passed / skipped / failed) |
+|---|---|---|---|
+| compose `ui/` (component/ included: its texts are shown) | 123 | 110 | 475 / 471 / 4 / 0 |
+| compose `session/` | 14 | 13 | 475 / 471 / 4 / 0 |
+| desktop | 0 (every listed row is an OS check) | 0 | n/a |
+| android | 3 | 2 | 475 / 471 / 4 / 0 (final run) |
+| **Total** | **140** | **125** | |
+
+Final run: `:compose:spotlessApply :desktop:spotlessApply :compose:jvmTest :desktop:compileKotlin
+:android:assembleDebug` passed; the APK packs `messages/IdeateBundle.properties` (13908 bytes).
+`IdeateBundleTest` scans `compose/src/commonMain`, `desktop/src/main` and `android/src/main`,
+which are all the folders touched.
+
+Changes in shape, beyond a literal turned into a call:
+
+- `ProblemsTab` and `SearchTab` lost their `title` constructor parameter; `title` is now a
+  getter with a `when` over the entries, so each key stays a literal the test can find.
+- `moveToMenu` took its icon name from the label (`moveTo${label.replace(" ", "")}.svg`); it now
+  carries the icon name (`LeftTop`, …) next to the label, so a translated label can't break the icon.
+- `RunToolbar.CURRENT_FILE` is a `val` now.
+- Shared keys reused: `dialog.cancel` (task Cancel button), `dialog.ok` (error dialog),
+  `action.search.everywhere` (toolbar button, Navigate menu), `editor.menu.copy`/`paste`
+  (editor and terminal menus), `editor.copy.absolute.path`/`file.name` and `editor.open.in`
+  (tab menu and editor menu), `toolwindow.options`, `editor.tabs.close.named` (editor and
+  project tabs), `ssh.openssh.termux.folder` (Android's OpenSSH label and folder).
+- Moved though not in the list above, found next to listed rows: Pin Tab, Split Right, Split Down,
+  the empty editor hint, "IntelliJ (macOS)", Termux's ~/.ssh.
+
+### Left in code
+
+| Place (file:line) | Text | Reason |
+|---|---|---|
+| ui/ToolWindows.kt:150-170 | Project, Commit, Structure, Version Control, Problems, Problems View, Terminal, Services, Run, Debug, Build, Notifications, AIAssistant, Database, Gradle, Maven | tool window ids the backend sends, matched against its windows |
+| ui/ClientScreen.kt:635 | Project | sent to the backend as the active content name |
+| ui/ClientScreen.kt:1762 | Run, Debug, Build | tool window ids (`RUN_WINDOWS`) |
+| ui/ClientScreen.kt:1555,1573,1577; ui/EditorView.kt:1810 | Ctrl+F4, Ctrl+Shift+C, Alt+F1, Alt+Enter | key labels |
+| ui/StatusBar.kt:105 | Position | status widget id compared with `it.id` |
+| ui/MainToolbar.kt:279 | Stop | action id compared with `actionId` |
+| ui/terminal/TerminalView.kt:375, 649 | Terminal.Paste, Switcher | action ids |
+| ui/terminal/TerminalKeyBar.kt:70-80 | Esc, Ctrl, Alt, Command, Meta, Tab, Left, Up, Right, Down | key names |
+| ui/component/RadioButton.kt:63-64 | Selected, Disabled, Focused | parts of icon file names (`radioSelectedFocused.svg`) |
+| ui/theme/Islands.kt:512, 519 | Darcula | theme id compared with `currentTheme.id` |
+| ui/lux/LuxDialogView.kt:1064 | Commit Message | `COMMIT_MESSAGE_HINT`, left in row 50 |
+| connect/SshController.kt:533, 587 | Ideate on $deviceName | name of the stored key in the secret store; changing it would lose saved keys |
+| connect/SshController.kt:606 | PRIVATE KEY | matched in the pasted key text |
+| connect/ConnectScreen.kt:924 | Host unreachable | a comment; the text moved in row 50 |
+| session/ParameterInfo.kt:64 | Parameter info: … | log line |
+| session/RunToolbar.kt:142-145 | XDebuggerResumeAction, Run, Debug | action ids compared with `actionId` |
+| session/EditSession.kt:404-405 | Paste, Paste | command name and group id sent to the backend |
+| session/JetBrainsWorkspace.kt:403 | UISettings | component name in the settings file |
+| session/LuxDialogs.kt:232 | Backend … | log line |
+| session/ActionSearch.kt:288 | Other.KeymapGroup | action group id |
+| session/ClientSession.kt:653 | Run | executor id |
+| session/ClientSession.kt:985-992 | Double ⇧, Double Shift, Ctrl+N, Ctrl+Shift+N, Ctrl+Alt+Shift+N | key labels |
+| session/ClientSession.kt:1409, 2018, 2286, 2464, 3030, 3103, 3202, 3392 | Action search: …, Text control …, Composite …, Project … added …, Unified diff state …, Diff side …, Console text control …, Diff document … | log lines |
+| session/ClientSession.kt:3628 | HH:mm:ss.SSS | date pattern |
+| session/ClientSession.kt:3647, 3649 | Project, Commit | tool window ids |
+| session/ClientSession.kt:3692, 3694 | WEAK WARNING, SERVER PROBLEM | severity ids (map keys) |
+| session/terminal/RdTtyConnector.kt:70 | Remote terminal | JediTerm connector name, not shown |
+| session/changes/ChangesViewClient.kt:331, 344 | RefreshRequested …, SelectPath … | log lines |
+| session/BackendPopups.kt:392 | BeneluxView … | log line |
+| session/ActionMenus.kt:746-775 | Ctrl, Alt, Shift, Meta, Backspace, Delete, Enter, Escape, Tab, Space, Left, Up, Right, Down, Home, End, Insert | key names |
+| desktop LogFile.kt:79, IdeateLocals.kt:45, MacTitleBar.kt:36, MacFullScreenControlsManager.kt:18, MacMenuBar.kt:39 | Mac | `os.name` checks |
+| desktop MacTitleBar.kt:100 | NSAppearanceNameVibrantDark, NSAppearanceNameVibrantLight | AppKit constant names |

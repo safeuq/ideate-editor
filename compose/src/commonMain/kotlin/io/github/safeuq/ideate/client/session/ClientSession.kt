@@ -982,14 +982,25 @@ class ClientSession(
         emptyList()
       else
         listOf(
-          MenuItem("Search Everywhere", if (IS_MAC) "Double ⇧" else "Double Shift") {
+          MenuItem(
+            IdeateBundle.message("action.search.everywhere"),
+            if (IS_MAC) "Double ⇧" else "Double Shift",
+          ) {
             search.open(SearchTab.ALL)
           },
-          MenuItem("Class…", if (IS_MAC) "⌘O" else "Ctrl+N") { search.open(SearchTab.CLASSES) },
-          MenuItem("File…", if (IS_MAC) "⇧⌘O" else "Ctrl+Shift+N") {
+          MenuItem(IdeateBundle.message("menu.navigate.class"), if (IS_MAC) "⌘O" else "Ctrl+N") {
+            search.open(SearchTab.CLASSES)
+          },
+          MenuItem(
+            IdeateBundle.message("menu.navigate.file"),
+            if (IS_MAC) "⇧⌘O" else "Ctrl+Shift+N",
+          ) {
             search.open(SearchTab.FILES)
           },
-          MenuItem("Symbol…", if (IS_MAC) "⌥⌘O" else "Ctrl+Alt+Shift+N") {
+          MenuItem(
+            IdeateBundle.message("menu.navigate.symbol"),
+            if (IS_MAC) "⌥⌘O" else "Ctrl+Alt+Shift+N",
+          ) {
             search.open(SearchTab.SYMBOLS)
           },
           MenuSeparator,
@@ -2975,7 +2986,7 @@ class ClientSession(
     diffEditorIds[path] = editor.id
     // The tab follows whichever of tabTitle and tabPresentation changed last.
     var latestTitle: String? = null
-    fun title() = latestTitle ?: "Diff"
+    fun title() = latestTitle ?: IdeateBundle.message("diff.tab.title")
     var sideKeys = emptyList<String>()
     mutableState.update { state ->
       state.copy(

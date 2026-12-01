@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupPositionProvider
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKey
@@ -888,7 +889,7 @@ fun EditorView(
     if (readOnly)
       return listOf(
         MenuItem(
-          "Copy",
+          IdeateBundle.message("editor.menu.copy"),
           keymapShortcut("\$Copy"),
           enabled = hasSelection,
           iconPath = "expui/general/copy.svg",
@@ -897,27 +898,39 @@ fun EditorView(
       )
     return listOf(
       MenuItem(
-        "Show Context Actions",
+        IdeateBundle.message("editor.menu.show.context.actions"),
         keymapShortcut("ShowIntentionActions"),
         iconPath = "expui/codeInsight/intentionBulb.svg",
       ) {
         actions.runAction("ShowIntentionActions") {}
       },
       SubMenu(
-        "Copy / Paste Special",
+        IdeateBundle.message("editor.menu.copy.paste.special"),
         listOf(
-          MenuItem("Copy Absolute Path", keymapShortcut("CopyPaths")) {
+          MenuItem(IdeateBundle.message("editor.copy.absolute.path"), keymapShortcut("CopyPaths")) {
             clipboard.setText(AnnotatedString(current.path))
           },
-          MenuItem("Copy File Name") { clipboard.setText(AnnotatedString(current.name)) },
-          MenuItem("Copy Reference", keymapShortcut("CopyReference"), enabled = false),
-          MenuSeparator,
-          MenuItem("Copy as Plain Text", enabled = hasSelection) { copy() },
-          MenuItem("Copy as Rich Text", enabled = false),
-          MenuSeparator,
-          MenuItem("Paste from History…", keymapShortcut("PasteMultiple"), enabled = false),
+          MenuItem(IdeateBundle.message("editor.copy.file.name")) {
+            clipboard.setText(AnnotatedString(current.name))
+          },
           MenuItem(
-            "Paste as Plain Text",
+            IdeateBundle.message("editor.menu.copy.reference"),
+            keymapShortcut("CopyReference"),
+            enabled = false,
+          ),
+          MenuSeparator,
+          MenuItem(IdeateBundle.message("editor.menu.copy.plain.text"), enabled = hasSelection) {
+            copy()
+          },
+          MenuItem(IdeateBundle.message("editor.menu.copy.rich.text"), enabled = false),
+          MenuSeparator,
+          MenuItem(
+            IdeateBundle.message("editor.menu.paste.from.history"),
+            keymapShortcut("PasteMultiple"),
+            enabled = false,
+          ),
+          MenuItem(
+            IdeateBundle.message("editor.menu.paste.plain.text"),
             keymapShortcut("EditorPasteSimple"),
             enabled = current.editable,
             onClick = ::pasteSimple,
@@ -925,52 +938,64 @@ fun EditorView(
         ),
       ),
       MenuItem(
-        "Cut",
+        IdeateBundle.message("editor.menu.cut"),
         keymapShortcut("\$Cut"),
         enabled = current.editable,
         iconPath = "expui/general/cut.svg",
         onClick = ::cut,
       ),
       MenuItem(
-        "Copy",
+        IdeateBundle.message("editor.menu.copy"),
         keymapShortcut("\$Copy"),
         iconPath = "expui/general/copy.svg",
         onClick = ::copy,
       ),
       MenuItem(
-        "Paste",
+        IdeateBundle.message("editor.menu.paste"),
         keymapShortcut("\$Paste"),
         enabled = current.editable,
         iconPath = "expui/general/paste.svg",
         onClick = ::paste,
       ),
-      MenuItem("Column Selection Mode", keymapShortcut("EditorToggleColumnMode"), enabled = false),
-      MenuSeparator,
-      MenuItem("Find Usages", keymapShortcut("FindUsages"), enabled = false),
-      SubMenu("Go To", emptyList(), enabled = false),
-      SubMenu("Folding", emptyList(), enabled = false),
-      SubMenu("Refactor", emptyList(), enabled = false),
-      MenuItem("Generate…", keymapShortcut("Generate"), enabled = false),
+      MenuItem(
+        IdeateBundle.message("editor.menu.column.selection"),
+        keymapShortcut("EditorToggleColumnMode"),
+        enabled = false,
+      ),
       MenuSeparator,
       MenuItem(
-        "Run…",
+        IdeateBundle.message("editor.menu.find.usages"),
+        keymapShortcut("FindUsages"),
+        enabled = false,
+      ),
+      SubMenu(IdeateBundle.message("editor.menu.go.to"), emptyList(), enabled = false),
+      SubMenu(IdeateBundle.message("editor.menu.folding"), emptyList(), enabled = false),
+      SubMenu(IdeateBundle.message("editor.menu.refactor"), emptyList(), enabled = false),
+      MenuItem(
+        IdeateBundle.message("editor.menu.generate"),
+        keymapShortcut("Generate"),
+        enabled = false,
+      ),
+      MenuSeparator,
+      MenuItem(
+        IdeateBundle.message("editor.menu.run"),
         keymapShortcut("RunClass"),
         enabled = false,
         iconPath = "expui/run/run.svg",
       ),
       MenuItem(
-        "Debug…",
+        IdeateBundle.message("editor.menu.debug"),
         keymapShortcut("DebugClass"),
         enabled = false,
         iconPath = "expui/run/debug.svg",
       ),
-      SubMenu("More Run/Debug", emptyList(), enabled = false),
+      SubMenu(IdeateBundle.message("editor.menu.more.run.debug"), emptyList(), enabled = false),
       MenuSeparator,
-      SubMenu("Open In", emptyList(), enabled = false),
-      SubMenu("Local History", emptyList(), enabled = false),
-      SubMenu("Git", emptyList(), enabled = false),
+      SubMenu(IdeateBundle.message("editor.open.in"), emptyList(), enabled = false),
+      SubMenu(IdeateBundle.message("editor.menu.local.history"), emptyList(), enabled = false),
+      SubMenu(IdeateBundle.message("editor.menu.git"), emptyList(), enabled = false),
       MenuSeparator,
-      MenuItem("Compare with Clipboard", enabled = false),
+      MenuItem(IdeateBundle.message("editor.menu.compare.clipboard"), enabled = false),
     )
   }
 
@@ -1490,7 +1515,7 @@ fun EditorView(
         LocalIcons.current.painter(path)?.let { painter ->
           Image(
             painter,
-            contentDescription = "Show Context Actions",
+            contentDescription = IdeateBundle.message("editor.menu.show.context.actions"),
             modifier =
               Modifier.size(16.dp).clickable { actions.runAction("ShowIntentionActions") {} },
           )
@@ -1807,7 +1832,12 @@ private fun ProblemHoverPanel(
       Row(Modifier.padding(top = 8.dp)) {
         HoverLink(fix.text, if (IS_MAC) "⌥⇧⏎" else "Alt+Shift+Enter", style) { onFix(fix.actionId) }
         Spacer(Modifier.width(16.dp))
-        HoverLink("More actions", if (IS_MAC) "⌥⏎" else "Alt+Enter", style, onMoreActions)
+        HoverLink(
+          IdeateBundle.message("editor.more.actions"),
+          if (IS_MAC) "⌥⏎" else "Alt+Enter",
+          style,
+          onMoreActions,
+        )
       }
     }
   }

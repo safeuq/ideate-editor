@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.jediterm.core.input.InputEvent
 import com.jediterm.core.input.KeyEvent as TerminalKey
 import com.jetbrains.rd.ide.model.KeyStrokeModel
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.terminal.TerminalCursorShape
@@ -367,15 +368,19 @@ fun TerminalView(
     entries = {
       listOf(
         MenuItem(
-          "Copy",
+          IdeateBundle.message("editor.menu.copy"),
           ActionMenus.shortcutText("Terminal.CopySelectedText"),
           enabled = selection != null,
           onClick = ::copy,
         ),
-        MenuItem("Paste", ActionMenus.shortcutText("Terminal.Paste"), onClick = ::paste),
-        MenuItem("Select All", onClick = ::selectAll),
+        MenuItem(
+          IdeateBundle.message("editor.menu.paste"),
+          ActionMenus.shortcutText("Terminal.Paste"),
+          onClick = ::paste,
+        ),
+        MenuItem(IdeateBundle.message("terminal.menu.select.all"), onClick = ::selectAll),
         MenuSeparator,
-        MenuItem("Clear Buffer", onClick = actions.clearBuffer),
+        MenuItem(IdeateBundle.message("terminal.menu.clear.buffer"), onClick = actions.clearBuffer),
       )
     },
     modifier = modifier.fillMaxSize().background(fieldBackground).onSizeChanged { viewport = it },

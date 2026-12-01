@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ExecutorStatus
 import io.github.safeuq.ideate.client.session.ProjectWidgetLook
 import io.github.safeuq.ideate.client.session.RunSelector
@@ -327,7 +328,7 @@ fun MainToolbar(
         onSearch?.let { search ->
           IconButton(
             "expui/general/search.svg",
-            "Search Everywhere",
+            IdeateBundle.message("action.search.everywhere"),
             onClick = search,
             modifier = control.padding(start = 6.dp),
             size = Islands.toolbarButton,
@@ -344,7 +345,7 @@ fun MainToolbar(
           IconButton(
             if (target.pointsRight) "expui/general/chevronRight.svg"
             else "expui/general/chevronLeft.svg",
-            "Back to the editor",
+            IdeateBundle.message("toolbar.back.to.editor"),
             onClick = target.onClick,
             modifier = control,
             size = Islands.toolbarButton,

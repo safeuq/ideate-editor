@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.TreeNode
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -84,7 +85,7 @@ fun ProjectToolWindow(
       contentAlignment = Alignment.CenterStart,
     ) {
       BasicText(
-        "Project",
+        IdeateBundle.message("project.tree.title"),
         style = fonts.label(),
       )
     }
@@ -329,7 +330,9 @@ private fun TreeRow(
           if (chevron != null) {
             Image(
               chevron,
-              contentDescription = if (expanded) "Collapse" else "Expand",
+              contentDescription =
+                if (expanded) IdeateBundle.message("tree.collapse")
+                else IdeateBundle.message("tree.expand"),
               modifier =
                 Modifier.offset(x = chevronX).size(16.dp).align(Alignment.CenterStart).pointerInput(
                   node.id,
@@ -353,9 +356,9 @@ private fun TreeRow(
               it,
               contentDescription =
                 when {
-                  checked -> "Checked"
-                  node.partlyChecked -> "Partly checked"
-                  else -> "Not checked"
+                  checked -> IdeateBundle.message("tree.checked")
+                  node.partlyChecked -> IdeateBundle.message("tree.partly.checked")
+                  else -> IdeateBundle.message("tree.not.checked")
                 },
               modifier =
                 Modifier.offset(x = checkboxX)

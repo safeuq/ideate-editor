@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.component.DefaultButton
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
@@ -104,7 +105,7 @@ fun DialogWrapper(
       title = title,
       message = it,
       kind = MessageKind.ERROR,
-      actions = listOf(DialogAction("OK", onClick = onErrorClosed)),
+      actions = listOf(DialogAction(IdeateBundle.message("dialog.ok"), onClick = onErrorClosed)),
       onCancel = onErrorClosed,
     )
   }

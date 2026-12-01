@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.theme.Islands
 
@@ -26,7 +27,7 @@ fun MainMenuButton(
   Box {
     IconButton(
       "expui/general/windowsMenu@20x20.svg",
-      "Main Menu",
+      IdeateBundle.message("main.menu"),
       onClick = { onOpenChange(!open) },
       modifier = control,
       size = Islands.toolbarButton,

@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.theme.LafManager
@@ -64,8 +65,8 @@ internal abstract class WelcomeScreenRightTabComboBoxModel<T> {
 
     override fun Keymap.toName(): String =
       when (name) {
-        Keymap.MAC_OS_X_10_5_PLUS_KEYMAP -> "IntelliJ (macOS)"
-        Keymap.DEFAULT_IDEA_KEYMAP -> "IntelliJ (Windows)"
+        Keymap.MAC_OS_X_10_5_PLUS_KEYMAP -> IdeateBundle.message("welcome.keymap.intellij.macos")
+        Keymap.DEFAULT_IDEA_KEYMAP -> IdeateBundle.message("welcome.keymap.intellij.windows")
         else -> presentableName()
       }
 

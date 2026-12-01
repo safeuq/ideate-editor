@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BackendToolWindow
 import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.ui.component.AppPopup
@@ -646,7 +647,7 @@ fun ToolWindowPanel(
         Box {
           IconButton(
             "expui/general/moreVertical.svg",
-            "Options",
+            IdeateBundle.message("toolwindow.options"),
             { optionsShown = true },
             Modifier.padding(end = 2.dp),
             selected = optionsShown,
@@ -825,7 +826,7 @@ fun ToolWindowToolbar(
       contentAlignment = if (vertical) Alignment.BottomCenter else Alignment.CenterEnd,
     ) {
       LocalIcons.current.painter("ide/link.svg")?.let {
-        Image(it, "Show hidden actions", Modifier.size(12.dp))
+        Image(it, IdeateBundle.message("toolwindow.show.hidden.actions"), Modifier.size(12.dp))
       }
     }
   }
@@ -968,21 +969,37 @@ private object Bars {
  */
 fun moveToMenu(current: Place, onMove: (Place) -> Unit): SubMenu =
   SubMenu(
-    "Move To",
+    IdeateBundle.message("toolwindow.move.to"),
     listOf(
-        Place.LEFT_TOP to "Left Top",
-        Place.LEFT_BOTTOM to "Left Bottom",
-        Place.BOTTOM_LEFT to "Bottom Left",
-        Place.BOTTOM_RIGHT to "Bottom Right",
-        Place.RIGHT_BOTTOM to "Right Bottom",
-        Place.RIGHT_TOP to "Right Top",
+        Triple(Place.LEFT_TOP, IdeateBundle.message("toolwindow.move.to.left.top"), "LeftTop"),
+        Triple(
+          Place.LEFT_BOTTOM,
+          IdeateBundle.message("toolwindow.move.to.left.bottom"),
+          "LeftBottom",
+        ),
+        Triple(
+          Place.BOTTOM_LEFT,
+          IdeateBundle.message("toolwindow.move.to.bottom.left"),
+          "BottomLeft",
+        ),
+        Triple(
+          Place.BOTTOM_RIGHT,
+          IdeateBundle.message("toolwindow.move.to.bottom.right"),
+          "BottomRight",
+        ),
+        Triple(
+          Place.RIGHT_BOTTOM,
+          IdeateBundle.message("toolwindow.move.to.right.bottom"),
+          "RightBottom",
+        ),
+        Triple(Place.RIGHT_TOP, IdeateBundle.message("toolwindow.move.to.right.top"), "RightTop"),
       )
-      .map { (place, label) ->
+      .map { (place, label, iconName) ->
         // e.g. expui/actions/moveToLeftTop.svg
         MenuItem(
           label,
           enabled = place != current,
-          iconPath = "expui/actions/moveTo${label.replace(" ", "")}.svg",
+          iconPath = "expui/actions/moveTo$iconName.svg",
         ) {
           onMove(place)
         }
@@ -1005,14 +1022,23 @@ fun resizeMenu(
 ): SubMenu {
   val sideways = side != Side.BOTTOM
   return SubMenu(
-    "Resize",
+    IdeateBundle.message("toolwindow.resize"),
     listOf(
-      MenuItem("Stretch to Left", enabled = sideways) { onStretch(side == Side.RIGHT) },
-      MenuItem("Stretch to Right", enabled = sideways) { onStretch(side == Side.LEFT) },
-      MenuItem("Stretch to Top", enabled = !sideways) { onStretch(true) },
-      MenuItem("Stretch to Bottom", enabled = !sideways) { onStretch(false) },
+      MenuItem(IdeateBundle.message("toolwindow.resize.stretch.left"), enabled = sideways) {
+        onStretch(side == Side.RIGHT)
+      },
+      MenuItem(IdeateBundle.message("toolwindow.resize.stretch.right"), enabled = sideways) {
+        onStretch(side == Side.LEFT)
+      },
+      MenuItem(IdeateBundle.message("toolwindow.resize.stretch.top"), enabled = !sideways) {
+        onStretch(true)
+      },
+      MenuItem(IdeateBundle.message("toolwindow.resize.stretch.bottom"), enabled = !sideways) {
+        onStretch(false)
+      },
       MenuItem(
-        if (maximized) "Restore Tool Window Size" else "Maximize Tool Window",
+        if (maximized) IdeateBundle.message("toolwindow.resize.restore")
+        else IdeateBundle.message("toolwindow.resize.maximize"),
         checked = maximized,
         onClick = onMaximize,
       ),
@@ -1047,12 +1073,28 @@ const val STRETCH_LEAST = 0.02f
 // ponytail: Dock Unpinned (hide when focus leaves) is the one a phone could use; add it then.
 val viewModeMenu: SubMenu =
   SubMenu(
-    "View Mode",
+    IdeateBundle.message("toolwindow.view.mode"),
     listOf(
-      MenuItem("Dock Pinned", checked = true),
-      MenuItem("Dock Unpinned", enabled = false, checked = false),
-      MenuItem("Undock", enabled = false, checked = false),
-      MenuItem("Float", enabled = false, checked = false),
-      MenuItem("Window", enabled = false, checked = false),
+      MenuItem(IdeateBundle.message("toolwindow.view.mode.dock.pinned"), checked = true),
+      MenuItem(
+        IdeateBundle.message("toolwindow.view.mode.dock.unpinned"),
+        enabled = false,
+        checked = false,
+      ),
+      MenuItem(
+        IdeateBundle.message("toolwindow.view.mode.undock"),
+        enabled = false,
+        checked = false,
+      ),
+      MenuItem(
+        IdeateBundle.message("toolwindow.view.mode.float"),
+        enabled = false,
+        checked = false,
+      ),
+      MenuItem(
+        IdeateBundle.message("toolwindow.view.mode.window"),
+        enabled = false,
+        checked = false,
+      ),
     ),
   )

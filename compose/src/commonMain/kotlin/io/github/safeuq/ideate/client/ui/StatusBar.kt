@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BackgroundTask
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.Crumb
@@ -274,7 +275,8 @@ internal fun inlineProgress(tasks: List<BackgroundTask>, popupShown: Boolean): I
     visible,
     number,
     text,
-    if (popupShown) "Hide processes (${tasks.size})" else null,
+    if (popupShown) IdeateBundle.message("status.processes.hide.count", tasks.size.toString())
+    else null,
   )
 }
 
@@ -299,7 +301,7 @@ private fun InlineProgressPanel(
   Row(
     modifier
       .clickable(onClick = onClick)
-      .semantics { contentDescription = "Show all processes" }
+      .semantics { contentDescription = IdeateBundle.message("status.processes.show.all") }
       .padding(horizontal = Look.widgetInset),
     verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -375,9 +377,18 @@ private fun Bar(task: BackgroundTask, modifier: Modifier) {
 @Composable
 private fun TaskButtons(task: BackgroundTask, session: ClientSession) {
   if (task.suspendable)
-    if (task.paused) TaskButton("expui/progress/resume", "Resume") { session.resumeTask(task.id) }
-    else TaskButton("expui/progress/pause", "Pause") { session.pauseTask(task.id) }
-  if (task.cancellable) TaskButton("expui/progress/stop", "Cancel") { session.cancelTask(task.id) }
+    if (task.paused)
+      TaskButton("expui/progress/resume", IdeateBundle.message("status.task.resume")) {
+        session.resumeTask(task.id)
+      }
+    else
+      TaskButton("expui/progress/pause", IdeateBundle.message("status.task.pause")) {
+        session.pauseTask(task.id)
+      }
+  if (task.cancellable)
+    TaskButton("expui/progress/stop", IdeateBundle.message("dialog.cancel")) {
+      session.cancelTask(task.id)
+    }
 }
 
 @Composable
@@ -458,14 +469,14 @@ private fun ProcessesPopup(
     ) {
       Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
         BasicText(
-          "Processes",
+          IdeateBundle.message("status.processes"),
           Modifier.fillMaxWidth().align(Alignment.Center),
           style =
             fonts.label().copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
         )
         Box(
           Modifier.align(Alignment.CenterEnd).clickable(onClick = onDismiss).semantics {
-            contentDescription = "Hide"
+            contentDescription = IdeateBundle.message("status.processes.hide")
           },
         ) {
           Icon("expui/general/hide.svg", null)

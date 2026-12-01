@@ -44,9 +44,16 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 
 /** The Problems window's tabs, with ProblemsViewBundle's titles. */
-enum class ProblemsTab(val title: String) {
-  FILE("File"),
-  PROJECT_ERRORS("Project Errors"),
+enum class ProblemsTab {
+  FILE,
+  PROJECT_ERRORS;
+
+  val title: String
+    get() =
+      when (this) {
+        FILE -> IdeateBundle.message("problems.tab.file")
+        PROJECT_ERRORS -> IdeateBundle.message("problems.tab.project.errors")
+      }
 }
 
 /**
@@ -80,8 +87,8 @@ fun ProblemsToolWindow(
       BasicText(
         // ProblemsViewBundle: problems.view.highlighting.no.selected.file and
         // problems.view.highlighting.problems.not.found.
-        if (file == null) "Open file in editor to see problems"
-        else "No problems in ${file.path.substringAfterLast('/')}",
+        if (file == null) IdeateBundle.message("problems.no.selected.file")
+        else IdeateBundle.message("problems.not.found.in.file", file.path.substringAfterLast('/')),
         style = LocalClientFonts.current.label(Islands.textSecondary),
       )
     }
@@ -328,7 +335,7 @@ internal fun quickFixesEntry(
   fun item(fix: QuickFix) =
     MenuItem(fix.text, onClick = { problem?.let { run(it.offset, fix.intentionId) } })
   return SubMenu(
-    "Show Quick-Fixes",
+    IdeateBundle.message("problems.menu.show.quick.fixes"),
     fixes.map { fix ->
       if (fix.options.isEmpty()) item(fix)
       else
@@ -420,7 +427,7 @@ private fun ProjectErrorsPanel(
       Box(Modifier.padding(12.dp)) {
         // ProblemsViewBundle: problems.view.project.empty.
         BasicText(
-          "No errors found by the IDE",
+          IdeateBundle.message("problems.project.empty"),
           style = LocalClientFonts.current.label(Islands.textSecondary),
         )
       }

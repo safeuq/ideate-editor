@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupPositionProvider
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.AnalysisState
 import io.github.safeuq.ideate.client.session.DaemonStatus
 import io.github.safeuq.ideate.client.session.ProblemsView
@@ -136,7 +137,7 @@ internal fun InspectionsWidget(
           indication = null,
           onClick = onToggleProblemsView,
         )
-        .semantics { contentDescription = "Inspections" },
+        .semantics { contentDescription = IdeateBundle.message("inspections.widget") },
       verticalAlignment = Alignment.CenterVertically,
     ) {
       if (shownItems.isNotEmpty() || textStatus != null) {
@@ -192,7 +193,7 @@ internal fun InspectionsWidget(
     if (counted.isNotEmpty()) {
       IconButton(
         "expui/general/chevronUp.svg",
-        "Previous Highlighted Error",
+        IdeateBundle.message("inspections.previous.error"),
         { runAction("GotoPreviousError") },
         size = InspectionsWidgetLook.arrowSize,
         width = InspectionsWidgetLook.previousWidth,
@@ -200,7 +201,7 @@ internal fun InspectionsWidget(
       )
       IconButton(
         "expui/general/chevronDown.svg",
-        "Next Highlighted Error",
+        IdeateBundle.message("inspections.next.error"),
         { runAction("GotoNextError") },
         size = InspectionsWidgetLook.arrowSize,
         width = InspectionsWidgetLook.nextWidth,

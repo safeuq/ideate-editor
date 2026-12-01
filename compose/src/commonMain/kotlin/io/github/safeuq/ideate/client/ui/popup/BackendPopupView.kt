@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BackendPopup
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.LuxDialog
@@ -473,7 +474,11 @@ internal fun PopupListView(
         if (row.hasSubmenu && onExpand != null) {
           Spacer(Modifier.weight(1f))
           icons.painter("expui/general/chevronRight.svg")?.let {
-            Image(it, "Options", Modifier.size(16.dp).clickable { onExpand(row) })
+            Image(
+              it,
+              IdeateBundle.message("toolwindow.options"),
+              Modifier.size(16.dp).clickable { onExpand(row) },
+            )
           }
         }
       }

@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.SessionState
@@ -47,7 +48,8 @@ fun StructureView(
     val fonts = LocalClientFonts.current
     Box(modifier.padding(12.dp)) {
       BasicText(
-        if (state.selectedEditor == null) "No file is open" else "Loading…",
+        if (state.selectedEditor == null) IdeateBundle.message("structure.no.file.open")
+        else IdeateBundle.message("structure.loading"),
         style = fonts.label(Islands.textSecondary),
       )
     }

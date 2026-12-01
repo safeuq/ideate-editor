@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.session.terminal
 
+import io.github.safeuq.ideate.client.IdeateBundle
+
 /**
  * The text of a terminal tab (IntelliJ's `TerminalTitle.buildTitle`): the name the user gave it,
  * else the title the running program set (`vim build.gradle.kts`), else the default the backend
@@ -13,7 +15,10 @@ package io.github.safeuq.ideate.client.session.terminal
  * | `Server`    | `vim …`                | `Remote` | `Server`               |
  */
 internal fun terminalTabTitle(userDefined: String?, application: String?, default: String?) =
-  userDefined ?: application?.let(::trimMiddle) ?: default ?: "Local"
+  userDefined
+    ?: application?.let(::trimMiddle)
+    ?: default
+    ?: IdeateBundle.message("terminal.tab.local")
 
 private const val MAX_APPLICATION_TITLE = 30
 

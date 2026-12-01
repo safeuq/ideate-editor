@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.ide.model.LxEvent
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.session.PanelBuildTree
 import io.github.safeuq.ideate.client.session.PanelConsole
@@ -90,10 +91,21 @@ internal fun buildStrips(locals: List<PanelLocal>): BuildStrips {
 private const val CONSOLE_STRIP_GAP = 3
 
 /** The labels of the "BuildView" toolbar's buttons, as IntelliJ names the place. */
-internal val BUILD_VIEW_LABELS = listOf("Rerun", "Stop", "Pin", "Filter")
+internal val BUILD_VIEW_LABELS =
+  listOf(
+    IdeateBundle.message("build.toolbar.rerun"),
+    IdeateBundle.message("build.toolbar.stop"),
+    IdeateBundle.message("build.toolbar.pin"),
+    IdeateBundle.message("build.toolbar.filter"),
+  )
 
 /** The labels of the "BuildConsole" toolbar's buttons. */
-internal val BUILD_CONSOLE_LABELS = listOf("Soft-Wrap", "Scroll to the End", "Clear All")
+internal val BUILD_CONSOLE_LABELS =
+  listOf(
+    IdeateBundle.message("build.toolbar.soft.wrap"),
+    IdeateBundle.message("build.toolbar.scroll.to.end"),
+    IdeateBundle.message("build.toolbar.clear.all"),
+  )
 
 /**
  * The buttons of a vertical strip whose top left is ([stripLeft], [stripTop]), measured on the Mac

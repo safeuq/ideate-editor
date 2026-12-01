@@ -11,6 +11,7 @@ import com.jetbrains.rd.ide.model.IconModel
 import com.jetbrains.rd.ide.model.NameEnumValue
 import com.jetbrains.rd.ide.model.ToolbarKindModel
 import com.jetbrains.rd.util.lifetime.Lifetime
+import io.github.safeuq.ideate.client.IdeateBundle
 
 /**
  * One button of the run widget as the backend says it is now, e.g. `Run` with [text] "Rerun
@@ -41,7 +42,7 @@ enum class ExecutorStatus {
 /** The run configuration selector's label: `Application.Alpha` shows `Alpha`; none shows this. */
 data class RunSelector(val name: String = CURRENT_FILE, val iconPath: String? = null)
 
-private const val CURRENT_FILE = "Current File"
+private val CURRENT_FILE = IdeateBundle.message("run.selector.current.file")
 private const val SELECTOR_ACTION = "RedesignedRunConfigurationSelector"
 private const val MAIN_GROUP = "RunToolbarMainActionGroup"
 private const val EXECUTOR_ACTION_STATUS = "EXECUTOR_ACTION_STATUS"

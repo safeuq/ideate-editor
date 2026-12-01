@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.IdeateBundle
 import kotlinx.coroutines.Job
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -21,13 +22,25 @@ import kotlinx.serialization.json.putJsonObject
  * `SeClassesTabFactory`, `SeActionsTabFactory`, `SeTextTabFactory` and so on. The All tab
  * (`SeAllTabFactory`) asks [WILDCARD_ID], which [SortedProviderIds.allTab] resolves.
  */
-enum class SearchTab(val title: String, val providerIds: List<String>) {
-  ALL("All", listOf(WILDCARD_ID)),
-  CLASSES("Classes", listOf("ClassSearchEverywhereContributor")),
-  FILES("Files", listOf("FileSearchEverywhereContributor")),
-  SYMBOLS("Symbols", listOf("SymbolSearchEverywhereContributor")),
-  ACTIONS("Actions", listOf("ActionSearchEverywhereContributor")),
-  TEXT("Text", listOf(TEXT_ID));
+enum class SearchTab(val providerIds: List<String>) {
+  ALL(listOf(WILDCARD_ID)),
+  CLASSES(listOf("ClassSearchEverywhereContributor")),
+  FILES(listOf("FileSearchEverywhereContributor")),
+  SYMBOLS(listOf("SymbolSearchEverywhereContributor")),
+  ACTIONS(listOf("ActionSearchEverywhereContributor")),
+  TEXT(listOf(TEXT_ID));
+
+  /** The tab's name, as `SeTab.name` shows it. */
+  val title: String
+    get() =
+      when (this) {
+        ALL -> IdeateBundle.message("search.everywhere.tab.all")
+        CLASSES -> IdeateBundle.message("search.everywhere.tab.classes")
+        FILES -> IdeateBundle.message("search.everywhere.tab.files")
+        SYMBOLS -> IdeateBundle.message("search.everywhere.tab.symbols")
+        ACTIONS -> IdeateBundle.message("search.everywhere.tab.actions")
+        TEXT -> IdeateBundle.message("search.everywhere.tab.text")
+      }
 
   /** `SeProviderId.isWildcard` on any of the tab's ids, as `SeTabDelegate` decides it. */
   val isAllTab

@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session.changes
 
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.kernel.SearchKernel
 import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.TextFragment
@@ -165,7 +166,14 @@ fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> Str
       listOfNotNull(
         view.unversioned
           .takeIf { it.isNotEmpty() }
-          ?.let { ChangeListGroup(GROUP_UNVERSIONED, "Unversioned Files", false, it) },
+          ?.let {
+            ChangeListGroup(
+              GROUP_UNVERSIONED,
+              IdeateBundle.message("changes.unversioned.files"),
+              false,
+              it,
+            )
+          },
       )
   groups.forEachIndexed { index, group ->
     val key = group.id

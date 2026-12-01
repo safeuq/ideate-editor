@@ -28,6 +28,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.MenuItem
 
@@ -47,7 +48,7 @@ fun SearchTextField(
   value: String,
   onValueChange: (String) -> Unit,
   modifier: Modifier = Modifier,
-  placeholder: String = "Search",
+  placeholder: String = IdeateBundle.message("search.field.placeholder"),
   history: SearchHistory? = null,
   undecorated: Boolean = false,
   /** From the icon to the text: 2 (`getSearchIconGap`); Search Everywhere's history icon has 6. */
@@ -79,7 +80,9 @@ fun SearchTextField(
         icons.painter(path)?.let {
           Image(
             it,
-            contentDescription = if (history != null) "Recent searches" else "Search",
+            contentDescription =
+              if (history != null) IdeateBundle.message("search.field.recent")
+              else IdeateBundle.message("search.field.placeholder"),
             modifier =
               Modifier.padding(end = iconGap)
                 .size(width = if (history != null) 22.dp else 16.dp, height = 16.dp)
@@ -153,7 +156,7 @@ private fun ClearButton(onClear: () -> Unit) {
     ) ?: return
   Image(
     icon,
-    contentDescription = "Clear",
+    contentDescription = IdeateBundle.message("search.field.clear"),
     modifier =
       Modifier.padding(start = SearchLook.iconGap)
         .size(16.dp)

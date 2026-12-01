@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.OpenProject
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -196,7 +197,7 @@ private fun ProjectTabCloseButton(name: String, onClose: () -> Unit) {
     ) ?: return
   Image(
     icon,
-    contentDescription = "Close $name",
+    contentDescription = IdeateBundle.message("editor.tabs.close.named", name),
     modifier =
       Modifier.size(16.dp)
         .hoverable(interaction)

@@ -76,6 +76,7 @@ import com.jetbrains.rd.ide.model.LxMouseEventType
 import com.jetbrains.rd.ide.model.LxMouseWheelEvent
 import com.jetbrains.rd.ide.model.LxWindowEvent
 import com.jetbrains.rd.ide.model.LxWindowEventType
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.LuxDialog
@@ -899,7 +900,13 @@ fun LuxPaneView(
           BuildCellView(
             panel,
             frame,
-            BuildCell("Toolbar", 0, 0, width = area.width, height = strips.top),
+            BuildCell(
+              IdeateBundle.message("build.toolbar"),
+              0,
+              0,
+              width = area.width,
+              height = strips.top,
+            ),
             send,
             anchor,
           )

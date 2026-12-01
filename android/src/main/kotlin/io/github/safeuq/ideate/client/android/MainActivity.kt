@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.android
 
+import io.github.safeuq.ideate.client.IdeateBundle
+
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -107,10 +109,10 @@ class MainActivity : ComponentActivity() {
             secrets = AndroidSecretStore(this),
             // Termux's ~/.ssh, offered while Termux is installed and has the permission.
             openSsh = { if (termux.isInstalled && termux.hasPermission) termuxSsh else null },
-            openSshLabel = "Termux's ~/.ssh",
-            openSshFolder = "Termux's ~/.ssh",
+            openSshLabel = IdeateBundle.message("ssh.openssh.termux.folder"),
+            openSshFolder = IdeateBundle.message("ssh.openssh.termux.folder"),
             openSshMakeKeyAdvice =
-              "Make one in Termux with `ssh-keygen -t ed25519` (or run `intellij-backend setup`)",
+              IdeateBundle.message("ssh.openssh.termux.make.key"),
             openSshIsDefault = true,
             // Extra trust only: a Termux failure here must not stop hosts that don't use ~/.ssh.
             alsoKnownHosts = {

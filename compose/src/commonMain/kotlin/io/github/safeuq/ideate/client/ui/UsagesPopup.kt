@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.UsageRow
 import io.github.safeuq.ideate.client.session.UsagesPopup
 import io.github.safeuq.ideate.client.ui.component.popupContainer
@@ -77,7 +78,7 @@ internal fun UsagesPopupView(popup: UsagesPopup, onChoose: (Int) -> Unit) {
     }
     if (popup.complete && popup.rows.isEmpty()) {
       BasicText(
-        "No usages found in ${popup.scope}",
+        IdeateBundle.message("usages.none.found", popup.scope),
         style = headerStyle.copy(color = Usages.secondary),
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
       )

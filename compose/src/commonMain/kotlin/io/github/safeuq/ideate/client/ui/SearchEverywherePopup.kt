@@ -226,8 +226,8 @@ internal fun SearchEverywherePopup(
         // SeEmptyResultInfo's text when nothing matched in the tab.
         BasicText(
           if (popup.unavailable)
-            "Searching ${popup.tab.title.lowercase()} isn't available in Ideate yet"
-          else "Nothing found.",
+            IdeateBundle.message("search.everywhere.unavailable", popup.tab.title.lowercase())
+          else IdeateBundle.message("search.everywhere.nothing.found"),
           style = fonts.label(Islands.textSecondary),
           modifier = Modifier.padding(horizontal = Looks.rowInset * 2, vertical = 12.dp),
         )
