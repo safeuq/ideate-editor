@@ -178,3 +178,16 @@ IntelliJ settings. Now the order is:
 The override folder is the same one `jetBrainsWorkspace()` uses. `UiDensitySourceTest` (desktop:test):
 a scratch folder saying COMPACT and a user root saying NORMAL give COMPACT; with the override line taken
 out it failed (1 of 2). Tests: jvmTest 468/464/4/0, desktop:test 46/31/15/0.
+
+## Addendum 2026-12-02 02:30 IST: scratch IntelliJ configs copy the user's settings (runtime session, row 51 (c))
+
+- A scratch backend or JetBrains Client started with an **empty** `idea.config.path` imports settings on its first run from the user's
+  own IntelliJ: the client log says `Importing configs: oldConfigDir=[~/Library/Application Support/JetBrains/IntelliJIdea2026.3]`
+  (it only reads that folder). The user's IntelliJ is in compact density, so the scratch configs get
+  `<option name="UI_DENSITY" value="COMPACT" />` in `options/ui.lnf.xml`, and **every size measured on such a client is the
+  compact size** (Islands Dark `List.rowHeight.compact` 22 instead of 24, and the other `.compact` keys). Before comparing a
+  measured number with Ideate, check that file, or run Ideate with `IDEATE_UI_DENSITY=compact` to match.
+- Row 51 (c) checked with this: Ideate's Theme ▾ and Keymap ▾ popups (`ClientListPopupView` → `PopupListView`, row height
+  `Islands.int("List.rowHeight", 24)`, which takes `.compact` first in compact density) on the welcome screen, Islands Dark:
+  `IDEATE_UI_DENSITY=compact` popup 192 high = 8 rows × 22 + 16; `IDEATE_UI_DENSITY=normal` 208 = 8 × 24 + 16. The client's
+  22 pt was compact mode; nothing to change.
