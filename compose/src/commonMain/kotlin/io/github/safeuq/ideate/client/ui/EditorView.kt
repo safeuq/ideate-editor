@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -87,9 +88,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKey
@@ -109,6 +113,7 @@ import io.github.safeuq.ideate.client.session.UsagesPopup
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.htmlText
+import io.github.safeuq.ideate.client.ui.component.keep
 import io.github.safeuq.ideate.client.ui.component.tooltipBox
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
@@ -359,6 +364,9 @@ fun EditorView(
   // EditorFragmentRenderer), the first time after 300 ms, then following the pointer at once.
   var stripeLine by remember(file.path) { mutableStateOf<Pair<Int, Float>?>(null) }
   var stripeShown by remember(file.path) { mutableStateOf<Pair<Int, Float>?>(null) }
+  // The pointer on the stripe near marks of lines in view: their problems' texts, and the y of the
+  // nearest mark's middle (showToolTipByMouseMove's second half, getNearestRangeHighlighter).
+  var stripeMarks by remember(file.path) { mutableStateOf<Pair<List<Highlight>, Float>?>(null) }
   LaunchedEffect(stripeLine != null) {
     if (stripeLine == null) {
       stripeShown = null
@@ -1071,31 +1079,50 @@ fun EditorView(
                   event.type == PointerEventType.Exit &&
                     (change.position.x !in 0f..size.width.toFloat() ||
                       change.position.y !in 0f..size.height.toFloat())
-                if (event.type == PointerEventType.Move || leftEditor)
-                  stripeLine =
-                    if (
-                      readOnly ||
-                        kind != EditorKind.MAIN_EDITOR ||
-                        change.type != PointerType.Mouse ||
-                        leftEditor ||
-                        change.position.x < size.width - ErrorStripe.THICKNESS.dp.toPx() ||
-                        currentLines.count == 0
-                    )
-                      null
+                if (event.type == PointerEventType.Move || leftEditor) {
+                  val onStripe =
+                    !readOnly &&
+                      kind == EditorKind.MAIN_EDITOR &&
+                      change.type == PointerType.Mouse &&
+                      !leftEditor &&
+                      change.position.x >= size.width - ErrorStripe.THICKNESS.dp.toPx() &&
+                      currentLines.count > 0
+                  var fragment: Pair<Int, Float>? = null
+                  var marks: Pair<List<Highlight>, Float>? = null
+                  if (onStripe) {
+                    val y = change.position.y
+                    val line =
+                      ErrorStripe.lineAt(
+                        y,
+                        currentLines.count,
+                        metrics.lineHeight,
+                        size.height.toFloat(),
+                      )
+                    val visible = listState.layoutInfo.visibleItemsInfo
+                    val outOfView =
+                      line < (visible.firstOrNull()?.index ?: 0) ||
+                        line > (visible.lastOrNull()?.index ?: 0)
+                    if (outOfView) fragment = line to y
                     else {
-                      val line =
-                        ErrorStripe.lineAt(
-                          change.position.y,
-                          currentLines.count,
-                          metrics.lineHeight,
-                          size.height.toFloat(),
-                        )
-                      val visible = listState.layoutInfo.visibleItemsInfo
-                      val outOfView =
-                        line < (visible.firstOrNull()?.index ?: 0) ||
-                          line > (visible.lastOrNull()?.index ?: 0)
-                      if (outOfView) line to change.position.y else null
+                      val minMarkHeight = ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()
+                      val spots = errorStripeSpots(size.height.toFloat(), minMarkHeight)
+                      val nearest = ErrorStripe.nearest(spots, y, minMarkHeight)
+                      if (nearest != null) {
+                        val highlights =
+                          ErrorStripe.near(spots, y, minMarkHeight)
+                            .mapNotNull { spot ->
+                              currentFile.highlights.firstOrNull {
+                                it.start == spot.offset && it.errorStripeColor == spot.color
+                              }
+                            }
+                            .distinct()
+                        marks = highlights to (nearest.top + nearest.bottom) / 2
+                      }
                     }
+                  }
+                  stripeLine = fragment
+                  stripeMarks = marks
+                }
                 hovered =
                   if (
                     change.type != PointerType.Mouse ||
@@ -1399,6 +1426,18 @@ fun EditorView(
         focusable = false,
       ) {
         EditorFragment(file, lines, scheme, metrics, firstLine, shownLines, width, height)
+      }
+    }
+    stripeMarks?.let { (highlights, y) ->
+      val texts = highlights.mapNotNull { highlight ->
+        val info = highlight.info ?: return@mapNotNull null
+        info.toolTip?.let(::htmlText)
+          ?: info.description?.takeIf { it.isNotBlank() }?.let(::AnnotatedString)
+      }
+      if (texts.isEmpty()) return@let
+      val stripeLeft = viewport.width - with(density) { ErrorStripe.THICKNESS.dp.toPx() }
+      AppPopup(LeftOfStripe(stripeLeft.roundToInt(), y.roundToInt()), focusable = false) {
+        StripeMarksTooltip(texts)
       }
     }
     // The backend's popups placed in the editor (Alt+Enter's list): under the caret line, at the
@@ -1839,6 +1878,50 @@ private fun EditorFragment(
           )
         }
       }
+    }
+  }
+}
+
+/**
+ * The stripe's tooltip place: its right edge at the stripe's left ([right]), its middle at
+ * [centreY], kept inside the window.
+ */
+private class LeftOfStripe(private val right: Int, private val centreY: Int) :
+  PopupPositionProvider {
+  override fun calculatePosition(
+    anchorBounds: IntRect,
+    windowSize: IntSize,
+    layoutDirection: LayoutDirection,
+    popupContentSize: IntSize,
+  ) =
+    windowSize.keep(
+      anchorBounds.left + right - popupContentSize.width,
+      anchorBounds.top + centreY - popupContentSize.height / 2,
+      popupContentSize,
+    )
+}
+
+/**
+ * The problems of the stripe marks under the pointer (`LineTooltipRenderer`): each one's tooltip
+ * text, a line between them, in the same box as the text hover's.
+ */
+@Composable
+private fun StripeMarksTooltip(texts: List<AnnotatedString>) {
+  val style = LocalClientFonts.current.label()
+  Column(
+    Modifier.tooltipBox(Islands.tooltipBackground, Islands.tooltipBackground)
+      .width(IntrinsicSize.Max)
+      .padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 9.dp),
+  ) {
+    texts.forEachIndexed { index, text ->
+      if (index > 0)
+        Box(
+          Modifier.padding(vertical = 6.dp)
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(Islands.separator),
+        )
+      BasicText(text, style = style)
     }
   }
 }

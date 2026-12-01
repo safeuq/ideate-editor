@@ -85,8 +85,14 @@ object ErrorStripe {
    * the one seen. (IntelliJ takes whichever its hash set yields first.)
    */
   fun nearest(spots: List<ErrorStripeSpot>, y: Float, minMarkHeight: Float): ErrorStripeSpot? =
-    spots
-      .asReversed()
-      .filter { y >= it.top - minMarkHeight * 2 && y <= it.bottom + minMarkHeight * 2 }
-      .minByOrNull { kotlin.math.abs(it.top - y) }
+    near(spots, y, minMarkHeight).asReversed().minByOrNull { kotlin.math.abs(it.top - y) }
+
+  /**
+   * The marks that reach within two [minMarkHeight] of [y] (`getNearestHighlighters`), in painting
+   * order: the ones the stripe's tooltip is about.
+   */
+  fun near(spots: List<ErrorStripeSpot>, y: Float, minMarkHeight: Float): List<ErrorStripeSpot> =
+    spots.filter {
+      y >= it.top - minMarkHeight * 2 && y <= it.bottom + minMarkHeight * 2
+    }
 }

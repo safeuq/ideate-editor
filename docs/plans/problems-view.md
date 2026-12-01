@@ -664,3 +664,26 @@ Gaps, left for later:
 - The fragment draws its own small stripe on the right, which IntelliJ's doesn't.
 - There is no tooltip for a mark at a visible line.
 - A tab in the line is counted as one column when placing a label.
+
+## Addendum 2026-12-01 07:54 IST: the stripe tooltip for marks of lines in view
+
+This is the second half of `showToolTipByMouseMove`. When the line under the pointer is in view, IntelliJ shows the tooltip of every mark that reaches within two `minMarkHeight` of the pointer (`getNearestHighlighters`). The tooltip sits left of the scrollbar, at the middle of the nearest mark (`getNearestRangeHighlighter`).
+
+Ideate now does the same:
+- `ErrorStripe.near` (the filter `nearest` already used) gives the marks.
+- Each mark's highlight is found by its start offset and stripe colour.
+- `StripeMarksTooltip` lists each problem's tooltip text (its HTML, else its description), with a line between them. It uses the same box as the text hover.
+- `LeftOfStripe` puts the tooltip's right edge at the stripe's left and its middle at the mark's middle.
+- It shows at once, with no delay.
+
+| Pointer on the stripe | Shows |
+|---|---|
+| at a line out of view | the editor fragment (D part 2) |
+| near marks of lines in view | the marks' problem texts |
+| at a line in view with no mark near | nothing |
+
+Checked live on be33, with Scratch.java scrolled to the end:
+- The pointer on the marks of lines 44 and 45 shows "Variable 'run' is never used more... (⌘F1)", "';' expected" and "Expression expected", to the left of the stripe.
+- Moving onto the text, or to a stripe point with no mark, hides it.
+
+Still left: IntelliJ's stripe tooltip for an error can carry the fix link (`DaemonTooltipRenderer`). Ideate shows text only here; the fix link is on the text hover.
