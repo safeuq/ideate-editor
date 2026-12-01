@@ -89,7 +89,10 @@ fun main(arguments: Array<String>) {
     exitProcess(0)
   }
 
-  val dataFolder = File(System.getProperty("user.home"), ".ideate")
+  // -Dideate.data=<folder> keeps test runs out of the user's own ~/.ideate (row 111).
+  val dataFolder =
+    System.getProperty("ideate.data")?.let(::File)
+      ?: File(System.getProperty("user.home"), ".ideate")
 
   if (dataFolder.mkdirs()) {
     // The history holds client private keys. Windows has no POSIX permissions; the user's home

@@ -374,3 +374,25 @@ The first action in a window puts the cursor there without a glide.
 ## Addendum (2026-12-01, 09:49 IST): agent cursor hides when idle
 
 As cmux removes its cursor after an idle time, each agent cursor overlay is hidden (`setVisible(false)`, so it takes no real clicks at all) 10 s after the last agent action in its window (`AgentCursorLook.IDLE_HIDE_MILLIS`, one `javax.swing.Timer` per overlay, restarted on every action); the next action shows it again at its last point and glides from there as usual.
+
+## Addendum (2026-12-01, 09:54 IST): test runs keep their own data folders (row 111)
+
+The app reads and writes two kinds of user data: its own folder (laf.xml, keymap.xml,
+connection-history.json, join-link.txt, open-editors.json, ssh-hosts.json, known_hosts, secrets/
+and more), and JetBrains Client's per-project workspace files. Two system properties choose where
+they go:
+
+| Property | Plain run (`run`, the released app) | Agent runs (`hotRunAgent`, `hotRunAgentAsync`) | Override |
+|---|---|---|---|
+| `ideate.data` | unset, so `~/.ideate` | `desktop/build/agent-data` | `-PideateData=<folder>` |
+| `ideate.jetbrains.config` | unset, so the newest `~/Library/Application Support/JetBrains/<product>` | `desktop/build/agent-jetbrains-config` | `-PjetbrainsConfig=<folder>` |
+
+The agent tasks create both folders when they start. `run`, `hotRun`, `hotRunAsync` and the packaging
+tasks set neither property, so the user's own app behaves as before.
+
+Rule: no test run switches theme or keymap or writes into the user's `~/.ideate` or JetBrains
+folders.
+
+What can't be undone: earlier test runs, before this change, may have left join links (tokens for
+backends that are now stopped) and connection history entries in `~/.ideate`. The user looks at
+that folder; nobody else opens it.

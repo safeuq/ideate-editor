@@ -191,8 +191,19 @@ tasks {
     )
     dependsOn("testClasses")
     providers.gradleProperty("agentMcpPort").orNull?.let { jvmArgs("-Dideate.agent.mcp.port=$it") }
-    providers.gradleProperty("jetbrainsConfig").orNull?.let {
-      jvmArgs("-Dideate.jetbrains.config=$it")
+    // Agent and test runs keep their own data and JetBrains config folders under build/, never the
+    // user's ~/.ideate or ~/Library/Application Support/JetBrains (row 111). -PideateData and
+    // -PjetbrainsConfig override them.
+    val ideateData =
+      providers.gradleProperty("ideateData").orNull
+        ?: layout.buildDirectory.dir("agent-data").get().asFile.path
+    val jetbrainsConfig =
+      providers.gradleProperty("jetbrainsConfig").orNull
+        ?: layout.buildDirectory.dir("agent-jetbrains-config").get().asFile.path
+    jvmArgs("-Dideate.data=$ideateData", "-Dideate.jetbrains.config=$jetbrainsConfig")
+    doFirst {
+      file(ideateData).mkdirs()
+      file(jetbrainsConfig).mkdirs()
     }
     // -PagentCursor=false turns off the agent cursor overlay (AgentCursorOverlay.kt).
     providers.gradleProperty("agentCursor").orNull?.let { jvmArgs("-Dideate.agentCursor=$it") }
