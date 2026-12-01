@@ -38,6 +38,7 @@ import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -104,6 +105,7 @@ fun DiffPanes(state: SessionState, diff: DiffTab, scheme: EditorScheme, modifier
             Modifier.fillMaxSize().clipToBounds().onPlaced {
               editorTops[index].floatValue = it.positionInParent().y
             },
+            diff.unifiedLineNumbers,
           )
       }
     }
@@ -122,6 +124,8 @@ private fun DiffSideEditor(
   scheme: EditorScheme,
   listState: LazyListState,
   modifier: Modifier,
+  /** Set for the Unified viewer's one pane: two number columns. */
+  unifiedLineNumbers: UnifiedLineNumbers?,
 ) {
   var selection by remember(key) { mutableStateOf(0 to 0) }
   EditorView(
@@ -147,6 +151,7 @@ private fun DiffSideEditor(
     modifier,
     kind = EditorKind.DIFF_SIDE,
     sharedListState = listState,
+    unifiedLineNumbers = unifiedLineNumbers,
   )
 }
 

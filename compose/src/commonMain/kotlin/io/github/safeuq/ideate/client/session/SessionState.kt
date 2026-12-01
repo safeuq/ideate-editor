@@ -292,13 +292,46 @@ data class DiffTab(
   val changes: List<DiffChange> = emptyList(),
   /** The diff toolbar the backend paints (a `BeneluxView`), drawn above the panes. */
   val toolbar: LuxDialog? = null,
+  /** A Unified viewer's two number columns (row 96); null for other viewers. */
+  val unifiedLineNumbers: UnifiedLineNumbers? = null,
 )
 
 /**
  * A changed range of a two-side diff (`DiffRange`), in 0-based lines, end exclusive: left [start1]
  * until [end1], right [start2] until [end2]. E.g. (7, 7, 7, 9) is two lines inserted after line 7.
  */
-data class DiffChange(val start1: Int, val end1: Int, val start2: Int, val end2: Int)
+@Serializable data class DiffChange(val start1: Int, val end1: Int, val start2: Int, val end2: Int)
+
+/**
+ * A Unified diff's line numbers: `UnifiedDiffState.leftSegments` and `rightSegments`
+ * (`LineNumberConvertor.getRanges()`), where `start1/end1` are unified-editor lines and
+ * `start2/end2` that side's file lines, 0-based, end exclusive. E.g. vcs-demo's left segments (0,
+ * 4, 0, 4), (4, 5, 4, 5), (6, 9, 5, 8) give unified line 3 → 4, 4 → 5, 5 → none, 6 → 6.
+ */
+@Serializable
+data class UnifiedLineNumbers(val left: List<DiffChange>, val right: List<DiffChange>) {
+  /** The left file's 1-based number at this 0-based unified line, or null when it has none. */
+  fun left(line: Int): Int? = numberOf(left, line)
+
+  /** The right file's 1-based number at this 0-based unified line, or null when it has none. */
+  fun right(line: Int): Int? = numberOf(right, line)
+
+  /** The largest left number, for the primary column's width. */
+  val maxLeft: Int
+    get() = left.maxOfOrNull { it.end2 } ?: 0
+
+  /** The largest right number, for the second column's width. */
+  val maxRight: Int
+    get() = right.maxOfOrNull { it.end2 } ?: 0
+
+  /** `LineNumberConvertor.convertRaw`, strict: only a line inside an equal-length segment. */
+  private fun numberOf(segments: List<DiffChange>, line: Int): Int? {
+    val segment = segments.lastOrNull { it.start1 <= line } ?: return null
+    if (line >= segment.end1) return null
+    if (segment.end1 - segment.start1 != segment.end2 - segment.start2) return null
+    return segment.start2 + (line - segment.start1) + 1
+  }
+}
 
 /**
  * One pane: [title] above it, e.g. "abc1234" or "Your version"; its text is

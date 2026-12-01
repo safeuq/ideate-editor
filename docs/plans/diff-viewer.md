@@ -524,3 +524,47 @@ Live, on 5999 with vcs-demo and "Fix the greeting" Main.java:
 | 07:39:03 | one pane again, with a new kernel id (after switching to Unified) |
 
 Both directions draw the diff with colours. The colours come a few seconds after the click, once the new text controls and markup arrive; the first shot after a click was blank or uncoloured. The Unified pane still has one line-number column; the two-column gutter is row 96's remaining item.
+
+## Addendum (2026-12-01, 07:43 IST): plan for the two-column Unified gutter (row 96 item 2)
+
+**What IntelliJ does.**
+- `UnifiedDiffViewer` (diff-impl, line ~508) sets two line-number converters on the one editor's gutter: `setLineNumberConverter(DiffLineNumberConverter(…, convertor1), DiffLineNumberConverter(…, convertor2))`.
+- `EditorGutterComponentImpl.paintLineNumbers` draws the left file's numbers right-aligned in the primary column. It draws the right file's numbers in a second column after a gap: `offset + width2 + GAP_BETWEEN_AREAS`.
+- Each column is as wide as its largest number (`getMaxLineNumberString`).
+- A line that doesn't exist on a side shows no number there.
+
+**Where the numbers come from.**
+- `BeUnifiedDiffViewer.state` (`UnifiedDiffState`) carries `leftSegments` and `rightSegments`. Each is `LineNumberConvertor.getRanges()`: `(start1, end1)` are unified-editor lines and `(start2, end2)` are that side's file lines, 0-based, end exclusive.
+- The strict conversion (`LineNumberConvertor.convertRaw`, not approximate) for unified line `u`:
+  - take the last segment with `start1 <= u`;
+  - if `u < end1` and `end1 - start1 == end2 - start2`, the number is `start2 + (u - start1) + 1`;
+  - otherwise the line has no number on that side.
+- JetBrains Client instead receives `customLineNumbers = BOTH` on the text control's `rdGutterModel.textAnnotationsModel` (seen once in the switch trace). It then asks `getCustomLineNumbers(DocumentPositionInfo(docVersion, range))` for `LinesNumbersModel(primaryMaxLine, additionalMaxLine, lineList: LineNumbersStateModel(primaryLineNumber, additionalLineNumber, startOffset, endOffset))`.
+- We use the segments we already receive: no backend call, and the same numbers for whole-file diffs. The call is the way to go if numbers must follow folding or partial contents later.
+
+Example, vcs-demo "Fix the greeting" (`println("Hello")` → `println("Hello, world")`), unified lines 0–7:
+
+| Unified line | Text | Left number | Right number |
+|---|---|---|---|
+| 3 | `public static void main…` | 4 | 4 |
+| 4 | `System.out.println("Hello");` (deleted) | 5 | – |
+| 5 | `System.out.println("Hello, world");` (inserted) | – | 5 |
+| 6 | `}` | 6 | 6 |
+
+**Names:**
+- **SessionState.kt:**
+  - `@Serializable data class UnifiedLineNumbers(val left: List<DiffChange>, val right: List<DiffChange>)`. It reuses DiffChange's `start1/end1/start2/end2` shape.
+  - Its functions `left(line: Int): Int?` and `right(line: Int): Int?` both use one private `numberOf(segments, line)` with the rule above, and return 1-based numbers or null.
+  - `maxLeft` and `maxRight` give the column widths.
+  - `DiffTab.unifiedLineNumbers: UnifiedLineNumbers? = null`.
+- **DiffViewerTree.read:** for a `BeUnifiedDiffViewer`, fill `unifiedLineNumbers` from `viewer.state.valueOrNull`.
+- **ClientSession.openDiff `watch`:** the unified `state` advise also calls `refresh()`.
+- **DiffPanes → EditorView:** a new last parameter `unifiedLineNumbers: UnifiedLineNumbers? = null`.
+  - `EditorMetrics` gets `additionalLineNumbersRight: Float?`.
+  - With the parameter, the primary column is measured from `maxLeft`. The second column's right edge is `lineNumbersRight + Islands.gutterGap + width(maxRight)`, and the icon area starts after it.
+  - Each line draws its left number at `lineNumbersRight` and its right number at `additionalLineNumbersRight`, right-aligned, skipping nulls. The colours stay as they are.
+- **Test:** `UnifiedLineNumbersTest`, with the segments logged live for vcs-demo, checked against the table above.
+
+## Addendum (2026-12-01, 07:50 IST): two-column Unified gutter done (row 96 item 2)
+
+Built as planned. Live segments for vcs-demo: `masterSide RIGHT`, left `[0-4/0-4, 4-5/4-5, 6-9/5-8]`, right `[0-4/0-4, 5-6/4-5, 6-9/5-8]`. They give exactly the table above (`UnifiedLineNumbersTest`). In the app, the Unified pane shows `1 1 … 4 4`, then `5` in the left column only on the deleted line and `5` in the right column only on the inserted line, then `6 6 … 8 8`. Side-by-side panes keep one column. One change from the plan: `DiffChange` became `@Serializable`, since `UnifiedLineNumbers` holds lists of it.

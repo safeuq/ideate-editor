@@ -2909,9 +2909,10 @@ class ClientSession(
           val unified = state ?: return@advise
           logOnce(
             "Unified diff state: masterSide ${unified.masterSide}" +
-              " leftSegments ${unified.leftSegments.size} ${unified.leftSegments.take(3).map { "${it.start1}-${it.end1}/${it.start2}-${it.end2}" }}" +
-              " rightSegments ${unified.rightSegments.size} ${unified.rightSegments.take(3).map { "${it.start1}-${it.end1}/${it.start2}-${it.end2}" }}",
+              " leftSegments ${unified.leftSegments.size} ${unified.leftSegments.map { "${it.start1}-${it.end1}/${it.start2}-${it.end2}" }}" +
+              " rightSegments ${unified.rightSegments.size} ${unified.rightSegments.map { "${it.start1}-${it.end1}/${it.start2}-${it.end2}" }}",
           )
+          refresh()
         }
       }
       for (container in DiffViewerTree.dynamicContainers(control)) {

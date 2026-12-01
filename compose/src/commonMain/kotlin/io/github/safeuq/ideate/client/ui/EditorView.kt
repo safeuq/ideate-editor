@@ -98,6 +98,7 @@ import io.github.safeuq.ideate.client.session.LookupKey
 import io.github.safeuq.ideate.client.session.ParameterInfoState
 import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.TextEffect
+import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.session.UsagesPopup
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
@@ -149,6 +150,8 @@ private class EditorMetrics(
   val charWidth: Float,
   val gutterWidth: Float,
   val lineNumbersRight: Float,
+  /** A Unified diff's second number column (the right file's), its right edge; else null. */
+  val additionalLineNumbersRight: Float?,
   val iconAreaLeft: Float,
 )
 
@@ -235,6 +238,11 @@ fun EditorView(
   /** A popup that goes under the caret line (the backend's Alt+Enter list), and its dismissal. */
   caretPopup: (@Composable () -> Unit)? = null,
   onCaretPopupDismiss: () -> Unit = {},
+  /**
+   * A Unified diff pane's numbers: the left file's in the primary column and the right file's in a
+   * second one, as IntelliJ's `UnifiedDiffViewer` gutter.
+   */
+  unifiedLineNumbers: UnifiedLineNumbers? = null,
 ) {
   val isConsole = kind == EditorKind.CONSOLE
   // A console and a diff side: no caret, no typing; text can be selected and copied.
@@ -261,7 +269,7 @@ fun EditorView(
     }
 
   val metrics =
-    remember(textStyle, lines.count, density, kind) {
+    remember(textStyle, lines.count, density, kind, unifiedLineNumbers) {
       with(density) {
         // IntelliJ: lineHeight = ceil(fontMetricsHeight × lineSpacing); the extra space is split
         // above and below.
@@ -269,24 +277,30 @@ fun EditorView(
         val fontHeight = ceil(sample.size.height.toFloat() / density.density) * density.density
         val lineHeight = ceil(fontHeight / density.density * Islands.LINE_SPACING) * density.density
         val extra = ((lineHeight - fontHeight) / density.density / 2).toInt() * density.density
-        val lineNumberWidth =
+        fun numberWidth(largest: Int) =
           max(
             14.dp.toPx(),
             ceil(
               measurer
-                .measure("9".repeat(lines.count.toString().length), lineNumberStyle)
+                .measure("9".repeat(largest.toString().length), lineNumberStyle)
                 .size
                 .width
                 .toFloat(),
             ),
           )
+        val lineNumberWidth = numberWidth(unifiedLineNumbers?.maxLeft ?: lines.count)
         // IntelliJ's new UI gutter (EditorGutterLayout.createNewUILayout): the empty annotation
         // area and the gap after the VCS markers, the line numbers right-aligned, a gap, the icons
         // (17), a gap, folding 11, 6. Normal density, two-digit numbers: 4 + 4 + 14 + 4 + 17 + 4 +
         // 11 + 6 = 64, text right after.
         val numbersLeft = Islands.gutterEmptyAnnotationArea.toPx() + Islands.gutterGap.toPx()
         val lineNumbersRight = numbersLeft + lineNumberWidth
-        val iconAreaLeft = lineNumbersRight + Islands.gutterGap.toPx()
+        // EditorGutterComponentImpl.paintLineNumbers: the second column after a gap.
+        val additionalLineNumbersRight = unifiedLineNumbers?.let {
+          lineNumbersRight + Islands.gutterGap.toPx() + numberWidth(it.maxRight)
+        }
+        val iconAreaLeft =
+          (additionalLineNumbersRight ?: lineNumbersRight) + Islands.gutterGap.toPx()
         val gutterWidth =
           // A console (ConsoleViewUtil.setupConsoleEditor: no line numbers, no line markers,
           // folding outline on) keeps only the folding column, empty: the fold icon's 9 + 2 = 11
@@ -303,6 +317,7 @@ fun EditorView(
           charWidth = sample.size.width / 100f,
           gutterWidth = gutterWidth,
           lineNumbersRight = lineNumbersRight,
+          additionalLineNumbersRight = additionalLineNumbersRight,
           // Icons area (17 px) after the line numbers and their gap.
           iconAreaLeft = iconAreaLeft,
         )
@@ -1139,6 +1154,7 @@ fun EditorView(
           measurer = measurer,
           textStyle = textStyle,
           lineNumberStyle = lineNumberStyle,
+          unifiedLineNumbers = unifiedLineNumbers,
           caretRowShown = kind != EditorKind.EMBEDDED,
           caretColumn =
             if (!readOnly && lines.lineOf(caret) == line) caret - lines.starts[line] else null,
@@ -1225,6 +1241,7 @@ fun EditorView(
                 measurer = measurer,
                 textStyle = textStyle,
                 lineNumberStyle = lineNumberStyle,
+                unifiedLineNumbers = unifiedLineNumbers,
                 caretColumn = null,
                 caretVisible = false,
                 showGutter = showGutter,
@@ -1365,6 +1382,7 @@ private fun EditorLine(
   measurer: TextMeasurer,
   textStyle: TextStyle,
   lineNumberStyle: TextStyle,
+  unifiedLineNumbers: UnifiedLineNumbers?,
   caretColumn: Int?,
   caretVisible: Boolean,
   /**
@@ -1384,9 +1402,16 @@ private fun EditorLine(
   val annotated = remember(lineText, highlights) { styledLine(lineText, lineStart, highlights) }
   val layout =
     remember(annotated, textStyle) { measurer.measure(annotated, textStyle, softWrap = false) }
+  fun measureNumber(number: Int?) = number?.let {
+    measurer.measure(AnnotatedString(it.toString()), lineNumberStyle)
+  }
   val lineNumber =
-    remember(line, lineNumberStyle) {
-      measurer.measure(AnnotatedString((line + 1).toString()), lineNumberStyle)
+    remember(line, lineNumberStyle, unifiedLineNumbers) {
+      measureNumber(if (unifiedLineNumbers == null) line + 1 else unifiedLineNumbers.left(line))
+    }
+  val additionalLineNumber =
+    remember(line, lineNumberStyle, unifiedLineNumbers) {
+      measureNumber(unifiedLineNumbers?.right(line))
     }
   val height = with(density) { metrics.lineHeight.toDp() }
   val gutterIcon = gutterIconPath?.let(LocalIcons.current::painter)
@@ -1486,15 +1511,18 @@ private fun EditorLine(
       scheme
         .color(if (isCaretLine) "LINE_NUMBER_ON_CARET_ROW_COLOR" else "LINE_NUMBERS_COLOR")
         ?.let { Color(it) } ?: Color.Gray
-    drawText(
-      lineNumber,
-      color = numberColor,
-      topLeft =
-        Offset(
-          metrics.lineNumbersRight - lineNumber.size.width,
-          metrics.baseline - lineNumber.firstBaseline,
-        ),
-    )
+    for ((number, right) in
+      listOf(
+        lineNumber to metrics.lineNumbersRight,
+        additionalLineNumber to metrics.additionalLineNumbersRight,
+      )) {
+      if (number == null || right == null) continue
+      drawText(
+        number,
+        color = numberColor,
+        topLeft = Offset(right - number.size.width, metrics.baseline - number.firstBaseline),
+      )
+    }
     // Gutter icon (e.g. the green run marker), 14 px, centered in the 17 px icons area.
     if (gutterIcon != null) {
       val iconSize = 14.dp.toPx()

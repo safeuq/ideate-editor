@@ -75,6 +75,13 @@ object DiffViewerTree {
         (viewer as? BeSideBySideDiffViewer)?.mapping?.value?.changes.orEmpty().map {
           DiffChange(it.start1, it.end1, it.start2, it.end2)
         },
+      unifiedLineNumbers =
+        (viewer as? BeUnifiedDiffViewer)?.state?.value?.let { state ->
+          UnifiedLineNumbers(
+            state.leftSegments.map { DiffChange(it.start1, it.end1, it.start2, it.end2) },
+            state.rightSegments.map { DiffChange(it.start1, it.end1, it.start2, it.end2) },
+          )
+        },
     )
   }
 
