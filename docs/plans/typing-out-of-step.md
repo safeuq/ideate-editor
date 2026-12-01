@@ -110,3 +110,19 @@ Not proved: the app log is gone and main does not reproduce it.
   open: one "beyond recovering" retry, client text = backend text, 127 lines (87 + 40), every newline kept.
 - Full jvmTest: 432 total / 428 passed / 4 skipped / 0 failed.
 - Still open (row 99): the cause of the wrong version in ui's run is not proved; see step 4 of the plan.
+
+## Addendum 2026-12-01 06:25 IST: what the user sees, a log line for the next sighting, and ui's request ids
+
+- What the user sees when the safety net acts: the editor shows the backend's text and caret; the key being
+  retried and any keys still pending are lost (they were never applied on the backend). Nothing else is shown, as in
+  JetBrains Client, which shows nothing when it gives a request up (docs/edit-protocol-client.md 4.4).
+- The loss is now always logged (not only with `CLIENT_EDIT_DEBUG`), once, before the backend's state is taken.
+  Example: `[edit] lost action EditorEnter: the backend can't place version 3/123456789 it was sent on (12 pending,
+  expects [6, 3] leaves [8, 4] ours 30/15 [...])`. Comparing that version with the backend's log line
+  "Base version … is newer than / older than …" shows which side's version was wrong.
+- ui's failing run left no app log and was not run with `CLIENT_EDIT_DEBUG`; only these lines are known: Request 22
+  at 05:45:19.344, then 23505, 23682, 23837, 23970, 24081, 24170, 24237 between 05:45:23.318 and 23.633, each "The
+  offset was changed beyond recovering". The steps between the ids are 177, 155, 133, 111, 89, 67: each smaller by
+  22. Each retry sends every pending request again, so the queue lost 22 requests per retry round. With a typed key
+  and its marker being 2 requests, about 11 keys (one `// line N` plus its newline) were completed or dropped
+  per round, which fits Enters being given up one by one while the characters of each line went through.

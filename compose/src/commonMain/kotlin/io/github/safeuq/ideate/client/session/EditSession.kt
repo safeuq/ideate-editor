@@ -605,8 +605,16 @@ class EditSession(
     val head = pending.firstOrNull() ?: return
     // A stale retry (not the oldest request, or something was applied since it went) only resends.
     if (head.requestId != requestId || head.sentAfter != applied) return resendPending()
-    if (head.retried && message.endsWith(BEYOND_RECOVERING))
+    if (head.retried && message.endsWith(BEYOND_RECOVERING)) {
+      // The key is lost with the pending edits; always logged, so a sighting shows whose version
+      // was wrong (row 99).
+      println(
+        "[edit] lost ${what(head.request)}: the backend can't place version " +
+          "${head.undoState.version.value}/${head.undoState.version.hash} it was sent on " +
+          "(${pending.size} pending, ${describe(head.speculative)})",
+      )
       return outOfStep("request #$requestId retried twice: $message")
+    }
     if (head.retried) {
       rebase(null, completesHead = true, resend = true)
       return runWhenAnswered()
@@ -910,6 +918,14 @@ class EditSession(
   private fun describe(patch: RdPatch) =
     "expects ${versionNumbers(patch.expectedItemVersions)} leaves ${versionNumbers(patch.updatedItemVersions)} " +
       "ours ${editorVersion.caretModelVersion}/${documentVersion.value} ${describeItems(patch)}"
+
+  /** A request for the log: `key 'x'`, `action EditorEnter`, or its class name. */
+  private fun what(request: RdRequest) =
+    when (request) {
+      is RdTypeKeyRequest -> "key '${request.char}'"
+      is RdCallEditorActionRequest -> "action ${request.actionId}"
+      else -> request::class.simpleName.orEmpty()
+    }
 
   private fun versionNumbers(versions: List<RdPatchItemVersion>) = versions.mapNotNull {
     (it as? RdPatchEditorVersion)?.version?.caretModelVersion
