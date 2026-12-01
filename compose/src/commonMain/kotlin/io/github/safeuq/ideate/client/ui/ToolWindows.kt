@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -44,12 +45,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.session.BackendToolWindow
@@ -761,6 +766,10 @@ fun ToolWindowToolbar(
   modifier: Modifier = Modifier,
   /** A strip of buttons top to bottom, e.g. Problems at the bottom (`ProblemsViewPanel`). */
   vertical: Boolean = false,
+  /** False inside the » popup: its toolbar shows every entry it is given (`NOWRAP_STRATEGY`). */
+  overflow: Boolean = true,
+  /** Runs after an entry's action, e.g. to close the » popup. */
+  onEntryRun: () -> Unit = {},
 ) {
   if (entries.isEmpty()) return
   val items: @Composable () -> Unit = {
@@ -771,7 +780,13 @@ fun ToolWindowToolbar(
           IconButton(
             icon,
             entry.label,
-            onClick = if (entry.enabled) entry.onClick else ({}),
+            onClick =
+              if (entry.enabled)
+                ({
+                  entry.onClick()
+                  onEntryRun()
+                })
+              else ({}),
             modifier = if (entry.enabled) Modifier else Modifier.alpha(DISABLED_ALPHA),
             // A toggle that is on keeps the pressed fill (ActionButton's selected state).
             selected = entry.checked == true,
@@ -800,26 +815,142 @@ fun ToolWindowToolbar(
       }
     }
   }
-  if (vertical)
-    Column(
-      modifier
-        .fillMaxHeight()
-        .verticalScroll(rememberScrollState())
-        .padding(horizontal = 5.dp, vertical = 7.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
+  // The first entry that didn't fit; entries.size when all fit (IntelliJ's AutoLayoutStrategy).
+  var firstHiddenIndex by remember { mutableStateOf(Int.MAX_VALUE) }
+  var popupShown by remember { mutableStateOf(false) }
+  val expandStrip: @Composable () -> Unit = {
+    // ActionToolbarImpl paints `ide/link.svg` at the auto-popup strip's end, centred.
+    Box(
+      Modifier.clickable { popupShown = true },
+      contentAlignment = if (vertical) Alignment.BottomCenter else Alignment.CenterEnd,
     ) {
-      items()
+      LocalIcons.current.painter("ide/link.svg")?.let {
+        Image(it, "Show hidden actions", Modifier.size(12.dp))
+      }
     }
-  else
-    Row(
-      modifier
-        .fillMaxWidth()
-        .horizontalScroll(rememberScrollState())
-        .padding(horizontal = 7.dp, vertical = 5.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      items()
+  }
+  val expandWidth = with(LocalDensity.current) { 12.dp.roundToPx() }
+  Box(
+    when {
+      !overflow -> modifier
+      vertical -> modifier.fillMaxHeight()
+      else -> modifier.fillMaxWidth()
+    },
+  ) {
+    Layout(
+      contents = listOf(items, expandStrip),
+      modifier =
+        (if (vertical && overflow) Modifier.fillMaxHeight() else Modifier).padding(
+          horizontal = if (vertical) 5.dp else 7.dp,
+          vertical = if (vertical) 7.dp else 5.dp,
+        ),
+    ) { (entryMeasurables, stripMeasurables), constraints ->
+      val loose = constraints.copy(minWidth = 0, minHeight = 0)
+      val placeables = entryMeasurables.map { it.measure(loose) }
+      val lengths = placeables.map { if (vertical) it.height else it.width }
+      val available = if (vertical) constraints.maxHeight else constraints.maxWidth
+      val count =
+        if (overflow && available != Constraints.Infinity) fitCount(lengths, available, expandWidth)
+        else placeables.size
+      firstHiddenIndex = count
+      val thickness = placeables.maxOfOrNull { if (vertical) it.width else it.height } ?: 0
+      val used = lengths.take(count).sum()
+      val strip =
+        if (count < placeables.size)
+          stripMeasurables
+            .first()
+            .measure(
+              if (vertical) Constraints.fixed(thickness, available - used)
+              else Constraints.fixed(available - used, thickness),
+            )
+        else null
+      val width =
+        if (vertical) thickness else constraints.constrainWidth(used + (strip?.width ?: 0))
+      val height =
+        if (vertical) constraints.constrainHeight(used + (strip?.height ?: 0)) else thickness
+      layout(width, height) {
+        var position = 0
+        for (index in 0 until count) {
+          val placeable = placeables[index]
+          if (vertical) placeable.place((thickness - placeable.width) / 2, position)
+          else placeable.place(position, (thickness - placeable.height) / 2)
+          position += lengths[index]
+        }
+        if (vertical) strip?.place(0, position) else strip?.place(position, 0)
+      }
     }
+    if (popupShown)
+      AppPopup(
+        ExpandPopupPosition(vertical),
+        onDismissRequest = { popupShown = false },
+        focusable = false,
+      ) {
+        Box(
+          Modifier.background(Islands.popupBackground).border(1.dp, Islands.popupBorder),
+        ) {
+          ToolWindowToolbar(
+            // Horizontal: the whole group in one row; vertical: only the hidden ones.
+            if (vertical) hiddenEntries(entries, firstHiddenIndex) else entries,
+            vertical = vertical,
+            overflow = false,
+            onEntryRun = {
+              popupShown = false
+              onEntryRun()
+            },
+          )
+        }
+      }
+  }
+}
+
+/**
+ * The entries after the first [shown] ones that have a button (items without an icon show none).
+ */
+private fun hiddenEntries(entries: List<MenuEntry>, shown: Int): List<MenuEntry> {
+  var buttons = 0
+  return entries.filter { entry ->
+    val hasButton =
+      when (entry) {
+        is MenuItem -> entry.iconPath != null
+        is SubMenu -> entry.iconPath != null
+        MenuSeparator -> true
+      }
+    if (hasButton) buttons++
+    hasButton && buttons > shown
+  }
+}
+
+/**
+ * How many entries of [widths] fit in [available] from the start (IntelliJ's `AutoLayoutStrategy`):
+ * every entry but the last must also leave [expandWidth] for the » mark.
+ */
+internal fun fitCount(widths: List<Int>, available: Int, expandWidth: Int): Int {
+  var position = 0
+  for ((index, width) in widths.withIndex()) {
+    val reserve = if (index == widths.lastIndex) 0 else expandWidth
+    if (position + width + reserve > available) return index
+    position += width
+  }
+  return widths.size
+}
+
+/**
+ * The » popup: horizontal at the toolbar's own place; vertical with its bottom at the toolbar's.
+ * ponytail: always left-aligned; `ActionToolbarImpl.showAutoPopup` right-aligns it for a
+ * right-anchored tool window, add that when one has an overflowing toolbar (row 97).
+ */
+private class ExpandPopupPosition(private val vertical: Boolean) : PopupPositionProvider {
+  override fun calculatePosition(
+    anchorBounds: IntRect,
+    windowSize: IntSize,
+    layoutDirection: LayoutDirection,
+    popupContentSize: IntSize,
+  ): IntOffset =
+    windowSize.keep(
+      anchorBounds.left,
+      if (vertical) anchorBounds.bottom - popupContentSize.height else anchorBounds.top,
+      popupContentSize,
+    )
 }
 
 /** IntelliJ draws a disabled action's icon with `IconLoader.getDisabledIcon`, about this faint. */

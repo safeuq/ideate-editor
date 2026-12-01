@@ -372,3 +372,34 @@ kind moved, as intended: the Problems File tab's group row with Group by Inspect
 has no icon, so its text now starts in the icon column (232 px, where the sibling "Cannot resolve symbol 'gre'" row
 has its icon) instead of after an empty icon slot (270 px). IntelliJ's `ProblemsViewGroupNode.update` only adds text,
 so `ColoredTreeCellRenderer` leaves no slot there either.
+
+## Addendum (2026-12-01, 09:22 IST): plan for toolbar overflow (row 97)
+
+**What IntelliJ does.**
+- **Layout:** `AutoLayoutStrategy.doCalculateBounds` (editor-ui-api, toolbarLayout) places buttons left to right while each fits.
+  - Every button but the last must also leave room for the expand icon `AllIcons.Ide.Link` (`ide/link.svg`, 12 × 12, a double chevron »).
+  - From the first button that doesn't fit, it and all later ones are hidden.
+- **The » area:** `ActionToolbarImpl.calculateAutoPopupRect` makes the strip from the last shown button's edge to the toolbar's end. `paintComponent` draws `ide/link.svg` at that strip's right end, centred vertically, 1 px in.
+- **Click anywhere in that strip** (`showAutoPopup`):
+  - horizontal: a popup holding a `PopupToolbar` of the WHOLE group, laid out in one row (`NOWRAP_STRATEGY`), at the toolbar's own screen position (right-aligned for a right-anchored tool window). Not focusable; closes on a click outside or when one of its actions runs.
+  - vertical: only the hidden buttons, placed so the popup's bottom meets the toolbar's bottom.
+
+Example, a Commit toolbar of 8 buttons (24 dp each) in a 150 dp wide window with 7 dp side padding: 136 dp fit. Buttons 1–5 take 120 dp, button 6 would end at 144 > 136 − 12, so buttons 6–8 are hidden and » sits in the 16 dp left over.
+
+**Names:** in ui/ToolWindows.kt `ToolWindowToolbar`:
+- Replace `horizontalScroll` / `verticalScroll` with a `Layout` that measures each entry, places the ones that fit by the rule above, and reports the first hidden index (`firstHiddenIndex`, a state).
+- When something is hidden, an `ExpandStrip` fills the rest: a clickable box with `ide/link.svg` (through `LocalIcons.current.painter`) at its end.
+- A click opens an `AppPopup` (the existing popup component), not focusable, holding a `ToolWindowToolbar` of all entries (horizontal) or of the hidden ones (vertical), with no overflow inside it.
+- A click on one of its buttons runs the entry and closes the popup.
+- **Test:** `ToolbarOverflowTest` on a pure `fitCount(widths: List<Int>, available: Int, expandWidth: Int): Int`. It checks the example above (8 × 24 in 136, expand 12 → 5), all fitting (no expand reserved for the last one) and nothing fitting.
+
+## Addendum (2026-12-01, 09:26 IST): toolbar overflow built (row 97)
+
+Built as planned in `ToolWindowToolbar`. It uses `fitCount` (test `ToolbarOverflowTest`), a `Layout` in place of the scrolls, the » strip with `ide/link.svg`, and a non-focusable `AppPopup` whose toolbar has `overflow = false`; running an entry closes it.
+
+Live:
+- Commit at about 150 dp shows 5 buttons and »; the popup shows all 7 buttons and the separator in one row. Expand All from the popup ran and closed it.
+- Wide, there is no ».
+- The short vertical Problems toolbar shows two buttons and »; its popup holds the 3 hidden buttons, with the bottoms lined up.
+
+Left out: right-aligning the popup for a right-anchored tool window (`showAutoPopup` does). It is marked `ponytail:` if not already, and comes when a right-side tool window has an overflowing toolbar.
