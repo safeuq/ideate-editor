@@ -1038,3 +1038,22 @@ The menu bar runs the same action ids, so nothing is lost there. Not changed; no
 - Measuring the popup live again tonight did not work: the client's windows were readable through accessibility, but the popup closes
   when the agent tool hands focus back after its click.
 - Side note for test runs: any scratch backend or client started on an empty config imports the user's IntelliJ settings the same way.
+
+## Addendum 2026-12-02 03:09 IST: a key whose actions are disabled goes on (row 51 l)
+
+`IdeKeyEventDispatcher.processAction` keeps a key only when an action ran (`return chosen != null`), after
+`Utils.runUpdateSessionForInputEvent` has waited for every candidate's `update` on the UI thread
+(`runWithPotemkinOverlayProgress`). Ideate's `KeymapDispatcher.run` now does the same: it waits for the backend's
+answer, which comes on the rd thread, for up to `BACKEND_ANSWER_MS` (500); when every candidate is disabled,
+`dispatch` returns false and the key goes on to the focused field, the window root's own dispatch, and then the
+system. No answer in time keeps the key, as before. `KeyContext.runOnBackend` and `ActionMenus.runAction` now
+report enabled as well as disabled (ideate-editor 55154fc; test `a key whose backend action is disabled is not
+taken`, which fails without the change).
+
+- **Desktop menu bar:** the macOS bar's items run the same ids (`ActionMenus` builds each with
+  `onItem(child.actionId, presentation)`), and an accelerator fires only for an item the last refresh showed
+  enabled. So a key let through at most asks the backend for the same id again.
+- **Android, checked** (emulator with `hw.keyboard=yes`, Escape sent as a hardware key with `input keyevent 111`,
+  editor focused on Main.java): the backend answered `EditorEscape` and `Vcs.Commit.CloseDialog` disabled, and 4 ms
+  later the system ran `closeSystemDialogs`, its own handling of an Escape no app took. The same build with
+  55154fc reverted got the same two answers and no `closeSystemDialogs`: the key was swallowed.
