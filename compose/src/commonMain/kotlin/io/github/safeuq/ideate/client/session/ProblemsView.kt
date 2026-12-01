@@ -178,7 +178,8 @@ object ProblemsView {
    * count). A template without a choice only gets `{0}` replaced.
    */
   fun countMessage(template: String, count: Int): String {
-    val choice = Regex("""\{0,\s*choice,\s*(.*)}""").find(template)
+    // The closing brace is escaped: Android's ICU regex rejects a lone `}` (the JVM's takes it).
+    val choice = Regex("""\{0,\s*choice,\s*(.*)\}""").find(template)
     val text =
       choice
         ?.groupValues
