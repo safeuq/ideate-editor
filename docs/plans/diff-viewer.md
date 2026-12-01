@@ -602,3 +602,20 @@ Also seen: the deleted lines' gutter numbers (93–97) are drawn very dim.
 **Why the first ↓ skips line 21.** IntelliJ puts the caret on the first change when a diff opens. The backend did that (its caret model version is 1 on both sides), but no caret patch reached Ideate, so the pane shows line 1 while the backend's caret is on change 1.
 - Press 1 then gives an out-of-step on each side (ours 0, backend's 1), which recovery fixes. Later presses apply cleanly.
 - Showing change 1 on open needs that patch, or a client-side scroll to the first change. Pending row 106.
+
+## Addendum 2026-12-01 09:14 IST: row 106, a new diff opens at its first change
+
+**Cause:** the diff viewer puts each side's caret on the first change as it opens, in a patch with only an `RdCaretStateChange` (caret version 0 → 1). That patch comes before the side's edit session exists. `ClientSession` kept early patches only for documents named by a text change (`RdDocumentChangeBase`), so the caret-only patch was dropped. Each side then started at caret 0 with caret version 0, while the backend's was 1. The first next difference was sent with the wrong version and jumped to change 2, with one out-of-step per side.
+
+**Fix:** `patchDocuments(patch)` names a patch's documents by its text changes, and also by its caret and selection changes (`RdSelectionChangeBase.editorId`, a `KernelAwareTextControlId` with a `documentId`). Early patches are kept for all of them and replayed into the new session as before. Test: `PatchDocumentsTest`.
+
+Live on be33, with the demo repository's "Change Long" commit (Long.java, 3 changes at lines 21, 31 and 39), opened from the Git log:
+
+| | Before (ui's log on 5999) | After |
+|---|---|---|
+| Patches kept for each side | reset only | reset + caret snapshot, then `RdCaretStateChange` (2 replayed) |
+| Side state after replay | caret 0, versions 0/0 | caret 382 (line 21), versions 1/0 |
+| View on open | line 1 | line 21 in the middle |
+| First next difference | `expects [1, 0, 1, 0]`, ours 0/0, out of step, lands on change 2 | `expects [1, 0, 1, 0]`, ours 1/0, caret 582/588 (line 31), no out-of-step |
+
+A local-changes diff (Show Diff from the Commit window) takes another path: its left side's text comes from `getEditorStates` (`takeStateIfMissed`), and that answer already carries the caret on change 1 with caret version 1.

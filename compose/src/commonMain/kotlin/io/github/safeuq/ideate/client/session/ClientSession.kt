@@ -104,6 +104,7 @@ import com.jetbrains.rd.ide.model.RdRequests
 import com.jetbrains.rd.ide.model.RdResetDocumentChange
 import com.jetbrains.rd.ide.model.RdRetryResponse
 import com.jetbrains.rd.ide.model.RdRetryTimestamp
+import com.jetbrains.rd.ide.model.RdSelectionChangeBase
 import com.jetbrains.rd.ide.model.RdShowUsagesSession
 import com.jetbrains.rd.ide.model.RdSuccessResponse
 import com.jetbrains.rd.ide.model.RdUsageBase
@@ -1787,15 +1788,21 @@ class ClientSession(
       consoles.apply(patch).forEach(::publishDocument)
       val handled = editSessions.values.filter { it.concerns(patch) }
       handled.forEach { it.backendPatch(patch) }
+      // Kept for a document whose edit session doesn't exist yet, and replayed into it
+      // (createEditSession). That includes a caret-only patch: a new diff's sides get their caret
+      // on the first change before their sessions exist (row 106).
+      for (documentId in patchDocuments(patch)) {
+        if (documentId in consoles || documentId in foreignDocuments) continue
+        if (editSessions[documentId] != null) continue
+        earlyPatches.getOrPut(documentId) { mutableListOf() } += patch
+      }
       for (change in patch.changes) {
-        val documentId = (change as? RdDocumentChangeBase)?.documentId ?: continue
+        if (change !is RdResetDocumentChange) continue
+        val documentId = change.documentId
         if (documentId in consoles || documentId in foreignDocuments) continue
         if (editSessions[documentId] == null) {
-          earlyPatches.getOrPut(documentId) { mutableListOf() } += patch
-          if (change is RdResetDocumentChange) {
-            documentTexts[documentId] = change.text
-            publishDocument(documentId)
-          }
+          documentTexts[documentId] = change.text
+          publishDocument(documentId)
         }
       }
     }
@@ -3823,3 +3830,19 @@ internal fun IScheduler.queueUnlessStopped(log: (String) -> Unit, action: () -> 
  */
 internal fun opensFileTab(kinds: Collection<TextControlLocation>): Boolean =
   TextControlLocation.EditorTab in kinds
+
+/**
+ * The documents [patch] changes: by a text change, or by a caret or selection change of one of the
+ * document's text controls (its `KernelAwareTextControlId.documentId`), e.g. a diff side's caret
+ * that the backend puts on the first change. Each document once, in order.
+ */
+internal fun patchDocuments(patch: RdPatch): Set<RdDocumentId> =
+  patch.changes
+    .mapNotNull { change ->
+      when (change) {
+        is RdDocumentChangeBase -> change.documentId
+        is RdSelectionChangeBase -> (change.editorId as? KernelAwareTextControlId)?.documentId
+        else -> null
+      }
+    }
+    .toCollection(LinkedHashSet())
