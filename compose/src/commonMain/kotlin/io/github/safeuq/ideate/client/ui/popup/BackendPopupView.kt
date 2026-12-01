@@ -288,7 +288,9 @@ private object Look {
   val listInset = 8.dp
   val gap = 8.dp
   /** IntelliJ's list row (`List.rowHeight`), the same for mouse and touch. */
-  val rowHeight = 24.dp
+  val rowHeight
+    get() = Islands.int("List.rowHeight", 24).dp
+
   val rowInset = 8.dp
   val iconGap = 6.dp
   val selectionRadius = 4.dp

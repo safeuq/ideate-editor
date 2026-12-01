@@ -157,7 +157,12 @@ private object Usages {
   val secondary
     get() = Islands.textSecondary
 
-  val rowHeight = 24.dp
+  /**
+   * `ShowUsagesTable.getRowHeight`: `List.rowHeight` + `Popup.Selection.innerInsets` 0 top/bottom.
+   */
+  val rowHeight
+    get() = Islands.int("List.rowHeight", 24).dp
+
   val maxRows = 15
   val radius = 6.dp
   val width = 600.dp

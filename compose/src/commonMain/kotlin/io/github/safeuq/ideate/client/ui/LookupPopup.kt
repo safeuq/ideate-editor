@@ -271,7 +271,9 @@ private object Lookups {
     get() = Islands.textSecondary // tail, type, group header, footer
 
   val rowHeight
-    get() = if (Islands.density == UiDensity.COMPACT) 22.dp else 24.dp // List.rowHeight
+    get() =
+      if (Islands.density == UiDensity.COMPACT) 22.dp
+      else Islands.int("List.rowHeight", 24).dp // JBUI.CurrentTheme.List.rowHeight()
 
   val maxRows = 11
   val radius = 6.dp // arc 12

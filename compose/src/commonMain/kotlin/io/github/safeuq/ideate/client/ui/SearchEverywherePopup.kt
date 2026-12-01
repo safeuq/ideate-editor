@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -81,7 +82,6 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.UiDensity
 import io.github.safeuq.ideate.client.ui.theme.label
-import io.github.safeuq.ideate.client.ui.theme.medium
 
 /**
  * IntelliJ's Search Everywhere popup (platform/searchEverywhere/frontend/src/ui): the tabs on top,
@@ -237,17 +237,21 @@ internal fun SearchEverywherePopup(
  */
 @Composable
 private fun ActionFooter(description: String?) {
-  // ponytail: row 75, theme numbers aren't read yet; ManyIslandsDark's
-  // Popup.Advertiser.borderInsets
-  // 8,12,8,12 and fontSizeOffset -1 written in.
+  // JBUI.CurrentTheme.Advertiser: borderInsets new-UI default insets(6, 20), FONT_SIZE_OFFSET -2.
+  val (top, left, bottom, right) =
+    Islands.insets("Popup.Advertiser.borderInsets", listOf(6, 20, 6, 20))
+  val fontSizeOffset = Islands.int("Popup.Advertiser.fontSizeOffset", -2)
   BasicText(
     shortenWithEllipsis(description, 80),
-    style = LocalClientFonts.current.medium(Islands.color("Popup.Advertiser.foreground")),
+    style =
+      LocalClientFonts.current
+        .label(Islands.color("Popup.Advertiser.foreground"))
+        .copy(fontSize = (Islands.UI_FONT_SIZE + fontSizeOffset).sp),
     maxLines = 1,
     modifier =
       Modifier.fillMaxWidth()
         .background(Islands.color("Popup.Advertiser.background"))
-        .padding(horizontal = 12.dp, vertical = 8.dp),
+        .padding(start = left.dp, top = top.dp, end = right.dp, bottom = bottom.dp),
   )
 }
 
@@ -678,7 +682,9 @@ private object Looks {
   val rowInset = 8.dp // Popup.Selection.leftRightInset, then innerInsets 0,8
 
   val rowHeight
-    get() = if (Islands.density == UiDensity.COMPACT) 22.dp else 24.dp // List.rowHeight
+    get() =
+      if (Islands.density == UiDensity.COMPACT) 22.dp
+      else Islands.int("List.rowHeight", 24).dp // JBUI.CurrentTheme.List.rowHeight()
 
   val selectionRadius = 4.dp // Popup.Selection.arc 8
   val iconSize = 16.dp

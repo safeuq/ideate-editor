@@ -49,6 +49,13 @@ object Islands {
   fun int(key: String, default: Int): Int = LafManager.currentTheme.int(key) ?: default
 
   /**
+   * [key]'s Insets (top, left, bottom, right) in the current theme, else [default] (IntelliJ's JBUI
+   * value, named by the caller).
+   */
+  fun insets(key: String, default: List<Int>): List<Int> =
+    LafManager.currentTheme.insets(key) ?: default
+
+  /**
    * [key] in the current theme, else IntelliJ's default for it ([INTELLIJ_DEFAULTS], the
    * `JBColor.namedColor(key, default)` where IntelliJ reads the key). A key with neither fails.
    */

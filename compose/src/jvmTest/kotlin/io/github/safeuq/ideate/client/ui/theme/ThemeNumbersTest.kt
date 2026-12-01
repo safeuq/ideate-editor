@@ -18,4 +18,13 @@ class ThemeNumbersTest {
   fun darculaKeepsTheOldTabHeight() {
     assertEquals(32, DARCULA.int("TabbedPane.tabHeight"))
   }
+
+  @Test
+  fun insetsFallBackToTheDefaultWhenTheKeyIsMissing() {
+    assertEquals(listOf(6, 20, 6, 20), Islands.insets("Made.Up.insets", listOf(6, 20, 6, 20)))
+    assertEquals(
+      listOf(6, 20, 6, 20),
+      DARCULA.insets("Popup.Advertiser.borderInsets") ?: listOf(6, 20, 6, 20),
+    )
+  }
 }

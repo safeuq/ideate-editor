@@ -72,3 +72,23 @@ They were re-run on 2026-12-01 in one scratch JetBrains Client with its own conf
 - Backend tool window tabs use `Islands.headerHeight` and don't change.
 - Live in Islands Dark: Search Everywhere's tab row went from 32 to 40 dp (the search field moved down 8 dp).
 - Darcula keeps 32.
+
+## Addendum (2026-12-01, 09:55 IST): footer insets and list row heights (step 3, keys 2–3)
+
+- **Search Everywhere footer** (`ActionFooter`):
+  - padding from `Popup.Advertiser.borderInsets` (default 6, 20, 6, 20, JBUI's new-UI `insets(6, 20)`);
+  - font offset from `Popup.Advertiser.fontSizeOffset` (default −2);
+  - `Islands.insets(key, default)` is new.
+- **List rows read `List.rowHeight`** (default 24):
+  - backend list popups (`PopupListElementRenderer` → `JBUI.CurrentTheme.List.rowHeight()`);
+  - Usages (`ShowUsagesTable.getRowHeight`, whose new-UI insets are 0);
+  - Search Everywhere results and the completion list in normal density (compact stays 22, `.compact` keys not read yet).
+- **Left alone:** popup menu rows (Menu.kt, 24). IntelliJ's `IdeaMenuUI.patchPreferredSize` gives `List.rowHeight` + `PopupMenu.Selection.outerInsets`, which would be 26 and would move every menu; it is to be checked against JetBrains Client before changing.
+
+| Theme | list rows | footer insets | footer font offset |
+|---|---|---|---|
+| Islands Dark | 24 (unchanged) | 8, 12, 8, 12 (unchanged) | −1 (unchanged) |
+| Darcula | 20 | default 6, 20, 6, 20 | default −2 |
+| Dark | 24 | default 6, 20, 6, 20 | −1 |
+
+Live in Islands Dark: the project widget popup and the Actions footer look the same before and after (the footer shots are byte-identical). Darcula and Dark weren't seen live: switching the theme would write the user's ~/.ideate/laf.xml (row 111).
