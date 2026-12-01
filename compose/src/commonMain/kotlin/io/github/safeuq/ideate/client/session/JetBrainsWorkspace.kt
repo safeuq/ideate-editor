@@ -176,6 +176,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       bySeverity = flag(SORT_BY_SEVERITY, true),
       byName = flag(SORT_BY_NAME, false),
       groupByTool = flag(GROUP_BY_TOOL_ID, false),
+      showPreview = flag(SHOW_PREVIEW, false),
     )
   }
 
@@ -194,7 +195,8 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         ?: document.documentElement.append(document.createElement("component")).apply {
           setAttribute("name", PROBLEMS_STATE)
         }
-    val ours = setOf(SORT_BY_SEVERITY, SORT_BY_NAME, GROUP_BY_TOOL_ID, HIDE_BY_SEVERITY)
+    val ours =
+      setOf(SORT_BY_SEVERITY, SORT_BY_NAME, GROUP_BY_TOOL_ID, HIDE_BY_SEVERITY, SHOW_PREVIEW)
     (component.children("option").filter { it.getAttribute("name") in ours } +
         component.children(HIDE_BY_SEVERITY))
       .forEach(component::removeChild)
@@ -206,6 +208,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         }
     }
     option(GROUP_BY_TOOL_ID, options.groupByTool, false)
+    option(SHOW_PREVIEW, options.showPreview, false)
     option(SORT_BY_SEVERITY, options.bySeverity, true)
     option(SORT_BY_NAME, options.byName, false)
     if (options.hiddenSeverities.isNotEmpty()) {
@@ -573,6 +576,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     const val SORT_BY_SEVERITY = "sortBySeverity"
     const val SORT_BY_NAME = "sortByName"
     const val GROUP_BY_TOOL_ID = "groupByToolId"
+    const val SHOW_PREVIEW = "showPreview"
     const val PROJECT_ID = "ProjectId"
     const val WINDOW_MANAGER = "ToolWindowManager"
     const val LAYOUT = "layoutV2"

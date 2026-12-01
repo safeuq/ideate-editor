@@ -50,6 +50,8 @@ data class ProblemsOptions(
   val bySeverity: Boolean = true,
   val byName: Boolean = false,
   val groupByTool: Boolean = false,
+  /** Show Preview: the selected problem's file beside the tree (`showPreview`, row 44 step D). */
+  val showPreview: Boolean = false,
 )
 
 /**

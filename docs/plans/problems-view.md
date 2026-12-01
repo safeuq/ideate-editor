@@ -607,3 +607,21 @@ frontend; no backend call.
   "More actions ⌥⏎" link is left out for now; new pending row 102.
 - Phone: the hover popup is mouse only, like the editor's existing problem tooltip, so nothing changes there.
 - No unit test: the logic is the rd call and the popup; checked live.
+
+## Addendum 2026-12-01 07:37 IST: D part 1, Show Preview built
+
+| Item | Value |
+|---|---|
+| Toolbar | "Show Preview" toggle (`expui/general/previewVertically.svg`), shown only while highlighting is on, as the other File-tab items |
+| Saved as | `ProblemsViewState` option `showPreview` (default false), e.g. `<option name="showPreview" value="true"/>`; read and written with the other options (row 98) |
+| Layout | File tab: tree, a 1 dp separator, then the file; half each, as IntelliJ's splitter |
+| No problem selected | the tree alone, as IntelliJ |
+| Scroll | the preview's `caretToShow` is the problem offset + 1, so EditorView centres the problem's line each time another problem is picked (IntelliJ: `descriptor.navigateIn(editor)`) |
+
+Live on be33: Scratch.java, `';' expected :44` puts line 44 in the middle of the preview; `Class 'Scratch' is never used :1` scrolls back to line 1; the toggle off gives the tree alone again.
+
+Gaps, left for later:
+- The preview is read-only (EditorKind.DIFF_SIDE); IntelliJ's can be typed in.
+- The problem's line is not highlighted and the caret is not drawn.
+- The toggle's checked state is not drawn on the toolbar icon (the menu item has `checked`, the icon button ignores it).
+- The Project Errors tab has no preview.

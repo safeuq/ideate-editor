@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +23,9 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorKind
+import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.HighlightSeverity
 import io.github.safeuq.ideate.client.session.HighlightingProblem
 import io.github.safeuq.ideate.client.session.ProblemsOptions
@@ -133,33 +138,75 @@ fun ProblemsToolWindow(
       collapseAll = { collapsed = true },
     )
   ToolbarBeside(toolbar, modifier) {
-    ProjectTreeView(
-      tree = tree,
-      onToggle = { collapsed = !collapsed },
-      onSelect = ::select,
-      // Double click or Enter goes to the problem; a single click only selects, as in IntelliJ
-      // (`ProblemsViewState.autoscrollToSource` is false by default).
-      onOpen = ::goTo,
-      modifier = Modifier.fillMaxSize(),
-      scroll = scroll,
-      // ProblemsView.Frontend.TreePopup on a problem row: Show Quick-Fixes, Copy Problem
-      // Description, Jump to Source.
-      onMenu = { node -> menuNode = node },
-      menuEntries = {
-        menuNode?.let { node ->
-          problemOf(node)?.let { problem ->
-            listOf(
-              quickFixes,
-              MenuItem(
-                "Copy Problem Description",
-                iconPath = "expui/general/copy.svg",
-                onClick = { clipboard.setText(AnnotatedString(problem.description)) },
-              ),
-              MenuItem("Jump to Source", onClick = { goTo(node) }),
-            )
+    PreviewBeside(
+      file
+        .takeIf { options.showPreview }
+        ?.let { previewed ->
+          selectedProblem?.let { problem -> previewed.copy(caret = problem.offset) }
+        },
+      state.scheme,
+    ) {
+      ProjectTreeView(
+        tree = tree,
+        onToggle = { collapsed = !collapsed },
+        onSelect = ::select,
+        // Double click or Enter goes to the problem; a single click only selects, as in IntelliJ
+        // (`ProblemsViewState.autoscrollToSource` is false by default).
+        onOpen = ::goTo,
+        modifier = Modifier.fillMaxSize(),
+        scroll = scroll,
+        // ProblemsView.Frontend.TreePopup on a problem row: Show Quick-Fixes, Copy Problem
+        // Description, Jump to Source.
+        onMenu = { node -> menuNode = node },
+        menuEntries = {
+          menuNode?.let { node ->
+            problemOf(node)?.let { problem ->
+              listOf(
+                quickFixes,
+                MenuItem(
+                  "Copy Problem Description",
+                  iconPath = "expui/general/copy.svg",
+                  onClick = { clipboard.setText(AnnotatedString(problem.description)) },
+                ),
+                MenuItem("Jump to Source", onClick = { goTo(node) }),
+              )
+            }
           }
-        }
-      },
+        },
+      )
+    }
+  }
+}
+
+/**
+ * IntelliJ's `ProblemsViewPanel` with Show Preview on: a splitter, half each, the tree and
+ * `DescriptorPreview`'s editor of the selected problem's file with the caret on it. ponytail:
+ * read-only here (IntelliJ's preview can be typed in); no selection: the tree alone, as IntelliJ.
+ */
+@Composable
+private fun PreviewBeside(
+  preview: EditorFile?,
+  scheme: EditorScheme?,
+  tree: @Composable () -> Unit,
+) {
+  if (preview == null || scheme == null) return tree()
+  Row(Modifier.fillMaxSize()) {
+    Box(Modifier.weight(1f).fillMaxHeight()) { tree() }
+    Box(Modifier.width(1.dp).fillMaxHeight().background(Islands.separator))
+    EditorView(
+      preview.copy(
+        path = "problems-preview:${preview.path}",
+        selectionStart = preview.caret,
+        selectionEnd = preview.caret,
+        // descriptor.navigateIn(editor): EditorView centres the caret line each time this
+        // changes, so one value per problem (never 0, which means "don't scroll").
+        caretToShow = preview.caret + 1,
+        caretFromTop = null,
+      ),
+      scheme,
+      EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {}),
+      Modifier.weight(1f).fillMaxHeight(),
+      kind = EditorKind.DIFF_SIDE,
     )
   }
 }
@@ -238,9 +285,17 @@ internal fun problemsToolbar(
           ),
       iconPath = "expui/general/show.svg",
     )
-  return listOf(
+  return listOfNotNull(
     viewOptions,
     quickFixes,
+    // ProblemsView.Frontend.ShowPreview; the Project Errors tab has none yet (row 44 step D).
+    MenuItem(
+        "Show Preview",
+        checked = options.showPreview,
+        iconPath = "expui/general/previewVertically.svg",
+        onClick = { setOptions(options.copy(showPreview = !options.showPreview)) },
+      )
+      .takeIf { highlighting },
     MenuItem("Expand All", iconPath = "expui/general/expandAll.svg", onClick = expandAll),
     MenuItem("Collapse All", iconPath = "expui/general/collapseAll.svg", onClick = collapseAll),
   )
