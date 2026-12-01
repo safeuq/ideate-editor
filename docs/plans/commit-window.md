@@ -363,3 +363,12 @@ The rule "no icon, no icon slot" is in the shared row code, so it also holds for
 - **Caret row.** `EditorTextField` turns the caret row off (`editor.getSettings().setCaretRowShown(false)`,
   EditorTextField.java:711 and :764), so the commit box (`EditorKind.EMBEDDED`) draws no
   `CARET_ROW_COLOR` band and no caret-row line number colour.
+## Addendum 2026-12-01 06:48 IST: the other trees after row 100's shared row change
+
+Checked live on be33 with the row code before and after 2892929 (semantics bounds, px at 2x): Project tree (folder,
+file and root rows), Structure tree (file, class and method rows) and the Build tree (build, file and message rows)
+did not move; every one of their rows has an icon, and for such a row the code gives the same x as before. One row
+kind moved, as intended: the Problems File tab's group row with Group by Inspection ("unused", "UnnecessaryModifier")
+has no icon, so its text now starts in the icon column (232 px, where the sibling "Cannot resolve symbol 'gre'" row
+has its icon) instead of after an empty icon slot (270 px). IntelliJ's `ProblemsViewGroupNode.update` only adds text,
+so `ColoredTreeCellRenderer` leaves no slot there either.
