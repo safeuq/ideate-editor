@@ -565,6 +565,17 @@ fun ClientScreen(
 
     // Every way of showing, opening or closing a window goes through here: its button, the ⋯
     // popup, its header's hide button and the backend's show request (barAction).
+    // Move To: the window's button and the window go to [place]; open, it stays open there (in
+    // place of a window open at that place, as IntelliJ shows one window per place). Saved as the
+    // window's anchor and side_tool, as JetBrains Client's setSideToolAndAnchor stores it.
+    fun moveWindow(window: ToolWindow, place: Place) {
+      val wasOpen = windows.isOpen(window)
+      windows.close(window)
+      val base = buttonsLayout ?: SavedLayout(emptySet(), emptyMap(), emptyMap())
+      buttonsLayout = base.copy(places = base.places + (window.id to place))
+      if (wasOpen) windows.open(ToolWindow(window.id, window.title, window.icon, place))
+    }
+
     fun barClick(window: ToolWindow) {
       val action = barAction(windows.isOpen(window), window in shown)
       if (action == BarAction.CLOSE) return closeWindow(window)
@@ -798,7 +809,14 @@ fun ClientScreen(
                 }
               },
         actions = headerActions(window),
-        options = state.backendViews[window.id]?.header?.get(HeaderActions.GEAR).orEmpty(),
+        // ToolWindowImpl's gear group: the window's own actions, then IntelliJ's for every window.
+        options =
+          state.backendViews[window.id]
+            ?.header
+            ?.get(HeaderActions.GEAR)
+            ?.takeIf { it.isNotEmpty() }
+            ?.plus(MenuSeparator)
+            .orEmpty() + moveToMenu(window.place) { place -> moveWindow(window, place) },
         titleButtons = state.backendViews[window.id]?.header?.get(HeaderActions.TITLE).orEmpty(),
         toolbarButtons =
           state.backendViews[window.id]?.header?.get(HeaderActions.TOOLBAR).orEmpty(),

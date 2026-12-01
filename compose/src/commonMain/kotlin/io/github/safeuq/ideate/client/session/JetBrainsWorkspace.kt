@@ -345,6 +345,12 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
             if (place.split) created.setAttribute("side_tool", "true")
             layoutElement.insertBefore(created, unified)
           }
+      // The window's side and half, also for one the file already lists (Move To).
+      val anchor = place.side.name.lowercase()
+      if (anchor == "left") window.removeAttribute("anchor")
+      else window.setAttribute("anchor", anchor)
+      if (place.split) window.setAttribute("side_tool", "true")
+      else window.removeAttribute("side_tool")
       if (id in layout.visible) {
         window.setAttribute("visible", "true")
         layout.unifiedWeights[place.side.name.lowercase()]?.let {

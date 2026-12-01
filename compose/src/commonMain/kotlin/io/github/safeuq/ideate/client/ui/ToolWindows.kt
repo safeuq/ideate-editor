@@ -961,3 +961,30 @@ private object Bars {
   val headerBorder
     get() = Islands.toolWindowBorder // ToolWindow.Header.borderColor
 }
+
+/**
+ * IntelliJ's Move To group in a tool window's ⋮ menu (`ToolWindowMoveAction.Group`, New UI: no top
+ * places), in its order; the window's own place is greyed out, as `update` disables an applied one.
+ */
+fun moveToMenu(current: Place, onMove: (Place) -> Unit): SubMenu =
+  SubMenu(
+    "Move To",
+    listOf(
+        Place.LEFT_TOP to "Left Top",
+        Place.LEFT_BOTTOM to "Left Bottom",
+        Place.BOTTOM_LEFT to "Bottom Left",
+        Place.BOTTOM_RIGHT to "Bottom Right",
+        Place.RIGHT_BOTTOM to "Right Bottom",
+        Place.RIGHT_TOP to "Right Top",
+      )
+      .map { (place, label) ->
+        // e.g. expui/actions/moveToLeftTop.svg
+        MenuItem(
+          label,
+          enabled = place != current,
+          iconPath = "expui/actions/moveTo${label.replace(" ", "")}.svg",
+        ) {
+          onMove(place)
+        }
+      },
+  )

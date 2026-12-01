@@ -97,3 +97,24 @@ Checked live on be33:
 - Database's header shows its locate button. A click on it logged "Running DatabaseView.ScrollFromEditor" and then "DatabaseView.ScrollFromEditor ran", and the header was asked for again afterwards.
 
 Row 47 is done as planned. Left: IntelliJ's own ⋮ items (View Mode, Move To, Resize, Remove from Sidebar), and Coverage's empty text, which is not in the protocol.
+
+## Addendum 2026-12-01 09:50 IST: row 47 leftovers, step 1: Move To (runtime took the leftovers from ui)
+
+- IntelliJ's ⋮ menu (`ToolWindowImpl.GearActionGroup`): the window's own gear actions, a separator, then for every
+  window Speed Search, Close All, the toolbar toggles, View Mode ▸, Move To ▸, Resize ▸, a separator, Remove from
+  Sidebar. Ideate now adds Move To after the window's own actions (with a separator when there are any), so every
+  tool window has the ⋮, also one without gear actions.
+- Move To (`ToolWindowMoveAction.Group`, New UI without top places): Left Top, Left Bottom, Bottom Left,
+  Bottom Right, Right Bottom, Right Top, each with its `expui/actions/moveTo….svg` icon; the window's own place is
+  greyed out (`update` disables an applied anchor). `moveToMenu` in ToolWindows.kt.
+- A choice (`ClientScreen.moveWindow`): the window's place goes into the screen's layout (`buttonsLayout.places`), so
+  its button moves to that bar; an open window opens at its new place in place of the window open there (IntelliJ
+  shows one window per place).
+- Saved as JetBrains Client stores `setSideToolAndAnchor`: `JetBrainsWorkspace.saveLayout` now writes `anchor` and
+  `side_tool` also for a window the file already lists (before, only for a window it added). Test
+  `SavedLayoutTest.aMovedWindowIsSavedAtItsNewPlace`.
+- Live on be33: Bookmarks ⋮ ▸ Move To ▸ Right Bottom: its button went to the right bar, the window opened at the
+  right bottom in place of Coverage, and the file got `anchor="right" side_tool="true"`. Moved back with Left
+  Bottom: `anchor` removed, `side_tool="true"` kept.
+- Left out: a closed window the file doesn't list keeps its move only until the app restarts (the writer adds only
+  open or sized windows, as before). Next: Resize, then View Mode.

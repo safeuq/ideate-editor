@@ -30,6 +30,24 @@ class SavedLayoutTest {
     assertFalse("Commit" in workspace.readLayout(projectId)!!.visible)
   }
 
+  /** Row 47, Move To: a window the file already lists gets its new side and half written. */
+  @Test
+  fun aMovedWindowIsSavedAtItsNewPlace() {
+    val workspace = JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile())
+    val windows = ToolWindowState()
+    windows.open(commit)
+    workspace.saveLayout(projectId, savedLayout(windows, PaneWeights(), buttons(commit)))
+    windows.close(commit)
+    val moved = ToolWindow("Commit", "Commit", null, Place.RIGHT_BOTTOM)
+    windows.open(moved)
+    workspace.saveLayout(projectId, savedLayout(windows, PaneWeights(), buttons(moved)))
+    assertEquals(Place.RIGHT_BOTTOM, workspace.readLayout(projectId)!!.places["Commit"])
+    windows.close(moved)
+    windows.open(commit)
+    workspace.saveLayout(projectId, savedLayout(windows, PaneWeights(), buttons(commit)))
+    assertEquals(Place.LEFT_TOP, workspace.readLayout(projectId)!!.places["Commit"])
+  }
+
   @Test
   fun aSavedWindowTheBackendNeverListedIsSavedClosed() {
     val workspace = JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile())
