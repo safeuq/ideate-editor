@@ -510,21 +510,25 @@ class SearchEverywhere(
     items.clear()
     pendingReplaced.clear()
     frozen = 0
-    batchFrozen = tab.isAllTab
+    // SeTabVm turns throttling off for an empty pattern, so nothing is frozen as a first batch.
+    batchFrozen = tab.isAllTab || query.isEmpty()
     searchStart = kotlin.time.TimeSource.Monotonic.markNow()
     waiting = null
     ++generation
-    // ponytail: an empty query shows nothing; IntelliJ's Files tab shows recent files there.
-    if (query.isBlank()) {
+    // SeTabVm searches an empty pattern too: the backend sends recent files for it. The client's
+    // action search has nothing for it (best guess: GotoActionModel matches no empty pattern).
+    val clientActions = actions.takeIf { query.isNotBlank() }
+    if (tab == SearchTab.ACTIONS && actions != null && clientActions == null) {
       update { it?.copy(rows = emptyList(), selected = 0, searching = false, unavailable = false) }
       return
     }
     update { it?.copy(rows = emptyList(), selected = 0, searching = true, unavailable = false) }
-    if (tab == SearchTab.ACTIONS && actions != null) return searchActions(actions, query)
+    if (tab == SearchTab.ACTIONS && clientActions != null)
+      return searchActions(clientActions, query)
     // The ids on their way (open() asked): their callback runs the latest search.
     val known = available
     if (known != null) job = startSearch(known.forTab(tab), tab, query) else waiting = tab to query
-    if (tab.isAllTab && actions != null) searchActions(actions, query, allTab = true)
+    if (tab.isAllTab && clientActions != null) searchActions(clientActions, query, allTab = true)
   }
 
   /**

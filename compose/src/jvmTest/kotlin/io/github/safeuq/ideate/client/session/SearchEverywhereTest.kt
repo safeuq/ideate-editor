@@ -356,6 +356,15 @@ class SearchEverywhereTest {
     assertEquals(false, sink.popup!!.moreRow)
   }
 
+  /** `SeTabVm` searches an empty pattern too; the backend's recent files are shown for it. */
+  @Test
+  fun anEmptyQueryShowsWhatTheBackendSends() {
+    val (_, sink) = fakeSearch(SearchTab.FILES)
+    sink.onItem(item("recent", "Main.java", 11000))
+    assertEquals(listOf("recent"), sink.popup!!.rows.map { it.uuid })
+    assertEquals("", sink.popup!!.query)
+  }
+
   /** What the fake backend got: the search's item callback and the popup's last state. */
   private class Sink {
     lateinit var onItem: (kotlinx.serialization.json.JsonObject) -> Unit
@@ -408,7 +417,8 @@ class SearchEverywhereTest {
     providerIds(null)
     search.query("hello")
     search.textOptions(TextOptions(matchCase = true))
-    assertEquals(2, filters.size)
+    // The empty query on open, "hello", then "hello" with the toggle.
+    assertEquals(3, filters.size)
     assertEquals("""["true"]""", filters.last()["map"]!!.jsonObject["MATCH_CASE"].toString())
     assertEquals(TextOptions(matchCase = true), popup?.textOptions)
     search.close()
