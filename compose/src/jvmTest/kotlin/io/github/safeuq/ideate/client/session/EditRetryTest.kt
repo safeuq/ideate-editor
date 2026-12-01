@@ -305,4 +305,31 @@ class EditRetryTest {
     session.type('c')
     assertEquals("c", session.text)
   }
+
+  /** The backend's state as `getEditorStates` gives it: [text] with the caret at [caret]. */
+  private fun editorState(text: String, caret: Int): RdPatch {
+    val reset = RdDocumentVersion(1, VersionHashes.reset(text))
+    return RdPatch(
+      listOf(
+        RdResetDocumentChange(text, documentId, reset, document, ""),
+        RdCaretStateSnapshot(false, caretState(caret, reset), control),
+      ),
+      emptyList(),
+      emptyList(),
+      emptyList(),
+    )
+  }
+
+  @Test
+  fun aCaretMovedWhileTakingTheBackendsStateIsCounted() {
+    // A diff side's next difference came out of step; the backend's state has its caret at 2.
+    session.dropPending()
+    session.recovered(editorState("abc", 2))
+    assertEquals(2, session.caret)
+    assertEquals(1, session.backendCaretMoves)
+    // The same caret again (another editor's recovery) is no move.
+    session.dropPending()
+    session.recovered(editorState("abc", 2))
+    assertEquals(1, session.backendCaretMoves)
+  }
 }

@@ -673,9 +673,13 @@ class EditSession(
    */
   fun recovered(state: RdPatch?) {
     if (state != null) {
+      val caretBefore = caret
       takeVersions(state.expectedItemVersions)
       for (item in state.changes) applyItem(item)
       takeVersions(state)
+      // The backend's caret move that put us out of step (a diff side's next difference) is
+      // only applied here: count it, so the view centres it like any other backend move.
+      if (caret != caretBefore) backendCaretMoves++
       changed(null)
     }
     recovering = false

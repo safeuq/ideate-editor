@@ -581,3 +581,24 @@ These were checked live on vcs-demo's "Change Long" commit (Long.java has 200 me
 | One-pane switch | Passes. Unified with colours and two number columns, and back again. The gear popup holds Synchronize Scrolling, Ignore…, Highlighting…, Appearance and Help; none of them switches viewers. |
 
 Also seen: the deleted lines' gutter numbers (93–97) are drawn very dim.
+
+## Addendum (2026-12-01, 08:11 IST): next difference scrolls (row 69 check 1)
+
+**Cause, two parts:**
+1. `DiffSideEditor` (ui/DiffPanes.kt) built its own `EditorFile` with a local caret that started at 0 and `caretToShow` always 0. So `EditorView`'s centring effect never ran on a diff side.
+2. A caret move applied in `EditSession.recovered()` (taking the backend's state after an out-of-step) wasn't counted in `backendCaretMoves`.
+
+**Fix:** `DiffSideEditor` takes the session's `caret` and `caretToShow`, resetting its local selection whenever `caretToShow` changes. `recovered()` counts a caret that actually moved. Test: `EditRetryTest.aCaretMovedWhileTakingTheBackendsStateIsCounted`.
+
+**Live, on "Change Long":**
+
+| Press | Lands on (centred in both panes) | ↑ / ↓ |
+|---|---|---|
+| ↓ | the deleted block, left 93–97 / right 93 | ↓ on |
+| ↓ | `extraA`/`extraB` after `value170` | ↓ off |
+| ↑ | the deleted block | ↓ on |
+| ↑ | line 21 (`value18` returns 100) | ↑ off |
+
+**Why the first ↓ skips line 21.** IntelliJ puts the caret on the first change when a diff opens. The backend did that (its caret model version is 1 on both sides), but no caret patch reached Ideate, so the pane shows line 1 while the backend's caret is on change 1.
+- Press 1 then gives an out-of-step on each side (ours 0, backend's 1), which recovery fixes. Later presses apply cleanly.
+- Showing change 1 on open needs that patch, or a client-side scroll to the first change. Pending row 106.

@@ -101,6 +101,8 @@ fun DiffPanes(state: SessionState, diff: DiffTab, scheme: EditorScheme, modifier
             highlightsWithMarks(file.highlights, state.diffMarks[side.key]),
             scheme,
             listStates[index],
+            file.caret,
+            file.caretToShow,
             // Clipped, so a long line scrolls sideways under its own edge, not the other side.
             Modifier.fillMaxSize().clipToBounds().onPlaced {
               editorTops[index].floatValue = it.positionInParent().y
@@ -123,11 +125,15 @@ private fun DiffSideEditor(
   highlights: List<Highlight>,
   scheme: EditorScheme,
   listState: LazyListState,
+  /** The backend's caret on this side, e.g. moved there by the toolbar's next difference. */
+  backendCaret: Int,
+  /** Goes up when the backend moved [backendCaret]: the side takes it and centres its line. */
+  caretToShow: Int,
   modifier: Modifier,
   /** Set for the Unified viewer's one pane: two number columns. */
   unifiedLineNumbers: UnifiedLineNumbers?,
 ) {
-  var selection by remember(key) { mutableStateOf(0 to 0) }
+  var selection by remember(key, caretToShow) { mutableStateOf(backendCaret to backendCaret) }
   EditorView(
     EditorFile(
       path = "diff-side:$key",
@@ -137,6 +143,7 @@ private fun DiffSideEditor(
       caret = selection.first,
       selectionStart = selection.second,
       selectionEnd = selection.first,
+      caretToShow = caretToShow,
     ),
     scheme,
     EditorActions(
