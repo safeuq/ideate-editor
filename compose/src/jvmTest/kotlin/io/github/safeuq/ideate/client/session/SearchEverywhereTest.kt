@@ -263,4 +263,40 @@ class SearchEverywhereTest {
         .fold(listOf<SearchRow>(file), ::insertByWeight)
     assertEquals(listOf("Maintenance", "file", "MarkFileDirty"), rows.map { it.uuid })
   }
+
+  /**
+   * Row 93, as JetBrains Client's All tab showed it for "main" with Main.java recent: the backend's
+   * class `Main` replaces the recent file `Main.java` (`JavaClassAndFileEqualityProvider`), and the
+   * client keeps the file (`filterOutRecentFilesToReplaceIfNecessary`).
+   */
+  @Test
+  fun aRecentFileIsNotReplaced() {
+    val providers =
+      mapOf("recent" to RECENT_FILES_ID, "class" to "ClassSearchEverywhereContributor")
+    assertEquals(null, keepingRecentFiles(setOf("recent")) { providers[it] })
+    assertEquals(setOf("class"), keepingRecentFiles(setOf("recent", "class")) { providers[it] })
+    assertEquals(setOf("unseen"), keepingRecentFiles(setOf("unseen")) { providers[it] })
+  }
+
+  @Test
+  fun pinnedProvidersGoFirstAndAReplacementTakesItsPlace() {
+    val recent = searchRow(item("recent", "Main.java", 11001))!!
+    val symbol = searchRow(item("symbol", "main", 11004))!!
+    val priority = { row: SearchRow ->
+      providerPriority(if (row.uuid == "recent") RECENT_FILES_ID else "x")
+    }
+    // Below the symbol by weight, but Recent Files is pinned above it.
+    assertEquals(
+      listOf("recent", "symbol"),
+      insertByWeight(insertByWeight(emptyList(), symbol, priority), recent, priority).map {
+        it.uuid
+      },
+    )
+    val other = searchRow(item("other", "Other.java", 9000))!!
+    val replacement = searchRow(item("new", "Main", 1))!!
+    assertEquals(
+      listOf("recent", "new"),
+      replaceOrInsert(listOf(recent, other), replacement, setOf("other")).map { it.uuid },
+    )
+  }
 }

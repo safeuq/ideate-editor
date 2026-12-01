@@ -468,7 +468,9 @@ class SearchEverywhere(
                 results.rows
                   .filter { it.enabled }
                   .map(::ActionItemRow)
-                  .fold(popup.rows.filterNot { it is ActionItemRow }, ::insertByWeight),
+                  .fold(popup.rows.filterNot { it is ActionItemRow }) { rows, row ->
+                    insertByWeight(rows, row, ::priorityOf)
+                  },
             )
           else ->
             popup.copy(
@@ -494,16 +496,23 @@ class SearchEverywhere(
       query,
       onItem = item@{ item ->
           val row = searchRow(item, log) ?: return@item
-          items[row.uuid] = item
           val replaced =
-            item["uuidsToReplace"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty().toSet()
+            keepingRecentFiles(
+              item["uuidsToReplace"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty().toSet(),
+            ) {
+              items[it]?.providerId()
+            } ?: return@item
+          items[row.uuid] = item
           update { popup ->
-            popup?.copy(rows = insertByWeight(popup.rows.filter { it.uuid !in replaced }, row))
+            popup?.copy(rows = replaceOrInsert(popup.rows, row, replaced, ::priorityOf))
           }
         },
       onEnd = { update { it?.copy(searching = false) } },
     )
   }
+
+  /** [row]'s provider's pin, `SeResultList.prioritizedProvidersPriorities`; 0 for the others. */
+  private fun priorityOf(row: SearchRow) = providerPriority(items[row.uuid]?.providerId())
 
   private companion object {
     /** The provider ids are logged once per run. */
@@ -638,10 +647,89 @@ internal fun compareWeights(left: SearchRow, right: SearchRow): Int {
   return 0
 }
 
-/** [rows] with [row] after every row of at least its weight, as IntelliJ's results list orders. */
-internal fun insertByWeight(rows: List<SearchRow>, row: SearchRow): List<SearchRow> {
-  val position = rows.indexOfFirst { compareWeights(it, row) < 0 }.takeIf { it >= 0 } ?: rows.size
+/**
+ * `SeResultList.prioritizedProviders`: rows of these providers go above all others, the first one
+ * highest. `RecentFilesSEContributor` is there because `search.everywhere.recent.at.top` is on by
+ * default.
+ */
+private val PRIORITIZED_PROVIDERS =
+  listOf(
+    "CalculatorSEContributor",
+    "AutocompletionContributor",
+    "CommandsContributor",
+    RECENT_FILES_ID,
+    "TopHitSEContributor",
+    "TopHitSEContributor-Host",
+  )
+
+/** A provider's pin: 6 for the calculator down to 1 for the backend's top hits, 0 otherwise. */
+internal fun providerPriority(providerId: String?): Int =
+  PRIORITIZED_PROVIDERS.indexOf(providerId).let {
+    if (it < 0) 0 else PRIORITIZED_PROVIDERS.size - it
+  }
+
+/** `SeProviderIdUtils.RECENT_FILES_ID`. */
+const val RECENT_FILES_ID = "RecentFilesSEContributor"
+
+/** An item's `providerId.value`, e.g. `RecentFilesSEContributor`. */
+internal fun JsonObject.providerId(): String? = (this["providerId"] as? JsonObject)?.text("value")
+
+/**
+ * [rows] with [row] put in as `shouldInsertAbove` orders the results list: before the first row
+ * whose provider has a lower pin ([priorityOf]), or the same pin and a lower weight.
+ */
+internal fun insertByWeight(
+  rows: List<SearchRow>,
+  row: SearchRow,
+  priorityOf: (SearchRow) -> Int = { 0 },
+): List<SearchRow> {
+  val priority = priorityOf(row)
+  val position =
+    rows
+      .indexOfFirst {
+        val other = priorityOf(it)
+        if (other != priority) priority > other else compareWeights(it, row) < 0
+      }
+      .takeIf { it >= 0 } ?: rows.size
   return rows.toMutableList().apply { add(position, row) }
+}
+
+/**
+ * `SeResultList.handleEvent`: a row that replaces others takes the place of the first of them still
+ * in the list; with none there it goes in by [insertByWeight].
+ */
+// ponytail: no pendingReplacementElementUuids (a replaced row that arrives after its replacement
+// still shows); add it if such a pair is seen.
+internal fun replaceOrInsert(
+  rows: List<SearchRow>,
+  row: SearchRow,
+  replaced: Set<String>,
+  priorityOf: (SearchRow) -> Int = { 0 },
+): List<SearchRow> {
+  val first = rows.indexOfFirst { it.uuid in replaced }
+  if (first < 0) return insertByWeight(rows, row, priorityOf)
+  val kept = rows.filterIndexed { index, it -> index < first || it.uuid !in replaced }
+  return kept.toMutableList().apply { add(first, row) }
+}
+
+/**
+ * `SeResultsAccumulator.filterOutRecentFilesToReplaceIfNecessary` (with the default
+ * `search.everywhere.recent.at.top` on): a recent file is never replaced. Of [toReplace], the rows
+ * already seen ([providerOf] not null) that are recent files are dropped; when every seen one is a
+ * recent file, the new item is dropped (null). Example: the backend's class `Main` replacing the
+ * recent `Main.java` is not shown, the file stays.
+ */
+internal fun keepingRecentFiles(
+  toReplace: Set<String>,
+  providerOf: (String) -> String?,
+): Set<String>? {
+  val seen = toReplace.filter { providerOf(it) != null }
+  val notRecent = seen.filter { providerOf(it) != RECENT_FILES_ID }
+  return when {
+    notRecent.size == seen.size -> toReplace
+    notRecent.isEmpty() -> null
+    else -> notRecent.toSet()
+  }
 }
 
 /** The string at [key], or null when it is missing or not a string (`null` in the JSON). */

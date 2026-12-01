@@ -347,3 +347,34 @@ The earlier addendum's sizes were the code defaults. The Islands themes set thei
 - `xyzzy` ("Nothing found."): one empty line.
 
 Assign Shortcut is left out, as planned: pending row 107.
+
+## Addendum 2026-12-02 02:21 IST: row 93, which providers the client's All tab asks, and the recent-file rule
+
+Read in `SeAllTabFactory`, `SeTabDelegate.getItems` and `initializeProviders`, `SeResultsAccumulator`,
+`resultListEventHandlingUtils.kt` (`SeResultList.prioritizedProviders`, `indexToAdd`, `shouldInsertAbove`, `handleEvent`),
+`SeEqualityChecker`, `JavaClassAndFileEqualityProvider` and `RecentFilesSEContributor`.
+
+- **Providers:** the client's All tab asks the wildcard, gathered as Ideate's `SortedProviderIds.allTab` already does. The
+  backend's providers go in one remote call, whose `SeEqualityChecker` decides duplicates; the client's own providers
+  (its actions provider and its top hits) run locally with a second checker. So the backend rows Ideate gets are the
+  ones the client gets.
+- **Duplicates, seen live** (own backend, "main" with Long.java selected and Main.java open; a temporary log of each
+  item): Recent Files sends `Main.java` (match 11001), then Classes sends `Main` (11002) with `uuidsToReplace` naming
+  the recent file (`JavaClassAndFileEqualityProvider`: a class and its own file are one result, the higher weight wins).
+- **What the client does with that, and Ideate did not:** `SeResultsAccumulator.filterOutRecentFilesToReplaceIfNecessary`
+  (advanced setting `search.everywhere.recent.at.top`, on by default) never lets a recent file be replaced: when every
+  replaced row it has seen is a recent file the new item is dropped, otherwise only the other rows are replaced. And
+  `prioritizedProviders` pins Calculator, Autocompletion, Commands, Recent Files, top hits (client), top hits (host)
+  above all other rows, in that order, before weights count. A replacement takes the place of the first replaced row
+  still in the list (`handleEvent`), not a place by weight.
+- **Built:** `keepingRecentFiles`, `providerPriority`, `insertByWeight(…, priorityOf)` and `replaceOrInsert` in
+  `SearchEverywhere.kt`; tests in `SearchEverywhereTest` (the recent-file test fails without the rule). Live: the All
+  tab for "main" now starts with `Main.java` (src) and has no separate `Main` class row, as the client's list had
+  `Main.java` and no class row. Before: `main(String[])` and the class `Main` first, no `Main.java`.
+- **Why the selected file matters:** `RecentFilesSEContributor` leaves out the files selected in editors. With
+  Main.java selected, no recent row comes and the backend keeps the class, in both clients.
+- **Still different, not fixed:** "Maintenance" and the other frontend-only actions (row 92); the client freezes the
+  rows already shown (`frozenCount`), so a recent file that arrives late lands below them (the client showed
+  `Main.java` fourth), where Ideate puts it first; `pendingReplacementElementUuids` (a replaced row that arrives after
+  its replacement) is not kept. Whether the client's symbol row `main(String[])` was only further down is not known:
+  its first seven rows were seen, and its windows can't be read here now.
