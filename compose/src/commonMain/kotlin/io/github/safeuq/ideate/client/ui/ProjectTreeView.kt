@@ -114,6 +114,8 @@ fun ProjectTreeView(
   opensParents: Boolean = false,
   /** A tap on a row's check box ([TreeNode.checked] not null), e.g. the Commit window's files. */
   onCheck: (TreeNode) -> Unit = {},
+  /** A double click on a row with no children; null: the same as Enter. */
+  onDoubleClick: ((TreeNode) -> Unit)? = null,
 ) {
   val rows = remember(tree) { tree.visibleRows() }
   fun openOrToggle(node: TreeNode) =
@@ -206,7 +208,10 @@ fun ProjectTreeView(
             focusRequester.requestFocus()
             onSelect(node)
           },
-          onDoubleClick = { openOrToggle(node) },
+          onDoubleClick = {
+            if (onDoubleClick != null && !node.hasChildren) onDoubleClick(node)
+            else openOrToggle(node)
+          },
           onChevron = { onToggle(node) },
           onCheck = { onCheck(node) },
           scrolling = { listState.isScrollInProgress || scroll.scrollable.isScrollInProgress },

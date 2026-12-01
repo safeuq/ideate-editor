@@ -311,3 +311,20 @@ Live result (be33, Main.java): the menu listed Commit File…, Rollback…, Move
 Show Local Changes as UML, Jump to Source, Copy Path/Reference…, Delete…, Add to VCS, Create Patch…, Copy as Patch,
 Shelve Changes…, Refresh, Local History, Git, Run/Debug 'Main.main()' (disabled), More Run/Debug, Helm (disabled)
 and Show Affected Tests. Jump to Source (`ChangesView.EditSource`) brought Main.java's tab to the front.
+
+## Addendum 2026-12-01 05:40 IST: row 81, a double click on a file row shows its diff
+
+JetBrains Client's double click (`CommitChangesViewWithToolbarPanel`'s input handler, IntelliJ's default "Show diff
+on double click") sends the selection with `ChangesViewDiffApi.notifySelectionUpdated`, then asks
+`ChangesViewDiffApi.performDiffAction`. Ideate does not bind that API. Instead, a double click selects the row and
+`ClientSession.changesShowDiff` runs the backend's `Diff.ShowDiff` at the toolbar's place with the row 80
+selection context. That is the same thing the toolbar's Show Diff does, and that was already checked live. Enter and
+F4 still open the file. A double click on a group row still opens or closes it (`ProjectTreeView`'s new
+`onDoubleClick` applies only to rows without children).
+
+Live result (be33): a double click on Main.java ran `Diff.ShowDiff` and opened its diff tab, with row 69's change
+colours.
+
+Testing note: the agent MCP's `click` with `count: 2` sends both presses at the same instant, and Compose's
+`detectTapGestures` ignores a second down less than 40 ms after the first release (`doubleTapMinTimeMillis`). Two
+`click` calls about 150 ms apart make a double click.

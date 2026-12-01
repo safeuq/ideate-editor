@@ -1181,6 +1181,17 @@ class ClientSession(
   }
 
   /**
+   * A double click on a file row of the changes list, after it is selected: the backend's
+   * `Diff.ShowDiff` for the selection, which opens the diff tab. JetBrains Client asks
+   * `ChangesViewDiffApi.performDiffAction` for the same (IntelliJ's default "Show diff on double
+   * click"); the action at the toolbar's place, checked live in row 80, does it with no new API.
+   */
+  fun changesShowDiff() = onRd {
+    val context = changesContext() ?: return@onRd log("No changes list; no diff")
+    actionMenus?.runAction(SHOW_DIFF_ACTION, CHANGES_TOOLBAR_PLACE, context)
+  }
+
+  /**
    * The context JetBrains Client sends for the changes list: the project, the Commit window and the
    * list's selection as `CHANGES_VIEW_SELECTION` ([ChangesViewClient.selectionJson]).
    */
@@ -3341,6 +3352,8 @@ class ClientSession(
     const val CHANGES_POPUP_GROUP = "ChangesViewPopupMenuShared"
     /** `ActionPlaces.CHANGES_VIEW_POPUP`. */
     const val CHANGES_POPUP_PLACE = "ChangesViewPopup"
+    /** The Show Diff action the changes list's double click runs. */
+    const val SHOW_DIFF_ACTION = "Diff.ShowDiff"
     /** `VcsTransferableDataKeys.CHANGES_VIEW_SELECTION`'s name, the custom data key. */
     const val CHANGES_VIEW_SELECTION_KEY = "VcsTransferableDataKeys.CHANGES_VIEW_SELECTION"
     /** How long after a main menu item ran a popup or tool window is put on it: 5 s. */
