@@ -88,6 +88,7 @@ import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.ErrorStripe
 import io.github.safeuq.ideate.client.session.FRONTEND_ONLY_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.FocusedPane
+import io.github.safeuq.ideate.client.session.HeaderActions
 import io.github.safeuq.ideate.client.session.IdeateLayout
 import io.github.safeuq.ideate.client.session.NAVIGATION_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.ProblemsView
@@ -797,7 +798,10 @@ fun ClientScreen(
                 }
               },
         actions = headerActions(window),
-        options = state.backendViews[window.id]?.gear.orEmpty(),
+        options = state.backendViews[window.id]?.header?.get(HeaderActions.GEAR).orEmpty(),
+        titleButtons = state.backendViews[window.id]?.header?.get(HeaderActions.TITLE).orEmpty(),
+        toolbarButtons =
+          state.backendViews[window.id]?.header?.get(HeaderActions.TOOLBAR).orEmpty(),
         // The window is on screen, so its stripe button's tap hides it (and on a phone held
         // upright, the last one of a side page goes back to the editor).
         onHide = { barClick(window) },

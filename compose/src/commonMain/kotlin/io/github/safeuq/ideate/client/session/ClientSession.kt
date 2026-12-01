@@ -299,9 +299,13 @@ class ClientSession(
         actionMenus?.show(serial, groupId, place, timestamps)
       },
       publish = { views -> mutableState.update { it.copy(backendViews = views) } },
-      loadGear = { windowId, actions, timestamps ->
-        actionMenus?.listed(actions, TOOLWINDOW_POPUP_PLACE, timestamps) { entries ->
-          backendViews.gearLoaded(windowId, afterEach(entries) { refreshGearSoon(windowId) })
+      loadHeader = { windowId, kind, actions, timestamps ->
+        actionMenus?.listed(actions, kind.place, timestamps) { entries ->
+          backendViews.headerLoaded(
+            windowId,
+            kind,
+            afterEach(entries) { refreshHeaderSoon(windowId) },
+          )
         }
       },
       showRequested = { windowId, show ->
@@ -2380,9 +2384,9 @@ class ClientSession(
     )
   }
 
-  private fun refreshGearSoon(windowId: String) {
+  private fun refreshHeaderSoon(windowId: String) {
     markupTimer.schedule(
-      { onRd { backendViews.refreshGear(windowId) } },
+      { onRd { backendViews.refreshHeader(windowId) } },
       TOOLBAR_REFRESH_MILLIS,
       TimeUnit.MILLISECONDS,
     )

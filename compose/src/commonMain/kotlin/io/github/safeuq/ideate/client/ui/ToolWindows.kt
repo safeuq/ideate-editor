@@ -586,6 +586,10 @@ fun ToolWindowPanel(
    * menu. ponytail: IntelliJ's own items (View Mode, Move To, Resize, …) are not in it.
    */
   options: List<MenuEntry> = emptyList(),
+  /** A backend window's buttons right after the title (`titleActions`), e.g. Bookmarks'. */
+  titleButtons: List<MenuEntry> = emptyList(),
+  /** A backend window's header toolbar (`headerToolbar`), before ⋮, e.g. Database's. */
+  toolbarButtons: List<MenuEntry> = emptyList(),
   /** Hide (IntelliJ's "—" at the header's end); null: no Hide button. */
   onHide: (() -> Unit)? = null,
   content: @Composable () -> Unit,
@@ -620,10 +624,15 @@ fun ToolWindowPanel(
         if (viewsShown && views != null)
           DropDownMenu(views, beside = false, onDismiss = { viewsShown = false })
       }
+      if (titleButtons.isNotEmpty()) {
+        Spacer(Modifier.width(4.dp))
+        HeaderEntryButtons(titleButtons)
+      }
       if (headerContent != null) {
         Spacer(Modifier.width(Islands.headerTitleEndInset))
         Box(Modifier.weight(1f)) { headerContent(isActive) }
       } else Spacer(Modifier.weight(1f))
+      HeaderEntryButtons(toolbarButtons)
       actions.forEach { action ->
         IconButton(action.iconPath, action.name, action.onClick, Modifier.padding(end = 2.dp))
       }
@@ -695,6 +704,48 @@ fun ReportHeaderScrolled(listState: LazyListState) {
  * `expui/general/locate.svg`, "Select Opened File".
  */
 class HeaderAction(val iconPath: String, val name: String, val onClick: () -> Unit)
+
+/**
+ * Backend actions as header buttons (`ActionButton`s in the header's toolbar): an item with an icon
+ * is a button (faded and inert when disabled, filled when a toggle is on), a group with an icon
+ * opens its items below it; items without an icon and separators are left out.
+ */
+@Composable
+private fun HeaderEntryButtons(entries: List<MenuEntry>) {
+  for (entry in entries) {
+    when (entry) {
+      is MenuItem ->
+        entry.iconPath?.let { icon ->
+          IconButton(
+            icon,
+            entry.label,
+            onClick = if (entry.enabled) entry.onClick else ({}),
+            modifier =
+              Modifier.padding(end = 2.dp)
+                .then(
+                  if (entry.enabled) Modifier else Modifier.alpha(DISABLED_ALPHA),
+                ),
+            selected = entry.checked == true,
+          )
+        }
+      is SubMenu ->
+        entry.iconPath?.let { icon ->
+          var open by remember { mutableStateOf(false) }
+          Box {
+            IconButton(
+              icon,
+              entry.label,
+              onClick = { if (entry.enabled) open = true },
+              modifier = Modifier.padding(end = 2.dp),
+              selected = open,
+            )
+            if (open) DropDownMenu(entry.entries, beside = false, onDismiss = { open = false })
+          }
+        }
+      MenuSeparator -> Unit
+    }
+  }
+}
 
 /**
  * A tool window's action toolbar from the backend, e.g. Gradle's: IntelliJ's horizontal

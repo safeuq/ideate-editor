@@ -76,3 +76,24 @@ Checked live on be33:
 - "Navigate with Single Click" ran ("BookmarksView.AutoscrollToSource ran"), and the menu then showed it checked. A second click turned it off again, so the setting was left as it was.
 
 Left out: IntelliJ's own items in that menu (View Mode, Move To, Resize, Remove from Sidebar), and the ⋮ for windows without gear actions. Next is step 2: the title actions and the header toolbar.
+
+## Addendum 2026-12-01 09:05 IST: step 2 built, the title buttons and the header toolbar
+
+The three lists now go through one path. `HeaderActions` (GEAR, TITLE, TOOLBAR) names the list and IntelliJ's place for it:
+
+| Kind | Field | Place | Where Ideate draws it |
+|---|---|---|---|
+| GEAR | `additionalGearActions` | `ToolwindowPopup` | the ⋮ menu (step 1) |
+| TITLE | `titleActions` | `ToolwindowTitle` | icon buttons right after the title |
+| TOOLBAR | `headerToolbar` | `ToolwindowTitle` | icon buttons before ⋮ and Hide |
+
+`BackendToolWindowViews.refreshHeader` asks for every list a window has, with the same context as step 1 (project, window id, the view's `dataId`). `BackendToolWindowView.header` holds the built entries by kind. `ToolWindowPanel`'s new `titleButtons` and `toolbarButtons` draw them with `HeaderEntryButtons`:
+- an item with an icon is a button; it is faded when disabled, and on the pressed fill when it is a toggle that is on;
+- a group with an icon opens its items below it;
+- items without an icon, and separators, are left out.
+
+Checked live on be33:
+- Bookmarks' title shows its two buttons (a new list, and edit).
+- Database's header shows its locate button. A click on it logged "Running DatabaseView.ScrollFromEditor" and then "DatabaseView.ScrollFromEditor ran", and the header was asked for again afterwards.
+
+Row 47 is done as planned. Left: IntelliJ's own ⋮ items (View Mode, Move To, Resize, Remove from Sidebar), and Coverage's empty text, which is not in the protocol.

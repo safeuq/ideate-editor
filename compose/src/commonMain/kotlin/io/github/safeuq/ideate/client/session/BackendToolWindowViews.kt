@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.ide.model.uiautomation.BeBackendIdeAction
 import com.jetbrains.ide.model.uiautomation.BeContextIdTimestampModel
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeControlContainer
@@ -27,6 +28,7 @@ import com.jetbrains.rd.ide.model.toolWindowModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import com.jetbrains.rd.util.lifetime.LifetimeDefinition
 import com.jetbrains.rd.util.lifetime.SequentialLifetimes
+import com.jetbrains.rd.util.reactive.IOptProperty
 import io.github.safeuq.ideate.client.ui.MenuEntry
 
 /**
@@ -49,9 +51,24 @@ data class BackendToolWindowView(
   val closeable: List<Boolean> = emptyList(),
   /** The selected tab's panel when the backend paints it (Run, Build): a `BeneluxView`. */
   val panel: LuxDialog? = null,
-  /** The header's ⋮ menu: the window's gear actions (`additionalGearActions`), e.g. Bookmarks'. */
-  val gear: List<MenuEntry> = emptyList(),
+  /**
+   * The header's backend actions by kind, e.g. Bookmarks' ⋮ menu ([HeaderActions.GEAR]) and its
+   * title button ([HeaderActions.TITLE]).
+   */
+  val header: Map<HeaderActions, List<MenuEntry>> = emptyMap(),
 )
+
+/**
+ * The action lists a backend window sends for its header (`BeIdeaToolWindow`), each built as a menu
+ * in IntelliJ's [place] for it: the ⋮ menu's `additionalGearActions` (`ToolwindowPopup`), the
+ * buttons after the title (`titleActions`) and the header's toolbar (`headerToolbar`), both
+ * `ActionPlaces.TOOLWINDOW_TITLE`.
+ */
+enum class HeaderActions(val place: String) {
+  GEAR("ToolwindowPopup"),
+  TITLE("ToolwindowTitle"),
+  TOOLBAR("ToolwindowTitle"),
+}
 
 /**
  * Whether the header shows this view's tabs, as IntelliJ's `TabContentLayout.isToDrawTabs`
@@ -81,12 +98,17 @@ internal class BackendToolWindowViews(
     (windowId: String, groupId: String, place: String, ActionTimestampSetModel) -> Unit,
   private val publish: (Map<String, BackendToolWindowView>) -> Unit,
   /**
-   * Asks for the state of a window's gear actions, in the tool window popup's place; the menu comes
-   * to [gearLoaded].
+   * Asks for the state of one of a window's header action lists, in its kind's place; the entries
+   * come to [headerLoaded].
    */
-  private val loadGear:
-    (windowId: String, List<ActionRegistrationModel>, ActionTimestampSetModel) -> Unit =
-    { _, _, _ ->
+  private val loadHeader:
+    (
+      windowId: String,
+      kind: HeaderActions,
+      List<ActionRegistrationModel>,
+      ActionTimestampSetModel,
+    ) -> Unit =
+    { _, _, _, _ ->
     },
   /**
    * The backend set a hidden window Active, e.g. Run when a run starts: show it ([show] true). Or
@@ -108,7 +130,7 @@ internal class BackendToolWindowViews(
     var host: LuxPanelHost? = null
     /** The `BeneluxView` that holds [host]'s panel, for its `dataId`; see [panelContextId]. */
     var hostControl: BeneluxView? = null
-    /** The `dataId` of the shown tab's outermost control that has one; see [refreshGear]. */
+    /** The `dataId` of the shown tab's outermost control that has one; see [refreshHeader]. */
     var contentDataId: Int? = null
     /**
      * The content area the UI last gave ([resizePanel]), for a panel that comes later. The backend
@@ -120,7 +142,8 @@ internal class BackendToolWindowViews(
 
   private var projectId: RdProjectId? = null
   private val models = mutableMapOf<String, BeToolWindow>()
-  private val gearActions = mutableMapOf<String, List<ActionRegistrationModel>>()
+  private val headerActions =
+    mutableMapOf<String, Map<HeaderActions, List<ActionRegistrationModel>>>()
   private val shown = mutableMapOf<String, Shown>()
   private val views = mutableMapOf<String, BackendToolWindowView>()
 
@@ -129,10 +152,15 @@ internal class BackendToolWindowViews(
     solution.toolWindowModel.availableToolWindows.view(solutionLifetime) { windowLifetime, id, model
       ->
       models[id] = model.toolWindow
-      model.additionalGearActions.advise(windowLifetime) { actions ->
-        gearActions[id] = actions.mapNotNull { it.presentation }
-        refreshGear(id)
-      }
+      fun advise(kind: HeaderActions, list: IOptProperty<List<BeBackendIdeAction>>) =
+        list.advise(windowLifetime) { actions ->
+          headerActions[id] =
+            headerActions[id].orEmpty() + (kind to actions.mapNotNull { it.presentation })
+          refreshHeader(id)
+        }
+      advise(HeaderActions.GEAR, model.additionalGearActions)
+      advise(HeaderActions.TITLE, model.titleActions)
+      advise(HeaderActions.TOOLBAR, model.headerToolbar)
       // Logged so a live run shows whether the backend asks for a window to show (Run on a run).
       model.toolWindow.state.advise(windowLifetime) { state ->
         log("Tool window $id state $state")
@@ -144,7 +172,7 @@ internal class BackendToolWindowViews(
       }
       windowLifetime.onTermination {
         models.remove(id)
-        gearActions.remove(id)
+        headerActions.remove(id)
         hide(id)
       }
     }
@@ -164,7 +192,7 @@ internal class BackendToolWindowViews(
       model.state.set(BeToolWindowState.Active)
       model.content.selectedIndex.advise(window.lifetime) { showTab(id) }
       model.content.tabs.advise(window.lifetime) { showTab(id) }
-      refreshGear(id)
+      refreshHeader(id)
     }
   }
 
@@ -242,34 +270,33 @@ internal class BackendToolWindowViews(
   fun panelEvent(windowId: String, event: LxEvent) = shown[windowId]?.host?.event(event)
 
   /**
-   * Asks for [windowId]'s gear actions again while it shows, e.g. after one ran (a toggle's check).
-   * The context is the project and the window, as the header's popup has.
+   * Asks for [windowId]'s header actions again while it shows, e.g. after one ran (a toggle's
+   * check). The context is the project, the window and the shown view's data.
    */
-  fun refreshGear(windowId: String) {
+  fun refreshHeader(windowId: String) {
     if (windowId !in shown) return
-    val actions = gearActions[windowId].orEmpty()
     val project = projectId ?: return
-    if (actions.isEmpty()) return update(windowId) { copy(gear = emptyList()) }
     // The shown tab's content gives the view's data, e.g. Bookmarks' tree for Show Preview:
     // without it the backend hides those items and only the two "Ask Before…" toggles show.
     // A Lux panel's data comes from the BeneluxView that holds it (as [panelContextId]).
     val contentId = shown[windowId]?.let { it.hostControl?.dataId?.valueOrNull ?: it.contentDataId }
-    loadGear(
-      windowId,
-      actions,
+    val timestamps =
       ActionTimestampSetModel(
         listOfNotNull(
           ProjectTimestampModel(project),
           BeToolWindowIdTimestampModel(windowId),
           contentId?.let { BeContextIdTimestampModel(it, null) },
         ),
-      ),
-    )
+      )
+    for ((kind, actions) in headerActions[windowId].orEmpty()) {
+      if (actions.isEmpty()) headerLoaded(windowId, kind, emptyList())
+      else loadHeader(windowId, kind, actions, timestamps)
+    }
   }
 
-  /** The gear menu built for [windowId]. */
-  fun gearLoaded(windowId: String, entries: List<MenuEntry>) =
-    update(windowId) { copy(gear = entries) }
+  /** The entries built for one of [windowId]'s header lists. */
+  fun headerLoaded(windowId: String, kind: HeaderActions, entries: List<MenuEntry>) =
+    update(windowId) { copy(header = header + (kind to entries)) }
 
   /** The toolbar's items the backend sent for [windowId]. */
   fun toolbarLoaded(windowId: String, entries: List<MenuEntry>) {
@@ -358,7 +385,7 @@ internal class BackendToolWindowViews(
     if (window.contentDataId == null)
       control.dataId.valueOrNull?.let {
         window.contentDataId = it
-        refreshGear(id)
+        refreshHeader(id)
       }
     when (control) {
       is BeIdeToolbar -> {
@@ -380,7 +407,7 @@ internal class BackendToolWindowViews(
           window.hostControl = control
           update(id) { copy(panel = host.surface) }
           // The gear items read this panel's data (Bookmarks' view): ask again with it.
-          refreshGear(id)
+          refreshHeader(id)
         }
       }
       is BeLabel -> control.text.advise(lifetime) { text -> update(id) { copy(label = text) } }
