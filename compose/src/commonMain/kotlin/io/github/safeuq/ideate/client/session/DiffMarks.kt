@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.rd.ide.model.BackgroundType
 import com.jetbrains.rd.ide.model.DiffMarkerType
 import kotlin.math.roundToLong
 
@@ -7,9 +8,16 @@ import kotlin.math.roundToLong
  * A diff change mark the backend put in a diff side's markup (docs/plans/diff-viewer.md, 05:13
  * addendum): a changed block (`DiffSideBySideChangeMarkHighlighterModel`, [block] true) or a
  * changed word inside one (`DiffInnerMarkHighlighterModel`). [emptyRange]: the block has no lines
- * on this side, e.g. the left side of an insertion.
+ * on this side, e.g. the left side of an insertion. [background]: a unified viewer's block
+ * (`DiffLineMarkHighlighterModel.editorMode.backgroundType`, row 96 addendum); null for the
+ * side-by-side marks, whose colour comes from their inner marks.
  */
-data class DiffMark(val type: DiffMarkerType, val block: Boolean, val emptyRange: Boolean = false)
+data class DiffMark(
+  val type: DiffMarkerType,
+  val block: Boolean,
+  val emptyRange: Boolean = false,
+  val background: BackgroundType? = null,
+)
 
 /**
  * The change colours of `DiffDrawUtil` and `TextDiffTypeFactory.TextDiffTypeImpl`. Each type's key
@@ -43,6 +51,27 @@ object DiffMarks {
     keyForeground ?: mix(fullColor, editorBackground, MIDDLE_COLOR_FACTOR)
 
   /**
+   * A block's background: a unified block by its [background] (IGNORED the ignored colour, NONE
+   * none, DEFAULT the full colour); a side-by-side block (null) the ignored colour when it has an
+   * inner mark, else the full one.
+   */
+  fun blockColor(
+    background: BackgroundType?,
+    hasInnerMark: Boolean,
+    fullColor: Long?,
+    keyForeground: Long?,
+    editorBackground: Long,
+  ): Long? {
+    val ignored = fullColor?.let { ignoredColor(it, keyForeground, editorBackground) }
+    return when (background) {
+      BackgroundType.NONE -> null
+      BackgroundType.IGNORED -> ignored
+      BackgroundType.DEFAULT -> fullColor
+      null -> if (hasInnerMark) ignored else fullColor
+    }
+  }
+
+  /**
    * Turns a document's highlights into [Highlight]s. A diff mark gets its colour here because a
    * block's colour depends on the other marks: like `DiffDrawUtil` (`ignored = innerFragments !=
    * null`), a block with an inner mark inside its range uses the ignored colour, else the full one.
@@ -62,8 +91,14 @@ object DiffMarks {
           !mark.emptyRange &&
           innerMarks.any { it.start >= highlight.start && it.end <= highlight.end }
       val color =
-        if (hasInnerMark && fullColor != null)
-          ignoredColor(fullColor, keyStyle.foreground, scheme.background)
+        if (mark.block)
+          blockColor(
+            mark.background,
+            hasInnerMark,
+            fullColor,
+            keyStyle.foreground,
+            scheme.background,
+          )
         else fullColor
       Highlight(
         highlight.id,

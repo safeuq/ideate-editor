@@ -50,6 +50,7 @@ import com.jetbrains.rd.ide.model.DefaultHighlighterModel
 import com.jetbrains.rd.ide.model.DeferredCompositeModel
 import com.jetbrains.rd.ide.model.DeferredIconModel
 import com.jetbrains.rd.ide.model.DiffInnerMarkHighlighterModel
+import com.jetbrains.rd.ide.model.DiffLineMarkHighlighterModel
 import com.jetbrains.rd.ide.model.DiffMarkHighlighterModel
 import com.jetbrains.rd.ide.model.DiffSideBySideChangeMarkHighlighterModel
 import com.jetbrains.rd.ide.model.EmptyIconModel
@@ -2841,6 +2842,17 @@ class ClientSession(
       for (viewer in DiffViewerTree.sideBySideViewers(control)) {
         viewer.mapping.advise(compositeLifetime) { refresh() }
       }
+      // Row 96 logging: what the unified viewer's state holds, for the two-column gutter later.
+      for (viewer in DiffViewerTree.unifiedViewers(control)) {
+        viewer.state.advise(compositeLifetime) { state ->
+          val unified = state ?: return@advise
+          logOnce(
+            "Unified diff state: masterSide ${unified.masterSide}" +
+              " leftSegments ${unified.leftSegments.size} ${unified.leftSegments.take(3).map { "${it.start1}-${it.end1}/${it.start2}-${it.end2}" }}" +
+              " rightSegments ${unified.rightSegments.size} ${unified.rightSegments.take(3).map { "${it.start1}-${it.end1}/${it.start2}-${it.end2}" }}",
+          )
+        }
+      }
       for (container in DiffViewerTree.dynamicContainers(control)) {
         container.content.advise(compositeLifetime) { inner ->
           watch(inner)
@@ -3520,6 +3532,13 @@ class ClientSession(
           is DiffSideBySideChangeMarkHighlighterModel ->
             DiffMark(model.type, block = true, emptyRange = model.isEmptyRange)
           is DiffInnerMarkHighlighterModel -> DiffMark(model.type, block = false)
+          is DiffLineMarkHighlighterModel ->
+            DiffMark(
+              model.type,
+              block = true,
+              emptyRange = model.isEmptyRange,
+              background = model.editorMode.backgroundType,
+            )
           else -> null
         },
       )

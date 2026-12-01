@@ -23,7 +23,7 @@ import com.jetbrains.rd.ide.model.BeUnifiedDiffViewer
  * addendum) into the diff tab's panes: [BeSideBySideDiffViewer] gives two (`editorId1` left,
  * `editorId2` right), [BeOneSideDiffViewer] one. A pane's title is the text under its
  * [BeDiffContentPanel.title] ([BeDiffFilePathLabel.displayedPath], a label's text), in panel order,
- * else `fallbackTitles`. [BeUnifiedDiffViewer] gives a notice instead of panes.
+ * else `fallbackTitles`. [BeUnifiedDiffViewer] gives one pane, its `editorId`.
  */
 object DiffViewerTree {
   fun read(content: BeControl, log: (String) -> Unit): DiffTab {
@@ -37,10 +37,8 @@ object DiffViewerTree {
           Triple(listOf(viewer.editorId1, viewer.editorId2), listOf("", ""), viewer.content)
         is BeOneSideDiffViewer ->
           Triple(listOf(viewer.editorId), listOf(viewer.side.name), viewer.content)
-        is BeUnifiedDiffViewer -> {
-          log("Unified diff viewer: not drawn yet")
-          return DiffTab(notice = "Unified diff isn't supported in Ideate yet")
-        }
+        // One text control holds both sides' lines (row 96 addendum).
+        is BeUnifiedDiffViewer -> Triple(listOf(viewer.editorId), listOf(""), viewer.content)
         else -> {
           log("No diff viewer yet in ${walk(content).map { it::class.simpleName }.toList()}")
           return DiffTab()
@@ -83,6 +81,10 @@ object DiffViewerTree {
   /** The two-side viewers in [content]: [read] runs again when their `mapping` changes. */
   fun sideBySideViewers(content: BeControl): List<BeSideBySideDiffViewer> =
     walk(content).filterIsInstance<BeSideBySideDiffViewer>().toList()
+
+  /** The unified viewers in [content]: their `state` is logged (row 96). */
+  fun unifiedViewers(content: BeControl): List<BeUnifiedDiffViewer> =
+    walk(content).filterIsInstance<BeUnifiedDiffViewer>().toList()
 
   /**
    * The backend-painted panel in [content], e.g. the diff toolbar (Lux id 4 in a Show Diff tab,

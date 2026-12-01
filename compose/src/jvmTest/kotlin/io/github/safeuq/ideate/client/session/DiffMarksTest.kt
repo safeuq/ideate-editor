@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.rd.ide.model.BackgroundType
 import com.jetbrains.rd.ide.model.DiffMarkerType
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -118,5 +119,17 @@ class DiffMarksTest {
       mapOf("kernel:left" to listOf(leftBlock), "kernel:right" to listOf(rightBlock)),
       DiffMarks.marksBySide(entries),
     )
+  }
+
+  @Test
+  fun unifiedBlockColourFollowsItsBackgroundType() {
+    val ignored = DiffMarks.mix(inserted, editorBackground, 0.6)
+    fun color(background: BackgroundType?, hasInnerMark: Boolean) =
+      DiffMarks.blockColor(background, hasInnerMark, inserted, null, editorBackground)
+    assertEquals(inserted, color(BackgroundType.DEFAULT, hasInnerMark = true))
+    assertEquals(ignored, color(BackgroundType.IGNORED, hasInnerMark = false))
+    assertEquals(null, color(BackgroundType.NONE, hasInnerMark = false))
+    assertEquals(ignored, color(null, hasInnerMark = true))
+    assertEquals(inserted, color(null, hasInnerMark = false))
   }
 }

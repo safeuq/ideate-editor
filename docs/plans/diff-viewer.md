@@ -384,3 +384,58 @@ with the diff toolbar (`goPrev`/`goNext` and the backend's toolbar actions).
     from the backend.
   - The panel asks for 42 px but is drawn at 30 dp, which looked right. JetBrains Client's height
     for it is not checked.
+
+## Addendum (2026-12-01, 06:40 IST): row 96, the Unified viewer
+
+The diff toolbar (step 5) lets the user switch a diff to Unified in one click, and Ideate shows
+only the notice "Unified diff isn't supported in Ideate yet". What the protocol has (vcs protocol
+jar, javap):
+
+| Model | Fields |
+|---|---|
+| `BeUnifiedDiffViewer` | `content`, `editorId: TextControlId` (one text control for both sides' lines), `group`, `metadata`, `rightDocumentId`, `foldingSettings`, `state: IProperty<UnifiedDiffState>` |
+| `UnifiedDiffState` | `revision`, `unifiedDocumentVersion`, `masterSide: DiffSide`, `leftSegments`, `rightSegments` (lists of `DiffRange`) |
+| `DiffUnifiedChangeMarkHighlighterModel` | `changeId`, `isEmptyRange`, `isEOF` (no type) |
+| `DiffLineMarkHighlighterModel` | `type`, `editorMode`, `gutterMode`, `isEmptyRange`, `isEOF` |
+
+**Plan (best guess, checked by logging in the same run):**
+- **One pane.** The unified document is the `kind Diff` text control whose id is `editorId`,
+  claimed through `DiffPairing` / `claimDiffControl` like a side-by-side side, and drawn with
+  `DiffSideEditor` across the tab's width.
+- **Colours.** `DiffLineMarkHighlighterModel` blocks are drawn as step 2 draws a side-by-side
+  block: `DIFF_*` by `type`, whole lines, with `editorMode` IGNORED giving the ignored colour
+  and NONE no background. Inner marks as before. `DiffUnifiedChangeMarkHighlighterModel` is
+  logged; it is drawn only if it carries a `textAttributesKey`.
+- **Line numbers.** IntelliJ's unified gutter shows two columns, the left and right line numbers,
+  from the segments. Step 1 of this row shows the editor's own line numbers. The two columns come
+  after the log shows what the segments hold.
+
+## Addendum (2026-12-01, 06:52 IST): row 96 built and checked live
+
+- **Built:** a `BeUnifiedDiffViewer` is now one pane (`DiffSide` keyed by its `editorId`), drawn
+  across the tab with its line colours. `DiffLineMarkHighlighterModel` blocks are coloured by
+  `editorMode.backgroundType`: NONE gives no background, IGNORED the ignored colour, DEFAULT the
+  full colour (`DiffMarks.blockColor`). `DiffPaintMode` is a class, not an enum: `backgroundType`
+  plus `borderType` (NONE, LINE, DOTTED).
+- **What came** (Git log diff of "Fix the greeting", one changed line):
+  - **Unified side's markup:** SyntaxHighlighterModel 27, DiffInnerMarkHighlighterModel 2,
+    CustomStyleHighlighterModel 2, DiffLineMarkHighlighterModel 2, DiffUnifiedChangeMarkHighlighterModel 1.
+  - **Each side-by-side side's markup:** the same kinds, plus one DiffLineMarkHighlighterModel and
+    one DiffSideBySideChangeMarkHighlighterModel. The side-by-side view looked the same with both
+    drawn.
+  - **`DiffUnifiedChangeMarkHighlighterModel`:** no `textAttributesKey`, so it is not drawn (most
+    likely gutter and actions only).
+  - **`UnifiedDiffState`:** `masterSide` RIGHT. The segments map unified lines to side lines
+    (`start1-end1/start2-end2`): left `0-4/0-4, 4-5/4-5, 6-9/5-8`, right `0-4/0-4, 5-6/4-5, 6-9/5-8`.
+    Unified line 5 is left only and line 6 right only. That is what the two-column gutter needs.
+- **Checked live:** a diff tab opened in Unified mode shows one pane, with line 5 in the deleted
+  colour and line 6 in the inserted colour, plus the inner mark on ", world".
+- **Open:**
+  - **Switching side by side ↔ unified in an open tab leaves it blank, both ways.** The backend
+    sends new `kind Diff` text controls and markup, but nothing in the tab's BeControl tree changes
+    (`BeDynamicControlContainer.content`, `BeGrid.items` and `visible` were all watched). No new
+    composite comes either. Reopening the tab draws the new mode. The next step is to trace how
+    JetBrains Client's diff editor swaps viewers.
+  - **Stray `document-NNNN` tabs** appear after closing and reopening diff tabs or switching
+    viewers: a side document seems to fall back to a file tab.
+  - **The two-column gutter** (left and right line numbers) from the segments.
