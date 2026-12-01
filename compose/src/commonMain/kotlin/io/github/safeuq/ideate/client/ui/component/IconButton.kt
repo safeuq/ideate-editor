@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.compositeOver
@@ -83,6 +84,9 @@ fun IconButton(
       .size(width, size)
       .background(background, IconButtonLook.shape)
       .hoverable(interaction)
+      // Not focusable, as ActionButton (setFocusable(ScreenReader.isActive())): a click must not
+      // take the keys from the editor, which gets them back when a menu it opened closes (row 124).
+      .focusProperties { canFocus = false }
       .clickable(
         interactionSource = interaction,
         indication = null,

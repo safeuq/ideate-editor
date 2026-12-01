@@ -538,3 +538,34 @@ IntelliJ (intellij-community 263.7307.200, platform/platform-impl/src/com/intell
 Ideate's local `Menu` (compose/.../ui/component/Menu.kt) had no keys at all: Left and Right did nothing in a ⋮ → Move To cascade (the difference noted under row 108). Now each `Menu` keeps a keyboard selection (a row index; the pointer moves it too) and takes the keys in an `onPreviewKeyEvent` on its focusable column: Up/Down move it, Enter chooses, Right opens the selected submenu (cascade or in place), Left closes the cascade through the new `back` parameter (the parent sets its `child` to null) or drops the in-place submenu. The parent's selection stays on the submenu row, and it asks for focus again when its cascade closes, so a second Right opens the same submenu. A cascade selects its first row when it shows; the root menu starts with none, as before.
 
 Test: `PopupWindowTest.leftClosesCascadeAndRightReopensIt` clicks Move To, presses Left in the cascade (asserts the cascade window is gone and the menu is still showing), presses Right in the menu (a cascade opens again), then Enter (the first item, "Left", is chosen). Without the fix it fails with "Left left the submenu open". BackendPopupView's own Left (backend submenus) is unchanged.
+
+## Addendum (2026-12-02, 03:43 IST): focus after a menu closes (row 124)
+
+**Was it 3c9ec7c?** No. The new test `PopupWindowTest.escapeGivesTheKeysBackToTheField` (a focused text field, a clickable button that opens a `Menu` in `AppPopup`) fails the same way on `3c9ec7c~1` and on origin/main (f8c6677): "typed keys did not reach the field, expected x but was empty". The menu's own `focusable()` is not the cause.
+
+**The cause.** Compose's `Modifier.clickable` takes the focus on a mouse press. Clicking "Current File" moved the focus from the editor to the button before the menu opened; when the menu window closed, AWT gave the main window its focus back and Compose put it on the button, which had it last. The same test passes once the button has `focusProperties { canFocus = false }`.
+
+**What IntelliJ does** (intellij-community 263.7307.200):
+- `ActionButton.java:170-171`: `// Button should be focusable if screen reader is active` / `setFocusable(ScreenReader.isActive());`. A toolbar button never takes the focus, so the editor keeps it while a popup opens from the toolbar.
+- `AbstractPopup.java` has no `FocusTrackback` any more (no match in platform/); `dispose()` (line 2219) only runs `myFinalRunnable` after `getFocusManager().doWhenFocusSettlesDown(...)`. The focus goes back because the popup is a separate window: AWT returns the frame's focus to its most recent focus owner, the editor.
+
+**The fix.**
+- Ideate's toolbar-style buttons are not focusable, as ActionButton: `IconButton` (tool window ⋮ and every icon button), `ToolbarDropdown` (run selector, project widget), stripe buttons, the tool window title's views dropdown and the toolbar overflow strip (ToolWindows.kt), the status bar widgets, task buttons and progress panel (StatusBar.kt), and the inspections widget. Chosen over remembering and restoring the focus owner in `Menu`: by the time the menu shows the click has already moved the focus to the button, so there is nothing right to restore; and it is what IntelliJ does.
+- Status bar widgets and the project widget open backend popups (`BackendPopups`), drawn in the main window, which take the focus with `requestFocus`; when they close the focused node is gone and Compose focuses nothing. `ClientScreen` now notes (in a `SideEffect`, before the popup's focus request) whether the editor had the keys when a backend popup appeared, and asks for the editor focus (`editorFocusRequests++`) when the last one closes. No automated test for this part yet; checked live below.
+
+**Tests.** `PopupWindowTest.escapeGivesTheKeysBackToTheField` and `choosingGivesTheKeysBackToTheField` (an `IconButton` opens the menu; Escape or a click on the item; then "x" must reach the field). Both fail without the `IconButton` change ("expected x but was empty") and pass with it. The brief's full command: 495 total, 491 passed, 4 skipped, 0 failed.
+
+**Live** (vcs-demo, Main.java, a click on line 8, then the menu, then one typed character, then ⌘Z):
+
+| Menu | Close way | Keys back to the editor |
+|---|---|---|
+| Run selector (Current File ▾) | Escape | yes |
+| Run selector | choosing "Current File" | yes |
+| Project tool window ⋮ (Options) | Escape | yes |
+| Status bar LF (backend popup) | Escape | no before the ClientScreen change, yes after |
+| Project widget (vcs-demo ▾, backend popup) | Escape | yes |
+| Editor context menu | Escape | yes |
+
+Not checked: choosing in the ⋮ menu and in the status bar lists (the items change settings or the file).
+
+**Row 124 (b), the empty 180×12 menu window after a right click:** not reproduced in 5 right clicks in Main.java (with and without a word selected by a double click), each followed by Escape or a click away; after each, `list_windows` showed only the main window (the intention bulb's 16×16 popup is the only other window seen). Left open in the row.

@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -85,7 +86,11 @@ internal fun ToolbarDropdown(
       .clip(shape)
       .background(if (hovered || selected) Islands.toolbarHover else Color.Transparent)
       .hoverable(interaction)
-      .then(onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier)
+      // Not focusable, as IntelliJ's toolbar buttons: see IconButton (row 124).
+      .then(
+        onClick?.let { Modifier.focusProperties { canFocus = false }.clickable(onClick = it) }
+          ?: Modifier,
+      )
       .padding(
         start = Islands.toolbarDropdownStart,
         end = Islands.toolbarDropdownEnd,

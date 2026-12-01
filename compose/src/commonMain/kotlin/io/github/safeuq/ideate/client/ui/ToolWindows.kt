@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
@@ -534,6 +535,7 @@ private fun StripeButton(
   ) {
     Box(
       (if (vertical) Modifier.size(across, along) else Modifier.size(along, across))
+        .focusProperties { canFocus = false }
         .clickable(interaction, indication = null, onClick = onClick)
         .padding(
           if (vertical && mirrored) PaddingValues(start = end, top = top, end = start, bottom = top)
@@ -615,7 +617,10 @@ fun ToolWindowPanel(
       Box {
         Row(
           if (views == null) Modifier
-          else Modifier.clickable { viewsShown = true }.padding(vertical = 4.dp),
+          else
+            Modifier.focusProperties { canFocus = false }
+              .clickable { viewsShown = true }
+              .padding(vertical = 4.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           BasicText(
@@ -822,7 +827,7 @@ fun ToolWindowToolbar(
   val expandStrip: @Composable () -> Unit = {
     // ActionToolbarImpl paints `ide/link.svg` at the auto-popup strip's end, centred.
     Box(
-      Modifier.clickable { popupShown = true },
+      Modifier.focusProperties { canFocus = false }.clickable { popupShown = true },
       contentAlignment = if (vertical) Alignment.BottomCenter else Alignment.CenterEnd,
     ) {
       LocalIcons.current.painter("ide/link.svg")?.let {

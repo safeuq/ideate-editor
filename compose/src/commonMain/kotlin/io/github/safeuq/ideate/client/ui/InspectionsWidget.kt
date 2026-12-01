@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -132,6 +133,7 @@ internal fun InspectionsWidget(
       Modifier.heightIn(min = InspectionsWidgetLook.buttonMinHeight)
         .background(background, IconButtonLook.shape)
         .hoverable(interaction)
+        .focusProperties { canFocus = false }
         .clickable(
           interactionSource = interaction,
           indication = null,

@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
@@ -300,6 +301,7 @@ private fun InlineProgressPanel(
   val fonts = LocalClientFonts.current
   Row(
     modifier
+      .focusProperties { canFocus = false }
       .clickable(onClick = onClick)
       .semantics { contentDescription = IdeateBundle.message("status.processes.show.all") }
       .padding(horizontal = Look.widgetInset),
@@ -398,6 +400,7 @@ private fun TaskButton(icon: String, description: String, action: () -> Unit) {
   Box(
     Modifier.padding(end = 2.dp)
       .hoverable(interaction)
+      .focusProperties { canFocus = false }
       .clickable(interaction, indication = null, onClick = action)
       .semantics { contentDescription = description },
     contentAlignment = Alignment.Center,
@@ -424,6 +427,7 @@ private fun Widget(widget: StatusWidget, session: ClientSession) {
           IntRect(rect.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt())
       }
       .hoverable(interaction)
+      .focusProperties { canFocus = false }
       .clickable(interaction, indication = null) {
         session.clickStatusWidget(widget.id, bounds.left, bounds.top, bounds.width, bounds.height)
       }

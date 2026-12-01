@@ -2,23 +2,32 @@ package io.github.safeuq.ideate.client.desktop
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
+import io.github.safeuq.ideate.client.ui.IconProvider
+import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.SubMenu
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.Menu
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
@@ -202,6 +211,70 @@ class PopupWindowTest {
       input.press(KeyEvent.VK_ENTER, inside = reopened)
       Thread.sleep(300)
       assertEquals(listOf("Left"), chosen, "Enter did not choose the submenu's first item")
+    } finally {
+      SwingUtilities.invokeAndWait { frame.dispose() }
+    }
+  }
+
+  /**
+   * Row 124: a menu opened from a button while a text field had the focus gave the keys to the
+   * button when it closed, so typing went nowhere. IntelliJ's AbstractPopup gives the focus back to
+   * the component that had it before the popup showed.
+   */
+  @Test
+  fun escapeGivesTheKeysBackToTheField() = keysBackAfter { input, popup ->
+    input.press(KeyEvent.VK_ESCAPE, inside = popup)
+  }
+
+  /** The same after choosing an item with a click. */
+  @Test
+  fun choosingGivesTheKeysBackToTheField() = keysBackAfter { input, popup ->
+    input.click(40, 18, inside = popup)
+  }
+
+  private fun keysBackAfter(closeMenu: (ComposeWindowInput, Window) -> Unit) {
+    if (GraphicsEnvironment.isHeadless()) return
+    lateinit var frame: ComposeWindow
+    val field = mutableStateOf(TextFieldValue(""))
+    val open = mutableStateOf(false)
+    val fieldFocus = FocusRequester()
+    SwingUtilities.invokeAndWait {
+      frame = ComposeWindow()
+      frame.bounds = Rectangle(100, 100, 400, 300)
+      frame.setContent {
+        CompositionLocalProvider(LocalPopupHost provides WindowPopupHost(frame)) {
+          Column {
+            // The tool window ⋮ and the toolbar's icon buttons.
+            Box {
+              CompositionLocalProvider(
+                LocalIcons provides IconProvider { ColorPainter(Color.Blue) },
+              ) {
+                IconButton("general/moreVertical.svg", "Options", onClick = { open.value = true })
+              }
+              if (open.value)
+                AppPopup(PopupPlacement(IntOffset(0, 30), 0), { open.value = false }) {
+                  Menu({ listOf(MenuItem("Copy", onClick = {})) }, close = { open.value = false })
+                }
+            }
+            BasicTextField(field.value, { field.value = it }, Modifier.focusRequester(fieldFocus))
+          }
+        }
+      }
+      frame.isVisible = true
+    }
+    try {
+      Thread.sleep(500)
+      SwingUtilities.invokeAndWait { fieldFocus.requestFocus() }
+      val input = ComposeWindowInput(frame)
+      input.click(10, 10)
+      val popup = assertNotNull(waitForWindow(frame), "the click opened no menu")
+      Thread.sleep(300)
+      closeMenu(input, popup)
+      Thread.sleep(500)
+      assertTrue(!popup.isShowing, "the menu stayed open")
+      input.type("x")
+      Thread.sleep(300)
+      assertEquals("x", field.value.text, "typed keys did not reach the field")
     } finally {
       SwingUtilities.invokeAndWait { frame.dispose() }
     }

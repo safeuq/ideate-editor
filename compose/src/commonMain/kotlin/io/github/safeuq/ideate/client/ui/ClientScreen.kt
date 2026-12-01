@@ -39,6 +39,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -1210,6 +1211,19 @@ fun ClientScreen(
           infoIsError = notice == null && state.failure != null,
           narrow = layout == ScreenLayout.PORTRAIT,
         )
+    }
+    // A backend popup opened from the editor (a status bar widget's list) takes the keys; when the
+    // last one closes they go back to the editor, as AWT gives the frame's focus back to the
+    // component that had it before IntelliJ's popup window took it (row 124).
+    val backendPopupShown = state.backendPopups.any { !it.atCaret }
+    var editorBeforeBackendPopup by remember { mutableStateOf(false) }
+    // After composition, before the popup's own focus request runs.
+    SideEffect { if (backendPopupShown && editorFocused) editorBeforeBackendPopup = true }
+    LaunchedEffect(backendPopupShown) {
+      if (!backendPopupShown && editorBeforeBackendPopup) {
+        editorBeforeBackendPopup = false
+        editorFocusRequests++
+      }
     }
     // Over everything: the backend's BeControl popups (New ▸ File's name).
     io.github.safeuq.ideate.client.ui.popup.BackendPopups(
