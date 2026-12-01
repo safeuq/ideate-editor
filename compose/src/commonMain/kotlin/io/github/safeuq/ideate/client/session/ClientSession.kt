@@ -1232,6 +1232,11 @@ class ClientSession(
         ),
       )
 
+  /** The Problems view's View Options changed. */
+  fun setProblemsOptions(options: ProblemsOptions) = mutableState.update {
+    it.copy(problemsOptions = options)
+  }
+
   /** A main menu item that ran: its id, its label and when it started. */
   private class MainMenuRun(val actionId: String, val label: String, val started: Long)
 

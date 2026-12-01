@@ -380,3 +380,39 @@ holds the caret's intentions too, not only that problem's fixes. Enabled when a 
 Files for step A and step B: `ui/ProblemsToolWindow.kt`, `session/ProblemsView.kt`, `ClientSession.kt` (a
 `problemQuickFixes(offset)` that opens and runs), and maybe `ui/ToolWindows.kt` (ui's). No changes to
 EditorView, SessionState's `Highlight`, DiffPanes or DiffViewerTree (ui's row 69 step 3).
+
+## Addendum 2026-12-01 05:51 IST: row 44 step A built (toolbar and context menu)
+
+fable's answers to the plan: bind `FrontendProblemsViewQuickFixService.loadQuickFixes` for step B (the Alt+Enter
+route only if the RPC needs something Ideate can't give, written down as a known difference); Show Preview stays
+out until step D. So step A's toolbar has no Quick Fixes or Show Preview button yet.
+
+Built:
+- `ProblemsOptions` (`session/ProblemsView.kt`) lives in `SessionState.problemsOptions`, set through
+  `ClientSession.setProblemsOptions`. `ProblemsView.arrange` filters and sorts as `ProblemFilter` and
+  `ProblemsViewNodeComparator` do. `ProblemsView.severityFilters` gives the Show toggles as
+  `SeverityFiltersActionGroup` does.
+- `ui/ProblemsToolWindow.kt`: `problemsToolbar` holds View Options (eye icon, `expui/general/show.svg`, as the
+  new UI maps `AllIcons.Actions.GroupBy`), Expand All and Collapse All. `ToolbarBeside` puts it down the left
+  edge when the panel is wider than tall, else on top. `ToolWindowToolbar` got `vertical` (agreed with ui):
+  a Column, and the separator becomes a horizontal 18 × 1 dp line.
+- Group by Inspection follows `HighlightingProblem.group` and `ProblemsViewHighlightingChildrenBuilder`: a row
+  per inspection, by name, holding only the name. Problems with no inspection (the compiler's "Cannot resolve
+  symbol") stay directly under the file. The inspection is `HighlightInfo.inspectionId`, else `toolId` when it
+  is a short name. Finding: the backend sends `inspectionId` empty and `toolId` as `unused` /
+  `UnnecessaryModifier` for inspections and `class com.intellij.codeInsight.daemon.impl.analysis.HighlightVisitorImpl`
+  for the annotator (IntelliJ's `getInspectionToolId` keeps a String tool id only).
+- The context menu on a problem row: Copy Problem Description (the full description to the clipboard) and Jump to
+  Source (the same as a double click).
+
+Live result (be33, Main.java, Problems at the bottom): the strip shows on the left; View Options lists Warning,
+Debugger Suggestion, Weak Warning, Server Problem, Show Other Problems, Severity, Name and Group by Inspection.
+Turning Warning off left only the error. Group by Inspection showed the error, then `UnnecessaryModifier` (1) and
+`unused` (3). Copy Problem Description copied "Parameter 'args' is never used". Jump to Source put the caret on
+`args` (2:36).
+
+Differences left: group rows show the inspection id (`unused`), not its display name ("Unused declaration"); the
+"Show" and "Sort By" separator titles are plain lines (`MenuSeparator` has no text); Folders Always on Top is left
+out (one file in the File tab); the Project Errors tab has no toolbar yet; the top-row placement (side window,
+phone) was not checked live; the options are not saved (pending row, fable: `ProblemsViewState` in the workspace
+file). Seen once, not looked into: after Jump to Source the corner counter showed two error items (!1 !1 ▲4).

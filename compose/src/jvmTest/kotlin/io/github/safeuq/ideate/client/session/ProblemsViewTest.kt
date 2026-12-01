@@ -82,4 +82,52 @@ class ProblemsViewTest {
       items,
     )
   }
+
+  private fun problem(id: Long, line: Int, severity: Int, text: String) =
+    HighlightingProblem(id, 0, line, 0, text, text, severity, "S$severity", false)
+
+  @Test
+  fun viewOptionsFilterAndSortAsIntelliJ() {
+    val problems =
+      listOf(
+        problem(1, line = 5, severity = 300, text = "b warning"),
+        problem(2, line = 1, severity = 200, text = "a weak"),
+        problem(3, line = 3, severity = 400, text = "c error"),
+        problem(4, line = 2, severity = 300, text = "a warning"),
+      )
+    fun ids(options: ProblemsOptions) =
+      ProblemsView.arrange(problems, options).map { it.highlightId }
+    // Default: severity, then position.
+    assertEquals(listOf(3L, 4L, 1L, 2L), ids(ProblemsOptions()))
+    // Severity, then name.
+    assertEquals(listOf(3L, 4L, 1L, 2L), ids(ProblemsOptions(byName = true)))
+    // Position only.
+    assertEquals(listOf(2L, 4L, 3L, 1L), ids(ProblemsOptions(bySeverity = false)))
+    // Name only.
+    assertEquals(listOf(4L, 2L, 1L, 3L), ids(ProblemsOptions(bySeverity = false, byName = true)))
+    // Warnings hidden.
+    assertEquals(listOf(3L, 2L), ids(ProblemsOptions(hiddenSeverities = setOf(300))))
+  }
+
+  @Test
+  fun severityTogglesAreThoseBelowErrorSplitAtServerProblems() {
+    fun severity(id: String, value: Int) = HighlightSeverity(id, value, emptyList(), id, null)
+    val (main, other) =
+      ProblemsView.severityFilters(
+        listOf(
+          severity("ERROR", 400),
+          severity("WEAK_WARNING", 200),
+          severity("WARNING", 300),
+          severity("GENERIC_SERVER_ERROR_OR_WARNING", 100),
+          severity("TYPO", 50),
+          severity("INFO", 10),
+          severity("INFORMATION", 10),
+        ),
+      )
+    assertEquals(
+      listOf("WARNING", "WEAK_WARNING", "GENERIC_SERVER_ERROR_OR_WARNING"),
+      main.map { it.id },
+    )
+    assertEquals(listOf(50), other)
+  }
 }

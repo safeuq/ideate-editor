@@ -25,6 +25,24 @@ data class HighlightingProblem(
   val severity: Int,
   val severityId: String,
   val hasQuickFixes: Boolean,
+  /**
+   * The inspection id (`HighlightInfo.inspectionToolId`) Group by Inspection puts it under, as
+   * `HighlightingProblem.group`; null (e.g. a compiler error) stays directly under the file.
+   */
+  val inspectionId: String? = null,
+)
+
+/**
+ * The Problems view's View Options, as IntelliJ's `ProblemsViewState` with its defaults: the
+ * severities whose problems are hidden (by `HighlightSeverity.myVal`), Sort By Severity / Name and
+ * Group by Inspection. ponytail: kept for the session only; IntelliJ keeps them in the workspace
+ * file (pending row).
+ */
+data class ProblemsOptions(
+  val hiddenSeverities: Set<Int> = emptySet(),
+  val bySeverity: Boolean = true,
+  val byName: Boolean = false,
+  val groupByTool: Boolean = false,
 )
 
 /**
@@ -199,9 +217,53 @@ object ProblemsView {
           severity = info.severity,
           severityId = info.severityId,
           hasQuickFixes = info.hasQuickFixes,
+          // HighlightInfo.getInspectionToolId: the tool id when it is an inspection's short name
+          // (`unused`); the backend sends an annotator's as `class com.….HighlightVisitorImpl`.
+          inspectionId =
+            info.inspectionId ?: info.toolId?.takeIf { id -> id.none { it == ' ' || it == '.' } },
         )
       }
       .sortedWith(ProblemsViewNodeComparator)
+
+  /**
+   * [problems] as the File tab lists them under [options], as `ProblemFilter` and
+   * `ProblemsViewNodeComparator` do: hidden severities left out; by severity (high first) if on;
+   * then by name and position, or position and name.
+   */
+  fun arrange(
+    problems: List<HighlightingProblem>,
+    options: ProblemsOptions,
+  ): List<HighlightingProblem> {
+    val position = compareBy<HighlightingProblem>({ it.line }, { it.column })
+    val name = compareBy<HighlightingProblem, String>(String.CASE_INSENSITIVE_ORDER) { it.text }
+    val rest = if (options.byName) name.then(position) else position.then(name)
+    val order =
+      if (options.bySeverity) compareByDescending<HighlightingProblem> { it.severity }.then(rest)
+      else rest
+    return problems.filter { it.severity !in options.hiddenSeverities }.sortedWith(order)
+  }
+
+  /**
+   * The View Options' Show toggles, as `SeverityFiltersActionGroup`: the severities above
+   * INFORMATION and below ERROR, highest first, split at GENERIC_SERVER_ERROR_OR_WARNING (100) into
+   * those with their own toggle (e.g. Warning 300, Weak Warning 200) and the values "Show Other
+   * Problems" covers.
+   */
+  fun severityFilters(
+    severities: List<HighlightSeverity>,
+  ): Pair<List<HighlightSeverity>, List<Int>> {
+    val shown =
+      severities
+        .filter { it.id != "INFO" && it.value > INFORMATION && it.value < ERROR }
+        .sortedByDescending { it.value }
+    val (main, other) = shown.partition { it.value >= GENERIC_SERVER_ERROR_OR_WARNING }
+    return main to other.map { it.value }
+  }
+
+  /** IntelliJ's `HighlightSeverity` values the filters are split by. */
+  private const val INFORMATION = 10
+  private const val GENERIC_SERVER_ERROR_OR_WARNING = 100
+  private const val ERROR = 400
 
   /**
    * The problem under [offset] whose text shows when the pointer rests there: the one with the

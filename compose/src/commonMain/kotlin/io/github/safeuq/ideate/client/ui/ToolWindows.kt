@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -682,15 +684,14 @@ class HeaderAction(val iconPath: String, val name: String, val onClick: () -> Un
  * description, as IntelliJ shows it in the tooltip.
  */
 @Composable
-fun ToolWindowToolbar(entries: List<MenuEntry>, modifier: Modifier = Modifier) {
+fun ToolWindowToolbar(
+  entries: List<MenuEntry>,
+  modifier: Modifier = Modifier,
+  /** A strip of buttons top to bottom, e.g. Problems at the bottom (`ProblemsViewPanel`). */
+  vertical: Boolean = false,
+) {
   if (entries.isEmpty()) return
-  Row(
-    modifier
-      .fillMaxWidth()
-      .horizontalScroll(rememberScrollState())
-      .padding(horizontal = 7.dp, vertical = 5.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
+  val items: @Composable () -> Unit = {
     for (entry in entries) {
       when (entry) {
         is MenuItem -> {
@@ -717,13 +718,34 @@ fun ToolWindowToolbar(entries: List<MenuEntry>, modifier: Modifier = Modifier) {
         }
         MenuSeparator ->
           Box(
-            Modifier.padding(horizontal = 3.dp)
-              .size(1.dp, 18.dp)
-              .background(Islands.toolbarSeparator),
-          )
+            if (vertical) Modifier.padding(vertical = 3.dp).size(18.dp, 1.dp)
+            else Modifier.padding(horizontal = 3.dp).size(1.dp, 18.dp),
+          ) {
+            Box(Modifier.fillMaxSize().background(Islands.toolbarSeparator))
+          }
       }
     }
   }
+  if (vertical)
+    Column(
+      modifier
+        .fillMaxHeight()
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = 5.dp, vertical = 7.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      items()
+    }
+  else
+    Row(
+      modifier
+        .fillMaxWidth()
+        .horizontalScroll(rememberScrollState())
+        .padding(horizontal = 7.dp, vertical = 5.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      items()
+    }
 }
 
 /** IntelliJ draws a disabled action's icon with `IconLoader.getDisabledIcon`, about this faint. */

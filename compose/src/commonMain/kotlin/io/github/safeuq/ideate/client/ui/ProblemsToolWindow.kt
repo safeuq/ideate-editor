@@ -1,6 +1,12 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -10,10 +16,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.HighlightSeverity
 import io.github.safeuq.ideate.client.session.HighlightingProblem
+import io.github.safeuq.ideate.client.session.ProblemsOptions
 import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.ProjectProblem
 import io.github.safeuq.ideate.client.session.ProjectTree
@@ -70,31 +79,172 @@ fun ProblemsToolWindow(
   }
   var selected by remember(file.path) { mutableStateOf<Long?>(null) }
   var collapsed by remember(file.path) { mutableStateOf(false) }
+  val options = state.problemsOptions
+  val arranged = remember(problems, options) { ProblemsView.arrange(problems, options) }
   val gray = Islands.textSecondary.toArgb().toLong() and 0xFFFFFFFFL
   val iconPath = state.tabIcons[file.path]
   val tree =
-    remember(file.path, problems, selected, collapsed, state.severities, gray, iconPath) {
-      problemsTree(file.path, iconPath, problems, state.severities, gray, selected, collapsed)
+    remember(file.path, arranged, selected, collapsed, state.severities, gray, iconPath, options) {
+      problemsTree(
+        file.path,
+        iconPath,
+        arranged,
+        state.severities,
+        gray,
+        selected,
+        collapsed,
+        options.groupByTool,
+      )
     }
+  fun problemOf(node: TreeNode) = if (node.id > FILE_NODE) arranged[node.sortKey] else null
   fun select(node: TreeNode) {
-    if (node.id != FILE_NODE) selected = problems[node.sortKey].highlightId
+    problemOf(node)?.let { selected = it.highlightId }
   }
-  ProjectTreeView(
-    tree = tree,
-    onToggle = { collapsed = !collapsed },
-    onSelect = ::select,
-    // Double click or Enter goes to the problem; a single click only selects, as in IntelliJ
-    // (`ProblemsViewState.autoscrollToSource` is false by default).
-    onOpen = { node ->
-      if (node.id != FILE_NODE) {
-        select(node)
-        session.moveCaret(problems[node.sortKey].offset)
-        onNavigated()
-      }
-    },
-    modifier = modifier,
-    scroll = scroll,
+  fun goTo(node: TreeNode) {
+    val problem = problemOf(node) ?: return
+    select(node)
+    session.moveCaret(problem.offset)
+    onNavigated()
+  }
+  val clipboard = LocalClipboardManager.current
+  // The row the context menu is for; set before the menu asks for its entries.
+  var menuNode by remember { mutableStateOf<TreeNode?>(null) }
+  val toolbar =
+    problemsToolbar(
+      options,
+      state.severities,
+      session::setProblemsOptions,
+      expandAll = { collapsed = false },
+      collapseAll = { collapsed = true },
+    )
+  ToolbarBeside(toolbar, modifier) {
+    ProjectTreeView(
+      tree = tree,
+      onToggle = { collapsed = !collapsed },
+      onSelect = ::select,
+      // Double click or Enter goes to the problem; a single click only selects, as in IntelliJ
+      // (`ProblemsViewState.autoscrollToSource` is false by default).
+      onOpen = ::goTo,
+      modifier = Modifier.fillMaxSize(),
+      scroll = scroll,
+      // ProblemsView.Frontend.TreePopup on a problem row: Copy Problem Description, Jump to
+      // Source. Quick Fixes comes with row 44 step B.
+      onMenu = { node -> menuNode = node },
+      menuEntries = {
+        menuNode?.let { node ->
+          problemOf(node)?.let { problem ->
+            listOf(
+              MenuItem(
+                "Copy Problem Description",
+                iconPath = "expui/general/copy.svg",
+                onClick = { clipboard.setText(AnnotatedString(problem.description)) },
+              ),
+              MenuItem("Jump to Source", onClick = { goTo(node) }),
+            )
+          }
+        }
+      },
+    )
+  }
+}
+
+/**
+ * `ProblemsView.Frontend.Toolbar` without Quick Fixes (row 44 step B) and Show Preview (step D):
+ * View Options (Show: a toggle per severity and Show Other Problems; Sort By: Severity, Name; Group
+ * by Inspection), Expand All, Collapse All.
+ */
+internal fun problemsToolbar(
+  options: ProblemsOptions,
+  severities: List<HighlightSeverity>,
+  setOptions: (ProblemsOptions) -> Unit,
+  expandAll: () -> Unit,
+  collapseAll: () -> Unit,
+): List<MenuEntry> {
+  val (main, other) = ProblemsView.severityFilters(severities)
+  fun toggled(values: Collection<Int>, show: Boolean) =
+    options.copy(
+      hiddenSeverities =
+        if (show) options.hiddenSeverities - values.toSet() else options.hiddenSeverities + values,
+    )
+  val show =
+    main.map { severity ->
+      val shown = severity.value !in options.hiddenSeverities
+      MenuItem(
+        capitalized(severity.displayName),
+        checked = shown,
+        onClick = { setOptions(toggled(listOf(severity.value), !shown)) },
+      )
+    } +
+      listOfNotNull(
+        other
+          .takeIf { it.isNotEmpty() }
+          ?.let { values ->
+            val shown = !options.hiddenSeverities.containsAll(values)
+            MenuItem(
+              "Show Other Problems",
+              checked = shown,
+              onClick = { setOptions(toggled(values, !shown)) },
+            )
+          },
+      )
+  val viewOptions =
+    SubMenu(
+      "View Options",
+      show +
+        listOf(
+          MenuSeparator,
+          MenuItem(
+            "Severity",
+            checked = options.bySeverity,
+            onClick = { setOptions(options.copy(bySeverity = !options.bySeverity)) },
+          ),
+          MenuItem(
+            "Name",
+            checked = options.byName,
+            onClick = { setOptions(options.copy(byName = !options.byName)) },
+          ),
+          MenuSeparator,
+          MenuItem(
+            "Group by Inspection",
+            checked = options.groupByTool,
+            onClick = { setOptions(options.copy(groupByTool = !options.groupByTool)) },
+          ),
+        ),
+      iconPath = "expui/general/show.svg",
+    )
+  return listOf(
+    viewOptions,
+    MenuItem("Expand All", iconPath = "expui/general/expandAll.svg", onClick = expandAll),
+    MenuItem("Collapse All", iconPath = "expui/general/collapseAll.svg", onClick = collapseAll),
   )
+}
+
+/** `HighlightSeverity.getDisplayCapitalizedName`: "weak warning" → "Weak Warning". */
+private fun capitalized(name: String) =
+  name.split(' ').joinToString(" ") { word -> word.replaceFirstChar { it.uppercaseChar() } }
+
+/**
+ * [content] with [toolbar] as `ProblemsViewPanel.orientationChangedTo` places it: a strip down the
+ * left edge when the panel is wider than tall (the bottom window), a row on top otherwise.
+ */
+@Composable
+private fun ToolbarBeside(
+  toolbar: List<MenuEntry>,
+  modifier: Modifier,
+  content: @Composable () -> Unit,
+) {
+  BoxWithConstraints(modifier) {
+    if (maxWidth > maxHeight)
+      Row(Modifier.fillMaxSize()) {
+        ToolWindowToolbar(toolbar, vertical = true)
+        Box(Modifier.weight(1f).fillMaxHeight()) { content() }
+      }
+    else
+      Column(Modifier.fillMaxSize()) {
+        ToolWindowToolbar(toolbar)
+        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+      }
+  }
 }
 
 /**
@@ -235,6 +385,7 @@ internal fun problemsTree(
   gray: Long,
   selected: Long?,
   collapsed: Boolean,
+  groupByTool: Boolean = false,
 ): ProjectTree {
   val count = if (problems.size == 1) "1 problem" else "${problems.size} problems"
   val fileNode =
@@ -255,10 +406,36 @@ internal fun problemsTree(
       path = null,
       sortKey = 0,
     )
+  // Group by Inspection (ProblemsViewHighlightingChildrenBuilder): a row per inspection under the
+  // file, by name, after the problems with no inspection. Group ids are below the file's (0), a
+  // problem's above.
+  val groups =
+    if (!groupByTool) emptyMap()
+    else
+      problems
+        .mapNotNull { it.inspectionId }
+        .distinct()
+        .sortedWith(String.CASE_INSENSITIVE_ORDER)
+        .withIndex()
+        .associate { (index, inspection) -> inspection to -(index + 1) }
+  val groupNodes = groups.map { (inspection, id) ->
+    TreeNode(
+      id = id,
+      parentId = FILE_NODE,
+      // ponytail: the inspection's id, e.g. `unused`; IntelliJ shows its display name
+      // (`HighlightDisplayKey.getDisplayNameByKey`), which the highlight doesn't carry.
+      fragments = listOf(TextFragment(inspection, 0, null)),
+      iconPaths = emptyList(),
+      hasChildren = true,
+      isDirectory = true,
+      path = null,
+      sortKey = problems.size - id - 1,
+    )
+  }
   val problemNodes = problems.mapIndexed { index, problem ->
     TreeNode(
       id = index + 1,
-      parentId = FILE_NODE,
+      parentId = problem.inspectionId?.let(groups::get) ?: FILE_NODE,
       fragments =
         listOf(
           TextFragment(problem.text, 0, null),
@@ -271,11 +448,11 @@ internal fun problemsTree(
       sortKey = index,
     )
   }
-  val nodes = (listOf(fileNode) + problemNodes).associateBy { it.id }
+  val nodes = (listOf(fileNode) + groupNodes + problemNodes).associateBy { it.id }
   val selectedNode = problems.indexOfFirst { it.highlightId == selected }.takeIf { it >= 0 }
   return ProjectTree(
     nodes,
-    if (collapsed) emptySet() else setOf(FILE_NODE),
+    if (collapsed) emptySet() else setOf(FILE_NODE) + groups.values,
     selectedNode?.let { it + 1 },
   )
 }
