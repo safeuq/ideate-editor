@@ -1126,7 +1126,10 @@ fun ClientScreen(
         )
     }
     // Over everything: the backend's BeControl popups (New ▸ File's name).
-    io.github.safeuq.ideate.client.ui.popup.BackendPopups(state.backendPopups, session)
+    io.github.safeuq.ideate.client.ui.popup.BackendPopups(
+      state.backendPopups.filterNot { it.atCaret },
+      session,
+    )
     // The backend's own menu (a right click in the Git log); this Box fills the window.
     state.contextMenu
       ?.takeIf { it.sentByBackend }
@@ -1405,6 +1408,16 @@ private fun EditorIsland(
           backendMenu = { state.contextMenu?.entries },
           onStickyShown = { stickyShown = it },
           localClipboardEntries = localClipboardEntries,
+          caretPopup =
+            state.backendPopups
+              .filter { it.atCaret }
+              .takeIf { it.isNotEmpty() }
+              ?.let { popups ->
+                { io.github.safeuq.ideate.client.ui.popup.CaretBackendPopups(popups, session) }
+              },
+          onCaretPopupDismiss = {
+            state.backendPopups.lastOrNull { it.atCaret }?.let(session::popupCancel)
+          },
         )
         InspectionsWidget(
           remember(selected.highlights, state.severities) {

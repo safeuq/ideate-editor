@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -231,6 +232,9 @@ fun EditorView(
   hint: String? = null,
   /** The scroll state, when the caller owns it (a diff side, scrolled with the other side). */
   sharedListState: LazyListState? = null,
+  /** A popup that goes under the caret line (the backend's Alt+Enter list), and its dismissal. */
+  caretPopup: (@Composable () -> Unit)? = null,
+  onCaretPopupDismiss: () -> Unit = {},
 ) {
   val isConsole = kind == EditorKind.CONSOLE
   // A console and a diff side: no caret, no typing; text can be selected and copied.
@@ -839,9 +843,10 @@ fun EditorView(
       MenuItem(
         "Show Context Actions",
         keymapShortcut("ShowIntentionActions"),
-        enabled = false,
         iconPath = "expui/codeInsight/intentionBulb.svg",
-      ),
+      ) {
+        actions.runAction("ShowIntentionActions") {}
+      },
       SubMenu(
         "Copy / Paste Special",
         listOf(
@@ -1302,8 +1307,30 @@ fun EditorView(
             actions.moveCaret(highlight.start, highlight.start)
             actions.runAction(actionId) {}
           },
+          onMoreActions = {
+            hoverShown = null
+            overHoverPopup = false
+            actions.moveCaret(highlight.start, highlight.start)
+            actions.runAction("ShowIntentionActions") {}
+          },
           onPointerOver = { overHoverPopup = it },
         )
+      }
+    }
+    // The backend's popups placed in the editor (Alt+Enter's list): under the caret line, at the
+    // caret, as IntelliJ's guessBestPopupLocation.
+    caretPopup?.let { content ->
+      val caretItem =
+        listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretLine } ?: return@let
+      val x =
+        (metrics.gutterWidth + (caret - lines.starts[caretLine]) * metrics.charWidth - scroll.x)
+          .roundToInt()
+          .coerceAtLeast(0)
+      AppPopup(
+        PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size),
+        onDismissRequest = onCaretPopupDismiss,
+      ) {
+        content()
       }
     }
     // The usages popup opens under the caret line, at the caret, like IntelliJ's.
@@ -1571,14 +1598,14 @@ private const val HOVER_HIDE_DELAY_MS = 300L
 /**
  * IntelliJ's problem popup (`DaemonTooltipWithActionRenderer`): the problem's text, then the fix as
  * a link with its shortcut (⌥⇧⏎), as JetBrains Client shows it from `HoverTooltip`
- * (docs/plans/problems-view.md, step C). ponytail: IntelliJ's "More actions ⌥⏎" link is left out
- * until Ideate has the Alt+Enter popup (pending row 102).
+ * (docs/plans/problems-view.md, step C), and "More actions ⌥⏎", Alt+Enter's list at the problem.
  */
 @Composable
 private fun ProblemHoverPanel(
   text: AnnotatedString,
   fix: HoverFix?,
   onFix: (String) -> Unit,
+  onMoreActions: () -> Unit,
   onPointerOver: (Boolean) -> Unit,
 ) {
   val style = LocalClientFonts.current.label()
@@ -1601,6 +1628,8 @@ private fun ProblemHoverPanel(
     if (fix != null) {
       Row(Modifier.padding(top = 8.dp)) {
         HoverLink(fix.text, if (IS_MAC) "⌥⇧⏎" else "Alt+Shift+Enter", style) { onFix(fix.actionId) }
+        Spacer(Modifier.width(16.dp))
+        HoverLink("More actions", if (IS_MAC) "⌥⏎" else "Alt+Enter", style, onMoreActions)
       }
     }
   }

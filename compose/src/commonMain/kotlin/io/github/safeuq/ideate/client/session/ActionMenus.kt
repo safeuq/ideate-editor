@@ -368,7 +368,8 @@ internal class ActionMenus(
      * Actions that open a popup window, a frame or a tool window, which Ideate doesn't show yet
      * (dialogs it does). Seen with CLIENT_MENU_DUMP on 263.7307.200: Find Usages and Recent Changes
      * fill a tool window or popup, Find/Replace in Files is a popup in the New UI, Show History and
-     * the Compare actions open frames, Show Context Actions is the Alt+Enter popup.
+     * the Compare actions open frames. (Show Context Actions was here until its list, a backend
+     * list popup, was drawn at the caret: pending row 102.)
      */
     val UNSHOWN_ACTIONS =
       setOf(
@@ -383,7 +384,6 @@ internal class ActionMenus(
         "CompareTwoFiles",
         "CompareFileWithEditor",
         "CompareClipboardWithSelection",
-        "ShowIntentionActions",
         // Go To items that open a chooser popup (Related Symbol, Test), a data or DDL editor, the
         // Database tool window or the grid's Row dialog (LangActions.xml, DatabaseTools, grid).
         "GotoRelated",

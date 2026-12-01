@@ -36,6 +36,8 @@ import com.jetbrains.rd.ide.model.BeListPopupLine
 import com.jetbrains.rd.ide.model.BePopupPositionComponentContext
 import com.jetbrains.rd.ide.model.BePopupPositionContext
 import com.jetbrains.rd.ide.model.BePopupPositionDirectTransferContext
+import com.jetbrains.rd.ide.model.BePopupPositionEditorAnchorContext
+import com.jetbrains.rd.ide.model.BePopupPositionEditorContext
 import com.jetbrains.rd.ide.model.BePopupPositionScreenPointContext
 import com.jetbrains.rd.ide.model.DefaultPopupContent
 import com.jetbrains.rd.ide.model.DeferredIconModel
@@ -200,6 +202,13 @@ class BackendPopup(
    * (17, 91), just under the New button. Null: the usual place at the top of the window.
    */
   var anchor by mutableStateOf<LxPoint?>(null)
+
+  /**
+   * The backend placed it in an editor (`BePopupPositionEditorContext` or
+   * `BePopupPositionEditorAnchorContext`), e.g. Alt+Enter's list of intentions: it goes under the
+   * caret line, as `PopupFactoryImpl.guessBestPopupLocation` puts it in IntelliJ.
+   */
+  var atCaret by mutableStateOf(false)
 }
 
 /**
@@ -446,7 +455,13 @@ internal class BackendPopups(
    * paints (see [anchorOf]).
    */
   private fun place(popup: BackendPopup) {
-    anchorOf(popup.model.context.valueOrNull)?.let { popup.anchor = it }
+    val context = popup.model.context.valueOrNull
+    if (context is BePopupPositionEditorContext || context is BePopupPositionEditorAnchorContext) {
+      popup.atCaret = true
+      return
+    }
+    anchorOf(context)?.let { popup.anchor = it }
+      ?: log("Backend popup ${popup.id} placed by ${context?.let { it::class.simpleName }}")
   }
 
   /**
@@ -510,23 +525,19 @@ internal class BackendPopups(
     val line = row.line as? BeListPopupLine ?: return
     val popup = shown.values.firstOrNull { list in it.items } ?: return
     wizard?.selectedValueChanged?.fire(list.rows.indexOf(row))
-    if (!line.hasSubstep) {
-      log("Backend list popup ${popup.id}: chose '${row.text}'")
-      // As JetBrains Client's DefaultLineStep: the signal is the choice. The backend then closes
-      // the popup (result CLOSE, see [closed]) and runs the action once the entry is removed.
-      line.signal.fire(Unit)
-      return
-    }
-    list.rows.forEach { each ->
-      (each.line as? BeListPopupLine)?.let {
-        it.isExpanded.set(false)
-        it.nextStep.set(null)
+    // A click on a row or Enter is a final choice even when the row has a submenu
+    // (`ListPopupImpl.handleFinalChoices`: only the row's arrow opens it), e.g. Alt+Enter's
+    // "Initialize variable 'gre'", whose submenu holds its options. As JetBrains Client's
+    // DefaultLineStep, the signal is the choice; the backend then closes the popup (result CLOSE,
+    // see
+    // [closed]) and runs the action once the entry is removed. A row that is only a submenu (an
+    // action group) answers with its next step instead, shown in place of the rows.
+    log("Backend list popup ${popup.id}: chose '${row.text}'")
+    if (line.hasSubstep)
+      line.nextStep.advise(lifetime) { next ->
+        if (next != null) showList(lifetime, popup.id, popup.model, wizard, next)
       }
-    }
-    line.isExpanded.set(true)
-    line.nextStep.advise(lifetime) { next ->
-      if (next != null) showList(lifetime, popup.id, popup.model, wizard, next)
-    }
+    line.signal.fire(Unit)
   }
 
   /** A key the backend listens for, by AWT keystroke text (`pressed UP`): its listeners fire. */

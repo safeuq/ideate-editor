@@ -116,6 +116,22 @@ fun BackendPopups(popups: List<BackendPopup>, session: ClientSession) {
   }
 }
 
+/**
+ * The backend popups placed in the editor ([BackendPopup.atCaret], Alt+Enter's list), drawn by the
+ * editor under the caret line as a list popup is: as wide as its longest row.
+ */
+@Composable
+fun CaretBackendPopups(popups: List<BackendPopup>, session: ClientSession) {
+  val top = popups.lastOrNull() ?: return
+  LocalBackHandler.current(true) { session.popupCancel(top) }
+  Column(
+    Modifier.width(IntrinsicSize.Max).widthIn(min = popups.maxOf { it.minimumWidth }.dp),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    popups.forEach { popup -> key(popup.id) { BackendPopupView(popup, session) } }
+  }
+}
+
 @Composable
 private fun BackendPopupView(popup: BackendPopup, session: ClientSession) {
   val text = LocalClientFonts.current.label()
