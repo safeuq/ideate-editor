@@ -1642,6 +1642,9 @@ class ClientSession(
   /** A tap on [row] of [list] in a backend popup. */
   fun popupSelect(list: PopupList, row: PopupRow) = onRd { backendPopups?.select(list, row) }
 
+  /** The ▸ of a list popup's row: its submenu. */
+  fun popupExpand(list: PopupList, row: PopupRow) = onRd { backendPopups?.expand(list, row) }
+
   /**
    * Up or Down ([keystroke] `pressed UP` / `pressed DOWN`) in backend popup [popup], for its list.
    * True when the popup listens for it (the backend then moves the list's selection).

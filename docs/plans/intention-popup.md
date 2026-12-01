@@ -125,3 +125,19 @@ The trace didn't print the model's children, so which property holds the icon id
 - Note for shots: the bulb is a popup, and the agent MCP's `screenshot` of window 0 doesn't include popup windows;
   shoot each popup window (`{"window": N}`, bounds from `list_windows`) and lay it over the main shot (ffmpeg
   `overlay`, at (popup − window) × 2).
+
+## Addendum 2026-12-01 09:40 IST: the row's ▸ arrow, built
+
+- A row whose `BeListPopupLine.hasSubstep` is true ends in `expui/general/chevronRight.svg` at the right
+  (`PopupRow.hasSubmenu`, drawn in `PopupListView`), as `ListPopupImpl`'s renderer draws the menu arrow.
+- A click on the arrow is not a choice. As JetBrains Client's `DefaultLineStep.onChosen(line, finalChoice = false)`
+  (read in `intellij.rd.ui.jar`): every line gets `isExpanded = false` and `nextStep = null`, this line gets
+  `isExpanded = true`, and the `nextStep` the backend sends is shown (`BackendPopups.expand`). A click on the rest
+  of the row stays the final choice (signal), as step 1 made it.
+- The step comes first with no items and its rows follow at once (seen: `nextStep` with `[]`, then three Adds
+  1 ms later), so `showNextStep` shows the list again on each item while the popup is open. A group-only row's
+  submenu (the `choose` path) uses the same function; before, it would have shown the empty step.
+- Best guess, written down: the submenu replaces the rows in the same popup, as a group row's already did; IntelliJ
+  opens it as a child popup beside the row. Not changed now.
+- Live on be33, Main.java, caret in `gre`: of the four rows only "Create switch statement" has a submenu and the ▸.
+  Its ▸ showed Edit intention settings, Disable 'Create switch statement', Assign shortcut…; Escape closed it.

@@ -162,6 +162,10 @@ class PopupRow(
 
   /** The project whose avatar is the row's icon, e.g. `beta` in the project widget's popup. */
   var avatar by mutableStateOf<String?>(null)
+
+  /** The row has a submenu ([BeListPopupLine.hasSubstep]): IntelliJ draws ▸ at its right. */
+  val hasSubmenu
+    get() = (line as? BeListPopupLine)?.hasSubstep == true
 }
 
 /** A Lux panel the backend paints, e.g. New ▸ File's "already exists" hint. */
@@ -520,6 +524,44 @@ internal class BackendPopups(
     row.line?.isSelected?.set(true)
   }
 
+  /**
+   * The ▸ of [row] clicked: its submenu, not a choice. As JetBrains Client's
+   * `DefaultLineStep.onChosen(line, finalChoice = false)`: every row is collapsed and its
+   * `nextStep` cleared, this row is expanded, and the `nextStep` the backend then sends is shown.
+   */
+  // ponytail: the submenu replaces the rows, as a group row's already does; IntelliJ opens it
+  // beside the row (a child ListPopupImpl). Add a side popup when a submenu needs its parent shown.
+  fun expand(list: PopupList, row: PopupRow) {
+    val line = row.line as? BeListPopupLine ?: return
+    val popup = shown.values.firstOrNull { list in it.items } ?: return
+    log("Backend list popup ${popup.id}: opened the submenu of '${row.text}'")
+    list.rows.forEach { each ->
+      (each.line as? BeListPopupLine)?.let {
+        it.isExpanded.value = false
+        it.nextStep.set(null)
+      }
+    }
+    line.isExpanded.value = true
+    showNextStep(popup, list.wizard, line)
+  }
+
+  /**
+   * [line]'s `nextStep` in place of [popup]'s rows once the backend sends it. Its rows come just
+   * after the step itself (seen live: the step with no items, then three adds), so the list is
+   * shown again as each arrives, while the popup is open.
+   */
+  private fun showNextStep(
+    popup: BackendPopup,
+    wizard: WizardPopupContent?,
+    line: BeListPopupLine,
+  ) {
+    line.nextStep.advise(lifetime) { next ->
+      next?.items?.advise(lifetime) {
+        if (shown[popup.id] != null) showList(lifetime, popup.id, popup.model, wizard, next)
+      }
+    }
+  }
+
   /** A list popup's row chosen, as `DefaultLineStep.onChosen` does. */
   private fun choose(list: PopupList, wizard: WizardPopupContent?, row: PopupRow) {
     val line = row.line as? BeListPopupLine ?: return
@@ -533,10 +575,7 @@ internal class BackendPopups(
     // [closed]) and runs the action once the entry is removed. A row that is only a submenu (an
     // action group) answers with its next step instead, shown in place of the rows.
     log("Backend list popup ${popup.id}: chose '${row.text}'")
-    if (line.hasSubstep)
-      line.nextStep.advise(lifetime) { next ->
-        if (next != null) showList(lifetime, popup.id, popup.model, wizard, next)
-      }
+    if (line.hasSubstep) showNextStep(popup, wizard, line)
     line.signal.fire(Unit)
   }
 

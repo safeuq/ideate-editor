@@ -191,7 +191,10 @@ private fun BackendPopupView(popup: BackendPopup, session: ClientSession) {
       when (item) {
         is PopupLabel -> BasicText(item.text, style = text)
         is PopupLux -> LuxSurface(item.surface, session)
-        is PopupList -> PopupListView(item) { row -> session.popupSelect(item, row) }
+        is PopupList ->
+          PopupListView(item, onExpand = { row -> session.popupExpand(item, row) }) { row ->
+            session.popupSelect(item, row)
+          }
         is PopupTextField -> {
           val focus = remember { FocusRequester() }
           TextField(
@@ -247,7 +250,7 @@ internal fun ClientListPopupView(
       }
       .padding(Look.listInset),
   ) {
-    PopupListView(list, onChoose)
+    PopupListView(list, onChoose = onChoose)
   }
 }
 
@@ -296,7 +299,12 @@ internal fun listKey(list: PopupList, event: KeyEvent, onChoose: (PopupRow) -> U
 }
 
 @Composable
-internal fun PopupListView(list: PopupList, onChoose: (PopupRow) -> Unit) {
+internal fun PopupListView(
+  list: PopupList,
+  /** A click on a row's ▸ ([PopupRow.hasSubmenu]); the rest of the row is [onChoose]. */
+  onExpand: ((PopupRow) -> Unit)? = null,
+  onChoose: (PopupRow) -> Unit,
+) {
   val text = LocalClientFonts.current.label()
   val icons = LocalIcons.current
   // As PopupFactoryImpl's ActionItem: once any row has an icon, a row without one gets an empty
@@ -414,6 +422,14 @@ internal fun PopupListView(list: PopupList, onChoose: (PopupRow) -> Unit) {
               }
             }
           }
+        // ListPopupImpl's renderer: a row with a submenu ends in the menu arrow, at the right.
+        // Only a click on it opens the submenu (handleNextStep); the rest of the row chooses.
+        if (row.hasSubmenu && onExpand != null) {
+          Spacer(Modifier.weight(1f))
+          icons.painter("expui/general/chevronRight.svg")?.let {
+            Image(it, "Options", Modifier.size(16.dp).clickable { onExpand(row) })
+          }
+        }
       }
     }
   }
