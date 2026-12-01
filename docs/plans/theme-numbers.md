@@ -41,3 +41,26 @@ The rest (project gradients, alphas, opacities) are colour-related or for parts 
 4. **Leave alone:** IntelliJ sizes that aren't in any theme (gutter widths, `EditorGutterLayout`). They stay as named constants.
 
 **Open:** step 1 needs one JetBrains Client run. Until then, step 3's values can come from the JSON table above, marked `ponytail:` with this row.
+
+## Addendum (2026-12-01, 09:33 IST): numbers dumped and read (steps 1–2)
+
+`ThemeDumpAll` and `UiColorsDump` now write `key<TAB>=value` lines after the colours:
+- `Integer`/`Float`/`Double` → `=40`;
+- `Insets` → `=top,left,bottom,right`, from `JBInsets.getUnscaled()`;
+- `Dimension` → `=width,height`. `JBDimension` has no unscaled getter, so it is divided by `JBUIScale.scale(1f)` and rounded.
+
+They were re-run on 2026-12-01 in one scratch JetBrains Client with its own config folders (renamed agent class `ThemeDumpAll2`), with the same theme ids and files as the 2026-11-30 run. The tables only gained lines; no colour line changed.
+
+| Theme | number lines | `TabbedPane.tabHeight` | `Popup.Advertiser.borderInsets` | `List.rowHeight` |
+|---|---|---|---|---|
+| islands-dark | 299 | 40 | 8,12,8,12 | 24 |
+| islands-light | 299 | 40 | 8,12,8,12 | 24 |
+| high-contrast | 310 | 40 | 8,12,8,12 | 24 |
+| islands-darcula | 291 | 40 | – | 24 |
+| dark, light, light-with-light-header | 232 | 40 | – | 24 |
+| darcula | 208 | 32 | – | 20 |
+
+**Reading them:**
+- `UiColorTable.parse` keeps `=` lines in a third map.
+- `UiTheme.int`, `float`, `insets` (top, left, bottom, right) and `size` (width, height) read them.
+- Tests: `ThemeNumbersTest`. `IslandsTest`'s every-key check skips `=` lines.

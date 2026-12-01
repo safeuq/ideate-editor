@@ -1,4 +1,6 @@
 import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Insets;
 import java.io.FileWriter;
 import java.io.PrintWriter;
 import java.util.Collections;
@@ -16,6 +18,7 @@ import javax.swing.UIManager;
  * resolves them. First line: "#theme<TAB>id<TAB>name<TAB>isDark<TAB>editorSchemeId" of LafManager's current
  * theme. Then one "key<TAB>AARRGGBB" line per String key with a color, and one "*<TAB>suffix<TAB>AARRGGBB" line
  * per entry of the theme's "*" map, in that map's iteration order (JBColor.findPatternMatch takes the first).
+ * Between them, one "key<TAB>=value" line per number or size key (see numbers).
  */
 public final class ThemeDumpAll {
   public static void agentmain(final String argument) throws Exception {
@@ -56,6 +59,7 @@ public final class ThemeDumpAll {
           if (color != null) colors.put(name, color);
         }
         colors.forEach((name, color) -> output.println(name + "\t" + hex(color)));
+        numbers(output);
         if (UIManager.get("*") instanceof Map<?, ?> wildcard) {
           for (final Map.Entry<?, ?> entry : wildcard.entrySet()) {
             if (entry.getKey() instanceof String suffix && entry.getValue() instanceof Color color) {
@@ -67,6 +71,35 @@ public final class ThemeDumpAll {
         throw new RuntimeException(writeFailure);
       }
     });
+  }
+
+  /**
+   * One "key<TAB>=value" line per String key whose value is a number or a size, sorted: Integer, Float or Double
+   * as "=40"; Insets as "=top,left,bottom,right"; Dimension as "=width,height". A JBInsets gives getUnscaled(); a
+   * JBDimension has no unscaled getter, so its size is divided by JBUIScale.scale(1f).
+   */
+  private static void numbers(final PrintWriter output) throws ReflectiveOperationException {
+    final ClassLoader loader = Thread.currentThread().getContextClassLoader();
+    final float scale = (float) Class.forName("com.intellij.ui.scale.JBUIScale", true, loader)
+        .getMethod("scale", float.class).invoke(null, 1f);
+    final Class<?> jbInsets = Class.forName("com.intellij.util.ui.JBInsets", true, loader);
+    final Class<?> jbDimension = Class.forName("com.intellij.util.ui.JBDimension", true, loader);
+    final Map<String, String> numbers = new TreeMap<>();
+    for (final Object key : Collections.list(UIManager.getDefaults().keys())) {
+      if (!(key instanceof String name)) continue;
+      final Object value = UIManager.get(name);
+      if (value instanceof Integer || value instanceof Float || value instanceof Double) {
+        numbers.put(name, value.toString());
+      } else if (value instanceof Insets insets) {
+        final Insets unscaled = jbInsets.isInstance(insets) ? (Insets) jbInsets.getMethod("getUnscaled").invoke(insets) : insets;
+        numbers.put(name, unscaled.top + "," + unscaled.left + "," + unscaled.bottom + "," + unscaled.right);
+      } else if (value instanceof Dimension size) {
+        final boolean scaled = jbDimension.isInstance(size);
+        numbers.put(name, (scaled ? Math.round(size.width / scale) : size.width) + ","
+            + (scaled ? Math.round(size.height / scale) : size.height));
+      }
+    }
+    numbers.forEach((name, value) -> output.println(name + "\t=" + value));
   }
 
   private static String currentTheme() {

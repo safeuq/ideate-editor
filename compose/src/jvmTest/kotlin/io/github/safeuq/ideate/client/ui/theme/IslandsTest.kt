@@ -212,7 +212,10 @@ class IslandsTest {
     val tables = compose.resolve("../tools/ui-colors/tables")
     val tableKeys =
       checkNotNull(tables.listFiles { file -> file.name.endsWith(".tsv") })
-        .flatMap { table -> table.readLines().drop(1).map { it.substringBefore('\t') } }
+        // Number lines (key<TAB>=40) aren't colours.
+        .flatMap { table ->
+          table.readLines().drop(1).filter { '=' !in it }.map { it.substringBefore('\t') }
+        }
         .filter { it != "*" }
         .toSet()
     val literal = Regex(""""([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)+)"""")

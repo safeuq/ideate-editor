@@ -49,6 +49,21 @@ internal constructor(
   fun color(key: String): Color? =
     colors.named[key] ?: colors.wildcard.firstOrNull { (suffix) -> key.endsWith(suffix) }?.second
 
+  /** [key]'s `UIManager` Integer, e.g. `TabbedPane.tabHeight` 40; null when the theme has none. */
+  fun int(key: String): Int? = colors.numbers[key]?.toIntOrNull()
+
+  /** [key]'s `UIManager` Float or Double (an Integer reads too); null when the theme has none. */
+  fun float(key: String): Float? = colors.numbers[key]?.toFloatOrNull()
+
+  /** [key]'s unscaled `Insets` as top, left, bottom, right, e.g. `[8, 12, 8, 12]`. */
+  fun insets(key: String): List<Int>? = ints(key, 4)
+
+  /** [key]'s unscaled `Dimension` as width, height, e.g. `Button.minimumSize` `[72, 28]`. */
+  fun size(key: String): List<Int>? = ints(key, 2)
+
+  private fun ints(key: String, count: Int): List<Int>? =
+    colors.numbers[key]?.split(',')?.takeIf { it.size == count }?.map { it.toInt() }
+
   /**
    * The theme's file as `UiThemeProviderListManager.getThemeJson` gives it, bundled unchanged from
    * JetBrains Client's `intellij.platform.resources.jar`, e.g.
@@ -240,25 +255,35 @@ fun SyncThemeWithOs() {
   remember(dark) { LafManager.syncTheme(dark) }
 }
 
-/** [named]: `UIManager` key to color; [wildcard]: the `"*"` map's suffixes, in its order. */
+/**
+ * [named]: `UIManager` key to color; [wildcard]: the `"*"` map's suffixes, in its order; [numbers]:
+ * key to the text after `=` of a number line (`40`, `8,12,8,12`, `72,28`).
+ */
 internal class UiColorTable(
   val named: Map<String, Color>,
   val wildcard: List<Pair<String, Color>>,
+  val numbers: Map<String, String>,
 ) {
   companion object {
-    /** Lines `key<TAB>AARRGGBB`, and `*<TAB>suffix<TAB>AARRGGBB` for the wildcard map. */
+    /**
+     * Lines `key<TAB>AARRGGBB`, `*<TAB>suffix<TAB>AARRGGBB` for the wildcard map, and
+     * `key<TAB>=value` for a number or size.
+     */
     fun parse(parts: List<String>): UiColorTable {
       val named = HashMap<String, Color>()
       val wildcard = ArrayList<Pair<String, Color>>()
+      val numbers = HashMap<String, String>()
       for (line in parts.joinToString("").lineSequence().filter { it.isNotEmpty() }) {
         val fields = line.split('\t')
         when {
           fields.size == 3 && fields[0] == "*" -> wildcard += fields[1] to argb(fields[2])
+          fields.size == 2 && fields[1].startsWith('=') ->
+            numbers[fields[0]] = fields[1].substring(1)
           fields.size == 2 -> named[fields[0]] = argb(fields[1])
           else -> throw IllegalArgumentException("Not a UI color line: $line")
         }
       }
-      return UiColorTable(named, wildcard)
+      return UiColorTable(named, wildcard, numbers)
     }
 
     private fun argb(hex: String) = Color(hex.toLong(16).toInt())
