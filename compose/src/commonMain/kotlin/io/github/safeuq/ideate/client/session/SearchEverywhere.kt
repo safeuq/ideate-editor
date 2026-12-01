@@ -227,7 +227,15 @@ data class SearchPopup(
   val includeDisabled: Boolean = false,
   /** The Text tab's toggles in the search field. */
   val textOptions: TextOptions = TextOptions(),
-)
+) {
+  /**
+   * `SeResultListMoreRow`: a spinner row under the results, from the first row until the backend
+   * ends the search (`handleEvent` adds it at size 1, `removeLoadingItem` on completion). It is not
+   * in [rows], so selection never lands on it, as `getEffectiveModelSize` keeps it out.
+   */
+  val moreRow: Boolean
+    get() = searching && rows.isNotEmpty()
+}
 
 /**
  * A result row, one kind per `SeItemPresentation` the backend sends, drawn by the renderer of the

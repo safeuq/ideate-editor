@@ -82,6 +82,7 @@ import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
+import io.github.safeuq.ideate.client.ui.component.SpinningProgress
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
@@ -263,6 +264,18 @@ internal fun SearchEverywherePopup(
             choose(popup.rows[position])
           }
         }
+        if (popup.moreRow)
+          item(key = "more") {
+            // SeDefaultListItemRenderer: `icon(AnimatedIcon.Default.INSTANCE)` and no text.
+            Row(
+              Modifier.fillMaxWidth()
+                .height(Looks.rowHeight)
+                .padding(horizontal = Looks.rowInset * 2),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              SpinningProgress(16.dp)
+            }
+          }
       }
       if (popup.tab == SearchTab.ACTIONS)
         ActionFooter((popup.rows.getOrNull(popup.selected) as? ActionItemRow)?.action?.description)

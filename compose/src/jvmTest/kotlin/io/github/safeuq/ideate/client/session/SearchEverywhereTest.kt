@@ -343,9 +343,23 @@ class SearchEverywhereTest {
     assertEquals("best", sink.popup!!.rows.last().uuid)
   }
 
+  /** `SeResultListMoreRow`: shown from the first row until the search ends, never selected. */
+  @Test
+  fun theMoreRowShowsFromTheFirstRowUntilTheEnd() {
+    val (search, sink) = fakeSearch(SearchTab.FILES)
+    search.query("Main")
+    assertEquals(false, sink.popup!!.moreRow)
+    sink.onItem(item("main", "Main.java", 11000))
+    assertEquals(true, sink.popup!!.moreRow)
+    assertEquals(1, sink.popup!!.rows.size)
+    sink.onEnd()
+    assertEquals(false, sink.popup!!.moreRow)
+  }
+
   /** What the fake backend got: the search's item callback and the popup's last state. */
   private class Sink {
     lateinit var onItem: (kotlinx.serialization.json.JsonObject) -> Unit
+    lateinit var onEnd: () -> Unit
     var popup: SearchPopup? = null
   }
 
@@ -415,7 +429,11 @@ class SearchEverywhereTest {
           query: String,
           onItem: (kotlinx.serialization.json.JsonObject) -> Unit,
           onEnd: () -> Unit,
-        ) = kotlinx.coroutines.Job().also { sink.onItem = onItem }
+        ) =
+          kotlinx.coroutines.Job().also {
+            sink.onItem = onItem
+            sink.onEnd = onEnd
+          }
 
         override fun choose(
           item: kotlinx.serialization.json.JsonObject,
