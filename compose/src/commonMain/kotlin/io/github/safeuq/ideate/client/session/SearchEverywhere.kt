@@ -158,6 +158,8 @@ data class TextScopes(
   val selectedId: String?,
   /** `everywhereScopeId`, e.g. All Places. */
   val everywhereId: String? = null,
+  /** `projectScopeId`, e.g. Project Files. */
+  val projectId: String? = null,
 ) {
   companion object {
     /**
@@ -184,6 +186,7 @@ data class TextScopes(
         },
         info.text("selectedScopeId"),
         info.text("everywhereScopeId"),
+        info.text("projectScopeId"),
       )
     }
   }
@@ -651,6 +654,18 @@ class SearchEverywhere(
   /** The filters of Files, Classes and Symbols in this popup, mirrored in [SearchPopup.targets]. */
   @Volatile private var targets: Map<SearchTab, TargetFilter> = emptyMap()
 
+  /**
+   * The tabs whose scope the user picked in this popup: `SeScopeChooserActionProvider`'s action
+   * sets `isAutoToggleEnabled` false then, and the scope no longer switches by itself.
+   */
+  private val autoToggleOff = java.util.concurrent.ConcurrentHashMap.newKeySet<SearchTab>()
+
+  /**
+   * `SeTabVm.lastNotFoundString` per tab of this popup: the query that found nothing and switched
+   * the scope to everywhere.
+   */
+  private val lastNotFound = java.util.concurrent.ConcurrentHashMap<SearchTab, String>()
+
   /** The All tab's "Include non-project items", new for each popup as `SeAllFilterEditor` is. */
   @Volatile private var everywhere = false
 
@@ -665,7 +680,10 @@ class SearchEverywhere(
       popup?.copy(targets = popup.targets + (tab to filter)).also { current = it }
     }
     val popup = current ?: return
-    synchronized(this) { targets = popup.targets }
+    synchronized(this) {
+      if (filter.scopeId != targets[tab]?.scopeId) autoToggleOff += tab
+      targets = popup.targets
+    }
     if (filter.scopeId != null)
       popup.scopes[tab]
         ?.scopes
@@ -682,6 +700,30 @@ class SearchEverywhere(
     var current: SearchPopup? = null
     update { popup -> popup?.copy(everywhere = on).also { current = it } }
     current?.takeIf { it.tab.isAllTab }?.let { search(it.tab, it.query) }
+  }
+
+  /**
+   * `SeScopeChooserActionProvider`'s `autoToggle(everywhere)`: switches [tab] between the project
+   * scope and the everywhere scope, when the user hasn't picked a scope in this popup, the scope is
+   * one of the two (`canToggleEverywhere`) and not already the one asked for. The scope is not kept
+   * ([persistedScopes]), as `byUser` is false. `IS_AUTO_TOGGLE_POSSIBLE` goes false in everywhere
+   * (`isAutoToggleEnabled && !isEverywhere`). Searches nothing itself.
+   */
+  @Synchronized
+  private fun autoToggle(tab: SearchTab, everywhere: Boolean): Boolean {
+    if (tab in autoToggleOff) return false
+    val filter = targets[tab] ?: return false
+    var info: TextScopes? = null
+    update { popup -> popup.also { info = it?.scopes?.get(tab) } }
+    val everywhereId = info?.everywhereId ?: return false
+    val projectId = info?.projectId ?: return false
+    if (everywhereId == projectId || filter.scopeId !in setOf(everywhereId, projectId)) return false
+    if ((filter.scopeId == everywhereId) == everywhere) return false
+    val next =
+      filter.copy(scopeId = if (everywhere) everywhereId else projectId, autoToggle = !everywhere)
+    targets = targets + (tab to next)
+    update { popup -> popup?.copy(targets = popup.targets + (tab to next)) }
+    return true
   }
 
   /** [tab]'s scopes or types came: once both did, its filter as `SeTargetsFilterEditor` starts. */
@@ -741,6 +783,8 @@ class SearchEverywhere(
     // with.
     textOptions = textOptions.copy(scopeId = null)
     targets = emptyMap()
+    autoToggleOff.clear()
+    lastNotFound.clear()
     everywhere = false
     update { SearchPopup(tab, textOptions = textOptions) }
     // SeTextTab's filter editor: the scopes (SeTabDelegate.getSearchScopesInfos) and the masks.
@@ -873,6 +917,11 @@ class SearchEverywhere(
     searchStart = kotlin.time.TimeSource.Monotonic.markNow()
     waiting = null
     ++generation
+    // SeTabVm's searchPatternWithAutoToggle: a query outside the family of the one that found
+    // nothing (not containing it, or it was one letter) switches the scope back.
+    lastNotFound[tab]?.let { last ->
+      if (!(last.length > 1 && query.contains(last))) autoToggle(tab, everywhere = false)
+    }
     // SeTabVm searches an empty pattern too: the backend sends recent files for it, and the
     // Actions tab shows recent actions (`processRecentActions`, not on the All tab).
     update { it?.copy(rows = emptyList(), selected = 0, searching = true, unavailable = false) }
@@ -945,6 +994,7 @@ class SearchEverywhere(
       update { it?.copy(searching = false, unavailable = true) }
       return null
     }
+    val serial = generation
     val essential =
       if (tab.isAllTab) available?.essential.orEmpty() intersect providerIds else emptySet()
     val held =
@@ -978,7 +1028,25 @@ class SearchEverywhere(
       },
       onEnd = {
         held?.let(::release)
-        update { it?.copy(searching = false) }
+        var ended: SearchPopup? = null
+        update { popup -> popup?.copy(searching = false).also { ended = it } }
+        // SePopupContentPane, when the results end: nothing found for a typed query on the tab
+        // shown, and `autoToggle(true)` switched to the everywhere scope, so search again there.
+        val popup = ended
+        synchronized(this) {
+          if (
+            popup != null &&
+              generation == serial &&
+              popup.tab == tab &&
+              popup.rows.isEmpty() &&
+              query.isNotEmpty() &&
+              tab in SearchTab.TARGET_TABS &&
+              autoToggle(tab, everywhere = true)
+          ) {
+            lastNotFound[tab] = query
+            search(tab, query)
+          }
+        }
       },
     )
   }

@@ -4,7 +4,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 class SearchEverywhereTest {
   /** An item as the backend sent it for "Main" (icons left out). */
@@ -580,6 +582,7 @@ class SearchEverywhereTest {
         ),
         "p",
         "a",
+        "p",
       ),
       popup?.scopes?.get(SearchTab.TEXT),
     )
@@ -749,6 +752,113 @@ class SearchEverywhereTest {
       providerIds(null)
       assertEquals("a1", popup?.targets?.get(tab)?.scopeId, "$tab")
     }
+  }
+
+  /**
+   * A fake backend for Files, Classes and Symbols: every search's filter and its `onEnd` are kept,
+   * the scopes are Project Files (`p`, selected) and All Places (`a`), one type.
+   */
+  private class TargetBackend : SearchBackend {
+    val searches = mutableListOf<Pair<kotlinx.serialization.json.JsonObject, () -> Unit>>()
+    var providerIds: (kotlinx.serialization.json.JsonElement?) -> Unit = {}
+
+    override fun search(
+      providerIds: List<String>,
+      isAllTab: Boolean,
+      filter: kotlinx.serialization.json.JsonObject,
+      query: String,
+      onItem: (kotlinx.serialization.json.JsonObject) -> Unit,
+      onProvider: (String, Boolean) -> Unit,
+      onEnd: () -> Unit,
+    ) = kotlinx.coroutines.Job().also { searches += filter to onEnd }
+
+    override fun choose(
+      item: kotlinx.serialization.json.JsonObject,
+      query: String,
+      isAllTab: Boolean,
+      onDone: (Boolean) -> Unit,
+    ) = kotlinx.coroutines.Job()
+
+    override fun availableProviderIds(onResult: (kotlinx.serialization.json.JsonElement?) -> Unit) =
+      kotlinx.coroutines.Job().also { providerIds = onResult }
+
+    override fun searchScopes(
+      providerIds: List<String>,
+      onResult: (kotlinx.serialization.json.JsonElement?) -> Unit,
+    ) =
+      kotlinx.coroutines.Job().also {
+        onResult(
+          kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"x":{"scopes":[
+              {"scopeId":"p","name":"Project Files","isSeparator":false},
+              {"scopeId":"a","name":"All Places","isSeparator":false}],
+              "selectedScopeId":"p","projectScopeId":"p","everywhereScopeId":"a"}}""",
+          ),
+        )
+      }
+
+    override fun typeStates(
+      providerIds: List<String>,
+      onResult: (kotlinx.serialization.json.JsonElement?) -> Unit,
+    ) =
+      kotlinx.coroutines.Job().also {
+        onResult(
+          kotlinx.serialization.json.Json.parseToJsonElement(
+            """[{"name":"Java","iconId":null,"isEnabled":true}]""",
+          ),
+        )
+      }
+
+    override fun endSession() {}
+
+    /** The last search's `SELECTED_SCOPE_ID` and `IS_AUTO_TOGGLE_POSSIBLE`, e.g. `a false`. */
+    fun lastScope(): String {
+      val map = searches.last().first["map"]!!.jsonObject
+      return "${map["SELECTED_SCOPE_ID"]!!.jsonArray[0].jsonPrimitive.content} " +
+        map["IS_AUTO_TOGGLE_POSSIBLE"]!!.jsonArray[0].jsonPrimitive.content
+    }
+  }
+
+  /**
+   * SePopupContentPane: a typed query that finds nothing on Files, Classes or Symbols switches to
+   * the everywhere scope and searches again (`autoToggle(true)`); a query that no longer contains
+   * it switches back (SeTabVm's `autoToggle(false)`); a scope the user picked stays.
+   */
+  @Test
+  fun nothingFoundSwitchesToEverywhereAndBack() {
+    val backend = TargetBackend()
+    var popup: SearchPopup? = null
+    val search = SearchEverywhere(backend, {}, update = { change -> popup = change(popup) })
+    search.open(SearchTab.CLASSES)
+    backend.providerIds(null)
+    search.query("zq")
+    assertEquals("p true", backend.lastScope())
+    val before = backend.searches.size
+    backend.searches.last().second()
+    assertEquals(before + 1, backend.searches.size)
+    assertEquals("a false", backend.lastScope())
+    assertEquals("a", popup?.targets?.get(SearchTab.CLASSES)?.scopeId)
+    // Nothing in everywhere either: no more searches.
+    backend.searches.last().second()
+    assertEquals(before + 1, backend.searches.size)
+    // A longer query of the same family stays in everywhere; another one goes back.
+    search.query("zqx")
+    assertEquals("a false", backend.lastScope())
+    search.query("main")
+    assertEquals("p true", backend.lastScope())
+    // The user picks Project Files: nothing found no longer switches.
+    search.targetFilter(SearchTab.CLASSES, popup!!.targets[SearchTab.CLASSES]!!.copy(scopeId = "a"))
+    search.targetFilter(SearchTab.CLASSES, popup!!.targets[SearchTab.CLASSES]!!.copy(scopeId = "p"))
+    val picked = backend.searches.size
+    backend.searches.last().second()
+    assertEquals(picked, backend.searches.size)
+    // An empty query never switches.
+    search.close()
+    search.open(SearchTab.FILES)
+    backend.providerIds(null)
+    val empty = backend.searches.size
+    backend.searches.last().second()
+    assertEquals(empty, backend.searches.size)
   }
 
   /** A [SearchEverywhere] on a fake backend, opened on [tab] with the provider ids answered. */
