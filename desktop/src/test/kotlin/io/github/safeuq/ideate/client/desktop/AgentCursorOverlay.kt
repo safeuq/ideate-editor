@@ -26,6 +26,10 @@ object AgentCursorLook {
   const val RIPPLE_MILLIS = 350L
   const val DOUBLE_CLICK_GAP_MILLIS = 120L
   const val DRAG_STEP_MILLIS = 15L
+  /**
+   * After this long with no action in a window, its overlay is hidden, as cmux removes its cursor.
+   */
+  const val IDLE_HIDE_MILLIS = 10_000
   val FILL = Color(0, 255, 255, 217)
   val RIGHT_FILL = Color(255, 160, 0, 217)
   val OUTLINE = Color(20, 20, 20, 230)
@@ -72,6 +76,9 @@ class AgentCursorOverlay(val target: Window) : JWindow(target) {
   private var glide: Triple<Point, Point, Long>? = null
   private var fill = AgentCursorLook.FILL
   private val timer = Timer(15) { tick() }
+  // Hidden, the window takes no real clicks at all.
+  private val idleTimer =
+    Timer(AgentCursorLook.IDLE_HIDE_MILLIS) { isVisible = false }.apply { isRepeats = false }
 
   init {
     type = Type.POPUP
@@ -102,6 +109,8 @@ class AgentCursorOverlay(val target: Window) : JWindow(target) {
 
   /** Puts the cursor at [to] (window coordinates), gliding there unless [glide] is false. */
   fun moveTo(to: Point, glide: Boolean, rightButton: Boolean = false, from: Point? = point) {
+    if (!isVisible) isVisible = true
+    idleTimer.restart()
     fill = if (rightButton) AgentCursorLook.RIGHT_FILL else AgentCursorLook.FILL
     this.glide = if (glide && from != null) Triple(from, to, now()) else null
     point = to
@@ -126,6 +135,7 @@ class AgentCursorOverlay(val target: Window) : JWindow(target) {
   }
 
   private fun close() {
+    idleTimer.stop()
     timer.stop()
     dispose()
   }
