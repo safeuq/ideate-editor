@@ -144,3 +144,76 @@ Could that explain ui's run? Partly fits, not proved:
 Fixed anyway (docs/structure-protocol.md, addendum "one source for the file editor id"): the backend's id is the only
 one sent, and user actions wait for it. ui's exact input re-run once on a tab whose id was swapped: no "beyond
 recovering", client text = backend text. Row 99 stays open for the version question.
+
+## Addendum (2026-12-01, 10:42 IST): a second composite for one file held every action (row 112)
+
+**User's report.** Main.java open (restored at connect, composite 24). A diff opened from Version Control
+(composite 28). Main.java opened again through Search Everywhere: the backend logged a new composite for the same file
+(`Deferred composite … backendId = 222162 … index = 29: initialization required true`, then `Text control … kind
+EditorTab`, then `Composite … index = 29 model: editors [text-editor#29 …]`). After that, a click in Main.java no
+longer moved the caret.
+
+**Cause.** Two places named the old composite:
+- `backendDeferredComposites` handler: `compositeIds.putIfAbsent(path, 29)` kept 24 for the path.
+- `createEditSession` built `EditorIdentity.of(document, control, compositeIds[path])`, so the session guessed
+  `text-editor` in composite 24. `text-editor#29` arrived and `EditorIdentity.fileEditorArrived` refused it (other
+  composite), so `EditSession.perform` held every action for ever (row 101's hold).
+
+A second form of the same bug, found on the be r66 backend (port 5999, vcs-demo):
+- A file opened through Search Everywhere that has no path yet (`documentPaths` doesn't know its backend id) had no
+  `compositeIds` entry when its text control came, so the guess came from the control's tab index. Long.java got
+  composite 3 and `text-editor#3`; the guess (not logged then, inferred) named another composite; click and typing did nothing (shot
+  r112-before-new-file-crop.png: caret stays at 1:1, nothing typed).
+
+**Why a second composite appears.** The backend makes a new composite each time a file is opened while it has no
+open composite for it: seen live, Long.java composite 1 (restored) was closed and reopened as composite 5, Main.java
+composite 2 was closed and reopened as composite 6. With the diff tab open and Main.java still open, the backend on
+port 5999 reused the existing composite (no second one), both with a fresh tab and with a restored tab, so the user's
+exact second composite while 24 was still open was **not reproduced** here. Most likely 24 had been closed on the
+backend side; this could not be confirmed from the user's log.
+
+**Fix** (ClientSession.kt, EditSession.kt):
+- `MutableMap<K, RdFileEditorCompositeId>.recordComposite(key, compositeId, lifetime)`: sets the entry (newest wins)
+  and, when that composite's lifetime ends, removes it only if it is still the recorded one.
+- In the `backendDeferredComposites` handler, before the composite's model: `newestComposites[fileId]` (new map, keyed
+  by `RdFileId`) and, if the path is known, `compositeIds[path]` take the new composite. The deferred composite comes
+  before the text control, so the session is built with it.
+- `createEditSession` uses `newestComposites[fileId] ?: compositeIds[path]`.
+- The model handler's `putIfAbsent` became `recordComposite`.
+- An EditSession built for composite 24 is replaced: a new EditorTab text control always builds a new session
+  (`editSessions[documentId] = session`), and the old control's end only removes its own session.
+- Safety net: `EditSession` logs `Holding actions until the file editor id arrives (have <id>)` once per hold and
+  `Running N held actions with <id>` when they run. No time limit.
+
+**Every reader of `compositeIds`** with two composites for one file:
+- `closeEditor`: removes the path's (newest) composite and removes it from `backendDeferredComposites`.
+- `showEditor` / select: tells the backend the newest composite is selected and visible.
+- `followBackendSelection`: finds the path by composite value; only the newest is recorded, so a selection of the
+  old composite finds no path and waits in `pendingBackendSelection` (as for any unknown composite).
+- `textEditorIdOf(compositeId)`: keyed by composite, not path; unchanged.
+- `openDiff` ("diff:…" keys): one key per diff composite, already removed on its own termination; unchanged.
+- `nameDocument` / `unnamedComposites`: sets the path to the composite seen when the path was unknown; that is the
+  newest one at that time. It has no lifetime there; `closeEditor` removes it.
+- `requestComposite` answer: sets the path to the answered composite (newest); unchanged.
+- closed-tab path (diff termination): removes only its diff key; unchanged.
+- `saveEditors` (`tabOrder.filter { it in compositeIds }`): a path whose newest composite ended is no longer saved,
+  as before for closed tabs.
+- `loadProblemQuickFixes`: uses the composite's file id; same file either way.
+
+**Test.** `TwoCompositesTest`: composite 24 then 29 for one file; the session built after 29 names 29, accepts
+`text-editor#29` and sends the caret move at once; the old composite's end leaves 29, the new one's end removes it.
+With `putIfAbsent` put back it fails (`expected index = 29 but was index = 24`). jvmTest: total 460, passed 456,
+skipped 4, failed 0.
+
+**Live, after the fix** (port 5999, app restarted with Main.java, Long.java and notes-a.txt restored):
+- At connect each restored tab held one action about 200 ms, then ran it (`Composite …: text editor index 1, not 2`,
+  `Running 1 held actions …`).
+- Diff opened (composite 4), Main.java again through Search Everywhere (backend reused composite 2): click moved the
+  caret, ` //r112` typed, undone (r112-after-main-typed-crop.png).
+- Long.java, closed earlier, opened through Search Everywhere after the diff: composite 5, `text-editor#5`, no hold;
+  click and typing worked, undone (r112-after-long-typed-crop.png). notes-a.txt (never opened): composite 4 before the
+  restart, worked (r112-after-new-file-crop.png).
+- Diff tab closed: click and typing in Main.java worked (r112-after-diff-closed-crop.png).
+- Main.java closed and reopened: composite 6, click and typing worked (r112-after-main-reopened-crop.png).
+- `Cmd+Z` through the agent window works only when the editor has focus; once, after Search Everywhere, it reported
+  "$Undo is disabled here" and the backspaces sent to clean up deleted real text, which a second `Cmd+Z` restored.

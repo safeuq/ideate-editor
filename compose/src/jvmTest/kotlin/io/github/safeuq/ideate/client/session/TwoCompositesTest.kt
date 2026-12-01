@@ -1,0 +1,87 @@
+package io.github.safeuq.ideate.client.session
+
+import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
+import com.jetbrains.rd.ide.model.RdDocumentVersion
+import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
+import com.jetbrains.rd.ide.model.RdFileEditorId
+import com.jetbrains.rd.ide.model.RdFileIdOld
+import com.jetbrains.rd.ide.model.RdPatch
+import com.jetbrains.rd.ide.model.RdPatchDocumentVersion
+import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.RdRequest
+import com.jetbrains.rd.ide.model.RdResetDocumentChange
+import com.jetbrains.rd.ide.model.TextControlLocation
+import com.jetbrains.rd.util.lifetime.LifetimeDefinition
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * Pending row 112: the backend made a second composite (29) for Main.java while composite 24 was
+ * recorded. The edit session built for the new text control must name 29, take `text-editor#29`,
+ * and not hold the user's actions.
+ */
+class TwoCompositesTest {
+  private val path = "/demo/Main.java"
+  private val documentId = RdDocumentIdWithFileId(RdFileIdOld("file", "Main.java"))
+  private val projectId = RdProjectId("project")
+
+  private fun composite(index: Int) =
+    RdFileEditorCompositeId(documentId.fileId, "c", index, projectId)
+
+  @Test
+  fun theNewestCompositeIsUsedAndActionsAreNotHeld() {
+    val compositeIds = mutableMapOf<String, RdFileEditorCompositeId>()
+    val first = LifetimeDefinition()
+    val second = LifetimeDefinition()
+    compositeIds.recordComposite(path, composite(24), first)
+    compositeIds.recordComposite(path, composite(29), second)
+    assertEquals(composite(29), compositeIds[path])
+
+    val control =
+      KernelAwareTextControlId(
+        "editor",
+        documentId,
+        29,
+        TextControlLocation.EditorTab,
+        "c",
+        projectId,
+      )
+    val identity = requireNotNull(EditorIdentity.of(documentId, control, compositeIds[path]))
+    val sent = mutableListOf<RdRequest>()
+    val logged = mutableListOf<String>()
+    val session =
+      EditSession(
+        identity,
+        CommandChain(),
+        { request -> sent.size.toLong().also { sent += request } },
+        changed = {},
+        log = { logged += it },
+      )
+    val document = RdDocumentVersion(0, VersionHashes.reset("ab"))
+    session.backendPatch(
+      RdPatch(
+        listOf(RdResetDocumentChange("ab", documentId, document, RdDocumentVersion(-1, 0), "")),
+        emptyList(),
+        emptyList(),
+        listOf(RdPatchDocumentVersion(document, "", documentId)),
+      ),
+    )
+    val real = RdFileEditorId(composite(29), EditorIdentity.TEXT_EDITOR_PROVIDER, 29)
+    session.fileEditorArrived(real)
+    assertTrue(identity.fileEditorKnown, "text-editor#29 accepted")
+    assertEquals(real, identity.fileEditorId)
+
+    session.moveCaret(1)
+    assertTrue(sent.isNotEmpty(), "the caret move went out at once")
+    assertFalse(logged.any { it.startsWith("Holding") }, "nothing held: $logged")
+
+    // The old composite ending leaves the newer one recorded; the newer one ending removes it.
+    first.terminate()
+    assertEquals(composite(29), compositeIds[path])
+    second.terminate()
+    assertFalse(path in compositeIds)
+  }
+}

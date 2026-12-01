@@ -189,6 +189,7 @@ class EditSession(
    * state of every editor ([dropPending], [recovered]).
    */
   private val outOfStep: (String) -> Unit = {},
+  private val log: (String) -> Unit = {},
 ) {
   data class TextEdit(val offset: Int, val removedLength: Int, val insertedLength: Int) {
     /**
@@ -704,6 +705,7 @@ class EditSession(
     if (!identity.fileEditorArrived(id)) return
     val held = heldActions.toList()
     heldActions.clear()
+    if (held.isNotEmpty()) log("Running ${held.size} held actions with $id")
     held.forEach(::perform)
   }
 
@@ -712,6 +714,8 @@ class EditSession(
     // JetBrains Client makes its editor from the composite's model, so it never sends a request
     // without the backend's id. Here the text control can come first: hold the action.
     if (canEdit() && !identity.fileEditorKnown) {
+      if (heldActions.isEmpty())
+        log("Holding actions until the file editor id arrives (have ${identity.fileEditorId})")
       heldActions += body
       return
     }

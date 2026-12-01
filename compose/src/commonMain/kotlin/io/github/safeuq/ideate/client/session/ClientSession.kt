@@ -344,6 +344,14 @@ class ClientSession(
   private var breadcrumbRefresh: java.util.concurrent.ScheduledFuture<*>? = null
   private var backgroundTasks: BackgroundTasks? = null
   private val compositeIds = mutableMapOf<String, RdFileEditorCompositeId>()
+
+  /**
+   * The backend's newest composite for each file, from `backendDeferredComposites`, which comes
+   * before the file's text control. Also for a file the backend opened itself whose path is not
+   * known yet (Search Everywhere into a new file, row 112: Long.java got composite 3 while the
+   * guess from its text control named another, so every action was held).
+   */
+  private val newestComposites = mutableMapOf<RdFileId, RdFileEditorCompositeId>()
   /** Editors the backend opened itself, by `RdFileIdNew.backendId`, until their path is known. */
   private val unnamedComposites = mutableMapOf<Int, RdFileEditorCompositeId>()
   /**
@@ -2239,6 +2247,16 @@ class ClientSession(
           "Deferred composite $compositeId: initialization required " +
             "${deferred.isInitializationRequired}",
         )
+        // The backend can make a second composite for a file it already has one for (row 112:
+        // composite 24 at connect, then 29 when the file was opened again after a diff). Its text
+        // control comes before the composite's model, so record the newest composite now: the edit
+        // session built for that control must name it, or its file editor id is refused.
+        newestComposites.recordComposite(compositeId.fileId, compositeId, compositeLifetime)
+        (compositeId.fileId as? RdFileIdNew)
+          ?.let { documentPaths[it.backendId] }
+          ?.let { path ->
+            compositeIds.recordComposite(path, compositeId, compositeLifetime)
+          }
         deferred.model.advise(compositeLifetime) { composite ->
           log(
             "Composite $compositeId model: editors " +
@@ -2261,7 +2279,7 @@ class ClientSession(
           (composite.fileId as? RdFileIdNew)?.let { fileId ->
             val known = documentPaths[fileId.backendId]
             if (known != null) {
-              compositeIds.putIfAbsent(known, compositeId)
+              compositeIds.recordComposite(known, compositeId, compositeLifetime)
               fetchTabIcon(compositeLifetime, fileId, known)
             } else {
               unnamedComposites[fileId.backendId] = compositeId
@@ -3112,8 +3130,12 @@ class ClientSession(
     controlId: TextControlId,
   ) {
     val identity =
-      EditorIdentity.of(documentId, controlId, compositeIds[pathOf(documentId)])
-        ?: return log("Cannot edit $controlId: unknown editor id type")
+      EditorIdentity.of(
+        documentId,
+        controlId,
+        (documentId as? RdDocumentIdWithFileId)?.fileId?.let(newestComposites::get)
+          ?: compositeIds[pathOf(documentId)],
+      ) ?: return log("Cannot edit $controlId: unknown editor id type")
     // The composite's model may have come before this text control: take its id now.
     identity.fileEditorId?.compositeId?.let(textEditorIds::get)?.let(identity::fileEditorArrived)
     // The patches collected before the session (earlyPatches) built the text the backend's
@@ -3136,6 +3158,7 @@ class ClientSession(
           log("Out of step with the backend ($reason)")
           recoverEditors()
         },
+        log = ::log,
       )
     editSessions[documentId] = session
     earlyPatches.remove(documentId)?.forEach(session::backendPatch)
@@ -3910,3 +3933,17 @@ internal fun bulbIcon(kinds: List<RdPopupMenuItemKind>): String? =
     RdPopupMenuItemKind.ErrorFix in kinds -> "expui/codeInsight/quickfixBulb.svg"
     else -> "expui/codeInsight/intentionBulb.svg"
   }
+
+/**
+ * Records [compositeId] as [path]'s composite. The backend's newest composite for a file wins (row
+ * 112: it made composite 29 for Main.java while 24 was still recorded); when a composite ends, its
+ * entry goes only if no newer one replaced it.
+ */
+internal fun <K> MutableMap<K, RdFileEditorCompositeId>.recordComposite(
+  path: K,
+  compositeId: RdFileEditorCompositeId,
+  compositeLifetime: Lifetime,
+) {
+  this[path] = compositeId
+  compositeLifetime.onTermination { if (this[path] == compositeId) remove(path) }
+}
