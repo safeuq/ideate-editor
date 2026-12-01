@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -213,6 +214,8 @@ class EditorActions(
   val closeParameterInfo: () -> Unit = {},
   /** The fix the hover popup offers for the problem at this offset; null for none. */
   val hoverFix: (Int, (HoverFix?) -> Unit) -> Unit = { _, found -> found(null) },
+  /** The light bulb's icon for the caret at this offset; null for none. */
+  val bulbAt: (Int, (String?) -> Unit) -> Unit = { _, found -> found(null) },
 )
 
 @Composable
@@ -439,6 +442,15 @@ fun EditorView(
     if (caret in info.from..info.to) return@LaunchedEffect
     delay(PARAMETER_INFO_CLOSE_DELAY_MILLIS)
     actions.closeParameterInfo()
+  }
+  // IntelliJ's light bulb (IntentionHintComponent). JetBrains Client asks for it about 280 ms
+  // after each caret stop; it is asked again when the text or the problems change.
+  var bulb by remember(file.path) { mutableStateOf<String?>(null) }
+  LaunchedEffect(caret) { bulb = null }
+  LaunchedEffect(caret, file.text, file.highlights) {
+    if (readOnly) return@LaunchedEffect
+    delay(BULB_DELAY_MILLIS)
+    actions.bulbAt(caret) { bulb = it }
   }
   var dragAnchor by remember(file.path) { mutableIntStateOf(0) }
   var focused by remember { mutableStateOf(false) }
@@ -1459,6 +1471,32 @@ fun EditorView(
         content()
       }
     }
+    // LightBulbUtil.getPositionMultiLine: at the text area's left, 6 dp in (the panel's border).
+    // Centred in the caret line when the line's text starts right of the 28 dp panel, else on
+    // the line above.
+    bulb?.let { path ->
+      val item =
+        listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretLine } ?: return@let
+      val text = lines.text(caretLine)
+      val indent = text.indexOfFirst { !it.isWhitespace() }.let { if (it < 0) text.length else it }
+      val border = with(density) { 6.dp.toPx() }
+      val icon = with(density) { 16.dp.toPx() }
+      val roomLeft = indent * metrics.charWidth - scroll.x > icon + 2 * border
+      val y = if (roomLeft) item.offset + (item.size - icon) / 2 else item.offset - icon - border
+      AppPopup(
+        PopupPlacement(IntOffset((metrics.gutterWidth + border).roundToInt(), y.roundToInt()), 0),
+        focusable = false,
+      ) {
+        LocalIcons.current.painter(path)?.let { painter ->
+          Image(
+            painter,
+            contentDescription = "Show Context Actions",
+            modifier =
+              Modifier.size(16.dp).clickable { actions.runAction("ShowIntentionActions") {} },
+          )
+        }
+      }
+    }
     // The usages popup opens under the caret line, at the caret, like IntelliJ's.
     usages?.let { current ->
       val caretItem =
@@ -1728,6 +1766,9 @@ private fun bucketByLine(highlights: List<Highlight>, lines: Lines): Map<Int, Li
 
 /** How long a caret outside the Parameter Info range waits for the backend's wider range. */
 private const val PARAMETER_INFO_CLOSE_DELAY_MILLIS = 300L
+
+/** JetBrains Client's wait after a caret stop before it asks for the bulb (traced: 280 ms). */
+private const val BULB_DELAY_MILLIS = 280L
 
 /** How long the problem popup stays after the pointer leaves the problem (into the popup). */
 private const val HOVER_HIDE_DELAY_MS = 300L

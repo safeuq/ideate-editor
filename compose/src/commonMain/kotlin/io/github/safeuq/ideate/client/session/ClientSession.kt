@@ -19,6 +19,9 @@ import com.jetbrains.codeWithMe.model.projectViewModel
 import com.jetbrains.codeWithMe.model.vfsModel
 import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeModel
 import com.jetbrains.ide.model.highlighterRegistration.HighlightSeverityModel
+import com.jetbrains.ide.model.popups.RdPopupMenuItemKind
+import com.jetbrains.ide.model.popups.RdPopupMenuModelBase
+import com.jetbrains.ide.model.popups.RdPopupMenuSessionParameters
 import com.jetbrains.ide.model.uiautomation.BeContextIdTimestampModel
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BePoint
@@ -123,6 +126,7 @@ import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.TextControlModel
 import com.jetbrains.rd.ide.model.ToolWindowComponentId
 import com.jetbrains.rd.ide.model.VisibleRange
+import com.jetbrains.rd.ide.model.altEnterModel
 import com.jetbrains.rd.ide.model.asyncActionsModel
 import com.jetbrains.rd.ide.model.clipboardModel
 import com.jetbrains.rd.ide.model.codeStructureTreeModel
@@ -141,9 +145,11 @@ import com.jetbrains.rd.ide.model.solutionModel
 import com.jetbrains.rd.ide.model.toolWindowModel
 import com.jetbrains.rd.ide.model.vcsModel
 import com.jetbrains.rd.util.lifetime.Lifetime
+import com.jetbrains.rd.util.lifetime.SequentialLifetimes
 import com.jetbrains.rd.util.lifetime.isAlive
 import com.jetbrains.rd.util.reactive.AddRemove
 import com.jetbrains.rd.util.reactive.IScheduler
+import com.jetbrains.rd.util.reactive.adviseOnce
 import com.jetbrains.rd.util.reactive.hasTrueValue
 import com.jetbrains.rd.util.reactive.viewNotNull
 import io.github.safeuq.ideate.client.connection.ClientCertificate
@@ -1526,6 +1532,44 @@ class ClientSession(
       }
   }
 
+  /** Each file tab's text control, for its `altEnterModel`. */
+  private val tabControls = mutableMapOf<RdDocumentId, TextControlModel>()
+  /** The last bulb request; a new one ends it, as each caret stop asks again. */
+  private val bulbRequests = SequentialLifetimes(lifetime)
+
+  /**
+   * The light bulb for the caret at [offset] in the selected file, as JetBrains Client asks for it
+   * after each caret stop (docs/plans/intention-popup.md, addendum 09:11): `altEnterPopup(offset)`,
+   * and a bulb when the list has items. [found] gets IntelliJ's icon (`LightBulbUtil.getIcon`: the
+   * red quick-fix bulb when an error fix is listed, else the intention bulb) or null for none.
+   */
+  fun bulbAt(offset: Int, found: (String?) -> Unit) = onRd {
+    val session = selectedEditSession() ?: return@onRd found(null)
+    val control =
+      tabControls[session.documentId]
+        ?: return@onRd found(null).also { log("Bulb at $offset: no tab control") }
+    val request = bulbRequests.next()
+    control.altEnterModel.altEnterPopup
+      .start(request, RdPopupMenuSessionParameters(offset))
+      .result
+      .advise(request) { result ->
+        val answer = runCatching { result.unwrap() }
+        val model = answer.getOrNull() as? RdPopupMenuModelBase
+        if (model == null) {
+          log("Bulb at $offset: no list (${answer.exceptionOrNull() ?: answer.getOrNull()})")
+          request.terminate()
+          return@advise found(null)
+        }
+        model.items.adviseOnce(request) { items ->
+          val rows = items.value.filterNot { it.isSeparator }
+          log("Bulb at $offset: ${rows.size} rows, kinds ${rows.map { it.kind }.distinct()}")
+          found(bulbIcon(rows.map { it.kind }))
+          // ponytail: the list is asked again on Alt+Enter; this session only gives the bulb.
+          request.terminate()
+        }
+      }
+  }
+
   /** Ctrl+Space: basic completion at the caret of the selected file. */
   fun complete() = onRd {
     val path = mutableState.value.selectedEditor ?: return@onRd
@@ -1981,8 +2025,11 @@ class ClientSession(
             }
           }
         }
-        if (controlId.kind == TextControlLocation.EditorTab)
+        if (controlId.kind == TextControlLocation.EditorTab) {
           parameterInfo.attach(controlLifetime, pathOf(documentId), control)
+          tabControls[documentId] = control
+          controlLifetime.onTermination { tabControls.remove(documentId, control) }
+        }
         val markupExtension =
           control.extensions.filterIsInstance<MarkupTextControlExtension>().firstOrNull()
             ?: return@view log("Editor has no markup extension; no highlighting")
@@ -3846,3 +3893,14 @@ internal fun patchDocuments(patch: RdPatch): Set<RdDocumentId> =
       }
     }
     .toCollection(LinkedHashSet())
+
+/**
+ * IntelliJ's `LightBulbUtil.getIcon` for a list with these kinds (separators left out): the red
+ * quick-fix bulb when an error fix is listed, else the intention bulb; null for an empty list.
+ */
+internal fun bulbIcon(kinds: List<RdPopupMenuItemKind>): String? =
+  when {
+    kinds.isEmpty() -> null
+    RdPopupMenuItemKind.ErrorFix in kinds -> "expui/codeInsight/quickfixBulb.svg"
+    else -> "expui/codeInsight/intentionBulb.svg"
+  }

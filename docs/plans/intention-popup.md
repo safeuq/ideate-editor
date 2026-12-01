@@ -102,3 +102,26 @@ The call went out 26 times in the session, about once per caret stop. Nothing ca
 - the same model backs Alt+Enter.
 
 The trace didn't print the model's children, so which property holds the icon id is still to be read from the protocol jar.
+
+## Addendum 2026-12-01 09:33 IST: step 2, the light bulb, built
+
+- How it is asked, as JetBrains Client (addendum 09:11 above): 280 ms after the caret stops, and again when the
+  text or the problems change, `ClientSession.bulbAt(offset)` calls the tab's
+  `textControls[…].altEnterModel.altEnterPopup(RdPopupMenuSessionParameters(offset))`. The first `items` value
+  decides; the call's lifetime then ends (a `SequentialLifetimes`, so a newer caret stop also ends an older call).
+  Only file tabs (EditorTab controls) ask; diff sides, previews and consoles don't.
+- Icon (`bulbIcon`, IntelliJ's `LightBulbUtil.getIcon`): any `ErrorFix` row gives the red
+  `expui/codeInsight/quickfixBulb.svg`, else `expui/codeInsight/intentionBulb.svg`; no rows, no bulb. Custom bulb
+  icons (one intention with its own bulb) are left out.
+- Place (`LightBulbUtil.getPositionMultiLine`): 6 dp right of the text area's left edge; centred in the caret line
+  when the line's text starts right of the 28 dp panel (6 + 16 + 6), else on the line above.
+- A click runs `ShowIntentionActions`: the same list as Alt+Enter, under the caret line.
+- Live on be33, Main.java: caret in `gre` (line 6, unresolved): "4 rows, kinds [ErrorFix, Intention]", red bulb at
+  the indent; a click listed Introduce local variable, Remove expression, Create switch statement, Enable option …
+  Caret on `String` (line 3): "3 rows, kinds [Intention]", yellow bulb.
+- Each answer is logged: `Bulb at 173: 4 rows, kinds [ErrorFix, Intention]`.
+- Not done: IntelliJ moves the code right when there is no room left of the text (JetBrains Client's trace showed
+  that); Ideate puts the bulb on the line above instead, which is IntelliJ's own fallback.
+- Note for shots: the bulb is a popup, and the agent MCP's `screenshot` of window 0 doesn't include popup windows;
+  shoot each popup window (`{"window": N}`, bounds from `list_windows`) and lay it over the main shot (ffmpeg
+  `overlay`, at (popup − window) × 2).

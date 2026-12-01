@@ -660,6 +660,9 @@ class EditSession(
   val editorId
     get() = identity.editorId
 
+  val documentId
+    get() = identity.documentId
+
   /** Forgets the pending edits and ignores typing until [recovered]. */
   fun dropPending() {
     rollBackPending()
