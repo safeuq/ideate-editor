@@ -73,6 +73,12 @@ data class SubMenu(
   val iconPath: String? = null,
   /** The backend's group id, e.g. `GoToMenu`; null for local submenus. */
   val id: String? = null,
+  /**
+   * Set: a click on the row runs this and closes the menu, and only the arrow (or the pointer
+   * resting on the row, in a cascade) opens [entries]. IntelliJ's intention popup: a click runs the
+   * fix, its options are behind the arrow (`ListPopupStep.hasSubstep` with `isFinalChoice`).
+   */
+  val onClick: (() -> Unit)? = null,
 ) : MenuEntry
 
 data object MenuSeparator : MenuEntry

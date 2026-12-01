@@ -472,3 +472,12 @@ removed line 3 in the editor, and the File tab went from 3 problems to 2 ("Class
 Seen on the way: a click on the fix's own row opened its options submenu instead of running the fix. The fix ran
 from the first entry of that submenu. In IntelliJ a click on the row runs the fix and only the arrow (or Right)
 opens the options; noted on pending row 44.
+
+## Addendum 2026-12-01 06:29 IST: a click on a fix runs it; its options are behind the arrow
+
+As IntelliJ's intention popup (`ListPopupStep.hasSubstep` with `isFinalChoice`): in Show Quick-Fixes a click on a fix
+row runs the fix and closes the menu; only the row's arrow (or, in a cascade, the pointer resting on the row) opens
+its options. `SubMenu` got an optional `onClick` for this (`ContextMenu.kt`, used by `Menu.kt` in both the cascade
+and the in-place phone menu); `quickFixesEntry` sets it. Live on be33, Scratch.java: one click on "Remove local
+variable 'unused'" removed the line (3 problems to 2); after Undo, a click on the arrow opened the twelve options.
+Test: `QuickFixesEntryTest`. Full jvmTest: 433 total / 429 passed / 4 skipped / 0 failed.

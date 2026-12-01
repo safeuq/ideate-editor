@@ -253,7 +253,12 @@ internal fun quickFixesEntry(
     "Show Quick-Fixes",
     fixes.map { fix ->
       if (fix.options.isEmpty()) item(fix)
-      else SubMenu(fix.text, listOf(item(fix)) + fix.options.map(::item))
+      else
+        SubMenu(
+          fix.text,
+          listOf(item(fix)) + fix.options.map(::item),
+          onClick = { problem?.let { run(it.offset, fix.intentionId) } },
+        )
     },
     enabled = problem != null && fixes.isNotEmpty(),
     iconPath = "expui/codeInsight/intentionBulb.svg",

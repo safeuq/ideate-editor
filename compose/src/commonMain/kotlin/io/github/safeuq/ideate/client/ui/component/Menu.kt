@@ -132,8 +132,14 @@ fun Menu(
                 text,
                 selected = child == entry,
                 onHoverRest = { child = entry },
+                onChevronClick = entry.onClick?.let { { child = entry } },
               ) {
-                child = entry
+                val run = entry.onClick
+                if (run == null) child = entry
+                else {
+                  close()
+                  run()
+                }
               }
               if (child == entry) {
                 val position =
@@ -147,8 +153,22 @@ fun Menu(
               }
             }
           else
-            MenuRow(entry.label, null, entry.enabled, null, true, rowHeight, text) {
-              path = path + entry
+            MenuRow(
+              entry.label,
+              null,
+              entry.enabled,
+              null,
+              true,
+              rowHeight,
+              text,
+              onChevronClick = entry.onClick?.let { { path = path + entry } },
+            ) {
+              val run = entry.onClick
+              if (run == null) path = path + entry
+              else {
+                close()
+                run()
+              }
             }
       }
     }
@@ -166,6 +186,8 @@ private fun MenuRow(
   text: TextStyle,
   selected: Boolean = false,
   onHoverRest: (() -> Unit)? = null,
+  /** Set: the chevron is a target of its own (a [SubMenu] whose row click runs an action). */
+  onChevronClick: (() -> Unit)? = null,
   onClick: () -> Unit,
 ) {
   val icons = LocalIcons.current
@@ -226,7 +248,15 @@ private fun MenuRow(
       }
       if (trailingChevron)
         icons.painter("expui/general/chevronRight.svg")?.let {
-          Image(it, null, Modifier.size(16.dp))
+          Image(
+            it,
+            null,
+            Modifier.size(16.dp)
+              .then(
+                if (onChevronClick != null && enabled) Modifier.clickable(onClick = onChevronClick)
+                else Modifier,
+              ),
+          )
         }
     }
   }
