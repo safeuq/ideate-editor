@@ -309,3 +309,28 @@ Fable's review: choosing a greyed frontend-only row now shows the status bar not
 ## Addendum 2026-12-01 05:03 IST: row 91, the match highlight
 
 IntelliJ's rule (`SeActionItemPresentationRenderer.speedSearchRange`, platform/searchEverywhere/frontend): only the selected row gets a highlight, and it covers one range, the first place the whole query appears in the row's name, ignoring case (`StringUtil.indexOfIgnoreCase`). It is painted with speed search's highlight. A query that matched by words or initials ("refo co" for Reformat Code) highlights nothing. Ideate now does the same: `actionNameMatch` in SearchEverywherePopup.kt, painted by the existing `matched` (on `SearchMatch.startBackground`, in black, as the other tabs do). Checked live: "reset font" highlights "Reset Font" in the selected "Reset Font Size in All Editors". Test: `ActionNameMatchTest`. The footer (the description and "Assign Shortcut ⌥↩") stays with ui.
+
+## Addendum (2026-12-01, 08:03 IST): plan for the footer (row 91)
+
+**What IntelliJ shows.** `SePopupContentPane.createExtendedInfoComponent` builds an `ExtendedInfoComponent` (lang-impl, searcheverywhere/footer/ExtendedInfoImpl.kt) under the result list. For the selected Actions row it shows:
+
+| Part | Source | Example ("Reformat Code" selected) |
+|---|---|---|
+| left text | the action's template description (`createActionExtendedInfo`: `templatePresentation.description`), shortened to 80 characters with "…" (`StringUtil.shortenTextWithEllipsis(text, 80, 0)`), full text as tooltip | "Reformat code" style description, or an empty line |
+| right link | `AssignShortcutAction`: "Assign Shortcut" (`LangBundle label.assign.shortcut`), tooltip "Press ⌥↩ to assign a shortcut" | Assign Shortcut |
+| right shortcut | the first keyboard shortcut of `ShowIntentionActions`, in `ContextHelp.FOREGROUND` (`Label.infoForeground`) | ⌥↩ |
+
+**Look:**
+- Panel: `BorderLayout`, opaque, background `Popup.Advertiser.background`, insets `Popup.Advertiser.borderInsets` (new UI default 6 top/bottom, 20 left/right).
+- Text: the label font plus `Popup.Advertiser.fontSizeOffset` (default −2), in `Popup.Advertiser.foreground`.
+- With nothing to say, the text is `<html><br></html>`, so the panel always keeps one line's height.
+
+**Assign Shortcut, parked.** In JetBrains Client the link opens the frontend's own keymap dialog (`ActionSearchEverywhereContributor.showAssignShortcutDialog`), which edits the client's keymap. Ideate has no keymap editor, and its shortcuts come from the backend's keymap. A link that does nothing would mislead, so Ideate shows the description only, and the link waits for a keymap editor (new pending row). Showing only the description adds no new UI text for row 50's list: the description comes from the backend.
+
+**Names:**
+- **session/ActionSearch.kt:** `ActionRow` gets `description: String? = null`, filled from the action's `presentation.description` (the same value `actionMatches` already reads). Blank → null.
+- **ui/SearchEverywherePopup.kt:** an `ActionFooter(description: String?)` row under the result list, shown on the Actions tab only.
+  - It is always one line high, with an empty text when the selected row has no description or nothing is selected.
+  - Padding 20 dp left/right and 6 dp top/bottom; colours from `Popup.Advertiser.background` and `Popup.Advertiser.foreground`; the font 2 sp smaller than the list's.
+  - The text is shortened to 80 characters with "…" as IntelliJ does (a small `shortenWithEllipsis`), on one line.
+- **Test:** `ActionFooterTextTest`: an 81-character description becomes 79 characters + "…"; a short one is unchanged; null stays empty.
