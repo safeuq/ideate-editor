@@ -25,6 +25,7 @@ import io.github.safeuq.ideate.client.desktop.LocalShell
 import io.github.safeuq.ideate.client.desktop.LogFile
 import io.github.safeuq.ideate.client.desktop.MacFullScreenControlsManager
 import io.github.safeuq.ideate.client.desktop.Snapshots
+import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
@@ -118,6 +119,10 @@ fun main(arguments: Array<String>) {
   val keymapText = FileText(dataFolder.resolve("keymap.xml"))
   KeymapManager.storage = keymapText
   KeymapManager.loadState(keymapText.read())
+  // IntelliJ's ActionHistoryManager: the Actions tab's recent actions.
+  val actionHistoryText = FileText(dataFolder.resolve("action-history.xml"))
+  ActionHistory.storage = actionHistoryText
+  ActionHistory.loadState(actionHistoryText.read())
   val controller =
     ConnectController(
       history = ConnectionHistory(FileText(dataFolder.resolve("connection-history.json"))),

@@ -276,4 +276,34 @@ class ActionSearchTest {
     val renamed = PresentationModel(0x13, "VCS", null, null, null, false)
     assertEquals("VCS | Git", location(mapOf("VcsGroups" to renamed)))
   }
+
+  /** `processRecentActions`: an empty pattern lists the recent actions, the last one run first. */
+  @Test
+  fun `an empty pattern lists the recent actions, the last run first`() {
+    ActionHistory.loadState(null)
+    try {
+      listOf("Format", "RenameElement", "ReformatCode", "Format").forEach(ActionHistory::save)
+      assertEquals(listOf("Format", "ReformatCode", "RenameElement"), ids(""))
+    } finally {
+      ActionHistory.loadState(null)
+    }
+  }
+
+  /** `saveRecentAction` keeps at most 25 and then adds or moves nothing; the file reads back. */
+  @Test
+  fun `the action history stops at its limit and reads back`() {
+    ActionHistory.loadState(null)
+    try {
+      (1..ActionHistory.LIMIT + 1).forEach { ActionHistory.save("A$it") }
+      ActionHistory.save("A1")
+      val kept = (1..ActionHistory.LIMIT).map { "A$it" }
+      assertEquals(kept, ActionHistory.ids())
+      val state = ActionHistory.getState()
+      ActionHistory.loadState(null)
+      ActionHistory.loadState(state)
+      assertEquals(kept, ActionHistory.ids())
+    } finally {
+      ActionHistory.loadState(null)
+    }
+  }
 }

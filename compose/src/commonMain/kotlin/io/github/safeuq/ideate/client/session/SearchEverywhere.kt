@@ -572,6 +572,7 @@ class SearchEverywhere(
    */
   fun choose(row: SearchRow, current: SearchPopup) {
     if (row is ActionItemRow) {
+      ActionHistory.save(row.action.actionId)
       close()
       actions?.run(row.action.actionId)
       return
@@ -604,20 +605,15 @@ class SearchEverywhere(
     searchStart = kotlin.time.TimeSource.Monotonic.markNow()
     waiting = null
     ++generation
-    // SeTabVm searches an empty pattern too: the backend sends recent files for it. The client's
-    // action search has nothing for it (best guess: GotoActionModel matches no empty pattern).
-    val clientActions = actions.takeIf { query.isNotBlank() }
-    if (tab == SearchTab.ACTIONS && actions != null && clientActions == null) {
-      update { it?.copy(rows = emptyList(), selected = 0, searching = false, unavailable = false) }
-      return
-    }
+    // SeTabVm searches an empty pattern too: the backend sends recent files for it, and the
+    // Actions tab shows recent actions (`processRecentActions`, not on the All tab).
     update { it?.copy(rows = emptyList(), selected = 0, searching = true, unavailable = false) }
-    if (tab == SearchTab.ACTIONS && clientActions != null)
-      return searchActions(clientActions, query)
+    if (tab == SearchTab.ACTIONS && actions != null) return searchActions(actions, query)
     // The ids on their way (open() asked): their callback runs the latest search.
     val known = available
     if (known != null) job = startSearch(known.forTab(tab), tab, query) else waiting = tab to query
-    if (tab.isAllTab && clientActions != null) searchActions(clientActions, query, allTab = true)
+    if (tab.isAllTab && actions != null && query.isNotBlank())
+      searchActions(actions, query, allTab = true)
   }
 
   /**

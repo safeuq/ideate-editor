@@ -22,6 +22,7 @@ import io.github.safeuq.ideate.client.connect.ConnectController
 import io.github.safeuq.ideate.client.connect.ConnectionHistory
 import io.github.safeuq.ideate.client.connect.SshSetup
 import io.github.safeuq.ideate.client.connect.StoredText
+import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
@@ -78,6 +79,12 @@ class MainActivity : ComponentActivity() {
       val keymapText = preferenceText("ideate", "keymap.xml")
       KeymapManager.storage = keymapText
       KeymapManager.loadState(keymapText.read())
+    }
+    // IntelliJ's ActionHistoryManager: the Actions tab's recent actions.
+    if (ActionHistory.storage == null) {
+      val actionHistoryText = preferenceText("ideate", "action-history.xml")
+      ActionHistory.storage = actionHistoryText
+      ActionHistory.loadState(actionHistoryText.read())
     }
     luxScreenSize =
       IntSize(resources.configuration.screenWidthDp, resources.configuration.screenHeightDp)

@@ -489,8 +489,9 @@ internal fun matchActions(
   pattern: String,
   presentations: Map<String, PresentationModel>,
   groupNames: Map<String, List<String>>,
+  recent: List<String> = ActionHistory.ids(),
 ): List<MatchedAction> {
-  if (pattern.isBlank()) return emptyList()
+  if (pattern.isBlank()) return recentActions(actions, presentations, groupNames, recent)
   val matcher = buildMatcher(pattern)
   val weightMatcher = buildWeightMatcher(pattern)
   return actions
@@ -511,6 +512,33 @@ internal fun matchActions(
     }
     .sortedWith(::compareWeights)
 }
+
+/**
+ * `processRecentActions` for an empty pattern: the [recent] ids that are actions with a text, each
+ * weighted by its place in [recent] (`actionIDs.indexOf(id)`), so the last one run comes first.
+ */
+private fun recentActions(
+  actions: Collection<ActionBaseModel>,
+  presentations: Map<String, PresentationModel>,
+  groupNames: Map<String, List<String>>,
+  recent: List<String>,
+): List<MatchedAction> =
+  actions
+    .filter { it.actionId in recent }
+    .mapNotNull { action ->
+      val presentation = presentationOf(action, presentations)
+      val text = ActionMenus.label(presentation).ifEmpty { null } ?: return@mapNotNull null
+      val groups = groupNames[action.actionId].orEmpty()
+      MatchedAction(
+        action,
+        presentation,
+        text,
+        MatchMode.NAME,
+        recent.indexOf(action.actionId),
+        groups,
+      )
+    }
+    .sortedWith(::compareWeights)
 
 /**
  * IntelliJ's `ActionSearchUtil.buildMatcher`: word prefixes for a pattern with a space ("code

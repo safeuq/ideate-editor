@@ -230,15 +230,19 @@ class SearchEverywhereTest {
     search.open(SearchTab.ACTIONS)
     search.query("ref")
     search.query("refo")
-    assertEquals(listOf("ref", "refo"), asked.map { it.first })
-    assertEquals(false, asked[0].second(), "the older query is no longer current")
-    assertEquals(true, asked[1].second())
-    asked[1].third(ActionResults(listOf(row("ReformatCode")), false, false))
-    asked[0].third(ActionResults(listOf(row("Late")), false, false))
+    // The empty query on open asks too: the tab shows recent actions for it.
+    assertEquals(listOf("", "ref", "refo"), asked.map { it.first })
+    assertEquals(false, asked[1].second(), "the older query is no longer current")
+    assertEquals(true, asked[2].second())
+    asked[2].third(ActionResults(listOf(row("ReformatCode")), false, false))
+    asked[1].third(ActionResults(listOf(row("Late")), false, false))
     assertEquals(listOf("ReformatCode"), popup!!.rows.map { it.uuid })
     assertEquals(false, popup!!.unavailable)
+    ActionHistory.loadState(null)
     search.choose(popup!!.rows.single(), popup!!)
     assertEquals(listOf("ReformatCode"), ran)
+    assertEquals(listOf("ReformatCode"), ActionHistory.ids(), "a chosen action is saved as recent")
+    ActionHistory.loadState(null)
   }
 
   @Test
