@@ -687,3 +687,21 @@ Checked live on be33, with Scratch.java scrolled to the end:
 - Moving onto the text, or to a stripe point with no mark, hides it.
 
 Still left: IntelliJ's stripe tooltip for an error can carry the fix link (`DaemonTooltipRenderer`). Ideate shows text only here; the fix link is on the text hover.
+
+## Addendum 2026-12-01 07:56 IST: Show Preview marks the problem's line
+
+IntelliJ adds no highlight of its own to the preview (`DescriptorPreview`). It opens an editor of kind `EditorKind.PREVIEW`, and `navigateIn` puts the caret on the problem. That editor then draws the caret row (`CARET_ROW_COLOR`, and `LINE_NUMBER_ON_CARET_ROW_COLOR` for the line number), and the problem's own underline comes from the file's highlighting.
+
+Ideate now has an `EditorKind.PREVIEW`:
+- It is read-only, as `DIFF_SIDE` is.
+- It has the main editor's gutter.
+- It draws the caret row even though it is read-only. No caret is drawn, because the preview never has focus (IntelliJ's caret doesn't blink there either).
+
+`PreviewBeside` uses it. The stripe fragment stays `DIFF_SIDE`, as IntelliJ's fragment has no caret row.
+
+| Preview with `';' expected :44` selected | Line 44 |
+|---|---|
+| before | plain background, grey line number |
+| after | `CARET_ROW_COLOR` background, line number in `LINE_NUMBER_ON_CARET_ROW_COLOR` |
+
+Checked live on be33 (Scratch.java). This closes the "problem line not highlighted" gap. The preview is still read-only.

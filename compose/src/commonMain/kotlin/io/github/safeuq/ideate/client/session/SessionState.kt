@@ -236,6 +236,11 @@ enum class EditorKind {
    * numbers, read-only like a console; the caret and selection are held by the caller.
    */
   DIFF_SIDE,
+  /**
+   * The Problems window's Show Preview (IntelliJ's `EditorKind.PREVIEW`): read-only like a diff
+   * side, but the caret's row is drawn, as `navigateIn` puts the caret on the problem.
+   */
+  PREVIEW,
 }
 
 @Serializable

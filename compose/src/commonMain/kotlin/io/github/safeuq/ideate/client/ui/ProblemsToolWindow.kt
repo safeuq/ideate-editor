@@ -206,7 +206,7 @@ private fun PreviewBeside(
       scheme,
       EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {}),
       Modifier.weight(1f).fillMaxHeight(),
-      kind = EditorKind.DIFF_SIDE,
+      kind = EditorKind.PREVIEW,
     )
   }
 }

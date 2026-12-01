@@ -258,11 +258,12 @@ fun EditorView(
 ) {
   val isConsole = kind == EditorKind.CONSOLE
   // A console and a diff side: no caret, no typing; text can be selected and copied.
-  val readOnly = isConsole || kind == EditorKind.DIFF_SIDE
+  val readOnly = isConsole || kind == EditorKind.DIFF_SIDE || kind == EditorKind.PREVIEW
   // IntelliJ's hint grey for an empty EditorTextField (Component.infoForeground), from the theme.
   val hintColor = Islands.textSecondary
   // A console and an embedded editor (the commit message box) have no line numbers or icons.
-  val showGutter = kind == EditorKind.MAIN_EDITOR || kind == EditorKind.DIFF_SIDE
+  val showGutter =
+    kind == EditorKind.MAIN_EDITOR || kind == EditorKind.DIFF_SIDE || kind == EditorKind.PREVIEW
   val fonts = LocalClientFonts.current
   val density = LocalDensity.current
   val measurer = rememberTextMeasurer(cacheSize = 512)
@@ -1236,7 +1237,9 @@ fun EditorView(
           unifiedLineNumbers = unifiedLineNumbers,
           caretRowShown = kind != EditorKind.EMBEDDED,
           caretColumn =
-            if (!readOnly && lines.lineOf(caret) == line) caret - lines.starts[line] else null,
+            if ((!readOnly || kind == EditorKind.PREVIEW) && lines.lineOf(caret) == line)
+              caret - lines.starts[line]
+            else null,
           caretVisible = !readOnly && focused && caretOn && line == caretLine,
           showGutter = showGutter,
           selectionStart = if (inSelection) selectionStart else -1,
