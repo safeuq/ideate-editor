@@ -132,6 +132,12 @@ internal fun SearchEverywherePopup(
     }
       .collect { search.rowsToFreeze = it }
   }
+  LaunchedEffect(listState, search) {
+    snapshotFlow {
+      listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+    }
+      .collect { search.listAtTop = it }
+  }
   LaunchedEffect(popup.selected) {
     val visible = listState.layoutInfo.visibleItemsInfo
     if (visible.isNotEmpty() && popup.selected !in visible.first().index..visible.last().index)

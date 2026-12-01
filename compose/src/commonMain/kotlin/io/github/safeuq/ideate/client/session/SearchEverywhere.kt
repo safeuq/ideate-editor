@@ -443,6 +443,9 @@ class SearchEverywhere(
    */
   @Volatile var rowsToFreeze: Int = 0
 
+  /** `isZeroOffset`: the list is scrolled to its top. The popup sets it as it scrolls. */
+  @Volatile var listAtTop: Boolean = true
+
   /** `SeResultListModel.freezer`: rows above this index stay where they are. */
   @Volatile private var frozen = 0
 
@@ -681,7 +684,10 @@ class SearchEverywhere(
               if (!batchFrozen && searchStart.elapsedNow().inWholeMilliseconds >= BATCH_MS)
                 freezeBatch(it.rows.size)
               pendingReplaced += replaced - it.rows.map(SearchRow::uuid).toSet()
-              it.copy(rows = replaceOrInsert(it.rows, row, replaced, ::priorityOf, frozen)).also {
+              // indexToAdd's shouldIgnoreFrozenElements: an exact match while the list is at its
+              // top may go above the frozen rows.
+              val keep = if (listAtTop && item.isExactMatch()) 0 else frozen
+              it.copy(rows = replaceOrInsert(it.rows, row, replaced, ::priorityOf, keep)).also {
                 next ->
                 if (!batchFrozen && next.rows.size >= BATCH_ITEMS) freezeBatch(next.rows.size)
               }
@@ -863,6 +869,10 @@ internal fun providerPriority(providerId: String?): Int =
 /** `SeProviderIdUtils.RECENT_FILES_ID`. */
 const val RECENT_FILES_ID = "RecentFilesSEContributor"
 
+/** `SeItemDataImpl.isExactMatch`: `additionalInfo["SeItemDataKeys.IsExactMatch"]` is "true". */
+internal fun JsonObject.isExactMatch(): Boolean =
+  (this["additionalInfo"] as? JsonObject)?.text("SeItemDataKeys.IsExactMatch")?.toBoolean() == true
+
 /** An item's `providerId.value`, e.g. `RecentFilesSEContributor`. */
 internal fun JsonObject.providerId(): String? = (this["providerId"] as? JsonObject)?.text("value")
 
@@ -878,8 +888,6 @@ internal fun insertByWeight(
   frozen: Int = 0,
 ): List<SearchRow> {
   val priority = priorityOf(row)
-  // ponytail: an exact match at the list's top may go above frozen rows in IntelliJ
-  // (shouldIgnoreFrozenElements); not done, the backend sends no exact-match flag Ideate reads.
   val position =
     (frozen.coerceAtMost(rows.size) until rows.size).firstOrNull {
       val other = priorityOf(rows[it])

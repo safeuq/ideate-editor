@@ -369,6 +369,32 @@ class SearchEverywhereTest {
     assertEquals("", sink.popup!!.query)
   }
 
+  /**
+   * `indexToAdd`'s shouldIgnoreFrozenElements: with the list at its top, an exact match goes above
+   * the frozen first batch; scrolled down, it goes below it as any other row.
+   */
+  @Test
+  fun anExactMatchAtTheTopGoesAboveTheFrozenRows() {
+    fun exact(uuid: String) =
+      kotlinx.serialization.json.JsonObject(
+        item(uuid, "Main.java", 20000) +
+          ("additionalInfo" to
+            Json.parseToJsonElement("""{"SeItemDataKeys.IsExactMatch":"true"}""")),
+      )
+    for (atTop in listOf(true, false)) {
+      val (search, sink) = fakeSearch(SearchTab.FILES)
+      search.listAtTop = atTop
+      search.query("Main")
+      for (index in 1..15) sink.onItem(item("r$index", "Main$index.java", 10000 + index))
+      sink.onItem(exact("exact"))
+      assertEquals(
+        if (atTop) 0 else 15,
+        sink.popup!!.rows.indexOfFirst { it.uuid == "exact" },
+        "list at top: $atTop",
+      )
+    }
+  }
+
   /** What the fake backend got: the search's item callback and the popup's last state. */
   private class Sink {
     lateinit var onItem: (kotlinx.serialization.json.JsonObject) -> Unit
