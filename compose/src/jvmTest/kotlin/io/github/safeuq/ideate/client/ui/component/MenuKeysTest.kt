@@ -26,27 +26,41 @@ class MenuKeysTest {
     assertNull(nextSelectable(listOf(MenuSeparator, MenuItem("Paste", enabled = false)), null, 1))
   }
 
-  /**
-   * Enter chooses the selected label's row, wherever it moved, and nothing once it is disabled or
-   * gone.
-   */
+  /** Enter chooses the selected row wherever it moved, and nothing once it is disabled or gone. */
   @Test
-  fun enterChoosesTheSelectedLabelOnlyWhileSelectable() {
+  fun enterChoosesTheSelectedRowOnlyWhileSelectable() {
+    val copy = rows.keyOf(2)
     // A row added above Copy: Enter still chooses Copy, not the row now at Copy's old index.
-    assertEquals(3, rowToChoose(listOf(MenuItem("Undo")) + rows, "Copy"))
+    assertEquals(3, rowToChoose(listOf(MenuItem("Undo")) + rows, copy))
     assertNull(
       rowToChoose(
         rows.map { if (it == MenuItem("Copy")) MenuItem("Copy", enabled = false) else it },
-        "Copy",
+        copy,
       ),
     )
-    assertNull(rowToChoose(rows - MenuItem("Copy"), "Copy"))
-    assertNull(rowToChoose(rows, "Paste"))
+    assertNull(rowToChoose(rows - MenuItem("Copy"), copy))
+    assertNull(rowToChoose(rows, rows.keyOf(3)))
+  }
+
+  /** Two rows with one label are told apart, also after a row is added above both. */
+  @Test
+  fun sameLabelRowsHaveTheirOwnKeys() {
+    val twice = listOf(MenuItem("Run", id = "a"), MenuItem("Debug"), MenuItem("Run", id = "b"))
+    val second = twice.keyOf(2)
+    assertEquals(RowKey("Run", 1), second)
+    assertEquals(2, rowToChoose(twice, second))
+    assertEquals(3, rowToChoose(listOf(MenuItem("Stop")) + twice, second))
+    assertEquals(
+      MenuItem("Run", id = "b"),
+      twice[nextSelectable(twice, twice.indexOf(twice.keyOf(1)), 1)!!],
+    )
+    assertNull(rows.keyOf(1))
   }
 
   /** The phone's in-place submenus are looked up again in the rebuilt entries, never kept stale. */
   @Test
   fun inPlacePathFollowsTheCurrentEntries() {
+    val path = listOf(RowKey("Refactor", 0), RowKey("Extract", 0))
     val old =
       listOf(
         SubMenu(
@@ -59,20 +73,20 @@ class MenuKeysTest {
         MenuItem("Undo"),
         SubMenu("Refactor", listOf(SubMenu("Extract", listOf(MenuItem("Method"))))),
       )
-    assertEquals(
-      listOf(MenuItem("Method", enabled = false)),
-      resolvePath(old, listOf("Refactor", "Extract")).last().entries,
-    )
-    assertEquals(
-      listOf(MenuItem("Method")),
-      resolvePath(new, listOf("Refactor", "Extract")).last().entries,
-    )
+    assertEquals(listOf(MenuItem("Method", enabled = false)), resolvePath(old, path).last().entries)
+    assertEquals(listOf(MenuItem("Method")), resolvePath(new, path).last().entries)
     // Extract gone: the path stops at Refactor.
     assertEquals(
       listOf("Refactor"),
-      resolvePath(listOf(SubMenu("Refactor", emptyList())), listOf("Refactor", "Extract"))
-        .map(SubMenu::label),
+      resolvePath(listOf(SubMenu("Refactor", emptyList())), path).map(SubMenu::label),
     )
-    assertEquals(emptyList(), resolvePath(null, listOf("Refactor")))
+    assertEquals(emptyList(), resolvePath(null, path))
+    // Two submenus named Refactor: the second one's path opens the second one.
+    val twice =
+      listOf(SubMenu("Refactor", listOf(MenuItem("A"))), SubMenu("Refactor", listOf(MenuItem("B"))))
+    assertEquals(
+      listOf(MenuItem("B")),
+      resolvePath(twice, listOf(RowKey("Refactor", 1))).last().entries,
+    )
   }
 }
