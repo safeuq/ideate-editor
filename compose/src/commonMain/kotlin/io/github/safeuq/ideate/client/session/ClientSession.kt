@@ -184,7 +184,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -554,7 +556,24 @@ class ClientSession(
    * (`RdExtBase.sendState` → `SplitWire.send`), and Android refuses network use on the main thread
    * (`NetworkOnMainThreadException`, seen on Back). So it ends on a thread of its own.
    */
+  /** Cancelled by [stop]: what waits on this session ends with it (row 127). */
+  private val ended = kotlinx.coroutines.Job()
+
+  /**
+   * Runs [action] in [scope] once a start-up step failed ([SessionState.startFailure]); the wait
+   * ends with [stop], so a session that started fine and later ended is not kept by it (row 127).
+   */
+  internal fun onStartFailure(
+    scope: kotlinx.coroutines.CoroutineScope,
+    action: () -> Unit,
+  ): kotlinx.coroutines.Job =
+    scope.launch(ended) {
+      state.first { it.startFailure != null }
+      action()
+    }
+
   fun stop() {
+    ended.cancel()
     markupTimer.shutdownNow()
     // A session on another session's connection ends alone; the one that opened it ends it.
     if (sharedConnection == null) connection.close()

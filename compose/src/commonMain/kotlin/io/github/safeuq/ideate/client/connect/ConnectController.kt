@@ -635,10 +635,7 @@ class ConnectController(
             sharedConnection = first.connection,
           )
         joined[hostPath] = made
-        main.launch {
-          made.state.first { it.startFailure != null }
-          projectFailed(made)
-        }
+        made.onStartFailure(main) { projectFailed(made) }
         made.start()
         made
       })
@@ -652,8 +649,11 @@ class ConnectController(
     joined.entries.firstOrNull { it.value === shownSession }?.key
       ?: shownSession.state.value.shownProject
 
-  /** "Project closed: beta" over the remaining project after [projectFailed]; OK clears it. */
-  internal var closedProject by mutableStateOf<ConnectMessage?>(null)
+  /**
+   * "Project closed: beta" over the remaining project after [projectFailed], oldest first; OK takes
+   * the first away, so two projects failing together give two messages (row 125).
+   */
+  internal var closedProjects by mutableStateOf<List<ConnectMessage>>(emptyList())
 
   /**
    * A project's session failed to start (SessionState.startFailure, row 118). As JetBrains Client's
@@ -665,19 +665,32 @@ class ConnectController(
     val current = attempt ?: return
     val first = opener ?: session
     val path = joined.entries.firstOrNull { it.value === failed }?.key
-    if (path == null) {
-      if (failed !== first) return // already closed
-      val name =
-        current.project ?: failed.state.value.shownProject ?: failed.state.value.projectName
-      leave()
-      message = closedProjectMessage(name)
-      return
+    val firstState = first?.state?.value
+    val step =
+      failureStep(
+        failedPath = path,
+        failedIsFirst = failed === first,
+        firstName =
+          current.project ?: failed.state.value.shownProject ?: failed.state.value.projectName,
+        failedShown = session === failed,
+        openProjects = firstState?.openProjects.orEmpty().map { it.hostPath },
+        openerShown = firstState?.shownProject,
+        queued = closedProjects,
+      )
+    when (step) {
+      FailureStep.Ignore -> Unit
+      is FailureStep.Leave -> {
+        leave()
+        message = step.message
+      }
+      is FailureStep.Close -> {
+        joined.remove(step.path)
+        failed.stop()
+        first?.closeProject(step.path)
+        step.switchTo?.let { switchProject(current, it) }
+        closedProjects = step.closed
+      }
     }
-    joined.remove(path)
-    failed.stop()
-    first?.closeProject(path)
-    first?.state?.value?.shownProject?.let { if (session === failed) switchProject(current, it) }
-    closedProject = closedProjectMessage(path)
   }
 
   /** Shows the open project at [hostPath] at once (the end of a slide on a phone). */
@@ -1377,8 +1390,8 @@ fun EditorApp(
     LaunchedEffect(current.startFailure) {
       if (current.startFailure != null) controller.projectFailed(session)
     }
-    controller.closedProject?.let { closed ->
-      MessageDialogOk(closed) { controller.closedProject = null }
+    controller.closedProjects.firstOrNull()?.let { closed ->
+      MessageDialogOk(closed) { controller.closedProjects = controller.closedProjects.drop(1) }
     }
     controller.reconnecting?.let { attemptNumber ->
       val project = controller.switching
@@ -1419,6 +1432,51 @@ internal fun openProjectPath(
   if (!started) return null
   val name = withoutSlash(wanted).substringAfterLast('/')
   return open.singleOrNull { withoutSlash(it).substringAfterLast('/') == name } ?: lastOpened
+}
+
+/** What [ConnectController.projectFailed] does with a project whose session failed to start. */
+internal sealed interface FailureStep {
+  /** The project was closed already. */
+  data object Ignore : FailureStep
+
+  /** No project is left to show: back to the connect page, which shows [message]. */
+  data class Leave(val message: ConnectMessage) : FailureStep
+
+  /**
+   * Close the project at [path] through the first session, show [switchTo] when not null, and queue
+   * the messages [closed] (the ones already queued plus this one).
+   */
+  data class Close(val path: String, val switchTo: String?, val closed: List<ConnectMessage>) :
+    FailureStep
+}
+
+/**
+ * The decision of [ConnectController.projectFailed]. [failedPath] is the failed joined project's
+ * path, null when it is not (or no longer) joined; [openProjects] are the backend's open projects
+ * as the first session sees them, [openerShown] the first session's own project, which stays set
+ * after that project was closed. When the failed project is on screen ([failedShown]), the screen
+ * goes to [openerShown] if it is still open, else to another open project (row 126); with none
+ * left, back to the connect page. Example: alpha (first, closed by the user) and beta open, gamma
+ * fails while shown → close gamma, show beta.
+ */
+internal fun failureStep(
+  failedPath: String?,
+  failedIsFirst: Boolean,
+  firstName: String?,
+  failedShown: Boolean,
+  openProjects: List<String>,
+  openerShown: String?,
+  queued: List<ConnectMessage>,
+): FailureStep {
+  if (failedPath == null)
+    return if (failedIsFirst) FailureStep.Leave(closedProjectMessage(firstName))
+    else FailureStep.Ignore
+  val message = closedProjectMessage(failedPath)
+  if (!failedShown) return FailureStep.Close(failedPath, null, queued + message)
+  val stillOpen = openProjects.filter { it != failedPath }
+  val target = openerShown?.takeIf { it in stillOpen } ?: stillOpen.firstOrNull()
+  return if (target == null) FailureStep.Leave(message)
+  else FailureStep.Close(failedPath, target, queued + message)
 }
 
 /**
