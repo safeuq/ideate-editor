@@ -59,7 +59,10 @@ internal class Breadcrumbs(
       runCatching { result.unwrap() }
         // The backend lists them from the caret out (App, demo, java, …, gradle-smoke); the bar
         // shows them from the project in.
-        .onSuccess { elements -> publish(elements.map(::crumbOf).asReversed()) }
+        // An empty answer keeps the crumbs already shown, as NavBarVmImpl does.
+        .onSuccess { elements ->
+          if (elements.isNotEmpty()) publish(elements.map(::crumbOf).asReversed())
+        }
         .onFailure { failure -> log("Breadcrumbs not loaded: ${failure.message}") }
     }
   }

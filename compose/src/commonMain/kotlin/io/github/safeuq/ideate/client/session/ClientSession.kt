@@ -1634,11 +1634,14 @@ class ClientSession(
 
   /**
    * The breadcrumbs for the selected editor's caret, with the project and that editor's action
-   * context, as JetBrains Client builds it from the focused editor.
+   * context. Always the selected file tab, even while an embedded box (the commit message) has the
+   * focus, as IntelliJ's nav bar ignores editors outside a file.
    */
   private fun refreshBreadcrumbs() {
     val project = projectId ?: return
-    val editor = selectedEditSession()?.actionTimestamps()?.models.orEmpty()
+    val path = mutableState.value.selectedEditor
+    val fileSession = editSessions.entries.firstOrNull { pathOf(it.key) == path }?.value
+    val editor = fileSession?.actionTimestamps()?.models.orEmpty()
     breadcrumbs.refresh(ActionTimestampSetModel(listOf(ProjectTimestampModel(project)) + editor))
   }
 

@@ -345,3 +345,21 @@ about 1.11 px per dp) and ui's d69b shot. Three differences, all fixed in `Proje
 
 The rule "no icon, no icon slot" is in the shared row code, so it also holds for any other tree row without an icon.
 "Unversioned Files" is not bold, as in the client. Full jvmTest: 436 total / 432 passed / 4 skipped / 0 failed.
+
+## Addendum (2026-12-01, 06:33 IST): row 87, breadcrumbs and caret row in the commit message box
+
+- **Breadcrumbs showing `Dummy.txt`: Ideate's own doing.** `ClientSession.refreshBreadcrumbs` builds
+  the nav bar context from `selectedEditSession()`, which returns the commit box's session while
+  `focusedEmbedded` is set. So the backend is asked for the box's in-memory file. JetBrains Client
+  keeps the file's breadcrumbs (e.g. demo > src > demo > Main) while the box has focus. Two rules
+  from IntelliJ's nav bar:
+  - `NavBarVmImpl` (platform/navbar/frontend/src/vm/impl/NavBarVmImpl.kt:50) takes new items only
+    when the list is not empty, so an empty answer keeps the bar as it was.
+  - The status bar's bar follows the editor of the selected file tab, not a text field.
+
+  The fix: breadcrumbs always use the selected file tab's session (`mutableState.value.selectedEditor`),
+  never the embedded box. `selectedEditSession()` stays as it is for actions, which do need the box's
+  context. An empty answer keeps the previous crumbs.
+- **Caret row.** `EditorTextField` turns the caret row off (`editor.getSettings().setCaretRowShown(false)`,
+  EditorTextField.java:711 and :764), so the commit box (`EditorKind.EMBEDDED`) draws no
+  `CARET_ROW_COLOR` band and no caret-row line number colour.

@@ -1112,6 +1112,7 @@ fun EditorView(
           measurer = measurer,
           textStyle = textStyle,
           lineNumberStyle = lineNumberStyle,
+          caretRowShown = kind != EditorKind.EMBEDDED,
           caretColumn =
             if (!readOnly && lines.lineOf(caret) == line) caret - lines.starts[line] else null,
           caretVisible = !readOnly && focused && caretOn && line == caretLine,
@@ -1305,6 +1306,11 @@ private fun EditorLine(
   lineNumberStyle: TextStyle,
   caretColumn: Int?,
   caretVisible: Boolean,
+  /**
+   * False in an embedded box (the commit message): no caret-row band and no brighter line number,
+   * as `EditorTextField` sets `setCaretRowShown(false)`.
+   */
+  caretRowShown: Boolean = true,
   /** False in a console: no line number, no gutter icon. */
   showGutter: Boolean,
   selectionStart: Int,
@@ -1325,7 +1331,7 @@ private fun EditorLine(
   val gutterIcon = gutterIconPath?.let(LocalIcons.current::painter)
 
   Canvas(Modifier.fillMaxWidth().height(height)) {
-    val isCaretLine = caretColumn != null
+    val isCaretLine = caretRowShown && caretColumn != null
     if (isCaretLine) scheme.color("CARET_ROW_COLOR")?.let { drawRect(Color(it)) }
     // Whole-line backgrounds (a diff block) across the full width, and an empty diff block's 1 dp
     // line: at the top of line 0, else at the bottom of the line before it (bucketByLine).
