@@ -459,3 +459,16 @@ Correction (same evening): the live run above sent a 36-byte value (8 zero bytes
 accepted it. The full jvmTest then showed that the backend's own value is 40 bytes, with 12 zero bytes at the end,
 and that its timestamp is 1796069611850 (I had worked it out wrong by hand). `virtualFileIdJson` now writes the
 40 bytes exactly; this was not run live again.
+
+## Addendum 2026-12-01 06:02 IST: live run with the 40-byte VirtualFileId (51ae48f)
+
+Run on be33 with a new file, `src/Scratch.java` (`int unused = 1;` inside `run()`), using the code on main at
+51ae48f, which sends the 40-byte value. Selecting "Variable 'unused' is never used :3" in the File tab logged
+`Quick fixes for highlighter 65003: 1`. The bulb listed "Remove local variable 'unused'" and its options. Running it
+removed line 3 in the editor, and the File tab went from 3 problems to 2 ("Class 'Scratch' is never used",
+"Method 'run()' is never used"). So the backend accepts the 40-byte form as well. The file on disk still had the line
+10 seconds later: the change lives in the backend's document until its next save, as with any other edit.
+
+Seen on the way: a click on the fix's own row opened its options submenu instead of running the fix. The fix ran
+from the first entry of that submenu. In IntelliJ a click on the row runs the fix and only the arrow (or Right)
+opens the options; noted on pending row 44.
