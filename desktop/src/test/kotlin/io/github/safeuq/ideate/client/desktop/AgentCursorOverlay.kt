@@ -74,6 +74,9 @@ class AgentCursorOverlay(val target: Window) : JWindow(target) {
   private var point: Point? = null
   private val ripples = mutableListOf<Pair<Long, Color>>() // start time, tint
   private var glide: Triple<Point, Point, Long>? = null
+  val gliding: Boolean
+    get() = glide != null
+
   private var fill = AgentCursorLook.FILL
   private val timer = Timer(15) { tick() }
   // Hidden, the window takes no real clicks at all.

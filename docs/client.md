@@ -408,3 +408,10 @@ Found by intellij-android at 10:00. A hotRunAgent run with row 111's defaults st
 So a test run joins a backend that was started fresh for it, or one only that worktree's data folder has joined. For example, restart the backend with `backend.sh` before each run. Don't point `-PideateData` at the user's ~/.ideate to get around it.
 
 Also seen: `build/agent-jetbrains-config` exists only once the app first saves a layout. A run that never gets past the connect page leaves it missing, which is harmless.
+
+## Addendum (2026-12-01, 10:04 IST): agent click on a cascading submenu item (row 108)
+
+- **Seen:** with the agent cursor on, `click` on a cascade item (Project's ⋮ → Resize → Stretch to Right) closed the cascade and did nothing; with `-PagentCursor=false` it worked.
+- **Cause:** `click` drew the cursor first and sent the events after it: it created or showed the overlay window over the menu, then waited 200 ms for the glide, and only then sent move, press and release. Logging every AWT mouse event in a live run showed that the agent's own events are the only ones the menus get when the real pointer is away from them, and the click then works either way; so the extra window and the 200 ms gap were the only differences, and they let the OS move the menu's hover (with the real pointer over the menus) before the press. Not seen directly here, since the live check may not move the real pointer.
+- **Fix (ComposeWindowInput.kt):** `click` and `move` send their events first and draw the cursor afterwards, as a picture of what happened: no wait at all, the glide plays after the press and the ripple starts when the glide ends. `showPointer` skips windows the click already closed. Two `click` calls at one point still make a double click.
+- **Checked live (port 5999):** Stretch to Right widened Project 860 → 978 px with both menus closed; a right-click still opens the menu (the overlay above a popup is not in agent screenshots, so it was not seen); two `click` calls on notes-b.txt opened it.

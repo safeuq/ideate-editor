@@ -53,8 +53,8 @@ class ComposeWindowInput(val window: Window, private val showCursor: Boolean = f
   }
 
   fun move(x: Int, y: Int, inside: Window = window) {
-    showPointer(inside, x, y)
     sendMouse(inside, MouseEvent.MOUSE_MOVED, x, y)
+    showPointer(inside, x, y)
   }
 
   fun click(
@@ -64,18 +64,25 @@ class ComposeWindowInput(val window: Window, private val showCursor: Boolean = f
     button: Int = MouseEvent.BUTTON1,
     clicks: Int = 1,
   ) {
-    val overlay =
-      showPointer(inside, x, y, glide = true, rightButton = button == MouseEvent.BUTTON3)
+    // The events go first and the cursor is only a picture of them played afterwards: a glide
+    // wait, or an overlay window shown over an open menu, once let the OS move a menu's hover
+    // before the press, closing its submenu (row 108).
     sendMouse(inside, MouseEvent.MOUSE_MOVED, x, y)
-    overlay?.let {
-      onEventThread {
-        for (index in 0 until clicks) it.ripple(index * AgentCursorLook.DOUBLE_CLICK_GAP_MILLIS)
-      }
-    }
     for (count in 1..clicks) {
       sendMouse(inside, MouseEvent.MOUSE_PRESSED, x, y, button, count)
       sendMouse(inside, MouseEvent.MOUSE_RELEASED, x, y, button, count)
       sendMouse(inside, MouseEvent.MOUSE_CLICKED, x, y, button, count)
+    }
+    val overlay =
+      showPointer(inside, x, y, glide = true, rightButton = button == MouseEvent.BUTTON3)
+    overlay?.let {
+      onEventThread {
+        // Ripples start where the glide ends, so the picture still reads glide, then press.
+        val start = if (it.gliding) AgentCursorLook.GLIDE_MILLIS else 0
+        for (index in 0 until clicks) it.ripple(
+          start + index * AgentCursorLook.DOUBLE_CLICK_GAP_MILLIS,
+        )
+      }
     }
     // A menu the click opens (after a backend round trip) lands under the cursor: for up to 1.5 s,
     // unless the cursor has moved on, move the cursor and a fresh ripple onto it. Does not block.
@@ -194,8 +201,8 @@ class ComposeWindowInput(val window: Window, private val showCursor: Boolean = f
 
   /**
    * Remembers ([x], [y]) as the last point in [inside] and, with [showCursor], moves the agent
-   * cursor there: gliding (and waiting for the glide) when asked, except on the first action in a
-   * window. Returns the overlay, or null without [showCursor].
+   * cursor there: gliding when asked (drawn only, never waited for), except on the first action in
+   * a window. Returns the overlay, or null without [showCursor].
    */
   private fun showPointer(
     inside: Window,
@@ -206,8 +213,9 @@ class ComposeWindowInput(val window: Window, private val showCursor: Boolean = f
   ): AgentCursorOverlay? {
     lastPoints[inside] = Point(x, y)
     if (!showCursor) return null
-    var glided = false
-    val overlay = onEventThread {
+    return onEventThread {
+      // The click may already have closed the window it went to.
+      if (!inside.isShowing) return@onEventThread null
       val (owner, local) = overlayTarget(inside, x, y)
       val overlay =
         overlays[owner]?.takeIf { it.isDisplayable }
@@ -216,17 +224,12 @@ class ComposeWindowInput(val window: Window, private val showCursor: Boolean = f
       // Glide from the last screen point, whichever overlay showed it.
       val from = cursorScreen?.let { Point(it.x - origin.x, it.y - origin.y) }
       activeOverlay?.takeIf { it !== overlay }?.hideCursor()
-      // No glide (and no wait) back onto the same point, so two `click` calls about 150 ms apart
-      // still make a double click, as the brief rule for agents says.
-      glided = glide && from != null && from != local
-      overlay.moveTo(local, glided, rightButton, from)
+      // No glide back onto the same point: a double click from two calls shows no motion.
+      overlay.moveTo(local, glide && from != null && from != local, rightButton, from)
       activeOverlay = overlay
       cursorScreen = Point(origin.x + local.x, origin.y + local.y)
       overlay
     }
-    if (glided && !SwingUtilities.isEventDispatchThread())
-      Thread.sleep(AgentCursorLook.GLIDE_MILLIS)
-    return overlay
   }
 
   /**
