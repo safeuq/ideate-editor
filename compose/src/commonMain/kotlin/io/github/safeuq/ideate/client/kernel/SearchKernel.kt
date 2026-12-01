@@ -201,18 +201,57 @@ private constructor(
   override fun searchScopes(providerIds: List<String>, onResult: (JsonElement?) -> Unit): Job =
     inKernel { search ->
       val json =
-        search.getSearchScopesInfoForProviders(
-          projectId(),
-          sessionJson(),
-          buildJsonObject { put("serializedValue", dataContext) },
-          buildJsonArray { providerIds.forEach { id -> addJsonObject { put("value", id) } } },
-          isAllTab = false,
-        )
+        answerOrNull("scopes") {
+          search.getSearchScopesInfoForProviders(
+            projectId(),
+            sessionJson(),
+            buildJsonObject { put("serializedValue", dataContext) },
+            buildJsonArray { providerIds.forEach { id -> addJsonObject { put("value", id) } } },
+            isAllTab = false,
+          )
+        }
       if (loggedScopes.add(Unit)) log("Search Everywhere: scopes $json")
       onResult(json)
     }
 
   private val loggedScopes = java.util.concurrent.ConcurrentHashMap.newKeySet<Unit>()
+
+  /**
+   * `SeRemoteApi.getTypeVisibilityStatesForProviders` with `SeTypeFilterKeys.DEFAULT`, as
+   * `SeTabDelegate.getTypeVisibilityStates` asks it for a target tab's type filter. Example:
+   * `[{"name": "Java", "iconId": {…}, "isEnabled": true}, …]`.
+   */
+  override fun typeStates(providerIds: List<String>, onResult: (JsonElement?) -> Unit): Job =
+    inKernel { search ->
+      val json =
+        answerOrNull("types") {
+          search.getTypeVisibilityStatesForProviders(
+            "default",
+            projectId(),
+            sessionJson(),
+            buildJsonObject { put("serializedValue", dataContext) },
+            buildJsonArray { providerIds.forEach { id -> addJsonObject { put("value", id) } } },
+            isAllTab = false,
+          )
+        }
+      if (loggedTypes.add(providerIds)) log("Search Everywhere: types $providerIds $json")
+      onResult(json)
+    }
+
+  private val loggedTypes = java.util.concurrent.ConcurrentHashMap.newKeySet<List<String>>()
+
+  /**
+   * A failed scopes or types call answers null instead of nothing: the Files, Classes and Symbols
+   * searches wait for both answers, so a call that never answers would leave them waiting forever.
+   */
+  private suspend fun answerOrNull(what: String, call: suspend () -> JsonElement): JsonElement? =
+    try {
+      call()
+    } catch (failure: Exception) {
+      if (failure is kotlinx.coroutines.CancellationException) throw failure
+      log("Search Everywhere: $what failed: $failure")
+      null
+    }
 
   /**
    * `IdeLanguageCustomizationApi.getPrimaryIdeLanguagesExtensions`, which `LangFindSettingsImpl`
@@ -498,6 +537,20 @@ class SearchApi(private val proxy: suspend (String, Array<Any?>) -> Any?) : Remo
       arrayOf(projectId, session, dataContextId, providerIds, isAllTab),
     )
       as JsonElement
+
+  suspend fun getTypeVisibilityStatesForProviders(
+    key: String,
+    projectId: JsonElement,
+    session: JsonElement,
+    dataContextId: JsonElement,
+    providerIds: JsonElement,
+    isAllTab: Boolean,
+  ): JsonElement =
+    proxy(
+      "getTypeVisibilityStatesForProviders",
+      arrayOf(key, projectId, session, dataContextId, providerIds, isAllTab),
+    )
+      as JsonElement
 }
 
 /**
@@ -588,6 +641,19 @@ private object SearchApiDescriptor : RemoteApiDescriptor<SearchApi> {
         RpcSignature(
           methodName,
           arrayOf(
+            ParameterDescriptor("projectId", json),
+            ParameterDescriptor("session", json),
+            ParameterDescriptor("dataContextId", json),
+            ParameterDescriptor("providerIds", json),
+            ParameterDescriptor("isAllTab", boolean),
+          ),
+          json,
+        )
+      "getTypeVisibilityStatesForProviders" ->
+        RpcSignature(
+          methodName,
+          arrayOf(
+            ParameterDescriptor("key", RemoteKind.Data(String.serializer())),
             ParameterDescriptor("projectId", json),
             ParameterDescriptor("session", json),
             ParameterDescriptor("dataContextId", json),

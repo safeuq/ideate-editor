@@ -457,3 +457,35 @@ Mac Ctrl+Alt+C as well. Ctrl+Alt is AltGr on Windows, so typing ć (AltGr+C) fli
 | Windows, Linux | Alt+C | Ctrl+Alt+C (AltGr+C), Shift+Alt+C |
 
 `isTextToggleMnemonic` holds the rule; `TextToggleMnemonicTest` fails with the old rule (2 of 2).
+
+## Addendum (2026-12-02, 04:02 IST): row 29 item 3, scope and type filters on Files, Classes and Symbols
+
+**What JetBrains Client does** (platform/searchEverywhere, 263.7307.200):
+
+- `SeFilesTab`, `SeClassesTab` and `SeSymbolsTab` each build a `SeTargetsFilterEditor` (frontend/src/tabs/target/SeTargetsFilterEditor.kt) with `delegate.getSearchScopesInfos().firstOrNull()`, `delegate.getTypeVisibilityStates()` and `persistScopeIfAvailable = true` (SeFilesTab.kt 24-31; SeClassesTab.kt and SeSymbolsTab.kt the same).
+- Header actions (SeTargetsFilterEditor.kt 79-81): the scope chooser (`SeScopeChooserActionProvider`), the preview toggle, then the type filter: `SearchEverywhereFiltersAction`, a funnel (`AllIcons.General.Filter`, with a badge while something is unticked) that opens an `ElementsChooser` of the types (check box, icon, name) with "All", "None" and "Invert" buttons (ShowFilterAction.java 115-131).
+- The editor's first value (SeTargetsFilterEditor.kt 38-52): scope = the scope name kept by `SeScopePersistentStorage` (project `PropertiesComponent` key `SearchEverywhere.PersistedScope.<tabId>`, found again by name, lines 102-121) or the backend's `selectedScopeId`; `isAutoTogglePossible = selected != everywhereScopeId`; hidden types = the names whose `isEnabled` is false. Picking a scope sets `isAutoTogglePossible` false (SeScopeChooserActionProvider.kt 31-35).
+- The searches of a tab wait for its filter editor (`initAsync`), so the first search already carries the filter.
+
+**RPCs:** `SeRemoteApi.getSearchScopesInfoForProviders(projectId, session, dataContextId, providerIds, isAllTab = false)` (as item 2) and the new `SeRemoteApi.getTypeVisibilityStatesForProviders(key = "default", projectId, session, dataContextId, providerIds, isAllTab = false)` (shared/src/impl/SeRemoteApi.kt 102-109), which gives `List<SeTypeVisibilityStatePresentation>`, e.g. `[{"name": "Java", "iconId": {…}, "isEnabled": true}, …]`. Files lists file types, Classes and Symbols list languages.
+
+**Keys** (`SeTargetsFilter.toState`, shared/src/providers/target/SeTargetsFilter.kt 20-34):
+
+| key | example |
+|---|---|
+| `SELECTED_SCOPE_ID` | `["71a463a4-…_All Places"]` |
+| `IS_AUTO_TOGGLE_POSSIBLE` | `["true"]` until the user picks a scope |
+| `HIDDEN_TYPES.default` | `["Java"]` (`SeTypeFilterKeys.DEFAULT`) |
+
+**What is kept where:**
+- Scope: the client keeps the name per tab on the frontend; Ideate keeps it by name per tab in `SearchEverywhere.persistedScopes` for the project's session (not on disk), and looks it up in the next popup's scopes, as scope ids are new per session.
+- Hidden types: the backend keeps them (`SeTargetItemsProvider.persistHiddenTypes` on every search, lines 516-527) and sends them back as `isEnabled` next time; Ideate keeps nothing.
+- A side effect found on the way: `SeTargetsFilter.from(SeFilterState.Empty)` gives an empty hidden map, and `persistHiddenTypes` then ticks every type again. Ideate sent `Empty` on these tabs (and on All) before, so each search cleared the user's hidden types. Now every target-tab search waits for its scopes and types, and sends the full filter.
+
+**All tab:** the client shows `SeAllFilterEditor` (frontend/src/tabs/all/SeAllTab.kt 93-140): the "Include non-project items" check box and a provider filter. Ideate now shows the check box and sends `SeEverywhereFilterImpl(isAllTab = true, isEverywhere, [])`: `{"ALL_TAB": ["true"], "IS_EVERYWHERE": ["false"], "ENABLED_PROVIDER_IDS": []}`; it is new per popup, as the client's editor is. Not done: the All tab's provider filter (needs `getDisplayNameForProviders` and the client-side disabled providers), the auto toggle to everywhere when nothing is found, Shift+Shift twice, and the funnel's badge.
+
+**Ideate code:** `SearchTab.filter(options, target, everywhere)`, `TargetFilter`, `TypeState`, `TextScopes.everywhereId`, `SearchPopup.scopes/types/targets/everywhere` (replacing `textScopes`), `SearchEverywhere.targetFilter`, `everywhere`, `targetInfo`, `startWaiting`; `SearchBackend.typeStates` and `SearchKernel.typeStates` / `SearchApi.getTypeVisibilityStatesForProviders`; in the popup `ScopeChooser` (shared with the Text tab) and `TargetHeaderFilters`. The type rows show the tick in the menu's one icon column, not the type's icon (the client shows both); "All", "None", "Invert" are rows after the types, and every row keeps the menu open.
+
+**Test:** `SearchEverywhereTest.targetHeaderFiltersGoInTheFilterAndSearchAgain`, for Files, Classes and Symbols: the first search carries `SELECTED_SCOPE_ID ["p0"]`, `IS_AUTO_TOGGLE_POSSIBLE ["true"]`, `HIDDEN_TYPES.default ["XML"]`; a scope pick and a type change make exactly 2 more searches from the baseline, the last with `["a0"]`, `["false"]`, `["Java","XML"]`; a new popup (new scope ids) selects `a1` by name. Without the target filter in `startSearch` it fails (NullPointerException at the `map` of an `Empty` filter). Totals: 503 / 499 passed / 4 skipped / 0 failed.
+
+**Live (port 5999, vcs-demo):** Files, query `n`: notes-a/b/c.txt, Main.java, Long.java; Java unticked: only the three .txt files; ticked again: all five. Classes, `String`: "Project Files" gives "Nothing found."; "All Places" gives `java.lang.String` (temurin-25) and the TypeScript built-ins; closing and opening again keeps "All Places". Symbols: "ECMAScript 6" unticked, then "All" ticked everything again. All tab: the "Include non-project items" check box. Shots in `/private/tmp/claude-501/-Users-safeuq-Files-XFlow-Claude/9a9f1a88-f9f2-49ac-8e20-09842dfad5e9/scratchpad/r29c-shots`.

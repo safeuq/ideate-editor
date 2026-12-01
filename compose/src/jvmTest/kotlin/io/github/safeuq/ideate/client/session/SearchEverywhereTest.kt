@@ -579,8 +579,9 @@ class SearchEverywhereTest {
           TextScope("o", "Open Files", false),
         ),
         "p",
+        "a",
       ),
-      popup?.textScopes,
+      popup?.scopes?.get(SearchTab.TEXT),
     )
     assertEquals(
       listOf("*.java", "*.properties", "*.jsp", "*.xml", "*.html", "*.css"),
@@ -654,8 +655,100 @@ class SearchEverywhereTest {
       ),
     )
     masks.first()(listOf("java"))
-    assertEquals(null, popup?.textScopes)
+    assertEquals(null, popup?.scopes?.get(SearchTab.TEXT))
     assertEquals(SearchPopup(SearchTab.TEXT).fileMasks, popup?.fileMasks)
+  }
+
+  /**
+   * Files, Classes and Symbols send `SeTargetsFilter.toState()`: the scope as `SELECTED_SCOPE_ID`
+   * and the unticked types as `HIDDEN_TYPES.default`; their first search waits for both, and a
+   * change searches again. A chosen scope is found again by name in the next popup.
+   */
+  @Test
+  fun targetHeaderFiltersGoInTheFilterAndSearchAgain() {
+    for (tab in listOf(SearchTab.FILES, SearchTab.CLASSES, SearchTab.SYMBOLS)) {
+      val filters = mutableListOf<kotlinx.serialization.json.JsonObject>()
+      var providerIds: (kotlinx.serialization.json.JsonElement?) -> Unit = {}
+      var round = 0
+      val backend =
+        object : SearchBackend {
+          override fun search(
+            providerIds: List<String>,
+            isAllTab: Boolean,
+            filter: kotlinx.serialization.json.JsonObject,
+            query: String,
+            onItem: (kotlinx.serialization.json.JsonObject) -> Unit,
+            onProvider: (String, Boolean) -> Unit,
+            onEnd: () -> Unit,
+          ) = kotlinx.coroutines.Job().also { filters += filter }
+
+          override fun choose(
+            item: kotlinx.serialization.json.JsonObject,
+            query: String,
+            isAllTab: Boolean,
+            onDone: (Boolean) -> Unit,
+          ) = kotlinx.coroutines.Job()
+
+          override fun availableProviderIds(
+            onResult: (kotlinx.serialization.json.JsonElement?) -> Unit,
+          ) = kotlinx.coroutines.Job().also { providerIds = onResult }
+
+          // Scope ids are new in each session; the names stay.
+          override fun searchScopes(
+            providerIds: List<String>,
+            onResult: (kotlinx.serialization.json.JsonElement?) -> Unit,
+          ) =
+            kotlinx.coroutines.Job().also {
+              onResult(
+                kotlinx.serialization.json.Json.parseToJsonElement(
+                  """{"x":{"scopes":[
+                    {"scopeId":"p$round","name":"Project Files","isSeparator":false},
+                    {"scopeId":"a$round","name":"All Places","isSeparator":false}],
+                    "selectedScopeId":"p$round","projectScopeId":"p$round",
+                    "everywhereScopeId":"a$round"}}""",
+                ),
+              )
+            }
+
+          override fun typeStates(
+            providerIds: List<String>,
+            onResult: (kotlinx.serialization.json.JsonElement?) -> Unit,
+          ) =
+            kotlinx.coroutines.Job().also {
+              onResult(
+                kotlinx.serialization.json.Json.parseToJsonElement(
+                  """[{"name":"Java","iconId":null,"isEnabled":true},
+                    {"name":"XML","iconId":null,"isEnabled":false}]""",
+                ),
+              )
+            }
+
+          override fun endSession() {}
+        }
+      var popup: SearchPopup? = null
+      val search = SearchEverywhere(backend, {}, update = { change -> popup = change(popup) })
+      search.open(tab)
+      providerIds(null)
+      assertEquals(listOf("Java", "XML"), popup?.types?.get(tab)?.map { it.name })
+      search.query("main")
+      val baseline = filters.size
+      val first = filters.last()["map"]!!.jsonObject
+      assertEquals("""["p0"]""", first["SELECTED_SCOPE_ID"].toString(), "$tab")
+      assertEquals("""["true"]""", first["IS_AUTO_TOGGLE_POSSIBLE"].toString(), "$tab")
+      assertEquals("""["XML"]""", first["HIDDEN_TYPES.default"].toString(), "$tab")
+      search.targetFilter(tab, popup!!.targets[tab]!!.copy(scopeId = "a0", autoToggle = false))
+      search.targetFilter(tab, popup!!.targets[tab]!!.copy(hiddenTypes = listOf("Java", "XML")))
+      assertEquals(baseline + 2, filters.size, "$tab")
+      val map = filters.last()["map"]!!.jsonObject
+      assertEquals("""["a0"]""", map["SELECTED_SCOPE_ID"].toString(), "$tab")
+      assertEquals("""["false"]""", map["IS_AUTO_TOGGLE_POSSIBLE"].toString(), "$tab")
+      assertEquals("""["Java","XML"]""", map["HIDDEN_TYPES.default"].toString(), "$tab")
+      search.close()
+      round = 1
+      search.open(tab)
+      providerIds(null)
+      assertEquals("a1", popup?.targets?.get(tab)?.scopeId, "$tab")
+    }
   }
 
   /** A [SearchEverywhere] on a fake backend, opened on [tab] with the provider ids answered. */

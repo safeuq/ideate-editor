@@ -53,7 +53,11 @@ enum class SearchTab(val providerIds: List<String>) {
    * `SeTextFilter.from`, which gives null for `SeFilterState.Empty`. Example: `{"type":
    * "…SeFilterState.Data", "map": {"TEXT_FILTER": ["true"], "MATCH_CASE": ["false"], …}}`.
    */
-  fun filter(options: TextOptions = TextOptions()): JsonObject =
+  fun filter(
+    options: TextOptions = TextOptions(),
+    target: TargetFilter? = null,
+    everywhere: Boolean = false,
+  ): JsonObject =
     if (this == TEXT)
       buildJsonObject {
         put("type", "$SEARCH_PACKAGE.SeFilterState.Data")
@@ -66,7 +70,61 @@ enum class SearchTab(val providerIds: List<String>) {
           options.fileMask?.let { put("SELECTED_TYPE", buildJsonArray { add(it) }) }
         }
       }
+    // SeAllFilterEditor's SeEverywhereFilterImpl(isAllTab = true, isEverywhere,
+    // disabled).toState().
+    else if (isAllTab)
+      buildJsonObject {
+        put("type", "$SEARCH_PACKAGE.SeFilterState.Data")
+        putJsonObject("map") {
+          put("ALL_TAB", buildJsonArray { add("true") })
+          put("IS_EVERYWHERE", buildJsonArray { add(everywhere.toString()) })
+          put("ENABLED_PROVIDER_IDS", buildJsonArray {})
+        }
+      }
+    // SeTargetsFilter.toState() of SeTargetsFilterEditor (Files, Classes, Symbols).
+    else if (target != null)
+      buildJsonObject {
+        put("type", "$SEARCH_PACKAGE.SeFilterState.Data")
+        putJsonObject("map") {
+          target.scopeId?.let { put("SELECTED_SCOPE_ID", buildJsonArray { add(it) }) }
+          put("IS_AUTO_TOGGLE_POSSIBLE", buildJsonArray { add(target.autoToggle.toString()) })
+          put("HIDDEN_TYPES.default", buildJsonArray { target.hiddenTypes.forEach(::add) })
+        }
+      }
     else buildJsonObject { put("type", "$SEARCH_PACKAGE.SeFilterState.Empty") }
+
+  companion object {
+    /** The tabs with `SeTargetsFilterEditor`: a scope chooser and a type filter. */
+    val TARGET_TABS = setOf(FILES, CLASSES, SYMBOLS)
+  }
+}
+
+/**
+ * `SeTargetsFilter` of a Files, Classes or Symbols tab: the chosen scope, `isAutoTogglePossible`,
+ * and the type names unticked in the type filter (`HIDDEN_TYPES.default`), e.g. `["Java"]`.
+ */
+data class TargetFilter(
+  val scopeId: String?,
+  val autoToggle: Boolean,
+  val hiddenTypes: List<String>,
+)
+
+/**
+ * `SeTypeVisibilityStatePresentation`, one row of the type filter, e.g. `{"name": "Java", "iconId":
+ * {…}, "isEnabled": true}`.
+ */
+data class TypeState(val name: String, val iconPath: String?, val enabled: Boolean) {
+  companion object {
+    fun from(json: JsonElement?): List<TypeState>? =
+      (json as? JsonArray)?.mapNotNull { element ->
+        val data = element as? JsonObject ?: return@mapNotNull null
+        TypeState(
+          data.text("name") ?: return@mapNotNull null,
+          iconPath(data["iconId"]),
+          data["isEnabled"]?.jsonPrimitive?.content != "false",
+        )
+      }
+  }
 }
 
 /**
@@ -95,7 +153,12 @@ data class TextScope(val id: String, val name: String, val separator: Boolean)
  * `SearchScopesInfo` (platform/scopes SearchScopeData.kt) of the Text provider, from
  * `SeRemoteApi.getSearchScopesInfoForProviders`.
  */
-data class TextScopes(val scopes: List<TextScope>, val selectedId: String?) {
+data class TextScopes(
+  val scopes: List<TextScope>,
+  val selectedId: String?,
+  /** `everywhereScopeId`, e.g. All Places. */
+  val everywhereId: String? = null,
+) {
   companion object {
     /**
      * From the call's `Map<SeProviderId, SearchScopesInfo>` JSON: the first `SearchScopesInfo` in
@@ -120,6 +183,7 @@ data class TextScopes(val scopes: List<TextScope>, val selectedId: String?) {
           )
         },
         info.text("selectedScopeId"),
+        info.text("everywhereScopeId"),
       )
     }
   }
@@ -266,6 +330,16 @@ interface SearchBackend {
       it.complete()
     }
 
+  /**
+   * `SeRemoteApi.getTypeVisibilityStatesForProviders` with key `default` for [providerIds]: the
+   * `SeTypeVisibilityStatePresentation` list as JSON.
+   */
+  fun typeStates(providerIds: List<String>, onResult: (JsonElement?) -> Unit): Job =
+    Job().also {
+      onResult(null)
+      it.complete()
+    }
+
   fun endSession()
 }
 
@@ -303,8 +377,14 @@ data class SearchPopup(
   val includeDisabled: Boolean = false,
   /** The Text tab's toggles in the search field. */
   val textOptions: TextOptions = TextOptions(),
-  /** The Text tab's scopes from the backend; null until they came. */
-  val textScopes: TextScopes? = null,
+  /** Each tab's scopes from the backend (Text, Files, Classes, Symbols); absent until they came. */
+  val scopes: Map<SearchTab, TextScopes> = emptyMap(),
+  /** The type filter's rows of Files, Classes and Symbols, as the backend sent them. */
+  val types: Map<SearchTab, List<TypeState>> = emptyMap(),
+  /** The filters of Files, Classes and Symbols; a tab is absent until its scopes and types came. */
+  val targets: Map<SearchTab, TargetFilter> = emptyMap(),
+  /** The All tab's "Include non-project items" check box (`SeEverywhereFilter.isEverywhere`). */
+  val everywhere: Boolean = false,
   /** The Text tab's file masks ([fileMasks]); empty until the backend's languages came. */
   val fileMasks: List<String> = emptyList(),
 ) {
@@ -561,6 +641,97 @@ class SearchEverywhere(
   /** Counts the openings: a scopes or masks answer for an earlier opening is dropped (row 136). */
   @Volatile private var opens = 0
 
+  /**
+   * The scope name chosen on each of Files, Classes and Symbols, as `SeScopePersistentStorage`
+   * keeps it (`SearchEverywhere.PersistedScope.<tabId>` in the project's `PropertiesComponent`) and
+   * finds it again by name in the next popup's scopes. Ideate keeps it for the project's session.
+   */
+  private val persistedScopes = java.util.concurrent.ConcurrentHashMap<SearchTab, String>()
+
+  /** The filters of Files, Classes and Symbols in this popup, mirrored in [SearchPopup.targets]. */
+  @Volatile private var targets: Map<SearchTab, TargetFilter> = emptyMap()
+
+  /** The All tab's "Include non-project items", new for each popup as `SeAllFilterEditor` is. */
+  @Volatile private var everywhere = false
+
+  /**
+   * The user changed [tab]'s scope or type filter: search again, as `filterValue` does. A chosen
+   * scope is kept by name ([persistedScopes]); the hidden types the backend keeps itself
+   * (`SeTargetItemsProvider.persistHiddenTypes` on each search).
+   */
+  fun targetFilter(tab: SearchTab, filter: TargetFilter) {
+    var current: SearchPopup? = null
+    update { popup ->
+      popup?.copy(targets = popup.targets + (tab to filter)).also { current = it }
+    }
+    val popup = current ?: return
+    synchronized(this) { targets = popup.targets }
+    if (filter.scopeId != null)
+      popup.scopes[tab]
+        ?.scopes
+        ?.firstOrNull { it.id == filter.scopeId }
+        ?.let {
+          persistedScopes[tab] = it.name
+        }
+    if (popup.tab == tab) search(tab, popup.query)
+  }
+
+  /** The All tab's "Include non-project items" check box: search again. */
+  fun everywhere(on: Boolean) {
+    everywhere = on
+    var current: SearchPopup? = null
+    update { popup -> popup?.copy(everywhere = on).also { current = it } }
+    current?.takeIf { it.tab.isAllTab }?.let { search(it.tab, it.query) }
+  }
+
+  /** [tab]'s scopes or types came: once both did, its filter as `SeTargetsFilterEditor` starts. */
+  private fun targetInfo(tab: SearchTab, scopes: TextScopes?, types: List<TypeState>?) {
+    var ready = false
+    update { popup ->
+      popup?.let {
+        val next =
+          it.copy(
+            scopes = scopes?.let { info -> it.scopes + (tab to info) } ?: it.scopes,
+            types = types?.let { list -> it.types + (tab to list) } ?: it.types,
+          )
+        val info = next.scopes[tab]
+        val states = next.types[tab]
+        if (info == null || states == null || tab in next.targets) return@let next
+        val selected =
+          persistedScopes[tab]?.let { name -> info.scopes.firstOrNull { it.name == name }?.id }
+            ?: info.selectedId
+        ready = true
+        next.copy(
+          targets =
+            next.targets +
+              (tab to
+                TargetFilter(
+                  selected,
+                  selected != info.everywhereId,
+                  states.filter { !it.enabled }.map { it.name },
+                )),
+        )
+      }
+    }
+    if (!ready) return
+    var current: SearchPopup? = null
+    update { popup -> popup.also { current = it } }
+    synchronized(this) {
+      targets = current?.targets.orEmpty()
+      startWaiting()
+    }
+  }
+
+  /** The search [search] left waiting, once the provider ids and its tab's filter are here. */
+  @Synchronized
+  private fun startWaiting() {
+    val sorted = available ?: return
+    val (latestTab, latestQuery) = waiting ?: return
+    if (latestTab in SearchTab.TARGET_TABS && latestTab !in targets) return
+    waiting = null
+    job = startSearch(sorted.forTab(latestTab), latestTab, latestQuery)
+  }
+
   @Synchronized
   fun open(tab: SearchTab) {
     val opened = ++opens
@@ -569,11 +740,28 @@ class SearchEverywhere(
     // SE_TEXT_SELECTED_SCOPE) and sends it as selectedScopeId, which SeTextFilterEditor starts
     // with.
     textOptions = textOptions.copy(scopeId = null)
+    targets = emptyMap()
+    everywhere = false
     update { SearchPopup(tab, textOptions = textOptions) }
     // SeTextTab's filter editor: the scopes (SeTabDelegate.getSearchScopesInfos) and the masks.
     kernel.searchScopes(SearchTab.TEXT.providerIds) { json ->
       if (opens != opened) return@searchScopes
-      TextScopes.from(json)?.let { scopes -> update { it?.copy(textScopes = scopes) } }
+      TextScopes.from(json)?.let { info ->
+        update { it?.copy(scopes = it.scopes + (SearchTab.TEXT to info)) }
+      }
+    }
+    // SeTargetsFilterEditor of Files, Classes and Symbols: their scopes and type rows. Their
+    // searches wait for both, as SeTabVm waits for the tab's filter editor; a failed call counts
+    // as none.
+    SearchTab.TARGET_TABS.forEach { target ->
+      kernel.searchScopes(target.providerIds) { json ->
+        if (opens != opened) return@searchScopes
+        targetInfo(target, TextScopes.from(json) ?: TextScopes(emptyList(), null), null)
+      }
+      kernel.typeStates(target.providerIds) { json ->
+        if (opens != opened) return@typeStates
+        targetInfo(target, null, TypeState.from(json).orEmpty())
+      }
     }
     kernel.primaryExtensions { extensions ->
       if (opens != opened) return@primaryExtensions
@@ -589,10 +777,7 @@ class SearchEverywhere(
       // finds the ids itself, and no older search can replace a newer one's job.
       synchronized(this) {
         available = sorted
-        waiting?.let { (latestTab, latestQuery) ->
-          waiting = null
-          job = startSearch(sorted.forTab(latestTab), latestTab, latestQuery)
-        }
+        startWaiting()
       }
     }
     search(tab, "")
@@ -694,7 +879,9 @@ class SearchEverywhere(
     if (tab == SearchTab.ACTIONS && actions != null) return searchActions(actions, query)
     // The ids on their way (open() asked): their callback runs the latest search.
     val known = available
-    if (known != null) job = startSearch(known.forTab(tab), tab, query) else waiting = tab to query
+    if (known != null && (tab !in SearchTab.TARGET_TABS || tab in targets))
+      job = startSearch(known.forTab(tab), tab, query)
+    else waiting = tab to query
     if (tab.isAllTab && actions != null && query.isNotBlank())
       searchActions(actions, query, allTab = true)
   }
@@ -771,7 +958,7 @@ class SearchEverywhere(
     return kernel.search(
       providerIds,
       tab.isAllTab,
-      tab.filter(textOptions),
+      tab.filter(textOptions, targets[tab], everywhere),
       query,
       onItem = item@{ item ->
           val row = searchRow(item, log)

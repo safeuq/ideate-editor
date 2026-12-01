@@ -78,9 +78,11 @@ import io.github.safeuq.ideate.client.session.SearchEverywhere
 import io.github.safeuq.ideate.client.session.SearchPopup
 import io.github.safeuq.ideate.client.session.SearchRow
 import io.github.safeuq.ideate.client.session.SearchTab
+import io.github.safeuq.ideate.client.session.TargetFilter
 import io.github.safeuq.ideate.client.session.TargetRow
 import io.github.safeuq.ideate.client.session.TextOptions
 import io.github.safeuq.ideate.client.session.TextRow
+import io.github.safeuq.ideate.client.session.TextScopes
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
@@ -190,6 +192,25 @@ internal fun SearchEverywherePopup(
           Spacer(Modifier.weight(1f))
           TextHeaderFilters(popup) {
             search.textOptions(it)
+            focus.requestFocus()
+          }
+        }
+        // SeTargetsFilterEditor.getHeaderActions: the scope chooser and the type filter.
+        popup.targets[popup.tab]?.let { target ->
+          Spacer(Modifier.weight(1f))
+          TargetHeaderFilters(popup, target) {
+            search.targetFilter(popup.tab, it)
+            focus.requestFocus()
+          }
+        }
+        // SeAllFilterEditor's CheckBoxSearchEverywhereToggleAction.
+        if (popup.tab.isAllTab) {
+          Spacer(Modifier.weight(1f))
+          CheckboxRow(
+            IdeateBundle.message("search.everywhere.include.non.project.items"),
+            popup.everywhere,
+          ) {
+            search.everywhere(it)
             focus.requestFocus()
           }
         }
@@ -725,16 +746,9 @@ private fun TextToggles(options: TextOptions, onChange: (TextOptions) -> Unit) {
 @Composable
 private fun TextHeaderFilters(popup: SearchPopup, onChange: (TextOptions) -> Unit) {
   val options = popup.textOptions
-  popup.textScopes?.let { info ->
-    val selected = options.scopeId ?: info.selectedId
-    HeaderDropdown(info.scopes.firstOrNull { it.id == selected }?.name.orEmpty()) {
-      info.scopes.map { scope ->
-        if (scope.separator) MenuSeparator
-        else
-          MenuItem(scope.name, checked = scope.id == selected) {
-            onChange(options.copy(scopeId = scope.id))
-          }
-      }
+  popup.scopes[SearchTab.TEXT]?.let { info ->
+    ScopeChooser(info, options.scopeId ?: info.selectedId) {
+      onChange(options.copy(scopeId = it))
     }
   }
   if (popup.fileMasks.isNotEmpty()) {
@@ -745,6 +759,67 @@ private fun TextHeaderFilters(popup: SearchPopup, onChange: (TextOptions) -> Uni
           onChange(options.copy(fileMask = mask))
         }
       }
+    }
+  }
+}
+
+/** `SeScopeChooserActionProvider`'s scope chooser: the backend's scopes, separators as lines. */
+@Composable
+private fun ScopeChooser(info: TextScopes, selected: String?, onChoose: (String) -> Unit) {
+  if (info.scopes.isEmpty()) return
+  HeaderDropdown(info.scopes.firstOrNull { it.id == selected }?.name.orEmpty()) {
+    info.scopes.map { scope ->
+      if (scope.separator) MenuSeparator
+      else MenuItem(scope.name, checked = scope.id == selected) { onChoose(scope.id) }
+    }
+  }
+}
+
+/**
+ * `SeTargetsFilterEditor.getHeaderActions` of Files, Classes and Symbols: the scope chooser and
+ * `SearchEverywhereFiltersAction`, a funnel opening the checkable type list with its "All", "None"
+ * and "Invert" buttons (`ShowFilterAction`), here as rows after the types that keep the menu open.
+ */
+@Composable
+private fun TargetHeaderFilters(
+  popup: SearchPopup,
+  target: TargetFilter,
+  onChange: (TargetFilter) -> Unit,
+) {
+  popup.scopes[popup.tab]?.let { info ->
+    ScopeChooser(info, target.scopeId) { onChange(target.copy(scopeId = it, autoToggle = false)) }
+  }
+  val types = popup.types[popup.tab].orEmpty()
+  if (types.isEmpty()) return
+  val names = types.map { it.name }
+  var open by remember { mutableStateOf(false) }
+  val icons = LocalIcons.current
+  Box {
+    ToolbarDropdown(Modifier, onClick = { open = true }, height = 24.dp, selected = open) {
+      icons.painter("expui/general/filter.svg")?.let { Image(it, null, Modifier.size(16.dp)) }
+    }
+    if (open) {
+      fun hide(hidden: List<String>) = onChange(target.copy(hiddenTypes = hidden))
+      val entries =
+        types.map { type ->
+          val shown = type.name !in target.hiddenTypes
+          // ponytail: the menu row has one icon column, so it shows the tick and not the type's
+          // icon (ElementsChooser shows both); a second column in MenuRow would give both.
+          MenuItem(type.name, checked = shown, keepOpen = true) {
+            hide(if (shown) target.hiddenTypes + type.name else target.hiddenTypes - type.name)
+          }
+        } +
+          MenuSeparator +
+          MenuItem(IdeateBundle.message("search.everywhere.filter.all"), keepOpen = true) {
+            hide(emptyList())
+          } +
+          MenuItem(IdeateBundle.message("search.everywhere.filter.none"), keepOpen = true) {
+            hide(names)
+          } +
+          MenuItem(IdeateBundle.message("search.everywhere.filter.invert"), keepOpen = true) {
+            hide(names - target.hiddenTypes.toSet())
+          }
+      DropDownMenu(entries, beside = false) { open = false }
     }
   }
 }
