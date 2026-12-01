@@ -217,12 +217,16 @@ fun EditorView(
   localClipboardEntries: MutableState<((List<MenuEntry>) -> List<MenuEntry>)?>? = null,
   /** Grey text shown while the document is empty, e.g. "Commit Message" in the Commit window. */
   hint: String? = null,
+  /** The scroll state, when the caller owns it (a diff side, scrolled with the other side). */
+  sharedListState: LazyListState? = null,
 ) {
   val isConsole = kind == EditorKind.CONSOLE
+  // A console and a diff side: no caret, no typing; text can be selected and copied.
+  val readOnly = isConsole || kind == EditorKind.DIFF_SIDE
   // IntelliJ's hint grey for an empty EditorTextField (Component.infoForeground), from the theme.
   val hintColor = Islands.textSecondary
   // A console and an embedded editor (the commit message box) have no line numbers or icons.
-  val showGutter = kind == EditorKind.MAIN_EDITOR
+  val showGutter = kind == EditorKind.MAIN_EDITOR || kind == EditorKind.DIFF_SIDE
   val fonts = LocalClientFonts.current
   val density = LocalDensity.current
   val measurer = rememberTextMeasurer(cacheSize = 512)
@@ -372,7 +376,7 @@ fun EditorView(
   val focusRequester = remember { FocusRequester() }
   // Each file keeps its own scroll position, as each of IntelliJ's tabs does.
   val listStates = remember { mutableMapOf<String, LazyListState>() }
-  val listState = listStates.getOrPut(file.path) { LazyListState() }
+  val listState = sharedListState ?: listStates.getOrPut(file.path) { LazyListState() }
   val stickyScroll = rememberCoroutineScope()
   // The pointer handlers below live across recompositions; they must read the current text, not the
   // first one.
@@ -428,7 +432,7 @@ fun EditorView(
       (caretTop / density.density).roundToInt()
     }
       .collect { fromTop ->
-        if (fromTop != null && !isConsole) actions.caretFromTop(file.path, fromTop)
+        if (fromTop != null && !readOnly) actions.caretFromTop(file.path, fromTop)
       }
   }
 
@@ -439,7 +443,7 @@ fun EditorView(
   var viewport by remember { mutableStateOf(IntSize.Zero) }
   val viewportHeight = viewport.height
   LaunchedEffect(caretLine, viewportHeight, focused) {
-    if (isConsole || !focused || viewportHeight == 0) return@LaunchedEffect
+    if (readOnly || !focused || viewportHeight == 0) return@LaunchedEffect
     val layout = listState.layoutInfo
     val item = layout.visibleItemsInfo.firstOrNull { it.index == caretLine }
     val lineHeight = layout.visibleItemsInfo.firstOrNull()?.size ?: 0
@@ -486,7 +490,7 @@ fun EditorView(
   // swiper, which asks this scroll before it turns a page, must not keep the old line's room.
   DisposableEffect(scroll) { onDispose { scroll.fit(0f, 0f) } }
   LaunchedEffect(caret, viewport.width, focused) {
-    if (isConsole || !focused || viewport.width == 0) return@LaunchedEffect
+    if (readOnly || !focused || viewport.width == 0) return@LaunchedEffect
     val caretX = (caret - lines.starts[caretLine]) * metrics.charWidth
     val textWidth = viewport.width - metrics.gutterWidth
     scroll.x =
@@ -695,7 +699,7 @@ fun EditorView(
       "\$Copy" -> copy()
       "\$SelectAll" -> actions.moveCaret(file.text.length, 0)
       else -> {
-        if (isConsole) return false
+        if (readOnly) return false
         val editable = file.editable
         when (actionId) {
           "EditorEnter" -> if (editable) actions.key(EditorKey.ENTER)
@@ -755,13 +759,13 @@ fun EditorView(
     }
     val keyContext =
       object : KeyContext {
-        override val editableText = file.editable && !isConsole
+        override val editableText = file.editable && !readOnly
 
         override fun perform(actionId: String) = performEditorAction(actionId)
 
         // The console has no backend editor to run actions in.
         override fun runOnBackend(actionId: String, disabled: () -> Unit) =
-          if (isConsole) disabled() else actions.runAction(actionId, disabled)
+          if (readOnly) disabled() else actions.runAction(actionId, disabled)
       }
     return KeymapDispatcher.dispatch(event, keyContext) || typeCharacter(event)
   }
@@ -799,7 +803,7 @@ fun EditorView(
   fun menu(): List<MenuEntry> {
     val current = currentFile
     val hasSelection = current.selectionStart != current.selectionEnd
-    if (isConsole)
+    if (readOnly)
       return listOf(
         MenuItem(
           "Copy",
@@ -1041,7 +1045,7 @@ fun EditorView(
                 // the nearest mark's highlighter and that line is centred.
                 val minMarkHeight = ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()
                 val mark =
-                  if (isConsole || position.x < size.width - ErrorStripe.THICKNESS.dp.toPx()) null
+                  if (readOnly || position.x < size.width - ErrorStripe.THICKNESS.dp.toPx()) null
                   else
                     ErrorStripe.nearest(
                       errorStripeSpots(size.height.toFloat(), minMarkHeight),
@@ -1071,9 +1075,7 @@ fun EditorView(
               // ⌘-click (Ctrl-click off the Mac): IntelliJ's Declaration or Usages at the click.
               // Consumed here so the tap handler doesn't move the caret back after the jump.
               val modifiers = currentEvent.keyboardModifiers
-              if (
-                !isConsole && (if (IS_MAC) modifiers.isMetaPressed else modifiers.isCtrlPressed)
-              ) {
+              if (!readOnly && (if (IS_MAC) modifiers.isMetaPressed else modifiers.isCtrlPressed)) {
                 down.consume()
                 focusRequester.requestFocus()
                 moveTo(offsetAt(down.position), extend = false)
@@ -1111,8 +1113,8 @@ fun EditorView(
           textStyle = textStyle,
           lineNumberStyle = lineNumberStyle,
           caretColumn =
-            if (!isConsole && lines.lineOf(caret) == line) caret - lines.starts[line] else null,
-          caretVisible = !isConsole && focused && caretOn && line == caretLine,
+            if (!readOnly && lines.lineOf(caret) == line) caret - lines.starts[line] else null,
+          caretVisible = !readOnly && focused && caretOn && line == caretLine,
           showGutter = showGutter,
           selectionStart = if (inSelection) selectionStart else -1,
           selectionEnd = if (inSelection) selectionEnd else -1,

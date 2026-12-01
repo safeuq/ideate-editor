@@ -247,3 +247,72 @@ side may become editable later is its own decision, not part of this row.
   empty `BeRichText`; its text is most likely in the `BeHtmlViewer`, not read yet (step 3).
 - **Not seen live:** the 1 dp line of an empty block (the test change only modified a line). It is
   covered by `DiffMarksTest` and the code in `EditorView.bucketByLine`.
+
+## Addendum (2026-12-01, 05:38 IST): step 3, line numbers, divider, synced scrolling, titles
+
+fable's review of step 2 (b-compare shot) asks for line numbers on both sides, the divider shapes,
+scrolling checked sideways and together, and the tab titles. Previous/next change moves to a step 4
+with the diff toolbar (`goPrev`/`goNext` and the backend's toolbar actions).
+
+- **Line numbers.** Each side is a read-only editor with IntelliJ's gutter and line numbers, not
+  a console editor (which has no gutter). Ideate gets a new `EditorKind.DIFF_SIDE`: the main
+  editor's gutter and line numbers, no typing, the caret and selection held locally as in
+  `ConsoleEditor`.
+- **Divider.** IntelliJ's `DiffSplitter` divider is `diff.divider.width` = 24 px wide
+  (registry.properties). `DiffDividerDrawUtil` fills one shape per changed range in the type's full
+  colour (`DefaultPainter.getFillColor` = `getColor`, no border). Each shape is
+  `DiffDrawUtil.drawCurveTrapezium`: the area between two cubic curves, from the left side's top
+  and bottom y of the range to the right side's, with control points at 30 % and 70 % of the width
+  (`CTRL_PROXIMITY_X = 0.3`), plus a 1 px curve through the middle so a steep shape never
+  vanishes. The ranges are `BeSideBySideDiffViewer.mapping` → `SideBySideDiffMapping.changes`, a
+  list of `DiffRange(start1, end1, start2, end2)` in lines (left, then right; end exclusive). A
+  range's type is `INSERTED` when start1 == end1, `DELETED` when start2 == end2, else `MODIFIED`.
+  For example `DiffRange(4, 5, 4, 5)` is a modified line 5, and `DiffRange(7, 7, 7, 9)` two lines
+  inserted after line 7.
+- **Synced scrolling** (`SyncScrollSupport.TwosideSyncScrollSupport.syncVerticalScroll`). The side
+  the user scrolls leads. Its line at one third of the view's height is moved to the other side
+  with `BaseSyncScrollable.transferLine`, and the other side scrolls so that line sits at the same
+  height:
+
+  ```
+  transferLine(line, range):
+    line == start1 → start2;  line == end1 → end2
+    line > end1    → line - end1 + end2
+    else           → min(start2 + (line - start1), end2)
+  ```
+
+  The range used is the change at or before the line, or an identity range when there is none.
+- **Sideways scrolling.** Each side scrolls sideways on its own and is clipped at its edge.
+- **Titles.** Show Diff from the Git log has its pane titles in a `BeHtmlViewer`
+  (`com.jetbrains.ide.model.uiautomation`, `text: IProperty<String>`, HTML). Its text with the tags
+  removed is the title. The tab's title follows `DiffBeFileEditorModel.tabTitle`, then
+  `tabPresentation`, each time either changes. The step 3 run logs both values so the Compare tab's
+  title can be checked against JetBrains Client.
+
+## Addendum (2026-12-01, 05:57 IST): step 3 built and checked live
+
+- **Done:**
+  - line numbers on both sides (`EditorKind.DIFF_SIDE`, read-only);
+  - the divider shapes from `DiffTab.changes` (`DiffGeometry.curveTrapezium`), for example an
+    insertion of 40 lines drawn as a wedge from the left's line 3/4 boundary to right lines 4–43;
+  - synced vertical scrolling (`SyncScroll`; the side last touched leads);
+  - each side clipped at its own edge;
+  - the Git log diff's right title from `BeHtmlViewer` ("ef9ae272").
+- **Titles seen:**
+
+  | Tab | tabTitle | tabPresentation.title | Left pane | Right pane |
+  |---|---|---|---|---|
+  | Show Diff from the Commit window | "Diff" | null | none | "Current version" |
+  | Show Diff from the Git log | "Repository Diff" | null, then "Repository Diff" | none | "ef9ae272" |
+
+  The left titles' controls are `[BeStyleControl, BeGrid, BeRichText, BeGrid,
+  BeGridBagLayoutPanel]`. Their text is most likely under the `BeGridBagLayoutPanel`, which the
+  walk doesn't enter yet.
+- **Not checked live:**
+  - sideways scrolling inside one pane needs real input (Shift+wheel or a trackpad);
+  - the left side as a follower (its 8 lines fit in the view).
+- **Open, for the next step:**
+  - the left titles;
+  - the Git log diff showed the divider's shape on line 5 but no line colours in the panes (marks
+    not sent, or late; not looked into);
+  - previous/next change with the diff toolbar.

@@ -4,6 +4,7 @@ import com.jetbrains.ide.model.uiautomation.BeContextActionBehavior
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeDynamicControlContainer
 import com.jetbrains.ide.model.uiautomation.BeGrid
+import com.jetbrains.ide.model.uiautomation.BeHtmlViewer
 import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeRichText
 import com.jetbrains.ide.model.uiautomation.BeStyleControl
@@ -70,8 +71,31 @@ object DiffViewerTree {
           embeddedEditorKey(id),
         )
       },
+      changes =
+        (viewer as? BeSideBySideDiffViewer)?.mapping?.value?.changes.orEmpty().map {
+          DiffChange(it.start1, it.end1, it.start2, it.end2)
+        },
     )
   }
+
+  /** The two-side viewers in [content]: [read] runs again when their `mapping` changes. */
+  fun sideBySideViewers(content: BeControl): List<BeSideBySideDiffViewer> =
+    walk(content).filterIsInstance<BeSideBySideDiffViewer>().toList()
+
+  /**
+   * [html] as plain text: tags removed and the common entities decoded, e.g.
+   * `<b>a1b2c3</b>&nbsp;Main.java` → `a1b2c3 Main.java`.
+   */
+  fun htmlText(html: String): String =
+    html
+      .replace(Regex("<[^>]*>"), "")
+      .replace("&nbsp;", " ")
+      .replace("&lt;", "<")
+      .replace("&gt;", ">")
+      .replace("&quot;", "\"")
+      .replace("&#39;", "'")
+      .replace("&amp;", "&")
+      .trim()
 
   /**
    * The [BeDynamicControlContainer]s in [content] whose controls are there now: their `content` can
@@ -90,6 +114,7 @@ object DiffViewerTree {
       is BeLabel -> control.text.value
       is BeTextPanel -> control.text.value
       is BeRichText -> control.text.valueOrNull?.parts.orEmpty().joinToString("") { it.text }
+      is BeHtmlViewer -> control.text.value?.let { htmlText(it) }
       else -> null
     }?.takeIf { it.isNotBlank() }
 

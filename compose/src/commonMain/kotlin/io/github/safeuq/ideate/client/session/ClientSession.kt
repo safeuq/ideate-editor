@@ -2747,10 +2747,9 @@ class ClientSession(
     log("Diff tab $path for composite $compositeId")
     compositeIds[path] = compositeId
     diffEditorIds[path] = editor.id
-    fun title() =
-      model.tabTitle.value?.takeIf { it.isNotBlank() }
-        ?: composite.tabPresentation.value?.title?.takeIf { it.isNotBlank() }
-        ?: "Diff"
+    // The tab follows whichever of tabTitle and tabPresentation changed last.
+    var latestTitle: String? = null
+    fun title() = latestTitle ?: "Diff"
     var sideKeys = emptyList<String>()
     mutableState.update { state ->
       state.copy(
@@ -2783,6 +2782,9 @@ class ClientSession(
       diffPairing.viewerArrived(sideKeys)
     }
     fun watch(control: BeControl) {
+      for (viewer in DiffViewerTree.sideBySideViewers(control)) {
+        viewer.mapping.advise(compositeLifetime) { refresh() }
+      }
       for (container in DiffViewerTree.dynamicContainers(control)) {
         container.content.advise(compositeLifetime) { inner ->
           watch(inner)
@@ -2790,15 +2792,21 @@ class ClientSession(
         }
       }
     }
-    val retitle = { _: Any? ->
+    val loggedTitles = mutableSetOf<String>()
+    fun retitle(source: String, value: String?) {
+      if (loggedTitles.add("$source=$value")) log("Diff tab $path: $source \"$value\"")
+      latestTitle = value?.takeIf { it.isNotBlank() } ?: return
       mutableState.update { state ->
         state.copy(
           editors = state.editors.map { if (it.path == path) it.copy(title = title()) else it },
         )
       }
     }
-    model.tabTitle.advise(compositeLifetime, retitle)
-    composite.tabPresentation.advise(compositeLifetime, retitle)
+    // tabPresentation first, so on opening tabTitle wins as before.
+    composite.tabPresentation.advise(compositeLifetime) {
+      retitle("tabPresentation.title", it?.title)
+    }
+    model.tabTitle.advise(compositeLifetime) { retitle("tabTitle", it) }
     refresh()
     watch(model.content)
     composite.visible.set(selectedEditorId?.compositeId == compositeId)

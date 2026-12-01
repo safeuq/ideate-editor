@@ -1,26 +1,54 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.unit.dp
-import io.github.safeuq.ideate.client.session.ConsoleText
+import io.github.safeuq.ideate.client.session.DiffChange
+import io.github.safeuq.ideate.client.session.DiffMarks
 import io.github.safeuq.ideate.client.session.DiffTab
+import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.SessionState
-import io.github.safeuq.ideate.client.ui.console.ConsoleEditor
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 
+/** `diff.divider.width` (registry.properties): the divider between the two sides. */
+private val DIVIDER_WIDTH = 24.dp
+
 /**
  * A diff tab's two sides next to each other, half the width each, read-only, with their titles
- * above (docs/plans/diff-viewer.md, step 1). The same in every screen layout for now.
+ * above and IntelliJ's divider between them; scrolling one side scrolls the other
+ * (docs/plans/diff-viewer.md, steps 1 and 3).
  */
 @Composable
 fun DiffPanes(state: SessionState, diff: DiffTab, scheme: EditorScheme, modifier: Modifier) {
@@ -33,31 +61,178 @@ fun DiffPanes(state: SessionState, diff: DiffTab, scheme: EditorScheme, modifier
     )
     return
   }
+  val sideKeys = diff.sides.map { it.key }
+  val hasTitles = diff.sides.any { it.title.isNotBlank() }
+  val listStates = remember(sideKeys) { sideKeys.map { LazyListState() } }
+  // Where each side's editor starts below the row's top (its title row above it).
+  val editorTops = remember(sideKeys) { sideKeys.map { mutableFloatStateOf(0f) } }
+  // The side the user last touched or scrolled leads; the other follows it.
+  var leader by remember(sideKeys) { mutableIntStateOf(0) }
+  if (listStates.size == 2) SyncScroll(listStates, leader, diff.changes)
   Row(modifier) {
-    for (side in diff.sides) {
+    diff.sides.forEachIndexed { index, side ->
+      if (index == 1 && listStates.size == 2)
+        DiffDivider(listStates, editorTops.map { it.floatValue }, diff.changes, scheme)
       val file =
         state.embeddedEditors[side.key] ?: state.editors.firstOrNull { it.path == side.filePath }
-      Column(Modifier.weight(1f)) {
-        // No title row when the backend sent no path label (none was seen in step 1's runs).
-        if (side.title.isNotBlank())
+      Column(
+        Modifier.weight(1f).pointerInput(sideKeys, index) {
+          awaitPointerEventScope {
+            while (true) {
+              awaitPointerEvent(PointerEventPass.Initial)
+              leader = index
+            }
+          }
+        },
+      ) {
+        // A title row on both sides when either has a title, so their lines start level.
+        if (hasTitles)
           BasicText(
-            side.title,
+            side.title.ifBlank { " " },
             style = fonts.label(Islands.textSecondary),
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
           )
-        // The console editor is IntelliJ's read-only editor: no caret, no typing, but it scrolls.
         if (file != null)
-          ConsoleEditor(
+          DiffSideEditor(
             side.key,
-            ConsoleText(file.text, highlightsWithMarks(file.highlights, state.diffMarks[side.key])),
+            file.text,
+            highlightsWithMarks(file.highlights, state.diffMarks[side.key]),
             scheme,
-            Modifier.fillMaxSize(),
+            listStates[index],
+            // Clipped, so a long line scrolls sideways under its own edge, not the other side.
+            Modifier.fillMaxSize().clipToBounds().onPlaced {
+              editorTops[index].floatValue = it.positionInParent().y
+            },
           )
       }
     }
   }
 }
+
+/**
+ * One read-only side: the main editor's gutter and line numbers, no typing; the caret and selection
+ * live here, so text can be selected and copied. It never takes the editor's keys elsewhere.
+ */
+@Composable
+private fun DiffSideEditor(
+  key: String,
+  text: String,
+  highlights: List<Highlight>,
+  scheme: EditorScheme,
+  listState: LazyListState,
+  modifier: Modifier,
+) {
+  var selection by remember(key) { mutableStateOf(0 to 0) }
+  EditorView(
+    EditorFile(
+      path = "diff-side:$key",
+      text = text,
+      highlights = highlights,
+      indentGuides = emptyList(),
+      caret = selection.first,
+      selectionStart = selection.second,
+      selectionEnd = selection.first,
+    ),
+    scheme,
+    EditorActions(
+      type = {},
+      key = {},
+      moveCaret = { offset, anchor ->
+        selection = offset.coerceIn(0, text.length) to anchor.coerceIn(0, text.length)
+      },
+      undo = {},
+      redo = {},
+    ),
+    modifier,
+    kind = EditorKind.DIFF_SIDE,
+    sharedListState = listState,
+  )
+}
+
+/**
+ * `SyncScrollSupport.TwosideSyncScrollSupport.syncVerticalScroll`: the [leader]'s line at one third
+ * of its height goes through [DiffGeometry.transferLine], and the other side scrolls so that line
+ * sits at the same height. Only the leader's position is read, so the follower's scroll never
+ * drives the leader back.
+ */
+@Composable
+private fun SyncScroll(listStates: List<LazyListState>, leader: Int, changes: List<DiffChange>) {
+  LaunchedEffect(listStates, leader, changes) {
+    val lead = listStates[leader]
+    val follow = listStates[1 - leader]
+    val fromLeader = if (leader == 0) changes else changes.map(DiffGeometry::swapped)
+    snapshotFlow { lead.firstVisibleItemIndex to lead.firstVisibleItemScrollOffset }
+      .collect { (firstIndex, firstOffset) ->
+        val lineHeight = lead.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: return@collect
+        if (lineHeight == 0 || follow.layoutInfo.totalItemsCount == 0) return@collect
+        val anchor = firstIndex * lineHeight + firstOffset + lead.layoutInfo.viewportSize.height / 3
+        val line = anchor / lineHeight
+        val otherLine = DiffGeometry.transferLine(line, fromLeader)
+        // The leader's line keeps its height on the other side: its offset into the line, too.
+        val otherTop =
+          maxOf(
+            0,
+            otherLine * lineHeight + (anchor - line * lineHeight) -
+              (anchor - firstIndex * lineHeight - firstOffset),
+          )
+        follow.scrollToItem(otherTop / lineHeight, otherTop % lineHeight)
+      }
+  }
+}
+
+/**
+ * IntelliJ's divider (`DiffDividerDrawUtil`): for each change, a curve trapezium from its lines on
+ * the left to its lines on the right, filled in the type's full colour, with a 1 dp middle curve.
+ */
+@Composable
+private fun DiffDivider(
+  listStates: List<LazyListState>,
+  editorTops: List<Float>,
+  changes: List<DiffChange>,
+  scheme: EditorScheme,
+) {
+  Canvas(
+    Modifier.width(DIVIDER_WIDTH)
+      .fillMaxHeight()
+      .clipToBounds()
+      .background(Color(scheme.background)),
+  ) {
+    // y of a line's top on side [index], in the divider's coordinates.
+    fun y(index: Int, line: Int): Float? {
+      val first = listStates[index].layoutInfo.visibleItemsInfo.firstOrNull() ?: return null
+      return editorTops[index] +
+        DiffGeometry.lineY(line, first.index, first.offset.toFloat(), first.size.toFloat())
+    }
+    for (change in changes) {
+      val leftTop = y(0, change.start1) ?: return@Canvas
+      val leftBottom = y(0, change.end1) ?: return@Canvas
+      val rightTop = y(1, change.start2) ?: return@Canvas
+      val rightBottom = y(1, change.end2) ?: return@Canvas
+      if (maxOf(leftBottom, rightBottom) < 0 || minOf(leftTop, rightTop) > size.height) continue
+      val color =
+        scheme.style(listOf(listOf(DiffMarks.key(DiffGeometry.type(change))))).background
+          ?: continue
+      val shape =
+        DiffGeometry.curveTrapezium(size.width, leftTop, leftBottom, rightTop, rightBottom)
+      drawPath(path(shape, close = true), Color(color))
+      val middle = DiffGeometry.middleCurve(size.width, leftTop, leftBottom, rightTop, rightBottom)
+      drawPath(path(middle, close = false), Color(color), style = Stroke(1.dp.toPx()))
+    }
+  }
+}
+
+/** A path through cubic curves given as start, control, control, end (then line, control, …). */
+private fun path(points: List<Offset>, close: Boolean) =
+  Path().apply {
+    moveTo(points[0].x, points[0].y)
+    for (start in points.indices step 4) {
+      if (start > 0) lineTo(points[start].x, points[start].y)
+      val (first, second, end) = points.subList(start + 1, start + 4)
+      cubicTo(first.x, first.y, second.x, second.y, end.x, end.y)
+    }
+    if (close) close()
+  }
 
 /**
  * A side over a file tab: the tab's highlights plus the side's own change marks, in layer order (a

@@ -231,6 +231,11 @@ enum class EditorKind {
    * message box: no gutter, caret and typing as the main editor.
    */
   EMBEDDED,
+  /**
+   * One side of a diff tab (IntelliJ's `EditorKind.DIFF`): the main editor's gutter and line
+   * numbers, read-only like a console; the caret and selection are held by the caller.
+   */
+  DIFF_SIDE,
 }
 
 @Serializable
@@ -283,7 +288,15 @@ data class DiffTab(
   val sides: List<DiffSide> = emptyList(),
   /** Shown instead of panes, e.g. for a Unified viewer Ideate doesn't draw yet. */
   val notice: String? = null,
+  /** `BeSideBySideDiffViewer.mapping`'s changed ranges, for the divider and synced scrolling. */
+  val changes: List<DiffChange> = emptyList(),
 )
+
+/**
+ * A changed range of a two-side diff (`DiffRange`), in 0-based lines, end exclusive: left [start1]
+ * until [end1], right [start2] until [end2]. E.g. (7, 7, 7, 9) is two lines inserted after line 7.
+ */
+data class DiffChange(val start1: Int, val end1: Int, val start2: Int, val end2: Int)
 
 /**
  * One pane: [title] above it, e.g. "abc1234" or "Your version"; its text is
