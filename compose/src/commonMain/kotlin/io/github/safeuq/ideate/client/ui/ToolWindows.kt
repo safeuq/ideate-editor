@@ -580,6 +580,12 @@ fun ToolWindowPanel(
   headerContent: (@Composable (isActive: Boolean) -> Unit)? = null,
   /** The header's buttons, left to right, before Hide. */
   actions: List<HeaderAction> = emptyList(),
+  /**
+   * The ⋮ (Options) menu's items, between [actions] and Hide; none: no ⋮. For a backend window, its
+   * gear actions (`BeIdeaToolWindow.additionalGearActions`), which IntelliJ puts first in that
+   * menu. ponytail: IntelliJ's own items (View Mode, Move To, Resize, …) are not in it.
+   */
+  options: List<MenuEntry> = emptyList(),
   /** Hide (IntelliJ's "—" at the header's end); null: no Hide button. */
   onHide: (() -> Unit)? = null,
   content: @Composable () -> Unit,
@@ -618,10 +624,25 @@ fun ToolWindowPanel(
         Spacer(Modifier.width(Islands.headerTitleEndInset))
         Box(Modifier.weight(1f)) { headerContent(isActive) }
       } else Spacer(Modifier.weight(1f))
-      val buttons =
-        actions + listOfNotNull(onHide?.let { HeaderAction("expui/general/hide.svg", "Hide", it) })
-      buttons.forEach { action ->
+      actions.forEach { action ->
         IconButton(action.iconPath, action.name, action.onClick, Modifier.padding(end = 2.dp))
+      }
+      if (options.isNotEmpty()) {
+        var optionsShown by remember { mutableStateOf(false) }
+        Box {
+          IconButton(
+            "expui/general/moreVertical.svg",
+            "Options",
+            { optionsShown = true },
+            Modifier.padding(end = 2.dp),
+            selected = optionsShown,
+          )
+          if (optionsShown)
+            DropDownMenu(options, beside = false, onDismiss = { optionsShown = false })
+        }
+      }
+      onHide?.let {
+        IconButton("expui/general/hide.svg", "Hide", it, Modifier.padding(end = 2.dp))
       }
       Spacer(Modifier.width(6.dp))
     }

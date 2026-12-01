@@ -382,6 +382,9 @@ internal const val UPDATED_MATCHES = 50
 /** `ActionPlaces.ACTION_SEARCH`: the place JetBrains Client updates and runs found actions in. */
 internal const val ACTION_SEARCH_PLACE = "GoToAction"
 
+/** `ActionPlaces.TOOLWINDOW_POPUP`: a tool window header's ⋮ menu. */
+internal const val TOOLWINDOW_POPUP_PLACE = "ToolwindowPopup"
+
 /**
  * An action Ideate runs itself, e.g. `GotoFile`, "Go to File…", in [group] `Navigate`. A tool
  * window's `Activate…ToolWindow` has no group: JetBrains Client shows "Terminal ⌥F12" with none.

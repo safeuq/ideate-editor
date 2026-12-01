@@ -797,6 +797,7 @@ fun ClientScreen(
                 }
               },
         actions = headerActions(window),
+        options = state.backendViews[window.id]?.gear.orEmpty(),
         // The window is on screen, so its stripe button's tap hides it (and on a phone held
         // upright, the last one of a side page goes back to the editor).
         onHide = { barClick(window) },

@@ -14,6 +14,7 @@ import com.jetbrains.ide.model.uiautomation.BeToolWindowState
 import com.jetbrains.ide.model.uiautomation.BeTreeGrid
 import com.jetbrains.ide.model.uiautomation.BeneluxView
 import com.jetbrains.rd.ide.model.ActionModelWithId
+import com.jetbrains.rd.ide.model.ActionRegistrationModel
 import com.jetbrains.rd.ide.model.ActionTimestampSetModel
 import com.jetbrains.rd.ide.model.IconModel
 import com.jetbrains.rd.ide.model.LxEvent
@@ -48,6 +49,8 @@ data class BackendToolWindowView(
   val closeable: List<Boolean> = emptyList(),
   /** The selected tab's panel when the backend paints it (Run, Build): a `BeneluxView`. */
   val panel: LuxDialog? = null,
+  /** The header's ⋮ menu: the window's gear actions (`additionalGearActions`), e.g. Bookmarks'. */
+  val gear: List<MenuEntry> = emptyList(),
 )
 
 /**
@@ -78,6 +81,14 @@ internal class BackendToolWindowViews(
     (windowId: String, groupId: String, place: String, ActionTimestampSetModel) -> Unit,
   private val publish: (Map<String, BackendToolWindowView>) -> Unit,
   /**
+   * Asks for the state of a window's gear actions, in the tool window popup's place; the menu comes
+   * to [gearLoaded].
+   */
+  private val loadGear:
+    (windowId: String, List<ActionRegistrationModel>, ActionTimestampSetModel) -> Unit =
+    { _, _, _ ->
+    },
+  /**
    * The backend set a hidden window Active, e.g. Run when a run starts: show it ([show] true). Or
    * it hid a window on screen, e.g. Build after its last tab closed (IntelliJ's
    * `ToolWindowContentUi.contentRemoved` for a window that hides on empty content): hide it.
@@ -97,6 +108,8 @@ internal class BackendToolWindowViews(
     var host: LuxPanelHost? = null
     /** The `BeneluxView` that holds [host]'s panel, for its `dataId`; see [panelContextId]. */
     var hostControl: BeneluxView? = null
+    /** The `dataId` of the shown tab's outermost control that has one; see [refreshGear]. */
+    var contentDataId: Int? = null
     /**
      * The content area the UI last gave ([resizePanel]), for a panel that comes later. The backend
      * can replace a tab's panel in place, e.g. the Git Log's (Lux panel 1, then 2 a moment later,
@@ -107,6 +120,7 @@ internal class BackendToolWindowViews(
 
   private var projectId: RdProjectId? = null
   private val models = mutableMapOf<String, BeToolWindow>()
+  private val gearActions = mutableMapOf<String, List<ActionRegistrationModel>>()
   private val shown = mutableMapOf<String, Shown>()
   private val views = mutableMapOf<String, BackendToolWindowView>()
 
@@ -115,6 +129,10 @@ internal class BackendToolWindowViews(
     solution.toolWindowModel.availableToolWindows.view(solutionLifetime) { windowLifetime, id, model
       ->
       models[id] = model.toolWindow
+      model.additionalGearActions.advise(windowLifetime) { actions ->
+        gearActions[id] = actions.mapNotNull { it.presentation }
+        refreshGear(id)
+      }
       // Logged so a live run shows whether the backend asks for a window to show (Run on a run).
       model.toolWindow.state.advise(windowLifetime) { state ->
         log("Tool window $id state $state")
@@ -126,6 +144,7 @@ internal class BackendToolWindowViews(
       }
       windowLifetime.onTermination {
         models.remove(id)
+        gearActions.remove(id)
         hide(id)
       }
     }
@@ -145,6 +164,7 @@ internal class BackendToolWindowViews(
       model.state.set(BeToolWindowState.Active)
       model.content.selectedIndex.advise(window.lifetime) { showTab(id) }
       model.content.tabs.advise(window.lifetime) { showTab(id) }
+      refreshGear(id)
     }
   }
 
@@ -221,6 +241,36 @@ internal class BackendToolWindowViews(
 
   fun panelEvent(windowId: String, event: LxEvent) = shown[windowId]?.host?.event(event)
 
+  /**
+   * Asks for [windowId]'s gear actions again while it shows, e.g. after one ran (a toggle's check).
+   * The context is the project and the window, as the header's popup has.
+   */
+  fun refreshGear(windowId: String) {
+    if (windowId !in shown) return
+    val actions = gearActions[windowId].orEmpty()
+    val project = projectId ?: return
+    if (actions.isEmpty()) return update(windowId) { copy(gear = emptyList()) }
+    // The shown tab's content gives the view's data, e.g. Bookmarks' tree for Show Preview:
+    // without it the backend hides those items and only the two "Ask Before…" toggles show.
+    // A Lux panel's data comes from the BeneluxView that holds it (as [panelContextId]).
+    val contentId = shown[windowId]?.let { it.hostControl?.dataId?.valueOrNull ?: it.contentDataId }
+    loadGear(
+      windowId,
+      actions,
+      ActionTimestampSetModel(
+        listOfNotNull(
+          ProjectTimestampModel(project),
+          BeToolWindowIdTimestampModel(windowId),
+          contentId?.let { BeContextIdTimestampModel(it, null) },
+        ),
+      ),
+    )
+  }
+
+  /** The gear menu built for [windowId]. */
+  fun gearLoaded(windowId: String, entries: List<MenuEntry>) =
+    update(windowId) { copy(gear = entries) }
+
   /** The toolbar's items the backend sent for [windowId]. */
   fun toolbarLoaded(windowId: String, entries: List<MenuEntry>) {
     if (windowId !in shown) return
@@ -284,6 +334,7 @@ internal class BackendToolWindowViews(
     window.toolbar = null
     window.tree = null
     window.host = null
+    window.contentDataId = null
     views[id] = BackendToolWindowView(tabs = names, selectedTab = selected, closeable = closeable)
     publish(views.toMap())
     tab ?: return
@@ -302,6 +353,13 @@ internal class BackendToolWindowViews(
    * [BeIdeToolbar, BeGrid → BeDynamicControlContainer → BeContextActionBehavior → BeBehaviorControl → BeTreeGrid].
    */
   private fun find(id: String, window: Shown, lifetime: Lifetime, control: BeControl) {
+    // The outermost control with a dataId is the view that gives the window's data, e.g.
+    // Bookmarks' tree under a BeGrid without one; the gear items read it.
+    if (window.contentDataId == null)
+      control.dataId.valueOrNull?.let {
+        window.contentDataId = it
+        refreshGear(id)
+      }
     when (control) {
       is BeIdeToolbar -> {
         window.toolbar = control
@@ -321,6 +379,8 @@ internal class BackendToolWindowViews(
           window.host = host
           window.hostControl = control
           update(id) { copy(panel = host.surface) }
+          // The gear items read this panel's data (Bookmarks' view): ask again with it.
+          refreshGear(id)
         }
       }
       is BeLabel -> control.text.advise(lifetime) { text -> update(id) { copy(label = text) } }

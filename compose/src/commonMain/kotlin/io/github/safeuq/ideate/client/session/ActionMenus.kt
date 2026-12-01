@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.rd.ide.model.ActionBaseModel
+import com.jetbrains.rd.ide.model.ActionIdAndPresentationModel
 import com.jetbrains.rd.ide.model.ActionModelWithId
 import com.jetbrains.rd.ide.model.ActionRegistrationModel
 import com.jetbrains.rd.ide.model.ActionStubModel
@@ -9,6 +10,7 @@ import com.jetbrains.rd.ide.model.ActionUiKindModel
 import com.jetbrains.rd.ide.model.AsyncActionGroupExpandResponse
 import com.jetbrains.rd.ide.model.AsyncActionUpdateRequest
 import com.jetbrains.rd.ide.model.AsyncActionsModel
+import com.jetbrains.rd.ide.model.GroupIdAndChildrenModel
 import com.jetbrains.rd.ide.model.GroupModel
 import com.jetbrains.rd.ide.model.IconModel
 import com.jetbrains.rd.ide.model.InputEventModel
@@ -153,6 +155,32 @@ internal class ActionMenus(
       requested += groupId
       received(firstAnswer)
       finishIfDone()
+    }
+  }
+
+  /**
+   * [actions] the backend sent as a list, not as a group, e.g. a tool window's gear actions
+   * (`BeIdeaToolWindow.additionalGearActions`, Bookmarks' 8): their state in [place] and
+   * [timestamps] (as [updateAll]), then a menu of them as [expand] builds one, submenus filled.
+   * JetBrains Client wraps each one with `ActionsKt.fromModel` (BackendIdeActionViewControlKt).
+   */
+  fun listed(
+    actions: List<ActionRegistrationModel>,
+    place: String,
+    timestamps: ActionTimestampSetModel,
+    result: (List<MenuEntry>) -> Unit,
+  ) {
+    val ids = actions.filterIsInstance<ActionModelWithId>().map { it.actionId }
+    updateAll(ids, place, timestamps) { presentations ->
+      val answer =
+        AsyncActionGroupExpandResponse(
+          presentations.map { (id, presentation) ->
+            ActionIdAndPresentationModel(id, presentation)
+          },
+          listOf(GroupIdAndChildrenModel(LISTED_GROUP, actions)),
+          emptyList(),
+        )
+      expand(LISTED_GROUP, place, timestamps, firstAnswer = answer, result = result)
     }
   }
 
@@ -474,6 +502,9 @@ internal class ActionMenus(
       KeymapShortcuts.shortcutsOf(actionId).firstOrNull()
 
     private const val ENTER = 0x0A
+
+    /** The stand-in group id [listed] gives its list of actions. */
+    private const val LISTED_GROUP = "ideate.listedActions"
   }
 }
 

@@ -51,3 +51,28 @@ Plan, one push each:
 2. **Title actions and the header toolbar:** the same entries as icon buttons, after the title (`titleActions`) and at the header's right (`headerToolbar`). Check: Bookmarks' title button and Database's header buttons.
 
 Open question for step 1: how JetBrains Client runs a `BeBackendIdeAction` (`BackendIdeActionViewControlKt` in intellij.rd.ui.jar). That is read before coding, and the answer goes here as an addendum.
+
+## Addendum 2026-12-01 08:11 IST: step 1 built, the gear actions in the header's ⋮ menu
+
+How JetBrains Client does it (intellij.rd.ui.jar, `BackendIdeActionViewControlKt.toAnAction`): it turns `BeBackendIdeAction.presentation` into an `AnAction` with `ActionsKt.fromModel`, the same proxy for a backend action that its menus use. If that fails, it shows an "action unavailable" stand-in. So nothing new on the wire; the actions run as any backend action does.
+
+Ideate:
+- `BackendToolWindowViews` keeps each window's `additionalGearActions` (their `presentation`s). While the window shows, it asks for their state through `loadGear`, and the result goes into `BackendToolWindowView.gear`. It asks again when the gear list changes, when the tab's view data is found, and 0.5 s after an item ran (as the toolbar does).
+- `ActionMenus.listed(actions, place, timestamps)` gets their presentations (`updateAll`), then builds the menu through `expand` with a stand-in answer (group `ideate.listedActions`). Toggles, separators, submenus and running come from the existing menu code.
+- Place: `ToolwindowPopup` (`ActionPlaces.TOOLWINDOW_POPUP`).
+- Context: the project, `BeToolWindowIdTimestampModel(window id)`, and the content's `dataId`. That `dataId` comes from the Lux panel's `BeneluxView` when there is one, else from the outermost control of the shown tab that has a `dataId`.
+- `ToolWindowPanel(options = …)`: a ⋮ button (`expui/general/moreVertical.svg`) between the header's buttons and Hide. It opens the items as a drop-down menu.
+
+Why the content's `dataId` is needed:
+
+| Context sent | Bookmarks' items shown |
+|---|---|
+| project + window id | 2 ("Ask Before Rewriting Mnemonic", "Ask Before Deleting Multiple Bookmarks"); the other 6 came back with flags `0x888` (not visible) |
+| + the tree's `dataId` | 5: Group Line Bookmarks by File ✓, Ask Before Rewriting Mnemonic ✓, Ask Before Deleting Multiple Bookmarks ✓, a separator, Enable Preview Tab, Navigate with Single Click. "Always Select Opened Element" stays hidden; that is the backend's own answer |
+
+Checked live on be33:
+- The ⋮ shows on Commit, Bookmarks and Profiler, the three windows that send gear actions.
+- Bookmarks' menu is as listed above.
+- "Navigate with Single Click" ran ("BookmarksView.AutoscrollToSource ran"), and the menu then showed it checked. A second click turned it off again, so the setting was left as it was.
+
+Left out: IntelliJ's own items in that menu (View Mode, Move To, Resize, Remove from Sidebar), and the ⋮ for windows without gear actions. Next is step 2: the title actions and the header toolbar.

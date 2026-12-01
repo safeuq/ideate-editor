@@ -290,7 +290,7 @@ class ClientSession(
   private val toolbarSerials = mutableMapOf<Int, String>()
   /** The menu serial of the Commit window's toolbar being loaded; rd thread only. */
   private var changesToolbarSerial = 0
-  private val backendViews =
+  private val backendViews: BackendToolWindowViews =
     BackendToolWindowViews(
       { icon -> iconPaths(icon).firstOrNull() },
       loadToolbar = { windowId, groupId, place, timestamps ->
@@ -299,6 +299,11 @@ class ClientSession(
         actionMenus?.show(serial, groupId, place, timestamps)
       },
       publish = { views -> mutableState.update { it.copy(backendViews = views) } },
+      loadGear = { windowId, actions, timestamps ->
+        actionMenus?.listed(actions, TOOLWINDOW_POPUP_PLACE, timestamps) { entries ->
+          backendViews.gearLoaded(windowId, afterEach(entries) { refreshGearSoon(windowId) })
+        }
+      },
       showRequested = { windowId, show ->
         if (show) toolWindowAfterMainMenu(windowId)
         mutableState.update {
@@ -2370,6 +2375,14 @@ class ClientSession(
   private fun refreshToolbarSoon(windowId: String) {
     markupTimer.schedule(
       { onRd { backendViews.refreshToolbar(windowId) } },
+      TOOLBAR_REFRESH_MILLIS,
+      TimeUnit.MILLISECONDS,
+    )
+  }
+
+  private fun refreshGearSoon(windowId: String) {
+    markupTimer.schedule(
+      { onRd { backendViews.refreshGear(windowId) } },
       TOOLBAR_REFRESH_MILLIS,
       TimeUnit.MILLISECONDS,
     )
