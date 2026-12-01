@@ -92,3 +92,21 @@ They were re-run on 2026-12-01 in one scratch JetBrains Client with its own conf
 | Dark | 24 | default 6, 20, 6, 20 | −1 |
 
 Live in Islands Dark: the project widget popup and the Actions footer look the same before and after (the footer shots are byte-identical). Darcula and Dark weren't seen live: switching the theme would write the user's ~/.ideate/laf.xml (row 111).
+
+## Addendum 2026-12-01 10:05 IST: popup menu row height, not measured (runtime, for row 75)
+
+Asked: the row height of a Swing popup menu (editor context menu) in JetBrains Client, Islands Dark, from
+accessibility bounds; IdeaMenuUI with `PopupMenu.Selection.outerInsets` would give 26, Ideate draws 24.
+
+Tried on a fresh be33 (5994) with JetBrains Client 263.7307.200 on its own config, system, log and plugins folders
+(its log showed `idea.config.path` under the scratchpad; nothing new in the user's IntelliJIdea2026.3 folder):
+- cmux-cua `get_window_state` on the project frame walked only the macOS menu bar (the client uses the native screen
+  menu bar, so the main menus are NSMenus, not IdeaMenuUI); the frame's Swing tree was not in it.
+- System Events listed no windows for `jetbrains_client`, even with the process set frontmost.
+- The frame's screenshot came back blank (capture is off for this app, as before).
+So no row could be opened or measured, and nothing is written as a number here. Ideate's 24 stays until someone
+measures it.
+
+What would measure it: fable's `dump-menus.applescript` once System Events sees the client's windows again (it did
+on 2026-11-26), or a debug log in the client (`-Didea.log.debug.categories`) is not enough; the bounds are needed.
+Stopped there to keep within the night's usage.
