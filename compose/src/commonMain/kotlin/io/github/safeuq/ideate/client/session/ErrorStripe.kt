@@ -48,6 +48,8 @@ object ErrorStripe {
     val scale = scale(lineCount, lineHeight, trackHeight)
     return highlights.mapNotNull { highlight ->
       val color = highlight.errorStripeColor ?: return@mapNotNull null
+      // HighlightInfoModel.suppressOnErrorStripe: a problem that asks for no mark gets none.
+      if (highlight.info?.suppressOnErrorStripe == true) return@mapNotNull null
       val startLine = lineOf(highlight.start)
       val endLine = lineOf(highlight.end)
       var top = startLine * lineHeight * scale

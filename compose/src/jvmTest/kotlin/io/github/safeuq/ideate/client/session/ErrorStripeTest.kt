@@ -65,4 +65,11 @@ class ErrorStripeTest {
     val spot = spots(10, highlight(5, 0xFFFF0000)).single()
     assertEquals(5, ErrorStripe.lineAt(spot.top, 10, 20f, 400f))
   }
+
+  @Test
+  fun aProblemSuppressedOnTheStripeGetsNoMark() {
+    val info =
+      HighlightInfo("ERROR", 400, "x", null, null, null, false, suppressOnErrorStripe = true)
+    assertEquals(emptyList(), spots(10, highlight(5, 0xFFFF0000).copy(info = info)))
+  }
 }
