@@ -476,3 +476,37 @@ jar, javap):
   - **Next:** where the new viewer reaches the client is not known yet. The next step is to watch
     what JetBrains Client receives on a switch (rd protocol trace), not to guess.
   - Diff sides still load their text and marks after 2a8a6b0 (the file editor id change).
+
+## Addendum (2026-12-01, 07:33 IST): what JetBrains Client receives on a viewer switch (row 96 item 1)
+
+One traced run of the real JetBrains Client 263.7307.200, against its own backend on port 5999 with vcs-demo. It ran with its own config, system, log and plugins folders, and the rd trace was on (`protocol.SEND,protocol.RECV`). In the Git log I opened Show Diff on "Fix the greeting", Main.java, and switched side by side → Unified once at 07:30:53.
+
+**The tab's tree.** It sits under `fileEditorsModel.backendDeferredComposites[RdFileEditorCompositeId(index=1…)].model.editors[0]`, a `DiffBeFileEditorModel` from `BackendDiffFileEditorProvider`:
+
+```
+content: BeDynamicControlContainer            (outer, unchanged on the switch)
+  └ BeContextActionBehavior
+      └ BeGrid  items:
+          [0] BeneluxView luxId 2              (toolbar, unchanged)
+          [1] BeGrid items:
+                [0] BeDynamicControlContainer  (inner, unchanged)
+                      content: BeGrid  items:  ← the switch sets a NEW LIST here
+                        [0] BeGridElement(BeContextActionBehavior(BeSideBySideDiffViewer …))   before
+                        [0] BeGridElement(BeContextActionBehavior(BeUnifiedDiffViewer …))      after
+```
+
+**The switch, in order:**
+
+| Time (IST) | Received |
+|---|---|
+| 07:30:55.122 | old viewer's `…items.$[0].content.content.mapping = <null>` |
+| 07:30:55.300 | `…content.content.$.items` (the inner container's BeGrid) set to a new list holding a `BeUnifiedDiffViewer`, all child controls bound fresh |
+| same window | `textControls` Remove ×2, Add ×1 (the new `kind Diff` control); `DocumentsOperationModel.documents` Remove ×2, Add ×2; `hostReleasedEditor` ×2, `hostReleasedDocument` ×2; markup `highlightersAdded` 22, `highlightersRemoved` 21; Lux `components[2].graphics.drawOperations` ×5 (toolbar redraw) |
+
+Nothing arrives on `composites`, `dynamicallyAddedEditors`, the composite's properties, the editor model or either BeDynamicControlContainer's `content`.
+
+**Why Ideate goes blank.** `openDiff` re-reads the tree when a BeDynamicControlContainer's `content` changes or a side-by-side `mapping` changes. It doesn't watch a BeGrid's `items`, so it never sees the new viewer. On the switch, the old mapping goes to null (which refreshes into a tree that still holds the old, emptied viewer) and the old text controls are released.
+
+**Fix:** in `watch`, also advise `items.change` of every BeGrid in the tree. On a new list, watch each new element's content and call `refresh()`.
+
+**Not seen:** the trace ended about 1 s after the switch back (Unified → side by side) and holds no `BeSideBySideDiffViewer` yet. I expect the same `items` replacement, and the fix's live check covers both directions.
