@@ -79,3 +79,26 @@ What the JetBrains Client jars hold [bytecode, constant pools]:
 Open: whether JetBrains Client shows a bulb at all with an IntelliJ backend, and if so through what (a Lux overlay, a
 backend editor hint, a gutter mark in the markup model). That needs one trace of a real JetBrains Client on be33's
 kind of backend with the caret on an error; ui's implementer is using JetBrains Client on 5999 now, so it waits.
+
+## Addendum (2026-12-01, 09:11 IST): JetBrains Client's light bulb (row 105)
+
+One traced run of the real JetBrains Client 263.7307.200 against its own backend on 5999, vcs-demo, with its own config folders. In main() I typed `int x = undefinedName;` and clicked inside `undefinedName`.
+
+**What shows.** A red quick-fix bulb (`expui/codeInsight/quickfixBulb.svg`) appears on that line, in the text area just left of `int` at the indent, not in the gutter column. The editor's code is shifted right to make room; this is IntelliJ's in-text bulb.
+
+**Where it comes from.** It comes from neither a highlighter, an inlay, nor a bulb model. The client asks for it:
+
+| Time | Direction | What |
+|---|---|---|
+| 47.780 | SEND | `UiContextModel.caret` (the click) |
+| 48.057 (+280 ms) | SEND call | `documents.[doc].textControls.[tc].altEnterModel.altEnterPopup(RdPopupMenuSessionParameters(offset = 137))`, the caret offset |
+| 48.085 | RECV | `InternId … = expui/codeInsight/quickfixBulb.svg`, then `Success :: RdPopupMenuModel` |
+
+The call went out 26 times in the session, about once per caret stop. Nothing came under intention, lightBulb, gutter, `actionPopupSession` or `popupAction` names. In the same window: `markups…getTooltip` (hover tooltips such as "Cannot resolve symbol 'undefinedName'") and `daemon.highlightingProgressState` LOCAL_STAGES → OFF.
+
+**For row 102.** Ideate can do the same:
+- about 250 ms after the caret stops, call `altEnterPopup(offset)`;
+- if the returned `RdPopupMenuModel` has items, draw its icon at the line's indent;
+- the same model backs Alt+Enter.
+
+The trace didn't print the model's children, so which property holds the icon id is still to be read from the protocol jar.
