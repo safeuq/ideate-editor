@@ -328,3 +328,20 @@ colours.
 Testing note: the agent MCP's `click` with `count: 2` sends both presses at the same instant, and Compose's
 `detectTapGestures` ignores a second down less than 40 ms after the first release (`doubleTapMinTimeMillis`). Two
 `click` calls about 150 ms apart make a double click.
+
+## Addendum 2026-12-01 06:38 IST: the changes tree's offsets against JetBrains Client (pending row 100)
+
+Compared with JetBrains Client's Commit tree (fable's row72/client-b3.png; its scale worked out from the 16 dp box as
+about 1.11 px per dp) and ui's d69b shot. Three differences, all fixed in `ProjectTreeView` / `changesTree`:
+
+| What | JetBrains Client (dp) | Ideate before | Ideate now (from semantics bounds) |
+|---|---|---|---|
+| Check box | IntelliJ's 24 dp `laf/checkBox.svg` (a 16 box, 4 from each edge), `ChangesTreeCellRenderer` puts it WEST of the text | the same icon drawn at 16 dp: a box of about 11 | drawn at 24 dp: box 16 |
+| Box right edge → group name ("Changes") | 7.9 | about 26: an empty 16 dp icon slot | 8 (no icon, no slot, as `ColoredTreeCellRenderer`) |
+| Box right edge → file icon | about 8 | 6 | 8 |
+| File row's box under the group's | 19.1 | 19 | 19 |
+| Chevron centre → box | 15.8 | 15 | 15 |
+| Default change list name | bold (`ChangesBrowserChangeListNode.render`, `REGULAR_BOLD` when `isDefault`) | regular | bold (Inter SemiBold, as the rest of Ideate's bold UI text) |
+
+The rule "no icon, no icon slot" is in the shared row code, so it also holds for any other tree row without an icon.
+"Unversioned Files" is not bold, as in the client. Full jvmTest: 436 total / 432 passed / 4 skipped / 0 failed.

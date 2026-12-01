@@ -268,9 +268,16 @@ private fun TreeRow(
   val chevronX = Islands.treeChevronInset + Islands.treeIndent * (depth - 1)
   val rendererX = Islands.treeChevronInset + Islands.treeIndent * depth
   val checkX = rendererX + Islands.treeIconTextGap
-  // A check box takes 16 and a 4 gap before the icon (CheckboxTree's renderer).
-  val iconX = checkX + if (node.checked != null) 20.dp else 0.dp
-  val textX = iconX + 16.dp + Islands.treeTextGap
+  // A check box is IntelliJ's 24 dp laf icon (a 16 box inside, 4 from each edge) at the renderer's
+  // left, and the node's icon or text starts 4 after it (ChangesTreeCellRenderer: the box WEST of
+  // the text renderer). Measured against JetBrains Client's Commit tree (row 100): box 4 dp right
+  // of the renderer start, next item 28 dp from it.
+  val checkboxX = rendererX
+  val iconX = if (node.checked != null) checkboxX + 28.dp else checkX
+  // No icon, no icon slot: ColoredTreeCellRenderer starts the text where the icon would be (the
+  // Commit tree's "Changes" and "Unversioned Files" groups).
+  val hasIcon = node.iconPaths.isNotEmpty()
+  val textX = if (hasIcon) iconX + 16.dp + Islands.treeTextGap else iconX
 
   Box(
     Modifier.fillMaxWidth()
@@ -351,8 +358,8 @@ private fun TreeRow(
                   else -> "Not checked"
                 },
               modifier =
-                Modifier.offset(x = checkX)
-                  .size(16.dp)
+                Modifier.offset(x = checkboxX)
+                  .size(24.dp)
                   .align(Alignment.CenterStart)
                   .triStateToggleable(
                     state =

@@ -161,13 +161,15 @@ fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> Str
   val expanded = mutableSetOf<Int>()
   var selected: Int? = null
   val groups =
-    view.lists.filter { it.changes.isNotEmpty() }.map { Triple(it.id, it.name, it.changes) } +
+    view.lists.filter { it.changes.isNotEmpty() } +
       listOfNotNull(
         view.unversioned
           .takeIf { it.isNotEmpty() }
-          ?.let { Triple(GROUP_UNVERSIONED, "Unversioned Files", it) },
+          ?.let { ChangeListGroup(GROUP_UNVERSIONED, "Unversioned Files", false, it) },
       )
-  groups.forEachIndexed { index, (key, name, files) ->
+  groups.forEachIndexed { index, group ->
+    val key = group.id
+    val files = group.changes
     val groupId = index + 1
     nodes[groupId] =
       TreeNode(
@@ -175,7 +177,8 @@ fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> Str
         parentId = null,
         fragments =
           listOf(
-            TextFragment(name, 0, null),
+            // The default change list's name is bold (ChangesBrowserChangeListNode.render).
+            TextFragment(group.name, if (group.isDefault) 1 else 0, null),
             TextFragment(filesText(files.size), 0, null, secondary = true),
           ),
         iconPaths = emptyList(),
