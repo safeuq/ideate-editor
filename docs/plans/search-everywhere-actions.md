@@ -378,3 +378,19 @@ Read in `SeAllTabFactory`, `SeTabDelegate.getItems` and `initializeProviders`, `
   `Main.java` fourth), where Ideate puts it first; `pendingReplacementElementUuids` (a replaced row that arrives after
   its replacement) is not kept. Whether the client's symbol row `main(String[])` was only further down is not known:
   its first seven rows were seen, and its windows can't be read here now.
+
+## Addendum 2026-12-02 02:34 IST: replaced-before-arrival and frozen rows (row 93, item 5)
+
+Both "still different" points above that the sources settle are now built, read from `SeResultList` and
+`SePopupContentPane` (263.7307.200); no client run was needed.
+
+- **A row replaced before it arrives:** the client keeps `pendingReplacementElementUuids`: a `uuidsToReplace` entry not
+  yet in the list is remembered, and that item is dropped when it comes. Ideate: `pendingReplaced` in `SearchEverywhere`,
+  cleared on each new search. Test `aRowReplacedBeforeItArrivesIsNotShown` (fails without the rule).
+- **Rows already on screen stay put:** 800 ms after a search starts (`DEFAULT_FREEZING_DELAY_MS`) the client freezes the
+  top rows; after each batch the count is `round((scroll + visible height × 1.1) / row height)` (`updateFrozenCount`,
+  `DEFAULT_FROZEN_VISIBLE_PART`), and a later item is placed only below them. Ideate: the popup reports
+  `rowsToFreeze` from the list state with `List.rowHeight`; `insertByWeight(…, frozen)` searches from that row.
+  Test `aLaterRowGoesBelowTheFrozenRows` (fails without the rule).
+- **Not copied:** the client's exception that lets an exact match go to the very top past frozen rows (marked
+  `ponytail:` in `insertByWeight`). Add it if a late exact match shows up below the fold.

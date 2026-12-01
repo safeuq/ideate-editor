@@ -327,6 +327,27 @@ class SearchEverywhere(
   /** `SeItemData` JSON by uuid, sent back when a row is chosen. */
   private val items = java.util.concurrent.ConcurrentHashMap<String, JsonObject>()
 
+  /**
+   * `SePopupContentPane.updateFrozenCount`: the rows above the list's view plus 1.1 of its visible
+   * height, in rows. The popup sets it as it lays out and scrolls.
+   */
+  @Volatile var rowsToFreeze: Int = 0
+
+  /** `SeResultListModel.freezer`: rows above this index stay where they are. */
+  @Volatile private var frozen = 0
+
+  /** When the current search started; the freezer turns on `DEFAULT_FREEZING_DELAY_MS` later. */
+  @Volatile private var searchStart = kotlin.time.TimeSource.Monotonic.markNow()
+
+  /** `SeResultListModel.pendingReplacementElementUuids`: replaced before they arrived. */
+  private val pendingReplaced = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+  /** After a row went in: freeze what the popup shows once the search is 800 ms old. */
+  private fun freezeIfDue() {
+    if (searchStart.elapsedNow().inWholeMilliseconds >= FREEZING_DELAY_MS)
+      frozen = maxOf(frozen, rowsToFreeze)
+  }
+
   @Synchronized
   fun open(tab: SearchTab) {
     update { SearchPopup(tab) }
@@ -430,6 +451,9 @@ class SearchEverywhere(
   private fun search(tab: SearchTab, query: String) {
     job?.cancel()
     items.clear()
+    pendingReplaced.clear()
+    frozen = 0
+    searchStart = kotlin.time.TimeSource.Monotonic.markNow()
     waiting = null
     ++generation
     // ponytail: an empty query shows nothing; IntelliJ's Files tab shows recent files there.
@@ -469,7 +493,7 @@ class SearchEverywhere(
                   .filter { it.enabled }
                   .map(::ActionItemRow)
                   .fold(popup.rows.filterNot { it is ActionItemRow }) { rows, row ->
-                    insertByWeight(rows, row, ::priorityOf)
+                    insertByWeight(rows, row, ::priorityOf, frozen)
                   },
             )
           else ->
@@ -502,10 +526,15 @@ class SearchEverywhere(
             ) {
               items[it]?.providerId()
             } ?: return@item
+          if (pendingReplaced.remove(row.uuid)) return@item
           items[row.uuid] = item
           update { popup ->
-            popup?.copy(rows = replaceOrInsert(popup.rows, row, replaced, ::priorityOf))
+            popup?.let {
+              pendingReplaced += replaced - it.rows.map(SearchRow::uuid).toSet()
+              it.copy(rows = replaceOrInsert(it.rows, row, replaced, ::priorityOf, frozen))
+            }
           }
+          freezeIfDue()
         },
       onEnd = { update { it?.copy(searching = false) } },
     )
@@ -515,6 +544,9 @@ class SearchEverywhere(
   private fun priorityOf(row: SearchRow) = providerPriority(items[row.uuid]?.providerId())
 
   private companion object {
+    /** `SePopupContentPane.DEFAULT_FREEZING_DELAY_MS`. */
+    const val FREEZING_DELAY_MS = 800L
+
     /** The provider ids are logged once per run. */
     val loggedProviderIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Unit>()
   }
@@ -682,15 +714,17 @@ internal fun insertByWeight(
   rows: List<SearchRow>,
   row: SearchRow,
   priorityOf: (SearchRow) -> Int = { 0 },
+  /** `frozenCount`: the first rows stay in place; [row] goes below them. */
+  frozen: Int = 0,
 ): List<SearchRow> {
   val priority = priorityOf(row)
+  // ponytail: an exact match at the list's top may go above frozen rows in IntelliJ
+  // (shouldIgnoreFrozenElements); not done, the backend sends no exact-match flag Ideate reads.
   val position =
-    rows
-      .indexOfFirst {
-        val other = priorityOf(it)
-        if (other != priority) priority > other else compareWeights(it, row) < 0
-      }
-      .takeIf { it >= 0 } ?: rows.size
+    (frozen.coerceAtMost(rows.size) until rows.size).firstOrNull {
+      val other = priorityOf(rows[it])
+      if (other != priority) priority > other else compareWeights(rows[it], row) < 0
+    } ?: rows.size
   return rows.toMutableList().apply { add(position, row) }
 }
 
@@ -698,16 +732,15 @@ internal fun insertByWeight(
  * `SeResultList.handleEvent`: a row that replaces others takes the place of the first of them still
  * in the list; with none there it goes in by [insertByWeight].
  */
-// ponytail: no pendingReplacementElementUuids (a replaced row that arrives after its replacement
-// still shows); add it if such a pair is seen.
 internal fun replaceOrInsert(
   rows: List<SearchRow>,
   row: SearchRow,
   replaced: Set<String>,
   priorityOf: (SearchRow) -> Int = { 0 },
+  frozen: Int = 0,
 ): List<SearchRow> {
   val first = rows.indexOfFirst { it.uuid in replaced }
-  if (first < 0) return insertByWeight(rows, row, priorityOf)
+  if (first < 0) return insertByWeight(rows, row, priorityOf, frozen)
   val kept = rows.filterIndexed { index, it -> index < first || it.uuid !in replaced }
   return kept.toMutableList().apply { add(first, row) }
 }

@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -81,6 +82,7 @@ import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import kotlin.math.roundToInt
 
 /**
  * IntelliJ's Search Everywhere popup (platform/searchEverywhere/frontend/src/ui): the tabs on top,
@@ -107,6 +109,19 @@ internal fun SearchEverywherePopup(
   val query by rememberUpdatedState(popup.query)
   DisposableEffect(history) { onDispose { history.add(query) } }
   val listState = rememberLazyListState()
+  // SePopupContentPane.updateFrozenCount: the rows above the view plus DEFAULT_FROZEN_VISIBLE_PART
+  // (1.1) of the visible height, in rows of List.rowHeight.
+  LaunchedEffect(listState, search) {
+    val rowPx = with(density) { Looks.rowHeight.toPx() }
+    snapshotFlow {
+      val info = listState.layoutInfo
+      ((listState.firstVisibleItemIndex * rowPx +
+          listState.firstVisibleItemScrollOffset +
+          info.viewportSize.height * FROZEN_VISIBLE_PART) / rowPx)
+        .roundToInt()
+    }
+      .collect { search.rowsToFreeze = it }
+  }
   LaunchedEffect(popup.selected) {
     val visible = listState.layoutInfo.visibleItemsInfo
     if (visible.isNotEmpty() && popup.selected !in visible.first().index..visible.last().index)
@@ -749,3 +764,6 @@ internal class DoubleShift {
 
 private const val DOUBLE_SHIFT_MS = 300
 private const val OTHER_KEY_MS = 100
+
+/** `SePopupContentPane.DEFAULT_FROZEN_VISIBLE_PART`. */
+private const val FROZEN_VISIBLE_PART = 1.1f

@@ -299,4 +299,62 @@ class SearchEverywhereTest {
       replaceOrInsert(listOf(recent, other), replacement, setOf("other")).map { it.uuid },
     )
   }
+
+  /**
+   * `SeResultListModel.pendingReplacementElementUuids`: a row replaced before it arrived stays out.
+   */
+  @Test
+  fun aRowReplacedBeforeItArrivesIsNotShown() {
+    val sink = arrayOfNulls<(kotlinx.serialization.json.JsonObject) -> Unit>(1)
+    var providerIds: (kotlinx.serialization.json.JsonElement?) -> Unit = {}
+    val backend =
+      object : SearchBackend {
+        override fun search(
+          providerIds: List<String>,
+          isAllTab: Boolean,
+          filter: kotlinx.serialization.json.JsonObject,
+          query: String,
+          onItem: (kotlinx.serialization.json.JsonObject) -> Unit,
+          onEnd: () -> Unit,
+        ) = kotlinx.coroutines.Job().also { sink[0] = onItem }
+
+        override fun choose(
+          item: kotlinx.serialization.json.JsonObject,
+          query: String,
+          isAllTab: Boolean,
+          onDone: (Boolean) -> Unit,
+        ) = kotlinx.coroutines.Job()
+
+        override fun availableProviderIds(
+          onResult: (kotlinx.serialization.json.JsonElement?) -> Unit,
+        ) = kotlinx.coroutines.Job().also { providerIds = onResult }
+
+        override fun endSession() {}
+      }
+    var popup: SearchPopup? = null
+    val search = SearchEverywhere(backend, {}, update = { change -> popup = change(popup) })
+    search.open(SearchTab.FILES)
+    providerIds(null)
+    search.query("Main")
+    val replacing =
+      kotlinx.serialization.json.JsonObject(
+        item("new", "Main.java", 11002) +
+          ("uuidsToReplace" to Json.parseToJsonElement("""["old"]""")),
+      )
+    sink[0]!!(replacing)
+    sink[0]!!(item("old", "Main", 11001))
+    assertEquals(listOf("new"), popup!!.rows.map { it.uuid })
+  }
+
+  /** `SeResultList.indexToAdd` from `frozenCount`: rows already frozen keep their places. */
+  @Test
+  fun aLaterRowGoesBelowTheFrozenRows() {
+    val low = searchRow(item("low", "Low.java", 9000))!!
+    val high = searchRow(item("high", "High.java", 11000))!!
+    assertEquals(listOf("high", "low"), insertByWeight(listOf(low), high).map { it.uuid })
+    assertEquals(
+      listOf("low", "high"),
+      insertByWeight(listOf(low), high, frozen = 1).map { it.uuid },
+    )
+  }
 }
