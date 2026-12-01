@@ -403,3 +403,29 @@ Changes in shape, beyond a literal turned into a call:
 | session/ActionMenus.kt:746-775 | Ctrl, Alt, Shift, Meta, Backspace, Delete, Enter, Escape, Tab, Space, Left, Up, Right, Down, Home, End, Insert | key names |
 | desktop LogFile.kt:79, IdeateLocals.kt:45, MacTitleBar.kt:36, MacFullScreenControlsManager.kt:18, MacMenuBar.kt:39 | Mac | `os.name` checks |
 | desktop MacTitleBar.kt:100 | NSAppearanceNameVibrantDark, NSAppearanceNameVibrantLight | AppKit constant names |
+
+## Addendum (2026-12-02, 03:10 IST): live check (row 121)
+
+Build 94376fc plus the cascade-keys fix, vcs-demo on port 5999. A static pass over every `IdeateBundle.message("…")` call found every key in the properties file and each call passes as many arguments as its text has `{n}` places. Live: checked 13 places, 0 wrong. No `{`, `''`, `\u` or key name showed anywhere.
+
+| Place | Text seen | Result |
+|---|---|---|
+| Project widget popup | New Project..., Open..., Clone Repository..., IntelliJ IDEA Home, Open Projects, Recent Projects | OK |
+| Run selector | Current File, Edit Configurations... | OK |
+| More Actions (toolbar ⋮) | Nothing here | OK |
+| Main menu | in the macOS menu bar on desktop, not in the window | not checked |
+| VCS widget | not shown for vcs-demo | not checked |
+| Project header and ⋮ | Project; View Mode, Move To, Resize | OK |
+| Move To cascade | Left Top (disabled), Left Bottom, Bottom Left, Bottom Right, Right Bottom, Right Top, each with its icon | OK |
+| Resize cascade | Stretch to Left, Stretch to Right, Stretch to Top, Stretch to Bottom, Maximize Tool Window | OK |
+| Commit header and ⋮ | Commit, Changes 1 file, Unversioned Files 9 files, Amend last commit, Commit, Commit and Push...; Show on Double-Click, Configure Local Changes, View Mode, Move To, Resize | OK |
+| Terminal header and ⋮ | Terminal, tab title, +; View Mode, Move To, Resize | OK |
+| Search Everywhere | All, Classes, Files, Symbols, Actions, Text; Actions tab: Include disabled actions | OK |
+| Problems | Problems, File, Project Errors, "Open file in editor to see problems", "2 problems"; View Options: Warning, Debugger Suggestion, Weak Warning, Server Problem, Show Other Problems, Severity, Name, Group by Inspection | OK |
+| Lux dialog (Rollback Changes, closed with Close) | Rollback Changes, 1 modified, Delete local copies of added files, Close, Rollback | OK |
+| Editor tab menu | Close, Close Other Tabs, Close All Tabs, ..., Copy Absolute Path, Copy File Name, Select In..., Open In, Configure Editor Tabs... | OK |
+| Editor menu | Show Context Actions, Paste, Copy / Paste Special, ..., Run 'Main.main()', Debug 'Main.main()', Local History, Git, Diagrams | OK |
+| Connect pages (semantic tree only) | Connections, This device, SSH, Link; Recent Projects, New Project, Search, Running, Last active: …; Recent SSH Projects, "Work on your code on another host using SSH"; Connect by Link, "Join link (printed by intellij-backend link or remote-dev-server.sh)", "File to open, optional (absolute path on the backend)", Connect | OK |
+| Left/Right in ⋮ → Move To | Left closed the cascade and left Move To selected; Right opened it again with its first enabled row selected | OK |
+
+The footer of Search Everywhere did not show with the queries tried ("Main" on Files and Actions), so it was not checked.

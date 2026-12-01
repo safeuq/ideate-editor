@@ -523,3 +523,18 @@ timeout, and the events' timestamps move apart by the same gap.
 `detectTapGestures(onDoubleTap = …)`, sends `click(count = 2)` and expects exactly one double tap.
 It fails without the fix. Live: `click` with count 2 on Main in the Project tree opened Main.java
 3/3.
+
+## Addendum (2026-12-02, 03:10 IST): Left and Right in a cascade menu
+
+IntelliJ (intellij-community 263.7307.200, platform/platform-impl/src/com/intellij/ui/popup/):
+
+| Key | Source | What it does |
+|---|---|---|
+| Left | list/ListPopupImpl.java:356-372, 428-430 | `isClosableByLeftArrow()` is true for a popup with a parent, so Left calls `goBack()` |
+| Left | WizardPopup.java:184-196, 216-222 | `goBack()` calls `myParent.disposeChildren()`: the submenu closes; the parent keeps its list selection on the submenu row |
+| Right | list/ListPopupImpl.java:344-354, 582-584 | `handleRightKeyPressed` is `handleSelect(false)`: opens the selected row's submenu, chooses nothing |
+| (show) | list/ListPopupImpl.java:212-223, 267 | a new list popup selects its first selectable row (`selectFirstSelectableItem`) |
+
+Ideate's local `Menu` (compose/.../ui/component/Menu.kt) had no keys at all: Left and Right did nothing in a ⋮ → Move To cascade (the difference noted under row 108). Now each `Menu` keeps a keyboard selection (a row index; the pointer moves it too) and takes the keys in an `onPreviewKeyEvent` on its focusable column: Up/Down move it, Enter chooses, Right opens the selected submenu (cascade or in place), Left closes the cascade through the new `back` parameter (the parent sets its `child` to null) or drops the in-place submenu. The parent's selection stays on the submenu row, and it asks for focus again when its cascade closes, so a second Right opens the same submenu. A cascade selects its first row when it shows; the root menu starts with none, as before.
+
+Test: `PopupWindowTest.leftClosesCascadeAndRightReopensIt` clicks Move To, presses Left in the cascade (asserts the cascade window is gone and the menu is still showing), presses Right in the menu (a cascade opens again), then Enter (the first item, "Left", is chosen). Without the fix it fails with "Left left the submenu open". BackendPopupView's own Left (backend submenus) is unchanged.

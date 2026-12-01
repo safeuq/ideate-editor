@@ -27,6 +27,7 @@ import java.awt.Rectangle
 import java.awt.Robot
 import java.awt.Window
 import java.awt.event.InputEvent
+import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
 import javax.swing.SwingUtilities
 import kotlin.test.Test
@@ -143,6 +144,64 @@ class PopupWindowTest {
       Thread.sleep(500)
       assertTrue(submenu.isShowing, "rebuilt entries closed the submenu")
       assertEquals(1, frame.ownedWindows.count { it.isShowing }, "both same-label submenus opened")
+    } finally {
+      SwingUtilities.invokeAndWait { frame.dispose() }
+    }
+  }
+
+  /**
+   * ListPopupImpl's Left (goBack: myParent.disposeChildren) closes the cascade and leaves the
+   * parent's selection on the submenu row; Right on that row opens it again with its first item
+   * selected (handleRightKeyPressed, selectFirstSelectableItem).
+   */
+  @Test
+  fun leftClosesCascadeAndRightReopensIt() {
+    if (GraphicsEnvironment.isHeadless()) return
+    lateinit var frame: ComposeWindow
+    val chosen = mutableListOf<String>()
+    SwingUtilities.invokeAndWait {
+      frame = ComposeWindow()
+      frame.bounds = Rectangle(100, 100, 400, 300)
+      frame.setContent {
+        CompositionLocalProvider(LocalPopupHost provides WindowPopupHost(frame)) {
+          Menu(
+            {
+              listOf(
+                MenuItem("Copy", onClick = { chosen += "Copy" }),
+                SubMenu(
+                  "Move To",
+                  listOf(
+                    MenuItem("Left", onClick = { chosen += "Left" }),
+                    MenuItem("Right", onClick = { chosen += "Right" }),
+                  ),
+                ),
+              )
+            },
+            cascade = true,
+            close = {},
+          )
+        }
+      }
+      frame.isVisible = true
+    }
+    try {
+      Thread.sleep(500)
+      val input = ComposeWindowInput(frame)
+      // Row 1 (Move To): 6 dp top inset + one 24 dp row.
+      input.click(40, 42)
+      val submenu = assertNotNull(waitForWindow(frame), "the click opened no submenu")
+      Thread.sleep(300)
+      input.press(KeyEvent.VK_LEFT, inside = submenu)
+      Thread.sleep(500)
+      assertTrue(!submenu.isShowing, "Left left the submenu open")
+      assertTrue(frame.isShowing, "Left closed the parent menu")
+      // The selection is back on Move To: Right opens it again, with its first item selected.
+      input.press(KeyEvent.VK_RIGHT)
+      val reopened = assertNotNull(waitForWindow(frame), "Right on Move To opened no submenu")
+      Thread.sleep(300)
+      input.press(KeyEvent.VK_ENTER, inside = reopened)
+      Thread.sleep(300)
+      assertEquals(listOf("Left"), chosen, "Enter did not choose the submenu's first item")
     } finally {
       SwingUtilities.invokeAndWait { frame.dispose() }
     }

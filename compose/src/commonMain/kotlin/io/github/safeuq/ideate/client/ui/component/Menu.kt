@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -30,6 +31,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,12 +67,17 @@ import kotlinx.coroutines.delay
  * they show the menu (MenuOrSpinner). Rows are IntelliJ's 24 dp whether a mouse or a finger opened
  * the menu: Ideate keeps IntelliJ's sizes and adds no padding for touch. [close] runs after an item
  * is chosen. Measurements: docs/intellij-look.md, section 13.
+ *
+ * Keys as ListPopupImpl's: Up and Down move the selection, Enter chooses, Right opens the selected
+ * submenu, Left closes this cascade ([back]: WizardPopup.goBack, the parent's disposeChildren) or
+ * the in-place submenu. A cascade selects its first row when it shows (selectFirstSelectableItem).
  */
 @Composable
 fun Menu(
   entries: () -> List<MenuEntry>?,
   rowHeight: Dp = Menus.rowHeight,
   cascade: Boolean = false,
+  back: (() -> Unit)? = null,
   close: () -> Unit,
 ) {
   val fonts = LocalClientFonts.current
@@ -74,9 +87,84 @@ fun Menu(
   // Kept as (row index, label), not the SubMenu: callers rebuild their entries (new onClick
   // lambdas) on any recomposition, and an equality check closed the open submenu (row 108).
   var child by remember { mutableStateOf<Pair<Int, String>?>(null) }
+  // The keyboard selection: a row index in the shown entries. The pointer moves it too, and it
+  // stays on a submenu row while its cascade is open, so Left returns to that row.
+  var selected by remember { mutableStateOf<Int?>(null) }
+  val focus = remember { FocusRequester() }
   val text = fonts.label()
+  val shown = path.lastOrNull()?.entries ?: entries()
+  // ponytail: the root menu starts with no selection (Ideate's menus so far); only a cascade
+  // selects its first row as ListPopupImpl does.
+  LaunchedEffect(path.size) {
+    selected = if (back != null || path.isNotEmpty()) shown?.indexOfFirst(::selectable) else null
+  }
+  // Again when a cascade closes, so this menu takes the keys back.
+  LaunchedEffect(child == null) { if (child == null) runCatching { focus.requestFocus() } }
+  fun open(index: Int, entry: SubMenu) {
+    if (cascade) child = index to entry.label else path = path + entry
+  }
+  fun choose(index: Int, entry: MenuEntry) {
+    selected = index
+    when (entry) {
+      MenuSeparator -> {}
+      is MenuItem -> {
+        if (!entry.keepOpen) close()
+        entry.onClick()
+      }
+      is SubMenu -> {
+        val run = entry.onClick
+        if (run != null) {
+          close()
+          run()
+        } else open(index, entry)
+      }
+    }
+  }
   Column(
-    Modifier.width(IntrinsicSize.Max)
+    Modifier.onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        val rows = shown ?: return@onPreviewKeyEvent false
+        val index = selected?.takeIf { it in rows.indices }
+        when (event.key) {
+          Key.DirectionDown,
+          Key.DirectionUp -> {
+            val step = if (event.key == Key.DirectionDown) 1 else -1
+            var next = index ?: if (step > 0) -1 else rows.size
+            do next += step while (next in rows.indices && !selectable(rows[next]))
+            if (next in rows.indices) selected = next
+            true
+          }
+          Key.Enter,
+          Key.NumPadEnter -> {
+            index?.let { choose(it, rows[it]) }
+            true
+          }
+          // handleRightKeyPressed: handleSelect(false), which opens a submenu and chooses nothing.
+          Key.DirectionRight -> {
+            val entry = index?.let(rows::get)
+            if (entry is SubMenu && entry.enabled) {
+              if (cascade) child = index to entry.label else path = path + entry
+            }
+            true
+          }
+          Key.DirectionLeft ->
+            when {
+              path.isNotEmpty() -> {
+                path = path.dropLast(1)
+                true
+              }
+              back != null -> {
+                back()
+                true
+              }
+              else -> false
+            }
+          else -> false
+        }
+      }
+      .focusRequester(focus)
+      .focusable()
+      .width(IntrinsicSize.Max)
       .widthIn(min = Menus.minWidth, max = Menus.maxWidth)
       .heightIn(max = Menus.maxHeight)
       .popupContainer(Menus.radius)
@@ -97,9 +185,8 @@ fun Menu(
       }
       Separator()
     }
-    val current = path.lastOrNull()?.entries ?: entries()
     // Callers show the menu only once the entries are there (MenuOrSpinner).
-    if (current == null) return@Column
+    val current = shown ?: return@Column
     for ((index, entry) in current.withIndex()) {
       when (entry) {
         MenuSeparator -> Separator()
@@ -114,11 +201,12 @@ fun Menu(
             false,
             rowHeight,
             text,
+            selected = selected == index,
+            onHover = { selected = index },
             // Resting on a plain item closes the open submenu, as ListPopupImpl's disposeChildren.
             onHoverRest = if (cascade) ({ child = null }) else null,
           ) {
-            if (!entry.keepOpen) close()
-            entry.onClick()
+            choose(index, entry)
           }
         is SubMenu ->
           if (cascade)
@@ -132,16 +220,12 @@ fun Menu(
                 true,
                 rowHeight,
                 text,
-                selected = child == index to entry.label,
+                selected = selected == index || child == index to entry.label,
+                onHover = { selected = index },
                 onHoverRest = { child = index to entry.label },
-                onChevronClick = entry.onClick?.let { { child = index to entry.label } },
+                onChevronClick = entry.onClick?.let { { open(index, entry) } },
               ) {
-                val run = entry.onClick
-                if (run == null) child = index to entry.label
-                else {
-                  close()
-                  run()
-                }
+                choose(index, entry)
               }
               if (child == index to entry.label) {
                 val position =
@@ -150,7 +234,13 @@ fun Menu(
                   }
                 // Escape in the submenu, or a click on this menu, closes the submenu only.
                 AppPopup(position, onDismissRequest = { child = null }) {
-                  Menu({ entry.entries }, rowHeight, cascade = true, close = close)
+                  Menu(
+                    { entry.entries },
+                    rowHeight,
+                    cascade = true,
+                    back = { child = null },
+                    close = close,
+                  )
                 }
               }
             }
@@ -163,14 +253,11 @@ fun Menu(
               true,
               rowHeight,
               text,
-              onChevronClick = entry.onClick?.let { { path = path + entry } },
+              selected = selected == index,
+              onHover = { selected = index },
+              onChevronClick = entry.onClick?.let { { open(index, entry) } },
             ) {
-              val run = entry.onClick
-              if (run == null) path = path + entry
-              else {
-                close()
-                run()
-              }
+              choose(index, entry)
             }
       }
     }
@@ -187,6 +274,7 @@ private fun MenuRow(
   rowHeight: Dp,
   text: TextStyle,
   selected: Boolean = false,
+  onHover: (() -> Unit)? = null,
   onHoverRest: (() -> Unit)? = null,
   /** Set: the chevron is a target of its own (a [SubMenu] whose row click runs an action). */
   onChevronClick: (() -> Unit)? = null,
@@ -198,6 +286,7 @@ private fun MenuRow(
   // ListPopupImpl's submenu timer: the pointer resting 250 ms on a row.
   // ponytail: no "moving towards the submenu" test (ListPopupImpl.isMovingToSubmenu); the 250 ms
   // delay already covers a straight move into the submenu. Add it if a diagonal move closes it.
+  if (onHover != null) LaunchedEffect(hovered) { if (hovered) onHover() }
   if (onHoverRest != null)
     LaunchedEffect(hovered) {
       if (hovered) {
@@ -211,7 +300,9 @@ private fun MenuRow(
       .padding(horizontal = Menus.selectionInset, vertical = 1.dp)
       .hoverable(interaction, enabled)
       .then(
-        if ((hovered || selected) && enabled)
+        // Rows with [onHover] show the selection only, so the pointer and the keys never light two
+        // rows.
+        if ((selected || (onHover == null && hovered)) && enabled)
           Modifier.background(Menus.selection, RoundedCornerShape(Menus.selectionRadius))
         else Modifier,
       )
@@ -263,6 +354,9 @@ private fun MenuRow(
     }
   }
 }
+
+private fun selectable(entry: MenuEntry) =
+  (entry is MenuItem && entry.enabled) || (entry is SubMenu && entry.enabled)
 
 @Composable
 private fun Separator() {
