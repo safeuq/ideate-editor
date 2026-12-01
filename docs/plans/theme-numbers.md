@@ -162,3 +162,19 @@ Step 2 uses `user.home`, not `-Dideate.jetbrains.config`. So an agent run withou
 | normal, after | 20 | 20 |
 
 **Still open:** the popup menu row height in JetBrains Client. It was not measured here.
+
+## Addendum (2026-12-02, 02:26 IST): the density follows ideate.jetbrains.config (row 119)
+
+`DesktopResources.uiDensity()` used to read `options/ui.lnf.xml` from the newest `IntelliJIdea<version>`
+folder under `user.home` even when `-Dideate.jetbrains.config` was set, so a test run read the user's own
+IntelliJ settings. Now the order is:
+
+| Run | Density from |
+|---|---|
+| `IDEATE_UI_DENSITY=compact` | the variable (still wins) |
+| `-Dideate.jetbrains.config=/tmp/x` | `/tmp/x/options/ui.lnf.xml`; normal without that file (IntelliJ's default) |
+| neither | the newest `IntelliJIdea<version>` folder, as before; compact with no folder at all |
+
+The override folder is the same one `jetBrainsWorkspace()` uses. `UiDensitySourceTest` (desktop:test):
+a scratch folder saying COMPACT and a user root saying NORMAL give COMPACT; with the override line taken
+out it failed (1 of 2). Tests: jvmTest 468/464/4/0, desktop:test 46/31/15/0.

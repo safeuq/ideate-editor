@@ -51,16 +51,25 @@ object DesktopResources {
    * `IntelliJIdea<version>/options/ui.lnf.xml`, e.g. `~/Library/Application
    * Support/JetBrains/IntelliJIdea2026.3/options/ui.lnf.xml`. A settings folder without that file
    * is IntelliJ's default, normal; no IntelliJ settings at all gives compact.
-   * `IDEATE_UI_DENSITY=normal` or `compact` overrides it.
+   * `IDEATE_UI_DENSITY=normal` or `compact` overrides it. With `-Dideate.jetbrains.config=<folder>`
+   * (test runs) that one folder is read instead, as `jetBrainsWorkspace()` does, so a test run
+   * never reads the user's IntelliJ settings (row 119).
    */
-  fun uiDensity(): UiDensity {
-    System.getenv("IDEATE_UI_DENSITY")?.let { chosen ->
+  fun uiDensity(
+    chosen: String? = System.getenv("IDEATE_UI_DENSITY"),
+    configOverride: String? = System.getProperty("ideate.jetbrains.config"),
+    settingsRoot: () -> File = ::jetbrainsSettingsFolder,
+  ): UiDensity {
+    chosen?.let {
       return UiDensity.entries.firstOrNull { it.name.equals(chosen, ignoreCase = true) }
         ?: error("IDEATE_UI_DENSITY must be normal or compact, not \"$chosen\"")
     }
+    configOverride?.let {
+      return densityIn(File(it))
+    }
     val version = Regex("""IntelliJIdea(\d+)\.(\d+)""")
     val newest =
-      jetbrainsSettingsFolder()
+      settingsRoot()
         .listFiles()
         ?.mapNotNull { folder ->
           version.matchEntire(folder.name)?.let { match ->
@@ -69,7 +78,12 @@ object DesktopResources {
         }
         ?.maxByOrNull { (_, number) -> number }
         ?.first ?: return UiDensity.COMPACT
-    val settings = newest.resolve("options/ui.lnf.xml")
+    return densityIn(newest)
+  }
+
+  /** The density saved in one IntelliJ settings folder; IntelliJ's default, normal, without it. */
+  private fun densityIn(settingsFolder: File): UiDensity {
+    val settings = settingsFolder.resolve("options/ui.lnf.xml")
     return if (settings.isFile) UiDensity.fromIntelliJSettings(settings.readText())
     else UiDensity.NORMAL
   }
