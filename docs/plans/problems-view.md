@@ -311,3 +311,72 @@ mode, the redesigned look if step 1 shows the classic one (or the other way roun
   the Problems rows both use it; before, the counter had no icon for errors and warnings.
 - Left for later, as planned: the hover popup, the texts beside the single icon, item tooltips,
   merging of items.
+
+## Addendum 2026-12-01 05:42 IST: plan for what is left of row 44 (runtime session, handed over by fable)
+
+Done before this addendum: the File tab, the Project Errors tab, the wave underlines, the scrollbar marks with
+click-to-go, the hover text and the corner counter (pending row 44 lists the commits). Still open, in this order:
+A the toolbar and the context menu, B quick fixes, C IntelliJ's full hover popup, D the preview and the scrollbar
+mark preview. The smaller gaps listed in row 44 stay listed there.
+
+### What JetBrains Client shows (IntelliJ 263 sources)
+
+Everything in the toolbar and the menu is a frontend action (`intellij.platform.problemView.frontend.xml`), so
+the backend is not asked for any of them:
+
+| Group | Items, in order |
+|---|---|
+| `ProblemsView.Frontend.Toolbar` | Options (popup, `AllIcons.Actions.GroupBy`), Quick Fixes (`AllIcons.Actions.IntentionBulb`), Show Preview (`AllIcons.Actions.PreviewDetails`, toggle), Expand All, Collapse All |
+| `ProblemsView.Frontend.Options` | separator "Show"; one toggle per severity from `SeverityFiltersActionGroup` (severities above INFORMATION and below ERROR from the severity registrar, highest first, named by `renderSeverity`, e.g. "Warning", "Weak Warning", then "Other" for the rest); separator "Sort By"; Folders First, Severity, Name (toggles); separator; Group by Inspection (`GroupByToolId`) |
+| `ProblemsView.Frontend.TreePopup` (a problem row's context menu) | Quick Fixes, Copy Problem Description (`AllIcons.Actions.Copy`), Jump to Source (`AllIcons.Actions.EditSource`) |
+
+Where the toolbar goes (`ProblemsViewPanel.orientationChangedTo`): when the tool window is laid out vertically (a
+side window) the toolbar is a row on top; when it is horizontal (the bottom window, IntelliJ's default) it is a
+strip of buttons down the left edge. The severity toggles only exist on the File tab (the group returns nothing
+for another panel). The Project Errors tab keeps the sort items and Expand/Collapse.
+
+Quick Fixes (`FrontendShowProblemsViewQuickFixesAction`) is enabled for a selected problem whose
+`HighlightInfo.hasQuickFixes()`. It loads the fixes through `FrontendProblemsViewQuickFixService.loadQuickFixes`
+(Fleet RPC), moves the caret to the problem's quick-fix offset and shows IntelliJ's intention list popup anchored
+to the button.
+
+### Step A: toolbar and context menu (client only)
+
+- `session/ProblemsView.kt`: `data class ProblemsOptions(hiddenSeverities: Set<Int> = emptySet(), hideOther:
+  Boolean = false, foldersFirst: Boolean = true, bySeverity: Boolean = true, byName: Boolean = false,
+  groupByTool: Boolean = false)`. The defaults follow `ProblemsViewState`. `problemsTree` takes it: hidden
+  severities are dropped, and sorting is by severity (highest first), then by name if on, then by offset.
+  `groupByTool` puts a row per inspection tool id above its problems, if the highlight carries one; if not, the
+  item is left out and noted. ponytail: the options live in memory for the session; IntelliJ keeps them in the
+  workspace file (`ProblemsViewState`).
+- `ui/ProblemsToolWindow.kt`: the toolbar's items as `MenuEntry`s. Options is a `SubMenu` with checked
+  `MenuItem`s. Quick Fixes calls step B. Show Preview is left out until step D. Expand All and Collapse All set
+  the existing `collapsed`. It is drawn with `ToolWindowToolbar`: as a row on top when the window is taller
+  than wide, and as a column at the left when it is wider. The column needs a `vertical` parameter in
+  `ToolWindowToolbar` (`ui/ToolWindows.kt`, ui's file: ask ui first).
+- The context menu: `ProjectTreeView`'s `onMenu` selects the row; `menuEntries` gives local `MenuItem`s
+  for Quick Fixes, Copy Problem Description (`ClipboardManager.setText` with the problem's text) and Jump to
+  Source (the existing `onOpen` path).
+- The labels go onto row 50's list. Tests: `ProblemsViewTest` for filtering and the three sorts.
+
+### Step B: quick fixes
+
+No new RPC. Ideate runs what Alt+Enter runs: open the problem's file, put the caret at the problem's start (the
+quick-fix offset), then run the backend's `ShowIntentionActions` in that editor's context. Ideate already runs
+it from the editor (`ActionMenus` line 386, the editor keymap). The difference from JetBrains Client: the list
+holds the caret's intentions too, not only that problem's fixes. Enabled when a problem is selected
+(`hasQuickFixes` is not in Ideate's problem data; ponytail: always enabled for a problem row). Binding
+`FrontendProblemsViewQuickFixService` stays a later step if the extra intentions matter.
+
+### Steps C and D: research first, nothing built yet
+
+- C: IntelliJ's hover popup (the problem text, its quick-fix link, "More actions"). First find what JetBrains
+  Client sends or draws: whether it is the frontend `EditorMouseHoverPopupManager` over the client's
+  highlighters, or a backend popup. Findings go here before any code.
+- D: Show Preview (`ProblemsView.Frontend.ShowPreview`, an editor preview beside the tree) and the preview when the
+  pointer rests on a scrollbar mark (`EditorMarkupModelImpl`'s error stripe tooltip with an editor fragment).
+  Both need a read-only editor fragment; row 69's diff panes may give the piece to reuse.
+
+Files for step A and step B: `ui/ProblemsToolWindow.kt`, `session/ProblemsView.kt`, `ClientSession.kt` (a
+`problemQuickFixes(offset)` that opens and runs), and maybe `ui/ToolWindows.kt` (ui's). No changes to
+EditorView, SessionState's `Highlight`, DiffPanes or DiffViewerTree (ui's row 69 step 3).
