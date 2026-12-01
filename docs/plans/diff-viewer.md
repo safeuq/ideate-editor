@@ -568,3 +568,16 @@ Example, vcs-demo "Fix the greeting" (`println("Hello")` → `println("Hello, wo
 ## Addendum (2026-12-01, 07:50 IST): two-column Unified gutter done (row 96 item 2)
 
 Built as planned. Live segments for vcs-demo: `masterSide RIGHT`, left `[0-4/0-4, 4-5/4-5, 6-9/5-8]`, right `[0-4/0-4, 5-6/4-5, 6-9/5-8]`. They give exactly the table above (`UnifiedLineNumbersTest`). In the app, the Unified pane shows `1 1 … 4 4`, then `5` in the left column only on the deleted line and `5` in the right column only on the inserted line, then `6 6 … 8 8`. Side-by-side panes keep one column. One change from the plan: `DiffChange` became `@Serializable`, since `UnifiedLineNumbers` holds lists of it.
+
+## Addendum (2026-12-01, 08:01 IST): row 69 long-file checks
+
+These were checked live on vcs-demo's "Change Long" commit (Long.java has 200 methods; `value18` returns 100, `value90`–`value94` are deleted, and two methods are added after `value170`: 3 differences).
+
+| Check | Result |
+|---|---|
+| Next difference (↓) scrolls both panes to the change | **Fails.** The backend moves its caret (left document offset 2696, the deleted block), but neither pane scrolls. The edit session also logs "Out of step with the backend" and takes the backend's state. After one press ↓ is disabled. |
+| Each pane follows the other when scrolled | Passes both ways. The panes line up across the deleted block (left 112 / right 107, the same method). |
+| Toolbar strip at 30 against 42 dp | 42 is right, and it is now 42 (the backend asks for preferred 296 × 42). At 30 the viewer buttons' box was cut at the bottom; at 42 it shows whole, with about 6 dp above and below. |
+| One-pane switch | Passes. Unified with colours and two number columns, and back again. The gear popup holds Synchronize Scrolling, Ignore…, Highlighting…, Appearance and Help; none of them switches viewers. |
+
+Also seen: the deleted lines' gutter numbers (93–97) are drawn very dim.
