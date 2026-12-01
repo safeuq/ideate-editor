@@ -752,3 +752,10 @@ the popup's lower strip (`createLowerPanel`: the "Highlight: All Problems" level
 file is not known), the ⋮ menu (`DefaultUIController` actions: Configure Inspections, the go-to group, Show Import
 Popups), and the passes' progress bars (the client fills no passes from the backend's model, so most likely none).
 `StatusItemMerger` is still not applied.
+
+Where the state mapping above was read (fable's ask, 2026-12-02): it is not in the community sources. It is JetBrains Client
+263.7307.200's `intellij.rd.client.jar` (`IntelliJ IDEA.app/Contents/lib/`), class
+`com.jetbrains.rdclient.daemon.FrontendTrafficLightRenderer`, method `fillDaemonCodeAnalyzerErrorsStatus`
+(`javap -p -c`): its `tableswitch` over `FrontendTrafficLightRenderer$WhenMappings.$EnumSwitchMapping$0` sets
+`errorAnalyzingFinished = false` for `INVALIDATED` and `IN_PROGRESS_LOCAL` and does nothing for `IN_PROGRESS_GLOBAL`
+and `UP_TO_DATE`; the reason strings are `RdClientBundle.properties` in the same jar.
