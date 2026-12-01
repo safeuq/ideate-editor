@@ -31,6 +31,7 @@ import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.framework.SerializationCtx
 import com.jetbrains.rd.framework.UnsafeBuffer
 import com.jetbrains.rd.ide.model.ActionModelWithId
+import com.jetbrains.rd.ide.model.ActionRegistrationModel
 import com.jetbrains.rd.ide.model.ActionTimestampSetModel
 import com.jetbrains.rd.ide.model.AvatarIconModel
 import com.jetbrains.rd.ide.model.BackendDaemonStateEnum
@@ -150,6 +151,7 @@ import com.jetbrains.rd.util.lifetime.SequentialLifetimes
 import com.jetbrains.rd.util.lifetime.isAlive
 import com.jetbrains.rd.util.reactive.AddRemove
 import com.jetbrains.rd.util.reactive.IScheduler
+import com.jetbrains.rd.util.reactive.ISource
 import com.jetbrains.rd.util.reactive.adviseOnce
 import com.jetbrains.rd.util.reactive.hasTrueValue
 import com.jetbrains.rd.util.reactive.viewNotNull
@@ -1867,8 +1869,7 @@ class ClientSession(
     }
     // Every backend action with its shortcuts per keymap, for the actions the client's keymap files
     // don't cover (FrontendActionsRegistrationHost.registerKeymapShortcuts).
-    protocol.asyncActionsModel.registerActions.advise(lifetime, KeymapShortcuts::backendRegistered)
-    protocol.asyncActionsModel.registerActions.advise(lifetime, actionSearch::backendRegistered)
+    adviseActionRegistrations(protocol.asyncActionsModel.registerActions, lifetime, actionSearch)
     // A new ActionMenus (new protocol): the Actions tab's group names are read again through it.
     groupWalkStarted = false
     actionMenus =
@@ -3852,6 +3853,26 @@ internal fun plainText(html: String): String =
     .replace("&lt;", "<")
     .replace("&gt;", ">")
     .replace("&amp;", "&")
+
+/**
+ * [registered] (the connection's `registerActions`) to the app-wide keymap and to this session's
+ * [actionSearch]. Every project's session on one connection advises the same signal, and rd refuses
+ * a handler equal to one it already has ("Duplicate handler"). `KeymapShortcuts::backendRegistered`
+ * is equal in every session, so the second project's session failed in createModels and its window
+ * stayed blank (row 114); the keymap gets a new handler each time.
+ */
+internal fun adviseActionRegistrations(
+  registered: ISource<List<ActionRegistrationModel>>,
+  lifetime: Lifetime,
+  actionSearch: ActionSearch,
+) {
+  // The lambda must capture something: a lambda that captures nothing is one shared instance and
+  // as much a duplicate as the function reference.
+  registered.advise(lifetime) { actions ->
+    if (lifetime.isAlive) KeymapShortcuts.backendRegistered(actions)
+  }
+  registered.advise(lifetime, actionSearch::backendRegistered)
+}
 
 /**
  * Whether a solution the backend added is the one Ideate shows: the [wanted] project's (paths

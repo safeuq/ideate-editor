@@ -183,3 +183,56 @@ the tree is complete and folders expand; the screen stays on `gone` when `gtwo`'
 
 Not checked: the opening session's own project closed and opened again (the tree reset is there,
 other state such as editor tabs was not looked at).
+
+## Addendum (2026-12-02, 02:11 IST): second project opened blank (row 114)
+
+**Reproduction.** Backend on alpha (also xtool), then the project widget's popup, beta (also
+commons), New Window. The screen switched to the second project and stayed on an empty Project
+tree, "Connecting…" in the editor area, a blank project name, no project tabs and no tool window
+stripes beyond Project and Terminal. The log stopped after `Project switch to …/beta` and
+`Color scheme Islands Dark ready`; `Joined the open connection for …/beta` never came. Stderr:
+
+```
+Uncaught exception in thread rd
+java.lang.IllegalArgumentException: Duplicate handler: function backendRegistered
+  at …RdSignal.advise
+  at …ClientSession.createModels(ClientSession.kt:1869)
+```
+
+**Bisect** (same steps each time, fresh data folder, backend restarted before each start):
+
+| Commit | Result |
+|---|---|
+| 4e55224 (origin/main) | bad: blank, Duplicate handler |
+| 5ac8641 (user's packaged build, xtool then commons) | bad: blank, Duplicate handler |
+| 46ec772 Shortcut table for the active keymap (row 51) | bad: blank, Duplicate handler |
+| 2aa216a (46ec772's parent) | good: tabs alpha / beta, beta's tree |
+
+First bad commit: **46ec772**. 5ac8641 / 4e95914 (row 112) and 2a8a6b0 / 4b6f200 (row 101) are not
+the cause; they only sit after it.
+
+**Cause.** Every project's session on the one connection (b1202c4) advises the same
+`asyncActionsModel.registerActions` signal. 46ec772 added
+`registerActions.advise(lifetime, KeymapShortcuts::backendRegistered)`. `KeymapShortcuts` is an
+object, so that function reference is equal in every session, and rd's `Signal.advise` refuses an
+equal handler ("Duplicate handler"). The second session's `createModels` threw on the rd thread
+and the session never bound its project. A lambda that captures nothing would fail the same way:
+Kotlin makes it one shared instance.
+
+**Fix.** `adviseActionRegistrations` in ClientSession.kt advises the keymap with a lambda that
+captures the session's lifetime (a new handler per session) and `actionSearch::backendRegistered`
+(bound to the session's own ActionSearch). Row 112's composite map is per session and was not
+touched.
+
+**Test.** `SecondProjectSessionTest.everyProjectSessionOnOneConnectionAdvisesActionRegistrations`
+advises one `Signal` for three sessions and fires it. With the old function reference it fails with
+`Duplicate handler: function backendRegistered`; with the fix it passes. :compose:jvmTest 461
+tests, 457 passed, 4 skipped, 0 failed.
+
+**Live after the fix.** alpha, then beta from the popup: tabs alpha / beta, Main.java opened,
+click at the end of line 2 put the caret there, typing ` // b` showed, Cmd+Z removed it. gamma from
+the popup: three tabs, gamma's tree. beta's tab close button closed beta (the backend closed the
+project; Search Everywhere's Close Project says it is not supported yet). alpha after that: Main.java
+through Search Everywhere, click and typing work, Cmd+Z undid. xtool, then commons from the popup:
+tabs xtool / commons, commons' tree and its README open. Row 112's diff case was not repeated
+(alpha had no changes to diff).
