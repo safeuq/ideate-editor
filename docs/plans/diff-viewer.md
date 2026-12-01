@@ -316,3 +316,34 @@ with the diff toolbar (`goPrev`/`goNext` and the backend's toolbar actions).
   - the Git log diff showed the divider's shape on line 5 but no line colours in the panes (marks
     not sent, or late; not looked into);
   - previous/next change with the diff toolbar.
+
+## Addendum (2026-12-01, 06:18 IST): step 4, colours of an in-memory side, left titles, toolbar
+
+- **Why the Git log diff had no colours.** It was not a document shared between sides: every side
+  of every diff got its own in-memory document, in both tab orders.
+  - **The order:** a side's markup (marks and syntax colours) arrived before its edit session; for
+    example, marks at 06:13:20.121 and the session at .155.
+  - **The replay:** `createEditSession` then replayed the early patches, starting with the full
+    text inserted at offset 0.
+  - **The shift:** each replayed patch ran `shiftHighlights`, which moved every stored highlight
+    forward by the text's length.
+  - **The drop:** `publishDocument` then dropped them all as out of range. The log showed 25
+    highlights stored between 117 and 247 in a 117-character text.
+  - **The fix:** no shifting while early patches replay. They built the text those highlights
+    already refer to.
+  - **Checked live:** the Git log diff alone; Git log then Compare; Compare then Git log; and the
+    Commit window's Show Diff after a restart. A file tab opened after a diff goes through the same
+    path.
+- **Left titles.** `BeGridBagLayoutPanel.items[].content` holds a `BeHtmlViewer` (the revision,
+  e.g. "2ecff640") and a `BeDiffFilePathLabel` ("src/demo/Main.java"). The pane shows
+  "2ecff640  src/demo/…", cut at its width.
+- **Toolbar (logging only, nothing sent).** The diff tab's BeControl tree holds no toolbar and no
+  action ids. Outside the panes and titles there are only `BeDynamicControlContainer`,
+  `BeContextActionBehavior` (empty `Actions`), `BeGrid`, `BeSpacer`, `BeStyleControl` and one
+  `BeneluxView` (Lux id 4). The previous/next buttons are most likely in that Lux panel, which the
+  backend draws; that is to check before planning the toolbar.
+- **Checked:**
+  - Sideways scrolling in one pane works: a horizontal scroll moved only that side, clipped at its
+    edge, with its gutter fixed.
+  - The left side as follower can't be set up with this project: the left is always the 8-line
+    HEAD revision. It needs a commit with a long file.

@@ -2870,8 +2870,13 @@ class ClientSession(
     documentId: RdDocumentId,
     controlId: TextControlId,
   ) {
-    if (editSessions[documentId] != null)
+    if (editSessions[documentId] != null) {
+      log(
+        "Diff side ${embeddedEditorKey(controlId)}: document $documentId already claimed by " +
+          "${embeddedKeys[documentId]}",
+      )
       return showDiffSideFile(embeddedEditorKey(controlId), pathOf(documentId))
+    }
     val key = embeddedEditorKey(controlId)
     log("Diff side $key: edit session for document $documentId")
     embeddedKeys[documentId] = key
@@ -2923,13 +2928,18 @@ class ClientSession(
     val identity =
       EditorIdentity.of(documentId, controlId, compositeIds[pathOf(documentId)])
         ?: return log("Cannot edit $controlId: unknown editor id type")
+    // The patches collected before the session (earlyPatches) built the text the backend's
+    // highlights already refer to. Replaying them must not move those highlights: a diff side's
+    // marks came before its session, and the replayed full-text insert at 0 pushed every mark past
+    // the end of the text, so none was drawn (Show Diff from the Git log, row 69 step 4).
+    var replayingEarlyPatches = true
     val session =
       EditSession(
         identity,
         commands,
         ::sendRequest,
         changed = { edit ->
-          edit?.let { shiftHighlights(documentId, it) }
+          if (!replayingEarlyPatches) edit?.let { shiftHighlights(documentId, it) }
           publishDocument(documentId)
           editSessions[documentId]?.let { restoreCaret(pathOf(documentId), it) }
           saveEditorsSoon()
@@ -2941,6 +2951,7 @@ class ClientSession(
       )
     editSessions[documentId] = session
     earlyPatches.remove(documentId)?.forEach(session::backendPatch)
+    replayingEarlyPatches = false
     controlLifetime.onTermination {
       if (editSessions[documentId] === session) editSessions.remove(documentId)
     }
@@ -3029,6 +3040,7 @@ class ClientSession(
         ?: return log("Diff side $key has no markup extension; no change colours")
     val markup = MarkupExtensions.editorMarkup()
     markupExtension.markup.set(markup)
+    log("Diff side $key: markup attached for document $documentId")
     attachMarkup(controlLifetime, documentId, markup, DiffMarks.source(key))
     // As for a file's editor: the backend fills only a visible editor's markup. No focus: the
     // pane is read-only.
@@ -3040,6 +3052,8 @@ class ClientSession(
 
   /** Documents shown only by a diff side: their highlights come from that side's markup alone. */
   private val diffSideDocuments = mutableSetOf<RdDocumentId>()
+  /** Debug lines already written by [publishDocument] for diff sides, each once. */
+  private val loggedDiffPublishes = mutableSetOf<String>()
 
   /** The diff sides each document last gave marks to, so marks that went away are cleared. */
   private val diffMarkSides = mutableMapOf<RdDocumentId, Set<String>>()
@@ -3125,6 +3139,14 @@ class ClientSession(
     val highlights =
       if (scheme == null) emptyList()
       else DiffMarks.toHighlights(raw, scheme).sortedWith(compareBy({ it.layer }, { it.start }))
+    if (documentId in diffSideDocuments) {
+      val line =
+        "Diff document $documentId published as side $sideKey: " +
+          "${raw.count { it.diffMark != null }} marks of " +
+          "${DiffMarks.marksBySide(entries).mapValues { it.value.size }}, text length " +
+          "${text.length}, ready ${session != null}"
+      if (loggedDiffPublishes.add(line)) log(line)
+    }
     // A diff side over a file tab: the pane adds its own change marks to the tab's highlights.
     if (scheme != null && documentId !in diffSideDocuments)
       publishDiffMarks(documentId, entries, scheme)

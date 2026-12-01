@@ -4,6 +4,7 @@ import com.jetbrains.ide.model.uiautomation.BeContextActionBehavior
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeDynamicControlContainer
 import com.jetbrains.ide.model.uiautomation.BeGrid
+import com.jetbrains.ide.model.uiautomation.BeGridBagLayoutPanel
 import com.jetbrains.ide.model.uiautomation.BeHtmlViewer
 import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeRichText
@@ -125,6 +126,7 @@ object DiffViewerTree {
       when (control) {
         is BeContextActionBehavior -> listOf(control.content)
         is BeGrid -> control.items.valueOrNull.orEmpty().map { it.content }
+        is BeGridBagLayoutPanel -> control.items.valueOrNull.orEmpty().map { it.content }
         is BeDynamicControlContainer -> listOfNotNull(control.content.valueOrNull)
         is BeStyleControl -> listOf(control.content)
         is BeDiffSplitter -> listOf(control.firstPanel, control.secondPanel)
