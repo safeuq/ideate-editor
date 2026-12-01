@@ -415,3 +415,31 @@ Also seen: `build/agent-jetbrains-config` exists only once the app first saves a
 - **Cause:** `click` drew the cursor first and sent the events after it: it created or showed the overlay window over the menu, then waited 200 ms for the glide, and only then sent move, press and release. Logging every AWT mouse event in a live run showed that the agent's own events are the only ones the menus get when the real pointer is away from them, and the click then works either way; so the extra window and the 200 ms gap were the only differences, and they let the OS move the menu's hover (with the real pointer over the menus) before the press. Not seen directly here, since the live check may not move the real pointer.
 - **Fix (ComposeWindowInput.kt):** `click` and `move` send their events first and draw the cursor afterwards, as a picture of what happened: no wait at all, the glide plays after the press and the ripple starts when the glide ends. `showPointer` skips windows the click already closed. Two `click` calls at one point still make a double click.
 - **Checked live (port 5999):** Stretch to Right widened Project 860 → 978 px with both menus closed; a right-click still opens the menu (the overlay above a popup is not in agent screenshots, so it was not seen); two `click` calls on notes-b.txt opened it.
+
+## Addendum (2026-12-01, 16:05 IST): the app's log file (row 115)
+
+The desktop app now writes everything it prints (System.out and System.err) to a log file as well as
+to the console, so a packaged Ideate.app, whose console goes nowhere, still leaves a log for bug
+reports. The code is `desktop/src/main/kotlin/io/github/safeuq/ideate/client/desktop/LogFile.kt`,
+installed as the first step of `main` in Main.kt.
+
+| Run | `ideate.data` | Log file |
+|---|---|---|
+| Packaged app on macOS | not set | `~/Library/Logs/Ideate/ideate.log` |
+| Packaged app elsewhere | not set | `~/.ideate/logs/ideate.log` |
+| Agent and test runs (row 111) | `-Dideate.data=/tmp/r115-data` | `/tmp/r115-data/logs/ideate.log` |
+
+- Rolling, as JetBrains Client's idea.log (JulLogger.LOG_FILE_SIZE_LIMIT and LOG_FILE_COUNT): when the
+  file reaches 10,000,000 bytes, `ideate.log` becomes `ideate.1.log`, `ideate.1.log` becomes
+  `ideate.2.log` and so on up to `ideate.12.log`; the oldest is dropped. The size is also checked at start.
+- Each start writes a first line with the time, the version and the data folder, e.g.
+  `2026-12-01T16:04:18.217+05:30[Asia/Kolkata] Ideate 1.0.0 starts; data folder /tmp/r115-data`.
+  The version is jpackage's `jpackage.app-version` (always `1.0.0`, see `jpackageVersion`; the real
+  DMG version is only in Info.plist), or `dev` in a Gradle run.
+- Join links never reach the file: per line, a `#name=` fragment and the non-spaces after it
+  become `#<token>` (`tcp://127.0.0.1:5999#jt=abc&fp=def` → `tcp://127.0.0.1:5999#<token>`). Ids
+  such as `text-editor#29` or `frames up to #12` stay. The console is not masked.
+- Uncaught exceptions print their stack trace into the file; a handler set before is still called.
+- To read it: `tail -f ~/Library/Logs/Ideate/ideate.log`, or open it in Console.app (Log Reports).
+- To start the packaged app with a scratch data folder (the launcher passes no `-D` from `open`):
+  `JAVA_TOOL_OPTIONS="-Dideate.data=<folder> -Dideate.jetbrains.config=<folder>/jb" Ideate.app/Contents/MacOS/Ideate '<join link>'`.

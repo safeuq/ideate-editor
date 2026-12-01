@@ -22,6 +22,7 @@ import io.github.safeuq.ideate.client.desktop.DesktopResources
 import io.github.safeuq.ideate.client.desktop.FileSecretStore
 import io.github.safeuq.ideate.client.desktop.IdeateLocals
 import io.github.safeuq.ideate.client.desktop.LocalShell
+import io.github.safeuq.ideate.client.desktop.LogFile
 import io.github.safeuq.ideate.client.desktop.MacFullScreenControlsManager
 import io.github.safeuq.ideate.client.desktop.Snapshots
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
@@ -50,6 +51,16 @@ import org.jetbrains.skia.Image
  * extra does. History is kept in `~/.ideate/`.
  */
 fun main(arguments: Array<String>) {
+  // -Dideate.data=<folder> keeps test runs out of the user's own ~/.ideate (row 111).
+  val dataFolder =
+    System.getProperty("ideate.data")?.let(::File)
+      ?: File(System.getProperty("user.home"), ".ideate")
+
+  // The app's log file (row 115); a packaged app's console goes nowhere.
+  LogFile.install(
+    LogFile.path(dataFolder, dataFolderGiven = System.getProperty("ideate.data") != null),
+    dataFolder,
+  )
   if (arguments.size > 2) {
     System.err.println(
       "Usage: [join link, e.g. tcp://127.0.0.1:5990#jt=…&fp=…] [file path on the backend to open]",
@@ -88,11 +99,6 @@ fun main(arguments: Array<String>) {
     ComponentGallery.render(File(target), clientLib, fonts)
     exitProcess(0)
   }
-
-  // -Dideate.data=<folder> keeps test runs out of the user's own ~/.ideate (row 111).
-  val dataFolder =
-    System.getProperty("ideate.data")?.let(::File)
-      ?: File(System.getProperty("user.home"), ".ideate")
 
   if (dataFolder.mkdirs()) {
     // The history holds client private keys. Windows has no POSIX permissions; the user's home
