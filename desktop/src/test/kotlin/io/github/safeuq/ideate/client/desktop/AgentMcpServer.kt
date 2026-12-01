@@ -21,6 +21,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -44,7 +45,12 @@ object AgentMcp {
       val event = awtEvent as WindowEvent
       when (event.id) {
         WindowEvent.WINDOW_OPENED ->
-          if (event.window is Frame) server.input = ComposeWindowInput(event.window)
+          if (event.window is Frame)
+            server.input =
+              ComposeWindowInput(
+                event.window,
+                showCursor = System.getProperty("ideate.agentCursor") != "false",
+              )
         WindowEvent.WINDOW_CLOSED -> if (server.input?.window === event.window) server.input = null
       }
     }
@@ -270,7 +276,7 @@ class AgentMcpServer {
     }
 
     private fun screenshot(): JsonArray {
-      val pictures = input.screenshots()
+      val pictures = input.screenshots(cursor = arguments["cursor"]?.jsonPrimitive?.boolean == true)
       val index = optionalInt("window")
       require(index == null || index in pictures.indices) {
         "No window $index: use 0 to ${pictures.size - 1} (see list_windows)"
@@ -324,7 +330,11 @@ class AgentMcpServer {
       "Windows: index, kind (main or popup), title, bounds. Window 0 is the main one.",
       emptyMap(),
     )
-    tool("screenshot", "PNG of window (one image each when omitted).", emptyMap())
+    tool(
+      "screenshot",
+      "PNG of window (one image each when omitted). No agent cursor by default; cursor: true draws the arrow at the last point acted on in that window.",
+      mapOf("cursor" to "boolean"),
+    )
     tool("move", "Move the pointer to x, y (content dp).", point, "x", "y")
     tool(
       "click",

@@ -351,3 +351,22 @@ The property is added in a `doFirst`, because the Compose plugin sets `run`'s ar
 Checked live on an own backend on port 5994. The app's command line ended in `MainKt tcp://127.0.0.1:5994#jt=…`, and the backend logged the new client's editor.
 
 The note in the agent MCP section, "`:desktop:run` takes `-PagentMcpPort` too", is out of date: the agent MCP now starts only with `hotRunAgent` and `hotRunAgentAsync` (see the table further down).
+
+## Addendum (2026-12-01, 09:42 IST): agent cursor and click ripple
+
+The agent MCP server (`ideate-window`) now shows where the agent acts, the way cmux-cua's agent cursor does, without moving the real pointer. `AgentCursorOverlay.kt` (desktop test sources) opens one transparent, undecorated, non-focusable window per target window (`Window.Type.POPUP`, owned by the target, created on the first action there, following its bounds and closed with it). It paints with Java2D:
+
+| What | Look | Timing |
+|---|---|---|
+| Cursor | cyan arrow (`#00FFFF`, 85 % opacity) with a dark outline, about 12 × 18 pt | stays at the last point |
+| Glide (`click`) | the arrow moves from its old point to the new one, eased out | 200 ms; `click` waits for it, then sends the events |
+| Ripple (`click`) | a ring growing from 4 to 24 pt across and fading out; orange for a right click | 350 ms; a double click gives two, 120 ms apart |
+| `drag` | the arrow follows the ten drag steps | 15 ms a step, 150 ms in all |
+| `move`, `scroll`, `type` | the arrow jumps to the point (`type`: stays where it was) | none |
+
+The first action in a window puts the cursor there without a glide.
+
+- The overlay never shows in `screenshot`: those come from each window's Skia layer. `screenshot` with `cursor: true` draws the arrow (no ripple) into each picture at the last point acted on in that window, scaled by the picture's pixels per point.
+- Off switch: `./gradlew :desktop:hotRunAgentAsync -PagentCursor=false` passes `-Dideate.agentCursor=false` and nothing is drawn. On by default.
+- The agent's own events go straight to components (`dispatchEvent`), so the overlay never gets in their way. For the real pointer, macOS AWT has no client property to make a window ignore mouse events (`CPlatformWindow` has none; `setIgnoresMouseEvents:` exists only inside the native library); fully transparent pixels of a non-opaque window let clicks through, so only the arrow's own pixels can catch a real click.
+- Popup routing: a popup window shown after the overlay stacks above it (always-on-top did not change that), so when the point acted on (in any window) falls inside a showing popup's bounds, the cursor, glide and ripple are drawn in that popup's overlay at the point converted to its coordinates, and the other overlay hides its cursor; the glide starts from the last screen point. After a click, a timer watches for up to 1.5 s (without blocking `click`) for a popup that opens under the point, such as a right-click menu after its backend round trip, and moves the cursor and a fresh ripple onto it. The events still go to the window the tool names.

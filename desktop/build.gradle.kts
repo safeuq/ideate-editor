@@ -194,6 +194,8 @@ tasks {
     providers.gradleProperty("jetbrainsConfig").orNull?.let {
       jvmArgs("-Dideate.jetbrains.config=$it")
     }
+    // -PagentCursor=false turns off the agent cursor overlay (AgentCursorOverlay.kt).
+    providers.gradleProperty("agentCursor").orNull?.let { jvmArgs("-Dideate.agentCursor=$it") }
     jvmArgs("-Dideate.agent.mcp.portFile=${agentMcpPortFile.get().asFile.absolutePath}")
   }
   // `:desktop:agentWindowMcp`: the `ideate-window` MCP server for agents, over stdio. A bridge
