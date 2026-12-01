@@ -111,4 +111,42 @@ class KeymapDispatcherTest {
       KeymapShortcuts.backend = emptyMap()
     }
   }
+
+  /** A backend answer slower than 100 ms leaves a line with the key, the ids and the time. */
+  @Test
+  fun `a slow backend answer is logged`() {
+    KeymapManager.loadState(null)
+    val gotoDeclaration =
+      if (KeymapManager.activeKeymap.name == Keymap.MAC_OS_X_10_5_PLUS_KEYMAP) "meta B"
+      else "control B"
+    KeymapShortcuts.backend = mapOf("GotoDeclaration" to emptyList())
+    val lines = mutableListOf<String>()
+    val oldLog = KeymapDispatcher.log
+    KeymapDispatcher.log = { lines += it }
+    val slow =
+      object : KeyContext {
+        override fun perform(actionId: String) = false
+
+        override val editableText = false
+
+        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Unit) {
+          Thread {
+            Thread.sleep(150)
+            answered(true)
+          }
+            .start()
+        }
+      }
+    try {
+      assertTrue(KeymapDispatcher.dispatch(stroke(gotoDeclaration), slow, now = 0))
+      assertEquals(1, lines.size)
+      assertTrue("[GotoDeclaration], ran" in lines.single(), lines.single())
+      lines.clear()
+      KeymapDispatcher.dispatch(stroke(gotoDeclaration), RecordingContext(), now = 0)
+      assertEquals(emptyList(), lines)
+    } finally {
+      KeymapDispatcher.log = oldLog
+      KeymapShortcuts.backend = emptyMap()
+    }
+  }
 }

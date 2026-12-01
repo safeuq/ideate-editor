@@ -69,7 +69,7 @@ object KeymapDispatcher {
       // IntelliJ eats a second stroke that matches nothing and keeps waiting.
       if (ids.isEmpty()) return true
       reset()
-      run(ids, context)
+      run(stroke, ids, context)
       return true
     }
     if (context.editableText && stroke.modifiers == 0 && isLetterOrDigit(stroke.keyCode)) {
@@ -83,7 +83,7 @@ object KeymapDispatcher {
       waitingText = WAITING_TEXT
       return true
     }
-    return run(ids, context)
+    return run(stroke, ids, context)
   }
 
   /** Whether a first stroke waits for its second. */
@@ -127,9 +127,12 @@ object KeymapDispatcher {
    * actions are all disabled goes on to the focused field or the system. Ideate waits the same way,
    * for up to [BACKEND_ANSWER_MS]; the backend answers on the rd thread. ponytail: no answer in
    * time keeps the key, as before; the backend is asked one id at a time, the next only after the
-   * previous was disabled, since each update is a round trip.
+   * previous was disabled, since each update is a round trip. Known limit: the UI thread stops for
+   * that wait on every key that matches a backend action (4 ms locally); a wait over
+   * [SLOW_ANSWER_MS] is logged with the key, the action ids and the time, so a slow link shows in
+   * the log.
    */
-  private fun run(ids: List<String>, context: KeyContext): Boolean {
+  private fun run(stroke: KeyStrokeModel, ids: List<String>, context: KeyContext): Boolean {
     if (ids.any(context::perform)) return true
     val backendIds = ids.filter(KeymapShortcuts::isBackendAction)
     if (backendIds.isEmpty()) return false
@@ -141,9 +144,30 @@ object KeymapDispatcher {
           if (enabled) answer.complete(true) else runFrom(index + 1)
         }
     }
+    val start = System.nanoTime()
     runFrom(0)
-    return runCatching { answer.get(BACKEND_ANSWER_MS, java.util.concurrent.TimeUnit.MILLISECONDS) }
-      .getOrDefault(true)
+    val ran = runCatching {
+      answer.get(BACKEND_ANSWER_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+      .getOrNull()
+    val waited = (System.nanoTime() - start) / 1_000_000
+    if (waited > SLOW_ANSWER_MS)
+      log(
+        "Key ${stroke.keyCode}/${stroke.modifiers}: waited $waited ms for $backendIds, " +
+          when (ran) {
+            true -> "ran"
+            false -> "all disabled"
+            null -> "no answer, key kept"
+          },
+      )
+    return ran ?: true
+  }
+
+  /** Where a slow wait is written; System.out, which the app's log file takes. */
+  internal var log: (String) -> Unit = { message ->
+    println(
+      "${java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss.SSS"))} $message",
+    )
   }
 
   /**
@@ -173,6 +197,9 @@ object KeymapDispatcher {
 
   /** How long a key waits for the backend's `update` before it is kept anyway. */
   internal const val BACKEND_ANSWER_MS = 500L
+
+  /** A wait longer than this is logged. */
+  private const val SLOW_ANSWER_MS = 100L
   private const val DOUBLE_SHIFT = "shift SHIFT"
   private const val WAITING_TEXT = "Waiting for second stroke"
 }
