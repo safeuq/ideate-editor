@@ -40,9 +40,9 @@ import io.github.safeuq.ideate.client.ui.theme.label
  * and max(height - 28, 8) shorter, then outlines it in 1 dp. Its colours follow
  * [Islands.headerTabColors]: [isActive] is whether the tool window has the focus
  * (`window.isActive()` in TabContentLayout). [labelHeight]: the label's height, the tool window
- * header's by default; Search Everywhere's tabs are 32 high. [onClose] null: no close button;
- * otherwise the close button is on the tab all the time, as ContentTabLabel's CloseContentTabAction
- * is available whenever the content can be closed (canBeClosed).
+ * header's by default; Search Everywhere's tabs are `TabbedPane.tabHeight` high. [onClose] null: no
+ * close button; otherwise the close button is on the tab all the time, as ContentTabLabel's
+ * CloseContentTabAction is available whenever the content can be closed (canBeClosed).
  */
 @Composable
 fun HeaderTab(
@@ -159,11 +159,15 @@ fun TabbedPaneHeaderTab(title: String, isSelected: Boolean, onSelect: () -> Unit
   }
 }
 
-// ponytail: sizes are fixed, as the theme's number keys aren't read: TabbedPane.tabHeight 32
-// (darcula.theme.json and the JBUI.CurrentTheme default) and TabbedPane.tabSelectionHeight 3. The
-// expUI themes set tabHeight 40, which IntelliJ's TabbedPaneHeader uses; read the theme's numbers
-// to match them (pending row 75).
-private val TABBED_PANE_TAB_HEIGHT = 32.dp
+/**
+ * `TabbedPane.tabHeight` of the current theme (40 in the Islands and expUI themes, 32 in Darcula),
+ * else 32, the `JBUI.CurrentTheme.TabbedPane.TAB_HEIGHT` default.
+ */
+internal val TABBED_PANE_TAB_HEIGHT: Dp
+  get() = Islands.int("TabbedPane.tabHeight", 32).dp
+
+// ponytail: TabbedPane.tabHeight is read from the theme; TabbedPane.tabSelectionHeight stays fixed
+// at 3 (darcula.theme.json and the JBUI default). Read it too when a theme changes it (row 75).
 private val TABBED_PANE_SELECTION_HEIGHT = 3.dp
 
 /**

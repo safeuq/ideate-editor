@@ -64,3 +64,11 @@ They were re-run on 2026-12-01 in one scratch JetBrains Client with its own conf
 - `UiColorTable.parse` keeps `=` lines in a third map.
 - `UiTheme.int`, `float`, `insets` (top, left, bottom, right) and `size` (width, height) read them.
 - Tests: `ThemeNumbersTest`. `IslandsTest`'s every-key check skips `=` lines.
+
+## Addendum (2026-12-01, 09:34 IST): first key, TabbedPane.tabHeight (step 3)
+
+- `HeaderTabs.kt` `TABBED_PANE_TAB_HEIGHT` is now `Islands.int("TabbedPane.tabHeight", 32)`, where 32 is `JBUI.CurrentTheme.TabbedPane.TAB_HEIGHT`'s default. `Islands.int(key, default)` is new.
+- Search Everywhere's header row had its own fixed 32 dp (`Looks.headerHeight`), which would have cut the taller tabs. It now uses the same height.
+- Backend tool window tabs use `Islands.headerHeight` and don't change.
+- Live in Islands Dark: Search Everywhere's tab row went from 32 to 40 dp (the search field moved down 8 dp).
+- Darcula keeps 32.

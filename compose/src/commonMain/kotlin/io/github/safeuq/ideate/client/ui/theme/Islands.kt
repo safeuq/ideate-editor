@@ -43,6 +43,12 @@ enum class UiDensity {
  */
 object Islands {
   /**
+   * [key]'s Integer in the current theme, else [default] (IntelliJ's JBUI value, named by the
+   * caller).
+   */
+  fun int(key: String, default: Int): Int = LafManager.currentTheme.int(key) ?: default
+
+  /**
    * [key] in the current theme, else IntelliJ's default for it ([INTELLIJ_DEFAULTS], the
    * `JBColor.namedColor(key, default)` where IntelliJ reads the key). A key with neither fails.
    */

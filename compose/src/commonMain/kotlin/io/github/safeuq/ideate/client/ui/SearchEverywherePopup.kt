@@ -132,7 +132,8 @@ internal fun SearchEverywherePopup(
       Row(
         Modifier.fillMaxWidth()
           .padding(start = Looks.headerStart, end = Looks.headerEnd, top = Looks.headerTop)
-          .height(Looks.headerHeight),
+          // The header is as high as its tabs (TabbedPane.tabHeight).
+          .height(TABBED_PANE_TAB_HEIGHT),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         // SePopupHeaderPane's tabbedPaneHeader().
@@ -668,7 +669,6 @@ private object Looks {
   val headerStart = 4.dp // SearchEverywhere.Header.insets 2,4,0,9
   val headerEnd = 9.dp
   val headerTop = 2.dp
-  val headerHeight = 32.dp
   // ComplexPopup.TextField.borderInsets 0,12, then textFieldInputInsets' 2 inside: the icon is 14
   // in.
   val fieldPadding = 14.dp
