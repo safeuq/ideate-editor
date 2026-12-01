@@ -81,6 +81,7 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.UiDensity
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.medium
 
 /**
  * IntelliJ's Search Everywhere popup (platform/searchEverywhere/frontend/src/ui): the tabs on top,
@@ -223,9 +224,39 @@ internal fun SearchEverywherePopup(
           }
         }
       }
+      if (popup.tab == SearchTab.ACTIONS)
+        ActionFooter((popup.rows.getOrNull(popup.selected) as? ActionItemRow)?.action?.description)
     }
   }
 }
+
+/**
+ * SeActionsTab's advertiser footer: the selected action's description on one line, shortened as
+ * `StringUtil.shortenTextWithEllipsis(text, 80, 0)`. Kept one line high when there is none.
+ */
+@Composable
+private fun ActionFooter(description: String?) {
+  // ponytail: row 75, theme numbers aren't read yet; ManyIslandsDark's
+  // Popup.Advertiser.borderInsets
+  // 8,12,8,12 and fontSizeOffset -1 written in.
+  BasicText(
+    shortenWithEllipsis(description, 80),
+    style = LocalClientFonts.current.medium(Islands.color("Popup.Advertiser.foreground")),
+    maxLines = 1,
+    modifier =
+      Modifier.fillMaxWidth()
+        .background(Islands.color("Popup.Advertiser.background"))
+        .padding(horizontal = 12.dp, vertical = 8.dp),
+  )
+}
+
+/** `StringUtil.shortenTextWithEllipsis(text, maxLength, 0)`; null gives "". */
+internal fun shortenWithEllipsis(text: String?, maxLength: Int): String =
+  when {
+    text == null -> ""
+    text.length <= maxLength -> text
+    else -> text.take(maxLength - 1) + "…"
+  }
 
 @Composable
 private fun Separator() {

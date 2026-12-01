@@ -338,3 +338,12 @@ IntelliJ's rule (`SeActionItemPresentationRenderer.speedSearchRange`, platform/s
 ## Addendum (2026-12-01, 09:07 IST): footer sizes, corrected (row 91)
 
 The earlier addendum's sizes were the code defaults. The Islands themes set their own (ManyIslandsDark.theme.json): `Popup.Advertiser.borderInsets` 8,12,8,12 and `Popup.Advertiser.fontSizeOffset` −1 (expUI Dark also −1). So the footer uses padding 12 dp left/right and 8 dp top/bottom, with the font 1 sp smaller than the list's, until theme numbers are read (row 75, docs/plans/theme-numbers.md). Mark those constants `ponytail:` with row 75.
+
+## Addendum (2026-12-01, 09:21 IST): footer built (row 91)
+
+`ActionRow.description` (blank → null) and `ActionFooter` under the list on the Actions tab are built as planned, with `shortenWithEllipsis` and `ActionFooterTextTest`. Live with `reformat`:
+- "Reformat Code" selected: the footer reads "Reformat code".
+- "Reformat File..." selected: one empty line, because the backend sends no description for it.
+- `xyzzy` ("Nothing found."): one empty line.
+
+Assign Shortcut is left out, as planned: pending row 107.

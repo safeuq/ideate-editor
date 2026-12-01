@@ -34,6 +34,7 @@ data class ActionRow(
   val toggle: Boolean?,
   val enabled: Boolean,
   val weight: Int = 0,
+  val description: String? = null,
 )
 
 /**
@@ -273,6 +274,7 @@ internal class ActionSearch {
           toggle = if (matched.action is ToggleActionModel) presentation.isSelected else null,
           enabled = presentation.isEnabled,
           weight = matched.weight,
+          description = presentation.description?.ifBlank { null },
         )
       }
 }
