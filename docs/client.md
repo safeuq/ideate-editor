@@ -396,3 +396,7 @@ folders.
 What can't be undone: earlier test runs, before this change, may have left join links (tokens for
 backends that are now stopped) and connection history entries in `~/.ideate`. The user looks at
 that folder; nobody else opens it.
+
+## Addendum (2026-12-01, 09:59 IST): no glide onto the same point
+
+After the cursor came in (row 108), a `click` always waited for its 200 ms glide. So two `click` calls about 150 ms apart at the same point, the agents' way of double-clicking, came about 350 ms apart and opened nothing: a Project tree double click only selected the file. A click on the point the cursor is already at now skips the glide and the wait. `click` with `count: 2` was never affected.

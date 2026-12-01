@@ -216,7 +216,9 @@ class ComposeWindowInput(val window: Window, private val showCursor: Boolean = f
       // Glide from the last screen point, whichever overlay showed it.
       val from = cursorScreen?.let { Point(it.x - origin.x, it.y - origin.y) }
       activeOverlay?.takeIf { it !== overlay }?.hideCursor()
-      glided = glide && from != null
+      // No glide (and no wait) back onto the same point, so two `click` calls about 150 ms apart
+      // still make a double click, as the brief rule for agents says.
+      glided = glide && from != null && from != local
       overlay.moveTo(local, glided, rightButton, from)
       activeOverlay = overlay
       cursorScreen = Point(origin.x + local.x, origin.y + local.y)
