@@ -2,9 +2,11 @@ package io.github.safeuq.ideate.client.ui.component
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -59,10 +61,17 @@ fun IconButton(
    * from `expui/run/run_stroke.svg` (a white outline only).
    */
   tint: Color? = null,
+  /**
+   * Takes the focus from Tab and a D-pad, with a focus ring: for Ideate's own pages (the connect
+   * pages, the folder chooser), which have no other key path. Off in the IDE screen, as
+   * ActionButton.
+   */
+  focusable: Boolean = false,
 ) {
   val interaction = remember { MutableInteractionSource() }
   val hovered by interaction.collectIsHoveredAsState()
   val pressed by interaction.collectIsPressedAsState()
+  val focused by interaction.collectIsFocusedAsState()
   val path = if (hovered && hoveredIconPath != null) hoveredIconPath else iconPath
   val icons = LocalIcons.current
   val icon =
@@ -82,11 +91,16 @@ fun IconButton(
   Box(
     modifier
       .size(width, size)
+      .then(
+        if (focusable && focused) Modifier.border(2.dp, Islands.focusBorder, IconButtonLook.shape)
+        else Modifier,
+      )
       .background(background, IconButtonLook.shape)
       .hoverable(interaction)
       // Not focusable, as ActionButton (setFocusable(ScreenReader.isActive())): a click must not
       // take the keys from the editor, which gets them back when a menu it opened closes (row 124).
-      .focusProperties { canFocus = false }
+      // Except with [focusable], on Ideate's own pages.
+      .focusProperties { canFocus = focusable }
       .clickable(
         interactionSource = interaction,
         indication = null,

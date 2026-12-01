@@ -12,14 +12,18 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.ui.HeaderAction
@@ -27,9 +31,10 @@ import io.github.safeuq.ideate.client.ui.IconProvider
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.ToolWindow
 import io.github.safeuq.ideate.client.ui.ToolWindowPanel
+import io.github.safeuq.ideate.client.ui.component.IconButton
 import kotlin.test.Test
 
-/** Row 131: what dd605fd's unfocusable header buttons broke. */
+/** Rows 130 and 131: what dd605fd's unfocusable icon buttons broke. */
 @OptIn(ExperimentalTestApi::class)
 class HeaderAndIconButtonFocusTest {
   private val icons = IconProvider { ColorPainter(Color.Gray) }
@@ -69,5 +74,26 @@ class HeaderAndIconButtonFocusTest {
       onNodeWithContentDescription("Locate").performClick()
       waitForIdle()
       onNodeWithText("active").assertExists()
+    }
+
+  /** Row 130: Tab reaches a connect page's icon button. */
+  @Test
+  fun `tab reaches a focusable icon button`() =
+    runDesktopComposeUiTest(width = 400, height = 300) {
+      setContent {
+        val start = remember { FocusRequester() }
+        CompositionLocalProvider(LocalIcons provides icons) {
+          Column {
+            Box(Modifier.size(20.dp).focusRequester(start).focusable().testTag("start"))
+            IconButton("expui/run/stop.svg", "Stop", {}, focusable = true)
+          }
+        }
+        androidx.compose.runtime.LaunchedEffect(Unit) { start.requestFocus() }
+      }
+      waitForIdle()
+      onNodeWithTag("start").assertIsFocused()
+      onNodeWithTag("start").performKeyInput { pressKey(Key.Tab) }
+      waitForIdle()
+      onNodeWithContentDescription("Stop").assertIsFocused()
     }
 }

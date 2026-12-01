@@ -830,7 +830,7 @@ private fun RowIconButton(path: String, description: String, onClick: () -> Unit
     Modifier.size(width = Gateway.iconStep, height = 28.dp),
     contentAlignment = Alignment.Center,
   ) {
-    IconButton(path, description, onClick)
+    IconButton(path, description, onClick, focusable = true)
   }
 }
 

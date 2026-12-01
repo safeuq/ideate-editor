@@ -164,6 +164,7 @@ fun FolderChooser(
         "expui/nodes/homeFolder.svg",
         IdeateBundle.message("folder.chooser.home"),
         { reveal(home) },
+        focusable = true,
       )
       Box(
         Modifier.padding(horizontal = 6.dp)
@@ -180,12 +181,14 @@ fun FolderChooser(
           children.clear()
           open.forEach(::load)
         },
+        focusable = true,
       )
       IconButton(
         "expui/actions/toggleVisibility.svg",
         IdeateBundle.message("folder.chooser.show.hidden"),
         { showHidden = !showHidden },
         selected = showHidden,
+        focusable = true,
       )
       Spacer(Modifier.weight(1f))
       Link(
