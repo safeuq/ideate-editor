@@ -569,3 +569,52 @@ Test: `PopupWindowTest.leftClosesCascadeAndRightReopensIt` clicks Move To, press
 Not checked: choosing in the ⋮ menu and in the status bar lists (the items change settings or the file).
 
 **Row 124 (b), the empty 180×12 menu window after a right click:** not reproduced in 5 right clicks in Main.java (with and without a word selected by a double click), each followed by Escape or a click away; after each, `list_windows` showed only the main window (the intention bulb's 16×16 popup is the only other window seen). Left open in the row.
+
+## Addendum (2026-12-02, 04:31 IST): header click, terminal focus and connect page buttons (rows 130-132)
+
+dd605fd (row 124) made the icon buttons unable to take focus, as IntelliJ's ActionButton is. That broke three things.
+
+**Row 131: a header click no longer activated the tool window.** In Ideate a tool window becomes active only when focus moves into it, and the header's title and buttons no longer take the focus. IntelliJ activates the window on a header click itself. platform-impl `toolWindow/ToolWindowHeader.kt`, around line 206 (westPanel `mouseClicked`):
+
+    toolWindow.fireActivated(ToolWindowEventSource.ToolWindowHeader)
+
+and around line 228 (header `mouseReleased`, when it is not a close click):
+
+    toolWindow.fireActivated(ToolWindowEventSource.ToolWindowHeader)
+    val decorator = InternalDecoratorImpl.findNearestDecorator(this@ToolWindowHeader)
+    decorator?.requestContentFocus()
+
+Fix: `ToolWindowPanel` has a new `onHeaderPress` parameter. It is called on every press in the header, buttons included: an Initial-pass `awaitFirstDown(requireUnconsumed = false)` that consumes nothing, so the buttons still get their clicks. ClientScreen passes `{ focusRequest = window.id }`, which focuses the window's content and so makes it active. The buttons still can't take the focus.
+
+**Row 132: the editor took the keys back from the terminal.** The row 124 effect gave the editor the focus whenever the last backend popup closed. The decision is now `focusBackToEditor(editorHadKeys, popupStillShown, somethingFocused)`. The root reports `focusInScreen = hasFocus && !isFocused`, and a Lux dialog that is showing also counts as something focused.
+
+A live run showed that this alone was not enough. With the LF popup open, a click on the terminal still left the keys with the editor. Logging showed the cause (cause A in the diagnosis): the terminal never received the press. With no popup open, the same click gave the terminal down, tap and focus within 1 ms. With the popup open, there was no down and no tap, and the effect then saw `focusInScreen=false` and gave the keys to the editor.
+
+The press was taken by `BackendPopups`' full-window `clickable` layer, which cancelled the popup and consumed the press. IntelliJ's PopupDispatcher.dispatchMouseEvent (platform-impl `ui/popup/PopupDispatcher.java` 72-106) cancels the popup on an outside MOUSE_PRESSED and returns false, so the press goes on to the component under it.
+
+Fix (`PopupLayer` in BackendPopupView.kt): when the popup has `cancelOnClickOutside`, the layer is an empty sibling whose `PointerInputModifierNode` calls the cancel on a Main-pass press, consumes nothing, and returns `sharePointerInputWithSiblings() = true`. The popup sits in its own holder above the layer.
+
+The popup can't simply be placed inside the sharing layer. Compose asks the child it hit whether it shares (`InnerNodeCoordinator` checks `child.outerCoordinator.shouldSharePointerInputWithSiblings()`), so a press inside the popup would then also reach the screen. A popup without `cancelOnClickOutside` keeps the old blocking layer.
+
+**Row 130: the connect pages' icon buttons could not be reached with Tab.** IconButton has a new `focusable` parameter, false by default. When it is focusable and focused, the button shows a 2 dp `Islands.focusBorder` ring. It is set on the connect pages (`RowIconButton`: Open Project, Host Settings, Stop, More) and on the folder chooser's Home, Refresh and Show hidden.
+
+**Tests.** Each fails without its fix:
+
+- `HeaderAndIconButtonFocusTest`: a press on the header title and on a header button makes the window active, and Tab reaches a focusable IconButton.
+- `FocusBackToEditorTest`: the focusBackToEditor rule.
+- `PopupLayerTest`: an outside press cancels the popup and reaches the screen; a press inside the popup and a press under a modal popup do neither.
+
+Totals on 8c55980, as total / passed / skipped / failed: `:compose:jvmTest` 506 / 502 / 4 / 0, and `:desktop:test` 57 / 42 / 15 / 0.
+
+**Live check** (vcs-demo backend on 5999, agent MCP):
+
+| Check | Expected | Seen |
+|---|---|---|
+| Click the Project title, then the Collapse All button, with the editor focused before each | Project becomes active | "Active tool window: Project" each time |
+| LF popup open, click into the Terminal | The popup closes and the terminal has the keys | "Backend popup 1 cancelled", then "Active tool window: Terminal"; typed `echo r132` went to the terminal prompt |
+| From the editor, open the LF popup and press Escape | The editor gets the keys back | The editor node is focused |
+| Run widget menu, Edit Configurations…, then Cancel | The focus goes back to where it was | The Lux dialog "Run/Debug Configurations" opened inside the window; after Cancel the editor is focused again, as IntelliJ's dialog focus restore would do. This menu is Ideate's own, not a backend popup. |
+| Connect page (This device), click Search, then Tab | An icon button takes the focus | "Open Project" is `focused: true` in the semantic tree |
+| Project ⋮ menu: Down, Up, Down | The selection wraps at both ends | View Mode, then Resize, then View Mode |
+| Enter on a disabled row | Nothing runs | Not reachable: the keys and hover both skip the disabled View Mode rows, so Enter can't land on one |
+| Right on View Mode, then Left; hover over Move To, then Left | The cascade opens and closes | Opens and closes both times |

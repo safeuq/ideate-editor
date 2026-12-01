@@ -47,7 +47,12 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.text.input.ImeAction
@@ -91,8 +96,8 @@ fun BackendPopups(popups: List<BackendPopup>, session: ClientSession) {
   val top = popups.lastOrNull() ?: return
   // Back and a tap outside go to the newest popup, as Escape does in IntelliJ.
   LocalBackHandler.current(true) { session.popupCancel(top) }
-  // Modal: the screen under them takes no taps. A later popup (the name popup's error hint) shows
-  // under the earlier one, where IntelliJ puts it.
+  // A later popup (the name popup's error hint) shows under the earlier one, where IntelliJ puts
+  // it.
   // A popup the backend placed next to something it paints (New ▾ under its button on the welcome
   // panel) goes there, kept inside the window; the others at the top, as IntelliJ shows New ▸ File.
   val anchor = popups.first().anchor
@@ -103,12 +108,7 @@ fun BackendPopups(popups: List<BackendPopup>, session: ClientSession) {
     if (popups.all { popup -> popup.items.any { it is PopupList && it.listPopup } })
       Modifier.width(IntrinsicSize.Max).widthIn(min = popups.maxOf { it.minimumWidth }.dp)
     else Modifier.widthIn(max = Look.width)
-  Box(
-    Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null) {
-      if (top.cancelOnClickOutside) session.popupCancel(top)
-    },
-    contentAlignment = Alignment.TopCenter,
-  ) {
+  PopupLayer(top.cancelOnClickOutside, onCancel = { session.popupCancel(top) }) {
     Column(
       if (anchor == null) Modifier.padding(top = 48.dp, start = 16.dp, end = 16.dp).then(width)
       else Modifier.anchoredAt(anchor.x.dp, anchor.y.dp).then(width),
@@ -527,4 +527,56 @@ private fun Modifier.anchoredAt(x: Dp, y: Dp): Modifier = layout { measurable, c
       y.roundToPx().coerceIn(0, (height - placeable.height).coerceAtLeast(0)),
     )
   }
+}
+
+/**
+ * The layer under a backend popup, then the popup ([content]) over it, both filling the window.
+ *
+ * With [cancelOnClickOutside], a press outside the popup cancels it and still reaches what is under
+ * it (the terminal, the editor, a tool window), as IntelliJ's PopupDispatcher.dispatchMouseEvent
+ * does: it cancels the popup on an outside MOUSE_PRESSED and returns false, so the press goes on
+ * (row 132). The layer is an empty sibling that shares the press with the siblings under it
+ * ([PointerInputModifierNode.sharePointerInputWithSiblings]). It can't hold the popup: Compose asks
+ * the child that was hit whether it shares, so a press inside the popup would then reach the screen
+ * too. The popup sits in its own holder above the layer instead; the popup's rows take the press,
+ * and the holder, which shares nothing, keeps it from the layer and the screen.
+ *
+ * Without [cancelOnClickOutside] the layer is modal: the screen under it takes no presses.
+ */
+@Composable
+fun PopupLayer(
+  cancelOnClickOutside: Boolean,
+  onCancel: () -> Unit,
+  content: @Composable () -> Unit,
+) {
+  Box(
+    if (cancelOnClickOutside) Modifier.fillMaxSize().then(CancelOnPressElement(onCancel))
+    else
+      Modifier.fillMaxSize().clickable(
+        remember { MutableInteractionSource() },
+        indication = null,
+      ) {},
+  )
+  Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { content() }
+}
+
+private data class CancelOnPressElement(val onCancel: () -> Unit) :
+  ModifierNodeElement<CancelOnPressNode>() {
+  override fun create() = CancelOnPressNode(onCancel)
+
+  override fun update(node: CancelOnPressNode) {
+    node.onCancel = onCancel
+  }
+}
+
+/** Cancels on a press and consumes nothing; the press is shared with the siblings under it. */
+private class CancelOnPressNode(var onCancel: () -> Unit) :
+  Modifier.Node(), PointerInputModifierNode {
+  override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+    if (pass == PointerEventPass.Main && pointerEvent.type == PointerEventType.Press) onCancel()
+  }
+
+  override fun onCancelPointerInput() {}
+
+  override fun sharePointerInputWithSiblings() = true
 }

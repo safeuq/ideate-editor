@@ -274,6 +274,9 @@ fun ClientScreen(
   // click on the editor or a field moves the focus there; a focusable Box opens no soft keyboard.
   val rootFocus = remember { FocusRequester() }
   LaunchedEffect(Unit) { rootFocus.requestFocus() }
+  // A view in the screen has the focus, not the root itself: a click gave it to the terminal, a
+  // tool window or a field (row 132).
+  var focusInScreen by remember { mutableStateOf(false) }
   BoxWithConstraints(
     Modifier.fillMaxSize()
       // On Android, while the editor or the terminal takes text, a key goes to the keyboard app
@@ -291,6 +294,7 @@ fun ClientScreen(
       // A key no view took, or the root's own when it has the focus: the whole keymap.
       .onKeyEvent { event -> KeymapDispatcher.dispatch(event, rootKeys) }
       // After the key handlers: they see the root's own events only as its parents.
+      .onFocusChanged { focusInScreen = it.hasFocus && !it.isFocused }
       .focusRequester(rootFocus)
       .focusable()
       .background(Islands.windowBackground)
@@ -1223,7 +1227,16 @@ fun ClientScreen(
     LaunchedEffect(backendPopupShown) {
       if (!backendPopupShown && editorBeforeBackendPopup) {
         editorBeforeBackendPopup = false
-        editorFocusRequests++
+        // Not when the click that closed it gave the focus to another view (the terminal), nor
+        // while a backend dialog the popup's item opened has it (row 132).
+        if (
+          focusBackToEditor(
+            editorHadKeys = true,
+            popupStillShown = false,
+            somethingFocused = focusInScreen || state.luxDialogs.any { !it.popup },
+          )
+        )
+          editorFocusRequests++
       }
     }
     // Over everything: the backend's BeControl popups (New ▸ File's name).
@@ -1989,3 +2002,15 @@ private class ToolWindowKeys {
  */
 internal fun activateToolWindowActionId(windowId: String) =
   "Activate${windowId.replace(" ", "")}ToolWindow"
+
+/**
+ * Whether the editor gets the keys back when a backend popup closes (rows 124, 132): it had them
+ * before the popup opened, the popup is gone, and nothing else took the focus meanwhile. A popup
+ * closed by Escape or by choosing an item leaves the focus nowhere; one closed by a click on the
+ * terminal leaves it there, and AWT keeps it there too.
+ */
+internal fun focusBackToEditor(
+  editorHadKeys: Boolean,
+  popupStillShown: Boolean,
+  somethingFocused: Boolean,
+) = editorHadKeys && !popupStillShown && !somethingFocused
