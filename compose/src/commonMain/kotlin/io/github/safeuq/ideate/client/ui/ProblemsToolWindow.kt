@@ -23,6 +23,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.connect.Termux
+import io.github.safeuq.ideate.client.connect.locationRelativeToUserHome
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKind
@@ -495,7 +497,7 @@ internal fun projectErrorRows(
           fragments =
             listOf(
               TextFragment(path.substringAfterLast('/'), 0, null),
-              TextFragment("  " + path.substringBeforeLast('/', ""), 0, gray),
+              TextFragment("  " + fileLocation(path), 0, gray),
               TextFragment("  $count", 0, gray),
             ),
           iconPaths = listOfNotNull(fileIcons[path]),
@@ -520,6 +522,16 @@ internal fun projectErrorRows(
 private const val FILE_NODE = 0
 
 /**
+ * A file row's folder, as `FileNode.update`: `getLocationRelativeToUserHome` with the client's own
+ * home (JetBrains Client runs it on its side), e.g. `/Users/me/demo/src` → `~/demo/src`. Android
+ * has no `user.home`; there the Termux home is used, as the connect page does.
+ */
+internal fun fileLocation(path: String, home: String = CLIENT_HOME) =
+  locationRelativeToUserHome(path.substringBeforeLast('/', ""), home)
+
+private val CLIENT_HOME = System.getProperty("user.home").orEmpty().ifBlank { Termux.HOME }
+
+/**
  * `FileNode` then its `ProblemNode`s. Example rows: `Main.java /work/demo/src 2 problems`, then
  * `Cannot resolve symbol 'Strin' :5`. A problem's node id is its index plus one; `sortKey` is the
  * index.
@@ -542,9 +554,7 @@ internal fun problemsTree(
       fragments =
         listOf(
           TextFragment(path.substringAfterLast('/'), 0, null),
-          // ponytail: the folder as the backend names it; IntelliJ writes the home folder as ~,
-          // which needs the backend's home path.
-          TextFragment("  " + path.substringBeforeLast('/', ""), 0, gray),
+          TextFragment("  " + fileLocation(path), 0, gray),
           TextFragment("  $count", 0, gray),
         ),
       iconPaths = listOfNotNull(iconPath),

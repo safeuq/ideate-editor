@@ -66,4 +66,11 @@ class ProjectErrorsToolbarTest {
     assertEquals(listOf("Severity", "Name"), viewOptions.entries.map { (it as MenuItem).label })
     assertEquals(false, (toolbar[1] as SubMenu).enabled)
   }
+
+  /** `FileNode`: a file row's folder writes the home folder as `~`. */
+  @Test
+  fun fileRowsWriteTheHomeFolderAsTilde() {
+    assertEquals("~/demo/src", fileLocation("/Users/me/demo/src/Main.java", home = "/Users/me"))
+    assertEquals("/work/src", fileLocation("/work/src/Main.java", home = "/Users/me"))
+  }
 }
