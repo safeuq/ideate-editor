@@ -167,7 +167,9 @@ fun ProblemsToolWindow(
 /**
  * `ProblemsView.Frontend.Toolbar` without Show Preview (row 44 step D): View Options (Show: a
  * toggle per severity and Show Other Problems; Sort By: Severity, Name; Group by Inspection), Show
- * Quick-Fixes ([quickFixes]), Expand All, Collapse All.
+ * Quick-Fixes ([quickFixes]), Expand All, Collapse All. [highlighting] false (the Project Errors
+ * tab): View Options has only the sort items, as `SeverityFiltersActionGroup` and `GroupByToolId`
+ * give nothing for a panel other than the File tab's.
  */
 internal fun problemsToolbar(
   options: ProblemsOptions,
@@ -176,6 +178,7 @@ internal fun problemsToolbar(
   quickFixes: MenuEntry,
   expandAll: () -> Unit,
   collapseAll: () -> Unit,
+  highlighting: Boolean = true,
 ): List<MenuEntry> {
   val (main, other) = ProblemsView.severityFilters(severities)
   fun toggled(values: Collection<Int>, show: Boolean) =
@@ -204,29 +207,35 @@ internal fun problemsToolbar(
             )
           },
       )
+  val sortBy =
+    listOf(
+      MenuItem(
+        "Severity",
+        checked = options.bySeverity,
+        onClick = { setOptions(options.copy(bySeverity = !options.bySeverity)) },
+      ),
+      MenuItem(
+        "Name",
+        checked = options.byName,
+        onClick = { setOptions(options.copy(byName = !options.byName)) },
+      ),
+    )
   val viewOptions =
     SubMenu(
       "View Options",
-      show +
-        listOf(
-          MenuSeparator,
-          MenuItem(
-            "Severity",
-            checked = options.bySeverity,
-            onClick = { setOptions(options.copy(bySeverity = !options.bySeverity)) },
+      if (!highlighting) sortBy
+      else
+        show +
+          MenuSeparator +
+          sortBy +
+          listOf(
+            MenuSeparator,
+            MenuItem(
+              "Group by Inspection",
+              checked = options.groupByTool,
+              onClick = { setOptions(options.copy(groupByTool = !options.groupByTool)) },
+            ),
           ),
-          MenuItem(
-            "Name",
-            checked = options.byName,
-            onClick = { setOptions(options.copy(byName = !options.byName)) },
-          ),
-          MenuSeparator,
-          MenuItem(
-            "Group by Inspection",
-            checked = options.groupByTool,
-            onClick = { setOptions(options.copy(groupByTool = !options.groupByTool)) },
-          ),
-        ),
       iconPath = "expui/general/show.svg",
     )
   return listOf(
@@ -307,21 +316,14 @@ private fun ProjectErrorsPanel(
   scroll: SidewaysScroll,
 ) {
   val problems = state.projectErrors
-  if (problems.isEmpty()) {
-    Box(modifier.padding(12.dp)) {
-      // ProblemsViewBundle: problems.view.project.empty.
-      BasicText(
-        "No errors found by the IDE",
-        style = LocalClientFonts.current.label(Islands.textSecondary),
-      )
-    }
-    return
-  }
   var selected by remember { mutableStateOf<String?>(null) }
   var collapsed by remember { mutableStateOf(emptySet<String>()) }
   val gray = Islands.textSecondary.toArgb().toLong() and 0xFFFFFFFFL
+  val options = state.problemsOptions
   val rows =
-    remember(problems, state.tabIcons, gray) { projectErrorRows(problems, state.tabIcons, gray) }
+    remember(problems, state.tabIcons, gray, options.byName) {
+      projectErrorRows(problems, state.tabIcons, gray, options.byName)
+    }
   val tree =
     remember(rows, selected, collapsed) {
       ProjectTree(
@@ -331,27 +333,52 @@ private fun ProjectErrorsPanel(
       )
     }
   val byId = remember(rows) { rows.associateBy { it.node.id } }
-  ProjectTreeView(
-    tree = tree,
-    onToggle = { node ->
-      byId[node.id]?.filePath?.let { path ->
-        collapsed = if (path in collapsed) collapsed - path else collapsed + path
+  // Project errors are not highlighting problems: Show Quick-Fixes stays disabled, as
+  // FrontendShowProblemsViewQuickFixesAction's update for them.
+  val toolbar =
+    problemsToolbar(
+      options,
+      state.severities,
+      session::setProblemsOptions,
+      quickFixesEntry(null, emptyList()) { _, _ -> },
+      expandAll = { collapsed = emptySet() },
+      collapseAll = { collapsed = rows.mapNotNull { row -> row.filePath }.toSet() },
+      highlighting = false,
+    )
+  // The toolbar stays over an empty list too, as in IntelliJ.
+  ToolbarBeside(toolbar, modifier) {
+    if (problems.isEmpty()) {
+      Box(Modifier.padding(12.dp)) {
+        // ProblemsViewBundle: problems.view.project.empty.
+        BasicText(
+          "No errors found by the IDE",
+          style = LocalClientFonts.current.label(Islands.textSecondary),
+        )
       }
-    },
-    onSelect = { node -> byId[node.id]?.problem?.let { selected = it.id } },
-    onOpen = { node ->
-      val row = byId[node.id] ?: return@ProjectTreeView
-      row.problem?.let { selected = it.id }
-      row.filePath?.let { path ->
-        val problem = row.problem
-        if (problem == null) session.open(path)
-        else session.open(path, problem.line, problem.column)
-        onNavigated()
-      }
-    },
-    modifier = modifier,
-    scroll = scroll,
-  )
+      return@ToolbarBeside
+    }
+    ProjectTreeView(
+      tree = tree,
+      onToggle = { node ->
+        byId[node.id]?.filePath?.let { path ->
+          collapsed = if (path in collapsed) collapsed - path else collapsed + path
+        }
+      },
+      onSelect = { node -> byId[node.id]?.problem?.let { selected = it.id } },
+      onOpen = { node ->
+        val row = byId[node.id] ?: return@ProjectTreeView
+        row.problem?.let { selected = it.id }
+        row.filePath?.let { path ->
+          val problem = row.problem
+          if (problem == null) session.open(path)
+          else session.open(path, problem.line, problem.column)
+          onNavigated()
+        }
+      },
+      modifier = Modifier.fillMaxSize(),
+      scroll = scroll,
+    )
+  }
 }
 
 /** A tree row with what it stands for: a file ([problem] null) or one problem. */
@@ -366,6 +393,7 @@ internal fun projectErrorRows(
   problems: List<ProjectProblem>,
   fileIcons: Map<String, String>,
   gray: Long,
+  byName: Boolean = false,
 ): List<ProjectErrorRow> {
   val rows = mutableListOf<ProjectErrorRow>()
   fun problemNode(problem: ProjectProblem, parent: Int?) =
@@ -386,7 +414,10 @@ internal fun projectErrorRows(
   problems
     .filter { it.filePath == null }
     .forEach { rows += ProjectErrorRow(problemNode(it, null), null, it) }
-  for ((path, inFile) in problems.filter { it.filePath != null }.groupBy { it.filePath!! }) {
+  val files = problems.filter { it.filePath != null }.groupBy { it.filePath!! }.toList()
+  // Sort By Name: files by name, then a file's problems by text (ProblemsViewNodeComparator).
+  val ordered = if (byName) files.sortedBy { (path, _) -> path.substringAfterLast('/') } else files
+  for ((path, inFile) in ordered) {
     val count = if (inFile.size == 1) "1 problem" else "${inFile.size} problems"
     val fileId = rows.size
     rows +=
@@ -409,9 +440,12 @@ internal fun projectErrorRows(
         path,
         null,
       )
-    inFile.sortedWith(compareBy({ it.line }, { it.column })).forEach {
-      rows += ProjectErrorRow(problemNode(it, fileId), path, it)
-    }
+    val position = compareBy<ProjectProblem>({ it.line }, { it.column })
+    inFile
+      .sortedWith(if (byName) compareBy<ProjectProblem> { it.text }.then(position) else position)
+      .forEach {
+        rows += ProjectErrorRow(problemNode(it, fileId), path, it)
+      }
   }
   return rows
 }

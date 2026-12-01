@@ -481,3 +481,17 @@ its options. `SubMenu` got an optional `onClick` for this (`ContextMenu.kt`, use
 and the in-place phone menu); `quickFixesEntry` sets it. Live on be33, Scratch.java: one click on "Remove local
 variable 'unused'" removed the line (3 problems to 2); after Undo, a click on the arrow opened the twelve options.
 Test: `QuickFixesEntryTest`. Full jvmTest: 433 total / 429 passed / 4 skipped / 0 failed.
+
+## Addendum 2026-12-01 06:33 IST: the Project Errors tab's toolbar
+
+The Project Errors tab now has the same toolbar as the File tab, placed the same way (`ToolbarBeside`), with what
+JetBrains Client gives a panel other than the File tab: View Options has only the sort items Severity and Name
+(`SeverityFiltersActionGroup` and `GroupByToolId` give nothing there); Show Quick-Fixes is disabled (project
+errors are not highlighting problems); Expand All and Collapse All open and fold the file rows. The options are the
+shared `ProblemsOptions`, so Name turned on in one tab is on in the other, as in IntelliJ's `ProblemsViewState`.
+Name sorts the file rows by file name and a file's problems by text; without it files keep the backend's order and
+problems their position. Severity changes nothing here yet (all project errors are errors). Folders First is left
+out: this tab has no folder rows. The toolbar also stays when the list is empty ("No errors found by the IDE").
+Live on be33 after Build (Cmd+F9) with `gre` in Main.java: "not a statement :5" then "';' expected :5"; Name
+turned on swapped them; Collapse All folded Main.java; Expand All opened it again. Tests: `ProjectErrorsToolbarTest`.
+Full jvmTest: 436 total / 432 passed / 4 skipped / 0 failed.
