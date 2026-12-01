@@ -67,7 +67,9 @@ import io.github.safeuq.ideate.client.session.PopupTextField
 import io.github.safeuq.ideate.client.ui.LocalBackHandler
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.ProjectAvatar
+import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.GroupHeaderSeparator
+import io.github.safeuq.ideate.client.ui.component.SubmenuPosition
 import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.lux.LuxPainter
@@ -140,7 +142,10 @@ private fun BackendPopupView(popup: BackendPopup, session: ClientSession) {
   // keys reach nothing.
   val popupFocus = remember { FocusRequester() }
   if (popup.items.none { it is PopupTextField })
-    LaunchedEffect(popup.id) { runCatching { popupFocus.requestFocus() } }
+    // Again when a submenu closes, so the first list's keys work.
+    LaunchedEffect(popup.id, popup.submenu == null) {
+      if (popup.submenu == null) runCatching { popupFocus.requestFocus() }
+    }
   val list = popup.items.filterIsInstance<PopupList>().singleOrNull { it.listPopup }
   Column(
     Modifier.fillMaxWidth()
@@ -192,7 +197,23 @@ private fun BackendPopupView(popup: BackendPopup, session: ClientSession) {
         is PopupLabel -> BasicText(item.text, style = text)
         is PopupLux -> LuxSurface(item.surface, session)
         is PopupList ->
-          PopupListView(item, onExpand = { row -> session.popupExpand(item, row) }) { row ->
+          PopupListView(
+            item,
+            onExpand = { row -> session.popupExpand(item, row) },
+            submenu =
+              popup.submenu?.let { (row, submenu) ->
+                row to
+                  {
+                    ClientListPopupView(
+                      submenu,
+                      onChoose = { session.popupSelect(submenu, it) },
+                      onCancel = { session.popupCloseSubmenu(popup) },
+                      onLeft = { session.popupCloseSubmenu(popup) },
+                    )
+                  }
+              },
+            onCloseSubmenu = { session.popupCloseSubmenu(popup) },
+          ) { row ->
             session.popupSelect(item, row)
           }
         is PopupTextField -> {
@@ -233,6 +254,8 @@ internal fun ClientListPopupView(
   list: PopupList,
   onChoose: (PopupRow) -> Unit,
   onCancel: () -> Unit,
+  /** Left: a submenu closes back to its parent list (`ListPopupImpl`'s left key). */
+  onLeft: (() -> Unit)? = null,
 ) {
   val popupFocus = remember { FocusRequester() }
   LaunchedEffect(Unit) { runCatching { popupFocus.requestFocus() } }
@@ -245,6 +268,9 @@ internal fun ClientListPopupView(
         if (listKey(list, event, onChoose)) return@onPreviewKeyEvent true
         if (event.key == Key.Escape || event.key == Key.Back) {
           onCancel()
+          true
+        } else if (event.key == Key.DirectionLeft && onLeft != null) {
+          onLeft()
           true
         } else false
       }
@@ -303,6 +329,10 @@ internal fun PopupListView(
   list: PopupList,
   /** A click on a row's ▸ ([PopupRow.hasSubmenu]); the rest of the row is [onChoose]. */
   onExpand: ((PopupRow) -> Unit)? = null,
+  /** The submenu open beside a row: that row and the submenu's content. */
+  submenu: Pair<PopupRow, @Composable () -> Unit>? = null,
+  /** A click outside the open [submenu]. */
+  onCloseSubmenu: () -> Unit = {},
   onChoose: (PopupRow) -> Unit,
 ) {
   val text = LocalClientFonts.current.label()
@@ -424,6 +454,20 @@ internal fun PopupListView(
           }
         // ListPopupImpl's renderer: a row with a submenu ends in the menu arrow, at the right.
         // Only a click on it opens the submenu (handleNextStep); the rest of the row chooses.
+        if (submenu?.first === row)
+          // WizardPopup.show: right of the list (STEP_X_PADDING, 2 dp, over its edge), its first
+          // row level with this one. The row sits Look.listInset inside the popup on each side.
+          with(LocalDensity.current) {
+            AppPopup(
+              SubmenuPosition(
+                (2.dp - Look.listInset).roundToPx(),
+                Look.listInset.roundToPx(),
+              ),
+              onDismissRequest = onCloseSubmenu,
+            ) {
+              submenu.second()
+            }
+          }
         if (row.hasSubmenu && onExpand != null) {
           Spacer(Modifier.weight(1f))
           icons.painter("expui/general/chevronRight.svg")?.let {

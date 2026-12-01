@@ -141,3 +141,23 @@ The trace didn't print the model's children, so which property holds the icon id
   opens it as a child popup beside the row. Not changed now.
 - Live on be33, Main.java, caret in `gre`: of the four rows only "Create switch statement" has a submenu and the ▸.
   Its ▸ showed Edit intention settings, Disable 'Create switch statement', Assign shortcut…; Escape closed it.
+
+## Addendum 2026-12-01 09:45 IST: the options open beside the row (fable's follow-up)
+
+- What JetBrains Client does, from its classes and the protocol (no new trace: ui's scratch client holds 5999 for
+  row 75): `DefaultLineStep.onChosen(line, finalChoice = false)` returns an `AsyncPopupStep` that resolves to the
+  line's `nextStep`; `ListPopupImpl.handleNextStep` opens it as a child popup (`WizardPopup`'s child). The backend
+  sends no separate popup for it: the options come as the row's own `nextStep`
+  (`activePopups.[5].content.step.items.[2].nextStep`, seen in the arrow addendum), so the client places it.
+- Built: `BackendPopup.submenu` holds the row and the options' list; `PopupListView` draws them in an `AppPopup`
+  anchored to that row with Menu's `SubmenuPosition` (`WizardPopup.show`): right of the list, 2 dp over its edge
+  (`STEP_X_PADDING`), first row level with the row. The first list stays as it was, its row still selected.
+- Keys in the submenu (`ClientListPopupView` with `onLeft`): Up, Down, Enter as in any list; Left or Escape closes
+  only the submenu (`BackendPopups.closeSubmenu`, which also sets the row's `isExpanded` back to false); the first
+  list then takes the keys again. A click outside the submenu closes it the same way.
+- A group-only row (the `choose` path) now opens its step beside the row the same way.
+- Live on be33: the list at x 440 to 870, the submenu at x 868, its first row level with "Create switch statement".
+  Left in the submenu closed only it; the ▸ opened it again; Escape in it closed only it; Escape in the list closed
+  the list.
+- For live checks: the agent MCP's `press` goes to window 0 unless `window` names the popup, and popup window
+  numbers change as popups open and close, so find each by its bounds in `list_windows` each time.

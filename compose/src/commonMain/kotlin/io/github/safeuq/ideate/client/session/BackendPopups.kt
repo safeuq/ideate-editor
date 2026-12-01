@@ -195,6 +195,12 @@ class BackendPopup(
   var title by mutableStateOf(title)
 
   /**
+   * A row's submenu open beside it (one at a time, as `WizardPopup`'s child): the row and the
+   * submenu's rows.
+   */
+  var submenu by mutableStateOf<Pair<PopupRow, PopupList>?>(null)
+
+  /**
    * The backend's `minimumSize` width in dp, e.g. 310 for the run widget's More Actions; else 0.
    */
   val minimumWidth: Int
@@ -529,8 +535,6 @@ internal class BackendPopups(
    * `DefaultLineStep.onChosen(line, finalChoice = false)`: every row is collapsed and its
    * `nextStep` cleared, this row is expanded, and the `nextStep` the backend then sends is shown.
    */
-  // ponytail: the submenu replaces the rows, as a group row's already does; IntelliJ opens it
-  // beside the row (a child ListPopupImpl). Add a side popup when a submenu needs its parent shown.
   fun expand(list: PopupList, row: PopupRow) {
     val line = row.line as? BeListPopupLine ?: return
     val popup = shown.values.firstOrNull { list in it.items } ?: return
@@ -542,22 +546,35 @@ internal class BackendPopups(
       }
     }
     line.isExpanded.value = true
-    showNextStep(popup, list.wizard, line)
+    showNextStep(popup, list.wizard, row, line)
+  }
+
+  /** Left or Escape in [popup]'s submenu, or a click outside it: only the submenu closes. */
+  fun closeSubmenu(popup: BackendPopup) {
+    val (row, _) = popup.submenu ?: return
+    popup.submenu = null
+    (row.line as? BeListPopupLine)?.isExpanded?.value = false
   }
 
   /**
-   * [line]'s `nextStep` in place of [popup]'s rows once the backend sends it. Its rows come just
-   * after the step itself (seen live: the step with no items, then three adds), so the list is
-   * shown again as each arrives, while the popup is open.
+   * [line]'s `nextStep` beside [row] once the backend sends it, as `ListPopupImpl.handleNextStep`
+   * opens the `AsyncPopupStep` as a child popup: the first list stays. The step's rows come just
+   * after the step itself (seen live: the step with no items, then three adds), so the submenu is
+   * built again as each arrives, while the popup is open and the row's submenu is the one asked.
    */
   private fun showNextStep(
     popup: BackendPopup,
     wizard: WizardPopupContent?,
+    row: PopupRow,
     line: BeListPopupLine,
   ) {
     line.nextStep.advise(lifetime) { next ->
       next?.items?.advise(lifetime) {
-        if (shown[popup.id] != null) showList(lifetime, popup.id, popup.model, wizard, next)
+        if (shown[popup.id] == null || !line.isExpanded.value) return@advise
+        val rows = next.items.toList().filterIsInstance<BeListPopupLine>().map(::row)
+        // No wizard: its selectedValueChanged counts the first list's rows.
+        popup.submenu = row to PopupList(rows, listPopup = true)
+        log("Backend list popup ${popup.id} submenu: ${rows.joinToString { it.text }}")
       }
     }
   }
@@ -565,7 +582,8 @@ internal class BackendPopups(
   /** A list popup's row chosen, as `DefaultLineStep.onChosen` does. */
   private fun choose(list: PopupList, wizard: WizardPopupContent?, row: PopupRow) {
     val line = row.line as? BeListPopupLine ?: return
-    val popup = shown.values.firstOrNull { list in it.items } ?: return
+    val popup =
+      shown.values.firstOrNull { list in it.items || it.submenu?.second === list } ?: return
     wizard?.selectedValueChanged?.fire(list.rows.indexOf(row))
     // A click on a row or Enter is a final choice even when the row has a submenu
     // (`ListPopupImpl.handleFinalChoices`: only the row's arrow opens it), e.g. Alt+Enter's
@@ -575,7 +593,10 @@ internal class BackendPopups(
     // [closed]) and runs the action once the entry is removed. A row that is only a submenu (an
     // action group) answers with its next step instead, shown in place of the rows.
     log("Backend list popup ${popup.id}: chose '${row.text}'")
-    if (line.hasSubstep) showNextStep(popup, wizard, line)
+    if (line.hasSubstep) {
+      line.isExpanded.value = true
+      showNextStep(popup, wizard, row, line)
+    }
     line.signal.fire(Unit)
   }
 

@@ -1645,6 +1645,9 @@ class ClientSession(
   /** The ▸ of a list popup's row: its submenu. */
   fun popupExpand(list: PopupList, row: PopupRow) = onRd { backendPopups?.expand(list, row) }
 
+  /** Left or Escape in a list popup's submenu: only the submenu closes. */
+  fun popupCloseSubmenu(popup: BackendPopup) = onRd { backendPopups?.closeSubmenu(popup) }
+
   /**
    * Up or Down ([keystroke] `pressed UP` / `pressed DOWN`) in backend popup [popup], for its list.
    * True when the popup listens for it (the backend then moves the list's selection).
