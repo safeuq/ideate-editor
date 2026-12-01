@@ -1,0 +1,73 @@
+package io.github.safeuq.ideate.client.desktop
+
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.runDesktopComposeUiTest
+import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.ui.HeaderAction
+import io.github.safeuq.ideate.client.ui.IconProvider
+import io.github.safeuq.ideate.client.ui.LocalIcons
+import io.github.safeuq.ideate.client.ui.ToolWindow
+import io.github.safeuq.ideate.client.ui.ToolWindowPanel
+import kotlin.test.Test
+
+/** Row 131: what dd605fd's unfocusable header buttons broke. */
+@OptIn(ExperimentalTestApi::class)
+class HeaderAndIconButtonFocusTest {
+  private val icons = IconProvider { ColorPainter(Color.Gray) }
+
+  /**
+   * Row 131: a press on the title or a header button activates the window (its content focused).
+   */
+  @Test
+  fun `header press makes the window active`() =
+    runDesktopComposeUiTest(width = 400, height = 300) {
+      setContent {
+        val content = remember { FocusRequester() }
+        CompositionLocalProvider(LocalIcons provides icons) {
+          Column {
+            Box(Modifier.size(20.dp).focusable().testTag("elsewhere"))
+            ToolWindowPanel(
+              ToolWindow.PROJECT,
+              headerLine = false,
+              title = "Project",
+              headerContent = { isActive -> BasicText(if (isActive) "active" else "inactive") },
+              actions = listOf(HeaderAction("expui/general/locate.svg", "Locate", {})),
+              onHeaderPress = { content.requestFocus() },
+            ) {
+              Box(Modifier.size(100.dp).focusRequester(content).focusable())
+            }
+          }
+        }
+      }
+      onNodeWithText("inactive").assertExists()
+      onNodeWithText("Project").performClick()
+      waitForIdle()
+      onNodeWithText("active").assertExists()
+      // Out of the window, then a header button alone.
+      onNodeWithTag("elsewhere").performSemanticsAction(SemanticsActions.RequestFocus)
+      waitForIdle()
+      onNodeWithText("inactive").assertExists()
+      onNodeWithContentDescription("Locate").performClick()
+      waitForIdle()
+      onNodeWithText("active").assertExists()
+    }
+}

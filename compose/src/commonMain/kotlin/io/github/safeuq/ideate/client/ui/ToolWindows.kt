@@ -4,6 +4,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -46,6 +48,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -600,6 +604,13 @@ fun ToolWindowPanel(
   toolbarButtons: List<MenuEntry> = emptyList(),
   /** Hide (IntelliJ's "—" at the header's end); null: no Hide button. */
   onHide: (() -> Unit)? = null,
+  /**
+   * A press anywhere in the header, its buttons included: activate the window and focus its
+   * content, as ToolWindowHeader's mouse listeners do (fireActivated, then requestContentFocus).
+   * The buttons don't take the focus themselves (row 124), so without this a header click activated
+   * nothing.
+   */
+  onHeaderPress: () -> Unit = {},
   content: @Composable () -> Unit,
 ) {
   val fonts = LocalClientFonts.current
@@ -608,7 +619,16 @@ fun ToolWindowPanel(
   var isActive by remember { mutableStateOf(false) }
   Column(modifier.onFocusChanged { isActive = it.hasFocus }) {
     Row(
-      Modifier.fillMaxWidth().height(Islands.headerHeight).padding(start = Islands.headerLeftInset),
+      Modifier.fillMaxWidth()
+        .height(Islands.headerHeight)
+        .pointerInput(onHeaderPress) {
+          // Initial pass, never consumed: the buttons still get their click.
+          awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            onHeaderPress()
+          }
+        }
+        .padding(start = Islands.headerLeftInset),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       // Bold in the new UI (ComboContentLayout: BaseLabel(ui, ExperimentalUI.isNewUI())). Inter

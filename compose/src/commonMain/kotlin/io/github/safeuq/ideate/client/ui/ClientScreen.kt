@@ -856,6 +856,7 @@ fun ClientScreen(
                 }
               },
         actions = headerActions(window),
+        onHeaderPress = { focusRequest = window.id },
         // ToolWindowImpl's gear group: the window's own actions, then IntelliJ's for every window.
         options =
           state.backendViews[window.id]
