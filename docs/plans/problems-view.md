@@ -520,3 +520,70 @@ and the tool window layout (`JetBrainsWorkspace`), so JetBrains Client and Ideat
   `<component name="ProblemsViewState"/>`, as IntelliJ leaves it.
 - Not checked: JetBrains Client reading the file Ideate wrote (it reads the same component through the same
   `BaseState`, so a best guess that it does).
+
+## Addendum 2026-12-01 07:11 IST: research for steps C (hover popup) and D (preview), nothing built
+
+Sources: IntelliJ community 263.7307.200 (Libraries), and the JetBrains Client 263.7307.200 jars read from their
+class files' constant pools (no javap on this Mac). Tags as elsewhere: [source], [bytecode].
+
+### C: the hover popup
+
+**Who draws it.** The frontend. JetBrains Client runs IntelliJ's own `EditorMouseHoverPopupManager`
+(`intellij.platform.lang.impl.jar` is in the client) over its local editor [bytecode]. The popup is
+`HighlightHoverInfo` (problem text, from `LineTooltipRenderer`) plus a `TooltipAction` row (the fix link and "More
+actions") and, below it, quick documentation [source]. Nothing is drawn by the backend for the mouse hover. (The
+popup seen in Ideate after the corner counter's arrow is a different one: the backend's `GotoNextErrorHandler`
+shows it itself, row 44.)
+
+**Where each part comes from.**
+
+| Part | JetBrains Client | rd / call | What Ideate has |
+|---|---|---|---|
+| Problem text | `FrontendAsyncTooltipHighlightInfo` / `FrontendLazyTooltipHighlightInfo` [bytecode] | the highlighter's `TooltipProviderModel` (`TOOLTIP_PROVIDER_MODEL_KEY`): call `getTooltip` → `TooltipModel` = `StringTooltipModel(text)`, `HtmlStringTooltipModel(htmlText)` or `RichTooltipModel` | `Highlight.toolTip` from the highlight data (a1ad782), shown in a small tooltip box (`EditorView.kt`, `htmlText`) |
+| Fix link, e.g. "Create class 'gre'  ⌥⇧⏎" | `ThinClientTooltipActionProvider` (`intellij.platform.frontend.split.jar`) [bytecode] | `solution.quickDocHostModel.calcHoverTooltip`: call `SessionRequest(editorId: TextControlId, offset: Int, forInlineDocumentation = false, completionRequestId = "", completionItemId = "")` → `HoverTooltip(text: String, actionId: String)` or null. Backend: `BackendEditorMouseHoverPopupHost.getHoverTooltip` finds the `HighlightInfo` at the offset and runs `TooltipActionProvider.calcTooltipAction` (`DaemonTooltipAction`) [bytecode] | nothing |
+| Click on the fix | `ThinClientTooltipAction.execute`: moves the caret to the offset, then runs `BackendAction(backendActionId)` with the editor's data context [bytecode] | an editor action by id, as Ideate's `runEditorAction(actionId)` sends (`RdCallEditorActionRequest` with `actionTimestamps()`) | `runEditorAction` exists |
+| "More actions ⌥⏎" | `ThinClientTooltipAction.showAllActions` → `ShowIntentionActionsHandler` (Alt+Enter) [bytecode] | the same as Alt+Enter | Alt+Enter popup exists (row 17 to 19 work) |
+| Documentation below | `QuickDocHostModel.startQuickDocSession` | | Ctrl+Q path, if any; leave out first |
+
+**Plan for C** (client only, no backend change):
+1. `ClientSession.hoverTooltip(offset: Int, done: (HoverTooltip?) -> Unit)`: `solution.quickDocHostModel.calcHoverTooltip.start(lifetime, SessionRequest(identity.editorId, offset, false, "", ""))`, on the rd thread. Ask once per hovered highlight (cache by highlight id until the text changes).
+2. `EditorView.kt` hover box (the existing one at about line 1267): under the problem text, one row with the fix
+   text as a link and "More actions" with the Alt+Enter shortcut, as IntelliJ's `DaemonTooltipWithActionRenderer`.
+   A click on the fix: move the caret to the problem's start offset, then `runEditorAction(actionId)`. "More
+   actions": move the caret there and open the Alt+Enter popup.
+3. Test: the request built for an offset (editor id, offset, false); the row hidden when the answer is null.
+4. Live on be33: hover `gre` in Main.java (Cannot resolve symbol): the link text should match JetBrains Client's.
+   Not checked yet what `actionId` looks like on the wire; log it on the first live run.
+
+### D: Show Preview and the scrollbar preview
+
+**Show Preview** [source]: `ProblemsView.Frontend.ShowPreview` toggles `ProblemsViewState.showPreview` (stored in the
+workspace file, row 98 already keeps the rest of that component). `ProblemsViewPanel` is a `OnePixelSplitter`
+(`super(false, .5f, .1f, .9f)`: side by side, half each, `proportion` kept in the state). `updatePreview()`:
+- no selection, or Show Preview off: no preview;
+- problems from more than one file selected: the text "problems.view.preview.several.files";
+- else `DescriptorPreview.open(descriptor)`: an editor of kind `EditorKind.PREVIEW` on the same document,
+  **editable** for the Problems view (`DescriptorPreview(this, true, …)` → `EditorFactory.createEditor`), with the
+  file's highlighter, and `descriptor.navigateIn(editor)` puts the caret on the problem and scrolls to it.
+- While Show Preview is on, "Autoscroll to Source" and "Open in Preview Tab" are hidden (`getAutoscrollToSource`
+  returns null).
+
+JetBrains Client draws this panel itself (its Problems tool window is frontend), so the preview is a second local
+editor on the client's copy of the document.
+
+**Scrollbar preview** [source]: `EditorMarkupModelImpl` shows, when the pointer rests on the error stripe, a tooltip
+with a few lines of the same editor around that line (the "editor fragment"), above the problem's text. Purely
+frontend; no backend call.
+
+**Plan for D:**
+1. A read-only text fragment composable first (`ui/EditorFragment.kt`): draws lines [from, to] of a document with
+   the editor's own text layout, syntax colours and highlights, no caret. Reuse `EditorView`'s line drawing rather
+   than a second renderer; ui's row 69 diff panes embed an `EditorView` for a document, which is the piece to look at
+   first.
+2. Scrollbar preview: the existing scrollbar-mark hover shows `EditorFragment` for 3 lines above and below the
+   mark's line, then the problem text.
+3. Show Preview: a toolbar toggle in `problemsToolbar` (icon `AllIcons.Actions.PreviewDetails`), `ProblemsOptions.showPreview`
+   written as `<option name="showPreview" value="true"/>`, a split beside the tree (half each), and an editor of the
+   selected problem's file with the caret on it. IntelliJ's preview is editable; a first version can be the read-only
+   `EditorFragment` scrolled to the problem, then an editable one if wanted (that needs a second view on the same
+   `EditSession`).
