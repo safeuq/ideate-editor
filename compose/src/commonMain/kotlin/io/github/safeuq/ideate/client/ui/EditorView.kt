@@ -784,6 +784,9 @@ fun EditorView(
   // (on Android the soft keyboard takes the lower half of the screen).
   val caretLine = lines.lineOf(caret)
   val caretRow = visual.visualRowOf(caret)
+  // The caret's column in the drawn row: past a placeholder on a folded row it differs from the
+  // offset in the line.
+  val caretColumn = visual.columnOf(caretRow, caret)
   // IntelliJ expands a collapsed region the caret moves into (FoldingModelImpl's caret listener).
   LaunchedEffect(caret, folds) {
     if (!readOnly) actions.setFoldsExpanded(Folding.toExpandForCaret(folds, caret))
@@ -838,7 +841,7 @@ fun EditorView(
   DisposableEffect(scroll) { onDispose { scroll.fit(0f, 0f) } }
   LaunchedEffect(caret, viewport.width, focused) {
     if (readOnly || !focused || viewport.width == 0) return@LaunchedEffect
-    val caretX = (caret - lines.starts[caretLine]) * metrics.charWidth
+    val caretX = caretColumn * metrics.charWidth
     val textWidth = viewport.width - metrics.gutterWidth
     scroll.x =
       when {
@@ -873,6 +876,18 @@ fun EditorView(
       trackHeight,
       minMarkHeight,
     )
+
+  /**
+   * Applies fold [changes], first moving a caret that a collapse hides to the region's start
+   * ([Folding.caretAfterCollapse]), so the caret effect does not expand it again.
+   */
+  fun foldKeepingCaret(changes: Map<Long, Boolean>) {
+    val now = currentFile
+    Folding.caretAfterCollapse(now.foldRegions, changes, now.caret)?.let {
+      actions.moveCaret(it, it)
+    }
+    actions.setFoldsExpanded(changes)
+  }
 
   fun moveTo(offset: Int, extend: Boolean, keepColumn: Boolean = false) {
     val now = currentFile
@@ -1080,7 +1095,7 @@ fun EditorView(
         moveTo(visual.offsetAt(row + 1, preferredColumn), extend, keepColumn = true)
       else moveTo(file.text.length, extend)
     // ⌘- / ⌘= and the Folding menu, run here as JetBrains Client does (its own folding model).
-    fun fold(changes: Map<Long, Boolean>) = actions.setFoldsExpanded(changes)
+    fun fold(changes: Map<Long, Boolean>) = foldKeepingCaret(changes)
     // IntelliJ's smart Home: the first non-space character, then column 0 when already there.
     fun lineStart(extend: Boolean) {
       val start = lines.starts[line]
@@ -1316,7 +1331,7 @@ fun EditorView(
   /** Whether [position] is in the line numbers column and not on an icon there. */
   fun overLineNumbers(position: Offset): Boolean =
     showGutter &&
-      position.x >= 0 &&
+      position.x >= metrics.annotationColumns.numbersLeft &&
       position.x < metrics.lineNumbersRight &&
       gutterIconAt(position) == null
 
@@ -1328,11 +1343,14 @@ fun EditorView(
     when {
       kind != EditorKind.MAIN_EDITOR || !showGutter || gutterIconAt(position) != null ->
         GutterArea.OTHER
-      position.x >= 0 && position.x < metrics.lineNumbersRight -> GutterArea.LINE_NUMBERS
-      position.x >= metrics.iconAreaLeft &&
-        position.x < metrics.iconAreaLeft + metrics.iconsAreaWidth * density.density ->
-        GutterArea.ICONS
-      else -> GutterArea.OTHER
+      else ->
+        Breakpoints.areaAt(
+          position.x,
+          metrics.annotationColumns.numbersLeft,
+          metrics.lineNumbersRight,
+          metrics.iconAreaLeft,
+          metrics.iconAreaLeft + metrics.iconsAreaWidth * density.density,
+        )
     }
 
   /** [position] in the editor (px) as a point in the window (dp). */
@@ -1812,7 +1830,7 @@ fun EditorView(
                     // A fold anchor or a placeholder: fold or unfold, the caret stays.
                     val foldTarget = foldAnchorAt(position) ?: placeholderAt(position)
                     if (foldTarget != null) {
-                      actions.setFoldsExpanded(
+                      foldKeepingCaret(
                         Folding.toggle(currentFile.foldRegions, foldTarget, !foldTarget.expanded),
                       )
                       return@detectTapGestures
@@ -2127,7 +2145,7 @@ fun EditorView(
             val caretItem =
               listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow }
                 ?: return@let
-            val prefixColumn = caret - lines.starts[caretLine] - current.prefix.length
+            val prefixColumn = caretColumn - current.prefix.length
             val textOffset = with(density) { LOOKUP_PREFIX_INSET.toPx() }
             val x =
               (metrics.gutterWidth + prefixColumn * metrics.charWidth - scroll.x - textOffset)
@@ -2292,7 +2310,7 @@ fun EditorView(
           val caretItem =
             listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow } ?: return@let
           val x =
-            (metrics.gutterWidth + (caret - lines.starts[caretLine]) * metrics.charWidth - scroll.x)
+            (metrics.gutterWidth + caretColumn * metrics.charWidth - scroll.x)
               .roundToInt()
               .coerceAtLeast(0)
           AppPopup(
@@ -2339,7 +2357,7 @@ fun EditorView(
           val caretItem =
             listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow } ?: return@let
           val x =
-            (metrics.gutterWidth + (caret - lines.starts[caretLine]) * metrics.charWidth - scroll.x)
+            (metrics.gutterWidth + caretColumn * metrics.charWidth - scroll.x)
               .roundToInt()
               .coerceAtLeast(0)
           AppPopup(

@@ -55,4 +55,15 @@ class BreakpointsTest {
       request.toString(),
     )
   }
+
+  @Test
+  fun annotationColumnsAreNotLineNumbers() {
+    // Blame columns 0..40, line numbers 40..60, icons 64..80.
+    fun area(x: Float) = Breakpoints.areaAt(x, 40f, 60f, 64f, 80f)
+    assertEquals(GutterArea.OTHER, area(10f))
+    assertEquals(GutterArea.LINE_NUMBERS, area(45f))
+    assertEquals(GutterArea.OTHER, area(62f))
+    assertEquals(GutterArea.ICONS, area(70f))
+    assertEquals(GutterArea.OTHER, area(80f))
+  }
 }

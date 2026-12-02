@@ -135,4 +135,25 @@ class FoldingTest {
       visual.rowRange(modified.copy(line1 = 3, line2 = 3)).let { it.line1 to it.line2 },
     )
   }
+
+  @Test
+  fun collapseWithTheCaretInsideMovesItToTheOutermostRegionsStart() {
+    val fOpen = fBody.copy(expanded = true)
+    val inBody = text.indexOf("int x")
+    // ⌘- in f's body: the caret goes to the region's start, so the caret effect keeps it collapsed.
+    assertEquals(
+      fOpen.start,
+      Folding.caretAfterCollapse(listOf(fOpen, classBody), mapOf(1L to false), inBody),
+    )
+    // Collapse All: the outermost collapsed region wins.
+    assertEquals(
+      classBody.start,
+      Folding.caretAfterCollapse(listOf(fOpen, classBody), mapOf(1L to false, 3L to false), inBody),
+    )
+    // At the region's start, or outside it, the caret stays.
+    assertNull(Folding.caretAfterCollapse(listOf(fOpen), mapOf(1L to false), fOpen.start))
+    assertNull(Folding.caretAfterCollapse(listOf(fOpen), mapOf(1L to false), 2))
+    // Expanding moves nothing.
+    assertNull(Folding.caretAfterCollapse(listOf(fBody), mapOf(1L to true), inBody))
+  }
 }

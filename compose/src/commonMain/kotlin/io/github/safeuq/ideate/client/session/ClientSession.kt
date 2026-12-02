@@ -2070,6 +2070,9 @@ class ClientSession(
     kernel.breakpoints { set ->
       val initial = set.json.jsonObject.getValue("initialBreakpoints").jsonArray
       log("Breakpoints: ${initial.size} at start ${set.json.toString().take(1500)}")
+      // A new initial set (after a reconnect) replaces the old one: a breakpoint removed in between
+      // must not stay drawn.
+      mutableState.update { it.copy(breakpoints = emptyMap()) }
       initial.forEach { followBreakpoint(kernel, it.jsonObject, set) }
       val events =
         set.flow(set.json.jsonObject["breakpointEvents"])
@@ -2188,7 +2191,7 @@ class ClientSession(
   }
 
   /** VCS change markers already logged by [attachMarkup], by highlighter id. */
-  private val loggedVcsMarkers = mutableSetOf<Long>()
+  private val loggedVcsMarkers = mutableMapOf<RdDocumentId, MutableSet<Long>>()
 
   /**
    * The old text of the selected editor's change marker [id], as JetBrains Client's
@@ -2243,7 +2246,7 @@ class ClientSession(
   private val foldEvents = mutableMapOf<RdDocumentId, CodeFoldingEventsModel>()
   /** Fold regions the user expanded or collapsed here, by document and highlighter id. */
   private val foldStates = mutableMapOf<RdDocumentId, MutableMap<Long, Boolean>>()
-  private val loggedFolds = mutableSetOf<Long>()
+  private val loggedFolds = mutableMapOf<RdDocumentId, MutableSet<Long>>()
 
   /**
    * The user folded or unfolded regions of the selected editor (highlighter id to expanded). Kept
@@ -2671,6 +2674,10 @@ class ClientSession(
       }
       documentLifetime.onTermination {
         editSessions.remove(documentId)
+        foldEvents.remove(documentId)
+        foldStates.remove(documentId)
+        loggedFolds.remove(documentId)
+        loggedVcsMarkers.remove(documentId)
         foreignDocuments.remove(documentId)
         untabbedDocuments.remove(documentId)
         embeddedKeys.remove(documentId)?.let { key ->
@@ -3921,7 +3928,7 @@ class ClientSession(
         if (it.highlighter is GutterMarkHighlighterModel) gutterMarkups[it.highlighter.id] = markup
         // Row 155 group C: every field the VCS change marker carries, once per highlighter.
         val vcs = it.highlighter as? VcsGutterMarkHighlighterModel
-        if (vcs != null && loggedVcsMarkers.add(vcs.id)) {
+        if (vcs != null && loggedVcsMarkers.getOrPut(documentId) { mutableSetOf() }.add(vcs.id)) {
           log("VCS marker for ${pathOf(documentId)} ($source): $vcs")
         }
         // Row 155 group D: the markup whose CodeFoldingEventsModel hears this document's folds.
@@ -3931,7 +3938,7 @@ class ClientSession(
             ->
             foldEvents[documentId] = events
           }
-          if (loggedFolds.add(fold.id)) {
+          if (loggedFolds.getOrPut(documentId) { mutableSetOf() }.add(fold.id)) {
             log(
               "Fold region for ${pathOf(documentId)} ($source): id ${fold.id} ${fold.start}..${fold.end} " +
                 "'${fold.placeholderText}' collapsedByDefault ${fold.collapsedByDefault} " +

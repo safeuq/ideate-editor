@@ -49,6 +49,25 @@ object Breakpoints {
   private const val ICONS = "expui/breakpoints"
 
   /**
+   * The gutter area under [x] (px), off any icon: line numbers from [numbersLeft] (right of the
+   * annotation columns, EditorGutterComponentImpl's ANNOTATIONS_AREA) to [lineNumbersRight], the
+   * icons area from [iconsLeft] to [iconsRight], anything else (annotations too)
+   * [GutterArea.OTHER].
+   */
+  fun areaAt(
+    x: Float,
+    numbersLeft: Float,
+    lineNumbersRight: Float,
+    iconsLeft: Float,
+    iconsRight: Float,
+  ): GutterArea =
+    when {
+      x >= numbersLeft && x < lineNumbersRight -> GutterArea.LINE_NUMBERS
+      x >= iconsLeft && x < iconsRight -> GutterArea.ICONS
+      else -> GutterArea.OTHER
+    }
+
+  /**
    * A click in the gutter, as FrontendXLineBreakpointVisualizationManager's mouse listener in the
    * new UI with breakpoints over the line numbers (the default): a left click on a line number or
    * on the icons area off an icon toggles the line's breakpoint; anything else does nothing here.

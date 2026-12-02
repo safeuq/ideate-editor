@@ -199,6 +199,18 @@ object Folding {
       .associate { it.key to it.value }
 
   /**
+   * Where the caret goes once [changes] are applied: the start of the outermost collapsed region
+   * the caret is strictly inside, as `FoldingModelImpl.onFoldProcessingEnd` (`offsetToUse =
+   * collapsedAtSaved.getStartOffset()`); null when it stays. Without it [toExpandForCaret] would
+   * expand the region just collapsed.
+   */
+  fun caretAfterCollapse(regions: List<FoldRegion>, changes: Map<Long, Boolean>, caret: Int): Int? =
+    regions
+      .filter { !(changes[it.id] ?: it.expanded) && caret > it.start && caret < it.end }
+      .maxByOrNull { it.end - it.start }
+      ?.start
+
+  /**
    * Collapse Region (⌘-) at a caret on [line]: the innermost expanded region that holds the line,
    * as `CollapseRegionAction`.
    */

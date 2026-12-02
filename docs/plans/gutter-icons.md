@@ -474,3 +474,14 @@ so the hidden-line click was not shown live (the offset-inside-fold expansion is
   (temporary), ⇧-click (logging), inter-line placement; drag a breakpoint to another line; middle click.
 - Muted, temporary, unsuspending icons (from `getBreakpointTypeList` icons); tooltip (`tooltipDescription`); hand
   pointer and the hover "ghost" breakpoint; breakpoint line moves after edits are the backend's (updatePosition not sent).
+
+## Addendum (2026-12-03, 01:17 IST): review fixes
+
+Fixes from the review of 77ec1d3..1bf2ce7:
+
+1. **Collapse with the caret inside.** `Folding.caretAfterCollapse(regions, changes, caret)` gives the start of the outermost region collapsed after `changes` that holds the caret strictly inside (IntelliJ's `FoldingModelImpl.onFoldProcessingEnd`, `offsetToUse = collapsedAtSaved.getStartOffset()`). EditorView's `foldKeepingCaret` moves the caret there before `setFoldsExpanded`; the key actions (⌘-, ⌘=, Collapse/Expand All) and the anchor or placeholder click all go through it. Before, the caret effect (`Folding.toExpandForCaret`) expanded the region again at once. Live: Circle.java, caret in `main`'s body, ⌘- stays collapsed with the caret at 6:34 (the `{`); Main.java, caret inside the body, anchor click stays collapsed with the caret before the placeholder.
+2. **Annotation columns are not line numbers.** `Breakpoints.areaAt(x, numbersLeft, lineNumbersRight, iconsLeft, iconsRight)` starts the line numbers at `annotationColumns.numbersLeft`; `breakpointAreaAt` and `overLineNumbers` use it. Live with Git blame on: a click on an annotation sets no breakpoint and runs the provider action (status "Searching commit 2ecff640 in the log", then the Git Log opens with the `init` commit selected); a click on line number 4 toggles the breakpoint, on blank line 2 the backend answers "No breakpoint possible here".
+3. **Caret popups on a folded row** (completion, caret popup, usages, horizontal scroll to the caret) take x from `VisualLines.columnOf(caretRow, caret)` instead of the offset in the logical line.
+4. **Breakpoints after a reconnect:** a new initial set empties `SessionState.breakpoints` before following the new ones.
+5. **Per-document fold and VCS maps:** `foldEvents`, `foldStates`, `loggedFolds` and `loggedVcsMarkers` (now keyed by document) are cleared when the document's lifetime ends.
+6. Islands.kt: the `VersionControl.MarkerPopup.*` entries moved above the `// JBColor.PanelBackground` comment.
