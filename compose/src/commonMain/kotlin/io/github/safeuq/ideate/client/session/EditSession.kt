@@ -286,10 +286,22 @@ class EditSession(
    */
   private var editedSinceUndoSizes = false
 
+  /**
+   * The backend's `$Undo` update while the stacks' sizes are unknown ([ClientSession.askUndo]), as
+   * IntelliJ greys its Undo: false for String.java from the JDK's src.zip (row 147). Null: not
+   * asked.
+   */
+  var backendUndo: Boolean? = null
+
   /** Undo may do something: unknown counts as yes (the backend may hold older history). */
   val canUndo
     get() =
-      canEdit() && undoAvailable(undoSizesKnown, editedSinceUndoSizes, undoSizes.any { it > 0 })
+      canEdit() &&
+        undoAvailable(undoSizesKnown, editedSinceUndoSizes, undoSizes.any { it > 0 }, backendUndo)
+
+  /** Whether the backend's `$Undo` update would tell more than the stacks' sizes do now. */
+  val undoUnknown
+    get() = !undoSizesKnown && !editedSinceUndoSizes
 
   /** Redo is known to have something: only right after an undo, before the next edit. */
   val canRedo
@@ -1234,11 +1246,15 @@ class EditSession(
 }
 
 /**
- * Whether Undo may do something. Examples: nothing known yet → true; sizes known and all 0 → false;
- * sizes 0 but typed since → true.
+ * Whether Undo may do something. Examples: nothing known yet → [backendSays] (the `$Undo` update),
+ * true while it hasn't answered; sizes known and all 0 → false; sizes 0 but typed since → true.
  */
-internal fun undoAvailable(sizesKnown: Boolean, editedSince: Boolean, anyUndo: Boolean) =
-  !sizesKnown || editedSince || anyUndo
+internal fun undoAvailable(
+  sizesKnown: Boolean,
+  editedSince: Boolean,
+  anyUndo: Boolean,
+  backendSays: Boolean? = null,
+) = editedSince || if (sizesKnown) anyUndo else backendSays ?: true
 
 /** Whether Redo has something: the sizes are known, say so, and nothing was typed since. */
 internal fun redoAvailable(sizesKnown: Boolean, editedSince: Boolean, anyRedo: Boolean) =

@@ -535,6 +535,14 @@ data class SessionState(
   fun undoTarget(): EditorFile? =
     if (focusedEmbedded != null) embeddedEditors[focusedEmbedded]
     else editors.firstOrNull { it.path == selectedEditor }
+
+  /**
+   * The editor whose Undo and Redo the keyboard bar shows: the [undoTarget] while the editor area
+   * ([editorFocused]) or an embedded editor has the focus. The commit message box sits in the
+   * Commit window, outside the editor area, and got no bar (row 139, checked on the emulator).
+   */
+  fun keyBarEditor(editorFocused: Boolean): EditorFile? =
+    undoTarget()?.takeIf { editorFocused || focusedEmbedded != null }
 }
 
 /**

@@ -1195,11 +1195,13 @@ fun ClientScreen(
       // Redo.
       if (keyboardOpen) {
         val terminal = terminalFocus.focused
-        val editor = state.undoTarget()
+        val editor = state.keyBarEditor(editorFocused)
         when {
           terminal != null -> TerminalKeyBar(terminal)
-          editorFocused && editor != null ->
+          editor != null -> {
+            LaunchedEffect(editor.path) { session.askUndo() }
             EditorKeyBar(editor.canUndo, editor.canRedo, session::undo, session::redo)
+          }
         }
       }
       // IntelliJ's status bar: breadcrumbs, the info text or the newest task, the backend's

@@ -689,3 +689,13 @@ Checked on the Android emulator (soft keyboard, Main.java): before, no bar over 
 the stack isn't known yet) and Redo (greyed). Typed `x` (`grex`), Undo gave `gre` with Undo still on and Redo on,
 Redo gave `grex` with Undo on and Redo greyed, and a last Undo left Undo greyed (stack 0) and Redo on. No unit test:
 the bar has no logic of its own beyond the existing `canUndo` / `canRedo` table.
+
+## Addendum 2026-12-02 06:28 IST: the keyboard bar's Undo and Redo (rows 147, 139)
+
+| Case | Before | After |
+|---|---|---|
+| String.java from the JDK's src.zip (Ctrl+B), never edited | Undo enabled (undo history unknown counts as yes); a tap did nothing | Undo greyed: while the history is unknown, `ClientSession.askUndo` asks the backend's `$Undo` update in that editor's context (as IntelliJ greys its Undo) and `EditSession.backendUndo` holds the answer |
+| Main.java after a fresh backend start | Undo enabled | Greyed; typing `q` turns it on, Undo removes the `q` and turns Redo on |
+| Commit message box focused on a phone | No keyboard bar (it needed the editor area to have the focus) | The bar shows (`SessionState.keyBarEditor`) |
+
+The text control's `isReadonly` flag was tried first: the backend sends `false` for String.java, so it doesn't tell. Still open (pending row 149): Undo in the commit message box does nothing, because `EditSession.undo` needs a file editor id for `RdUndoRedoRequest` and the box has none. Running `$Undo` in the box's context is the likely fix. Tests: UndoAvailableTest.unknownStacksFollowTheBackendsUndoUpdate, UndoTargetTest.aFocusedEmbeddedEditorGetsTheBarOutsideTheEditorArea; both fail without the fix. Checked on the emulator (Pixel 3a, API 34).

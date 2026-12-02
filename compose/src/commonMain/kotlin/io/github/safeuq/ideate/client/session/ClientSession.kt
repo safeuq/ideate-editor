@@ -952,6 +952,23 @@ class ClientSession(
   }
 
   /**
+   * The keyboard bar shows the editor's Undo: while its undo stacks are unknown, asks the backend's
+   * `$Undo` update in that editor's context, as IntelliJ greys its Undo (row 147: enabled on
+   * String.java from the JDK's src.zip, where it did nothing).
+   */
+  fun askUndo() = onRd {
+    val session =
+      selectedEditSession()?.takeIf { it.undoUnknown && it.backendUndo == null } ?: return@onRd
+    val documentId = editSessions.entries.firstOrNull { it.value === session }?.key ?: return@onRd
+    actionMenus?.updateAll(listOf(UNDO_ACTION), KEYBOARD_PLACE, session.actionTimestamps()) {
+      answers ->
+      val enabled = answers[UNDO_ACTION]?.isEnabled ?: return@updateAll
+      session.backendUndo = enabled
+      publishDocument(documentId)
+    }
+  }
+
+  /**
    * Runs [actionId] for the project as a main menu entry would, e.g. `CompileDirty` (Build
    * Project).
    */
@@ -3733,6 +3750,9 @@ class ClientSession(
     const val MOUSE_CLICKED = 500
 
     const val KEYBOARD_PLACE = "keyboard shortcut"
+
+    /** IntelliJ's `IdeActions.ACTION_UNDO`. */
+    const val UNDO_ACTION = "\$Undo"
 
     /** IntelliJ's `IdeActions.GROUP_MAIN_MENU`, also its place (`ActionPlaces.MAIN_MENU`). */
     const val MAIN_MENU = "MainMenu"

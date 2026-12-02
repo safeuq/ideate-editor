@@ -14,6 +14,17 @@ class UndoAvailableTest {
     assertTrue(undoAvailable(sizesKnown = true, editedSince = false, anyUndo = true))
   }
 
+  /**
+   * Row 147: with the stacks unknown, the backend's `$Undo` update decides, e.g. disabled on
+   * String.java from the JDK's src.zip; typing since still offers Undo.
+   */
+  @Test
+  fun unknownStacksFollowTheBackendsUndoUpdate() {
+    assertFalse(undoAvailable(sizesKnown = false, editedSince = false, anyUndo = false, false))
+    assertTrue(undoAvailable(sizesKnown = false, editedSince = false, anyUndo = false, true))
+    assertTrue(undoAvailable(sizesKnown = false, editedSince = true, anyUndo = false, false))
+  }
+
   @Test
   fun redoIsOfferedOnlyRightAfterAnUndo() {
     assertFalse(redoAvailable(sizesKnown = false, editedSince = false, anyRedo = false))

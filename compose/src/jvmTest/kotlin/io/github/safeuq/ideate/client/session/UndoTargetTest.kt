@@ -28,4 +28,12 @@ class UndoTargetTest {
     // Its editor gone: no target, as selectedEditSession has no session to undo in.
     assertNull(state.copy(focusedEmbedded = "kernel:gone").undoTarget())
   }
+
+  /** The commit message box has the focus outside the editor area: the bar still shows. */
+  @Test
+  fun aFocusedEmbeddedEditorGetsTheBarOutsideTheEditorArea() {
+    assertEquals(diffSide, state.copy(focusedEmbedded = "kernel:side").keyBarEditor(false))
+    assertEquals(tab, state.keyBarEditor(true))
+    assertNull(state.keyBarEditor(false))
+  }
 }
