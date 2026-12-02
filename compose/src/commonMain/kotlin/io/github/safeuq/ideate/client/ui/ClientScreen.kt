@@ -545,6 +545,7 @@ fun ClientScreen(
 
     // The window the focus is in, IntelliJ's activeToolWindowId; null: the editor or nothing.
     var activeWindow by remember { mutableStateOf<String?>(null) }
+    SideEffect { session.activeToolWindow = activeWindow }
     // Asked for after the window closes; the editor composed anew without the bottom area would
     // drop a focus given before that.
     var editorFocusRequests by remember { mutableStateOf(0) }

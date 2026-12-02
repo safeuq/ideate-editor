@@ -149,4 +149,21 @@ class KeymapDispatcherTest {
       KeymapShortcuts.backend = emptyMap()
     }
   }
+
+  /**
+   * Row 146: ⌘D in the Commit list asks Compare.SameVersion before CompareTwoFiles, as IntelliJ's
+   * VcsActionPromoter orders them; keymap order alone opened the Select File to Compare dialog.
+   */
+  @Test
+  fun vcsPairsAreAskedInPromotedOrder() {
+    assertEquals(
+      listOf("Compare.SameVersion", "CompareTwoFiles", "Diff.ShowDiff"),
+      KeymapDispatcher.promote(listOf("CompareTwoFiles", "Diff.ShowDiff", "Compare.SameVersion")),
+    )
+    // Already in order, or only one of a pair: unchanged.
+    assertEquals(
+      listOf("Diff.ShowDiff", "CompareTwoFiles"),
+      KeymapDispatcher.promote(listOf("Diff.ShowDiff", "CompareTwoFiles")),
+    )
+  }
 }

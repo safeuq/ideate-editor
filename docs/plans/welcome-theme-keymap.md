@@ -1057,3 +1057,16 @@ taken`, which fails without the change).
   editor focused on Main.java): the backend answered `EditorEscape` and `Vcs.Commit.CloseDialog` disabled, and 4 ms
   later the system ran `closeSystemDialogs`, its own handling of an Escape no app took. The same build with
   55154fc reverted got the same two answers and no `closeSystemDialogs`: the key was swallowed.
+
+## Addendum 2026-12-02 06:06 IST: shortcuts in a tool window's context (row 146)
+
+A shortcut pressed in the Commit window's changes list (Ideate's own tree, not a backend canvas) went to the window root, which asked the backend in the project's context only. ⌘D then found every candidate disabled (`Compare.SameVersion is disabled`). Two changes:
+
+| Before | After |
+|---|---|
+| Root keys: `ActionTimestampSetModel(ProjectTimestampModel(project))` always | `ClientSession.toolWindowContext(project, activeToolWindow, …)`: the Commit list sends `TOOL_WINDOW_ID "Commit"` plus `CHANGES_VIEW_SELECTION` (as its right-click menu does); the Project tree sends its selected row and the Project window (as the main menu does). Any other window: the project's, as before. |
+| Backend candidates asked in keymap order: `CompareTwoFiles`, `Diff.ShowDiff`, `Compare.SameVersion` | `KeymapDispatcher.promote` applies IntelliJ's `VcsActionPromoter` pairs: `Compare.SameVersion` before `CompareTwoFiles`, etc. Without it ⌘D opened "Select File to Compare". |
+
+ClientScreen's `activeWindow` (the window holding the focus) is copied into `ClientSession.activeToolWindow` with a `SideEffect`. Checked live on desktop: Main.java selected in the Commit list, ⌘D opens the Diff tab (HEAD vs Local). Tests: ToolWindowContextTest (3), KeymapDispatcherTest.vcsPairsAreAskedInPromotedOrder.
+
+Other panels: Structure, Problems, the backend trees (Gradle, Packages) and Build keep the project's context; their right-click menus use the editor's (Structure) or none of their own, so nothing differs yet. ponytail: the other promoters (diff, editor, terminal) are not copied; add one when a key picks the wrong action.

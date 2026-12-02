@@ -527,6 +527,9 @@ class ClientSession(
 
   fun toggleBuildStep(uid: Int, nodeId: Int) = buildTrees?.toggle(uid, nodeId)
 
+  /** The tool window the focus is in (ClientScreen's activeWindow); null: the editor or nothing. */
+  @Volatile var activeToolWindow: String? = null
+
   /** The Commit window's changes list, once the kernel connection is made. */
   var changesView: ChangesViewClient? = null
     private set
@@ -1230,17 +1233,7 @@ class ClientSession(
   private fun mainMenuContext(): ActionTimestampSetModel? {
     val project = projectId
     if (focusedPane != FocusedPane.PROJECT || project == null) return actionContext()
-    return ActionTimestampSetModel(
-      listOf(
-        ProjectTimestampModel(project),
-        NavigatablesArrayTimestampModel(emptyList()),
-        ProjectViewTimestampModel(PROJECT_PANE, listOfNotNull(mutableState.value.tree.selected)),
-        ControlTimestampModel(ToolWindowComponentId(project, PROJECT_TOOL_WINDOW)),
-        CustomDataTimestampModel(
-          listOf(CustomDataSerialized("TOOL_WINDOW_ID", "\"$PROJECT_TOOL_WINDOW\"")),
-        ),
-      ),
-    )
+    return toolWindowContext(project, PROJECT_TOOL_WINDOW, mutableState.value.tree.selected, null)
   }
 
   /**
@@ -1287,17 +1280,7 @@ class ClientSession(
   private fun changesContext(): ActionTimestampSetModel? {
     val project = projectId ?: return null
     val selection = changesView?.selectionJson() ?: return null
-    return ActionTimestampSetModel(
-      listOf(
-        ProjectTimestampModel(project),
-        CustomDataTimestampModel(
-          listOf(
-            CustomDataSerialized("TOOL_WINDOW_ID", "\"$COMMIT_TOOL_WINDOW\""),
-            CustomDataSerialized(CHANGES_VIEW_SELECTION_KEY, selection),
-          ),
-        ),
-      ),
-    )
+    return toolWindowContext(project, COMMIT_TOOL_WINDOW, null, selection)
   }
 
   /**
@@ -1527,10 +1510,19 @@ class ClientSession(
     onRdOr({ answered(false) }) {
       val project = projectId ?: return@onRdOr answered(false)
       val menus = actionMenus ?: return@onRdOr answered(false)
+      // The focused tool window's context, as its right-click menu has it (row 146): Show Diff on
+      // the Commit list's selected file.
+      val context =
+        toolWindowContext(
+          project,
+          activeToolWindow,
+          mutableState.value.tree.selected,
+          changesView?.selectionJson(),
+        ) ?: ActionTimestampSetModel(listOf(ProjectTimestampModel(project)))
       menus.runAction(
         actionId,
         KEYBOARD_PLACE,
-        ActionTimestampSetModel(listOf(ProjectTimestampModel(project))),
+        context,
         disabled = { answered(false) },
         enabled = { answered(true) },
       )
@@ -3684,7 +3676,49 @@ class ClientSession(
     documentTexts.keys.forEach(::publishDocument)
   }
 
-  private companion object {
+  internal companion object {
+    /**
+     * The context JetBrains Client sends for tool window [windowId]'s focused view; null for one
+     * with no context of its own (the project's then). The Project tree: the selected row
+     * [treeSelected] and the window. The Commit window's changes list: its selection as
+     * `CHANGES_VIEW_SELECTION` ([ChangesViewClient.selectionJson]), null without one.
+     */
+    fun toolWindowContext(
+      project: RdProjectId,
+      windowId: String?,
+      treeSelected: Int?,
+      changesSelection: String?,
+    ): ActionTimestampSetModel? =
+      when (windowId) {
+        PROJECT_TOOL_WINDOW ->
+          ActionTimestampSetModel(
+            listOf(
+              ProjectTimestampModel(project),
+              NavigatablesArrayTimestampModel(emptyList()),
+              ProjectViewTimestampModel(PROJECT_PANE, listOfNotNull(treeSelected)),
+              ControlTimestampModel(ToolWindowComponentId(project, PROJECT_TOOL_WINDOW)),
+              CustomDataTimestampModel(
+                listOf(CustomDataSerialized("TOOL_WINDOW_ID", "\"$PROJECT_TOOL_WINDOW\"")),
+              ),
+            ),
+          )
+        COMMIT_TOOL_WINDOW ->
+          changesSelection?.let {
+            ActionTimestampSetModel(
+              listOf(
+                ProjectTimestampModel(project),
+                CustomDataTimestampModel(
+                  listOf(
+                    CustomDataSerialized("TOOL_WINDOW_ID", "\"$COMMIT_TOOL_WINDOW\""),
+                    CustomDataSerialized(CHANGES_VIEW_SELECTION_KEY, it),
+                  ),
+                ),
+              ),
+            )
+          }
+        else -> null
+      }
+
     val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
 
     const val PROJECT_PANE = "ProjectPane"

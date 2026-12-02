@@ -134,7 +134,7 @@ object KeymapDispatcher {
    */
   private fun run(stroke: KeyStrokeModel, ids: List<String>, context: KeyContext): Boolean {
     if (ids.any(context::perform)) return true
-    val backendIds = ids.filter(KeymapShortcuts::isBackendAction)
+    val backendIds = promote(ids.filter(KeymapShortcuts::isBackendAction))
     if (backendIds.isEmpty()) return false
     val answer = java.util.concurrent.CompletableFuture<Boolean>()
     fun runFrom(index: Int) {
@@ -162,6 +162,28 @@ object KeymapDispatcher {
       )
     return ran ?: true
   }
+
+  /**
+   * IntelliJ's `VcsActionPromoter` pairs: when a key has both, the first is asked before the second
+   * (`reorderActionPair`), e.g. ⌘D on the Commit list: Compare.SameVersion (the diff with the
+   * repository version) before CompareTwoFiles, which keymap order puts first. ponytail: only these
+   * pairs; the other promoters (diff, editor, terminal) are not copied.
+   */
+  private val PROMOTED_PAIRS =
+    listOf(
+      "Vcs.MoveChangedLinesToChangelist" to "ChangesView.Move",
+      "Vcs.RollbackChangedLines" to "ChangesView.Revert",
+      "Vcs.ShowDiffChangedLines" to "Diff.ShowDiff",
+      "Compare.SameVersion" to "CompareTwoFiles",
+    )
+
+  internal fun promote(ids: List<String>): List<String> =
+    PROMOTED_PAIRS.fold(ids) { order, (high, low) ->
+      val highIndex = order.indexOf(high)
+      val lowIndex = order.indexOf(low)
+      if (highIndex < 0 || lowIndex < 0 || highIndex < lowIndex) order
+      else order.toMutableList().apply { add(lowIndex, removeAt(highIndex)) }
+    }
 
   /** Where a slow wait is written; System.out, which the app's log file takes. */
   internal var log: (String) -> Unit = { message ->
