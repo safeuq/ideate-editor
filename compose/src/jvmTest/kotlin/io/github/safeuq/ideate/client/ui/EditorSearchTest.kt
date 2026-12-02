@@ -67,4 +67,16 @@ class EditorSearchTest {
     assertEquals("last", findBarOpenQuery("a\nb", "last"))
     assertEquals("last", findBarOpenQuery("", "last"))
   }
+
+  @Test
+  fun sidewaysScrollShowsAMatchOffToTheSide() {
+    // Shown already: no scroll.
+    assertEquals(0f, sidewaysScrollToShow(0f, 100f, 140f, 500f, 1000f))
+    // Past the right edge: just far enough that its end is at the edge.
+    assertEquals(140f, sidewaysScrollToShow(0f, 600f, 640f, 500f, 1000f))
+    // Left of the view: its start at the left edge.
+    assertEquals(100f, sidewaysScrollToShow(300f, 100f, 140f, 500f, 1000f))
+    // Never past the end of the scroll.
+    assertEquals(50f, sidewaysScrollToShow(0f, 600f, 640f, 500f, 50f))
+  }
 }

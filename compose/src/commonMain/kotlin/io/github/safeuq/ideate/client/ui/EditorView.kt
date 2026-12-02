@@ -45,6 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
@@ -259,6 +260,11 @@ fun EditorView(
    * second one, as IntelliJ's `UnifiedDiffViewer` gutter.
    */
   unifiedLineNumbers: UnifiedLineNumbers? = null,
+  /**
+   * Drawn over the text's top right corner, under the find bar (the inspections widget): in
+   * IntelliJ it is inside the editor's scroll pane, which starts below `SearchReplaceComponent`.
+   */
+  topEndOverlay: (@Composable () -> Unit)? = null,
 ) {
   val isConsole = kind == EditorKind.CONSOLE
   // A console and a diff side: no caret, no typing; text can be selected and copied.
@@ -783,6 +789,15 @@ fun EditorView(
       val shown = layout.visibleItemsInfo.size
       stickyScroll.launch { listState.scrollToItem(maxOf(0, line - shown / 2)) }
     }
+    val lineStart = currentLines.starts[line]
+    scroll.x =
+      sidewaysScrollToShow(
+        scroll.x,
+        (range.first - lineStart) * metrics.charWidth,
+        (range.last + 1 - lineStart) * metrics.charWidth,
+        viewport.width - metrics.gutterWidth - ErrorStripe.THICKNESS * density.density,
+        scroll.max,
+      )
   }
 
   /** ⌘F: EditorSearchSession opens with the one-line selection, else the last query. */
@@ -1146,523 +1161,547 @@ fun EditorView(
           refocusAfterFind++
         },
       )
-    ContextMenuArea(
-      entries = {
-        if (backendMenu == null) menu() else backendMenu()?.let(::withLocalClipboard)
-      },
-      modifier = Modifier.weight(1f).onSizeChanged { viewport = it },
-      // Like IntelliJ: a right click outside the selection moves the caret there first.
-      onOpen = { position ->
-        val offset = offsetAt(position)
-        val current = currentFile
-        val start = minOf(current.selectionStart, current.selectionEnd)
-        val end = maxOf(current.selectionStart, current.selectionEnd)
-        if (start == end || offset !in start..end) moveTo(offset, extend = false)
-        actions.openMenu()
-      },
-    ) {
-      LazyColumn(
-        state = listState,
-        modifier =
-          Modifier.fillMaxSize()
-            .touchPan(listState, scroll)
-            .scrollable(scroll.scrollable, Orientation.Horizontal, reverseDirection = true)
-            .background(Color(background))
-            .drawWithContent {
-              drawContent()
-              if (hint != null && currentFile.text.isEmpty())
-                drawText(
-                  measurer,
-                  hint,
-                  topLeft = Offset(metrics.gutterWidth, metrics.caretTop),
-                  style = textStyle.copy(color = hintColor),
-                )
-              if (!showGutter) return@drawWithContent
-              // The gutter's border line, the editor's full height (New UI,
-              // EditorGutterComponentImpl.paint): 1 px in the scheme's INDENT_GUIDE color at
-              // getWhitespaceSeparatorOffset() = gutter width - 3, over the caret row.
-              scheme.color("INDENT_GUIDE")?.let { separatorColor ->
-                val separatorX = metrics.gutterWidth - 3.dp.toPx() + 0.5.dp.toPx()
-                drawLine(
-                  Color(separatorColor),
-                  Offset(separatorX, 0f),
-                  Offset(separatorX, size.height),
-                  strokeWidth = 1.dp.toPx(),
-                )
-              }
-              drawErrorStripe(errorStripeSpots(size.height, ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()))
-            }
-            .focusRequester(focusRequester)
-            .onFocusChanged { focused = it.hasFocus }
-            .then(LocalEditorTextInput.current(keyboardTarget))
-            .focusable()
-            .onPreviewKeyEvent { event ->
-              // Letting go of ⌘ (Ctrl) drops the underline, as in IntelliJ.
-              if (
-                event.type == KeyEventType.KeyUp &&
-                  !(if (IS_MAC) event.isMetaPressed else event.isCtrlPressed)
-              ) {
-                link = null
-              }
-              event.type == KeyEventType.KeyDown && onKey(event)
-            }
-            .pointerHoverIcon(
-              when {
-                link != null -> PointerIcon.Hand
-                overGutter -> PointerIcon.Default
-                else -> PointerIcon.Text
-              },
-            )
-            .pointerInput(file.path, metrics) {
-              // ⌘ (Ctrl) held over a symbol: ask the backend for its range and underline it. Starts
-              // on
-              // the next pointer move after the key goes down.
-              awaitPointerEventScope {
-                var asked = -1
-                while (true) {
-                  val event = awaitPointerEvent(PointerEventPass.Initial)
-                  val change = event.changes.first()
-                  overGutter = change.position.x < metrics.gutterWidth
-                  // Only moves and a real leave count: when a popup layer opens (this fragment
-                  // itself), Compose sends an Exit and an Enter at a position the pointer is not
-                  // at,
-                  // and the fragment must not close because it appeared.
-                  val leftEditor =
-                    event.type == PointerEventType.Exit &&
-                      (change.position.x !in 0f..size.width.toFloat() ||
-                        change.position.y !in 0f..size.height.toFloat())
-                  if (event.type == PointerEventType.Move || leftEditor) {
-                    val onStripe =
-                      !readOnly &&
-                        kind == EditorKind.MAIN_EDITOR &&
-                        change.type == PointerType.Mouse &&
-                        !leftEditor &&
-                        change.position.x >= size.width - ErrorStripe.THICKNESS.dp.toPx() &&
-                        currentLines.count > 0
-                    var fragment: Pair<Int, Float>? = null
-                    var marks: Pair<List<Highlight>, Float>? = null
-                    if (onStripe) {
-                      val y = change.position.y
-                      val line =
-                        ErrorStripe.lineAt(
-                          y,
-                          currentLines.count,
-                          metrics.lineHeight,
-                          size.height.toFloat(),
-                        )
-                      val visible = listState.layoutInfo.visibleItemsInfo
-                      val outOfView =
-                        line < (visible.firstOrNull()?.index ?: 0) ||
-                          line > (visible.lastOrNull()?.index ?: 0)
-                      if (outOfView) fragment = line to y
-                      else {
-                        val minMarkHeight = ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()
-                        val spots = errorStripeSpots(size.height.toFloat(), minMarkHeight)
-                        val nearest = ErrorStripe.nearest(spots, y, minMarkHeight)
-                        if (nearest != null) {
-                          val highlights =
-                            ErrorStripe.near(spots, y, minMarkHeight)
-                              .mapNotNull { spot ->
-                                currentFile.highlights.firstOrNull {
-                                  it.start == spot.offset && it.errorStripeColor == spot.color
-                                }
-                              }
-                              .distinct()
-                          marks = highlights to (nearest.top + nearest.bottom) / 2
-                        }
-                      }
-                    }
-                    stripeLine = fragment
-                    stripeMarks = marks
-                  }
-                  hovered =
-                    if (
-                      change.type != PointerType.Mouse ||
-                        event.type != PointerEventType.Move ||
-                        overGutter ||
-                        !overText(change.position)
-                    )
-                      null
-                    else
-                      ProblemsView.problemAt(currentFile.highlights, offsetAt(change.position))
-                        ?.let {
-                          it to change.position
-                        }
-                  val modifiers = event.keyboardModifiers
-                  val held = if (IS_MAC) modifiers.isMetaPressed else modifiers.isCtrlPressed
-                  if (
-                    !held || change.type != PointerType.Mouse || event.type == PointerEventType.Exit
-                  ) {
-                    asked = -1
-                    link = null
-                    continue
-                  }
-                  val offset = offsetAt(change.position)
-                  if (offset == asked || link?.contains(offset) == true) continue
-                  asked = offset
-                  actions.linkAt(offset) { range -> if (asked == offset) link = range }
+    Box(Modifier.weight(1f)) {
+      ContextMenuArea(
+        entries = {
+          if (backendMenu == null) menu() else backendMenu()?.let(::withLocalClipboard)
+        },
+        modifier = Modifier.fillMaxSize().onSizeChanged { viewport = it },
+        // Like IntelliJ: a right click outside the selection moves the caret there first.
+        onOpen = { position ->
+          val offset = offsetAt(position)
+          val current = currentFile
+          val start = minOf(current.selectionStart, current.selectionEnd)
+          val end = maxOf(current.selectionStart, current.selectionEnd)
+          if (start == end || offset !in start..end) moveTo(offset, extend = false)
+          actions.openMenu()
+        },
+      ) {
+        LazyColumn(
+          state = listState,
+          modifier =
+            Modifier.fillMaxSize()
+              .touchPan(listState, scroll)
+              .scrollable(scroll.scrollable, Orientation.Horizontal, reverseDirection = true)
+              .background(Color(background))
+              .drawWithContent {
+                drawContent()
+                if (hint != null && currentFile.text.isEmpty())
+                  drawText(
+                    measurer,
+                    hint,
+                    topLeft = Offset(metrics.gutterWidth, metrics.caretTop),
+                    style = textStyle.copy(color = hintColor),
+                  )
+                if (!showGutter) return@drawWithContent
+                // The gutter's border line, the editor's full height (New UI,
+                // EditorGutterComponentImpl.paint): 1 px in the scheme's INDENT_GUIDE color at
+                // getWhitespaceSeparatorOffset() = gutter width - 3, over the caret row.
+                scheme.color("INDENT_GUIDE")?.let { separatorColor ->
+                  val separatorX = metrics.gutterWidth - 3.dp.toPx() + 0.5.dp.toPx()
+                  drawLine(
+                    Color(separatorColor),
+                    Offset(separatorX, 0f),
+                    Offset(separatorX, size.height),
+                    strokeWidth = 1.dp.toPx(),
+                  )
                 }
+                drawErrorStripe(
+                  errorStripeSpots(size.height, ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()),
+                )
               }
-            }
-            .pointerInput(file.path, metrics) {
-              // On tap, not on press: a swipe that starts on the editor (phone portrait) must not
-              // focus it and open the keyboard. A tap that only stops a fling doesn't move the
-              // caret.
-              var stoppedScroll = false
-              detectTapGestures(
-                onPress = {
-                  stoppedScroll =
-                    listState.isScrollInProgress || scroll.scrollable.isScrollInProgress
-                },
-                onTap = { position ->
-                  if (stoppedScroll) return@detectTapGestures
-                  focusRequester.requestFocus()
-                  // A click on a scrollbar mark (EditorMarkupModelImpl.doClick): the caret goes to
-                  // the nearest mark's highlighter and that line is centred.
-                  val minMarkHeight = ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()
-                  val mark =
-                    if (readOnly || position.x < size.width - ErrorStripe.THICKNESS.dp.toPx()) null
-                    else
-                      ErrorStripe.nearest(
-                        errorStripeSpots(size.height.toFloat(), minMarkHeight),
-                        position.y,
-                        minMarkHeight,
-                      )
-                  if (mark != null) {
-                    moveTo(mark.offset, extend = false)
-                    val linesInView = (size.height / metrics.lineHeight).toInt()
-                    stickyScroll.launch {
-                      listState.scrollToItem(
-                        maxOf(0, currentLines.lineOf(mark.offset) - linesInView / 2),
-                      )
-                    }
-                    return@detectTapGestures
-                  }
-                  moveTo(offsetAt(position), extend = false)
+              .focusRequester(focusRequester)
+              .onFocusChanged { focused = it.hasFocus }
+              .then(LocalEditorTextInput.current(keyboardTarget))
+              .focusable()
+              .onPreviewKeyEvent { event ->
+                // Letting go of ⌘ (Ctrl) drops the underline, as in IntelliJ.
+                if (
+                  event.type == KeyEventType.KeyUp &&
+                    !(if (IS_MAC) event.isMetaPressed else event.isCtrlPressed)
+                ) {
+                  link = null
+                }
+                event.type == KeyEventType.KeyDown && onKey(event)
+              }
+              .pointerHoverIcon(
+                when {
+                  link != null -> PointerIcon.Hand
+                  overGutter -> PointerIcon.Default
+                  else -> PointerIcon.Text
                 },
               )
-            }
-            .pointerInput(file.path, metrics) {
-              // Drag to select with a mouse only: on touch a drag scrolls, and selecting there
-              // moved
-              // the caret to where a scroll started.
-              awaitEachGesture {
-                val down = awaitFirstDown()
-                if (down.type != PointerType.Mouse) return@awaitEachGesture
-                // ⌘-click (Ctrl-click off the Mac): IntelliJ's Declaration or Usages at the click.
-                // Consumed here so the tap handler doesn't move the caret back after the jump.
-                val modifiers = currentEvent.keyboardModifiers
-                if (
-                  !readOnly && (if (IS_MAC) modifiers.isMetaPressed else modifiers.isCtrlPressed)
-                ) {
-                  down.consume()
-                  focusRequester.requestFocus()
-                  moveTo(offsetAt(down.position), extend = false)
-                  actions.runAction("GotoDeclaration") {}
-                  return@awaitEachGesture
-                }
-                dragAnchor = offsetAt(down.position)
-                drag(down.id) { change ->
-                  change.consume()
-                  actions.moveCaret(offsetAt(change.position), dragAnchor)
+              .pointerInput(file.path, metrics) {
+                // ⌘ (Ctrl) held over a symbol: ask the backend for its range and underline it.
+                // Starts
+                // on
+                // the next pointer move after the key goes down.
+                awaitPointerEventScope {
+                  var asked = -1
+                  while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.first()
+                    overGutter = change.position.x < metrics.gutterWidth
+                    // Only moves and a real leave count: when a popup layer opens (this fragment
+                    // itself), Compose sends an Exit and an Enter at a position the pointer is not
+                    // at,
+                    // and the fragment must not close because it appeared.
+                    val leftEditor =
+                      event.type == PointerEventType.Exit &&
+                        (change.position.x !in 0f..size.width.toFloat() ||
+                          change.position.y !in 0f..size.height.toFloat())
+                    if (event.type == PointerEventType.Move || leftEditor) {
+                      val onStripe =
+                        !readOnly &&
+                          kind == EditorKind.MAIN_EDITOR &&
+                          change.type == PointerType.Mouse &&
+                          !leftEditor &&
+                          change.position.x >= size.width - ErrorStripe.THICKNESS.dp.toPx() &&
+                          currentLines.count > 0
+                      var fragment: Pair<Int, Float>? = null
+                      var marks: Pair<List<Highlight>, Float>? = null
+                      if (onStripe) {
+                        val y = change.position.y
+                        val line =
+                          ErrorStripe.lineAt(
+                            y,
+                            currentLines.count,
+                            metrics.lineHeight,
+                            size.height.toFloat(),
+                          )
+                        val visible = listState.layoutInfo.visibleItemsInfo
+                        val outOfView =
+                          line < (visible.firstOrNull()?.index ?: 0) ||
+                            line > (visible.lastOrNull()?.index ?: 0)
+                        if (outOfView) fragment = line to y
+                        else {
+                          val minMarkHeight = ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()
+                          val spots = errorStripeSpots(size.height.toFloat(), minMarkHeight)
+                          val nearest = ErrorStripe.nearest(spots, y, minMarkHeight)
+                          if (nearest != null) {
+                            val highlights =
+                              ErrorStripe.near(spots, y, minMarkHeight)
+                                .mapNotNull { spot ->
+                                  currentFile.highlights.firstOrNull {
+                                    it.start == spot.offset && it.errorStripeColor == spot.color
+                                  }
+                                }
+                                .distinct()
+                            marks = highlights to (nearest.top + nearest.bottom) / 2
+                          }
+                        }
+                      }
+                      stripeLine = fragment
+                      stripeMarks = marks
+                    }
+                    hovered =
+                      if (
+                        change.type != PointerType.Mouse ||
+                          event.type != PointerEventType.Move ||
+                          overGutter ||
+                          !overText(change.position)
+                      )
+                        null
+                      else
+                        ProblemsView.problemAt(currentFile.highlights, offsetAt(change.position))
+                          ?.let {
+                            it to change.position
+                          }
+                    val modifiers = event.keyboardModifiers
+                    val held = if (IS_MAC) modifiers.isMetaPressed else modifiers.isCtrlPressed
+                    if (
+                      !held ||
+                        change.type != PointerType.Mouse ||
+                        event.type == PointerEventType.Exit
+                    ) {
+                      asked = -1
+                      link = null
+                      continue
+                    }
+                    val offset = offsetAt(change.position)
+                    if (offset == asked || link?.contains(offset) == true) continue
+                    asked = offset
+                    actions.linkAt(offset) { range -> if (asked == offset) link = range }
+                  }
                 }
               }
-            },
-      ) {
-        items(lines.count) { line ->
-          // Plain values, and only for the lines they concern: lines whose parameters don't change
-          // are skipped when the caret blinks, moves or the selection changes.
-          val selectionStart = anchor?.let { minOf(it, caret) } ?: -1
-          val selectionEnd = anchor?.let { maxOf(it, caret) } ?: -1
-          val inSelection =
-            selectionStart >= 0 &&
-              selectionStart <= lines.end(line) &&
-              selectionEnd >= lines.starts[line]
-          val lineGuides = guidesByLine[line].orEmpty()
-          EditorLine(
-            line = line,
-            lines = lines,
-            highlights = highlightsByLine[line].orEmpty(),
-            guides = lineGuides,
-            selectedGuideLevel = caretGuide?.takeIf { it in lineGuides }?.indentLevel ?: -1,
-            gutterIconPath = gutterIconsByLine[line]?.firstOrNull()?.iconPaths?.firstOrNull(),
-            scheme = scheme,
-            metrics = metrics,
-            measurer = measurer,
-            textStyle = textStyle,
-            lineNumberStyle = lineNumberStyle,
-            unifiedLineNumbers = unifiedLineNumbers,
-            caretRowShown = kind != EditorKind.EMBEDDED,
-            caretColumn =
-              if ((!readOnly || kind == EditorKind.PREVIEW) && lines.lineOf(caret) == line)
-                caret - lines.starts[line]
-              else null,
-            caretVisible = !readOnly && focused && caretOn && line == caretLine,
-            showGutter = showGutter,
-            selectionStart = if (inSelection) selectionStart else -1,
-            selectionEnd = if (inSelection) selectionEnd else -1,
-            scroll = scroll,
-          )
-        }
-      }
-      // Sticky lines (IntelliJ's StickyLinesPanel): the start lines of the scopes the top of the
-      // view
-      // is in, pinned over the text, with a border line and a shadow under them.
-      val stickyScopes =
-        remember(file.stickyRanges, lines) {
-          file.stickyRanges.map {
-            StickyScope(lines.lineOf(it.start), lines.lineOf(it.end), it.start)
-          }
-        }
-      val sticky by
-        remember(stickyScopes, metrics, viewportHeight) {
-          derivedStateOf {
-            stickyPanel(
-              stickyScopes,
-              listState.firstVisibleItemIndex * metrics.lineHeight +
-                listState.firstVisibleItemScrollOffset,
-              metrics.lineHeight,
-              viewportHeight.toFloat(),
+              .pointerInput(file.path, metrics) {
+                // On tap, not on press: a swipe that starts on the editor (phone portrait) must not
+                // focus it and open the keyboard. A tap that only stops a fling doesn't move the
+                // caret.
+                var stoppedScroll = false
+                detectTapGestures(
+                  onPress = {
+                    stoppedScroll =
+                      listState.isScrollInProgress || scroll.scrollable.isScrollInProgress
+                  },
+                  onTap = { position ->
+                    if (stoppedScroll) return@detectTapGestures
+                    focusRequester.requestFocus()
+                    // A click on a scrollbar mark (EditorMarkupModelImpl.doClick): the caret goes
+                    // to
+                    // the nearest mark's highlighter and that line is centred.
+                    val minMarkHeight = ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()
+                    val mark =
+                      if (readOnly || position.x < size.width - ErrorStripe.THICKNESS.dp.toPx())
+                        null
+                      else
+                        ErrorStripe.nearest(
+                          errorStripeSpots(size.height.toFloat(), minMarkHeight),
+                          position.y,
+                          minMarkHeight,
+                        )
+                    if (mark != null) {
+                      moveTo(mark.offset, extend = false)
+                      val linesInView = (size.height / metrics.lineHeight).toInt()
+                      stickyScroll.launch {
+                        listState.scrollToItem(
+                          maxOf(0, currentLines.lineOf(mark.offset) - linesInView / 2),
+                        )
+                      }
+                      return@detectTapGestures
+                    }
+                    moveTo(offsetAt(position), extend = false)
+                  },
+                )
+              }
+              .pointerInput(file.path, metrics) {
+                // Drag to select with a mouse only: on touch a drag scrolls, and selecting there
+                // moved
+                // the caret to where a scroll started.
+                awaitEachGesture {
+                  val down = awaitFirstDown()
+                  if (down.type != PointerType.Mouse) return@awaitEachGesture
+                  // ⌘-click (Ctrl-click off the Mac): IntelliJ's Declaration or Usages at the
+                  // click.
+                  // Consumed here so the tap handler doesn't move the caret back after the jump.
+                  val modifiers = currentEvent.keyboardModifiers
+                  if (
+                    !readOnly && (if (IS_MAC) modifiers.isMetaPressed else modifiers.isCtrlPressed)
+                  ) {
+                    down.consume()
+                    focusRequester.requestFocus()
+                    moveTo(offsetAt(down.position), extend = false)
+                    actions.runAction("GotoDeclaration") {}
+                    return@awaitEachGesture
+                  }
+                  dragAnchor = offsetAt(down.position)
+                  drag(down.id) { change ->
+                    change.consume()
+                    actions.moveCaret(offsetAt(change.position), dragAnchor)
+                  }
+                }
+              },
+        ) {
+          items(lines.count) { line ->
+            // Plain values, and only for the lines they concern: lines whose parameters don't
+            // change
+            // are skipped when the caret blinks, moves or the selection changes.
+            val selectionStart = anchor?.let { minOf(it, caret) } ?: -1
+            val selectionEnd = anchor?.let { maxOf(it, caret) } ?: -1
+            val inSelection =
+              selectionStart >= 0 &&
+                selectionStart <= lines.end(line) &&
+                selectionEnd >= lines.starts[line]
+            val lineGuides = guidesByLine[line].orEmpty()
+            EditorLine(
+              line = line,
+              lines = lines,
+              highlights = highlightsByLine[line].orEmpty(),
+              guides = lineGuides,
+              selectedGuideLevel = caretGuide?.takeIf { it in lineGuides }?.indentLevel ?: -1,
+              gutterIconPath = gutterIconsByLine[line]?.firstOrNull()?.iconPaths?.firstOrNull(),
+              scheme = scheme,
+              metrics = metrics,
+              measurer = measurer,
+              textStyle = textStyle,
+              lineNumberStyle = lineNumberStyle,
+              unifiedLineNumbers = unifiedLineNumbers,
+              caretRowShown = kind != EditorKind.EMBEDDED,
+              caretColumn =
+                if ((!readOnly || kind == EditorKind.PREVIEW) && lines.lineOf(caret) == line)
+                  caret - lines.starts[line]
+                else null,
+              caretVisible = !readOnly && focused && caretOn && line == caretLine,
+              showGutter = showGutter,
+              selectionStart = if (inSelection) selectionStart else -1,
+              selectionEnd = if (inSelection) selectionEnd else -1,
+              scroll = scroll,
             )
           }
         }
-      val stickyShown = sticky.lines.isNotEmpty()
-      DisposableEffect(stickyShown) {
-        onStickyShown(stickyShown)
-        onDispose { onStickyShown(false) }
-      }
-      if (stickyShown) {
-        val stickyBackground = Color(scheme.color("STICKY_LINES_BACKGROUND") ?: scheme.background)
-        // StickyLineColors: STICKY_LINES_BORDER_COLOR, else RIGHT_MARGIN_COLOR, else the
-        // background.
-        val borderColor =
-          Color(
-            scheme.color("STICKY_LINES_BORDER_COLOR")
-              ?: scheme.color("RIGHT_MARGIN_COLOR")
-              ?: scheme.background,
-          )
-        // Dark schemes: a shadow of 0.25 line heights, black at alpha 32 fading out.
-        val shadowHeight = (metrics.lineHeight * 0.25f).toInt().toFloat()
-        with(density) {
-          Box(Modifier.fillMaxWidth().height(sticky.height.toDp()).clipToBounds()) {
-            sticky.lines.forEachIndexed { row, pinned ->
-              val line = pinned.scope.primaryLine
-              Box(
-                Modifier.offset(y = pinned.y.toDp())
-                  .fillMaxWidth()
-                  .height(metrics.lineHeight.toDp())
-                  .background(stickyBackground)
-                  .pointerInput(pinned) {
-                    // StickyLineComponent: a click puts the caret at the scope's name and scrolls
-                    // it into view, here just under the pinned lines above it.
-                    detectTapGestures {
-                      val target = pinned.scope.navigateOffset
-                      actions.moveCaret(target, target)
-                      stickyScroll.launch {
-                        listState.scrollToItem(maxOf(0, line - row))
-                        // Focus only once the session has the new caret: gaining focus scrolls to
-                        // the caret, which would still be the old one.
-                        withTimeoutOrNull(1_000) {
-                          snapshotFlow { currentFile.caret }.first { it == target }
-                        }
-                        focusRequester.requestFocus()
-                      }
-                    }
-                  },
-              ) {
-                EditorLine(
-                  line = line,
-                  lines = lines,
-                  highlights = highlightsByLine[line].orEmpty(),
-                  guides = guidesByLine[line].orEmpty(),
-                  selectedGuideLevel = -1,
-                  gutterIconPath = gutterIconsByLine[line]?.firstOrNull()?.iconPaths?.firstOrNull(),
-                  scheme = scheme,
-                  metrics = metrics,
-                  measurer = measurer,
-                  textStyle = textStyle,
-                  lineNumberStyle = lineNumberStyle,
-                  unifiedLineNumbers = unifiedLineNumbers,
-                  caretColumn = null,
-                  caretVisible = false,
-                  showGutter = showGutter,
-                  selectionStart = -1,
-                  selectionEnd = -1,
-                  scroll = scroll,
-                )
-              }
+        // Sticky lines (IntelliJ's StickyLinesPanel): the start lines of the scopes the top of the
+        // view
+        // is in, pinned over the text, with a border line and a shadow under them.
+        val stickyScopes =
+          remember(file.stickyRanges, lines) {
+            file.stickyRanges.map {
+              StickyScope(lines.lineOf(it.start), lines.lineOf(it.end), it.start)
             }
           }
-          // StickyLineShadowBorder: LineBorder(1), one IntelliJ pixel as the gutter's line.
-          EditorBorder(borderColor, Modifier.offset(y = sticky.height.toDp()))
-          Box(
-            Modifier.offset(y = sticky.height.toDp() + 1.dp)
-              .fillMaxWidth()
-              .height(shadowHeight.toDp())
-              .background(
-                Brush.verticalGradient(listOf(Color(0, 0, 0, 32), Color(0, 0, 0, 0))),
-              ),
-          )
+        val sticky by
+          remember(stickyScopes, metrics, viewportHeight) {
+            derivedStateOf {
+              stickyPanel(
+                stickyScopes,
+                listState.firstVisibleItemIndex * metrics.lineHeight +
+                  listState.firstVisibleItemScrollOffset,
+                metrics.lineHeight,
+                viewportHeight.toFloat(),
+              )
+            }
+          }
+        val stickyShown = sticky.lines.isNotEmpty()
+        DisposableEffect(stickyShown) {
+          onStickyShown(stickyShown)
+          onDispose { onStickyShown(false) }
         }
-      }
-      // The completion popup sits under the caret line, its item text lined up with the first
-      // letter
-      // of the prefix.
-      lookup
-        ?.takeIf { it.items.isNotEmpty() }
-        ?.let { current ->
+        if (stickyShown) {
+          val stickyBackground = Color(scheme.color("STICKY_LINES_BACKGROUND") ?: scheme.background)
+          // StickyLineColors: STICKY_LINES_BORDER_COLOR, else RIGHT_MARGIN_COLOR, else the
+          // background.
+          val borderColor =
+            Color(
+              scheme.color("STICKY_LINES_BORDER_COLOR")
+                ?: scheme.color("RIGHT_MARGIN_COLOR")
+                ?: scheme.background,
+            )
+          // Dark schemes: a shadow of 0.25 line heights, black at alpha 32 fading out.
+          val shadowHeight = (metrics.lineHeight * 0.25f).toInt().toFloat()
+          with(density) {
+            Box(Modifier.fillMaxWidth().height(sticky.height.toDp()).clipToBounds()) {
+              sticky.lines.forEachIndexed { row, pinned ->
+                val line = pinned.scope.primaryLine
+                Box(
+                  Modifier.offset(y = pinned.y.toDp())
+                    .fillMaxWidth()
+                    .height(metrics.lineHeight.toDp())
+                    .background(stickyBackground)
+                    .pointerInput(pinned) {
+                      // StickyLineComponent: a click puts the caret at the scope's name and scrolls
+                      // it into view, here just under the pinned lines above it.
+                      detectTapGestures {
+                        val target = pinned.scope.navigateOffset
+                        actions.moveCaret(target, target)
+                        stickyScroll.launch {
+                          listState.scrollToItem(maxOf(0, line - row))
+                          // Focus only once the session has the new caret: gaining focus scrolls to
+                          // the caret, which would still be the old one.
+                          withTimeoutOrNull(1_000) {
+                            snapshotFlow { currentFile.caret }.first { it == target }
+                          }
+                          focusRequester.requestFocus()
+                        }
+                      }
+                    },
+                ) {
+                  EditorLine(
+                    line = line,
+                    lines = lines,
+                    highlights = highlightsByLine[line].orEmpty(),
+                    guides = guidesByLine[line].orEmpty(),
+                    selectedGuideLevel = -1,
+                    gutterIconPath =
+                      gutterIconsByLine[line]?.firstOrNull()?.iconPaths?.firstOrNull(),
+                    scheme = scheme,
+                    metrics = metrics,
+                    measurer = measurer,
+                    textStyle = textStyle,
+                    lineNumberStyle = lineNumberStyle,
+                    unifiedLineNumbers = unifiedLineNumbers,
+                    caretColumn = null,
+                    caretVisible = false,
+                    showGutter = showGutter,
+                    selectionStart = -1,
+                    selectionEnd = -1,
+                    scroll = scroll,
+                  )
+                }
+              }
+            }
+            // StickyLineShadowBorder: LineBorder(1), one IntelliJ pixel as the gutter's line.
+            EditorBorder(borderColor, Modifier.offset(y = sticky.height.toDp()))
+            Box(
+              Modifier.offset(y = sticky.height.toDp() + 1.dp)
+                .fillMaxWidth()
+                .height(shadowHeight.toDp())
+                .background(
+                  Brush.verticalGradient(listOf(Color(0, 0, 0, 32), Color(0, 0, 0, 0))),
+                ),
+            )
+          }
+        }
+        // The completion popup sits under the caret line, its item text lined up with the first
+        // letter
+        // of the prefix.
+        lookup
+          ?.takeIf { it.items.isNotEmpty() }
+          ?.let { current ->
+            val caretItem =
+              listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretLine }
+                ?: return@let
+            val prefixColumn = caret - lines.starts[caretLine] - current.prefix.length
+            val textOffset = with(density) { LOOKUP_PREFIX_INSET.toPx() }
+            val x =
+              (metrics.gutterWidth + prefixColumn * metrics.charWidth - scroll.x - textOffset)
+                .roundToInt()
+                .coerceAtLeast(0)
+            AppPopup(
+              PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size),
+              focusable = false,
+            ) {
+              LookupPopup(current, actions.chooseLookupItem)
+            }
+          }
+        // Parameter Info sits above the line of the call's argument range, at its first column,
+        // like
+        // IntelliJ's hint; under the line when there is no room above.
+        parameterInfo?.let { current ->
+          val line = lines.lineOf(current.from)
+          val item =
+            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == line } ?: return@let
+          val x =
+            (metrics.gutterWidth + (current.from - lines.starts[line]) * metrics.charWidth -
+                scroll.x)
+              .roundToInt()
+              .coerceAtLeast(0)
+          AppPopup(
+            PopupPlacement(IntOffset(x, item.offset), item.size, above = true),
+            focusable = false,
+          ) {
+            ParameterInfoPopup(current)
+          }
+        }
+        // A problem's text under the line the pointer rests on.
+        hoverShown?.let { (highlight, position) ->
+          val item =
+            listState.layoutInfo.visibleItemsInfo.firstOrNull {
+              position.y >= it.offset && position.y < it.offset + it.size
+            } ?: return@let
+          val info = highlight.info ?: return@let
+          val text = info.toolTip?.let(::htmlText) ?: AnnotatedString(info.description.orEmpty())
+          AppPopup(
+            PopupPlacement(IntOffset(position.x.roundToInt(), item.offset + item.size), item.size),
+            focusable = false,
+          ) {
+            var fix by remember(highlight.id) { mutableStateOf<HoverFix?>(null) }
+            LaunchedEffect(highlight.id) { actions.hoverFix(highlight.start) { fix = it } }
+            ProblemHoverPanel(
+              text,
+              fix,
+              onFix = { actionId ->
+                hoverShown = null
+                overHoverPopup = false
+                actions.moveCaret(highlight.start, highlight.start)
+                actions.runAction(actionId) {}
+              },
+              onMoreActions = {
+                hoverShown = null
+                overHoverPopup = false
+                actions.moveCaret(highlight.start, highlight.start)
+                actions.runAction("ShowIntentionActions") {}
+              },
+              onPointerOver = { overHoverPopup = it },
+            )
+          }
+        }
+        stripeShown?.let { (line, y) ->
+          // EditorFragmentRenderer: from PREVIEW_LINES above the line, at most 2 × PREVIEW_LINES
+          // lines, left of the stripe, centred on the pointer.
+          val firstLine = maxOf(0, line - FRAGMENT_LINES)
+          val lastLine = minOf(lines.count - 1, line + FRAGMENT_LINES)
+          val shownLines = minOf(2 * FRAGMENT_LINES, lastLine - firstLine).coerceAtLeast(1)
+          val height = shownLines * metrics.lineHeight
+          val width = viewport.width - with(density) { ErrorStripe.THICKNESS.dp.toPx() }
+          AppPopup(
+            PopupPlacement(IntOffset(0, (y - height / 2).roundToInt()), 0),
+            focusable = false,
+          ) {
+            EditorFragment(file, lines, scheme, metrics, firstLine, shownLines, width, height)
+          }
+        }
+        stripeMarks?.let { (highlights, y) ->
+          val texts = highlights.mapNotNull { highlight ->
+            val info = highlight.info ?: return@mapNotNull null
+            info.toolTip?.let(::htmlText)
+              ?: info.description?.takeIf { it.isNotBlank() }?.let(::AnnotatedString)
+          }
+          if (texts.isEmpty()) return@let
+          val stripeLeft = viewport.width - with(density) { ErrorStripe.THICKNESS.dp.toPx() }
+          AppPopup(LeftOfStripe(stripeLeft.roundToInt(), y.roundToInt()), focusable = false) {
+            StripeMarksTooltip(texts)
+          }
+        }
+        // The backend's popups placed in the editor (Alt+Enter's list): under the caret line, at
+        // the
+        // caret, as IntelliJ's guessBestPopupLocation.
+        caretPopup?.let { content ->
           val caretItem =
             listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretLine }
               ?: return@let
-          val prefixColumn = caret - lines.starts[caretLine] - current.prefix.length
-          val textOffset = with(density) { LOOKUP_PREFIX_INSET.toPx() }
           val x =
-            (metrics.gutterWidth + prefixColumn * metrics.charWidth - scroll.x - textOffset)
+            (metrics.gutterWidth + (caret - lines.starts[caretLine]) * metrics.charWidth - scroll.x)
               .roundToInt()
               .coerceAtLeast(0)
           AppPopup(
             PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size),
+            onDismissRequest = onCaretPopupDismiss,
+          ) {
+            content()
+          }
+        }
+        // LightBulbUtil.getPositionMultiLine: at the text area's left, 6 dp in (the panel's
+        // border).
+        // Centred in the caret line when the line's text starts right of the 28 dp panel, else on
+        // the line above.
+        bulb?.let { path ->
+          val item =
+            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretLine }
+              ?: return@let
+          val text = lines.text(caretLine)
+          val indent =
+            text.indexOfFirst { !it.isWhitespace() }.let { if (it < 0) text.length else it }
+          val border = with(density) { 6.dp.toPx() }
+          val icon = with(density) { 16.dp.toPx() }
+          val roomLeft = indent * metrics.charWidth - scroll.x > icon + 2 * border
+          val y =
+            if (roomLeft) item.offset + (item.size - icon) / 2 else item.offset - icon - border
+          AppPopup(
+            PopupPlacement(
+              IntOffset((metrics.gutterWidth + border).roundToInt(), y.roundToInt()),
+              0,
+            ),
             focusable = false,
           ) {
-            LookupPopup(current, actions.chooseLookupItem)
+            LocalIcons.current.painter(path)?.let { painter ->
+              Image(
+                painter,
+                contentDescription = IdeateBundle.message("editor.menu.show.context.actions"),
+                modifier =
+                  Modifier.size(16.dp).clickable { actions.runAction("ShowIntentionActions") {} },
+              )
+            }
           }
         }
-      // Parameter Info sits above the line of the call's argument range, at its first column, like
-      // IntelliJ's hint; under the line when there is no room above.
-      parameterInfo?.let { current ->
-        val line = lines.lineOf(current.from)
-        val item =
-          listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == line } ?: return@let
-        val x =
-          (metrics.gutterWidth + (current.from - lines.starts[line]) * metrics.charWidth - scroll.x)
-            .roundToInt()
-            .coerceAtLeast(0)
-        AppPopup(
-          PopupPlacement(IntOffset(x, item.offset), item.size, above = true),
-          focusable = false,
-        ) {
-          ParameterInfoPopup(current)
-        }
-      }
-      // A problem's text under the line the pointer rests on.
-      hoverShown?.let { (highlight, position) ->
-        val item =
-          listState.layoutInfo.visibleItemsInfo.firstOrNull {
-            position.y >= it.offset && position.y < it.offset + it.size
-          } ?: return@let
-        val info = highlight.info ?: return@let
-        val text = info.toolTip?.let(::htmlText) ?: AnnotatedString(info.description.orEmpty())
-        AppPopup(
-          PopupPlacement(IntOffset(position.x.roundToInt(), item.offset + item.size), item.size),
-          focusable = false,
-        ) {
-          var fix by remember(highlight.id) { mutableStateOf<HoverFix?>(null) }
-          LaunchedEffect(highlight.id) { actions.hoverFix(highlight.start) { fix = it } }
-          ProblemHoverPanel(
-            text,
-            fix,
-            onFix = { actionId ->
-              hoverShown = null
-              overHoverPopup = false
-              actions.moveCaret(highlight.start, highlight.start)
-              actions.runAction(actionId) {}
-            },
-            onMoreActions = {
-              hoverShown = null
-              overHoverPopup = false
-              actions.moveCaret(highlight.start, highlight.start)
-              actions.runAction("ShowIntentionActions") {}
-            },
-            onPointerOver = { overHoverPopup = it },
-          )
-        }
-      }
-      stripeShown?.let { (line, y) ->
-        // EditorFragmentRenderer: from PREVIEW_LINES above the line, at most 2 × PREVIEW_LINES
-        // lines, left of the stripe, centred on the pointer.
-        val firstLine = maxOf(0, line - FRAGMENT_LINES)
-        val lastLine = minOf(lines.count - 1, line + FRAGMENT_LINES)
-        val shownLines = minOf(2 * FRAGMENT_LINES, lastLine - firstLine).coerceAtLeast(1)
-        val height = shownLines * metrics.lineHeight
-        val width = viewport.width - with(density) { ErrorStripe.THICKNESS.dp.toPx() }
-        AppPopup(
-          PopupPlacement(IntOffset(0, (y - height / 2).roundToInt()), 0),
-          focusable = false,
-        ) {
-          EditorFragment(file, lines, scheme, metrics, firstLine, shownLines, width, height)
-        }
-      }
-      stripeMarks?.let { (highlights, y) ->
-        val texts = highlights.mapNotNull { highlight ->
-          val info = highlight.info ?: return@mapNotNull null
-          info.toolTip?.let(::htmlText)
-            ?: info.description?.takeIf { it.isNotBlank() }?.let(::AnnotatedString)
-        }
-        if (texts.isEmpty()) return@let
-        val stripeLeft = viewport.width - with(density) { ErrorStripe.THICKNESS.dp.toPx() }
-        AppPopup(LeftOfStripe(stripeLeft.roundToInt(), y.roundToInt()), focusable = false) {
-          StripeMarksTooltip(texts)
-        }
-      }
-      // The backend's popups placed in the editor (Alt+Enter's list): under the caret line, at the
-      // caret, as IntelliJ's guessBestPopupLocation.
-      caretPopup?.let { content ->
-        val caretItem =
-          listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretLine } ?: return@let
-        val x =
-          (metrics.gutterWidth + (caret - lines.starts[caretLine]) * metrics.charWidth - scroll.x)
-            .roundToInt()
-            .coerceAtLeast(0)
-        AppPopup(
-          PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size),
-          onDismissRequest = onCaretPopupDismiss,
-        ) {
-          content()
-        }
-      }
-      // LightBulbUtil.getPositionMultiLine: at the text area's left, 6 dp in (the panel's border).
-      // Centred in the caret line when the line's text starts right of the 28 dp panel, else on
-      // the line above.
-      bulb?.let { path ->
-        val item =
-          listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretLine } ?: return@let
-        val text = lines.text(caretLine)
-        val indent =
-          text.indexOfFirst { !it.isWhitespace() }.let { if (it < 0) text.length else it }
-        val border = with(density) { 6.dp.toPx() }
-        val icon = with(density) { 16.dp.toPx() }
-        val roomLeft = indent * metrics.charWidth - scroll.x > icon + 2 * border
-        val y = if (roomLeft) item.offset + (item.size - icon) / 2 else item.offset - icon - border
-        AppPopup(
-          PopupPlacement(IntOffset((metrics.gutterWidth + border).roundToInt(), y.roundToInt()), 0),
-          focusable = false,
-        ) {
-          LocalIcons.current.painter(path)?.let { painter ->
-            Image(
-              painter,
-              contentDescription = IdeateBundle.message("editor.menu.show.context.actions"),
-              modifier =
-                Modifier.size(16.dp).clickable { actions.runAction("ShowIntentionActions") {} },
-            )
+        // The usages popup opens under the caret line, at the caret, like IntelliJ's.
+        usages?.let { current ->
+          val caretItem =
+            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretLine }
+              ?: return@let
+          val x =
+            (metrics.gutterWidth + (caret - lines.starts[caretLine]) * metrics.charWidth - scroll.x)
+              .roundToInt()
+              .coerceAtLeast(0)
+          AppPopup(
+            PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size),
+            onDismissRequest = actions.closeUsages,
+            focusable = false,
+          ) {
+            UsagesPopupView(current, actions.chooseUsage)
           }
         }
       }
-      // The usages popup opens under the caret line, at the caret, like IntelliJ's.
-      usages?.let { current ->
-        val caretItem =
-          listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretLine } ?: return@let
-        val x =
-          (metrics.gutterWidth + (caret - lines.starts[caretLine]) * metrics.charWidth - scroll.x)
-            .roundToInt()
-            .coerceAtLeast(0)
-        AppPopup(
-          PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size),
-          onDismissRequest = actions.closeUsages,
-          focusable = false,
-        ) {
-          UsagesPopupView(current, actions.chooseUsage)
-        }
-      }
+      if (topEndOverlay != null) Box(Modifier.align(Alignment.TopEnd)) { topEndOverlay() }
     }
   }
 }

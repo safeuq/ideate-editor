@@ -1550,17 +1550,19 @@ private fun EditorIsland(
           onCaretPopupDismiss = {
             state.backendPopups.lastOrNull { it.atCaret }?.let(session::popupCancel)
           },
-        )
-        InspectionsWidget(
-          selected.path,
-          remember(selected.highlights, state.severities) {
-            ProblemsView.statusItems(selected.highlights, state.severities)
+          topEndOverlay = {
+            InspectionsWidget(
+              selected.path,
+              remember(selected.highlights, state.severities) {
+                ProblemsView.statusItems(selected.highlights, state.severities)
+              },
+              selected.daemon,
+              onToggleProblems,
+              session::runEditorAction,
+              // Over the editor's top right corner, left of the scrollbar's marks strip.
+              Modifier.padding(end = ErrorStripe.THICKNESS.dp),
+            )
           },
-          selected.daemon,
-          onToggleProblems,
-          session::runEditorAction,
-          // Over the editor's top right corner, left of the scrollbar's marks strip.
-          Modifier.align(Alignment.TopEnd).padding(end = ErrorStripe.THICKNESS.dp),
         )
       }
       if (breadcrumbsFooter)

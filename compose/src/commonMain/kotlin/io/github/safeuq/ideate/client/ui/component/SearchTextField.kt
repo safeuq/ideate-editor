@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -174,6 +175,9 @@ private fun ClearButton(onClear: () -> Unit) {
       Modifier.padding(start = SearchLook.iconGap)
         .size(16.dp)
         .hoverable(interaction)
+        // IntelliJ's clear icon leaves the caret in the field; a focusable click target would take
+        // the focus, and the next typed keys would go to the view behind (row 26).
+        .focusProperties { canFocus = false }
         .clickable(interactionSource = interaction, indication = null, onClick = onClear),
   )
 }

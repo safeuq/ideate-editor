@@ -796,3 +796,17 @@ Left:
 - ⌘A in the find field did not select the field's text in the live check; not looked into.
 - The ✕ clear button inside the field takes the focus from the field; typing then goes to the editor.
 - No scrollbar marks for the matches; a match off to the side is not scrolled into view sideways.
+
+Follow-up (2026-12-02, 15:22 IST), row 26 review fixes:
+- The field's ✕ clear icon (`SearchTextField`'s `ClearButton`, so Search Everywhere too) is no longer
+  focusable: clicking it keeps the caret in the field, as IntelliJ does. Before, it took the focus and the
+  next typed keys went to the editor. Test: `desktop/.../SearchFieldFocusTest`.
+- The inspections widget moved from `ClientScreen` into `EditorView`'s new `topEndOverlay` slot, drawn over
+  the text area under the find bar, as IntelliJ's widget lives in the editor's scroll pane below
+  `SearchReplaceComponent`. It no longer covers ✕.
+- A match off to the side now scrolls into view sideways (`sidewaysScrollToShow` in `EditorSearch.kt`,
+  tested in `EditorSearchTest`).
+- ⌘A in the find field already selected the field's text when checked again live (editor selection
+  unchanged), so nothing was changed for it. The earlier failed ⌘A came after the clear icon had taken the
+  focus. The agent MCP sends AWT key events, so a real keyboard's path through the macOS menu bar's
+  Select All accelerator was not checked.

@@ -75,3 +75,21 @@ fun currentIndex(ranges: List<IntRange>, caret: Int): Int =
  */
 fun findBarOpenQuery(selection: String, lastQuery: String): String =
   if (selection.isNotEmpty() && '\n' !in selection) selection else lastQuery
+
+/**
+ * The sideways scroll that shows the text from [start] to [end] (pixels from the line's start) in a
+ * view [width] wide now scrolled to [scrollX], at most [max]: unchanged when it is already shown,
+ * else just far enough, as `ScrollingModel.scrollToCaret` does for a caret off to the side.
+ */
+fun sidewaysScrollToShow(
+  scrollX: Float,
+  start: Float,
+  end: Float,
+  width: Float,
+  max: Float,
+): Float =
+  when {
+    start < scrollX -> start
+    end > scrollX + width -> minOf(end - width, start)
+    else -> scrollX
+  }.coerceIn(0f, maxOf(0f, max))
