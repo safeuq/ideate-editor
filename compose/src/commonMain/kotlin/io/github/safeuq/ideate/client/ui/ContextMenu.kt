@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -97,16 +98,22 @@ data object MenuSeparator : MenuEntry
  * [entries] is read while the menu shows, so a caller backed by Compose state can fill it in later;
  * while it is null no menu shows, only a spinner after a moment (MenuOrSpinner). [onOpen] gets the
  * press position in [content]'s coordinates first (the editor moves its caret there, as IntelliJ
- * does on a right click).
+ * does on a right click). [opensMenu] false for a press position: [onOpen] runs, but no menu shows
+ * (a gutter icon's right-click action that is not a menu).
  */
 @Composable
 fun ContextMenuArea(
   entries: () -> List<MenuEntry>?,
   modifier: Modifier = Modifier,
   onOpen: (Offset) -> Unit = {},
+  opensMenu: (Offset) -> Boolean = { true },
   content: @Composable BoxScope.() -> Unit,
 ) {
   var open by remember { mutableStateOf<OpenMenu?>(null) }
+  // The pointer handler below starts once; it reads the latest callbacks, which see the caller's
+  // current state (the editor's gutter icons arrive after the first composition).
+  val currentOnOpen by rememberUpdatedState(onOpen)
+  val currentOpensMenu by rememberUpdatedState(opensMenu)
   var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
   val density = LocalDensity.current
 
@@ -115,8 +122,9 @@ fun ContextMenuArea(
       .onGloballyPositioned { coordinates = it }
       .pointerInput(Unit) {
         fun show(position: Offset, byTouch: Boolean) {
-          onOpen(position)
-          open = OpenMenu(position, byTouch)
+          val menu = currentOpensMenu(position)
+          currentOnOpen(position)
+          if (menu) open = OpenMenu(position, byTouch)
         }
         awaitEachGesture {
           // The Initial pass sees the press before [content] does, so a menu gesture can be kept

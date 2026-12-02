@@ -1864,6 +1864,36 @@ class ClientSession(
     }
   }
 
+  /**
+   * A click on a gutter icon: its backend action (`editor:LINE_MARKERS_AREA:gi=…:kd=…`) in the
+   * gutter's place and the editor's context, as JetBrains Client's `BackendAction`. The caret stays
+   * where it is, as in the client. What it opens (the Run/Debug list) comes as a backend popup.
+   */
+  fun gutterAction(actionId: String) = onRd {
+    val session = selectedEditSession() ?: return@onRd log("No editor; $actionId not run")
+    log("Gutter click: $actionId")
+    actionMenus?.runAction(
+      actionId,
+      GUTTER_PLACE,
+      session.actionTimestamps(),
+      done = { log("Gutter click: $actionId answered") },
+      disabled = { log("Gutter click: $actionId disabled or unknown") },
+      enabled = { log("Gutter click: $actionId enabled") },
+    )
+  }
+
+  /**
+   * A right click on a gutter icon with a popup group: that group ([GutterIcons.POPUP_GROUP]'s
+   * action id) as the menu, in the editor's context, as JetBrains Client's `BackendActionGroup`.
+   */
+  fun gutterMenu(groupId: String) {
+    val serial = startMenu()
+    onRd {
+      val session = selectedEditSession() ?: return@onRd log("No editor; no gutter menu")
+      actionMenus?.show(serial, groupId, GUTTER_PLACE, session.actionTimestamps())
+    }
+  }
+
   /** Clears the last menu at once, so the new one waits (a spinner) until the backend answers. */
   private fun startMenu(): Int {
     val serial = menuSerials.incrementAndGet()
@@ -3567,11 +3597,7 @@ class ClientSession(
           index >= 0 && offset < comments[index].end
         },
       )
-    val gutterIcons =
-      raw
-        .filter { it.gutterIconPaths.isNotEmpty() }
-        .sortedBy { it.start }
-        .map { GutterIcon(it.start, it.gutterIconPaths) }
+    val gutterIcons = GutterIcons.ordered(raw.mapNotNull { it.gutterIcon }).sortedBy { it.offset }
     val stickyRanges =
       raw
         .filter { highlight -> highlight.keyChains.any { it.firstOrNull() == STICKY_LINE_MARKER } }
@@ -3730,6 +3756,8 @@ class ClientSession(
     val darkStyle: TextStyle? = null,
     /** A diff change mark; [DiffMarks.toHighlights] gives it its colour. */
     val diffMark: DiffMark? = null,
+    /** The gutter mark's icon and click actions, when it has an icon. */
+    val gutterIcon: GutterIcon? = null,
   ) {
     fun toHighlight(scheme: EditorScheme): Highlight {
       val style = (if (scheme.isDark) darkStyle else lightStyle) ?: scheme.style(keyChains)
@@ -3829,6 +3857,9 @@ class ClientSession(
 
     const val KEYBOARD_PLACE = "keyboard shortcut"
 
+    /** `ActionPlaces.EDITOR_GUTTER`, where gutter icon actions run. */
+    const val GUTTER_PLACE = "ICON_NAVIGATION"
+
     /** IntelliJ's `IdeActions.ACTION_UNDO`. */
     const val UNDO_ACTION = "\$Undo"
     const val REDO_ACTION = "\$Redo"
@@ -3904,8 +3935,8 @@ class ClientSession(
       val keys =
         (model as? SyntaxHighlighterModel)?.textAttributesKeys
           ?: listOfNotNull(model.textAttributesKey)
-      val gutterIcon =
-        (model as? GutterMarkHighlighterModel)?.gutterMarkRenderer?.icon?.let(::iconPaths).orEmpty()
+      val renderer = (model as? GutterMarkHighlighterModel)?.gutterMarkRenderer
+      val gutterIcon = renderer?.icon?.let(::iconPaths).orEmpty()
       return RawHighlight(
         model.id,
         model.start,
@@ -3942,6 +3973,20 @@ class ClientSession(
             )
           else -> null
         },
+        renderer
+          ?.takeIf { gutterIcon.isNotEmpty() }
+          ?.let {
+            GutterIcon(
+              model.start,
+              gutterIcon,
+              model.id,
+              hasLeftAction = it.leftAction != null,
+              hasRightAction = it.rightAction != null,
+              hasPopupGroup = it.popupGroup != null,
+              kindWeight = GutterIcons.kindWeight(it.kind.name),
+              priority = it.priority,
+            )
+          },
       )
     }
 

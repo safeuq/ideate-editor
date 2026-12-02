@@ -214,9 +214,22 @@ data class HighlightSeverity(
 
 /**
  * A gutter icon (run marker, override marker, …) on the line of [offset]; [iconPaths] are paths in
- * the icons jar.
+ * the icons jar. [id] is its highlighter's id, which names its click actions
+ * ([GutterIcons.gutterActionId]); the `has…` flags say which of them the backend's renderer has
+ * (`GutterMarkRendererModel.leftAction`, `rightAction`, `popupGroup` not null). [kindWeight] and
+ * [priority] order several icons of one line ([GutterIcons.ordered]).
  */
-@Serializable data class GutterIcon(val offset: Int, val iconPaths: List<String>)
+@Serializable
+data class GutterIcon(
+  val offset: Int,
+  val iconPaths: List<String>,
+  val id: Long = 0,
+  val hasLeftAction: Boolean = false,
+  val hasRightAction: Boolean = false,
+  val hasPopupGroup: Boolean = false,
+  val kindWeight: Int = 0,
+  val priority: List<Long> = emptyList(),
+)
 
 /** [windowId] is a backend tool window id, e.g. `Run`; [show] false asks to hide it. */
 /** A short message for the status bar's notice (ClientScreen shows it for 3 seconds). */

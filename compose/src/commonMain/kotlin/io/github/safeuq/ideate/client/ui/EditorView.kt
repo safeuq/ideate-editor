@@ -103,6 +103,8 @@ import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.ErrorStripe
+import io.github.safeuq.ideate.client.session.GutterIcon
+import io.github.safeuq.ideate.client.session.GutterIcons
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.HoverFix
 import io.github.safeuq.ideate.client.session.IndentGuide
@@ -168,7 +170,17 @@ private class EditorMetrics(
   /** A Unified diff's second number column (the right file's), its right edge; else null. */
   val additionalLineNumbersRight: Float?,
   val iconAreaLeft: Float,
-)
+) {
+  /**
+   * The left edge of the [index]th icon of a line: 2 in, then icon + gap each (processIconsRow).
+   */
+  fun iconLeft(index: Int, density: Float) =
+    iconAreaLeft + (2 + index * (GUTTER_ICON_SIZE + GUTTER_ICON_GAP)) * density
+}
+
+/** Gutter icons are drawn 14 dp; IntelliJ's GAP_BETWEEN_ICONS is 3. */
+private const val GUTTER_ICON_SIZE = 14
+private const val GUTTER_ICON_GAP = 3
 
 /**
  * What the editor asks the session to do; the session applies it locally first and syncs it with
@@ -218,6 +230,10 @@ class EditorActions(
   val hoverFix: (Int, (HoverFix?) -> Unit) -> Unit = { _, found -> found(null) },
   /** The light bulb's icon for the caret at this offset; null for none. */
   val bulbAt: (Int, (String?) -> Unit) -> Unit = { _, found -> found(null) },
+  /** A click on a gutter icon: its backend action ([GutterIcons.gutterActionId]). */
+  val gutterAction: (String) -> Unit = {},
+  /** A right click on a gutter icon with a popup group: that group as the context menu. */
+  val gutterMenu: (String) -> Unit = {},
 )
 
 @Composable
@@ -291,8 +307,15 @@ fun EditorView(
       TextStyle(fontFamily = fonts.editor, fontSize = Islands.LINE_NUMBER_FONT_SIZE.sp)
     }
 
+  // Every icon of a line, in GutterIcons.ordered's order (ClientSession sorts them).
+  val gutterIconsByLine =
+    remember(file.gutterIcons, lines) { file.gutterIcons.groupBy { lines.lineOf(it.offset) } }
+  // Read by the pointer handlers, which restart only on a new file or new metrics.
+  val currentGutterIcons by rememberUpdatedState(gutterIconsByLine)
+  val maxGutterIcons =
+    remember(gutterIconsByLine) { gutterIconsByLine.values.maxOfOrNull { it.size } ?: 0 }
   val metrics =
-    remember(textStyle, lines.count, density, kind, unifiedLineNumbers) {
+    remember(textStyle, lines.count, density, kind, unifiedLineNumbers, maxGutterIcons) {
       with(density) {
         // IntelliJ: lineHeight = ceil(fontMetricsHeight × lineSpacing); the extra space is split
         // above and below.
@@ -324,6 +347,9 @@ fun EditorView(
         }
         val iconAreaLeft =
           (additionalLineNumbersRight ?: lineNumbersRight) + Islands.gutterGap.toPx()
+        // EditorGutterComponentImpl: 17 (START_ICON_AREA_WIDTH), wider when a line has more icons.
+        val iconsAreaWidth =
+          GutterIcons.iconsAreaWidth(maxGutterIcons, GUTTER_ICON_SIZE, GUTTER_ICON_GAP).dp.toPx()
         val gutterWidth =
           // A console (ConsoleViewUtil.setupConsoleEditor: no line numbers, no line markers,
           // folding outline on) keeps only the folding column, empty: the fold icon's 9 + 2 = 11
@@ -331,7 +357,7 @@ fun EditorView(
           if (isConsole) 11.dp.toPx()
           // EditorTextField's editor (the commit message box): no gutter, a small inset.
           else if (kind == EditorKind.EMBEDDED) 4.dp.toPx()
-          else iconAreaLeft + 17.dp.toPx() + Islands.gutterGap.toPx() + 11.dp.toPx() + 6.dp.toPx()
+          else iconAreaLeft + iconsAreaWidth + Islands.gutterGap.toPx() + 11.dp.toPx() + 6.dp.toPx()
         EditorMetrics(
           lineHeight = lineHeight,
           baseline = sample.firstBaseline + extra,
@@ -350,6 +376,10 @@ fun EditorView(
   var link by remember(file.path, file.text) { mutableStateOf<IntRange?>(null) }
   // The mouse over the gutter: IntelliJ shows the arrow there and the I-beam over the text.
   var overGutter by remember { mutableStateOf(false) }
+  // Over a gutter icon that does something on a click: the hand.
+  var overGutterIcon by remember { mutableStateOf(false) }
+  // A left click on a gutter icon opened its popup group here (px in the editor).
+  var gutterMenuAnchor by remember { mutableStateOf<Offset?>(null) }
   // The problem under the resting mouse pointer and where the pointer is; shown after
   // TOOLTIP_DELAY_MS.
   var hovered by remember(file.path) { mutableStateOf<Pair<Highlight, Offset>?>(null) }
@@ -447,8 +477,6 @@ fun EditorView(
           previousBuckets.putAll(it)
         }
     }
-  val gutterIconsByLine =
-    remember(file.gutterIcons, lines) { file.gutterIcons.groupBy { lines.lineOf(it.offset) } }
   // IndentGuideRenderer: a guide is drawn on the lines after its start line and before its end
   // line.
   val guidesByLine =
@@ -959,6 +987,19 @@ fun EditorView(
     return column >= 0 && column < currentLines.end(item.index) - currentLines.starts[item.index]
   }
 
+  /** The gutter icon under [position]: its cell is the icon and the gap after it. */
+  fun gutterIconAt(position: Offset): GutterIcon? {
+    if (!showGutter) return null
+    val item =
+      listState.layoutInfo.visibleItemsInfo.firstOrNull {
+        position.y >= it.offset && position.y < it.offset + it.size
+      } ?: return null
+    val cell = (GUTTER_ICON_SIZE + GUTTER_ICON_GAP) * density.density
+    val fromLeft = position.x - metrics.iconLeft(0, density.density)
+    if (fromLeft < 0) return null
+    return currentGutterIcons[item.index]?.getOrNull((fromLeft / cell).toInt())
+  }
+
   fun offsetAt(position: Offset): Int {
     val visible = listState.layoutInfo.visibleItemsInfo
     val item = visible.firstOrNull { position.y >= it.offset && position.y < it.offset + it.size }
@@ -1167,16 +1208,31 @@ fun EditorView(
           if (backendMenu == null) menu() else backendMenu()?.let(::withLocalClipboard)
         },
         modifier = Modifier.fillMaxSize().onSizeChanged { viewport = it },
+        // A gutter icon's right click: its popup group as the menu, else its right-click action.
+        opensMenu = { position -> gutterIconAt(position)?.hasRightAction != true },
         // Like IntelliJ: a right click outside the selection moves the caret there first.
-        onOpen = { position ->
-          val offset = offsetAt(position)
-          val current = currentFile
-          val start = minOf(current.selectionStart, current.selectionEnd)
-          val end = maxOf(current.selectionStart, current.selectionEnd)
-          if (start == end || offset !in start..end) moveTo(offset, extend = false)
-          actions.openMenu()
-        },
+        onOpen = onOpen@{ position ->
+            val icon = gutterIconAt(position)
+            if (icon != null) {
+              val action = GutterIcons.gutterClickAction(icon, rightButton = true)
+              when {
+                action == null -> actions.openMenu()
+                action.endsWith(GutterIcons.POPUP_GROUP) -> actions.gutterMenu(action)
+                else -> actions.gutterAction(action)
+              }
+              return@onOpen
+            }
+            val offset = offsetAt(position)
+            val current = currentFile
+            val start = minOf(current.selectionStart, current.selectionEnd)
+            val end = maxOf(current.selectionStart, current.selectionEnd)
+            if (start == end || offset !in start..end) moveTo(offset, extend = false)
+            actions.openMenu()
+          },
       ) {
+        gutterMenuAnchor?.let { anchor ->
+          MenuAt(anchor, { backendMenu?.invoke() }) { gutterMenuAnchor = null }
+        }
         LazyColumn(
           state = listState,
           modifier =
@@ -1227,6 +1283,7 @@ fun EditorView(
               .pointerHoverIcon(
                 when {
                   link != null -> PointerIcon.Hand
+                  overGutterIcon -> PointerIcon.Hand
                   overGutter -> PointerIcon.Default
                   else -> PointerIcon.Text
                 },
@@ -1242,6 +1299,11 @@ fun EditorView(
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.first()
                     overGutter = change.position.x < metrics.gutterWidth
+                    overGutterIcon =
+                      overGutter &&
+                        gutterIconAt(change.position)?.let {
+                          GutterIcons.gutterClickAction(it, rightButton = false)
+                        } != null
                     // Only moves and a real leave count: when a popup layer opens (this fragment
                     // itself), Compose sends an Exit and an Enter at a position the pointer is not
                     // at,
@@ -1361,6 +1423,17 @@ fun EditorView(
                       }
                       return@detectTapGestures
                     }
+                    // A gutter icon's left click runs its action; the caret stays (JetBrains
+                    // Client).
+                    val icon = gutterIconAt(position)
+                    if (icon != null) {
+                      val action = GutterIcons.gutterClickAction(icon, rightButton = false)
+                      if (action?.endsWith(GutterIcons.POPUP_GROUP) == true) {
+                        actions.gutterMenu(action)
+                        gutterMenuAnchor = position
+                      } else action?.let(actions.gutterAction)
+                      return@detectTapGestures
+                    }
                     moveTo(offsetAt(position), extend = false)
                   },
                 )
@@ -1410,7 +1483,8 @@ fun EditorView(
               highlights = highlightsByLine[line].orEmpty(),
               guides = lineGuides,
               selectedGuideLevel = caretGuide?.takeIf { it in lineGuides }?.indentLevel ?: -1,
-              gutterIconPath = gutterIconsByLine[line]?.firstOrNull()?.iconPaths?.firstOrNull(),
+              gutterIconPaths =
+                gutterIconsByLine[line].orEmpty().mapNotNull { it.iconPaths.firstOrNull() },
               scheme = scheme,
               metrics = metrics,
               measurer = measurer,
@@ -1501,8 +1575,8 @@ fun EditorView(
                     highlights = highlightsByLine[line].orEmpty(),
                     guides = guidesByLine[line].orEmpty(),
                     selectedGuideLevel = -1,
-                    gutterIconPath =
-                      gutterIconsByLine[line]?.firstOrNull()?.iconPaths?.firstOrNull(),
+                    gutterIconPaths =
+                      gutterIconsByLine[line].orEmpty().mapNotNull { it.iconPaths.firstOrNull() },
                     scheme = scheme,
                     metrics = metrics,
                     measurer = measurer,
@@ -1713,7 +1787,7 @@ private fun EditorLine(
   highlights: List<Highlight>,
   guides: List<IndentGuide>,
   selectedGuideLevel: Int,
-  gutterIconPath: String?,
+  gutterIconPaths: List<String>,
   scheme: EditorScheme,
   metrics: EditorMetrics,
   measurer: TextMeasurer,
@@ -1751,7 +1825,8 @@ private fun EditorLine(
       measureNumber(unifiedLineNumbers?.right(line))
     }
   val height = with(density) { metrics.lineHeight.toDp() }
-  val gutterIcon = gutterIconPath?.let(LocalIcons.current::painter)
+  val icons = LocalIcons.current
+  val gutterIcons = gutterIconPaths.map(icons::painter)
 
   Canvas(Modifier.fillMaxWidth().height(height)) {
     val isCaretLine = caretRowShown && caretColumn != null
@@ -1860,13 +1935,11 @@ private fun EditorLine(
         topLeft = Offset(right - number.size.width, metrics.baseline - number.firstBaseline),
       )
     }
-    // Gutter icon (e.g. the green run marker), 14 px, centered in the 17 px icons area.
-    if (gutterIcon != null) {
-      val iconSize = 14.dp.toPx()
-      translate(
-        metrics.iconAreaLeft + (17.dp.toPx() - iconSize) / 2,
-        (size.height - iconSize) / 2,
-      ) {
+    // Gutter icons (e.g. the green run marker), 14 dp, side by side from the icons area's left.
+    val iconSize = GUTTER_ICON_SIZE.dp.toPx()
+    gutterIcons.forEachIndexed { index, gutterIcon ->
+      if (gutterIcon == null) return@forEachIndexed
+      translate(metrics.iconLeft(index, density.density), (size.height - iconSize) / 2) {
         with(gutterIcon) { draw(Size(iconSize, iconSize)) }
       }
     }
