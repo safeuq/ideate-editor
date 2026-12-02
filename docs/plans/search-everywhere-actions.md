@@ -527,3 +527,14 @@ So Ideate keeping the toggles for the project's session (5ddaa20) already matche
 On the All tab the "Include non-project items" box ticked itself on `Conc` although `Conc` had about 10 action rows: the nothing-found check ran at the backend's end, and the client's own action search answered after it. IntelliJ runs the check when the tab's results flow ends (SePopupContentPane 419-427), and on the All tab that flow includes the local actions provider (SeTabVm, `tab.getItems(params)`). `SearchEverywhere` now waits, for a search whose action search runs (All tab, non-blank query, actions on), until both the backend's end and the first action answer for that generation have come, whichever is last, then checks the rows with the action rows in (`nothingFound`). Other tabs check at the backend's end as before. Tests: `lateActionRowsOnAllTabKeepIncludeNonProjectItemsOff`, `nothingFoundByBackendAndActionsTicksOnceWhicheverIsLast`.
 
 The second search seen 6 ms after the toggle's search is not a check box call: the popup calls `everywhere(on)` only from the box's click. The only code path that searches the same query again on its own is `refreshActions()` (ClientSession, once per session when the action group names are read); otherwise it is the next typed letter through `query()`. Neither touches `autoToggleOff`.
+
+## Addendum 2026-12-02 06:37 IST: the header at phone width (row 145)
+
+There is no JetBrains Client on a phone to copy, so this is a choice. At 393 dp the six tabs (All, Classes, Files, Symbols, Actions, Text) are about 520 dp wide. Before, the header actions came after a weighted spacer and were squeezed: the Text tab's scope chooser showed as a 4 px "Pr" and the funnel was off screen.
+
+| Option | What it gives | Taken |
+|---|---|---|
+| Tabs on the first row, scrolling sideways; header actions fixed at its right end | One row, as IntelliJ's header; the actions are measured first so they keep IntelliJ's sizes; no padding added | yes |
+| Header actions on a second row | Every tab visible, but a second 40 dp row on every tab, also where nothing needs it | no |
+
+`SearchHeaderRow` (SearchEverywherePopup.kt) holds it. The tabs take the width the actions leave and scroll sideways, and the selected tab is scrolled into view with `ScrollState.scrollTo` from its placed position. `BringIntoViewRequester` was tried first and did not scroll in the test. At desktop width nothing changes: the tabs fit, and the actions still sit at the row's end. Emulator (Pixel 3a, 393 dp): Files tab shows All…Symbols plus "Project Files ▾" and the funnel at full size; on the Text tab, "Text" is scrolled into view next to "Project Files ▾" and "All file types ▾", and the scope menu opens. Test: desktop SearchHeaderRowTest. Its action sizes fail with the old spacer layout, and its tab position fails without the scroll.

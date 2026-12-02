@@ -699,3 +699,5 @@ the bar has no logic of its own beyond the existing `canUndo` / `canRedo` table.
 | Commit message box focused on a phone | No keyboard bar (it needed the editor area to have the focus) | The bar shows (`SessionState.keyBarEditor`) |
 
 The text control's `isReadonly` flag was tried first: the backend sends `false` for String.java, so it doesn't tell. Still open (pending row 149): Undo in the commit message box does nothing, because `EditSession.undo` needs a file editor id for `RdUndoRedoRequest` and the box has none. Running `$Undo` in the box's context is the likely fix. Tests: UndoAvailableTest.unknownStacksFollowTheBackendsUndoUpdate, UndoTargetTest.aFocusedEmbeddedEditorGetsTheBarOutsideTheEditorArea; both fail without the fix. Checked on the emulator (Pixel 3a, API 34).
+
+Correction (06:37 IST): the open item above is pending row 150, not 149; row 149 is the library tab missing after an app restart.

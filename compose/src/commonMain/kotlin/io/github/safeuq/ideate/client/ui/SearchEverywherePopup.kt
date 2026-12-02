@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -54,6 +56,8 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -169,15 +173,16 @@ internal fun SearchEverywherePopup(
         .padding(horizontal = Looks.windowMargin)
         .popupContainer(Looks.radius),
     ) {
-      Row(
+      SearchHeaderRow(
         Modifier.fillMaxWidth()
           .padding(start = Looks.headerStart, end = Looks.headerEnd, top = Looks.headerTop)
           // The header is as high as its tabs (TabbedPane.tabHeight).
           .height(TABBED_PANE_TAB_HEIGHT),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        // SePopupHeaderPane's tabbedPaneHeader().
-        SearchTab.entries.forEach { tab ->
+        tabCount = SearchTab.entries.size,
+        selected = popup.tab.ordinal,
+        tab = { index ->
+          // SePopupHeaderPane's tabbedPaneHeader().
+          val tab = SearchTab.entries[index]
           TabbedPaneHeaderTab(
             tab.title,
             isSelected = tab == popup.tab,
@@ -187,7 +192,8 @@ internal fun SearchEverywherePopup(
               focus.requestFocus()
             },
           )
-        }
+        },
+      ) {
         // SeActionsTab's filter: the
         // "Include disabled actions" check box at the
         // header's end,
@@ -195,7 +201,6 @@ internal fun SearchEverywherePopup(
         // by itself when nothing enabled matched (SeActionsFilter.isAutoTogglePossible).
         // SeTextFilterEditor.getHeaderActions: the scope chooser and the type filter.
         if (popup.tab == SearchTab.TEXT) {
-          Spacer(Modifier.weight(1f))
           TextHeaderFilters(popup, onType = search::textOptions) {
             search.textOptions(it)
             focus.requestFocus()
@@ -203,7 +208,6 @@ internal fun SearchEverywherePopup(
         }
         // SeTargetsFilterEditor.getHeaderActions: the scope chooser and the type filter.
         popup.targets[popup.tab]?.let { target ->
-          Spacer(Modifier.weight(1f))
           TargetHeaderFilters(popup, target) {
             search.targetFilter(popup.tab, it)
             focus.requestFocus()
@@ -211,7 +215,6 @@ internal fun SearchEverywherePopup(
         }
         // SeAllFilterEditor's CheckBoxSearchEverywhereToggleAction.
         if (popup.tab.isAllTab) {
-          Spacer(Modifier.weight(1f))
           CheckboxRow(
             IdeateBundle.message("search.everywhere.include.non.project.items"),
             popup.everywhere,
@@ -227,7 +230,6 @@ internal fun SearchEverywherePopup(
           )
         }
         if (popup.tab == SearchTab.ACTIONS) {
-          Spacer(Modifier.weight(1f))
           CheckboxRow(
             IdeateBundle.message("search.everywhere.include.disabled.actions"),
             popup.includeDisabled,
@@ -798,6 +800,52 @@ private fun TextHeaderFilters(
           open = false
         }
     }
+  }
+}
+
+/**
+ * `SePopupHeaderPane`: the tabs, then the header actions at the row's end. The tabs take the width
+ * the actions leave and scroll sideways when they don't fit (row 145): at phone width the scope
+ * chooser and the funnel keep IntelliJ's sizes instead of being squeezed to nothing, and the
+ * [selected] tab is scrolled into view.
+ */
+@Composable
+fun SearchHeaderRow(
+  modifier: Modifier,
+  tabCount: Int,
+  selected: Int,
+  tab: @Composable (index: Int) -> Unit,
+  actions: @Composable RowScope.() -> Unit,
+) {
+  val scroll = rememberScrollState()
+  // The selected tab's span in the tabs' unscrolled row, in px.
+  var selectedSpan by remember { mutableStateOf<IntRange?>(null) }
+  // The selected tab scrolls into view, e.g. Text once its wider header actions came.
+  LaunchedEffect(selectedSpan, scroll.viewportSize) {
+    val span = selectedSpan ?: return@LaunchedEffect
+    val viewport = scroll.viewportSize
+    if (span.first < scroll.value) scroll.scrollTo(span.first)
+    else if (span.last > scroll.value + viewport) scroll.scrollTo(span.last - viewport)
+  }
+  Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    Row(
+      Modifier.weight(1f).horizontalScroll(scroll),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      repeat(tabCount) { index ->
+        Box(
+          if (index != selected) Modifier
+          else
+            Modifier.onPlaced { placed ->
+              val left = placed.positionInParent().x.roundToInt()
+              selectedSpan = left..(left + placed.size.width)
+            },
+        ) {
+          tab(index)
+        }
+      }
+    }
+    actions()
   }
 }
 
