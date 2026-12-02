@@ -227,3 +227,53 @@ second tap ran the action. No tooltip appears on touch.
   phone. (b) A tap on a gutter icon no longer calls `focusRequester.requestFocus()`, so no keyboard
   comes up and the action runs at once.
 - Tests: `GutterIconsTest.rightClickOpensTheMenuOfItsArea`, `lineNumbersSelectWholeLines`.
+
+## Addendum (2026-12-03, 00:06 IST): group C, change markers
+
+### Protocol found
+
+- `VcsGutterMarkHighlighterModel` (vcs protocol split jar) adds only `type: Byte` to `HighlighterModel`.
+  Live, vcs-demo Main.java line 5 (`Hello, world` → `Hello, world!`): `type = 1 layer = 5999
+  isExactRange = false isGreedyToLeft/Right = true isThinErrorStripeMark = true textToHighlight = null
+  textAttributesKey = null id = 10 properties.attributeId = "IJ.VCS_MARK" start = 78 end = 118`.
+- `type` is IntelliJ's `com.intellij.openapi.vcs.ex.Range` constant: 0 EQUAL (whitespace only),
+  1 MODIFIED, 2 INSERTED, 3 DELETED. (`DiffMarkerType` INSERTED/DELETED/MODIFIED is a separate enum,
+  not used by this model.)
+- Lines, as `FrontendVcsGutterMarkRenderer.createLstRange`: line1 = start's line; line2 = line1 for
+  DELETED, else end's line + 1; `hasVcsLines` false only for INSERTED.
+- Colours: `LineStatusMarkerColorScheme`: ADDED_LINES_COLOR / DELETED_LINES_COLOR / MODIFIED_LINES_COLOR /
+  WHITESPACES_MODIFIED_LINES_COLOR; ignored variants IGNORED_*_LINES_BORDER_COLOR (not sent by the client
+  path, `DefaultFlagsProvider.DEFAULT`). Scrollbar: `VcsMarkerTextAttributes.getErrorStripeColor` →
+  DIFF_INSERTED / DIFF_DELETED / DIFF_MODIFIED attributes' stripe colour (thin mark).
+- Old text: `Solution.vcsModel.getVcsGutterMarkerOldContent(VcsGutterMarkerId(10, documentId))` answered
+  `"    System.out.println(\"Hello, world\");"` (39 chars) live. Not called for INSERTED.
+- Popup toolbar (client): `VcsShowPrevChangeMarker`, `VcsShowNextChangeMarker`,
+  `Vcs.RollbackChangedLines`, `Vcs.ShowDiffChangedLines` (ActionManager, place TOOLBAR), no Copy and no ⋮
+  (`setReservePlaceAutoPopupIcon(false)`). Rollback/Show Diff are `LineStatusActionBase`: without the
+  client's data provider range they act on the caret's lines.
+
+### Built
+
+- `ChangeMarkers.kt` (session): `ChangeMarker`, `ChangeLines`, `colorKey`, `stripeKey`, `lines`,
+  `paintedLines`, `paintedSpan` (new UI: 4 wide, 3 in from the 8 + 1 area before the gutter edge, rounded,
+  1 in from line edges; deletion 2 × 5 − 2 high across the edge), `at` (`isBlockUnderY`, ± a third of a
+  line for a deletion), `next`/`previous` (`getNextRange`/`getPrevRange`), `popupRows`.
+- ClientSession: `RawHighlight.changeType`, `EditorFile.changeMarkers`, stripe colour from DIFF_*,
+  probe log of each marker, `changeMarkerOldContent`, `changeMarkerActionsEnabled` (updateAll),
+  `changeMarkerAction` (runAction at place `Toolbar`).
+- EditorView: markers drawn per line (MAIN_EDITOR only), hovered marker 3 wider and hand pointer, click →
+  `ChangeMarkerPopup` (new ChangeMarkerPopup.kt) under the clicked line at gutter − 3: toolbar (Previous,
+  Next local; Rollback, Show Diff backend, enabled from update; Copy, IntelliJ's local popup's
+  `CopyLineStatusRangeAction`), old text block (CHANGED_LINES_POPUP background, border
+  VersionControl.MarkerPopup.borderColor). Esc or any editor click closes it. Opening the popup moves the
+  caret to the range's first line so the backend actions find the range (the client passes the range in
+  its data context instead).
+- Live (backend 5999): marker on line 5, popup with the old line, Prev/Next disabled (one change),
+  Rollback and Show Diff enabled (not pressed), Copy put the old line on the clipboard, Esc closed it.
+
+### Left
+
+- Merging touching ranges into one block (`getRanges` merge, id −1) and the framing border.
+- Word diff in the popup, syntax colours of the old text, horizontal scroll alignment of the popup.
+- Rollback / Show Diff not pressed live; Show Diff's result (a diff window) unchecked.
+- Deleted and added markers not seen live (vcs-demo has only the modified line).

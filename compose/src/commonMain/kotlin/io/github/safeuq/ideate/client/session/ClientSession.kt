@@ -135,6 +135,8 @@ import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.TextControlModel
 import com.jetbrains.rd.ide.model.ToolWindowComponentId
 import com.jetbrains.rd.ide.model.TooltipProviderModel
+import com.jetbrains.rd.ide.model.VcsGutterMarkHighlighterModel
+import com.jetbrains.rd.ide.model.VcsGutterMarkerId
 import com.jetbrains.rd.ide.model.VisibleRange
 import com.jetbrains.rd.ide.model.altEnterModel
 import com.jetbrains.rd.ide.model.asyncActionsModel
@@ -1924,6 +1926,58 @@ class ClientSession(
     }
   }
 
+  /** VCS change markers already logged by [attachMarkup], by highlighter id. */
+  private val loggedVcsMarkers = mutableSetOf<Long>()
+
+  /**
+   * The old text of the selected editor's change marker [id], as JetBrains Client's
+   * `FrontendVcsGutterMarkRenderer.loadBaseContent`: `VcsModel.getVcsGutterMarkerOldContent(
+   * VcsGutterMarkerId(id, documentId))`. [found] gets null when it failed.
+   */
+  fun changeMarkerOldContent(id: Long, found: (String?) -> Unit) =
+    onRdOr({ found(null) }) {
+      val session = selectedEditSession() ?: return@onRdOr found(null)
+      val documentId =
+        editSessions.entries.firstOrNull { it.value === session }?.key ?: return@onRdOr found(null)
+      val vcs = solution?.vcsModel ?: return@onRdOr found(null)
+      vcs.getVcsGutterMarkerOldContent
+        .start(lifetime, VcsGutterMarkerId(id, documentId))
+        .result
+        .advise(lifetime) { result ->
+          val text = runCatching { result.unwrap() }
+          log(
+            "Change marker $id old content: ${text.map { it?.let { "${it.length} chars: $it" } }}",
+          )
+          found(text.getOrNull())
+        }
+    }
+
+  /**
+   * Whether each of [actionIds] (the change popup's backend actions) is enabled at the caret, in
+   * the popup toolbar's place (ActionPlaces.TOOLBAR), as `LineStatusActionBase.update` decides it.
+   */
+  fun changeMarkerActionsEnabled(actionIds: List<String>, found: (Set<String>) -> Unit) = onRd {
+    val session = selectedEditSession() ?: return@onRd found(emptySet())
+    val menus = actionMenus ?: return@onRd found(emptySet())
+    menus.updateAll(actionIds, CHANGE_POPUP_PLACE, session.actionTimestamps()) { answers ->
+      found(answers.filterValues { it.isEnabled }.keys)
+    }
+  }
+
+  /**
+   * A change popup button that runs on the backend (Rollback, Show Diff) at the caret, which the
+   * popup put in the range: `LineStatusActionBase` takes the range at the caret's lines.
+   */
+  fun changeMarkerAction(actionId: String) = onRd {
+    val session = selectedEditSession() ?: return@onRd log("No editor; $actionId not run")
+    actionMenus?.runAction(
+      actionId,
+      CHANGE_POPUP_PLACE,
+      session.actionTimestamps(),
+      disabled = { log("$actionId is disabled at the caret") },
+    )
+  }
+
   /** The markup model each gutter mark's highlighter came in, by highlighter id. */
   private val gutterMarkups = mutableMapOf<Long, RdMarkupModel>()
 
@@ -3573,6 +3627,11 @@ class ClientSession(
       list.elements.forEach { highlights["$source:${it.highlighter.id}"] = it.toRaw() }
       list.elements.forEach {
         if (it.highlighter is GutterMarkHighlighterModel) gutterMarkups[it.highlighter.id] = markup
+        // Row 155 group C: every field the VCS change marker carries, once per highlighter.
+        val vcs = it.highlighter as? VcsGutterMarkHighlighterModel
+        if (vcs != null && loggedVcsMarkers.add(vcs.id)) {
+          log("VCS marker for ${pathOf(documentId)} ($source): $vcs")
+        }
       }
       val diffMarks = list.elements.count { it.highlighter is DiffMarkHighlighterModel }
       if (diffMarks > 0) log("Diff marks for ${pathOf(documentId)} ($source): $diffMarks added")
@@ -3686,6 +3745,12 @@ class ClientSession(
         guides,
         gutterIcons,
         stickyRanges,
+        changeMarkers =
+          raw.mapNotNull { highlight ->
+            highlight.changeType?.let {
+              ChangeMarker(highlight.id, highlight.start, highlight.end, it)
+            }
+          },
         caret = session?.caret ?: 0,
         selectionStart = session?.selectionStart ?: 0,
         selectionEnd = session?.selectionEnd ?: 0,
@@ -3831,6 +3896,8 @@ class ClientSession(
     val diffMark: DiffMark? = null,
     /** The gutter mark's icon and click actions, when it has an icon. */
     val gutterIcon: GutterIcon? = null,
+    /** A VCS change marker's `type` ([ChangeMarkers.MODIFIED], …); null for other highlighters. */
+    val changeType: Byte? = null,
   ) {
     fun toHighlight(scheme: EditorScheme): Highlight {
       val style = (if (scheme.isDark) darkStyle else lightStyle) ?: scheme.style(keyChains)
@@ -3843,7 +3910,10 @@ class ClientSession(
         info,
         // HighlightInfo.getErrorStripeMarkColor: the key's stripe color, else the severity's. The
         // backend sets that color on its own highlighter, but does not send it.
-        style.errorStripeColor
+        changeType?.let { type ->
+          ChangeMarkers.stripeKey(type)?.let { scheme.style(listOf(listOf(it))).errorStripeColor }
+        }
+          ?: style.errorStripeColor
           ?: SEVERITY_ATTRIBUTES[info?.severityId]?.let {
             scheme.style(listOf(listOf(it))).errorStripeColor
           },
@@ -3932,6 +4002,11 @@ class ClientSession(
 
     /** `ActionPlaces.EDITOR_GUTTER`, where gutter icon actions run. */
     const val GUTTER_PLACE = "ICON_NAVIGATION"
+
+    /**
+     * ActionPlaces.TOOLBAR: the change popup's toolbar (`LineStatusMarkerPopupPanel.buildToolbar`).
+     */
+    const val CHANGE_POPUP_PLACE = "Toolbar"
     /** ActionPlaces.EDITOR_GUTTER_POPUP. */
     const val EDITOR_GUTTER_POPUP_PLACE = "ICON_NAVIGATION_SECONDARY_BUTTON"
 
@@ -4065,6 +4140,7 @@ class ClientSession(
               alignment = it.alignment.name,
             )
           },
+        (model as? VcsGutterMarkHighlighterModel)?.type,
       )
     }
 

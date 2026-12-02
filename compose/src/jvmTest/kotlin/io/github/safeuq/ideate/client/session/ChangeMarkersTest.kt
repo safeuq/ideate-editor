@@ -1,0 +1,87 @@
+package io.github.safeuq.ideate.client.session
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class ChangeMarkersTest {
+  // Lines of 10 characters each: line n starts at 10 n.
+  private val lineOf = { offset: Int -> offset / 10 }
+
+  private fun range(id: Long, start: Int, end: Int, type: Byte) =
+    ChangeMarkers.lines(ChangeMarker(id, start, end, type), lineOf)
+
+  @Test
+  fun kindsTakeIntelliJsColourKeys() {
+    assertEquals("MODIFIED_LINES_COLOR", ChangeMarkers.colorKey(ChangeMarkers.MODIFIED))
+    assertEquals("ADDED_LINES_COLOR", ChangeMarkers.colorKey(ChangeMarkers.INSERTED))
+    assertEquals("DELETED_LINES_COLOR", ChangeMarkers.colorKey(ChangeMarkers.DELETED))
+    assertEquals("WHITESPACES_MODIFIED_LINES_COLOR", ChangeMarkers.colorKey(ChangeMarkers.EQUAL))
+    assertEquals("DIFF_MODIFIED", ChangeMarkers.stripeKey(ChangeMarkers.MODIFIED))
+    assertEquals("DIFF_INSERTED", ChangeMarkers.stripeKey(ChangeMarkers.INSERTED))
+    assertEquals("DIFF_DELETED", ChangeMarkers.stripeKey(ChangeMarkers.DELETED))
+    assertNull(ChangeMarkers.stripeKey(ChangeMarkers.EQUAL))
+  }
+
+  @Test
+  fun rangesBecomeLinesAsTheClient() {
+    // Line 4 (0-based) modified: the highlighter covers its text, 40..49.
+    val modified = range(1, 40, 49, ChangeMarkers.MODIFIED)
+    assertEquals(4 to 5, modified.line1 to modified.line2)
+    // A deletion before line 6: no lines, drawn on the edge.
+    val deleted = range(2, 60, 60, ChangeMarkers.DELETED)
+    assertEquals(6 to 6, deleted.line1 to deleted.line2)
+    assertEquals(5..6, ChangeMarkers.paintedLines(deleted))
+    assertEquals(4..4, ChangeMarkers.paintedLines(modified))
+    // Line height 20, 1 px unit: a bar 1 in from its lines' edges; a deletion 2 × 5 − 2 high.
+    assertEquals(81f..99f, ChangeMarkers.paintedSpan(modified, 20f, 1f))
+    assertEquals(116f..124f, ChangeMarkers.paintedSpan(deleted, 20f, 1f))
+    // A deletion at the top stays inside the document.
+    assertEquals(1f..9f, ChangeMarkers.paintedSpan(range(3, 0, 0, ChangeMarkers.DELETED), 20f, 1f))
+  }
+
+  @Test
+  fun clicksHitTheirMarker() {
+    val modified = range(1, 40, 49, ChangeMarkers.MODIFIED)
+    val deleted = range(2, 100, 100, ChangeMarkers.DELETED)
+    val ranges = listOf(modified, deleted)
+    assertEquals(modified, ChangeMarkers.at(ranges, 80f, 20f))
+    assertEquals(modified, ChangeMarkers.at(ranges, 99f, 20f))
+    assertNull(ChangeMarkers.at(ranges, 100f, 20f))
+    // A deletion: a third of a line (6) either side of its edge at 200.
+    assertEquals(deleted, ChangeMarkers.at(ranges, 194f, 20f))
+    assertEquals(deleted, ChangeMarkers.at(ranges, 205f, 20f))
+    assertNull(ChangeMarkers.at(ranges, 193f, 20f))
+    assertNull(ChangeMarkers.at(ranges, 206f, 20f))
+  }
+
+  @Test
+  fun previousAndNextFollowTheTracker() {
+    val first = range(1, 10, 19, ChangeMarkers.MODIFIED)
+    val second = range(2, 50, 69, ChangeMarkers.INSERTED)
+    val ranges = listOf(second, first)
+    assertEquals(second, ChangeMarkers.next(ranges, first.line1))
+    assertNull(ChangeMarkers.next(ranges, second.line1))
+    assertEquals(first, ChangeMarkers.previous(ranges, second.line1))
+    assertNull(ChangeMarkers.previous(ranges, first.line1))
+    // One change only: neither.
+    assertNull(ChangeMarkers.next(listOf(first), first.line1))
+    assertNull(ChangeMarkers.previous(listOf(first), first.line1))
+  }
+
+  @Test
+  fun popupShowsTheOldLines() {
+    val modified = range(1, 40, 49, ChangeMarkers.MODIFIED)
+    assertEquals(
+      listOf("        System.out.println(\"Hello, world\");"),
+      ChangeMarkers.popupRows(modified, "        System.out.println(\"Hello, world\");\n"),
+    )
+    assertEquals(listOf("a", "b"), ChangeMarkers.popupRows(modified, "a\nb\n"))
+    // An added range has no old text: the toolbar alone.
+    assertEquals(
+      emptyList(),
+      ChangeMarkers.popupRows(range(2, 50, 59, ChangeMarkers.INSERTED), "x"),
+    )
+    assertEquals(emptyList(), ChangeMarkers.popupRows(modified, null))
+  }
+}

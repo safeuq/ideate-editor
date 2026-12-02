@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -104,6 +105,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
+import io.github.safeuq.ideate.client.session.ChangeLines
+import io.github.safeuq.ideate.client.session.ChangeMarkers
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorKind
@@ -258,6 +261,22 @@ class EditorActions(
   val gutterTooltip: (Long, (String?) -> Unit) -> Unit = { _, found -> found(null) },
   /** A right click on the gutter off any icon: IntelliJ's gutter menu. */
   val gutterAreaMenu: () -> Unit = {},
+  /** The old text of the change marker of this highlighter id; null when it failed. */
+  val changeMarkerOldContent: (Long, (String?) -> Unit) -> Unit = { _, found -> found(null) },
+  /** Which of these change popup actions the backend has enabled at the caret. */
+  val changeMarkerActionsEnabled: (List<String>, (Set<String>) -> Unit) -> Unit = { _, found ->
+    found(emptySet())
+  },
+  /** Runs a change popup action (Rollback, Show Diff) on the backend at the caret. */
+  val changeMarkerAction: (String) -> Unit = {},
+)
+
+/** The change popup that shows: its range, its top in the view (px), what the backend answered. */
+private data class ChangePopupState(
+  val range: ChangeLines,
+  val top: Float,
+  val oldText: String? = null,
+  val enabled: Set<String> = emptySet(),
 )
 
 @Composable
@@ -336,6 +355,24 @@ fun EditorView(
     remember(file.gutterIcons, lines) { file.gutterIcons.groupBy { lines.lineOf(it.offset) } }
   // Read by the pointer handlers, which restart only on a new file or new metrics.
   val currentGutterIcons by rememberUpdatedState(gutterIconsByLine)
+  // VCS change markers (modified, added, deleted lines), only in a file's own editor.
+  val changeRanges =
+    remember(file.changeMarkers, lines, kind) {
+      if (kind != EditorKind.MAIN_EDITOR) emptyList()
+      else file.changeMarkers.map { ChangeMarkers.lines(it, lines::lineOf) }.sortedBy { it.line1 }
+    }
+  val currentChangeRanges by rememberUpdatedState(changeRanges)
+  val changeRangesByLine =
+    remember(changeRanges) {
+      buildMap<Int, MutableList<ChangeLines>> {
+        changeRanges.forEach { range ->
+          ChangeMarkers.paintedLines(range).forEach { getOrPut(it) { mutableListOf() }.add(range) }
+        }
+      }
+    }
+  // The marker under the mouse pointer (hand, drawn wider) and the change popup.
+  var hoveredChange by remember(file.path) { mutableStateOf<Long?>(null) }
+  var changePopup by remember(file.path) { mutableStateOf<ChangePopupState?>(null) }
   val maxGutterIcons =
     remember(gutterIconsByLine) {
       // LINE_NUMBERS icons sit in the numbers column (isMergedWithLineNumbers) and take no room.
@@ -983,6 +1020,11 @@ fun EditorView(
 
   fun onKey(event: KeyEvent): Boolean {
     val key = event.key
+    // The change popup is a hint: Escape in the editor closes it.
+    if (key == Key.Escape && changePopup != null) {
+      changePopup = null
+      return true
+    }
     if (usages != null) {
       when (key) {
         Key.DirectionUp -> actions.usagesKey(LookupKey.UP)
@@ -1066,6 +1108,48 @@ fun EditorView(
   }
 
   fun gutterIconAt(position: Offset): GutterIcon? = gutterIconHit(position)?.first
+
+  /**
+   * The change marker under [position]: in the marker column (IntelliJ's `isInsideMarkerArea`, the
+   * gutter's last 8 + 1 before its edge) and `isBlockUnderY`.
+   */
+  fun changeAt(position: Offset): ChangeLines? {
+    if (!showGutter || currentChangeRanges.isEmpty()) return null
+    val areaLeft = metrics.gutterWidth - ChangeMarkers.AREA_FROM_RIGHT * density.density
+    if (position.x <= areaLeft || position.x > areaLeft + 8 * density.density) return null
+    val first = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return null
+    val y = first.index * metrics.lineHeight + position.y - first.offset
+    return ChangeMarkers.at(currentChangeRanges, y, metrics.lineHeight)
+  }
+
+  /**
+   * Shows the change popup of [range] with its top at [top] (px in the view), as
+   * `FrontendVcsGutterMarkRenderer.showHintAt`: the old text from the backend (none for an added
+   * range). The caret goes to the range's first line, so the backend's Rollback and Show Diff
+   * (`LineStatusActionBase`, which take the range at the caret) act on it.
+   */
+  fun showChange(range: ChangeLines, top: Float) {
+    changePopup = ChangePopupState(range, top)
+    val offset = currentLines.starts[range.line1.coerceAtMost(currentLines.count - 1)]
+    actions.moveCaret(offset, offset)
+    if (range.hasOldText) {
+      actions.changeMarkerOldContent(range.marker.id) { text ->
+        changePopup = changePopup?.takeIf { it.range == range }?.copy(oldText = text)
+      }
+    }
+    actions.changeMarkerActionsEnabled(
+      listOf(ChangeMarkers.ROLLBACK_ACTION, ChangeMarkers.SHOW_DIFF_ACTION),
+    ) { enabled ->
+      changePopup = changePopup?.takeIf { it.range == range }?.copy(enabled = enabled)
+    }
+  }
+
+  /** Previous / Next in the popup: the popup moves to that change, under its first line. */
+  fun showChangeAt(range: ChangeLines) {
+    val first = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return
+    val top = (range.line1 + 1 - first.index) * metrics.lineHeight + first.offset
+    showChange(range, top)
+  }
 
   fun rightClickAt(position: Offset): GutterIcons.RightClick =
     GutterIcons.rightClickMenu(
@@ -1388,6 +1472,7 @@ fun EditorView(
                 when {
                   link != null -> PointerIcon.Hand
                   overGutterIcon -> PointerIcon.Hand
+                  hoveredChange != null -> PointerIcon.Hand
                   overGutter -> PointerIcon.Default
                   else -> PointerIcon.Text
                 },
@@ -1403,6 +1488,9 @@ fun EditorView(
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.first()
                     overGutter = change.position.x < metrics.gutterWidth
+                    hoveredChange =
+                      if (event.type == PointerEventType.Exit) null
+                      else changeAt(change.position)?.marker?.id
                     val iconUnder = if (overGutter) gutterIconHit(change.position) else null
                     overGutterIcon = iconUnder?.first?.let(GutterIcons::showsHand) == true
                     tooltipHiddenFor =
@@ -1514,6 +1602,19 @@ fun EditorView(
                   },
                   onTap = { position ->
                     if (stoppedScroll) return@detectTapGestures
+                    // A click on a change marker shows its popup under the clicked line
+                    // (LineStatusMarkerPopupService.showPopupAt); any other click closes it.
+                    changePopup = null
+                    val changed = changeAt(position)
+                    if (changed != null) {
+                      val item =
+                        listState.layoutInfo.visibleItemsInfo.firstOrNull {
+                          position.y >= it.offset && position.y < it.offset + it.size
+                        }
+                      focusRequester.requestFocus()
+                      showChange(changed, (item?.let { it.offset + it.size } ?: 0).toFloat())
+                      return@detectTapGestures
+                    }
                     // A gutter icon takes no focus (IntelliJ's gutter doesn't), so a tap on the
                     // phone runs its action at once and raises no keyboard.
                     if (gutterIconAt(position) == null) focusRequester.requestFocus()
@@ -1639,6 +1740,8 @@ fun EditorView(
               guides = lineGuides,
               selectedGuideLevel = caretGuide?.takeIf { it in lineGuides }?.indentLevel ?: -1,
               gutterIcons = gutterIconsByLine[line].orEmpty(),
+              changeMarkers = changeRangesByLine[line].orEmpty(),
+              hoveredChange = hoveredChange,
               scheme = scheme,
               metrics = metrics,
               measurer = measurer,
@@ -1730,6 +1833,7 @@ fun EditorView(
                     guides = guidesByLine[line].orEmpty(),
                     selectedGuideLevel = -1,
                     gutterIcons = gutterIconsByLine[line].orEmpty(),
+                    changeMarkers = changeRangesByLine[line].orEmpty(),
                     scheme = scheme,
                     metrics = metrics,
                     measurer = measurer,
@@ -1834,6 +1938,57 @@ fun EditorView(
         }
         // A gutter icon's tooltip, right of the icon, its top at the line's top (showToolTip's
         // atRight).
+        changePopup?.let { popup ->
+          val range = popup.range
+          val previous = ChangeMarkers.previous(changeRanges, range.line1)
+          val next = ChangeMarkers.next(changeRanges, range.line1)
+          val oldText = popup.oldText
+          val buttons =
+            listOf(
+              ChangePopupButton("expui/general/up.svg", "Previous Change", previous != null) {
+                previous?.let(::showChangeAt)
+              },
+              ChangePopupButton("expui/general/down.svg", "Next Change", next != null) {
+                next?.let(::showChangeAt)
+              },
+              ChangePopupButton(
+                "expui/vcs/revert.svg",
+                "Rollback Lines",
+                ChangeMarkers.ROLLBACK_ACTION in popup.enabled,
+              ) {
+                changePopup = null
+                actions.changeMarkerAction(ChangeMarkers.ROLLBACK_ACTION)
+              },
+              ChangePopupButton(
+                "expui/vcs/diff.svg",
+                "Show Diff",
+                ChangeMarkers.SHOW_DIFF_ACTION in popup.enabled,
+              ) {
+                changePopup = null
+                actions.changeMarkerAction(ChangeMarkers.SHOW_DIFF_ACTION)
+              },
+              // CopyLineStatusRangeAction (IntelliJ's own popup; the client leaves it out).
+              ChangePopupButton("expui/general/copy.svg", "Copy", oldText != null) {
+                oldText?.let { clipboard.setText(AnnotatedString(it)) }
+              },
+            )
+          val x = metrics.gutterWidth - with(density) { CHANGE_POPUP_TEXT_INSET.toPx() }
+          AppPopup(
+            PopupPlacement(
+              IntOffset(x.roundToInt(), popup.top.roundToInt()),
+              metrics.lineHeight.roundToInt(),
+            ),
+            focusable = false,
+          ) {
+            ChangeMarkerPopup(
+              buttons,
+              ChangeMarkers.popupRows(range, oldText),
+              scheme,
+              textStyle,
+              metrics.lineHeight,
+            )
+          }
+        }
         gutterTooltip?.let { (position, text) ->
           AppPopup(
             PopupPlacement(
@@ -1954,6 +2109,10 @@ private fun EditorLine(
   guides: List<IndentGuide>,
   selectedGuideLevel: Int,
   gutterIcons: List<GutterIcon>,
+  /** The change markers painted on this line ([ChangeMarkers.paintedLines]). */
+  changeMarkers: List<ChangeLines> = emptyList(),
+  /** The change marker under the mouse pointer, drawn wider. */
+  hoveredChange: Long? = null,
   scheme: EditorScheme,
   metrics: EditorMetrics,
   measurer: TextMeasurer,
@@ -2108,6 +2267,30 @@ private fun EditorLine(
       if (gutterIcon == null) return@forEachIndexed
       translate(iconLefts[index], (size.height - iconSize) / 2) {
         with(gutterIcon) { draw(Size(iconSize, iconSize)) }
+      }
+    }
+    // VCS change markers (LineStatusMarkerDrawUtil.paintChangedLines, new UI): a bar rounded at
+    // both ends over the changed lines, a short one across the edge of a deletion, each in the
+    // scheme's colour for its kind; the part on this line only.
+    if (showGutter && changeMarkers.isNotEmpty()) {
+      val unit = 1.dp.toPx()
+      val left =
+        metrics.gutterWidth - (ChangeMarkers.AREA_FROM_RIGHT - ChangeMarkers.LEFT_IN_AREA) * unit
+      val width = ChangeMarkers.WIDTH * unit
+      val lineTop = line * metrics.lineHeight
+      clipRect(0f, 0f, metrics.gutterWidth, size.height) {
+        changeMarkers.forEach { range ->
+          val color = scheme.color(ChangeMarkers.colorKey(range.marker.type)) ?: return@forEach
+          val extra =
+            if (range.marker.id == hoveredChange) ChangeMarkers.HOVER_EXTRA_WIDTH * unit else 0f
+          val span = ChangeMarkers.paintedSpan(range, metrics.lineHeight, unit)
+          drawRoundRect(
+            Color(color),
+            Offset(left - extra, span.start - lineTop),
+            Size(width + extra, span.endInclusive - span.start),
+            CornerRadius((width + extra) / 2),
+          )
+        }
       }
     }
   }

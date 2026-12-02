@@ -150,6 +150,9 @@ object Islands {
       // JBUI.CurrentTheme.TabbedPane.HOVER_COLOR: Gray.xD9
       "TabbedPane.hoverColor" to { Color(0xFFD9D9D9) },
       // JBColor.PanelBackground
+      // LineStatusMarkerPopupPanel: the change popup's toolbar and border.
+      "VersionControl.MarkerPopup.Toolbar.background" to { color("Panel.background") },
+      "VersionControl.MarkerPopup.borderColor" to { lightOrDark(0xFFCECECE, 0xFF4B4B4B) },
       "MainWindow.background" to { color("Panel.background") },
       "ToolWindow.background" to { color("Panel.background") },
       // JBUI.CurrentTheme.NotificationWarning.backgroundColor (MessageType.WARNING's popups)

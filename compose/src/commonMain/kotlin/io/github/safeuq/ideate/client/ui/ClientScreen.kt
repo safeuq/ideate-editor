@@ -1528,6 +1528,9 @@ private fun EditorIsland(
             session::gutterHover,
             session::gutterTooltip,
             session::gutterAreaMenu,
+            session::changeMarkerOldContent,
+            session::changeMarkerActionsEnabled,
+            session::changeMarkerAction,
           )
         }
       Box(Modifier.fillMaxWidth().weight(1f)) {

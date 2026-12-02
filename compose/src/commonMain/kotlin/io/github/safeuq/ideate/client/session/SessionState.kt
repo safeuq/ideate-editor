@@ -285,6 +285,8 @@ data class EditorFile(
   val gutterIcons: List<GutterIcon> = emptyList(),
   /** Scopes for sticky lines, sorted by start. */
   val stickyRanges: List<StickyRange> = emptyList(),
+  /** The VCS change markers (modified, added, deleted lines) in the gutter. */
+  val changeMarkers: List<ChangeMarker> = emptyList(),
   val caret: Int = 0,
   val selectionStart: Int = 0,
   val selectionEnd: Int = 0,
