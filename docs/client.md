@@ -662,3 +662,14 @@ Two optional arguments on `move`, `click`, `drag` and `scroll`:
 Both apply to that call only: a later call without them shows the cyan pointer with no tag. A right click stays orange whatever `color` says. `screenshot` with `cursor: true` draws the new pointer in the last call's colour, without the tag and the ripple.
 
 Checked by painting the overlay into a picture over a dark and a white ground (no name, a name, a name with `#3574F0`, a right click with a name); not yet run through the MCP against a live app. `AgentCursorLookTest` and `AgentMcpServerTest` cover the numbers, the name and colour rules and the tool schemas.
+
+## Addendum (2026-12-02, 18:33 IST): the click ripple is "press and release", not ticks
+
+The user changed the pick from ripple R5 to R4 (same page). This replaces the "Ripple" row of the addendum above; the pointer, the tag, `name` and `color` are unchanged.
+
+| What | Look | Numbers (`AgentCursorLook`) |
+|---|---|---|
+| Press | the pointer shrinks about its tip to 82 % and comes back | first half, 225 ms (`pressScale`) |
+| Release | a 2 pt ring with a faint fill leaves the tip, eased out, and fades; orange for a right click | starts 112 ms in, radius 3 to 16 pt, over by 450 ms (`ripple`) |
+
+The tag keeps its size during the press. A double click plays it twice, 120 ms apart, as before.

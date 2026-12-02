@@ -20,12 +20,26 @@ class AgentCursorLookTest {
 
   @Test
   fun rippleGrowsAndFades() {
-    assertEquals(AgentCursorLook.Tick(5f, 9f, 1f), AgentCursorLook.ripple(0))
-    val late = AgentCursorLook.ripple(AgentCursorLook.RIPPLE_MILLIS - 1)!!
-    assertTrue(late.inner > 13.9f && late.outer - late.inner < 0.1f && late.alpha < 0.01f)
+    val quarter = AgentCursorLook.RIPPLE_MILLIS / 4
+    assertNull(AgentCursorLook.ripple(0)) // the pointer is still shrinking
+    assertNull(AgentCursorLook.ripple(quarter))
     assertNull(AgentCursorLook.ripple(-1))
     assertNull(AgentCursorLook.ripple(AgentCursorLook.RIPPLE_MILLIS))
+    val (early, earlyAlpha) = AgentCursorLook.ripple(quarter + 5)!!
+    val (late, lateAlpha) = AgentCursorLook.ripple(AgentCursorLook.RIPPLE_MILLIS - 1)!!
+    assertTrue(early > 3f && early < 4f && earlyAlpha > 0.95f)
+    assertTrue(late > 15.9f && lateAlpha < 0.01f)
   }
+
+  @Test
+  fun pointerShrinksAndComesBack() {
+    assertEquals(1f, AgentCursorLook.pressScale(0))
+    assertEquals(0.82f, AgentCursorLook.pressScale(quarter()), 0.001f)
+    assertEquals(1f, AgentCursorLook.pressScale(AgentCursorLook.RIPPLE_MILLIS / 2 + 1))
+    assertEquals(1f, AgentCursorLook.pressScale(-1))
+  }
+
+  private fun quarter() = AgentCursorLook.RIPPLE_MILLIS / 4
 
   @Test
   fun labelIsTheCallersNameOrNothing() {
