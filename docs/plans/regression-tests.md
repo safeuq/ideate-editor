@@ -164,3 +164,15 @@ call `makeProcessStateFirst()` before they compose, as Main.kt does. `ProcessSta
 in a fresh class loader after a snapshot was taken and reads them in it: the error without the call, a read with it.
 Making the state with `Snapshot.global { mutableStateOf(…) }` does not help; a probe showed such a state is still
 unreadable in a snapshot taken before it.
+
+## Addendum (2026-12-02, 18:17 IST): the plan for row 113 is in its own file
+
+The detailed plan is [`protocol-replay-tests.md`](protocol-replay-tests.md). Three things in this file change with it:
+
+- "Replay tests" are not replays of recorded bytes. The test starts a second rd protocol in its own process and
+  drives it as the backend (checked: a solution added on that side arrived in the client's `solutionModel`, 1 test,
+  0.09 s). Recorded bytes would break whenever the client makes its models in another order.
+- The downloaded backend (row 116) moves to the last phase. It is only needed on a machine without IntelliJ IDEA
+  263.7307.200.
+- "One backend is shared by all tests of a run" does not hold: a backend refuses a second new client, so it is one
+  backend per test.
