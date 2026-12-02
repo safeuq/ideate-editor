@@ -1525,6 +1525,8 @@ private fun EditorIsland(
             session::bulbAt,
             session::gutterAction,
             session::gutterMenu,
+            session::gutterHover,
+            session::gutterTooltip,
           )
         }
       Box(Modifier.fillMaxWidth().weight(1f)) {

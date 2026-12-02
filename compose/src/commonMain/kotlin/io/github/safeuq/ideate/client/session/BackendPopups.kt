@@ -38,6 +38,7 @@ import com.jetbrains.rd.ide.model.BePopupPositionContext
 import com.jetbrains.rd.ide.model.BePopupPositionDirectTransferContext
 import com.jetbrains.rd.ide.model.BePopupPositionEditorAnchorContext
 import com.jetbrains.rd.ide.model.BePopupPositionEditorContext
+import com.jetbrains.rd.ide.model.BePopupPositionMousePositionContext
 import com.jetbrains.rd.ide.model.BePopupPositionScreenPointContext
 import com.jetbrains.rd.ide.model.DefaultPopupContent
 import com.jetbrains.rd.ide.model.DeferredIconModel
@@ -479,11 +480,15 @@ internal class BackendPopups(
    * place it: a Lux component's place in the window (an `LxPanel`'s `position`, e.g. the welcome
    * panel's, set by `ProjectViews.resizePanel`) plus the point.
    */
+  /**
+   * The point of the last click that ran a backend action with a mouse event (a gutter icon's), in
+   * window dp: where a popup the backend placed "at the mouse" goes.
+   */
+  var mousePoint: LxPoint? = null
+
   internal fun anchorOf(position: BePopupPositionContext?): LxPoint? {
-    // A popup the client asked for with a click: the backend answers with the point of that click
-    // (the run widget's More Actions), in the coordinates the click was sent in (window dp).
-    if (position is BePopupPositionScreenPointContext) {
-      return LxPoint(position.x.toDouble(), position.y.toDouble())
+    pointAnchor(position, mousePoint)?.let {
+      return it
     }
     if (position is BePopupPositionComponentContext) {
       return componentPlace(
@@ -776,3 +781,18 @@ internal class BeRow(
     }
   }
 }
+
+/**
+ * Where a popup placed by a point goes, in window dp, or null for another kind of context. A popup
+ * the client asked for with a click: the backend answers with the point of that click (the run
+ * widget's More Actions, `BePopupPositionScreenPointContext`), in the coordinates the click was
+ * sent in. "At the mouse" (`BePopupPositionMousePositionContext`, a two-target gutter icon's Choose
+ * Implementation list): JetBrains Client shows it where the pointer is, which is the click's point,
+ * [mousePoint].
+ */
+internal fun pointAnchor(position: BePopupPositionContext?, mousePoint: LxPoint?): LxPoint? =
+  when (position) {
+    is BePopupPositionScreenPointContext -> LxPoint(position.x.toDouble(), position.y.toDouble())
+    is BePopupPositionMousePositionContext -> mousePoint
+    else -> null
+  }

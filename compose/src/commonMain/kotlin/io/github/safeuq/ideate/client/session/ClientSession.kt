@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import com.jediterm.core.util.TermSize
@@ -63,8 +64,10 @@ import com.jetbrains.rd.ide.model.FileEditorCompositeModel
 import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorManagerEventModel
 import com.jetbrains.rd.ide.model.GutterMarkHighlighterModel
+import com.jetbrains.rd.ide.model.GutterMarkHoverModel
 import com.jetbrains.rd.ide.model.HeavyProcessTypeModel
 import com.jetbrains.rd.ide.model.HighlighterElement
+import com.jetbrains.rd.ide.model.HoverEventType
 import com.jetbrains.rd.ide.model.HyperlinkHighlightingArgs
 import com.jetbrains.rd.ide.model.HyperlinkHighlightingResult
 import com.jetbrains.rd.ide.model.IconModel
@@ -98,6 +101,7 @@ import com.jetbrains.rd.ide.model.RdFileEditorId
 import com.jetbrains.rd.ide.model.RdFileId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdFileIdOld
+import com.jetbrains.rd.ide.model.RdGutterHoverRequest
 import com.jetbrains.rd.ide.model.RdMarkupKey
 import com.jetbrains.rd.ide.model.RdMarkupModel
 import com.jetbrains.rd.ide.model.RdMergeableUsage
@@ -118,16 +122,19 @@ import com.jetbrains.rd.ide.model.RdUsageNavigationData
 import com.jetbrains.rd.ide.model.RectangleModel
 import com.jetbrains.rd.ide.model.RequestCompositeQuery
 import com.jetbrains.rd.ide.model.RequestResponseModel
+import com.jetbrains.rd.ide.model.RichTooltipModel
 import com.jetbrains.rd.ide.model.RotatedIconModel
 import com.jetbrains.rd.ide.model.RowIconModel
 import com.jetbrains.rd.ide.model.ScreenPointMouseEvent
 import com.jetbrains.rd.ide.model.SessionRequest
 import com.jetbrains.rd.ide.model.Solution
+import com.jetbrains.rd.ide.model.StringTooltipModel
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
 import com.jetbrains.rd.ide.model.TextControlId
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.TextControlModel
 import com.jetbrains.rd.ide.model.ToolWindowComponentId
+import com.jetbrains.rd.ide.model.TooltipProviderModel
 import com.jetbrains.rd.ide.model.VisibleRange
 import com.jetbrains.rd.ide.model.altEnterModel
 import com.jetbrains.rd.ide.model.asyncActionsModel
@@ -1869,13 +1876,18 @@ class ClientSession(
    * gutter's place and the editor's context, as JetBrains Client's `BackendAction`. The caret stays
    * where it is, as in the client. What it opens (the Run/Debug list) comes as a backend popup.
    */
-  fun gutterAction(actionId: String) = onRd {
+  fun gutterAction(actionId: String, point: IntOffset) = onRd {
     val session = selectedEditSession() ?: return@onRd log("No editor; $actionId not run")
-    log("Gutter click: $actionId")
+    log("Gutter click: $actionId at $point")
+    backendPopups?.mousePoint = LxPoint(point.x.toDouble(), point.y.toDouble())
     actionMenus?.runAction(
       actionId,
       GUTTER_PLACE,
       session.actionTimestamps(),
+      // Without an input event NavigateAction fails ("parameter 'e' of navigateToImplementations
+      // must not be null") and a two-target icon shows no list; with it the backend places the
+      // list at the click (BePopupPositionScreenPointContext).
+      clickAt(IntRect(point.x, point.y, point.x + 1, point.y + 1)),
       done = { log("Gutter click: $actionId answered") },
       disabled = { log("Gutter click: $actionId disabled or unknown") },
       enabled = { log("Gutter click: $actionId enabled") },
@@ -1891,6 +1903,45 @@ class ClientSession(
     onRd {
       val session = selectedEditSession() ?: return@onRd log("No editor; no gutter menu")
       actionMenus?.show(serial, groupId, GUTTER_PLACE, session.actionTimestamps())
+    }
+  }
+
+  /** The markup model each gutter mark's highlighter came in, by highlighter id. */
+  private val gutterMarkups = mutableMapOf<Long, RdMarkupModel>()
+
+  /**
+   * The pointer entered ([start]) or left the gutter icon of highlighter [id], as JetBrains
+   * Client's `HoverEditorGutterListener` → `FrontendGutterIconRenderer.onHover`:
+   * `GutterMarkHoverModel.hover(RdGutterHoverRequest(id, Start/End))`.
+   */
+  fun gutterHover(id: Long, start: Boolean) = onRd {
+    val hover =
+      gutterMarkups[id]?.extensions?.filterIsInstance<GutterMarkHoverModel>()?.firstOrNull()
+        ?: return@onRd
+    hover.hover.fire(
+      RdGutterHoverRequest(id, if (start) HoverEventType.Start else HoverEventType.End),
+    )
+  }
+
+  /**
+   * The tooltip of the gutter icon of highlighter [id], as `FrontendStringTooltipCalculator`:
+   * `TooltipProviderModel.getTooltip(id)` of the markup's `GUTTER_MARK_TOOLTIPS_KEY` provider, a
+   * `StringTooltipModel`'s text (HTML) or a `RichTooltipModel`'s plain text. [found] gets null for
+   * none.
+   */
+  fun gutterTooltip(id: Long, found: (String?) -> Unit) = onRd {
+    val provider =
+      gutterMarkups[id]?.extensions?.filterIsInstance<TooltipProviderModel>()?.firstOrNull {
+        it.key == "GUTTER_MARK_TOOLTIPS_KEY"
+      } ?: return@onRd found(null)
+    provider.getTooltip.start(lifetime, id).result.advise(lifetime) { result ->
+      val text =
+        when (val model = runCatching { result.unwrap() }.getOrNull()) {
+          is StringTooltipModel -> model.text
+          is RichTooltipModel -> model.richText.parts.joinToString("") { it.text }
+          else -> null
+        }
+      found(text?.takeIf { it.isNotBlank() })
     }
   }
 
@@ -3502,6 +3553,9 @@ class ClientSession(
     }
     markup.highlightersAdded.advise(markupLifetime) { list ->
       list.elements.forEach { highlights["$source:${it.highlighter.id}"] = it.toRaw() }
+      list.elements.forEach {
+        if (it.highlighter is GutterMarkHighlighterModel) gutterMarkups[it.highlighter.id] = markup
+      }
       val diffMarks = list.elements.count { it.highlighter is DiffMarkHighlighterModel }
       if (diffMarks > 0) log("Diff marks for ${pathOf(documentId)} ($source): $diffMarks added")
       publishMarkupLater(documentId)
@@ -3512,6 +3566,7 @@ class ClientSession(
     }
     markup.highlightersRemoved.advise(markupLifetime) { removed ->
       removed.elements.forEach { highlights.remove("$source:$it") }
+      removed.elements.forEach { gutterMarkups.remove(it, markup) }
       publishMarkupLater(documentId)
     }
     markup.highlightersCleared.advise(markupLifetime) {
@@ -3985,6 +4040,9 @@ class ClientSession(
               hasPopupGroup = it.popupGroup != null,
               kindWeight = GutterIcons.kindWeight(it.kind.name),
               priority = it.priority,
+              hasMiddleAction = it.middleAction != null,
+              isNavigatable = it.isNavigatable,
+              alignment = it.alignment.name,
             )
           },
       )

@@ -66,4 +66,67 @@ class GutterIconsTest {
     assertEquals(17, GutterIcons.iconsAreaWidth(1, 14, 3))
     assertEquals(33, GutterIcons.iconsAreaWidth(2, 14, 3))
   }
+
+  @Test
+  fun leftIconsStartTwoInAndFollowEachOther() {
+    assertEquals(listOf(2), GutterIcons.iconLefts(listOf("LEFT"), 14, 3, 17, -4))
+    assertEquals(listOf(2, 19), GutterIcons.iconLefts(listOf("LEFT", "LEFT"), 14, 3, 33, -4))
+  }
+
+  @Test
+  fun rightCenterAndLineNumbersIconsAreLaidOutAsProcessIconsRowForY() {
+    // RIGHT from the area's right edge: 33 - 14.
+    assertEquals(listOf(2, 19), GutterIcons.iconLefts(listOf("LEFT", "RIGHT"), 14, 3, 33, -4))
+    // One CENTER icon in 17: leftSize 2, rightSize 1, (17 - 2 - 1 - 14) / 2 = 0 → x 2.
+    assertEquals(listOf(2), GutterIcons.iconLefts(listOf("CENTER"), 14, 3, 17, -4))
+    // CENTER between a LEFT and a RIGHT in a 60 dp area: leftSize 19, rightSize 60 - 43 + 1 = 18,
+    // 19 + (60 - 19 - 18 - 14) / 2 = 23.
+    assertEquals(
+      listOf(2, 46, 23),
+      GutterIcons.iconLefts(listOf("LEFT", "RIGHT", "CENTER"), 14, 3, 60, -4),
+    )
+    // LINE_NUMBERS: right-aligned in the numbers column, which ends 4 dp before the icons area.
+    assertEquals(listOf(-18), GutterIcons.iconLefts(listOf("LINE_NUMBERS"), 14, 3, 17, -4))
+    // No line numbers shown: LEFT.
+    assertEquals(listOf(2), GutterIcons.iconLefts(listOf("LINE_NUMBERS"), 14, 3, 17, null))
+  }
+
+  @Test
+  fun aHitIsTheIconNotTheGapAfterIt() {
+    val lefts = listOf(2, 19)
+    assertEquals(0, GutterIcons.iconIndexAt(lefts, 14, 2f))
+    assertEquals(0, GutterIcons.iconIndexAt(lefts, 14, 16f))
+    assertNull(GutterIcons.iconIndexAt(lefts, 14, 17.5f))
+    assertNull(GutterIcons.iconIndexAt(lefts, 14, 1f))
+    assertEquals(1, GutterIcons.iconIndexAt(lefts, 14, 19f))
+  }
+
+  @Test
+  fun middleClickRunsTheMiddleActionOnly() {
+    assertEquals(
+      "editor:LINE_MARKERS_AREA:gi=17:kd=MIDDLE_CLICK",
+      GutterIcons.middleClickAction(runIcon.copy(hasMiddleAction = true)),
+    )
+    assertNull(GutterIcons.middleClickAction(runIcon))
+  }
+
+  @Test
+  fun theHandShowsOverNavigationIconsAndIconsWithAClickAction() {
+    val navigation = GutterIcon(0, listOf("implemented.svg"), id = 5, isNavigatable = true)
+    assertEquals(true, GutterIcons.showsHand(navigation))
+    assertEquals(true, GutterIcons.showsHand(runIcon))
+    assertEquals(false, GutterIcons.showsHand(navigation.copy(isNavigatable = false)))
+  }
+}
+
+class PointAnchorTest {
+  @Test
+  fun aPopupAtTheMouseGoesToTheLastClick() {
+    val click = com.jetbrains.rd.ide.model.LxPoint(437.0, 115.0)
+    assertEquals(
+      click,
+      pointAnchor(com.jetbrains.rd.ide.model.BePopupPositionMousePositionContext(), click),
+    )
+    assertNull(pointAnchor(null, click))
+  }
 }

@@ -78,6 +78,7 @@ import io.github.safeuq.ideate.client.ui.component.GroupHeaderSeparator
 import io.github.safeuq.ideate.client.ui.component.SubmenuPosition
 import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.component.popupContainer
+import io.github.safeuq.ideate.client.ui.component.swingText
 import io.github.safeuq.ideate.client.ui.lux.LuxPainter
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -187,7 +188,7 @@ private fun BackendPopupView(popup: BackendPopup, session: ClientSession) {
   ) {
     if (popup.title.isNotEmpty()) {
       BasicText(
-        popup.title,
+        swingText(popup.title),
         Modifier.fillMaxWidth(),
         style = text.copy(color = Islands.textSecondary),
       )

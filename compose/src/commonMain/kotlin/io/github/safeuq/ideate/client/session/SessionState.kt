@@ -229,6 +229,11 @@ data class GutterIcon(
   val hasPopupGroup: Boolean = false,
   val kindWeight: Int = 0,
   val priority: List<Long> = emptyList(),
+  val hasMiddleAction: Boolean = false,
+  /** `GutterMarkRendererModel.isNavigatable`: a click goes to code (the hand pointer). */
+  val isNavigatable: Boolean = false,
+  /** `AlignmentModel` name: LEFT, RIGHT, CENTER or LINE_NUMBERS ([GutterIcons.iconLefts]). */
+  val alignment: String = GutterIcons.LEFT,
 )
 
 /** [windowId] is a backend tool window id, e.g. `Run`; [show] false asks to hide it. */

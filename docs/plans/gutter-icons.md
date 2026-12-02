@@ -115,3 +115,77 @@ in `EditorView.kt`) and a click on it moved the caret like a click on the text.
   GUTTER_PLACE, session.actionTimestamps())`. The breakpoint icon then arrives as a highlighter
   from the debugger's markup; whether it comes as a `GutterMarkHighlighterModel` with its own click
   actions needs a live check. Not built.
+
+## Addendum (2026-12-02, 23:23 IST): group A
+
+Test files (untracked, vcs-demo/src/demo): `Shape.java` (interface, `area()`), `Circle.java`
+(implements Shape, `main`, recursive `depth`), `Square.java`.
+
+### Built
+
+- **Navigation icons.** A gutter click now sends a mouse event with the action:
+  `ClientSession.gutterAction(actionId, point)` passes `clickAt(point)` (a
+  `ScreenPointMouseEvent`, window dp) as `RdCallActionRequest.inputEvent`. Without it the backend
+  failed in `NavigateAction.actionPerformed` ("Argument for @NotNull parameter 'e' of
+  GotoImplementationHandler.navigateToImplementations must not be null", backend idea.log) and
+  Shape's two-target icon showed nothing. With it:
+  - Shape line 3 (two targets) → backend list popup "Choose Implementation of **Shape** (2 found)",
+    context `BePopupPositionMousePositionContext` (not `…EditorGutterContext`). New
+    `pointAnchor(context, mousePoint)` in BackendPopups.kt puts it at the last gutter click
+    (`BackendPopups.mousePoint`, set by `gutterAction`). The popup title is HTML and is now shown
+    through `swingText` (BackendPopupView).
+  - Circle line 4 "implements" (one target) → the backend navigates to `Shape.area`.
+  - `BePopupPositionEditorGutterContext` was not seen. In JetBrains Client only `BeHintViewBuilder`
+    and `BalloonViewControl` (intellij.platform.frontend.split.jar) read it, for hints and balloons
+    (`getLocation`: the line's y + lineHeight/2, x = the single gutter renderer's centre, else
+    iconAreaOffset + iconsAreaWidth/2). List popups go through `BestEditorPointShowPopupHandler`
+    (any `BePopupPositionEditorContext` → `showInBestPositionFor(editor)`, at the caret), which
+    Ideate already does. Not built.
+- **Hover.** `GutterIcon` gained `isNavigatable`, `hasMiddleAction`, `alignment`.
+  `GutterIcons.showsHand`: hand when the icon navigates or a click does something. (IntelliJ's
+  `updateCursorAtMousePointer` shows the hand only for `isNavigateAction` or a LINE_NUMBERS icon
+  with a click action; the brief asked for both.) Hover highlight: EditorGutterComponentImpl 263
+  paints **no** background behind a hovered icon (only the loading icon while an action runs and
+  the line-number hover icon at `Breakpoint.iconHoverAlpha`), so none is drawn.
+- **Tooltip.** As the client: on entering an icon `GutterMarkHoverModel.hover(RdGutterHoverRequest(id,
+  Start))`, on leaving `End` (`HoverEditorGutterListener` → `FrontendGutterIconRenderer.onHover`).
+  After `TOOLTIP_DELAY_MS` (500) `TooltipProviderModel.getTooltip(id)` of the
+  `GUTTER_MARK_TOOLTIPS_KEY` provider of the markup the highlighter came in
+  (`ClientSession.gutterMarkups`), as `FrontendStringTooltipCalculator.getTooltip` →
+  `calculateTooltip` → `requestTooltip` (`startAndAdviseSuccess`). Answer: `StringTooltipModel.text`
+  (HTML, e.g. "Is implemented by Circle (demo) Square (demo) Press ⌥⌘B to navigate") or
+  `RichTooltipModel.richText.parts` joined. Shown with `StripeMarksTooltip`, top-left at the icon's
+  right + 4 dp, the line's top (IntelliJ's `atRight` of the icon centre). EditorView:
+  `hoveredGutterIcon`, `gutterTooltip`; `EditorActions.gutterHover` / `gutterTooltip`.
+- **Hit area.** `GutterIcons.iconIndexAt(lefts, iconSize, x)`: `left <= x <= left + iconSize`
+  (`getPointInfo`), not the 3 dp gap. The y range is the whole line (IntelliJ also checks the
+  icon's own height; left out).
+- **Alignment.** `GutterIcons.iconLefts(alignments, iconSize, gap, areaWidth, lineNumbersRight)`
+  ports `processIconsRowForY`: LEFT from 2 in, RIGHT from the area's right edge leftwards, CENTER
+  in what is left (`leftSize + (area − leftSize − rightSize − middleSize) / 2`), LINE_NUMBERS
+  right-aligned in the numbers column (LEFT without line numbers); `EditorMetrics.iconLefts` and
+  the drawing use it; LINE_NUMBERS icons don't widen the area (`isMergedWithLineNumbers`).
+  Fable's note: `calcIconAreaWidth` counts 1, adds the icons and gaps, then +1, while
+  `processIconsRowForY` draws from `getIconAreaOffset() + 2`; so one icon sits at 2..16 of 17 and
+  two at 2 and 19 of 33, the last ending at the right edge. That is IntelliJ's own layout and Ideate
+  now matches it; a single icon was never centred in IntelliJ.
+- **Middle click.** `GutterIcons.middleClickAction` → `…:kd=MIDDLE_CLICK` on a middle button or
+  Alt+left click (`invokeGutterAction`: BUTTON2 or BUTTON1 with ALT), only when
+  `GutterMarkRendererModel.middleAction` is set. No icon in vcs-demo has one, so not checked live.
+- Tests: `GutterIconsTest` (layout, hit, middle, hand), `PointAnchorTest`.
+
+### Found, not built
+
+- **Two icons on a line:** none in vcs-demo (Circle's class line has only the run icon; `main` has
+  run; `area` has implements; `depth` has the recursive-call icon). `ordered` is unchecked live.
+- **Drag (DnD).** `GutterMarkDnDModel` (`GUTTER_MARK_DND_MODEL_KEY`): signals `copy(DndCopyArgs(
+  gutterMarkId: Long, line: Int, file: RdFileId, actionId: Int))` and `remove(gutterMarkId: Long)`.
+  `FrontendAsyncGutterIconRenderer.getDraggableObject` returns an object only when
+  `supportsDnD`; its `copy(line, file, action)` fires `copy` when the file is an
+  `IProtocolVirtualFile` (its `getFileId`), `remove()` fires `remove(id)`. `actionId` is the
+  DnD action (AWT DnDConstants). Not built: it needs a gutter drag gesture and a drop line, and a
+  live drag changes files (breakpoints).
+- **Tooltip over a popup:** after a click the tooltip may come back over the backend's list (the
+  pointer stays on the icon); IntelliJ hides tooltips when a popup opens. Small follow-up.
+- **Phone long press** (item 9): not run in this session.
+- PopupWindowTest has 2 failures on origin/main d3cee7e too (not from this change).

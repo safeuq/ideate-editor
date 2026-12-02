@@ -9,6 +9,7 @@ package io.github.safeuq.ideate.client.session
  */
 object GutterIcons {
   const val LEFT_CLICK = "LEFT_CLICK"
+  const val MIDDLE_CLICK = "MIDDLE_CLICK"
   const val RIGHT_CLICK = "RIGHT_CLICK"
   const val POPUP_GROUP = "POPUP_GROUP"
 
@@ -33,6 +34,21 @@ object GutterIcons {
       }
     return kind?.let { gutterActionId(it, icon.id) }
   }
+
+  /**
+   * What a middle click (or Alt+left click) on [icon] runs: its middle action, else nothing
+   * (EditorGutterComponentImpl.invokeGutterAction, `getMiddleButtonClickAction`).
+   */
+  fun middleClickAction(icon: GutterIcon): String? =
+    if (icon.hasMiddleAction) gutterActionId(MIDDLE_CLICK, icon.id) else null
+
+  /**
+   * Whether the pointer over [icon] is a hand: a click on it does something, or it navigates
+   * (`GutterMarkRendererModel.isNavigatable`). IntelliJ shows the hand only for the latter
+   * (`updateCursorAtMousePointer`); Ideate also shows it for icons with a click action.
+   */
+  fun showsHand(icon: GutterIcon): Boolean =
+    icon.isNavigatable || gutterClickAction(icon, rightButton = false) != null
 
   /**
    * `GutterMarkWeightKt.getWeightBy`: the IntentionGroup priority of the mark's
@@ -73,9 +89,80 @@ object GutterIcons {
   }
 
   /**
+   * Each icon's left edge in dp from the icons area's left, as
+   * EditorGutterComponentImpl.processIconsRowForY lays out one line: LEFT icons from 2 in, one
+   * after another with [gap] between; RIGHT icons from the area's right edge leftwards; CENTER
+   * icons centred in what is left between them; LINE_NUMBERS icons right-aligned in the line
+   * numbers column, whose right edge is [lineNumbersRight] dp from the icons area's left
+   * (negative), or LEFT when no line numbers are shown (null). Two LEFT icons in a 33 dp area: 2
+   * and 19.
+   */
+  fun iconLefts(
+    alignments: List<String>,
+    iconSize: Int,
+    gap: Int,
+    areaWidth: Int,
+    lineNumbersRight: Int?,
+  ): List<Int> {
+    val result = IntArray(alignments.size)
+    fun alignmentOf(index: Int) =
+      alignments[index].let { if (it == LINE_NUMBERS && lineNumbersRight == null) LEFT else it }
+    var x = 2
+    var middleCount = 0
+    var middleSize = 0
+    for (index in alignments.indices) {
+      when (alignmentOf(index)) {
+        CENTER -> {
+          middleCount++
+          middleSize += iconSize + gap
+        }
+        LINE_NUMBERS -> result[index] = lineNumbersRight!! - iconSize
+        RIGHT -> {}
+        else -> {
+          result[index] = x
+          x += iconSize + gap
+        }
+      }
+    }
+    val leftSize = x
+    x = areaWidth
+    for (index in alignments.indices) {
+      if (alignmentOf(index) != RIGHT) continue
+      x -= iconSize
+      result[index] = x
+      x -= gap
+    }
+    val rightSize = areaWidth - x + 1
+    if (middleCount > 0) {
+      middleSize -= gap
+      x = leftSize + (areaWidth - leftSize - rightSize - middleSize) / 2
+      for (index in alignments.indices) {
+        if (alignmentOf(index) != CENTER) continue
+        result[index] = x
+        x += iconSize + gap
+      }
+    }
+    return result.toList()
+  }
+
+  /**
+   * The index of the icon whose left edge in [lefts] has [x] on it, the icon only and not the gap
+   * after it (`getPointInfo`: `x <= cX && cX <= x + iconWidth`); null for none.
+   */
+  fun iconIndexAt(lefts: List<Int>, iconSize: Int, x: Float): Int? =
+    lefts.indices.firstOrNull { x >= lefts[it] && x <= lefts[it] + iconSize }
+
+  const val LEFT = "LEFT"
+  const val RIGHT = "RIGHT"
+  const val CENTER = "CENTER"
+  const val LINE_NUMBERS = "LINE_NUMBERS"
+
+  /**
    * The icons area's width in dp for [maxIconsOnALine] icons of [iconSize] with [gap] between them
    * (EditorGutterComponentImpl.calcIconAreaWidth): 1 + the icons and gaps + 1, at least 17
-   * (START_ICON_AREA_WIDTH). Two 14 dp icons: 2 + 28 + 3 = 33.
+   * (START_ICON_AREA_WIDTH). Two 14 dp icons: 2 + 28 + 3 = 33. The first icon is drawn 2 in
+   * ([iconLefts]), so the last one ends at the area's right edge, as in IntelliJ; a single icon
+   * sits at 2..16 of 17, not centred. LINE_NUMBERS icons drawn in the numbers column don't count.
    */
   fun iconsAreaWidth(maxIconsOnALine: Int, iconSize: Int, gap: Int): Int =
     maxOf(17, 2 + maxIconsOnALine * iconSize + (maxIconsOnALine - 1).coerceAtLeast(0) * gap)
