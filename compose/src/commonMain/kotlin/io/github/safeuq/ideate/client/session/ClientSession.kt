@@ -42,6 +42,7 @@ import com.jetbrains.rd.ide.model.BePopupPositionDirectTransferContext
 import com.jetbrains.rd.ide.model.BrowseMode
 import com.jetbrains.rd.ide.model.ClipboardContent
 import com.jetbrains.rd.ide.model.ClipboardModel
+import com.jetbrains.rd.ide.model.CodeFoldingEventsModel
 import com.jetbrains.rd.ide.model.ColorizedIconModel
 import com.jetbrains.rd.ide.model.ComponentRect
 import com.jetbrains.rd.ide.model.CompositionIconModel
@@ -63,6 +64,8 @@ import com.jetbrains.rd.ide.model.FailedRequestComposite
 import com.jetbrains.rd.ide.model.FileEditorCompositeModel
 import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorManagerEventModel
+import com.jetbrains.rd.ide.model.FoldRegionStateChangeEvent
+import com.jetbrains.rd.ide.model.FoldingHighlighterModel
 import com.jetbrains.rd.ide.model.GutterMarkHighlighterModel
 import com.jetbrains.rd.ide.model.GutterMarkHoverModel
 import com.jetbrains.rd.ide.model.HeavyProcessTypeModel
@@ -1978,6 +1981,35 @@ class ClientSession(
     )
   }
 
+  /** Each document's `CodeFoldingEventsModel`, from the markup its fold regions came in. */
+  private val foldEvents = mutableMapOf<RdDocumentId, CodeFoldingEventsModel>()
+  /** Fold regions the user expanded or collapsed here, by document and highlighter id. */
+  private val foldStates = mutableMapOf<RdDocumentId, MutableMap<Long, Boolean>>()
+  private val loggedFolds = mutableSetOf<Long>()
+
+  /**
+   * The user folded or unfolded regions of the selected editor (highlighter id to expanded). Kept
+   * here, and told to the backend as JetBrains Client's `FrontendCodeFoldingModelSupport`
+   * `MyFoldingListener`: one `foldRegionsStatesChanged` with every change, not while the backend's
+   * `foldInitializationInProgress` is true.
+   */
+  fun setFoldsExpanded(changes: Map<Long, Boolean>) = onRd {
+    if (changes.isEmpty()) return@onRd
+    val session = selectedEditSession() ?: return@onRd
+    val documentId = editSessions.entries.firstOrNull { it.value === session }?.key ?: return@onRd
+    foldStates.getOrPut(documentId) { mutableMapOf() }.putAll(changes)
+    publishDocument(documentId)
+    val events =
+      foldEvents[documentId] ?: return@onRd log("No folding model for ${pathOf(documentId)}")
+    if (events.foldInitializationInProgress.valueOrNull == true) {
+      return@onRd log("Folding still initializing; $changes not sent")
+    }
+    events.foldRegionsStatesChanged.fire(
+      changes.map { FoldRegionStateChangeEvent(it.key, it.value) },
+    )
+    log("Fold states sent for ${pathOf(documentId)}: $changes")
+  }
+
   /** The markup model each gutter mark's highlighter came in, by highlighter id. */
   private val gutterMarkups = mutableMapOf<Long, RdMarkupModel>()
 
@@ -3632,6 +3664,21 @@ class ClientSession(
         if (vcs != null && loggedVcsMarkers.add(vcs.id)) {
           log("VCS marker for ${pathOf(documentId)} ($source): $vcs")
         }
+        // Row 155 group D: the markup whose CodeFoldingEventsModel hears this document's folds.
+        val fold = it.highlighter as? FoldingHighlighterModel
+        if (fold != null) {
+          markup.extensions.filterIsInstance<CodeFoldingEventsModel>().firstOrNull()?.let { events
+            ->
+            foldEvents[documentId] = events
+          }
+          if (loggedFolds.add(fold.id)) {
+            log(
+              "Fold region for ${pathOf(documentId)} ($source): id ${fold.id} ${fold.start}..${fold.end} " +
+                "'${fold.placeholderText}' collapsedByDefault ${fold.collapsedByDefault} " +
+                "group ${fold.groupId} neverExpands ${fold.neverExpands}",
+            )
+          }
+        }
       }
       val diffMarks = list.elements.count { it.highlighter is DiffMarkHighlighterModel }
       if (diffMarks > 0) log("Diff marks for ${pathOf(documentId)} ($source): $diffMarks added")
@@ -3749,6 +3796,17 @@ class ClientSession(
           raw.mapNotNull { highlight ->
             highlight.changeType?.let {
               ChangeMarker(highlight.id, highlight.start, highlight.end, it)
+            }
+          },
+        foldRegions =
+          raw.mapNotNull { highlight ->
+            highlight.fold?.let {
+              val userState = foldStates[documentId]?.get(highlight.id)
+              it.copy(
+                start = highlight.start,
+                end = highlight.end,
+                expanded = userState ?: it.expanded,
+              )
             }
           },
         caret = session?.caret ?: 0,
@@ -3898,6 +3956,8 @@ class ClientSession(
     val gutterIcon: GutterIcon? = null,
     /** A VCS change marker's `type` ([ChangeMarkers.MODIFIED], …); null for other highlighters. */
     val changeType: Byte? = null,
+    /** A fold region (id, range, expanded = !collapsedByDefault); null for other highlighters. */
+    val fold: FoldRegion? = null,
   ) {
     fun toHighlight(scheme: EditorScheme): Highlight {
       val style = (if (scheme.isDark) darkStyle else lightStyle) ?: scheme.style(keyChains)
@@ -4141,6 +4201,17 @@ class ClientSession(
             )
           },
         (model as? VcsGutterMarkHighlighterModel)?.type,
+        (model as? FoldingHighlighterModel)?.let {
+          FoldRegion(
+            it.id,
+            it.start,
+            it.end,
+            it.placeholderText,
+            expanded = !it.collapsedByDefault,
+            groupId = it.groupId,
+            neverExpands = it.neverExpands,
+          )
+        },
       )
     }
 

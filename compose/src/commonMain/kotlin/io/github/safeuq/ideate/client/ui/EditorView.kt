@@ -58,6 +58,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.key.Key
@@ -112,6 +113,8 @@ import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.ErrorStripe
+import io.github.safeuq.ideate.client.session.FoldRegion
+import io.github.safeuq.ideate.client.session.Folding
 import io.github.safeuq.ideate.client.session.GutterIcon
 import io.github.safeuq.ideate.client.session.GutterIcons
 import io.github.safeuq.ideate.client.session.Highlight
@@ -124,6 +127,7 @@ import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.TextEffect
 import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.session.UsagesPopup
+import io.github.safeuq.ideate.client.session.VisualLines
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.htmlText
@@ -199,6 +203,11 @@ private class EditorMetrics(
 private const val GUTTER_ICON_SIZE = 14
 private const val GUTTER_ICON_GAP = 3
 
+/** The folding column: 11 dp (the 9 dp fold icon + 2) before the gutter's last 6 dp. */
+private const val FOLDING_AREA_FROM_RIGHT = 17
+private const val FOLDING_AREA_WIDTH = 11
+private const val FOLD_ICON_SIZE = 9
+
 /**
  * What the editor asks the session to do; the session applies it locally first and syncs it with
  * the backend.
@@ -269,6 +278,8 @@ class EditorActions(
   },
   /** Runs a change popup action (Rollback, Show Diff) on the backend at the caret. */
   val changeMarkerAction: (String) -> Unit = {},
+  /** The user folded or unfolded regions: highlighter id to expanded. */
+  val setFoldsExpanded: (Map<Long, Boolean>) -> Unit = {},
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -337,6 +348,11 @@ fun EditorView(
   val density = LocalDensity.current
   val measurer = rememberTextMeasurer(cacheSize = 512)
   val lines = remember(file.text) { Lines(file.text) }
+  // Code folding (row 155 group D): the document's lines as visual rows. The list's items are
+  // rows; a collapsed region's lines are one row.
+  val folds = if (kind == EditorKind.MAIN_EDITOR) file.foldRegions else emptyList()
+  val visual = remember(lines, folds) { VisualLines(lines.starts, file.text.length, folds) }
+  val foldAnchors = remember(lines, folds) { Folding.anchors(folds, lines::lineOf) }
   val textStyle =
     remember(fonts, scheme) {
       TextStyle(
@@ -621,6 +637,8 @@ fun EditorView(
   // The pointer handlers below live across recompositions; they must read the current text, not the
   // first one.
   val currentLines by rememberUpdatedState(lines)
+  val currentVisual by rememberUpdatedState(visual)
+  val currentFoldAnchors by rememberUpdatedState(foldAnchors)
   val currentFile by rememberUpdatedState(file)
   val currentLookup by rememberUpdatedState(lookup)
 
@@ -651,12 +669,12 @@ fun EditorView(
       listState.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: return@LaunchedEffect
     val fromTop = file.caretFromTop
     if (fromTop == null) {
-      listState.scrollToItem(maxOf(0, lines.lineOf(caret) - height / lineHeight / 2))
+      listState.scrollToItem(maxOf(0, visual.visualRowOf(caret) - height / lineHeight / 2))
     } else {
       // The saved place: the caret line this far below the view's top, rounded to whole lines so
       // no line is cut at the top (the two clients' line heights can differ).
       val linesAbove = (fromTop * density.density / lineHeight).roundToInt()
-      listState.scrollToItem(maxOf(0, lines.lineOf(caret) - linesAbove))
+      listState.scrollToItem(maxOf(0, visual.visualRowOf(caret) - linesAbove))
     }
   }
 
@@ -667,8 +685,8 @@ fun EditorView(
       val lineHeight =
         listState.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: return@snapshotFlow null
       val caretTop =
-        (lines.lineOf(currentFile.caret) - listState.firstVisibleItemIndex) * lineHeight -
-          listState.firstVisibleItemScrollOffset
+        (currentVisual.visualRowOf(currentFile.caret) - listState.firstVisibleItemIndex) *
+          lineHeight - listState.firstVisibleItemScrollOffset
       (caretTop / density.density).roundToInt()
     }
       .collect { fromTop ->
@@ -680,18 +698,22 @@ fun EditorView(
   // shorter
   // (on Android the soft keyboard takes the lower half of the screen).
   val caretLine = lines.lineOf(caret)
+  val caretRow = visual.visualRowOf(caret)
+  // IntelliJ expands a collapsed region the caret moves into (FoldingModelImpl's caret listener).
+  LaunchedEffect(caret, folds) {
+    if (!readOnly) actions.setFoldsExpanded(Folding.toExpandForCaret(folds, caret))
+  }
   var viewport by remember { mutableStateOf(IntSize.Zero) }
   val viewportHeight = viewport.height
-  LaunchedEffect(caretLine, viewportHeight, focused) {
+  LaunchedEffect(caretRow, viewportHeight, focused) {
     if (readOnly || !focused || viewportHeight == 0) return@LaunchedEffect
     val layout = listState.layoutInfo
-    val item = layout.visibleItemsInfo.firstOrNull { it.index == caretLine }
+    val item = layout.visibleItemsInfo.firstOrNull { it.index == caretRow }
     val lineHeight = layout.visibleItemsInfo.firstOrNull()?.size ?: 0
     when {
-      item == null && caretLine < listState.firstVisibleItemIndex ->
-        listState.scrollToItem(caretLine)
+      item == null && caretRow < listState.firstVisibleItemIndex -> listState.scrollToItem(caretRow)
       item == null -> {
-        listState.scrollToItem(caretLine)
+        listState.scrollToItem(caretRow)
         listState.scrollBy(
           -(layout.viewportEndOffset - layout.viewportStartOffset - lineHeight).toFloat(),
         )
@@ -774,7 +796,8 @@ fun EditorView(
       if (now.selectionStart == now.selectionEnd) null
       else if (now.selectionStart == now.caret) now.selectionEnd else now.selectionStart
     actions.moveCaret(target, if (extend) (currentAnchor ?: now.caret) else target)
-    if (!keepColumn) preferredColumn = target - currentLines.starts[currentLines.lineOf(target)]
+    if (!keepColumn)
+      preferredColumn = currentVisual.columnOf(currentVisual.visualRowOf(target), target)
   }
 
   /**
@@ -900,15 +923,16 @@ fun EditorView(
   fun showMatch(range: IntRange) {
     actions.moveCaret(range.last + 1, range.first)
     val line = currentLines.lineOf(range.first)
+    val row = currentVisual.visualRowOf(range.first)
     val layout = listState.layoutInfo
-    val item = layout.visibleItemsInfo.firstOrNull { it.index == line }
+    val item = layout.visibleItemsInfo.firstOrNull { it.index == row }
     if (
       item == null ||
         item.offset < layout.viewportStartOffset ||
         item.offset + item.size > layout.viewportEndOffset
     ) {
       val shown = layout.visibleItemsInfo.size
-      stickyScroll.launch { listState.scrollToItem(maxOf(0, line - shown / 2)) }
+      stickyScroll.launch { listState.scrollToItem(maxOf(0, row - shown / 2)) }
     }
     val lineStart = currentLines.starts[line]
     scroll.x =
@@ -961,14 +985,17 @@ fun EditorView(
    */
   fun performEditorAction(actionId: String): Boolean {
     val line = lines.lineOf(caret)
-    fun lineOffset(targetLine: Int) =
-      lines.starts[targetLine] +
-        minOf(preferredColumn, lines.end(targetLine) - lines.starts[targetLine])
+    // Up and down go by visual rows: a collapsed region is one row.
+    val row = visual.visualRowOf(caret)
     fun up(extend: Boolean) =
-      if (line > 0) moveTo(lineOffset(line - 1), extend, keepColumn = true) else moveTo(0, extend)
+      if (row > 0) moveTo(visual.offsetAt(row - 1, preferredColumn), extend, keepColumn = true)
+      else moveTo(0, extend)
     fun down(extend: Boolean) =
-      if (line + 1 < lines.count) moveTo(lineOffset(line + 1), extend, keepColumn = true)
+      if (row + 1 < visual.rowCount)
+        moveTo(visual.offsetAt(row + 1, preferredColumn), extend, keepColumn = true)
       else moveTo(file.text.length, extend)
+    // ⌘- / ⌘= and the Folding menu, run here as JetBrains Client does (its own folding model).
+    fun fold(changes: Map<Long, Boolean>) = actions.setFoldsExpanded(changes)
     // IntelliJ's smart Home: the first non-space character, then column 0 when already there.
     fun lineStart(extend: Boolean) {
       val start = lines.starts[line]
@@ -987,8 +1014,12 @@ fun EditorView(
       "EditorDownWithSelection" -> down(true)
       "EditorLineStart" -> lineStart(false)
       "EditorLineStartWithSelection" -> lineStart(true)
-      "EditorLineEnd" -> moveTo(lines.end(line), false)
-      "EditorLineEndWithSelection" -> moveTo(lines.end(line), true)
+      "EditorLineEnd" -> moveTo(visual.row(row).end, false)
+      "EditorLineEndWithSelection" -> moveTo(visual.row(row).end, true)
+      "CollapseRegion" -> fold(Folding.collapseAt(folds, line, lines::lineOf))
+      "ExpandRegion" -> fold(Folding.expandAt(folds, line, lines::lineOf))
+      "CollapseAllRegions" -> fold(Folding.all(folds, expanded = false))
+      "ExpandAllRegions" -> fold(Folding.all(folds, expanded = true))
       "EditorTextStart" -> moveTo(0, false)
       "EditorTextStartWithSelection" -> moveTo(0, true)
       "EditorTextEnd" -> moveTo(file.text.length, false)
@@ -1082,7 +1113,7 @@ fun EditorView(
         position.y >= it.offset && position.y < it.offset + it.size
       } ?: return false
     val column = (position.x - metrics.gutterWidth + scroll.x) / metrics.charWidth
-    return column >= 0 && column < currentLines.end(item.index) - currentLines.starts[item.index]
+    return column >= 0 && column < currentVisual.text(item.index, currentFile.text).length
   }
 
   /**
@@ -1095,7 +1126,7 @@ fun EditorView(
       listState.layoutInfo.visibleItemsInfo.firstOrNull {
         position.y >= it.offset && position.y < it.offset + it.size
       } ?: return null
-    val icons = currentGutterIcons[item.index] ?: return null
+    val icons = currentGutterIcons[currentVisual.lineOfRow(item.index)] ?: return null
     val lefts = metrics.iconLefts(icons, density.density).map { it / density.density }
     val index =
       GutterIcons.iconIndexAt(
@@ -1109,6 +1140,28 @@ fun EditorView(
 
   fun gutterIconAt(position: Offset): GutterIcon? = gutterIconHit(position)?.first
 
+  fun rowAt(position: Offset) =
+    listState.layoutInfo.visibleItemsInfo
+      .firstOrNull { position.y >= it.offset && position.y < it.offset + it.size }
+      ?.index
+
+  /** The region whose fold anchor is under [position]: the folding column of its start row. */
+  fun foldAnchorAt(position: Offset): FoldRegion? {
+    if (!showGutter) return null
+    val left = metrics.gutterWidth - FOLDING_AREA_FROM_RIGHT * density.density
+    if (position.x < left || position.x >= left + FOLDING_AREA_WIDTH * density.density) return null
+    val row = rowAt(position) ?: return null
+    return currentFoldAnchors[currentVisual.lineOfRow(row)]
+  }
+
+  /** The collapsed region whose placeholder is under [position]. */
+  fun placeholderAt(position: Offset): FoldRegion? {
+    val row = rowAt(position) ?: return null
+    val column = (position.x - metrics.gutterWidth + scroll.x) / metrics.charWidth
+    if (column < 0) return null
+    return currentVisual.placeholderAt(row, column.toInt())
+  }
+
   /**
    * The change marker under [position]: in the marker column (IntelliJ's `isInsideMarkerArea`, the
    * gutter's last 8 + 1 before its edge) and `isBlockUnderY`.
@@ -1118,7 +1171,10 @@ fun EditorView(
     val areaLeft = metrics.gutterWidth - ChangeMarkers.AREA_FROM_RIGHT * density.density
     if (position.x <= areaLeft || position.x > areaLeft + 8 * density.density) return null
     val first = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return null
-    val y = first.index * metrics.lineHeight + position.y - first.offset
+    // Rows to document lines: the marker geometry is in lines.
+    val rowY = first.index * metrics.lineHeight + position.y - first.offset
+    val row = (rowY / metrics.lineHeight).toInt()
+    val y = currentVisual.lineOfRow(row) * metrics.lineHeight + (rowY - row * metrics.lineHeight)
     return ChangeMarkers.at(currentChangeRanges, y, metrics.lineHeight)
   }
 
@@ -1147,7 +1203,8 @@ fun EditorView(
   /** Previous / Next in the popup: the popup moves to that change, under its first line. */
   fun showChangeAt(range: ChangeLines) {
     val first = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return
-    val top = (range.line1 + 1 - first.index) * metrics.lineHeight + first.offset
+    val top =
+      (currentVisual.rowOfLine(range.line1) + 1 - first.index) * metrics.lineHeight + first.offset
     showChange(range, top)
   }
 
@@ -1173,12 +1230,12 @@ fun EditorView(
   fun offsetAt(position: Offset): Int {
     val visible = listState.layoutInfo.visibleItemsInfo
     val item = visible.firstOrNull { position.y >= it.offset && position.y < it.offset + it.size }
-    val line = item?.index ?: if (position.y < 0) 0 else currentLines.count - 1
+    val line = item?.index ?: if (position.y < 0) 0 else currentVisual.rowCount - 1
     val column =
       ((position.x - metrics.gutterWidth + scroll.x) / metrics.charWidth)
         .roundToInt()
         .coerceAtLeast(0)
-    val offset = minOf(currentLines.starts[line] + column, currentLines.end(line))
+    val offset = currentVisual.offsetAt(line, column)
     if (System.getenv("CLIENT_EDIT_DEBUG") != null)
       println(
         "[edit] pointer $position -> line ${line + 1} column $column offset $offset (first visible item offset ${visible.firstOrNull()?.offset})",
@@ -1535,9 +1592,10 @@ fun EditorView(
                             size.height.toFloat(),
                           )
                         val visible = listState.layoutInfo.visibleItemsInfo
+                        val lineRow = currentVisual.rowOfLine(line)
                         val outOfView =
-                          line < (visible.firstOrNull()?.index ?: 0) ||
-                            line > (visible.lastOrNull()?.index ?: 0)
+                          lineRow < (visible.firstOrNull()?.index ?: 0) ||
+                            lineRow > (visible.lastOrNull()?.index ?: 0)
                         if (outOfView) fragment = line to y
                         else {
                           val minMarkHeight = ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()
@@ -1605,6 +1663,14 @@ fun EditorView(
                     // A click on a change marker shows its popup under the clicked line
                     // (LineStatusMarkerPopupService.showPopupAt); any other click closes it.
                     changePopup = null
+                    // A fold anchor or a placeholder: fold or unfold, the caret stays.
+                    val foldTarget = foldAnchorAt(position) ?: placeholderAt(position)
+                    if (foldTarget != null) {
+                      actions.setFoldsExpanded(
+                        Folding.toggle(currentFile.foldRegions, foldTarget, !foldTarget.expanded),
+                      )
+                      return@detectTapGestures
+                    }
                     val changed = changeAt(position)
                     if (changed != null) {
                       val item =
@@ -1636,7 +1702,7 @@ fun EditorView(
                       val linesInView = (size.height / metrics.lineHeight).toInt()
                       stickyScroll.launch {
                         listState.scrollToItem(
-                          maxOf(0, currentLines.lineOf(mark.offset) - linesInView / 2),
+                          maxOf(0, currentVisual.visualRowOf(mark.offset) - linesInView / 2),
                         )
                       }
                       return@detectTapGestures
@@ -1722,7 +1788,10 @@ fun EditorView(
                 }
               },
         ) {
-          items(lines.count) { line ->
+          items(visual.rowCount) { row ->
+            // A row is a document line, or with collapsed regions the lines they join.
+            val visualRow = visual.row(row)
+            val line = visualRow.firstLine
             // Plain values, and only for the lines they concern: lines whose parameters don't
             // change
             // are skipped when the caret blinks, moves or the selection changes.
@@ -1730,13 +1799,16 @@ fun EditorView(
             val selectionEnd = anchor?.let { maxOf(it, caret) } ?: -1
             val inSelection =
               selectionStart >= 0 &&
-                selectionStart <= lines.end(line) &&
+                selectionStart <= visualRow.end &&
                 selectionEnd >= lines.starts[line]
             val lineGuides = guidesByLine[line].orEmpty()
             EditorLine(
               line = line,
               lines = lines,
-              highlights = highlightsByLine[line].orEmpty(),
+              highlights =
+                if (!visualRow.isFolded) highlightsByLine[line].orEmpty()
+                else
+                  (line..visualRow.lastLine).flatMap { highlightsByLine[it].orEmpty() }.distinct(),
               guides = lineGuides,
               selectedGuideLevel = caretGuide?.takeIf { it in lineGuides }?.indentLevel ?: -1,
               gutterIcons = gutterIconsByLine[line].orEmpty(),
@@ -1750,14 +1822,17 @@ fun EditorView(
               unifiedLineNumbers = unifiedLineNumbers,
               caretRowShown = kind != EditorKind.EMBEDDED,
               caretColumn =
-                if ((!readOnly || kind == EditorKind.PREVIEW) && lines.lineOf(caret) == line)
-                  caret - lines.starts[line]
+                if ((!readOnly || kind == EditorKind.PREVIEW) && caretRow == row)
+                  visualRow.columnOf(caret)
                 else null,
-              caretVisible = !readOnly && focused && caretOn && line == caretLine,
+              caretVisible = !readOnly && focused && caretOn && row == caretRow,
               showGutter = showGutter,
               selectionStart = if (inSelection) selectionStart else -1,
               selectionEnd = if (inSelection) selectionEnd else -1,
               scroll = scroll,
+              folded = visualRow.takeIf { it.isFolded },
+              foldAnchor = foldAnchors[line],
+              foldAnchorShown = overGutter,
             )
           }
         }
@@ -1765,9 +1840,14 @@ fun EditorView(
         // view
         // is in, pinned over the text, with a border line and a shadow under them.
         val stickyScopes =
-          remember(file.stickyRanges, lines) {
+          remember(file.stickyRanges, lines, visual) {
+            // In rows, as the list scrolls; the pinned line is drawn from its row's first line.
             file.stickyRanges.map {
-              StickyScope(lines.lineOf(it.start), lines.lineOf(it.end), it.start)
+              StickyScope(
+                visual.visualRowOf(it.start),
+                visual.visualRowOf(it.end),
+                it.start,
+              )
             }
           }
         val sticky by
@@ -1803,6 +1883,7 @@ fun EditorView(
             Box(Modifier.fillMaxWidth().height(sticky.height.toDp()).clipToBounds()) {
               sticky.lines.forEachIndexed { row, pinned ->
                 val line = pinned.scope.primaryLine
+                val pinnedLine = visual.lineOfRow(line)
                 Box(
                   Modifier.offset(y = pinned.y.toDp())
                     .fillMaxWidth()
@@ -1827,13 +1908,13 @@ fun EditorView(
                     },
                 ) {
                   EditorLine(
-                    line = line,
+                    line = pinnedLine,
                     lines = lines,
-                    highlights = highlightsByLine[line].orEmpty(),
-                    guides = guidesByLine[line].orEmpty(),
+                    highlights = highlightsByLine[pinnedLine].orEmpty(),
+                    guides = guidesByLine[pinnedLine].orEmpty(),
                     selectedGuideLevel = -1,
-                    gutterIcons = gutterIconsByLine[line].orEmpty(),
-                    changeMarkers = changeRangesByLine[line].orEmpty(),
+                    gutterIcons = gutterIconsByLine[pinnedLine].orEmpty(),
+                    changeMarkers = changeRangesByLine[pinnedLine].orEmpty(),
                     scheme = scheme,
                     metrics = metrics,
                     measurer = measurer,
@@ -1869,7 +1950,7 @@ fun EditorView(
           ?.takeIf { it.items.isNotEmpty() }
           ?.let { current ->
             val caretItem =
-              listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretLine }
+              listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow }
                 ?: return@let
             val prefixColumn = caret - lines.starts[caretLine] - current.prefix.length
             val textOffset = with(density) { LOOKUP_PREFIX_INSET.toPx() }
@@ -1890,7 +1971,9 @@ fun EditorView(
         parameterInfo?.let { current ->
           val line = lines.lineOf(current.from)
           val item =
-            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == line } ?: return@let
+            listState.layoutInfo.visibleItemsInfo.firstOrNull {
+              it.index == visual.visualRowOf(current.from)
+            } ?: return@let
           val x =
             (metrics.gutterWidth + (current.from - lines.starts[line]) * metrics.charWidth -
                 scroll.x)
@@ -2032,8 +2115,7 @@ fun EditorView(
         // caret, as IntelliJ's guessBestPopupLocation.
         caretPopup?.let { content ->
           val caretItem =
-            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretLine }
-              ?: return@let
+            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow } ?: return@let
           val x =
             (metrics.gutterWidth + (caret - lines.starts[caretLine]) * metrics.charWidth - scroll.x)
               .roundToInt()
@@ -2051,8 +2133,7 @@ fun EditorView(
         // the line above.
         bulb?.let { path ->
           val item =
-            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretLine }
-              ?: return@let
+            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow } ?: return@let
           val text = lines.text(caretLine)
           val indent =
             text.indexOfFirst { !it.isWhitespace() }.let { if (it < 0) text.length else it }
@@ -2081,8 +2162,7 @@ fun EditorView(
         // The usages popup opens under the caret line, at the caret, like IntelliJ's.
         usages?.let { current ->
           val caretItem =
-            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretLine }
-              ?: return@let
+            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow } ?: return@let
           val x =
             (metrics.gutterWidth + (caret - lines.starts[caretLine]) * metrics.charWidth - scroll.x)
               .roundToInt()
@@ -2131,11 +2211,42 @@ private fun EditorLine(
   selectionStart: Int,
   selectionEnd: Int,
   scroll: SidewaysScroll,
+  /** The row this line heads when it holds collapsed regions; null for a plain line. */
+  folded: VisualLines.Row? = null,
+  /** The fold region whose gutter anchor is on this line, if any. */
+  foldAnchor: FoldRegion? = null,
+  /** The pointer is over the gutter: expanded regions' anchors show (new UI, on hover only). */
+  foldAnchorShown: Boolean = false,
 ) {
   val density = LocalDensity.current
   val lineStart = lines.starts[line]
-  val lineText = remember(lines, line) { lines.text(line) }
-  val annotated = remember(lineText, highlights) { styledLine(lineText, lineStart, highlights) }
+  val lineText = remember(lines, line, folded) { folded?.text(lines.text) ?: lines.text(line) }
+  // The drawn column of a document offset, clamped to the row.
+  fun column(offset: Int) =
+    folded?.columnOf(offset)?.coerceIn(0, lineText.length)
+      ?: (offset - lineStart).coerceIn(0, lineText.length)
+  val rowEnd = folded?.end ?: (lineStart + lineText.length)
+  val foldedStyle = remember(scheme) { scheme.style(listOf(listOf("FOLDED_TEXT_ATTRIBUTES"))) }
+  val annotated =
+    remember(lineText, highlights, folded, foldedStyle) {
+      if (folded == null) styledLine(lineText, lineStart, highlights)
+      else
+        buildAnnotatedString {
+          folded.pieces.forEach { piece ->
+            val region = piece.region
+            if (region == null)
+              append(
+                styledLine(lines.text.substring(piece.start, piece.end), piece.start, highlights),
+              )
+            else
+              withStyle(
+                SpanStyle(color = foldedStyle.foreground?.let { Color(it) } ?: Color.Unspecified),
+              ) {
+                append(region.placeholder)
+              }
+          }
+        }
+    }
   val layout =
     remember(annotated, textStyle) { measurer.measure(annotated, textStyle, softWrap = false) }
   fun measureNumber(number: Int?) = number?.let {
@@ -2152,6 +2263,13 @@ private fun EditorLine(
   val height = with(density) { metrics.lineHeight.toDp() }
   val icons = LocalIcons.current
   val gutterIconPainters = gutterIcons.map { icons.painter(it.iconPaths.first()) }
+  val foldPainter =
+    when {
+      foldAnchor == null || !showGutter -> null
+      !foldAnchor.expanded -> icons.painter("expui/gutter/unfold.svg")
+      foldAnchorShown -> icons.painter("expui/gutter/fold.svg")
+      else -> null
+    }
 
   Canvas(Modifier.fillMaxWidth().height(height)) {
     val isCaretLine = caretRowShown && caretColumn != null
@@ -2185,11 +2303,9 @@ private fun EditorLine(
         // continues
         // past.
         if (selectionStart in 0 until selectionEnd) {
-          val from = maxOf(selectionStart, lineStart) - lineStart
-          val lineEnd = lineStart + lineText.length
-          if (selectionStart <= lineEnd && selectionEnd >= lineStart) {
-            val to =
-              if (selectionEnd > lineEnd) size.width + scrollX else x(selectionEnd - lineStart)
+          val from = column(maxOf(selectionStart, lineStart))
+          if (selectionStart <= rowEnd && selectionEnd >= lineStart) {
+            val to = if (selectionEnd > rowEnd) size.width + scrollX else x(column(selectionEnd))
             scheme.color("SELECTION_BACKGROUND")?.let {
               drawRect(Color(it), Offset(x(from), 0f), Size(to - x(from), size.height))
             }
@@ -2199,8 +2315,8 @@ private fun EditorLine(
         for (highlight in highlights) {
           if (highlight.wholeLines) continue
           val background = highlight.style.background ?: continue
-          val from = maxOf(highlight.start - lineStart, 0)
-          val to = minOf(highlight.end - lineStart, lineText.length)
+          val from = column(highlight.start)
+          val to = column(highlight.end)
           if (to > from)
             drawRect(Color(background), Offset(x(from), 0f), Size(x(to) - x(from), size.height))
         }
@@ -2221,14 +2337,32 @@ private fun EditorLine(
           )
         }
 
+        // Placeholders (EditorPainter): FOLDED_TEXT_ATTRIBUTES' background, and in the new UI a
+        // rounded box in its effect colour, else FOLDED_TEXT_BORDER_COLOR.
+        folded?.placeholderColumns()?.forEach { columns ->
+          val left = x(columns.first)
+          val width = x(columns.last + 1) - left
+          val radius = CornerRadius(3.dp.toPx())
+          foldedStyle.background?.let {
+            drawRoundRect(
+              Color(it),
+              Offset(left, 1.dp.toPx()),
+              Size(width, size.height - 2.dp.toPx()),
+              radius,
+            )
+          }
+          (foldedStyle.effectColor ?: scheme.color("FOLDED_TEXT_BORDER_COLOR"))?.let {
+            drawRoundRect(
+              Color(it),
+              Offset(left, 1.dp.toPx()),
+              Size(width, size.height - 2.dp.toPx()),
+              radius,
+              style = Stroke(1.dp.toPx()),
+            )
+          }
+        }
         drawText(layout, topLeft = Offset(textLeft, metrics.baseline - layout.firstBaseline))
-        for (highlight in highlights) drawEffect(
-          highlight,
-          lineStart,
-          lineText.length,
-          ::x,
-          metrics,
-        )
+        for (highlight in highlights) drawEffect(highlight, ::column, ::x, metrics)
 
         if (caretColumn != null && caretVisible) {
           scheme.color("CARET_COLOR")?.let { caretColor ->
@@ -2269,6 +2403,17 @@ private fun EditorLine(
         with(gutterIcon) { draw(Size(iconSize, iconSize)) }
       }
     }
+    // Fold anchors (EditorGutterComponentImpl.drawFoldingAnchor, new UI): a collapsed region's
+    // Unfold icon always, an expanded one's Fold icon only while the pointer is over the gutter.
+    foldPainter?.let { painter ->
+      val iconSize = FOLD_ICON_SIZE.dp.toPx()
+      translate(
+        metrics.gutterWidth - FOLDING_AREA_FROM_RIGHT.dp.toPx(),
+        (size.height - iconSize) / 2,
+      ) {
+        with(painter) { draw(Size(iconSize, iconSize)) }
+      }
+    }
     // VCS change markers (LineStatusMarkerDrawUtil.paintChangedLines, new UI): a bar rounded at
     // both ends over the changed lines, a short one across the edge of a deletion, each in the
     // scheme's colour for its kind; the part on this line only.
@@ -2298,15 +2443,14 @@ private fun EditorLine(
 
 private fun DrawScope.drawEffect(
   highlight: Highlight,
-  lineStart: Int,
-  lineLength: Int,
+  column: (Int) -> Int,
   x: (Int) -> Float,
   metrics: EditorMetrics,
 ) {
   val effect = highlight.style.effect ?: return
   val color = Color(highlight.style.effectColor ?: return)
-  val from = maxOf(highlight.start - lineStart, 0)
-  val to = minOf(highlight.end - lineStart, lineLength)
+  val from = column(highlight.start)
+  val to = column(highlight.end)
   if (to <= from) return
   drawTextEffect(
     effect,

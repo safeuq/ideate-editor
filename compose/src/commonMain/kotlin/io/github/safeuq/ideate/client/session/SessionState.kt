@@ -287,6 +287,8 @@ data class EditorFile(
   val stickyRanges: List<StickyRange> = emptyList(),
   /** The VCS change markers (modified, added, deleted lines) in the gutter. */
   val changeMarkers: List<ChangeMarker> = emptyList(),
+  /** The code fold regions, with their expanded state here. */
+  val foldRegions: List<FoldRegion> = emptyList(),
   val caret: Int = 0,
   val selectionStart: Int = 0,
   val selectionEnd: Int = 0,

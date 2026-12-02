@@ -1531,6 +1531,7 @@ private fun EditorIsland(
             session::changeMarkerOldContent,
             session::changeMarkerActionsEnabled,
             session::changeMarkerAction,
+            { changes -> session.setFoldsExpanded(changes) },
           )
         }
       Box(Modifier.fillMaxWidth().weight(1f)) {

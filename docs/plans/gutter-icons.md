@@ -277,3 +277,70 @@ second tap ran the action. No tooltip appears on touch.
 - Word diff in the popup, syntax colours of the old text, horizontal scroll alignment of the popup.
 - Rollback / Show Diff not pressed live; Show Diff's result (a diff window) unchecked.
 - Deleted and added markers not seen live (vcs-demo has only the modified line).
+
+## Addendum (2026-12-03, 00:22 IST): group D, folding
+
+### Protocol confirmed (javap of JetBrains Client 263.7307.200, live log)
+
+- Regions arrive as markup highlighters `FoldingHighlighterModel` (placeholderText, collapsedByDefault,
+  groupId: Long?, neverExpands) on the **editor** markup. The backend sends no expanded state: the client
+  starts each region at `!collapsedByDefault` (`FoldingInfo`, `FrontendEditorFoldingModelAdapter`,
+  expanded callback from `FrontendCodeFoldingManager`) and keeps its own state after that.
+- `FrontendCodeFoldingModelSupport.createHandler` finds the markup's `CodeFoldingEventsModel`
+  (`CODE_FOLDING_EVENTS_MODEL_EXTENSION_KEY`), adds `MyFoldingListener` to the editor's folding model and
+  gives `foldInitializationInProgress` to the adapter. `MyFoldingListener.onFoldRegionStateChange` adds
+  `FoldRegionStateChangeEvent(backendId, isExpanded)` (backendId = the highlighter id) unless the change
+  came from the backend (`foldingStateChangeFromBackend` flag); `onFoldProcessingEnd` fires
+  `foldRegionsStatesChanged` with the whole list and clears it.
+- Live, vcs-demo Circle.java: ids 66/67/68, one-line method bodies `{...}`, collapsedByDefault false, no
+  group. Main.java: ids 114 (`' { '`, 75..82) and 115 (`' }'`, 118..122), collapsedByDefault true,
+  group 1 (IntelliJ's one-line method folding: two regions that toggle together).
+
+### Where lines map to rows (EditorView), and what changed
+
+| Place | Before | Now |
+|---|---|---|
+| List items | `items(lines.count)` | `items(visual.rowCount)`, row → `visual.row(row)` (first line, pieces) |
+| Drawing a row | `EditorLine` with the line's text | folded row: pieces text + placeholder (`FOLDED_TEXT_ATTRIBUTES` colour, background, rounded border in its effect colour else `FOLDED_TEXT_BORDER_COLOR`); highlights of all joined lines; every column through `Row.columnOf` |
+| Line numbers, gutter icons, change markers | per line | the row's first line (hidden lines skipped) |
+| Caret up/down | ± 1 line, `preferredColumn` per line | ± 1 row, `Row.offsetAt(preferredColumn)`; `preferredColumn` is the row column |
+| Line end | `lines.end(line)` | `row.end` |
+| Click → offset (`offsetAt`) | line start + column | `visual.offsetAt(row, column)` |
+| `overText`, `gutterIconHit` | item index as line | row text length; `lineOfRow` |
+| Caret scroll-into-view, caret popups (lookup, Alt+Enter, parameter info), caretFromTop, caretToShow | `lineOf(caret)` as item | `visualRowOf(caret)` |
+| Find bar `showMatch`, scrollbar mark click | line as item | row |
+| Change marker hit / popup top | item index × height | row → line, then marker geometry |
+| Sticky lines | scope lines | scope rows; pinned row drawn from its first line |
+| Error stripe (scrollbar marks) | lines over the track | **unchanged**: still document lines (IntelliJ uses visual lines; off by the folded lines) |
+| Hover fragment (stripe hover) | lines | unchanged (shows document lines, right for a preview) |
+| Sideways scroll to caret, caret indent guide | caret line column | unchanged; off on the tail of a folded row only |
+| Minimap | none | — |
+
+### Built
+
+- `session/Folding.kt`: `FoldRegion` (id, start, end, placeholder, expanded, groupId, neverExpands);
+  `VisualLines(lineStarts, textLength, regions)`: outermost collapsed regions, `rows` (`Row` with
+  `pieces`, `text`, `columnOf`, `offsetAt`, `placeholderAt`, `placeholderColumns`, `end`, `isFolded`),
+  `rowCount`, `rowOfLine`, `visualRowOf`, `lineOfRow`, `isHidden`. `Folding.toggle` (groups together,
+  neverExpands stays), `toExpandForCaret`, `collapseAt`/`expandAt` (⌘- / ⌘=), `all`, `anchors`.
+- ClientSession: `RawHighlight.fold`, `EditorFile.foldRegions` (expanded = user state else
+  `!collapsedByDefault`), log of every region once, `foldEvents` (the markup's CodeFoldingEventsModel),
+  `foldStates`, `setFoldsExpanded(changes)`: stores, republishes, fires one `foldRegionsStatesChanged`
+  unless `foldInitializationInProgress` is true. `EditorActions.setFoldsExpanded`.
+- EditorView: rows as above; caret moving into a collapsed region expands it; click on a placeholder
+  expands it; gutter anchors in the folding column (gutter − 17 dp, 11 wide): `expui/gutter/unfold.svg`
+  always for a collapsed region, `fold.svg` for an expanded one only while the pointer is over the gutter
+  (new UI); click toggles. `CollapseRegion`, `ExpandRegion`, `CollapseAllRegions`, `ExpandAllRegions`
+  run locally in `performEditorAction`, as JetBrains Client runs them on its own folding model.
+- Tests: `FoldingTest` (8).
+
+### Left
+
+- Reconnect/reopen: not checked live. The backend sends no expanded state, so a region the user collapsed
+  comes back at `!collapsedByDefault` after a reconnect unless Ideate saves it (JetBrains Client keeps
+  `FoldingRestoreRecord`s per file); state here lives in ClientSession only, keyed by highlighter id.
+- The editor menu's local Folding submenu (fallback list) stays greyed; the backend's `EditorPopupMenu`
+  Folding entries run on the backend's folding model, and whether the backend then sends state back was
+  not checked.
+- Error stripe in visual rows; hover highlight of a region's lines; end-line anchors (off by default in
+  IntelliJ); hand pointer over anchors; ⇧⌘- / ⇧⌘= live (only ⌘- seen live).
