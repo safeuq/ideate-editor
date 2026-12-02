@@ -59,6 +59,9 @@ import com.jetbrains.rd.ide.model.DiffInnerMarkHighlighterModel
 import com.jetbrains.rd.ide.model.DiffLineMarkHighlighterModel
 import com.jetbrains.rd.ide.model.DiffMarkHighlighterModel
 import com.jetbrains.rd.ide.model.DiffSideBySideChangeMarkHighlighterModel
+import com.jetbrains.rd.ide.model.DoProviderActionData
+import com.jetbrains.rd.ide.model.DocumentPositionInfo
+import com.jetbrains.rd.ide.model.EditorGutterTextAnnotationsModel
 import com.jetbrains.rd.ide.model.EmptyIconModel
 import com.jetbrains.rd.ide.model.FailedRequestComposite
 import com.jetbrains.rd.ide.model.FileEditorCompositeModel
@@ -79,6 +82,7 @@ import com.jetbrains.rd.ide.model.ImageIconModel
 import com.jetbrains.rd.ide.model.IndicatorIconModel
 import com.jetbrains.rd.ide.model.InputEventModel
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.LineAnnotationStateModel
 import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxPoint
 import com.jetbrains.rd.ide.model.LxSize
@@ -120,6 +124,7 @@ import com.jetbrains.rd.ide.model.RdRetryTimestamp
 import com.jetbrains.rd.ide.model.RdSelectionChangeBase
 import com.jetbrains.rd.ide.model.RdShowUsagesSession
 import com.jetbrains.rd.ide.model.RdSuccessResponse
+import com.jetbrains.rd.ide.model.RdTextRange
 import com.jetbrains.rd.ide.model.RdUsageBase
 import com.jetbrains.rd.ide.model.RdUsageNavigationData
 import com.jetbrains.rd.ide.model.RectangleModel
@@ -155,6 +160,7 @@ import com.jetbrains.rd.ide.model.hyperlinkHighlightingModel
 import com.jetbrains.rd.ide.model.ideFrameSynchronizerModel
 import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.ide.model.quickDocHostModel
+import com.jetbrains.rd.ide.model.rdGutterModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import com.jetbrains.rd.ide.model.solutionModel
 import com.jetbrains.rd.ide.model.toolWindowModel
@@ -174,6 +180,7 @@ import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
 import io.github.safeuq.ideate.client.kernel.FindInFilesRow
 import io.github.safeuq.ideate.client.kernel.SearchKernel
+import io.github.safeuq.ideate.client.session.EditorScheme.Companion.toArgb
 import io.github.safeuq.ideate.client.session.EditorScheme.Companion.toStyle
 import io.github.safeuq.ideate.client.session.buildtree.BuildTrees
 import io.github.safeuq.ideate.client.session.changes.ChangesViewClient
@@ -1929,6 +1936,145 @@ class ClientSession(
     }
   }
 
+  /**
+   * Each file tab's text annotations model (Git blame), as ThinClientEditorGutterManager makes it.
+   */
+  private val textAnnotationModels = mutableMapOf<RdDocumentId, EditorGutterTextAnnotationsModel>()
+  /** The backend's annotation lines per document and provider id. */
+  private val textAnnotationLines =
+    mutableMapOf<RdDocumentId, MutableMap<Int, List<LineAnnotationStateModel>>>()
+
+  /**
+   * Row 155 group E: like JetBrains Client's ThinClientEditorGutterManager, the client makes the
+   * tab's `EditorGutterTextAnnotationsModel` and puts it in `textControl.rdGutterModel
+   * .textAnnotationsModel`. "Annotate with Git Blame" then fires `onProviderAdded(id)`; the client
+   * asks `getLinesAnnotations` for the lines' text, colours and tooltips. `onProviderRemoved`
+   * (Close Annotations) drops the column.
+   */
+  private fun attachTextAnnotations(
+    controlLifetime: Lifetime,
+    documentId: RdDocumentId,
+    control: TextControlModel,
+  ) {
+    val model = EditorGutterTextAnnotationsModel()
+    model.onProviderAdded.advise(controlLifetime) { providerId ->
+      log("Text annotations of ${pathOf(documentId)}: provider $providerId added")
+      loadTextAnnotations(controlLifetime, documentId, model, providerId)
+    }
+    model.onProviderRemoved.advise(controlLifetime) { providerId ->
+      log("Text annotations of ${pathOf(documentId)}: provider $providerId removed")
+      textAnnotationLines[documentId]?.remove(providerId)
+      publishDocument(documentId)
+    }
+    model.customLineNumbers.advise(controlLifetime) {
+      log("Text annotations of ${pathOf(documentId)}: custom line numbers $it")
+    }
+    control.rdGutterModel.textAnnotationsModel.set(model)
+    textAnnotationModels[documentId] = model
+    controlLifetime.onTermination {
+      textAnnotationModels.remove(documentId, model)
+      textAnnotationLines.remove(documentId)
+    }
+  }
+
+  /** The whole document's lines of [providerId] (the client asks per visible range). */
+  private fun loadTextAnnotations(
+    controlLifetime: Lifetime,
+    documentId: RdDocumentId,
+    model: EditorGutterTextAnnotationsModel,
+    providerId: Int,
+  ) {
+    val session = editSessions[documentId] ?: return log("Text annotations: no edit session")
+    val range = RdTextRange(0, session.text.length)
+    model.getLinesAnnotations
+      .start(controlLifetime, DocumentPositionInfo(session.backendDocumentVersion, range))
+      .result
+      .advise(controlLifetime) { result ->
+        val answer = runCatching { result.unwrap() }
+        val lines =
+          answer.getOrNull()?.lineList.orEmpty().filterIsInstance<LineAnnotationStateModel>()
+        log(
+          "Text annotations of ${pathOf(documentId)}, provider $providerId: ${lines.size} lines" +
+            (answer.exceptionOrNull()?.let { " (failed: $it)" } ?: "") +
+            ", with tooltip ${lines.count { it.providerId == providerId && it.annotationPersistence.tooltip != null }}" +
+            lines
+              .filter { it.providerId == providerId }
+              .take(2)
+              .joinToString("") {
+                "\n  ${it.startOffset}..${it.endOffset} ${it.annotationPersistence}"
+              },
+        )
+        textAnnotationLines.getOrPut(documentId) { mutableMapOf() }[providerId] = lines.filter {
+          it.providerId == providerId
+        }
+        publishDocument(documentId)
+      }
+  }
+
+  private fun resolveAnnotations(
+    documentId: RdDocumentId,
+    text: String,
+    scheme: EditorScheme?,
+  ): List<LineAnnotation> {
+    val byProvider = textAnnotationLines[documentId] ?: return emptyList()
+    val starts = TextAnnotations.lineStarts(text)
+    return byProvider.values.flatten().map { state ->
+      val persistence = state.annotationPersistence
+      LineAnnotation(
+        providerId = state.providerId,
+        line = TextAnnotations.lineOf(starts, state.startOffset.coerceIn(0, text.length)),
+        text = persistence.annotationText.orEmpty(),
+        tooltip = persistence.tooltip,
+        color =
+          persistence.colorKey?.let { key ->
+            scheme?.color(key.externalName) ?: key.defaultColor?.toArgb(scheme?.isDark)
+          },
+        background = persistence.backgroundColor?.toArgb(scheme?.isDark),
+      )
+    }
+  }
+
+  /**
+   * A click on line [line]'s annotation: `doProviderAction(DoProviderActionData(providerId, the
+   * line's range))`, as ThinClientEditorGutterManager.doProviderAction. For Git blame the backend
+   * shows the commit (the Git log's details).
+   */
+  fun annotationAction(providerId: Int, line: Int) = onRd {
+    val session = selectedEditSession() ?: return@onRd
+    val documentId = editSessions.entries.firstOrNull { it.value === session }?.key ?: return@onRd
+    val model = textAnnotationModels[documentId] ?: return@onRd log("No annotations model")
+    val starts = TextAnnotations.lineStarts(session.text)
+    val start = starts.getOrElse(line) { session.text.length }
+    val end = (starts.getOrElse(line + 1) { session.text.length + 1 } - 1).coerceAtLeast(start)
+    log("Annotation click: provider $providerId line $line ($start..$end)")
+    model.doProviderAction.fire(
+      DoProviderActionData(
+        providerId,
+        DocumentPositionInfo(session.backendDocumentVersion, RdTextRange(start, end)),
+      ),
+    )
+  }
+
+  /**
+   * A right click on the annotation column: JetBrains Client's
+   * TextAnnotationPopupExpansionInterceptor runs the backend action
+   * [TextAnnotations.POPUP_ACTION_ID] at [TextAnnotations.POPUP_PLACE] with the click; the backend
+   * shows the provider's menu (Close Annotations, view options) as a backend popup.
+   */
+  fun annotationMenu(point: IntOffset) = onRd {
+    val session = selectedEditSession() ?: return@onRd
+    log("Annotation menu at $point")
+    backendPopups?.mousePoint = LxPoint(point.x.toDouble(), point.y.toDouble())
+    actionMenus?.runAction(
+      TextAnnotations.POPUP_ACTION_ID,
+      TextAnnotations.POPUP_PLACE,
+      session.actionTimestamps(),
+      clickAt(IntRect(point.x, point.y, point.x + 1, point.y + 1)),
+      done = { log("Annotation menu answered") },
+      disabled = { log("Annotation menu disabled or unknown") },
+    )
+  }
+
   /** VCS change markers already logged by [attachMarkup], by highlighter id. */
   private val loggedVcsMarkers = mutableSetOf<Long>()
 
@@ -2392,6 +2538,7 @@ class ClientSession(
           parameterInfo.attach(controlLifetime, pathOf(documentId), control)
           tabControls[documentId] = control
           controlLifetime.onTermination { tabControls.remove(documentId, control) }
+          attachTextAnnotations(controlLifetime, documentId, control)
         }
         val markupExtension =
           control.extensions.filterIsInstance<MarkupTextControlExtension>().firstOrNull()
@@ -3819,6 +3966,7 @@ class ClientSession(
           scrollsRestored[pathOf(documentId)]?.takeIf { it.first == caretToShow }?.second,
         canUndo = session?.canUndo == true,
         canRedo = session?.canRedo == true,
+        annotations = resolveAnnotations(documentId, text, scheme),
       )
     // Debug aid: CLIENT_HIGHLIGHT_DUMP=<file> writes every highlight with its keys and covered
     // text.

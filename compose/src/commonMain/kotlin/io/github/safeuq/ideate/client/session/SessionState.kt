@@ -316,6 +316,8 @@ data class EditorFile(
   val canRedo: Boolean = false,
   /** The tab's text when it isn't the file name, e.g. a diff tab's "Diff". */
   val title: String? = null,
+  /** Text annotations (Git blame) of the open annotation providers, per line. */
+  val annotations: List<LineAnnotation> = emptyList(),
 ) {
   val name: String
     get() = title ?: path.substringAfterLast('/')

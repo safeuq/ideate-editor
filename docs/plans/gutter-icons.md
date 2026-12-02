@@ -357,3 +357,43 @@ row 4. Live: Main.java opened folded with the marker on row 4 and its stripe mar
 click on the stripe there landed on a visible warning on row 4: the change mark overlaps those warnings,
 so the hidden-line click was not shown live (the offset-inside-fold expansion is covered by
 `FoldingTest.caretInsideACollapsedRegionExpandsIt`). Test: `FoldingTest.hiddenLinesMapToTheFoldsRowForStripeAndGutter`.
+
+## Addendum (2026-12-03, 00:42 IST): group E, Git blame
+
+### Protocol found (javap of JetBrains Client 263.7307.200, live log on vcs-demo)
+- `RdGutterModel` is an ext of `TextControlModel` (`rdGutterModel`, intellij.platform.split.protocol.jar). Its
+  `textAnnotationsModel: IOptProperty<EditorGutterTextAnnotationsModel>` is set by the **client**:
+  `ThinClientEditorGutterManager.performPostInitiationActivities` makes the model, advises it, and sets it. Not a
+  markup extension; `FileAnnotationHighlighterModel` (ERROR/WARN/INFO + description) is unrelated to blame.
+- Backend → client: `onProviderAdded(id)`, `onProviderRemoved(id)`, `customLineNumbers` (NONE/PRIMARY/BOTH; not
+  fired for Main.java). Client → backend: `getLinesAnnotations(DocumentPositionInfo(docVersion, RdTextRange))` returns
+  `LinesAnnotationsModel.lineList` of `LineAnnotationStateModel(providerId, LineAnnotationPersistenceModel(
+  annotationText, colorKey, backgroundColor, tooltip), startOffset, endOffset)` for **all** providers;
+  `doProviderAction(DoProviderActionData(providerId, DocumentPositionInfo(version, line start..end)))` on a click;
+  `onProviderClosed(id)` (the client provider's `gutterClosed` is empty; not used).
+- Annotate with Git Blame on Main.java (8 lines): providers 0..5 added at once (IntelliJ's blame columns: revision,
+  date, author, … — only the ones on by default have text), 48 lines (6 × 8). Shown text "01/12/26 demo", colour
+  key `ANNOTATIONS_COLOR` (no default), background `RgbaColor(40,55,84)` (age colour), tooltip
+  "commit 2ecff64… Author: demo <demo@local> Date: 01/12/26, 1:06 AM init". Close (Annotate with Git Blame,
+  checked, in EditorGutterPopupMenu) fires onProviderRemoved for 0..5.
+- The annotation column's menu: JetBrains Client's TextAnnotationPopupExpansionInterceptor runs backend action
+  `getTextAnnotationPopupActions` at place `EditorAnnotationsAreaPopup` with the mouse event.
+
+### Built
+- `session/TextAnnotations.kt`: `LineAnnotation`, `TextAnnotations.columns` (pure: IntelliJ's createNewUILayout
+  + calcAnnotationsSize: gap, each column text width + GAP_BETWEEN_ANNOTATIONS 5, gap before numbers; empty
+  providers take no room), `Columns.columnAt`, `lineStarts`/`lineOf`; `TextAnnotationsTest`.
+- `ClientSession.attachTextAnnotations` (per file tab), `loadTextAnnotations` (whole document),
+  `resolveAnnotations` (into `EditorFile.annotations`; colour from the scheme key, background with the theme),
+  `annotationAction` (doProviderAction), `annotationMenu`; `EditSession.backendDocumentVersion`.
+- `EditorView`: columns left of the numbers (UI font 13, as JBFont.regular in the new UI), the gutter widens and
+  narrows; per visual row the row's first line (a folded row shows its first line's annotation); hand cursor,
+  tooltip after the delay (gutter tooltip popup), click → annotationAction, right-click → annotationMenu.
+- Live (5999): column shown, tooltip shown, closed through the gutter menu → column gone (shots r155f-shots/).
+
+### Left
+- Right-click on the column: `getTextAnnotationPopupActions` runs ("ran") but no popup came; the backend likely
+  needs the annotation line / gutter component in the data context. Close works via the gutter menu.
+- Click → commit details: wired (doProviderAction) but not checked live.
+- Lines are loaded once for the whole document; no re-request after edits (the client re-asks visible lines).
+- customLineNumbers (PRIMARY/BOTH line-number converters) not drawn.

@@ -351,6 +351,13 @@ class EditSession(
   val documentVersionValue
     get() = documentVersion.value
 
+  /**
+   * The document version the backend last agreed, as JetBrains Client's
+   * `DocumentSynchronizer.getVersion`.
+   */
+  val backendDocumentVersion: RdDocumentVersion
+    get() = documentVersion
+
   /** The editor's id in Fleet RPC (`EditorId`): the `kernelEditorId` of its rd text control id. */
   val kernelEditorId
     get() = (identity.editorId as? KernelAwareTextControlId)?.kernelEditorId

@@ -120,10 +120,12 @@ import io.github.safeuq.ideate.client.session.GutterIcons
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.HoverFix
 import io.github.safeuq.ideate.client.session.IndentGuide
+import io.github.safeuq.ideate.client.session.LineAnnotation
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupKey
 import io.github.safeuq.ideate.client.session.ParameterInfoState
 import io.github.safeuq.ideate.client.session.ProblemsView
+import io.github.safeuq.ideate.client.session.TextAnnotations
 import io.github.safeuq.ideate.client.session.TextEffect
 import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.session.UsagesPopup
@@ -186,6 +188,9 @@ private class EditorMetrics(
   val iconAreaLeft: Float,
   /** The icons area's width in dp ([GutterIcons.iconsAreaWidth]). */
   val iconsAreaWidth: Int = 17,
+  /** The text annotation columns (Git blame), left of the line numbers. */
+  val annotationColumns: TextAnnotations.Columns =
+    TextAnnotations.Columns(emptyList(), emptyList(), 0f),
 ) {
   /** The left edge in px of each of a line's [icons] ([GutterIcons.iconLefts]). */
   fun iconLefts(icons: List<GutterIcon>, density: Float): List<Float> =
@@ -280,6 +285,10 @@ class EditorActions(
   val changeMarkerAction: (String) -> Unit = {},
   /** The user folded or unfolded regions: highlighter id to expanded. */
   val setFoldsExpanded: (Map<Long, Boolean>) -> Unit = {},
+  /** A click on a line's text annotation (Git blame): provider id and line. */
+  val annotationAction: (Int, Int) -> Unit = { _, _ -> },
+  /** A right click on the annotation column, at this point in window dp. */
+  val annotationMenu: (IntOffset) -> Unit = {},
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -395,6 +404,30 @@ fun EditorView(
   // The marker under the mouse pointer (hand, drawn wider) and the change popup.
   var hoveredChange by remember(file.path) { mutableStateOf<Long?>(null) }
   var changePopup by remember(file.path) { mutableStateOf<ChangePopupState?>(null) }
+  // Text annotations (row 155 group E): one column per provider, in provider order; a row shows
+  // its first line's annotation, as paintAnnotations (getDisplayedLogicalLine).
+  val annotationProviders =
+    remember(file.annotations) { file.annotations.map { it.providerId }.distinct().sorted() }
+  val annotationsByLine =
+    remember(file.annotations, annotationProviders) {
+      file.annotations
+        .groupBy { it.line }
+        .mapValues { (_, list) ->
+          annotationProviders.map { id -> list.firstOrNull { it.providerId == id } }
+        }
+    }
+  val currentAnnotationsByLine by rememberUpdatedState(annotationsByLine)
+  // New UI: JBFont.regular() (getFontForText), not the editor font.
+  val annotationStyle =
+    remember(fonts) { TextStyle(fontFamily = fonts.ui, fontSize = Islands.UI_FONT_SIZE.sp) }
+  val annotationWidths =
+    remember(file.annotations, annotationProviders, annotationStyle) {
+      annotationProviders.map { id ->
+        file.annotations
+          .filter { it.providerId == id && it.text.isNotEmpty() }
+          .maxOfOrNull { measurer.measure(it.text, annotationStyle).size.width.toFloat() } ?: 0f
+      }
+    }
   val maxGutterIcons =
     remember(gutterIconsByLine) {
       // LINE_NUMBERS icons sit in the numbers column (isMergedWithLineNumbers) and take no room.
@@ -403,7 +436,15 @@ fun EditorView(
       } ?: 0
     }
   val metrics =
-    remember(textStyle, lines.count, density, kind, unifiedLineNumbers, maxGutterIcons) {
+    remember(
+      textStyle,
+      lines.count,
+      density,
+      kind,
+      unifiedLineNumbers,
+      maxGutterIcons,
+      annotationWidths,
+    ) {
       with(density) {
         // IntelliJ: lineHeight = ceil(fontMetricsHeight × lineSpacing); the extra space is split
         // above and below.
@@ -427,7 +468,15 @@ fun EditorView(
         // area and the gap after the VCS markers, the line numbers right-aligned, a gap, the icons
         // (17), a gap, folding 11, 6. Normal density, two-digit numbers: 4 + 4 + 14 + 4 + 17 + 4 +
         // 11 + 6 = 64, text right after.
-        val numbersLeft = Islands.gutterEmptyAnnotationArea.toPx() + Islands.gutterGap.toPx()
+        // With annotations the empty area gives way to a gap, the columns, and a gap.
+        val annotationColumns =
+          TextAnnotations.columns(
+            annotationWidths,
+            Islands.gutterEmptyAnnotationArea.toPx(),
+            Islands.gutterGap.toPx(),
+            TextAnnotations.GAP_BETWEEN_ANNOTATIONS.dp.toPx(),
+          )
+        val numbersLeft = annotationColumns.numbersLeft
         val lineNumbersRight = numbersLeft + lineNumberWidth
         // EditorGutterComponentImpl.paintLineNumbers: the second column after a gap.
         val additionalLineNumbersRight = unifiedLineNumbers?.let {
@@ -459,6 +508,7 @@ fun EditorView(
           // Icons area (17 px) after the line numbers and their gap.
           iconAreaLeft = iconAreaLeft,
           iconsAreaWidth = iconsAreaWidthDp,
+          annotationColumns = annotationColumns,
         )
       }
     }
@@ -493,6 +543,21 @@ fun EditorView(
       awaitCancellation()
     } finally {
       actions.gutterHover(icon.id, false)
+    }
+  }
+  // The text annotation under the pointer and its tooltip's place; the tooltip after
+  // TOOLTIP_DELAY_MS, in the gutter icon's tooltip.
+  var hoveredAnnotation by
+    remember(file.path) { mutableStateOf<Pair<LineAnnotation, Offset>?>(null) }
+  LaunchedEffect(hoveredAnnotation?.first) {
+    val (annotation, position) = hoveredAnnotation ?: return@LaunchedEffect
+    val tooltip = annotation.tooltip?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+    try {
+      delay(TOOLTIP_DELAY_MS)
+      gutterTooltip = position to tooltip
+      awaitCancellation()
+    } finally {
+      if (gutterTooltip?.second == tooltip) gutterTooltip = null
     }
   }
   // The problem under the resting mouse pointer and where the pointer is; shown after
@@ -1146,6 +1211,22 @@ fun EditorView(
 
   fun gutterIconAt(position: Offset): GutterIcon? = gutterIconHit(position)?.first
 
+  /** The text annotation under [position] and the top-right corner of its cell (px). */
+  fun annotationHit(position: Offset): Pair<LineAnnotation, Offset>? {
+    if (!showGutter) return null
+    val columns = metrics.annotationColumns
+    val column = columns.columnAt(position.x) ?: return null
+    val item =
+      listState.layoutInfo.visibleItemsInfo.firstOrNull {
+        position.y >= it.offset && position.y < it.offset + it.size
+      } ?: return null
+    val annotation =
+      currentAnnotationsByLine[currentVisual.lineOfRow(item.index)]?.getOrNull(column)
+        ?: return null
+    return annotation to
+      Offset(columns.lefts[column] + columns.widths[column], item.offset.toFloat())
+  }
+
   fun rowAt(position: Offset) =
     listState.layoutInfo.visibleItemsInfo
       .firstOrNull { position.y >= it.offset && position.y < it.offset + it.size }
@@ -1448,6 +1529,11 @@ fun EditorView(
         // Like IntelliJ: a right click outside the selection moves the caret there first.
         onOpen = onOpen@{ position ->
             val icon = gutterIconAt(position)
+            // The annotation column has its own menu (IntelliJ's ANNOTATIONS_AREA popup).
+            if (metrics.annotationColumns.columnAt(position.x) != null) {
+              actions.annotationMenu(windowPoint(position))
+              return@onOpen
+            }
             when (rightClickAt(position)) {
               GutterIcons.RightClick.ICON_ACTION ->
                 GutterIcons.gutterClickAction(icon!!, rightButton = true)?.let {
@@ -1553,7 +1639,17 @@ fun EditorView(
                       if (event.type == PointerEventType.Exit) null
                       else changeAt(change.position)?.marker?.id
                     val iconUnder = if (overGutter) gutterIconHit(change.position) else null
-                    overGutterIcon = iconUnder?.first?.let(GutterIcons::showsHand) == true
+                    val annotationUnder =
+                      if (overGutter && event.type != PointerEventType.Exit)
+                        annotationHit(change.position)
+                      else null
+                    if (annotationUnder?.first != hoveredAnnotation?.first) {
+                      hoveredAnnotation = annotationUnder
+                    }
+                    // TextAnnotationGutterProvider.getCursor: the hand (ThinClient's provider).
+                    overGutterIcon =
+                      iconUnder?.first?.let(GutterIcons::showsHand) == true ||
+                        annotationUnder != null
                     tooltipHiddenFor =
                       GutterIcons.tooltipHiddenAfterMove(tooltipHiddenFor, iconUnder?.first?.id)
                     if (
@@ -1667,6 +1763,15 @@ fun EditorView(
                     // A click on a change marker shows its popup under the clicked line
                     // (LineStatusMarkerPopupService.showPopupAt); any other click closes it.
                     changePopup = null
+                    // A text annotation: the provider's action (Git blame: the commit), as
+                    // EditorGutterComponentImpl's click on the ANNOTATIONS_AREA (doAction).
+                    val annotation = annotationHit(position)?.first
+                    if (annotation != null) {
+                      hoveredAnnotation = null
+                      gutterTooltip = null
+                      actions.annotationAction(annotation.providerId, annotation.line)
+                      return@detectTapGestures
+                    }
                     // A fold anchor or a placeholder: fold or unfold, the caret stays.
                     val foldTarget = foldAnchorAt(position) ?: placeholderAt(position)
                     if (foldTarget != null) {
@@ -1817,6 +1922,8 @@ fun EditorView(
               selectedGuideLevel = caretGuide?.takeIf { it in lineGuides }?.indentLevel ?: -1,
               gutterIcons = gutterIconsByLine[row].orEmpty(),
               changeMarkers = changeRangesByLine[row].orEmpty(),
+              annotations = annotationsByLine[line].orEmpty(),
+              annotationStyle = annotationStyle,
               row = row,
               hoveredChange = hoveredChange,
               scheme = scheme,
@@ -2225,6 +2332,9 @@ private fun EditorLine(
   foldAnchorShown: Boolean = false,
   /** The visual row drawn; [changeMarkers] are in rows. */
   row: Int = line,
+  /** This line's text annotation per column ([EditorMetrics.annotationColumns]), null for none. */
+  annotations: List<LineAnnotation?> = emptyList(),
+  annotationStyle: TextStyle = lineNumberStyle,
 ) {
   val density = LocalDensity.current
   val lineStart = lines.starts[line]
@@ -2267,6 +2377,14 @@ private fun EditorLine(
   val additionalLineNumber =
     remember(line, lineNumberStyle, unifiedLineNumbers) {
       measureNumber(unifiedLineNumbers?.right(line))
+    }
+  val annotationLayouts =
+    remember(annotations, annotationStyle) {
+      annotations.mapIndexedNotNull { column, annotation ->
+        annotation?.let {
+          Triple(column, it, measurer.measure(AnnotatedString(it.text), annotationStyle))
+        }
+      }
     }
   val height = with(density) { metrics.lineHeight.toDp() }
   val icons = LocalIcons.current
@@ -2385,6 +2503,22 @@ private fun EditorLine(
     }
 
     if (!showGutter) return@Canvas
+    // Text annotations (paintAnnotations / paintAnnotationLine): the provider's background over
+    // the column, the text gap/2 in on the editor's ascent, in its colour or ANNOTATIONS_COLOR.
+    annotationLayouts.forEach { (index, annotation, layout) ->
+      val left = metrics.annotationColumns.lefts.getOrNull(index) ?: return@forEach
+      val width = metrics.annotationColumns.widths[index]
+      annotation.background?.let { drawRect(Color(it), Offset(left, 0f), Size(width, size.height)) }
+      drawText(
+        layout,
+        color = Color(annotation.color ?: scheme.color("ANNOTATIONS_COLOR") ?: 0xFF808080),
+        topLeft =
+          Offset(
+            left + TextAnnotations.GAP_BETWEEN_ANNOTATIONS.dp.toPx() / 2,
+            metrics.baseline - layout.firstBaseline,
+          ),
+      )
+    }
     // Gutter: line number right-aligned on the editor's baseline, brighter on the caret line.
     val numberColor =
       scheme

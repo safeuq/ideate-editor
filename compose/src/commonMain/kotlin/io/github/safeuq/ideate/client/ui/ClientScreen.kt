@@ -1532,6 +1532,8 @@ private fun EditorIsland(
             session::changeMarkerActionsEnabled,
             session::changeMarkerAction,
             { changes -> session.setFoldsExpanded(changes) },
+            { providerId, line -> session.annotationAction(providerId, line) },
+            { point -> session.annotationMenu(point) },
           )
         }
       Box(Modifier.fillMaxWidth().weight(1f)) {
