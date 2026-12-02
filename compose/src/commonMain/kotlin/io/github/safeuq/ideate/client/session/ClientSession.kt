@@ -949,14 +949,23 @@ class ClientSession(
     }
   }
 
-  fun undo() = onRd {
-    completion?.cancel()
-    selectedEditSession()?.undo(isUndo = true)
-  }
+  fun undo() = onRd { undoOrRedo(isUndo = true) }
 
-  fun redo() = onRd {
+  fun redo() = onRd { undoOrRedo(isUndo = false) }
+
+  /** Undo or Redo in the selected editor, by its [EditSession.undoPath] (row 150). */
+  private fun undoOrRedo(isUndo: Boolean) {
     completion?.cancel()
-    selectedEditSession()?.undo(isUndo = false)
+    val session = selectedEditSession() ?: return
+    when (session.undoPath) {
+      UndoPath.UNDO_REDO_REQUEST -> session.undo(isUndo)
+      UndoPath.BACKEND_ACTION ->
+        actionMenus?.runAction(
+          if (isUndo) UNDO_ACTION else REDO_ACTION,
+          KEYBOARD_PLACE,
+          session.actionTimestamps(),
+        )
+    }
   }
 
   /**
@@ -3765,6 +3774,7 @@ class ClientSession(
 
     /** IntelliJ's `IdeActions.ACTION_UNDO`. */
     const val UNDO_ACTION = "\$Undo"
+    const val REDO_ACTION = "\$Redo"
 
     /** IntelliJ's `IdeActions.GROUP_MAIN_MENU`, also its place (`ActionPlaces.MAIN_MENU`). */
     const val MAIN_MENU = "MainMenu"

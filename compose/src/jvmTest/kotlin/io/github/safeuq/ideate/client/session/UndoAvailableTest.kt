@@ -33,3 +33,18 @@ class UndoAvailableTest {
     assertFalse(redoAvailable(sizesKnown = true, editedSince = true, anyRedo = true))
   }
 }
+
+/** Row 150: which way Undo and Redo go, as JetBrains Client's UndoRedoActionCustomization picks. */
+class UndoPathTest {
+  @Test
+  fun noFileEditorIdRunsTheBackendAction() {
+    kotlin.test.assertEquals(UndoPath.BACKEND_ACTION, undoPath(fileEditorKnown = false))
+    kotlin.test.assertEquals(UndoPath.UNDO_REDO_REQUEST, undoPath(fileEditorKnown = true))
+  }
+
+  @Test
+  fun redoIsOfferedOnTheBackendActionPath() {
+    assertTrue(redoAvailable(false, false, false, backendAction = true))
+    assertFalse(redoAvailable(false, false, false, backendAction = false))
+  }
+}

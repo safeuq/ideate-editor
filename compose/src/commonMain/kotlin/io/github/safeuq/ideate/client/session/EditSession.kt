@@ -303,10 +303,24 @@ class EditSession(
   val undoUnknown
     get() = !undoSizesKnown && !editedSinceUndoSizes
 
-  /** Redo is known to have something: only right after an undo, before the next edit. */
+  /**
+   * Redo is known to have something: only right after an undo, before the next edit. On the
+   * [UndoPath.BACKEND_ACTION] path the stacks' sizes never come, so Redo counts as available, as
+   * [canUndo] does while the sizes are unknown; `$Redo` does nothing when its update is disabled.
+   */
   val canRedo
     get() =
-      canEdit() && redoAvailable(undoSizesKnown, editedSinceUndoSizes, redoSizes.any { it > 0 })
+      canEdit() &&
+        redoAvailable(
+          undoSizesKnown,
+          editedSinceUndoSizes,
+          redoSizes.any { it > 0 },
+          backendAction = undoPath == UndoPath.BACKEND_ACTION,
+        )
+
+  /** How Undo and Redo reach the backend for this editor: see [undoPath]. */
+  val undoPath
+    get() = undoPath(identity.fileEditorKnown)
 
   private val pending = ArrayDeque<Pending>()
   /** The action running now, for the requests it sends. */
@@ -1265,6 +1279,31 @@ internal fun undoAvailable(
   backendSays: Boolean? = null,
 ) = editedSince || if (sizesKnown) anyUndo else backendSays ?: true
 
-/** Whether Redo has something: the sizes are known, say so, and nothing was typed since. */
-internal fun redoAvailable(sizesKnown: Boolean, editedSince: Boolean, anyRedo: Boolean) =
-  sizesKnown && !editedSince && anyRedo
+/**
+ * Whether Redo has something: the sizes are known, say so, and nothing was typed since. On the
+ * [backendAction] path (no file editor id, sizes never known) always true.
+ */
+internal fun redoAvailable(
+  sizesKnown: Boolean,
+  editedSince: Boolean,
+  anyRedo: Boolean,
+  backendAction: Boolean = false,
+) = backendAction || (sizesKnown && !editedSince && anyRedo)
+
+/** How Undo and Redo reach the backend. */
+enum class UndoPath {
+  /** The speculative undo, `RdUndoRedoRequest` for the file editor ([EditSession.undo]). */
+  UNDO_REDO_REQUEST,
+  /** `$Undo` / `$Redo` run by the backend in the editor's data context, as a shortcut runs them. */
+  BACKEND_ACTION,
+}
+
+/**
+ * JetBrains Client's rule (`UndoRedoActionCustomization.getActionCallStrategy`,
+ * docs/edit-protocol-client.md 1.5): the local `FrontendOnly` undo (`RdUndoRedoRequest`) only when
+ * the undo manager is a `FrontendUndoManager` for a file editor with a known id; otherwise null,
+ * and the action falls back to the backend's `$Undo` / `$Redo`. Example: the commit message box, an
+ * in-memory document in an embedded editor, has no file editor id → [UndoPath.BACKEND_ACTION].
+ */
+internal fun undoPath(fileEditorKnown: Boolean) =
+  if (fileEditorKnown) UndoPath.UNDO_REDO_REQUEST else UndoPath.BACKEND_ACTION
