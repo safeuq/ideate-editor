@@ -320,7 +320,7 @@ class EditSession(
 
   /** How Undo and Redo reach the backend for this editor: see [undoPath]. */
   val undoPath
-    get() = undoPath(identity.fileEditorKnown)
+    get() = undoPath(identity)
 
   private val pending = ArrayDeque<Pending>()
   /** The action running now, for the requests it sends. */
@@ -1303,7 +1303,10 @@ enum class UndoPath {
  * docs/edit-protocol-client.md 1.5): the local `FrontendOnly` undo (`RdUndoRedoRequest`) only when
  * the undo manager is a `FrontendUndoManager` for a file editor with a known id; otherwise null,
  * and the action falls back to the backend's `$Undo` / `$Redo`. Example: the commit message box, an
- * in-memory document in an embedded editor, has no file editor id → [UndoPath.BACKEND_ACTION].
+ * in-memory document in an embedded editor, has no file editor id → [UndoPath.BACKEND_ACTION]. The
+ * box has no file editor id at all (`fileEditorId == null`, `fileEditorKnown` stays true), a
+ * guessed tab id has `fileEditorKnown == false`; both go to the backend action.
  */
-internal fun undoPath(fileEditorKnown: Boolean) =
-  if (fileEditorKnown) UndoPath.UNDO_REDO_REQUEST else UndoPath.BACKEND_ACTION
+internal fun undoPath(identity: EditorIdentity) =
+  if (identity.fileEditorKnown && identity.fileEditorId != null) UndoPath.UNDO_REDO_REQUEST
+  else UndoPath.BACKEND_ACTION

@@ -1,6 +1,14 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
+import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
+import com.jetbrains.rd.ide.model.RdFileIdInMem
+import com.jetbrains.rd.ide.model.RdFileIdOld
+import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.TextControlLocation
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -37,9 +45,39 @@ class UndoAvailableTest {
 /** Row 150: which way Undo and Redo go, as JetBrains Client's UndoRedoActionCustomization picks. */
 class UndoPathTest {
   @Test
-  fun noFileEditorIdRunsTheBackendAction() {
-    kotlin.test.assertEquals(UndoPath.BACKEND_ACTION, undoPath(fileEditorKnown = false))
-    kotlin.test.assertEquals(UndoPath.UNDO_REDO_REQUEST, undoPath(fileEditorKnown = true))
+  fun theCommitMessageBoxRunsTheBackendAction() {
+    val documentId = RdDocumentIdWithFileId(RdFileIdInMem("commit-message"))
+    val control =
+      KernelAwareTextControlId(
+        "pecp68j6afdfimptnf61",
+        documentId,
+        0,
+        TextControlLocation.Unknown,
+        "client",
+        RdProjectId("project"),
+      )
+    val box = requireNotNull(EditorIdentity.of(documentId, control, null))
+    assertEquals(UndoPath.BACKEND_ACTION, undoPath(box))
+  }
+
+  @Test
+  fun aGuessedTabIdRunsTheBackendActionUntilTheRealIdArrives() {
+    val documentId = RdDocumentIdWithFileId(RdFileIdOld("file", "Main.java"))
+    val projectId = RdProjectId("project")
+    val control =
+      KernelAwareTextControlId(
+        "editor",
+        documentId,
+        3,
+        TextControlLocation.EditorTab,
+        "c",
+        projectId,
+      )
+    val composite = RdFileEditorCompositeId(documentId.fileId, "c", 3, projectId)
+    val tab = requireNotNull(EditorIdentity.of(documentId, control, composite))
+    assertEquals(UndoPath.BACKEND_ACTION, undoPath(tab))
+    tab.fileEditorArrived(requireNotNull(tab.fileEditorId))
+    assertEquals(UndoPath.UNDO_REDO_REQUEST, undoPath(tab))
   }
 
   @Test
