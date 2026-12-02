@@ -93,6 +93,7 @@ private constructor(
     val changesView: ChangesViewApi,
     val inclusion: ChangesViewInclusionModelApi,
     val languages: LanguageCustomizationApi,
+    val findInFiles: FindInFilesApi,
   )
 
   /** The popup's session, created with its first search and deleted when the popup closes. */
@@ -348,6 +349,24 @@ private constructor(
   fun notifyInclusionUpdateApplied(): Job =
     inKernel("Changes") { it.inclusion.notifyInclusionUpdateApplied(projectId()) }
 
+  /**
+   * Streams the matches of [query] in the project (`FindInFilesApi.findByModel`, at most
+   * [maxUsagesCount]) as `FindInFilesResult` JSON; [onEnd] when the backend has finished. Cancel
+   * the job to stop the search.
+   */
+  fun findInFiles(
+    query: FindInFilesQuery,
+    maxUsagesCount: Int,
+    onResult: (JsonObject) -> Unit,
+    onEnd: () -> Unit,
+  ): Job =
+    inKernel("Find in Files") {
+      it.findInFiles
+        .findByModel(query.toFindModel(), projectId(), buildJsonArray {}, maxUsagesCount)
+        .collect { result -> onResult(result.jsonObject) }
+      onEnd()
+    }
+
   private fun buildViewId(uid: Int) = buildJsonObject {
     put("uid", uid)
     put("modelIsOnClient", false)
@@ -463,6 +482,11 @@ private constructor(
                       LanguageCustomizationApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(LanguageCustomizationApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      FindInFilesApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(FindInFilesApiDescriptor.getApiFqn()),
                     ),
                   ),
                 )

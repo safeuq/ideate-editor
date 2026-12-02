@@ -159,6 +159,8 @@ import com.jetbrains.rd.util.reactive.viewNotNull
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.connection.JoinLink
+import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
+import io.github.safeuq.ideate.client.kernel.FindInFilesRow
 import io.github.safeuq.ideate.client.kernel.SearchKernel
 import io.github.safeuq.ideate.client.session.EditorScheme.Companion.toStyle
 import io.github.safeuq.ideate.client.session.buildtree.BuildTrees
@@ -811,8 +813,15 @@ class ClientSession(
    * `OpenFileDescriptor(project, file, line, column).navigate` does for a Project Errors row. The
    * caret moves once the editor has its document, through the path a saved caret is put back by.
    */
-  fun open(path: String, line: Int, column: Int) = onRd {
-    caretsToRestore[path] = { text -> ProblemsView.offsetAt(text, line, column).let { it to it } }
+  fun open(path: String, line: Int, column: Int) =
+    openAt(path) { text -> ProblemsView.offsetAt(text, line, column).let { it to it } }
+
+  /** Opens [path] with [length] characters from [offset] selected, the caret at their end. */
+  fun openSelected(path: String, offset: Int, length: Int) =
+    openAt(path) { offset + length to offset }
+
+  private fun openAt(path: String, caretAndAnchor: (String) -> Pair<Int, Int>) = onRd {
+    caretsToRestore[path] = caretAndAnchor
     scrollsToRestore.remove(path)
     if (mutableState.value.editors.any { it.path == path }) {
       showEditor(path)
@@ -1077,11 +1086,56 @@ class ClientSession(
     return menu.copy(entries = navigation + local(menu.entries))
   }
 
+  /**
+   * Opens the Find in Files popup (⇧⌘F, docs/feature-parity-plan.md section 4) with the selected
+   * editor's selection, if any, as its query.
+   */
+  fun openFindInFiles() = onRd {
+    if (findKernel == null) return@onRd log("No project yet; Find in Files not opened")
+    val selection =
+      editSessions.entries
+        .firstOrNull { pathOf(it.key) == mutableState.value.selectedEditor }
+        ?.value
+        ?.let { it.text.substring(it.selectionStart, it.selectionEnd) }
+        .orEmpty()
+    mutableState.update { it.copy(findInFiles = selection) }
+  }
+
+  fun closeFindInFiles() = mutableState.update { it.copy(findInFiles = null) }
+
+  /** Streams the project's matches of [query] to [onRow] (background thread); cancel to stop. */
+  fun findInFiles(
+    query: FindInFilesQuery,
+    onRow: (FindInFilesRow) -> Unit,
+    onEnd: () -> Unit,
+  ): kotlinx.coroutines.Job? =
+    findKernel?.findInFiles(query, FIND_IN_FILES_LIMIT, { onRow(FindInFilesRow.decode(it)) }, onEnd)
+
+  /**
+   * Opens a Find in Files match with its text selected. `presentablePath` is relative to the
+   * project (`src/Main.java`) for a file inside it, else absolute.
+   *
+   * ponytail: a file outside the project shown as `~/…` doesn't open; use `fileId` once Ideate can
+   * resolve a `VirtualFileId`.
+   */
+  fun openFindResult(row: FindInFilesRow) {
+    val path =
+      if (row.presentablePath.startsWith("/")) row.presentablePath
+      else
+        "${findProjectPath ?: return log("No project path; cannot open ${row.presentablePath}")}/${row.presentablePath}"
+    openSelected(path, row.navigationOffset, row.length)
+  }
+
+  /** Search Everywhere's kernel, which also carries `FindInFilesApi`, and its project's folder. */
+  @Volatile private var findKernel: SearchKernel? = null
+  @Volatile private var findProjectPath: String? = null
+
   /** A main menu item was chosen: run it with the context at the click (decision 2 of the plan). */
   private fun runMainMenuAction(actionId: String) {
     when (actionId) {
       UNDO -> undo()
       REDO -> redo()
+      FIND_IN_PATH -> openFindInFiles()
       else ->
         onRd {
           val context =
@@ -2296,6 +2350,9 @@ class ClientSession(
             dataContextBlob(protocol, newSolution.projectId),
             ::log,
           )
+        findKernel = kernel
+        findProjectPath = hostPath
+        solutionLifetime.onTermination { findKernel = null }
         buildTrees =
           BuildTrees(
             kernel,
@@ -3805,6 +3862,10 @@ class ClientSession(
     const val NAVIGATE_MENU = "GoToMenu"
     const val UNDO = "\$Undo"
     const val REDO = "\$Redo"
+    /** Find in Files, which Ideate draws itself (row 28). */
+    const val FIND_IN_PATH = "FindInPath"
+    /** `FindPopupPanel`'s usage limit per search. */
+    const val FIND_IN_FILES_LIMIT = 1000
 
     /** About two frames at 60 Hz. */
     const val MARKUP_DELAY_MS = 32L

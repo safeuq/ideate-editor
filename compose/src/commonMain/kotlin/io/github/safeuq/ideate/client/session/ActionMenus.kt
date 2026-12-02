@@ -406,7 +406,6 @@ internal class ActionMenus(
     val UNSHOWN_ACTIONS =
       setOf(
         "FindUsages",
-        "FindInPath",
         "ReplaceInPath",
         "DownloadBackendFileToClient",
         "RecentChanges",

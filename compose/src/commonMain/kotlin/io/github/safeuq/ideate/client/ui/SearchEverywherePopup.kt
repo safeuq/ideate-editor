@@ -721,7 +721,7 @@ internal fun shortenContainerText(text: String, maxWidth: Int, width: (String) -
  * hovered and selected icons alike) and the tooltip `getTooltip()`: the name and its shortcut.
  */
 @Composable
-private fun TextToggles(options: TextOptions, onChange: (TextOptions) -> Unit) {
+internal fun TextToggles(options: TextOptions, onChange: (TextOptions) -> Unit) {
   @Composable
   fun Toggle(icon: String, name: String, key: Char, on: Boolean, toggled: TextOptions) =
     HelpTooltip(name, TooltipAlignment.BOTTOM, shortcut = if (IS_MAC) "⌃⌥$key" else "Alt+$key") {
@@ -1050,7 +1050,7 @@ private fun matched(text: String, ranges: List<IntRange>): AnnotatedString = bui
  * popup while it shows no results), but not above [top] px. Measured once, on the first layout, so
  * the popup grows downward as results come.
  */
-private class SearchPosition(private val top: Int) : PopupPositionProvider {
+internal class SearchPosition(private val top: Int) : PopupPositionProvider {
   private var y: Int? = null
 
   override fun calculatePosition(

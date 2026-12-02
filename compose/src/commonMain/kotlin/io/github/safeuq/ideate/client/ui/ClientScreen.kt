@@ -232,6 +232,10 @@ fun ClientScreen(
           if (search != null && state.search == null) search.open(searchTab)
           return true
         }
+        if (actionId == ClientSession.FIND_IN_PATH) {
+          if (state.findInFiles == null) session.openFindInFiles()
+          return true
+        }
         if (actionId == "MainMenuButton.ShowMenu" && mainMenuButton && !IS_MAC) {
           openMainMenu(true)
           return true
@@ -1255,6 +1259,15 @@ fun ClientScreen(
           menu.anchor?.let { with(LocalDensity.current) { Offset(it.x.toPx(), it.y.toPx()) } }
         MenuAt(anchor, { state.contextMenu?.entries }, session::closeBackendMenu)
       }
+    state.findInFiles?.let { initialQuery ->
+      FindInFilesPopup(
+        initialQuery,
+        session,
+        top = Islands.toolbarHeight + Islands.islandGap,
+        maxHeight = maxHeight * 0.6f,
+        onChosen = ::onNavigated,
+      )
+    }
     val search = session.searchEverywhere
     if (state.search != null && search != null) {
       SearchEverywherePopup(

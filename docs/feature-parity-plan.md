@@ -711,3 +711,49 @@ Row 151, a shortcut kept waiting. When the action queued by `ClientSession.onRdO
 ## Addendum (2026-12-02, 06:41 IST): keyboard bar Undo and Redo in the commit message box (row 150)
 
 The commit message box is an in-memory document in an embedded editor, so it has no file editor id, and `RdUndoRedoRequest` needs one. Before this change the bar's Undo and Redo did nothing there. Ideate now follows JetBrains Client's `UndoRedoActionCustomization.getActionCallStrategy` (docs/edit-protocol-client.md 1.5): with a known file editor id, Undo and Redo send `RdUndoRedoRequest` as before; without one, `ClientSession.undo` / `redo` run `$Undo` / `$Redo` on the backend in the editor's context, the same path a shortcut takes (`undoPath` in EditSession.kt). The bar's Undo greys from the backend's `$Undo` update (`askUndo`), and Redo stays enabled on that path, because the stacks' sizes never arrive for it; a disabled `$Redo` does nothing.
+
+## Addendum (2026-12-02, 15:15 IST): ⇧⌘F Find in Files (row 28)
+
+Steps 1 and 2 of section 4 are done: find only, In Project scope.
+
+**Wire forms** (seen live on 263.7307.200, project `alpha`, query "value"), answering section 4's first two [Open] items:
+
+- `FindModel` is sent as kotlinx writes it: properties by their Kotlin names, defaults left out. The query is the private backing field `myStringToFind`. Example sent: `{"myStringToFind":"value","isMultipleFiles":true,"isProjectScope":true}`. The options are `isCaseSensitive`, `isWholeWordsOnly` and `isRegularExpressions`. `projectId` is `{"id": kernelProjectId}`, `filesToScanInitially` is `[]`.
+- `VirtualFileId` is opaque: `{"serializedValue":"RErg1wOBqwcQAAAAMgEAADIBAACEN0gzogEAAAAAAAAAAAAAAAAAAA=="}`. Ideate doesn't read it and opens the file from `presentablePath` instead, which is relative to the project (`src/Main.java`).
+- `SerializableTextChunk` is `{"text":"value","foregroundColorId":{"serializedValue":"<base64>"},"fontType":1,"effectType":"BOXED","effectColor":null}`. Colours are opaque serialized `ColorId`s, not values. The match has `fontType` 1 (`Font.BOLD`). The first chunk is the line number (`"2"`).
+- The rest of a result looks like this: `"line":1,"navigationOffset":28,"mergedOffsets":[28],"length":5,"presentablePath":"src/Main.java","shortenPresentablePath":"Main.java","backgroundColor":null,"iconId":null,"fileLength":41`. `iconId` was null for a `.java` file.
+- When nothing matches, the stream simply ends (a query for "zebrafish" in alpha, which has no such text).
+
+**Built:**
+
+- `compose/.../client/kernel/FindInFilesKernel.kt`:
+  - `FindInFilesQuery.toFindModel()`
+  - `FindInFilesRow.decode` (drops the line-number chunk)
+  - `FindInFilesApi` / `FindInFilesApiDescriptor` (hand-written `findByModel` stub)
+- `SearchKernel.findInFiles(query, maxUsagesCount, onResult, onEnd)`: the API is proxied on Search Everywhere's existing Fleet RPC connection (`Connected.findInFiles`).
+- `ClientSession`:
+  - `openFindInFiles` (starts with the editor selection as the query)
+  - `closeFindInFiles`
+  - `findInFiles` (limit `FIND_IN_FILES_LIMIT` = 1000)
+  - `openFindResult` → `openSelected(path, offset, length)` (shares `openAt` with `open(path, line, column)`)
+  - `SessionState.findInFiles`
+- `FindInPath`:
+  - It is no longer in `ActionMenus.UNSHOWN_ACTIONS`.
+  - `rootKeys` in `ClientScreen` takes ⇧⌘F, and `runMainMenuAction` takes the Edit ▸ Find ▸ Find in Files… item.
+- `ui/FindInFilesPopup.kt`:
+  - It has the title and match count (`matchCountText`: "1 match in 1 file", "1000+ matches in 12+ files"), the search field with `TextToggles` (Cc / W / .*), and the scope row (In Project; Module, Directory and Scope greyed out).
+  - Each row shows the line with the match bold, then the short path and line + 1.
+  - Searches are debounced by 100 ms, and each new one cancels the running call.
+  - ↑/↓ move the selection, Enter or a click opens the file, and Esc closes the popup.
+- `FindInFilesKernelTest` covers encode, decode, the count text and the routing.
+
+**Left:**
+
+- File mask
+- Directory, Module and Scope
+- Preview
+- "Load more" past 1000
+- Replace and Replace All
+- Open in Find Window
+- Files outside the project (a `~/…` `presentablePath`) don't open, because that needs `VirtualFileId` resolved.
+- The file icon is drawn from `iconId` only when the backend sends one.

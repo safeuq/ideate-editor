@@ -463,6 +463,8 @@ data class SessionState(
   val usages: UsagesPopup? = null,
   /** The open Search Everywhere popup. */
   val search: SearchPopup? = null,
+  /** The open Find in Files popup (⇧⌘F): its first query, e.g. the editor's selection. */
+  val findInFiles: String? = null,
   /**
    * An action chosen in Search Everywhere's Actions tab, after the popup closed: the screen runs it
    * as a shortcut would, Ideate's own handler first ([foundActionTaken] clears it).
