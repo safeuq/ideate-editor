@@ -166,4 +166,38 @@ class KeymapDispatcherTest {
       KeymapDispatcher.promote(listOf("Diff.ShowDiff", "CompareTwoFiles")),
     )
   }
+
+  /**
+   * Row 151: an action answered twice (disabled, then dropped after it threw) asks the next
+   * candidate once, not twice.
+   */
+  @Test
+  fun aSecondAnswerForOneActionIsIgnored() {
+    val ids = listOf("CompareTwoFiles", "Diff.ShowDiff", "Compare.SameVersion")
+    KeymapShortcuts.backend = ids.associateWith { emptyList() }
+    val asked = mutableListOf<String>()
+    val twice =
+      object : KeyContext {
+        override fun perform(actionId: String) = false
+
+        override val editableText = false
+
+        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Unit) {
+          asked += actionId
+          answered(false)
+          answered(false)
+        }
+      }
+    try {
+      KeymapManager.loadState(null)
+      val compare =
+        if (KeymapManager.activeKeymap.name == Keymap.MAC_OS_X_10_5_PLUS_KEYMAP) "meta D"
+        else "control D"
+      assertFalse(KeymapDispatcher.dispatch(stroke(compare), twice, now = 0))
+      assertEquals(asked.distinct(), asked)
+      assertTrue(asked.containsAll(ids), asked.toString())
+    } finally {
+      KeymapShortcuts.backend = emptyMap()
+    }
+  }
 }

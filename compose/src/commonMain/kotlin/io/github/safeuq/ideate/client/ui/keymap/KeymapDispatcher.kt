@@ -139,10 +139,15 @@ object KeymapDispatcher {
     val answer = java.util.concurrent.CompletableFuture<Boolean>()
     fun runFrom(index: Int) {
       if (index == backendIds.size) answer.complete(false)
-      else
+      else {
+        // Only the first answer counts: a failed action can answer again when it is dropped
+        // (row 151), which must not ask the next action twice.
+        val answered = java.util.concurrent.atomic.AtomicBoolean()
         context.runOnBackend(backendIds[index]) { enabled ->
+          if (!answered.compareAndSet(false, true)) return@runOnBackend
           if (enabled) answer.complete(true) else runFrom(index + 1)
         }
+      }
     }
     val start = System.nanoTime()
     runFrom(0)

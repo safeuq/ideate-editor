@@ -1879,7 +1879,7 @@ class ClientSession(
    */
   private fun onRdOr(dropped: () -> Unit, action: () -> Unit) {
     val rdScheduler = scheduler ?: return log("Not connected yet").also { dropped() }
-    if (!rdScheduler.queueUnlessStopped(::log) { runCatching(action).onFailure(::fail) }) dropped()
+    rdScheduler.queueOrDrop(::log, ::fail, dropped, action)
   }
 
   private fun createModels(protocol: IProtocol) {
@@ -4060,6 +4060,26 @@ internal fun IScheduler.queueUnlessStopped(log: (String) -> Unit, action: () -> 
     log("Session stopped; dropped an action")
     false
   }
+
+/**
+ * Queues [action]; [dropped] runs when the scheduler has stopped or [action] throws ([fail] gets
+ * the failure), so a shortcut waiting for its answer always gets one (rows 137, 151).
+ */
+internal fun IScheduler.queueOrDrop(
+  log: (String) -> Unit,
+  fail: (Throwable) -> Unit,
+  dropped: () -> Unit,
+  action: () -> Unit,
+) {
+  val queued =
+    queueUnlessStopped(log) {
+      runCatching(action).onFailure { failure ->
+        fail(failure)
+        dropped()
+      }
+    }
+  if (!queued) dropped()
+}
 
 /**
  * Whether a document whose text controls are of [kinds] gets a file tab. As in JetBrains Client,

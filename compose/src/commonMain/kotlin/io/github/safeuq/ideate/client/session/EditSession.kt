@@ -586,6 +586,15 @@ class EditSession(
     if (recovering) return
     if (patch.changes.any { it is RdCaretStateChange && it.editorId == identity.editorId })
       backendCaretMoves++
+    // A change the backend made itself (Reformat Code, a rollback) can add undo history that no
+    // RdStackSizeItem reports: the `$Undo` answer is stale, so Undo is offered again (row 152).
+    if (
+      patch.changes.any {
+        (it is RdDocumentChange && it.documentId == identity.documentId) ||
+          (it is RdResetDocumentChange && it.documentId == identity.documentId)
+      }
+    )
+      backendUndo = null
     if (pending.isEmpty()) {
       if (applyChecked(patch)) applied++ else outOfStep("backend patch ${describe(patch)}")
     } else rebase(patch, completesHead = false, resend = false)
