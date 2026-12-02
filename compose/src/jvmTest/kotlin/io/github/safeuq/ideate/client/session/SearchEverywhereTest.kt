@@ -137,6 +137,66 @@ class SearchEverywhereTest {
     assertEquals(SearchTab.FILES, nextTab(SearchTab.CLASSES, 1))
   }
 
+  /**
+   * Row 154: the agent's `press Tab` flipped between two tabs. The popup's key path (keyStrokeOf,
+   * the keymap's SearchEverywhere.NextTab / PrevTab, selectNextTab / selectPreviousTab) visits
+   * every tab once and wraps, as `SeTabsModel.selectNextTab` does.
+   */
+  @Test
+  fun tabAndShiftTabVisitEveryTabOnceAndWrap() {
+    val backend =
+      object : SearchBackend {
+        override fun search(
+          providerIds: List<String>,
+          isAllTab: Boolean,
+          filter: kotlinx.serialization.json.JsonObject,
+          query: String,
+          onItem: (kotlinx.serialization.json.JsonObject) -> Unit,
+          onProvider: (String, Boolean) -> Unit,
+          onEnd: () -> Unit,
+        ) = kotlinx.coroutines.Job()
+
+        override fun choose(
+          item: kotlinx.serialization.json.JsonObject,
+          query: String,
+          isAllTab: Boolean,
+          onDone: (Boolean) -> Unit,
+        ) = kotlinx.coroutines.Job()
+
+        override fun availableProviderIds(
+          onResult: (kotlinx.serialization.json.JsonElement?) -> Unit,
+        ) = kotlinx.coroutines.Job()
+
+        override fun endSession() {}
+      }
+    var popup: SearchPopup? = null
+    val search = SearchEverywhere(backend, {}, update = { change -> popup = change(popup) })
+    search.open(SearchTab.ALL)
+    fun press(shift: Boolean): SearchTab {
+      val stroke =
+        checkNotNull(
+          io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf(
+            androidx.compose.ui.input.key.Key.Tab,
+            shift = shift,
+            control = false,
+            alt = false,
+            meta = false,
+          ),
+        )
+      val action =
+        io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts.actionIdsFor(stroke).first {
+          it == "SearchEverywhere.NextTab" || it == "SearchEverywhere.PrevTab"
+        }
+      if (action == "SearchEverywhere.PrevTab") search.selectPreviousTab(popup!!)
+      else search.selectNextTab(popup!!)
+      return popup!!.tab
+    }
+    val forward = List(6) { press(shift = false) }
+    assertEquals(SearchTab.entries.drop(1) + SearchTab.ALL, forward)
+    val back = List(6) { press(shift = true) }
+    assertEquals(SearchTab.entries.reversed(), back)
+  }
+
   @Test
   fun withoutTheBackendListEveryTabButActionsStillSearches() {
     val fallback = SortedProviderIds.WITHOUT_BACKEND_LIST
