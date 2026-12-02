@@ -427,6 +427,10 @@ class ClientSession(
    * The [embeddedEditorKey] of the embedded editor that has the focus; null for the main editor.
    */
   private var focusedEmbedded: String? = null
+    set(value) {
+      field = value
+      mutableState.update { it.copy(focusedEmbedded = value) }
+    }
 
   /**
    * An embedded editor (e.g. the commit message box) took or lost the focus: while [key] is set,
@@ -553,12 +557,6 @@ class ClientSession(
     }
   }
 
-  /**
-   * Ends the session. Callers are on the UI thread (Back, a reconnect replacing this session), but
-   * ending the lifetime makes rd send each model's last state through the wire
-   * (`RdExtBase.sendState` → `SplitWire.send`), and Android refuses network use on the main thread
-   * (`NetworkOnMainThreadException`, seen on Back). So it ends on a thread of its own.
-   */
   /** Cancelled by [stop]: what waits on this session ends with it (row 127). */
   private val ended = kotlinx.coroutines.Job()
 
@@ -569,12 +567,24 @@ class ClientSession(
   internal fun onStartFailure(
     scope: kotlinx.coroutines.CoroutineScope,
     action: () -> Unit,
-  ): kotlinx.coroutines.Job =
-    scope.launch(ended) {
+  ): kotlinx.coroutines.Job {
+    val wait = scope.launch {
       state.first { it.startFailure != null }
       action()
     }
+    // A child of [scope], so cancelling the scope ends it too, and ended with this session (row
+    // 141).
+    val stopped = ended.invokeOnCompletion { wait.cancel() }
+    wait.invokeOnCompletion { stopped.dispose() }
+    return wait
+  }
 
+  /**
+   * Ends the session. Callers are on the UI thread (Back, a reconnect replacing this session), but
+   * ending the lifetime makes rd send each model's last state through the wire
+   * (`RdExtBase.sendState` → `SplitWire.send`), and Android refuses network use on the main thread
+   * (`NetworkOnMainThreadException`, seen on Back). So it ends on a thread of its own.
+   */
   fun stop() {
     ended.cancel()
     markupTimer.shutdownNow()

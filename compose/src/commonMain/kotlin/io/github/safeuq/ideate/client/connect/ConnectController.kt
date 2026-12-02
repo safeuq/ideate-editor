@@ -318,6 +318,8 @@ class ConnectController(
   private fun endSession() {
     switching = null
     session = null
+    // A "Project closed" waiting for OK belongs to this connection, not the next (row 140).
+    closedProjects = emptyList()
     handOverFrom = null
     lastShown = null
     savedSession?.write("")

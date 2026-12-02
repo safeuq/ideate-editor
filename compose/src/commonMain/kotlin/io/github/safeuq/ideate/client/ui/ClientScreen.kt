@@ -1194,7 +1194,7 @@ fun ClientScreen(
       // Redo.
       if (keyboardOpen) {
         val terminal = terminalFocus.focused
-        val editor = state.editors.firstOrNull { it.path == state.selectedEditor }
+        val editor = state.undoTarget()
         when {
           terminal != null -> TerminalKeyBar(terminal)
           editorFocused && editor != null ->
@@ -1536,6 +1536,7 @@ private fun EditorIsland(
           },
         )
         InspectionsWidget(
+          selected.path,
           remember(selected.highlights, state.severities) {
             ProblemsView.statusItems(selected.highlights, state.severities)
           },

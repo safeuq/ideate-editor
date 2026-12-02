@@ -55,11 +55,26 @@ import io.github.safeuq.ideate.client.ui.theme.label
 import kotlinx.coroutines.delay
 
 /**
+ * What the counter keeps showing, translucent, while [path]'s new analysis has found nothing yet:
+ * that file's own last finished counts, never another file's. Each IntelliJ editor has its own
+ * TrafficLightButton; here one widget serves the selected tab, so the counts carry their path. A
+ * switch to a file still being analysed shows "Analyzing…" instead of the previous file's 3 errors
+ * (row 138). Example: last finished ("/p/A.java", [3 errors]); path "/p/B.java" → null.
+ */
+internal fun heldItems(
+  lastFinished: Pair<String, List<StatusItem>>?,
+  path: String,
+  emptyRun: Boolean,
+): List<StatusItem>? = lastFinished?.takeIf { emptyRun && it.first == path }?.second
+
+/**
  * IntelliJ's `TrafficLightButton` with its `NavigationGroup` (EditorMarkupModelImpl.kt): the
  * problem counts at the editor's corner, and `TrafficLightPopup` while the pointer rests on them.
  */
 @Composable
 internal fun InspectionsWidget(
+  /** The editor's file; the held status belongs to one file (row 138). */
+  path: String,
   items: List<StatusItem>,
   daemon: DaemonStatus,
   onToggleProblemsView: () -> Unit,
@@ -73,7 +88,7 @@ internal fun InspectionsWidget(
   val running = daemon.analysis == AnalysisState.RUNNING
   // TrafficLightAction.update: once an analysis has finished, a new one with nothing found yet
   // keeps the last status, translucent, for QUICK_ANALYSIS_TIMEOUT_MS before "Analyzing…" shows.
-  var lastFinished by remember { mutableStateOf<List<StatusItem>?>(null) }
+  var lastFinished by remember { mutableStateOf<Pair<String, List<StatusItem>>?>(null) }
   var holdExpired by remember { mutableStateOf(false) }
   val emptyRun = running && counted.isEmpty()
   LaunchedEffect(emptyRun) {
@@ -85,12 +100,12 @@ internal fun InspectionsWidget(
   }
   SideEffect {
     when {
-      daemon.analysis == AnalysisState.FINISHED -> lastFinished = counted
+      daemon.analysis == AnalysisState.FINISHED -> lastFinished = path to counted
       daemon.analysis == AnalysisState.OFF -> lastFinished = null
       emptyRun && holdExpired -> lastFinished = null
     }
   }
-  val held = lastFinished.takeIf { emptyRun }
+  val held = heldItems(lastFinished, path, emptyRun)
   val shownItems = held ?: counted
   val textStatus = if (held != null) null else ProblemsView.textStatus(daemon)
   // translucent unless AnalyzingType.COMPLETE: running, or paused with no items

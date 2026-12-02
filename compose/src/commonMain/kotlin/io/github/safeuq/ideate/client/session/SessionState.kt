@@ -524,7 +524,18 @@ data class SessionState(
    * found gone (not that their text has arrived). A reconnect's hand-over ends on it.
    */
   val loaded: Boolean = false,
-)
+  /** The [embeddedEditors] key of the embedded editor with the focus; null for the selected tab. */
+  val focusedEmbedded: String? = null,
+) {
+  /**
+   * The editor Undo and Redo act on, as ClientSession.selectedEditSession picks it: the focused
+   * embedded editor (a diff side, the commit message) while one has the focus, else the selected
+   * tab's. The keyboard bar greys its Undo and Redo from this one (row 139).
+   */
+  fun undoTarget(): EditorFile? =
+    if (focusedEmbedded != null) embeddedEditors[focusedEmbedded]
+    else editors.firstOrNull { it.path == selectedEditor }
+}
 
 /**
  * Context menu number [serial]; [entries] null until the backend has answered (a spinner shows

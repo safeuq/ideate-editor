@@ -7,6 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -84,5 +85,24 @@ class ProjectFailedTest {
     session.stop()
     runBlocking { withTimeout(2_000) { wait.join() } }
     assertTrue(wait.isCancelled, "the wait still holds the stopped session")
+  }
+
+  /** Row 141: the wait is the caller's scope's child, so cancelling the scope ends it too. */
+  @Test
+  fun theStartFailureWaitEndsWithItsScope() {
+    val session =
+      ClientSession(
+        JoinLink("127.0.0.1", 1, "token", "AB", "tcp://127.0.0.1:1"),
+        initialFile = null,
+      )
+    try {
+      val scope = CoroutineScope(Dispatchers.Default)
+      val wait = session.onStartFailure(scope) {}
+      scope.cancel()
+      runBlocking { withTimeout(2_000) { wait.join() } }
+      assertTrue(wait.isCancelled, "the wait outlived its scope")
+    } finally {
+      session.stop()
+    }
   }
 }
