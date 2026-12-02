@@ -94,6 +94,8 @@ private constructor(
     val inclusion: ChangesViewInclusionModelApi,
     val languages: LanguageCustomizationApi,
     val findInFiles: FindInFilesApi,
+    val debugger: DebuggerJsonApi,
+    val breakpointTypes: DebuggerJsonApi,
   )
 
   /** The popup's session, created with its first search and deleted when the popup closes. */
@@ -367,6 +369,56 @@ private constructor(
       onEnd()
     }
 
+  /**
+   * The project's breakpoints, as JetBrains Client's debugger frontend loads them:
+   * `XDebuggerManagerApi.initialize` (FrontendXDebuggerManager.initCapabilities), then
+   * `getBreakpoints` (FrontendXBreakpointManager). [onSet] gets the `XBreakpointsSetDto` with its
+   * flows; collect them through [collect].
+   */
+  fun breakpoints(onSet: (JsonWithFlows) -> Unit): Job =
+    inKernel("Breakpoints") {
+      it.debugger.call(
+        "initialize",
+        projectId(),
+        buildJsonObject { put("canShowImages", false) },
+      )
+      onSet(it.debugger.call("getBreakpoints", projectId()) as JsonWithFlows)
+    }
+
+  /** Collects a flow of the debugger API (a breakpoint's `state`, the events) until it ends. */
+  fun <T> collect(flow: Flow<T>, onElement: (T) -> Unit): Job =
+    inKernel("Breakpoints") { flow.collect(onElement) }
+
+  /**
+   * `XBreakpointTypeApi.getBreakpointsInfo` for lines [start]..[endInclusive] (0-based) of the file
+   * [fileId] (`VirtualFileId` JSON): one `XBreakpointsLineInfo` per line, null when the backend
+   * cancelled.
+   */
+  fun breakpointsInfo(
+    fileId: JsonElement,
+    start: Int,
+    endInclusive: Int,
+    onInfo: (JsonElement?) -> Unit,
+  ): Job =
+    inKernel("Breakpoints") {
+      onInfo(
+        it.breakpointTypes.call("getBreakpointsInfo", projectId(), fileId, start, endInclusive)
+          as JsonElement?,
+      )
+    }
+
+  /** `toggleLineBreakpoint` with an `XLineBreakpointInstallationRequest` JSON. */
+  fun toggleLineBreakpoint(request: JsonElement, onResponse: (JsonWithFlows?) -> Unit): Job =
+    inKernel("Breakpoints") {
+      onResponse(
+        it.breakpointTypes.call("toggleLineBreakpoint", projectId(), request) as JsonWithFlows?,
+      )
+    }
+
+  /** `removeBreakpoint(XBreakpointId)`. */
+  fun removeBreakpoint(breakpointId: JsonElement): Job =
+    inKernel("Breakpoints") { it.breakpointTypes.call("removeBreakpoint", breakpointId) }
+
   private fun buildViewId(uid: Int) = buildJsonObject {
     put("uid", uid)
     put("modelIsOnClient", false)
@@ -487,6 +539,16 @@ private constructor(
                       FindInFilesApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(FindInFilesApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      XDebuggerManagerApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(XDebuggerManagerApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      XBreakpointTypeApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(XBreakpointTypeApiDescriptor.getApiFqn()),
                     ),
                   ),
                 )

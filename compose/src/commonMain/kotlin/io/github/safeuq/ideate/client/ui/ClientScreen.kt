@@ -1534,6 +1534,7 @@ private fun EditorIsland(
             { changes -> session.setFoldsExpanded(changes) },
             { providerId, line -> session.annotationAction(providerId, line) },
             { point -> session.annotationMenu(point) },
+            session::breakpointClick,
           )
         }
       Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -1561,6 +1562,10 @@ private fun EditorIsland(
           onCaretPopupDismiss = {
             state.backendPopups.lastOrNull { it.atCaret }?.let(session::popupCancel)
           },
+          breakpoints =
+            remember(state.breakpoints, selected.path) {
+              state.breakpoints.values.filter { it.path == selected.path }
+            },
           topEndOverlay = {
             InspectionsWidget(
               selected.path,

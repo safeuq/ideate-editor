@@ -106,6 +106,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
+import io.github.safeuq.ideate.client.session.BreakpointClick
+import io.github.safeuq.ideate.client.session.Breakpoints
 import io.github.safeuq.ideate.client.session.ChangeLines
 import io.github.safeuq.ideate.client.session.ChangeMarkers
 import io.github.safeuq.ideate.client.session.EditorFile
@@ -115,12 +117,14 @@ import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.ErrorStripe
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.Folding
+import io.github.safeuq.ideate.client.session.GutterArea
 import io.github.safeuq.ideate.client.session.GutterIcon
 import io.github.safeuq.ideate.client.session.GutterIcons
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.HoverFix
 import io.github.safeuq.ideate.client.session.IndentGuide
 import io.github.safeuq.ideate.client.session.LineAnnotation
+import io.github.safeuq.ideate.client.session.LineBreakpoint
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupKey
 import io.github.safeuq.ideate.client.session.ParameterInfoState
@@ -289,6 +293,8 @@ class EditorActions(
   val annotationAction: (Int, Int) -> Unit = { _, _ -> },
   /** A right click on the annotation column, at this point in window dp. */
   val annotationMenu: (IntOffset) -> Unit = {},
+  /** A gutter click that adds or removes a line breakpoint ([Breakpoints.click]). */
+  val breakpointClick: (BreakpointClick) -> Unit = {},
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -344,8 +350,16 @@ fun EditorView(
    * IntelliJ it is inside the editor's scroll pane, which starts below `SearchReplaceComponent`.
    */
   topEndOverlay: (@Composable () -> Unit)? = null,
+  /** This file's line breakpoints. */
+  breakpoints: List<LineBreakpoint> = emptyList(),
 ) {
   val isConsole = kind == EditorKind.CONSOLE
+  // Breakpoints only in the main editor (IntelliJ: not in diff or console editors).
+  val breakpointsByLine =
+    remember(breakpoints, kind) {
+      if (kind != EditorKind.MAIN_EDITOR) emptyMap() else breakpoints.associateBy { it.line }
+    }
+  val currentBreakpoints by rememberUpdatedState(breakpointsByLine)
   // A console and a diff side: no caret, no typing; text can be selected and copied.
   val readOnly = isConsole || kind == EditorKind.DIFF_SIDE || kind == EditorKind.PREVIEW
   // IntelliJ's hint grey for an empty EditorTextField (Component.infoForeground), from the theme.
@@ -1306,6 +1320,21 @@ fun EditorView(
       position.x < metrics.lineNumbersRight &&
       gutterIconAt(position) == null
 
+  /**
+   * Whether a breakpoint click at [position] is possible: the main editor's line numbers, or its
+   * icons area off any icon ([GutterArea]).
+   */
+  fun breakpointAreaAt(position: Offset): GutterArea =
+    when {
+      kind != EditorKind.MAIN_EDITOR || !showGutter || gutterIconAt(position) != null ->
+        GutterArea.OTHER
+      position.x >= 0 && position.x < metrics.lineNumbersRight -> GutterArea.LINE_NUMBERS
+      position.x >= metrics.iconAreaLeft &&
+        position.x < metrics.iconAreaLeft + metrics.iconsAreaWidth * density.density ->
+        GutterArea.ICONS
+      else -> GutterArea.OTHER
+    }
+
   /** [position] in the editor (px) as a point in the window (dp). */
   fun windowPoint(position: Offset): IntOffset =
     ((editorOrigin + position) / density.density).let {
@@ -1326,6 +1355,14 @@ fun EditorView(
         "[edit] pointer $position -> line ${line + 1} column $column offset $offset (first visible item offset ${visible.firstOrNull()?.offset})",
       )
     return offset
+  }
+
+  /** A left click at [position]: adds or removes the breakpoint of its line. */
+  fun breakpointClickAt(position: Offset) {
+    val line = currentLines.lineOf(offsetAt(position))
+    actions.breakpointClick(
+      Breakpoints.click(breakpointAreaAt(position), line, currentBreakpoints[line]),
+    )
   }
 
   // IntelliJ's editor context menu (EditorPopupMenu), what Ideate can do enabled, the rest greyed
@@ -1837,6 +1874,12 @@ fun EditorView(
                       }
                       return@detectTapGestures
                     }
+                    // The icons area off an icon: a breakpoint, the caret stays (EditorImpl doesn't
+                    // move it in the line markers area).
+                    if (!middlePress && breakpointAreaAt(position) == GutterArea.ICONS) {
+                      breakpointClickAt(position)
+                      return@detectTapGestures
+                    }
                     moveTo(offsetAt(position), extend = false)
                   },
                 )
@@ -1852,6 +1895,7 @@ fun EditorView(
                   // click.
                   // Consumed here so the tap handler doesn't move the caret back after the jump.
                   val modifiers = currentEvent.keyboardModifiers
+                  val primaryButton = currentEvent.buttons.isPrimaryPressed
                   if (
                     !readOnly && (if (IS_MAC) modifiers.isMetaPressed else modifiers.isCtrlPressed)
                   ) {
@@ -1881,6 +1925,23 @@ fun EditorView(
                           currentFile.text.length,
                         )
                       actions.moveCaret(to, from)
+                    }
+                    // New UI with breakpoints over the line numbers (EditorImpl,
+                    // clickOnBreakpointOverLineNumbers): the press selects nothing, a drag selects
+                    // lines from the press, a click without a drag toggles the breakpoint.
+                    if (
+                      !modifiers.isShiftPressed &&
+                        primaryButton &&
+                        breakpointAreaAt(down.position) == GutterArea.LINE_NUMBERS
+                    ) {
+                      var dragged = false
+                      drag(down.id) { change ->
+                        change.consume()
+                        dragged = true
+                        selectTo(change.position)
+                      }
+                      if (!dragged) breakpointClickAt(down.position)
+                      return@awaitEachGesture
                     }
                     selectTo(down.position)
                     drag(down.id) { change ->
@@ -1945,6 +2006,7 @@ fun EditorView(
               folded = visualRow.takeIf { it.isFolded },
               foldAnchor = foldAnchors[line],
               foldAnchorShown = overGutter,
+              breakpoint = breakpointsByLine[line],
             )
           }
         }
@@ -2335,6 +2397,8 @@ private fun EditorLine(
   /** This line's text annotation per column ([EditorMetrics.annotationColumns]), null for none. */
   annotations: List<LineAnnotation?> = emptyList(),
   annotationStyle: TextStyle = lineNumberStyle,
+  /** The line breakpoint on this line, drawn over its number, if any. */
+  breakpoint: LineBreakpoint? = null,
 ) {
   val density = LocalDensity.current
   val lineStart = lines.starts[line]
@@ -2389,6 +2453,9 @@ private fun EditorLine(
   val height = with(density) { metrics.lineHeight.toDp() }
   val icons = LocalIcons.current
   val gutterIconPainters = gutterIcons.map { icons.painter(it.iconPaths.first()) }
+  val breakpointPainter = breakpoint?.let { icons.painter(Breakpoints.iconPath(it)) }
+  val breakpointBackground =
+    remember(scheme) { scheme.style(listOf(listOf("BREAKPOINT_ATTRIBUTES"))).background }
   val foldPainter =
     when {
       foldAnchor == null || !showGutter -> null
@@ -2400,6 +2467,16 @@ private fun EditorLine(
   Canvas(Modifier.fillMaxWidth().height(height)) {
     val isCaretLine = caretRowShown && caretColumn != null
     if (isCaretLine) scheme.color("CARET_ROW_COLOR")?.let { drawRect(Color(it)) }
+    // A breakpoint's line (XBreakpointVisualRepresentation): BREAKPOINT_ATTRIBUTES' background over
+    // the text, none for a disabled breakpoint.
+    if (breakpoint?.enabled == true && showGutter)
+      breakpointBackground?.let {
+        drawRect(
+          Color(it),
+          Offset(metrics.gutterWidth, 0f),
+          Size(size.width - metrics.gutterWidth, size.height),
+        )
+      }
     // Whole-line backgrounds (a diff block) across the full width, and an empty diff block's 1 dp
     // line: at the top of line 0, else at the bottom of the line before it (bucketByLine).
     for (highlight in highlights) {
@@ -2530,6 +2607,8 @@ private fun EditorLine(
         additionalLineNumber to metrics.additionalLineNumbersRight,
       )) {
       if (number == null || right == null) continue
+      // New UI, breakpoints over line numbers: the breakpoint's icon hides the number.
+      if (breakpointPainter != null && right == metrics.lineNumbersRight) continue
       drawText(
         number,
         color = numberColor,
@@ -2538,6 +2617,17 @@ private fun EditorLine(
     }
     // Gutter icons (e.g. the green run marker), 14 dp, placed by their alignment.
     val iconSize = GUTTER_ICON_SIZE.dp.toPx()
+    // The breakpoint (its renderer's alignment is LINE_NUMBERS in the new UI): centred over the
+    // line numbers column.
+    breakpointPainter?.let { painter ->
+      val numbersLeft = metrics.annotationColumns.numbersLeft
+      translate(
+        numbersLeft + (metrics.lineNumbersRight - numbersLeft - iconSize) / 2,
+        (size.height - iconSize) / 2,
+      ) {
+        with(painter) { draw(Size(iconSize, iconSize)) }
+      }
+    }
     val iconLefts = metrics.iconLefts(gutterIcons, density.density)
     gutterIconPainters.forEachIndexed { index, gutterIcon ->
       if (gutterIcon == null) return@forEachIndexed

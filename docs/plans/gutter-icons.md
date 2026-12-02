@@ -397,3 +397,80 @@ so the hidden-line click was not shown live (the offset-inside-fold expansion is
 - Click → commit details: wired (doProviderAction) but not checked live.
 - Lines are loaded once for the whole document; no re-request after edits (the client re-asks visible lines).
 - customLineNumbers (PRIMARY/BOTH line-number converters) not drawn.
+
+## Addendum (2026-12-03, 01:01 IST): group F, breakpoints
+
+### API found (IC platform/xdebugger-impl rpc/frontend/backend, live log on vcs-demo, backend 5999)
+
+- Not gutter marks and not the `ToggleLineBreakpoint` action: JetBrains Client's debugger frontend talks Fleet RPC to
+  `com.intellij.platform.debugger.impl.rpc.XDebuggerManagerApi` and `XBreakpointTypeApi`. Order: at start
+  `initialize(projectId, {"canShowImages": …})` (FrontendXDebuggerManager.initCapabilities), then
+  `getBreakpoints(projectId)` (FrontendXBreakpointManager). A click: `getBreakpointsInfo(projectId, fileId, line, line)`
+  (FrontendEditorLinesBreakpointsInfoManager, cached per line there) for the line's types, then
+  `toggleLineBreakpoint(projectId, request)`; a click on a line that has a breakpoint removes it locally and calls
+  `removeBreakpoint(XBreakpointId)` (XBreakpointUIUtil.selectBreakpointVariantWithPopup → removeBreakpointIfPossible →
+  FrontendXBreakpointManager.removeBreakpoint; a default breakpoint is disabled instead; a condition or log expression
+  asks for confirmation first).
+- `RpcFlow` on the wire is only a stream UID string (`"state":"4lar51lenk2o0rikhi6j"`); the RPC client opens the stream
+  only when that field is read with `FlowSerializer` while it decodes the result. So a plain `JsonElement` result loses
+  the stream. `JsonWithFlowsSerializer` (kernel/DebuggerKernel.kt) reads the JSON and opens every field named
+  `breakpointEvents` / `state` that way, also inside stream elements (an added breakpoint's own `state`).
+- `getBreakpoints` on vcs-demo: two default `java-exception` breakpoints ("Any exception", `isDefault` true,
+  `enabled` false, `lineBreakpointInfo` null), no line breakpoints. Shape:
+  `{"initialBreakpoints":[XBreakpointDto…],"breakpointEvents":"<uid>"}`; `XBreakpointDto` =
+  `{"id":{"uid":4},"initialState":{…},"initialCustomPresentation":null,"initialCurrentSessionCustomPresentation":null,
+  "state":"<uid>","editorsProviderDto":{"id":{"uid":5},"fileTypeId":"JAVA"},"typeId":{"id":"java-line"}}`.
+- `XBreakpointDtoState` (initialState and each `state` element): `{"displayText":"Main.java:5","sourcePosition":{"line":4,
+  "offset":78,"fileId":{"serializedValue":"…"},"textRangeDto":null},"isDefault":false,"logMessage":false,"logStack":false,
+  "isLogExpressionEnabled":true,"logExpression":null,"isConditionEnabled":true,"conditionExpression":null,"enabled":true,
+  "isTemporary":false,"suspendPolicy":"ALL","userDescription":null,"group":null,"shortText":"Main.java:5",
+  "generalDescription":"Line breakpoint","tooltipDescription":"<html>…","timestamp":1,"lineBreakpointInfo":{"line":4,
+  "fileUrl":"file:///…/vcs-demo/src/demo/Main.java","placement":"ON_LINE","highlightingRange":null,"file":{…}},
+  "requestId":0,"hasCustomCondition":false}`.
+- `VirtualFileId` = `virtualFileIdJson(RdFileIdNew)` (ProblemQuickFixes.kt) works here too; the backend sent the same
+  `serializedValue` back.
+- `getBreakpointsInfo` for Main.java line 5 (index 4): `[{"availableTypes":[{"id":"java-line"}],"singleBreakpointVariant":true}]`.
+- `XLineBreakpointInstallationRequest` sent: `{"types":[{"id":"java-line"}],"position":{"line":4,"offset":78,
+  "fileId":{…},"textRangeDto":null},"placement":"ON_LINE","isTemporary":false,"isLogging":false,"logExpression":null,
+  "hasBreakpoints":false}` → `{"type":"…XLineBreakpointInstalledResponse","breakpointId":{"uid":4}}`, then the event
+  `{"type":"…XBreakpointEvent.BreakpointAdded","breakpointDto":{…}}` and the state element. Removing:
+  `{"type":"…XBreakpointEvent.BreakpointRemoved","breakpointId":{"uid":4}}`.
+- Where a click toggles (FrontendXLineBreakpointVisualizationManager.MyEditorMouseListener, new UI,
+  `showBreakpointsOverLineNumbers` on by default): a left click (no drag with a selection) on the line numbers, or on
+  the line markers area off an icon. EditorImpl with `clickOnBreakpointOverLineNumbers`: a press on a number neither
+  moves the caret nor selects; a drag selects lines; a click without a drag sets/unsets the breakpoint.
+- Drawing (XBreakpointVisualRepresentation): a persistent line highlighter with `BREAKPOINT_ATTRIBUTES` (no background
+  when disabled or suspend policy NONE); the gutter renderer's alignment is LINE_NUMBERS, so the icon covers the number.
+
+### Built
+
+- `kernel/DebuggerKernel.kt`: `JsonWithFlows`, `JsonWithFlowsSerializer` (flow keys; channel keys closed at once),
+  `DebuggerJsonApi`, `XDebuggerManagerApiDescriptor` (initialize, getBreakpoints), `XBreakpointTypeApiDescriptor`
+  (getBreakpointsInfo, toggleLineBreakpoint, removeBreakpoint). `SearchKernel`: `breakpoints`, `collect`,
+  `breakpointsInfo`, `toggleLineBreakpoint`, `removeBreakpoint`.
+- `session/Breakpoints.kt`: `LineBreakpoint`, `GutterArea`, `BreakpointClick`, `Breakpoints.click` (pure: area, line,
+  existing breakpoint → Install / Remove / None), `fromState`, `iconPath` (expui `breakpoints/breakpoint.svg`,
+  `breakpointDisabled.svg`, else the custom presentation icon), `installationRequest`. Test: `BreakpointsTest` (3).
+- ClientSession: `startBreakpoints` (after the kernel starts), `followBreakpoint` (each state flow),
+  `breakpointClick`; `SessionState.breakpoints` by id. EditorView: `breakpoints` parameter,
+  `EditorActions.breakpointClick`, `breakpointAreaAt` / `breakpointClickAt`; a line-number press now follows the new
+  UI (click toggles, drag selects, ⇧-press extends as before; group B's press-selects is gone); an empty icons-area
+  click toggles instead of moving the caret; the icon is drawn centred over the number column (the number hidden), the
+  line gets BREAKPOINT_ATTRIBUTES' background over the text. Main editor only.
+- Live (5999, Main.java line 5): click → red dot and red line (r155g-shots/01-added.png); click again → gone
+  (02-removed.png); added again, app and backend restarted with a fresh link → shown from `getBreakpoints`
+  (03-after-reconnect.png); removed (04-cleaned.png).
+
+### Left
+
+- Right-click breakpoint popup (Enabled / Condition / More): not a Lux popup or backend action the client gets; IntelliJ
+  builds it on the frontend (XLightBreakpointPropertiesPanel / BreakpointsDialog) on top of `XBreakpointApi`
+  (`setEnabled`, `setConditionExpression`, `createDocument` for the condition editor, …). Needs an Ideate popup and
+  those calls; a right click on a breakpoint opens the gutter menu today.
+- Several variants on a line (`XLineBreakpointMultipleVariantResponse`, e.g. lambdas): the `selectionCallback` channel
+  is closed at once, so no breakpoint is set there; needs the variant list popup and sending `VariantSelectedResponse`.
+  Inline breakpoints (`computeInlineBreakpointVariants`) not built.
+- Removal confirmation for breakpoints with a condition; default breakpoints (disable instead of remove); Alt-click
+  (temporary), ⇧-click (logging), inter-line placement; drag a breakpoint to another line; middle click.
+- Muted, temporary, unsuspending icons (from `getBreakpointTypeList` icons); tooltip (`tooltipDescription`); hand
+  pointer and the hover "ghost" breakpoint; breakpoint line moves after edits are the backend's (updatePosition not sent).

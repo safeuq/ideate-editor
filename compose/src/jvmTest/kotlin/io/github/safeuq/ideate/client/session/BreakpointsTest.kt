@@ -1,0 +1,58 @@
+package io.github.safeuq.ideate.client.session
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+
+class BreakpointsTest {
+  private val id = buildJsonObject { put("uid", "abc") }
+  private val existing =
+    LineBreakpoint(id, "/p/src/Main.java", 4, enabled = true, temporary = false)
+
+  @Test
+  fun clickOnNumbersOrEmptyIconsTogglesTheLinesBreakpoint() {
+    assertEquals(BreakpointClick.Install(4), Breakpoints.click(GutterArea.LINE_NUMBERS, 4, null))
+    assertEquals(BreakpointClick.Install(4), Breakpoints.click(GutterArea.ICONS, 4, null))
+    assertEquals(
+      BreakpointClick.Remove(existing),
+      Breakpoints.click(GutterArea.LINE_NUMBERS, 4, existing),
+    )
+    assertEquals(BreakpointClick.None, Breakpoints.click(GutterArea.OTHER, 4, null))
+    assertEquals(BreakpointClick.None, Breakpoints.click(GutterArea.OTHER, 4, existing))
+  }
+
+  @Test
+  fun stateGivesALineBreakpointAndItsIcon() {
+    val state =
+      Json.parseToJsonElement(
+          """{"enabled":true,"isTemporary":false,"lineBreakpointInfo":
+          {"line":4,"fileUrl":"file:///p/src/Main.java","placement":"ON_LINE"}}""",
+        )
+        .jsonObject
+    val breakpoint = Breakpoints.fromState(id, state, null)!!
+    assertEquals(existing, breakpoint)
+    assertEquals("expui/breakpoints/breakpoint.svg", Breakpoints.iconPath(breakpoint))
+    assertEquals(
+      "expui/breakpoints/breakpointDisabled.svg",
+      Breakpoints.iconPath(breakpoint.copy(enabled = false, customIcon = "x.svg")),
+    )
+    assertNull(Breakpoints.fromState(id, buildJsonObject { put("enabled", true) }, null))
+  }
+
+  @Test
+  fun requestIsTheFrontendsForAPlainClick() {
+    val types = buildJsonArray { add(buildJsonObject { put("id", "java-line") }) }
+    val request = Breakpoints.installationRequest(types, 4, 78, JsonPrimitive("f"))
+    assertEquals(
+      """{"types":[{"id":"java-line"}],"position":{"line":4,"offset":78,"fileId":"f","textRangeDto":null},""" +
+        """"placement":"ON_LINE","isTemporary":false,"isLogging":false,"logExpression":null,"hasBreakpoints":false}""",
+      request.toString(),
+    )
+  }
+}

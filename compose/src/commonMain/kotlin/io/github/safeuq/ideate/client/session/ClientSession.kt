@@ -179,6 +179,7 @@ import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
 import io.github.safeuq.ideate.client.kernel.FindInFilesRow
+import io.github.safeuq.ideate.client.kernel.JsonWithFlows
 import io.github.safeuq.ideate.client.kernel.SearchKernel
 import io.github.safeuq.ideate.client.session.EditorScheme.Companion.toArgb
 import io.github.safeuq.ideate.client.session.EditorScheme.Companion.toStyle
@@ -209,7 +210,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -2056,6 +2063,111 @@ class ClientSession(
   }
 
   /**
+   * Loads the project's breakpoints and follows them: the initial set, the events (added, removed,
+   * presentation updated) and each breakpoint's state flow, into [SessionState.breakpoints].
+   */
+  private fun startBreakpoints(kernel: SearchKernel) {
+    kernel.breakpoints { set ->
+      val initial = set.json.jsonObject.getValue("initialBreakpoints").jsonArray
+      log("Breakpoints: ${initial.size} at start ${set.json.toString().take(1500)}")
+      initial.forEach { followBreakpoint(kernel, it.jsonObject, set) }
+      val events =
+        set.flow(set.json.jsonObject["breakpointEvents"])
+          ?: return@breakpoints log("Breakpoints: no event stream")
+      kernel.collect(events) { event ->
+        val json = event.json.jsonObject
+        val type = json["type"]?.jsonPrimitive?.content.orEmpty()
+        log("Breakpoint event ${json.toString().take(1500)}")
+        when {
+          type.endsWith("BreakpointAdded") ->
+            followBreakpoint(kernel, json.getValue("breakpointDto").jsonObject, event)
+          type.endsWith("BreakpointRemoved") -> {
+            val key = json.getValue("breakpointId").toString()
+            mutableState.update { it.copy(breakpoints = it.breakpoints - key) }
+          }
+          type.endsWith("BreakpointPresentationUpdated") -> {
+            val key = json.getValue("breakpointId").toString()
+            val icon = customIcon(json["customPresentation"])
+            mutableState.update { state ->
+              val current = state.breakpoints[key] ?: return@update state
+              state.copy(breakpoints = state.breakpoints + (key to current.copy(customIcon = icon)))
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /** Adds an `XBreakpointDto` and follows its `state` flow (found in [flows]). */
+  private fun followBreakpoint(kernel: SearchKernel, dto: JsonObject, flows: JsonWithFlows) {
+    val id = dto.getValue("id")
+    val key = id.toString()
+    var icon = customIcon(dto["initialCustomPresentation"])
+    fun put(state: JsonObject) {
+      val breakpoint = Breakpoints.fromState(id, state, icon)
+      mutableState.update {
+        it.copy(
+          breakpoints =
+            if (breakpoint == null) it.breakpoints - key else it.breakpoints + (key to breakpoint),
+        )
+      }
+    }
+    put(dto.getValue("initialState").jsonObject)
+    val stateFlow = flows.flow(dto["state"]) ?: return log("Breakpoint $key: no state stream")
+    kernel.collect(stateFlow) { state ->
+      log("Breakpoint $key state ${state.json.toString().take(1500)}")
+      icon = mutableState.value.breakpoints[key]?.customIcon ?: icon
+      put(state.json.jsonObject)
+    }
+  }
+
+  private fun customIcon(presentation: JsonElement?): String? =
+    (presentation as? JsonObject)?.get("icon")?.let(::iconPath)
+
+  /**
+   * A gutter click on [line] (0-based) of the selected editor that [Breakpoints.click] turned into
+   * [click]: remove the breakpoint there, or ask the backend for the line's breakpoint types
+   * (`getBreakpointsInfo`, as FrontendEditorLinesBreakpointsInfoManager) and toggle one
+   * (`toggleLineBreakpoint`), as XBreakpointUIUtil.toggleLineBreakpoint.
+   */
+  fun breakpointClick(click: BreakpointClick) = onRd {
+    val kernel = findKernel ?: return@onRd log("No project kernel; no breakpoints")
+    when (click) {
+      BreakpointClick.None -> Unit
+      is BreakpointClick.Remove -> {
+        val key = click.breakpoint.id.toString()
+        log("Breakpoint: remove $key")
+        // FrontendXBreakpointManager.removeBreakpoint removes it locally first.
+        mutableState.update { it.copy(breakpoints = it.breakpoints - key) }
+        kernel.removeBreakpoint(click.breakpoint.id)
+      }
+      is BreakpointClick.Install -> {
+        val path = mutableState.value.selectedEditor ?: return@onRd
+        val session = selectedEditSession() ?: return@onRd
+        val fileId =
+          compositeIds[path]?.fileId as? RdFileIdNew
+            ?: return@onRd log("No backend file id for $path; no breakpoint")
+        val lineStart =
+          TextAnnotations.lineStarts(session.text).getOrElse(click.line) {
+            return@onRd
+          }
+        val fileJson = virtualFileIdJson(fileId)
+        kernel.breakpointsInfo(fileJson, click.line, click.line) { info ->
+          log("Breakpoints info line ${click.line}: $info")
+          val types =
+            (info as? JsonArray)?.firstOrNull()?.jsonObject?.get("availableTypes") as? JsonArray
+          if (types.isNullOrEmpty()) return@breakpointsInfo log("No breakpoint possible here")
+          val request = Breakpoints.installationRequest(types, click.line, lineStart, fileJson)
+          log("Toggle breakpoint: $request")
+          kernel.toggleLineBreakpoint(request) { response ->
+            log("Toggle breakpoint answered ${response?.json}")
+          }
+        }
+      }
+    }
+  }
+
+  /**
    * A right click on the annotation column: JetBrains Client's
    * TextAnnotationPopupExpansionInterceptor runs the backend action
    * [TextAnnotations.POPUP_ACTION_ID] at [TextAnnotations.POPUP_PLACE] with the click; the backend
@@ -2683,6 +2795,7 @@ class ClientSession(
             ::log,
           )
         findKernel = kernel
+        startBreakpoints(kernel)
         findProjectPath = hostPath
         solutionLifetime.onTermination { findKernel = null }
         buildTrees =

@@ -440,6 +440,8 @@ data class SessionState(
   val welcomeProject: Boolean = false,
   val tree: ProjectTree = ProjectTree(),
   val editors: List<EditorFile> = emptyList(),
+  /** The project's line breakpoints (debugger API), by `XBreakpointId` JSON text. */
+  val breakpoints: Map<String, LineBreakpoint> = emptyMap(),
   /** Each open file's tab icon from the backend, e.g. `/…/Main.java` to `nodes/class.svg`. */
   val tabIcons: Map<String, String> = emptyMap(),
   val selectedEditor: String? = null,
