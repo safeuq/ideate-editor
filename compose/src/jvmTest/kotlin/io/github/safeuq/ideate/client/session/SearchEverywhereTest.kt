@@ -905,6 +905,77 @@ class SearchEverywhereTest {
     assertEquals("false", lastEverywhere())
   }
 
+  /** An action search that answers only when the test calls [answer]. */
+  private class LateActions : ActionSearchBackend {
+    var answer: (ActionResults) -> Unit = {}
+
+    override fun search(
+      pattern: String,
+      includeDisabled: Boolean,
+      isCurrent: () -> Boolean,
+      answer: (ActionResults) -> Unit,
+    ) {
+      this.answer = answer
+    }
+
+    override fun run(actionId: String) {}
+  }
+
+  /**
+   * SePopupContentPane checks for nothing found when the All tab's results end, the local actions
+   * provider's included: action rows that come after an empty backend end keep the box unticked.
+   */
+  @Test
+  fun lateActionRowsOnAllTabKeepIncludeNonProjectItemsOff() {
+    val backend = TargetBackend()
+    val actions = LateActions()
+    var popup: SearchPopup? = null
+    val search =
+      SearchEverywhere(backend, {}, actions, update = { change -> popup = change(popup) })
+    search.open(SearchTab.ALL)
+    backend.providerIds(null)
+    search.query("Conc")
+    val before = backend.searches.size
+    backend.searches.last().second()
+    assertEquals(before, backend.searches.size, "waits for the action search")
+    actions.answer(
+      ActionResults(
+        listOf(ActionRow("Concurrency", "Concurrency", null, null, null, null, true)),
+        false,
+        false,
+      ),
+    )
+    assertEquals(before, backend.searches.size)
+    assertEquals(false, popup?.everywhere)
+  }
+
+  /** Neither the backend nor the actions find anything: the box ticks once, whichever is last. */
+  @Test
+  fun nothingFoundByBackendAndActionsTicksOnceWhicheverIsLast() {
+    for (actionsLast in listOf(true, false)) {
+      val backend = TargetBackend()
+      val actions = LateActions()
+      var popup: SearchPopup? = null
+      val search =
+        SearchEverywhere(backend, {}, actions, update = { change -> popup = change(popup) })
+      search.open(SearchTab.ALL)
+      backend.providerIds(null)
+      search.query("zq")
+      val before = backend.searches.size
+      val nothing = ActionResults(emptyList(), false, false)
+      if (actionsLast) {
+        backend.searches.last().second()
+        assertEquals(before, backend.searches.size)
+        actions.answer(nothing)
+      } else {
+        actions.answer(nothing)
+        backend.searches.last().second()
+      }
+      assertEquals(before + 1, backend.searches.size, "actionsLast=$actionsLast")
+      assertEquals(true, popup?.everywhere)
+    }
+  }
+
   /**
    * SeAllFilterEditor's provider filter: the names from `getDisplayNameForProviders` by name, the
    * client's Top Hit left out; unticked providers are kept on the client

@@ -630,6 +630,17 @@ class SearchEverywhere(
   // provider's items go through the same throttle.
   private var hold: Hold? = null
 
+  /**
+   * The All tab's own action search has not answered yet for this [generation], or the backend's
+   * end came first and waits for that answer ([actionsAwaited] then [backendEnded]). In IntelliJ
+   * the nothing-found check runs when the tab's results flow ends (SePopupContentPane 419-427: `if
+   * (!resultListModel.isValid || resultListModel.isEmpty) { ... autoToggle(true) ... }`), and on
+   * the All tab that flow is every provider's items, the local actions provider too (SeTabVm's
+   * `tab.getItems(params)`), so the check sees the action rows. Locked by `this`.
+   */
+  private var actionsAwaited = false
+  private var backendEnded: (() -> Unit)? = null
+
   private inner class Hold(essential: Set<String>) {
     val counts = essential.associateWith { 0 }.toMutableMap()
     var fast: MutableList<() -> Unit>? = mutableListOf()
@@ -1034,6 +1045,12 @@ class SearchEverywhere(
     searchStart = kotlin.time.TimeSource.Monotonic.markNow()
     waiting = null
     ++generation
+    backendEnded = null
+    actionsAwaited =
+      tab.isAllTab &&
+        actions != null &&
+        query.isNotBlank() &&
+        ACTIONS_ID !in SearchSettings.disabledProviders
     // SeTabVm's searchPatternWithAutoToggle: a query outside the family of the one that found
     // nothing (not containing it, or it was one letter) switches the scope back.
     lastNotFound[tab]?.let { last ->
@@ -1048,13 +1065,7 @@ class SearchEverywhere(
     if (known != null && (tab !in SearchTab.TARGET_TABS || tab in targets))
       job = startSearch(known.forTab(tab), tab, query)
     else waiting = tab to query
-    if (
-      tab.isAllTab &&
-        actions != null &&
-        query.isNotBlank() &&
-        ACTIONS_ID !in SearchSettings.disabledProviders
-    )
-      searchActions(actions, query, allTab = true)
+    if (actionsAwaited && actions != null) searchActions(actions, query, allTab = true)
   }
 
   /**
@@ -1088,12 +1099,11 @@ class SearchEverywhere(
         // While the essentials throttle holds the backend's rows, these wait with them.
         synchronized(this) {
           val held = hold
-          if (held != null) {
-            held.rest += apply
-            return@search
-          }
+          if (held != null) held.rest += apply else apply()
+          // The first answer is the one the nothing-found check waits for.
+          actionsAwaited = false
+          backendEnded?.also { backendEnded = null }?.invoke()
         }
-        apply()
         return@search
       }
       update { popup ->
@@ -1153,26 +1163,30 @@ class SearchEverywhere(
       },
       onEnd = {
         held?.let(::release)
-        var ended: SearchPopup? = null
-        update { popup -> popup?.copy(searching = false).also { ended = it } }
-        // SePopupContentPane, when the results end: nothing found for a typed query on the tab
-        // shown, and `autoToggle(true)` switched to the everywhere scope, so search again there.
-        val popup = ended
+        update { popup -> popup?.copy(searching = false) }
         synchronized(this) {
-          if (
-            popup != null &&
-              generation == serial &&
-              popup.tab == tab &&
-              popup.rows.isEmpty() &&
-              query.isNotEmpty() &&
-              autoToggle(tab, everywhere = true)
-          ) {
-            lastNotFound[tab] = query
-            search(tab, query)
-          }
+          if (generation != serial) return@synchronized
+          val check = { nothingFound(tab, query) }
+          if (actionsAwaited) backendEnded = check else check()
         }
       },
     )
+  }
+
+  /**
+   * SePopupContentPane, when the results end (the backend's and, on the All tab, the client's own
+   * action search): nothing found for a typed query on the tab shown, and `autoToggle(true)`
+   * switched to the everywhere scope, so search again there.
+   */
+  @Synchronized
+  private fun nothingFound(tab: SearchTab, query: String) {
+    var popup: SearchPopup? = null
+    update { it.also { shown -> popup = shown } }
+    val shown = popup ?: return
+    if (shown.tab == tab && shown.rows.isEmpty() && query.isNotEmpty() && autoToggle(tab, true)) {
+      lastNotFound[tab] = query
+      search(tab, query)
+    }
   }
 
   /** `SeResultList.handleEvent` for one arrived [item] shown as [row]. */

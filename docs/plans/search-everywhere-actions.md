@@ -521,3 +521,9 @@ An earlier note said JetBrains Client keeps Match case, Words and Regex in "the 
 - **No sync:** the split Find in Files API (platform/find FindInFilesApi.kt 34, 48) passes a `FindModel` on each call. Nothing syncs the model between client and backend.
 
 So Ideate keeping the toggles for the project's session (5ddaa20) already matches the client. The only difference is the starting value from `FindSettings`, and Ideate has no Find in Files to write it. Nothing to build.
+
+## Addendum (2026-12-02, 05:37 IST): nothing-found waits for the All tab's action rows
+
+On the All tab the "Include non-project items" box ticked itself on `Conc` although `Conc` had about 10 action rows: the nothing-found check ran at the backend's end, and the client's own action search answered after it. IntelliJ runs the check when the tab's results flow ends (SePopupContentPane 419-427), and on the All tab that flow includes the local actions provider (SeTabVm, `tab.getItems(params)`). `SearchEverywhere` now waits, for a search whose action search runs (All tab, non-blank query, actions on), until both the backend's end and the first action answer for that generation have come, whichever is last, then checks the rows with the action rows in (`nothingFound`). Other tabs check at the backend's end as before. Tests: `lateActionRowsOnAllTabKeepIncludeNonProjectItemsOff`, `nothingFoundByBackendAndActionsTicksOnceWhicheverIsLast`.
+
+The second search seen 6 ms after the toggle's search is not a check box call: the popup calls `everywhere(on)` only from the box's click. The only code path that searches the same query again on its own is `refreshActions()` (ClientSession, once per session when the action group names are read); otherwise it is the next typed letter through `query()`. Neither touches `autoToggleOff`.
