@@ -618,3 +618,15 @@ Totals on 8c55980, as total / passed / skipped / failed: `:compose:jvmTest` 506 
 | Project ⋮ menu: Down, Up, Down | The selection wraps at both ends | View Mode, then Resize, then View Mode |
 | Enter on a disabled row | Nothing runs | Not reachable: the keys and hover both skip the disabled View Mode rows, so Enter can't land on one |
 | Right on View Mode, then Left; hover over Move To, then Left | The cascade opens and closes | Opens and closes both times |
+
+## Addendum (2026-12-02, 06:02 IST): a stopped backend no longer switches projects (row 144)
+
+With two projects open on one backend, stopping the backend ends every project's lifetime. The shown
+project's `solutionLifetime.onTermination` in `ClientSession.bindSolution` took that for a user closing
+the project and switched to the other one, and `ConnectController.sessionFor` then built a
+`ClientSession` on the dead connection: `IllegalStateException: Lifetime ... can't add termination
+action` on AWT-EventQueue. Now `projectAfterShownClosed` switches only while the connection's lifetime
+and the session's lifetime are alive (rd marks a parent not alive before it ends its children, and the
+connection's lifetime is the protocol's, the parent of every solution lifetime), and `sessionFor`
+returns null with one log line when the first session's connection is closed. Test:
+`ShownProjectClosedTest`.

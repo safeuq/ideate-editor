@@ -2209,7 +2209,12 @@ class ClientSession(
           mutableState.update { it.copy(tree = ProjectTree()) }
           if (sharedConnection != null) projectClosed = true
           // The shown project was closed: show another one still open, if any.
-          val remaining = openSolutions.keys.firstOrNull { it != hostPath }
+          val remaining =
+            projectAfterShownClosed(
+              connection.lifetime.isAlive && lifetime.isAlive,
+              openSolutions.keys,
+              hostPath,
+            )
           if (remaining != null) {
             log("Shown project closed; switching to $remaining")
             onProjectSwitch(remaining)
@@ -4120,3 +4125,18 @@ internal fun daemonStatus(
         },
       )
   }
+
+/**
+ * The open project to show after the shown one at [closedPath] was closed, or null for none.
+ *
+ * When the connection dies every project's lifetime ends too, which looks like a user closing the
+ * shown project; switching then built a session on the dead connection (row 144). The connection's
+ * lifetime is the protocol's, the parent of every solution lifetime, and rd marks a parent not
+ * alive before it ends its children, so [sessionAlive] is already false in their termination. The
+ * session's own lifetime covers [ClientSession.stop] of a session on a shared connection.
+ */
+internal fun projectAfterShownClosed(
+  sessionAlive: Boolean,
+  openPaths: Collection<String>,
+  closedPath: String?,
+): String? = if (sessionAlive) openPaths.firstOrNull { it != closedPath } else null

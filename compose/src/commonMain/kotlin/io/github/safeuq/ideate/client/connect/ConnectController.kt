@@ -21,6 +21,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.jetbrains.rd.util.lifetime.isAlive
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.connection.JoinLink
@@ -609,6 +610,11 @@ class ConnectController(
    */
   private fun sessionFor(current: Attempt, hostPath: String): ClientSession? {
     val first = opener ?: session ?: return null
+    // Row 144: the connection is gone (the backend stopped); a session on it would throw.
+    if (!first.connection.lifetime.isAlive) {
+      println("No session for $hostPath: the connection is closed")
+      return null
+    }
     return (first.takeIf { it.state.value.shownProject == hostPath }
       ?: joined[hostPath]?.takeUnless { it.projectClosed }
       ?: run {
