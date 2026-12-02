@@ -16,6 +16,7 @@ import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.PaintMode
+import org.jetbrains.skia.PaintStrokeJoin
 import org.jetbrains.skia.PathBuilder
 import org.jetbrains.skiko.SkiaLayer
 
@@ -40,6 +41,12 @@ class ComposeWindowInput(val window: Window, private val showCursor: Boolean = f
   private var activeOverlay: AgentCursorOverlay? = null
   private var cursorScreen: Point? = null
   private var pressedButton = MouseEvent.NOBUTTON
+
+  /** The agent cursor's name tag from here on; null for no tag (the caller's `name`). */
+  var cursorName: String? = null
+
+  /** The agent cursor's colour from here on; null for the default cyan (the caller's `color`). */
+  var cursorColor: java.awt.Color? = null
 
   fun popupWindows(): List<PopupWindow> = onEventThread {
     // Submenus are owned by their parent menu's window, so walk down every level.
@@ -229,7 +236,14 @@ class ComposeWindowInput(val window: Window, private val showCursor: Boolean = f
       val from = cursorScreen?.let { Point(it.x - origin.x, it.y - origin.y) }
       activeOverlay?.takeIf { it !== overlay }?.hideCursor()
       // No glide back onto the same point: a double click from two calls shows no motion.
-      overlay.moveTo(local, glide && from != null && from != local, rightButton, from)
+      overlay.moveTo(
+        local,
+        glide && from != null && from != local,
+        rightButton,
+        from,
+        cursorColor,
+        cursorName,
+      )
       activeOverlay = overlay
       cursorScreen = Point(origin.x + local.x, origin.y + local.y)
       overlay
@@ -253,7 +267,7 @@ class ComposeWindowInput(val window: Window, private val showCursor: Boolean = f
 
   private fun drawArrow(canvas: Canvas, x: Float, y: Float, scale: Float) {
     val builder = PathBuilder()
-    AgentCursorLook.ARROW.forEachIndexed { index, (dx, dy) ->
+    AgentCursorLook.POINTER.forEachIndexed { index, (dx, dy) ->
       if (index == 0) builder.moveTo(x + dx * scale, y + dy * scale)
       else builder.lineTo(x + dx * scale, y + dy * scale)
     }
@@ -261,16 +275,17 @@ class ComposeWindowInput(val window: Window, private val showCursor: Boolean = f
     canvas.drawPath(
       path,
       Paint().apply {
-        color = AgentCursorLook.FILL.rgb
+        color = AgentCursorLook.RIM.rgb
+        mode = PaintMode.STROKE
+        strokeWidth = AgentCursorLook.RIM_WIDTH * scale
+        strokeJoin = PaintStrokeJoin.ROUND
         isAntiAlias = true
       },
     )
     canvas.drawPath(
       path,
       Paint().apply {
-        color = AgentCursorLook.OUTLINE.rgb
-        mode = PaintMode.STROKE
-        strokeWidth = 1.2f * scale
+        color = (cursorColor ?: AgentCursorLook.FILL).rgb
         isAntiAlias = true
       },
     )

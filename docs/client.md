@@ -641,3 +641,24 @@ The backend's `findFile` (`BackendVirtualFileSystemHost.bindToModel`) looks `RdF
 | JDK `String.class` | `file="cwm:///jdk!/java.base/java/lang/String.class" ideate-url="jrt:///jdk!/java.base/java/lang/String.class"` | `RdFindFileParams(RdFileIdOld("jrt", "/jdk!/java.base/java/lang/String.class"), null)` |
 
 The URL comes from the findFile result's `properties.protocol` (`vfsUrl`, null for `file`). An entry without `ideate-url` (saved before this, or rewritten by JetBrains Client) is looked up by path as before. `RequestCompositeQuery` gets the same URL instead of `file://<path>`.
+
+## Addendum (2026-12-02, 18:25 IST): agent cursor is a rounded pointer with a name tag, a colour and tick ripples
+
+The user picked the look from six cursors and six ripples (page https://claude.ai/artifact/P9oYhzauspr2dV6UEwR5gF: cursor C3, ripple R5) and asked for the tag's text and the colour to come from the caller. This replaces the "Cursor" and "Ripple" rows of the 2026-12-01 09:42 table; glide, drag, idle hide and popup routing are unchanged.
+
+| What | Look | Numbers (`AgentCursorLook`) |
+|---|---|---|
+| Cursor | a pointer without a tail, round corners, the colour as fill, a white rim and a faint shadow 1 pt lower | `POINTER` (0,0) (0,15.5) (4.4,11.4) (11,11.4); rim 3.4 pt wide |
+| Name tag | a 14 pt high pill in the cursor's colour, 9 pt right and 14 pt below the tip, 9 pt bold text; dark text on a light colour, white on a dark one | text trimmed, at most 24 characters |
+| Ripple | eight short ticks flying outward and fading, eased out; orange for a right click | 380 ms; a tick starts 5 pt from the tip and ends 14 pt out |
+
+Two optional arguments on `move`, `click`, `drag` and `scroll`:
+
+| Argument | Example | Without it |
+|---|---|---|
+| `name` | `"name": "intellij-ui"` | no tag is drawn |
+| `color` | `"color": "#3574F0"` | cyan `#00FFFF`; anything but `#RRGGBB` is a tool error |
+
+Both apply to that call only: a later call without them shows the cyan pointer with no tag. A right click stays orange whatever `color` says. `screenshot` with `cursor: true` draws the new pointer in the last call's colour, without the tag and the ripple.
+
+Checked by painting the overlay into a picture over a dark and a white ground (no name, a name, a name with `#3574F0`, a right click with a name); not yet run through the MCP against a live app. `AgentCursorLookTest` and `AgentMcpServerTest` cover the numbers, the name and colour rules and the tool schemas.

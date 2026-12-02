@@ -32,6 +32,16 @@ class AgentMcpServerTest {
   }
 
   @Test
+  fun `the pointer tools take the cursor's name and color`() {
+    val reply = mcp.handle(request("tools/list"))!!
+    for (tool in listOf("move", "click", "drag", "scroll")) {
+      val schema = reply.substringAfter(""""name":"$tool"""").substringBefore(""""required"""")
+      assertTrue(""""name":{"type":"string"}""" in schema, tool)
+      assertTrue(""""color":{"type":"string"}""" in schema, tool)
+    }
+  }
+
+  @Test
   fun `a notification gets no reply`() {
     assertNull(mcp.handle("""{"jsonrpc":"2.0","method":"notifications/initialized"}"""))
   }

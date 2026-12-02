@@ -163,8 +163,14 @@ class AgentMcpServer {
   }
 
   private inner class Tools(val input: ComposeWindowInput, val arguments: JsonObject) {
-    fun run(name: String): JsonArray =
-      when (name) {
+    fun run(name: String): JsonArray {
+      // The cursor's tag and colour are the caller's for this call; none given, none shown.
+      if (name in CURSOR_TOOLS) {
+        val color = AgentCursorLook.color(arguments["color"]?.jsonPrimitive?.contentOrNull)
+        input.cursorName = AgentCursorLook.label(arguments["name"]?.jsonPrimitive?.contentOrNull)
+        input.cursorColor = color
+      }
+      return when (name) {
         "list_windows" -> textContent(listWindows())
         "screenshot" -> screenshot()
         "move" -> done { input.move(int("x"), int("y"), target()) }
@@ -187,6 +193,7 @@ class AgentMcpServer {
         "press" -> done { input.press(keyCode(), modifiers(), target()) }
         else -> throw IllegalArgumentException("Unknown tool: $name")
       }
+    }
 
     private fun done(action: () -> Unit): JsonArray {
       action()
@@ -297,7 +304,9 @@ class AgentMcpServer {
   }
 
   private val tools: JsonArray = buildJsonArray {
-    val point = mapOf("x" to "integer", "y" to "integer")
+    // name: a tag shown under the agent cursor; color: the cursor's colour, #RRGGBB. Both optional.
+    val cursor = mapOf("name" to "string", "color" to "string")
+    val point = mapOf("x" to "integer", "y" to "integer") + cursor
     fun tool(
       name: String,
       description: String,
@@ -338,7 +347,7 @@ class AgentMcpServer {
     tool("move", "Move the pointer to x, y (content dp).", point, "x", "y")
     tool(
       "click",
-      "Click at x, y. button: left (default), right or middle. count: 1 by default.",
+      "Click at x, y. button: left (default), right or middle. count: 1 by default. Optional for move, click, drag and scroll: name (a tag under the agent cursor, e.g. your session's name) and color (#RRGGBB, cyan when omitted); both apply to this call only.",
       point + mapOf("button" to "string", "count" to "integer"),
       "x",
       "y",
@@ -346,7 +355,8 @@ class AgentMcpServer {
     tool(
       "drag",
       "Press at fromX, fromY, move to toX, toY, release.",
-      mapOf("fromX" to "integer", "fromY" to "integer", "toX" to "integer", "toY" to "integer"),
+      mapOf("fromX" to "integer", "fromY" to "integer", "toX" to "integer", "toY" to "integer") +
+        cursor,
       "fromX",
       "fromY",
       "toX",
@@ -375,6 +385,7 @@ class AgentMcpServer {
   }
 
   private companion object {
+    val CURSOR_TOOLS = setOf("move", "click", "drag", "scroll")
     val SUPPORTED_VERSIONS = setOf("2025-06-18", "2025-03-26", "2024-11-05")
   }
 }
