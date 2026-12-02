@@ -1,0 +1,160 @@
+# Settings (Preferences) and Project Structure windows (pending row 157)
+
+Started 2026-12-02 23:04 IST, on the user's request "Next pending item: Preferences & Project Structure windows".
+Read from JetBrains Client 263.7307.200's classes (`javap` on `intellij.platform.frontend.split` and
+`intellij.platform.split.protocol.jar`) and from Ideate's sources. **Nothing here is built and nothing was run
+live**: every "Not checked" line below is a guess until phase 0's logging run.
+
+## Short answer
+
+| Window | Who owns it in JetBrains Client | How it gets its content | What Ideate has today |
+|---|---|---|---|
+| Settings… (⌘,) | The client. It is the client's own Settings dialog (`ThinClientSettingsDialogFactory$ThinClientSettingsDialog`), and the backend never opens it | The page list is the client's own pages merged with the backend's (`ThinClientConfigurablesPatcher`); a backend page's body comes over `RemoteSettingsModel` as a `BeControl` | Nothing. No Settings window, no ⌘, action, no menu item (`MainMenuClientItems` has no Settings row; the client adds it to `FileMainSettingsGroup` itself) |
+| Project Structure… (⌘;) | The backend. `ShowProjectStructureSettings` is in the backend's `MainMenu` answer (docs/plans/main-menu.md, addendum 2026-11-26 11:10) | The backend opens its Swing dialog, which reaches the client as a Lux dialog (`LxDialog`, docs/lux-protocol.md) | The menu item is shown. Not checked: whether clicking it opens the dialog in Ideate and whether its trees, lists and SDK combo work |
+
+So the two windows are different jobs. Project Structure is "check and fix one more Lux dialog". Settings is a new
+window of Ideate's own with a tree on the left and, for most pages, a backend-drawn panel on the right.
+
+## Settings: what JetBrains Client does (seen in code)
+
+### The model
+
+`RemoteSettingsModel` is a root extension of the protocol (`protocol.getOrCreateExtension(RemoteSettingsModel::class)`,
+`RemoteSettingsModel_GeneratedKt.getRemoteSettingsModel`), in `intellij.platform.split.protocol.jar`, package
+`com.jetbrains.codeWithMe.model`.
+
+```
+RemoteSettingsModel
+  remoteSettingsSessions: RdMap<RemoteSettingsSessionKey(projectId: RdProjectId), RemoteSettingsSession>
+
+RemoteSettingsSession
+  allHostSettings: List<ConfigurableInfo>        fixed when the session is made
+  groupInfos:      List<ConfigurableGroupInfo>   fixed when the session is made
+  plannedToDispose, canBeDisposed: RdProperty<Boolean>
+  show, apply, cancel: RdSignal<Unit>
+  configurablesModels: RdMap<String, ConfigurableModel>     key = the page's id
+  navigate: RdSignal<String>          backend asks the client to select a page id
+  updateSpotlights: RdSignal<String>  the search text, for highlighting inside backend pages
+
+ConfigurableInfo(id, parentId, displayName, description, children: List<ConfigurableChild(id, displayName, weight)>,
+                 weight, isTopComponentProvider, projectId, className)
+ConfigurableGroupInfo(id, parentId, weight, displayName, description)
+
+ConfigurableModel(id)
+  contentComponent:  RdProperty<ConfigurableComponent>     ConfigurableComponent.content: RdOptionalProperty<ConfigurableComponentContent>
+  topComponentModel: RdProperty<TopComponentModel>         topComponent: BeControl, topComponentControllerModel
+  isModified: RdProperty<Boolean>
+  checkIsModified, apply, reset: RdSignal<Unit>
+
+ConfigurableComponentContent = BeControlConfigurableComponentContent(beControl: BeControl) | EmptyConfigurableComponentContent
+```
+
+Example of what a row is expected to look like (pattern only, not read from a live backend):
+`ConfigurableInfo(id = "preferences.general", parentId = "appearance", displayName = "System Settings", weight = 0, …)`.
+
+### The steps
+
+| Step | Who | What (class and method) |
+|---|---|---|
+| 1 | Backend | Puts one `RemoteSettingsSession` per project into `remoteSettingsSessions`. The client only reads the map (`ThinClientRemoteSettingsManager.getSessionForProject`: `map[RemoteSettingsSessionKey(project.rdProjectId)]`) and treats a missing or `plannedToDispose` session as "no backend pages" |
+| 2 | Client | Opening the dialog: builds the page tree from its own pages plus `session.allHostSettings` and `session.groupInfos` (`getRemoteConfigurablesWithGroups`, then `ThinClientConfigurablesPatcher.modifyOriginalConfigurablesList`), and fires `session.show` (`ThinClientSettingsDialog.initialize`) |
+| 3 | Client | Selecting a backend page the first time: `session.configurablesModels.put(lifetime, id, ConfigurableModel(id))` (`ThinClientRemoteConfigurable.createComponent`), shows a loading panel, sets `model.contentComponent = ConfigurableComponent()` and waits once for its `content` (`requestContent`) |
+| 4 | Backend | Sets `content` to `BeControlConfigurableComponentContent(beControl)`. The client turns it into a view with the ordinary BeControl registry (`ViewRegistryKt.getView(beControl, lifetime)`) |
+| 5 | Client | "Is Apply enabled?": fires `model.checkIsModified` and reads `model.isModified` (`isModified()`) |
+| 6 | Client | Apply: `model.apply.fire()` for each changed page, then `session.apply.fire()` (`applyAndClose`). Reset: `model.reset.fire()`. Cancel or close: `session.cancel.fire()` (`doCancelAction`) |
+| 7 | Client | A page not looked at for a while is let go: `model.contentComponent.set(null)` (`disposeContentComponentIfPossible`; the client keeps a small first-in-first-out cache of page views, `FixedSizeFifoDeque`). When `plannedToDispose` is true and `configurablesModels` is empty the client sets `canBeDisposed = true` (`ThinClientRemoteSettingsManager.update`) |
+| 8 | Backend | `session.navigate` with a page id: the client selects that page (`bindModel`: `Settings.find(id)`, `select`). A backend action that wants the Settings dialog asks the client with the remote topic `ShowSettingsRequest` (`ShowSettingsRemoteTopicListener`), because the dialog is the client's |
+
+### Which pages are whose
+
+`ThinClientConfigurablesPatcher` holds four fixed lists of page ids:
+
+| List | Meaning | Ids (all of them) |
+|---|---|---|
+| `ONLY_CLIENT_CONFIGURABLES_IDS` | The client's own page is shown; the backend's is dropped | `preferences.lookFeel`, `preferences.customizations`, `reference.idesettings.quicklists`, `application.passwordSafe`, `preferences.keymap`, `preferences.editor`, `editor.preferences.tabs`, `editor.preferences.fonts.default`, `reference.settingsdialog.IDE.editor.colors` (+ `.ConsoleFont`, `.ColorSchemeFont`, `.DiffAndMerge`), `reference.settings.ide.settings.web.browsers`, `reference.settings.ide.settings.new.ui`, `consents`, `com.intellij.platform.ide.impl.presentationAssistant.PresentationAssistantConfigurable`, `reference.settings.ide.settings.notifications`, `Settings.Markdown`, `Settings.Mermaid`, `preferences.language.and.region`, `preferences.accessibility`, `editor.preferences.yamlOptions`, `editor.preferences.jsonOptions`, `jupyter.general.settings`, `preferences.toDoOptions` |
+| `ONLY_HOST_CONFIGURABLES_IDS` | The backend's page is shown; the client's is dropped | `actions.on.save`, `Console`, `com.intellij.minimap`, `preferences.externalTools`, `ssh.settings`, `rsyncConfigurable`, `editor.preferences.gutterIcons`, `editor.preferences.folding`, `preferences.general`, `reference.settingsdialog.IDE.editor.postfix.templates`, `Errors`, `fileTemplates`, `preferences.fileTypes`, `preferences.intentionPowerPack`, `project.propDebugger`, `editor.breadcrumbs`, `preferences.editor.code.editing`, `editor.reader.mode`, `editor.preferences.appearance`, `editor.preferences.completion`, `editor.preferences.inline.completion`, `Settings.Markdown.SmartKeys`, `editor.stickyLines`, `Template Data Languages`, `database.data.views.appearance`, `database.data.csv.formats`, `DSTables`, `jupyter.settings.vcs`, `preferences.pathVariables`, `reference.idesettings.debugger.python`, `pyconsole`, two Django/Flask ids, `com.intellij.aiagentextensions.skills.settings` |
+| `DROP_CONFIGURABLES_IDS` | Shown by neither | `CodeWithMe` |
+| `CLIENT_TO_HOST_CHILDREN_IDS` | The client page's children move under the backend page | `editor.preferences.smartKeys` |
+
+A backend page with no client page of the same id is simply added. Where both exist and neither list names the id,
+the label gets a suffix from the bundle keys `thin.client.local.configurable.label` and
+`provided.from.host.configurable.label`. `preferences.pluginManager` is treated on its own (the client has its own
+Plugins page).
+
+## What Ideate has to build on
+
+| Piece | Where | Use |
+|---|---|---|
+| Backend controls drawn in Compose | `BackendToolWindowViews.kt` (`is BeneluxView -> LuxPanelHost(panel, lifetime, control.luxId, log)`), `LuxPanelHost.kt`, 29 `Be…` control kinds | A settings page's `beControl`. Not checked: which kind a page is. A Swing page sent as it is would be a `BeneluxView` (a Lux-drawn panel), which the tool windows already show |
+| Lux dialogs | `LuxDialogs.kt`, `ui/lux/LuxDialogView.kt` | Project Structure, and any dialog a settings page opens (e.g. "Edit Template") |
+| Ideate's dialog look | the `ui/dialog/` package (row 60), tree rows (`BeTreeRows.kt`, folder chooser) | The Settings window frame, its tree and its OK / Cancel / Apply row |
+| Theme and keymap choice | The welcome footer's Theme ▾ and Keymap ▾ (row 51), `ideate.jetbrains.config` | The two client-only pages worth having first (Appearance, Keymap) |
+| Search Everywhere's Actions tab | row 92's parked part (settings options) | Opens a Settings page by id once the window exists |
+
+## Plan
+
+### Phase 0: one logging-only run (nothing is sent that changes a setting)
+
+Own scratch backend (own port, `-Didea.project.path=<scratch>`, own `idea.*` folders), Ideate with scratch
+`ideate.jetbrains.config` and `ideate.data`. Log only, in `createModels`:
+
+1. `protocol.remoteSettingsModel.remoteSettingsSessions.view`: when a session appears (at project open, or only
+   after something asks), its key, `allHostSettings.size`, `groupInfos`, and every `ConfigurableInfo` as one line
+   (`id | parentId | displayName | weight | className`). Save the list as
+   `docs/plans/settings-host-pages.tsv`.
+2. If no session appears within 30 s of the project opening: fire nothing; write that down. Then, in a second run,
+   put one `ConfigurableModel("preferences.general")` into `configurablesModels`, set its `contentComponent`, and
+   log the class of `content` and of its `beControl` (and, for a `BeneluxView`, the Lux panel's preferred size).
+   Hard limit: one page, one request.
+3. File ▸ Project Structure… from Ideate's menu: log whether a `LxDialog` arrives, its title and size, and take
+   one screenshot. Close it with Cancel.
+
+Done when: this file has an addendum with the three answers and the page list file exists.
+
+### Phase 1: Project Structure
+
+From phase 0's screenshot: fix what is wrong, as any Lux dialog (rows 60 and the "Backend dialogs follow every
+preferred size" row are the model). Expected trouble, none checked: the left list and module tree, the SDK combo's
+popup, the "+" popups, the size (IntelliJ's is about 1000 × 700, more than a phone has). ⌘; runs
+`ShowProjectStructureSettings` (already in the keymap files). Each fix lands with a test or a sentence saying why
+not (rule in `protocol-replay-tests.md`).
+
+### Phase 2: the Settings window with backend pages only
+
+- `session/RemoteSettings.kt`: `class RemoteSettings(protocol, projectId, log)` holding the session;
+  `pages(): List<SettingsPage>` built by a pure function `SettingsTree.build(infos, groups, clientIds)` that
+  applies the four lists above (as constants with the same names) and sorts by `weight` then name;
+  `open(id)`, `isModified(id)`, `apply()`, `reset(id)`, `cancel()`, `release(id)` doing steps 3 to 7 exactly.
+- `ui/SettingsWindow.kt`: Ideate's dialog frame; left a search field and the tree (IntelliJ: 250 dp wide, 24 dp
+  rows, groups bold); right the breadcrumb, the page (a `LuxPanelHost` surface or whatever phase 0 found), and
+  OK / Cancel / Apply. Apply is enabled from `isModified`, asked after every input event on the page as the
+  client's dialog does.
+- Open it from: the main menu (add "Settings…" where the client has it: `FileMainSettingsGroup`, before Project
+  Structure…), ⌘, (`ShowSettings` in the keymap), the remote topic `ShowSettingsRequest`, and `session.navigate`.
+- Tests: `SettingsTreeTest` (the four lists, the suffix rule, the order) as a function test; the open / apply /
+  cancel sequence against the fake backend of `protocol-replay-tests.md` if its phase 1 exists by then, else a
+  live check.
+
+### Phase 3: Ideate's own pages
+
+Only the two that have something to set today: Appearance (theme: Islands Dark / Light / follow the system) and
+Keymap (the keymap choice, read-only list of shortcuts with search). They replace the client-only ids
+`preferences.lookFeel` and `preferences.keymap`. Every other client-only id is left out of the tree, and the plan
+says so here, until Ideate has a setting for it: Editor ▸ Font and Color Scheme are the next two.
+
+### Phase 4: the rest
+
+Search inside pages (`updateSpotlights`), the page's top component (`topComponentModel`, e.g. a scheme chooser),
+Search Everywhere's settings options (row 92's parked part), and the phone layout (tree and page as two screens,
+not side by side).
+
+## Not known
+
+- When the backend makes the session, and whether it needs the client to ask first. Step 1 is written from the
+  client's side only; the backend's class was not read (it is not in the community sources).
+- What `show` makes the backend do.
+- The kind of `beControl` a page is, and whether one page can be a mix of real `Be…` controls and Lux panels.
+- Whether a backend page can open while the backend shows no window of its own (the Lux panel needs a graphics
+  device; tool windows already work this way, so probably yes).
+- Whether Project Structure opens at all in Ideate today.
+- How wide a page wants to be on a phone.
