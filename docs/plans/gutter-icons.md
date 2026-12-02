@@ -189,3 +189,14 @@ Test files (untracked, vcs-demo/src/demo): `Shape.java` (interface, `area()`), `
   pointer stays on the icon); IntelliJ hides tooltips when a popup opens. Small follow-up.
 - **Phone long press** (item 9): not run in this session.
 - PopupWindowTest has 2 failures on origin/main d3cee7e too (not from this change).
+
+**Follow-up (review).** The hand now follows IntelliJ's `updateCursorAtMousePointer`: it shows only
+for `isNavigatable`, or for a LINE_NUMBERS icon with a click action, so the run icon keeps the
+arrow (`GutterIcons.showsHand`). A click that runs an icon's action or opens its menu, left or right,
+hides that icon's tooltip. EditorView's `tooltipHiddenFor` then keeps it hidden until the pointer
+leaves the icon (`GutterIcons.tooltipHiddenAfterMove`), since IntelliJ hides tooltips when a popup
+opens. Phone (Pixel 3a, API 34, backend 5999): a long press on Main.java's run icon opens the
+Run/Debug/Coverage/Profile/Modify menu, placed mid-screen rather than at the icon. A tap on
+Shape's "implemented by" icon opens "Choose Implementation of Shape (2 found)" at the tap. The
+first tap on a freshly opened file only focused the editor and brought up the keyboard; the
+second tap ran the action. No tooltip appears on touch.

@@ -111,11 +111,21 @@ class GutterIconsTest {
   }
 
   @Test
-  fun theHandShowsOverNavigationIconsAndIconsWithAClickAction() {
+  fun theHandShowsAsInIntelliJ() {
     val navigation = GutterIcon(0, listOf("implemented.svg"), id = 5, isNavigatable = true)
     assertEquals(true, GutterIcons.showsHand(navigation))
-    assertEquals(true, GutterIcons.showsHand(runIcon))
     assertEquals(false, GutterIcons.showsHand(navigation.copy(isNavigatable = false)))
+    // A click action alone: the arrow, unless the icon sits in the line numbers.
+    assertEquals(false, GutterIcons.showsHand(runIcon))
+    assertEquals(true, GutterIcons.showsHand(runIcon.copy(alignment = GutterIcons.LINE_NUMBERS)))
+  }
+
+  @Test
+  fun aClickedIconsTooltipStaysHiddenUntilThePointerLeavesIt() {
+    assertEquals(17L, GutterIcons.tooltipHiddenAfterMove(17L, 17L))
+    assertNull(GutterIcons.tooltipHiddenAfterMove(17L, null))
+    assertNull(GutterIcons.tooltipHiddenAfterMove(17L, 5L))
+    assertNull(GutterIcons.tooltipHiddenAfterMove(null, 17L))
   }
 }
 

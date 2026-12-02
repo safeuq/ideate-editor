@@ -43,12 +43,21 @@ object GutterIcons {
     if (icon.hasMiddleAction) gutterActionId(MIDDLE_CLICK, icon.id) else null
 
   /**
-   * Whether the pointer over [icon] is a hand: a click on it does something, or it navigates
-   * (`GutterMarkRendererModel.isNavigatable`). IntelliJ shows the hand only for the latter
-   * (`updateCursorAtMousePointer`); Ideate also shows it for icons with a click action.
+   * Whether the pointer over [icon] is a hand, as `updateCursorAtMousePointer`: the icon navigates
+   * (`GutterMarkRendererModel.isNavigatable`), or it sits in the line numbers (LINE_NUMBERS) and
+   * has a click action. The run icon (a popup group only) keeps the arrow.
    */
   fun showsHand(icon: GutterIcon): Boolean =
-    icon.isNavigatable || gutterClickAction(icon, rightButton = false) != null
+    icon.isNavigatable || (icon.alignment == LINE_NUMBERS && icon.hasLeftAction)
+
+  /**
+   * The icon whose tooltip stays hidden after the pointer moved onto the icon [underId] (null: no
+   * icon): a click on [hiddenFor] hid it (the popup it opens comes first, as IntelliJ hides
+   * tooltips when a popup opens), and it stays hidden until the pointer leaves that icon.
+   */
+  fun tooltipHiddenAfterMove(hiddenFor: Long?, underId: Long?): Long? = hiddenFor?.takeIf {
+    it == underId
+  }
 
   /**
    * `GutterMarkWeightKt.getWeightBy`: the IntentionGroup priority of the mark's

@@ -416,6 +416,8 @@ fun EditorView(
   var gutterTooltip by remember(file.path) { mutableStateOf<Pair<Offset, String>?>(null) }
   // The last press was a middle click or Alt+left click (invokeGutterAction's middle action).
   var middlePress by remember { mutableStateOf(false) }
+  // A click on this icon ran its action or opened its menu: no tooltip until the pointer leaves it.
+  var tooltipHiddenFor by remember(file.path) { mutableStateOf<Long?>(null) }
   LaunchedEffect(hoveredGutterIcon?.first?.id) {
     gutterTooltip = null
     val (icon, position) = hoveredGutterIcon ?: return@LaunchedEffect
@@ -423,7 +425,7 @@ fun EditorView(
     try {
       delay(TOOLTIP_DELAY_MS)
       actions.gutterTooltip(icon.id) { text ->
-        if (text != null && hoveredGutterIcon?.first?.id == icon.id)
+        if (text != null && hoveredGutterIcon?.first?.id == icon.id && tooltipHiddenFor != icon.id)
           gutterTooltip = position to text
       }
       awaitCancellation()
@@ -1286,6 +1288,8 @@ fun EditorView(
             val icon = gutterIconAt(position)
             if (icon != null) {
               val action = GutterIcons.gutterClickAction(icon, rightButton = true)
+              tooltipHiddenFor = icon.id
+              gutterTooltip = null
               when {
                 action == null -> actions.openMenu()
                 action.endsWith(GutterIcons.POPUP_GROUP) -> actions.gutterMenu(action)
@@ -1372,6 +1376,8 @@ fun EditorView(
                     overGutter = change.position.x < metrics.gutterWidth
                     val iconUnder = if (overGutter) gutterIconHit(change.position) else null
                     overGutterIcon = iconUnder?.first?.let(GutterIcons::showsHand) == true
+                    tooltipHiddenFor =
+                      GutterIcons.tooltipHiddenAfterMove(tooltipHiddenFor, iconUnder?.first?.id)
                     if (
                       (event.type == PointerEventType.Move ||
                         event.type == PointerEventType.Exit) &&
@@ -1518,7 +1524,10 @@ fun EditorView(
                         actions.gutterMenu(action)
                         gutterMenuAnchor = position
                       } else action?.let { actions.gutterAction(it, windowPoint(position)) }
-                      hoveredGutterIcon = null
+                      if (action != null) {
+                        tooltipHiddenFor = icon.id
+                        gutterTooltip = null
+                      }
                       return@detectTapGestures
                     }
                     moveTo(offsetAt(position), extend = false)
