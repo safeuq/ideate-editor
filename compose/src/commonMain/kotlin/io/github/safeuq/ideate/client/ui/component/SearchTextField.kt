@@ -60,6 +60,8 @@ fun SearchTextField(
   onSubmit: (() -> Unit)? = null,
   /** Buttons at the field's right end, after the clear icon: Search Everywhere's Text toggles. */
   trailing: (@Composable () -> Unit)? = null,
+  selectAllAtStart: Boolean = false,
+  error: Boolean = false,
 ) {
   val icons = LocalIcons.current
   val currentValue by rememberUpdatedState(value)
@@ -75,6 +77,8 @@ fun SearchTextField(
       keyboardActions = KeyboardActions(onGo = { onSubmit?.invoke() }),
       placeholder = placeholder,
       undecorated = undecorated,
+      selectAllAtStart = selectAllAtStart,
+      error = error,
       leadingIcon = {
         // AllIcons.Actions.Search / SearchWithHistory, New UI paths from PlatformIconMappings.json.
         val path =

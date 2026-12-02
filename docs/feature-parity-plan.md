@@ -757,3 +757,42 @@ Steps 1 and 2 of section 4 are done: find only, In Project scope.
 - Open in Find Window
 - Files outside the project (a `~/…` `presentablePath`) don't open, because that needs `VirtualFileId` resolved.
 - The file icon is drawn from `iconId` only when the backend sends one.
+
+## Addendum (2026-12-02, 15:17 IST): ⌘F find bar (row 26)
+
+Steps 1 and 2 of section 3 are built: find only, no Replace.
+
+- **Matching**: `compose/.../ui/EditorSearch.kt`. `findAll(text, FindOptions(query, matchCase, wholeWords,
+  regex))` returns `FindResult.Matches(ranges)` or `FindResult.BadPattern(message)`. Plain search is
+  `indexOf` with `ignoreCase`, going on after each match's end (`aa` in `aaaa` gives 2 matches); whole words
+  want no Java identifier character on either side; regex is `java.util.regex` with `MULTILINE` and, unless
+  Cc is on, `CASE_INSENSITIVE`, empty matches skipped. `currentIndex(ranges, caret)` is the first match at
+  or after the caret, else 0. `findBarOpenQuery(selection, lastQuery)` gives the bar's first query: a
+  one-line selection, else the last query. Tests: `EditorSearchTest` (9).
+- **Bar**: `ui/FindBar.kt`, `FindBar(...)` and the per-tab `FindBarState` (kept in `EditorView`, one per
+  file path, like the list states). Order as `SearchReplaceComponent`'s find row: `SearchTextField` with the
+  SE Text tab's Cc / W / .* icons (`expui/inline/matchCase.svg`, `exactWords.svg`, `regex.svg`), the status
+  ("2/4", "0 results", or the pattern error, field border and text in `Label.errorForeground`), ↑ ↓
+  (`expui/general/up.svg`, `down.svg`, IntelliJ's New UI icons for `previousOccurence` / `nextOccurence`)
+  and ✕. Background `Editor.SearchField.background`, 1 px `Separator.separatorColor` line below.
+- **Keys**: `EditorView.performEditorAction` takes `Find` (opens the bar, selection or last query, text
+  selected, field focused), `FindNext` and `FindPrevious` (⌘G / ⇧⌘G, also after the bar is closed), before
+  the read-only branch. In the field: Enter / ↓ next, Shift+Enter / ↑ previous, wrapping; Esc closes and
+  focuses the editor again (`refocusAfterFind`, asked after the bar left the layout; asked at once the
+  request was lost). The search runs again 100 ms after the query or a toggle changes (selecting the first
+  match from where the bar opened) and after document changes (keeping the selection).
+- **Highlights**: the matches go into `shownHighlights` as `Highlight`s with only a background:
+  `TEXT_SEARCH_RESULT_ATTRIBUTES`, the selected match `SEARCH_RESULT_ATTRIBUTES`. Only while the bar is open.
+- `TextField` / `SearchTextField` gained `selectAllAtStart` and `error`.
+
+Checked live on desktop with vcs-demo's `Main.java`: `in` gives 1/4 with all four painted; Enter, Shift+Enter,
+↓, ↑ step and wrap; W gives "0 results" in red; `.*` with `Sys.*m` gives 1/1; `Sys.*m(` shows "Unclosed
+group" in red; Esc closes with the match selected and ⌘G moves on to the next.
+
+Left:
+- Replace (steps 3 and 4 of section 3), the filters, Select All Occurrences, Find in Selection, history ▾,
+  the phone layout and the keyboard bar entry.
+- The inspections widget (⚠ ▲ ▼ at the editor's top right) still draws over the bar's right end, over ✕.
+- ⌘A in the find field did not select the field's text in the live check; not looked into.
+- The ✕ clear button inside the field takes the focus from the field; typing then goes to the editor.
+- No scrollbar marks for the matches; a match off to the side is not scrolled into view sideways.

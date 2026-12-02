@@ -65,6 +65,10 @@ fun TextField(
   leadingIcon: (@Composable () -> Unit)? = null,
   trailingIcon: (@Composable () -> Unit)? = null,
   undecorated: Boolean = false,
+  /** Starts with all its text selected, as the editor's find field opens. */
+  selectAllAtStart: Boolean = false,
+  /** A red border, as `SearchReplaceComponent.setNotFoundBackground` (a bad pattern). */
+  error: Boolean = false,
 ) {
   val fonts = LocalClientFonts.current
   val interaction = remember { MutableInteractionSource() }
@@ -74,7 +78,14 @@ fun TextField(
   // The field keeps its own caret; text set from outside (a history entry, a cleared field) puts
   // the
   // caret at the end, as Swing's setText does.
-  var fieldValue by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+  var fieldValue by remember {
+    mutableStateOf(
+      TextFieldValue(
+        value,
+        if (selectAllAtStart) TextRange(0, value.length) else TextRange(value.length),
+      ),
+    )
+  }
   if (fieldValue.text != value) fieldValue = TextFieldValue(value, TextRange(value.length))
   BasicTextField(
     value = fieldValue,
@@ -100,7 +111,7 @@ fun TextField(
           // The border is 1 px; the focus ring adds 1 px outside it, 2 px of focus color in all.
           val ring = 1.dp.toPx()
           drawRoundRect(
-            Islands.focusBorder,
+            if (error) Islands.textError else Islands.focusBorder,
             topLeft = Offset(-ring / 2, -ring / 2),
             size = Size(size.width + ring, size.height + ring),
             cornerRadius = CornerRadius(FieldLook.radius.toPx() + ring / 2),
@@ -115,6 +126,7 @@ fun TextField(
                 1.dp,
                 when {
                   !enabled -> FieldLook.disabledBorder
+                  error -> Islands.textError
                   focused -> Islands.focusBorder
                   else -> Islands.controlBorder
                 },
