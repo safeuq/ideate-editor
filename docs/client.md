@@ -630,3 +630,14 @@ and the session's lifetime are alive (rd marks a parent not alive before it ends
 connection's lifetime is the protocol's, the parent of every solution lifetime), and `sessionFor`
 returns null with one log line when the first session's connection is closed. Test:
 `ShownProjectClosedTest`.
+
+## Addendum (2026-12-02, 07:11 IST): library tabs reopen by their VFS URL (row 149)
+
+The backend's `findFile` (`BackendVirtualFileSystemHost.bindToModel`) looks `RdFindFileParams.path` up on the local file system only (`StandardFileSystems.local().findFileByPath`). A JDK class tab saved as `/…/25.0.5.0+8-tem!/java.base/java/lang/String.class` was therefore not found at connect, logged "Backend has no file …" and dropped from the saved tabs. `RdFindFileParams.id` also takes `RdFileIdOld(protocol, path)`, which the backend resolves through `VirtualFileManager.getFileSystem(protocol).findFileByPath(path)`, so any file system works.
+
+| Tab | Saved `<entry>` | findFile on reopen |
+| --- | --- | --- |
+| `/p/src/demo/Main.java` | `file="cwm:///p/src/demo/Main.java"` | `RdFindFileParams(null, "/p/src/demo/Main.java")` |
+| JDK `String.class` | `file="cwm:///jdk!/java.base/java/lang/String.class" ideate-url="jrt:///jdk!/java.base/java/lang/String.class"` | `RdFindFileParams(RdFileIdOld("jrt", "/jdk!/java.base/java/lang/String.class"), null)` |
+
+The URL comes from the findFile result's `properties.protocol` (`vfsUrl`, null for `file`). An entry without `ideate-url` (saved before this, or rewritten by JetBrains Client) is looked up by path as before. `RequestCompositeQuery` gets the same URL instead of `file://<path>`.

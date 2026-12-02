@@ -50,6 +50,12 @@ data class WorkspaceTab(
    * null: unknown, so a stored tab keeps its stored value.
    */
   val relativeCaretPosition: Int? = null,
+  /**
+   * The VFS URL of a file outside the local file system, e.g. `jrt:///…!/java.base/java/lang/
+   * String.class`, kept as the entry's `ideate-url` attribute; null for a local file or an entry
+   * saved before it was kept, which are found by [path].
+   */
+  val url: String? = null,
 )
 
 /**
@@ -457,6 +463,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       pinned = file.getAttribute("pinned") == "true",
       preview = entry.getAttribute("preview") == "true",
       relativeCaretPosition = state?.getAttribute("relative-caret-position")?.toIntOrNull(),
+      url = entry.getAttribute(URL_ATTRIBUTE).ifEmpty { null },
     )
   }
 
@@ -465,7 +472,9 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     val file = stored ?: newFile(document, tab)
     if (tab.current) file.setAttribute("current-in-tab", "true")
     else file.removeAttribute("current-in-tab")
-    val provider = textProvider(file.children("entry").first())
+    val entry = file.children("entry").first()
+    tab.url?.let { entry.setAttribute(URL_ATTRIBUTE, it) }
+    val provider = textProvider(entry)
     val caret = tab.caret
     if (provider != null && caret != null) {
       val state =
@@ -590,6 +599,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     const val IDEATE_LAYOUT = "IdeateToolWindowLayout"
     const val TEXT_EDITOR = "text-editor"
     const val URL_PREFIX = "cwm://"
+    const val URL_ATTRIBUTE = "ideate-url"
     const val ID_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
     val random = SecureRandom()
 

@@ -55,6 +55,24 @@ class JetBrainsWorkspaceTest {
     assertEquals(273, tabs[3].relativeCaretPosition)
   }
 
+  /** Row 149: a JDK class tab keeps its VFS URL, and an entry saved without one still reads. */
+  @Test
+  fun aLibraryTabKeepsItsUrl() {
+    val workspace = JetBrainsWorkspace(emptyList(), newRoot())
+    val jdk = "/jdk/25.0.5!/java.base/java/lang/String.class"
+    workspace.save(
+      projectId,
+      listOf(WorkspaceTab("/p/Main.java"), WorkspaceTab(jdk, current = true, url = "jrt://$jdk")),
+    )
+    val tabs = checkNotNull(workspace.read(projectId))
+    assertEquals(listOf(null, "jrt://$jdk"), tabs.map { it.url })
+    assertEquals(jdk, tabs[1].path)
+    assertTrue(tabs[1].current)
+    // An older entry, without the attribute: found by its path as before.
+    val old = checkNotNull(JetBrainsWorkspace(emptyList(), rootWithSample()).read(projectId))
+    assertTrue(old.all { it.url == null })
+  }
+
   @Test
   fun writingKeepsEverythingButTheChangedCaret() {
     val root = rootWithSample()

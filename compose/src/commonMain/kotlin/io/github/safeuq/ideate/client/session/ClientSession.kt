@@ -97,6 +97,7 @@ import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileEditorId
 import com.jetbrains.rd.ide.model.RdFileId
 import com.jetbrains.rd.ide.model.RdFileIdNew
+import com.jetbrains.rd.ide.model.RdFileIdOld
 import com.jetbrains.rd.ide.model.RdMarkupKey
 import com.jetbrains.rd.ide.model.RdMarkupModel
 import com.jetbrains.rd.ide.model.RdMergeableUsage
@@ -248,6 +249,13 @@ class ClientSession(
   // Touched only on the rd scheduler thread.
   private val schemes = mutableMapOf<String, ColorsSchemeModel>()
   private val documentPaths = mutableMapOf<Int, String>()
+
+  /**
+   * The VFS URL of each tab whose file is not on the local file system, e.g.
+   * `jrt:///…/25.0.5!/java.base/java/lang/String.class` for the path `/…/25.0.5!/java.base/…`: the
+   * backend's findFile looks a bare path up on the local file system only (row 149).
+   */
+  private val tabUrls = mutableMapOf<String, String>()
   private val documentTexts = mutableMapOf<RdDocumentId, String>()
   private val documentHighlights = mutableMapOf<RdDocumentId, MutableMap<String, RawHighlight>>()
   private val loadedChildren = mutableSetOf<Int>()
@@ -2386,7 +2394,9 @@ class ClientSession(
                 ?.start(compositeLifetime, RdFindFileParams(fileId, null, false, false))
                 ?.result
                 ?.advise(compositeLifetime) { found ->
-                  found.unwrap()?.properties?.path?.let { path ->
+                  found.unwrap()?.properties?.let { properties ->
+                    val path = properties.path
+                    vfsUrl(properties.protocol, path)?.let { tabUrls[path] = it }
                     nameDocument(fileId.backendId, path)
                     fetchTabIcon(compositeLifetime, fileId, path)
                   }
@@ -2818,6 +2828,7 @@ class ClientSession(
     if (files.isNotEmpty()) log("Reopening ${files.size} editors: ${files.joinToString()}")
     reopening += files
     tabOrder += saved
+    for (tab in tabs.orEmpty()) tab.url?.let { tabUrls[tab.path] = it }
     for (tab in tabs.orEmpty()) {
       val caret = tab.caret
       if (caret != null && tab.path in saved) {
@@ -2851,6 +2862,7 @@ class ClientSession(
             current = path == selected,
             caret = caretOf(path),
             relativeCaretPosition = caretsFromTop[path],
+            url = tabUrls[path],
           )
         }
     slot.saveTabs(id, tabs)
@@ -2940,7 +2952,7 @@ class ClientSession(
     val currentSolution = solution ?: return log("No project yet; cannot open $path")
     val fileSystem = vfs ?: return
     if (path !in tabOrder) tabOrder += path
-    fileSystem.findFile.start(lifetime, RdFindFileParams(null, path, false, false)).result.advise(
+    fileSystem.findFile.start(lifetime, findFileParams(path, tabUrls[path])).result.advise(
       lifetime,
     ) { found ->
       val snapshot = found.unwrap()
@@ -2952,7 +2964,7 @@ class ClientSession(
       (snapshot.id as? RdFileIdNew)?.let { documentPaths[it.backendId] = path }
       if (select) mutableState.update { it.copy(selectedEditor = path) }
       currentSolution.fileEditorsModel.requestComposite
-        .start(lifetime, RequestCompositeQuery(snapshot.id, "file://$path"))
+        .start(lifetime, RequestCompositeQuery(snapshot.id, tabUrls[path] ?: "file://$path"))
         .result
         .advise(lifetime) { response ->
           when (val composite = response.unwrap()) {
@@ -3956,6 +3968,25 @@ private fun dataContextBlob(protocol: IProtocol, projectId: RdProjectId): String
     ActionTimestampSetModel(listOf(ProjectTimestampModel(projectId))),
   )
   return Base64.getEncoder().encodeToString(buffer.getArray().copyOf(buffer.position))
+}
+
+/**
+ * The VFS URL of a file the backend named [protocol] and [path], e.g. `jrt` and `/jdk!/java.base/
+ * java/lang/String.class` give `jrt:///jdk!/java.base/java/lang/String.class`; null for a local
+ * file, which is found by its path.
+ */
+internal fun vfsUrl(protocol: String, path: String): String? =
+  if (protocol == "file") null else "$protocol://$path"
+
+/**
+ * The findFile request for a tab: by [url] when it has one (the backend's `RdFileIdOld` lookup goes
+ * through the URL's file system, so a JDK class or a file in a jar is found), else by [path], which
+ * the backend looks up on the local file system only.
+ */
+internal fun findFileParams(path: String, url: String?): RdFindFileParams {
+  val protocol = url?.substringBefore("://", "")?.takeIf { it.isNotEmpty() }
+  return if (protocol == null) RdFindFileParams(null, path, false, false)
+  else RdFindFileParams(RdFileIdOld(protocol, url.substringAfter("://")), null, false, false)
 }
 
 /**
