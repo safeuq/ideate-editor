@@ -49,6 +49,7 @@ class TerminalUiTest {
     val session = ClientSession(JoinLink.parse(requireNotNull(link)), initialFile = null)
     session.start()
     try {
+      makeProcessStateFirst()
       runDesktopComposeUiTest(width = width, height = height) {
         val density = Density(scale)
         val icons = DesktopResources.JarIcons(clientLib, density)

@@ -102,3 +102,65 @@ backend, or the folder `~/Library/Application Support/JetBrains/IntelliJIdea2026
 2. Write the replay helper's detail (seams, event format, log mapping) into this file.
 3. Build the replay helper with rows 112 and 101 as first cases.
 4. Add the backend download and `backendTest` with one first case.
+
+## Addendum (2026-12-02 05:31 IST): the live desktop tests that already exist
+
+The plan above did not know that `desktop/src/test` already holds 15 tests that drive the real screen against a live
+backend. They are skipped unless `DRIVER_LINK` is set, so a normal `./gradlew :desktop:test` reports them as skipped
+(52 desktop tests before this addendum: 37 ran, 15 skipped). Run on main 5ce69fe and on yesterday's main 4e55224 on
+2026-12-02 (runtime, backend on port 5994).
+
+| Test | What it covers | Project | Result on 5ce69fe |
+|---|---|---|---|
+| ConsoleRunTest.programOutputArrives | Run `Main` and `Slow`; the console text grows as the program prints, stderr colored | smoke | pass |
+| TerminalUiTest.terminalToolWindow | Terminal window from its bar button, `ls -la` with colors | smoke | pass |
+| TerminalLiveTest.terminalAgainstALiveBackend | Terminal session, input and output | smoke | pass |
+| LuxPopupLiveTest.branchesCloseOnOutsideClick | Git branches popup closes on an outside click | smoke (a git repo) | pass |
+| LuxPopupLiveTest.branchesSearchTakesText | Typed keys filter the branches popup | smoke (a git repo) | pass |
+| DesktopDriverTest.gradleToolWindowAndToolbar | Gradle window, toolbar Expand All | gradle-smoke | pass |
+| DesktopDriverTest.statusBar | Status bar widgets and breadcrumbs | smoke, `DRIVER_FILE` = Main.java's path | pass |
+| RunTabsLiveTest.buildTab | Build window after Build Project | gradle-smoke | pass |
+| RunTabsLiveTest.buildWindowTree | Build tree in the Build window | gradle-smoke | pass |
+| RunTabsLiveTest.buildPortrait | Build window on an upright phone | gradle-smoke, `DRIVER_WIDTH=411 DRIVER_HEIGHT=891` | pass |
+| RunTabsLiveTest.runTabs | Run tabs, Rerun click, `Forever` and `Slow` tabs | smoke | fails (line 177), also on 4e55224 |
+| RunTabsLiveTest.closeRunningTab | Close a running tab; the backend's "process is running" dialog | smoke | fails (line 242), also on 4e55224 |
+| RunTabsLiveTest.terminateRunningTab | Terminate in that dialog | smoke | fails (line 272), also on 4e55224 |
+| RunTabsLiveTest.buildTree | Build tree in the Run window of `hello`, Show Successful Steps | gradle-smoke | fails (line 351), also on 4e55224 |
+| WindowDriverTest.hoverClickAndType | A real window: hover tooltip on Rerun, click, type | smoke | fails waiting for the tooltip (line 49), also on 4e55224 |
+
+The four RunTabsLiveTest failures and their reasons are pending row 143. WindowDriverTest also failed twice out of three on
+main with a different error, a snapshot error at `LafManager.currentTheme`; that was a race in the tests' setup, fixed
+with row 142 (see below), and its tooltip timeout is the same as on 4e55224.
+
+How they are started:
+
+1. One backend per test. A backend refuses a second new client, so one join link serves one test; the KDoc of
+   `TerminalLiveTest` and `LuxPopupLiveTest` says so. Item 3 of "What a backend test does" above (one backend shared by
+   all tests of a run) does not hold for these tests.
+2. Start the backend with its own `idea.config.path`, `idea.system.path`, `idea.log.path` and `idea.plugins.path`
+   (in `IJ_JAVA_OPTIONS`), a free port, and the project folder as the argument of `remote-dev-server.sh run`.
+3. Read the join link from the backend's output into a shell variable only, and pass it as `DRIVER_LINK` in the
+   environment of `./gradlew :desktop:test --rerun --tests '<class>.<method>'`. `--rerun`, because Gradle does not see
+   an environment change and would report the test task as up to date.
+4. Give the test JVM `ideate.data` and `ideate.jetbrains.config` scratch folders (the test task does not set them).
+5. Stop the backend after each test, by its exact PID, and wait for the port to be free.
+
+The test projects, made in a scratch folder (Appendix B of docs/terminal-and-consoles-plan.md, with these additions):
+
+- `smoke`: `src/demo/Main.java`, `Slow.java`, and `Forever.java`, which prints `waiting forever` and then sleeps
+  (RunTabsLiveTest waits for that text). Shared configurations `Main`, `Slow` and `Forever` in
+  `.idea/runConfigurations`. It must be a git repository with one commit for LuxPopupLiveTest's branches popup.
+- `gradle-smoke`: as in Appendix B, plus `.idea/gradle.xml` linking the Gradle project, so the backend imports it on
+  open. The first Gradle test after a clean start downloads Gradle 9.6.0 and can time out; run one Gradle test first.
+
+## Addendum (2026-12-02 05:31 IST): row 142, state made after the first composition's snapshot
+
+`WindowDriver.open` composed `ClientScreen` before anything had made `LafManager`, `KeymapManager` or
+`KeymapDispatcher`. When the session's thread made one of them while the first composition ran, its state was newer
+than the composition's snapshot, and reading it there threw "Reading a state that was created after the snapshot was
+taken or in a snapshot that has not yet been applied" (at `MacTitleBar.kt:53`). The app is not affected: Main.kt and
+MainActivity load laf.xml and keymap.xml, and so make these objects, before the first composition. The live tests now
+call `makeProcessStateFirst()` before they compose, as Main.kt does. `ProcessStateFirstTest` makes the three objects
+in a fresh class loader after a snapshot was taken and reads them in it: the error without the call, a read with it.
+Making the state with `Snapshot.global { mutableStateOf(…) }` does not help; a probe showed such a state is still
+unreadable in a snapshot taken before it.

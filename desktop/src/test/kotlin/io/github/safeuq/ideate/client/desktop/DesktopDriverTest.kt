@@ -46,6 +46,7 @@ class DesktopDriverTest {
     val session = ClientSession(JoinLink.parse(requireNotNull(link)), initialFile = null)
     session.start()
     try {
+      makeProcessStateFirst()
       runDesktopComposeUiTest(width = 1200, height = 800) {
         val icons = DesktopResources.JarIcons(clientLib, Density(1f))
         setContent {
@@ -104,6 +105,7 @@ class DesktopDriverTest {
       )
     session.start()
     try {
+      makeProcessStateFirst()
       runDesktopComposeUiTest(width = width, height = height) {
         val icons = DesktopResources.JarIcons(clientLib, Density(1f))
         setContent {

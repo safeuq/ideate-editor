@@ -54,6 +54,7 @@ class LuxPopupLiveTest {
     val session = ClientSession(JoinLink.parse(requireNotNull(link)), initialFile = null)
     session.start()
     try {
+      makeProcessStateFirst()
       runDesktopComposeUiTest(width = 1200, height = 800, testTimeout = 5.minutes) {
         val icons = DesktopResources.JarIcons(clientLib, Density(1f))
         setContent {

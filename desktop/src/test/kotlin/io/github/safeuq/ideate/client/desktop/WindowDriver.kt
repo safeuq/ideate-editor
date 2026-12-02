@@ -6,9 +6,12 @@ import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.ui.ClientScreen
+import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.lux.PngDecoder
 import io.github.safeuq.ideate.client.ui.lux.pngDecoder
 import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 import java.awt.Window
 import java.awt.event.MouseEvent
 import java.awt.event.WindowEvent
@@ -108,6 +111,7 @@ class WindowDriver private constructor(private val outputFolder: File) {
       }
       val driver =
         WindowDriver(File(System.getenv("DRIVER_OUT") ?: "build/driver").apply { mkdirs() })
+      makeProcessStateFirst()
       SwingUtilities.invokeAndWait {
         val window = ComposeWindow()
         // Never take the user's focus.
@@ -128,4 +132,18 @@ class WindowDriver private constructor(private val outputFolder: File) {
       return driver
     }
   }
+}
+
+/**
+ * Makes the process-wide objects whose Compose state the screen reads, before the first
+ * composition, as Main.kt does (it loads laf.xml and keymap.xml first). Made later, e.g. by the
+ * session's thread while the first composition runs, their state is newer than the composition's
+ * snapshot, and reading it there throws "Reading a state that was created after the snapshot was
+ * taken or in a snapshot that has not yet been applied" (row 142; seen at LafManager.currentTheme
+ * in MacTitleBar).
+ */
+internal fun makeProcessStateFirst() {
+  LafManager.currentTheme
+  KeymapManager.activeKeymap
+  KeymapDispatcher.waitingText
 }

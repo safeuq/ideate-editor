@@ -67,6 +67,7 @@ class RunTabsLiveTest {
     val session = ClientSession(JoinLink.parse(requireNotNull(link)), initialFile = null)
     session.start()
     try {
+      makeProcessStateFirst()
       runDesktopComposeUiTest(
         width = System.getenv("DRIVER_WIDTH")?.toInt() ?: 1200,
         height = System.getenv("DRIVER_HEIGHT")?.toInt() ?: 800,
