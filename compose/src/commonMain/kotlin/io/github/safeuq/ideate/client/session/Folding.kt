@@ -155,6 +155,16 @@ class VisualLines(
 
   fun row(row: Int) = rows[row]
 
+  /**
+   * A change marker's lines as visual rows: a line hidden in a fold goes to the fold's row, as
+   * IntelliJ's `offsetToVisualLine`; an empty range (a deletion) stays empty.
+   */
+  fun rowRange(range: ChangeLines): ChangeLines {
+    val first = rowOfLine(range.line1)
+    val last = if (range.isEmpty) first else rowOfLine(range.line2 - 1) + 1
+    return range.copy(line1 = first, line2 = last)
+  }
+
   fun text(row: Int, text: String) = rows[row].text(text)
 
   fun columnOf(row: Int, offset: Int) = rows[row].columnOf(offset)

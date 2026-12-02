@@ -366,16 +366,22 @@ fun EditorView(
       TextStyle(fontFamily = fonts.editor, fontSize = Islands.LINE_NUMBER_FONT_SIZE.sp)
     }
 
-  // Every icon of a line, in GutterIcons.ordered's order (ClientSession sorts them).
+  // Every icon of a visual row, in GutterIcons.ordered's order (ClientSession sorts them); an
+  // icon on a line hidden in a fold goes to the fold's row, as IntelliJ's gutter.
   val gutterIconsByLine =
-    remember(file.gutterIcons, lines) { file.gutterIcons.groupBy { lines.lineOf(it.offset) } }
+    remember(file.gutterIcons, lines, visual) {
+      file.gutterIcons.groupBy { visual.visualRowOf(it.offset) }
+    }
   // Read by the pointer handlers, which restart only on a new file or new metrics.
   val currentGutterIcons by rememberUpdatedState(gutterIconsByLine)
   // VCS change markers (modified, added, deleted lines), only in a file's own editor.
   val changeRanges =
-    remember(file.changeMarkers, lines, kind) {
+    remember(file.changeMarkers, lines, visual, kind) {
       if (kind != EditorKind.MAIN_EDITOR) emptyList()
-      else file.changeMarkers.map { ChangeMarkers.lines(it, lines::lineOf) }.sortedBy { it.line1 }
+      else
+        file.changeMarkers
+          .map { visual.rowRange(ChangeMarkers.lines(it, lines::lineOf)) }
+          .sortedBy { it.line1 }
     }
   val currentChangeRanges by rememberUpdatedState(changeRanges)
   val changeRangesByLine =
@@ -782,8 +788,8 @@ fun EditorView(
   fun errorStripeSpots(trackHeight: Float, minMarkHeight: Float) =
     ErrorStripe.spots(
       currentFile.highlights,
-      currentLines::lineOf,
-      currentLines.count,
+      { currentVisual.visualRowOf(it) },
+      currentVisual.rowCount,
       metrics.lineHeight,
       trackHeight,
       minMarkHeight,
@@ -1126,7 +1132,7 @@ fun EditorView(
       listState.layoutInfo.visibleItemsInfo.firstOrNull {
         position.y >= it.offset && position.y < it.offset + it.size
       } ?: return null
-    val icons = currentGutterIcons[currentVisual.lineOfRow(item.index)] ?: return null
+    val icons = currentGutterIcons[item.index] ?: return null
     val lefts = metrics.iconLefts(icons, density.density).map { it / density.density }
     val index =
       GutterIcons.iconIndexAt(
@@ -1171,10 +1177,8 @@ fun EditorView(
     val areaLeft = metrics.gutterWidth - ChangeMarkers.AREA_FROM_RIGHT * density.density
     if (position.x <= areaLeft || position.x > areaLeft + 8 * density.density) return null
     val first = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return null
-    // Rows to document lines: the marker geometry is in lines.
-    val rowY = first.index * metrics.lineHeight + position.y - first.offset
-    val row = (rowY / metrics.lineHeight).toInt()
-    val y = currentVisual.lineOfRow(row) * metrics.lineHeight + (rowY - row * metrics.lineHeight)
+    // The ranges are in visual rows (VisualLines.rowRange).
+    val y = first.index * metrics.lineHeight + position.y - first.offset
     return ChangeMarkers.at(currentChangeRanges, y, metrics.lineHeight)
   }
 
@@ -1186,7 +1190,8 @@ fun EditorView(
    */
   fun showChange(range: ChangeLines, top: Float) {
     changePopup = ChangePopupState(range, top)
-    val offset = currentLines.starts[range.line1.coerceAtMost(currentLines.count - 1)]
+    val offset =
+      currentLines.starts[currentVisual.lineOfRow(range.line1).coerceAtMost(currentLines.count - 1)]
     actions.moveCaret(offset, offset)
     if (range.hasOldText) {
       actions.changeMarkerOldContent(range.marker.id) { text ->
@@ -1203,8 +1208,7 @@ fun EditorView(
   /** Previous / Next in the popup: the popup moves to that change, under its first line. */
   fun showChangeAt(range: ChangeLines) {
     val first = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return
-    val top =
-      (currentVisual.rowOfLine(range.line1) + 1 - first.index) * metrics.lineHeight + first.offset
+    val top = (range.line1 + 1 - first.index) * metrics.lineHeight + first.offset
     showChange(range, top)
   }
 
@@ -1584,15 +1588,15 @@ fun EditorView(
                       var marks: Pair<List<Highlight>, Float>? = null
                       if (onStripe) {
                         val y = change.position.y
-                        val line =
+                        val lineRow =
                           ErrorStripe.lineAt(
                             y,
-                            currentLines.count,
+                            currentVisual.rowCount,
                             metrics.lineHeight,
                             size.height.toFloat(),
                           )
                         val visible = listState.layoutInfo.visibleItemsInfo
-                        val lineRow = currentVisual.rowOfLine(line)
+                        val line = currentVisual.lineOfRow(lineRow)
                         val outOfView =
                           lineRow < (visible.firstOrNull()?.index ?: 0) ||
                             lineRow > (visible.lastOrNull()?.index ?: 0)
@@ -1811,8 +1815,9 @@ fun EditorView(
                   (line..visualRow.lastLine).flatMap { highlightsByLine[it].orEmpty() }.distinct(),
               guides = lineGuides,
               selectedGuideLevel = caretGuide?.takeIf { it in lineGuides }?.indentLevel ?: -1,
-              gutterIcons = gutterIconsByLine[line].orEmpty(),
-              changeMarkers = changeRangesByLine[line].orEmpty(),
+              gutterIcons = gutterIconsByLine[row].orEmpty(),
+              changeMarkers = changeRangesByLine[row].orEmpty(),
+              row = row,
               hoveredChange = hoveredChange,
               scheme = scheme,
               metrics = metrics,
@@ -1913,8 +1918,9 @@ fun EditorView(
                     highlights = highlightsByLine[pinnedLine].orEmpty(),
                     guides = guidesByLine[pinnedLine].orEmpty(),
                     selectedGuideLevel = -1,
-                    gutterIcons = gutterIconsByLine[pinnedLine].orEmpty(),
-                    changeMarkers = changeRangesByLine[pinnedLine].orEmpty(),
+                    gutterIcons = gutterIconsByLine[line].orEmpty(),
+                    changeMarkers = changeRangesByLine[line].orEmpty(),
+                    row = line,
                     scheme = scheme,
                     metrics = metrics,
                     measurer = measurer,
@@ -2217,6 +2223,8 @@ private fun EditorLine(
   foldAnchor: FoldRegion? = null,
   /** The pointer is over the gutter: expanded regions' anchors show (new UI, on hover only). */
   foldAnchorShown: Boolean = false,
+  /** The visual row drawn; [changeMarkers] are in rows. */
+  row: Int = line,
 ) {
   val density = LocalDensity.current
   val lineStart = lines.starts[line]
@@ -2422,7 +2430,7 @@ private fun EditorLine(
       val left =
         metrics.gutterWidth - (ChangeMarkers.AREA_FROM_RIGHT - ChangeMarkers.LEFT_IN_AREA) * unit
       val width = ChangeMarkers.WIDTH * unit
-      val lineTop = line * metrics.lineHeight
+      val lineTop = row * metrics.lineHeight
       clipRect(0f, 0f, metrics.gutterWidth, size.height) {
         changeMarkers.forEach { range ->
           val color = scheme.color(ChangeMarkers.colorKey(range.marker.type)) ?: return@forEach

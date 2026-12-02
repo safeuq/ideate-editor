@@ -116,4 +116,23 @@ class FoldingTest {
     assertEquals(setOf(0, 1), anchors.keys)
     assertEquals(3L, anchors.getValue(0).id)
   }
+
+  @Test
+  fun hiddenLinesMapToTheFoldsRowForStripeAndGutter() {
+    val visual = VisualLines(starts, text.length, listOf(fBody))
+    // A mark on line 2 (hidden in f's body) sits on f's row 1; line 4 moves up to row 2.
+    assertEquals(1, visual.visualRowOf(text.indexOf("int x")))
+    assertEquals(2, visual.visualRowOf(text.indexOf("void g")))
+    // A modified line 2 is drawn on row 1; lines 2..4 become rows 1..2; a deletion stays empty.
+    val modified = ChangeLines(ChangeMarker(1, 0, 0, ChangeMarkers.MODIFIED), 2, 3)
+    assertEquals(1 to 2, visual.rowRange(modified).let { it.line1 to it.line2 })
+    assertEquals(
+      1 to 3,
+      visual.rowRange(modified.copy(line1 = 2, line2 = 5)).let { it.line1 to it.line2 },
+    )
+    assertEquals(
+      1 to 1,
+      visual.rowRange(modified.copy(line1 = 3, line2 = 3)).let { it.line1 to it.line2 },
+    )
+  }
 }

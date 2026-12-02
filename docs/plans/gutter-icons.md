@@ -344,3 +344,16 @@ second tap ran the action. No tooltip appears on touch.
   not checked.
 - Error stripe in visual rows; hover highlight of a region's lines; end-line anchors (off by default in
   IntelliJ); hand pointer over anchors; ⇧⌘- / ⇧⌘= live (only ⌘- seen live).
+
+### Addendum (2026-12-03, 00:31 IST): stripe marks and gutter items in rows
+
+Scrollbar (error stripe) marks are now placed by visual row (`ErrorStripe.spots` gets
+`visualRowOf` and `rowCount`; hover `lineAt` gives a row, the fragment shows its first line). A mark on a
+line hidden in a fold sits at the fold's row, as `EditorImpl.offsetToVisualLine`. A mark click moves the
+caret to the mark's offset, and the caret listener expands a region the offset is inside. Gutter icons
+are grouped by `visualRowOf(offset)`, and change markers go through `VisualLines.rowRange` (a hidden line
+goes to its fold's row; a deletion stays empty), so Main.java's modified line 5 draws on the folded
+row 4. Live: Main.java opened folded with the marker on row 4 and its stripe marks level with row 4. A
+click on the stripe there landed on a visible warning on row 4: the change mark overlaps those warnings,
+so the hidden-line click was not shown live (the offset-inside-fold expansion is covered by
+`FoldingTest.caretInsideACollapsedRegionExpandsIt`). Test: `FoldingTest.hiddenLinesMapToTheFoldsRowForStripeAndGutter`.
