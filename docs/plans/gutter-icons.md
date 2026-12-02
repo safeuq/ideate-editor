@@ -200,3 +200,30 @@ Run/Debug/Coverage/Profile/Modify menu, placed mid-screen rather than at the ico
 Shape's "implemented by" icon opens "Choose Implementation of Shape (2 found)" at the tap. The
 first tap on a freshly opened file only focused the editor and brought up the keyboard; the
 second tap ran the action. No tooltip appears on touch.
+
+## Addendum (2026-12-02, 23:42 IST): group B
+
+- **Gutter menu.** A right click (or long press) in the gutter off any icon (line numbers, empty
+  icon area, folding) now opens IntelliJ's gutter menu: `ClientSession.gutterAreaMenu` shows the
+  backend group `EditorGutterPopupMenu` (IdeActions.GROUP_EDITOR_GUTTER) at place
+  `EDITOR_GUTTER_POPUP_PLACE` = `"ICON_NAVIGATION_SECONDARY_BUTTON"` (ActionPlaces.EDITOR_GUTTER_POPUP),
+  through `actionMenus.show` like the icon menu. Which menu a right click opens:
+  `GutterIcons.rightClickMenu(icon, inGutter)` → `RightClick` (ICON_ACTION, ICON_MENU, NOTHING,
+  GUTTER_MENU, EDITOR_MENU), following `invokePopup`: an icon with neither a right action nor a
+  popup group now opens nothing (before: the editor's menu). The caret is not moved
+  (`invokePopup` doesn't move it). The click line is not sent: `actionMenus.show` has no field for
+  it (IntelliJ puts it in `EditorMousePopupActionGroup`); the menu's actions get the editor's
+  context. Live (vcs-demo Main.java, right click on line 2's number): Annotate with Git Blame, Add
+  Bookmark, Add Mnemonic Bookmark…, Soft-Wrap, Appearance ▸, at the click.
+- **Line numbers.** A mouse press on a line number (no icon there, `x < lineNumbersRight`) selects
+  the line with the caret at the next line's start; a drag extends line by line; ⇧-press extends
+  from the selection's anchor line. `GutterIcons.lineNumberSelection(pressLine, currentLine,
+  lineStarts, textLength)` → (anchor, caret), as EditorImpl (`selectLineAtCaret`, the drag's lead
+  swap). Touch taps on line numbers still only move the caret (not built). ⇧-click not checked live
+  (the agent MCP click has no modifiers).
+- **Phone.** (a) Gutter menus (icon group and gutter menu) now all show at `gutterMenuAnchor` via
+  `MenuAt(..., atAnchorOnPhone = true)`; before, a long press went through ContextMenuArea's own
+  menu, which centres every touch menu (`centered = byTouch || phone`), and MenuAt centred on any
+  phone. (b) A tap on a gutter icon no longer calls `focusRequester.requestFocus()`, so no keyboard
+  comes up and the action runs at once.
+- Tests: `GutterIconsTest.rightClickOpensTheMenuOfItsArea`, `lineNumbersSelectWholeLines`.

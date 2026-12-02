@@ -1257,7 +1257,7 @@ fun ClientScreen(
       ?.let { menu ->
         val anchor =
           menu.anchor?.let { with(LocalDensity.current) { Offset(it.x.toPx(), it.y.toPx()) } }
-        MenuAt(anchor, { state.contextMenu?.entries }, session::closeBackendMenu)
+        MenuAt(anchor, { state.contextMenu?.entries }, close = session::closeBackendMenu)
       }
     state.findInFiles?.let { initialQuery ->
       FindInFilesPopup(
@@ -1527,6 +1527,7 @@ private fun EditorIsland(
             session::gutterMenu,
             session::gutterHover,
             session::gutterTooltip,
+            session::gutterAreaMenu,
           )
         }
       Box(Modifier.fillMaxWidth().weight(1f)) {

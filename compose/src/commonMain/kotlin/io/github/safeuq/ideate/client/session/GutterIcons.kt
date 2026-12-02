@@ -161,6 +161,51 @@ object GutterIcons {
   fun iconIndexAt(lefts: List<Int>, iconSize: Int, x: Float): Int? =
     lefts.indices.firstOrNull { x >= lefts[it] && x <= lefts[it] + iconSize }
 
+  /** What a right click (or long press) in the editor opens ([rightClickMenu]). */
+  enum class RightClick {
+    /** The icon's right-click action (`getRightButtonClickAction`). */
+    ICON_ACTION,
+    /** The icon's popup group as a menu. */
+    ICON_MENU,
+    /** An icon with neither: nothing, as invokePopup (its group is null). */
+    NOTHING,
+    /** IntelliJ's gutter menu, `EditorGutterPopupMenu` (`getPopupActionGroup`). */
+    GUTTER_MENU,
+    /** The editor's own menu, `EditorPopupMenu`. */
+    EDITOR_MENU,
+  }
+
+  /**
+   * What a right click opens, as EditorGutterComponentImpl.invokePopup: on [icon] its right action,
+   * else its popup group, else nothing; elsewhere in the gutter ([inGutter]: line numbers, the
+   * empty icon area, folding) the gutter menu; in the text the editor's menu.
+   */
+  fun rightClickMenu(icon: GutterIcon?, inGutter: Boolean): RightClick =
+    when {
+      icon?.hasRightAction == true -> RightClick.ICON_ACTION
+      icon?.hasPopupGroup == true -> RightClick.ICON_MENU
+      icon != null -> RightClick.NOTHING
+      inGutter -> RightClick.GUTTER_MENU
+      else -> RightClick.EDITOR_MENU
+    }
+
+  /**
+   * A press on line [pressLine]'s number dragged to [currentLine]: (anchor, caret) offsets
+   * selecting both lines and all between, as EditorImpl: a click selects the line with the caret at
+   * the next line's start (`selectLineAtCaret`); dragging up puts the caret at the upper line's
+   * start and the anchor after the press line. The last line ends at [textLength].
+   */
+  fun lineNumberSelection(
+    pressLine: Int,
+    currentLine: Int,
+    lineStarts: List<Int>,
+    textLength: Int,
+  ): Pair<Int, Int> {
+    fun startOf(line: Int) = lineStarts.getOrElse(line) { textLength }
+    return if (currentLine >= pressLine) startOf(pressLine) to startOf(currentLine + 1)
+    else startOf(pressLine + 1) to startOf(currentLine)
+  }
+
   const val LEFT = "LEFT"
   const val RIGHT = "RIGHT"
   const val CENTER = "CENTER"

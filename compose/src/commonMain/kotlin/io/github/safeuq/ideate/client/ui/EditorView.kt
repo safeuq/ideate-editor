@@ -76,6 +76,7 @@ import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -255,6 +256,8 @@ class EditorActions(
   val gutterHover: (Long, Boolean) -> Unit = { _, _ -> },
   /** The tooltip text (HTML) of the gutter icon of this highlighter id; null for none. */
   val gutterTooltip: (Long, (String?) -> Unit) -> Unit = { _, found -> found(null) },
+  /** A right click on the gutter off any icon: IntelliJ's gutter menu. */
+  val gutterAreaMenu: () -> Unit = {},
 )
 
 @Composable
@@ -1064,6 +1067,19 @@ fun EditorView(
 
   fun gutterIconAt(position: Offset): GutterIcon? = gutterIconHit(position)?.first
 
+  fun rightClickAt(position: Offset): GutterIcons.RightClick =
+    GutterIcons.rightClickMenu(
+      gutterIconAt(position),
+      showGutter && position.x < metrics.gutterWidth,
+    )
+
+  /** Whether [position] is in the line numbers column and not on an icon there. */
+  fun overLineNumbers(position: Offset): Boolean =
+    showGutter &&
+      position.x >= 0 &&
+      position.x < metrics.lineNumbersRight &&
+      gutterIconAt(position) == null
+
   /** [position] in the editor (px) as a point in the window (dp). */
   fun windowPoint(position: Offset): IntOffset =
     ((editorOrigin + position) / density.density).let {
@@ -1281,32 +1297,45 @@ fun EditorView(
           Modifier.fillMaxSize()
             .onSizeChanged { viewport = it }
             .onGloballyPositioned { editorOrigin = it.positionInWindow() },
-        // A gutter icon's right click: its popup group as the menu, else its right-click action.
-        opensMenu = { position -> gutterIconAt(position)?.hasRightAction != true },
+        // In the gutter the menu (an icon's group or IntelliJ's gutter menu) shows at
+        // gutterMenuAnchor, at the press point also on touch; the editor's menu shows here.
+        opensMenu = { position -> rightClickAt(position) == GutterIcons.RightClick.EDITOR_MENU },
         // Like IntelliJ: a right click outside the selection moves the caret there first.
         onOpen = onOpen@{ position ->
             val icon = gutterIconAt(position)
+            when (rightClickAt(position)) {
+              GutterIcons.RightClick.ICON_ACTION ->
+                GutterIcons.gutterClickAction(icon!!, rightButton = true)?.let {
+                  actions.gutterAction(it, windowPoint(position))
+                }
+              GutterIcons.RightClick.ICON_MENU -> {
+                actions.gutterMenu(GutterIcons.gutterActionId(GutterIcons.POPUP_GROUP, icon!!.id))
+                gutterMenuAnchor = position
+              }
+              GutterIcons.RightClick.NOTHING -> {}
+              GutterIcons.RightClick.GUTTER_MENU -> {
+                actions.gutterAreaMenu()
+                gutterMenuAnchor = position
+              }
+              GutterIcons.RightClick.EDITOR_MENU -> {
+                val offset = offsetAt(position)
+                val current = currentFile
+                val start = minOf(current.selectionStart, current.selectionEnd)
+                val end = maxOf(current.selectionStart, current.selectionEnd)
+                if (start == end || offset !in start..end) moveTo(offset, extend = false)
+                actions.openMenu()
+              }
+            }
             if (icon != null) {
-              val action = GutterIcons.gutterClickAction(icon, rightButton = true)
               tooltipHiddenFor = icon.id
               gutterTooltip = null
-              when {
-                action == null -> actions.openMenu()
-                action.endsWith(GutterIcons.POPUP_GROUP) -> actions.gutterMenu(action)
-                else -> actions.gutterAction(action, windowPoint(position))
-              }
-              return@onOpen
             }
-            val offset = offsetAt(position)
-            val current = currentFile
-            val start = minOf(current.selectionStart, current.selectionEnd)
-            val end = maxOf(current.selectionStart, current.selectionEnd)
-            if (start == end || offset !in start..end) moveTo(offset, extend = false)
-            actions.openMenu()
           },
       ) {
         gutterMenuAnchor?.let { anchor ->
-          MenuAt(anchor, { backendMenu?.invoke() }) { gutterMenuAnchor = null }
+          MenuAt(anchor, { backendMenu?.invoke() }, atAnchorOnPhone = true) {
+            gutterMenuAnchor = null
+          }
         }
         LazyColumn(
           state = listState,
@@ -1485,7 +1514,9 @@ fun EditorView(
                   },
                   onTap = { position ->
                     if (stoppedScroll) return@detectTapGestures
-                    focusRequester.requestFocus()
+                    // A gutter icon takes no focus (IntelliJ's gutter doesn't), so a tap on the
+                    // phone runs its action at once and raises no keyboard.
+                    if (gutterIconAt(position) == null) focusRequester.requestFocus()
                     // A click on a scrollbar mark (EditorMarkupModelImpl.doClick): the caret goes
                     // to
                     // the nearest mark's highlighter and that line is centred.
@@ -1552,6 +1583,34 @@ fun EditorView(
                     focusRequester.requestFocus()
                     moveTo(offsetAt(down.position), extend = false)
                     actions.runAction("GotoDeclaration") {}
+                    return@awaitEachGesture
+                  }
+                  if (overLineNumbers(down.position)) {
+                    // A click on a line number selects the line, a drag line by line, ⇧-click
+                    // from the selection's anchor line (EditorImpl, LINE_NUMBERS_AREA).
+                    down.consume()
+                    focusRequester.requestFocus()
+                    val now = currentFile
+                    val anchorOffset =
+                      if (now.selectionStart == now.caret) now.selectionEnd else now.selectionStart
+                    val pressLine =
+                      if (modifiers.isShiftPressed) currentLines.lineOf(anchorOffset)
+                      else currentLines.lineOf(offsetAt(down.position))
+                    fun selectTo(position: Offset) {
+                      val (from, to) =
+                        GutterIcons.lineNumberSelection(
+                          pressLine,
+                          currentLines.lineOf(offsetAt(position)),
+                          currentLines.starts.asList(),
+                          currentFile.text.length,
+                        )
+                      actions.moveCaret(to, from)
+                    }
+                    selectTo(down.position)
+                    drag(down.id) { change ->
+                      change.consume()
+                      selectTo(change.position)
+                    }
                     return@awaitEachGesture
                   }
                   dragAnchor = offsetAt(down.position)

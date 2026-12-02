@@ -127,6 +127,28 @@ class GutterIconsTest {
     assertNull(GutterIcons.tooltipHiddenAfterMove(17L, 5L))
     assertNull(GutterIcons.tooltipHiddenAfterMove(null, 17L))
   }
+
+  @Test
+  fun rightClickOpensTheMenuOfItsArea() {
+    val runIcon = GutterIcon(0, emptyList(), id = 1, hasPopupGroup = true)
+    val withRight = GutterIcon(0, emptyList(), id = 2, hasRightAction = true, hasPopupGroup = true)
+    val bare = GutterIcon(0, emptyList(), id = 3)
+    assertEquals(GutterIcons.RightClick.ICON_ACTION, GutterIcons.rightClickMenu(withRight, true))
+    assertEquals(GutterIcons.RightClick.ICON_MENU, GutterIcons.rightClickMenu(runIcon, true))
+    assertEquals(GutterIcons.RightClick.NOTHING, GutterIcons.rightClickMenu(bare, true))
+    assertEquals(GutterIcons.RightClick.GUTTER_MENU, GutterIcons.rightClickMenu(null, true))
+    assertEquals(GutterIcons.RightClick.EDITOR_MENU, GutterIcons.rightClickMenu(null, false))
+  }
+
+  @Test
+  fun lineNumbersSelectWholeLines() {
+    // "a\nbb\nccc": lines start at 0, 2, 5; length 8.
+    val starts = listOf(0, 2, 5)
+    assertEquals(2 to 5, GutterIcons.lineNumberSelection(1, 1, starts, 8))
+    assertEquals(0 to 8, GutterIcons.lineNumberSelection(0, 2, starts, 8))
+    assertEquals(8 to 2, GutterIcons.lineNumberSelection(2, 1, starts, 8))
+    assertEquals(5 to 8, GutterIcons.lineNumberSelection(2, 2, starts, 8))
+  }
 }
 
 class PointAnchorTest {

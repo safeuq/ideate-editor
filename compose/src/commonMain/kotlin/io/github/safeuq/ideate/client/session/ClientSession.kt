@@ -1906,6 +1906,24 @@ class ClientSession(
     }
   }
 
+  /**
+   * A right click on the gutter off any icon (line numbers, the empty icon area, folding):
+   * IntelliJ's gutter menu `EditorGutterPopupMenu` (IdeActions.GROUP_EDITOR_GUTTER) at
+   * ActionPlaces.EDITOR_GUTTER_POPUP, as EditorGutterComponentImpl.invokePopup. The caret stays.
+   */
+  fun gutterAreaMenu() {
+    val serial = startMenu()
+    onRd {
+      val session = selectedEditSession() ?: return@onRd log("No editor; no gutter menu")
+      actionMenus?.show(
+        serial,
+        "EditorGutterPopupMenu",
+        EDITOR_GUTTER_POPUP_PLACE,
+        session.actionTimestamps(),
+      )
+    }
+  }
+
   /** The markup model each gutter mark's highlighter came in, by highlighter id. */
   private val gutterMarkups = mutableMapOf<Long, RdMarkupModel>()
 
@@ -3914,6 +3932,8 @@ class ClientSession(
 
     /** `ActionPlaces.EDITOR_GUTTER`, where gutter icon actions run. */
     const val GUTTER_PLACE = "ICON_NAVIGATION"
+    /** ActionPlaces.EDITOR_GUTTER_POPUP. */
+    const val EDITOR_GUTTER_POPUP_PLACE = "ICON_NAVIGATION_SECONDARY_BUTTON"
 
     /** IntelliJ's `IdeActions.ACTION_UNDO`. */
     const val UNDO_ACTION = "\$Undo"

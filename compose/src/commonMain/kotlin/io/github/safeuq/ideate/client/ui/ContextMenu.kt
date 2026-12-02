@@ -178,12 +178,18 @@ fun ContextMenuArea(
  * when [anchor] is null or the window is a phone's.
  */
 @Composable
-internal fun MenuAt(anchor: Offset?, entries: () -> List<MenuEntry>?, close: () -> Unit) {
+internal fun MenuAt(
+  anchor: Offset?,
+  entries: () -> List<MenuEntry>?,
+  /** A gutter menu: at [anchor] also on a phone, as a desktop click places it. */
+  atAnchorOnPhone: Boolean = false,
+  close: () -> Unit,
+) {
   val windowSize = LocalWindowInfo.current.containerSize
   val phone =
     with(LocalDensity.current) { minOf(windowSize.width, windowSize.height).toDp() } <
       PHONE_SMALLEST_SIDE
-  val centered = anchor == null || phone
+  val centered = anchor == null || (phone && !atAnchorOnPhone)
   MenuOrSpinner(anchor, centered, entries, cascade = !centered, close = close)
 }
 
