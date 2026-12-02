@@ -333,7 +333,8 @@ internal class ActionMenus(
       val presentation =
         runCatching { result.unwrap() }
           .onFailure { failure -> log("$actionId not updated: ${failure.message}") }
-          .getOrNull() ?: return@advise
+          // A failed update is not an enabled action: the key goes on (row 137).
+          .getOrNull() ?: return@advise disabled()
       if (presentation.isEnabled) {
         enabled()
         send(actionId, presentation, place, timestamps, done, inputEvent)

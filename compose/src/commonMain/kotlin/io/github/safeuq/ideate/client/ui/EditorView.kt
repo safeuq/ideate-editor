@@ -198,7 +198,7 @@ class EditorActions(
    * Run a backend action at the caret by id, as its shortcut does, e.g. `GotoDeclaration`; the
    * second argument gets whether the backend says the action is enabled there.
    */
-  val runAction: (String, (enabled: Boolean) -> Unit) -> Unit = { _, _ -> },
+  val runAction: (String, (enabled: Boolean) -> Unit) -> Unit = { _, answered -> answered(false) },
   /**
    * The range a ⌘-click (Ctrl-click) at this offset would go to, for the underline; null for none.
    */

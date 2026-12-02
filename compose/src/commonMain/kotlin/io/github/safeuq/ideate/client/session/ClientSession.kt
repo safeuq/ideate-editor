@@ -271,6 +271,9 @@ class ClientSession(
   private val markupTimer = Executors.newSingleThreadScheduledExecutor { runnable ->
     Thread(runnable, "markup-publish").apply { isDaemon = true }
   }
+  // Volatile: also read on the UI thread, so a shortcut with no project passes on at once (row
+  // 137).
+  @Volatile
   private var projectId: RdProjectId? = null
     set(value) {
       field = value
@@ -1508,15 +1511,20 @@ class ClientSession(
    * in the project's context, without the editor's, so an editor action is disabled there as in
    * IntelliJ with the focus elsewhere. [disabled] when it is off.
    */
-  fun runWindowAction(actionId: String, answered: (enabled: Boolean) -> Unit) = onRd {
-    val project = projectId ?: return@onRd log("No project is open; $actionId not run")
-    actionMenus?.runAction(
-      actionId,
-      KEYBOARD_PLACE,
-      ActionTimestampSetModel(listOf(ProjectTimestampModel(project))),
-      disabled = { answered(false) },
-      enabled = { answered(true) },
-    )
+  fun runWindowAction(actionId: String, answered: (enabled: Boolean) -> Unit) {
+    // Nothing to ask without a project: the key goes on at once, not after the dispatcher's wait.
+    if (projectId == null) return answered(false)
+    onRdOr({ answered(false) }) {
+      val project = projectId ?: return@onRdOr answered(false)
+      val menus = actionMenus ?: return@onRdOr answered(false)
+      menus.runAction(
+        actionId,
+        KEYBOARD_PLACE,
+        ActionTimestampSetModel(listOf(ProjectTimestampModel(project))),
+        disabled = { answered(false) },
+        enabled = { answered(true) },
+      )
+    }
   }
 
   /**
@@ -1524,18 +1532,22 @@ class ClientSession(
    * caret; [answered] tells whether it is on there. Where it navigates arrives as a caret move
    * (same file) or as a backend editor selection ([followBackendSelection]).
    */
-  fun runEditorAction(actionId: String, answered: (enabled: Boolean) -> Unit = {}) = onRd {
-    completion?.cancel()
-    val session = selectedEditSession() ?: return@onRd log("No editor; $actionId not run")
-    log("$actionId at offset ${session.caret}")
-    actionMenus?.runAction(
-      actionId,
-      KEYBOARD_PLACE,
-      session.actionTimestamps(),
-      disabled = { answered(false) },
-      enabled = { answered(true) },
-    )
-  }
+  fun runEditorAction(actionId: String, answered: (enabled: Boolean) -> Unit = {}) =
+    onRdOr({ answered(false) }) {
+      completion?.cancel()
+      val session =
+        selectedEditSession()
+          ?: return@onRdOr answered(false).also { log("No editor; $actionId not run") }
+      val menus = actionMenus ?: return@onRdOr answered(false)
+      log("$actionId at offset ${session.caret}")
+      menus.runAction(
+        actionId,
+        KEYBOARD_PLACE,
+        session.actionTimestamps(),
+        disabled = { answered(false) },
+        enabled = { answered(true) },
+      )
+    }
 
   /**
    * The fix the hover popup offers for the problem at [offset], as JetBrains Client's
@@ -1840,9 +1852,15 @@ class ClientSession(
     }
   }
 
-  private fun onRd(action: () -> Unit) {
-    val rdScheduler = scheduler ?: return log("Not connected yet")
-    rdScheduler.queueUnlessStopped(::log) { runCatching(action).onFailure(::fail) }
+  private fun onRd(action: () -> Unit) = onRdOr({}, action)
+
+  /**
+   * Runs [action] on the rd thread; [dropped] instead when there is none (not connected, or
+   * stopped).
+   */
+  private fun onRdOr(dropped: () -> Unit, action: () -> Unit) {
+    val rdScheduler = scheduler ?: return log("Not connected yet").also { dropped() }
+    if (!rdScheduler.queueUnlessStopped(::log) { runCatching(action).onFailure(::fail) }) dropped()
   }
 
   private fun createModels(protocol: IProtocol) {
@@ -3965,13 +3983,14 @@ internal fun isWelcomeProject(solution: Solution?): Boolean =
  * with the session's lifetime). A tap then has nothing to reach, so it is dropped and logged rather
  * than thrown into the UI as "Task … rejected from … [Terminated …]".
  */
-internal fun IScheduler.queueUnlessStopped(log: (String) -> Unit, action: () -> Unit) {
+internal fun IScheduler.queueUnlessStopped(log: (String) -> Unit, action: () -> Unit): Boolean =
   try {
     queue(action)
+    true
   } catch (stopped: RejectedExecutionException) {
     log("Session stopped; dropped an action")
+    false
   }
-}
 
 /**
  * Whether a document whose text controls are of [kinds] gets a file tab. As in JetBrains Client,

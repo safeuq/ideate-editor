@@ -14,7 +14,8 @@ class StoppedSchedulerTest {
     lifetime.terminate()
     val logged = mutableListOf<String>()
     var ran = false
-    scheduler.queueUnlessStopped(logged::add) { ran = true }
+    // False: the caller answers for the dropped action (row 137).
+    assertEquals(false, scheduler.queueUnlessStopped(logged::add) { ran = true })
     assertEquals(false, ran)
     assertEquals(listOf("Session stopped; dropped an action"), logged)
   }
