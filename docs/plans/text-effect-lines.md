@@ -84,3 +84,31 @@ For step 1 this means: a JetBrains Client started with its own scratch config fo
 size (13, not checked), which would draw two screen pixels and mislead the comparison. Set size 12 in that scratch
 config before measuring (`options/editor-font.xml`, `FONT_SIZE`) and write the size the client really used into the
 measurement.
+
+## Addendum 2026-12-04 00:00 IST: step 1, Ideate measured; JetBrains Client not yet (runtime)
+
+**Ideate** (origin/main 40688d5 with a temporary log line, not committed; desktop, Retina, density 2, Islands Dark,
+JetBrains Mono 12; scratch backend on 5994; `Main.java` line 7, ⌘ held over `length`). The screenshot is the window's
+own Skia picture at 2400 × 1600, so one picture pixel is one screen pixel.
+
+| Value | Measured |
+|---|---|
+| `sample.firstBaseline` | 24.799927 px |
+| `sample.size.height`, `fontHeight` | 32 px |
+| `lineHeight` | 40 px |
+| `extra` | 4 px |
+| `metrics.baseline` | **28.799927 px = 14.4 units, not whole** |
+| Rows the underline covers | **two**: one at #253048 (about 20 % of the way from the background #191a1c to the scheme's #548af7), the next at #4874cc (about 80 %); no row at full #548af7 |
+
+This is what the arithmetic predicts from a baseline at 28.8: the offset under the baseline is 3 screen pixels, so the
+one-pixel line runs from 31.8 to 32.8 px below the line's top and is shared 20 / 80 between two pixel rows. With a
+whole baseline it would be one row at full #548af7. So the "thinner, paler" look is the fractional baseline, as the
+plan's first candidate said.
+
+**JetBrains Client: not measured.** It was started with its own folders (config path checked in its log:
+`.../jbc156/config`; it runs on `jbc156/system/frontend/per_process_config_0`, where an `options/editor-font.xml` put
+into `config/options` beforehand did not appear, so the size it used is not known). Background input from the
+screen tool selects a tree row but no key or shortcut reaches the client, and a ⌘-hover needs the real pointer and
+the real ⌘ key over its window. A native-resolution picture of an off-screen client window does work (the screen
+tool with `max_image_dimension` 0 gave 2800 × 2000 for a 1400 × 1000 window; `screencapture -l` fails). Waiting for a
+decision on how to drive the client before measuring it.
