@@ -832,3 +832,13 @@ For the choice (fable's, then the user's):
 - **Sending it, as JetBrains Client does:** shrinks the panes on every restart, for both clients.
 
 No code was pushed.
+
+## Addendum (2026-12-03, 13:52 IST): the user's decision for row 72, Ideate stops sending its window size
+
+The user reproduced the shrink with only IntelliJ, its backend and JetBrains Client ("You are right, it became
+thinner") and chose option 1 of three: Ideate sends no `ideFrameSynchronizerModel.frameSize` any more. This takes
+back the sending part of option A (a6db8e6, 988c6c6); `frameLocation` and the focus event stay. The other two
+options were: keep sending (the same as JetBrains Client, shrink included), or give the local backend its own
+settings folder. Because JetBrains Client does send the size, this is a deliberate deviation and is written up as
+D1 in the new `docs/deviations.md`, where every deviation goes from now on. To build (ui): remove the two
+`frameSize` sets, keep a test that no size is sent, name D1 in a code comment.

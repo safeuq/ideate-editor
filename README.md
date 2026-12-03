@@ -15,6 +15,7 @@ docs/           all documentation (below)
 | Doc | What |
 |---|---|
 | [`client.md`](docs/client.md) | code layout and modules; run the desktop build |
+| [`deviations.md`](docs/deviations.md) | every place where Ideate on purpose does something else than JetBrains Client or IntelliJ, with the reason; new deviations are added here |
 | [`android-app.md`](docs/android-app.md) | build, install and run the Android app |
 | [`release-dmg.md`](docs/release-dmg.md) | build the macOS disk image of the desktop app (`:desktop:packageDmg`): what is bundled, how it was checked, what is open before a public release |
 | [`split-protocol.md`](docs/split-protocol.md) | how JetBrains Client talks to the backend, and running rd on Android |
