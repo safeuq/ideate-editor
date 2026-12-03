@@ -1,0 +1,133 @@
+# Reading JetBrains Client's layout from inside its Java process (pending row 165)
+
+Written 2026-12-04, 00:36 IST, by fable. Code reading and a look into the client's folders only; nothing was started.
+
+## What the user asked for, in their words
+
+"Why does new changes always miss out on the layout properties like margin, padding, spacing, baseline, etc, and I
+have to give a followup prompt to fix it?" and then: "Can we not do it via java's swing/skia or any internal layout
+inspecting instrumentation library? The app is just a java app, must be possible".
+
+## Short answer
+
+Yes, and most of it is already inside JetBrains Client. The client (and the backend) ship JetBrains' own test
+driver in the bundled `performanceTesting` plugin. Started with five JVM options, the client accepts calls from
+another process on this machine: run an action by id, call any public method of any object (a Swing component's
+bounds, insets, baseline; an editor's line height), and read the whole component tree. No mouse, no keyboard, no
+screen capture, and the window may be hidden behind others. What Ideate needs to add is a small command line tool
+that connects, asks, and writes the answers as data and pictures.
+
+## Why sizes were missed until now
+
+Sizes were read from IntelliJ's code and checked by "does it draw and work". Swing adds insets, borders and
+rounding in layout managers and the theme, so one class's code does not show what ends up on screen. Measuring the
+real client needed real mouse input, so it was skipped and reports said "not compared with the client". Examples
+of 2026-12-04: the editor's line height 20 units for 21 and baseline 14.4 for 15 (row 156, found only by measuring); the
+Settings tree's rows 22, unmeasured (row 157).
+
+## What is in the client already (seen)
+
+Folder: `JetBrainsClient-263.7307.200-aarch64…/IntelliJ IDEA.app/Contents/plugins/performanceTesting/lib`.
+Sources: `intellij-community-263.7307.200/platform/remote-driver` (README.md is the manual) and
+`plugins/performanceTesting`.
+
+| Piece | Where | What it does |
+|---|---|---|
+| The switch | `plugins/performanceTesting/core/…/ProjectLoaded.kt` line 315 | `if (System.getProperty("com.sun.management.jmxremote") == "true")` it registers `InvokerService` |
+| The server side | `InvokerService.kt` (`ObjectName("com.intellij.driver:type=Invoker")`), `platform/remote-driver/core` (`Invoker`, `InvokerMBean`), jar `intellij.driver.impl.jar` | Runs calls that arrive over JMX. In the client it knows it is the frontend (`RdTarget.FRONTEND`) and can pass calls on to the backend (`RemoteDevInvoker`) |
+| The caller's side | `platform/remote-driver/client`, jars `intellij.driver.client.jar` and `intellij.driver.model.jar` in the same folder | `Driver.create(JmxHost(null, null, "127.0.0.1:7777"))`; an interface with `@Remote("java.awt.Component")` and the wanted methods becomes a proxy for the real object; `driver.service<…>()`, `driver.withContext { }` keeps references alive |
+| Helpers | `platform/remote-driver/test-sdk` (`intellij.driver.sdk`; sources only, the jar is not in the client) | `driver.invokeAction("ShowSettings")`, `driver.ui` with XPath lookups of components |
+| The component tree as a page | `plugins/performanceTesting/remote-driver/…/webservice/UiHierarchyWebService.kt`, jar `modules/intellij.performanceTesting.remoteDriver.jar` | With registry key `expose.ui.hierarchy.url` on, the IDE's built-in web server answers `/api/remote-driver/` with the hierarchy of all windows |
+| Backend-drawn parts | `modules/intellij.driver.frontend.split.jar`: `LuxXpathDataModelExtension`, `BeControlXpathDataModelExtension` | The hierarchy also describes Lux panels and backend controls shown in the client |
+| Pictures | `performanceTesting.jar`: `TakeScreenshotCommand` (`captureComponent`, `takeScreenshotOfAllWindows`) | A component paints itself into a picture |
+
+The JVM options from the README:
+
+```
+-Dcom.sun.management.jmxremote=true
+-Dcom.sun.management.jmxremote.port=7777
+-Dcom.sun.management.jmxremote.rmi.port=5000
+-Dcom.sun.management.jmxremote.authenticate=false
+-Dcom.sun.management.jmxremote.ssl=false
+-Djava.rmi.server.hostname=127.0.0.1
+```
+
+Runtime's start script passes JVM options through the `IJ_JAVA_OPTIONS` environment variable (seen in the client's
+log under "JVM options"), so these can be added there without touching a `.vmoptions` file. The client's Java
+runtime has the modules `jdk.management.agent`, `jdk.attach`, `java.instrument` and `jdk.httpserver`
+(`java --list-modules`).
+
+## Standing rules for this tool
+
+- Only for a JetBrains Client or backend that a session started itself, with its own `idea.config.path`,
+  `idea.system.path`, `idea.log.path` and `idea.plugins.path`. Never the user's IntelliJ, never ports 5993 or 5996.
+- The JMX port has no password (`authenticate=false`): any program on this machine could run code in that client
+  while it is up. So: bound to 127.0.0.1 only (`java.rmi.server.hostname=127.0.0.1` and
+  `com.sun.management.jmxremote.host=127.0.0.1`; check with `lsof` that the port does not listen on another
+  address), a port of the session's own, and the client is stopped as soon as the reading is done.
+- The tool only reads and opens screens. It never clicks Apply or OK and never changes a setting. An action that
+  changes state (anything but opening a window, a file or a tool window) needs fable's word first.
+- No join link in any output; the hierarchy can contain a path or a link in a text field, so output is checked
+  before it is shown or sent on.
+
+## Plan
+
+### Phase 0: prove it, logging only (one run)
+
+1. Start the scratch backend and the scratch client as for row 156, with the six options above added to the
+   client's `IJ_JAVA_OPTIONS` (ports of the session's own; `jmxremote.host` as well), and
+   `-Dexpose.ui.hierarchy.url=true`.
+2. In the client's log find the line that the invoker was registered, or the error. Check with `lsof` which
+   address the JMX port listens on.
+3. From a scratch Kotlin file run with the client's own Java and the two client jars on the class path:
+   `Driver.create(JmxHost(null, null, "127.0.0.1:<port>"))`, `isConnected`, `getProductVersion()`.
+4. One `@Remote("java.awt.Window")` call: list `Window.getWindows()` with class, title and bounds.
+5. `GET /api/remote-driver/` on the client's built-in web server (its port is in the log) and save the answer to
+   the scratchpad; say what it contains per component (class, bounds, text, and whether insets or fonts are there).
+
+Done when this file has an addendum with: registered or not and the log line; connected or not; the window list;
+what the hierarchy page holds; and what did not work. If the invoker does not register in the client, the fallback
+is our own Java agent (`-javaagent`, `Window.getWindows()`, `jdk.httpserver`); write why before building it.
+
+### Phase 1: the tool
+
+A small command line program in ideate-editor's test sources (`desktop/src/test/…/inspect/ClientInspector.kt`,
+run by a Gradle task `:desktop:inspectClient`, with the two driver jars taken from `jetbrains.client.lib/../plugins/
+performanceTesting/lib`, as the protocol jars are taken today). Commands, each printing JSON or writing a file:
+
+| Command | What it returns |
+|---|---|
+| `action <id>` | runs the action (`ShowSettings`, `ShowProjectStructureSettings`, `ActivateProjectToolWindow`) |
+| `open <path>` | opens a file in the editor (through `FileEditorManager`, or the action the client itself uses; phase 0's answer decides) |
+| `windows` | every showing window: class, title, bounds, screen scale |
+| `tree <window> [--under <text or class>]` | the component tree: class, bounds in the window, insets, border class and its insets, font (family, size, style), baseline (`Component.getBaseline(width, height)`), preferred, minimum and maximum size, text or accessible name, visible |
+| `editor` | the selected editor's line height, ascent, descent, char width, the y of each visible line, the caret's rectangle (`EditorImpl`, `EditorView`) |
+| `picture <window or component> <file.png>` | the component painted into a picture at the screen's scale (`paint` into a `BufferedImage` on the event thread) |
+| `backend …` | the same commands against the backend's process, for the components behind Lux panels |
+
+Where a wanted method is not public, the driver cannot call it: list such cases and fall back to what the public
+tree gives (the README says only public methods can be called).
+
+### Phase 2: the rule
+
+Every UI change carries a layout table in its plan addendum, one row per margin, padding, gap, row height,
+baseline and size: the client's value from the tool, Ideate's value measured (the semantic tree's bounds, or the
+window's own Skia picture), and "same" or the difference. The change is not done while a row differs or is
+unmeasured. The Before/After entry shows the client's picture beside Ideate's. Fable does not accept "not compared
+with the client" for anything visual. Briefs say so.
+
+### Phase 3: use it on what is open
+
+In this order: the Settings window (row 157: tree rows, top inset, breadcrumb, dialog size, search field), the
+terminal and Lux text baselines (row 166), then the rows that say "not measured" (row 120, the popup menu row
+height).
+
+## Not known
+
+- Whether the invoker registers in the thin client as it does in the full IDE (phase 0, step 2).
+- Whether a call to the client is passed on to the backend by itself (`RemoteDevInvoker` needs the backend's JMX
+  port in a property; not read).
+- Whether `expose.ui.hierarchy.url` can be set as a system property (registry keys usually can).
+- Whether `intellij.driver.sdk` (the helpers) can be used without building it; the tool may only need the client
+  jar and its own few `@Remote` interfaces.
+- How a file is opened in the thin client through the driver.
