@@ -73,3 +73,14 @@ What that gives, by the arithmetic (not seen on a screen):
 - The real value of `firstBaseline` at density 2 (step 1).
 - The editor font size in the user's IntelliJ.
 - Whether the user compared on the Retina screen or an external one.
+
+## Addendum (2026-12-03, 23:58 IST): the user's font size is 12, and they compared with IntelliJ IDEA itself
+
+The user: "My IntelliJ editor font size is 12 (not JB client, IntelliJ IDEA app)". So the second candidate of the
+short answer (font size 13 in IntelliJ) is out: both sides use JetBrains Mono 12, and IntelliJ's arithmetic gives one
+screen pixel on a Retina screen. What the user saw as thicker was IntelliJ IDEA, not JetBrains Client.
+
+For step 1 this means: a JetBrains Client started with its own scratch config folder has the default editor font
+size (13, not checked), which would draw two screen pixels and mislead the comparison. Set size 12 in that scratch
+config before measuring (`options/editor-font.xml`, `FONT_SIZE`) and write the size the client really used into the
+measurement.
