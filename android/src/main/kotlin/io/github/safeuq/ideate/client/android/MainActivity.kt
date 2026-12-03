@@ -26,6 +26,7 @@ import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SearchSettings
+import io.github.safeuq.ideate.client.session.SettingsDialogState
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.lux.PngDecoder
@@ -93,6 +94,12 @@ class MainActivity : ComponentActivity() {
       val searchSettingsText = preferenceText("ideate", "search-everywhere.json")
       SearchSettings.storage = searchSettingsText
       SearchSettings.loadState(searchSettingsText.read())
+    }
+    // IntelliJ's SettingsEditor properties: the Settings window's last page and split.
+    if (SettingsDialogState.storage == null) {
+      val settingsDialogText = preferenceText("ideate", "settings-dialog.json")
+      SettingsDialogState.storage = settingsDialogText
+      SettingsDialogState.loadState(settingsDialogText.read())
     }
     luxScreenSize =
       IntSize(resources.configuration.screenWidthDp, resources.configuration.screenHeightDp)

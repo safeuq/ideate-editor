@@ -284,3 +284,74 @@ page (each page's `model.apply`) and does not go through `applyAndClose` (`Setti
 `doOKAction` at line 232). `canBeDisposed` is set for every session when `plannedToDispose` is true and
 `configurablesModels` is empty (`ThinClientRemoteSettingsManager.update`). Open, apply and cancel have no test yet:
 the fake backend (row 113, 9c968fe) has no `RemoteSettingsModel` scenes yet; the order-of-calls test comes with step C.
+
+## Addendum (2026-12-04, 00:01 IST): step B, the Settings window
+
+Built in `ui/SettingsWindow.kt` (the window), `session/RemoteSettings.kt` (open / shown / release split, the search
+filter, the first-page rule), `session/SettingsDialogState.kt` (the stored file), `ClientSession` (the window's calls on
+the rd thread) and `ClientScreen.rootKeys` (⌘,). Tests: `SettingsWindowRulesTest` (filter, first page, path, stored
+file) and `RemoteSettingsPagesTest` (against the fake backend: seven pages shown, the first is let go, its content
+is `null` again, and showing it once more sends a second `ConfigurableComponent` whose content arrives).
+
+**The page calls.** `open(id, lifetime)` is `ThinClientRemoteConfigurable.createComponent`: the model goes into
+`configurablesModels` (removed at the lifetime's end only if it is still the same model) and `isModified` is
+followed; once per page per window. `shown(id)` is ancestorAdded → `requestContent`, on every selection: if
+`contentComponent` is null a new `ConfigurableComponent` is set and its content awaited once (`PageCache.shown` too).
+`release(id)` is ancestorRemoved → `disposeContentComponentIfPossible`, for the page being left: it does nothing
+while the page is among the last 6 shown; when `PageCache` drops a page, its content lifetime ends,
+`contentComponent` is set to null and `OpenPage.content` / `surface` go back to null (loading).
+
+**Sizes**, all from intellij-community 263.7307.200 `platform-impl/…/options/newEditor/` unless named:
+
+| What | Value | Source |
+|---|---|---|
+| Page area | 800 × 600 | `editor.setPreferredSize(JBUI.size(800, 600))`, SettingsEditor.java:391 |
+| Tree share | 0.2, OnePixelSplitter (1 dp line in `JBColor.border()`), draggable | SettingsEditor.java:99, :383 |
+| Stored keys | `settings.editor.selected.configurable` (saved on every selection), `settings.editor.splitter.proportion` (saved at close) | SettingsEditor.java:97, :98, :229, :564 |
+| Search panel border | 7 top, 5 left, 6 bottom, 5 right | SettingsEditor.java:376 |
+| Banner border | 11 top, 6 left, 0 bottom, 10 right (not centered) | SettingsEditor.java:526 |
+| Crumbs | bold (`getFontStyle` BOLD), padding `LEFT_RIGHT` 5 / `TOP_BOTTOM` 3, gaps left 5 right 9; separator: the drawn `>` path, its last 30 % (`0.3 * rightGap + leftGap` clip) | SettingsEditor.java:127-131; platform-api Breadcrumbs.java:68-69, :503-527, :578-610 |
+| Node without body | border 11 / 16 / 16 / 16; description (HTML JLabel) then 11; links indented, 4 below each | ConfigurableEditor.java:307-325, ConfigurablesListPanel.kt |
+| Link indent | 22 = `CheckBox.iconSize` 18 − `CheckBox.borderInsets.left` 1 + `CheckBox.textIconGap` 5 (code defaults; theme values not read) | platform-api ui/dsl/builder/SpacingConfiguration.kt:125-130 |
+| Bold rows | the top-level rows (`node.getParent() instanceof MyRoot`), not "groups": Plugins, Skills etc. are bold too | SettingsTreeView.java:760-762 |
+| Tree renderer / viewport | border 2 / 10 and viewport top 5: **not used**; the tree is Ideate's `ProjectTreeView` (its row height, indent and insets) | SettingsTreeView.java:206, :720 |
+| Minimum dialog | 900 × 700 without a page argument: **not applied**, the window fits inside Ideate's window instead (brief) | SettingsDialog.java:141 |
+
+**Title**: "Settings" — `CommonBundle.settingsTitle()` (ide-core CommonBundle.java:118): `title.settings` = "Settings",
+except `title.settings.mac` = "Preferences" on macOS before Ventura (SettingsDialog.java:129, no page argument).
+**Buttons**: `SettingsDialog.createActions` (SettingsDialog.java:203-220): OK, Cancel, Apply (Reset and Help not
+added); on macOS DialogButtons puts OK last: `[Cancel] [Apply] [OK]`. Apply is enabled from the shown page's
+`isModified`; a click applies each modified open page. OK: `applyAndClose(open page ids)`, then the pages end.
+Cancel / Escape: the pages end, then `session.cancel`.
+**First page**: the stored id; with none stored `preferences.lookFeel`; if that id is not in the tree (a stored id
+that is gone, or lookFeel, which phase 2 leaves out), the first entry (SettingsEditor.java:402-407). So the first
+open shows Appearance & Behavior.
+**No session** (`remoteSettings` null or not ready): the window opens with an empty tree and nothing selected — the
+client would show only its own pages (`ThinClientRemoteSettingsManager.isRemoteSessionReadyForUse` false), and
+Ideate has none yet.
+**Empty node branch** (`label.select.configuration.element`): cannot happen — `SettingsTree.build` drops empty groups
+and the two client nodes always have children — so it is not built.
+**Stored file**: `settings-dialog.json` in `ideate.data` (desktop `Main.kt`) and a shared preference of the same name
+on Android, e.g. `{"settings.editor.selected.configurable":"preferences.editor","settings.editor.splitter.proportion":0.2}`.
+**⌘,**: `ShowSettings` is taken in `rootKeys.perform` and never sent to the backend.
+
+**Seen live** (backend 5999, vcs-demo, dark, compact; log `Settings window opened: 256 pages`):
+
+| Shot | What it showed |
+|---|---|
+| a) window at 1728 × 1084 | Appearance & Behavior selected (nothing stored yet); tree 200 dp, page 799 dp, rows 22 dp (compact `Tree.rowHeight`). The group description showed as raw `<html><body>…` here; fixed after the shot (rendered as HTML) |
+| b) System Settings | the backend's Lux panel drew whole (radio groups, check boxes, the directory field); breadcrumb "Appearance & Behavior › System Settings"; Apply disabled |
+| c) Appearance & Behavior | description and the 7 links; a click on "System Settings" selected it in the tree (shot b) |
+| d) Editor ▸ General | the 10 links (Auto Import … Sticky Lines) |
+| e) "fold" | Editor › General › Code Folding only |
+| f) app window 800 × 600 | the dialog fills the window, tree 160 dp (0.2); macOS's window buttons draw over the dialog's title |
+| reopen | Editor ▸ General selected again; the file held `preferences.editor` |
+
+No shot shows a local path in the status bar (the shots end above it). Nothing was applied; vcs-demo's diff stayed
+the one line.
+
+**Not done**: the history Back / Forward toolbar beside the banner (SettingsEditor `withHistoryToolbar`); Apply is not
+re-checked through `checkIsModified` after input (it follows `isModified` only); the terminal's ⌘, was not tried
+live; `ShowSettingsRequest`, `session.navigate` and the main-menu item (later steps).
+
+Fix (2026-12-04, 00:04 IST): the window's height leaves out the app's title-bar strip (`maxOf(TitleBarArea.height, Islands.toolbarHeight)`, as `TitleBarSpacer` measures it, above and below since the dialog is centred), so macOS's window buttons no longer draw over it (re-shot a and f); and the page cache follows ThinClientRemoteConfigurable exactly: a page goes first in `PageCache` only when its content arrives (requestContent's callback) or when it is shown again already loaded (ancestorAdded), and `release` does nothing while the content is still loading (disposeContentComponentIfPossible).

@@ -200,6 +200,8 @@ fun ClientScreen(
   // The tool windows' Activate…ToolWindow keys (Alt+F12 Terminal, ⌘1 Project, …), set below where
   // the windows are laid out.
   val toolWindowKeys = remember { ToolWindowKeys() }
+  // The Settings window (row 157): the client's own dialog, never the backend's action.
+  var settingsOpen by remember { mutableStateOf(false) }
   // The window's own actions for the keymap's keys; any other goes to the backend in the project's
   // context (IntelliJ runs it with the focused component's data, here none).
   val rootKeys =
@@ -220,6 +222,10 @@ fun ClientScreen(
           // never starts from a view below.
           val search = session.searchEverywhere
           if (search != null && state.search == null) search.open(searchTab)
+          return true
+        }
+        if (actionId == "ShowSettings") {
+          settingsOpen = true
           return true
         }
         if (actionId == ClientSession.FIND_IN_PATH) {
@@ -310,6 +316,7 @@ fun ClientScreen(
   ) {
     // The backend's dialogs (Rename, New, Delete, …): windows of their own (docs/lux-protocol.md).
     io.github.safeuq.ideate.client.ui.lux.LuxDialogs(state.luxDialogs, session)
+    if (settingsOpen) SettingsWindow(state, session, onClose = { settingsOpen = false })
     val layout = screenLayout(maxWidth.value, maxHeight.value)
     // A phone, not a tablet: narrower than Android's tablet line (sw600dp), as in screenLayout.
     val phoneWidth = maxWidth.value < 600f

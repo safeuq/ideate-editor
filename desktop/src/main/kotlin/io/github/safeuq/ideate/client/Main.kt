@@ -29,6 +29,7 @@ import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SearchSettings
+import io.github.safeuq.ideate.client.session.SettingsDialogState
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.ClientScreen
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
@@ -128,6 +129,10 @@ fun main(arguments: Array<String>) {
   val searchSettingsText = FileText(dataFolder.resolve("search-everywhere.json"))
   SearchSettings.storage = searchSettingsText
   SearchSettings.loadState(searchSettingsText.read())
+  // IntelliJ's SettingsEditor properties: the Settings window's last page and split.
+  val settingsDialogText = FileText(dataFolder.resolve("settings-dialog.json"))
+  SettingsDialogState.storage = settingsDialogText
+  SettingsDialogState.loadState(settingsDialogText.read())
   val controller =
     ConnectController(
       history = ConnectionHistory(FileText(dataFolder.resolve("connection-history.json"))),

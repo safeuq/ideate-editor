@@ -165,6 +165,7 @@ import com.jetbrains.rd.ide.model.solutionModel
 import com.jetbrains.rd.ide.model.toolWindowModel
 import com.jetbrains.rd.ide.model.vcsModel
 import com.jetbrains.rd.util.lifetime.Lifetime
+import com.jetbrains.rd.util.lifetime.LifetimeDefinition
 import com.jetbrains.rd.util.lifetime.SequentialLifetimes
 import com.jetbrains.rd.util.lifetime.isAlive
 import com.jetbrains.rd.util.reactive.AddRemove
@@ -1775,6 +1776,76 @@ class ClientSession(
 
   fun backendPanelEvent(windowId: String, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
     backendViews.panelEvent(windowId, event)
+  }
+
+  /** The Settings window's lifetime (row 157): its open pages live until it closes. */
+  private var settingsWindow: LifetimeDefinition? = null
+  private val settingsPages = HashMap<String, OpenPage>()
+
+  /**
+   * The Settings window opened: [loaded] gets the backend's page tree, empty when the project has
+   * no ready settings session (the client then shows only its own pages, and Ideate has none yet:
+   * ThinClientRemoteSettingsManager.isRemoteSessionReadyForUse false). Fires `show` once.
+   */
+  fun openSettings(loaded: (SettingsTreeResult) -> Unit) = onRd {
+    val settings = remoteSettings
+    val solutionLifetime = shownSolutionLifetime
+    if (settings == null || solutionLifetime == null || !settings.isReady()) {
+      log("Settings window opened: 0 pages (no settings session)")
+      loaded(SettingsTreeResult(emptyList(), emptyList()))
+      return@onRd
+    }
+    settingsWindow?.terminate()
+    settingsPages.clear()
+    settingsWindow = solutionLifetime.createNested()
+    settings.show()
+    val tree = settings.pages()
+    fun count(nodes: List<SettingsNode>): Int = nodes.sumOf { 1 + count(it.children) }
+    log("Settings window opened: ${count(tree.roots)} pages")
+    loaded(tree)
+  }
+
+  /** Settings page [id] was selected: opened once per window, its content asked for again. */
+  fun showSettingsPage(id: String, shown: (OpenPage) -> Unit) = onRd {
+    val settings = remoteSettings ?: return@onRd
+    val window = settingsWindow ?: return@onRd
+    val page = settingsPages.getOrPut(id) { settings.open(id, window) }
+    settings.shown(id)
+    shown(page)
+  }
+
+  /** Settings page [id] was left for another. */
+  fun leaveSettingsPage(id: String) = onRd {
+    if (id in settingsPages) remoteSettings?.release(id)
+  }
+
+  /** The Apply button: each modified open page applies (ConfigurableEditor.apply). */
+  fun applySettingsPages() = onRd {
+    val settings = remoteSettings ?: return@onRd
+    for ((id, page) in settingsPages) if (page.modified) settings.applyPage(id)
+  }
+
+  /**
+   * The Settings window closed: [ok] applies the open pages and the session (applyAndClose) before
+   * the pages end; Cancel or Escape ends the pages, then fires `cancel` (doCancelAction).
+   */
+  fun closeSettings(ok: Boolean) = onRd {
+    val settings = remoteSettings?.takeIf { it.session() != null }
+    if (ok) settings?.applyAndClose(settingsPages.keys.toList())
+    settingsWindow?.terminate()
+    settingsWindow = null
+    settingsPages.clear()
+    if (!ok) settings?.cancel()
+  }
+
+  fun resizeSettingsPanel(page: OpenPage, x: Int, y: Int, width: Int, height: Int) = onRd {
+    page.host?.resize(x, y, width, height)
+  }
+
+  fun repaintSettingsPanel(page: OpenPage) = onRd { page.host?.repaint() }
+
+  fun settingsPanelEvent(page: OpenPage, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
+    page.host?.event(event)
   }
 
   /** The diff tab [path]'s toolbar strip: its place and size; see [LuxPanelHost.resize]. */

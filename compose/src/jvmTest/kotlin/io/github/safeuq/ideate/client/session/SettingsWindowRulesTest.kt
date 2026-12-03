@@ -1,0 +1,113 @@
+package io.github.safeuq.ideate.client.session
+
+import io.github.safeuq.ideate.client.connect.StoredText
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+/** Row 157 step B: the Settings window's search filter, first page and stored file. */
+class SettingsWindowRulesTest {
+  private fun node(id: String, name: String = id, vararg children: SettingsNode) =
+    SettingsNode(
+      id,
+      name,
+      0,
+      isGroup = children.isNotEmpty(),
+      hasPage = children.isEmpty(),
+      children.toList(),
+    )
+
+  private val tree =
+    listOf(
+      node(
+        "appearance",
+        "Appearance & Behavior",
+        node("preferences.general", "System Settings"),
+        node("preferences.lookFeel", "Appearance"),
+      ),
+      node(
+        "editor",
+        "Editor",
+        node("preferences.editor", "General", node("editor.preferences.folding", "Code Folding")),
+        node("editor.preferences.import", "Auto Import"),
+      ),
+      node("preferences.pluginManager", "Plugins"),
+    )
+
+  @Test
+  fun theFilterKeepsMatchesAndTheirParentsOnly() {
+    val shown = SettingsTree.filter(tree, "FOLD")
+    assertEquals(listOf("editor"), shown.map { it.id })
+    assertEquals(listOf("preferences.editor"), shown.single().children.map { it.id })
+    assertEquals(
+      listOf("editor.preferences.folding"),
+      shown.single().children.single().children.map { it.id },
+    )
+  }
+
+  @Test
+  fun aBlankFilterKeepsEverythingAndANameMatchKeepsTheRow() {
+    assertEquals(tree, SettingsTree.filter(tree, "  "))
+    assertEquals(
+      listOf("preferences.pluginManager"),
+      SettingsTree.filter(tree, "plug").map { it.id },
+    )
+  }
+
+  @Test
+  fun theFirstPageIsTheStoredOneThenLookFeelThenTheFirstEntry() {
+    assertEquals(
+      "editor.preferences.import",
+      SettingsTree.firstPage(tree, "editor.preferences.import")?.id,
+    )
+    // Not stored: preferences.lookFeel. Stored but no longer in the tree: the first entry, as
+    // SettingsEditor looks for lookFeel only when nothing is stored.
+    assertEquals("preferences.lookFeel", SettingsTree.firstPage(tree, null)?.id)
+    assertEquals("appearance", SettingsTree.firstPage(tree, "gone")?.id)
+    val withoutLookFeel = tree.drop(1)
+    assertEquals("editor", SettingsTree.firstPage(withoutLookFeel, null)?.id)
+    assertNull(SettingsTree.firstPage(emptyList(), null))
+  }
+
+  @Test
+  fun thePathRunsFromTheRoot() {
+    assertEquals(
+      listOf("Editor", "General", "Code Folding"),
+      SettingsTree.path(tree, "editor.preferences.folding").map { it.displayName },
+    )
+  }
+
+  private class MemoryText(var text: String? = null) : StoredText {
+    override fun read() = text
+
+    override fun write(text: String) {
+      this.text = text
+    }
+  }
+
+  @AfterTest
+  fun forgetStorage() {
+    SettingsDialogState.storage = null
+    SettingsDialogState.loadState(null)
+  }
+
+  @Test
+  fun theStoredFileUsesIntelliJsKeys() {
+    val stored = MemoryText()
+    SettingsDialogState.storage = stored
+    SettingsDialogState.loadState(null)
+    assertNull(SettingsDialogState.selectedConfigurable)
+    assertEquals(0.2f, SettingsDialogState.splitterProportion)
+    SettingsDialogState.selectedConfigurable("preferences.general")
+    SettingsDialogState.splitterProportion(0.25f)
+    assertEquals(
+      """{"settings.editor.selected.configurable":"preferences.general","settings.editor.splitter.proportion":0.25}""",
+      stored.text,
+    )
+    SettingsDialogState.loadState(null)
+    SettingsDialogState.loadState(stored.text)
+    assertEquals("preferences.general", SettingsDialogState.selectedConfigurable)
+    assertEquals(0.25f, SettingsDialogState.splitterProportion)
+  }
+}

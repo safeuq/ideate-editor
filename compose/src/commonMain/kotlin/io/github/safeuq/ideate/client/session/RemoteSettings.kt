@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.session
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.jetbrains.codeWithMe.model.BeControlConfigurableComponentContent
 import com.jetbrains.codeWithMe.model.ConfigurableComponent
 import com.jetbrains.codeWithMe.model.ConfigurableComponentContent
 import com.jetbrains.codeWithMe.model.ConfigurableGroupInfo
@@ -11,9 +12,13 @@ import com.jetbrains.codeWithMe.model.ConfigurableModel
 import com.jetbrains.codeWithMe.model.RemoteSettingsSession
 import com.jetbrains.codeWithMe.model.RemoteSettingsSessionKey
 import com.jetbrains.codeWithMe.model.remoteSettingsModel
+import com.jetbrains.ide.model.uiautomation.BeneluxView
 import com.jetbrains.rd.framework.IProtocol
+import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.util.lifetime.Lifetime
+import com.jetbrains.rd.util.lifetime.SequentialLifetimes
 import com.jetbrains.rd.util.reactive.adviseOnce
 
 /**
@@ -27,6 +32,8 @@ data class SettingsNode(
   /** False for a group and for an [EmptyParent]: nothing to show on the right. */
   val hasPage: Boolean,
   val children: List<SettingsNode> = emptyList(),
+  /** A group's `ConfigurableGroupInfo.description`, shown above its page links; else null. */
+  val description: String? = null,
 )
 
 /** [roots] in display order; [leftOut] the backend page ids not in the tree. */
@@ -168,7 +175,14 @@ object SettingsTree {
       val parent = group.parentId.takeUnless { it == null || it == "null" }
       add(
         parent,
-        SettingsNode(group.id, group.displayName, group.weight, isGroup = true, hasPage = false),
+        SettingsNode(
+          group.id,
+          group.displayName,
+          group.weight,
+          isGroup = true,
+          hasPage = false,
+          description = group.description.takeUnless { it.isNullOrBlank() },
+        ),
       )
     }
     for (info in infos) {
@@ -201,6 +215,55 @@ object SettingsTree {
 
     val roots = level(null)
     return SettingsTreeResult(roots, infos.map { it.id }.filter { it !in placed })
+  }
+
+  /**
+   * The tree for the search field's [query], by page name only (phase 2: no search inside pages): a
+   * node stays when its name holds the query (ignoring case) or one of its children stays; it keeps
+   * only the children that stay. A blank query keeps everything. Example: "fold" keeps Editor ▸
+   * Code Folding.
+   */
+  fun filter(roots: List<SettingsNode>, query: String): List<SettingsNode> {
+    val text = query.trim()
+    if (text.isEmpty()) return roots
+    return roots.mapNotNull { node ->
+      val children = filter(node.children, text)
+      if (children.isNotEmpty() || node.displayName.contains(text, ignoreCase = true))
+        node.copy(children = children)
+      else null
+    }
+  }
+
+  /** IntelliJ's `preferences.lookFeel`, the page SettingsEditor selects when none was stored. */
+  const val DEFAULT_SELECTED = "preferences.lookFeel"
+
+  /**
+   * SettingsEditor's first page (SettingsEditor.java lines 402-407): the [storedId] (the property
+   * `settings.editor.selected.configurable`); with none stored [DEFAULT_SELECTED]; if that id is
+   * not in the tree, the tree's first entry. Null for an empty tree.
+   */
+  fun firstPage(roots: List<SettingsNode>, storedId: String?): SettingsNode? =
+    find(roots, storedId ?: DEFAULT_SELECTED) ?: roots.firstOrNull()
+
+  /** The node with [id], depth-first. */
+  fun find(roots: List<SettingsNode>, id: String): SettingsNode? {
+    for (node in roots) {
+      if (node.id == id) return node
+      find(node.children, id)?.let {
+        return it
+      }
+    }
+    return null
+  }
+
+  /** The nodes from a root down to [id], e.g. [Appearance & Behavior, System Settings]. */
+  fun path(roots: List<SettingsNode>, id: String): List<SettingsNode> {
+    for (node in roots) {
+      if (node.id == id) return listOf(node)
+      val below = path(node.children, id)
+      if (below.isNotEmpty()) return listOf(node) + below
+    }
+    return emptyList()
   }
 
   /** IntelliJ's Weighted.COMPARATOR: weight descending, then StringUtil.naturalCompare. */
@@ -261,13 +324,23 @@ class PageCache(private val maxSize: Int = 6, private val release: (String) -> U
   }
 }
 
-/** A page opened by [RemoteSettings.open]: [content] is null while loading. Compose-observable. */
+/**
+ * A page opened by [RemoteSettings.open]: [content] is null while loading, and again after the page
+ * was let go until [RemoteSettings.shown] brings it back. [surface] is the page's Lux panel when
+ * its content is a `BeneluxView`. Compose-observable.
+ */
 class OpenPage(val id: String) {
   var content: ConfigurableComponentContent? by mutableStateOf(null)
     internal set
 
+  var surface: LuxDialog? by mutableStateOf(null)
+    internal set
+
   var modified: Boolean by mutableStateOf(false)
     internal set
+
+  /** The page's Lux panel, on the protocol thread only. */
+  internal var host: LuxPanelHost? = null
 }
 
 /**
@@ -280,7 +353,14 @@ class RemoteSettings(
   private val projectId: RdProjectId,
   private val log: (String) -> Unit,
 ) {
-  private val models = HashMap<String, ConfigurableModel>()
+  /** An open page: its model and the lifetime of its current content. */
+  private class Opened(
+    val page: OpenPage,
+    val model: ConfigurableModel,
+    val contentLifetimes: SequentialLifetimes,
+  )
+
+  private val opened = HashMap<String, Opened>()
   private var shownId: String? = null
   private val cache = PageCache { id -> release(id) }
 
@@ -316,26 +396,71 @@ class RemoteSettings(
   fun show() = requireSession().show.fire(Unit)
 
   /**
-   * ThinClientRemoteConfigurable.createComponent and requestContent: the page's model lives in
-   * `configurablesModels` until [lifetime] ends.
+   * ThinClientRemoteConfigurable.createComponent: the page's model lives in `configurablesModels`
+   * until [lifetime] ends. Once per page per window; [shown] then asks for the content.
    */
   fun open(id: String, lifetime: Lifetime): OpenPage {
     val session = requireSession()
     val page = OpenPage(id)
     val model = ConfigurableModel(id)
-    models[id] = model
-    lifetime.onTermination { if (models[id] === model) models.remove(id) }
+    val entry = Opened(page, model, SequentialLifetimes(lifetime))
+    opened[id] = entry
+    lifetime.onTermination { if (opened[id] === entry) opened.remove(id) }
     model.isModified.advise(lifetime) { modified -> page.modified = modified }
-    // rd's CollectionExKt.put(map, lifetime, key, value): the key goes when the lifetime ends.
+    // rd's CollectionExKt.put(map, lifetime, key, value): the key goes when the lifetime ends,
+    // unless
+    // the same id was opened again meanwhile.
     session.configurablesModels[id] = model
-    lifetime.onTermination { session.configurablesModels.remove(id) }
-    shownId = id
-    cache.shown(id)
-    if (model.contentComponent.value != null) return page
-    val component = ConfigurableComponent()
-    component.content.adviseOnce(lifetime) { content -> page.content = content }
-    model.contentComponent.set(component)
+    lifetime.onTermination {
+      if (session.configurablesModels[id] === model) session.configurablesModels.remove(id)
+    }
     return page
+  }
+
+  /**
+   * ThinClientRemoteConfigurable's ancestorAdded → requestContent, every time page [id] is
+   * selected: when its content was let go (or never asked for), a new `ConfigurableComponent` asks
+   * for it again. The page is put first in [PageCache] (`FixedSizeFifoDeque.putAsFirst`) only in
+   * requestContent's callback, when the content arrives, and in ancestorAdded when it is already
+   * loaded; never while it is still loading.
+   */
+  fun shown(id: String) {
+    val entry = requireOpened(id)
+    shownId = id
+    if (entry.model.contentComponent.value != null) {
+      // ancestorAdded with the content already loaded: the page goes first in the cache.
+      if (entry.page.content != null) cache.shown(id)
+      return
+    }
+    val contentLifetime = entry.contentLifetimes.next()
+    entry.page.content = null
+    val component = ConfigurableComponent()
+    component.content.adviseOnce(contentLifetime) { content ->
+      entry.page.content = content
+      entry.page.surface = panelOf(content, contentLifetime, entry.page)
+      // requestContent's callback: the page joins the cache once its content is there.
+      cache.shown(id)
+    }
+    entry.model.contentComponent.set(component)
+  }
+
+  /** The page's Lux panel when [content] is a `BeneluxView`; drawn as tool windows draw theirs. */
+  private fun panelOf(
+    content: ConfigurableComponentContent,
+    contentLifetime: Lifetime,
+    page: OpenPage,
+  ): LuxDialog? {
+    val view =
+      (content as? BeControlConfigurableComponentContent)?.beControl as? BeneluxView ?: return null
+    val panel = protocol.luxModel.components[view.luxId] as? LxPanel
+    if (panel == null) {
+      log("Settings page ${page.id}: no Lux panel ${view.luxId}")
+      return null
+    }
+    val host = LuxPanelHost(panel, contentLifetime, view.luxId, log)
+    page.host = host
+    contentLifetime.onTermination { if (page.host === host) page.host = null }
+    return host.surface
   }
 
   /** ThinClientRemoteConfigurable.isModified. */
@@ -366,17 +491,30 @@ class RemoteSettings(
   /** ThinClientSettingsDialog.doCancelAction: after the window's own close. */
   fun cancel() = requireSession().cancel.fire(Unit)
 
-  /** ThinClientRemoteConfigurable.disposeContentComponentIfPossible. */
+  /**
+   * ThinClientRemoteConfigurable's ancestorRemoved → disposeContentComponentIfPossible, for the
+   * page being left: its content goes unless it is still loading, among the last pages shown
+   * ([PageCache], which releases it once it falls out), or the visible page.
+   */
   fun release(id: String) {
-    if (id == shownId || id in cache) return
-    models[id]?.contentComponent?.set(null)
+    if (id == shownId) shownId = null
+    val entry = opened[id] ?: return
+    // disposeContentComponentIfPossible returns early with no content loaded yet
+    // (myLoadingPanelContent == null), for a page in the cache, and for the visible page.
+    if (entry.page.content == null || id in cache || id == shownId) return
+    entry.contentLifetimes.terminateCurrent()
+    entry.model.contentComponent.set(null)
+    entry.page.content = null
+    entry.page.surface = null
   }
 
   private fun requireSession() =
     checkNotNull(session()) { "No remote settings session for project ${projectId.value}" }
 
-  private fun requireModel(id: String) =
-    checkNotNull(models[id]) { "Settings page $id is not open" }
+  private fun requireOpened(id: String) =
+    checkNotNull(opened[id]) { "Settings page $id is not open" }
+
+  private fun requireModel(id: String) = requireOpened(id).model
 
   companion object {
     /**
