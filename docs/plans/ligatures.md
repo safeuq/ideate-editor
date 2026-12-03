@@ -58,3 +58,47 @@ start, never through Apply in a running client.
 Not covered: Ideate doesn't watch the files, so a change in the user's client shows only after Ideate's next start.
 Ideate has no Settings page for fonts. Other font settings (family, size, line spacing, the terminal's column spacing)
 are still constants; this change only reads the one flag.
+
+## Addendum 2026-12-04 02:23 IST: built (5ef8340)
+
+- `JetBrainsWorkspace.ligatures(projectId)` returns `Ligatures(editor, terminal)`. It reads `options/editor-font.xml`
+  (`DefaultFont`) and `options/terminal-font.xml` (`TerminalFontOptions`), each with `USE_LIGATURES`, read only.
+  It shares one helper, `optionIsTrue`, with `rememberSizeForEachToolWindow`. `OpenEditors.Slot.ligatures`
+  (default off) and `ClientSession.ligatures()` pass the values on. `ClientScreen` reads them once per project into
+  `ui/theme/Typography.kt`'s `ligatures` (a Compose state, off until read). `EditorView`'s and `TerminalView`'s
+  base `TextStyle` set `fontFeatureSettings = ligatureFeatures(on)`, which is `"liga 0, calt 0"` when off.
+- **Roots, the same ones and in the same order as `rememberSizeForEachToolWindow`:** `rootFor(projectId)` takes
+  the first JetBrains settings folder that has `projects/<sha1 of the project id>`, else the first with a
+  `projects` folder, else Ideate's own (`<ideate data>/jetbrains`). The settings folders are those of
+  `~/Library/Application Support/JetBrains/` (and `~/.config/JetBrains`, `%APPDATA%\JetBrains`), newest version
+  first, e.g. `~/Library/Application Support/JetBrains/IntelliJIdea2026.3/options/editor-font.xml`. On this
+  computer only `IntelliJIdea2026.3` has a `projects` folder, and JetBrains Client shares the IntelliJ IDEA app's
+  folder, so **the IntelliJ IDEA app's settings win**. With `-Dideate.jetbrains.config=<folder>` (`-PjetbrainsConfig`,
+  test runs) only that folder is read. The order is unchanged.
+- **Visible change:** anyone whose `editor-font.xml` has no `USE_LIGATURES` option now sees the editor without
+  ligatures, which is the client's default. Before this, Ideate always drew them. The same goes for the terminal and
+  `terminal-font.xml`.
+- **`"liga 0, calt 0"` covers every form tried:** `->`, `!=`, `=>`, `==`, `>=` and `<=` were all plain with it,
+  and all ligatures without it (`→ ≠ ⇒ ═ ≥ ≤`), in both the editor and the terminal. No other feature was involved.
+
+Tests:
+- `JetBrainsWorkspaceTest.readsLigaturesForTheEditorAndTheTerminalSeparately`: no file, no option, false, editor
+  only, terminal only, and the option under another component.
+- `IslandsTest.ligatureFeaturesFollowTheSetting`.
+- With the old behaviour in place (reader always off, no features), both fail: "expected Ligatures(editor=true,
+  terminal=false) but was Ligatures(editor=false, terminal=false)", and "expected liga 0, calt 0 but was null".
+
+Checks: spotless clean; compose 651 total, 4 skipped (647 + 2 from ui's DialogLookTest + 2); desktop 51 total, 15
+skipped.
+
+**Live** (scratch backend; `-PjetbrainsConfig` a scratch folder; the "on" files written only there):
+
+| | JetBrains Client (defaults) | Ideate, no files (off) | Ideate, both `USE_LIGATURES` true |
+|---|---|---|---|
+| Editor, `// -> != => == >= <=` and `a != b` | plain | plain | `→ ≠ ⇒ ═ ≥ ≤`, `a ≠ b` |
+| Terminal, `echo "-> != => == >= <="` and its output | plain (`->` in the prompt) | plain | ligatures in the prompt, the command and the output |
+
+**Still not covered:**
+- Ideate doesn't watch the files: a change made in the user's IntelliJ shows at Ideate's next project open.
+- The other font settings (family, size, line spacing, the terminal's column spacing) are still constants.
+- Consoles (`console-font.xml`) are not read.
