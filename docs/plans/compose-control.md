@@ -80,3 +80,20 @@ The cost: after `git worktree add`, and after a pull that moves the pin, run `gi
 - The MCP entry keeps the name `ideate-window`. Renaming it changes the user's Claude configuration, the `ideate-ui` agent definition and every brief that names the tools.
 - No license file and no published artifact; the user has not asked for either.
 - Loading the server into an app through `-javaagent`, with no line of code in the app, was not looked at.
+
+## Addendum (2026-12-04, 00:55 IST): local version control only; one test stays; no submodule
+
+By the coordinator (intellij-fable).
+
+- The user: "No need to create gh repos for now. Local VCS is sufficient". So `compose-control` and `client-inspector` are local git repositories with no remote. The line above that names a GitHub remote does not apply for now.
+- A submodule needs a remote, so phase B changes: ideate-editor includes the local folder as a Gradle included build, and the folder's path comes from the Gradle property `composeControl`, set once in the machine's own `~/.gradle/gradle.properties` (for example `composeControl=/Users/safeuq/Files/Projects/Java/JBR/compose-control`). `settings.gradle.kts`:
+  ```kotlin
+  val composeControl =
+    checkNotNull(providers.gradleProperty("composeControl").orNull) {
+      "Set composeControl=<path of the compose-control checkout> in ~/.gradle/gradle.properties"
+    }
+  check(file("$composeControl/settings.gradle.kts").exists()) { "No compose-control at $composeControl" }
+  includeBuild(composeControl)
+  ```
+  Scratch worktrees need no extra step. What is lost: ideate-editor is not pinned to a commit of compose-control, and a clone on another machine cannot build the desktop tests until it has the folder. When a remote exists, the submodule plan above takes over.
+- Found by the implementer: the test `press escape in a popup dialog dismisses it` in `ComposeWindowInputTest.kt` uses `WindowPopupHost`, which is Ideate's own code (same package, so no import showed it). That test stays in ideate-editor. compose-control gets 20 moved tests and 1 new one; ideate-editor's `:desktop:test` total after phase B is expected to be 64 - 20 = 44.
