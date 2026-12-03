@@ -202,3 +202,20 @@ What is really shared is about a hundred lines: the HTTP server, the JSON-RPC ha
 - The tools and their names stay as in the table above.
 
 Everything else in the plan stands.
+
+## Addendum (2026-12-04, 00:44 IST): no module; the tool lives outside this repository, in the JBR folder
+
+The user: "No module-schmodule, keep it outside ideate repo, in the JBR folder". This replaces the two addenda above
+on where the code goes. The tools and their names stay.
+
+- The tool is a small project of its own at `/Users/safeuq/Files/Projects/Java/JBR/client-inspector/`, beside the
+  two checkouts. It is not a Gradle module of ideate-editor and nothing in ideate-editor depends on it.
+- `AgentMcpServer.kt` and the rest of ideate-editor are not touched by this row.
+- "Reuse the existing MCP code" now means: the plumbing (the HTTP server, JSON-RPC, `initialize`, `tools/list`,
+  `tools/call`, the tool description shape) is copied from `AgentMcpServer.kt` into the tool, with a comment naming
+  the file and commit it came from. A copy, since two builds cannot share a source file without a module.
+- It is built and run by itself (its own small build file, the client's two driver jars on the class path, the
+  client's Java runtime), started with the JMX address, and writes its port to a file in its own `build` folder.
+- Only the plan, the findings and the layout tables stay in this repository's `docs`, as for every row.
+- It is not put under version control unless the user asks; the JBR folder is the user's own and lasting, unlike
+  the scratchpad.
