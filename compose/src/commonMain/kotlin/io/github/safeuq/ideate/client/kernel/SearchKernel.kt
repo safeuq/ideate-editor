@@ -96,6 +96,7 @@ private constructor(
     val findInFiles: FindInFilesApi,
     val debugger: DebuggerJsonApi,
     val breakpointTypes: DebuggerJsonApi,
+    val remoteTopics: RemoteTopicApi,
   )
 
   /** The popup's session, created with its first search and deleted when the popup closes. */
@@ -316,6 +317,10 @@ private constructor(
         onEvent(it.jsonObject)
       }
     }
+
+  /** Streams `RemoteTopicApi.subscribe()`'s `RemoteTopicEventDto` JSON to [onEvent]. */
+  fun remoteTopicEvents(onEvent: (JsonElement) -> Unit): Job =
+    inKernel("Remote topics") { it.remoteTopics.subscribe().collect(onEvent) }
 
   /** The client's selection in the Build tree; the backend shows that step's output. */
   fun selectBuildNode(uid: Int, nodeId: Int?): Job =
@@ -549,6 +554,11 @@ private constructor(
                       XBreakpointTypeApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(XBreakpointTypeApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      RemoteTopicApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(RemoteTopicApiDescriptor.getApiFqn()),
                     ),
                   ),
                 )

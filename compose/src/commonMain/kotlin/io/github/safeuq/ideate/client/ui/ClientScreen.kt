@@ -196,7 +196,7 @@ fun ClientScreen(
     if (open) session.refreshMainMenu()
     mainMenuOpen = open
   }
-  mainMenuBar?.invoke(mainMenu, session::refreshMainMenu)
+  mainMenuBar?.invoke(mainMenu, session::refreshMainMenu, session::showSettings)
   // The tool windows' Activate…ToolWindow keys (Alt+F12 Terminal, ⌘1 Project, …), set below where
   // the windows are laid out.
   val toolWindowKeys = remember { ToolWindowKeys() }
@@ -224,7 +224,7 @@ fun ClientScreen(
           if (search != null && state.search == null) search.open(searchTab)
           return true
         }
-        if (actionId == "ShowSettings") {
+        if (actionId == ClientSession.SHOW_SETTINGS) {
           settingsOpen = true
           return true
         }

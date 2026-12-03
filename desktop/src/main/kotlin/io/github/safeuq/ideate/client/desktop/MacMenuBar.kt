@@ -33,17 +33,34 @@ import javax.swing.event.MenuListener
  * [onOpen] (a refresh) is called when a menu opens and when the window gains the focus. While a
  * menu is open the bar is not rebuilt (`PeerBasedIdeMenuBarHelper.isUpdateForbidden`); the newest
  * tree is applied when it closes.
+ *
+ * The app menu's Settings… (⌘,) opens [onSettings] of the window that last gained the focus, as
+ * IntelliJ's MacOSApplicationProvider sets `Desktop.setPreferencesHandler` for the last focused
+ * frame. [onSettings] and ClientScreen's ⌘, key both set the same flag, so at most one window
+ * opens.
  */
 @Composable
-fun MacMenuBar(window: ComposeWindow, menus: List<MenuEntry>, onOpen: () -> Unit) {
+fun MacMenuBar(
+  window: ComposeWindow,
+  menus: List<MenuEntry>,
+  onOpen: () -> Unit,
+  onSettings: () -> Unit,
+) {
   if (!System.getProperty("os.name").startsWith("Mac")) return
   val currentOnOpen by rememberUpdatedState(onOpen)
+  val currentOnSettings by rememberUpdatedState(onSettings)
   val bar = remember(window) { MainMenuBar { currentOnOpen() } }
   DisposableEffect(window) {
     window.jMenuBar = bar.menuBar
+    fun takePreferences() =
+      java.awt.Desktop.getDesktop().setPreferencesHandler { currentOnSettings() }
+    if (window.isFocused) takePreferences()
     val focus =
       object : WindowAdapter() {
-        override fun windowGainedFocus(event: WindowEvent) = currentOnOpen()
+        override fun windowGainedFocus(event: WindowEvent) {
+          takePreferences()
+          currentOnOpen()
+        }
       }
     window.addWindowFocusListener(focus)
     onDispose {

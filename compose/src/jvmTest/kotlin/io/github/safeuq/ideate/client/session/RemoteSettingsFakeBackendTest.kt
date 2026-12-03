@@ -23,6 +23,8 @@ class RemoteSettingsFakeBackendTest {
   private lateinit var settingsBackend: SettingsBackend
   private lateinit var session: ClientSession
   private val pages = HashMap<String, OpenPage>()
+  private val navigated: MutableList<String> = java.util.concurrent.CopyOnWriteArrayList()
+  private lateinit var backendSession: com.jetbrains.codeWithMe.model.RemoteSettingsSession
 
   @AfterTest fun closeBackend() = fakeBackend.close()
 
@@ -30,12 +32,12 @@ class RemoteSettingsFakeBackendTest {
   private fun openWindow() {
     fakeBackend.backend { protocol ->
       protocol.addSolution(1, "/work/alpha")
-      settingsBackend =
-        protocol.addSettingsSession(RdProjectId("p-alpha")).answerSettings(protocol.lifetime)
+      backendSession = protocol.addSettingsSession(RdProjectId("p-alpha"))
+      settingsBackend = backendSession.answerSettings(protocol.lifetime)
     }
     session = fakeBackend.session("/work/alpha")
     fakeBackend.settle()
-    session.openSettings {}
+    session.openSettings(navigate = { navigated += it }) {}
     fakeBackend.settle()
     assertEquals(listOf("session show"), takeSeen())
   }
@@ -56,6 +58,20 @@ class RemoteSettingsFakeBackendTest {
     val seen = settingsBackend.seen.toList()
     settingsBackend.seen.clear()
     return seen
+  }
+
+  /** ThinClientRemoteSettingsManager.bindModel: `navigate` reaches the open window only. */
+  @Test
+  fun navigateReachesTheOpenWindowOnly() {
+    openWindow()
+    fakeBackend.backend { backendSession.navigate.fire("http.proxy") }
+    fakeBackend.settle()
+    assertEquals(listOf("http.proxy"), navigated)
+    session.closeSettings(ok = false)
+    fakeBackend.settle()
+    fakeBackend.backend { backendSession.navigate.fire("preferences.general") }
+    fakeBackend.settle()
+    assertEquals(listOf("http.proxy"), navigated)
   }
 
   @Test

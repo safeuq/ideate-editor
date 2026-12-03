@@ -541,12 +541,18 @@ class RemoteSettings(
      * ThinClientRemoteSettingsManager.update, for every session as it appears: when
      * `plannedToDispose` is true and `configurablesModels` is empty, sets `canBeDisposed`. Logs the
      * counts of [projectId]'s session.
+     *
+     * [navigate] gets the page id of each `navigate` of [projectId]'s session: the backend fires it
+     * when one of its pages links to another (`Settings.select`). JetBrains Client
+     * (ThinClientRemoteSettingsManager.bindModel) selects `find("$id.fromHost") ?: find(id)` in the
+     * focused Settings dialog; Ideate's tree has no `.fromHost` ids, so it is `find(id)`.
      */
     fun bind(
       lifetime: Lifetime,
       protocol: IProtocol,
       projectId: () -> RdProjectId?,
       log: (String) -> Unit,
+      navigate: (id: String) -> Unit,
     ) {
       protocol.remoteSettingsModel.remoteSettingsSessions.view(lifetime) {
         sessionLifetime,
@@ -562,6 +568,9 @@ class RemoteSettings(
         }
         session.plannedToDispose.advise(sessionLifetime) { update() }
         session.configurablesModels.adviseAddRemove(sessionLifetime) { _, _, _ -> update() }
+        session.navigate.advise(sessionLifetime) { id ->
+          if (key.projectId == projectId()) navigate(id)
+        }
       }
     }
   }

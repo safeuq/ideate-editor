@@ -57,6 +57,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -117,6 +118,7 @@ fun ProjectTreeView(
   onCheck: (TreeNode) -> Unit = {},
   /** A double click on a row with no children; null: the same as Enter. */
   onDoubleClick: ((TreeNode) -> Unit)? = null,
+  rowHeight: Dp = Islands.treeRowHeight,
 ) {
   val rows = remember(tree) { tree.visibleRows() }
   fun openOrToggle(node: TreeNode) =
@@ -218,6 +220,7 @@ fun ProjectTreeView(
           scrolling = { listState.isScrollInProgress || scroll.scrollable.isScrollInProgress },
           scroll = scroll,
           onRight = { right -> rowRights[node.id] = right },
+          rowHeight = rowHeight,
         )
       }
     }
@@ -253,6 +256,7 @@ private fun TreeRow(
   scroll: SidewaysScroll,
   /** The row's content width in px, from its left edge to the text end plus the side inset. */
   onRight: (Float) -> Unit,
+  rowHeight: Dp,
 ) {
   val fonts = LocalClientFonts.current
   val density = LocalDensity.current
@@ -282,7 +286,7 @@ private fun TreeRow(
 
   Box(
     Modifier.fillMaxWidth()
-      .height(Islands.treeRowHeight)
+      .height(rowHeight)
       // The scope's file colour fills the whole row, under the selection.
       .then(rowBackground(node)?.let { Modifier.background(it) } ?: Modifier)
       .hoverable(interaction)

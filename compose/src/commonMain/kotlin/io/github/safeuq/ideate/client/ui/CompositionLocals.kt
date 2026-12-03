@@ -49,9 +49,13 @@ val LocalLandscapeRequest = staticCompositionLocalOf<@Composable (needed: Boolea
 /**
  * The platform's main menu bar, given the main menu (File, Edit, …) and what to call when one of
  * its menus is about to open (a refresh). Desktop on macOS: the system menu bar (MacMenuBar.kt);
- * null elsewhere, where the main toolbar shows the three-line button (MainMenuButton).
+ * null elsewhere, where the main toolbar shows the three-line button (MainMenuButton). `onSettings`
+ * opens this window's Settings, for the app menu's Settings… (macOS).
  */
 val LocalMainMenuBar =
-  staticCompositionLocalOf<(@Composable (menus: List<MenuEntry>, onOpen: () -> Unit) -> Unit)?> {
+  staticCompositionLocalOf<
+    (@Composable
+    (menus: List<MenuEntry>, onOpen: () -> Unit, onSettings: () -> Unit) -> Unit)?,
+  > {
     null
   }

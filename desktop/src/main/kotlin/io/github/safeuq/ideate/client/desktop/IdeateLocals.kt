@@ -43,7 +43,7 @@ fun IdeateLocals(
     // The main menu in the system menu bar on macOS; elsewhere the toolbar's button shows it.
     LocalMainMenuBar provides
       if (System.getProperty("os.name").startsWith("Mac"))
-        { menus, onOpen -> MacMenuBar(window, menus, onOpen) }
+        { menus, onOpen, onSettings -> MacMenuBar(window, menus, onOpen, onSettings) }
       else null,
     // IntelliJ's Splitter cursors.
     LocalResizePointers provides

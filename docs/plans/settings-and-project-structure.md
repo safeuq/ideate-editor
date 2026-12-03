@@ -550,3 +550,24 @@ divided by 2, ± 0.5):
 
 So the tree rows are 3 units taller in the client (25 against 22), and the tree is 44 wider. These are not fixed in
 this addendum; they go to fable as a list (row height, tree width, the project-level icon, the help button, Pin).
+
+## Addendum (2026-12-04, 01:02 IST): step D part 1, built, and the first live `ide.show.settings.dialog`
+
+Built: File ▸ Settings… before Project Structure… off macOS (`ClientSession.withSettings`, shortcut from the
+keymap's `ShowSettings`); on macOS `MacMenuBar` sets `Desktop.setPreferencesHandler` for the window that last gained
+the focus. Both, and ⌘,, go through `ClientSession.showSettings` → `chosenAction = "ShowSettings"` → the screen's one
+flag, so at most one window opens. `RemoteSettings.bind` advises `navigate`; the open window selects `find(id)`.
+Tree rows 25 (`SettingsLook.treeRowHeight`). `kernel/RemoteTopicsKernel.kt`: `RemoteTopicApi.subscribe()` once per
+project kernel (one per connection here), logging only.
+
+The live event, sent by Search Everywhere ▸ Actions ▸ "Settings for New Projects…" on vcs-demo (first candidate tried):
+
+```json
+{"topicId":"ide.show.settings.dialog","projectId":null,
+ "serializedEvent":{"projectId":null,"isDefaultProject":true,"configurableId":null,"filter":null,
+                    "groupDisplayNames":["ROOT GROUP"]}}
+```
+
+- `serializedEvent` is plain JSON of `ShowSettingsRequest` (no wrapper); the DTO's own `projectId` is null too.
+- `groupDisplayNames` is not empty for this action: `["ROOT GROUP"]` (the whole tree's root group), so part 2's
+  routing meets the groups branch (step 3 of section 3) at once, with the default project. No join token is in it.

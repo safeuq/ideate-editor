@@ -1097,7 +1097,25 @@ class ClientSession(
           },
           MenuSeparator,
         )
-    return menu.copy(entries = navigation + local(menu.entries))
+    return menu.copy(entries = navigation + withSettings(menu, local(menu.entries)))
+  }
+
+  /**
+   * File's Settings… before Project Structure…, off macOS: ShowSettingsAction hides it only in the
+   * Mac system menu (ShowSettingsAction.update, `isMacSystemMenuAction`), where the app menu has
+   * it.
+   */
+  private fun withSettings(menu: SubMenu, entries: List<MenuEntry>): List<MenuEntry> {
+    if (IS_MAC || menu.id != FILE_MENU) return entries
+    val at = entries.indexOfFirst { it is MenuItem && it.id == SHOW_PROJECT_STRUCTURE }
+    if (at < 0) return entries
+    val item =
+      MenuItem(
+        IdeateBundle.message("menu.file.settings"),
+        ActionMenus.shortcutText(SHOW_SETTINGS),
+        onClick = ::showSettings,
+      )
+    return entries.take(at) + item + entries.drop(at)
   }
 
   /**
@@ -1798,23 +1816,27 @@ class ClientSession(
    * The Settings window opened: [loaded] gets the backend's page tree, empty when the project has
    * no ready settings session (the client then shows only its own pages, and Ideate has none yet:
    * ThinClientRemoteSettingsManager.isRemoteSessionReadyForUse false). Fires `show` once.
+   * [navigate] gets the session's `navigate` page ids while the window is open
+   * (RemoteSettings.bind).
    */
-  fun openSettings(loaded: (SettingsTreeResult) -> Unit) = onRd {
-    val settings = remoteSettings
-    val solutionLifetime = shownSolutionLifetime
-    if (settings == null || solutionLifetime == null || !settings.isReady()) {
-      log("Settings window opened: 0 tree nodes (no settings session)")
-      loaded(SettingsTreeResult(emptyList(), emptyList()))
-      return@onRd
+  fun openSettings(navigate: (id: String) -> Unit = {}, loaded: (SettingsTreeResult) -> Unit) =
+    onRd {
+      val settings = remoteSettings
+      val solutionLifetime = shownSolutionLifetime
+      if (settings == null || solutionLifetime == null || !settings.isReady()) {
+        log("Settings window opened: 0 tree nodes (no settings session)")
+        loaded(SettingsTreeResult(emptyList(), emptyList()))
+        return@onRd
+      }
+      endSettingsWindow()
+      settingsWindow = solutionLifetime.createNested()
+      settingsNavigate = navigate
+      settings.show()
+      val tree = settings.pages()
+      fun count(nodes: List<SettingsNode>): Int = nodes.sumOf { 1 + count(it.children) }
+      log("Settings window opened: ${count(tree.roots)} tree nodes")
+      loaded(tree)
     }
-    endSettingsWindow()
-    settingsWindow = solutionLifetime.createNested()
-    settings.show()
-    val tree = settings.pages()
-    fun count(nodes: List<SettingsNode>): Int = nodes.sumOf { 1 + count(it.children) }
-    log("Settings window opened: ${count(tree.roots)} tree nodes")
-    loaded(tree)
-  }
 
   /**
    * Settings page [id] was selected: opened once per window, its content asked for again, then
@@ -1911,9 +1933,19 @@ class ClientSession(
     if (ok) settings?.applySession() else settings?.cancel()
   }
 
+  /** The open Settings window's [openSettings] `navigate`; null while none is open. */
+  private var settingsNavigate: ((String) -> Unit)? = null
+
+  /**
+   * Opens the Settings window, as ⌘, does: through [SessionState.chosenAction], so the main menu's
+   * Settings… and macOS's app menu reach the screen's one `ShowSettings` handler.
+   */
+  fun showSettings() = mutableState.update { it.copy(chosenAction = SHOW_SETTINGS) }
+
   private fun endSettingsWindow() {
     settingsWindow?.terminate()
     settingsWindow = null
+    settingsNavigate = null
     settingsPages.clear()
     settingsModified.clear()
     settingsCurrent = null
@@ -2569,7 +2601,9 @@ class ClientSession(
               project.trimEnd('/')
           }
           ?.projectId
-    RemoteSettings.bind(lifetime, protocol, { projectId }, ::log)
+    RemoteSettings.bind(lifetime, protocol, { projectId }, ::log) { id ->
+      settingsNavigate?.invoke(id)
+    }
     val registry = connection.registry(protocol)
     // A session that joins later has missed the schemes the backend sent once.
     schemes.putAll(connection.schemes)
@@ -2947,6 +2981,9 @@ class ClientSession(
           )
         findKernel = kernel
         startBreakpoints(kernel)
+        kernel.remoteTopicEvents(
+          io.github.safeuq.ideate.client.kernel.RemoteTopicsLog(::log)::event,
+        )
         findProjectPath = hostPath
         solutionLifetime.onTermination { findKernel = null }
         buildTrees =
@@ -4513,6 +4550,10 @@ class ClientSession(
     /** How long after a main menu item ran a popup or tool window is put on it: 5 s. */
     const val MAIN_MENU_REACTION_NANOS = 5_000_000_000L
     const val NAVIGATE_MENU = "GoToMenu"
+    const val FILE_MENU = "FileMenu"
+    const val SHOW_SETTINGS = "ShowSettings"
+    /** File's Project Structure…, which Settings… goes before (`FileMainSettingsGroup`). */
+    const val SHOW_PROJECT_STRUCTURE = "ShowProjectStructureSettings"
     const val UNDO = "\$Undo"
     const val REDO = "\$Redo"
     /** Find in Files, which Ideate draws itself (row 28). */

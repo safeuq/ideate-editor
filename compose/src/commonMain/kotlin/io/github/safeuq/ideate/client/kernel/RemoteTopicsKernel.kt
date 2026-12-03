@@ -1,0 +1,59 @@
+package io.github.safeuq.ideate.client.kernel
+
+import fleet.rpc.RemoteApi
+import fleet.rpc.RemoteApiDescriptor
+import fleet.rpc.RemoteKind
+import fleet.rpc.RpcSignature
+import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * IntelliJ's `RemoteTopicApi` (platform/rpc/topics, `com.intellij.platform.rpc.topics.impl`), the
+ * backend's application and project topics sent to the client: `subscribe()` streams
+ * `RemoteTopicEventDto(topicId, projectId, serializedEvent)` as JSON, e.g. `{"topicId":
+ * "ide.show.settings.dialog", "projectId": {…}, "serializedEvent": …}`. JetBrains Client subscribes
+ * once per connection (RemoteTopicSubscribersManager).
+ */
+class RemoteTopicApi(private val proxy: suspend (String, Array<Any?>) -> Any?) : RemoteApi<Unit> {
+  @Suppress("UNCHECKED_CAST")
+  suspend fun subscribe(): Flow<JsonElement> = proxy("subscribe", emptyArray()) as Flow<JsonElement>
+}
+
+internal object RemoteTopicApiDescriptor : RemoteApiDescriptor<RemoteTopicApi> {
+  private val json = RemoteKind.Data(JsonElement.serializer())
+
+  override fun getSignature(methodName: String): RpcSignature =
+    when (methodName) {
+      "subscribe" -> RpcSignature(methodName, emptyArray(), RemoteKind.Flow(json, nullable = false))
+      else -> error("RemoteTopicApi has no $methodName")
+    }
+
+  override fun clientStub(proxy: suspend (String, Array<Any?>) -> Any?) = RemoteTopicApi(proxy)
+
+  override fun getApiFqn() = "com.intellij.platform.rpc.topics.impl.RemoteTopicApi"
+
+  override suspend fun call(impl: RemoteTopicApi, methodName: String, args: Array<Any?>): Any? =
+    error("RemoteTopicApi is a client only")
+}
+
+/**
+ * Logging only (row 157 step D): each other topic id once, and every `ide.show.settings.dialog`
+ * event in full. No routing yet.
+ */
+internal class RemoteTopicsLog(private val log: (String) -> Unit) {
+  private val seen = HashSet<String>()
+
+  fun event(event: JsonElement) {
+    val topicId =
+      (event as? JsonObject)?.get("topicId")?.jsonPrimitive?.content
+        ?: return log("Remote topic: $event")
+    if (topicId == SHOW_SETTINGS_TOPIC) log("Remote topic $topicId: $event")
+    else if (synchronized(seen) { seen.add(topicId) }) log("Remote topic $topicId (first)")
+  }
+
+  companion object {
+    const val SHOW_SETTINGS_TOPIC = "ide.show.settings.dialog"
+  }
+}

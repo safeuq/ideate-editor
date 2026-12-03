@@ -99,7 +99,10 @@ fun SettingsWindow(state: SessionState, session: ClientSession, onClose: () -> U
   val closed = remember { booleanArrayOf(false) }
   // On the rd thread: the tree arrives once, then the first page is selected (SettingsEditor).
   DisposableEffect(Unit) {
-    session.openSettings { tree ->
+    // The backend's `navigate` (a page's link to another page): select it when it is in the tree.
+    session.openSettings(
+      navigate = { id -> if (roots?.let { SettingsTree.find(it, id) } != null) select(id) },
+    ) { tree ->
       roots = tree.roots
       SettingsTree.firstPage(tree.roots, SettingsDialogState.selectedConfigurable)?.let {
         select(it.id)
@@ -264,6 +267,7 @@ private fun SettingsTreeView(
     onSelect = { onSelect(settingsId(it)) },
     onOpen = { onSelect(settingsId(it)) },
     modifier = Modifier.fillMaxSize(),
+    rowHeight = SettingsLook.treeRowHeight,
   )
 }
 
@@ -419,6 +423,8 @@ internal object SettingsLook {
   val width = 1000.dp
   /** The banner above the 600 dp page (line 391): 11 top, the crumb's 3 + 16 + 3. */
   val splitHeight = 600.dp + 11.dp + 22.dp
+  /** Measured in JetBrains Client 263.7307.200 at scale 2, ±0.5. */
+  val treeRowHeight = 25.dp
   /** `searchPanel.setBorder(JBUI.Borders.empty(7, 5, 6, 5))`, SettingsEditor.java line 376. */
   val searchPadding = PaddingValues(start = 5.dp, top = 7.dp, end = 5.dp, bottom = 6.dp)
   /** `JBUI.Borders.empty(11, 6, 0, 10)`, SettingsEditor.java line 526 (not centered). */
