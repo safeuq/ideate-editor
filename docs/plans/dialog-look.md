@@ -456,3 +456,12 @@ Title-bar rows for the four dialogs' tables above, Mac, in pt (strip + line):
 | "Connect to SSH" | 29 | 33 (measured: strip 32 + line) | 29 (measured: strip 28 + line) | Same |
 | "Choose IDE and Project" | 29 | 33 | 29 | Same |
 | "Authentication" | 29 | 33 | 29 (not opened, same code) | Same |
+
+## Addendum (2026-12-04, 02:23 IST): row 170, two corrections
+
+- The title height KDoc said the theme key `macOSWindow.Title.height` is 28. By code its default is 29 on Big Sur and later (UIUtil.java:233), and that 29 already includes the 1-unit line the client paints at the bar's last row (ToolbarServiceImpl.kt:53-80). Ideate's `DialogLook.titleHeight` is 28 because `DialogTitleBar` adds its own 1 line; together 29, as measured. The KDoc now says this.
+- A dialog kind the title change also moved, not on the list given for review: Lux backend dialogs (`LuxDialogView`) share `DialogTitleBar`, so their Mac title bar went from 33 (32 + line) to 29. That matches the client's Lux "Open File or Project" (root pane top inset 29).
+
+| Item | Client | Ideate before | Ideate after | Same or difference |
+|---|---|---|---|---|
+| Lux backend dialog title bar (Mac, strip + line) | 29 | 33 | 29 | same |
