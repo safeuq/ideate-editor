@@ -681,3 +681,23 @@ where it was cyan `#00FFFF`. So a `move`, `click`, `drag` or `scroll` call witho
 pointer, and its name tag has white text (cyan had dark text). Nothing else changes: `color` still applies to that
 call only, anything but `#RRGGBB` is a tool error, and a right click stays orange. The tables above that say
 "cyan" describe the state before this addendum. An app started before this change keeps cyan until it is restarted.
+
+## Addendum (2026-12-04, 00:59 IST): the agent control code comes from compose-control (row 167)
+
+The agent MCP server, the window input, the agent cursor and the stdio bridge no longer live in the desktop test sources. They are in the local repository `compose-control` at `/Users/safeuq/Files/Projects/Java/JBR/compose-control` (package `io.github.safeuq.composecontrol`). ideate-editor includes it as a Gradle included build, and the folder comes from the property `composeControl` in `~/.gradle/gradle.properties`:
+
+```properties
+composeControl=/Users/safeuq/Files/Projects/Java/JBR/compose-control
+```
+
+Without it the build stops at once with "Set composeControl=<path of the compose-control checkout> in ~/.gradle/gradle.properties". `AgentMain.kt` now only calls `AgentMcp.installFromProperties()` and then Ideate's `main`.
+
+The system properties the app reads have new names:
+
+| Old | New |
+|---|---|
+| `ideate.agent.mcp.port` | `compose.control.port` |
+| `ideate.agent.mcp.portFile` | `compose.control.portFile` |
+| `ideate.agentCursor` | `compose.control.cursor` |
+
+What did not change: the MCP entry name `ideate-window`, the tool names (`list_windows`, `screenshot`, `move`, `click`, `drag`, `scroll`, `type`, `press`), the Gradle tasks `hotRunAgent`, `hotRunAgentAsync` and `agentWindowMcp`, and their `-P` options (`agentMcpPort`, `agentCursor`, `ideateData`, `jetbrainsConfig`). The server's `serverInfo` name is now `compose-control`.

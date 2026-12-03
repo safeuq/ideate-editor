@@ -4,6 +4,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import io.github.safeuq.composecontrol.ComposeWindowInput
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.ui.ClientScreen
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher

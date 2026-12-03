@@ -170,3 +170,23 @@ Two apps in two worktrees no longer collide: each writes its own port file. `-Pa
 ## Addendum (2026-11-30, 19:52 IST): the port file also names the app's process
 
 `agent-mcp.port` now holds the port and the app's process id, for example `51874 98323`. A `kill -9` skips the delete on exit, so the file can stay behind; if another worktree's app later gets the same free port, the bridge would have sent clicks to that app. The bridge now checks that the process still exists before forwarding, and answers "The Ideate app isn't running in this worktree" when it doesn't. Each forwarded call also has a 30-second limit: an app whose window is stuck gets the tool error "The Ideate app didn't answer within 30 seconds" instead of stopping the bridge for every later call. Both points came from intellij-fable's review of 9da87d9.
+
+## Addendum (2026-12-04, 00:59 IST): the agent control code comes from compose-control (row 167)
+
+The agent MCP server, the window input, the agent cursor and the stdio bridge no longer live in the desktop test sources. They are in the local repository `compose-control` at `/Users/safeuq/Files/Projects/Java/JBR/compose-control` (package `io.github.safeuq.composecontrol`). ideate-editor includes it as a Gradle included build, and the folder comes from the property `composeControl` in `~/.gradle/gradle.properties`:
+
+```properties
+composeControl=/Users/safeuq/Files/Projects/Java/JBR/compose-control
+```
+
+Without it the build stops at once with "Set composeControl=<path of the compose-control checkout> in ~/.gradle/gradle.properties". `AgentMain.kt` now only calls `AgentMcp.installFromProperties()` and then Ideate's `main`.
+
+The system properties the app reads have new names:
+
+| Old | New |
+|---|---|
+| `ideate.agent.mcp.port` | `compose.control.port` |
+| `ideate.agent.mcp.portFile` | `compose.control.portFile` |
+| `ideate.agentCursor` | `compose.control.cursor` |
+
+What did not change: the MCP entry name `ideate-window`, the tool names (`list_windows`, `screenshot`, `move`, `click`, `drag`, `scroll`, `type`, `press`), the Gradle tasks `hotRunAgent`, `hotRunAgentAsync` and `agentWindowMcp`, and their `-P` options (`agentMcpPort`, `agentCursor`, `ideateData`, `jetbrainsConfig`). The server's `serverInfo` name is now `compose-control`.

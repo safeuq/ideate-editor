@@ -33,8 +33,8 @@ dependencies {
   implementation(libs.kotlinx.coroutines.swing)
   // Pixel tests of the Lux painter need Skia, which only this module has.
   testImplementation(kotlin("test"))
-  // JsonElement for AgentMcpServer (test sources only); the version :compose already uses.
-  testImplementation(libs.kotlinx.serialization.json)
+  // The agent MCP server and window input (AgentMain.kt, WindowDriver.kt); an included build.
+  testImplementation("io.github.safeuq:compose-control")
   // DesktopDriverTest: Compose's in-process UI test layer drives the real screens.
   testImplementation(libs.compose.ui.test)
 }
@@ -176,8 +176,9 @@ tasks {
       }
     }
   }
-  // `:desktop:hotRunAgent` / `hotRunAgentAsync`: hotRun with the agent MCP server from the test
-  // sources (AgentMain.kt, docs/client.md). It takes any free port and writes it to agent-mcp.port;
+  // `:desktop:hotRunAgent` / `hotRunAgentAsync`: hotRun with the agent MCP server from
+  // compose-control (AgentMain.kt, docs/client.md). It takes any free port and writes it to
+  // agent-mcp.port;
   // -PagentMcpPort pins one.
   register<ComposeHotRun>("hotRunAgent") {
     mainClass = "io.github.safeuq.ideate.client.desktop.AgentMainKt"
@@ -190,7 +191,7 @@ tasks {
         sourceSets.main.get().output,
     )
     dependsOn("testClasses")
-    providers.gradleProperty("agentMcpPort").orNull?.let { jvmArgs("-Dideate.agent.mcp.port=$it") }
+    providers.gradleProperty("agentMcpPort").orNull?.let { jvmArgs("-Dcompose.control.port=$it") }
     // Agent and test runs keep their own data and JetBrains config folders under build/, never the
     // user's ~/.ideate or ~/Library/Application Support/JetBrains (row 111). -PideateData and
     // -PjetbrainsConfig override them.
@@ -205,18 +206,18 @@ tasks {
       file(ideateData).mkdirs()
       file(jetbrainsConfig).mkdirs()
     }
-    // -PagentCursor=false turns off the agent cursor overlay (AgentCursorOverlay.kt).
-    providers.gradleProperty("agentCursor").orNull?.let { jvmArgs("-Dideate.agentCursor=$it") }
-    jvmArgs("-Dideate.agent.mcp.portFile=${agentMcpPortFile.get().asFile.absolutePath}")
+    // -PagentCursor=false turns off the agent cursor overlay (compose-control).
+    providers.gradleProperty("agentCursor").orNull?.let { jvmArgs("-Dcompose.control.cursor=$it") }
+    jvmArgs("-Dcompose.control.portFile=${agentMcpPortFile.get().asFile.absolutePath}")
   }
   // `:desktop:agentWindowMcp`: the `ideate-window` MCP server for agents, over stdio. A bridge
-  // (AgentWindowBridge.kt, test sources) that reads the app's port from agent-mcp.port on each
+  // (AgentWindowBridge.kt in compose-control) that reads the app's port from agent-mcp.port on each
   // call and forwards it over HTTP; started by the compose-hot-reload proxy's use_project.
   register<JavaExec>("agentWindowMcp") {
-    mainClass = "io.github.safeuq.ideate.client.desktop.AgentWindowBridgeKt"
+    mainClass = "io.github.safeuq.composecontrol.AgentWindowBridgeKt"
     classpath = sourceSets.test.get().runtimeClasspath
     standardInput = System.`in`
-    systemProperty("ideate.agent.mcp.portFile", agentMcpPortFile.get().asFile.absolutePath)
+    systemProperty("compose.control.portFile", agentMcpPortFile.get().asFile.absolutePath)
     dependsOn("testClasses")
   }
 }
