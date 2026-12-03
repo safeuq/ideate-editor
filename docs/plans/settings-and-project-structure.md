@@ -210,3 +210,17 @@ into it.
 read is the project's, and each page goes into the existing `LuxPanelHost`. Phase 1 shrinks to checking the other
 Project Structure pages and the dialog's size in a small window. The probe (not in the repository) is 60 lines
 that only log; it was thrown away after the run.
+
+## Addendum (2026-12-03, 23:25 IST): phase 2 is assigned, and three facts for it
+
+The user approved phase 2 on 2026-12-03 and it goes to intellij-android-ui. Read by fable before the brief:
+
+| Fact | Where it was read | What it means for phase 2 |
+|---|---|---|
+| The page area's preferred size is 800 × 600 (`editor.setPreferredSize(JBUI.size(800, 600))`) | `SettingsEditor.java` line 391, `ConfigurableEditor.java` line 315 | The right side of the Settings window is 800 × 600 dp before the tree is added |
+| The tree's share of the width is 0.2 by default (`SPLITTER_PROPORTION_DEFAULT_VALUE = .2f`, a `OnePixelSplitter`) | `SettingsEditor.java` lines 99 and 383 | The tree is 200 dp beside an 800 dp page (1000 dp together). The "250 dp wide" in the phase 2 text above was not from the code; use 0.2 |
+| Ideate has no code for remote topics, and `ShowSettingsRequest` is not in the community sources | grep over `compose`, `desktop`, `android` and the IntelliJ sources | Opening the window from `ShowSettingsRequest` is the last step of phase 2 and starts with finding the class in the client's jars |
+
+Also seen: `ShowSettings` and `ShowProjectStructureSettings` are already in Ideate's keymap files
+(`resources/keymaps/$default.xml`, `Mac OS X 10.5+.xml`), and Ideate's own dialog frame is
+`ui/dialog/DialogWrapper.kt`. Not checked: whether the backend's File menu already carries a Settings item.
