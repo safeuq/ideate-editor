@@ -80,6 +80,8 @@ import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.textTop
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
+import io.github.safeuq.ideate.client.ui.theme.ligatures
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -127,12 +129,14 @@ fun TerminalView(
   val measurer = rememberTextMeasurer(cacheSize = 1024)
   val clipboard = LocalClipboardManager.current
   val palette = remember(scheme) { TerminalPalette(scheme) }
+  val useLigatures = ligatures.terminal
   val baseStyle =
-    remember(fonts, palette) {
+    remember(fonts, palette, useLigatures) {
       TextStyle(
         fontFamily = fonts.editor,
         fontSize = Islands.EDITOR_FONT_SIZE.sp,
         color = Color(palette.foreground),
+        fontFeatureSettings = ligatureFeatures(useLigatures),
       )
     }
   // IntelliJ's terminal output is an editor at line spacing 1.0 (row 166).

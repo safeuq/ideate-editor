@@ -91,6 +91,8 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
       override fun rememberSizeForEachToolWindow(projectId: String) =
         workspace.rememberSizeForEachToolWindow(projectId)
 
+      override fun ligatures(projectId: String) = workspace.ligatures(projectId)
+
       override fun readProblemsOptions(projectId: String) = workspace.readProblemsOptions(projectId)
 
       override fun saveProblemsOptions(projectId: String, options: ProblemsOptions) =
@@ -118,6 +120,12 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
 
     /** IntelliJ's "Remember size for each tool window" for the project's JetBrains folder. */
     fun rememberSizeForEachToolWindow(projectId: String): Boolean
+
+    /**
+     * IntelliJ's "Enable ligatures" for the editor and the terminal
+     * ([JetBrainsWorkspace.ligatures]).
+     */
+    fun ligatures(projectId: String): Ligatures = Ligatures()
 
     /** The project's Problems View Options; null when none were saved. */
     fun readProblemsOptions(projectId: String): ProblemsOptions? = null

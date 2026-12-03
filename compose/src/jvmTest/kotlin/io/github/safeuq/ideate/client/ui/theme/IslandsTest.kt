@@ -248,4 +248,11 @@ class IslandsTest {
       }
     assertEquals(listOf("ExperimentalLight"), dark.map { it.id })
   }
+
+  /** Row 169: off turns JetBrains Mono's `liga` and `calt` off; on leaves Compose's default. */
+  @Test
+  fun ligatureFeaturesFollowTheSetting() {
+    kotlin.test.assertEquals("liga 0, calt 0", ligatureFeatures(false))
+    kotlin.test.assertEquals(null, ligatureFeatures(true))
+  }
 }

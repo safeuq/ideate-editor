@@ -145,6 +145,8 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
+import io.github.safeuq.ideate.client.ui.theme.ligatures
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -377,12 +379,14 @@ fun EditorView(
   val folds = if (kind == EditorKind.MAIN_EDITOR) file.foldRegions else emptyList()
   val visual = remember(lines, folds) { VisualLines(lines.starts, file.text.length, folds) }
   val foldAnchors = remember(lines, folds) { Folding.anchors(folds, lines::lineOf) }
+  val useLigatures = ligatures.editor
   val textStyle =
-    remember(fonts, scheme) {
+    remember(fonts, scheme, useLigatures) {
       TextStyle(
         fontFamily = fonts.editor,
         fontSize = Islands.EDITOR_FONT_SIZE.sp,
         color = Color(scheme.foreground),
+        fontFeatureSettings = ligatureFeatures(useLigatures),
       )
     }
   val lineNumberStyle =

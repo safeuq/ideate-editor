@@ -3574,6 +3574,14 @@ class ClientSession(
     return savedEditors?.rememberSizeForEachToolWindow(id) ?: false
   }
 
+  /**
+   * IntelliJ's "Enable ligatures" ([JetBrainsWorkspace.ligatures]); off while no project is shown.
+   */
+  fun ligatures(): Ligatures {
+    val id = projectId?.value ?: return Ligatures()
+    return savedEditors?.ligatures(id) ?: Ligatures()
+  }
+
   /** Writes [layout] for the shown project; nothing while no project is shown. */
   fun saveLayout(layout: SavedLayout) {
     val id = projectId?.value ?: return

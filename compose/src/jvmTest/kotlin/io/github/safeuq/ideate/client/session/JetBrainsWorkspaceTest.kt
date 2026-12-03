@@ -352,6 +352,42 @@ class JetBrainsWorkspaceTest {
     assertEquals(0.25028935f, read.windowWeights["Notifications"])
   }
 
+  /** Row 169: each file on its own; a missing file or option, or false, is off. */
+  @Test
+  fun readsLigaturesForTheEditorAndTheTerminalSeparately() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    assertEquals(Ligatures(editor = false, terminal = false), workspace.ligatures(projectId))
+    File(root, "options").mkdirs()
+    fun font(file: String, component: String, option: String) =
+      File(root, "options/$file")
+        .writeText(
+          """<application><component name="$component">$option</component></application>""",
+        )
+    font("editor-font.xml", "DefaultFont", """<option name="FONT_SIZE" value="12" />""")
+    font("terminal-font.xml", "TerminalFontOptions", """<option name="FONT_SIZE" value="12" />""")
+    assertEquals(Ligatures(editor = false, terminal = false), workspace.ligatures(projectId))
+    font("editor-font.xml", "DefaultFont", """<option name="USE_LIGATURES" value="false" />""")
+    font(
+      "terminal-font.xml",
+      "TerminalFontOptions",
+      """<option name="USE_LIGATURES" value="false" />""",
+    )
+    assertEquals(Ligatures(editor = false, terminal = false), workspace.ligatures(projectId))
+    font("editor-font.xml", "DefaultFont", """<option name="USE_LIGATURES" value="true" />""")
+    assertEquals(Ligatures(editor = true, terminal = false), workspace.ligatures(projectId))
+    font("editor-font.xml", "DefaultFont", "")
+    font(
+      "terminal-font.xml",
+      "TerminalFontOptions",
+      """<option name="USE_LIGATURES" value="true" />""",
+    )
+    assertEquals(Ligatures(editor = false, terminal = true), workspace.ligatures(projectId))
+    // The option under another component is not the setting.
+    font("editor-font.xml", "ConsoleFont", """<option name="USE_LIGATURES" value="true" />""")
+    assertFalse(workspace.ligatures(projectId).editor)
+  }
+
   @Test
   fun readsRememberSizeForEachToolWindow() {
     val root = newRoot()

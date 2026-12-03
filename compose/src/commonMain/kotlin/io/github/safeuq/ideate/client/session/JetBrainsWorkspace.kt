@@ -403,13 +403,39 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * (`ToolWindowManagerImpl.activateToolWindow`); on, each keeps its own. A missing file or option
    * is off.
    */
-  fun rememberSizeForEachToolWindow(projectId: String): Boolean {
-    val file = File(rootFor(projectId), "options/ui.lnf.xml")
-    if (!file.isFile) return false
-    val component = parse(file).documentElement.component("UISettings") ?: return false
-    return component.children("option").any {
-      it.getAttribute("name") == "REMEMBER_SIZE_FOR_EACH_TOOL_WINDOW_NEW_UI" &&
-        it.getAttribute("value") == "true"
+  fun rememberSizeForEachToolWindow(projectId: String): Boolean =
+    optionIsTrue(projectId, "ui.lnf.xml", "UISettings", "REMEMBER_SIZE_FOR_EACH_TOOL_WINDOW_NEW_UI")
+
+  /**
+   * IntelliJ's "Enable ligatures", read from the same folder: the editor's from
+   * `options/editor-font.xml` (`AppEditorFontOptions`, component `DefaultFont`), the terminal's
+   * from `options/terminal-font.xml` (`TerminalFontSettingsService`, `TerminalFontOptions`), each
+   * `<option name="USE_LIGATURES" value="true" />` when on. They are separate, and a missing file
+   * or option is off, IntelliJ's default (`FontPreferencesImpl`). Measured in JetBrains Client:
+   * these client-side files decide, not the backend's (docs/plans/ligatures.md, row 169).
+   */
+  fun ligatures(projectId: String) =
+    Ligatures(
+      editor = optionIsTrue(projectId, "editor-font.xml", "DefaultFont", "USE_LIGATURES"),
+      terminal =
+        optionIsTrue(projectId, "terminal-font.xml", "TerminalFontOptions", "USE_LIGATURES"),
+    )
+
+  /**
+   * `<root>/options/[file]`'s `<component name=[component]>` has `<option name=[option]
+   * value="true">`.
+   */
+  private fun optionIsTrue(
+    projectId: String,
+    file: String,
+    component: String,
+    option: String,
+  ): Boolean {
+    val settings = File(rootFor(projectId), "options/$file")
+    if (!settings.isFile) return false
+    val element = parse(settings).documentElement.component(component) ?: return false
+    return element.children("option").any {
+      it.getAttribute("name") == option && it.getAttribute("value") == "true"
     }
   }
 
@@ -628,3 +654,6 @@ fun offsetOf(text: String, position: TextPosition): Int {
   val lineEnd = text.indexOf('\n', lineStart).let { if (it < 0) text.length else it }
   return minOf(lineStart + position.column, lineEnd)
 }
+
+/** IntelliJ's "Enable ligatures" for the editor and for the terminal; both off by default. */
+data class Ligatures(val editor: Boolean = false, val terminal: Boolean = false)

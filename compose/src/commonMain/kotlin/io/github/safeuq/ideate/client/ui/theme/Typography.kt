@@ -1,11 +1,15 @@
 package io.github.safeuq.ideate.client.ui.theme
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import io.github.safeuq.ideate.client.session.Ligatures
 
 /**
  * Fonts the screens use; the platform supplies them (desktop: files in the JetBrains Client's JBR).
@@ -15,6 +19,18 @@ data class ClientFonts(val editor: FontFamily, val ui: FontFamily)
 val LocalClientFonts = staticCompositionLocalOf {
   ClientFonts(FontFamily.Monospace, FontFamily.SansSerif)
 }
+
+/**
+ * IntelliJ's "Enable ligatures" for the editor and the terminal, as read for the shown project
+ * (`ClientScreen`); off, IntelliJ's default, until then.
+ */
+var ligatures by mutableStateOf(Ligatures())
+
+/**
+ * The font features for IntelliJ's "Enable ligatures": none when on; off, JetBrains Mono's `liga`
+ * and `calt` are turned off, which Compose turns on by default (`->`, `!=` and `=>` are `calt`).
+ */
+fun ligatureFeatures(on: Boolean): String? = if (on) null else "liga 0, calt 0"
 
 // IntelliJ's JBFont (platform/util/ui/src/com/intellij/util/ui/JBFont.java): every UI size is
 // label() plus or minus a few points, e.g. small() = label().lessOn(2) = 11 next to label()'s 13.

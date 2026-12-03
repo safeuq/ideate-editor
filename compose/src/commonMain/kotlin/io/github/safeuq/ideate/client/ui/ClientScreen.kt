@@ -116,6 +116,7 @@ import io.github.safeuq.ideate.client.ui.terminal.TerminalToolWindow
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.ligatures
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
@@ -277,6 +278,10 @@ fun ClientScreen(
   // A view in the screen has the focus, not the root itself: a click gave it to the terminal, a
   // tool window or a field (row 132).
   var focusInScreen by remember { mutableStateOf(false) }
+  // IntelliJ's "Enable ligatures" of the project's JetBrains folder, read once per project.
+  LaunchedEffect(state.projectId) {
+    ligatures = withContext(Dispatchers.IO) { session.ligatures() }
+  }
   BoxWithConstraints(
     Modifier.fillMaxSize()
       // On Android, while the editor or the terminal takes text, a key goes to the keyboard app
