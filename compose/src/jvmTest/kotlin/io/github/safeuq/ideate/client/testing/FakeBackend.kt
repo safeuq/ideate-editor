@@ -48,7 +48,7 @@ internal class FakeBackend {
         backendWire,
         backendLifetime,
       )
-    connection.openOn(clientWire, clientScheduler) {}
+    connection.openOn(clientWire, clientScheduler, onReady = {})
   }
 
   /**

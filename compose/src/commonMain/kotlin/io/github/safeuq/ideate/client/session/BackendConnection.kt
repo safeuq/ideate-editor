@@ -176,16 +176,22 @@ class BackendConnection(
         lostListeners.forEach { it(cause) }
       }
     lifetime.onTermination { wire.terminate() }
-    openOn(wire, SingleThreadScheduler(lifetime, "rd"), onReady)
-    wire.start()
+    openOn(wire, SingleThreadScheduler(lifetime, "rd"), onReady, started = wire::start)
   }
 
   /**
    * The client's rd protocol on [wire], with no socket: [open] passes the [SplitWire], a test the
-   * client side of a fake backend (docs/plans/protocol-replay-tests.md, phase 1). [onReady] with
-   * the protocol on [rdScheduler].
+   * client side of a fake backend (docs/plans/protocol-replay-tests.md, phase 1). [started] runs on
+   * the calling thread right after the protocol is made, before [scheduler] and the protocol are
+   * set: [open] starts its wire there, in the order it always had. Then [onReady] with the protocol
+   * on [rdScheduler].
    */
-  internal fun openOn(wire: WireBase, rdScheduler: IScheduler, onReady: (IProtocol) -> Unit) {
+  internal fun openOn(
+    wire: WireBase,
+    rdScheduler: IScheduler,
+    onReady: (IProtocol) -> Unit,
+    started: () -> Unit = {},
+  ) {
     val protocol =
       Protocol(
         "ThinClient",
@@ -195,6 +201,7 @@ class BackendConnection(
         wire,
         lifetime,
       )
+    started()
     scheduler = rdScheduler
     this.protocol = protocol
     rdScheduler.queue { onReady(protocol) }

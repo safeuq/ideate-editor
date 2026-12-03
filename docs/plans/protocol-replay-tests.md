@@ -264,3 +264,13 @@ the live check.
   `master = false`. The solutions map works this way; a later scene for a map or property where the real backend
   is the master side may need `master` set on the backend side.
 - Time: the three tests take 0.24 to 0.31 s together (5 runs).
+
+### 2026-12-03 23:39 IST, correction: `open` keeps its old order (runtime, after fable's review)
+
+The phase 1 text above ("then `lifetime.onTermination { wire.terminate() }`, `openOn(...)`, `wire.start()`") and
+the 23:37 addendum's "`openOn` order" item describe the order of 9c968fe, which started the wire after `onReady`
+was queued. That is withdrawn. `open` again does, as before phase 1: make the `Protocol`, `wire.start()`, set
+`scheduler` and `protocol`, queue `onReady`. `openOn` has a fourth parameter, `started: () -> Unit = {}`, called
+right after the `Protocol` is made and before the fields are set; `open` passes `wire::start`, and the fake
+backend passes nothing. Reason: in 9c968fe `onReady` could run before `SplitWire.start()` had set `connected`,
+the socket's idle timeout and the reader and ping threads, and phase 1 was to change no behaviour.
