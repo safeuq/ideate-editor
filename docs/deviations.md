@@ -59,3 +59,34 @@ window size (none known) gets 1034 × 778.
 after the client's size arrives. Check with the three restarts above.
 
 All measurements and the earlier history: `docs/plans/tool-window-layout.md` (addenda of 2026-12-03).
+
+## Addendum (2026-12-03, 13:55 IST): the deviations made before 2026-12-03 (pending row 159)
+
+Collected from the two building sessions' own lists (ui and runtime). Each line is as the session reported it;
+fable did not read the code again for this list. "Decided by" matters: an entry not decided by the user is
+**waiting for the user's yes or no**, and is marked so.
+
+| Entry | JetBrains Client or IntelliJ | Ideate | Why | Decided by | Code and commit |
+|---|---|---|---|---|---|
+| D2 | The change marker popup of JetBrains Client (`FrontendVcsGutterMarkRenderer.showHintAt`) has Previous, Next, Rollback, Show Diff | Also a Copy button, as IntelliJ's own popup has (`CopyLineStatusRangeAction`) | IntelliJ's local popup has it and the old text is already in the client | ui; **waiting for the user** | `EditorView` change popup, aac2181; `docs/plans/gutter-icons.md` "Built" |
+| D3 | Opening the change marker popup leaves the caret; the client passes the range to Rollback / Show Diff in its data context | The caret moves to the range's first line | The backend's `LineStatusActionBase` takes the range at the caret, and Ideate's action call has no field for a range | ui; **waiting for the user** (also listed as open in row 155 group C) | `EditorView.showChange`, aac2181 |
+| D4 | A click on the scrollbar's marks with two highlighters equally close: IntelliJ takes whichever its hash set gives first | Ideate takes the error | The same click must always give the same result, and the error is the more useful one | ui; **waiting for the user** | `ErrorStripe`, 7b1d356; `docs/intellij-look.md` "The tie rule differs from IntelliJ on purpose" |
+| D5 | Main menu: IntelliJ asks for the top level every 500 ms and for one menu when it opens | The whole tree is fetched once up front and kept (41 requests, 188 ms) | A menu opens at once, also on a slow link | ui; **waiting for the user** | 112e797; `docs/plans/main-menu.md` decision 1 |
+| D6 | A submenu opens beside its parent | Where there is no room (a phone) the submenu replaces the parent, with a back row; in a window it opens beside it as in IntelliJ | A phone is too narrow for two menus side by side | the user (their request) | 3631bc4; `docs/plans/main-menu.md` |
+| D7 | A right click opens the menu at the pointer | On a phone a right click or long press opens the menu in the middle of the window (gutter menus at the press point) | A menu at a finger near the edge would be cut or hidden under the hand | ui; **waiting for the user** | a88291e; `docs/intellij-look.md` menu placement table |
+| D8 | IntelliJ's dialogs: the system's close control; a product icon at the title's left on Windows; in COMPACT the top divider line only on Windows | An × close button on Windows, Linux and Android (none on a Mac); no product icon on Windows; both divider lines on every system | Ideate draws its own dialog frame; the user asked for the dividers | the user for the dividers; ui for the × and the icon, **waiting for the user** | d525510; `docs/plans/dialog-look.md` questions 2 to 4 |
+| D9 | The welcome project's feature buttons: `getButtonsPerRow` | They wrap to the width on a phone | The fixed count does not fit a phone | ui; **waiting for the user** | 4b6d61c; `docs/plans/welcome-editor-buttons.md` |
+| D10 | Search Everywhere's header keeps tabs and actions in one row at any width IntelliJ has | At phone width the tabs scroll sideways and the header actions keep IntelliJ's sizes at the row's right end; at desktop width nothing differs | The tabs do not fit a phone; the rejected option was a second row for the actions | runtime, approved by fable; **waiting for the user** | `SearchHeaderRow` in `SearchEverywherePopup.kt`, 8de6d35; `docs/plans/search-everywhere-actions.md`, addendum 2026-12-02 06:37 |
+| D11 | The client decides whether Undo is enabled from its own undo manager | For a file whose undo history Ideate does not know, the keyboard bar's Undo asks the backend for the `$Undo` update; until the answer Undo stays enabled; the answer is dropped when the backend changes the document | Ideate has no undo history for a file it did not edit in this session | runtime; **waiting for the user** | `EditSession.undoAvailable` / `backendUndo`, `ClientSession.askUndo`, feb837b + a4da982 (rows 147, 152) |
+
+Not entries, on purpose:
+
+- Things Ideate has and the client does not have at all (the phone layouts, the keyboard bar and where it shows,
+  the This device page): these are additions with their own specs, not a different way of doing what the client
+  does. Example: the keyboard bar showing while the commit message box has the focus (feb837b, row 139).
+- Missing work (e.g. the gutter menu acting on the caret line, fold state lost on reconnect): these are rows in
+  `docs/pending.md`.
+- The window size sent only in the wide layout (988c6c6): gone with D1.
+
+Runtime could not tell its commits from ui's for the time before its notes begin, so older deviations may still be
+missing; a session that finds one adds it as the next number.
