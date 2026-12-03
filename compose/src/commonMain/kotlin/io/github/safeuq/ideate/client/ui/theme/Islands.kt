@@ -273,6 +273,10 @@ object Islands {
   val textSecondary
     get() = color("Component.infoForeground") // *.infoForeground = text-secondary = gray-80
 
+  // UIUtil.getContextHelpForeground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
+  val contextHelpForeground
+    get() = color("Label.infoForeground", 0xFF787878, 0xFF8C8C8C)
+
   // ActionButton.iconTextForeground, default UIUtil.getContextHelpForeground
   // (EditorMarkupModelImpl.ICON_TEXT_COLOR) = Label.infoForeground, else #787878 / #8C8C8C
   val iconTextForeground

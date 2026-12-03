@@ -343,6 +343,15 @@ class OpenPage(val id: String) {
   internal var host: LuxPanelHost? = null
 }
 
+/** The Settings window's Apply button and "Revert changes" link: enabled or not. */
+class SettingsStatus {
+  var applyEnabled: Boolean by mutableStateOf(false)
+    internal set
+
+  var revertEnabled: Boolean by mutableStateOf(false)
+    internal set
+}
+
 /**
  * The backend's Settings pages for one project, over `RemoteSettingsModel` (JetBrains Client's
  * ThinClientRemoteSettingsManager, ThinClientSettingsDialog and ThinClientRemoteConfigurable). Call
@@ -362,7 +371,8 @@ class RemoteSettings(
 
   private val opened = HashMap<String, Opened>()
   private var shownId: String? = null
-  private val cache = PageCache { id -> release(id) }
+  // The cache's onRemove: disposeContentComponentIfPossible only, which keeps the visible page.
+  private val cache = PageCache { id -> disposeIfPossible(id) }
 
   /** ThinClientRemoteSettingsManager.getSessionForProject. */
   fun session(): RemoteSettingsSession? =
@@ -398,15 +408,21 @@ class RemoteSettings(
   /**
    * ThinClientRemoteConfigurable.createComponent: the page's model lives in `configurablesModels`
    * until [lifetime] ends. Once per page per window; [shown] then asks for the content.
+   * [modifiedChanged] runs when the backend's `isModified` changes afterwards (the client publishes
+   * `ExternalUpdateRequest` from its advise; the advise's first call, made before the model is set,
+   * sends nothing, so it is skipped here).
    */
-  fun open(id: String, lifetime: Lifetime): OpenPage {
+  fun open(id: String, lifetime: Lifetime, modifiedChanged: (String) -> Unit = {}): OpenPage {
     val session = requireSession()
     val page = OpenPage(id)
     val model = ConfigurableModel(id)
     val entry = Opened(page, model, SequentialLifetimes(lifetime))
     opened[id] = entry
     lifetime.onTermination { if (opened[id] === entry) opened.remove(id) }
-    model.isModified.advise(lifetime) { modified -> page.modified = modified }
+    model.isModified.change.advise(lifetime) { modified ->
+      page.modified = modified
+      modifiedChanged(id)
+    }
     // rd's CollectionExKt.put(map, lifetime, key, value): the key goes when the lifetime ends,
     // unless
     // the same id was opened again meanwhile.
@@ -470,17 +486,14 @@ class RemoteSettings(
     return model.isModified.value
   }
 
-  /**
-   * ThinClientRemoteConfigurable.apply: the Apply button, for each modified page
-   * (SettingsEditor.apply).
-   */
+  /** ThinClientRemoteConfigurable.apply: for each page in the window's modified set. */
   fun applyPage(id: String) = requireModel(id).apply.fire(Unit)
 
-  /** ThinClientSettingsDialog.applyAndClose (OK). The caller then closes the window. */
-  fun applyAndClose(ids: List<String>) {
-    for (id in ids) if (isModified(id)) applyPage(id)
-    requireSession().apply.fire(Unit)
-  }
+  /**
+   * ThinClientSettingsDialog.applyAndClose (OK): `session.apply`, after the pages applied and the
+   * window closed.
+   */
+  fun applySession() = requireSession().apply.fire(Unit)
 
   /** ThinClientRemoteConfigurable.reset: only once the page's content has arrived. */
   fun reset(id: String) {
@@ -492,12 +505,19 @@ class RemoteSettings(
   fun cancel() = requireSession().cancel.fire(Unit)
 
   /**
-   * ThinClientRemoteConfigurable's ancestorRemoved → disposeContentComponentIfPossible, for the
-   * page being left: its content goes unless it is still loading, among the last pages shown
-   * ([PageCache], which releases it once it falls out), or the visible page.
+   * ThinClientRemoteConfigurable's ancestorRemoved, for the page being left: it is no longer the
+   * visible page (`isLoadingPanelVisible = false`), then [disposeIfPossible].
    */
-  fun release(id: String) {
+  fun leave(id: String) {
     if (id == shownId) shownId = null
+    disposeIfPossible(id)
+  }
+
+  /**
+   * disposeContentComponentIfPossible: the content goes unless it is still loading, among the last
+   * pages shown ([PageCache], which calls this alone when the page falls out), or the visible page.
+   */
+  private fun disposeIfPossible(id: String) {
     val entry = opened[id] ?: return
     // disposeContentComponentIfPossible returns early with no content loaded yet
     // (myLoadingPanelContent == null), for a page in the cache, and for the visible page.

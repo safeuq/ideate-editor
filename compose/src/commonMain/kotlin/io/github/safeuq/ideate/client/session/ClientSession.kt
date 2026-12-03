@@ -1783,6 +1783,18 @@ class ClientSession(
   private val settingsPages = HashMap<String, OpenPage>()
 
   /**
+   * The window's modified pages, in the order they became modified (OptionsEditorContext.modified,
+   * a CopyOnWriteArraySet): SettingsEditor.checkModified adds and removes them.
+   */
+  private val settingsModified = LinkedHashSet<String>()
+
+  /** The page the window shows (ConfigurableEditor.configurable); null for a node without body. */
+  private var settingsCurrent: String? = null
+
+  /** Apply and "Revert changes" for the Settings window; Compose-observable. */
+  val settingsStatus = SettingsStatus()
+
+  /**
    * The Settings window opened: [loaded] gets the backend's page tree, empty when the project has
    * no ready settings session (the client then shows only its own pages, and Ideate has none yet:
    * ThinClientRemoteSettingsManager.isRemoteSessionReadyForUse false). Fires `show` once.
@@ -1791,51 +1803,121 @@ class ClientSession(
     val settings = remoteSettings
     val solutionLifetime = shownSolutionLifetime
     if (settings == null || solutionLifetime == null || !settings.isReady()) {
-      log("Settings window opened: 0 pages (no settings session)")
+      log("Settings window opened: 0 tree nodes (no settings session)")
       loaded(SettingsTreeResult(emptyList(), emptyList()))
       return@onRd
     }
-    settingsWindow?.terminate()
-    settingsPages.clear()
+    endSettingsWindow()
     settingsWindow = solutionLifetime.createNested()
     settings.show()
     val tree = settings.pages()
     fun count(nodes: List<SettingsNode>): Int = nodes.sumOf { 1 + count(it.children) }
-    log("Settings window opened: ${count(tree.roots)} pages")
+    log("Settings window opened: ${count(tree.roots)} tree nodes")
     loaded(tree)
   }
 
-  /** Settings page [id] was selected: opened once per window, its content asked for again. */
+  /**
+   * Settings page [id] was selected: opened once per window, its content asked for again, then
+   * checked (ConfigurableEditor.select → updateCurrent → SettingsEditor.checkModified).
+   */
   fun showSettingsPage(id: String, shown: (OpenPage) -> Unit) = onRd {
     val settings = remoteSettings ?: return@onRd
     val window = settingsWindow ?: return@onRd
-    val page = settingsPages.getOrPut(id) { settings.open(id, window) }
+    val page =
+      settingsPages.getOrPut(id) {
+        // ExternalUpdateRequest → updateCurrent(page) → checkModified(page), at once.
+        settings.open(id, window) { changed -> checkSettingsPage(changed) }
+      }
     settings.shown(id)
+    settingsCurrent = id
+    checkSettingsPage(id)
     shown(page)
   }
 
-  /** Settings page [id] was left for another. */
+  /** Settings page [id] was left for another (or for a node without a body). */
   fun leaveSettingsPage(id: String) = onRd {
-    if (id in settingsPages) remoteSettings?.release(id)
-  }
-
-  /** The Apply button: each modified open page applies (ConfigurableEditor.apply). */
-  fun applySettingsPages() = onRd {
-    val settings = remoteSettings ?: return@onRd
-    for ((id, page) in settingsPages) if (page.modified) settings.applyPage(id)
+    if (id !in settingsPages) return@onRd
+    remoteSettings?.leave(id)
+    if (settingsCurrent == id) settingsCurrent = null
+    updateSettingsStatus()
   }
 
   /**
-   * The Settings window closed: [ok] applies the open pages and the session (applyAndClose) before
-   * the pages end; Cancel or Escape ends the pages, then fires `cancel` (doCancelAction).
+   * ConfigurableEditor's debounced re-check (`updateIfCurrent`, after input on the page): [id] is
+   * the page the input went to, checked only if it is still the one shown.
+   */
+  fun recheckSettingsPage(id: String) = onRd { if (settingsCurrent == id) checkSettingsPage(id) }
+
+  /**
+   * SettingsEditor.checkModifiedForItem: a page with content asks the backend (`isModified`) and
+   * joins or leaves the modified set; then updateStatus.
+   */
+  private fun checkSettingsPage(id: String) {
+    val settings = remoteSettings ?: return
+    if (id in settingsPages) {
+      if (settings.isModified(id)) settingsModified += id else settingsModified -= id
+    }
+    updateSettingsStatus()
+  }
+
+  /**
+   * SettingsEditor.updateStatus: Apply while any page is modified, "Revert changes" while the shown
+   * one is (isResetActionEnabled).
+   */
+  private fun updateSettingsStatus() {
+    settingsStatus.applyEnabled = settingsModified.isNotEmpty()
+    settingsStatus.revertEnabled = settingsCurrent?.let { it in settingsModified } == true
+  }
+
+  /**
+   * SettingsEditor's `editor.apply()` (SettingsEditor.java:280-320), for Apply and OK: the shown
+   * page is checked, then every modified page applies and leaves the set if it is no longer
+   * modified.
+   */
+  private fun applyModifiedSettingsPages() {
+    val settings = remoteSettings ?: return
+    settingsCurrent?.let(::checkSettingsPage)
+    for (id in settingsModified.toList()) {
+      settings.applyPage(id)
+      if (!settings.isModified(id)) settingsModified -= id
+    }
+    updateSettingsStatus()
+  }
+
+  /** The Apply button (ConfigurableEditor.myApplyAction → apply). */
+  fun applySettingsPages() = onRd { applyModifiedSettingsPages() }
+
+  /**
+   * The banner's "Revert changes" link (ConfigurableEditor.reset): the shown page resets, leaves
+   * the set (fireReset) and is checked again (updateCurrent with reset).
+   */
+  fun revertSettingsPage() = onRd {
+    val id = settingsCurrent ?: return@onRd
+    remoteSettings?.reset(id)
+    settingsModified -= id
+    checkSettingsPage(id)
+  }
+
+  /**
+   * The Settings window closed. OK (SettingsDialog.applyAndClose): the modified pages apply, the
+   * window closes (its pages' models go), then `session.apply`. Cancel, Escape, or the window
+   * leaving without either (SettingsDialog.doCancelAction): the window closes, then
+   * `session.cancel`; ThinClientRemoteConfigurable has no `cancel`, so the pages send nothing.
    */
   fun closeSettings(ok: Boolean) = onRd {
     val settings = remoteSettings?.takeIf { it.session() != null }
-    if (ok) settings?.applyAndClose(settingsPages.keys.toList())
+    if (ok) applyModifiedSettingsPages()
+    endSettingsWindow()
+    if (ok) settings?.applySession() else settings?.cancel()
+  }
+
+  private fun endSettingsWindow() {
     settingsWindow?.terminate()
     settingsWindow = null
     settingsPages.clear()
-    if (!ok) settings?.cancel()
+    settingsModified.clear()
+    settingsCurrent = null
+    updateSettingsStatus()
   }
 
   fun resizeSettingsPanel(page: OpenPage, x: Int, y: Int, width: Int, height: Int) = onRd {

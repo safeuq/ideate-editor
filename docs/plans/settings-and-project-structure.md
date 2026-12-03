@@ -355,3 +355,109 @@ re-checked through `checkIsModified` after input (it follows `isModified` only);
 live; `ShowSettingsRequest`, `session.navigate` and the main-menu item (later steps).
 
 Fix (2026-12-04, 00:04 IST): the window's height leaves out the app's title-bar strip (`maxOf(TitleBarArea.height, Islands.toolbarHeight)`, as `TitleBarSpacer` measures it, above and below since the dialog is centred), so macOS's window buttons no longer draw over it (re-shot a and f); and the page cache follows ThinClientRemoteConfigurable exactly: a page goes first in `PageCache` only when its content arrives (requestContent's callback) or when it is shown again already loaded (ancestorAdded), and `release` does nothing while the content is still loading (disposeContentComponentIfPossible).
+
+## Addendum (2026-12-04, 00:24 IST): step C, changing settings
+
+Sources: intellij-community 263.7307.200 `platform/platform-impl/src/com/intellij/openapi/options/newEditor/` unless
+named; ThinClientRemoteConfigurable is javap of the JetBrains Client 263.7307.200 `intellij.platform.frontend.split.jar`.
+
+**A. When a page is checked again.**
+- `ConfigurableEditor.eventDispatched` (ConfigurableEditor.java:200-216): mouse pressed / released / dragged and key
+  pressed / released on the page (or a popup over it) call `requestUpdate` (:218); `afterActionPerformed` (:182) too.
+- `requestUpdate` queues on `DebouncedUpdates.forScope(…, "SettingsModification", 1000).runLatest(…)` (:69). Its
+  default is throttle mode (ide-core DebouncedUpdates.kt:62): the first item starts a 1000 ms timer, later ones only
+  replace the item; then `updateIfCurrent` → `updateCurrent` (:241), which SettingsEditor overrides (:322-328) with
+  `checkModified(page)`.
+- `ExternalUpdateRequest` (subscribed at :118) runs `updateCurrent(page)` at once. ThinClientRemoteConfigurable's
+  `createComponent` advises `model.isModified` and publishes it on every change. The advise's first call happens before
+  `myConfigurableModel` is set (bytecode 160 vs 167), so `isModified()` returns false without firing `checkIsModified`.
+- `ConfigurableEditor.select` (:258-276) calls `updateCurrent` too: every selection checks the page once.
+- `isModified()` (javap): fire `checkIsModified`, return `isModified.value` (the value the client has *now*).
+
+**B. The modified set.** `OptionsEditorContext.modified` (OptionsEditorContext.kt:25, a CopyOnWriteArraySet, so
+insertion order). `checkModified` / `checkModifiedForItem` (SettingsEditor.java:829-859) add or remove the page by
+`isModified()`; `updateStatus` (:640-650) enables Apply when the set is not empty (`isModified()`), "Revert changes"
+when the shown page is in it (`isResetActionEnabled`, :671). The Apply button (`myApplyAction`, ConfigurableEditor.java
+:80) → SettingsEditor's `apply` override (:280-320): `checkModified(current)`, then for each page in the set:
+`configurable.apply()`, then if `!isModified()` remove it. (`myLeaveState` skipping is not followed: it only marks
+pages the user did not touch, which a remote page cannot report.)
+
+**C. OK and Cancel.** OK: `SettingsDialog.doOKAction` (:232) → `applyAndClose` (:240): `editor.apply()` as B, then
+`super.doOKAction()` closes and disposes the dialog (the pages' lifetimes end, models removed), then
+ThinClientSettingsDialog fires `session.apply`. Cancel / Escape: `doCancelAction` (:254) → `SettingsEditor.cancel`
+(:609-620): `configurable.cancel()` for each modified page — ThinClientRemoteConfigurable has no `cancel` (javap), so
+nothing is sent — then the dialog closes, then `session.cancel`.
+
+**D. Revert changes.** The banner's `ActionLink(myResetAction)` (ConfigurableEditorBanner.java:32, made at
+SettingsEditor.java:375), text UIBundle `configurable.reset.action.name` = "Revert changes". An ActionLink is a button
+bound to the action: always shown, drawn disabled while the action is. Click → `ConfigurableEditor.reset` (:155) →
+`ConfigurableCardPanel.reset` → `configurable.reset()` (javap: `model.reset` only if the content has arrived) →
+`updateCurrent(page, reset = true)`: `fireReset` (out of the set) then `checkModified` (back in if the backend still
+says modified, until its `isModified` changes). The dialog's "Revert All" is not shown (`isResetButtonNeeded = false`,
+SettingsDialog.java:95-96).
+
+**E. A page becomes modified and OK follows at once.** OK uses the set as it is when OK runs: if the backend's
+`isModified = true` has already reached the client, the page is in the set (put there by the ExternalUpdateRequest
+check, or by OK's own `checkModified(current)` for the shown page) and applies; if not, the set does not hold it and
+no page applies — only `session.apply`. Ideate does the same (tests f and g below).
+
+**Built.**
+- `ClientSession`: `settingsModified` (LinkedHashSet, the set), `settingsCurrent`, `settingsStatus`
+  (`SettingsStatus.applyEnabled` / `revertEnabled`, Compose state); `checkSettingsPage` (checkModifiedForItem),
+  `updateSettingsStatus`, `applyModifiedSettingsPages` (B, for Apply and OK), `revertSettingsPage` (D),
+  `recheckSettingsPage` (A's delayed check, only if still the shown page), `closeSettings(ok)` (C); the log line is
+  now `Settings window opened: N tree nodes` (it counts tree nodes, groups included).
+- `RemoteSettings`: `open(id, lifetime, modifiedChanged)` follows `isModified.change` (skips the first call, as above);
+  `applySession()` replaces `applyAndClose`; `release` is split into `leave(id)` (ancestorRemoved: not visible, then
+  the dispose check) and the private `disposeIfPossible(id)` (disposeContentComponentIfPossible), which the cache calls
+  alone — before, the cache's call cleared `shownId` and could let go of the visible page.
+- `LatestAfterDelay` (session/): the throttled latest-wins queue; `SettingsWindow` queues the shown page's id after a
+  page event that `rechecksPage` accepts (LxMouseEvent Pressed / Released / Moved with a button down, LxKeyEvent
+  Pressed / Released).
+- `SettingsWindow`: Apply from `settingsStatus.applyEnabled` (any modified page, also on another page); the banner's
+  "Revert changes" link (`Link`, disabled colour while disabled, on the crumbs' baseline); onDispose does what Cancel
+  does if neither OK nor Cancel ran (the project closed, the screen changed).
+- Size: the root pane minimum 900 × 700 (SettingsDialog.java:141) whenever the window can hold it; the page area takes
+  the extra height (south panel measured). Below that the dialog fits the window.
+- Loading: ThinClientRemoteConfigurable makes `JBLoadingPanel(BorderLayout(), disposable)` (bytecode 18-45, start
+  delay left at its default -1), so LoadingDecorator shows at once (LoadingDecorator.kt:157); no dimmed layer —
+  `overlayBackground` is null and `startLoading()` takes no snapshot (JBLoadingPanel.kt:75-76, LoadingDecorator.kt
+  :245-263); the big spinner over "Loading…" (CommonBundle `tree.node.loading`) in `ContextHelp.FOREGROUND`
+  (`Label.infoForeground`, JBUI.java:2281), 6 apart in a 10 border (`customizeLoadingLayer`, :136-147); fades out in
+  500 ms (`LoadingLayerAnimator`, :280-287).
+
+**Tests** (`RemoteSettingsFakeBackendTest`, fake backend; exact `seen` lists):
+
+| Test | Seen |
+|---|---|
+| a. open + shown | `model added http.proxy`, `content asked http.proxy`, `checkIsModified http.proxy` (the select check); content in `OpenPage` |
+| b. two modified, OK | `checkIsModified preferences.general` (current), `page apply http.proxy`, `checkIsModified http.proxy`, `page apply preferences.general`, `checkIsModified preferences.general`, `model removed preferences.general`, `model removed http.proxy`, `session apply` |
+| c. Apply on another page | `checkIsModified preferences.general`, `page apply http.proxy`, `checkIsModified http.proxy`; no `session apply`; Apply stays enabled until the backend says not modified |
+| d. Cancel | `model removed preferences.general`, `model removed http.proxy`, `session cancel` (window closes first, as SettingsDialog then ThinClient) |
+| e. 7 pages, page1 again | `content released page1`, then `content asked page1` again; content arrives again |
+| f. modified then OK at once | `checkIsModified` (external), `checkIsModified` (OK's current), `page apply`, `checkIsModified`, `model removed`, `session apply` |
+| g. OK before the value arrives | `checkIsModified`, `model removed`, `session apply` (nothing applied) |
+| Revert | content not arrived: no `page reset`; after: `page reset http.proxy`, `checkIsModified http.proxy`; link off once the backend says not modified |
+| Leaving a loaded page in the cache | keeps its content |
+| The visible page pushed out of the cache | keeps its content |
+
+`LatestAfterDelayTest`: two items 100 ms apart run once, the latest, at the first one's delay. The window's onDispose
+has no test: compose/jvmTest has no Compose UI test setup.
+
+**Seen live** (backend 5999, vcs-demo, dark, compact, app 1728 × 1084; Appearance & Behavior ▸ System Settings,
+"Reopen projects on startup", originally on). Dialog 1000 × 733 (700 root + title bar).
+
+| Shot | What it showed |
+|---|---|
+| c1 | box cleared; right after the click Apply was still disabled, one screenshot (about 2–3 s) later Apply and "Revert changes" were enabled — the delayed re-check, not the backend's `isModified` (the backend did not push it) |
+| c2 | after "Revert changes": box back on, Apply and the link disabled |
+| c3 | cleared again, Apply (disabled after), Cancel, ⌘,: the box shows off (kept) |
+| c4 | set on, Cancel, ⌘,: still off (Cancel kept nothing) |
+| c5 | set on, OK, ⌘,: on (original); closed with Cancel |
+
+No shot shows a local path (the shots end above the status bar). vcs-demo's diff stayed the one line. Also seen: the
+"Loading…" layer at first open of System Settings.
+
+**Not done**: `afterActionPerformed` (no IntelliJ actions run inside the window); input in a popup over the page (Lux
+popups go through LuxDialogs, not the page) does not ask for the re-check; the exact time to enable was not measured
+below screenshot resolution.

@@ -1,6 +1,11 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,13 +34,20 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import com.jetbrains.rd.ide.model.LxEvent
+import com.jetbrains.rd.ide.model.LxKeyEvent
+import com.jetbrains.rd.ide.model.LxKeyEventType
+import com.jetbrains.rd.ide.model.LxMouseEvent
+import com.jetbrains.rd.ide.model.LxMouseEventType
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.LatestAfterDelay
 import io.github.safeuq.ideate.client.session.OpenPage
 import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.SessionState
@@ -81,6 +94,9 @@ fun SettingsWindow(state: SessionState, session: ClientSession, onClose: () -> U
     expanded = expanded + SettingsTree.path(all, id).dropLast(1).map { it.id }
   }
 
+  // close() ran (OK or Cancel); otherwise leaving the composition (the project closed, the screen
+  // changed) does what Cancel does.
+  val closed = remember { booleanArrayOf(false) }
   // On the rd thread: the tree arrives once, then the first page is selected (SettingsEditor).
   DisposableEffect(Unit) {
     session.openSettings { tree ->
@@ -89,8 +105,17 @@ fun SettingsWindow(state: SessionState, session: ClientSession, onClose: () -> U
         select(it.id)
       }
     }
-    onDispose {}
+    onDispose { if (!closed[0]) session.closeSettings(ok = false) }
   }
+  // ConfigurableEditor's 1000 ms re-check after input on the page (ConfigurableEditor.java:69).
+  val scope = rememberCoroutineScope()
+  val recheck =
+    remember(scope) {
+      LatestAfterDelay<String>(scope, SettingsLook.RECHECK_DELAY_MS) {
+        session.recheckSettingsPage(it)
+      }
+    }
+  val status = session.settingsStatus
 
   val selected = selectedId?.let { id -> roots?.let { SettingsTree.find(it, id) } }
   DisposableEffect(selected?.id) {
@@ -102,6 +127,7 @@ fun SettingsWindow(state: SessionState, session: ClientSession, onClose: () -> U
   }
 
   fun close(ok: Boolean) {
+    closed[0] = true
     SettingsDialogState.splitterProportion(proportion)
     session.closeSettings(ok)
     onClose()
@@ -111,7 +137,7 @@ fun SettingsWindow(state: SessionState, session: ClientSession, onClose: () -> U
     listOf(
       DialogAction(IdeateBundle.message("dialog.ok")) { close(ok = true) },
       DialogAction(IdeateBundle.message("dialog.cancel")) { close(ok = false) },
-      DialogAction(IdeateBundle.message("dialog.apply"), enabled = page?.modified == true) {
+      DialogAction(IdeateBundle.message("dialog.apply"), enabled = status.applyEnabled) {
         session.applySettingsPages()
       },
     )
@@ -124,9 +150,14 @@ fun SettingsWindow(state: SessionState, session: ClientSession, onClose: () -> U
   // TitleBarSpacer measures it; the dialog is centred, so the same room is left at the bottom.
   val titleStrip =
     LocalTitleBarArea.current?.let { maxOf(it.height, Islands.toolbarHeight) } ?: 0.dp
+  // SettingsDialog.java:141: the root pane (all but the title bar) is at least 900 × 700, here
+  // whenever the window can hold it; the page area takes the extra height.
+  val density = LocalDensity.current
+  var southHeight by remember { mutableStateOf(0.dp) }
+  val splitHeight = maxOf(SettingsLook.splitHeight, SettingsLook.minimumHeight - southHeight)
   DialogWindow(actions, onCancel = { close(ok = false) }, focusFrame = false) {
     Column(
-      Modifier.width(min(SettingsLook.width, windowWidth))
+      Modifier.width(min(maxOf(SettingsLook.width, SettingsLook.minimumWidth), windowWidth))
         .heightIn(max = windowHeight - titleStrip * 2)
         .dialogFrame(),
     ) {
@@ -135,7 +166,7 @@ fun SettingsWindow(state: SessionState, session: ClientSession, onClose: () -> U
         stacked = false,
         proportion = proportion,
         onProportion = { proportion = it },
-        modifier = Modifier.weight(1f, fill = false).height(SettingsLook.splitHeight),
+        modifier = Modifier.weight(1f, fill = false).height(splitHeight),
         // OnePixelSplitter (SettingsEditor.java line 383).
         gap = 1.dp,
         gapColor = Islands.panelLineColor,
@@ -156,20 +187,29 @@ fun SettingsWindow(state: SessionState, session: ClientSession, onClose: () -> U
         },
         second = {
           Column(Modifier.fillMaxSize()) {
-            Breadcrumb(selectedId?.let { id -> roots?.let { SettingsTree.path(it, id) } }.orEmpty())
+            Banner(
+              selectedId?.let { id -> roots?.let { SettingsTree.path(it, id) } }.orEmpty(),
+              revertEnabled = status.revertEnabled,
+              onRevert = session::revertSettingsPage,
+            )
             Box(Modifier.weight(1f).fillMaxWidth()) {
               when {
                 selected == null -> Unit
                 !selected.hasPage -> PageLinks(selected, onSelect = ::select)
-                else -> PageBody(page, state, session)
+                else ->
+                  PageBody(page, state, session) { event ->
+                    if (rechecksPage(event)) recheck.queue(selected.id)
+                  }
               }
             }
           }
         },
       )
       // The COMPACT south panel's line and buttons, as DialogWrapper's.
-      Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.southPanelDivider))
-      DialogButtons(actions, Modifier.padding(DialogLook.southPadding))
+      Column(Modifier.onSizeChanged { southHeight = with(density) { it.height.toDp() } }) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.southPanelDivider))
+        DialogButtons(actions, Modifier.padding(DialogLook.southPadding))
+      }
     }
   }
 }
@@ -233,14 +273,18 @@ private fun SettingsTreeView(
  * tip of a `>` 9 wide and as tall as the crumb (Breadcrumbs.createPath / paint, 30 % of it shown).
  */
 @Composable
-private fun Breadcrumb(path: List<SettingsNode>) {
+private fun Banner(path: List<SettingsNode>, revertEnabled: Boolean, onRevert: () -> Unit) {
   val fonts = LocalClientFonts.current
   val style = fonts.label().copy(fontWeight = FontWeight.Bold)
   val color = Islands.text
+  // SimpleBanner's left panel: FlowLayout(CENTER, 0, 0) with the crumbs, then
+  // ConfigurableEditorBanner's ActionLink for myResetAction (ConfigurableEditorBanner.java:32),
+  // always there, drawn disabled while the action is (SettingsEditor.isResetActionEnabled :671).
   Row(Modifier.fillMaxWidth().padding(SettingsLook.bannerPadding)) {
     path.forEachIndexed { index, node ->
       Box(
-        Modifier.drawBehind {
+        Modifier.alignByBaseline()
+          .drawBehind {
             if (index == 0) return@drawBehind
             val right = SettingsLook.crumbRightGap.toPx()
             // The tip right of `bounds.x - (0.3 * rightGap + leftGap)`, i.e. this crumb's start.
@@ -254,8 +298,31 @@ private fun Breadcrumb(path: List<SettingsNode>) {
         BasicText(node.displayName, style = style, maxLines = 1)
       }
     }
+    Link(
+      IdeateBundle.message("settings.revert.changes"),
+      onClick = onRevert,
+      enabled = revertEnabled,
+      modifier = Modifier.alignByBaseline(),
+    )
   }
 }
+
+/**
+ * ConfigurableEditor.eventDispatched (ConfigurableEditor.java:200-216): mouse pressed, released or
+ * dragged, key pressed or released on the page ask for the delayed re-check.
+ */
+internal fun rechecksPage(event: LxEvent): Boolean =
+  when (event) {
+    is LxMouseEvent ->
+      event.type == LxMouseEventType.Pressed ||
+        event.type == LxMouseEventType.Released ||
+        (event.type == LxMouseEventType.Moved && event.modifiers and BUTTONS_DOWN_MASK != 0)
+    is LxKeyEvent -> event.type == LxKeyEventType.Pressed || event.type == LxKeyEventType.Released
+    else -> false
+  }
+
+/** `InputEvent.BUTTON1_DOWN_MASK or BUTTON2_DOWN_MASK or BUTTON3_DOWN_MASK`: a move is a drag. */
+private const val BUTTONS_DOWN_MASK = 1024 or 2048 or 4096
 
 /**
  * ConfigurableEditor.createDefaultContent for a node without a page body (a group, General, Color
@@ -282,18 +349,19 @@ private fun PageLinks(node: SettingsNode, onSelect: (String) -> Unit) {
 }
 
 /**
- * A backend page: its Lux panel as tool windows draw theirs; LoadingDecorator's 32 dp spinner until
- * the content arrives; an empty body for `EmptyConfigurableComponentContent` or another control.
+ * A backend page: its Lux panel as tool windows draw theirs, under ThinClientRemoteConfigurable's
+ * JBLoadingPanel while the content loads. [onInput] sees each event sent to the page.
  */
 @Composable
-private fun PageBody(page: OpenPage?, state: SessionState, session: ClientSession) {
+private fun PageBody(
+  page: OpenPage?,
+  state: SessionState,
+  session: ClientSession,
+  onInput: (LxEvent) -> Unit,
+) {
   val surface = page?.surface
-  when {
-    page == null || page.content == null ->
-      Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        SpinningProgress(32.dp)
-      }
-    surface != null ->
+  Box(Modifier.fillMaxSize()) {
+    if (page != null && surface != null)
       LuxPaneView(
         surface,
         state,
@@ -301,11 +369,47 @@ private fun PageBody(page: OpenPage?, state: SessionState, session: ClientSessio
           session.resizeSettingsPanel(page, x, y, width, height)
         },
         onRepaint = { session.repaintSettingsPanel(page) },
-        send = { event -> session.settingsPanelEvent(page, event) },
+        send = { event ->
+          onInput(event)
+          session.settingsPanelEvent(page, event)
+        },
         session = session,
         modifier = Modifier.fillMaxSize().clipToBounds(),
       )
-    else -> Unit
+    LoadingLayer(loading = page == null || page.content == null)
+  }
+}
+
+/**
+ * LoadingDecorator's layer as JBLoadingPanel makes it (`JBLoadingPanel(BorderLayout(), disposable)`
+ * in ThinClientRemoteConfigurable.createComponent): start delay -1, so it shows at once
+ * (LoadingDecorator.kt:157); no dimmed layer, as `overlayBackground` is null and `startLoading()`
+ * takes no snapshot (JBLoadingPanel.kt:75-76, LoadingDecorator.kt:245-263); the big spinner over
+ * "Loading…" in the context-help colour, 6 apart, inside a 10 border (customizeLoadingLayer,
+ * LoadingDecorator.kt:136-147); on stop it fades out in 500 ms (LoadingLayerAnimator, :280-287).
+ */
+@Composable
+private fun LoadingLayer(loading: Boolean) {
+  val fonts = LocalClientFonts.current
+  AnimatedVisibility(
+    visible = loading,
+    enter = EnterTransition.None,
+    exit = fadeOut(tween(SettingsLook.LOADING_FADE_MS)),
+    modifier = Modifier.fillMaxSize(),
+  ) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+      Column(
+        Modifier.padding(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        SpinningProgress(32.dp)
+        BasicText(
+          IdeateBundle.message("settings.loading"),
+          style = fonts.label(Islands.contextHelpForeground),
+        )
+      }
+    }
   }
 }
 
@@ -339,6 +443,13 @@ internal object SettingsLook {
    * (the code's defaults).
    */
   val linksIndent = 22.dp
+  /** `rootPane.setMinimumSize(new JBDimension(900, 700))`, SettingsDialog.java:141. */
+  val minimumWidth = 900.dp
+  val minimumHeight = 700.dp
   /** ConfigurablesListPanel.kt: `UnscaledGaps(bottom = 4)` under each link. */
   val linkGap = 4.dp
+  /** ConfigurableEditor's `DebouncedUpdates.forScope(…, 1000)`, ConfigurableEditor.java:69. */
+  const val RECHECK_DELAY_MS = 1000L
+  /** LoadingLayerAnimator's `cycleDuration` 500, LoadingDecorator.kt:285. */
+  const val LOADING_FADE_MS = 500
 }
