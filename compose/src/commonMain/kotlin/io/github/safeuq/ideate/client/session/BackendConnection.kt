@@ -75,6 +75,9 @@ class BackendConnection(
    */
   fun nextFactoryId(): Int = ++factoryIds
 
+  /** The session whose project kernel holds the connection's `RemoteTopicApi` subscription. */
+  var remoteTopicsOwner: ClientSession? = null
+
   /** Every installed editor scheme the backend has sent, by name. */
   val schemes = mutableMapOf<String, ColorsSchemeModel>()
 

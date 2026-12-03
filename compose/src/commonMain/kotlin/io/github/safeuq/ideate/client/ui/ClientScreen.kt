@@ -42,6 +42,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -98,6 +99,7 @@ import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.session.SettingsOpen
 import io.github.safeuq.ideate.client.session.hasTabLabels
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
@@ -200,8 +202,6 @@ fun ClientScreen(
   // The tool windows' Activate…ToolWindow keys (Alt+F12 Terminal, ⌘1 Project, …), set below where
   // the windows are laid out.
   val toolWindowKeys = remember { ToolWindowKeys() }
-  // The Settings window (row 157): the client's own dialog, never the backend's action.
-  var settingsOpen by remember { mutableStateOf(false) }
   // The window's own actions for the keymap's keys; any other goes to the backend in the project's
   // context (IntelliJ runs it with the focused component's data, here none).
   val rootKeys =
@@ -225,7 +225,7 @@ fun ClientScreen(
           return true
         }
         if (actionId == ClientSession.SHOW_SETTINGS) {
-          settingsOpen = true
+          session.openSettingsWindow(SettingsOpen())
           return true
         }
         if (actionId == ClientSession.FIND_IN_PATH) {
@@ -316,7 +316,10 @@ fun ClientScreen(
   ) {
     // The backend's dialogs (Rename, New, Delete, …): windows of their own (docs/lux-protocol.md).
     io.github.safeuq.ideate.client.ui.lux.LuxDialogs(state.luxDialogs, session)
-    if (settingsOpen) SettingsWindow(state, session, onClose = { settingsOpen = false })
+    // The Settings window (row 157): the client's own dialog, never the backend's action.
+    state.settings?.let { open ->
+      key(open) { SettingsWindow(state, session, open, onClose = session::settingsWindowClosed) }
+    }
     val layout = screenLayout(maxWidth.value, maxHeight.value)
     // A phone, not a tablet: narrower than Android's tablet line (sw600dp), as in screenLayout.
     val phoneWidth = maxWidth.value < 600f

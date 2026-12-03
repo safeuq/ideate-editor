@@ -496,6 +496,8 @@ data class SessionState(
    * as a shortcut would, Ideate's own handler first ([foundActionTaken] clears it).
    */
   val chosenAction: String? = null,
+  /** The Settings window, open while not null (row 157). */
+  val settings: SettingsOpen? = null,
   /** Search Everywhere can be opened: the project has a kernel id (SearchEverywhere.kt). */
   val searchAvailable: Boolean = false,
   /** The Structure tool window's tree, for the file the backend sees as selected. */

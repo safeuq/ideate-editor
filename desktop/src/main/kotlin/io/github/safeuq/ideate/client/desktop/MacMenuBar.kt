@@ -52,8 +52,9 @@ fun MacMenuBar(
   val bar = remember(window) { MainMenuBar { currentOnOpen() } }
   DisposableEffect(window) {
     window.jMenuBar = bar.menuBar
-    fun takePreferences() =
-      java.awt.Desktop.getDesktop().setPreferencesHandler { currentOnSettings() }
+    val settings = { currentOnSettings() }
+    fun takePreferences() = PreferencesHandlers.APP.focused(settings)
+    PreferencesHandlers.APP.opened(settings)
     if (window.isFocused) takePreferences()
     val focus =
       object : WindowAdapter() {
@@ -64,11 +65,50 @@ fun MacMenuBar(
       }
     window.addWindowFocusListener(focus)
     onDispose {
+      PreferencesHandlers.APP.closed(settings)
       window.removeWindowFocusListener(focus)
       window.jMenuBar = null
     }
   }
   SideEffect { bar.show(menus) }
+}
+
+/**
+ * Whose Settings the app menu's Settings… opens: the project window that last gained the focus.
+ * When that window closes, the most recently focused open one takes over, or none ([set] null), so
+ * the handler never points at a closed window.
+ */
+internal class PreferencesHandlers(private val set: ((() -> Unit)?) -> Unit) {
+  /** Open windows' handlers, the most recently focused last. */
+  private val windows = LinkedHashSet<() -> Unit>()
+  private var current: (() -> Unit)? = null
+
+  fun opened(handler: () -> Unit) {
+    windows.add(handler)
+    if (current == null) take(handler)
+  }
+
+  fun focused(handler: () -> Unit) {
+    windows.remove(handler)
+    windows.add(handler)
+    take(handler)
+  }
+
+  fun closed(handler: () -> Unit) {
+    windows.remove(handler)
+    if (current === handler) take(windows.lastOrNull())
+  }
+
+  private fun take(handler: (() -> Unit)?) {
+    current = handler
+    set(handler)
+  }
+
+  companion object {
+    val APP = PreferencesHandlers { handler ->
+      java.awt.Desktop.getDesktop().setPreferencesHandler(handler?.let { { _ -> it() } })
+    }
+  }
 }
 
 private class MainMenuBar(private val onOpen: () -> Unit) {

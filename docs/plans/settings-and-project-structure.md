@@ -571,3 +571,43 @@ The live event, sent by Search Everywhere ▸ Actions ▸ "Settings for New Proj
 - `serializedEvent` is plain JSON of `ShowSettingsRequest` (no wrapper); the DTO's own `projectId` is null too.
 - `groupDisplayNames` is not empty for this action: `["ROOT GROUP"]` (the whole tree's root group), so part 2's
   routing meets the groups branch (step 3 of section 3) at once, with the default project. No join token is in it.
+
+## Addendum (2026-12-04, 01:15 IST): step D part 2, routing `ide.show.settings.dialog`
+
+Built in `ClientSession.routeShowSettings` / `openRequestedSettings`, following ShowSettingsRemoteTopicListener:
+
+| Request | What Ideate does |
+|---|---|
+| any, while a Settings window is open in any project window of the app | nothing, logged |
+| `isDefaultProject: true` | the backend's settings session whose key has no project id (it exists: the live keys were `[null, 23888a6f-…:3Mq9…]`), shown by the first project window on the connection; no deviation |
+| `projectId: {"id": "b1rfs89gic1li0bn2a5j"}` | the window whose kernel project id is that `id`; none → logged |
+| `groupDisplayNames: []` | opens at `configurableId` (`find(id)`, no `.fromHost`), `filter` in the search field; not in the tree → logged |
+| `groupDisplayNames` not empty | the tree of `SettingsTree.forGroups`; no page to select, no filter |
+
+What "ROOT GROUP" is: `ConfigurableExtensionPointUtil.java:250` names the root `SortedConfigurableGroup` "ROOT GROUP", so
+`findGroups` over `getConfigurableGroup(getConfigurables(project, true), project)` finds the root itself. A dialog for a
+list of groups (`ShowSettingsUtilImpl.kt:222-236` → `SettingsDialogFactory.create(project, groups, …)`) lists the pages
+of each group one after another (`SettingsTreeView.java:584-601`, `MyRoot.buildChildren`). So `["ROOT GROUP"]` is the
+whole tree, and another name gives that group's pages. Assumed, not read from the client: `findGroups` stops at a
+matching group (does not look inside it).
+
+Second live request, sent by Search Everywhere ▸ Actions ▸ "Show Full Line settings" (`FullLine.ShowSettingsAction`):
+
+```json
+{"topicId":"ide.show.settings.dialog","projectId":null,
+ "serializedEvent":{"projectId":{"id":"b1rfs89gic1li0bn2a5j"},"isDefaultProject":false,
+                    "configurableId":"editor.preferences.completion.popup","filter":null,"groupDisplayNames":[]}}
+```
+
+It opened Settings at Editor › General › Code Completion › Popup. Tried without a request: "Build Tool Settings"
+(a group), "Branches Pane Settings" (a group), "Hints Settings…" (`ShowParameterHintsSettings` ran, sent nothing
+without an editor).
+
+Remote topics: one subscription per connection. `BackendConnection.remoteTopicsOwner` is the session whose project
+kernel subscribed (the first with a kernel); when that project closes, the next session on the connection with a
+kernel subscribes.
+
+Open: the default project's dialog keeps the title "Settings"; the client's title for it is not checked. `navigate` of
+the default project's session is not followed (bind follows the shown project's session only).
+
+Correction (2026-12-04, 01:17 IST): the guess above about `findGroups` is replaced by the bytecode. `ShowSettingsRemoteTopicListener.findGroups` filters `collectGroupsRecursively(root)`, which lists every group at every depth, root first, and keeps all whose display name matches, so a match inside a match is kept too (its pages are listed again). `SettingsTree.forGroups` now does the same; test `SettingsMenuAndGroupsTest.aMatchInsideAMatchIsKeptToo`.

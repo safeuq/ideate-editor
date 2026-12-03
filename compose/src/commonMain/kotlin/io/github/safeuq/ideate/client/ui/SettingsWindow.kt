@@ -53,6 +53,7 @@ import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.SettingsDialogState
 import io.github.safeuq.ideate.client.session.SettingsNode
+import io.github.safeuq.ideate.client.session.SettingsOpen
 import io.github.safeuq.ideate.client.session.SettingsTree
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
@@ -79,11 +80,16 @@ import io.github.safeuq.ideate.client.ui.theme.label
  * told.
  */
 @Composable
-fun SettingsWindow(state: SessionState, session: ClientSession, onClose: () -> Unit) {
+fun SettingsWindow(
+  state: SessionState,
+  session: ClientSession,
+  open: SettingsOpen,
+  onClose: () -> Unit,
+) {
   var roots by remember { mutableStateOf<List<SettingsNode>?>(null) }
   var selectedId by remember { mutableStateOf<String?>(null) }
   var expanded by remember { mutableStateOf(emptySet<String>()) }
-  var query by remember { mutableStateOf("") }
+  var query by remember { mutableStateOf(open.filter.orEmpty()) }
   var page by remember { mutableStateOf<OpenPage?>(null) }
   var proportion by remember { mutableFloatStateOf(SettingsDialogState.splitterProportion) }
 
@@ -101,10 +107,15 @@ fun SettingsWindow(state: SessionState, session: ClientSession, onClose: () -> U
   DisposableEffect(Unit) {
     // The backend's `navigate` (a page's link to another page): select it when it is in the tree.
     session.openSettings(
+      defaultProject = open.defaultProject,
       navigate = { id -> if (roots?.let { SettingsTree.find(it, id) } != null) select(id) },
     ) { tree ->
-      roots = tree.roots
-      SettingsTree.firstPage(tree.roots, SettingsDialogState.selectedConfigurable)?.let {
+      val shown =
+        if (open.groupNames.isEmpty()) tree.roots
+        else SettingsTree.forGroups(tree.roots, open.groupNames)
+      roots = shown
+      val requested = open.configurableId?.let { SettingsTree.find(shown, it) }
+      (requested ?: SettingsTree.firstPage(shown, SettingsDialogState.selectedConfigurable))?.let {
         select(it.id)
       }
     }

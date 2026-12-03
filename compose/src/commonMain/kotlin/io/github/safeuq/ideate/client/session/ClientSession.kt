@@ -180,6 +180,7 @@ import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
 import io.github.safeuq.ideate.client.kernel.FindInFilesRow
 import io.github.safeuq.ideate.client.kernel.JsonWithFlows
+import io.github.safeuq.ideate.client.kernel.RemoteTopicsLog
 import io.github.safeuq.ideate.client.kernel.SearchKernel
 import io.github.safeuq.ideate.client.session.EditorScheme.Companion.toArgb
 import io.github.safeuq.ideate.client.session.EditorScheme.Companion.toStyle
@@ -213,7 +214,9 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -270,6 +273,10 @@ class ClientSession(
   private val lifetime: Lifetime = lifetimeDefinition
   private val mutableState = MutableStateFlow(SessionState())
   val state: StateFlow<SessionState> = mutableState
+
+  init {
+    LIVE += this
+  }
 
   private val scheduler: IScheduler?
     get() = connection.scheduler
@@ -629,6 +636,7 @@ class ClientSession(
    * (`NetworkOnMainThreadException`, seen on Back). So it ends on a thread of its own.
    */
   fun stop() {
+    LIVE -= this
     ended.cancel()
     markupTimer.shutdownNow()
     // A session on another session's connection ends alone; the one that opened it ends it.
@@ -1097,25 +1105,9 @@ class ClientSession(
           },
           MenuSeparator,
         )
-    return menu.copy(entries = navigation + withSettings(menu, local(menu.entries)))
-  }
-
-  /**
-   * File's Settings… before Project Structure…, off macOS: ShowSettingsAction hides it only in the
-   * Mac system menu (ShowSettingsAction.update, `isMacSystemMenuAction`), where the app menu has
-   * it.
-   */
-  private fun withSettings(menu: SubMenu, entries: List<MenuEntry>): List<MenuEntry> {
-    if (IS_MAC || menu.id != FILE_MENU) return entries
-    val at = entries.indexOfFirst { it is MenuItem && it.id == SHOW_PROJECT_STRUCTURE }
-    if (at < 0) return entries
-    val item =
-      MenuItem(
-        IdeateBundle.message("menu.file.settings"),
-        ActionMenus.shortcutText(SHOW_SETTINGS),
-        onClick = ::showSettings,
-      )
-    return entries.take(at) + item + entries.drop(at)
+    return menu.copy(
+      entries = navigation + withSettings(menu, local(menu.entries), IS_MAC, ::showSettings),
+    )
   }
 
   /**
@@ -1817,33 +1809,38 @@ class ClientSession(
    * no ready settings session (the client then shows only its own pages, and Ideate has none yet:
    * ThinClientRemoteSettingsManager.isRemoteSessionReadyForUse false). Fires `show` once.
    * [navigate] gets the session's `navigate` page ids while the window is open
-   * (RemoteSettings.bind).
+   * (RemoteSettings.bind). [defaultProject]: the backend's settings session of the default project
+   * (key without a project id), as "Settings for New Projects…" asks for.
    */
-  fun openSettings(navigate: (id: String) -> Unit = {}, loaded: (SettingsTreeResult) -> Unit) =
-    onRd {
-      val settings = remoteSettings
-      val solutionLifetime = shownSolutionLifetime
-      if (settings == null || solutionLifetime == null || !settings.isReady()) {
-        log("Settings window opened: 0 tree nodes (no settings session)")
-        loaded(SettingsTreeResult(emptyList(), emptyList()))
-        return@onRd
-      }
-      endSettingsWindow()
-      settingsWindow = solutionLifetime.createNested()
-      settingsNavigate = navigate
-      settings.show()
-      val tree = settings.pages()
-      fun count(nodes: List<SettingsNode>): Int = nodes.sumOf { 1 + count(it.children) }
-      log("Settings window opened: ${count(tree.roots)} tree nodes")
-      loaded(tree)
+  fun openSettings(
+    navigate: (id: String) -> Unit = {},
+    defaultProject: Boolean = false,
+    loaded: (SettingsTreeResult) -> Unit,
+  ) = onRd {
+    val settings = if (defaultProject) defaultProjectSettings() else remoteSettings
+    windowSettings = settings
+    val solutionLifetime = shownSolutionLifetime
+    if (settings == null || solutionLifetime == null || !settings.isReady()) {
+      log("Settings window opened: 0 tree nodes (no settings session)")
+      loaded(SettingsTreeResult(emptyList(), emptyList()))
+      return@onRd
     }
+    endSettingsWindow()
+    settingsWindow = solutionLifetime.createNested()
+    settingsNavigate = navigate
+    settings.show()
+    val tree = settings.pages()
+    fun count(nodes: List<SettingsNode>): Int = nodes.sumOf { 1 + count(it.children) }
+    log("Settings window opened: ${count(tree.roots)} tree nodes")
+    loaded(tree)
+  }
 
   /**
    * Settings page [id] was selected: opened once per window, its content asked for again, then
    * checked (ConfigurableEditor.select → updateCurrent → SettingsEditor.checkModified).
    */
   fun showSettingsPage(id: String, shown: (OpenPage) -> Unit) = onRd {
-    val settings = remoteSettings ?: return@onRd
+    val settings = windowSettings ?: return@onRd
     val window = settingsWindow ?: return@onRd
     val page =
       settingsPages.getOrPut(id) {
@@ -1859,7 +1856,7 @@ class ClientSession(
   /** Settings page [id] was left for another (or for a node without a body). */
   fun leaveSettingsPage(id: String) = onRd {
     if (id !in settingsPages) return@onRd
-    remoteSettings?.leave(id)
+    windowSettings?.leave(id)
     if (settingsCurrent == id) settingsCurrent = null
     updateSettingsStatus()
   }
@@ -1875,7 +1872,7 @@ class ClientSession(
    * joins or leaves the modified set; then updateStatus.
    */
   private fun checkSettingsPage(id: String) {
-    val settings = remoteSettings ?: return
+    val settings = windowSettings ?: return
     if (id in settingsPages) {
       if (settings.isModified(id)) settingsModified += id else settingsModified -= id
     }
@@ -1897,7 +1894,7 @@ class ClientSession(
    * modified.
    */
   private fun applyModifiedSettingsPages() {
-    val settings = remoteSettings ?: return
+    val settings = windowSettings ?: return
     settingsCurrent?.let(::checkSettingsPage)
     for (id in settingsModified.toList()) {
       settings.applyPage(id)
@@ -1915,7 +1912,7 @@ class ClientSession(
    */
   fun revertSettingsPage() = onRd {
     val id = settingsCurrent ?: return@onRd
-    remoteSettings?.reset(id)
+    windowSettings?.reset(id)
     settingsModified -= id
     checkSettingsPage(id)
   }
@@ -1927,10 +1924,20 @@ class ClientSession(
    * `session.cancel`; ThinClientRemoteConfigurable has no `cancel`, so the pages send nothing.
    */
   fun closeSettings(ok: Boolean) = onRd {
-    val settings = remoteSettings?.takeIf { it.session() != null }
+    val settings = windowSettings?.takeIf { it.session() != null }
     if (ok) applyModifiedSettingsPages()
     endSettingsWindow()
     if (ok) settings?.applySession() else settings?.cancel()
+  }
+
+  /**
+   * The settings session the open Settings window shows: the project's or the default project's.
+   */
+  private var windowSettings: RemoteSettings? = null
+
+  /** The default project's settings session (its key has no project id). */
+  private fun defaultProjectSettings(): RemoteSettings? = luxProtocol?.let {
+    RemoteSettings(it, null, ::log)
   }
 
   /** The open Settings window's [openSettings] `navigate`; null while none is open. */
@@ -1941,6 +1948,88 @@ class ClientSession(
    * Settings… and macOS's app menu reach the screen's one `ShowSettings` handler.
    */
   fun showSettings() = mutableState.update { it.copy(chosenAction = SHOW_SETTINGS) }
+
+  /** Opens the Settings window with [open], unless it is open already. */
+  fun openSettingsWindow(open: SettingsOpen) = mutableState.update {
+    if (it.settings != null) it else it.copy(settings = open)
+  }
+
+  /** The Settings window has closed. */
+  fun settingsWindowClosed() = mutableState.update { it.copy(settings = null) }
+
+  /**
+   * Makes this session's project kernel hold the connection's one `RemoteTopicApi` subscription (an
+   * application topic: one per connection, as JetBrains Client's RemoteTopicSubscribersManager).
+   * When the project closes, the next session on the connection with a kernel takes it over.
+   */
+  private fun takeRemoteTopics(kernel: SearchKernel, solutionLifetime: Lifetime) {
+    connection.remoteTopicsOwner = this
+    val topics = RemoteTopicsLog(::log) { request -> onRd { routeShowSettings(request) } }
+    val subscription = kernel.remoteTopicEvents(topics::event)
+    solutionLifetime.onTermination {
+      subscription.cancel()
+      if (connection.remoteTopicsOwner !== this) return@onTermination
+      connection.remoteTopicsOwner = null
+      LIVE.firstOrNull { it !== this && it.connection === connection && it.findKernel != null }
+        ?.let { next ->
+          val nextKernel = next.findKernel ?: return@let
+          val nextLifetime = next.shownSolutionLifetime ?: return@let
+          next.takeRemoteTopics(nextKernel, nextLifetime)
+        }
+    }
+  }
+
+  /**
+   * JetBrains Client's ShowSettingsRemoteTopicListener.handleEvent for a `ShowSettingsRequest`
+   * (`{"projectId": …, "isDefaultProject": false, "configurableId": "preferences.sourceCode",
+   * "filter": null, "groupDisplayNames": []}`), on the rd thread: nothing while any Settings window
+   * is open; else the request's project window opens Settings.
+   */
+  private fun routeShowSettings(request: JsonObject) {
+    if (LIVE.any { it.mutableState.value.settings != null })
+      return log("Settings request: a Settings window is open already")
+    if (request["isDefaultProject"]?.jsonPrimitive?.booleanOrNull == true) {
+      // The backend has a settings session for the default project (key without a project id), as
+      // for JetBrains Client: a window on this connection shows it.
+      val keys = luxProtocol?.let(RemoteSettings::sessionProjectIds)
+      log("Settings request for the default project; settings sessions $keys")
+      val host =
+        LIVE.firstOrNull { it.connection === connection && it.shownSolutionLifetime != null }
+          ?: return log("Settings request: no project window on this connection")
+      return host.openRequestedSettings(request, defaultProject = true)
+    }
+    val wanted = request["projectId"]?.let(::kernelProjectIdOf)
+    val target =
+      LIVE.firstOrNull { it.connection === connection && it.kernelProjectId == wanted }
+        ?: return log("Settings request for project $wanted: no window has it")
+    target.openRequestedSettings(request)
+  }
+
+  private fun openRequestedSettings(request: JsonObject, defaultProject: Boolean = false) {
+    val settings =
+      (if (defaultProject) defaultProjectSettings() else remoteSettings)?.takeIf { it.isReady() }
+        ?: return log("Settings request: no settings session")
+    val roots = settings.pages().roots
+    val groups = request["groupDisplayNames"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
+    val configurableId = request["configurableId"]?.jsonPrimitive?.contentOrNull
+    val open =
+      if (groups.isEmpty()) {
+        // ConfigurableVisitor.find null → the client returns.
+        if (configurableId == null || SettingsTree.find(roots, configurableId) == null)
+          return log("Settings request: page $configurableId is not in the tree")
+        SettingsOpen(
+          configurableId,
+          request["filter"]?.jsonPrimitive?.contentOrNull,
+          defaultProject = defaultProject,
+        )
+      } else {
+        if (SettingsTree.forGroups(roots, groups).isEmpty())
+          return log("Settings request: groups $groups are not in the tree")
+        // showSettingsDialog(project, groups): no page to select, no filter.
+        SettingsOpen(groupNames = groups, defaultProject = defaultProject)
+      }
+    openSettingsWindow(open)
+  }
 
   private fun endSettingsWindow() {
     settingsWindow?.terminate()
@@ -2981,9 +3070,7 @@ class ClientSession(
           )
         findKernel = kernel
         startBreakpoints(kernel)
-        kernel.remoteTopicEvents(
-          io.github.safeuq.ideate.client.kernel.RemoteTopicsLog(::log)::event,
-        )
+        if (connection.remoteTopicsOwner == null) takeRemoteTopics(kernel, solutionLifetime)
         findProjectPath = hostPath
         solutionLifetime.onTermination { findKernel = null }
         buildTrees =
@@ -4550,6 +4637,40 @@ class ClientSession(
     /** How long after a main menu item ran a popup or tool window is put on it: 5 s. */
     const val MAIN_MENU_REACTION_NANOS = 5_000_000_000L
     const val NAVIGATE_MENU = "GoToMenu"
+    /** The sessions of this app, for the backend's application-wide requests. */
+    private val LIVE = java.util.concurrent.CopyOnWriteArraySet<ClientSession>()
+
+    /** A `ProjectId` as JSON (`{"id": "…"}` or the bare id) → the kernel project id. */
+    private fun kernelProjectIdOf(json: kotlinx.serialization.json.JsonElement): String? =
+      when (json) {
+        is JsonObject -> json["id"]?.jsonPrimitive?.contentOrNull
+        is kotlinx.serialization.json.JsonPrimitive -> json.contentOrNull
+        else -> null
+      }
+
+    /**
+     * File's Settings… before Project Structure…, off macOS: ShowSettingsAction hides it only in
+     * the Mac system menu (ShowSettingsAction.update, `isMacSystemMenuAction`), where the app menu
+     * has it.
+     */
+    internal fun withSettings(
+      menu: SubMenu,
+      entries: List<MenuEntry>,
+      isMac: Boolean,
+      onClick: () -> Unit,
+    ): List<MenuEntry> {
+      if (isMac || menu.id != FILE_MENU) return entries
+      val at = entries.indexOfFirst { it is MenuItem && it.id == SHOW_PROJECT_STRUCTURE }
+      if (at < 0) return entries
+      val item =
+        MenuItem(
+          IdeateBundle.message("menu.file.settings"),
+          ActionMenus.shortcutText(SHOW_SETTINGS),
+          onClick = onClick,
+        )
+      return entries.take(at) + item + entries.drop(at)
+    }
+
     const val FILE_MENU = "FileMenu"
     const val SHOW_SETTINGS = "ShowSettings"
     /** File's Project Structure…, which Settings… goes before (`FileMainSettingsGroup`). */

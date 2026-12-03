@@ -36,6 +36,19 @@ data class SettingsNode(
   val description: String? = null,
 )
 
+/**
+ * What the Settings window opens with: ⌘, opens it plain; a `ShowSettingsRequest` from the backend
+ * (`ide.show.settings.dialog`) gives the page to select, the search text and the groups to show
+ * ([SettingsTree.forGroups]; empty: the whole tree).
+ */
+data class SettingsOpen(
+  val configurableId: String? = null,
+  val filter: String? = null,
+  val groupNames: List<String> = emptyList(),
+  /** The default project's settings ("Settings for New Projects…"). */
+  val defaultProject: Boolean = false,
+)
+
 /** [roots] in display order; [leftOut] the backend page ids not in the tree. */
 data class SettingsTreeResult(val roots: List<SettingsNode>, val leftOut: List<String>)
 
@@ -245,6 +258,33 @@ object SettingsTree {
   fun firstPage(roots: List<SettingsNode>, storedId: String?): SettingsNode? =
     find(roots, storedId ?: DEFAULT_SELECTED) ?: roots.firstOrNull()
 
+  /** The root group's display name (ConfigurableExtensionPointUtil.java:250). */
+  const val ROOT_GROUP = "ROOT GROUP"
+
+  /**
+   * The tree of a Settings dialog limited to the groups named [names], as JetBrains Client builds
+   * it for a `ShowSettingsRequest` with `groupDisplayNames`: ShowSettingsRemoteTopicListener
+   * .findGroups takes every group at every depth, root first (collectGroupsRecursively, pre-order),
+   * and keeps those whose display name is in [names], without stopping at a match; then
+   * SettingsTreeView.MyRoot (SettingsTreeView.java:584-601) lists each kept group's pages one after
+   * another. The root group, "ROOT GROUP", is the whole tree. Example: `["ROOT GROUP"]` → [roots];
+   * `["Editor"]` → General, Code Editing, Font, …; `["Editor", "Code Editing"]` → Editor's
+   * children, then Code Editing's children again.
+   */
+  fun forGroups(roots: List<SettingsNode>, names: List<String>): List<SettingsNode> {
+    val found = mutableListOf<SettingsNode>()
+    if (ROOT_GROUP in names) found += roots
+    fun visit(level: List<SettingsNode>) {
+      for (node in level) {
+        if (!node.isGroup) continue
+        if (node.displayName in names) found += node.children
+        visit(node.children)
+      }
+    }
+    visit(roots)
+    return found
+  }
+
   /** The node with [id], depth-first. */
   fun find(roots: List<SettingsNode>, id: String): SettingsNode? {
     for (node in roots) {
@@ -359,7 +399,8 @@ class SettingsStatus {
  */
 class RemoteSettings(
   private val protocol: IProtocol,
-  private val projectId: RdProjectId,
+  /** Null: the default project's session. */
+  private val projectId: RdProjectId?,
   private val log: (String) -> Unit,
 ) {
   /** An open page: its model and the lifetime of its current content. */
@@ -529,7 +570,7 @@ class RemoteSettings(
   }
 
   private fun requireSession() =
-    checkNotNull(session()) { "No remote settings session for project ${projectId.value}" }
+    checkNotNull(session()) { "No remote settings session for project ${projectId?.value}" }
 
   private fun requireOpened(id: String) =
     checkNotNull(opened[id]) { "Settings page $id is not open" }
@@ -537,6 +578,10 @@ class RemoteSettings(
   private fun requireModel(id: String) = requireOpened(id).model
 
   companion object {
+    /** The project ids of the backend's settings sessions, null for one without a project. */
+    fun sessionProjectIds(protocol: IProtocol): List<String?> =
+      protocol.remoteSettingsModel.remoteSettingsSessions.keys.map { it.projectId?.value }
+
     /**
      * ThinClientRemoteSettingsManager.update, for every session as it appears: when
      * `plannedToDispose` is true and `configurablesModels` is empty, sets `canBeDisposed`. Logs the

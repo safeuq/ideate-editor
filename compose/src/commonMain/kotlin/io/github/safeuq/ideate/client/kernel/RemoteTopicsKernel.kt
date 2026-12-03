@@ -7,6 +7,7 @@ import fleet.rpc.RpcSignature
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
@@ -39,18 +40,23 @@ internal object RemoteTopicApiDescriptor : RemoteApiDescriptor<RemoteTopicApi> {
 }
 
 /**
- * Logging only (row 157 step D): each other topic id once, and every `ide.show.settings.dialog`
- * event in full. No routing yet.
+ * The connection's remote topics (row 157 step D): every `ide.show.settings.dialog` event is logged
+ * in full and its `ShowSettingsRequest` goes to [showSettings]; each other topic id is logged once.
  */
-internal class RemoteTopicsLog(private val log: (String) -> Unit) {
+internal class RemoteTopicsLog(
+  private val log: (String) -> Unit,
+  private val showSettings: (JsonObject) -> Unit,
+) {
   private val seen = HashSet<String>()
 
   fun event(event: JsonElement) {
     val topicId =
       (event as? JsonObject)?.get("topicId")?.jsonPrimitive?.content
         ?: return log("Remote topic: $event")
-    if (topicId == SHOW_SETTINGS_TOPIC) log("Remote topic $topicId: $event")
-    else if (synchronized(seen) { seen.add(topicId) }) log("Remote topic $topicId (first)")
+    if (topicId == SHOW_SETTINGS_TOPIC) {
+      log("Remote topic $topicId: $event")
+      (event.jsonObject["serializedEvent"] as? JsonObject)?.let(showSettings)
+    } else if (synchronized(seen) { seen.add(topicId) }) log("Remote topic $topicId (first)")
   }
 
   companion object {
