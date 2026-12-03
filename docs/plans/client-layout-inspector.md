@@ -179,3 +179,26 @@ port file `agent-mcp.port`; `AgentWindowBridge.kt`): the tool does not become a 
 If phase 0 shows the Driver does not register in the thin client, the fallback changes too: the same
 `AgentMcpServer` with a third tool set, loaded into the client by `-javaagent`, in a class loader of its own so its
 Kotlin does not mix with the client's.
+
+## Addendum (2026-12-04, 00:41 IST): the tool gets a module of its own, not a place inside AgentMcpServer.kt
+
+The user asked: "Why does it have to sit with AgentMcpServer.kt?" It does not. The addendum above put the client's
+tools behind the same server class only to reuse the server's plumbing, and that tied two unrelated things together:
+
+| | Ideate's agent server | The client inspector |
+|---|---|---|
+| Runs in | the Ideate app's own process (`AgentMcp.install`) | a process of its own, which calls JetBrains Client over JMX |
+| Needs | Compose, the app's windows (`ComposeWindowInput`) | the two driver jars; no Compose, no Ideate code |
+| Lives in | `desktop`'s test sources | (was: the same file) |
+
+What is really shared is about a hundred lines: the HTTP server, the JSON-RPC handling, `initialize`,
+`tools/list`, `tools/call` and the way a tool is described. So, replacing the reuse design above:
+
+- A new Gradle module `:inspector` (folder `inspector/`), plain Kotlin on the JVM, no Compose.
+- It holds the shared plumbing as `McpServer` (moved out of `AgentMcpServer.kt`, which keeps its name, its tools
+  and its behaviour and now builds on `McpServer`; `desktop`'s test sources depend on `:inspector` for it).
+- It holds the client inspector: `ClientDriverTools` and a `main` started by `:inspector:run
+  -PclientJmx=127.0.0.1:<port>`, writing its port to `inspector/build/run/client-inspect-mcp.port`.
+- The tools and their names stay as in the table above.
+
+Everything else in the plan stands.
