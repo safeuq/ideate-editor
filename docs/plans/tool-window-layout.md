@@ -796,3 +796,15 @@ Order of events in b, from three local `println` lines (not committed):
 So the backend lays out the saved panes about 0.65 s before Ideate sends any frame size. Ideate sends no size until its window reports one after the session is up.
 
 JetBrains Client was not run, because no single run reached 30 px. Whether JetBrains Client avoids this by sending its size before the project's tool windows are restored is not checked; that is the next comparison. No code was changed.
+
+## Addendum (2026-12-03, 13:30 IST): row 72, JetBrains Client shrinks the panes the same way
+
+Fable's comparison ran on ui's backend (5999, vcs-demo) with JetBrains Client 263.7307.200, using its own config, system, log and plugins folders in scratch r72-live/jbc-*. It started from case 5's good file. The client connected at 1400 × 1000 and was set to 1728 × 1084 a few seconds later with System Events. Nothing else was touched; after 30 s the backend was stopped with `remote-dev-server.sh stop`, then started again from the file it left.
+
+| Start | Left (Project) | Bottom (Version Control) |
+|---|---|---|
+| Good file (case 5a) | 258.5 / 1728 | 264.5 / 1084 |
+| After the 1st JetBrains Client run | 154.5 / 1728 | 189.5 / 1084 |
+| After the 2nd | 92.5 / 1728 | 136.5 / 1084 |
+
+These are Ideate's case 5b and b2 numbers to the last digit. The client's 1400 × 1000 at connect made no difference either, so the pixel widths are fixed when the backend restores the saved layout into its own frame (about 1033 × 777, inferred from the factors 0.598 and 0.717; the backend's idea.log has no line that states it). So this is the backend's behaviour with every client whose window is larger than that frame, not something Ideate sends or leaves out. The protocol trace (fable's step 2) was not needed and was not taken. No code was changed; the files are in scratch r72-live (`jbc1.xml`, `jbc2.xml`).
