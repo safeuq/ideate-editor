@@ -461,3 +461,92 @@ No shot shows a local path (the shots end above the status bar). vcs-demo's diff
 **Not done**: `afterActionPerformed` (no IntelliJ actions run inside the window); input in a popup over the page (Lux
 popups go through LuxDialogs, not the page) does not ask for the re-check; the exact time to enable was not measured
 below screenshot resolution.
+
+## Addendum (2026-12-04, 00:35 IST): step D research (the other ways in), and JetBrains Client's dialog measured
+
+Research only; nothing in this addendum is built. Read from the client 263.7307.200 jars
+(`plugins/remdev-plugin/lib/modules/intellij.platform.frontend.split.jar`, `intellij.platform.split.jar`,
+`lib/intellij.platform.rpc.topics.jar`), the backend's `intellij.platform.backend.split.jar` (the IntelliJ IDEA app
+backend.sh runs) and intellij-community 263.7307.200 sources.
+
+### 1. The main menu's "Settings…"
+
+| Where | What the code does | Example |
+|---|---|---|
+| `PlatformActions.xml:395-398` | `FileMainSettingsGroup` = `ShowSettings`, `ShowPlugins`; the backend's answer holds only `ShowProjectStructureSettings` in it (main-menu.md, 11:10 addendum) | client, Windows/Linux: File ▸ Settings… (Ctrl+Alt+S), Project Structure…, Plugins… |
+| `ShowSettingsAction.update` (ShowSettingsAction.java:31-32) | `setEnabledAndVisible(!ActionPlaces.isMacSystemMenuAction(e))`; `isMacSystemMenuAction` = `SystemInfo.isMac && (e.isFromMainMenu() \|\| e.getInputEvent() != null)` (ActionPlaces.java:307-309) | client, macOS: no Settings… in File; main-menu-client-items.tsv (read on macOS) has Plugins… after Project Structure… and no Settings row |
+| `MacOSApplicationProvider.kt:78-100` | `desktop.setPreferencesHandler { … showSettingsDialog(project of the last focused frame, or the default project) }` | client, macOS: app menu ▸ Settings… ⌘, |
+
+What step D builds, following that:
+- Android (in-app menu): add `Row("File", "", "Settings…", Kind.ITEM, <the label before Project Structure…>)` to
+  `MainMenuClientItems`, enabled, opening the window as ⌘, does; shortcut text from the keymap's `ShowSettings`.
+- Desktop on macOS (`MacMenuBar`, system menu bar): nothing in File; set `Desktop.getDesktop().setPreferencesHandler`
+  to open the Settings window of the focused project window, which gives the app menu's Settings… ⌘, as the client
+  has it. Today ⌘, is handled by `ClientScreen`'s `ShowSettings` key; check that the two do not both fire.
+- Desktop on other systems: as Android.
+
+### 2. `RemoteSettingsSession.navigate` (backend → client, `ISignal<String>`)
+
+- Sent by the backend's settings session (`BackendRemoteSettingsHost$createNewSession$2$mySettings$1.selectImpl`):
+  a backend page calls `Settings.KEY.getData(…).select(configurable)` (a link inside a page to another page), and the
+  backend fires `navigate(id)`.
+- Client (`ThinClientRemoteSettingsManager.bindModel`, lambda `bindModel$lambda$0$2`): `DataManager
+  .getDataContextFromFocusAsync()`, then `Settings.KEY` from it; none (no Settings dialog in focus) → nothing.
+  Else `settings.find("$id.fromHost") ?: settings.find(id)`, then `settings.select(it)`.
+- Ideate: in the Settings window only; select the tree node whose backend id is `id` (the `.fromHost` form first,
+  as in the client). Window closed → ignore. `session.navigate` is per session, so `RemoteSettings.bind` advises it.
+
+### 3. The remote topic `ide.show.settings.dialog` (`ShowSettingsRequest`)
+
+- Topic: `ShowSettingsRemoteTopicKt.SHOW_SETTINGS_REMOTE_TOPIC = ApplicationRemoteTopic("ide.show.settings.dialog",
+  ShowSettingsRequest.serializer())`.
+- Payload `ShowSettingsRequest(projectId: ProjectId?, isDefaultProject: Boolean, configurableId: String?, filter:
+  String?, groupDisplayNames: List<String>)`, e.g. `{"projectId":…,"isDefaultProject":false,"configurableId":
+  "preferences.sourceCode","filter":null,"groupDisplayNames":[]}`.
+- Sent by the backend's `BackendShowSettingsUtil` (extends `ShowSettingsUtilImpl`): `doShow(…)` and
+  `showSettingsDialog(project, groups)` call `SHOW_SETTINGS_REMOTE_TOPIC.sendToClient(…)` instead of opening a
+  dialog. So any backend code that opens Settings (a notification's "Configure…", an intention, an inspection's
+  settings link) ends here.
+- Client `ShowSettingsRemoteTopicListener.handleEvent`: project = default project if `isDefaultProject`, else
+  `findProjectOrNull(projectId)`; on the EDT (`ModalityState.any()`):
+  1. If any visible window is a `DialogWrapperDialog` whose wrapper is a `SettingsDialog` → do nothing.
+  2. `groupDisplayNames` empty: `ConfigurableVisitor.find(id in {configurableId, "$configurableId.fromHost"},
+     listOf(getConfigurableGroup(project, true)))`; none → nothing; else
+     `ShowSettingsUtilImpl.showSettingsDialog(project, ConfigurableVisitor.getId(found), filter)`.
+  3. Else: the groups of `getConfigurableGroup(getConfigurables(project, true), project)` whose display name is in
+     the list (`findGroups`, recursive); project and groups present → `ShowSettingsUtil.showSettingsDialog(project,
+     groups)`.
+- How it reaches a client: `RemoteTopicApi.subscribe(): Flow<RemoteTopicEventDto>` (fleet RPC, in
+  `intellij.platform.rpc.topics.jar`); `RemoteTopicEventDto(topicId: String, projectId: ProjectId?, serializedEvent:
+  SerializedValue)`. Ideate has no topic subscriber today. It already calls fleet RPC APIs (`kernel/SearchKernel.kt`,
+  `FindInFilesKernel.kt`), so step D adds a `kernel/RemoteTopicsKernel.kt` that subscribes once per connection and
+  hands `ide.show.settings.dialog` events to `ClientSession.openSettings(projectId, configurableId, filter)`; every
+  other topic id is logged once by id and dropped.
+- What Ideate does with the request: the project's window opens Settings at `configurableId` (`.fromHost` first) with
+  `filter` in the search field; already open → nothing (step 1). `groupDisplayNames` (a dialog limited to some
+  groups) is not built in step D: logged and opened as a full dialog; that would be a deviation and goes to fable
+  first if it is ever seen.
+
+Open questions before building: the exact JSON of `SerializedValue` for this topic (read it from a live event, logging
+only, as in the research rules), and which backend action sends it on vcs-demo (candidate: a notification's settings
+link).
+
+### 4. JetBrains Client's Settings dialog, measured
+
+From runtime's picture (scratchpad r156 `client-settings-system.png`, 1800 × 1400 px at scale 2, macOS, font size 12;
+divided by 2, ± 0.5):
+
+| What | JetBrains Client | Ideate (8a608b5, c1 shot, scale 1) |
+|---|---|---|
+| Dialog | 900 × 700 | 1000 × 733 at an app window of 1728 × 1084 |
+| Tree row pitch | 25 (Appearance 113.5 → Accessibility 138.5; selection band 176-201) | 22 |
+| First tree row top, from the window top (title bar included) | 76 | — (measure in the build) |
+| Search field | x 8.5-235.5, y 39-66.5 (227 × 27.5) | — |
+| Tree panel width (to its border) | 244 | 200 |
+| Breadcrumb | both parts bold, a small grey `›` between, centre y 46.5; then the "project level" icon | both bold, `›` |
+| Right of the breadcrumb | Back ←, Forward →, Pin | none (Back/Forward phase 4; Pin not planned) |
+| Row extras | project-level icon at the right (x ≈ 229) on System Settings, File Colors, Scopes, Required Plugins, Path Variables, Version Control; Plugins count badge "7"; grey "Client" after Advanced Settings | none |
+| Bottom bar | separator at y 649, help "?" at left, Cancel / Apply / OK 71 × 28 | Cancel / Apply / OK, no help button |
+
+So the tree rows are 3 units taller in the client (25 against 22), and the tree is 44 wider. These are not fixed in
+this addendum; they go to fable as a list (row height, tree width, the project-level icon, the help button, Pin).

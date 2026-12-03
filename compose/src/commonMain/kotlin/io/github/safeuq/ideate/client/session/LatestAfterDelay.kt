@@ -10,6 +10,8 @@ import kotlinx.coroutines.launch
  * mode (ide-core DebouncedUpdates.kt:62): the first [queue] starts the timer, later ones during the
  * wait only replace the item, and after [delayMillis] [run] gets the latest. E.g. with 1000 ms,
  * `queue("a")` at 0 ms and `queue("b")` at 400 ms run `b` once at 1000 ms.
+ *
+ * Not thread-safe: call [queue] from the UI thread only (the Settings window's input handler does).
  */
 class LatestAfterDelay<T>(
   private val scope: CoroutineScope,
