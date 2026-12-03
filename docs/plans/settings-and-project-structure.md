@@ -656,3 +656,43 @@ Notes:
 - The south padding is Settings' own (`SettingsLook.southPadding`). Other dialogs still use `DialogLook.southPadding`
   (8, 12 without the buttons' 3), so their buttons sit 3 higher and 3 further right than the client's would; not
   checked against the client here.
+
+## Addendum (2026-12-04, 01:55 IST): the Settings tree's selection band and its width (row 157)
+
+Read from IntelliJ 263.7307.200: SettingsTreeView.MyTreeUi (SettingsTreeView.java:1049) extends WideSelectionTreeUI;
+its `paintRow` (WideSelectionTreeUI.java:274-332) fills the selected row with `fillRect` from the viewport's x across
+the viewport's width, so the band is square (no arc) and covers the whole tree, scroll bar strip included. The colour is
+`RenderingUtil.getSelectionBackground(tree)` = `JBUI.CurrentTheme.Tree.Selection.background(isFocused(tree))`; the tree
+sets `ALWAYS_PAINT_SELECTION_AS_FOCUSED` (SettingsTreeView.java:158), so `isFocused` is true whenever the window is
+active, whether or not the tree has the focus. Islands Dark: `Tree.selectionBackground` #2A4371 (window active),
+`Tree.selectionInactiveBackground` #33353B (window not active).
+
+Width: SettingsTreeView.java:827-846. Each row the renderer is asked for adds
+`getLeftMargin(level)` = 3 + level × (11 + ICON_GAP 5) + MyRenderer's preferred width (border 10 + 10, node icon slot 16
+(chevron or empty, DefaultControl's width), BorderLayout gap ICON_GAP − 1 = 4, the text's width; plus 4 + 16 for the
+project icon when the page is project-level) + tree insets (0) + the vertical JBScrollBar's 14 while it shows, capped at 300;
+the view's minimum width only grows. The rows counted are every row on an expanded path (BasicTreeUI's layout cache asks
+the renderer for all of them, not only those on screen). Client example: "Build, Execution, Deployment" (level 0, bold)
+3 + 10 + 16 + 4 + 187 + 10 + 14 = 244.
+
+Measured at scale 2 the same way on both sides (pixel rows/columns of the band's colour), normal density, units from the
+tree's left edge and the dialog's top.
+
+| Item | Client | Ideate before | Ideate after | Same or difference |
+|---|---|---|---|---|
+| Band shape | square | rounded (radius 4) | square | same |
+| Band x, width | 0-244, 244 (whole tree) | 13-232, inset 13 left, 12 right | 0-227, the whole tree | same (the tree's own width differs, next rows) |
+| Band top, bottom | row top 176, 25 tall | 25 tall | 25 tall | same |
+| Colour, window not active (picture) | #33353B | #33353B | #33353B | same |
+| Colour, window active, tree not focused | #2A4371 (from the source) | #33353B | #2A4371 (`LocalWindowInfo.isWindowFocused`) | same by code; not seen live (below) |
+| Colour, window active, tree focused | #2A4371 | #2A4371 | #2A4371 | same by code; not seen live |
+| Tree width rule | widest rendered row, ≤ 300, never shrinks | fixed 244 | widest row by the same sum, ≤ 300, never shrinks | same rule |
+| Tree width with this backend | 244 (its picture has more pages, the scroll bar shows) | 244 | 227: 17 rows fit, no scroll bar; "Build, Execution, Deployment" 184 wide in Ideate's Inter SemiBold: 3 + 30 + 184 + 10 | difference in input, not rule: fewer pages and 3 narrower text than the client's 187 |
+
+Notes:
+- Ideate's agent-driven runs never make the app window the active OS window, so `isWindowFocused` is false and both
+  live shots show #33353B; the #2A4371 case needs a real click on the window.
+- Not built: the project icon slot (Ideate doesn't know which pages are project-level), so a project-level row is 20
+  narrower than the client's; hover: the client's WideSelectionTreeUI paints no hover in this tree, Ideate still paints
+  its rounded hover. Both reported, not changed.
+- Shots (scratchpad r157S-live): before-unfocused.png, before-clicked.png, after-unfocused.png, after-clicked.png.

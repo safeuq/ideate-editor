@@ -52,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.SpanStyle
@@ -128,8 +129,15 @@ fun ProjectTreeView(
    * Example: 17 for Settings' 25 rows (JetBrains Client, Inter 13).
    */
   textBaseline: Dp? = null,
+  /**
+   * The selection as Settings' tree paints it (SettingsTreeView.MyTreeUi, a WideSelectionTreeUI): a
+   * square band across the tree's whole width, in the focused colour while the window is active
+   * (ALWAYS_PAINT_SELECTION_AS_FOCUSED), whether or not the tree has the focus.
+   */
+  wideSelection: Boolean = false,
 ) {
   val rows = remember(tree) { tree.visibleRows() }
+  val windowFocused = LocalWindowInfo.current.isWindowFocused
   fun openOrToggle(node: TreeNode) =
     if (node.hasChildren && !opensParents) onToggle(node) else onOpen(node)
   // Each laid-out row's right edge (text end plus the side inset), for the sideways scroll range.
@@ -215,7 +223,8 @@ fun ProjectTreeView(
           depth = depth,
           expanded = node.id in tree.expanded,
           selected = node.id == tree.selected,
-          treeFocused = focused,
+          treeFocused = if (wideSelection) windowFocused else focused,
+          wideSelection = wideSelection,
           onPress = {
             focusRequester.requestFocus()
             onSelect(node)
@@ -257,6 +266,7 @@ private fun TreeRow(
   expanded: Boolean,
   selected: Boolean,
   treeFocused: Boolean,
+  wideSelection: Boolean,
   onPress: () -> Unit,
   onDoubleClick: () -> Unit,
   onChevron: () -> Unit,
@@ -313,7 +323,9 @@ private fun TreeRow(
   ) {
     // Selection and hover: a rounded rectangle inset 9 from the left (the root chevron's inset,
     // measured against Gateway) and 12 from the right, not indented with the node.
-    if (highlight != null) {
+    if (selected && wideSelection) {
+      Box(Modifier.fillMaxSize().background(highlight!!))
+    } else if (highlight != null) {
       // It scrolls with the content (drawRowBand), so the viewport cuts it square on a side where
       // the tree goes on, as IntelliJ's tree is clipped. Drawn, not laid out, so a sideways scroll
       // only redraws it.

@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +41,10 @@ import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import com.jetbrains.rd.ide.model.LxEvent
 import com.jetbrains.rd.ide.model.LxKeyEvent
@@ -72,6 +77,7 @@ import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import kotlin.math.ceil
 
 /**
  * IntelliJ's Settings dialog (SettingsDialog, SettingsEditor) with the backend's pages only (row
@@ -92,6 +98,8 @@ fun SettingsWindow(
   var query by remember { mutableStateOf(open.filter.orEmpty()) }
   var page by remember { mutableStateOf<OpenPage?>(null) }
   var proportion by remember { mutableFloatStateOf(SettingsDialogState.splitterProportion) }
+  // The tree view's minimum width: only grows while the window is open (SettingsTreeView.java:838).
+  var treeLeast by remember { mutableStateOf(0.dp) }
 
   fun select(id: String) {
     val all = roots ?: return
@@ -187,7 +195,7 @@ fun SettingsWindow(
         // OnePixelSplitter (SettingsEditor.java line 383).
         gap = 1.dp,
         gapColor = Islands.panelLineColor,
-        firstLeast = SettingsLook.treeWidth,
+        firstLeast = treeLeast,
         first = {
           Column(Modifier.fillMaxSize()) {
             Box(Modifier.padding(SettingsLook.searchPadding)) {
@@ -200,6 +208,7 @@ fun SettingsWindow(
               expanded,
               onToggle = { id -> expanded = if (id in expanded) expanded - id else expanded + id },
               onSelect = ::select,
+              onLeastWidth = { treeLeast = settingsTreeLeastWidth(it, treeLeast) },
             )
           }
         },
@@ -239,6 +248,8 @@ private fun SettingsTreeView(
   expanded: Set<String>,
   onToggle: (String) -> Unit,
   onSelect: (String) -> Unit,
+  /** Each shown row's width as the client's renderer gives it, for [settingsTreeLeastWidth]. */
+  onLeastWidth: (List<Dp>) -> Unit,
 ) {
   val shown = remember(roots, query) { SettingsTree.filter(roots, query) }
   val filtering = query.isNotBlank()
@@ -274,17 +285,62 @@ private fun SettingsTreeView(
       ProjectTree(nodes.associate { it.second.id to it.second }, expandedRows, selectedRow)
     }
   fun settingsId(node: TreeNode) = nodes[node.id].first.id
-  ProjectTreeView(
-    tree,
-    onToggle = { onToggle(settingsId(it)) },
-    onSelect = { onSelect(settingsId(it)) },
-    onOpen = { onSelect(settingsId(it)) },
-    modifier = Modifier.fillMaxSize(),
-    rowHeight = SettingsLook.treeRowHeight,
-    topInset = 0.dp,
-    textBaseline = SettingsLook.treeTextBaseline,
-  )
+  // The rows the client's renderer is asked for: every row on an expanded path (the tree's layout
+  // cache sizes them all), each in its own font (top level bold, line 762).
+  val measurer = rememberTextMeasurer()
+  val labelStyle = LocalClientFonts.current.label()
+  val density = LocalDensity.current
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    val rows = remember(tree) { tree.visibleRows() }
+    val scrollBar =
+      if (SettingsLook.treeRowHeight * rows.size > maxHeight) SettingsLook.treeScrollBar else 0.dp
+    LaunchedEffect(rows, scrollBar, labelStyle) {
+      onLeastWidth(
+        rows.map { (node, depth) ->
+          val level = depth - 1
+          val style =
+            if (level == 0) labelStyle.copy(fontWeight = FontWeight.SemiBold) else labelStyle
+          val text = measurer.measure(node.fragments.first().text, style, maxLines = 1)
+          settingsTreeRowWidth(level, with(density) { text.size.width.toDp() }, scrollBar)
+        },
+      )
+    }
+    ProjectTreeView(
+      tree,
+      onToggle = { onToggle(settingsId(it)) },
+      onSelect = { onSelect(settingsId(it)) },
+      onOpen = { onSelect(settingsId(it)) },
+      modifier = Modifier.fillMaxSize(),
+      rowHeight = SettingsLook.treeRowHeight,
+      topInset = 0.dp,
+      textBaseline = SettingsLook.treeTextBaseline,
+      wideSelection = true,
+    )
+  }
 }
+
+/**
+ * One row's width as SettingsTreeView.MyRenderer reports it (SettingsTreeView.java:827-846):
+ * `getLeftMargin(level)` (3 + level × (11 + ICON_GAP 5)), then the renderer's preferred width: its
+ * border 10 each side, the node icon slot 16 (the chevron, or an empty one as wide) and the
+ * BorderLayout gap ICON_GAP − 1, the text, then the tree's insets (none) and the vertical scroll
+ * bar's width while it shows; capped at 300. Example: "Build, Execution, Deployment" at level 0,
+ * 187 wide, with the 14 scroll bar: 3 + 10 + 16 + 4 + 187 + 10 + 14 = 244.
+ */
+internal fun settingsTreeRowWidth(level: Int, text: Dp, scrollBar: Dp): Dp {
+  // ponytail: no project icon slot (EAST, 4 + 16): Ideate doesn't know which pages are
+  // project-level yet; add it with the icon.
+  val leftMargin = (3 + level * (11 + 5)).dp
+  val renderer = 10.dp + 16.dp + 4.dp + ceil(text.value).dp + 10.dp
+  return min(leftMargin + renderer + scrollBar, 300.dp)
+}
+
+/**
+ * The tree view's minimum width: the widest of [rows], never below [current], as SettingsTreeView
+ * only raises `view.setMinimumSize` (SettingsTreeView.java:838-843).
+ */
+internal fun settingsTreeLeastWidth(rows: List<Dp>, current: Dp): Dp =
+  rows.fold(current) { widest, row -> max(widest, row) }
 
 /**
  * SettingsEditor's banner (`createHeaderPanel`, line 526): the page's path as bold crumbs
@@ -456,10 +512,13 @@ internal object SettingsLook {
   /** Client: the macOS title bar (JRootPane's top inset) 29: 28 here and the 1 line under it. */
   val titleBarHeight = 28.dp
   /**
-   * Client: the tree side 244 wide, the splitter's first component's minimum (its widest row,
-   * SettingsTreeView.java:829-843, kept by HONOR_THE_FIRST_MIN_SIZE) beating the 0.2 proportion.
+   * Client: the tree side 244 wide with this install's pages, the splitter's first component's
+   * minimum (its widest row, [settingsTreeRowWidth], kept by HONOR_THE_FIRST_MIN_SIZE) beating the
+   * 0.2 proportion. The window uses the computed width; this is the value it gives here.
    */
   val treeWidth = 244.dp
+  /** Client: the tree's JBScrollBar, 14 wide, counted in the tree's minimum while it shows. */
+  val treeScrollBar = 14.dp
   /** Client: `SettingsTree.rowHeight` 25. */
   val treeRowHeight = 25.dp
   /** Client: the row text's baseline 17 below the row's top. */

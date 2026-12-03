@@ -63,4 +63,24 @@ class SettingsLookTest {
   fun `title names the project with an en dash`() {
     assertEquals("Settings – vcs-demo", IdeateBundle.message("settings.title.project", "vcs-demo"))
   }
+
+  @Test
+  fun `tree minimum is the widest row as SettingsTreeView sizes it, 244 for this install`() {
+    // "Build, Execution, Deployment", level 0, 187 wide, scroll bar showing.
+    assertEquals(244.dp, settingsTreeRowWidth(0, 186.4.dp, SettingsLook.treeScrollBar))
+    // A level 1 row: 16 further right; no scroll bar, none added.
+    assertEquals(80.dp, settingsTreeRowWidth(1, 21.dp, 0.dp))
+  }
+
+  @Test
+  fun `a longer name widens the tree past 244, capped at 300`() {
+    val rows = listOf(244.dp, settingsTreeRowWidth(0, 200.dp, SettingsLook.treeScrollBar))
+    assertEquals(257.dp, settingsTreeLeastWidth(rows, 0.dp))
+    assertEquals(300.dp, settingsTreeRowWidth(2, 400.dp, SettingsLook.treeScrollBar))
+  }
+
+  @Test
+  fun `tree minimum never shrinks`() {
+    assertEquals(257.dp, settingsTreeLeastWidth(listOf(120.dp), 257.dp))
+  }
 }
