@@ -118,12 +118,12 @@ fun DialogWrapper(
  * Back close the dialog.
  */
 @Composable
-internal fun DialogTitleBar(title: String) {
+internal fun DialogTitleBar(title: String, height: Dp = DialogLook.titleHeight) {
   val fonts = LocalClientFonts.current
   Column(Modifier.fillMaxWidth()) {
     Box(
       Modifier.fillMaxWidth()
-        .height(DialogLook.titleHeight)
+        .height(height)
         // Rounded at the top as the frame, so the fill stays inside its outline.
         .background(
           Islands.titlePaneBackground,

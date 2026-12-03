@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.paddingFrom
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
@@ -48,6 +49,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -119,6 +121,13 @@ fun ProjectTreeView(
   /** A double click on a row with no children; null: the same as Enter. */
   onDoubleClick: ((TreeNode) -> Unit)? = null,
   rowHeight: Dp = Islands.treeRowHeight,
+  /** Above the first row and below the last: Tree.border's top, none for Settings' tree. */
+  topInset: Dp = Islands.treeTopInset,
+  /**
+   * The text's baseline below the row's top, as Swing's label puts it; null centres the text.
+   * Example: 17 for Settings' 25 rows (JetBrains Client, Inter 13).
+   */
+  textBaseline: Dp? = null,
 ) {
   val rows = remember(tree) { tree.visibleRows() }
   fun openOrToggle(node: TreeNode) =
@@ -179,7 +188,7 @@ fun ProjectTreeView(
 
   LazyColumn(
     state = listState,
-    contentPadding = PaddingValues(top = Islands.treeTopInset, bottom = Islands.treeTopInset),
+    contentPadding = PaddingValues(top = topInset, bottom = topInset),
     modifier =
       modifier
         .onSizeChanged { viewportWidth = it.width.toFloat() }
@@ -221,6 +230,7 @@ fun ProjectTreeView(
           scroll = scroll,
           onRight = { right -> rowRights[node.id] = right },
           rowHeight = rowHeight,
+          textBaseline = textBaseline,
         )
       }
     }
@@ -257,6 +267,7 @@ private fun TreeRow(
   /** The row's content width in px, from its left edge to the text end plus the side inset. */
   onRight: (Float) -> Unit,
   rowHeight: Dp,
+  textBaseline: Dp?,
 ) {
   val fonts = LocalClientFonts.current
   val density = LocalDensity.current
@@ -419,7 +430,10 @@ private fun TreeRow(
           softWrap = false,
           modifier =
             Modifier.offset(x = textX)
-              .align(Alignment.CenterStart)
+              .then(
+                if (textBaseline == null) Modifier.align(Alignment.CenterStart)
+                else Modifier.align(Alignment.TopStart).paddingFrom(FirstBaseline, textBaseline),
+              )
               .wrapContentWidth(Alignment.Start, unbounded = true)
               .onSizeChanged {
                 onRight(it.width + with(density) { (textX + Islands.treeSideInset).toPx() })

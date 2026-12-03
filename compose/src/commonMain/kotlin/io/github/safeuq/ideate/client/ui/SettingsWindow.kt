@@ -14,9 +14,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.paddingFrom
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
@@ -34,7 +35,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
@@ -64,7 +65,6 @@ import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.component.swingText
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
 import io.github.safeuq.ideate.client.ui.dialog.DialogButtons
-import io.github.safeuq.ideate.client.ui.dialog.DialogLook
 import io.github.safeuq.ideate.client.ui.dialog.DialogTitleBar
 import io.github.safeuq.ideate.client.ui.dialog.DialogWindow
 import io.github.safeuq.ideate.client.ui.dialog.dialogFrame
@@ -156,7 +156,7 @@ fun SettingsWindow(
       },
     )
 
-  // Never larger than Ideate's window: IntelliJ's 200 + 800 by 600 page, cut to fit.
+  // Never larger than Ideate's window: the client's 900 × 700, cut to fit.
   val windowSize = LocalWindowInfo.current.containerSize
   val (windowWidth, windowHeight) =
     with(LocalDensity.current) { windowSize.width.toDp() to windowSize.height.toDp() }
@@ -164,26 +164,30 @@ fun SettingsWindow(
   // TitleBarSpacer measures it; the dialog is centred, so the same room is left at the bottom.
   val titleStrip =
     LocalTitleBarArea.current?.let { maxOf(it.height, Islands.toolbarHeight) } ?: 0.dp
-  // SettingsDialog.java:141: the root pane (all but the title bar) is at least 900 × 700, here
-  // whenever the window can hold it; the page area takes the extra height.
-  val density = LocalDensity.current
-  var southHeight by remember { mutableStateOf(0.dp) }
-  val splitHeight = maxOf(SettingsLook.splitHeight, SettingsLook.minimumHeight - southHeight)
+  // The client's title: "Settings – vcs-demo"; the default project's stays "Settings".
+  val title =
+    state.projectName
+      ?.takeUnless { open.defaultProject }
+      ?.let {
+        IdeateBundle.message("settings.title.project", it)
+      } ?: IdeateBundle.message("settings.title")
   DialogWindow(actions, onCancel = { close(ok = false) }, focusFrame = false) {
     Column(
-      Modifier.width(min(maxOf(SettingsLook.width, SettingsLook.minimumWidth), windowWidth))
-        .heightIn(max = windowHeight - titleStrip * 2)
+      Modifier.width(min(SettingsLook.width, windowWidth))
+        .height(min(SettingsLook.height, windowHeight - titleStrip * 2))
         .dialogFrame(),
     ) {
-      DialogTitleBar(IdeateBundle.message("settings.title"))
+      DialogTitleBar(title, SettingsLook.titleBarHeight)
+      // The page area takes what the title, the banner and the button row leave.
       SplitPane(
         stacked = false,
         proportion = proportion,
         onProportion = { proportion = it },
-        modifier = Modifier.weight(1f, fill = false).height(splitHeight),
+        modifier = Modifier.weight(1f),
         // OnePixelSplitter (SettingsEditor.java line 383).
         gap = 1.dp,
         gapColor = Islands.panelLineColor,
+        firstLeast = SettingsLook.treeWidth,
         first = {
           Column(Modifier.fillMaxSize()) {
             Box(Modifier.padding(SettingsLook.searchPadding)) {
@@ -220,10 +224,8 @@ fun SettingsWindow(
         },
       )
       // The COMPACT south panel's line and buttons, as DialogWrapper's.
-      Column(Modifier.onSizeChanged { southHeight = with(density) { it.height.toDp() } }) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.southPanelDivider))
-        DialogButtons(actions, Modifier.padding(DialogLook.southPadding))
-      }
+      Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.southPanelDivider))
+      DialogButtons(actions, Modifier.padding(SettingsLook.southPadding))
     }
   }
 }
@@ -279,6 +281,8 @@ private fun SettingsTreeView(
     onOpen = { onSelect(settingsId(it)) },
     modifier = Modifier.fillMaxSize(),
     rowHeight = SettingsLook.treeRowHeight,
+    topInset = 0.dp,
+    textBaseline = SettingsLook.treeTextBaseline,
   )
 }
 
@@ -295,7 +299,14 @@ private fun Banner(path: List<SettingsNode>, revertEnabled: Boolean, onRevert: (
   // SimpleBanner's left panel: FlowLayout(CENTER, 0, 0) with the crumbs, then
   // ConfigurableEditorBanner's ActionLink for myResetAction (ConfigurableEditorBanner.java:32),
   // always there, drawn disabled while the action is (SettingsEditor.isResetActionEnabled :671).
-  Row(Modifier.fillMaxWidth().padding(SettingsLook.bannerPadding)) {
+  // The crumbs' baseline at SettingsLook.crumbBaseline in the 36 high banner.
+  Row(
+    Modifier.fillMaxWidth()
+      .height(SettingsLook.bannerHeight)
+      .wrapContentHeight(Alignment.Top)
+      .padding(SettingsLook.bannerPadding)
+      .paddingFrom(FirstBaseline, SettingsLook.crumbBaseline),
+  ) {
     path.forEachIndexed { index, node ->
       Box(
         Modifier.alignByBaseline()
@@ -428,18 +439,49 @@ private fun LoadingLayer(loading: Boolean) {
   }
 }
 
-/** IntelliJ 263.7307.200's sizes, platform-impl/…/options/newEditor/; dp = IntelliJ's px. */
+/**
+ * IntelliJ 263.7307.200's sizes, platform-impl/…/options/newEditor/; dp = IntelliJ's px. Where
+ * marked "client", measured in JetBrains Client 263.7307.200's Settings dialog (Inter 13, normal
+ * density, macOS); docs/plans/settings-and-project-structure.md has the table. IntelliJ has no
+ * compact value for any of these (SettingsTree.rowHeight and the borders below don't change), so
+ * compact density uses the same.
+ */
 internal object SettingsLook {
-  /** The tree (0.2) and the page (800, `editor.setPreferredSize`, SettingsEditor.java line 391). */
-  val width = 1000.dp
-  /** The banner above the 600 dp page (line 391): 11 top, the crumb's 3 + 16 + 3. */
-  val splitHeight = 600.dp + 11.dp + 22.dp
-  /** Measured in JetBrains Client 263.7307.200 at scale 2, ±0.5. */
+  /**
+   * Client: the dialog opens at its minimum 900 × 700, title bar included
+   * (`rootPane.setMinimumSize(new JBDimension(900, 700))`, SettingsDialog.java:141).
+   */
+  val width = 900.dp
+  val height = 700.dp
+  /** Client: the macOS title bar (JRootPane's top inset) 29: 28 here and the 1 line under it. */
+  val titleBarHeight = 28.dp
+  /**
+   * Client: the tree side 244 wide, the splitter's first component's minimum (its widest row,
+   * SettingsTreeView.java:829-843, kept by HONOR_THE_FIRST_MIN_SIZE) beating the 0.2 proportion.
+   */
+  val treeWidth = 244.dp
+  /** Client: `SettingsTree.rowHeight` 25. */
   val treeRowHeight = 25.dp
-  /** `searchPanel.setBorder(JBUI.Borders.empty(7, 5, 6, 5))`, SettingsEditor.java line 376. */
-  val searchPadding = PaddingValues(start = 5.dp, top = 7.dp, end = 5.dp, bottom = 6.dp)
-  /** `JBUI.Borders.empty(11, 6, 0, 10)`, SettingsEditor.java line 526 (not centered). */
-  val bannerPadding = PaddingValues(start = 6.dp, top = 11.dp, end = 10.dp)
+  /** Client: the row text's baseline 17 below the row's top. */
+  val treeTextBaseline = 17.dp
+  /**
+   * `searchPanel.setBorder(JBUI.Borders.empty(7, 5, 6, 5))`, SettingsEditor.java line 376, plus the
+   * SearchTextField's own 3 around its drawn 28 high box (ours has none): the row 47 high, the box
+   * 228 × 28 at (8, 39).
+   */
+  val searchPadding = PaddingValues(start = 8.dp, top = 10.dp, end = 8.dp, bottom = 9.dp)
+  /** Client: ConfigurableEditorBanner's row 36 high (centered layout). */
+  val bannerHeight = 36.dp
+  /** `JBUI.Borders.empty(5, 6, 6, 10)`, SettingsEditor.java line 526 (centered layout). */
+  val bannerPadding = PaddingValues(start = 6.dp, end = 10.dp)
+  /** Client: the breadcrumb's baseline 22 below the banner's top (y 51 in the dialog). */
+  val crumbBaseline = 22.dp
+  /**
+   * DialogWrapper's COMPACT south panel, line + `JBUI.Borders.empty(8, 12)`
+   * (DialogWrapper.java:841), plus each button's 3 border around its drawn 72 × 28: the row 51
+   * high, OK's drawn right edge 15 from the dialog's.
+   */
+  val southPadding = PaddingValues(start = 15.dp, top = 11.dp, end = 15.dp, bottom = 11.dp)
   /** Breadcrumbs: `LEFT_RIGHT` 5 and `TOP_BOTTOM` 3 (lines 68-69), gaps left 5 and right 9. */
   val crumbLeftGap = 5.dp
   val crumbRightGap = 9.dp
@@ -460,9 +502,6 @@ internal object SettingsLook {
    * (the code's defaults).
    */
   val linksIndent = 22.dp
-  /** `rootPane.setMinimumSize(new JBDimension(900, 700))`, SettingsDialog.java:141. */
-  val minimumWidth = 900.dp
-  val minimumHeight = 700.dp
   /** ConfigurablesListPanel.kt: `UnscaledGaps(bottom = 4)` under each link. */
   val linkGap = 4.dp
   /** ConfigurableEditor's `DebouncedUpdates.forScope(…, 1000)`, ConfigurableEditor.java:69. */

@@ -79,12 +79,20 @@ fun SplitPane(
   // Without Islands, a 1 dp line in Borders.color, as IntelliJ's OnePixelDivider.
   gap: Dp = if (Islands.panelLine > 0.dp) Islands.panelLine else Islands.islandGap,
   gapColor: Color = if (Islands.panelLine > 0.dp) Islands.panelLineColor else Color.Unspecified,
+  /**
+   * The first pane's least size, as `Splitter.setHonorComponentsMinimumSize(true)` with
+   * `HONOR_THE_FIRST_MIN_SIZE` keeps the first component's minimum (Settings' tree).
+   */
+  firstLeast: Dp = SplitLook.leastPane,
   first: @Composable () -> Unit,
   second: @Composable () -> Unit,
 ) {
   BoxWithConstraints(modifier) {
     val room = (if (stacked) maxHeight else maxWidth) - gap
-    val firstSize = room * shownProportion(proportion, room.value, SplitLook.leastPane.value)
+    val firstSize =
+      (room * shownProportion(proportion, room.value, SplitLook.leastPane.value)).coerceAtLeast(
+        minOf(firstLeast, room - SplitLook.leastPane),
+      )
     // While a finger drags, the gap widens to SplitLook.touchGap so the pill has room around it;
     // each pane gives half, so the border's centre (and the proportion) stays where it was.
     var touchDrag by remember { mutableStateOf(false) }

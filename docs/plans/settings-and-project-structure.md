@@ -611,3 +611,48 @@ Open: the default project's dialog keeps the title "Settings"; the client's titl
 the default project's session is not followed (bind follows the shown project's session only).
 
 Correction (2026-12-04, 01:17 IST): the guess above about `findGroups` is replaced by the bytecode. `ShowSettingsRemoteTopicListener.findGroups` filters `collectGroupsRecursively(root)`, which lists every group at every depth, root first, and keeps all whose display name matches, so a match inside a match is kept too (its pages are listed again). `SettingsTree.forGroups` now does the same; test `SettingsMenuAndGroupsTest.aMatchInsideAMatchIsKeptToo`.
+
+## Addendum (2026-12-04, 01:41 IST): the Settings window's layout against JetBrains Client
+
+Client values: read with client-inspector from JetBrains Client 263.7307.200 (fresh config, Inter 13, normal density,
+macOS, scale 2). Ideate measured with `IDEATE_UI_DENSITY=normal` (an exception to the usual compact runs, because the
+client values are normal density), app window 1300 × 900, so the dialog is at its full size. Bounds from compose-ui's
+semantic tree; baselines from ideate-window screenshots at scale 2 (2 px a unit): the last row of ink of a word without
+descenders, plus one, minus the dialog's top. The same method on the client's picture gives the client's own numbers
+(tree 17, breadcrumb 51, button text 19 below the drawn top), so the two sides are compared the same way. All values in
+units from the dialog's top-left corner, title bar included.
+
+| Item | Client | Ideate before | Ideate after | Same or difference |
+|---|---|---|---|---|
+| Window title | "Settings – vcs-demo" | "Settings" | "Settings – vcs-demo" (`settings.title.project`); the default project's stays "Settings" | same |
+| Dialog size / minimum | 900 × 700 / 900 × 700 (preferred 982 × 716) | 1000 × 733 | 900 × 700, cut to the app window | same |
+| Title bar | 29 | 32 + 1 line = 33 | 28 + 1 line = 29 | same |
+| Left panel, divider, right panel | 0-244, divider 1 at 244, right from 245, 655 wide | 0-200, divider at 200, right from 201 | 0-244, divider at 244, right from 245 (`firstLeast` 244 on the SplitPane) | same; 244 is a fixed value here, the client's is the tree's widest row (see below) |
+| Search row panel | y 29-76, 47 tall, insets 7, 5, 6, 5 | y 33-74, 41 tall, insets 7, 5, 6, 5 | y 29-76, 47 tall | same |
+| Search field drawn box | 228 × 28 at (8, 39) | 190 × 28 at (5, 40) | 228 × 28 at (8, 39) | same |
+| Search text baseline | y 57 (empty field, from the inspector) | y 59 ("Search" placeholder) | y 58 | 1 unit lower: the shared SearchTextField centres its text in the 28 box; not changed here |
+| Tree top, row height | from y 76, rows 25 | from y 74, first row at 78 (Tree.border top 4), rows 25 | from y 76, first row at 76, rows 25 | same |
+| Tree row text baseline | 17 below the row top | 18 | 17.5 (ink: cap top 7 below the row top on both sides) | Ideate's Inter raster is 1 px taller at scale 2; placed at 17 (`textBaseline`) |
+| Header (banner) | y 29-65, 36 tall, insets 5, 6, 6, 10 | y 33-65.5 (32.5), insets 11, 6, 0, 10 (non-centered) | y 29-65, 36 tall, start 6, end 10 | same |
+| Breadcrumb baseline | y 51 | y 59.5 | y 51 | same |
+| Page area top | y 65 | y 65.5 | y 65 | same |
+| Page panel insets | 5, 16, 10, 16 | the backend's Lux panel brings its own | same, Lux's own: the first line's ink top at y 79.5 and x 261 on both sides | same (Ideate adds no padding here) |
+| Button row | y 649-700, 51 tall, insets 9, 12, 8, 12 | y 688-733, 45 tall (line + 8, 12) | y 649-700, 51 tall (line + 11, 15, 11, 15 around the drawn buttons) | same |
+| Cancel / Apply / OK | drawn 72 × 28 at x 645, 729, 813, y 661; gap 12 drawn (6 between the 78 slots); OK's slot edge 888, drawn edge 885 | drawn 72 × 28 at x 748, 832, 916, y 697; OK's drawn edge 988 | drawn 72 × 28 at x 645, 729, 813, y 661; OK's drawn edge 885 | same |
+| Button text baseline | 19 below the drawn top (22 below the slot top) | 19.5 | 19.5 | Inter raster 1 px taller, as the tree |
+| Help button, Back / Forward / Pin, project-level icon, Plugins badge, grey marker text | present | not built | not built | not in this task |
+
+Compact density: IntelliJ's sources have no compact value for any of these (`SettingsTree.rowHeight` is one theme value,
+SettingsEditor's and DialogWrapper's borders don't depend on it), so compact uses the same sizes. The one thing that
+changes is the search box: Ideate's compact SearchTextField is 24 high, so the search row is 43 and the tree starts at 72.
+
+Notes:
+- The tree width: the client's OnePixelSplitter keeps proportion 0.2, but `setHonorComponentsMinimumSize(true)` with
+  `HONOR_THE_FIRST_MIN_SIZE` keeps the tree at its minimum, which SettingsTreeView raises to its widest row
+  (SettingsTreeView.java:829-843). With this install's pages that is 244. Ideate keeps 244 as the least first pane
+  (SplitPane `firstLeast`), so a backend with longer page names would give the client a wider tree than Ideate.
+- One compact run showed System Settings' page blank (the Lux pane laid out 0 × 0) after several page switches; a fresh
+  run with the same code showed it, and it did not come back. Not explained; noted so a later run can watch for it.
+- The south padding is Settings' own (`SettingsLook.southPadding`). Other dialogs still use `DialogLook.southPadding`
+  (8, 12 without the buttons' 3), so their buttons sit 3 higher and 3 further right than the client's would; not
+  checked against the client here.
