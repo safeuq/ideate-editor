@@ -168,3 +168,36 @@ so the measurement decides, not the reading.
   launcher was not tried: the scratch backend's system folder has no single-instance port file, so it would start a
   second IDE rather than hand the file over.
 - So the client's line pitch and baseline at size 12 are still not measured.
+
+## Addendum 2026-12-04 00:18 IST: JetBrains Client measured at font size 12 (runtime)
+
+The user allowed one foreground slot for this measurement only. JetBrains Client 263.7307.200 ran with its own four
+`idea.*` folders in the scratchpad and the scratch `editor-font.xml` (FONT_SIZE 12) from ba112c2. Its log showed
+`idea.config.path=<scratch>/jbc156/system/frontend/per_process_config_0` before any click. The client window was
+brought forward, and `src/demo/Main.java` was opened with real double-clicks posted through the HID event tap. The
+cmux-cua clicks before that only selected rows, as in the last attempt. The picture is the window at the screen's own
+scale (2 pixels per unit, 2800 × 2000).
+
+**Font size the client used: 12.** Two checks agree, and neither depends on the log, which lists metrics for sizes 12,
+13 and 14:
+
+| Check | Size 12 would give | Size 13 would give | Measured |
+|---|---|---|---|
+| Width of the 6-letter `String` highlight on the caret row | 6 × 7.2 units = 86.4 px | 6 × 7.8 units = 93.6 px | 87 px (14.5 px each) |
+| Line pitch (IntelliJ's rule, earlier addendum) | 21 units = 42 px | more than 21 units | 42 px |
+
+**Line pitch:** baselines in the picture are at pixel rows 47, 131, 173, 215, 257 and 299 (lines 1, 3, 4, 5, 6 and 7;
+line 2 is empty). From line 1 to line 7: (299 − 47) / 6 = **42 px = 21 units**. Ideate has 40 px (20 units).
+
+**Baseline in the caret row:** the caret row's background runs over pixel rows 186 to 227, so it is 42 px high. The
+lowest row of the glyphs on it is 215, so the baseline (the bottom edge of that row) is 216 − 186 = **30 px = 15 units
+from the top of the row**, a whole number. Ideate has 28.8 px (14.4 units).
+
+So the client matches the plan's earlier reading of `EditorView.createNewMetrics`: line height 21 and baseline 15 at
+size 12. Ideate is 1 unit shorter per line, and its baseline is a fraction. No code change in this addendum; the fix
+is for fable to decide.
+
+Settings picture (asked for row 157 step B): the same slot opened the client's own Settings with ⌘, and selected
+Appearance & Behavior ▸ System Settings with one real click. One picture was taken at scale 2 (1800 × 1400; the dialog
+is 900 × 700 units, and tree rows are 50 px = 25 units apart). Then Escape closed it; nothing was applied or changed.
+The client and the backend were stopped afterwards.
