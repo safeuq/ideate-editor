@@ -247,3 +247,43 @@ other line-height code):
   diff's two sides (`DiffPanes` follows the measured row size of the lead side).
 - Own metrics, not changed: `terminal/TerminalView.kt`, `lux/LuxPainter.kt`, `UsagesPopup.kt` and `LookupPopup.kt`
   (popups, not editors). The caret position saved with the tab reads the row size from the list, so it follows too.
+
+## Addendum 2026-12-04 01:16 IST: terminal and Lux text measured against JetBrains Client (row 166)
+
+Measured before any change. The client side was read through client-inspector (5fab455: `editor_metrics` now takes
+`under`, so it reads the terminal's editor). The Ideate side is origin/main 4367746, read from screenshots through the
+agent MCP. Both ran on the same scratch backend, `smoke` project, density 2, Islands Dark, JetBrains Mono 12. Pixel
+rows were counted on the pictures (`ink` = rows that differ from the background).
+
+**Terminal**
+
+| | JetBrains Client | Ideate | Same? |
+|---|---|---|---|
+| Line height | 17 units (`editor_metrics`: `lineHeight` 17; lines at y 6, 23, 40, …), 34 px apart | 16 units: lines 32 px apart (ink tops 1439, 1471) | **no**, 1 unit short |
+| Baseline from the line top | 13 units (`ascent` 13, `descent` 4) = 26 px | 12 units: `floor(firstBaseline)` = `floor(24.8)` = 24 px | **no**, 1 unit high |
+| Glyph ink, top to baseline | 21 px rows (451–471 for line top 446) | 21 px rows (1439–1459) | yes |
+| Font, line spacing | JetBrains Mono 12, 1.0 | JetBrains Mono 12, 1.0 | yes |
+
+Cause: `TerminalView` takes the line height from Compose's own measured height,
+`ceil(sample.size.height)` = `ceil(31.68)` = 32 px. The client's terminal is an IntelliJ editor with line spacing
+1.0, which rounds the ascent and the descent up separately, as in `EditorLineMetrics.of(12f, 1f)`: ascent 13 +
+descent 4 = line height 17, baseline 13. The text is drawn at the line top, so Skia puts the baseline at
+`floor(24.8)` = 24 px, not 26.
+
+The planned fix, not made yet: build `CellMetrics` from `EditorLineMetrics.of(EDITOR_FONT_SIZE, 1f)` in whole
+pixels, as `EditorView` does, and draw each run at `textTop(lineTop + baseline, layout.firstBaseline)`. The test is a
+pure function of the cell numbers (17/13 at size 12), as in `EditorLineMetricsTest`.
+
+**Lux (Git log, backend-painted)**
+
+| | JetBrains Client | Ideate | Same? |
+|---|---|---|---|
+| Row pitch | 48 px (24 units) | 48 px | yes |
+| "smoke" ink from the selected rows' band top | +14 to +34 px (band 66, ink 80–100) | +14.2 to +34.2 px (band from 1214.85, ink 1229–1249) | yes, within 0.2 px |
+| Band edges | whole pixels (66, 257) | part pixels: row 1214 is about 15 % band colour, row 1406 is a blend | **no** |
+
+So Lux text does not sit 1 px high, against what row 166 expected from the code. The text's
+`-layout.firstBaseline` (24.8 px) and Skia's floor (24) together keep the ink on the client's rows, because the
+panel itself starts at a part pixel. What differs is that the Lux panel's origin is not on a whole pixel: band
+edges and fills blend over two pixel rows where the client has one. That is a separate item, not row 166's
+baseline. Cause not looked for yet (likely the panel's dp offset × density).
