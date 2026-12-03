@@ -158,3 +158,55 @@ not side by side).
   device; tool windows already work this way, so probably yes).
 - Whether Project Structure opens at all in Ideate today.
 - How wide a page wants to be on a phone.
+
+## Addendum (2026-12-03, 13:19 IST): phase 0 was run, the three answers
+
+Run by fable: own backend on port 5997 (IntelliJ IDEA 263.7307.200, project vcs-demo, own `idea.*` folders), Ideate
+from a scratch worktree at 4ee3c83 with a logging-only probe in `ClientSession.createModels` and scratch
+`ideate.jetbrains.config` and `ideate.data`. Nothing was applied; `show`, `apply` and `cancel` were never fired.
+
+**1. When the session appears.** On its own, with no request from the client. Two sessions arrive within one
+second of the protocol being ready:
+
+| Key | Pages | Groups | When (second run) |
+|---|---|---|---|
+| `RemoteSettingsSessionKey(projectId = null)` | 97 | 8 | 0.4 s after the models were made |
+| `RemoteSettingsSessionKey(projectId = RdProjectId("…:3MpcioZx…"))` (the open project) | 271 | 9 (the 8 plus `ai`) | 0.75 s |
+
+Both have `plannedToDispose = false`. The page lists are saved as `settings-host-pages.tsv` (the project's session)
+and `settings-host-pages-no-project.tsv` (columns: id, parentId, displayName, weight, isTopComponentProvider,
+className, children; the groups are the last rows, marked `GROUP`). Real example row:
+`preferences.general | appearance | System Settings | 120 | false | com.intellij.openapi.options.ex.ConfigurableWrapper`
+with children `consents, ide.date.format, http.proxy, …`. A top-level page has `parentId = root` (e.g.
+`preferences.keymap`, `preferences.pluginManager`, `advanced.settings`). The backend's list still holds pages that
+JetBrains Client replaces with its own (`preferences.lookFeel`, `preferences.keymap`), so
+`ThinClientConfigurablesPatcher`'s lists are needed as planned. No row had `isTopComponentProvider = true` checked
+(not counted).
+
+**2. What a page is.** One request, `preferences.general`, made as the client does it (put
+`ConfigurableModel(id)` into `configurablesModels`, set `contentComponent = ConfigurableComponent()`), without
+firing `show`:
+
+| Session | Answer | After |
+|---|---|---|
+| the project's | `BeControlConfigurableComponentContent` with a **`BeneluxView`** (a Lux-drawn panel, the kind `LuxPanelHost` already shows) | 84 ms |
+| the one with `projectId = null` | `BeControlConfigurableComponentContent` with a `BeLabel` | 44 ms |
+
+`isModified` was false and `topComponentModel` null in both. So: a page is a Lux panel, `show` is not needed to get
+it, and the window should use the project's session. Not read: the `BeLabel`'s text in the session without a
+project (probably a message that the page needs a project; a guess), and the Lux panel's preferred size.
+
+**3. Project Structure.** It already opens. ⌘; in Ideate (keymap action `ShowProjectStructureSettings`) brought the
+log line `Backend dialog 'Project Structure' (1024 × 815)` and the dialog drew whole: the left list (Project,
+Modules, Libraries, Facets, Artifacts, SDKs, Global Libraries, Problems), the Project page (Name, SDK, Language
+level, Compiler output) and Cancel / Apply / OK. Seen in one screenshot (not kept in the repository: it shows a local
+path). Found: the dialog is 815 high in an 800 high window, so it reaches both window edges; phase 1 should check
+what happens in a smaller window. Cancel was clicked through the agent MCP; that the dialog closed was not
+confirmed before the app was stopped. Not tried: the File menu item itself, any other page of the dialog, typing
+into it.
+
+**What changes in the plan.** The "Not known" items "when the backend makes the session", "the kind of
+`beControl`" and "whether Project Structure opens at all" are answered above. Phase 2 can start: the session to
+read is the project's, and each page goes into the existing `LuxPanelHost`. Phase 1 shrinks to checking the other
+Project Structure pages and the dialog's size in a small window. The probe (not in the repository) is 60 lines
+that only log; it was thrown away after the run.

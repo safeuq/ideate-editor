@@ -1,0 +1,281 @@
+id	parentId	displayName	weight	isTopComponentProvider	className	children
+http.proxy	preferences.general	HTTP Proxy	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+trusted.hosts	appearance	Trusted Locations	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.lookFeel	appearance	Appearance	150	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.keymap	root	Keymap	65	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.idesettings.quicklists	appearance	Quick Lists	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.customizations	appearance	Menus and Toolbars	130	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.settings.ide.settings.notifications	appearance	Notifications	110	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.accessibility	appearance	Accessibility	140	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.pluginManager	root	Plugins	55	true	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+consents	preferences.general	Data Sharing	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+ide.date.format	preferences.general	Date Formats	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.language.and.region	preferences.general	Language and Region	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+http.certificates	preferences.general	Server Certificates	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+editor.preferences.fonts.default	editor	Font	188	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+editor.breadcrumbs	preferences.editor	Breadcrumbs	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+editor.stickyLines	preferences.editor	Sticky Lines	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.settings.ide.settings.web.browsers	tools	Web Browsers and Preview	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+advanced.settings	root	Advanced Settings	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.settingsdialog.IDE.editor.colors.ColorSchemeFont	reference.settingsdialog.IDE.editor.colors	Color Scheme Font	0	false	com.intellij.application.options.colors.ColorAndFontOptions$InnerSearchableConfigurable	null
+reference.settingsdialog.IDE.editor.colors.ConsoleFont	reference.settingsdialog.IDE.editor.colors	Console Font	0	false	com.intellij.application.options.colors.ColorAndFontOptions$InnerSearchableConfigurable	null
+reference.settingsdialog.IDE.editor.colors.com.intellij.collaboration.ui.codereview.ReviewColorsPageFactory	reference.settingsdialog.IDE.editor.colors	Code Review	0	false	com.intellij.application.options.colors.ColorAndFontOptions$InnerSearchableConfigurable	null
+reference.settingsdialog.IDE.editor.colors.DiffAndMerge	reference.settingsdialog.IDE.editor.colors	Diff & Merge	0	false	com.intellij.application.options.colors.ColorAndFontOptions$InnerSearchableConfigurable	null
+reference.settingsdialog.IDE.editor.colors.com.intellij.openapi.vcs.actions.VcsColorsPageFactory	reference.settingsdialog.IDE.editor.colors	VCS	0	false	com.intellij.application.options.colors.ColorAndFontOptions$InnerSearchableConfigurable	null
+reference.settingsdialog.IDE.editor.colors.ByScope	reference.settingsdialog.IDE.editor.colors	By Scope	0	false	com.intellij.application.options.colors.ColorAndFontOptions$InnerSearchableConfigurable	null
+reference.settingsdialog.IDE.editor.colors	editor	Color Scheme	180	false	com.intellij.openapi.options.ex.ConfigurableWrapper$CompositeWrapper	reference.settingsdialog.IDE.editor.colors.org.angular2.lang.html.highlighting.Angular2ColorsAndFontsPage,reference.settingsdialog.IDE.editor.colors.ByScope,reference.settingsdialog.IDE.editor.colors.com.intellij.collaboration.ui.codereview.ReviewColorsPageFactory,reference.settingsdialog.IDE.editor.colors.ColorSchemeFont,reference.settingsdialog.IDE.editor.colors.com.intellij.openapi.options.colors.pages.ANSIColoredConsoleColorsPage,reference.settingsdialog.IDE.editor.colors.ConsoleFont,reference.settingsdialog.IDE.editor.colors.com.intellij.psi.css.impl.util.CssColorsAndFontsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.database.editor.DataGridColorSettingsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.database.editor.DatabaseColorSettingsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.xdebugger.impl.ui.DebuggerColorsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.diagram.DiagramColorsSettingsPage,reference.settingsdialog.IDE.editor.colors.DiffAndMerge,reference.settingsdialog.IDE.editor.colors.com.intellij.docker.dockerFile.highlighting.highlight.DockerColorSettingsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.openapi.options.colors.pages.GeneralColorsPage,reference.settingsdialog.IDE.editor.colors.com.android.tools.idea.gradle.dcl.lang.ide.color.DeclarativeColorSettingsPage,reference.settingsdialog.IDE.editor.colors.org.jetbrains.plugins.groovy.highlighter.GroovyColorSettingsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.openapi.options.colors.pages.HTMLColorsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.httpClient.http.request.highlighting.HttpRequestColorSettingsPage,reference.settingsdialog.IDE.editor.colors.org.intellij.images.options.impl.ImageEditorColorSchemeSettings,reference.settingsdialog.IDE.editor.colors.com.intellij.java.frontend.codeInsight.highlighting.JavaColorSettingsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.lang.javascript.highlighting.JavaScriptColorsAndFontsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.jpa.ql.editor.QlColorSettingsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.json.highlighting.JsonColorsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.jsonpath.JsonPathColorSettingsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.analysis.customization.console.ClassFinderConsoleColorsPage,reference.settingsdialog.IDE.editor.colors.org.jetbrains.kotlin.idea.highlighter.KotlinColorSettingsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.kubernetes.settings.KubernetesColorSettingsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.openapi.options.colors.pages.DefaultLanguageColorsPage,reference.settingsdialog.IDE.editor.colors.org.jetbrains.plugins.less.highlighting.LESSColorsPage,reference.settingsdialog.IDE.editor.colors.de.plushnikov.intellij.plugin.language.LombokConfigColorSettingsPage,reference.settingsdialog.IDE.editor.colors.org.intellij.plugins.markdown.highlighting.MarkdownColorSettingsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.mermaid.lang.highlighting.MermaidColorSettingsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.micronaut.el.highlighting.MnELColorSettingsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.persistence.mongodb.json.highlighting.MongoDBJsonColorsPage,reference.settingsdialog.IDE.editor.colors.org.intellij.plugins.postcss.highlighting.PostCssColorsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.lang.properties.PropertiesColorsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.quarkus.qute.lang.highlighting.QuteColorSettingsPage,reference.settingsdialog.IDE.editor.colors.org.intellij.lang.regexp.RegExpColorsPage,reference.settingsdialog.IDE.editor.colors.org.jetbrains.plugins.sass.highlighting.SASSColorsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.sh.highlighter.ShColorPage,reference.settingsdialog.IDE.editor.colors.com.intellij.spring.el.highlighting.SpringELColorSettingsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.database.sql.common.impl.editor.SqlColorSettingsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.database.grid.diff.TableDiffColorSettingsPage,reference.settingsdialog.IDE.editor.colors.org.toml.ide.colors.TomlColorSettingsPage,reference.settingsdialog.IDE.editor.colors.TypeScript,reference.settingsdialog.IDE.editor.colors.com.intellij.openapi.options.colors.pages.CustomColorsPage,reference.settingsdialog.IDE.editor.colors.com.intellij.openapi.vcs.actions.VcsColorsPageFactory,reference.settingsdialog.IDE.editor.colors.com.intellij.openapi.options.colors.pages.XMLColorsPage,reference.settingsdialog.IDE.editor.colors.org.intellij.lang.xpath.XPathColorSettingsPage,reference.settingsdialog.IDE.editor.colors.org.intellij.lang.xpath.xslt.validation.XsltColorPage,reference.settingsdialog.IDE.editor.colors.org.jetbrains.yaml.YAMLColorsPage
+application.elevation	preferences.general	Process Elevation	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+application.passwordSafe	preferences.general	Passwords	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+rsyncConfigurable	tools	Rsync	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+diff.external	diff.base	External Diff Tools	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+diff.base	tools	Diff & Merge	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper$CompositeWrapper	diff.external
+editor.preferences.appearance	preferences.editor	Appearance	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+editor.preferences.completion.popup	editor.preferences.completion	Popup	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+editor.preferences.completion.inline	editor.preferences.completion	Inline	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+editor.preferences.completion	preferences.editor	Code Completion	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper$CompositeWrapper	editor.preferences.completion.inline,editor.preferences.completion.popup
+editor.preferences.folding	preferences.editor	Code Folding	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+editor.preferences.tabs	preferences.editor	Editor Tabs	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+editor.preferences.gutterIcons	preferences.editor	Gutter Icons	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.settingsdialog.IDE.editor.postfix.templates	preferences.editor	Postfix Completion	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+editor.preferences.yamlOptions	editor.preferences.smartKeys	YAML	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+editor.preferences.jsonOptions	editor.preferences.smartKeys	JSON	0	false	com.intellij.json.editor.JsonSmartKeysConfigurable	null
+Settings.Markdown.SmartKeys	editor.preferences.smartKeys	Markdown	0	false	org.intellij.plugins.markdown.settings.MarkdownSmartKeysConfigurable	null
+editor.preferences.webOptions	editor.preferences.smartKeys	HTML/CSS	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+editor.preferences.sqlOptions	editor.preferences.smartKeys	SQL	0	false	com.intellij.sql.editor.SqlEditorOptionsProvider	null
+editor.preferences.jsOptions	editor.preferences.smartKeys	JavaScript	0	false	com.intellij.lang.javascript.editor.JSSmartKeysConfigurable	null
+editor.preferences.reactOptions	editor.preferences.smartKeys	React	0	false	com.intellij.react.editor.ReactSmartKeysConfigurable	null
+editor.preferences.smartKeys	preferences.editor	Smart Keys	0	false	com.intellij.application.options.editor.EditorSmartKeysConfigurable	editor.preferences.webOptions,editor.preferences.jsOptions,editor.preferences.jsonOptions,Settings.Markdown.SmartKeys,editor.preferences.reactOptions,editor.preferences.sqlOptions,editor.preferences.yamlOptions
+preferences.editor	editor	General	190	false	com.intellij.openapi.options.ex.ConfigurableWrapper$CompositeWrapper	editor.preferences.import,editor.preferences.appearance,editor.breadcrumbs,editor.preferences.completion,editor.preferences.folding,Console,editor.preferences.tabs,editor.preferences.gutterIcons,reference.settingsdialog.IDE.editor.postfix.templates,editor.preferences.smartKeys,editor.stickyLines
+preferences.editor.code.editing	editor	Code Editing	189	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+Console	preferences.editor	Console	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.fileTypes	editor	File Types	120	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.intentionPowerPack	editor	Intentions	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+editing.templates	editor	Live Templates	130	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.toDoOptions	editor	TODO	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.settings.ide.settings.uml	tools	Diagrams	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+duplicates.index	editor	Duplicates	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.settingsdialog.textmate.bundles	editor	TextMate Bundles	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+proofread	editor	Natural Languages	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	reference.settingsdialog.project.grazie,reference.settings.ide.settings.spelling
+reference.settingsdialog.project.grazie	proofread	Grammar and Style	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.externalTools	tools	External Tools	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+database.data.csv.formats	tools	CSV Formats	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+database.data.views.appearance	appearance	Data Editor and Viewer	100	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+Debugger_Data_Views_Java	debugger.dataViews	Java	0	false	com.intellij.debugger.settings.DebuggerDataViewsConfigurable	null
+reference.idesettings.debugger.typerenderers	debugger.dataViews	Java Type Renderers	0	false	com.intellij.openapi.options.SimpleConfigurable	null
+debugger.dataViews.javascript	debugger.dataViews	JavaScript	0	false	com.intellij.openapi.options.SimpleConfigurable	null
+debugger.dataViews	project.propDebugger	Data Views	0	false	com.intellij.xdebugger.impl.settings.DataViewsConfigurable	Debugger_Data_Views_Java,reference.idesettings.debugger.typerenderers,debugger.dataViews.javascript
+debugger.hotswap	project.propDebugger	HotSwap	0	false	com.intellij.xdebugger.impl.settings.MergedCompositeConfigurable	null
+debugger.stepping	project.propDebugger	Stepping	0	false	com.intellij.xdebugger.impl.settings.MergedCompositeConfigurable	null
+project.propDebugger	build	Debugger	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper$CompositeWrapper	reference.idesettings.debugger.capture,debugger.dataViews,debugger.hotswap,debugger.stepping
+preferences.updates	preferences.general	Updates	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+com.intellij.platform.ide.impl.presentationAssistant.PresentationAssistantConfigurable	appearance	Presentation Assistant	-15	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+Settings.Mermaid	language	Mermaid	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.remoteExternalTools	tools	Remote SSH External Tools	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+gateway.deploy.ssh.trusted.hosts	preferences.general	Trusted Hosts	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.idesettings.emmet.css	reference.idesettings.emmet	CSS	0	false	com.intellij.codeInsight.template.emmet.configuration.CssEmmetConfigurable	null
+reference.idesettings.emmet.xml	reference.idesettings.emmet	HTML	0	false	com.intellij.application.options.emmet.XmlEmmetConfigurable	null
+reference.idesettings.emmet.jsx	reference.idesettings.emmet	JSX	0	false	com.intellij.lang.javascript.frameworks.jsx.JSXConfigurable	null
+reference.idesettings.emmet	editor	Emmet	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper$CompositeWrapper	reference.idesettings.emmet.css,reference.idesettings.emmet.xml,reference.idesettings.emmet.jsx
+xpath.settings	tools	XPath Viewer	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+settings.xslt	language	XSLT	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+database.other	database.main	Other	-100	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+database.data.views	database.main	Data Editor and Viewer	300	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+database.sql.files	database.main	Query Files and Consoles	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+database.ai.tools	database.main	AI Tools	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+database.query.execution	database.main	Query Execution	400	false	com.intellij.openapi.options.ex.ConfigurableWrapper	database.output.results,database.sql.templating
+database.output.results	database.query.execution	Output and Results	200	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+database.sql.templating	database.query.execution	User Parameters	100	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+DockerRegistry	Docker	Docker Registry	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.settingsDialog.application.dockerConsole	Docker	Console	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+screen.forwarding	tools	Screen Forwarding	110	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.JavaFX	language	JavaFX	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.applicationServers	build	Application Servers	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.language.Kotlin	language	Kotlin	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	preferences.language.Kotlin.scripting
+settings.sync	root	Backup and Sync	5	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+FeaturesTrainerSettingsPanel	tools	Features Trainer	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+org.intellij.featuresSuggester.FeatureSuggesterConfigurable	tools	Features Suggester	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+profiler.jvm	profiler	Java Profiler	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	profiler.calltree.filter
+profiler.calltree.filter	profiler.jvm	Filters	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+JavaScript.Libraries	Settings.JavaScript	Libraries	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.pathVariables	appearance	Path Variables	-10	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.general	appearance	System Settings	120	false	com.intellij.openapi.options.ex.ConfigurableWrapper	consents,ide.date.format,http.proxy,preferences.language.and.region,application.passwordSafe,application.elevation,http.certificates,gateway.deploy.ssh.trusted.hosts,preferences.updates
+preferences.externalDependencies	appearance	Required Plugins	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+actions.on.save	tools	Actions on Save	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+com.intellij.aiagentextensions.skills.settings	ai	Skills	0	true	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+ssh.settings	tools	SSH Configurations	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+inlay.hints	editor	Inlay Hints	1	false	com.intellij.openapi.options.ex.ConfigurableWrapper$CompositeWrapper	null
+preferences.sourceCode.JAVA	preferences.sourceCode	Java	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.kotlin	preferences.sourceCode	Kotlin	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.Angular2Html	preferences.sourceCode	Angular HTML template	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.EditorConfig	preferences.sourceCode	EditorConfig	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.Declarative	preferences.sourceCode	Gradle Declarative Configuration	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.Groovy	preferences.sourceCode	Groovy	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.HTML	preferences.sourceCode	HTML	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.HTTP Request	preferences.sourceCode	HTTP Request	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.JavaScript	preferences.sourceCode	JavaScript	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.JSON	preferences.sourceCode	JSON	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.Markdown	preferences.sourceCode	Markdown	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.Mermaid	preferences.sourceCode	Mermaid	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.Properties	preferences.sourceCode	Properties	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.Qute	preferences.sourceCode	Qute	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.Shell Script	preferences.sourceCode	Shell Script	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.SQL	sql.code.style.group	General	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.SQL92	sql.code.style.group	SQL:2016, Generic	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.Derby	sql.code.style.group	Apache Derby	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.DB2	sql.code.style.group	Db2	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.H2	sql.code.style.group	H2	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.HSQLDB	sql.code.style.group	HSQLDB	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.TSQL	sql.code.style.group	MS SQL Server, MS Azure	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.MySQL	sql.code.style.group	MySQL, MariaDB	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.Oracle	sql.code.style.group	Oracle	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.PostgreSQL	sql.code.style.group	PostgreSQL, Greenplum, Redshift	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.SQLite	sql.code.style.group	SQLite	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.Sybase	sql.code.style.group	Sybase ASE	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+sql.code.style.group	preferences.sourceCode	SQL	0	false	com.intellij.application.options.codeStyle.group.CodeStyleGroupProvider$CodeStyleGroupConfigurable	preferences.sourceCode.Derby,preferences.sourceCode.DB2,preferences.sourceCode.SQL,preferences.sourceCode.H2,preferences.sourceCode.HSQLDB,preferences.sourceCode.TSQL,preferences.sourceCode.MySQL,preferences.sourceCode.Oracle,preferences.sourceCode.PostgreSQL,preferences.sourceCode.SQL92,preferences.sourceCode.SQLite,preferences.sourceCode.Sybase
+preferences.sourceCode.CSS	stylesheet.code.style.group	CSS	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.LESS	stylesheet.code.style.group	Less	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.SASS	stylesheet.code.style.group	Sass	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.SCSS	stylesheet.code.style.group	SCSS	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+stylesheet.code.style.group	preferences.sourceCode	Style Sheets	0	false	com.intellij.application.options.codeStyle.group.CodeStyleGroupProvider$CodeStyleGroupConfigurable	preferences.sourceCode.CSS,preferences.sourceCode.LESS,preferences.sourceCode.SASS,preferences.sourceCode.SCSS
+preferences.sourceCode.TOML	preferences.sourceCode	TOML	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.TypeScript	preferences.sourceCode	TypeScript	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.Vue	preferences.sourceCode	Vue template	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.XML	preferences.sourceCode	XML	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.yaml	preferences.sourceCode	YAML	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode.Other File Types	preferences.sourceCode	Other File Types	0	false	com.intellij.application.options.CodeStyleConfigurableWrapper	null
+preferences.sourceCode	editor	Code Style	170	false	com.intellij.openapi.options.ex.ConfigurableWrapper$CompositeWrapper	preferences.sourceCode.Angular2Html,preferences.sourceCode.EditorConfig,preferences.sourceCode.Declarative,preferences.sourceCode.Groovy,preferences.sourceCode.HTML,preferences.sourceCode.HTTP Request,preferences.sourceCode.JAVA,preferences.sourceCode.JavaScript,preferences.sourceCode.JSON,preferences.sourceCode.kotlin,preferences.sourceCode.Markdown,preferences.sourceCode.Mermaid,preferences.sourceCode.Other File Types,preferences.sourceCode.Properties,preferences.sourceCode.Qute,preferences.sourceCode.Shell Script,sql.code.style.group,stylesheet.code.style.group,preferences.sourceCode.TOML,preferences.sourceCode.TypeScript,preferences.sourceCode.Vue,preferences.sourceCode.XML,preferences.sourceCode.yaml
+fileTemplates	editor	File and Code Templates	150	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+editor.preferences.import	preferences.editor	Auto Import	1	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+editor.reader.mode	editor	Reader Mode	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+File.Encoding	editor	File Encodings	140	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.settings.ide.settings.file-colors	appearance	File Colors	112	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+Errors	editor	Inspections	160	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+project.scopes	appearance	Scopes	111	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+Template Data Languages	language	Template Data Languages	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.settings.ide.settings.spelling	proofread	Spelling	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+Runtime.Targets.Configurable	build	Run Targets	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.startup.tasks	tools	Startup Tasks	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+coverage	build	Coverage	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+Settings.Markdown	language	Markdown	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+settings.json.schema	preferences.externalResources	JSON Schema Mappings	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+settings.json.schema.catalog	preferences.externalResources	Remote JSON Schemas	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+shared-indexes	tools	Shared Indexes	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+project.propVCSSupport.Confirmation	project.propVCSSupport.Mappings	Confirmation	0	false	com.intellij.openapi.vcs.configurable.VcsGeneralSettingsConfigurable	null
+project.propVCSSupport.DirectoryMappings	project.propVCSSupport.Mappings	Directory Mappings	0	false	com.intellij.openapi.vcs.configurable.VcsMappingConfigurable	null
+project.propVCSSupport.Issue.Navigation	project.propVCSSupport.Mappings	Issue Navigation	0	false	com.intellij.openapi.vcs.configurable.IssueNavigationConfigurable	null
+project.propVCSSupport.ChangelistConflict	project.propVCSSupport.Mappings	Changelists	0	false	com.intellij.openapi.vcs.changes.conflicts.ChangelistConflictConfigurable	null
+project.propVCSSupport.CommitDialog	project.propVCSSupport.Mappings	Commit	0	false	com.intellij.openapi.vcs.configurable.CommitDialogConfigurable	null
+Shelf.Project.Settings	project.propVCSSupport.Mappings	Shelf	0	false	com.intellij.openapi.vcs.configurable.ShelfProjectConfigurable	null
+file.status.colors	project.propVCSSupport.Mappings	File Status Colors	0	false	com.intellij.application.options.colors.fileStatus.FileStatusColorsConfigurable	null
+project.propVCSSupport.Mappings	root	Version Control	45	false	com.intellij.openapi.options.ex.ConfigurableWrapper$CompositeWrapper	project.propVCSSupport.ChangelistConflict,project.propVCSSupport.CommitDialog,project.propVCSSupport.Confirmation,project.propVCSSupport.DirectoryMappings,file.status.colors,project.propVCSSupport.Issue.Navigation,vcs.log,Shelf.Project.Settings,vcs.Git,org.jetbrains.plugins.github.ui.GithubSettingsConfigurable,org.jetbrains.plugins.gitlab.GitLabSettingsConfigurable
+vcs.log	project.propVCSSupport.Mappings	Log	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.settings.deploy.options	web.server	Options	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+web.server	build	Deployment	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper$CompositeWrapper	reference.settings.deploy.options
+sshConsole	tools	SSH Terminal	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+IntelliLang.Configuration	editor	Language Injections	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	IntelliLang.Advanced
+xml.defaultSchemas	preferences.externalResources	Default XML Schemas	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+xml.catalog	preferences.externalResources	XML Catalog	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.externalResources	language	Schemas and DTDs	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper$CompositeWrapper	xml.defaultSchemas,settings.json.schema,settings.json.schema.catalog,xml.catalog
+xslt.associations	language	XSLT File Associations	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+httpClient	tools	HTTP Client	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+swagger	language	OpenAPI Specifications	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+configurable.stylesheets	language	Style Sheets	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	settings.css.dialects,configurable.stylesheets.stylelint,configurable.tailwindcss
+settings.css.dialects	configurable.stylesheets	Dialects	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+database.explorer.settings	database.main	Database Explorer	300	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+SQL Dialects	language	SQL Dialects	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+SQL Resolution Scopes	language	SQL Resolution Scopes	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+settings.typescriptcompiler	language	TypeScript	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	settings.angularservice,settings.javascript.linters.tslint,settings.vue
+Settings.JavaScript	language	JavaScript	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	Settings.JavaScript.Linters,JavaScript.Libraries,settings.javascript.prettier,settings.javascript.storybook,styled-components,settings.vite,settings.webpack
+Settings.JavaScript.Linters	Settings.JavaScript	Code Quality Tools	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	settings.javascript.linters.eslint,Settings.JavaScript.Linters.JSHint
+settings.javascript.runtime	language	JavaScript Runtime	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+settings.webpack	Settings.JavaScript	Webpack	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+settings.vite	Settings.JavaScript	Vite	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+settings.javascript.prettier	Settings.JavaScript	Prettier	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+Settings.JavaScript.Linters.JSHint	Settings.JavaScript.Linters	JSHint	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+settings.javascript.linters.eslint	Settings.JavaScript.Linters	ESLint	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+Docker	build	Docker	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	reference.settingsDialog.application.dockerConsole,DockerRegistry
+kubernetes.configurable.id	build	Kubernetes	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	kubernetes.cluster.configurable.id,kubernetes.logs.configurable.id,kubernetes.schemas.configurable.id
+kubernetes.cluster.configurable.id	kubernetes.configurable.id	Cluster Interaction	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+kubernetes.schemas.configurable.id	kubernetes.configurable.id	Schemas	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+kubernetes.logs.configurable.id	kubernetes.configurable.id	Logs	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+build.tools	build	Build Tools	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	MavenSettings,reference.settingsdialog.project.gradle,reference.settingsdialog.project.gant
+reference.projectsettings.compiler.annotationProcessors	project.propCompiler	Annotation Processors	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.projectsettings.compiler.excludes	project.propCompiler	Excludes	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.projectsettings.compiler.javacompiler	project.propCompiler	Java Compiler	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.projectsettings.compiler.rmicompiler	project.propCompiler	RMI Compiler	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+project.validation	project.propCompiler	Validation	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+project.propCompiler	build	Compiler	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper$CompositeWrapper	reference.projectsettings.compiler.annotationProcessors,reference.projectsettings.compiler.excludes,Groovy compiler,reference.projectsettings.compiler.javacompiler,project.kotlinCompiler,reference.projectsettings.compiler.rmicompiler,project.validation
+IntelliLang.Advanced	IntelliLang.Configuration	Advanced	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.idesettings.debugger.capture	project.propDebugger	Async Stack Traces	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+jvm.logging	language	JVM Logging	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+lombok	language	Lombok	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+micronaut	language	Micronaut	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+quarkus	language	Quarkus	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+spring	language	Spring	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+Web Contexts	language	Web Contexts	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.settingsdialog.project.gradle	build.tools	Gradle	110	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+copyright.profiles	copyright	Copyright Profiles	0	false	com.maddyhome.idea.copyright.ui.CopyrightProfilesPanel	null
+copyright.filetypes.CSS	template.copyright.formatting	CSS	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.DTD	template.copyright.formatting	DTD	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.Groovy	template.copyright.formatting	Groovy	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.HTML	template.copyright.formatting	HTML	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.JAVA	template.copyright.formatting	Java	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.JavaScript	template.copyright.formatting	JavaScript	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.Kotlin	template.copyright.formatting	Kotlin	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.Less	template.copyright.formatting	Less	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.PostCSS	template.copyright.formatting	PostCSS	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.Properties	template.copyright.formatting	Properties	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.Sass	template.copyright.formatting	Sass	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.SCSS	template.copyright.formatting	SCSS	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.Shell Script	template.copyright.formatting	Shell Script	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.SPI	template.copyright.formatting	SPI	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.Spring Boot Imports	template.copyright.formatting	Spring Boot SPI	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.SQL	template.copyright.formatting	SQL	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.SVG	template.copyright.formatting	SVG	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.TypeScript	template.copyright.formatting	TypeScript	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.Vue.js	template.copyright.formatting	Vue template	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.XHTML	template.copyright.formatting	XHTML	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+copyright.filetypes.XML	template.copyright.formatting	XML	0	false	com.maddyhome.idea.copyright.ui.TemplateCommentPanel	null
+template.copyright.formatting	copyright	Formatting	0	false	com.maddyhome.idea.copyright.ui.CopyrightFormattingConfigurable	copyright.filetypes.CSS,copyright.filetypes.DTD,copyright.filetypes.Groovy,copyright.filetypes.HTML,copyright.filetypes.JAVA,copyright.filetypes.JavaScript,copyright.filetypes.Kotlin,copyright.filetypes.Less,copyright.filetypes.PostCSS,copyright.filetypes.Properties,copyright.filetypes.Sass,copyright.filetypes.SCSS,copyright.filetypes.Shell Script,copyright.filetypes.SPI,copyright.filetypes.Spring Boot Imports,copyright.filetypes.SQL,copyright.filetypes.SVG,copyright.filetypes.TypeScript,copyright.filetypes.Vue.js,copyright.filetypes.XHTML,copyright.filetypes.XML
+copyright	editor	Copyright	110	false	com.intellij.openapi.options.ex.ConfigurableWrapper$CompositeWrapper	copyright.profiles,template.copyright.formatting
+project.kotlinCompiler	project.propCompiler	Kotlin Compiler	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+ktor	language	Ktor	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+preferences.language.Kotlin.scripting	preferences.language.Kotlin	Kotlin Scripting	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+Groovy compiler	project.propCompiler	Groovy Compiler	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.settingsdialog.project.gant	build.tools	Gant	100	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+settings.qodana	tools	Qodana	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+vcs.Git	project.propVCSSupport.Mappings	Git	-500	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+org.jetbrains.plugins.gitlab.GitLabSettingsConfigurable	project.propVCSSupport.Mappings	GitLab	-500	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+org.jetbrains.plugins.github.ui.GithubSettingsConfigurable	project.propVCSSupport.Mappings	GitHub	-500	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+configurable.tailwindcss	configurable.stylesheets	Tailwind CSS	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+styled-components	Settings.JavaScript	Styled Components	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+settings.angularservice	settings.typescriptcompiler	Angular	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+settings.vue	settings.typescriptcompiler	Vue	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+com.intellij.liquibase.common.gui.settings.db.DiffChangesConfigurable	com.intellij.diffGeneration.databaseVersioning	Diff Changes	0	false	com.intellij.liquibase.orm.gui.settings.db.DiffChangesConfigurable	null
+com.intellij.flyway.core.config.FlywayConfigurable	com.intellij.diffGeneration.databaseVersioning	Flyway	0	false	com.intellij.flyway.diff.config.FlywayConfigurable	null
+com.intellij.jpb.ui.settings.db.HibernateEnversConfigurable	com.intellij.diffGeneration.databaseVersioning	Hibernate Envers	0	false	com.intellij.liquibase.orm.gui.settings.db.HibernateEnversConfigurable	null
+com.intellij.liquibase.common.gui.settings.db.LiquibaseConfigurable	com.intellij.diffGeneration.databaseVersioning	Liquibase	0	false	com.intellij.liquibase.orm.gui.settings.db.LiquibaseConfigurable	null
+com.intellij.jpa.jpb.model.ui.settings.db.TypeMappingsConfigurable	com.intellij.diffGeneration.databaseVersioning	Type Mappings	0	false	com.intellij.liquibase.orm.gui.settings.db.TypeMappingsConfigurable	null
+com.intellij.diffGeneration.databaseVersioning	tools	Database Versioning	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper$CompositeWrapper	com.intellij.liquibase.common.gui.settings.db.DiffChangesConfigurable,com.intellij.flyway.core.config.FlywayConfigurable,com.intellij.jpb.ui.settings.db.HibernateEnversConfigurable,com.intellij.liquibase.common.gui.settings.db.LiquibaseConfigurable,com.intellij.jpa.jpb.model.ui.settings.db.TypeMappingsConfigurable
+com.intellij.reverseEngineering	tools	JPA Reverse Engineering	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+com.intellij.re.entityDeclaration	tools	JPA Entity Declaration	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+configurable.stylesheets.stylelint	configurable.stylesheets	Stylelint	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+settings.javascript.storybook	Settings.JavaScript	Storybook	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+com.intellij.jarRepository.settings.RemoteRepositoriesConfigurable	build	Remote Jar Repositories	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.settings.project.maven.archetype.catalogs	MavenSettings	Archetype Catalogs	0	false	org.jetbrains.idea.maven.wizards.archetype.MavenCatalogsConfigurable	null
+reference.settings.project.maven.ignored.files	MavenSettings	Ignored Files	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.settings.project.maven.importing	MavenSettings	Importing	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.settings.project.maven.repository.indices	MavenSettings	Repositories	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.settings.project.maven.runner	MavenSettings	Runner	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+reference.settings.project.maven.testRunning	MavenSettings	Running Tests	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+MavenSettings	build.tools	Maven	120	false	com.intellij.openapi.options.ex.ConfigurableWrapper$CompositeWrapper	reference.settings.project.maven.archetype.catalogs,reference.settings.project.maven.ignored.files,reference.settings.project.maven.importing,reference.settings.project.maven.repository.indices,reference.settings.project.maven.runner,reference.settings.project.maven.testRunning
+settings.javascript.linters.tslint	settings.typescriptcompiler	TSLint	0	false	com.intellij.openapi.options.ex.ConfigurableWrapper	null
+GROUP appearance	null	Appearance & Behavior	70			
+GROUP editor	null	Editor	60			
+GROUP tools	null	Tools	10			
+GROUP proofread	editor	Natural Languages	0			
+GROUP build	null	Build, Execution, Deployment	30			
+GROUP language	null	Languages & Frameworks	20			
+GROUP database.main	tools	Database	0			
+GROUP profiler	build	Profilers	0			
+GROUP ai	null	AI	15			
