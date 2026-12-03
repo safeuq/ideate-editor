@@ -219,3 +219,27 @@ on where the code goes. The tools and their names stay.
 - Only the plan, the findings and the layout tables stay in this repository's `docs`, as for every row.
 - It is not put under version control unless the user asks; the JBR folder is the user's own and lasting, unlike
   the scratchpad.
+
+## Addendum 2026-12-04 00:47 IST: phase 0 done (runtime)
+
+Scratch backend on 5994 and JetBrains Client 263.7307.200 with its own four `idea.*` folders. The log showed
+`idea.config.path=<scratch>/jbc156/system/frontend/per_process_config_0` each time. The plan's JMX options were
+added to `IJ_JAVA_OPTIONS` with ports 7781 (registry) and 7782 (RMI), `jmxremote.host` and
+`java.rmi.server.hostname` both 127.0.0.1, and `-Dexpose.ui.hierarchy.url=true`. No pointer and no keys were used.
+The client and the backend were stopped after the reading.
+
+| Step | Result |
+|---|---|
+| 2. Registered? | **Yes.** The log has no line for it, but a plain JMX query lists `com.intellij.driver:type=Invoker` (30 MBeans in all). The plugin is loaded as "Performance Diagnostics" (`com.jetbrains.performancePlugin`). |
+| 2. JMX addresses | 7781 and 7782 listen on 127.0.0.1 only. **But one more port listens on all addresses** (`*:57524`, `*:57811`, `*:58055` in three runs), only when the JMX options are on (a run without them listens on 127.0.0.1 only). Its thread is `RMI TCP Accept-0`, the JDK's RMI on an anonymous port. Most likely the JMX agent's local connector, whose `LocalRMIServerSocketFactory` binds every address but refuses connections that do not come from this machine's own addresses. Not verified; fable decides whether that is acceptable. |
+| 3. Driver | `new DriverImpl(new JmxHost(null, null, "127.0.0.1:7781"), false, beforeCall)` (this version has no `Driver.create`). `isConnected` true, `getProductVersion()` `JBC-263.7307.200`. Class path: `intellij.driver.client.jar`, `intellij.driver.model.jar` and the client's `lib/util-8.jar` (it holds the Kotlin runtime); run from source with the client's own Java. |
+| 3. Needed option | **The first real call failed** with `InvalidClassException: filter status: REJECTED` inside the client's `RMIConnectionImpl.unwrap`. JDK 25's JMX agent only deserializes the classes in `com.sun.management.jmxremote.serial.filter.pattern` (`jbr/…/conf/management/management.properties`), which do not include the driver's `RemoteCall`. Fix: pass that property with the JBR's default list plus `com.intellij.driver.model.**` before the closing `!*`. Nothing else is widened. |
+| 4. Windows | `@Remote("java.awt.Window")` with `getWindows()` through `driver.utility(…, RdTarget.FRONTEND)`, and `driver.cast` to a `@Remote("java.awt.Component")` for `toString()`. Three windows: `SwingUtilities$SharedOwnerFrame` (hidden), `DialogWrapperPeerImpl$MyDialog` "JetBrains Client" (hidden, 0×0), and `IdeFrameImpl` "smoke" showing at 164,75 1400×1000. |
+| 5. Hierarchy page | `GET http://127.0.0.1:63343/api/remote-driver/` answered 200, 227 KB of HTML, for the showing frame: 151 components. Per component it gives `class`, `classhierarchy`, `asString` (Swing's `toString`: bounds in the parent, alignment, border **class**, and preferred/minimum/maximum size only where set), `accessiblename`, and for 44 of them `javaclass`, `refId`, `rdTarget`, `visible`, `enabled`. It holds **no insets values, no fonts and no baselines**, and the frame title holds a local path. So the page finds components (by `refId`), and the numbers come from Driver calls on them. The built-in server is on 127.0.0.1 only. |
+
+**What this means for phase 1:**
+- The tool connects with the three jars above.
+- The client needs the plan's options plus the serial filter.
+- Sizes are read through `@Remote` interfaces with only public methods: `getInsets()`, `getBorder().getBorderInsets(c)`, `getFont()`, `getBaseline(w, h)`, `getBounds()`, and `EditorImpl.getLineHeight()` and its siblings.
+- Output must hide local paths, because window titles hold them.
+- Not tried yet: running an action, opening a file, a call passed on to the backend, and painting a component into a picture.
