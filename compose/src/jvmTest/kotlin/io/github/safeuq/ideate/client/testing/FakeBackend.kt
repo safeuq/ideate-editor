@@ -54,19 +54,30 @@ internal class FakeBackend {
   /**
    * Runs [action] on the backend's scheduler, as the backend's own code would, and waits for it.
    */
-  fun backend(action: (IProtocol) -> Unit) {
+  fun backend(action: (IProtocol) -> Unit) =
+    runOn("backend", backendScheduler) {
+      action(backendProtocol)
+    }
+
+  /**
+   * Runs [action] on the client's rd thread, where a session's models and e.g. RemoteSettings are
+   * used, and waits for it.
+   */
+  fun client(action: () -> Unit) = runOn("client", clientScheduler, action)
+
+  private fun runOn(side: String, scheduler: IScheduler, action: () -> Unit) {
     var failure: Throwable? = null
     val done = CountDownLatch(1)
-    backendScheduler.queue {
+    scheduler.queue {
       try {
-        action(backendProtocol)
+        action()
       } catch (thrown: Throwable) {
         failure = thrown
       } finally {
         done.countDown()
       }
     }
-    check(done.await(SETTLE_SECONDS, TimeUnit.SECONDS)) { "The backend's scheduler did not run" }
+    check(done.await(SETTLE_SECONDS, TimeUnit.SECONDS)) { "The $side's scheduler did not run" }
     failure?.let { throw it }
   }
 

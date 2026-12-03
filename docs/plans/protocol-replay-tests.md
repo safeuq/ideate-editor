@@ -274,3 +274,20 @@ was queued. That is withdrawn. `open` again does, as before phase 1: make the `P
 right after the `Protocol` is made and before the fields are set; `open` passes `wire::start`, and the fake
 backend passes nothing. Reason: in 9c968fe `onReady` could run before `SplitWire.start()` had set `connected`,
 the socket's idle timeout and the reader and ping threads, and phase 1 was to change no behaviour.
+
+### 2026-12-03 23:44 IST, Settings scenes for row 157 steps C and D (runtime)
+
+Agreed with ui before writing (ui's step C implementer writes the RemoteSettings tests on them):
+
+- `FakeBackend.client { }`: runs on the client's rd thread and waits, for calls such as RemoteSettings that must
+  run there.
+- `BackendScenes.kt`: `settingsPages(projectId)` and `settingsGroups()` (four real pages from
+  `settings-host-pages.tsv`: preferences.general with http.proxy under it, editor.breadcrumbs, preferences.pluginManager;
+  groups appearance and editor), `IProtocol.addSettingsSession(projectId, pages, groups)`, and
+  `RemoteSettingsSession.answerSettings(lifetime, content)` giving a `SettingsBackend`: it answers every new
+  `contentComponent` with `BeControlConfigurableComponentContent` (a `BeLabel`, no Lux panel), `setModified(id,
+  value)`, and `seen`, the order the backend saw ("model added", "content asked", "content released",
+  "checkIsModified", "page apply", "page reset", "session show", "session apply", "session cancel", "model removed").
+- They are written against the generated model, not RemoteSettings' method names, and checked the same way:
+  `SettingsScenesTest` drives the client's `ConfigurableModel` directly. Answering only the first content request
+  fails it.
