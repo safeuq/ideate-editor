@@ -1,0 +1,60 @@
+# Font ligatures in the editor and the terminal (row 169)
+
+Written 2026-12-04 02:14 IST. Findings first, then the proposed change. No code is changed yet: the change waits for fable.
+
+## What JetBrains Client does (measured)
+
+JetBrains Client 263.7307.200 was run with its own four `idea.*` folders and a scratch backend. Each value was read
+through client-inspector's `editor_metrics` (5fab455 and later): `useLigatures` is
+`EditorColorsScheme.isUseLigatures()`, and `fontPreferencesUseLigatures` is
+`getFontPreferences().useLigatures()`. The settings files were edited only in the scratch config folder before each
+start, never through Apply in a running client.
+
+| Run | Client `editor-font.xml` | Client `terminal-font.xml` | Backend `editor-font.xml` | File editor (scheme / font prefs) | Terminal (scheme / font prefs) | Terminal `->` |
+|---|---|---|---|---|---|---|
+| A | default | default | default | false / false | false / false | two characters |
+| B | `USE_LIGATURES` true | default | default | true / true | true / **false** | two characters |
+| C | default | default | `USE_LIGATURES` true | false / false | false / false | (not shot) |
+| D | default | `USE_LIGATURES` true | default | false / false | false / **true** | arrow |
+
+- **The setting is the client's own, not the backend's.** Run C: the backend's value does not reach the client.
+  `editor-font.xml` is `AppEditorFontOptions`, component `DefaultFont`, `USE_LIGATURES`. `terminal-font.xml` is
+  `TerminalFontSettingsService`, component `TerminalFontOptions`, with the same option. Both default to false
+  (`FontPreferencesImpl` sets `myUseLigatures = false`).
+  The terminal's line spacing works the same way: the backend's `terminal-font.xml` holds 1.2, while the client
+  uses its own default of 1.0 (row 166).
+- **The editor and the terminal are separate.** Run B: with ligatures on for the editor, the terminal still draws `->`
+  as two characters. Run D: on for the terminal only, the terminal draws the arrow and the editor stays off.
+- **Painting goes by the font preferences.** `ComplementaryFontsRegistry` and `EditorFontCacheImpl` read
+  `fontPreferences.useLigatures()`. For the terminal, `TerminalColorScheme.isUseLigatures()` copies the global
+  editor scheme (`globalScheme.isUseLigatures`, line 52), so it reads true in run B even though the terminal draws no
+  ligature. The terminal's real value is `terminal-font.xml`.
+
+## What Ideate does today
+
+- Ideate reads neither file. The editor font is constants: `ui/theme/Islands.kt` (`EDITOR_FONT_SIZE` 12,
+  `LINE_SPACING` 1.2) and `ui/theme/Typography.kt` (`ClientFonts.editor`, `LocalClientFonts`). There is no
+  `fontFeatureSettings` anywhere in the code.
+- Compose's text shaping turns on JetBrains Mono's `liga` and `calt` by default. So the editor and the terminal both
+  draw ligatures. Row 166 saw this in the terminal (`->` as an arrow). The editor goes through the same text path, so it
+  differs from the client too: the client's default is off for both.
+- Ideate already reads one IntelliJ option file in the same way: `JetBrainsWorkspace.rememberSizeForEachToolWindow`
+  reads `<root>/options/ui.lnf.xml`. The root is the user's JetBrains Client settings folder (`productRoots`), or
+  Ideate's own when there is none.
+
+## Proposed change (smallest)
+
+1. `JetBrainsWorkspace`: one function, `useLigatures(projectId, file, component)`, written like
+   `rememberSizeForEachToolWindow`. It reads `<root>/options/<file>`, the `<component name=…>`, and
+   `<option name="USE_LIGATURES" value="true"/>`. A missing file or option is false, as in IntelliJ. It is called
+   twice: `editor-font.xml` / `DefaultFont` and `terminal-font.xml` / `TerminalFontOptions`.
+2. `ClientSession` gives the two values to the UI, the same way `rememberSizeForEachToolWindow()` is given today.
+3. `EditorView`'s and `TerminalView`'s base `TextStyle` get `fontFeatureSettings = "liga 0, calt 0"` when the
+   value is false, and no setting when true.
+4. Tests: `JetBrainsWorkspaceTest` with the four cases of the table (missing file, missing option, false, true) for
+   each file. The style choice as a pure function (`ligatureFeatures(on)` → `"liga 0, calt 0"` or null). One live
+   check: the terminal's `->` drawn as two characters in Ideate, the same as the client's crop.
+
+Not covered: Ideate doesn't watch the files, so a change in the user's client shows only after Ideate's next start.
+Ideate has no Settings page for fonts. Other font settings (family, size, line spacing, the terminal's column spacing)
+are still constants; this change only reads the one flag.
