@@ -243,3 +243,12 @@ The client and the backend were stopped after the reading.
 - Sizes are read through `@Remote` interfaces with only public methods: `getInsets()`, `getBorder().getBorderInsets(c)`, `getFont()`, `getBaseline(w, h)`, `getBounds()`, and `EditorImpl.getLineHeight()` and its siblings.
 - Output must hide local paths, because window titles hold them.
 - Not tried yet: running an action, opening a file, a call passed on to the backend, and painting a component into a picture.
+
+## Addendum (2026-12-04, 00:52 IST): the tool gets version control; decisions after phase 0
+
+By the coordinator (intellij-fable).
+
+- The user, after the addendum that said the folder is not put under version control: "Enable VCS". So `/Users/safeuq/Files/Projects/Java/JBR/client-inspector/` is a git repository of its own from its first file. Commits: author "Safeuq Mohamed <mohamedsafeuq@gmail.com>", no Claude lines. A remote on GitHub does not exist yet (creating one was not permitted for this session); push as soon as the user has made it.
+- The serial filter option from phase 0 (the Java runtime's default list plus `com.intellij.driver.model.**`) is accepted.
+- The extra port that listens on all addresses when the JMX options are on: accepted on one condition. It is most likely the Java agent's local connector (`sun.management.jmxremote.LocalRMIServerSocketFactory`), which from memory refuses any connection that does not come from one of this machine's own addresses. That is not verified for this runtime: the client's Java has no `javap`, and this machine has no other JDK registered. Phase 1 reads that class in the client's runtime (any `javap` with `--system <the client's Java home>`) and writes the result here. Until then the rule from the plan stands: scratch clients only, stopped right after reading.
+- The agent control code moves to its own repository, `compose-control` (row 167, [`compose-control.md`](compose-control.md)). The inspector keeps its own copy of the HTTP and stdio plumbing.
