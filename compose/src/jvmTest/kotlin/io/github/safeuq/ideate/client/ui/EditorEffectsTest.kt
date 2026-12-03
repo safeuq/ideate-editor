@@ -28,4 +28,12 @@ class EditorEffectsTest {
     // 2 units under the baseline: the wave moves up to fit.
     assertEquals(EffectLine(0.5f, 1.5f), underlineOf(TextEffect.WAVE_UNDERSCORE, 12f, 2f, 2f))
   }
+
+  @Test
+  fun endsAreCutToWholeUnits() {
+    // EditorPainter.paintTextEffect: (int) xFrom, (int) xTo. At density 2, 10.6 px is 5.3 units.
+    assertEquals(10f, toWholeUnit(10.6f, 2f))
+    assertEquals(20f, toWholeUnit(21.9f, 2f))
+    assertEquals(7f, toWholeUnit(7.9f, 1f))
+  }
 }

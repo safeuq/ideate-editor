@@ -109,6 +109,12 @@ internal fun strikeoutOf(fontSize: Float, density: Float): EffectLine {
 }
 
 /**
+ * [x] in px cut down to a whole unit, as `EditorPainter.paintTextEffect` cuts an effect's ends
+ * (`(int) xFrom`, `(int) xTo`). Example at density 2: 10.6 px (5.3 units) → 10 px.
+ */
+internal fun toWholeUnit(x: Float, density: Float) = floor(x / density) * density
+
+/**
  * Draws [effect] in [color] for the text from [left] to [right] on a line whose baseline is at
  * [baseline] and which is [lineHeight] tall (from y = 0), as IntelliJ does.
  */
@@ -121,6 +127,8 @@ internal fun DrawScope.drawTextEffect(
   lineHeight: Float,
   fontSize: Float,
 ) {
+  val left = toWholeUnit(left, density)
+  val right = toWholeUnit(right, density)
   if (right <= left) return
   // Geometry in dp, drawn in px.
   val descent = (lineHeight - baseline) / density

@@ -460,12 +460,13 @@ fun EditorView(
       annotationWidths,
     ) {
       with(density) {
-        // IntelliJ: lineHeight = ceil(fontMetricsHeight × lineSpacing); the extra space is split
-        // above and below.
+        // IntelliJ's line metrics in whole units (EditorLineMetrics), not Skia's: at size 12 the
+        // line is 21 units with the baseline at 15, as JetBrains Client measured (row 156).
+        // A density that is not a whole number (the phone, 2.625) gives whole units, not whole
+        // pixels, so each value is rounded to a pixel; not compared with IntelliJ there.
         val sample = measurer.measure("0".repeat(100), textStyle)
-        val fontHeight = ceil(sample.size.height.toFloat() / density.density) * density.density
-        val lineHeight = ceil(fontHeight / density.density * Islands.LINE_SPACING) * density.density
-        val extra = ((lineHeight - fontHeight) / density.density / 2).toInt() * density.density
+        val line = EditorLineMetrics.of(Islands.EDITOR_FONT_SIZE, Islands.LINE_SPACING)
+        fun pixels(units: Int) = (units * density.density).roundToInt().toFloat()
         fun numberWidth(largest: Int) =
           max(
             14.dp.toPx(),
@@ -511,10 +512,10 @@ fun EditorView(
           else if (kind == EditorKind.EMBEDDED) 4.dp.toPx()
           else iconAreaLeft + iconsAreaWidth + Islands.gutterGap.toPx() + 11.dp.toPx() + 6.dp.toPx()
         EditorMetrics(
-          lineHeight = lineHeight,
-          baseline = sample.firstBaseline + extra,
-          caretTop = extra,
-          caretHeight = fontHeight,
+          lineHeight = pixels(line.lineHeight),
+          baseline = pixels(line.baseline),
+          caretTop = pixels(line.caretTop),
+          caretHeight = pixels(line.caretHeight),
           charWidth = sample.size.width / 100f,
           gutterWidth = gutterWidth,
           lineNumbersRight = lineNumbersRight,
