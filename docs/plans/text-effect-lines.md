@@ -201,3 +201,49 @@ Settings picture (asked for row 157 step B): the same slot opened the client's o
 Appearance & Behavior ▸ System Settings with one real click. One picture was taken at scale 2 (1800 × 1400; the dialog
 is 900 × 700 units, and tree rows are 50 px = 25 units apart). Then Escape closed it; nothing was applied or changed.
 The client and the backend were stopped afterwards.
+
+## Addendum 2026-12-04 00:32 IST: the fix, built and checked live (runtime)
+
+**What changed (ideate-editor, row 156):**
+- `ui/EditorLineMetrics.kt`: `EditorLineMetrics.of(fontSize, lineSpacing)` returns the line height, baseline,
+  descent, caret top and caret height in whole units, by `EditorView.createNewMetrics`. Size 12, spacing 1.2:
+  ascent 13, descent 4, font height 17, line height 21, descent' 6, baseline 15, caret top 2, caret height 17. Size 13:
+  18, 22, 6, 16, 2, 18. The rounding constant 0.95f is `FontDesignMetrics.roundingUpValue`, read with javap from the
+  JBR's static initializer.
+- `EditorView`'s metrics block takes the four values from it, times the density, each rounded to a whole pixel (the
+  same at density 2; at 2.625 this gives whole pixels, not whole units, and was not compared with IntelliJ). The
+  descent `drawTextEffect` gets is now (lineHeight − baseline) = 6 units, IntelliJ's `myDescent`.
+- `drawTextEffect` cuts both ends to whole units (`toWholeUnit`), as `EditorPainter.paintTextEffect` does.
+- **Found in the live check, not in the brief:** with the new baseline the glyphs still sat 1 px too high. The
+  heaviest glyph-bottom row of line 5 was 28 px under the row's top, against 29 in the client, with the same shape row
+  for row. Skia draws the glyphs on a whole pixel, the layout's first baseline cut down (24 px for the reported
+  24.8), so `baseline - firstBaseline` put the layout's top at 5.2 and the glyphs 1 px high. `textTop(baseline,
+  firstBaseline)` = `baseline - floor(firstBaseline)` is now used for the editor text, the annotation columns and the
+  line numbers (all three used the same placement, so the numbers stay level with the text).
+
+**Tests:** `EditorLineMetricsTest` (size 12 and 13 rows, and `textTop(30, 24.799927)` = 6, which gave 5.2 before),
+`EditorEffectsTest.endsAreCutToWholeUnits` (10.6 px → 10 at density 2; fails with "expected 10.0 but was 10.6"
+without the cut). Totals: compose 617 total, 613 passed, 4 skipped, 0 failed; desktop 65 total, 50 passed, 15 skipped,
+0 failed; spotlessCheck clean on all three modules.
+
+**Live check** (Ideate, scratch backend on 5994 and scratch config and data folders, density 2, `Main.java`, ⌘-hover
+on `greeting` in line 7 through a temporary local change that sets the ⌘ mask on agent moves, not committed):
+
+| | JetBrains Client | Ideate before | Ideate now |
+|---|---|---|---|
+| Line pitch | 42 px | 40 px | 42 px (caret row 314 to 355) |
+| Baseline under the row's top | 30 px | 28.8 px | 30 px (underline at 431 = line 7 top 398 + 30 + 3) |
+| Heaviest glyph-bottom row under the row's top | 29 | (28 with a 40 px line) | 29, the same profile row for row |
+| ⌘-hover underline | (not measured) | two rows, ~20 % and ~80 % of #548af7 | one row (431) of full #548af7, 116 px, 3 px under the baseline |
+| Caret | 17 units by the rule | 32 px from 4 px | 34 px from 4 px under the row's top |
+| Line number "5" | | | its lowest row 29 under the top, level with the text |
+
+**Readers of the metrics** (grep of `metrics.lineHeight`, `metrics.baseline`, `caretTop`, `caretHeight` and
+other line-height code):
+- Change with this, since they read `EditorMetrics`: text, effects, caret, line numbers, annotation columns,
+  gutter icons and change markers (`ChangeMarkers`), the error stripe (`errorStripeSpots`), sticky lines (given
+  `metrics.lineHeight`), the fragment preview (`ChangeMarkerPopup`, given `metrics.lineHeight`), inline problem
+  labels, the console and the embedded commit message editor (same metrics block, other `EditorKind`), and the
+  diff's two sides (`DiffPanes` follows the measured row size of the lead side).
+- Own metrics, not changed: `terminal/TerminalView.kt`, `lux/LuxPainter.kt`, `UsagesPopup.kt` and `LookupPopup.kt`
+  (popups, not editors). The caret position saved with the tab reads the row size from the list, so it follows too.

@@ -1318,3 +1318,13 @@ Sources: `DialogWrapper.createSouthPanel` (`JBUI.Borders.empty(8, 12)` under a o
 `CustomHeader.H` = 12, `CustomWindowHeaderUtil` (`HEADER_HEIGHT_NORMAL` 40,
 `HEADER_HEIGHT_COMPACT` 32). The two lines differ in colour in IntelliJ too. A modal dialog does
 not close on a click outside it.
+
+## Addendum 2026-12-04 00:32 IST: editor line metrics measured (row 156)
+
+The 17 and 21 in section 2.3 (line 159 to 162) and open item 1 of the list at line 312 are now measured, not only
+computed. JetBrains Client 263.7307.200, JetBrains Mono 12, density 2, has a line pitch of 42 px = 21 units and a
+baseline 30 px = 15 units under the line's top (docs/plans/text-effect-lines.md, addenda of 2026-12-04). Java's
+`FontMetrics` rounding constant, `sun.font.FontDesignMetrics.roundingUpValue`, is 0.95f in JBR 25.0.4.1 (javap of its
+static initializer), so the ascent is `(int)(0.95 + 12.24)` = 13 and the descent `(int)(0.95 + 3.6)` = 4. Ideate now
+works these out in `ui/EditorLineMetrics.kt` (ideate-editor, row 156) and draws the caret 17 units high, 2 under the
+line's top, as line 59 says.
