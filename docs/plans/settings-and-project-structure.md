@@ -696,3 +696,15 @@ Notes:
   narrower than the client's; hover: the client's WideSelectionTreeUI paints no hover in this tree, Ideate still paints
   its rounded hover. Both reported, not changed.
 - Shots (scratchpad r157S-live): before-unfocused.png, before-clicked.png, after-unfocused.png, after-clicked.png.
+
+## Addendum (2026-12-04, 02:09 IST)
+
+Row 157 (g): the Settings tree paints no hover. JetBrains Client sets `SettingsTreeView.MyTreeUi`
+(SettingsTreeView.java:1026-1027), a `WideSelectionTreeUI` on `BasicTreeUI`; only `DefaultTreeUI`
+paints tree hover (DefaultTreeUI.java:132, :364, `TreeHoverListener`). Ideate's
+`treeRowHighlight` (ProjectTreeView.kt) drops the hover colour when `wideSelection` is set; the
+project tree keeps it. Test: `TreeRowHighlightTest`.
+
+| Part | JetBrains Client | Ideate before | Ideate after | Same |
+|---|---|---|---|---|
+| Hover on a non-selected Settings row | none | rounded box | none | yes |

@@ -284,13 +284,7 @@ private fun TreeRow(
   val icons = LocalIcons.current
   val interaction = remember { MutableInteractionSource() }
   val hovered by interaction.collectIsHoveredAsState()
-  val highlight =
-    when {
-      selected ->
-        if (treeFocused) Islands.selectionBackground else Islands.selectionInactiveBackground
-      hovered -> Islands.treeHover
-      else -> null
-    }
+  val highlight = treeRowHighlight(selected, treeFocused, hovered, wideSelection)
   val chevronX = Islands.treeChevronInset + Islands.treeIndent * (depth - 1)
   val rendererX = Islands.treeChevronInset + Islands.treeIndent * depth
   val checkX = rendererX + Islands.treeIconTextGap
@@ -476,3 +470,23 @@ private fun TreeRow(
 private fun rowBackground(node: TreeNode): Color? =
   node.backgroundName?.let { name -> ThemeKeys.color("FileColor.$name") }
     ?: node.background?.let { Color(it) }
+
+/**
+ * A row's background: the selection colour, the hover colour, or none.
+ *
+ * With [wideSelection] (Settings' tree) a hovered row stays bare, as in JetBrains Client:
+ * SettingsTreeView.java:1026-1027 sets MyTreeUi, a WideSelectionTreeUI (a BasicTreeUI), and only
+ * DefaultTreeUI paints tree hover (DefaultTreeUI.java:132 and :364, through TreeHoverListener).
+ */
+internal fun treeRowHighlight(
+  selected: Boolean,
+  treeFocused: Boolean,
+  hovered: Boolean,
+  wideSelection: Boolean,
+): Color? =
+  when {
+    selected ->
+      if (treeFocused) Islands.selectionBackground else Islands.selectionInactiveBackground
+    hovered && !wideSelection -> Islands.treeHover
+    else -> null
+  }
