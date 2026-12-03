@@ -201,6 +201,8 @@ private class EditorMetrics(
 ) {
   /** The left edge in px of each of a line's [icons] ([GutterIcons.iconLefts]). */
   fun iconLefts(icons: List<GutterIcon>, density: Float): List<Float> =
+    // Never null (no line numbers): every editor that draws gutter icons (showGutter) shows line
+    // numbers. An editor that hides line numbers must pass null here.
     GutterIcons.iconLefts(
         icons.map { it.alignment },
         GUTTER_ICON_SIZE,
@@ -276,10 +278,10 @@ class EditorActions(
   val gutterAction: (String, IntOffset) -> Unit = { _, _ -> },
   /** A right click on a gutter icon with a popup group: that group as the context menu. */
   val gutterMenu: (String) -> Unit = {},
-  /** The pointer entered (true) or left (false) the gutter icon of this highlighter id. */
-  val gutterHover: (Long, Boolean) -> Unit = { _, _ -> },
-  /** The tooltip text (HTML) of the gutter icon of this highlighter id; null for none. */
-  val gutterTooltip: (Long, (String?) -> Unit) -> Unit = { _, found -> found(null) },
+  /** The pointer entered (true) or left (false) this gutter icon. */
+  val gutterHover: (GutterIcon, Boolean) -> Unit = { _, _ -> },
+  /** The tooltip text (HTML) of this gutter icon; null for none. */
+  val gutterTooltip: (GutterIcon, (String?) -> Unit) -> Unit = { _, found -> found(null) },
   /** A right click on the gutter off any icon: IntelliJ's gutter menu. */
   val gutterAreaMenu: () -> Unit = {},
   /** The old text of the change marker of this highlighter id; null when it failed. */
@@ -553,16 +555,16 @@ fun EditorView(
   LaunchedEffect(hoveredGutterIcon?.first?.id) {
     gutterTooltip = null
     val (icon, position) = hoveredGutterIcon ?: return@LaunchedEffect
-    actions.gutterHover(icon.id, true)
+    actions.gutterHover(icon, true)
     try {
       delay(TOOLTIP_DELAY_MS)
-      actions.gutterTooltip(icon.id) { text ->
+      actions.gutterTooltip(icon) { text ->
         if (text != null && hoveredGutterIcon?.first?.id == icon.id && tooltipHiddenFor != icon.id)
           gutterTooltip = position to text
       }
       awaitCancellation()
     } finally {
-      actions.gutterHover(icon.id, false)
+      actions.gutterHover(icon, false)
     }
   }
   // The text annotation under the pointer and its tooltip's place; the tooltip after

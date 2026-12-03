@@ -234,6 +234,8 @@ data class GutterIcon(
   val isNavigatable: Boolean = false,
   /** `AlignmentModel` name: LEFT, RIGHT, CENTER or LINE_NUMBERS ([GutterIcons.iconLefts]). */
   val alignment: String = GutterIcons.LEFT,
+  /** `"source:id"`, the key of the markup model it came in (ClientSession's gutterMarkups). */
+  val markupKey: String = "",
 )
 
 /** [windowId] is a backend tool window id, e.g. `Run`; [show] false asks to hide it. */

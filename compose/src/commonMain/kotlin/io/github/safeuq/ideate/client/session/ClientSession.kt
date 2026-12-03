@@ -2159,7 +2159,6 @@ class ClientSession(
   fun gutterAction(actionId: String, point: IntOffset) = onRd {
     val session = selectedEditSession() ?: return@onRd log("No editor; $actionId not run")
     log("Gutter click: $actionId at $point")
-    backendPopups?.mousePoint = LxPoint(point.x.toDouble(), point.y.toDouble())
     actionMenus?.runAction(
       actionId,
       GUTTER_PLACE,
@@ -2440,7 +2439,6 @@ class ClientSession(
   fun annotationMenu(point: IntOffset) = onRd {
     val session = selectedEditSession() ?: return@onRd
     log("Annotation menu at $point")
-    backendPopups?.mousePoint = LxPoint(point.x.toDouble(), point.y.toDouble())
     actionMenus?.runAction(
       TextAnnotations.POPUP_ACTION_ID,
       TextAnnotations.POPUP_PLACE,
@@ -2532,18 +2530,29 @@ class ClientSession(
     log("Fold states sent for ${pathOf(documentId)}: $changes")
   }
 
-  /** The markup model each gutter mark's highlighter came in, by highlighter id. */
-  private val gutterMarkups = mutableMapOf<Long, RdMarkupModel>()
+  /** The markup model each gutter mark's highlighter came in, by [GutterIcon.markupKey]. */
+  private val gutterMarkups = GutterMarkups<RdMarkupModel>()
+
+  /**
+   * Where the pointer is in the window, in dp: where a popup the backend places "at the mouse" goes
+   * ([BackendPopups.mousePoint]).
+   */
+  fun pointerAt(x: Double, y: Double) {
+    backendPopups?.mousePoint = LxPoint(x, y)
+  }
 
   /**
    * The pointer entered ([start]) or left the gutter icon of highlighter [id], as JetBrains
    * Client's `HoverEditorGutterListener` → `FrontendGutterIconRenderer.onHover`:
    * `GutterMarkHoverModel.hover(RdGutterHoverRequest(id, Start/End))`.
    */
-  fun gutterHover(id: Long, start: Boolean) = onRd {
+  fun gutterHover(icon: GutterIcon, start: Boolean) = onRd {
+    val id = icon.id
     val hover =
-      gutterMarkups[id]?.extensions?.filterIsInstance<GutterMarkHoverModel>()?.firstOrNull()
-        ?: return@onRd
+      gutterMarkups[icon.markupKey]
+        ?.extensions
+        ?.filterIsInstance<GutterMarkHoverModel>()
+        ?.firstOrNull() ?: return@onRd
     hover.hover.fire(
       RdGutterHoverRequest(id, if (start) HoverEventType.Start else HoverEventType.End),
     )
@@ -2555,12 +2564,18 @@ class ClientSession(
    * `StringTooltipModel`'s text (HTML) or a `RichTooltipModel`'s plain text. [found] gets null for
    * none.
    */
-  fun gutterTooltip(id: Long, found: (String?) -> Unit) = onRd {
+  fun gutterTooltip(icon: GutterIcon, found: (String?) -> Unit) = onRd {
+    val id = icon.id
     val provider =
-      gutterMarkups[id]?.extensions?.filterIsInstance<TooltipProviderModel>()?.firstOrNull {
-        it.key == "GUTTER_MARK_TOOLTIPS_KEY"
-      } ?: return@onRd found(null)
-    provider.getTooltip.start(lifetime, id).result.advise(lifetime) { result ->
+      gutterMarkups[icon.markupKey]
+        ?.extensions
+        ?.filterIsInstance<TooltipProviderModel>()
+        ?.firstOrNull {
+          it.key == "GUTTER_MARK_TOOLTIPS_KEY"
+        } ?: return@onRd found(null)
+    // One lifetime per call, ended once answered: the session's lifetime kept every hover's
+    // handler.
+    adviseOnce(lifetime, { call -> provider.getTooltip.start(call, id).result }) { result ->
       val text =
         when (val model = runCatching { result.unwrap() }.getOrNull()) {
           is StringTooltipModel -> model.text
@@ -4199,9 +4214,10 @@ class ClientSession(
       daemon.heavyProcessType.advise(markupLifetime) { publishDaemon() }
     }
     markup.highlightersAdded.advise(markupLifetime) { list ->
-      list.elements.forEach { highlights["$source:${it.highlighter.id}"] = it.toRaw() }
+      list.elements.forEach { highlights["$source:${it.highlighter.id}"] = it.toRaw(source) }
       list.elements.forEach {
-        if (it.highlighter is GutterMarkHighlighterModel) gutterMarkups[it.highlighter.id] = markup
+        if (it.highlighter is GutterMarkHighlighterModel)
+          gutterMarkups.put(source, it.highlighter.id, markup)
         // Row 155 group C: every field the VCS change marker carries, once per highlighter.
         val vcs = it.highlighter as? VcsGutterMarkHighlighterModel
         if (vcs != null && loggedVcsMarkers.getOrPut(documentId) { mutableSetOf() }.add(vcs.id)) {
@@ -4228,19 +4244,23 @@ class ClientSession(
       publishMarkupLater(documentId)
     }
     markup.highlightersUpdated.advise(markupLifetime) { list ->
-      list.elements.forEach { highlights["$source:${it.highlighter.id}"] = it.toRaw() }
+      list.elements.forEach { highlights["$source:${it.highlighter.id}"] = it.toRaw(source) }
       publishMarkupLater(documentId)
     }
     markup.highlightersRemoved.advise(markupLifetime) { removed ->
       removed.elements.forEach { highlights.remove("$source:$it") }
-      removed.elements.forEach { gutterMarkups.remove(it, markup) }
+      removed.elements.forEach { gutterMarkups.remove(source, it) }
       publishMarkupLater(documentId)
     }
     markup.highlightersCleared.advise(markupLifetime) {
       highlights.keys.removeAll { it.startsWith("$source:") }
+      gutterMarkups.removeSource(source)
       publishMarkupLater(documentId)
     }
-    markupLifetime.onTermination { highlights.keys.removeAll { it.startsWith("$source:") } }
+    markupLifetime.onTermination {
+      highlights.keys.removeAll { it.startsWith("$source:") }
+      gutterMarkups.removeSource(source)
+    }
   }
 
   /**
@@ -4721,6 +4741,12 @@ class ClientSession(
 
     /** Text attributes key of the backend's sticky line scopes (`StickyLinesModelImpl`). */
     const val STICKY_LINE_MARKER = "STICKY_LINE_MARKER"
+
+    /** [toRaw] with its gutter icon's [GutterIcon.markupKey], `"$source:id"` as `highlights`. */
+    fun HighlighterElement.toRaw(source: String): RawHighlight =
+      toRaw().let { raw ->
+        raw.copy(gutterIcon = raw.gutterIcon?.copy(markupKey = "$source:${highlighter.id}"))
+      }
 
     fun HighlighterElement.toRaw(): RawHighlight {
       val model = highlighter

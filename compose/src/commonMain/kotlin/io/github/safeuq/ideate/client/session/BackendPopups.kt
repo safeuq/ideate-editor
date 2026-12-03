@@ -481,8 +481,8 @@ internal class BackendPopups(
    * panel's, set by `ProjectViews.resizePanel`) plus the point.
    */
   /**
-   * The point of the last click that ran a backend action with a mouse event (a gutter icon's), in
-   * window dp: where a popup the backend placed "at the mouse" goes.
+   * Where the pointer is, in window dp (ClientScreen tracks it), as PopupViewControl.showPopup's
+   * MouseInfo.getPointerInfo(): where a popup the backend placed "at the mouse" goes.
    */
   var mousePoint: LxPoint? = null
 
@@ -787,8 +787,8 @@ internal class BeRow(
  * the client asked for with a click: the backend answers with the point of that click (the run
  * widget's More Actions, `BePopupPositionScreenPointContext`), in the coordinates the click was
  * sent in. "At the mouse" (`BePopupPositionMousePositionContext`, a two-target gutter icon's Choose
- * Implementation list): JetBrains Client shows it where the pointer is, which is the click's point,
- * [mousePoint].
+ * Implementation list): where the pointer is, [mousePoint], as PopupViewControl.showPopup's
+ * MouseInfo.getPointerInfo().
  */
 internal fun pointAnchor(position: BePopupPositionContext?, mousePoint: LxPoint?): LxPoint? =
   when (position) {

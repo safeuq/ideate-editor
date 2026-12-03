@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
@@ -72,12 +73,14 @@ import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -302,6 +305,10 @@ fun ClientScreen(
       .onFocusChanged { focusInScreen = it.hasFocus && !it.isFocused }
       .focusRequester(rootFocus)
       .focusable()
+      // Where the pointer is, for a popup the backend places "at the mouse". It reads Compose
+      // pointer events: the real mouse or touch screen, and also the agent MCP's injected clicks
+      // and moves, so in an agent-driven run "at the mouse" is the agent's last point, on purpose.
+      .trackPointer(session::pointerAt)
       .background(Islands.windowBackground)
       .drawBehind {
         val center = if (gradientCenter.isNaN()) 150.dp.toPx() else gradientCenter
@@ -2054,3 +2061,29 @@ internal fun focusBackToEditor(
   popupStillShown: Boolean,
   somethingFocused: Boolean,
 ) = editorHadKeys && !popupStillShown && !somethingFocused
+
+/**
+ * Calls [at] with the pointer's place in the window, in dp, on every move, press and enter inside
+ * this node, as `MouseInfo.getPointerInfo()` for PopupViewControl.showPopup. It reads each event
+ * first (Initial pass) and consumes nothing.
+ */
+fun Modifier.trackPointer(at: (x: Double, y: Double) -> Unit): Modifier = composed {
+  var origin by remember { mutableStateOf(Offset.Zero) }
+  val currentAt by rememberUpdatedState(at)
+  onGloballyPositioned { origin = it.positionInWindow() }
+    .pointerInput(Unit) {
+      awaitPointerEventScope {
+        while (true) {
+          val event = awaitPointerEvent(PointerEventPass.Initial)
+          if (
+            event.type == PointerEventType.Move ||
+              event.type == PointerEventType.Press ||
+              event.type == PointerEventType.Enter
+          ) {
+            val point = (origin + event.changes.first().position) / density
+            currentAt(point.x.toDouble(), point.y.toDouble())
+          }
+        }
+      }
+    }
+}
