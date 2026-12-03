@@ -112,3 +112,42 @@ screen tool selects a tree row but no key or shortcut reaches the client, and a 
 the real ⌘ key over its window. A native-resolution picture of an off-screen client window does work (the screen
 tool with `max_image_dimension` 0 gave 2800 × 2000 for a 1400 × 1000 window; `screencapture -l` fails). Waiting for a
 decision on how to drive the client before measuring it.
+
+## Addendum (2026-12-04, 00:02 IST): IntelliJ's line metrics by code, and they differ from Ideate's by more than a fraction
+
+Read by fable after runtime's measurement of Ideate (addendum above: baseline 28.8 px = 14.4 units, line height 40 px
+= 20 units, the underline spread over two pixel rows at about 20 % and 80 %). Code and one measurement with the
+client's Java runtime; JetBrains Client itself is still not measured.
+
+IntelliJ's rule (`EditorView.java` lines 826 to 865, `getLineHeight`; registry defaults
+`editor.text.xcode.vertical.spacing=false` and `editor.text.vertical.spacing.correct.rounding=false`, read in
+`platform/util/resources/misc/registry.properties`; the same rule is in `docs/intellij-look.md` section 2.3):
+
+```
+fontMetricsHeight = FontMetrics.getHeight()                          whole number
+lineHeight        = ceil(fontMetricsHeight × lineSpacing)            lineSpacing 1.2
+descent'          = FontMetrics.getDescent() + (lineHeight - fontMetricsHeight) / 2     whole-number division
+ascent'           = lineHeight - descent'                            the baseline, from the line's top
+```
+
+Java's `FontMetrics` for JetBrains Mono 12, measured (the same at scale 1 and 2): ascent 13, descent 4, leading 0,
+height 17. (`LineMetrics` gives 12.24 and 15.84; `FontMetrics` rounds ascent and descent up separately.)
+
+| | IntelliJ, by the rule | Ideate, measured by runtime |
+|---|---|---|
+| Font height | 17 units | 16 units (32 px: the text layout's 15.84 rounded up once) |
+| Line height | ceil(17 × 1.2) = 21 units | ceil(16 × 1.2) = 20 units (40 px) |
+| Baseline from the line's top | 21 - (4 + (21 - 17) / 2) = 15 units | 14.4 units (28.8 px) |
+| Room under the baseline (`myDescent`) | 6 units | 5.6 units |
+
+So, if the rule is what the client really does, Ideate differs in two ways: its lines are 1 unit shorter (40 lines
+are 40 units, 80 screen pixels, shorter), and its baseline is a fraction. Making only the baseline whole (step 2 of
+the plan) would fix the underline but leave the line height different. Taking IntelliJ's whole-number metrics
+(font height 17 from the two rounded-up parts, then the rule) fixes both, and changes every editor line's height,
+so it must not be done on the code reading alone.
+
+**Not known, and to measure before any code change:** the client's real line height and baseline at font size 12.
+One screenshot of a JetBrains Client editor with a few lines of text at native resolution gives both (the distance
+between two baselines, and where the baseline sits in the caret row). With the registry key
+`editor.text.vertical.spacing.correct.rounding` on, the rule would give 20 units (the height of the font at 14.4),
+so the measurement decides, not the reading.
