@@ -317,6 +317,10 @@ class ClientSession(
     }
 
   private var solution: Solution? = null
+  /** The open project's backend Settings pages (row 157); null with no project. */
+  var remoteSettings: RemoteSettings? = null
+    private set
+
   /** The shown solution's lifetime: ends when the backend removes it. */
   private var shownSolutionLifetime: Lifetime? = null
   private var vfs: VfsModel? = null
@@ -2412,6 +2416,7 @@ class ClientSession(
               project.trimEnd('/')
           }
           ?.projectId
+    RemoteSettings.bind(lifetime, protocol, { projectId }, ::log)
     val registry = connection.registry(protocol)
     // A session that joins later has missed the schemes the backend sent once.
     schemes.putAll(connection.schemes)
@@ -2704,6 +2709,9 @@ class ClientSession(
       log("Project ${newSolution.projectId.value} ($hostPath) added")
       projectId = newSolution.projectId
       solution = newSolution
+      remoteSettings = luxProtocol?.let { protocol ->
+        RemoteSettings(protocol, newSolution.projectId, ::log)
+      }
       shownSolutionLifetime = solutionLifetime
       mutableState.update { it.copy(shownProject = hostPath) }
       mutableState.update { it.copy(welcomeProject = isWelcomeProject(newSolution)) }
@@ -2720,6 +2728,7 @@ class ClientSession(
         if (solution === newSolution) {
           projectId = null
           solution = null
+          remoteSettings = null
           shownSolutionLifetime = null
           kernelProjectId = null
           mutableState.update { it.copy(welcomeProject = false) }

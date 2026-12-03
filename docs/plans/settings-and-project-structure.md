@@ -224,3 +224,63 @@ The user approved phase 2 on 2026-12-03 and it goes to intellij-android-ui. Read
 Also seen: `ShowSettings` and `ShowProjectStructureSettings` are already in Ideate's keymap files
 (`resources/keymaps/$default.xml`, `Mac OS X 10.5+.xml`), and Ideate's own dialog frame is
 `ui/dialog/DialogWrapper.kt`. Not checked: whether the backend's File menu already carries a Settings item.
+
+## Addendum (2026-12-03, 23:37 IST): step A, the tree rules and the page calls
+
+Built in `session/RemoteSettings.kt` (`SettingsTree`, `PageCache`, `RemoteSettings`), tested in
+`SettingsTreeTest.kt`. No UI yet. `ClientSession.remoteSettings` is made when the project's `RdProjectId` is known and
+reads the session keyed `RemoteSettingsSessionKey(that id)`, never the `projectId = null` one.
+
+**The lists.** `SettingsTree`'s four sets match `ThinClientConfigurablesPatcher`'s bytecode and the table above. The
+class also has a fifth set, `PROJECT_LEVEL_CONFIGURABLES`, used only for an error log. A backend page whose id is not
+on `ONLY_HOST_CONFIGURABLES_IDS` gets the internal id `<id>.fromHost` in the client; without client pages that has
+no visible effect, so Ideate does not do it.
+
+**The tree rules** (`SettingsTree.build`):
+
+| Rule | From | Example |
+|---|---|---|
+| A backend page is kept unless it is client-only or `CodeWithMe` | `ThinClientConfigurablesPatcher.shouldKeepHostConfigurable` | `preferences.keymap` left out, `preferences.general` kept |
+| The tree is built from `parentId` only | the client | the 45 ids in `children` columns with no row of their own are all under the client-only Color Scheme page |
+| Every level: weight descending, then the name in natural order, ignoring case | `Weighted.COMPARATOR` (`StringUtil.naturalCompare`) | `Item 2` before `Item 10` |
+| A group with one entry is replaced by it, which takes the group's weight; an empty group is dropped | `ConfigurableExtensionPointUtil.replaceGroupWithSingleConfigurable` (registry `ide.settings.replace.group.with.single.configurable` = true) | the `ai` group (weight 15) becomes the page Skills with weight 15 |
+| A page whose parent is left out is left out with its children, unless the parent is a node without a body (below) | an open question, decided below | |
+| A page with the same id as a group is one node: the page, with the group's children once | `ThinClientConfigurablesPatcher.modifyOriginalConfigurablesList` (bytecode offsets 397 to 449): a backend group gets a node only when `ConfigurableGroupEP.find(id)` is null and no page with that id is already in the map | `proofread` (Natural Languages) is both a group and a page |
+
+**Orphans.** With every client-only page simply left out, 15 backend pages lose their parent: `editor.breadcrumbs`,
+`editor.stickyLines`, `editor.preferences.appearance`, `editor.preferences.completion`, `editor.preferences.folding`,
+`editor.preferences.gutterIcons`, `reference.settingsdialog.IDE.editor.postfix.templates`,
+`editor.preferences.smartKeys`, `Console`, `editor.preferences.import` (under `preferences.editor`), and
+`reference.settingsdialog.IDE.editor.colors.ByScope`, `…colors.com.intellij.openapi.vcs.actions.VcsColorsPageFactory`,
+`…colors.com.intellij.collaboration.ui.codereview.ReviewColorsPageFactory` (under
+`reference.settingsdialog.IDE.editor.colors`). With their 5 kept children (Popup and Inline under Code Completion;
+web, sql, js and react options under Smart Keys) that is 20 pages. The user decided "Go with option (c)" (2026-12-03,
+23:33 IST): `SettingsTree.CLIENT_PARENTS_WITHOUT_BODY` keeps `preferences.editor` as "General" (weight 190) and
+`reference.settingsdialog.IDE.editor.colors` as "Color Scheme" (180) under Editor, as nodes without a page body,
+until Ideate has those pages. Names and weights: ApplicationBundle `title.editor` and `title.colors.and.fonts`;
+`groupWeight` in intellij.platform.lang.impl.xml line 955 and intellij.platform.ide.impl.xml line 1790.
+
+**Counts** from `settings-host-pages.tsv` (271 pages, 9 groups):
+
+| Case | Kept | Left out | Editor rows |
+|---|---|---|---|
+| With General and Color Scheme (what `pages()` returns) | 248 | 23 (the client-only ids present) | 18 |
+| Without them | 228 | 43 | 16 |
+
+Top level, in order: Appearance & Behavior (group, 7), Editor (group), Plugins, Version Control (11 children), Build,
+Execution, Deployment (group, 11), Languages & Frameworks (group, 20), Skills (weight 15), Tools (group, 21), Backup
+and Sync, Advanced Settings. The brief's figure of 17 Editor rows counted Natural Languages twice (group and page).
+
+**Plugins stays.** The client drops the backend's Plugins page only with registry `reworked.plugin.manager.enabled`,
+default false.
+
+**The page calls** (`RemoteSettings`): `open` puts `ConfigurableModel(id)` into `configurablesModels` for the page's
+lifetime and requests the content; the last 6 pages shown are kept (`PageCache`, the client's `FixedSizeFifoDeque`
+of size 6 from `PerProjectCache`), an older one is let go with `contentComponent.set(null)`. `session.apply` fires only
+on OK: `ThinClientSettingsDialogFactory$ThinClientSettingsDialog.applyAndClose(boolean)` (javap) calls super, then
+`getRemoteSession().getApply().fire()`. The Apply button is `ConfigurableEditor.java` line 80
+(`myApplyAction.actionPerformed -> apply()`), which calls `ConfigurableEditor.apply()` at line 149: it applies only the
+page (each page's `model.apply`) and does not go through `applyAndClose` (`SettingsDialog.java` line 240, called from
+`doOKAction` at line 232). `canBeDisposed` is set for every session when `plannedToDispose` is true and
+`configurablesModels` is empty (`ThinClientRemoteSettingsManager.update`). Open, apply and cancel have no test yet:
+the fake backend (row 113, 9c968fe) has no `RemoteSettingsModel` scenes yet; the order-of-calls test comes with step C.
