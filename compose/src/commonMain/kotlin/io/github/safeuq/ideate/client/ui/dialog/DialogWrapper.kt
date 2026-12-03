@@ -228,10 +228,16 @@ internal object DialogLook {
   val maxHeight = 600.dp
   val shape = RoundedCornerShape(10.dp)
   val outline = Color(0xFF393B40)
-  // 32 measured on macOS; elsewhere HEADER_HEIGHT_NORMAL 40, HEADER_HEIGHT_COMPACT 32
-  // (CustomWindowHeaderUtil).
+  /**
+   * The title strip, without the 1 line [DialogTitleBar] draws under it. Mac: 28, so strip and line
+   * are the client's 29: the theme key `macOSWindow.Title.height` 28
+   * (UIUtil.getTransparentTitleBarHeight, UIUtil.java:223-235) plus the 1-unit line the client
+   * paints under the transparent title bar (ToolbarServiceImpl.kt:53-80). Elsewhere
+   * HEADER_HEIGHT_NORMAL 40, HEADER_HEIGHT_COMPACT 32 (CustomWindowHeaderUtil). The main window
+   * does not use this.
+   */
   val titleHeight
-    get() = if (IS_MAC) 32.dp else Islands.byDensity(40.dp, 32.dp)
+    get() = if (IS_MAC) 28.dp else Islands.byDensity(40.dp, 32.dp)
 
   val titleInset = 12.dp // CustomHeader.H
   val sideInset = 14.dp

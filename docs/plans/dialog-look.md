@@ -438,3 +438,21 @@ Project, no connection:
 
 "Authentication" (Gateway): not opened, it shows only while connecting to a host. It uses the same
 `DialogWrapper` with the default style, so it gets 15 / 11 and keeps its line, as the two above.
+
+## Addendum (2026-12-04, 02:20 IST): the dialog title bar on a Mac is the client's 29 (pending row 170)
+
+`DialogLook.titleHeight` on a Mac is now 28 (was 32): with the 1 line `DialogTitleBar` draws under
+it, the bar is 29, the client's `macOSWindow.Title.height` 28 (`UIUtil.getTransparentTitleBarHeight`,
+UIUtil.java:223-235) plus the 1-unit line it paints (ToolbarServiceImpl.kt:53-80). Linux and
+Windows keep 40 / 32. Settings drops its own 28 and uses the shared value; Lux backend dialogs,
+which use the same `DialogTitleBar`, get 29 too. The main window is not touched: its title bar
+measured 40 before and after (the line at y 80 px at scale 2).
+
+Title-bar rows for the four dialogs' tables above, Mac, in pt (strip + line):
+
+| Dialog | Client | Ideate before | After | Same or difference |
+|---|---|---|---|---|
+| Folder chooser | 29 | 33 | 29 | Same |
+| "Connect to SSH" | 29 | 33 (measured: strip 32 + line) | 29 (measured: strip 28 + line) | Same |
+| "Choose IDE and Project" | 29 | 33 | 29 | Same |
+| "Authentication" | 29 | 33 | 29 (not opened, same code) | Same |

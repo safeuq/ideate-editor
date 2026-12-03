@@ -70,6 +70,7 @@ import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.component.swingText
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
 import io.github.safeuq.ideate.client.ui.dialog.DialogButtons
+import io.github.safeuq.ideate.client.ui.dialog.DialogLook
 import io.github.safeuq.ideate.client.ui.dialog.DialogTitleBar
 import io.github.safeuq.ideate.client.ui.dialog.DialogWindow
 import io.github.safeuq.ideate.client.ui.dialog.dialogFrame
@@ -185,7 +186,7 @@ fun SettingsWindow(
         .height(min(SettingsLook.height, windowHeight - titleStrip * 2))
         .dialogFrame(),
     ) {
-      DialogTitleBar(title, SettingsLook.titleBarHeight)
+      DialogTitleBar(title)
       // The page area takes what the title, the banner and the button row leave.
       SplitPane(
         stacked = false,
@@ -510,7 +511,9 @@ internal object SettingsLook {
   val width = 900.dp
   val height = 700.dp
   /** Client: the macOS title bar (JRootPane's top inset) 29: 28 here and the 1 line under it. */
-  val titleBarHeight = 28.dp
+  val titleBarHeight
+    get() = DialogLook.titleHeight
+
   /**
    * Client: the tree side 244 wide with this install's pages, the splitter's first component's
    * minimum (its widest row, [settingsTreeRowWidth], kept by HONOR_THE_FIRST_MIN_SIZE) beating the
