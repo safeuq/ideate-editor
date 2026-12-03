@@ -13,6 +13,7 @@ import com.jetbrains.rd.framework.MarshallersProvider
 import com.jetbrains.rd.framework.Protocol
 import com.jetbrains.rd.framework.RdId
 import com.jetbrains.rd.framework.Serializers
+import com.jetbrains.rd.framework.base.WireBase
 import com.jetbrains.rd.ide.model.BasicIdeRootMarshallersProvider
 import com.jetbrains.rd.ide.model.RdRetryTimestamp
 import com.jetbrains.rd.ide.model.fleetRpcModel
@@ -175,7 +176,16 @@ class BackendConnection(
         lostListeners.forEach { it(cause) }
       }
     lifetime.onTermination { wire.terminate() }
-    val rdScheduler = SingleThreadScheduler(lifetime, "rd")
+    openOn(wire, SingleThreadScheduler(lifetime, "rd"), onReady)
+    wire.start()
+  }
+
+  /**
+   * The client's rd protocol on [wire], with no socket: [open] passes the [SplitWire], a test the
+   * client side of a fake backend (docs/plans/protocol-replay-tests.md, phase 1). [onReady] with
+   * the protocol on [rdScheduler].
+   */
+  internal fun openOn(wire: WireBase, rdScheduler: IScheduler, onReady: (IProtocol) -> Unit) {
     val protocol =
       Protocol(
         "ThinClient",
@@ -185,7 +195,6 @@ class BackendConnection(
         wire,
         lifetime,
       )
-    wire.start()
     scheduler = rdScheduler
     this.protocol = protocol
     rdScheduler.queue { onReady(protocol) }

@@ -1,0 +1,148 @@
+package io.github.safeuq.ideate.client.testing
+
+import com.jetbrains.rd.framework.IProtocol
+import com.jetbrains.rd.framework.IdKind
+import com.jetbrains.rd.framework.Identities
+import com.jetbrains.rd.framework.Protocol
+import com.jetbrains.rd.framework.Serializers
+import com.jetbrains.rd.util.lifetime.LifetimeDefinition
+import com.jetbrains.rd.util.lifetime.LifetimeStatus
+import com.jetbrains.rd.util.reactive.IScheduler
+import com.jetbrains.rd.util.threading.SingleThreadScheduler
+import io.github.safeuq.ideate.client.connection.JoinLink
+import io.github.safeuq.ideate.client.session.BackendConnection
+import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.ProtocolMarshallers
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * A second rd protocol in the test's process that the test drives as the backend (`IdKind.Server`,
+ * the same marshallers), joined to a real client [BackendConnection] by a [PairedWire]. Sessions
+ * made by [session] run their real `createModels` against it (docs/plans/protocol-replay-tests.md,
+ * phase 1). Both sides use a real [SingleThreadScheduler], as the app does: a session also calls
+ * into rd from its own timer threads.
+ */
+internal class FakeBackend {
+  private val backendLifetime = LifetimeDefinition()
+  private val clientWire = PairedWire()
+  private val backendWire = PairedWire()
+  private val backendScheduler = SingleThreadScheduler(backendLifetime, "fake-backend")
+  private val link = JoinLink("127.0.0.1", 1, "token", "AB", "tcp://127.0.0.1:1")
+
+  /** The client's connection, shared by every session made by [session]. */
+  val connection = BackendConnection(link, null, { true }, {})
+  private val clientScheduler: IScheduler = SingleThreadScheduler(connection.lifetime, "rd")
+  private val backendProtocol: IProtocol
+  private val sessions = mutableListOf<ClientSession>()
+
+  init {
+    clientWire.counterpart = backendWire
+    backendWire.counterpart = clientWire
+    backendProtocol =
+      Protocol(
+        "FakeBackend",
+        Serializers(ProtocolMarshallers),
+        Identities(IdKind.Server),
+        backendScheduler,
+        backendWire,
+        backendLifetime,
+      )
+    connection.openOn(clientWire, clientScheduler) {}
+  }
+
+  /**
+   * Runs [action] on the backend's scheduler, as the backend's own code would, and waits for it.
+   */
+  fun backend(action: (IProtocol) -> Unit) {
+    var failure: Throwable? = null
+    val done = CountDownLatch(1)
+    backendScheduler.queue {
+      try {
+        action(backendProtocol)
+      } catch (thrown: Throwable) {
+        failure = thrown
+      } finally {
+        done.countDown()
+      }
+    }
+    check(done.await(SETTLE_SECONDS, TimeUnit.SECONDS)) { "The backend's scheduler did not run" }
+    failure?.let { throw it }
+  }
+
+  /**
+   * A session for [project] on this connection, started: its connect thread has handed
+   * `createModels` to the rd thread when this returns.
+   */
+  fun session(project: String, onProjectSwitch: (String) -> Unit = {}): ClientSession {
+    val session =
+      ClientSession(
+        link,
+        initialFile = null,
+        project = project,
+        onProjectSwitch = onProjectSwitch,
+        sharedConnection = connection,
+      )
+    sessions += session
+    session.start()
+    // start() connects on a thread of its own; settle() can only see work once it is queued.
+    Thread.getAllStackTraces()
+      .keys
+      .filter { it.name == "client-session-connect" }
+      .forEach { it.join(TimeUnit.SECONDS.toMillis(SETTLE_SECONDS)) }
+    return session
+  }
+
+  /**
+   * Waits until both sides have nothing left to do: a marker queued on the backend, then on the
+   * client, repeated until two whole rounds in a row pass with no message sent by either wire (a
+   * handler may queue more work of its own before it sends). Fails after 5 s, naming the side that
+   * was still busy.
+   */
+  fun settle() {
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(SETTLE_SECONDS)
+    var quietRounds = 0
+    while (quietRounds < 2) {
+      val backendBefore = backendWire.sent.get()
+      val clientBefore = clientWire.sent.get()
+      drain("backend", backendScheduler, deadline)
+      drain("client", clientScheduler, deadline)
+      val backendSent = backendWire.sent.get() != backendBefore
+      val clientSent = clientWire.sent.get() != clientBefore
+      quietRounds = if (backendSent || clientSent) 0 else quietRounds + 1
+      check(System.nanoTime() < deadline) {
+        val busy = listOfNotNull("backend".takeIf { backendSent }, "client".takeIf { clientSent })
+        "Not settled after $SETTLE_SECONDS s: the ${busy.joinToString(" and ")} kept sending"
+      }
+    }
+  }
+
+  private fun drain(side: String, scheduler: IScheduler, deadline: Long) {
+    val reached = CountDownLatch(1)
+    scheduler.queue { reached.countDown() }
+    val left = deadline - System.nanoTime()
+    check(left > 0 && reached.await(left, TimeUnit.NANOSECONDS)) {
+      "Not settled after $SETTLE_SECONDS s: the $side's scheduler was still busy"
+    }
+  }
+
+  /**
+   * Ends the backend and the client's connection, as when the backend stops, and waits until the
+   * connection's lifetime has finished terminating: `isAlive` is already false while its
+   * termination actions (a solution's end, a project switch) still run.
+   */
+  fun close() {
+    backendLifetime.terminate()
+    connection.close()
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(SETTLE_SECONDS)
+    while (connection.lifetime.status != LifetimeStatus.Terminated) {
+      check(System.nanoTime() < deadline) { "The connection did not end in $SETTLE_SECONDS s" }
+      Thread.sleep(10)
+    }
+    sessions.forEach { it.stop() }
+  }
+
+  private companion object {
+    const val SETTLE_SECONDS = 5L
+  }
+}

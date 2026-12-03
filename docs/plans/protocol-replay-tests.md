@@ -235,3 +235,32 @@ the live check.
 ## Found while building
 
 (Empty. Implementers append here, dated, what phase 1's first test turns up.)
+
+### 2026-12-03 23:37 IST, phase 1 built (runtime)
+
+- **`createModels` finishes on a silent backend.** `oneSessionMakesItsModelsOnASilentBackend` passes with no
+  answer from the fake: no place in `createModels` waits for one. "Not known yet" item 1 is answered.
+- **The jvmTest classpath lacked the Fleet jars.** The app has them at run time (desktop `implementation`, compose
+  `compileOnly`); jvmTest did not, and binding a solution failed on the rd thread with `NoClassDefFoundError:
+  fleet/util/UID` (from `SearchKernel`'s initialiser). compose/build.gradle.kts now adds `fleetJars` to
+  `jvmTest.dependencies`. Build file only, no main code.
+- **`PairedWire` dispatches at once, not through `scheduler.queue`.** rd's `MessageBroker.dispatch` already queues
+  each message on the scheduler of the model it is for, as it does for SplitWire's reader thread. Queueing the
+  dispatch as well (this plan's first text) put the handlers one step behind `settle()`'s marker: `settle()`
+  returned with the solutions still on their way, and the two-project test saw one project.
+- **`settle()` needs two quiet rounds in a row**, not one: a handler can queue more work before it sends.
+- **`close()` waits for `LifetimeStatus.Terminated`.** `isAlive` is false as soon as termination starts, while the
+  solutions' termination actions (row 144's project switch) still run. Waiting on `isAlive` let the row 144 check
+  pass with the bug put back (the log said "switching to /work/alpha", the assertion had already run).
+- **The `sharedConnection` path.** Every `FakeBackend.session` attaches (`BackendConnection.attach`), as a second
+  project's session does in the app. The first session of a real connection goes through `open` instead; inside
+  `createModels` the differences are the `projectId` lookup at the start, `projectClosed` on a solution's end and
+  `stop()`. None mattered for the three tests, so there is no second seam. A test about the first session's own
+  path would need one.
+- **`openOn` order.** `open` now sets `scheduler` and `protocol` and queues `onReady` before `wire.start()`; before,
+  `wire.start()` came first. A message that arrives before its model is bound is kept by the broker until it binds,
+  so nothing changes; the whole suite passes unchanged.
+- **Both sides use the client's generated classes.** On the fake backend `solutionModel.solutions` reports
+  `master = false`. The solutions map works this way; a later scene for a map or property where the real backend
+  is the master side may need `master` set on the backend side.
+- Time: the three tests take 0.24 to 0.31 s together (5 runs).

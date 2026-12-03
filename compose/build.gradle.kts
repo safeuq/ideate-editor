@@ -48,6 +48,9 @@ kotlin {
     }
     jvmTest.dependencies {
       implementation(files(protocolJarFiles))
+      // FakeBackendTest runs the whole createModels, which reaches the Fleet RPC classes the app
+      // has at run time (docs/plans/protocol-replay-tests.md, "Found while building").
+      implementation(files(fleetJars.map { "$jetbrainsClientLib/$it" }))
       implementation(kotlin("test"))
     }
   }
