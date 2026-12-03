@@ -252,3 +252,62 @@ By the coordinator (intellij-fable).
 - The serial filter option from phase 0 (the Java runtime's default list plus `com.intellij.driver.model.**`) is accepted.
 - The extra port that listens on all addresses when the JMX options are on: accepted on one condition. It is most likely the Java agent's local connector (`sun.management.jmxremote.LocalRMIServerSocketFactory`), which from memory refuses any connection that does not come from one of this machine's own addresses. That is not verified for this runtime: the client's Java has no `javap`, and this machine has no other JDK registered. Phase 1 reads that class in the client's runtime (any `javap` with `--system <the client's Java home>`) and writes the result here. Until then the rule from the plan stands: scratch clients only, stopped right after reading.
 - The agent control code moves to its own repository, `compose-control` (row 167, [`compose-control.md`](compose-control.md)). The inspector keeps its own copy of the HTTP and stdio plumbing.
+
+## Addendum 2026-12-04 01:05 IST: phase 1 built and checked live (runtime)
+
+**Where:** `/Users/safeuq/Files/Projects/Java/JBR/client-inspector/`, a local git repository with no remote (the
+user's word), first commit 0e76429. Nothing in ideate-editor changed or depends on it. The README there says how to
+start a scratch client with the JMX options, how to start the tool, and has one example call per tool.
+
+**The local connector port (the condition of the 3cce146 addendum), checked:** javap of the client's
+`jdk.management.agent` (JBR 25.0.4.1). `LocalRMIServerSocketFactory$1.accept()` takes the connection and:
+- closes it with "only accept connections from clients running on the host where the RMI remote objects have been
+  exported" when the remote address is null;
+- keeps it when `InetAddress.isLoopbackAddress()`;
+- otherwise walks `NetworkInterface.getNetworkInterfaces()` and keeps it only if the remote address equals one of
+  this machine's own interface addresses, else closes it with the same message.
+
+`ConnectorBootstrap.startLocalConnectorServer` builds its socket with this factory (offset 266), and
+`jdk.internal.agent.Agent` starts it whenever `com.sun.management.jmxremote` is set. So the all-address port takes
+connections from this machine only.
+
+**Build: a small Gradle project, not the client's `util-8.jar`.** No Kotlin compiler is installed. Running from
+source would mean rewriting the copied MCP plumbing in Java with hand-made JSON. Gradle (the same wrapper and Kotlin
+2.3.21 as ideate-editor) keeps the copy close to word for word, with kotlinx-serialization and Spotless (ktfmt
+Google style). The class path is the two driver jars plus the client's `lib/util_rt.jar` (the exception classes a
+failed call sends back). The plumbing is copied from compose-control's `AgentMcpServer.kt` at 9a73036 (the same code
+as ideate-editor d80dec5, only the server name differs). The tools come in as a `ToolSet`.
+
+**Tools:**
+- `list_windows`, `run_action` and `open_file` (through the backend's own driver; `--backend-jmx`).
+- `editor_metrics`.
+- `component_tree`: class, bounds, insets, border class and insets, font, baseline, preferred/minimum/maximum
+  size, accessible name, visible; a JTree's first 50 rows (text, y, height).
+- `screenshot` (the window or a component painted into a PNG in the client at the screen's scale), `select`
+  (a tree row by text) and `close_window` (`WINDOW_CLOSING`, as the X button; no Apply, no OK).
+
+The plan's `move`, `click` and `type` are not in this version. Outputs mask local paths and join links.
+
+**Found while building:**
+- The driver passes only `java.awt.Point` and `java.awt.Rectangle` by value (the only AWT names in
+  `intellij.driver.model.jar`). Insets, Font, Dimension and AffineTransform come back as references and are read
+  through their getters; Insets through its `toString`, as it has only public fields.
+- The client's Settings (⌘,) is a `NonModalWindowWrapper$FloatDialog`, not a DialogWrapper, so
+  `DialogWrapper.findInstance` gives null; `close_window` sends `WINDOW_CLOSING`, which runs its `close()`.
+- A file opens through the backend: `LocalFileSystem.refreshAndFindFileByPath` and `FileEditorManager.openFile` on
+  its event thread; the client then shows the editor.
+- Not reachable as data: the caret's painted rectangle (no public getter; the caret's line, column and x/y are given).
+
+**Live check** (scratch backend on 5994 with JMX 7783/7784, the client with JMX 7781/7782, all four on 127.0.0.1;
+no pointer, no keys):
+
+| Measured by hand earlier | Through the tool alone |
+|---|---|
+| Editor line height 21, baseline 15 at size 12 (row 156) | `editor_metrics`: `lineHeight` 21, `ascent` 15, `descent` 6, lines at y 0, 21, 42, … |
+| Settings tree rows 25 apart (row 157) | `component_tree` of `SettingsTreeView$MyTree`: rows at y 0, 25, 50, … each 25 high; the tree is 244 wide, Inter 13, baseline 13 |
+
+Also checked: `run_action ShowSettings` opened Settings; `select` "System Settings" picked row 4 in 0.17 s; the whole
+Settings dialog's tree (158 components) in 0.86 s with no path or link left; a `screenshot` of the dialog (1800×1400)
+and of the tree alone (488×1298, its 244×649 at scale 2); `close_window` closed it with nothing changed.
+
+Tests (in client-inspector): 12 total, 12 passed, 0 skipped, 0 failed; spotlessCheck clean.
