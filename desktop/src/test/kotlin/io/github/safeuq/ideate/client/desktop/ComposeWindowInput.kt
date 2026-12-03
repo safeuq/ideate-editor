@@ -354,10 +354,12 @@ class ComposeWindowInput(val window: Window, private val showCursor: Boolean = f
 
   private fun sendKey(inside: Window, id: Int, keyCode: Int, character: Char, modifiers: Int) =
     onEventThread {
+      val found = keyTarget(inside.contentPane())
+      // A press that closes its window (Escape, Left in a submenu) takes the key listener with it,
+      // so the release has nowhere to go; a real keyboard drops it too (row 163).
+      if (found == null && id == KeyEvent.KEY_RELEASED) return@onEventThread
       val target =
-        checkNotNull(keyTarget(inside.contentPane())) {
-          "No component with a key listener in ${inside.javaClass.simpleName}"
-        }
+        checkNotNull(found) { "No component with a key listener in ${inside.javaClass.simpleName}" }
       target.dispatchEvent(
         KeyEvent(target, id, System.currentTimeMillis(), modifiers, keyCode, character),
       )

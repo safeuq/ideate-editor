@@ -53,6 +53,38 @@ class ComposeWindowInputTest {
    * Row 123: `press` into a [WindowPopupHost] dialog (a local menu since 3c9ec7c) reaches its
    * Compose content, so Escape dismisses it. At least once: the focus listener may dismiss too.
    */
+  /**
+   * Row 163: Escape in a popup closes it on the press, taking the key listener with it; the release
+   * then found no listener and the test failed, about once in five runs.
+   */
+  @Test
+  fun `a press that removes the listener does not fail the release`() {
+    if (GraphicsEnvironment.isHeadless()) return
+    lateinit var frame: javax.swing.JFrame
+    val field = java.awt.Canvas()
+    val pressed = AtomicInteger()
+    SwingUtilities.invokeAndWait {
+      frame = javax.swing.JFrame()
+      frame.bounds = Rectangle(100, 100, 200, 100)
+      frame.contentPane.add(field)
+      field.addKeyListener(
+        object : java.awt.event.KeyAdapter() {
+          override fun keyPressed(event: KeyEvent) {
+            pressed.incrementAndGet()
+            field.removeKeyListener(this)
+          }
+        },
+      )
+      frame.isVisible = true
+    }
+    try {
+      ComposeWindowInput(frame).press(KeyEvent.VK_ESCAPE)
+      assertEquals(1, pressed.get())
+    } finally {
+      SwingUtilities.invokeAndWait { frame.dispose() }
+    }
+  }
+
   @Test
   fun `press escape in a popup dialog dismisses it`() {
     if (GraphicsEnvironment.isHeadless()) return
