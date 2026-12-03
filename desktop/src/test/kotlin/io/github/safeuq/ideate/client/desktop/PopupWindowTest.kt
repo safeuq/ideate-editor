@@ -32,17 +32,26 @@ import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.Menu
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
+import java.awt.AWTEvent
 import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
+import java.awt.Toolkit
 import java.awt.Window
+import java.awt.event.AWTEventListener
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
+import java.awt.event.WindowEvent
 import java.io.ByteArrayInputStream
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.imageio.ImageIO
+import javax.swing.JFrame
+import javax.swing.JWindow
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -109,12 +118,18 @@ class PopupWindowTest {
     }
     try {
       Thread.sleep(500)
-      SwingUtilities.invokeAndWait { shown.value = true }
-      val popup = assertNotNull(waitForPopup(frame), "no popup window opened")
-      press(popup)
-      assertEquals(0, dismissed.get(), "a press on the popup closed it")
-      press(frame)
-      assertEquals(1, dismissed.get(), "a press in the main window left the popup open")
+      stepWithFocusRetry(frame, "press outside") {
+        SwingUtilities.invokeAndWait {
+          shown.value = false
+          dismissed.set(0)
+        }
+        SwingUtilities.invokeAndWait { shown.value = true }
+        val popup = assertNotNull(waitForPopup(frame), "no popup window opened")
+        press(popup)
+        assertEquals(0, dismissed.get(), "a press on the popup closed it")
+        press(frame)
+        assertEquals(1, dismissed.get(), "a press in the main window left the popup open")
+      }
     } finally {
       SwingUtilities.invokeAndWait { frame.dispose() }
     }
@@ -151,12 +166,18 @@ class PopupWindowTest {
     }
     try {
       Thread.sleep(500)
-      ComposeWindowInput(frame).click(40, 16)
-      val submenu = assertNotNull(waitForWindow(frame), "the click opened no submenu")
-      SwingUtilities.invokeAndWait { rebuilds.value++ }
-      Thread.sleep(500)
-      assertTrue(submenu.isShowing, "rebuilt entries closed the submenu")
-      assertEquals(1, frame.ownedWindows.count { it.isShowing }, "both same-label submenus opened")
+      stepWithFocusRetry(frame, "submenu after rebuilt entries") {
+        ComposeWindowInput(frame).click(40, 16)
+        val submenu = assertNotNull(waitForWindow(frame), "the click opened no submenu")
+        SwingUtilities.invokeAndWait { rebuilds.value++ }
+        Thread.sleep(500)
+        assertTrue(submenu.isShowing, "rebuilt entries closed the submenu")
+        assertEquals(
+          1,
+          frame.ownedWindows.count { it.isShowing },
+          "both same-label submenus opened",
+        )
+      }
     } finally {
       SwingUtilities.invokeAndWait { frame.dispose() }
     }
@@ -200,20 +221,24 @@ class PopupWindowTest {
     try {
       Thread.sleep(500)
       val input = ComposeWindowInput(frame)
-      // Row 1 (Move To): 6 dp top inset + one 24 dp row.
-      input.click(40, 42)
-      val submenu = assertNotNull(waitForWindow(frame), "the click opened no submenu")
-      Thread.sleep(300)
-      input.press(KeyEvent.VK_LEFT, inside = submenu)
-      Thread.sleep(500)
-      assertTrue(!submenu.isShowing, "Left left the submenu open")
-      assertTrue(frame.isShowing, "Left closed the parent menu")
+      stepWithFocusRetry(frame, "Left closes the cascade") {
+        // Row 1 (Move To): 6 dp top inset + one 24 dp row.
+        input.click(40, 42)
+        val submenu = assertNotNull(waitForWindow(frame), "the click opened no submenu")
+        Thread.sleep(300)
+        input.press(KeyEvent.VK_LEFT, inside = submenu)
+        Thread.sleep(500)
+        assertTrue(!submenu.isShowing, "Left left the submenu open")
+        assertTrue(frame.isShowing, "Left closed the parent menu")
+      }
       // The selection is back on Move To: Right opens it again, with its first item selected.
-      input.press(KeyEvent.VK_RIGHT)
-      val reopened = assertNotNull(waitForWindow(frame), "Right on Move To opened no submenu")
-      Thread.sleep(300)
-      input.press(KeyEvent.VK_ENTER, inside = reopened)
-      Thread.sleep(300)
+      stepWithFocusRetry(frame, "Right reopens the cascade") {
+        input.press(KeyEvent.VK_RIGHT)
+        val reopened = assertNotNull(waitForWindow(frame), "Right on Move To opened no submenu")
+        Thread.sleep(300)
+        input.press(KeyEvent.VK_ENTER, inside = reopened)
+        Thread.sleep(300)
+      }
       assertEquals(listOf("Left"), chosen, "Enter did not choose the submenu's first item")
     } finally {
       SwingUtilities.invokeAndWait { frame.dispose() }
@@ -268,19 +293,159 @@ class PopupWindowTest {
     }
     try {
       Thread.sleep(500)
-      SwingUtilities.invokeAndWait { fieldFocus.requestFocus() }
       val input = ComposeWindowInput(frame)
-      input.click(10, 10)
-      val popup = assertNotNull(waitForWindow(frame), "the click opened no menu")
-      Thread.sleep(300)
-      closeMenu(input, popup)
-      Thread.sleep(500)
-      assertTrue(!popup.isShowing, "the menu stayed open")
-      input.type("x")
-      Thread.sleep(300)
-      assertEquals("x", field.value.text, "typed keys did not reach the field")
+      stepWithFocusRetry(frame, "keys back to the field") {
+        SwingUtilities.invokeAndWait {
+          open.value = false
+          field.value = TextFieldValue("")
+          fieldFocus.requestFocus()
+        }
+        input.click(10, 10)
+        val popup = assertNotNull(waitForWindow(frame), "the click opened no menu")
+        Thread.sleep(300)
+        closeMenu(input, popup)
+        Thread.sleep(500)
+        assertTrue(!popup.isShowing, "the menu stayed open")
+        input.type("x")
+        Thread.sleep(300)
+        assertEquals("x", field.value.text, "typed keys did not reach the field")
+      }
     } finally {
       SwingUtilities.invokeAndWait { frame.dispose() }
+    }
+  }
+
+  /**
+   * Row 164: [step]'s decision after a failure. Another app taking a popup's focus is retried once,
+   * a second time fails with [FOCUS_TAKEN]; any other failure is thrown as it is.
+   */
+  @Test
+  fun focusTakenByAnotherAppIsRetriedOnceThenFails() {
+    assertEquals(StepDecision.RETRY, afterFailure(attempt = 1, focusTaken = true))
+    assertEquals(StepDecision.FOCUS_FAILURE, afterFailure(attempt = 2, focusTaken = true))
+    assertEquals(StepDecision.RETHROW, afterFailure(attempt = 1, focusTaken = false))
+    assertEquals(StepDecision.RETHROW, afterFailure(attempt = 2, focusTaken = false))
+  }
+
+  /** Only a popup of the frame losing the focus to no window of ours counts, from fake events. */
+  @Test
+  fun onlyAPopupLosingTheFocusToAnotherAppCounts() {
+    if (GraphicsEnvironment.isHeadless()) return
+    SwingUtilities.invokeAndWait {
+      val frame = JFrame()
+      val popup = JWindow(frame)
+      val submenu = JWindow(popup)
+      val otherFrame = JFrame()
+      val otherPopup = JWindow(otherFrame)
+      fun lost(window: Window, opposite: Window?) =
+        WindowEvent(window, WindowEvent.WINDOW_LOST_FOCUS, opposite)
+      try {
+        assertTrue(focusTakenByAnotherApp(lost(popup, null), frame), "popup to another app")
+        assertTrue(focusTakenByAnotherApp(lost(submenu, null), frame), "submenu to another app")
+        assertFalse(focusTakenByAnotherApp(lost(popup, frame), frame), "a click in the frame")
+        assertFalse(focusTakenByAnotherApp(lost(frame, null), frame), "the frame itself")
+        assertFalse(focusTakenByAnotherApp(lost(otherPopup, null), frame), "another frame's popup")
+        assertFalse(
+          focusTakenByAnotherApp(WindowEvent(popup, WindowEvent.WINDOW_GAINED_FOCUS, null), frame),
+          "a gained focus",
+        )
+      } finally {
+        listOf(submenu, popup, frame, otherPopup, otherFrame).forEach { it.dispose() }
+      }
+    }
+  }
+
+  /** The whole helper, with a fake focus loss fed to its listener: retry, failure, message. */
+  @Test
+  fun stepRetriesOnceAndNamesTheCause() {
+    if (GraphicsEnvironment.isHeadless()) return
+    lateinit var frame: JFrame
+    lateinit var popup: JWindow
+    SwingUtilities.invokeAndWait {
+      frame = JFrame()
+      popup = JWindow(frame)
+    }
+    fun takeTheFocus() =
+      Toolkit.getDefaultToolkit().getAWTEventListeners(WINDOW_FOCUS).forEach {
+        it.eventDispatched(WindowEvent(popup, WindowEvent.WINDOW_LOST_FOCUS, null))
+      }
+    try {
+      var runs = 0
+      val value =
+        stepWithFocusRetry(frame, "fake") {
+          runs++
+          if (runs == 1) {
+            takeTheFocus()
+            error("closed")
+          }
+          "second run"
+        }
+      assertEquals("second run" to 2, value to runs, "one retry after a focus loss")
+
+      runs = 0
+      val twice =
+        assertFailsWith<AssertionError> {
+          stepWithFocusRetry(frame, "fake") {
+            runs++
+            takeTheFocus()
+            error("closed")
+          }
+        }
+      assertEquals("$FOCUS_TAKEN (fake)" to 2, twice.message to runs, "a second loss fails")
+
+      runs = 0
+      val other =
+        assertFailsWith<IllegalStateException> {
+          stepWithFocusRetry(frame, "fake") {
+            runs++
+            error("a real failure")
+          }
+        }
+      assertEquals("a real failure" to 1, other.message to runs, "no retry without a focus loss")
+    } finally {
+      SwingUtilities.invokeAndWait {
+        popup.dispose()
+        frame.dispose()
+      }
+    }
+  }
+
+  /**
+   * Row 164: another application taking the focus closes a focusable popup, as designed
+   * ([WindowPopupHost]'s windowLostFocus with no opposite window), and [step] then fails on a
+   * closed window (65 capped runs: 5 failures, each a disposed popup after such a loss). Runs
+   * [step] again once, with [frame] brought to the front, when a popup of [frame] lost the focus to
+   * another app during it; a second such loss fails with [FOCUS_TAKEN]. Any other failure is thrown
+   * at once. The listener is the toolkit's, so it is in place before the popup shows.
+   */
+  private fun <T> stepWithFocusRetry(frame: Window, name: String, step: () -> T): T {
+    var attempt = 1
+    while (true) {
+      val taken = AtomicBoolean()
+      val listener = AWTEventListener { event ->
+        if (event is WindowEvent && focusTakenByAnotherApp(event, frame)) taken.set(true)
+      }
+      Toolkit.getDefaultToolkit().addAWTEventListener(listener, WINDOW_FOCUS)
+      try {
+        return step()
+      } catch (stepFailure: Throwable) {
+        when (afterFailure(attempt, taken.get())) {
+          StepDecision.RETHROW -> throw stepFailure
+          StepDecision.FOCUS_FAILURE -> throw AssertionError("$FOCUS_TAKEN ($name)", stepFailure)
+          StepDecision.RETRY -> {
+            // Printed, so the retries stay countable in the test output.
+            println("ROW164 retry: $name: $FOCUS_TAKEN")
+            SwingUtilities.invokeAndWait {
+              frame.toFront()
+              frame.requestFocus()
+            }
+            Thread.sleep(300)
+            attempt++
+          }
+        }
+      } finally {
+        Toolkit.getDefaultToolkit().removeAWTEventListener(listener)
+      }
     }
   }
 
@@ -343,19 +508,22 @@ class PopupWindowTest {
     }
     try {
       Thread.sleep(500)
-      SwingUtilities.invokeAndWait { shown.value = true }
-      val popup = waitForPopup(frame)
-      assertNotNull(popup, "no popup window opened")
-      Thread.sleep(300)
-      val bounds = popup.bounds
-      // The popup's own Skia picture, not the screen: another app's window in front, or a locked
-      // screen, made java.awt.Robot read the wrong colour (rows 158, 162). The pictures are the
-      // frame's, then each popup window's.
-      val picture =
-        ImageIO.read(ByteArrayInputStream(ComposeWindowInput(frame).screenshots().last()))
-      val color = java.awt.Color(picture.getRGB(picture.width / 2, picture.height / 2))
-      println("POPUP $bounds window ${frame.bounds} centre colour $color")
-      return Shown(bounds, color)
+      return stepWithFocusRetry(frame, "popup shown") {
+        SwingUtilities.invokeAndWait { shown.value = false }
+        SwingUtilities.invokeAndWait { shown.value = true }
+        val popup = waitForPopup(frame)
+        assertNotNull(popup, "no popup window opened")
+        Thread.sleep(300)
+        val bounds = popup.bounds
+        // The popup's own Skia picture, not the screen: another app's window in front, or a locked
+        // screen, made java.awt.Robot read the wrong colour (rows 158, 162). The pictures are the
+        // frame's, then each popup window's.
+        val picture =
+          ImageIO.read(ByteArrayInputStream(ComposeWindowInput(frame).screenshots().last()))
+        val color = java.awt.Color(picture.getRGB(picture.width / 2, picture.height / 2))
+        println("POPUP $bounds window ${frame.bounds} centre colour $color")
+        Shown(bounds, color)
+      }
     } finally {
       SwingUtilities.invokeAndWait { frame.dispose() }
     }
@@ -380,4 +548,31 @@ class PopupWindowTest {
       popupContentSize: IntSize,
     ) = IntOffset(anchorBounds.left, anchorBounds.top - 300 * 2 - popupContentSize.height)
   }
+}
+
+private const val FOCUS_TAKEN = "popup closed: another application took the focus"
+private const val WINDOW_FOCUS = AWTEvent.WINDOW_FOCUS_EVENT_MASK
+
+private enum class StepDecision {
+  RETRY,
+  FOCUS_FAILURE,
+  RETHROW,
+}
+
+private fun afterFailure(attempt: Int, focusTaken: Boolean) =
+  when {
+    !focusTaken -> StepDecision.RETHROW
+    attempt == 1 -> StepDecision.RETRY
+    else -> StepDecision.FOCUS_FAILURE
+  }
+
+/** A window owned by [frame] (a popup, or a popup's submenu) lost the focus to no Java window. */
+private fun focusTakenByAnotherApp(event: WindowEvent, frame: Window): Boolean {
+  if (event.id != WindowEvent.WINDOW_LOST_FOCUS || event.oppositeWindow != null) return false
+  var owner = event.window.owner
+  while (owner != null) {
+    if (owner == frame) return true
+    owner = owner.owner
+  }
+  return false
 }
