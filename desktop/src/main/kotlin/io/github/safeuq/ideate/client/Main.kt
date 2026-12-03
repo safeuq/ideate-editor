@@ -1,10 +1,12 @@
 package io.github.safeuq.ideate.client
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.LocalWindowExceptionHandlerFactory
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
@@ -19,6 +21,7 @@ import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.desktop.ComponentGallery
 import io.github.safeuq.ideate.client.desktop.DesktopOpenSshFiles
 import io.github.safeuq.ideate.client.desktop.DesktopResources
+import io.github.safeuq.ideate.client.desktop.DisposedOwnerGuard
 import io.github.safeuq.ideate.client.desktop.FileSecretStore
 import io.github.safeuq.ideate.client.desktop.IdeateLocals
 import io.github.safeuq.ideate.client.desktop.LocalShell
@@ -204,6 +207,7 @@ fun main(arguments: Array<String>) {
   }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun IdeateWindow(
   windowState: WindowState,
@@ -212,22 +216,25 @@ private fun IdeateWindow(
   onClose: () -> Unit,
   content: @Composable () -> Unit,
 ) {
-  Window(onCloseRequest = onClose, title = "Ideate", state = windowState) {
-    SyncThemeWithOs()
-    // While the window is resized, AWT fills the newly uncovered strip with the window's own
-    // background before Compose has drawn the new size; AWT's default is white.
-    val windowBackground = Islands.windowBackground
-    SideEffect {
-      val awtBackground = java.awt.Color(windowBackground.toArgb())
-      window.background = awtBackground
-      window.contentPane.background = awtBackground
+  // Row 153: Compose 1.12.2's disposed-owner frame no longer opens an Error dialog.
+  CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides DisposedOwnerGuard) {
+    Window(onCloseRequest = onClose, title = "Ideate", state = windowState) {
+      SyncThemeWithOs()
+      // While the window is resized, AWT fills the newly uncovered strip with the window's own
+      // background before Compose has drawn the new size; AWT's default is white.
+      val windowBackground = Islands.windowBackground
+      SideEffect {
+        val awtBackground = java.awt.Color(windowBackground.toArgb())
+        window.background = awtBackground
+        window.contentPane.background = awtBackground
+      }
+      IdeateLocals(
+        window,
+        clientLib,
+        fonts,
+        content,
+      )
     }
-    IdeateLocals(
-      window,
-      clientLib,
-      fonts,
-      content,
-    )
   }
 }
 
