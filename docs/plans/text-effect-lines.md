@@ -287,3 +287,57 @@ So Lux text does not sit 1 px high, against what row 166 expected from the code.
 panel itself starts at a part pixel. What differs is that the Lux panel's origin is not on a whole pixel: band
 edges and fills blend over two pixel rows where the client has one. That is a separate item, not row 166's
 baseline. Cause not looked for yet (likely the panel's dp offset × density).
+
+## Addendum 2026-12-04 01:24 IST: terminal line fixed (row 166)
+
+`TerminalView.kt`: the one `CellMetrics` now takes its line height and baseline from
+`terminalLine(fontSize, density)`, which is `EditorLineMetrics.of(fontSize, 1f)` in whole pixels (size 12 at
+density 2: 34 and 26 px). Each run, and the letter under a block cursor, is drawn at
+`textTop(lineTop + baseline, layout.firstBaseline)`. Compose's measured height is no longer used; only the cell
+width still comes from the measured `"0" × 100` sample.
+
+Every place that depends on the cell height, after the change:
+- content height, so the scroll range (`contentHeight()`, line 158): uses CellMetrics
+- keeping a scrolled-up view still when lines arrive (`knownLines`, 170): uses CellMetrics
+- rows sent to the shell on resize (`terminalRows`, 177): uses CellMetrics
+- click and drag hit-testing (`cellAt`, 192): uses CellMetrics
+- first and last painted line, and each line's top (`drawScreen`, 491, 493, 498): uses CellMetrics
+- run backgrounds and the selection (514, 523): uses CellMetrics
+- text baseline (545, 589): uses CellMetrics (`baseline`)
+- the cursor: underline, bar, hollow and block (564, 566, 571, 575): uses CellMetrics
+- scroll step: the wheel's pixel delta goes straight into `distanceFromBottom` and does not depend on the cell
+  height (unchanged)
+
+**The row count also changed:** IntelliJ's terminal takes its rows from `CharacterGridImpl.rows`, which is the
+editor's visible height ÷ line height. It does not take the 6 + 6 insets off. Ideate took them off, so for the
+client's 566 px it would have given 15 rows where the client's shell gets 16 (`stty size` 16 181). This is now
+`terminalRows(height, lineHeight)`.
+
+**Where the font size and the spacing come from:** `Islands.EDITOR_FONT_SIZE` (12, a copy of the user's editor
+setting) and a fixed spacing of 1.0. Ideate doesn't receive or read the terminal's own font settings (Settings ▸
+Tools ▸ Terminal: font, size, line spacing, column spacing), as the `TerminalView` KDoc already says. Not built now.
+
+**Tests:** `TerminalLineTest`:
+- `matchesTheClientsTerminal` checks 34/26 at size 12 and 36/28 at size 13. Run once with the old rule (Compose's
+  height rounded up, baseline floored) in place, it failed with "expected (34.0, 26.0) but was (32.0, 24.0)".
+- `rowsAreTheWholeHeightOverTheLineHeight` checks 566 px ÷ 34 = 16. With the old rule (insets taken off), it
+  failed with "expected 16 but was 15".
+
+Checks: spotless clean; compose 631 total, 4 skipped (base 629 + 2); desktop 45 total, 15 skipped.
+
+**Live, after the fix** (same scratch backend; density 2; JetBrains Mono 12):
+
+| | JetBrains Client | Ideate before | Ideate after |
+|---|---|---|---|
+| Line pitch | 34 px (`lineHeight` 17) | 32 px | 34 px (ink tops 1435, 1469) |
+| Baseline from the line top | 26 px (`ascent` 13) | 24 px | 26 px (line top 1430, baseline 1456) |
+| Glyph ink rows | 21 | 21 | 21 |
+| First line top | 12 px (`lineY` 6) | 12 px (inset 6 dp) | 12 px; scrolled to the end, so measured as the 12 px gap under the last line (1532 to 1544) |
+| Rows for the terminal's height | 566 px → 16 (`stty` 16 × 181) | 566 px → 15 by the old rule | 395 px → 11 (`stty` 11 × 153); 566 px → 16 by `terminalRows` |
+
+The windows were not the same height (the client's terminal is 566 px, Ideate's 395 px), so the row line compares
+the rule, with each side's `stty size` read from the shell's tty.
+
+Also seen: the client's terminal shows `->` as two characters, while Ideate's draws the arrow ligature. The
+terminal follows the global scheme's `isUseLigatures` (`TerminalColorScheme`), which is off in the scratch
+client. Not changed here; pending row 169.

@@ -67,6 +67,7 @@ import io.github.safeuq.ideate.client.session.terminal.TerminalRun
 import io.github.safeuq.ideate.client.session.terminal.TerminalScreen
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
+import io.github.safeuq.ideate.client.ui.EditorLineMetrics
 import io.github.safeuq.ideate.client.ui.EditorTextTarget
 import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
@@ -76,9 +77,10 @@ import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
+import io.github.safeuq.ideate.client.ui.textTop
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
-import kotlin.math.ceil
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /** What a terminal view asks of the session. */
@@ -133,15 +135,12 @@ fun TerminalView(
         color = Color(palette.foreground),
       )
     }
-  // IntelliJ's line height is the font's, rounded up to whole pixels; terminal line spacing is 1.0.
+  // IntelliJ's terminal output is an editor at line spacing 1.0 (row 166).
   val metrics =
     remember(baseStyle, density) {
       val sample = measurer.measure("0".repeat(100), baseStyle)
-      CellMetrics(
-        cellWidth = sample.size.width / 100f,
-        lineHeight = ceil(sample.size.height.toFloat()),
-        baseline = sample.firstBaseline,
-      )
+      val (lineHeight, baseline) = terminalLine(Islands.EDITOR_FONT_SIZE, density.density)
+      CellMetrics(cellWidth = sample.size.width / 100f, lineHeight, baseline)
     }
   val inset = with(density) { VERTICAL_INSET.toPx() }
   val leftInset = with(density) { LEFT_INSET.toPx() }
@@ -172,11 +171,10 @@ fun TerminalView(
     knownLines = screen.lines.size
   }
 
-  // The grid follows the size: width ÷ cell width columns, (height - the two insets) ÷ line height
-  // rows. The alternate buffer has no insets in IntelliJ; here it keeps the same grid so a
-  // full-screen program doesn't resize the shell on entering.
+  // The grid follows the size: width ÷ cell width columns, height ÷ line height rows. The same grid
+  // in the alternate buffer, so a full-screen program doesn't resize the shell on entering.
   val columns = terminalColumns(viewport.width.toFloat(), leftInset, metrics.cellWidth)
-  val rows = ((viewport.height - 2 * inset) / metrics.lineHeight).toInt()
+  val rows = terminalRows(viewport.height.toFloat(), metrics.lineHeight)
   LaunchedEffect(tab.id, actions, columns, rows) {
     if (columns >= 2 && rows >= 1) actions.resize(columns, rows)
   }
@@ -436,6 +434,18 @@ fun TerminalView(
   }
 }
 
+/**
+ * The terminal's line height and baseline from a line's top, in whole px: IntelliJ's editor line at
+ * spacing 1.0 ([EditorLineMetrics]). JetBrains Mono 12 at density 2: 17 and 13 units, so 34 and 26
+ * px, as measured in JetBrains Client (row 166); Compose's own height, ceil(31.68) = 32, was 1
+ * short.
+ */
+internal fun terminalLine(fontSize: Float, density: Float): Pair<Float, Float> {
+  val line = EditorLineMetrics.of(fontSize, 1f)
+  return (line.lineHeight * density).roundToInt().toFloat() to
+    (line.baseline * density).roundToInt().toFloat()
+}
+
 /** Cell size in px: [cellWidth] of one character, [lineHeight], [baseline] from a line's top. */
 private class CellMetrics(val cellWidth: Float, val lineHeight: Float, val baseline: Float)
 
@@ -448,6 +458,12 @@ private val VERTICAL_INSET = 6.dp
  * 8 + the gap 1 = 13.
  */
 private val LEFT_INSET = 13.dp
+
+/**
+ * Rows that fit in [height] px: IntelliJ's `CharacterGridImpl.rows`, the editor's visible height ÷
+ * line height, the 6 + 6 insets not taken off. JetBrains Client, 566 px at 34: 16 rows (row 166).
+ */
+internal fun terminalRows(height: Float, lineHeight: Float) = (height / lineHeight).toInt()
 
 /** Columns that fit in [width] px after the [leftInset]. */
 internal fun terminalColumns(width: Float, leftInset: Float, cellWidth: Float) =
@@ -519,10 +535,15 @@ private fun DrawScope.drawScreen(
       // The color goes in at draw time: the measurer's cache returns the layout of the same text in
       // an earlier color (color doesn't change the layout), e.g. a letter last measured under the
       // cursor in the background color, which then stays invisible.
+      val layout = measurer.measure(run.text, style)
       drawText(
-        measurer.measure(run.text, style),
+        layout,
         color = style.color,
-        topLeft = Offset(leftInset + run.column * metrics.cellWidth, y),
+        topLeft =
+          Offset(
+            leftInset + run.column * metrics.cellWidth,
+            textTop(y + metrics.baseline, layout.firstBaseline),
+          ),
       )
     }
   }
@@ -556,14 +577,18 @@ private fun DrawScope.drawScreen(
       if (under != null && under.text.length == under.cells) {
         val character = under.text[cursor.column - under.column].toString()
         if (character.isNotBlank())
-          drawText(
-            measurer.measure(
+          measurer
+            .measure(
               character,
               baseStyle.copy(fontWeight = if (under.bold) FontWeight.Bold else null),
-            ),
-            color = fieldBackground,
-            topLeft = Offset(x, y),
-          )
+            )
+            .let { layout ->
+              drawText(
+                layout,
+                color = fieldBackground,
+                topLeft = Offset(x, textTop(y + metrics.baseline, layout.firstBaseline)),
+              )
+            }
       }
     }
   }
