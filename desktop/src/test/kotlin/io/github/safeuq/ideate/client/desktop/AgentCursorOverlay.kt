@@ -21,8 +21,9 @@ import javax.swing.Timer
 
 /**
  * The look and timing of the agent cursor, with no AWT state, so it can be tested: a rounded
- * pointer without a tail in the caller's colour (cyan #00FFFF when none is given) with a white rim,
- * an optional name tag under it, and on a click the pointer shrinks and a ring leaves it.
+ * pointer without a tail in the caller's colour (IntelliJ blue #3574F0 when none is given) with a
+ * white rim, an optional name tag under it, and on a click the pointer shrinks and a ring leaves
+ * it.
  */
 object AgentCursorLook {
   const val GLIDE_MILLIS = 200L
@@ -33,7 +34,7 @@ object AgentCursorLook {
    * After this long with no action in a window, its overlay is hidden, as cmux removes its cursor.
    */
   const val IDLE_HIDE_MILLIS = 10_000
-  val FILL = Color(0, 255, 255)
+  val FILL = Color(53, 116, 240)
   val RIGHT_FILL = Color(255, 160, 0)
   val RIM: Color = Color.WHITE
   val SHADOW = Color(0, 0, 0, 60)
@@ -145,7 +146,7 @@ class AgentCursorOverlay(val target: Window) : JWindow(target) {
 
   /**
    * Puts the cursor at [to] (window coordinates), gliding there unless [glide] is false. [color] is
-   * the caller's colour (the default cyan when null; a right click is always orange) and [name] the
+   * the caller's colour (the default blue when null; a right click is always orange) and [name] the
    * tag's text (no tag when null).
    */
   fun moveTo(

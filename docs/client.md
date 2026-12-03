@@ -673,3 +673,11 @@ The user changed the pick from ripple R5 to R4 (same page). This replaces the "R
 | Release | a 2 pt ring with a faint fill leaves the tip, eased out, and fades; orange for a right click | starts 112 ms in, radius 3 to 16 pt, over by 450 ms (`ripple`) |
 
 The tag keeps its size during the press. A double click plays it twice, 120 ms apart, as before.
+
+## Addendum (2026-12-04, 00:07 IST): the agent cursor's default colour is IntelliJ blue
+
+The user asked (2026-12-04): "Make IntelliJ blue the default". `AgentCursorLook.FILL` is now `#3574F0` (53, 116, 240),
+where it was cyan `#00FFFF`. So a `move`, `click`, `drag` or `scroll` call without `color` shows a blue
+pointer, and its name tag has white text (cyan had dark text). Nothing else changes: `color` still applies to that
+call only, anything but `#RRGGBB` is a tool error, and a right click stays orange. The tables above that say
+"cyan" describe the state before this addendum. An app started before this change keeps cyan until it is restarted.

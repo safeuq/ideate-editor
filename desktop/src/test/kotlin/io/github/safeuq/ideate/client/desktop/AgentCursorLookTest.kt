@@ -55,6 +55,8 @@ class AgentCursorLookTest {
     assertEquals(Color(53, 116, 240), AgentCursorLook.color("#3574F0"))
     assertFailsWith<IllegalArgumentException> { AgentCursorLook.color("blue") }
     assertEquals(Color.WHITE, AgentCursorLook.labelText(Color(53, 116, 240)))
-    assertEquals(Color(17, 17, 17), AgentCursorLook.labelText(AgentCursorLook.FILL))
+    // The default is IntelliJ blue; a bright colour such as cyan gets dark tag text.
+    assertEquals(Color(53, 116, 240), AgentCursorLook.FILL)
+    assertEquals(Color(17, 17, 17), AgentCursorLook.labelText(Color(0, 255, 255)))
   }
 }

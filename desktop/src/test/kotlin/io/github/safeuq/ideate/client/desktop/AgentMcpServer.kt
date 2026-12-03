@@ -347,7 +347,7 @@ class AgentMcpServer {
     tool("move", "Move the pointer to x, y (content dp).", point, "x", "y")
     tool(
       "click",
-      "Click at x, y. button: left (default), right or middle. count: 1 by default. Optional for move, click, drag and scroll: name (a tag under the agent cursor, e.g. your session's name) and color (#RRGGBB, cyan when omitted); both apply to this call only.",
+      "Click at x, y. button: left (default), right or middle. count: 1 by default. Optional for move, click, drag and scroll: name (a tag under the agent cursor, e.g. your session's name) and color (#RRGGBB, IntelliJ blue #3574F0 when omitted); both apply to this call only.",
       point + mapOf("button" to "string", "count" to "integer"),
       "x",
       "y",

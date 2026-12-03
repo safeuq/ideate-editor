@@ -45,7 +45,7 @@ class ComposeWindowInput(val window: Window, private val showCursor: Boolean = f
   /** The agent cursor's name tag from here on; null for no tag (the caller's `name`). */
   var cursorName: String? = null
 
-  /** The agent cursor's colour from here on; null for the default cyan (the caller's `color`). */
+  /** The agent cursor's colour from here on; null for the default blue (the caller's `color`). */
   var cursorColor: java.awt.Color? = null
 
   fun popupWindows(): List<PopupWindow> = onEventThread {
