@@ -842,3 +842,29 @@ options were: keep sending (the same as JetBrains Client, shrink included), or g
 settings folder. Because JetBrains Client does send the size, this is a deliberate deviation and is written up as
 D1 in the new `docs/deviations.md`, where every deviation goes from now on. To build (ui): remove the two
 `frameSize` sets, keep a test that no size is sent, name D1 in a code comment.
+
+## Addendum (2026-12-03, 13:59 IST): D1 built, Ideate sends no frame size
+
+Deviation D1 (`docs/deviations.md`) is built. `ClientSession` no longer sets
+`ideFrameSynchronizerModel.frameSize`: `setFrameSize`, the `frameSize` field, the resend where the solution
+arrives and the caller in `ClientScreen` are gone. `frameLocation` (0, 0) and the focus `transferEvent` stay. The
+code where the solution arrives names D1 in a comment.
+
+Live check (backend on 5999 with its own settings folder, Ideate at 1728 × 1084, nothing touched for 30 s, then
+`remote-dev-server.sh stop`; three restarts in a row, the first from a layout of left 258.5 / 1728 and bottom
+264.5 / 1084). Weights are (px + 0.5) / total:
+
+| Stop | Project, unified left | Version Control, unified bottom |
+|---|---|---|
+| 1 | 0.14941972 = 154.5 / 1034 | 0.24357326 = 189.5 / 778 |
+| 2 | 0.14941972 = 154.5 / 1034 | 0.24357326 = 189.5 / 778 |
+| 3 | 0.14941972 = 154.5 / 1034 | 0.24357326 = 189.5 / 778 |
+
+The panes shrink once (to the backend's own 1034 × 778 frame, saved in `window.state.xml` and `recentProjects.xml`)
+and then hold; the layout file was written only by the first stop.
+
+No test: the only seam is a `ClientSession` built without a backend, which never gets a solution or an
+`ideFrameSynchronizerModel`, so a test there would pass with or without the change.
+
+Tests: `:compose:jvmTest` 593 total, 589 passed, 4 skipped, 0 failed; `:desktop:test` 64 total, 49 passed,
+15 skipped, 0 failed. `spotlessCheck` (compose, desktop, android) and `:android:compileDebugKotlin` pass.

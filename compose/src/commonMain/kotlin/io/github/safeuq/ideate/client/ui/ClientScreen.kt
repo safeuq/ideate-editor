@@ -114,7 +114,6 @@ import io.github.safeuq.ideate.client.ui.terminal.TerminalToolWindow
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
@@ -171,18 +170,9 @@ fun ClientScreen(
   }
   // The session's notices, e.g. "Type Hierarchy is not supported in Ideate yet".
   LaunchedEffect(state.notice) { state.notice?.let { notice = it.text } }
-  // The window's size in dp and its focus, for the backend's frame, as JetBrains Client sends its
-  // frame's (row 72; ClientSession.setFrameSize). Only in the WIDE layout: a phone's 411 dp would
-  // make the backend save Project at 45% of the width for IntelliJ (fable's choice, 2026-12-01);
-  // the backend keeps the last wide size, or its own 1004.
+  // The window's focus, for the backend's frame, as JetBrains Client sends its frame's. No size:
+  // deviation D1 (docs/deviations.md).
   val windowInfo = LocalWindowInfo.current
-  val density = LocalDensity.current.density
-  LaunchedEffect(windowInfo.containerSize, density) {
-    val width = windowInfo.containerSize.width / density
-    val height = windowInfo.containerSize.height / density
-    if (screenLayout(width, height) == ScreenLayout.WIDE)
-      session.setFrameSize(width.roundToInt(), height.roundToInt())
-  }
   LaunchedEffect(windowInfo.isWindowFocused) { session.setFrameFocused(windowInfo.isWindowFocused) }
 
   // Where the project gradient peaks: the project widget's icon, once laid out (IntelliJ's default
