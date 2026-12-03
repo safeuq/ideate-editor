@@ -146,6 +146,7 @@ import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.awaitCancellation
@@ -2583,7 +2584,10 @@ private fun EditorLine(
             )
           }
         }
-        drawText(layout, topLeft = Offset(textLeft, metrics.baseline - layout.firstBaseline))
+        drawText(
+          layout,
+          topLeft = Offset(textLeft, textTop(metrics.baseline, layout.firstBaseline)),
+        )
         for (highlight in highlights) drawEffect(highlight, ::column, ::x, metrics)
 
         if (caretColumn != null && caretVisible) {
@@ -2611,7 +2615,7 @@ private fun EditorLine(
         topLeft =
           Offset(
             left + TextAnnotations.GAP_BETWEEN_ANNOTATIONS.dp.toPx() / 2,
-            metrics.baseline - layout.firstBaseline,
+            textTop(metrics.baseline, layout.firstBaseline),
           ),
       )
     }
@@ -2631,7 +2635,8 @@ private fun EditorLine(
       drawText(
         number,
         color = numberColor,
-        topLeft = Offset(right - number.size.width, metrics.baseline - number.firstBaseline),
+        topLeft =
+          Offset(right - number.size.width, textTop(metrics.baseline, number.firstBaseline)),
       )
     }
     // Gutter icons (e.g. the green run marker), 14 dp, placed by their alignment.
@@ -2982,3 +2987,11 @@ private fun StripeMarksTooltip(texts: List<AnnotatedString>) {
     }
   }
 }
+
+/**
+ * Where to draw a text layout so its glyphs sit on [baseline]. Skia draws the glyphs on a whole
+ * pixel, the [firstBaseline] cut down, not on the fraction the layout reports: JetBrains Mono 12 at
+ * density 2 reports 24.8 px and draws at 24, so `baseline - firstBaseline` put the glyphs 1 px
+ * above the line's baseline (measured against JetBrains Client, row 156, 2026-12-04).
+ */
+internal fun textTop(baseline: Float, firstBaseline: Float) = baseline - floor(firstBaseline)

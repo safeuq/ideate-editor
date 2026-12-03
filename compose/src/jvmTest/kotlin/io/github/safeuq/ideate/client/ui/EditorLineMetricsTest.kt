@@ -34,4 +34,11 @@ class EditorLineMetricsTest {
       EditorLineMetrics.of(13f, 1.2f),
     )
   }
+
+  @Test
+  fun textIsDrawnSoItsGlyphsSitOnTheBaseline() {
+    // JetBrains Mono 12 at density 2 reports its first baseline at 24.8 px and Skia draws the
+    // glyphs at 24: for a baseline at 30 px the layout goes 6 px down, not 5.2 (1 px too high).
+    assertEquals(6f, textTop(30f, 24.799927f))
+  }
 }
