@@ -50,10 +50,6 @@ class ComposeWindowInputTest {
   }
 
   /**
-   * Row 123: `press` into a [WindowPopupHost] dialog (a local menu since 3c9ec7c) reaches its
-   * Compose content, so Escape dismisses it. At least once: the focus listener may dismiss too.
-   */
-  /**
    * Row 163: Escape in a popup closes it on the press, taking the key listener with it; the release
    * then found no listener and the test failed, about once in five runs.
    */
@@ -85,6 +81,10 @@ class ComposeWindowInputTest {
     }
   }
 
+  /**
+   * Row 123: `press` into a [WindowPopupHost] dialog (a local menu since 3c9ec7c) reaches its
+   * Compose content, so Escape dismisses it. At least once: the focus listener may dismiss too.
+   */
   @Test
   fun `press escape in a popup dialog dismisses it`() {
     if (GraphicsEnvironment.isHeadless()) return
