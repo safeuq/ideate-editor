@@ -2992,6 +2992,7 @@ private fun StripeMarksTooltip(texts: List<AnnotatedString>) {
  * Where to draw a text layout so its glyphs sit on [baseline]. Skia draws the glyphs on a whole
  * pixel, the [firstBaseline] cut down, not on the fraction the layout reports: JetBrains Mono 12 at
  * density 2 reports 24.8 px and draws at 24, so `baseline - firstBaseline` put the glyphs 1 px
- * above the line's baseline (measured against JetBrains Client, row 156, 2026-12-04).
+ * above the line's baseline (measured against JetBrains Client, row 156, 2026-12-04). Measured at
+ * density 2 with JetBrains Mono 12 only: "cut down" is not known for density 2.625 or another size.
  */
 internal fun textTop(baseline: Float, firstBaseline: Float) = baseline - floor(firstBaseline)
