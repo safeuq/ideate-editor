@@ -78,6 +78,7 @@ fun DialogWrapper(
   onErrorClosed: () -> Unit = {},
   contentPadding: PaddingValues = PaddingValues(horizontal = DialogLook.sideInset),
   scrollable: Boolean = true,
+  style: DialogStyle = DialogStyle.COMPACT,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   DialogWindow(actions, onCancel, focusFrame = false) {
@@ -95,8 +96,10 @@ fun DialogWrapper(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
       )
-      // The COMPACT south panel's line (DialogWrapper.createSouthPanel).
-      Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.southPanelDivider))
+      // The COMPACT south panel's line (DialogWrapper.createSouthPanel); NO_STYLE has none.
+      if (style == DialogStyle.COMPACT) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.southPanelDivider))
+      }
       DialogButtons(actions, Modifier.padding(DialogLook.southPadding))
     }
   }
@@ -235,6 +238,20 @@ internal object DialogLook {
   // Above and below the center panel, between the two lines; ours, IntelliJ leaves it to each
   // dialog.
   val contentVertical = 12.dp
-  // The COMPACT south panel's JBUI.Borders.empty(8, 12).
-  val southPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+  /**
+   * 15 / 11: IntelliJ's button slot sits 12 from the side and 8 from the bottom
+   * (DialogWrapper.createSouthPanel: COMPACT's empty(8, 12), or NO_STYLE's emptyTop(8) inside the
+   * root's createContentPaneBorder), and the drawn button is 3 inside its slot
+   * (DarculaButtonPainter.getBorderInsets, JBInsets(3)). Ideate's buttons have no inset of their
+   * own, so the 3 goes here.
+   */
+  val southPadding = PaddingValues(horizontal = 15.dp, vertical = 11.dp)
+}
+
+/**
+ * IntelliJ's `DialogWrapper.DialogStyle`: COMPACT draws a line above the buttons, NO_STYLE none.
+ */
+enum class DialogStyle {
+  COMPACT,
+  NO_STYLE,
 }

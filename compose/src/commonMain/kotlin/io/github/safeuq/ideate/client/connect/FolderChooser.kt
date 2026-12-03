@@ -35,6 +35,7 @@ import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.Link
 import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
+import io.github.safeuq.ideate.client.ui.dialog.DialogStyle
 import io.github.safeuq.ideate.client.ui.dialog.DialogWrapper
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -151,6 +152,7 @@ fun FolderChooser(
     maxHeight = Chooser.maxHeight,
     contentPadding = PaddingValues(0.dp),
     scrollable = false,
+    style = folderChooserStyle,
     error = error,
     onErrorClosed = { error = null },
   ) {
@@ -242,6 +244,9 @@ private const val TERMUX_ROOT = "/data/data/com.termux/files"
  * Measured on IntelliJ's "Open File or Project" dialog (Islands Dark, macOS, 2x screenshot), in dp
  * = pt.
  */
+/** FileChooserDialogImpl keeps DialogWrapper's default NO_STYLE: no line above the buttons. */
+internal val folderChooserStyle = DialogStyle.NO_STYLE
+
 private object Chooser {
   val maxHeight = 482.dp
   val toolbarHeight = 28.dp

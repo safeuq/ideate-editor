@@ -389,3 +389,52 @@ Run by the runtime session on origin/main (ed6512e), against a scratch backend o
 | Optional: IntelliJ's Settings south panel measured in JetBrains Client | Not done. It needs a JetBrains Client with its own config folders (the new rule, pending row 94), and it's optional |
 
 No code change came out of these checks.
+
+## Addendum (2026-12-04, 02:18 IST): the button row against the client (pending row 170)
+
+Client: JetBrains Client 263.7307.200, "Open File or Project" (`FileChooserDialogImpl`, `NO_STYLE`),
+measured at scale 2. IntelliJ puts the button slot 12 from the side and 8 from the bottom
+(`DialogWrapper.createSouthPanel`: `COMPACT` is a line plus `empty(8, 12)`; `NO_STYLE` is
+`emptyTop(8)` inside the root's `createContentPaneBorder`), and the drawn button is 3 inside its
+slot (`DarculaButtonPainter.getBorderInsets`, `JBInsets(3)`), so the drawn button is 15 / 11 from
+the window's edges. Ideate's buttons have no inset of their own, so `DialogLook.southPadding` is
+now 15 / 11 (was 12 / 8). `DialogWrapper` gets a `style` (`DialogStyle.COMPACT` with the line,
+the default; `NO_STYLE` without).
+
+Ideate measured in normal density, Mac, 2x screenshots, in pt.
+
+Folder chooser ("Choose Remote Project", mirrors `FileChooserDialogImpl` → `NO_STYLE`):
+
+| Item | Client | Ideate before | After | Same or difference |
+|---|---|---|---|---|
+| OK's drawn right edge to the window's right | 15 | 12 | 15 | Same |
+| Buttons' bottom to the window's bottom | 11 | 8 | 11 | Same |
+| Drawn button size (Cancel, OK) | 72 × 28 | 72 × 28 | 72 × 28 | Same |
+| Drawn gap between buttons | 12 | 12 | 12 | Same |
+| Line above the buttons | None | Yes | None | Same |
+| Help "?" at x 15 | Yes | No | No | Difference, not built |
+
+"Connect to SSH" (Gateway; Gateway's dialog class is not in the community sources, so its
+`getStyle()` is unknown: the line is kept):
+
+| Item | Client | Ideate before | After | Same or difference |
+|---|---|---|---|---|
+| Default button's drawn right edge to the window's right | 15 | 12 | 15 | Same |
+| Buttons' bottom to the window's bottom | 11 | 8 | 11 | Same |
+| Drawn button height | 28 | 28 | 28 | Same |
+| Drawn gap between buttons | 12 | 12 | 12 | Same |
+| Line above the buttons | Unknown | Yes | Yes | Unknown, kept |
+
+"Choose IDE and Project" (Gateway; same as above, line kept). Opened from "This device"'s Open
+Project, no connection:
+
+| Item | Client | Ideate before | After | Same or difference |
+|---|---|---|---|---|
+| Default button's drawn right edge to the window's right | 15 | 12 | 15 | Same |
+| Buttons' bottom to the window's bottom | 11 | 8 | 11 | Same |
+| Drawn button height | 28 | 28 | 28 | Same |
+| Drawn gap between buttons | 12 | 12 | 12 | Same |
+| Line above the buttons | Unknown | Yes | Yes | Unknown, kept |
+
+"Authentication" (Gateway): not opened, it shows only while connecting to a host. It uses the same
+`DialogWrapper` with the default style, so it gets 15 / 11 and keeps its line, as the two above.
