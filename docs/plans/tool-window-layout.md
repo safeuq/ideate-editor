@@ -808,3 +808,27 @@ Fable's comparison ran on ui's backend (5999, vcs-demo) with JetBrains Client 26
 | After the 2nd | 92.5 / 1728 | 136.5 / 1084 |
 
 These are Ideate's case 5b and b2 numbers to the last digit. The client's 1400 × 1000 at connect made no difference either, so the pixel widths are fixed when the backend restores the saved layout into its own frame (about 1033 × 777, inferred from the factors 0.598 and 0.717; the backend's idea.log has no line that states it). So this is the backend's behaviour with every client whose window is larger than that frame, not something Ideate sends or leaves out. The protocol trace (fable's step 2) was not needed and was not taken. No code was changed; the files are in scratch r72-live (`jbc1.xml`, `jbc2.xml`).
+
+## Addendum (2026-12-03, 13:36 IST): row 72, with no frame size sent the panes shrink once and then hold
+
+Fable's check: does the shrink stop when the client sends no frame size? In a scratch worktree only (not committed), `ClientSession.setFrameSize` kept storing the size but no longer set `ideFrameSynchronizerModel.frameSize`, and the resend when the solution arrives was dropped. `frameLocation` and the focus event stayed. Three backend restarts in a row from case 5's good file, Ideate at 1728 × 1084, nothing touched, 30 s, `remote-dev-server.sh stop` (ui's backend on 5999):
+
+| After | Left (Project) | Bottom (Version Control) | Layout file |
+|---|---|---|---|
+| Start (case 5a) | 258.5 / 1728 | 264.5 / 1084 | — |
+| Stop 1 | 154.5 / 1034 | 189.5 / 778 | written |
+| Stop 2 | 154.5 / 1034 | 189.5 / 778 | not rewritten |
+| Stop 3 | 154.5 / 1034 | 189.5 / 778 | not rewritten |
+
+So the backend's off-screen frame is 1034 × 778 (only 154.5 / 1034 and 189.5 / 778 come out as whole pixels plus 0.5). Without a frame size from the client, a restore puts the saved share back as the same pixels and the stop saves the same share, so nothing drifts after the first stop. The first stop still turns 258.5 px into 154.5 px, because the share was saved against 1728 and restored against 1034. In IntelliJ on a 1728 wide screen the share 0.1494 is about 258 px, as before.
+
+Where the backend's stored frame size is kept, in its own settings folder:
+- `options/window.state.xml`: `<component name="WindowManager"><frame x= y= width= height=/>`.
+- `options/recentProjects.xml`: the project entry's `<frame …/>`.
+Each stop writes the frame the backend last had. While Ideate sent a size, that size was stored, which is where case 4b's 1200 × 800 came from. Even with 1728 × 1084 stored, the first run here laid the panes out at 1034 × 778, so the stored frame does not seem to set the off-screen frame's size before a client sends one. Other entries in the same file: 1004 × 728 (another project), 1400 × 1000 (IdeaHome).
+
+For the choice (fable's, then the user's):
+- **No frame size sent (as before a6db8e6):** shares stay stable from the second restart on. But they are shares of 1034 × 778, not of the client's window. a6db8e6 added the size for the 1004-wide frame and the 0 px Commit in the first part of this row.
+- **Sending it, as JetBrains Client does:** shrinks the panes on every restart, for both clients.
+
+No code was pushed.
