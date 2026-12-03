@@ -765,3 +765,34 @@ Still open: what puts the panes at stripe width before the stop. Candidates not 
 - a long session with editors and gutter clicks, as the 01:16 run had.
 
 Nothing was changed in code. The results and saved files are in the scratch folder r72-live (`case<N>-before.xml`, `case<N>-after.xml`, `prior-layout.txt`).
+
+## Addendum (2026-12-03, 13:27 IST): row 72 case 5, the panes shrink on every restart
+
+Fable's case 5: start the backend with a saved layout file in place. It ran on ui's backend (5999, vcs-demo) with Ideate at 1728 × 1084. Each weight is `(px + 0.5) / total`.
+
+| File | Left (Project) | Bottom (Version Control) |
+|---|---|---|
+| a: no file at the start, panes opened, stop | 258.5 / 1728 | 264.5 / 1084 |
+| b: started with a's file, no tool window touched, 30 s, stop | 154.5 / 1728 | 189.5 / 1084 |
+| c: a's file again, Project hidden and shown once | 154.5 / 1728 | 189.5 / 1084 (same as b) |
+| b2: started with b's file (extra run) | 92.5 / 1728 | 136.5 / 1084 |
+
+Each restart multiplies the left pane by about 0.6 and the bottom by about 0.72. This fits a backend frame of about 1033 × 777 before Ideate's size arrives:
+- In that frame, a's left weight is 0.1495949 × 1033 ≈ 154 px.
+- When the 1728 × 1084 frame size comes, the backend keeps the 154 px.
+- At the stop, it saves the 154 px as a share of 1728.
+
+A few more restarts reach the smallest pane size, 30 px at the sides. That matches the user's file (30.5 / 1728, 30.5 / 1084) and ui's 01:16 file. It also explains why the user's file has IntelliJ's own good values in its second, older layout. Cases 1 to 4 never showed it, because each started with no file.
+
+Order of events in b, from three local `println` lines (not committed):
+
+| Time | Event |
+|---|---|
+| 13:24:12.700 | The project's solution arrives; the resend at ClientSession ~2732 has `frameSize` null, so nothing is sent |
+| 13:24:13.078 | The first tool window state arrives from the backend |
+| 13:24:13.723 | The first `setFrameSize`, 1200 × 800 (the window size kept in the scratch ideate-data from an earlier case) |
+| 13:24:15.222 | `setFrameSize` 1728 × 1084, after the agent's resize |
+
+So the backend lays out the saved panes about 0.65 s before Ideate sends any frame size. Ideate sends no size until its window reports one after the session is up.
+
+JetBrains Client was not run, because no single run reached 30 px. Whether JetBrains Client avoids this by sending its size before the project's tool windows are restored is not checked; that is the next comparison. No code was changed.
