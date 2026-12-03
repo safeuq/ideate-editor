@@ -67,7 +67,8 @@ internal fun settingsGroups(): List<ConfigurableGroupInfo> =
 /**
  * Opens the project's Settings session: a `RemoteSettingsSession` with [pages] and [groups] under
  * the project's key. The backend makes it by itself within a second of the client connecting, not
- * when the Settings window opens (docs/plans/settings-and-project-structure.md, addendum 13:19 IST).
+ * when the Settings window opens (docs/plans/settings-and-project-structure.md, addendum 13:19
+ * IST).
  */
 internal fun IProtocol.addSettingsSession(
   projectId: RdProjectId,
