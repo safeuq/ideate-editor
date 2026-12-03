@@ -715,3 +715,53 @@ What the backend does with the value was not checked further. JetBrains Client s
 
 - Only `ui.lnf.xml` had a copy from before. Nothing else in the folder was repaired or reverted. Pending row 94 asks the user to check.
 - Rule from now on (fable): a JetBrains Client starts only with its own `-Didea.config.path`, `-Didea.system.path`, `-Didea.log.path` and `-Didea.plugins.path` through `IJ_JAVA_OPTIONS`. Before clicking anything in its Settings, check the config path in its log. A check that needs the shared folder is parked for the user.
+
+## Addendum (2026-12-03, 13:21 IST): row 72 live check, the 30 px widths
+
+The user's IntelliJ opened xtool with its left and bottom panes at their smallest width (2026-12-03, 12:05 IST). The values come from xtool's `layoutV2`, printed by the user:
+
+| Window | Saved value | Decoded `(px + 0.5) / total` |
+|---|---|---|
+| Project, Commit, `unified_weights left` | 0.017650463 | 30.5 / 1728 |
+| Version Control, `unified_weights bottom` | 0.02813653 | 30.5 / 1084 |
+
+1728 is the user's screen width, so the backend's frame had a real size (the frameSize fix, a6db8e6 / 988c6c6, works). The panes themselves were saved at 30 px.
+
+Fable asked for a live check of four cases. It ran on ui's own backend (port 5999, vcs-demo, settings in the scratch folder r66-live/config) with Ideate at 4ee3c83. The layout file was moved aside before each case, and the backend was stopped with `remote-dev-server.sh stop`. The file was written on every stop.
+
+| Case | Project | Commit | Version Control |
+|---|---|---|---|
+| 1: Ideate 1728 × 1084, Commit and Git opened | 258.5 / 1728 | 432.5 / 1728 | 357.5 / 1084 |
+| 2: 1200 × 800, panes opened, then 1728 × 1084 | 258.5 / 1200 | 300.5 / 1200 | 264.5 / 1084 |
+| 2b: green zoom button (the agent's click did nothing; window stayed 1200 × 800) | 258.5 / 1200 | default 0.25 | 264.5 / 800 |
+| 3: 1728, then 900 × 500 (COMPACT), then 1728 | 258.5 / 1728 | 0.25 | 264.5 / 1084 |
+| 4a: 1728, Hide clicked on Project and Git | 258.5 / 1728, still `visible="true"` | 0.25 | 264.5 / 1084, closed |
+| 4b: 900 × 500 COMPACT from the start, panes opened there | 258.5 / 1200 | 0.25 | 264.5 / 800 |
+
+So none of the four cases gives 30 px, and JetBrains Client was not run.
+
+The file that was there before the check did have it. It was saved 2026-12-03 01:16 IST by the same backend. Port 5999 is ui's, so this was most likely one of ui's row 155 (gutter) runs; what that run did with the window is not recorded:
+
+| Window | Saved value | Decoded |
+|---|---|---|
+| Project, Database, `left`, `right` | 0.025416667 | 30.5 / 1200 |
+| Version Control, `bottom` | 0.054375 | 43.5 / 800 |
+| Terminal | 0.038125 | 30.5 / 800 |
+
+So the bug also happens with a 1200 × 800 frame, and every pane open at that time is saved at stripe size.
+
+Seen on the way, not explained:
+
+- **Mixed totals in case 2:** after the resize, only the visible bottom pane was saved against the new size (1084); the left panes kept 1200. The backend seems to recompute a weight only for a pane that is shown or resized.
+- **Case 4b total:** the saved total is 1200 × 800, though that run only sent sizes 800 × 650 and up. The backend's own settings may keep the frame size of an earlier run (not checked).
+- **The implementer's guess is wrong:** it suspected `ClientSession.setFrameSize` drops a size sent before `solution` exists. The size is sent again when the solution arrives (`frameSize?.let(frame.frameSize::set)`, ClientSession.kt ~2732).
+- **Case 4a:** Hide on Project in Ideate left Project `visible="true"` on the backend; Version Control did close. This matches the older note in row 72 that the backend's Project state is not kept in step.
+- **backend.out:** one `Illegal scheduler for current action, must be EdtScheduler` from `RdMap.remove` on a `DefaultDispatcher` thread.
+
+Still open: what puts the panes at stripe width before the stop. Candidates not tried yet:
+- the PORTRAIT layout with panes open;
+- the window minimised or hidden at the stop;
+- the app quit or disconnected before `stop`;
+- a long session with editors and gutter clicks, as the 01:16 run had.
+
+Nothing was changed in code. The results and saved files are in the scratch folder r72-live (`case<N>-before.xml`, `case<N>-after.xml`, `prior-layout.txt`).
