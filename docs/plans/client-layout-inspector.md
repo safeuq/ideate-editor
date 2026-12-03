@@ -131,3 +131,51 @@ height).
 - Whether `intellij.driver.sdk` (the helpers) can be used without building it; the tool may only need the client
   jar and its own few `@Remote` interfaces.
 - How a file is opened in the thin client through the driver.
+
+## Addendum (2026-12-04, 00:37 IST): what exists elsewhere, and reusing Ideate's agent MCP code
+
+The user (2026-12-04): "Write the plan and build it. Search the internet for existing solutions, if any. This should also
+avoid the dedicated screen time for mouse control, I assume? If possible, reuse the existing mcp code we wrote for
+app controls wherever possible".
+
+**Existing solutions, from a web search (three queries; pages not opened, only the search summaries read):**
+
+| What | State | Use for us |
+|---|---|---|
+| JetBrains Driver (with IDE Starter), documented in the IntelliJ Platform SDK as "Integration Tests: UI Testing" and "API Interaction" | JetBrains' current way; the docs say the log prints `localhost:63343/api/remote-driver/`, an HTML view of the Swing component tree, and that only public methods can be called | **Take this.** It is the driver already found inside the client (above) |
+| Remote Robot (`JetBrains/intellij-ui-test-robot`, a plugin serving the hierarchy over HTTP, default port 8580) | Last release 2024-05-25 by a Maven listing; a JetBrains team member wrote in the platform forum that there are no plans for it and that their teams use Starter and Driver | No: an extra plugin to install, not kept up, and the same idea as the Driver |
+| IntelliJ's own UI Inspector (internal mode) | Works, by hand, with the mouse | No: needs the pointer |
+| General Swing inspectors (Swing Explorer, Marple, Swingspector, JSpy, `jaccesswalker`) | Tools for a person at the screen | No |
+
+**Mouse and screen time.** Yes, this removes it: actions run by id, components are read and painted through calls
+into the client's process, and the window does not have to be in front. One thing stays: a started client shows its
+window on the screen for as long as it runs (it is a desktop app); it takes no pointer and no keys.
+
+**Reuse of our MCP code** (`desktop/src/test/…/desktop/AgentMcpServer.kt`, 391 lines: the HTTP server, the
+JSON-RPC handling, `initialize`, `tools/list`, `tools/call`, the tool descriptions; `AgentMcp.install(port)`; the
+port file `agent-mcp.port`; `AgentWindowBridge.kt`): the tool does not become a new command line program as phase
+1 above said. It becomes a second set of tools behind the same server class.
+
+- `AgentMcpServer` takes its tools as a parameter: an interface with `descriptions()` and `run(name, arguments)`.
+  Today's `Tools` (over `ComposeWindowInput`) is the first implementation, unchanged in behaviour.
+- The second implementation, `ClientDriverTools`, talks to JetBrains Client through the Driver. Same tool names
+  where the meaning is the same, so a session drives both apps the same way:
+
+| Tool | In Ideate today | For JetBrains Client |
+|---|---|---|
+| `list_windows` | Ideate's windows | the client's showing windows: class, title, bounds, scale |
+| `screenshot` | the window's Skia picture | the window or one component painted into a picture (`window`, optional `component`) |
+| `component_tree` | (Ideate has `get_semantic_tree` in the compose-ui server) | class, bounds, insets, border and its insets, font, baseline, preferred / minimum / maximum size, text; `under` narrows it |
+| `run_action` | none | an action id, e.g. `ShowSettings` |
+| `open_file` | none | a path in the project |
+| `editor_metrics` | none | line height, ascent, descent, char width, each visible line's y, the caret's rectangle |
+| `select` | none | a tree path or list row by its text, through the component's own public methods (`JTree.setSelectionPath`) |
+| `move`, `click`, `drag`, `scroll`, `type`, `press` | events put into the window's own queue, no real pointer | not in the first version; only if `select` and `run_action` turn out not to be enough, and then also as events inside the client's process, never the real pointer |
+
+- It is started by a Gradle task beside `hotRunAgent` (`:desktop:inspectClient -PclientJmx=127.0.0.1:<port>`), takes
+  any free port and writes it to `build/run/client-inspect-mcp.port`, as `agent-mcp.port` is written.
+- A second instance with the backend's JMX port gives the same tools for the backend's process.
+
+If phase 0 shows the Driver does not register in the thin client, the fallback changes too: the same
+`AgentMcpServer` with a third tool set, loaded into the client by `-javaagent`, in a class loader of its own so its
+Kotlin does not mix with the client's.
