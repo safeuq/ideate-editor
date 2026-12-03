@@ -33,11 +33,12 @@ import io.github.safeuq.ideate.client.ui.component.Menu
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
-import java.awt.Robot
 import java.awt.Window
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
+import java.io.ByteArrayInputStream
+import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -59,7 +60,8 @@ class PopupWindowTest {
       "popup ${popup.bounds} above y 400",
     )
     assertTrue(popup.bounds.height >= 195, "popup ${popup.bounds} should be 200 points tall")
-    popup.drawnColor?.let { assertTrue(it.red > 200 && it.green < 60, "popup drawn $it, not red") }
+    val drawn = popup.drawnColor
+    assertTrue(drawn.red > 200 && drawn.green < 60, "popup drawn $drawn, not red")
   }
 
   /** The same popup under a 160 × 120 window: 200 points tall, not cut to the window. */
@@ -69,7 +71,8 @@ class PopupWindowTest {
       showPopup(Rectangle(100, 100, 160, 120), PopupPlacement(IntOffset(0, 0), 0)) ?: return
     assertTrue(popup.bounds.height >= 195, "popup ${popup.bounds} should be 200 points tall")
     assertTrue(popup.bounds.y >= 100 + 120 - 30, "popup ${popup.bounds} under the window")
-    popup.drawnColor?.let { assertTrue(it.red > 200 && it.green < 60, "popup drawn $it, not red") }
+    val drawn = popup.drawnColor
+    assertTrue(drawn.red > 200 && drawn.green < 60, "popup drawn $drawn, not red")
   }
 
   /**
@@ -308,12 +311,12 @@ class PopupWindowTest {
     )
   }
 
-  private class Shown(val bounds: Rectangle, val drawnColor: java.awt.Color?)
+  private class Shown(val bounds: Rectangle, val drawnColor: java.awt.Color)
 
   /**
    * Opens [frameBounds] with a red 200 dp popup anchored to a 10 dp box at its bottom left, placed
-   * by [position]; the popup's window bounds and the colour at its centre (null when the screen
-   * can't be read). Null when there is no display.
+   * by [position]; the popup's window bounds and the colour at the centre of its own drawn picture.
+   * Null when there is no display.
    */
   private fun showPopup(frameBounds: Rectangle, position: PopupPositionProvider): Shown? {
     if (GraphicsEnvironment.isHeadless()) return null
@@ -344,10 +347,12 @@ class PopupWindowTest {
       assertNotNull(popup, "no popup window opened")
       Thread.sleep(300)
       val bounds = popup.bounds
-      val color = runCatching {
-        Robot().getPixelColor(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
-      }
-        .getOrNull()
+      // The popup's own Skia picture, not the screen: another app's window in front, or a locked
+      // screen, made java.awt.Robot read the wrong colour (rows 158, 162). The pictures are the
+      // frame's, then each popup window's.
+      val picture =
+        ImageIO.read(ByteArrayInputStream(ComposeWindowInput(frame).screenshots().last()))
+      val color = java.awt.Color(picture.getRGB(picture.width / 2, picture.height / 2))
       println("POPUP $bounds window ${frame.bounds} centre colour $color")
       return Shown(bounds, color)
     } finally {
