@@ -151,3 +151,20 @@ One screenshot of a JetBrains Client editor with a few lines of text at native r
 between two baselines, and where the baseline sits in the caret row). With the registry key
 `editor.text.vertical.spacing.correct.rounding` on, the rule would give 20 units (the height of the font at 14.4),
 so the measurement decides, not the reading.
+
+## Addendum 2026-12-04 00:04 IST: the client's font file, and opening a file without keys (runtime)
+
+- **Font size file.** The editor font is `AppEditorFontOptions`: `@State(name = "DefaultFont")`, storage
+  `editor-font.xml` (`editor.xml` deprecated), `FONT_SIZE` and `FONT_SIZE_2D`; the default is 13 for JetBrains Mono
+  (`FontPreferences.DEFAULT_FONT_SIZE`). The client's `per_process_config_0` holds only files written directly:
+  `FrontendProcessPathCustomizer` → `CustomConfigFiles.prepareConfigDir` copies just the disabled-plugins file and
+  `options/jdk.table.xml` there; other settings go through the stream provider to the shared config folder. So
+  `<config>/options/editor-font.xml` with `FONT_SIZE` 12 before start is the right place by the sources. Not yet
+  seen on screen, since no editor could be opened (next item).
+- **Opening a file without the user's keys or pointer: did not work.** On the client started with `jbc156`
+  folders (00:03 IST), on the Project tree's `smoke.iml` file row: an accessibility double-click (no AXOpen on the
+  row; the tool fell back to a pixel double-click at the row's centre) and a pixel double-click on the on-screen
+  window both only selected the row. Background keys (Right arrow, ⌘⇧O) did not land, as before. The backend's own
+  launcher was not tried: the scratch backend's system folder has no single-instance port file, so it would start a
+  second IDE rather than hand the file over.
+- So the client's line pitch and baseline at size 12 are still not measured.
