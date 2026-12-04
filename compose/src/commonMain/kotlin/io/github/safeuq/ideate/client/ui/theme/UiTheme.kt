@@ -36,10 +36,13 @@ internal constructor(
     editorSchemeId.takeIf { it != "null" } ?: if (isDark) "Darcula" else "Default"
 
   /**
-   * IntelliJ's `IslandsUICustomization.isManyIslandEnabled`: the theme JSON sets `"Islands": 1`.
-   * Only the three Islands themes do; the others draw panels edge to edge with 1 dp lines between.
+   * IntelliJ's `IslandsUICustomization.isManyIslandEnabled`: `JBUI.getInt("Islands", 0) == 1`, a
+   * `UIManager` value, so read from the merged table (`UIThemeBean.importFromParentTheme` puts the
+   * parent's map under the theme's own): the three Islands themes and High Contrast (from its
+   * parent Islands Dark). The others draw panels edge to edge with 1 dp lines between.
    */
-  val isIslands: Boolean by lazy { ISLANDS_KEY.containsMatchIn(themeJson().decodeToString()) }
+  val isIslands: Boolean
+    get() = int("Islands") == 1
 
   /**
    * [key] as `JBColor.namedColor` resolves it (`JBColor.calculateColorOrNull`): the `UIManager`
@@ -91,8 +94,6 @@ internal constructor(
   override fun toString() = name
 
   private companion object {
-    val ISLANDS_KEY = Regex(""""Islands"\s*:\s*1\b""")
-
     /** Theme id to file, from `<themeProvider>` in `intellij.platform.ide.impl.jar`. */
     val THEME_JSON_PATHS =
       mapOf(

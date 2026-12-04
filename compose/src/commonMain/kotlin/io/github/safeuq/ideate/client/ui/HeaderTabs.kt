@@ -115,9 +115,10 @@ fun HeaderTab(
  * Everywhere's tab row. Its `HeaderTabbedPaneUI` is a `DarculaTabbedPaneUI`: with Islands,
  * `paintTabBackground` hands the tab to the Islands customization, which draws the [HeaderTab]
  * pill. Otherwise the underline style: the selected tab keeps the pane's background and gets a
- * `TabbedPane.underlineColor` bar `TabbedPane.tabSelectionHeight` (3 dp) high along its bottom; a
- * hovered tab, selected or not, is filled with `TabbedPane.hoverColor`. The tab pane never has the
- * focus here (the search field keeps it), so `TabbedPane.focusColor` is not used.
+ * `TabbedPane.underlineColor` bar `TabbedPane.tabSelectionHeight` (3 dp, High Contrast 5) high
+ * along its bottom; a hovered tab, selected or not, is filled with `TabbedPane.hoverColor`. The tab
+ * pane never has the focus here (the search field keeps it), so `TabbedPane.focusColor` is not
+ * used.
  */
 @Composable
 fun TabbedPaneHeaderTab(title: String, isSelected: Boolean, onSelect: () -> Unit) {
@@ -166,9 +167,9 @@ fun TabbedPaneHeaderTab(title: String, isSelected: Boolean, onSelect: () -> Unit
 internal val TABBED_PANE_TAB_HEIGHT: Dp
   get() = Islands.int("TabbedPane.tabHeight", 32).dp
 
-// ponytail: TabbedPane.tabHeight is read from the theme; TabbedPane.tabSelectionHeight stays fixed
-// at 3 (darcula.theme.json and the JBUI default). Read it too when a theme changes it (row 75).
-private val TABBED_PANE_SELECTION_HEIGHT = 3.dp
+/** `TabbedPane.tabSelectionHeight` of the current theme (3; High Contrast 5), else the JBUI 3. */
+private val TABBED_PANE_SELECTION_HEIGHT: Dp
+  get() = Islands.int("TabbedPane.tabSelectionHeight", 3).dp
 
 /**
  * The tabs of a backend tool window with a painted panel (Run, Build) in its header: a chip per

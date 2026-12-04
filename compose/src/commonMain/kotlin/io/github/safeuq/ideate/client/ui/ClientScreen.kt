@@ -1305,14 +1305,15 @@ private fun Modifier.island(radius: Dp) =
 /**
  * Without Islands, the 1 dp line in [Islands.panelLineColor] on a stripe's or the main toolbar's
  * side that faces the panels (`ToolWindowLeftToolbar`'s `customLineRight`, `ToolWindowToolbar`'s
- * `customLineTop`); nothing with Islands.
+ * `customLineTop`); with square islands the islands' own border line there; nothing with round
+ * islands.
  */
 @Composable
 private fun PanelLine(vertical: Boolean) {
   if (Islands.panelLine == 0.dp) return
+  val width = Islands.panelLineWidth()
   Box(
-    (if (vertical) Modifier.fillMaxHeight().width(Islands.panelLine)
-      else Modifier.fillMaxWidth().height(Islands.panelLine))
+    (if (vertical) Modifier.fillMaxHeight().width(width) else Modifier.fillMaxWidth().height(width))
       .background(Islands.panelLineColor),
   )
 }

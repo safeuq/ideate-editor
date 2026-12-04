@@ -77,7 +77,7 @@ fun SplitPane(
   onProportion: (Float) -> Unit,
   modifier: Modifier = Modifier,
   // Without Islands, a 1 dp line in Borders.color, as IntelliJ's OnePixelDivider.
-  gap: Dp = if (Islands.panelLine > 0.dp) Islands.panelLine else Islands.islandGap,
+  gap: Dp = if (Islands.panelLine > 0.dp) Islands.panelLineWidth() else Islands.islandGap,
   gapColor: Color = if (Islands.panelLine > 0.dp) Islands.panelLineColor else Color.Unspecified,
   /**
    * The first pane's least size, as `Splitter.setHonorComponentsMinimumSize(true)` with

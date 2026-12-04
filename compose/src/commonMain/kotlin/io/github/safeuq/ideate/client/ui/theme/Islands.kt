@@ -1,6 +1,8 @@
 package io.github.safeuq.ideate.client.ui.theme
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -159,6 +161,8 @@ object Islands {
       "Notification.ToolWindow.warningBackground" to { lightOrDark(0xFFF9F78E, 0xFF5A5221) },
       // JBUI.CurrentTheme.IconBadge.SUCCESS (BadgeIconSupplier's live indicator in the New UI)
       "IconBadge.successBackground" to { lightOrDark(0xFF55A76A, 0xFF5FAD65) },
+      // paintIslandAreaRaw: JBColor.namedColor("Island.borderColor", getMainBackgroundColor())
+      "Island.borderColor" to { color("MainWindow.background") },
     )
 
   /** [key] in the current theme, or [fallback] when the theme doesn't set it. */
@@ -247,25 +251,51 @@ object Islands {
   val isIslands
     get() = LafManager.currentTheme.isIslands
 
-  // Island.arc 20 (compact 16), halved; square panels without Islands.
-  val islandRadius
-    get() = if (isIslands) byDensity(10.dp, 8.dp) else 0.dp
+  /**
+   * `Island.arc` (`IslandsUICustomization.paintIslandAreaRaw`, default 20): 20 (compact 16), 0 in
+   * High Contrast.
+   */
+  private val islandArc
+    get() = LafManager.currentTheme.int("Island.arc") ?: 20
 
-  // Island.borderWidth 6 (compact 4); none without Islands, where panels touch.
+  /** With Islands, square islands (`Island.arc` 0, High Contrast) get a border line, not a gap. */
+  val isSquareIslands
+    get() = isIslands && islandArc == 0
+
+  // Island.arc halved; square panels without Islands.
+  val islandRadius
+    get() = if (isIslands) (islandArc / 2).dp else 0.dp
+
+  /**
+   * paintIslandAreaRaw: with arc > 0 each island fills `Island.borderWidth / 2` around itself with
+   * the main background, so two islands are `Island.borderWidth` apart (6, compact 4); with arc 0
+   * nothing is filled and islands touch. None without Islands, where panels touch.
+   */
   val islandGap
-    get() = if (isIslands) byDensity(6.dp, 4.dp) else 0.dp
+    get() =
+      if (isIslands && islandArc > 0) (LafManager.currentTheme.int("Island.borderWidth") ?: 6).dp
+      else 0.dp
 
   /**
    * Without Islands, the 1 dp line between panels (`OnePixelDivider` from `createCustomDivider`),
    * beside the stripes (`ToolWindowLeftToolbar`'s `customLineRight`) and under the main toolbar
-   * (`customLineTop`); 0 with Islands. Measured on the client, all of them are [panelLineColor].
+   * (`customLineTop`). With square islands, paintIslandAreaRaw's `drawRect` in `Island.borderColor`
+   * round each island: 1 device px, see [panelLineWidth]. 0 with round islands (their border line
+   * is in `Island.borderColor` = the background, so invisible).
    */
   val panelLine
-    get() = if (isIslands) 0.dp else 1.dp
+    get() = if (!isIslands || isSquareIslands) 1.dp else 0.dp
 
-  /** `JBColor.border()`, the colour of every [panelLine]. */
+  /** [panelLine] as drawn: 1 device px for square islands (measured on the client), else as is. */
+  @Composable
+  fun panelLineWidth(): Dp =
+    if (isSquareIslands) with(LocalDensity.current) { 1.toDp() } else panelLine
+
+  /**
+   * `JBColor.border()` without Islands, `Island.borderColor` with: the colour of every [panelLine].
+   */
   val panelLineColor
-    get() = borders
+    get() = if (isIslands) color("Island.borderColor") else borders
 
   val text
     get() = color("Label.foreground") // *.foreground = text-default = gray-130
@@ -504,11 +534,11 @@ object Islands {
     else color("ToolWindow.HeaderTab.inactiveUnderlineColor")
 
   /**
-   * `ToolWindow.HeaderTab.underlineHeight`, else `DefaultTabs.underlineHeight` 3. The colour tables
-   * hold no numbers, so the theme JSON values are written here: High Contrast sets 5.
+   * `ToolWindow.HeaderTab.underlineHeight`, else `DefaultTabs.underlineHeight`, else 3, from the
+   * theme's table: High Contrast sets 5.
    */
   val headerTabUnderlineHeight
-    get() = if (LafManager.currentTheme.id == "JetBrainsHighContrastTheme") 5.dp else 3.dp
+    get() = int("ToolWindow.HeaderTab.underlineHeight", int("DefaultTabs.underlineHeight", 3)).dp
 
   /** `ToolWindow.HeaderTab.underlineArc` 4, an arc diameter: radius 2. */
   val headerTabUnderlineRadius = 2.dp
@@ -592,9 +622,13 @@ object Islands {
   val stripeHighlight
     get() = color("ActionButton.pressedBackground")
 
-  // Measured 35 in compact against Gateway (2026-11-17): the button and 3 to the islands.
+  // Square islands (High Contrast): the button and ToolWindowLeftToolbar's 1-unit customLineRight
+  // (ToolWindow.Stripe.borderColor, transparent there); the island's own border line follows.
+  // Otherwise measured 35 in compact against Gateway (2026-11-17): the button and 3 to the islands.
+  // ponytail: round islands keep the measured 3; the formula (button + 1 + borderWidth / 2) gives
+  // 41 normal / 35 compact, not applied until the client's distance to the island edge is measured.
   val stripeThickness
-    get() = stripeButtonWidth + 3.dp
+    get() = stripeButtonWidth + if (isSquareIslands) 1.dp else 3.dp
 
   /** Editor.Gutter.emptyAnnotationAreaWidth: 4 (code default), compact 0. */
   val gutterEmptyAnnotationArea

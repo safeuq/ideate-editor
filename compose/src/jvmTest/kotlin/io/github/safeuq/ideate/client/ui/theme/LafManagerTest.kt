@@ -118,7 +118,7 @@ class LafManagerTest {
   }
 
   @Test
-  fun `findTheme finds all 8 themes, and only the three Islands ones draw islands`() {
+  fun `findTheme finds all 8 themes, and the Islands ones and High Contrast draw islands`() {
     val ids =
       listOf(
         "Islands Dark",
@@ -131,7 +131,7 @@ class LafManagerTest {
         "Darcula",
       )
     assertEquals(ids, ids.map { id -> LafManager.findTheme(id)?.id })
-    assertEquals(ids.take(3), LafManager.themes.filter { it.isIslands }.map { it.id })
+    assertEquals(ids.take(4), LafManager.themes.filter { it.isIslands }.map { it.id })
     assertEquals("Darcula", DARCULA.editorSchemeId)
   }
 }
