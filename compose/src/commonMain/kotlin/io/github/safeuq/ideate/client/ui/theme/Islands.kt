@@ -564,11 +564,13 @@ object Islands {
   val headerTabUnderlineRadius = 2.dp
 
   /**
-   * `EditorTabs.underlineHeight`, else `DefaultTabs.underlineHeight` 3, from the theme JSON: Dark,
-   * Light and Light with Light Header set 4; High Contrast takes 4 from its parent Islands Dark.
+   * `JBUI.CurrentTheme.EditorTabs.underlineHeight()` (JBUI.java:668): `EditorTabs.underlineHeight`,
+   * else `DefaultTabs.underlineHeight`, else 3, with the `.compact` key in compact density. Dark,
+   * Light and Light with Light Header set 4 and `.compact` 3; Darcula sets only `.compact` 3; the
+   * Islands themes set 4.
    */
   val editorTabUnderlineHeight
-    get() = if (LafManager.currentTheme.id == "Darcula") 3.dp else 4.dp
+    get() = int("EditorTabs.underlineHeight", int("DefaultTabs.underlineHeight", 3)).dp
 
   /**
    * `EditorTabs.underlineArc` as a radius: the expUI themes and Islands Dark (High Contrast's

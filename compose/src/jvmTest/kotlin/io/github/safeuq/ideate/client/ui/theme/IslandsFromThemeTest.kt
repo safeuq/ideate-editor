@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui.theme
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -56,5 +57,31 @@ class IslandsFromThemeTest {
       listOf(listOf(0.dp, 0.dp, 1.dp, 40.dp, 3.dp), listOf(0.dp, 0.dp, 1.dp, 35.dp, 3.dp)),
       values(DARK),
     )
+  }
+}
+
+/** `EditorTabs.underlineHeight` from the table, with its `.compact` copy in compact density. */
+class EditorTabUnderlineHeightTest {
+  private val density = Islands.density
+
+  @AfterTest
+  fun reset() {
+    Islands.density = density
+    LafManager.noStateLoaded()
+  }
+
+  private fun height(theme: UiTheme, uiDensity: UiDensity): Dp {
+    Islands.density = uiDensity
+    LafManager.setCurrentLookAndFeel(theme)
+    return Islands.editorTabUnderlineHeight
+  }
+
+  @Test
+  fun `follows the theme and density`() {
+    assertEquals(3.dp, height(DARK, UiDensity.COMPACT))
+    assertEquals(4.dp, height(DARK, UiDensity.NORMAL))
+    assertEquals(3.dp, height(DARCULA, UiDensity.COMPACT))
+    assertEquals(3.dp, height(DARCULA, UiDensity.NORMAL))
+    assertEquals(3.dp, height(LIGHT, UiDensity.COMPACT))
   }
 }
