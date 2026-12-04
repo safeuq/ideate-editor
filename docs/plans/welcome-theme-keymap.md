@@ -1070,3 +1070,55 @@ A shortcut pressed in the Commit window's changes list (Ideate's own tree, not a
 ClientScreen's `activeWindow` (the window holding the focus) is copied into `ClientSession.activeToolWindow` with a `SideEffect`. Checked live on desktop: Main.java selected in the Commit list, ⌘D opens the Diff tab (HEAD vs Local). Tests: ToolWindowContextTest (3), KeymapDispatcherTest.vcsPairsAreAskedInPromotedOrder.
 
 Other panels: Structure, Problems, the backend trees (Gradle, Packages) and Build keep the project's context; their right-click menus use the editor's (Structure) or none of their own, so nothing differs yet. ponytail: the other promoters (diff, editor, terminal) are not copied; add one when a key picks the wrong action.
+
+## Addendum 2026-12-04 05:53 IST: High Contrast against JetBrains Client, row 51 (e) and (f) (runtime)
+
+**For the fix, by ui after row 161 (fable's decision): all three differences, with the client as the reference.** No
+code here. Ideate c55ba40; JetBrains Client 263.7307.200. High Contrast was set only in scratch `laf.xml` files (the
+scratch client's config, removed again after each run, and Ideate's scratch `-PideateData`). The client and Ideate ran
+one after the other on fresh scratch backends, because a join link takes only one client. The client's colours were
+read with client-inspector's new `ui_color` tool (UIManager, the theme's resolved value). Pixels are at screen
+scale 2.
+
+### Cause: High Contrast is an Islands theme in the client
+
+`HighContrast.theme.json` has `"parentTheme": "Islands Dark"` and no `"Islands"` key of its own. It inherits
+`"Islands": 1` from `ManyIslandsDark.theme.json`, and overrides only `Island.arc` 0, `Island.arc.compact` 0,
+`Island.ToolWindow.insets` "1,0,0,0", `Island.Editor.insets` "0,0,0,0" and `Islands.emptyGap` 0. The result is
+square islands that touch, with `Island.borderColor` #C4C4C4 (read live) as the lines between them. Ideate's
+`UiTheme.isIslands` (`compose/…/ui/theme/UiTheme.kt:42`, `ISLANDS_KEY` at line 94) looks only at the theme's own
+JSON, so High Contrast gets the whole non-Islands layout of phase B. Every `isIslands` branch is therefore suspect
+for High Contrast:
+
+| Place | What it switches | High Contrast in the client |
+|---|---|---|
+| `ui/theme/UiTheme.kt:42`, `:94` | `isIslands` from the theme's own JSON only | should follow `parentTheme` (Islands Dark has `"Islands": 1`) |
+| `ui/theme/Islands.kt:252` `islandRadius` | 10 dp (compact 8) or 0 | `Island.arc` 0: square, 0 either way |
+| `ui/theme/Islands.kt:256` `islandGap` | 6 dp (compact 4) or 0 | `Islands.emptyGap` 0; the islands touch; how `Island.borderWidth` (6, inherited) applies with `ToolWindow.insets` 1,0,0,0 is not read yet |
+| `ui/theme/Islands.kt:264` `panelLine` | 1 dp line between panels or 0 | a 1 device-pixel #C4C4C4 line (the island border), not a 1 dp (2 px) line |
+| `ui/theme/Islands.kt:421` `isDarkHeader` | light themes without Islands | no effect: High Contrast is dark |
+| `ui/ClientScreen.kt:315` | main toolbar fill and gradient | not compared |
+| `ui/ClientScreen.kt:1721`, `:1725`, `:1749` | editor tab strip: Islands pill or underlined tab | Islands rounded tab, see the table below |
+| `ui/HeaderTabs.kt:59`, `:61`, `:65`, `:68`, `:124` | tool window header tabs (Terminal's tab) | not compared; Ideate draws the underline style |
+
+### Table
+
+| Item | JetBrains Client | Ideate | Client source |
+|---|---|---|---|
+| Line beside the left stripe | 1 px #C4C4C4 at x = 76 px (stripe 38 pt) | 2 px #C4C4C4 at x = 80–81 px (stripe 40 dp) | `Island.borderColor` #FFC4C4C4 (`Borders.color` the same) |
+| Selected stripe button, its tool window open, not focused (PUSHED) | 2 px rounded box, #0F848F on every edge, no fill | nothing | `SquareStripeButtonLook.paintBorder` → `ActionButton.pressedBorderColor`, read live as #FF1AEBFF. **Inactive window only:** the client window reported `active: false` in every run, and its stripe icons were dimmed the same way (#8F8F8F against Ideate's #CED0D6); #0F848F is about 56 % of #1AEBFF. The source paints no alpha here, so it is most likely the client's dimming of an inactive frame; not seen with an active window |
+| Selected stripe button, its tool window focused (SELECTED) | **not shown live**: with the window inactive, `run_action ActivateProjectToolWindow` changed nothing | nothing, the same as not focused | `getBackgroundColor`: `ToolWindow.Button.selectedBackground` #FF3333FF fill, no border (`paintBorder` returns for a focused button); foreground `ToolWindow.Button.selectedForeground` #FFFFFFFF |
+| Selected editor tab, editor not focused | rounded box, 2 px #1AEBFF border, #000000 inside | #2121A6 fill with an 8 px #1AEBFF underline (non-Islands style), whatever has the focus | `EditorTabs.inactiveUnderlinedTabBorderColor` #FF1AEBFF, `inactiveUnderlinedTabBackground` #FF000000 |
+| Selected editor tab, editor focused | **not shown live** (inactive window) | identical to the not-focused case, checked live with the editor focused and then the Project tree focused | `EditorTabs.underlinedBorderColor` #FF5959FF border, `underlinedTabBackground` #FF2121A6 fill (Islands Dark's rounded tab) |
+
+Other values read live: `ActionButton.pressedBackground` #FF000000, `ActionButton.hoverBorderColor` #FF1AEBFF,
+`EditorTabs.underlineColor` and `inactiveUnderlineColor` #FF1AEBFF, `ToolWindow.Stripe.borderColor` #00000000.
+
+**Why the focused cells are not live:** client-inspector cannot make the client's window active. The only way found is
+taking the foreground from the user's own apps (for example `java.awt.Desktop.requestForeground` in the client), and
+that needs the user's OK. Until then those cells come from the source.
+
+**(f), Islands Light's checkbox palette, needs no change.** IntelliJ applies it: the parent chain ends at
+ExperimentalLight, so `UiThemePaletteScopeManager` puts each `Checkbox.*` key in `UiThemePaletteCheckBoxScope`, and
+`NewThemeCheckboxPatcher` recolours the New UI checkbox and radio SVGs by element id. Ideate's `IconJar` ISLANDS_LIGHT
+does the same, with the same values as Light. Checked in the 263.7307.200 sources only.
