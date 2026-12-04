@@ -51,4 +51,21 @@ class StripeLookTest {
       look(ISLANDS_DARK, visible = false, focused = false, hovered = false),
     )
   }
+
+  @Test
+  fun onlyToolWindowIconsAreTintedWhenFocused() {
+    val white = androidx.compose.ui.graphics.Color.White
+    kotlin.test.assertEquals(
+      "colorize/FFFFFF/expui/toolwindows/project.svg",
+      stripeIconPath("expui/toolwindows/project.svg", white),
+    )
+    kotlin.test.assertEquals(
+      "icons/database/toolWindowDatabase.svg",
+      stripeIconPath("icons/database/toolWindowDatabase.svg", white),
+    )
+    kotlin.test.assertEquals(
+      "expui/toolwindows/project.svg",
+      stripeIconPath("expui/toolwindows/project.svg", null),
+    )
+  }
 }

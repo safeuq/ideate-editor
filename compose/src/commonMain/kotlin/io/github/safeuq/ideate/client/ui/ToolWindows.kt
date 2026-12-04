@@ -540,12 +540,7 @@ private fun StripeButton(
   // A mouse press is ActionButton's PUSHED state, painted as a shown window's.
   val look = stripeLook(Islands::color, selected || pressed, focused, hovered)
   val icons = LocalIcons.current
-  // toStrokeIcon: the expui tool window icons paint only stroke-palette colours (#6C707E, white),
-  // so recolouring every paint, as colorize/ does, gives the same icon.
-  val icon = iconPath?.let { path ->
-    look.iconTint?.let { tint -> icons.painter("colorize/${tint.hex()}/$path") }
-      ?: icons.painter(path)
-  }
+  val icon = iconPath?.let { path -> icons.painter(stripeIconPath(path, look.iconTint)) }
   // IntelliJ's SquareStripeButton.getAlignment: the tooltip goes on the side facing the islands; a
   // horizontal bar (IntelliJ's ToolWindowStripeExtension case) puts it above.
   HelpTooltip(
@@ -625,6 +620,20 @@ fun stripeLook(
       )
     else -> StripeLook(null, null, null)
   }
+
+/**
+ * The icon a stripe button draws: with a [tint] (a focused button),
+ * SquareStripeButtonLook.paintIcon's toStrokeIcon. Only the expui tool window icons go through
+ * colorize/: they paint nothing but the stroke palette (#6C707E, white), so recolouring every paint
+ * gives the same icon. Any other icon (a plugin's, from the backend) keeps its own colours.
+ *
+ * ponytail: other icons are drawn untinted, not stroke-converted; port toStrokeIcon's palette swap
+ * if a plugin's focused stripe icon must match the client.
+ */
+internal fun stripeIconPath(path: String, tint: Color?): String =
+  if (tint != null && path.startsWith(TOOL_WINDOW_ICONS)) "colorize/${tint.hex()}/$path" else path
+
+private const val TOOL_WINDOW_ICONS = "expui/toolwindows/"
 
 private fun Color.hex() = "%06X".format(toArgb() and 0xFFFFFF)
 
