@@ -1104,7 +1104,14 @@ fun ClientScreen(
           // keyboard bar; a floating keyboard changes nothing.
           if (!keyboardDocked) {
             PanelLine(vertical = false)
-            ToolWindowBar(buttons, shown, ::barClick, vertical = false, Modifier.fillMaxWidth())
+            ToolWindowBar(
+              buttons,
+              shown,
+              ::barClick,
+              vertical = false,
+              Modifier.fillMaxWidth(),
+              active = activeWindow,
+            )
           }
         }
         ScreenLayout.WIDE ->
@@ -1117,6 +1124,7 @@ fun ClientScreen(
               Modifier.fillMaxHeight(),
               top = listOf(Place.LEFT_TOP, Place.LEFT_BOTTOM),
               foot = listOf(Place.BOTTOM_LEFT),
+              active = activeWindow,
             )
             PanelLine(vertical = true)
             // Left pane | editor | right pane, with the bottom area under all three, as IntelliJ's
@@ -1173,13 +1181,21 @@ fun ClientScreen(
               top = listOf(Place.RIGHT_TOP, Place.RIGHT_BOTTOM),
               foot = listOf(Place.BOTTOM_RIGHT),
               mirrored = true,
+              active = activeWindow,
             )
           }
         ScreenLayout.COMPACT ->
           Row(Modifier.weight(1f).fillMaxWidth()) {
             // One bar with every group; left windows open left of the editor, right and bottom
             // ones right of it, at full height.
-            ToolWindowBar(buttons, shown, ::barClick, vertical = true, Modifier.fillMaxHeight())
+            ToolWindowBar(
+              buttons,
+              shown,
+              ::barClick,
+              vertical = true,
+              Modifier.fillMaxHeight(),
+              active = activeWindow,
+            )
             PanelLine(vertical = true)
             val main = Modifier.weight(1f).fillMaxHeight().padding(end = Islands.islandGap)
             val window = compactWindow

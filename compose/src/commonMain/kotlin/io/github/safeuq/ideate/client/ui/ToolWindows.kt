@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -382,6 +383,8 @@ fun ToolWindowBar(
   foot: List<Place> = emptyList(),
   /** The right side's bar: the buttons against the right edge, the highlight mirrored. */
   mirrored: Boolean = false,
+  /** The id of the window that has the focus (IntelliJ's ToolWindow.isActive); null: none. */
+  active: String? = null,
 ) {
   @Composable
   fun Separator() {
@@ -410,7 +413,14 @@ fun ToolWindowBar(
       if (!first) Separator()
       first = false
       group.forEach { window ->
-        StripeButton(window.icon, window.title, window in open, vertical, mirrored) {
+        StripeButton(
+          window.icon,
+          window.title,
+          window in open,
+          window.id == active,
+          vertical,
+          mirrored,
+        ) {
           onClick(window)
         }
       }
@@ -455,7 +465,7 @@ private fun MoreButton(
 ) {
   var shown by remember { mutableStateOf(false) }
   Box {
-    StripeButton("expui/general/moreHorizontal.svg", "More tool windows", shown, vertical) {
+    StripeButton("expui/general/moreHorizontal.svg", "More tool windows", shown, false, vertical) {
       shown = true
     }
     if (shown)
@@ -512,11 +522,11 @@ private fun StripeButton(
   iconPath: String?,
   description: String,
   selected: Boolean,
+  focused: Boolean,
   vertical: Boolean,
   mirrored: Boolean = false,
   onClick: () -> Unit,
 ) {
-  val icon = iconPath?.let { LocalIcons.current.painter(it) }
   val across = Islands.stripeButtonWidth
   val along = Islands.stripeButtonLength
   val top = Islands.stripeHighlightTop
@@ -527,6 +537,15 @@ private fun StripeButton(
   val interaction = remember { MutableInteractionSource() }
   val hovered by interaction.collectIsHoveredAsState()
   val pressed by interaction.collectIsPressedAsState()
+  // A mouse press is ActionButton's PUSHED state, painted as a shown window's.
+  val look = stripeLook(Islands::color, selected || pressed, focused, hovered)
+  val icons = LocalIcons.current
+  // toStrokeIcon: the expui tool window icons paint only stroke-palette colours (#6C707E, white),
+  // so recolouring every paint, as colorize/ does, gives the same icon.
+  val icon = iconPath?.let { path ->
+    look.iconTint?.let { tint -> icons.painter("colorize/${tint.hex()}/$path") }
+      ?: icons.painter(path)
+  }
   // IntelliJ's SquareStripeButton.getAlignment: the tooltip goes on the side facing the islands; a
   // horizontal bar (IntelliJ's ToolWindowStripeExtension case) puts it above.
   HelpTooltip(
@@ -547,12 +566,14 @@ private fun StripeButton(
           else PaddingValues(start = top, top = end, end = top, bottom = start),
         )
         .background(
-          when {
-            selected || pressed -> Islands.stripeHighlight
-            hovered -> Islands.toolbarHover
-            else -> Color.Transparent
-          },
+          look.fill ?: Color.Transparent,
           RoundedCornerShape(Islands.stripeHighlightRadius),
+        )
+        .then(
+          look.border?.let {
+            // paintLookBorder: DarculaUIUtil.LW (1) inside the fill, the same arc.
+            Modifier.border(1.dp, it, RoundedCornerShape(Islands.stripeHighlightRadius))
+          } ?: Modifier,
         ),
       contentAlignment = Alignment.Center,
     ) {
@@ -566,6 +587,46 @@ private fun StripeButton(
     }
   }
 }
+
+/** One state of a stripe button as SquareStripeButtonLook paints it; null: not painted. */
+data class StripeLook(val fill: Color?, val border: Color?, val iconTint: Color?)
+
+/**
+ * SquareStripeButtonLook's getState, paintBackground, paintBorder and paintIcon for a button whose
+ * window is [visible] (or pressed), [focused] (ToolWindow.isActive) or [hovered], reading theme
+ * keys through [color]. Focused: SELECTED, ToolWindow.Button.selectedBackground, no border, the
+ * icon as a stroke icon in selectedForeground. Visible: PUSHED, ActionButton.pressedBackground and
+ * pressedBorderColor. Hovered: the base ROLLOVER, hoverBackground and hoverBorderColor. Else none.
+ */
+fun stripeLook(
+  color: (String) -> Color,
+  visible: Boolean,
+  focused: Boolean,
+  hovered: Boolean,
+): StripeLook =
+  when {
+    focused ->
+      StripeLook(
+        color("ToolWindow.Button.selectedBackground"),
+        null,
+        color("ToolWindow.Button.selectedForeground"),
+      )
+    visible ->
+      StripeLook(
+        color("ActionButton.pressedBackground"),
+        color("ActionButton.pressedBorderColor"),
+        null,
+      )
+    hovered ->
+      StripeLook(
+        color("ActionButton.hoverBackground"),
+        color("ActionButton.hoverBorderColor"),
+        null,
+      )
+    else -> StripeLook(null, null, null)
+  }
+
+private fun Color.hex() = "%06X".format(toArgb() and 0xFFFFFF)
 
 /**
  * A tool window island: header with the title, then [content]. With [views] the title is a view
