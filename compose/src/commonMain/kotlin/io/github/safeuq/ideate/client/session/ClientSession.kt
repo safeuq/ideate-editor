@@ -1120,6 +1120,8 @@ class ClientSession(
       editSessions.entries
         .firstOrNull { pathOf(it.key) == mutableState.value.selectedEditor }
         ?.value
+        // Always ordered: moveCaret stores minOf/maxOf and the backend's caret state is ordered
+        // too.
         ?.let { it.text.substring(it.selectionStart, it.selectionEnd) }
         .orEmpty()
     mutableState.update { it.copy(findInFiles = selection) }
@@ -1127,13 +1129,17 @@ class ClientSession(
 
   fun closeFindInFiles() = mutableState.update { it.copy(findInFiles = null) }
 
-  /** Streams the project's matches of [query] to [onRow] (background thread); cancel to stop. */
+  /**
+   * Streams at most [maxUsages] of the project's matches of [query] to [onRow] (background thread);
+   * cancel to stop.
+   */
   fun findInFiles(
     query: FindInFilesQuery,
+    maxUsages: Int,
     onRow: (FindInFilesRow) -> Unit,
     onEnd: () -> Unit,
   ): kotlinx.coroutines.Job? =
-    findKernel?.findInFiles(query, FIND_IN_FILES_LIMIT, { onRow(FindInFilesRow.decode(it)) }, onEnd)
+    findKernel?.findInFiles(query, maxUsages, { onRow(FindInFilesRow.decode(it)) }, onEnd)
 
   /**
    * Opens a Find in Files match with its text selected. `presentablePath` is relative to the
@@ -4707,8 +4713,6 @@ class ClientSession(
     const val REDO = "\$Redo"
     /** Find in Files, which Ideate draws itself (row 28). */
     const val FIND_IN_PATH = "FindInPath"
-    /** `FindPopupPanel`'s usage limit per search. */
-    const val FIND_IN_FILES_LIMIT = 1000
 
     /** About two frames at 60 Hz. */
     const val MARKUP_DELAY_MS = 32L

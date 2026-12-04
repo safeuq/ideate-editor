@@ -27,6 +27,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -59,6 +61,8 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 
 /**
  * IntelliJ's Find in Files popup (`FindPopupPanel`, platform/lang-impl/src/com/intellij/find/impl):
@@ -84,26 +88,79 @@ internal fun FindInFilesPopup(
   var selected by remember { mutableIntStateOf(0) }
   var searching by remember { mutableStateOf(false) }
   val listState = rememberLazyListState()
+  val paging = remember { FindInFilesPaging(FindInFilesPaging.PAGE_SIZE) }
+  var countText by remember { mutableStateOf("") }
+  fun nearEnd(): Boolean {
+    val info = listState.layoutInfo
+    val last = info.visibleItemsInfo.lastOrNull() ?: return true
+    // Rows are all one height, so the rows below the last visible one are that many rows.
+    val yetToScroll =
+      (info.totalItemsCount - 1 - last.index) * last.size + last.offset + last.size -
+        info.viewportEndOffset
+    return nearListEnd(yetToScroll, info.viewportEndOffset - info.viewportStartOffset)
+  }
   LaunchedEffect(query, options) {
     rows.clear()
     selected = 0
+    paging.resetForFreshSearch()
+    countText = ""
     if (query.isEmpty()) return@LaunchedEffect run { searching = false }
     // Searching from the first key, so "Nothing found" doesn't flash during the wait.
     searching = true
     delay(DEBOUNCE_MS)
-    // Rows come on a background thread; this effect adds them on the UI thread. A null ends.
-    val arrived = Channel<FindInFilesRow?>(Channel.UNLIMITED)
-    val running =
-      session.findInFiles(
-        FindInFilesQuery(query, options.matchCase, options.words, options.regex),
-        onRow = { arrived.trySend(it) },
-        onEnd = { arrived.trySend(null) },
-      )
+    val findQuery = FindInFilesQuery(query, options.matchCase, options.words, options.regex)
+    // FindPopupResultsAutoloadHandler: no "+" while a pass streams its rows; at a pass's end "+"
+    // while more can load.
+    fun updateCount(incomplete: Boolean) {
+      if (paging.matchCount > 0)
+        countText = matchCountText(paging.matchCount, paging.fileCount, incomplete)
+    }
     try {
-      for (row in arrived) rows += row ?: break
+      // FindPopupResultsAutoloadHandler: a fresh pass, then load-more passes with a bigger cap
+      // when the list is scrolled near its end or doesn't fill its viewport.
+      var loadMore = false
+      while (true) {
+        if (loadMore) paging.beginLoadMorePass(rows.size)
+        paging.beginPass()
+        val maxUsages = paging.currentMaxUsages
+        searching = true
+        // Rows come on a background thread; this effect adds them on the UI thread. A null ends.
+        val arrived = Channel<FindInFilesRow?>(Channel.UNLIMITED)
+        val running =
+          session.findInFiles(
+            findQuery,
+            maxUsages,
+            onRow = { arrived.trySend(it) },
+            onEnd = { arrived.trySend(null) },
+          )
+        var occurrences = 0
+        try {
+          for (row in arrived) {
+            if (row == null || occurrences >= maxUsages) break
+            paging.addRow(rows, row, occurrences++)
+            updateCount(incomplete = false)
+          }
+        } finally {
+          running?.cancel()
+        }
+        paging.recordPassFinished(loadMore, rows.size, occurrences, maxUsages)
+        searching = false
+        updateCount(incomplete = !paging.isExhausted)
+        if (paging.isExhausted || rows.isEmpty()) break
+        // Let the list lay out the new rows before deciding (FindPopupResultsAutoloadHandler :453).
+        withFrameNanos {}
+        if (paging.autoloadStalled) {
+          // No more autoload (FindPopupSearchState.autoloadStalled); as FindPopupPanel's scroll bar
+          // listener, a scroll that ends near the end still loads more. A list that fits its
+          // viewport never scrolls, so it stops here, as in IntelliJ.
+          snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .drop(1)
+            .first { nearEnd() }
+        } else if (!nearEnd()) snapshotFlow { nearEnd() }.first { it }
+        loadMore = true
+      }
     } finally {
       searching = false
-      running?.cancel()
     }
   }
   LaunchedEffect(selected) {
@@ -138,7 +195,7 @@ internal fun FindInFilesPopup(
         )
         Spacer(Modifier.width(12.dp))
         BasicText(
-          matchCountText(rows, limitReached = rows.size >= ClientSession.FIND_IN_FILES_LIMIT),
+          countText,
           style = fonts.label(Islands.textSecondary),
         )
       }
@@ -190,14 +247,16 @@ internal fun FindInFilesPopup(
   }
 }
 
-/** `FindPopupPanel`'s title hint: "3 matches in 3 files", "1000+ matches in 12+ files". */
-internal fun matchCountText(rows: List<FindInFilesRow>, limitReached: Boolean): String {
-  if (rows.isEmpty()) return ""
-  val files = rows.map { it.fileId }.distinct().size
-  val plus = if (limitReached) "+" else ""
-  val matches = if (rows.size == 1 && !limitReached) "1 match" else "${rows.size}$plus matches"
-  val inFiles = if (files == 1 && !limitReached) "1 file" else "$files$plus files"
-  return "$matches in $inFiles"
+/**
+ * `FindPopupPanel.updateInfoLabel` with FindBundle's `message.matches.in.files` ("{0} {0,choice,
+ * 0#matches|1#match|2#matches} in {1} {1,choice, 0#files|1#file|2#files}") and, while more can
+ * load, `message.matches.in.files.incomplete` (the same with "+" after each count).
+ */
+internal fun matchCountText(matches: Int, files: Int, incomplete: Boolean): String {
+  val plus = if (incomplete) "+" else ""
+  val matchWord = if (matches == 1) "match" else "matches"
+  val fileWord = if (files == 1) "file" else "files"
+  return "$matches$plus $matchWord in $files$plus $fileWord"
 }
 
 /** The line with the match bold, then the short path and the line number, right aligned. */

@@ -1578,6 +1578,7 @@ private fun EditorIsland(
             remember(state.breakpoints, selected.path) {
               state.breakpoints.values.filter { it.path == selected.path }
             },
+          openPaths = remember(state.editors) { state.editors.map { it.path }.toSet() },
           topEndOverlay = {
             InspectionsWidget(
               selected.path,

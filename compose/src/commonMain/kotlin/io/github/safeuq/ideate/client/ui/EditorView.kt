@@ -151,10 +151,12 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -357,6 +359,8 @@ fun EditorView(
   topEndOverlay: (@Composable () -> Unit)? = null,
   /** This file's line breakpoints. */
   breakpoints: List<LineBreakpoint> = emptyList(),
+  /** The paths of the open tabs, when this view shows them in turn: find bars of others go. */
+  openPaths: Set<String>? = null,
 ) {
   val isConsole = kind == EditorKind.CONSOLE
   // Breakpoints only in the main editor (IntelliJ: not in diff or console editors).
@@ -633,6 +637,8 @@ fun EditorView(
   // background, the selected one in SEARCH_RESULT_ATTRIBUTES'. Drawn after the selection.
   val findStates = remember { mutableMapOf<String, FindBarState>() }
   val find = findStates.getOrPut(file.path) { FindBarState() }
+  if (openPaths != null)
+    LaunchedEffect(openPaths, file.path) { dropClosedFindStates(findStates, openPaths + file.path) }
   val findMatches =
     if (find.open) (find.result as? FindResult.Matches)?.ranges.orEmpty() else emptyList()
   val selectionLow = minOf(file.selectionStart, file.selectionEnd)
@@ -1030,7 +1036,6 @@ fun EditorView(
   /** Selects [range] and scrolls its line into view when it isn't fully shown. */
   fun showMatch(range: IntRange) {
     actions.moveCaret(range.last + 1, range.first)
-    val line = currentLines.lineOf(range.first)
     val row = currentVisual.visualRowOf(range.first)
     val layout = listState.layoutInfo
     val item = layout.visibleItemsInfo.firstOrNull { it.index == row }
@@ -1042,12 +1047,12 @@ fun EditorView(
       val shown = layout.visibleItemsInfo.size
       stickyScroll.launch { listState.scrollToItem(maxOf(0, row - shown / 2)) }
     }
-    val lineStart = currentLines.starts[line]
+    val (startX, endX) = matchXs(currentVisual, row, range, metrics.charWidth)
     scroll.x =
       sidewaysScrollToShow(
         scroll.x,
-        (range.first - lineStart) * metrics.charWidth,
-        (range.last + 1 - lineStart) * metrics.charWidth,
+        startX,
+        endX,
         viewport.width - metrics.gutterWidth - ErrorStripe.THICKNESS * density.density,
         scroll.max,
       )
@@ -1551,7 +1556,10 @@ fun EditorView(
     if (!find.open) return@LaunchedEffect
     delay(100)
     val options = find.options
-    val result = findAll(currentFile.text, options)
+    // Off the UI thread over the text as it is now; the rest stays on the UI thread. A tab or bar
+    // closed meanwhile cancels this effect, and withContext then throws instead of returning.
+    val text = currentFile.text
+    val result = withContext(Dispatchers.Default) { findAll(text, options) }
     find.result = result
     if (options.query.isNotEmpty()) lastFindOptions = options
     if (find.searched == options) return@LaunchedEffect
@@ -3002,3 +3010,8 @@ private fun StripeMarksTooltip(texts: List<AnnotatedString>) {
  * density 2 with JetBrains Mono 12 only: "cut down" is not known for density 2.625 or another size.
  */
 internal fun textTop(baseline: Float, firstBaseline: Float) = baseline - floor(firstBaseline)
+
+/** Drops the find bar state of every path not in [openPaths]. */
+internal fun dropClosedFindStates(states: MutableMap<String, *>, openPaths: Set<String>) {
+  states.keys.retainAll(openPaths)
+}

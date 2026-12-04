@@ -2,7 +2,6 @@ package io.github.safeuq.ideate.client.kernel
 
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.ClientSession
-import io.github.safeuq.ideate.client.ui.matchCountText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -46,8 +45,6 @@ class FindInFilesKernelTest {
     assertEquals("src/Main.java", row.presentablePath)
     assertEquals("Main.java", row.shortenPresentablePath)
     assertEquals(null, row.iconId)
-    assertEquals("1 match in 1 file", matchCountText(listOf(row), limitReached = false))
-    assertEquals("2+ matches in 1+ files", matchCountText(listOf(row, row), limitReached = true))
   }
 
   @Test

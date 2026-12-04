@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import io.github.safeuq.ideate.client.session.VisualLines
 import java.util.regex.Pattern
 import java.util.regex.PatternSyntaxException
 
@@ -93,3 +94,15 @@ fun sidewaysScrollToShow(
     end > scrollX + width -> minOf(end - width, start)
     else -> scrollX
   }.coerceIn(0f, maxOf(0f, max))
+
+/**
+ * The x of [range]'s two ends on visual [row], by drawn column, so a collapsed fold earlier on the
+ * row counts as its placeholder, not as the text it hides.
+ */
+internal fun matchXs(
+  visual: VisualLines,
+  row: Int,
+  range: IntRange,
+  charWidth: Float,
+): Pair<Float, Float> =
+  visual.columnOf(row, range.first) * charWidth to visual.columnOf(row, range.last + 1) * charWidth
