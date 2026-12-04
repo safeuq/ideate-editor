@@ -311,3 +311,58 @@ Settings dialog's tree (158 components) in 0.86 s with no path or link left; a `
 and of the tree alone (488×1298, its 244×649 at scale 2); `close_window` closed it with nothing changed.
 
 Tests (in client-inspector): 12 total, 12 passed, 0 skipped, 0 failed; spotlessCheck clean.
+
+## Addendum (2026-12-04, 10:18 IST): `component_properties`, IntelliJ's own UI Inspector list through the driver (row 177)
+
+By the coordinator (intellij-fable); the live check was run by runtime. client-inspector commit 0a8440e.
+
+**What the user asked:** IntelliJ has its own UI Inspector (Tools > Internal Actions > UI); can it be read through
+the driver instead of opening its window. It can.
+
+**From the source (263.7307.200):**
+- The inspector's table is filled by `ComponentPropertiesCollector.collect(Component)`
+  (`platform/platform-impl/ui-inspector/src/com/intellij/internal/inspector/ComponentPropertiesCollector.java`
+  line 109), a public static method that returns `List<PropertyBean>` (`propertyName`, `propertyValue`, `changed`).
+- Its module, `intellij.platform.ide.ui.inspector`, is a content module of the plugin `com.intellij.dev`
+  (DevKit Runtime, `plugins/dev/intellij.dev/resources/META-INF/plugin.xml`). The JetBrains Client ships it:
+  `plugins/dev/lib/modules/intellij.platform.ide.ui.inspector.jar`. So the driver interface is
+  `@Remote("com.intellij.internal.inspector.ComponentPropertiesCollector", plugin = "com.intellij.dev/intellij.platform.ide.ui.inspector")`.
+- `added-at` is a client property written by `UiInspectorUtil`'s `AddedAtStacktracesCollector` when a component is
+  added, only when `UiInspectorUtil.isSaveStacktraces()`: the registry key `ui.inspector.save.stacktraces`
+  (restart needed). Internal mode is not needed; `-Dui.inspector.save.stacktraces=true` at start is enough.
+- `collect` has two one-argument forms (Component and Accessible). The driver's `Invoker` takes the first form
+  whose parameter type fits (`Invoker.java` 442–452), so a component that is also Accessible could get the
+  accessibility list. The tool refuses a list with no `baseline` row (the Component form always adds one).
+- Values: a String, Boolean or number comes by value; anything else is a reference, and the driver's `Ref`
+  already carries the client's `toString()` (`Ref.asString`), a list comes as `RefList`. `PropertyBean` is
+  declared twice in `Remotes.kt` for that reason (`getPropertyValue(): Any?` and `: Ref?`).
+
+**The tool:** `component_properties {window, under}` gives `{class, properties:[{name, value, changed}]}` for the
+window or the first component under it matching `under`. `changed` is written only when true. Values go through
+the path and link masking and are cut at 4000 characters.
+
+**Live check** (runtime: scratch backend 5994, scratch client with JMX 7781/7782 and
+`-Dui.inspector.save.stacktraces=true`; no pointer, no keys; both stopped after):
+
+| Component | Read |
+|---|---|
+| `SettingsTreeView$MyTree` | border `ViewBorder{myInsets=JBInsets[0,0,0,0], myBorder=null}`, font Inter bold 13 (set explicitly), preferredSize 230×649, baseline 13, added-at `JBViewport.setView(JBViewport.java:188)` / `GradientViewport.<init>` / `SettingsTreeView$2.<init>(SettingsTreeView.java:206)` |
+| a `TitledSeparator` label (JBLabel) in Settings | border null, font Inter plain 13 (set explicitly), preferredSize 65×17, baseline 13, added-at `TitledSeparator.addComponents(:140)` |
+| first `JLabel` under the main frame | a hidden 0×0 toolbar loading label (`ActionToolbarImpl.addLoadingIcon(ActionToolbarImpl.kt:1147)`): `under` takes the first match even when hidden |
+
+- The class loads through that plugin and module id.
+- For the labels the driver picked the Component form.
+- `added-at` is filled with the option (38 lines for the label) and null without it (one run without).
+- No output held a local path or a link. One call took 0.05 to 0.94 s.
+- None of the three components had a layout-constraint row (their parents use no MigLayout or GridLayout); that
+  part of the collector is not seen live yet.
+
+**Found in the check and fixed before the commit:** the first version refused a list with no `ui` row, which a
+window (not a JComponent) never has, so the frame and the Settings dialog were refused wrongly. It checks `baseline`
+now. That fix is not run live again; runtime's refused frame list did hold `baseline`.
+
+**Limits (also in the tool's README):** `under` can hit a hidden component; after a client restart the tool must be
+restarted (it keeps the old JMX connection); the client's frame was the active window right after its start without
+anyone asking for it.
+
+Tests in client-inspector: 13 total, 13 passed, 0 skipped, 0 failed; spotlessCheck clean.
