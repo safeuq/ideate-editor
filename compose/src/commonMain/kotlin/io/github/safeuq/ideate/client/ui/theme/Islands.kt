@@ -469,6 +469,26 @@ object Islands {
 
   val tabRadius = 6.dp
 
+  /**
+   * Fill and 1 dp border of the selected editor tab with Islands: IslandsTabPainterAdapter
+   * .paintBackground (platform-impl …/islands/IslandsTabPainter.kt:49-62) passes `active =
+   * tabs.isActiveTabs(info)`, which EditorTabbedContainer (line 747) answers with whether the focus
+   * is in that editor window; IslandsTabPainter.getColors (lines 253-261) then picks
+   * underlinedTabBackground / underlinedBorderColor, else inactiveUnderlinedTabBackground /
+   * inactiveUnderlinedTabBorderColor. The border is RectanglePainter2D.DRAW's 1-unit stroke (line
+   * 195).
+   */
+  fun editorTabSelectedColors(focused: Boolean): Pair<Color, Color> =
+    headerTabColors(selected = true, active = focused, hovered = false)
+
+  /**
+   * Without Islands, the selected editor tab's underline: JBDefaultTabPainter.paintUnderline
+   * (platform-api …/tabs/impl/JBDefaultTabPainter.kt:80) uses EditorTabTheme.underlineColor when
+   * active, else inactiveUnderlineColor (TabTheme.kt:73, EditorTabs.inactiveUnderlineColor).
+   */
+  fun editorTabUnderline(focused: Boolean): Color =
+    color(if (focused) "EditorTabs.underlineColor" else "EditorTabs.inactiveUnderlineColor")
+
   // Tool window header tabs (Terminal's shells, Run's "Main", Problems' "File"): IntelliJ paints
   // them with IslandsTabPainter.paintTab (IslandsUICustomization.toolWindowTabPainter), called by
   // TabContentLayout.paintComponent for each ContentTabLabel.

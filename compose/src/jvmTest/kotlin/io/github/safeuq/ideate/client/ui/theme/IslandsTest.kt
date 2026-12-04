@@ -144,6 +144,27 @@ class IslandsTest {
   }
 
   /**
+   * The selected editor tab follows the editor's focus (EditorTabbedContainer.isActiveTabs):
+   * IslandsTabPainter.getColors with Islands, JBDefaultTabPainter.paintUnderline without.
+   */
+  @Test
+  fun selectedEditorTabFollowsFocus() {
+    fun theme(id: String) = LafManager.findTheme(id)!!
+    fun islands(focused: Boolean) =
+      Islands.editorTabSelectedColors(focused).let { (fill, border) -> listOf(fill, border) }
+    LafManager.setCurrentLookAndFeel(theme("Islands Dark"))
+    assertEquals(listOf(Color(0xFF233558), Color(0xFF2E4D89)), islands(true))
+    assertEquals(listOf(Color(0xFF26282C), Color(0xFF40434A)), islands(false))
+    LafManager.setCurrentLookAndFeel(theme("JetBrainsHighContrastTheme"))
+    assertEquals(listOf(Color(0xFF2121A6), Color(0xFF5959FF)), islands(true))
+    assertEquals(listOf(Color(0xFF000000), Color(0xFF1AEBFF)), islands(false))
+    // Dark sets neither EditorTabs key: its "*" underlineColor / inactiveUnderlineColor.
+    LafManager.setCurrentLookAndFeel(theme("ExperimentalDark"))
+    assertEquals(Color(0xFF3574F0), Islands.editorTabUnderline(true))
+    assertEquals(Color(0xFF5A5D63), Islands.editorTabUnderline(false))
+  }
+
+  /**
    * Every colour getter, and every key other files read through [Islands.color], in all 8 themes.
    */
   @Test

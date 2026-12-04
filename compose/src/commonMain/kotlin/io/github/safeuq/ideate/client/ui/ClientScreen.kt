@@ -1482,9 +1482,11 @@ private fun EditorIsland(
   LaunchedEffect(state.backendClipboard) {
     state.backendClipboard?.let { systemClipboard.setText(AnnotatedString(it.text)) }
   }
-  Column(modifier.island(LocalIslandRadius.current)) {
+  // EditorTabbedContainer.isActiveTabs: the focus is somewhere in this editor window.
+  var focused by remember { mutableStateOf(false) }
+  Column(modifier.onFocusChanged { focused = it.hasFocus }.island(LocalIslandRadius.current)) {
     val selected = state.editors.firstOrNull { it.path == state.selectedEditor }
-    EditorTabs(state, session, tabRow)
+    EditorTabs(state, session, tabRow, focused)
     // JBEditorTabsBorder in the new UI: a line under the tab row in
     // EditorTabs.underTabsBorderColor. Not while sticky lines show at the editor's top (user
     // request): their panel starts right there.
@@ -1629,7 +1631,13 @@ private fun EditorIsland(
  * right, by default (`UISettings.showCloseButton`, `closeTabButtonOnTheRight`).
  */
 @Composable
-private fun EditorTabs(state: SessionState, session: ClientSession, tabRow: TabRowScroll) {
+private fun EditorTabs(
+  state: SessionState,
+  session: ClientSession,
+  tabRow: TabRowScroll,
+  /** The focus is in this editor window: the selected tab in its active colours. */
+  focused: Boolean,
+) {
   if (state.editors.isEmpty()) return
   val fonts = LocalClientFonts.current
   val icons = LocalIcons.current
@@ -1755,16 +1763,15 @@ private fun EditorTabs(state: SessionState, session: ClientSession, tabRow: TabR
                   when {
                     !selected -> Modifier
                     islands ->
-                      Modifier.background(Islands.tabSelectedBackground)
-                        .border(1.dp, Islands.tabSelectedBorder, pill)
-                    // ponytail: always the active underline colour; IntelliJ uses
-                    // EditorTabs.inactiveUnderlineColor while the editor isn't focused.
+                      Islands.editorTabSelectedColors(focused).let { (fill, border) ->
+                        Modifier.background(fill).border(1.dp, border, pill)
+                      }
                     else ->
                       Modifier.background(Islands.tabSelectedBackground).drawBehind {
                         val height = Islands.editorTabUnderlineHeight.toPx()
                         val radius = Islands.editorTabUnderlineRadius.toPx()
                         drawRoundRect(
-                          Islands.color("EditorTabs.underlineColor"),
+                          Islands.editorTabUnderline(focused),
                           topLeft = Offset(0f, size.height - height),
                           size = Size(size.width, height),
                           cornerRadius = CornerRadius(radius, radius),
