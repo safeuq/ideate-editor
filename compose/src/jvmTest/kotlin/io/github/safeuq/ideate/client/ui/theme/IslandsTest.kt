@@ -286,4 +286,29 @@ class IslandsTest {
   fun stripeTopInsetIsOneUnit() {
     assertEquals(1.dp, Islands.stripeTopInset)
   }
+
+  /** Row 184: IslandsTabPainter.kt lines 170-179, the tab row and the selected tab's shape. */
+  @Test
+  fun editorTabRowAndShapeFollowTheDensity() {
+    inDensity(UiDensity.NORMAL) {
+      assertEquals(42.dp, Islands.tabRowHeight)
+      assertEquals(28.dp, Islands.editorTabShapeHeight)
+      assertEquals(7.dp, Islands.editorTabShapeTop)
+    }
+    inDensity(UiDensity.COMPACT) {
+      assertEquals(32.dp, Islands.tabRowHeight)
+      assertEquals(24.dp, Islands.editorTabShapeHeight)
+      assertEquals(4.dp, Islands.editorTabShapeTop)
+    }
+  }
+
+  private fun inDensity(density: UiDensity, block: () -> Unit) {
+    val saved = Islands.density
+    Islands.density = density
+    try {
+      block()
+    } finally {
+      Islands.density = saved
+    }
+  }
 }

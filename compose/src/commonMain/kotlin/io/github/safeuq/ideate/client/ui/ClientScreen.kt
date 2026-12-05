@@ -1788,13 +1788,18 @@ private fun EditorTabs(
         // Measured on this wrapper: the row is its parent.
         Box(
           Modifier.onPlaced { coordinates ->
-            placed[editor.path] = coordinates.positionInParent().x.toInt() to coordinates.size.width
-          },
+              placed[editor.path] =
+                coordinates.positionInParent().x.toInt() to coordinates.size.width
+            }
+            .then(
+              if (islands) Modifier.align(Alignment.Top).padding(top = Islands.editorTabShapeTop)
+              else Modifier,
+            ),
         ) {
           ContextMenuArea(entries = { tabMenu(editor.path, editor.name) }) {
             Box(
               Modifier.then(
-                  if (islands) Modifier.height(Islands.tabHeight).clip(pill)
+                  if (islands) Modifier.height(Islands.editorTabShapeHeight).clip(pill)
                   else Modifier.height(Islands.tabRowHeight),
                 )
                 .then(

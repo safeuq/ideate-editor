@@ -489,8 +489,24 @@ object Islands {
   val headerText
     get() = if (isDarkHeader) color("MainToolbar.foreground") else text
 
-  val tabRowHeight = 32.dp // measured: editor tabs row
+  /**
+   * The editor tabs row. Normal: JBTabs' 1 unit above a 41 high TabLabel (read on JetBrains
+   * Client). Compact: measured, not read from the tree.
+   */
+  val tabRowHeight
+    get() = byDensity(42.dp, 32.dp)
+
   val tabHeight = 24.dp
+  /** IslandsTabPainter `fullHeight`: the selected editor tab's shape. */
+  val editorTabShapeHeight
+    get() = byDensity(28.dp, 24.dp)
+
+  /**
+   * The shape's top below the row's top. Normal: 1 + floor((41 - 28) / 2). Compact: (32 - 24) / 2.
+   */
+  val editorTabShapeTop
+    get() = byDensity(7.dp, 4.dp)
+
   val tabSelectedBackground
     get() = color("EditorTabs.underlinedTabBackground")
 
