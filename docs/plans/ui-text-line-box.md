@@ -121,3 +121,71 @@ By the coordinator (intellij-fable).
   text placement, the status bar text in normal density, and the selected editor tab's outline height.
 - Lesson kept for the next diagnosis: before explaining a difference, have it measured on both sides by one method
   with the letter and the box named; I built this one on numbers I had not checked.
+
+## Addendum (2026-12-05, 13:16 IST, ui): built for wrapped text only (ideate-editor, row 171)
+
+**Method** (both sides, every number below): device px at screen scale 2, Islands Dark; a text's baseline is the
+bottom ink row of a named flat-bottomed glyph (no round letters, no descenders) + 1, measured from the first row of a
+named box (a selected row's band, a button's drawn outline, the island's first solid row), read down one column
+outside the text. Client: intellij-inspector screenshots in the scratch client; Ideate: agent-MCP screenshots.
+
+**The three items this row was opened on were never off.** By the method above the Settings tree row is 34 px on both
+sides in both densities (it is placed by a fixed baseline, `SettingsLook.treeTextBaseline` = 17 dp), the Cancel
+button 38 / 34 (normal / compact) on both sides, and the search field placeholder 38 / 34 in Ideate. The 17.5, 19.5 and
+58 in the first table were measuring errors (ui's own first re-measure of the tree row, 35, took in the next letter's
+descender; corrected the same day).
+
+| Item (box, glyph) | Client N / C | Ideate before N / C | Ideate after N / C |
+|---|---|---|---|
+| Settings tree row (selected band, "A") | 34 / 34 | 34 / 34 | 34 / 34 |
+| Settings Cancel (2-px outline, final "l") | 38 / 34 | 38 / 34 | 38 / 34 |
+| Settings search placeholder (field outline, "h") | not measured (empty field shows no placeholder) | 38 / 34 | 38 / 34 |
+| Project header (island's first solid row, "P") | 50 / 42 | 51 / 40 | 51 / 40 (pending row 182) |
+| Editor tab Main.java (tab outline, "M") | 38, outline 56 px | 32 / 32, outline about 45 px | 32 / 32 (pending row 184) |
+| Status bar LF (first background row under the island, "L") | 40 / – | 42 / 40 | 42 / 40 (pending row 183) |
+| Search Everywhere row (selected band, "r") | not measured | 34 / 32 | 34 / 32 |
+| Context-menu row (hover band, "P") | not measured | 32 / 32 | 32 / 32 |
+| Wrapped text, line pitch | 30 (a 12-pt comment: 12 + 3 = 15 units) | 31 (13-pt Settings description) | 34 (17 units, by Swing's rule) |
+| Wrapped text, first baseline from the text's top | – | 25 | 26 (13 units, Swing's ascent) |
+
+The client's wrapped sample is a 12-pt comment ("Distinguish projects with different toolbar colors at a glance.");
+the 13-pt pitch of 17 is by the same rule (`(int)(0.95 + x)` on ascent and descent, measured with the client's own
+Java in `Measure.java`), not seen in the client at 13 pt.
+
+**What was built.** `UiLineBox.of(size)` (Inter's hhea ratios, Java's rounding shared with `EditorLineMetrics`) and
+`ClientFonts.uiWrappedText(size, weight, color)`: label()'s style plus `lineHeight` = the box's height and a
+`LineHeightStyle` with `Trim.None` that puts the baseline at the rounded ascent (top ratio (13 − 12.594) / (17 −
+15.733) ≈ 0.32 for Inter 13). `label()` and every single-line style are unchanged. A line box on every UI text was
+tried first and moved every centred single-line item up 1 px (Cancel away from the client); with `Trim.Both` the
+pitch drew at 35. Tests (desktop `UiLineBoxTest`, real Inter from the JBR): label() keeps today's exact box (16 px /
+12.860765 at density 1, 31 / 24.72153 at 2); uiWrappedText's pitch is 17 / 34 (Inter 12: 15 / 30), failing first with
+"pitch expected 17 but was 16"; first baseline rounds to 13 / 26 (measured 13.00007 / 25.683; Skia snaps the drawn
+baseline to a whole px, which the live shot confirms at 26).
+
+**Sites using uiWrappedText** (UI-font text that can wrap; editor, terminal, Lux and the blame gutter are out):
+
+| Site | Text | Seen wrapped live |
+|---|---|---|
+| ui/SettingsWindow.kt | Settings page description | yes: first baseline 25 → 26, pitch 31 → 34, the first link below moved down 6 px (both densities) |
+| ui/SearchEverywherePopup.kt | unavailable / empty-result message | by rule, not seen |
+| ui/UsagesPopup.kt | "No usages found in …" second line (12 pt) | by rule, not seen |
+| ui/StructureView.kt | empty message | by rule, not seen |
+| ui/ClientScreen.kt | a tool window's empty label; the editor area's message | by rule, not seen |
+| ui/DiffPanes.kt | diff notice | by rule, not seen |
+| ui/ProblemsToolWindow.kt | "No selected file", "No problems in project" | by rule, not seen |
+| ui/InspectionsWidget.kt | inspections popup lines | by rule, not seen |
+| ui/StatusBar.kt | background task title and text (maxLines 2) | by rule, not seen |
+| ui/EditorView.kt | the two editor tooltip texts | by rule, not seen |
+| ui/popup/BackendPopupView.kt | popup title, label items, field problem text | by rule, not seen |
+| ui/component/HelpTooltip.kt | help tooltip text | by rule, not seen |
+| ui/dialog/MessageDialog.kt | message body | by rule, not seen |
+| connect/ConnectScreen.kt | connect page notice | by rule, not seen |
+| connect/SshPage.kt | OpenSSH notes, "Authentication to <host>" | by rule, not seen |
+
+Every site whose text wraps now has its first line 1 px lower and each further line 3 px lower at scale 2 than
+before, so what sits under a two-line block moves down 6 px (seen at the Settings description only).
+
+**Open, not built:**
+- Why Skia draws line 2 at 60 px when TextMeasurer says 58.72 (Trim.Both drew 25 / 60, Trim.None 26 / 60). Left.
+- A wrapped block's height against the client's (Swing: n × 17) is not measured.
+- Density 2.625 (the phone) is by rule only: pitch 45 px for Inter 13 printed by the test, not looked at.
