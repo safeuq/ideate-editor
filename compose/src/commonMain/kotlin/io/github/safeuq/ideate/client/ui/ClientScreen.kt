@@ -1892,6 +1892,9 @@ private fun EditorTabs(
                             Islands.text,
                             Islands.editorTabUnselectedBlend,
                           )
+                        else if (islands && selected)
+                          if (focused) Islands.editorTabSelectedForeground
+                          else Islands.editorTabSelectedInactiveForeground
                         else Islands.text,
                       )
                       .copy(fontSize = Islands.editorTabFontSize.sp),

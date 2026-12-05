@@ -374,4 +374,35 @@ class IslandsTest {
     alpha("ExperimentalDark")
     assertEquals(0.5f, Islands.inactiveAlpha)
   }
+
+  /**
+   * Selected editor tab text when focused: Islands Dark has no EditorTabs.underlinedTabForeground
+   * so it follows the fallback chain to #D1D3D9. Islands Light has the key set to #000000 in the
+   * colour table dump, so the getter returns that directly.
+   *
+   * See: tools/ui-colors/tables/islands-dark.tsv (key absent),
+   * tools/ui-colors/tables/islands-light.tsv:739 (EditorTabs.underlinedTabForeground = FF000000).
+   */
+  @Test
+  fun editorTabSelectedForegroundFollowsTheFallbackChain() {
+    fun fg(id: String) = LafManager.setCurrentLookAndFeel(LafManager.findTheme(id)!!)
+    fg("Islands Dark")
+    assertEquals(Color(0xFFD1D3D9), Islands.editorTabSelectedForeground)
+    fg("Islands Light")
+    // Colour table dump has EditorTabs.underlinedTabForeground = FF000000; no fallback.
+    assertEquals(Color(0xFF000000), Islands.editorTabSelectedForeground)
+  }
+
+  /**
+   * Selected editor tab text when unfocused: EditorTabs.underlinedTabInactiveForeground doesn't
+   * exist on any theme; falls back to black/light, white/dark.
+   */
+  @Test
+  fun editorTabSelectedInactiveForegroundUsesTheFallback() {
+    fun inactive(id: String) = LafManager.setCurrentLookAndFeel(LafManager.findTheme(id)!!)
+    inactive("Islands Dark")
+    assertEquals(Color(0xFFFFFFFF), Islands.editorTabSelectedInactiveForeground)
+    inactive("Islands Light")
+    assertEquals(Color(0xFF000000), Islands.editorTabSelectedInactiveForeground)
+  }
 }

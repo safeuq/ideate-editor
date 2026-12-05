@@ -98,6 +98,13 @@ object Islands {
       "EditorTabs.inactiveUnderlinedTabBackground" to { Color.Transparent },
       // UIManager.getColor("EditorTabs.underlinedTabBackground"): none
       "EditorTabs.underlinedTabBackground" to { Color.Transparent },
+      // JBUI.CurrentTheme.DefaultTabs/EditorTabs.underlinedTabForeground() (JBUI.java:627-628,
+      // 752-753): the EditorTabs key, else the DefaultTabs key, else the label foreground.
+      "DefaultTabs.underlinedTabForeground" to { text },
+      "EditorTabs.underlinedTabForeground" to { color("DefaultTabs.underlinedTabForeground") },
+      // IslandsTabTheme.underlinedTabInactiveForeground (IslandsTabPainter.kt:112-113):
+      // JBColor(0x000000, 0xFFFFFF).
+      "EditorTabs.underlinedTabInactiveForeground" to { lightOrDark(0xFF000000, 0xFFFFFFFF) },
       "EditorTabs.inactiveUnderlinedTabBorderColor" to { Color(0x807F99C3) },
       "EditorTabs.underlinedBorderColor" to { Color(0xFF7F99C3) },
       // EditorTabTheme.borderColor: EditorTabs.borderColor, DefaultTabs.borderColor, border()
@@ -455,6 +462,24 @@ object Islands {
   /** `JBUI.CurrentTheme.EditorTabs.unselectedBlend`, default 1.0. */
   val editorTabUnselectedBlend
     get() = LafManager.currentTheme.float("EditorTabs.unselectedBlend") ?: 1f
+
+  /**
+   * Selected editor tab text when the focus is in that editor window
+   * (`IslandsTabPainter.getColors`, underlinedTabForeground): `EditorTabs.underlinedTabForeground`,
+   * else `DefaultTabs.underlinedTabForeground`, else [text]. Ideate has no file-status colours on
+   * tabs; the client's "file has its own colour" case does not apply.
+   */
+  val editorTabSelectedForeground
+    get() = color("EditorTabs.underlinedTabForeground")
+
+  /**
+   * Selected editor tab text when the focus is elsewhere (`IslandsTabPainter.getColors`,
+   * underlinedTabInactiveForeground): `EditorTabs.underlinedTabInactiveForeground`, else
+   * `JBColor(0x000000, 0xFFFFFF)` (black for a light theme, white for a dark one). Ideate has no
+   * file-status colours on tabs; the client's "file has its own colour" case does not apply.
+   */
+  val editorTabSelectedInactiveForeground
+    get() = color("EditorTabs.underlinedTabInactiveForeground")
 
   val editorTabUnselectedAlpha
     get() = LafManager.currentTheme.float("EditorTabs.unselectedAlpha") ?: 1f
