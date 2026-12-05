@@ -316,6 +316,22 @@ class IslandsTest {
     }
   }
 
+  /**
+   * Row 189: EditorTabs.fontSizeOffset.compact and StatusBar.fontSizeOffset.compact, both -1, so
+   * Inter 13 normal and Inter 12 compact.
+   */
+  @Test
+  fun editorTabAndStatusBarTextFollowTheDensity() {
+    inDensity(UiDensity.NORMAL) {
+      assertEquals(13f, Islands.editorTabFontSize)
+      assertEquals(13f, Islands.statusBarFontSize)
+    }
+    inDensity(UiDensity.COMPACT) {
+      assertEquals(12f, Islands.editorTabFontSize)
+      assertEquals(12f, Islands.statusBarFontSize)
+    }
+  }
+
   private fun inDensity(density: UiDensity, block: () -> Unit) {
     val saved = Islands.density
     Islands.density = density

@@ -444,6 +444,12 @@ object Islands {
   val headerFontSize
     get() = UI_FONT_SIZE + byDensity(0f, -1f) // ToolWindow.Header.fontSizeOffset.compact -1
 
+  val editorTabFontSize
+    get() = UI_FONT_SIZE + byDensity(0f, -1f) // EditorTabs.fontSizeOffset.compact -1
+
+  val statusBarFontSize
+    get() = UI_FONT_SIZE + byDensity(0f, -1f) // StatusBar.fontSizeOffset.compact -1
+
   val headerLeftInset = 12.dp
 
   val treeRowHeight

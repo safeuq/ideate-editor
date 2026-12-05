@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -445,7 +446,14 @@ private fun Widget(widget: StatusWidget, session: ClientSession) {
       widget.iconPath?.let { Icon(it, null) }
       if (widget.iconPath != null && widget.text != null) Spacer(Modifier.width(4.dp))
       widget.text?.let {
-        BasicText(it, maxLines = 1, style = fonts.label(if (hovered) Look.hoverText else Look.text))
+        BasicText(
+          it,
+          maxLines = 1,
+          style =
+            fonts
+              .label(if (hovered) Look.hoverText else Look.text)
+              .copy(fontSize = Islands.statusBarFontSize.sp),
+        )
       }
     }
   }

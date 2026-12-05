@@ -90,6 +90,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientAction
 import io.github.safeuq.ideate.client.session.ClientSession
@@ -1834,7 +1835,12 @@ private fun EditorTabs(
               ) {
                 icons.painter(iconPath)?.let { Image(it, null, Modifier.size(16.dp)) }
                 Spacer(Modifier.width(6.dp))
-                BasicText(editor.name, style = fonts.label(), maxLines = 1, softWrap = false)
+                BasicText(
+                  editor.name,
+                  style = fonts.label().copy(fontSize = Islands.editorTabFontSize.sp),
+                  maxLines = 1,
+                  softWrap = false,
+                )
                 Spacer(Modifier.width(2.dp))
                 TabCloseButton(editor.name) { session.closeEditor(editor.path) }
               }
