@@ -766,3 +766,35 @@ So the text starts 4 units after the icon ends (10 + 16 = 26, text at 30).
   WINDOW_CLOSING).
 
 The driver path is removed in the next commit, after telling intellij-android-ui.
+
+## Addendum 2026-12-05 15:20 IST: the JMX driver path is removed; the plugin is the tool (runtime, row 186)
+
+**intellij-inspector ed2b918**, after the parity run above and after intellij-android-ui said it was not mid-run.
+- Removed: `ClientDriverTools.kt`, `Remotes.kt`, the JMX tool's `Main.kt`, the driver jars and `run
+  -PclientJmx`.
+- The root project is now the stdio bridge plus the shared tool list (`ToolDescriptions.kt`, 13 tools) and model
+  (`Model.kt`); `plugin/` is the plugin.
+- The README now says how to install and start: `./gradlew :plugin:installPlugin -PpluginsDir=<scratch
+  idea.plugins.path>`, then the app with `-Dintellij.inspector.portFile=<repo>/build/run/intellij-inspector-mcp.port`
+  (the file the registered bridge reads). For `open_file`, the backend gets its own file and the bridge gets
+  `-PbackendPortFile`.
+
+Tests: 36 total, 36 passed, 0 skipped, 0 failed. spotlessCheck passes.
+
+**Final live run, the README's way.** A scratch client and backend wrote `build/run/intellij-inspector-mcp.port`
+and `…-backend.port`. Everything went through `./gradlew --no-daemon --quiet --console=plain mcpBridge
+-PbackendPortFile=…`:
+- initialize gave intellij-inspector, and the bridge listed 13 tools;
+- `list_windows` gave the frame "smoke";
+- `open_file` "src/demo/Main.java" gave "opened 1 editor(s)" from the backend's copy;
+- `editor_metrics` gave 21 / 15 / 6;
+- `component_properties` under `EditorComponent` gave `PsiAwareTextEditorComponent` with its rows.
+
+Stdout held only the JSON lines, with no local path or link. Afterwards the apps were stopped, the plugin was
+removed from the scratch folders, and both port files were deleted.
+
+**For the coordinator (part 3 of row 178, the settings entry):**
+- The two `intellij-inspector` bridges already running for other sessions (started 11:16 and 11:22 IST) are
+  the older build. They still forward to the same port file. Only a restarted bridge has `open_file` routing.
+- The entry needs `-PbackendPortFile=<repo>/build/run/intellij-inspector-backend.port` among the proxy's Gradle
+  arguments for `open_file` to work.
