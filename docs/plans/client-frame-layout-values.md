@@ -43,3 +43,31 @@ Compact density was **not** read in this run.
 - **Row 183.** The client's bar is 29 high with 17 high text widgets; Ideate's `StatusBar.kt` `Look.height` is 28
   with a 16 high line. That is a real difference of 1 unit in the bar's height, but ui measured Ideate's text 1
   unit *lower*, which a shorter bar does not explain. Still open.
+
+## Addendum (2026-12-05, 16:54 IST): row 180 built (intellij-qwen) and checked against the client (fable)
+
+`Islands.stripeTopInset` (1 unit) is now the top padding of the vertical stripe's top group of buttons
+(`ToolWindows.kt`, `ToolWindowBar`), on both stripes. The bottom group and the phone's horizontal bar are unchanged.
+Built by intellij-qwen from the values above; diff read by fable.
+
+Layout table. Islands Dark, normal density, screen scale 2, device px. Method on all three pictures: column x = 36,
+the first and last row of the "Project" button's highlight colour, counted from the window's top; the main toolbar
+is 80 px high in all three. Client: intellij-inspector `screenshot` of the frame. Ideate: compose-control
+`screenshot` (before: ui's row 175 picture of main, taken before this change; after: this branch).
+
+| Item | Client | Ideate before | Ideate after | Result |
+|---|---|---|---|---|
+| Highlight's first row | 92 | 90 | 92 | same |
+| Highlight's last row | 151 | 149 | 151 | same |
+| Highlight's height | 60 | 60 | 60 | same |
+| First button's top below the stripe's top (units) | 1 (component_tree) | 0 (code) | 1 (code) | same |
+
+Not checked: compact density (the client was not read in compact; the source line has no density condition), the
+right stripe in a picture (same code path, the client's value read from the tree), other themes. The highlight's
+colour differs between the pictures (client #37393a, Ideate #4c504f); the client's window was not the active
+window when its picture was made, which is the likely reason, not checked.
+
+Tests on the branch: `:compose:jvmTest` 681 total, 677 passed, 4 skipped, 0 failed; `:desktop:test` 56 total, 41
+passed, 15 skipped, 0 failed; spotlessCheck passes on compose, desktop and android. The new test
+(`IslandsTest.stripeTopInsetIsOneUnit`) only pins the constant; the placement itself is covered by the picture
+measurement above, not by a test.
