@@ -258,3 +258,31 @@ Ideate's. The client picture may have been taken with its window inactive, so th
 
 Not checked in a picture: the normal-density status bar (tasks 6 and 7 leave its values unchanged), the hovered and
 unselected tabs (tasks 9 and 10 are next), the non-Islands themes.
+
+## Addendum (2026-12-05, 18:26 IST): tasks 9 to 12 built (intellij-qwen), checked by intellij-head
+
+Task 9: an editor tab that is neither selected nor hovered is dimmed as `EditorTabbedContainer.paintDimmed` does.
+Its text is `blendColorsInRgb(EditorTabs.background, text, EditorTabs.unselectedBlend)`, a per-channel square-root
+blend (ColorUtil.java:461), and its icon is drawn at `EditorTabs.unselectedAlpha`. Task 10: with Islands themes
+every tab's pill takes its colours from `IslandsTabPainter.getColors`, so a hovered tab gets the hover fill. Task 11:
+the title bar's project-colour gradient uses the same blend (IslandsGradientPainter.kt:296). Task 12: removed
+`Islands.editorTabSelectedColors`, which nothing called any more.
+
+Two tabs open (proj.iml, Main.java), normal density, Islands Dark, scale 2:
+
+| Item | JetBrains Client | Ideate |
+|---|---|---|
+| Unselected tab text (proj.iml) | #afb1b6 | #afb1b6 |
+| Selected tab text (Main.java) | #ffffff | #d1d3d9 (row 192) |
+| Close button on the unselected tab | hidden | shown (row 195) |
+| Tab order | proj.iml, Main.java | Main.java, proj.iml (row 196) |
+
+Read from the client with the inspector (`ui_color`): `Label.foreground` #d1d3d9, `EditorTabs.background`
+#191a1c, `EditorTabs.hoverBackground` #17ffffff, `StatusBar.Widget.foreground` #9fa2a8. `EditorTabs.underlinedTabForeground`
+and `DefaultTabs.underlinedTabForeground` are unset, so by the source the selected text should be #d1d3d9. The
+#ffffff must come from the editor colour scheme's `TAB_SELECTED` at run time; none of the bundled scheme files
+sets it (row 192).
+
+Not checked live: the hover fill (no pointer was moved over a tab) and the title bar gradient's centre colour.
+Tests: `:compose:jvmTest` 685 total, 681 passed, 4 skipped, 0 failed; `:desktop:test` 57 total, 42 passed,
+15 skipped, 0 failed; spotlessCheck passes on all three.
