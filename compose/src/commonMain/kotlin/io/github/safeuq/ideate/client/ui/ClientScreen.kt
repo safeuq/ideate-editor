@@ -1789,6 +1789,10 @@ private fun EditorTabs(
         val selected = editor.path == state.selectedEditor
         val iconPath = fileIconPath(state, editor.path)
         val pill = RoundedCornerShape(Islands.tabRadius)
+        val interaction = remember { MutableInteractionSource() }
+        val hovered by interaction.collectIsHoveredAsState()
+        // EditorTabbedContainer.paintDimmed: an unselected tab that isn't hovered is dimmed.
+        val dimmed = !selected && !hovered
         // Measured on this wrapper: the row is its parent.
         Box(
           Modifier.onPlaced { coordinates ->
@@ -1826,6 +1830,7 @@ private fun EditorTabs(
                       }
                   },
                 )
+                .hoverable(interaction)
                 .clickable { session.selectEditor(editor.path) }
                 // Measured on JetBrains Client (row 189): icon box 8 (compact 4) in from the shape,
                 // close box 4 (compact 2) from its right edge; TabCloseButton's box is 2 wider on
@@ -1840,11 +1845,29 @@ private fun EditorTabs(
                 Modifier.align(Alignment.Center),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                icons.painter(iconPath)?.let { Image(it, null, Modifier.size(16.dp)) }
+                icons.painter(iconPath)?.let {
+                  Image(
+                    it,
+                    null,
+                    Modifier.size(16.dp),
+                    alpha = if (dimmed) Islands.editorTabUnselectedAlpha else 1f,
+                  )
+                }
                 Spacer(Modifier.width(5.dp))
                 BasicText(
                   editor.name,
-                  style = fonts.label().copy(fontSize = Islands.editorTabFontSize.sp),
+                  style =
+                    fonts
+                      .label(
+                        if (dimmed)
+                          Islands.blendColorsInRgb(
+                            Islands.color("EditorTabs.background"),
+                            Islands.text,
+                            Islands.editorTabUnselectedBlend,
+                          )
+                        else Islands.text,
+                      )
+                      .copy(fontSize = Islands.editorTabFontSize.sp),
                   maxLines = 1,
                   softWrap = false,
                 )

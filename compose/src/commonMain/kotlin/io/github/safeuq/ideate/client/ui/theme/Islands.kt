@@ -7,6 +7,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * IntelliJ's UI density (Settings | Appearance | UI density). In [COMPACT] IntelliJ replaces every
@@ -449,6 +451,30 @@ object Islands {
 
   val statusBarFontSize
     get() = UI_FONT_SIZE + byDensity(0f, -1f) // StatusBar.fontSizeOffset.compact -1
+
+  /** `JBUI.CurrentTheme.EditorTabs.unselectedBlend`, default 1.0. */
+  val editorTabUnselectedBlend
+    get() = LafManager.currentTheme.float("EditorTabs.unselectedBlend") ?: 1f
+
+  val editorTabUnselectedAlpha
+    get() = LafManager.currentTheme.float("EditorTabs.unselectedAlpha") ?: 1f
+
+  /**
+   * `ColorUtil.blendColorsInRgb` / `blendRgb` (ColorUtil.java:461): per channel,
+   * `round(sqrt(bg*bg*(1-v) + fg*fg*v))` on 0..255 integers.
+   */
+  fun blendColorsInRgb(background: Color, foreground: Color, value: Float): Color {
+    fun to255(chosen: Color, pick: (Color) -> Float): Int = (pick(chosen) * 255).roundToInt()
+    fun blend(background: Int, foreground: Int): Int {
+      val blended = sqrt(background * background * (1 - value) + foreground * foreground * value)
+      return blended.roundToInt().coerceIn(0, 255)
+    }
+    return Color(
+      blend(to255(background, Color::red), to255(foreground, Color::red)),
+      blend(to255(background, Color::green), to255(foreground, Color::green)),
+      blend(to255(background, Color::blue), to255(foreground, Color::blue)),
+    )
+  }
 
   val headerLeftInset = 12.dp
 

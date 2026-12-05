@@ -332,6 +332,26 @@ class IslandsTest {
     }
   }
 
+  /**
+   * ColorUtil.blendColorsInRgb, measured on JetBrains Client: Islands Dark text #D1D3D9 blended
+   * into the tab background #191A1C at unselectedBlend 0.7 is #AFB1B6.
+   */
+  @Test
+  fun blendColorsInRgbMatchesTheClient() {
+    assertEquals(
+      Color(0xFFAFB1B6),
+      Islands.blendColorsInRgb(Color(0xFF191A1C), Color(0xFFD1D3D9), 0.7f),
+    )
+    assertEquals(
+      Color(0xFFD1D3D9),
+      Islands.blendColorsInRgb(Color(0xFF191A1C), Color(0xFFD1D3D9), 1f),
+    )
+    assertEquals(
+      Color(0xFF191A1C),
+      Islands.blendColorsInRgb(Color(0xFF191A1C), Color(0xFFD1D3D9), 0f),
+    )
+  }
+
   private fun inDensity(density: UiDensity, block: () -> Unit) {
     val saved = Islands.density
     Islands.density = density
