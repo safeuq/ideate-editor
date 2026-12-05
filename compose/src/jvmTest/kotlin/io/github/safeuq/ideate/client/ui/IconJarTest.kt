@@ -4,6 +4,7 @@ import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARCULA
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARK
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_LIGHT
 import io.github.safeuq.ideate.client.ui.theme.LafManager
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -47,4 +48,52 @@ class IconJarTest {
     val svg = IconJar.extra("laf/checkBox.svg", ISLANDS_DARCULA)!!
     assertTrue("""fill="#363738" stroke="#6B6B6B"""" in svg, svg)
   }
+
+  @Test
+  fun `layeredPathKeepsOneLayerAsIs`() {
+    assertEquals("a.svg", IconJar.layeredPath(listOf("a.svg")))
+    assertEquals("layered/a.svg|b.svg", IconJar.layeredPath(listOf("a.svg", "b.svg")))
+  }
+
+  @Test
+  fun `layeredSvgStacksEveryLayer`() {
+    val jar = iconJar()
+    val classPath = "expui/nodes/class.svg"
+    val markPath = "expui/nodes/runnableMark.svg"
+    val stacked = checkNotNull(jar.svg("layered/$classPath|$markPath", ISLANDS_DARK))
+    for (layer in listOf(classPath, markPath)) {
+      val body = withoutProlog(checkNotNull(jar.svg(layer, ISLANDS_DARK)) { "$layer has no svg" })
+      assertTrue(body in stacked, "$layer is missing from the stacked svg")
+    }
+    val classRoot = rootTag(checkNotNull(jar.svg(classPath, ISLANDS_DARK)))
+    val stackedRoot = rootTag(stacked)
+    assertEquals(attribute(classRoot, "width"), attribute(stackedRoot, "width"))
+    assertEquals(attribute(classRoot, "height"), attribute(stackedRoot, "height"))
+  }
+
+  @Test
+  fun `layeredSvgSkipsALayerItCannotResolve`() {
+    val jar = iconJar()
+    val classPath = "expui/nodes/class.svg"
+    val stacked =
+      checkNotNull(jar.svg("layered/$classPath|expui/nodes/noSuchIcon.svg", ISLANDS_DARK))
+    val body =
+      withoutProlog(checkNotNull(jar.svg(classPath, ISLANDS_DARK)) { "$classPath has no svg" })
+    assertTrue(body in stacked, stacked)
+  }
+
+  /** The icons jar of the JetBrains Client libraries the tests run against. */
+  private fun iconJar(): IconJar {
+    val clientLib =
+      checkNotNull(System.getProperty("jetbrainsClientLib")) { "No jetbrainsClientLib property" }
+    return IconJar(File(clientLib, "intellij.platform.icons.jar"))
+  }
+
+  private fun rootTag(svg: String): String =
+    Regex("""<svg\b[^>]*>""").find(svg)?.value ?: error("No root svg tag in: $svg")
+
+  private fun attribute(svgTag: String, name: String): String? =
+    Regex("""\s$name="([^"]*)"""").find(svgTag)?.groupValues?.get(1)
+
+  private fun withoutProlog(svg: String) = svg.replace(Regex("""<\?xml[^>]*\?>"""), "")
 }

@@ -3853,6 +3853,16 @@ class ClientSession(
         val icon = runCatching { result.unwrap() }.getOrNull() ?: return@advise
         val iconPath = iconPaths(icon).firstOrNull() ?: return@advise
         mutableState.update { it.copy(tabIcons = it.tabIcons + (path to iconPath)) }
+        // The backend sends the class icon as a DeferredIconModel (its base icon until it has
+        // computed the ready one); JetBrains Client replaces the tab's icon with the ready one. The
+        // base icon is already shown above; swap in the ready icon when it arrives, if the tab
+        // still lives.
+        if (icon is DeferredIconModel)
+          backendPopups?.whenIconReady(icon.id) { ready ->
+            val readyPath = iconPaths(ready).firstOrNull() ?: return@whenIconReady
+            if (compositeLifetime.isAlive && mutableState.value.tabIcons[path] != readyPath)
+              mutableState.update { it.copy(tabIcons = it.tabIcons + (path to readyPath)) }
+          }
       }
   }
 
@@ -4864,8 +4874,13 @@ class ClientSession(
           listOf(icon.id.path)
         }
         is RowIconModel -> icon.subNodes.flatMap(::iconPaths)
-        // Layered icon (e.g. the module file): the first layer is the base icon.
-        is CompositionIconModel -> icon.subNodes.flatMap(::iconPaths)
+        // Layered icon (e.g. the module file): the layers paint on top of each other at the same
+        // origin, as IntelliJ's LayeredIcon does. One stacked path, so every caller (tab, tree,
+        // Problems, Structure) gets the whole icon without knowing about layers.
+        is CompositionIconModel -> {
+          val layers = icon.subNodes.mapNotNull { iconPaths(it).firstOrNull() }
+          if (layers.isEmpty()) emptyList() else listOf(IconJar.layeredPath(layers))
+        }
         // A project's own icon (`.idea/icon.svg`), sent as the file's bytes inside a 20 px box in
         // the project widget's popup: kept under a path of its own, e.g. `projectIcon/466.svg`.
         // ponytail: SVG only; a PNG project icon shows nothing until the icon jar takes bitmaps.

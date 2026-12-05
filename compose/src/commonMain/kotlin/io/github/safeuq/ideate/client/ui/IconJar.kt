@@ -32,6 +32,29 @@ class IconJar(file: File) {
     theme: UiTheme = LafManager.currentTheme,
     isDark: Boolean = theme.isDark,
   ): String? {
+    // A stacked icon ([layeredPath]): IntelliJ's LayeredIcon paints every layer at the same origin,
+    // on top of each other. The layers come back as nested `<svg>` elements under one root with the
+    // first layer's size, valid SVG for both Skia and AndroidSVG. Null layers are skipped.
+    if (path.startsWith(LAYERED_PREFIX)) {
+      val bodies =
+        path.removePrefix(LAYERED_PREFIX).split(LAYER_SEPARATOR).mapNotNull { layer ->
+          svg(layer, theme, isDark)?.let(::withoutProlog)
+        }
+      val rootTag = bodies.firstOrNull()?.let { SVG_TAG.find(it)?.value } ?: return null
+      fun attribute(name: String) = attributeRegex(name).find(rootTag)?.groupValues?.get(1)
+      val width = attribute("width")
+      val height = attribute("height")
+      val viewBox = attribute("viewBox") ?: width?.let { w -> height?.let { "0 0 $w $it" } }
+      return buildString {
+        append("""<svg xmlns="http://www.w3.org/2000/svg"""")
+        if (width != null) append(""" width="$width"""")
+        if (height != null) append(""" height="$height"""")
+        if (viewBox != null) append(""" viewBox="$viewBox"""")
+        append('>')
+        for (body in bodies) append(body)
+        append("</svg>")
+      }
+    }
     // A tinted icon, as `ColorizeProxyIcon` paints it: every painted colour becomes the tint.
     COLORIZED.matchEntire(path)?.let { match ->
       val (color, base) = match.destructured
@@ -49,6 +72,27 @@ class IconJar(file: File) {
   }
 
   companion object {
+    /**
+     * Prefix of a stacked icon's path, e.g.
+     * `layered/expui/nodes/class.svg|expui/nodes/runnableMark.svg`.
+     */
+    const val LAYERED_PREFIX = "layered/"
+
+    /** Separator between a stacked icon's layers in a [LAYERED_PREFIX] path. */
+    const val LAYER_SEPARATOR = '|'
+
+    /**
+     * The path of a stacked icon, as a `CompositionIconModel`'s layers, e.g.
+     * `listOf("expui/nodes/class.svg", "expui/nodes/runnableMark.svg")` →
+     * `layered/expui/nodes/class.svg|expui/nodes/runnableMark.svg`. One layer is the path itself,
+     * so a stack that turns out to have a single layer keeps an ordinary path.
+     */
+    fun layeredPath(layers: List<String>): String {
+      check(layers.isNotEmpty()) { "A layered path needs at least one layer" }
+      return if (layers.size == 1) layers.single()
+      else LAYERED_PREFIX + layers.joinToString(LAYER_SEPARATOR.toString())
+    }
+
     /**
      * Plugin icons the backend sent with their SVG (`ImageIconModel.imageSources`), e.g. the GitHub
      * plugin's `org/jetbrains/plugins/github/expui/pullRequests.svg`: the client's jar doesn't have
@@ -122,6 +166,13 @@ class IconJar(file: File) {
     private val PAINT = Regex("""\b(fill|stroke)="(?!none")[^"]+"""")
 
     private val TAG_WITH_ID = Regex("""<[^>]*\sid="([^"]+)"[^>]*>""")
+
+    private val SVG_TAG = Regex("""<svg\b[^>]*>""")
+    private val XML_PROLOG = Regex("""<\?xml[^>]*\?>""")
+
+    private fun attributeRegex(name: String) = Regex("""\s$name="([^"]*)"""")
+
+    private fun withoutProlog(svg: String) = svg.replace(XML_PROLOG, "")
 
     /**
      * `expUI_light.theme.json`'s checkbox palette, its names (`Gray14`, `Blue4`, …) resolved
