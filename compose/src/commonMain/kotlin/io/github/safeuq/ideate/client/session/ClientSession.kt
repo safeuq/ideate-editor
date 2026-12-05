@@ -3196,6 +3196,9 @@ class ClientSession(
               fetchTabIcon(compositeLifetime, fileId, known)
             } else {
               unnamedComposites[fileId.backendId] = compositeId
+              val unnamed = "document-${fileId.backendId}"
+              tabOrder -= unnamed
+              tabOrder.add(indexForNewTab(tabOrder, mutableState.value.selectedEditor), unnamed)
               vfs
                 ?.findFile
                 ?.start(compositeLifetime, RdFindFileParams(fileId, null, false, false))
@@ -3766,7 +3769,7 @@ class ClientSession(
   private fun openFile(path: String, select: Boolean = true) {
     val currentSolution = solution ?: return log("No project yet; cannot open $path")
     val fileSystem = vfs ?: return
-    if (path !in tabOrder) tabOrder += path
+    if (path !in tabOrder) insertAfterSelected(path)
     fileSystem.findFile.start(lifetime, findFileParams(path, tabUrls[path])).result.advise(
       lifetime,
     ) { found ->
@@ -4471,15 +4474,31 @@ class ClientSession(
     tabOrder.indexOf(path).let { if (it < 0) Int.MAX_VALUE else it }
 
   /**
+   * Inserts [path] into [tabOrder] right after the currently selected editor, matching
+   * `EditorWindow.addComposite`'s default of `tabbedPane.selectedIndex + 1` when
+   * `UISettings.openTabsAtTheEnd` is false. If nothing is selected or the selected editor is not in
+   * [tabOrder], [path] goes at the end.
+   */
+  private fun insertAfterSelected(path: String) {
+    tabOrder -= path
+    tabOrder.add(indexForNewTab(tabOrder, mutableState.value.selectedEditor), path)
+  }
+
+  /**
    * Gives the editor of a file the backend opened itself its [path], e.g. `document-938` becomes
    * `/…/smoke/src/demo/Other.java`.
    */
   private fun nameDocument(backendId: Int, path: String) {
     documentPaths[backendId] = path
     unnamedComposites.remove(backendId)?.let { compositeIds[path] = it }
-    // A tab the backend opened is saved like the ones we asked for.
-    if (path !in tabOrder) tabOrder += path
+    // Replace the placeholder at its index so the tab keeps its position.
     val unnamed = "document-$backendId"
+    val insertAt = tabOrder.indexOf(unnamed)
+    if (insertAt >= 0) {
+      tabOrder[insertAt] = path
+    } else if (path !in tabOrder) {
+      insertAfterSelected(path)
+    }
     mutableState.update { state ->
       state.copy(
         editors = state.editors.map { if (it.path == unnamed) it.copy(path = path) else it },
@@ -4915,6 +4934,16 @@ class ClientSession(
         }
       }
   }
+}
+
+/**
+ * EditorWindow.addComposite: a new tab goes at selectedIndex + 1; no selection, or the selected one
+ * not in [order], → the end.
+ */
+internal fun indexForNewTab(order: List<String>, selected: String?): Int {
+  val selectedIndex = order.indexOf(selected ?: return order.size)
+  if (selectedIndex < 0) return order.size
+  return selectedIndex + 1
 }
 
 /**
