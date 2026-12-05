@@ -1827,21 +1827,27 @@ private fun EditorTabs(
                   },
                 )
                 .clickable { session.selectEditor(editor.path) }
-                .padding(start = 8.dp, end = 4.dp),
+                // Measured on JetBrains Client (row 189): icon box 8 (compact 4) in from the shape,
+                // close box 4 (compact 2) from its right edge; TabCloseButton's box is 2 wider on
+                // each side than its icon.
+                .padding(
+                  start = Islands.byDensity(8.dp, 4.dp),
+                  end = Islands.byDensity(2.dp, 1.dp),
+                ),
             ) {
               Row(
                 Modifier.align(Alignment.Center),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 icons.painter(iconPath)?.let { Image(it, null, Modifier.size(16.dp)) }
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(5.dp))
                 BasicText(
                   editor.name,
                   style = fonts.label().copy(fontSize = Islands.editorTabFontSize.sp),
                   maxLines = 1,
                   softWrap = false,
                 )
-                Spacer(Modifier.width(2.dp))
+                Spacer(Modifier.width(Islands.byDensity(2.dp, 0.dp)))
                 TabCloseButton(editor.name) { session.closeEditor(editor.path) }
               }
             }
