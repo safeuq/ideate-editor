@@ -682,6 +682,13 @@ object Islands {
   val stripeThickness
     get() = stripeButtonWidth + if (isIslands) 1.dp + islandInset else 3.dp
 
+  /**
+   * ToolWindowLeftToolbar's (and ToolWindowRightToolbar's) own width: the stripe button and its
+   * 1-unit customLine, 38 (compact 33), measured on JetBrains Client in row 175.
+   */
+  val stripeBarWidth
+    get() = stripeButtonWidth + 1.dp
+
   /** Editor.Gutter.emptyAnnotationAreaWidth: 4 (code default), compact 0. */
   val gutterEmptyAnnotationArea
     get() = byDensity(4.dp, 0.dp)

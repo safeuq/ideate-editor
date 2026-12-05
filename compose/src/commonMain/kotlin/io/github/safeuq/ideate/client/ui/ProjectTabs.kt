@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -64,6 +65,26 @@ class ProjectSwipeArea {
 val LocalProjectSwipeArea = staticCompositionLocalOf<ProjectSwipeArea?> { null }
 
 /**
+ * The tab bar's insets. With Islands, IslandsUICustomization.configureToolWindowPane's `empty(0,
+ * left toolbar + 1, 2, right toolbar + 2)` on macOS's window tabs container: 39, 40, 2 (compact 34,
+ * 35, 2). Without Islands the client sets no border (by source, not measured; row 179): not ported,
+ * the stripe-based insets stay.
+ */
+internal fun projectTabsPadding(): PaddingValues =
+  if (Islands.isIslands)
+    PaddingValues(
+      start = Islands.stripeBarWidth + 1.dp,
+      end = Islands.stripeBarWidth + 2.dp,
+      bottom = 2.dp,
+    )
+  else
+    PaddingValues(
+      start = Islands.stripeThickness + 1.dp,
+      end = Islands.stripeThickness + 2.dp,
+      bottom = 2.dp,
+    )
+
+/**
  * IntelliJ's macOS project tabs (WindowTabsComponent, IslandsUICustomization.paintProjectTab): one
  * tab per open project under the main toolbar; [shown] (a host path) is the selected one.
  */
@@ -77,17 +98,11 @@ fun ProjectTabs(
 ) {
   var hoveredPath by remember { mutableStateOf<String?>(null) }
   // No background of its own: IntelliJ registers the tab bar as a window background component, so
-  // the header's project gradient shows behind tabs that are neither selected nor hovered. Its
-  // border is empty(0, left tool window bar + 1, 2, right tool window bar + 2).
+  // the header's project gradient shows behind tabs that are neither selected nor hovered. With
+  // Islands only, IslandsUICustomization.configureToolWindowPane gives it the border
+  // empty(0, left tool window bar + 1, 2, right tool window bar + 2): see projectTabsPadding.
   BoxWithConstraints(
-    modifier
-      .fillMaxWidth()
-      .padding(
-        start = Islands.stripeThickness + 1.dp,
-        end = Islands.stripeThickness + 2.dp,
-        bottom = 2.dp,
-      )
-      .height(30.dp),
+    modifier.fillMaxWidth().padding(projectTabsPadding()).height(30.dp),
   ) {
     val widths = projectTabWidths(constraints.maxWidth, projects.size)
     val density = LocalDensity.current
