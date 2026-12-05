@@ -291,9 +291,9 @@ class IslandsTest {
   @Test
   fun editorTabRowAndShapeFollowTheDensity() {
     inDensity(UiDensity.NORMAL) {
-      assertEquals(42.dp, Islands.tabRowHeight)
+      assertEquals(40.dp, Islands.tabRowHeight)
       assertEquals(28.dp, Islands.editorTabShapeHeight)
-      assertEquals(7.dp, Islands.editorTabShapeTop)
+      assertEquals(6.dp, Islands.editorTabShapeTop)
     }
     inDensity(UiDensity.COMPACT) {
       assertEquals(32.dp, Islands.tabRowHeight)

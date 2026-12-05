@@ -1774,7 +1774,9 @@ private fun EditorTabs(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Row(
+      // Full height, so a tab can sit at the row's top (Islands: [Islands.editorTabShapeTop]).
       Modifier.weight(1f)
+        .fillMaxHeight()
         .onGloballyPositioned { tabRow.bounds = it.boundsInRoot() }
         .onSizeChanged { viewport = it.width }
         .horizontalScroll(scroll)
