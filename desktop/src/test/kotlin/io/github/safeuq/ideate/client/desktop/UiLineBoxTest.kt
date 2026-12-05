@@ -7,7 +7,11 @@ import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
+import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.UiDensity
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.toolWindowTitle
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import java.io.File
 import kotlin.math.roundToInt
@@ -74,6 +78,19 @@ class UiLineBoxTest {
         layout.firstBaseline.roundToInt(),
         "first baseline at density $density",
       )
+    }
+  }
+
+  @Test
+  fun toolWindowTitleHasSwingLineBox() {
+    // Row 182: the header's title takes Swing's line box (Inter 13: 17 high) so centring it in the
+    // 41 high header puts its baseline 25 below the header's top.
+    val savedDensity = Islands.density
+    Islands.density = UiDensity.NORMAL
+    try {
+      assertEquals(17.sp, fonts.toolWindowTitle().lineHeight)
+    } finally {
+      Islands.density = savedDensity
     }
   }
 }

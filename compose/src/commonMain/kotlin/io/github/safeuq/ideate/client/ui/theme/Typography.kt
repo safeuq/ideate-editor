@@ -42,7 +42,8 @@ fun ClientFonts.label(color: Color = Islands.text) =
 
 /**
  * Swing's line box for UI text that wraps (row 171): lines [UiLineBox] apart, e.g. Inter 13 17
- * apart, as in JetBrains Client. Single-line text keeps Compose's box (label() and the rest).
+ * apart, as in JetBrains Client. Single-line text keeps Compose's box (label() and the rest),
+ * except [toolWindowTitle].
  */
 fun ClientFonts.uiWrappedText(
   size: Float = Islands.UI_FONT_SIZE,
@@ -58,9 +59,13 @@ fun ClientFonts.uiWrappedText(
     lineHeightStyle = UiLineBox.lineHeightStyle(size),
   )
 
-/** A tool window header's title, e.g. "Project": label() at ToolWindow.Header's size, semibold. */
+/**
+ * A tool window header's title, e.g. "Project": ToolWindow.Header's size, semibold, in Swing's line
+ * box (Inter 13: 17 high), so that centring it in the 41 high header puts the baseline 25 below the
+ * header's top, as JetBrains Client's label does (row 182).
+ */
 fun ClientFonts.toolWindowTitle(color: Color = Islands.text) =
-  label(color).copy(fontSize = Islands.headerFontSize.sp, fontWeight = FontWeight.SemiBold)
+  uiWrappedText(size = Islands.headerFontSize, weight = FontWeight.SemiBold, color = color)
 
 /** `JBFont.medium()` = `label().lessOn(1)`. */
 fun ClientFonts.medium(color: Color = Islands.text) =
