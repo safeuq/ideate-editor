@@ -701,3 +701,21 @@ The system properties the app reads have new names:
 | `ideate.agentCursor` | `compose.control.cursor` |
 
 What did not change: the MCP entry name `ideate-window`, the tool names (`list_windows`, `screenshot`, `move`, `click`, `drag`, `scroll`, `type`, `press`), the Gradle tasks `hotRunAgent`, `hotRunAgentAsync` and `agentWindowMcp`, and their `-P` options (`agentMcpPort`, `agentCursor`, `ideateData`, `jetbrainsConfig`). The server's `serverInfo` name is now `compose-control`.
+
+## Addendum (2026-12-05, 13:21 IST): the MCP entry `ideate-window` is renamed `compose-control`
+
+The user, 2026-12-05: "Rename it everywhere", "To compose-control". The entry in Claude's MCP settings that was
+called `ideate-window` is now `compose-control`, the same name as the repository and as the name the server
+reports. Nothing else changed: the same proxy, the same task `:desktop:agentWindowMcp`, the same tools and
+arguments, the same `-P` options and port file.
+
+| | Before | Now |
+|---|---|---|
+| Entry name | `ideate-window` | `compose-control` |
+| Tool names in a session | `mcp__ideate-window__click`, … | `mcp__compose-control__click`, … |
+| Register once | `claude mcp add ideate-window …` | `claude mcp add compose-control -s local -e JAVA_HOME=<a JBR 25> -e COMPOSE_HOT_RELOAD_TASK=:desktop:agentWindowMcp -- python3 <proxy clone>/compose_hot_reload_proxy.py` |
+| Remove | `claude mcp remove ideate-window -s local` | `claude mcp remove compose-control -s local` |
+| Inline server in a subagent definition | `ideate-window:` | `compose-control:` |
+
+A session started before the rename keeps the old tool names until it is restarted. Text in this repository written
+before this addendum says `ideate-window`; read it as `compose-control`.

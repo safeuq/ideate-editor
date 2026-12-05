@@ -97,3 +97,21 @@ By the coordinator (intellij-fable).
   ```
   Scratch worktrees need no extra step. What is lost: ideate-editor is not pinned to a commit of compose-control, and a clone on another machine cannot build the desktop tests until it has the folder. When a remote exists, the submodule plan above takes over.
 - Found by the implementer: the test `press escape in a popup dialog dismisses it` in `ComposeWindowInputTest.kt` uses `WindowPopupHost`, which is Ideate's own code (same package, so no import showed it). That test stays in ideate-editor. compose-control gets 20 moved tests and 1 new one; ideate-editor's `:desktop:test` total after phase B is expected to be 64 - 20 = 44.
+
+## Addendum (2026-12-05, 13:21 IST): the MCP entry `ideate-window` is renamed `compose-control`
+
+The user, 2026-12-05: "Rename it everywhere", "To compose-control". The entry in Claude's MCP settings that was
+called `ideate-window` is now `compose-control`, the same name as the repository and as the name the server
+reports. Nothing else changed: the same proxy, the same task `:desktop:agentWindowMcp`, the same tools and
+arguments, the same `-P` options and port file.
+
+| | Before | Now |
+|---|---|---|
+| Entry name | `ideate-window` | `compose-control` |
+| Tool names in a session | `mcp__ideate-window__click`, … | `mcp__compose-control__click`, … |
+| Register once | `claude mcp add ideate-window …` | `claude mcp add compose-control -s local -e JAVA_HOME=<a JBR 25> -e COMPOSE_HOT_RELOAD_TASK=:desktop:agentWindowMcp -- python3 <proxy clone>/compose_hot_reload_proxy.py` |
+| Remove | `claude mcp remove ideate-window -s local` | `claude mcp remove compose-control -s local` |
+| Inline server in a subagent definition | `ideate-window:` | `compose-control:` |
+
+A session started before the rename keeps the old tool names until it is restarted. Text in this repository written
+before this addendum says `ideate-window`; read it as `compose-control`.

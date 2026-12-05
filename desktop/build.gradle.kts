@@ -210,7 +210,7 @@ tasks {
     providers.gradleProperty("agentCursor").orNull?.let { jvmArgs("-Dcompose.control.cursor=$it") }
     jvmArgs("-Dcompose.control.portFile=${agentMcpPortFile.get().asFile.absolutePath}")
   }
-  // `:desktop:agentWindowMcp`: the `ideate-window` MCP server for agents, over stdio. A bridge
+  // `:desktop:agentWindowMcp`: the `compose-control` MCP server for agents, over stdio. A bridge
   // (AgentWindowBridge.kt in compose-control) that reads the app's port from agent-mcp.port on each
   // call and forwards it over HTTP; started by the compose-hot-reload proxy's use_project.
   register<JavaExec>("agentWindowMcp") {
