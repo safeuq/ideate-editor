@@ -499,3 +499,82 @@ the Swift tools use the user's pointer.
 - A session that is not sure whether a control changes state asks fable first.
 - Tests: the event triple and its coordinates for a component and for a row (pure function), the popup trigger on
   a right press, the refusal of a hidden component; the tools themselves need a running client.
+
+## Addendum (2026-12-05, 14:45 IST): intellij-inspector becomes a plugin inside the app, with every tool in it (row 186)
+
+By the coordinator (intellij-fable). The user, 2026-12-05: "Plugin with everything, reusing client's lib". This
+replaces the addendum before it (`click` and `type_text` posted through the test driver): that one is not built.
+
+**Why.** The tool calls in from outside over JMX through JetBrains' test driver. That has three limits: only public
+methods can be called (the Settings tree's row renderer could not be read, row 171), Gateway does not ship the
+driver (row 173), and input would need a second place for code. A plugin in the scratch app's own plugins folder
+runs inside the app, calls anything directly, and needs no JMX port. JetBrains' own `performanceTesting` plugin
+loaded that way in Gateway on 2026-12-05.
+
+**Facts read from the client (263.7307.200), not from memory:**
+
+| Fact | Value | Where |
+|---|---|---|
+| Kotlin in the client | 2.4.21, in `lib/util-8.jar` | `kotlin.KotlinVersion.CURRENT` run with the client's Java |
+| JSON library | kotlinx-serialization-json 1.11.0, `lib/intellij.libraries.kotlinx.serialization.json.jar` (core in `…serialization.core.jar`) | the jar's manifest |
+| Libraries are plugin modules | a plugin names each in `<dependencies><module name="intellij.libraries.kotlinx.serialization.json"/>…` | the performanceTesting plugin's `plugin.xml` |
+| A custom plugins folder is read in the frontend too | `ModuleBasedProductLoadingStrategy.loadCustomPluginDescriptors` (lines 230–252) reads every entry of `idea.plugins.path` | community sources |
+| Platform classes to compile against | `AppLifecycleListener` in `lib/intellij.platform.ide.core.jar`, `ActionManager` and `Editor` in `lib/intellij.platform.editor.ui.jar`, `ToolWindowManager` in `lib/intellij.platform.ide.jar` | `unzip -l` of the client's `lib` |
+| UI Inspector classes | module `intellij.platform.ide.ui.inspector` of the bundled plugin `com.intellij.dev` | row 177 |
+
+**Shape.** One Gradle project, the same repository (`JBR/intellij-inspector`, local git).
+- The plugin jar holds only our classes and `META-INF/plugin.xml`. Kotlin and the JSON library are the client's:
+  `compileOnly` against the client's jars (as today for the driver jars), `kotlin.stdlib.default.dependency=false`,
+  nothing packed, no relocation. The `plugin.serialization` Gradle plugin goes (only `JsonObject` builders are
+  used). If the Kotlin 2.3.21 compiler cannot read the client's 2.4.21 library, move the Kotlin Gradle plugin to
+  2.4.x; do not pack a second standard library.
+- `plugin.xml`: id `io.github.safeuq.intellij.inspector`, name "intellij-inspector", vendor "Safeuq Mohamed"
+  (never a JetBrains vendor name), `since-build="263"`, the library modules above as dependencies, the dev plugin's
+  inspector module as an optional one (the property tool says so when it is missing), and one application listener
+  on `com.intellij.ide.AppLifecycleListener`.
+- The listener starts the server only when the system property `intellij.inspector.portFile` is set (added to the
+  scratch app's `IJ_JAVA_OPTIONS`). Without it the plugin does nothing at all. With it: `McpServer` on 127.0.0.1,
+  any free port, and `<port> <process id>` written to that file, as today.
+- Installed by a Gradle task, `installPlugin -PpluginsDir=<the scratch idea.plugins.path>`, which copies
+  `intellij-inspector/lib/intellij-inspector.jar` there. Never into an app bundle, never into a folder of the user's.
+- The stdio bridge (`mcpBridge`, `Bridge.kt`) and the Claude entry `intellij-inspector` stay. The bridge runs
+  outside the app with its own copies of Kotlin and the JSON library, so it becomes a second source set or
+  subproject; it is not in the plugin jar.
+
+**Tools.** Same names and arguments as today, so briefs do not change; each becomes direct code on the event thread
+in place of a chain of remote calls: `list_windows`, `component_tree`, `component_properties` (the collector is
+called directly as `collect(component as Component)`, so the choice between its two forms is made by the compiler),
+`editor_metrics`, `screenshot`, `ui_color`, `run_action`, `show_tool_window`, `select`, `close_window`.
+New, with compose-control's names and argument shapes where they overlap:
+
+| Tool | Arguments | Does |
+|---|---|---|
+| `click` | `window`, `under`, optional `text` (a row of the first tree or list under it), `button` (left, right), `count` (1, 2) | queues `MOUSE_PRESSED`, `MOUSE_RELEASED`, `MOUSE_CLICKED` for the component's or the row's centre with `SwingUtilities.invokeLater` and returns at once (a button that opens a modal dialog must not hold the call); a right press is the popup trigger, as on macOS; refuses a component that is not showing or is 0 × 0; answers with what it clicked |
+| `type` | `window`, `under`, `text` | inserts `text` at the end of the first text component under `under` through its document; no key events, no focus needed |
+
+- `component_tree` gains one thing the driver could not do: for a tree or list, the row renderer's own parts
+  (`getTreeCellRendererComponent` for a row, then its children's bounds), which answers row 171's open width.
+- `open_file` needs the backend. The same plugin goes into the scratch backend's plugins folder with its own port
+  file, and the bridge sends `open_file` there (`-Dintellij.inspector.backendPortFile`). Last phase; until then
+  `open_file` answers that it is not available.
+- No key presses, no drag, no scroll, no move: not needed yet.
+
+**Rules, unchanged, and written into the tool descriptions:** scratch apps only, each with its own four `idea.*`
+folders; never the user's IntelliJ or Gateway settings, never ports 5993 or 5996; never Apply, OK, Connect, Next,
+Yes or a settings control; `type` for search fields only; a session that is not sure whether a control changes
+state asks fable first. The server has no password, as the JMX port had none: 127.0.0.1 only, and the app is
+stopped right after reading.
+
+**Phases, each reported before the next:**
+0. A plugin that only starts the server with `list_windows`. Load it in a scratch JetBrains Client, a scratch
+   backend and a scratch Gateway. Answer: does it load in each (the log's "Loaded custom plugins" line); does any
+   consent or third-party-plugin dialog show (`ProductPluginInitContext` has a privacy note for third-party
+   plugins; if one shows, stop and report, press nothing); do the client's Kotlin and JSON library resolve; is the
+   port file written; does `AppLifecycleListener` fire in all three, and at which callback.
+1. The reading tools, with the tests that exist today moved over; live parity against the numbers in the addenda
+   above (Settings tree rows 25 apart, `component_properties` of the tree, `editor_metrics` 21 / 15).
+2. `click`, `type` and the renderer parts, with the five live checks of the withdrawn addendum (a button that
+   opens a screen, a double click that expands a folder, a right click's menu in a window that is not active,
+   Search Everywhere with typed text, and whether the frame ever becomes active).
+3. `open_file` through the backend's copy; then the driver code, the JMX options in the README and the
+   `clientJmx` options are removed, and the README says how to install and start.
