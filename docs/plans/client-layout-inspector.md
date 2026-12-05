@@ -462,3 +462,40 @@ run that would have picked the Accessible form under the old code (it cannot be 
 project; the bridge's 30-second no-answer path live.
 
 Tests in intellij-inspector: 17 total, 17 passed, 0 skipped, 0 failed; spotlessCheck clean.
+
+## Addendum (2026-12-05, 13:16 IST): the plan's in-process events are now needed: `click` and `type_text` (row 186)
+
+By the coordinator (intellij-fable). Built by runtime.
+
+**Why now.** The plan kept `click`, `type` and `press` for later, "only if `select` and `run_action` turn out
+not to be enough, and then also as events inside the client's process, never the real pointer". They are not
+enough:
+- Row 173: Gateway's Connect to SSH dialog opens only from the welcome screen's "New Connection" button; no action
+  id reaches `SshConnectionDialog`.
+- Row 185: a context-menu row, a Search Everywhere row and a search field's text cannot be shown.
+The user asked why a new tool was needed when the client had been driven before. The other ways are worse: cmux-cua's
+clicks only select tree rows in the client (row 156), System Events needs the app in front and sends real keys, and
+the Swift tools use the user's pointer.
+
+**What to build, in intellij-inspector:**
+
+| Tool | Arguments | Does |
+|---|---|---|
+| `click` | `window`, `under`, optional `text` (a row of the first tree or list under it), `button` (left, right; default left), `count` (1 or 2) | posts `MOUSE_PRESSED`, `MOUSE_RELEASED` and `MOUSE_CLICKED` for the component's centre (or the row's centre) into the client's event queue (`Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent`), and returns at once; a right button sets the popup trigger as macOS does (on press) |
+| `type_text` | `window`, `under`, `text` | puts `text` into the first text component under `under` through its document (`JTextComponent.getDocument().insertString` at the end), not as key events, so it needs no keyboard focus |
+
+- Events are posted, not dispatched inside the driver call: a button that opens a modal dialog would otherwise hold
+  the call until the dialog closes.
+- `click` refuses a component that is not showing or is 0 × 0 (the hidden-first-match case), and names what it
+  clicked (class, accessible name, bounds) in its answer.
+- No key events, no `press` of keys, no `drag`, no `scroll`, no `move`: not needed yet.
+- If a posted mouse event turns out not to open a popup or a menu in a window that is not the active one, report
+  what happens; do not make the window active and do not add another way without fable's word.
+
+**Standing rules, unchanged and now more important** (they go into the tool descriptions too):
+- Scratch apps only. Never Apply, OK, Connect, Next, Yes or any button that confirms or changes something; never a
+  settings control (check box, combo box, field on a settings page). `click` is for what opens or shows a screen: a
+  button that opens a dialog, a row, a tab, a right click for a menu. `type_text` is for search fields only.
+- A session that is not sure whether a control changes state asks fable first.
+- Tests: the event triple and its coordinates for a component and for a row (pure function), the popup trigger on
+  a right press, the refusal of a hidden component; the tools themselves need a running client.
