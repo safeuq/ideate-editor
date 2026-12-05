@@ -1829,10 +1829,11 @@ private fun EditorTabs(
                 .clickable { session.selectEditor(editor.path) }
                 // Measured on JetBrains Client (row 189): icon box 8 (compact 4) in from the shape,
                 // close box 4 (compact 2) from its right edge; TabCloseButton's box is 2 wider on
-                // each side than its icon.
+                // each side than its icon. Compact end is 0: with 1 the tab measured 199 px wide
+                // against the client's 196 (scale 2); with 0 it is 197.
                 .padding(
                   start = Islands.byDensity(8.dp, 4.dp),
-                  end = Islands.byDensity(2.dp, 1.dp),
+                  end = Islands.byDensity(2.dp, 0.dp),
                 ),
             ) {
               Row(

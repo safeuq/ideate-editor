@@ -220,3 +220,41 @@ Normal density re-measured on the same branch: tab shape 98 to 153, editor 168, 
 all as before. Not looked at in a picture: the right and bottom sides of the islands, the tree rows, the editor's
 text, other tool windows. Tests on the branch: `:compose:jvmTest` 683 total, 679 passed, 4 skipped, 0 failed;
 `:desktop:test` 57 total, 42 passed, 15 skipped, 0 failed; spotlessCheck passes on all three.
+
+## Addendum (2026-12-05, 18:01 IST): tasks 6, 7, 8 built (intellij-qwen) and checked in both densities (intellij-head)
+
+Task 6: the editor tab title and the status bar widgets use Inter 12 in compact (`Islands.editorTabFontSize`,
+`Islands.statusBarFontSize`). Task 7: the status bar is 23 high in compact, widget padding 0 above and 4 below
+the text. Task 8: the editor tab's inner spacing, from the client's gaps. intellij-head then set the compact end
+padding to 0 (it was 1), after the measurement below.
+
+Editor tab, Main.java, px at scale 2, measured along the text's middle row. "Edge" is the shape's left or right
+border.
+
+| Item | Client normal | Ideate normal | Client compact | Ideate compact (end 1) | Ideate compact (end 0) |
+|---|---|---|---|---|---|
+| Left edge → icon ink | 18 | 18 | 10 | 10 | 10 |
+| Icon start → text start | 42 | 42 | 42 | 42 | 42 |
+| Text width | 113 | 112 | 104 | 103 | 103 |
+| Text end → close ink | 18 | 19 | 13 | 15 | 15 |
+| Close ink end → right edge | 15 | 16 | 11 | 14 | 12 |
+| Whole shape | 222 | 222 | 196 | 199 | 197 |
+
+The close icon's ink is 1 px narrower in Ideate (15 against 16) in both densities, so the 1 px gaps on its two
+sides cancel out in normal density. That is a sub-pixel difference, not taken up.
+
+Status bar, compact, column through the L of "LF":
+
+| Item, px | Client | Ideate |
+|---|---|---|
+| Island's last row → status bar start | 1 | 1 |
+| Island's last row → L's top | 15 | 15 |
+| L's height | 18 | 18 |
+| L's bottom → window bottom | 16 | 16 |
+
+Found while measuring, recorded as rows: the status bar text is #6a6d71 on the client picture and #9fa2a8 on
+Ideate's. The client picture may have been taken with its window inactive, so this needs a fresh read (pending row
+194). The selected tab's text colour is row 192.
+
+Not checked in a picture: the normal-density status bar (tasks 6 and 7 leave its values unchanged), the hovered and
+unselected tabs (tasks 9 and 10 are next), the non-Islands themes.
