@@ -397,3 +397,11 @@ Checked by unit tests only: no tool window in the test project has an overflowin
 
 Tests: `:compose:jvmTest` 701 total, 697 passed, 4 skipped, 0 failed; `:desktop:test` 57 total, 42 passed,
 15 skipped, 0 failed; spotlessCheck passes on all three.
+
+## Addendum (2026-12-06, 05:25 IST): task 19, hover fill on the status bar progress area (row 189 e)
+
+The progress area in the status bar now gets the hover fill (`Look.hover`, rounded 4 dp) and the hover text colour, as IntelliJ's `WidgetEffectRenderer` paints for `InlineProgressPanel`. The fill covers the hide link and the indicator. `statusBarTextColor(hovered)` picks the text colour for the link, the task text and the counter.
+
+The client's fill bounds come from `InfoAndProgressPanel.kt:1389` (`getWidgetEffectBounds`): the panel minus the counter's spare room, `CounterLabel.getWidthAdditionForAlignmemt` (line 1554), which is the widest count text ("+8") minus the real one. Ideate leaves the whole counter outside the fill for now. That differs only while a count like "+1" shows. Task 20 (qwen) moves the counter inside the fill and keeps only its spare room outside.
+
+Checked with unit tests and the full suites (compose 703 / 699 passed / 4 skipped / 0 failed, desktop 57 / 42 / 15 / 0). Not checked live.
