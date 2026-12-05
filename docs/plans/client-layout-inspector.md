@@ -418,3 +418,47 @@ needed, as there is one folder. The tools then appear as `mcp__intellij-inspecto
 
 **Unchanged:** the tool itself is still started by hand against a scratch client (`./gradlew run -PclientJmx=…`),
 and every standing rule above holds (scratch clients only, 127.0.0.1, stop after reading, reads and opens only).
+
+## Addendum (2026-12-05, 11:15 IST): rows 177 and 178 done; `component_properties` no longer calls `collect`
+
+By the coordinator (intellij-fable); built and checked live by runtime.
+
+**Row 178, done.** The tool is `intellij-inspector` in `JBR/intellij-inspector` (db478a9, local git, history kept).
+`Bridge.kt` is a copy of compose-control's `AgentWindowBridge.kt`; the task is `mcpBridge`; the port file
+`build/run/intellij-inspector-mcp.port` holds `<port> <process id>`; the tool list is `ClientDriverTools.DESCRIPTIONS`.
+Live through the bridge (`./gradlew --no-daemon --quiet --console=plain mcpBridge`, the proxy's own arguments):
+`initialize` names intellij-inspector, `tools/list` gives 11 tools, stdout holds only JSON lines, and with the tool
+stopped a call is a tool error ("intellij-inspector isn't running: …") while the bridge stays up. The entry is in
+Claude's local MCP settings for `/Users/safeuq/Files/XFlow/Claude` (`claude mcp get intellij-inspector`: Connected),
+through `compose_hot_reload_proxy.py` with `COMPOSE_HOT_RELOAD_PROJECT` and `COMPOSE_HOT_RELOAD_TASK=mcpBridge`.
+A session sees `mcp__intellij-inspector__…` after a restart.
+
+**Row 177's fault, found in that live run.** Which of `collect(Component)` and `collect(Accessible)` the driver
+takes is fixed within one client run but changes from one run to the next (`Class.getMethods` has no fixed order,
+and `Invoker` takes the first form that fits). On 2026-12-04 the client gave the Component list; on 2026-12-05 it
+gave the accessibility list for every component, 9 calls in 3 tool runs, so the `baseline` check refused them all.
+
+**The fix (1cdc262).** `component_properties` calls
+`HierarchyTree$ComponentNode.createComponentNode(component, false)` (the only two-argument form; it builds the
+component's whole subtree in the client) and `ComponentTreeJsonExporter.export(node)`
+(`ui-inspector/src/com/intellij/internal/inspector/components/`), and returns the root's `property` rows as
+`{name, value}`. Values are the inspector's own text (`ValueCellRenderer.getToStringValue`); an unset one is `-`.
+The `changed` mark is gone, as the export does not carry it. `PropertiesCollectorRef` and the two `PropertyBean`
+interfaces are removed.
+
+**Live, two client starts** (scratch backend 5994, scratch client, `-Dui.inspector.save.stacktraces=true`):
+
+| Component | Rows | Time | Read |
+|---|---|---|---|
+| `IdeFrameImpl` (whole subtree built) | 51 | 0.67 s, then 0.36 s; 8 KB | font Lucida Grande plain 13, preferredSize 768×441, a "BorderLayout constraints" row, added-at `IdeFrameImpl.kt:116`; no border row (not a JComponent) |
+| first `JLabel` (the hidden loading label) | 55 | 1.35 s (first call) | border `ActionToolbarImpl$ActionButtonBorder`, Inter plain 13, 26×24 |
+| `SettingsTreeView$MyTree` | 61 | 0.21 s | baseline 13, `ViewBorder{JBInsets[0,0,0,0]}`, Inter bold 13, 230×649, added-at `SettingsTreeView.java:206` |
+| a `JBLabel` in Settings | 56 | 0.60 s | baseline 13, border `-`, Inter plain 13, 65×17 |
+
+The second client start gave the same rows. No reply held a local path or a link.
+
+**Not checked:** a call through the registered entry from a restarted session (curl and the bridge only); a client
+run that would have picked the Accessible form under the old code (it cannot be forced); the frame's time in a big
+project; the bridge's 30-second no-answer path live.
+
+Tests in intellij-inspector: 17 total, 17 passed, 0 skipped, 0 failed; spotlessCheck clean.
