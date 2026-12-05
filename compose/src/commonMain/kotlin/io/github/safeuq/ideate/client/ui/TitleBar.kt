@@ -14,7 +14,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -69,7 +68,8 @@ fun TitleBarSpacer(title: String? = null) {
  * turns into the project's colour, strongest under the project widget's icon ([centerX], px), and
  * back to [background] over the next 600 dp; downwards it fades into [background] over 300 dp
  * (`RecentProject.MainToolbarGradient.width` 600, `.height` 300 in ManyIslandsDark). The colour at
- * the centre is [projectColor] blended in at 85% (`blendColorsInRgb(main, center, 0.85)`).
+ * the centre is [projectColor] blended in at 85% (`blendColorsInRgb(main, center, 0.85 * center
+ * alpha)`, IslandsGradientPainter.kt:296).
  *
  * ponytail: drawn at full strength in an inactive window too; IntelliJ fades it there
  * (`islandsInactiveAlpha`).
@@ -77,7 +77,7 @@ fun TitleBarSpacer(title: String? = null) {
 fun DrawScope.drawProjectGradient(background: Color, projectColor: Color, centerX: Float) {
   val length = 600.dp.toPx()
   val height = 300.dp.toPx()
-  val blended = lerp(background, projectColor, 0.85f)
+  val blended = Islands.blendColorsInRgb(background, projectColor, 0.85f * projectColor.alpha)
   val right = centerX + length
   drawRect(
     Brush.horizontalGradient(
