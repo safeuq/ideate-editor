@@ -75,3 +75,27 @@ the client's Settings tree, and the vertical scroll bar's width from the same ca
    dialog button, the search field, a menu row, a tool window header and a status bar text, both densities, and the
    list of what moved goes to fable.
 5. Lux text is drawn by its own code (`LuxPainter.drawText`) and is not touched.
+
+## Addendum (2026-12-05, 12:26 IST): the tree's width read in the client; 3 units are still not placed
+
+Read by ui with intellij-inspector `component_tree` (scratch client, Settings 900 × 700, normal density, scale 2):
+
+| Item | Value |
+|---|---|
+| `SettingsTreeView` and its scroll pane | 244 wide, minimum 244 |
+| `SettingsTreeView$MyTree` | bounds 244 × 649, preferred 230 × 649 |
+| Vertical `JBScrollBar` | x 230, width 14, drawn over the tree's right 14 units |
+| Rows | top level x 3, width 241; children x 19, width 225; all 25 high |
+
+- The rows' width is the tree's width minus x: this tree stretches its rows, so the row width does not give the
+  renderer's preferred width. What I wrote above about reading the text's width from it was wrong for this tree
+  (the inspector's README says so now).
+- The tree's preferred width, 230, is the widest row's x + its renderer's preferred width, so that renderer is 227
+  wide. If the widest row is "Build, Execution, Deployment" (x 3), its parts are 10 + node icon + 4 + text + 10 =
+  227, so node icon + text = 203. Swing measures the text at 184 (184.3 with fractional metrics), which leaves 19
+  for the node icon's slot, where `settings-and-project-structure.md` assumed 16.
+- So the open question is the renderer's parts, not the text: either the node icon's slot is 19 wide, or the widest
+  row is another one. Ideate's rule gives 227 where the client's gives 230 for the same row.
+- Next read, in any later client run: the renderer itself. Swing leaves the last painted renderer as a child of the
+  tree's `CellRendererPane`; `component_tree` under `CellRendererPane` gives its children's bounds (the node
+  icon label's width is the number wanted). Not done.
