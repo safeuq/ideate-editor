@@ -99,3 +99,25 @@ Read by ui with intellij-inspector `component_tree` (scratch client, Settings 90
 - Next read, in any later client run: the renderer itself. Swing leaves the last painted renderer as a child of the
   tree's `CellRendererPane`; `component_tree` under `CellRendererPane` gives its children's bounds (the node
   icon label's width is the number wanted). Not done.
+
+## Addendum (2026-12-05, 12:57 IST): correction, the diagnosis above explained a difference that was not there
+
+By the coordinator (intellij-fable).
+
+- ui measured the client and Ideate again with one method on both sides (the bottom ink row of a named flat-bottomed
+  letter, from the first row of a named box, device px at scale 2). The Settings tree row is 34 px on both sides in
+  both densities, and the Cancel button 38 (compact 34) on both. The row's 17.5, 19.5 and 58 were measuring errors.
+  The tree row is placed by a fixed baseline (`SettingsLook.treeTextBaseline` = 17 dp), not by centring, so my
+  "centred 16-unit box" arithmetic did not apply to it.
+- What stays true and measured: Swing's line for Inter 13 is 13 + 4 = 17 units and for Inter 12 is 12 + 3 = 15; the
+  client wraps a 12-point comment at 30 px (15 units) between baselines; Ideate's wrapped Inter 13 text has 31 px
+  where the rule gives 34.
+- A trial of the line box on every UI text style moved each centred one-line text up 1 px: the Cancel button away
+  from the client (38 → 37, compact 34 → 33), the Project header to it in normal density only. So "Proposed fix"
+  above is withdrawn as written.
+- Row 171 is narrowed to the pitch of wrapped text. No one-line text may move. ui builds it and adds its table and
+  method below.
+- The differences the table found that are not the line box get pending rows of their own: the Project header's
+  text placement, the status bar text in normal density, and the selected editor tab's outline height.
+- Lesson kept for the next diagnosis: before explaining a difference, have it measured on both sides by one method
+  with the letter and the box named; I built this one on numbers I had not checked.
