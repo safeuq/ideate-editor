@@ -286,3 +286,26 @@ sets it (row 192).
 Not checked live: the hover fill (no pointer was moved over a tab) and the title bar gradient's centre colour.
 Tests: `:compose:jvmTest` 685 total, 681 passed, 4 skipped, 0 failed; `:desktop:test` 57 total, 42 passed,
 15 skipped, 0 failed; spotlessCheck passes on all three.
+
+## Addendum (2026-12-05, 18:53 IST): task 13, layered icons (row 190), built by intellij-qwen, checked by intellij-head
+
+The backend sends Main.java's icon as `Row(Composition(expui/nodes/class.svg, expui/nodes/runnableMark.svg))`. It
+arrives as a `DeferredIconModel` whose base icon and ready icon are the same. `iconPaths` used to split the
+Composition into separate paths, and every caller drew only the first, so the run mark was lost. Now a Composition
+becomes one path, `layered/expui/nodes/class.svg|expui/nodes/runnableMark.svg`, and `IconJar.svg` draws it as one
+SVG with the layers stacked (as IntelliJ's LayeredIcon does). A tab whose icon is deferred also takes the ready
+icon when the backend sends it.
+
+| Main.java tab, normal, px at scale 2 | JetBrains Client | Ideate before | Ideate after |
+|---|---|---|---|
+| Green run mark, columns from the icon's left ink | 16 to 29 | none | 16 to 29 |
+| Green run mark, rows from the window top | 111 to 124 | none | 111 to 124 (row 110 faint) |
+| Mark colour | #57965c | none | #57965c |
+
+The Project tree's Main row shows the mark too (checked in a picture, not measured).
+
+Known limit: on desktop, a layer that lives only in a plugin's own jar (not the platform icon jar, not sent by the
+backend) is skipped. Plugin icons the backend sends with their SVG still work.
+
+Tests: `:compose:jvmTest` 688 total, 684 passed, 4 skipped, 0 failed; `:desktop:test` 57 total, 42 passed,
+15 skipped, 0 failed; spotlessCheck passes on all three.
