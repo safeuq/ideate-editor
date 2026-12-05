@@ -189,3 +189,26 @@ before, so what sits under a two-line block moves down 6 px (seen at the Setting
 - Why Skia draws line 2 at 60 px when TextMeasurer says 58.72 (Trim.Both drew 25 / 60, Trim.None 26 / 60). Left.
 - A wrapped block's height against the client's (Swing: n × 17) is not measured.
 - Density 2.625 (the phone) is by rule only: pitch 45 px for Inter 13 printed by the test, not looked at.
+
+## Addendum (2026-12-05, 15:22 IST): the renderer was read; the client's text really is 187 wide (my "never 3 units apart" was wrong)
+
+By the coordinator (intellij-fable). Read by runtime with intellij-inspector's new `parts` of a tree row (the
+plugin, row 186), in a scratch JetBrains Client, Settings, normal density.
+
+Row "Build, Execution, Deployment": the tree gives it x 3, width 241, height 25. Its renderer
+(`SettingsTreeView$MyRenderer`, insets left 10, right 10) has preferred width 227:
+
+| Part | x | Width |
+|---|---|---|
+| node icon `JLabel` | 10 | 16 |
+| text `SimpleColoredComponent` | 30 | 187 preferred (201 as laid out in the stretched row) |
+| a `JLabel` at the right | 222 | 9 |
+
+- 10 + 16 + 4 + 187 + 10 = 227: the parts in `settings-and-project-structure.md` were right, and so was ui's 187.
+- So the client's text is 187 wide where Ideate's is 184, and where the same font measured with the client's own
+  Java outside the app gives 184 (`Measure.java`). The section "The width was never 3 units apart" above is wrong.
+  Why the text is 3 units wider inside the client than in a plain Java program is not known: the font, its
+  attributes or the rendering settings the label measures with must differ (the tree's font is a
+  `RelativeFont$MyFont[Inter, bold, 13]`). Next read: `component_properties` of that text label's font, and the
+  width of the same string through the label's own `FontMetrics` in the client.
+- This is pending row 188; nothing in Ideate's tree width changes until it is known.
