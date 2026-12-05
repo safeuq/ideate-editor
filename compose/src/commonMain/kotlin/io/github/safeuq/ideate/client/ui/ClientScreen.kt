@@ -1812,11 +1812,18 @@ private fun EditorTabs(
                 )
                 .then(
                   when {
-                    !selected -> Modifier
+                    // IslandsTabPainter.getColors: with Islands themes every tab gets its pill,
+                    // not only the selected one.
                     islands ->
-                      Islands.editorTabSelectedColors(focused).let { (fill, border) ->
-                        Modifier.background(fill).border(1.dp, border, pill)
-                      }
+                      Islands.headerTabColors(
+                          selected = selected,
+                          active = focused,
+                          hovered = hovered,
+                        )
+                        .let { (fill, border) ->
+                          Modifier.background(fill).border(1.dp, border, pill)
+                        }
+                    !selected -> Modifier
                     else ->
                       Modifier.background(Islands.tabSelectedBackground).drawBehind {
                         val height = Islands.editorTabUnderlineHeight.toPx()
