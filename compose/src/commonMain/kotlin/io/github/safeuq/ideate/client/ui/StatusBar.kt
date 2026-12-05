@@ -417,6 +417,7 @@ private fun TaskButton(icon: String, description: String, action: () -> Unit) {
  * high bar (5 above and 8 below Ideate's 16 high line), and 8 dp at the sides
  * (`StatusBar.Widget.widgetInsets`), the muted text turning default with a hover fill inset 3, 4,
  * 1, 4 (`StatusBar.Widget.hoverInsets`). A tap goes to the backend with where the widget is.
+ * Compact: the bar is 23 high and the baseline 15 below its top (3 above Ideate's line).
  */
 @Composable
 private fun Widget(widget: StatusWidget, session: ClientSession) {
@@ -440,7 +441,12 @@ private fun Widget(widget: StatusWidget, session: ClientSession) {
     Row(
       Modifier.padding(start = 4.dp, top = 3.dp, end = 4.dp, bottom = 1.dp)
         .background(if (hovered) Look.hover else Color.Transparent, Look.shape)
-        .padding(start = 4.dp, top = 2.dp, end = 4.dp, bottom = 7.dp),
+        .padding(
+          start = 4.dp,
+          top = Islands.byDensity(2.dp, 0.dp),
+          end = 4.dp,
+          bottom = Islands.byDensity(7.dp, 4.dp),
+        ),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       widget.iconPath?.let { Icon(it, null) }
@@ -551,8 +557,10 @@ private fun Icon(path: String, description: String?) {
 
 /** IntelliJ's values for the new UI status bar in Islands Dark (docs/status-bar.md). */
 private object Look {
-  /** `IdeStatusBarImpl`'s height on JetBrains Client (normal density): 29. */
-  val height = 29.dp
+  /** `IdeStatusBarImpl`'s height on JetBrains Client: 29, compact 23. */
+  val height
+    get() = Islands.byDensity(29.dp, 23.dp)
+
   /** The editor footer's row (the crumbs): not read on the client, kept at its old 28. */
   val footerHeight = 28.dp
   /** `IdeStatusBarImpl`: `JBUI.Borders.empty(0, 10)` in the new UI. */
