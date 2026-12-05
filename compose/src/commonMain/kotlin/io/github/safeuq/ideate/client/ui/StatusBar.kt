@@ -149,7 +149,7 @@ fun EditorBreadcrumbs(state: SessionState, session: ClientSession, borderColor: 
   Column(Modifier.fillMaxWidth()) {
     EditorBorder(borderColor)
     Box(
-      Modifier.fillMaxWidth().height(Look.height).padding(horizontal = Look.footerInset),
+      Modifier.fillMaxWidth().height(Look.footerHeight).padding(horizontal = Look.footerInset),
       contentAlignment = Alignment.CenterStart,
     ) {
       Breadcrumbs(state, session, Modifier)
@@ -411,9 +411,11 @@ private fun TaskButton(icon: String, description: String, action: () -> Unit) {
 }
 
 /**
- * A backend widget, as `StatusBarWidget`'s text or icon component: 6 dp top and bottom, 8 dp at the
- * sides (`StatusBar.Widget.widgetInsets`), the muted text turning default with a hover fill inset
- * 3, 4, 1, 4 (`StatusBar.Widget.hoverInsets`). A tap goes to the backend with where the widget is.
+ * A backend widget, as `StatusBarWidget`'s text or icon component: the text's baseline 18 below the
+ * bar's top, as `TextPanel.paintComponent` places it with `UIUtil.getStringY` in the client's 29
+ * high bar (5 above and 8 below Ideate's 16 high line), and 8 dp at the sides
+ * (`StatusBar.Widget.widgetInsets`), the muted text turning default with a hover fill inset 3, 4,
+ * 1, 4 (`StatusBar.Widget.hoverInsets`). A tap goes to the backend with where the widget is.
  */
 @Composable
 private fun Widget(widget: StatusWidget, session: ClientSession) {
@@ -437,7 +439,7 @@ private fun Widget(widget: StatusWidget, session: ClientSession) {
     Row(
       Modifier.padding(start = 4.dp, top = 3.dp, end = 4.dp, bottom = 1.dp)
         .background(if (hovered) Look.hover else Color.Transparent, Look.shape)
-        .padding(start = 4.dp, top = 3.dp, end = 4.dp, bottom = 5.dp),
+        .padding(start = 4.dp, top = 2.dp, end = 4.dp, bottom = 7.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       widget.iconPath?.let { Icon(it, null) }
@@ -541,8 +543,10 @@ private fun Icon(path: String, description: String?) {
 
 /** IntelliJ's values for the new UI status bar in Islands Dark (docs/status-bar.md). */
 private object Look {
-  /** A widget's 16 dp line plus its 6 dp insets above and below. */
-  val height = 28.dp
+  /** `IdeStatusBarImpl`'s height on JetBrains Client (normal density): 29. */
+  val height = 29.dp
+  /** The editor footer's row (the crumbs): not read on the client, kept at its old 28. */
+  val footerHeight = 28.dp
   /** `IdeStatusBarImpl`: `JBUI.Borders.empty(0, 10)` in the new UI. */
   val barInset = 10.dp
   /** The info text's gap to its neighbours (`InlineProgressPanel`'s gap). */
