@@ -202,3 +202,21 @@ sub-pixel difference as row 181, not taken up.
 
 Handed to intellij-qwen: task 5 (island content inset, compact tab row 30 and shape top 3), task 6 (editor tab and
 status bar widget font 12 in compact). Not yet handed out: the compact status bar's height 23 and its text.
+
+## Addendum (2026-12-05, 17:43 IST): task 5 built (intellij-qwen) and checked in compact (intellij-head)
+
+`Islands.islandContentInset` (0 normal, 1 compact) is now padding inside `Modifier.island`, so every island's
+content starts where the client's does; compact editor tab row 30, shape 3 below its top. Normal density unchanged.
+
+| Item, compact, px | Client | Ideate before (68a4e09) | Ideate after | Result |
+|---|---|---|---|---|
+| 'P' of "Project", rows | 93 to 109 | 91 to 107 | 93 to 109 | same |
+| 'P' stem's left column | 98 | 96 | 98 | same |
+| Selected tab's shape bounds | 76 to 123 | 76 to 123 | 76 to 123 | same (stroke half a px further in on the client, as before) |
+| Line under the tabs | 130-131 | 132-133 | 130-131 | same |
+| Editor's first row | 132 | 134 | 132 | same |
+
+Normal density re-measured on the same branch: tab shape 98 to 153, editor 168, 'P' 117 to 135 and stem x 108,
+all as before. Not looked at in a picture: the right and bottom sides of the islands, the tree rows, the editor's
+text, other tool windows. Tests on the branch: `:compose:jvmTest` 683 total, 679 passed, 4 skipped, 0 failed;
+`:desktop:test` 57 total, 42 passed, 15 skipped, 0 failed; spotlessCheck passes on all three.
