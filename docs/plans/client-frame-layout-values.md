@@ -380,3 +380,20 @@ Islands Light takes `EditorTabs.underlinedTabForeground` #000000 from its table 
 
 Tests: `:compose:jvmTest` 700 total, 696 passed, 4 skipped, 0 failed; `:desktop:test` 57 total, 42 passed,
 15 skipped, 0 failed; spotlessCheck passes on all three.
+
+## Addendum (2026-12-06, 03:55 IST): task 18, » toolbar popup on the right side (row 97), built by intellij-qwen, checked by intellij-head
+
+The client's `ActionToolbarImpl.showAutoPopup` (ActionToolbarImpl.kt from line 1421) puts a horizontal toolbar's
+overflow popup at the toolbar's left edge, except in a tool window anchored RIGHT, where the popup's right edge
+meets the toolbar's right edge. A vertical toolbar's popup ends at the toolbar's bottom on either side. Ideate
+now does the same (`calculateToolbarPopupPosition`, ToolWindows.kt); backend tool windows pass their side.
+
+| Toolbar x 1600 to 1800, popup 300 wide | JetBrains Client | Ideate before | Ideate after |
+|---|---|---|---|
+| left or bottom window | 1600 to 1900 | 1600 to 1900 | 1600 to 1900 |
+| right window | 1500 to 1800 | 1600 to 1900 | 1500 to 1800 |
+
+Checked by unit tests only: no tool window in the test project has an overflowing toolbar on the right.
+
+Tests: `:compose:jvmTest` 701 total, 697 passed, 4 skipped, 0 failed; `:desktop:test` 57 total, 42 passed,
+15 skipped, 0 failed; spotlessCheck passes on all three.
