@@ -140,3 +140,30 @@ this measurement.
 
 Tests on the branch: `:compose:jvmTest` 682 total, 678 passed, 4 skipped, 0 failed; `:desktop:test` 56 total, 41
 passed, 15 skipped, 0 failed; spotlessCheck passes on compose, desktop and android.
+
+## Addendum (2026-12-05, 17:23 IST): row 182 built (intellij-qwen) and checked against the client (fable)
+
+**Cause.** The client's header label ("Project", Inter 13 bold) has Swing's 17 high line box (ascent 13, descent 4)
+centred in the 41 high header: baseline 25 below the header's top (component_tree: baseline 25). Ideate's title
+used Compose's own line box, which centres it half a unit lower.
+
+**Built.** `Typography.kt`: `toolWindowTitle` is now `uiWrappedText(size = headerFontSize, weight = SemiBold)`, the
+style with Swing's line box from row 171. Every tool window header's title uses `toolWindowTitle`. Test:
+`UiLineBoxTest.toolWindowTitleHasSwingLineBox` (line height 17 in normal density).
+
+Layout table. Islands Dark, normal density, screen scale 2, device px from the window's top, one column through the
+stem of the 'P' of "Project", runs of equal colour. Client: intellij-inspector `screenshot`. Ideate:
+compose-control `screenshot`, before = the row 183 branch (da81706, same header code as main before this change).
+
+| Item | Client | Ideate before | Ideate after | Result |
+|---|---|---|---|---|
+| Island's first solid row | 86 | 86 | 86 | same |
+| 'P' first row (faint) | 116 | 117 | 116 | same |
+| 'P' rows | 117 to 135 | 118 to 136 | 117 to 135 | same |
+
+Not checked: other tool windows' headers in a picture (same style, not looked at), compact density (ui measured the
+client 1 unit *lower* than Ideate there, which this change does not explain; pending row 189), themes without
+Islands.
+
+Tests on the branch: `:compose:jvmTest` 682 total, 678 passed, 4 skipped, 0 failed; `:desktop:test` 57 total, 42
+passed, 15 skipped, 0 failed; spotlessCheck passes on compose, desktop and android.
