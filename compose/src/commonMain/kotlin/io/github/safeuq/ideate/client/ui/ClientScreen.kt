@@ -1496,7 +1496,7 @@ private fun BackendToolWindowContent(
     return
   }
   Column(Modifier.fillMaxSize()) {
-    ToolWindowToolbar(view.toolbar)
+    ToolWindowToolbar(view.toolbar, rightSide = window.place.side == Side.RIGHT)
     ProjectTreeView(
       tree = view.tree,
       onToggle = { session.backendToggle(window.id, it.id) },

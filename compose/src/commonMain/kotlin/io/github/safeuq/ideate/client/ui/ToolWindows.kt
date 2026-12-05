@@ -875,6 +875,11 @@ fun ToolWindowToolbar(
   vertical: Boolean = false,
   /** False inside the » popup: its toolbar shows every entry it is given (`NOWRAP_STRATEGY`). */
   overflow: Boolean = true,
+  /**
+   * The toolbar's tool window is docked on the right (`ToolWindowAnchor.RIGHT`): the » popup
+   * right-aligns at the toolbar's right edge so it grows left toward the editor.
+   */
+  rightSide: Boolean = false,
   /** Runs after an entry's action, e.g. to close the » popup. */
   onEntryRun: () -> Unit = {},
 ) {
@@ -988,7 +993,7 @@ fun ToolWindowToolbar(
     }
     if (popupShown)
       AppPopup(
-        ExpandPopupPosition(vertical),
+        ExpandPopupPosition(vertical, rightSide),
         onDismissRequest = { popupShown = false },
         focusable = false,
       ) {
@@ -1043,21 +1048,46 @@ internal fun fitCount(widths: List<Int>, available: Int, expandWidth: Int): Int 
 
 /**
  * The » popup: horizontal at the toolbar's own place; vertical with its bottom at the toolbar's.
- * ponytail: always left-aligned; `ActionToolbarImpl.showAutoPopup` right-aligns it for a
- * right-anchored tool window, add that when one has an overflowing toolbar (row 97).
+ * When horizontal and `rightSide` is true, the popup's right edge aligns with the toolbar's right
+ * edge so it grows to the left toward the editor (`ActionToolbarImpl.showAutoPopup`, IntelliJ 263).
  */
-private class ExpandPopupPosition(private val vertical: Boolean) : PopupPositionProvider {
+private class ExpandPopupPosition(private val vertical: Boolean, private val rightSide: Boolean) :
+  PopupPositionProvider {
   override fun calculatePosition(
     anchorBounds: IntRect,
     windowSize: IntSize,
     layoutDirection: LayoutDirection,
     popupContentSize: IntSize,
   ): IntOffset =
-    windowSize.keep(
-      anchorBounds.left,
-      if (vertical) anchorBounds.bottom - popupContentSize.height else anchorBounds.top,
+    calculateToolbarPopupPosition(
+      anchorBounds,
+      windowSize,
+      layoutDirection,
       popupContentSize,
+      vertical,
+      rightSide,
     )
+}
+
+/**
+ * Positions a toolbar popup so it stays on screen, anchored to the toolbar's bounds.
+ *
+ * Horizontal: left-aligned by default, or right-aligned when `rightSide` so the popup grows left
+ * toward the editor. Vertical: left-aligned, with the popup's bottom at the toolbar's bottom, on
+ * either side.
+ */
+internal fun calculateToolbarPopupPosition(
+  anchorBounds: IntRect,
+  windowSize: IntSize,
+  layoutDirection: LayoutDirection,
+  popupContentSize: IntSize,
+  vertical: Boolean,
+  rightSide: Boolean,
+): IntOffset {
+  val x =
+    if (vertical || !rightSide) anchorBounds.left else anchorBounds.right - popupContentSize.width
+  val y = if (vertical) anchorBounds.bottom - popupContentSize.height else anchorBounds.top
+  return windowSize.keep(x, y, popupContentSize)
 }
 
 /** IntelliJ draws a disabled action's icon with `IconLoader.getDisabledIcon`, about this faint. */

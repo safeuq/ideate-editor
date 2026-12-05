@@ -367,12 +367,12 @@ private fun ToolbarBeside(
   BoxWithConstraints(modifier) {
     if (maxWidth > maxHeight)
       Row(Modifier.fillMaxSize()) {
-        ToolWindowToolbar(toolbar, vertical = true)
+        ToolWindowToolbar(toolbar, vertical = true, rightSide = false)
         Box(Modifier.weight(1f).fillMaxHeight()) { content() }
       }
     else
       Column(Modifier.fillMaxSize()) {
-        ToolWindowToolbar(toolbar)
+        ToolWindowToolbar(toolbar, rightSide = false)
         Box(Modifier.weight(1f).fillMaxWidth()) { content() }
       }
   }
