@@ -341,3 +341,38 @@ the rule, with each side's `stty size` read from the shell's tty.
 Also seen: the client's terminal shows `->` as two characters, while Ideate's draws the arrow ligature. The
 terminal follows the global scheme's `isUseLigatures` (`TerminalColorScheme`), which is off in the scratch
 client. Not changed here; pending row 169.
+
+## Addendum (2026-12-05, 11:21 IST): why a Lux panel's fills land on part pixels (row 168)
+
+Diagnosis by the coordinator (intellij-fable), read from the code; not confirmed in a live run. Nothing is built.
+
+**Seen (runtime, 2026-12-04):** in the Git log the selected rows' band started at 1214.85 px, 15 % into pixel row
+1214, where the client's band edges are whole.
+
+**Cause: the panel's picture is one pixel larger or smaller than the place it is drawn into, so it is stretched.**
+- `LuxDialogView.kt` lines 871–887: the pane's area on screen is turned into backend units with
+  `size.height.toDp().value.roundToInt()`. An area 1001 px high at scale 2 is 500.5 units and is sent as 501 (or
+  500).
+- Line 262–266: the bitmap is `dialog.height × density` = 1002 px.
+- `LuxCanvas` (lines 614–633): `Modifier.size(dialog.height.dp)` asks for 1002 px, but the parent only has 1001,
+  so the canvas is 1001 px, and `drawImage(bitmap, dstSize = IntSize(size…))` draws 1002 rows into 1001.
+- A stretch by 1001 / 1002 moves a row at 150 px from the panel's top by 0.15 px, and more further down. That is
+  the 0.15 px of the measurement, and why the second edge (192 px lower) blends by a different amount.
+- `LuxPainter.paint` itself draws on whole pixels (the leftover scale is `density / luxScreenScale` = 1), and
+  Compose places layouts on whole pixels; neither is the cause. My first guess in the row (a transform in
+  `LuxPainter`) was wrong.
+- It only happens when the pane's width or height in pixels is odd at scale 2 (any size that is not a whole number
+  of units). JetBrains Client never has that, as Swing sizes are whole units.
+- The same `drawImage(…, dstSize = …)` is in `BackendPopupView.kt` `LuxSurface` (line 515); a popup is sized by
+  the backend in whole units, so it is not expected to stretch there.
+
+**Proposed fix (ui builds, after row 175):**
+1. Send the pane's size rounded down (the largest whole number of units that fits), so the picture is never larger
+   than the area.
+2. In `LuxCanvas`, when `fit` is 1, draw the bitmap at its own size from the top left corner, with no `dstSize`.
+   The strip of less than one unit that is left at the right or bottom edge shows the panel's background. With
+   `fit` below 1 (a dialog fitted to a phone) the scaling stays.
+3. Test first: a pane area with an odd pixel height at density 2 and a bitmap with one hard horizontal edge; read
+   the drawn pixels; the edge must be one row, not a blend. It must fail before the change.
+4. Before building, confirm the cause once in a live run by logging the area's pixel size beside the bitmap's
+   (logging only): they must differ by one when the band is blended.
