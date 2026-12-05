@@ -610,6 +610,31 @@ internal fun touchLongPressEvents(): List<Triple<LxMouseEventType, Int, Boolean>
     Triple(LxMouseEventType.Clicked, BUTTON3, false),
   )
 
+/**
+ * The pane's area in backend units (dp) from its position and size in pixels. Row 168: the size is
+ * rounded down, the largest whole number of units that fits, so the panel's picture (units ×
+ * density pixels) is never larger than the pane and isn't squeezed by a pixel. Example: 1001 px at
+ * density 2 is 500 units, not 501. Left and top are rounded.
+ */
+internal fun paneArea(
+  leftPx: Float,
+  topPx: Float,
+  widthPx: Int,
+  heightPx: Int,
+  density: Float,
+): IntRect {
+  val left = (leftPx / density).roundToInt()
+  val top = (topPx / density).roundToInt()
+  return IntRect(left, top, left + (widthPx / density).toInt(), top + (heightPx / density).toInt())
+}
+
+/**
+ * The size a panel's bitmap is drawn at in its canvas, or null for its own size from the top-left
+ * corner (row 168). Only a dialog fitted to a smaller screen (`fit` < 1) is scaled to the canvas.
+ */
+internal fun luxDrawSize(fit: Float, canvasSize: IntSize): IntSize? =
+  if (fit >= 1f) null else canvasSize
+
 @Composable
 private fun LuxCanvas(
   dialog: LuxDialog,
@@ -629,7 +654,8 @@ private fun LuxCanvas(
       .onKeyEvent { event -> keyboard.key(event) },
   ) {
     painted // read, so a painted batch redraws
-    drawImage(bitmap, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
+    val drawSize = luxDrawSize(fit, IntSize(size.width.roundToInt(), size.height.roundToInt()))
+    if (drawSize == null) drawImage(bitmap) else drawImage(bitmap, dstSize = drawSize)
   }
   if (takeFocus) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
@@ -875,16 +901,13 @@ fun LuxPaneView(
       // isn't asked to lay it out and paint it again on every frame. Backend pixels are dp.
       val topLeft = coordinates.positionInWindow()
       area =
-        with(density) {
-          val left = topLeft.x.toDp().value.roundToInt()
-          val top = topLeft.y.toDp().value.roundToInt()
-          IntRect(
-            left,
-            top,
-            left + coordinates.size.width.toDp().value.roundToInt(),
-            top + coordinates.size.height.toDp().value.roundToInt(),
-          )
-        }
+        paneArea(
+          topLeft.x,
+          topLeft.y,
+          coordinates.size.width,
+          coordinates.size.height,
+          density.density,
+        )
     },
   ) {
     if (stacked) {
