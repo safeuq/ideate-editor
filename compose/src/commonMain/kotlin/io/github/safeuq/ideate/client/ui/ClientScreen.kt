@@ -1812,8 +1812,15 @@ private fun EditorTabs(
                 )
                 .then(
                   when {
-                    // IslandsTabPainter.getColors: with Islands themes every tab gets its pill,
-                    // not only the selected one.
+                    // The selected editor tab follows the editor's focus:
+                    // IslandsTabPainterAdapter.paintBackground (platform-impl …/islands/
+                    // IslandsTabPainter.kt:49-62) passes `active = tabs.isActiveTabs(info)`, which
+                    // EditorTabbedContainer (line 747) answers with whether the focus is in that
+                    // editor window; IslandsTabPainter.getColors (lines 253-261) then picks
+                    // underlinedTabBackground / underlinedBorderColor, else
+                    // inactiveUnderlinedTabBackground / inactiveUnderlinedTabBorderColor. The
+                    // border is RectanglePainter2D.DRAW's 1-unit stroke (line 195). With Islands
+                    // themes every tab gets its pill, not only the selected one.
                     islands ->
                       Islands.headerTabColors(
                           selected = selected,

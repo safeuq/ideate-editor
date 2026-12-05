@@ -152,7 +152,10 @@ class IslandsTest {
   fun selectedEditorTabFollowsFocus() {
     fun theme(id: String) = LafManager.findTheme(id)!!
     fun islands(focused: Boolean) =
-      Islands.editorTabSelectedColors(focused).let { (fill, border) -> listOf(fill, border) }
+      Islands.headerTabColors(selected = true, active = focused, hovered = false).let {
+        (fill, border) ->
+        listOf(fill, border)
+      }
     LafManager.setCurrentLookAndFeel(theme("Islands Dark"))
     assertEquals(listOf(Color(0xFF233558), Color(0xFF2E4D89)), islands(true))
     assertEquals(listOf(Color(0xFF26282C), Color(0xFF40434A)), islands(false))
