@@ -578,3 +578,84 @@ stopped right after reading.
    Search Everywhere with typed text, and whether the frame ever becomes active).
 3. `open_file` through the backend's copy; then the driver code, the JMX options in the README and the
    `clientJmx` options are removed, and the README says how to install and start.
+
+## Addendum 2026-12-05 15:03 IST: plugin phases 0 and 1 built and checked live (runtime, row 186)
+
+**Phase 0, intellij-inspector a19bad2.** A `plugin/` subproject next to the driver tool. Its jar holds only our
+classes and `META-INF/plugin.xml`. It is compiled `compileOnly` against every jar of the client's `lib`, and Gradle's
+own `kotlin-stdlib` is excluded from the four classpaths. (Excluding it from *all* configurations broke the Kotlin
+compiler's own classpath snapshots: "kotlin/jvm/internal/Intrinsics".) The Kotlin 2.3.21 compiler builds against
+the client's 2.4.21 with no warning, so the Gradle plugin stays at 2.3.21. `installPlugin -PpluginsDir=<…>`
+refuses a folder outside a scratchpad.
+
+**The plan's descriptor was refused.** `<dependencies><module name="intellij.platform.ide.core"/><module
+name="intellij.libraries.kotlinx.serialization.json"/>` gave this, in the client and in the backend:
+
+```
+SEVERE … io.github.safeuq.intellij.inspector isn't loaded: it has no namespace specified and depends on module
+'intellij.platform.ide.core' which is registered in 'com.intellij' plugin with internal visibility in namespace 'jetbrains'
+```
+
+The JSON library's own descriptor also says `visibility="internal"`. Declaring the `jetbrains` namespace would pose
+as JetBrains, so that was not done. The fix is the old form `<depends>com.intellij.modules.platform</depends>`:
+`ProductPluginInitContext.kt` (`contentModulesExtractedInCorePluginWhichCanBeUsedFromExternalPlugins`) adds the core
+modules to any plugin that depends on the platform this way, and the core class loader has Kotlin and the JSON
+library. Nothing is packed. Confirmed by the coordinator.
+
+| App | Loads ("Loaded custom plugins") | Dialog at start | Callbacks, in order | Server starts at | list_windows |
+|---|---|---|---|---|---|
+| Scratch JetBrains Client 263.7307.200 | yes | none | appFrameCreated, appStarted | appFrameCreated, +1.8 s | IdeFrameImpl "smoke", scale 2.0, active false |
+| Scratch backend (IntelliJ 263.7307.200, remote-dev-server) | yes | none | appFrameCreated, appStarted | appFrameCreated, +1.3 s | IdeFrameImpl "smoke", scale 1.0, active false |
+| Scratch Gateway 263.7307.184 (own four folders, ui's r173 options without JMX) | yes | none | appFrameCreated, appStarted, welcomeScreenDisplayed | appFrameCreated, +0.7 s | GatewayWelcomeFrame "Welcome to JetBrains Gateway", scale 2.0, active false |
+
+- Without `-Dintellij.inspector.portFile`, all three load the plugin and log "…, intellij.inspector.portFile not
+  set" at each callback. No port file is written, and only the app's own ports listen.
+- The port file holds `<port> <process id>`, and the server listens on 127.0.0.1 only.
+- Gateway's settings folder `JetBrainsGateway2026.3` had mtime 1796315442 before and after. No Gateway of the user's
+  was running, and nothing was pressed.
+
+**Not checked in phase 0:**
+- the plugin in an app whose window is active;
+- whether 263's third-party-plugin privacy note shows in Gateway without ui's two options
+  (`-Djb.consents.confirmation.enabled=false`, `-Djb.privacy.policy.text=<!--999.999-->`), which were used here.
+
+**Phase 1, intellij-inspector c172cf6.** These tools are now in the plugin, read directly on the event thread:
+- `list_windows`, `component_tree`, `component_properties`, `editor_metrics`;
+- `screenshot` (the PNG is made in memory, with no file);
+- `ui_color`, `run_action`, `show_tool_window`, `select`, `close_window`.
+
+`open_file` answers that it comes in phase 3.
+
+- **Shared code.** The tool list (`ToolDescriptions.kt`) and what the tools report (`Model.kt`) moved out of
+  `ClientDriverTools.kt`, so both tools use the same code until phase 3.
+- **The UI Inspector.** `component_properties` reaches it the way the driver's `Invoker` does:
+  `PluginManagerCore.getPlugin("com.intellij.dev")`, then that `PluginMainDescriptor`'s content module
+  `intellij.platform.ide.ui.inspector`, then its `pluginClassLoader`. No namespace is needed. It then calls
+  `HierarchyTree$ComponentNode.createComponentNode(Component, boolean)` and
+  `ComponentTreeJsonExporter.export(Object)` by their exact parameter types, so the two-forms problem cannot come
+  back. If the dev plugin or the module is missing, the answer says so.
+
+Live parity: both tools ran against one scratch client (the plugin in the client and the backend, the driver tool
+over JMX 7781/7783), comparing the answers' raw bytes:
+
+| Call | Plugin | Driver tool | Same bytes |
+|---|---|---|---|
+| `component_tree` Settings `SettingsTreeView$MyTree`, depth 0 | 0.02 s | 0.43 s | yes; rows 25 apart ("Appearance & Behavior" y 0, "Appearance" y 25, "Accessibility" y 50) |
+| `component_properties` of that tree | 0.04 s | 0.26 s | yes (5172 bytes) |
+| `component_tree` of the whole frame | 0.03 s | 1.64 s | yes (126991 bytes) |
+| `component_properties` of the frame | — | — | yes |
+| `editor_metrics` (Main.java, opened with the driver's open_file) | — | — | yes: lineHeight 21, ascent 15, descent 6 |
+| `editor_metrics` under Terminal | — | — | yes: lineHeight 17, ascent 13 |
+| `ui_color` (3 keys and one unknown) | — | — | yes |
+| `screenshot` of the Settings tree | — | — | yes: 488 × 1298, 82780 bytes |
+| `select` "Appearance" | — | — | both "selected row 1" |
+
+**Found and fixed in both tools:** the frame's `component_tree` showed a local path. An editor component's class
+name comes from its `toString()`, `EditorComponent file=RdProtocolFile: /private/…`, and was not masked.
+`NodeInfo.toJson` now masks the class like every other text, with a test that failed first. Tests: 23 total,
+23 passed, 0 skipped, 0 failed (driver tool 18, plugin 5); spotlessCheck passes.
+
+**Not checked in phase 1:**
+- the plugin's tools in Gateway or in the backend beyond `list_windows`;
+- `component_properties` in an app without `com.intellij.dev`;
+- `run_action` / `show_tool_window` / `close_window` in a window that is active.
