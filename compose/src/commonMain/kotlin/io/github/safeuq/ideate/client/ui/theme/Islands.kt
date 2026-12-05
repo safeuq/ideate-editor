@@ -460,6 +460,13 @@ object Islands {
     get() = LafManager.currentTheme.float("EditorTabs.unselectedAlpha") ?: 1f
 
   /**
+   * `Island.inactiveAlpha` (`IslandsUICustomization.kt:134`), default 0.5. How far the islands
+   * chrome fades when the window loses focus.
+   */
+  val inactiveAlpha
+    get() = LafManager.currentTheme.float("Island.inactiveAlpha") ?: 0.5f
+
+  /**
    * `ColorUtil.blendColorsInRgb` / `blendRgb` (ColorUtil.java:461): per channel,
    * `round(sqrt(bg*bg*(1-v) + fg*fg*v))` on 0..255 integers.
    */

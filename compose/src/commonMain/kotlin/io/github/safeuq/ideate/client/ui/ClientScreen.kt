@@ -317,7 +317,12 @@ fun ClientScreen(
         val center = if (gradientCenter.isNaN()) 150.dp.toPx() else gradientCenter
         if (Islands.isIslands) {
           if (projectColor != null)
-            drawProjectGradient(Islands.windowBackground, projectColor, center)
+            drawProjectGradient(
+              Islands.windowBackground,
+              projectColor,
+              center,
+              alpha = if (windowInfo.isWindowFocused) 1f else Islands.inactiveAlpha,
+            )
         } else
         // Without Islands the main toolbar is filled with MainToolbar.background (Light's is
         // dark), the project gradient over it, both only as tall as the toolbar.
@@ -984,6 +989,7 @@ fun ClientScreen(
       MainToolbar(
         state.projectName,
         state.projectWidget,
+        windowInfo.isWindowFocused,
         // Phone layouts have no project tab bar; a sideways drag that starts on this row slides
         // between the projects (EditorApp's SlidePager), so the row says where it is.
         modifier =
@@ -1112,6 +1118,7 @@ fun ClientScreen(
               shown,
               ::barClick,
               vertical = false,
+              windowInfo.isWindowFocused,
               Modifier.fillMaxWidth(),
               active = activeWindow,
             )
@@ -1124,6 +1131,7 @@ fun ClientScreen(
               shown,
               ::barClick,
               vertical = true,
+              windowInfo.isWindowFocused,
               Modifier.fillMaxHeight(),
               top = listOf(Place.LEFT_TOP, Place.LEFT_BOTTOM),
               foot = listOf(Place.BOTTOM_LEFT),
@@ -1180,6 +1188,7 @@ fun ClientScreen(
               shown,
               ::barClick,
               vertical = true,
+              windowInfo.isWindowFocused,
               Modifier.fillMaxHeight(),
               top = listOf(Place.RIGHT_TOP, Place.RIGHT_BOTTOM),
               foot = listOf(Place.BOTTOM_RIGHT),
@@ -1196,6 +1205,7 @@ fun ClientScreen(
               shown,
               ::barClick,
               vertical = true,
+              windowInfo.isWindowFocused,
               Modifier.fillMaxHeight(),
               active = activeWindow,
             )
@@ -1260,6 +1270,7 @@ fun ClientScreen(
               ?: if (layout == ScreenLayout.PORTRAIT) "" else state.log.lastOrNull().orEmpty(),
           infoIsError = notice == null && state.failure != null,
           narrow = layout == ScreenLayout.PORTRAIT,
+          windowFocused = windowInfo.isWindowFocused,
         )
     }
     // A backend popup opened from the editor (a status bar widget's list) takes the keys; when the

@@ -69,12 +69,19 @@ fun TitleBarSpacer(title: String? = null) {
  * back to [background] over the next 600 dp; downwards it fades into [background] over 300 dp
  * (`RecentProject.MainToolbarGradient.width` 600, `.height` 300 in ManyIslandsDark). The colour at
  * the centre is [projectColor] blended in at 85% (`blendColorsInRgb(main, center, 0.85 * center
- * alpha)`, IslandsGradientPainter.kt:296).
+ * alpha)`, IslandsGradientPainter.kt:296). Drawn on the root in `ClientScreen.kt` via `drawBehind`
+ * rather than inside [MainToolbar].
  *
- * ponytail: drawn at full strength in an inactive window too; IntelliJ fades it there
- * (`islandsInactiveAlpha`).
+ * @param alpha Opacity for the horizontal gradient (0–1); the vertical fade into background stays
+ *   at full strength. Pass `Islands.inactiveAlpha` when the window is inactive: the client paints
+ *   the gradient at `islandsInactiveAlpha` then (IslandsGradientPainter.kt:177).
  */
-fun DrawScope.drawProjectGradient(background: Color, projectColor: Color, centerX: Float) {
+fun DrawScope.drawProjectGradient(
+  background: Color,
+  projectColor: Color,
+  centerX: Float,
+  alpha: Float = 1f,
+) {
   val length = 600.dp.toPx()
   val height = 300.dp.toPx()
   val blended = Islands.blendColorsInRgb(background, projectColor, 0.85f * projectColor.alpha)
@@ -89,6 +96,7 @@ fun DrawScope.drawProjectGradient(background: Color, projectColor: Color, center
     ),
     topLeft = Offset.Zero,
     size = Size(minOf(right, size.width), height),
+    alpha = alpha,
   )
   drawRect(
     Brush.verticalGradient(listOf(background.copy(alpha = 0f), background), 0f, height),

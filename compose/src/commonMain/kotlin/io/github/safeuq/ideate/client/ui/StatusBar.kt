@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -82,6 +83,7 @@ fun StatusBar(
   info: String,
   infoIsError: Boolean,
   narrow: Boolean,
+  windowFocused: Boolean,
   modifier: Modifier = Modifier,
 ) {
   var processesShown by remember { mutableStateOf(false) }
@@ -90,7 +92,11 @@ fun StatusBar(
   val progress = inlineProgress(tasks, processesShown)
   val bar = Modifier.fillMaxWidth().height(Look.height).padding(horizontal = Look.barInset)
   // The Box makes the bar the Processes popup's anchor, so the popup sits just above it.
-  Box(modifier.fillMaxWidth()) {
+  Box(
+    modifier
+      .fillMaxWidth()
+      .alpha(if (Islands.isIslands && !windowFocused) Islands.inactiveAlpha else 1f),
+  ) {
     if (narrow) {
       Row(
         bar.horizontalScroll(rememberScrollState()),

@@ -364,4 +364,14 @@ class IslandsTest {
       Islands.density = saved
     }
   }
+
+  /** Row 194: `Island.inactiveAlpha` follows the theme; Islands Dark 0.56, ExperimentalDark 0.5. */
+  @Test
+  fun inactiveAlphaFollowsTheTheme() {
+    fun alpha(id: String) = LafManager.setCurrentLookAndFeel(LafManager.findTheme(id)!!)
+    alpha("Islands Dark")
+    assertEquals(0.56f, Islands.inactiveAlpha)
+    alpha("ExperimentalDark")
+    assertEquals(0.5f, Islands.inactiveAlpha)
+  }
 }

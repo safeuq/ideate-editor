@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
@@ -118,6 +119,7 @@ fun MainToolbar(
   projectName: String?,
   /** The backend's widget button once loaded: its text and icon replace [projectName]'s. */
   projectWidget: ProjectWidgetLook?,
+  windowFocused: Boolean,
   modifier: Modifier = Modifier,
   /** Opens Search Everywhere: the magnifier at the right end, as in IntelliJ's new UI. */
   onSearch: (() -> Unit)? = null,
@@ -166,6 +168,7 @@ fun MainToolbar(
       modifier
         .fillMaxWidth()
         .height(maxOf(Islands.toolbarHeight, titleBar?.height ?: 0.dp))
+        .alpha(if (Islands.isIslands && !windowFocused) Islands.inactiveAlpha else 1f)
         // After the window's buttons when they are in this row (macOS); else lined up with the
         // islands.
         .padding(

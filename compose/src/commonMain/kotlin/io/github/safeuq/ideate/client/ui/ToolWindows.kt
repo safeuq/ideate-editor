@@ -378,6 +378,7 @@ fun ToolWindowBar(
   open: Set<ToolWindow>,
   onClick: (ToolWindow) -> Unit,
   vertical: Boolean,
+  windowFocused: Boolean,
   modifier: Modifier = Modifier,
   top: List<Place> = Place.entries,
   foot: List<Place> = emptyList(),
@@ -429,7 +430,11 @@ fun ToolWindowBar(
   }
 
   if (vertical) {
-    BoxWithConstraints(modifier.width(Islands.stripeThickness)) {
+    BoxWithConstraints(
+      modifier
+        .width(Islands.stripeThickness)
+        .alpha(if (Islands.isIslands && !windowFocused) Islands.inactiveAlpha else 1f),
+    ) {
       Column(
         Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.SpaceBetween,
@@ -449,7 +454,10 @@ fun ToolWindowBar(
     }
   } else {
     Row(
-      modifier.height(Islands.stripeThickness).horizontalScroll(rememberScrollState()),
+      modifier
+        .height(Islands.stripeThickness)
+        .horizontalScroll(rememberScrollState())
+        .alpha(if (Islands.isIslands && !windowFocused) Islands.inactiveAlpha else 1f),
       verticalAlignment = Alignment.Bottom,
     ) {
       Groups(top + foot)
