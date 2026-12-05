@@ -108,3 +108,35 @@ density on the client; themes without Islands; several tabs, the hidden-tabs but
 Tests on the branch: `:compose:jvmTest` 682 total, 678 passed, 4 skipped, 0 failed; `:desktop:test` 56 total, 41
 passed, 15 skipped, 0 failed; spotlessCheck passes on compose, desktop and android. The new test pins the three
 values per density; the placement is covered by the picture measurement, not by a test.
+
+## Addendum (2026-12-05, 17:15 IST): row 183, the cause, built (intellij-qwen) and checked against the client (fable)
+
+**Cause.** The client's text widgets are 29 high and `TextPanel.paintComponent` places the text with
+`UIUtil.getStringY` (`UIUtil.java` line 536): it centres the string's logical bounds in the panel. For Inter 13
+those bounds are y -13, height 17, so the baseline is (int)(14 - 8.5 + 13) = 18 below the bar's top. Ideate had a 28
+high bar with 6 above a 16 high line: baseline 19. Measured on the client's picture: the 'L' of "LF" ends on row
+1977 of 2000 and the bar's top is row 1942, so the baseline is 36 px = 18 units below it, as computed.
+
+**Built.** `StatusBar.kt`: `Look.height` 28 → 29; the widget's inner padding 3 above and 5 below → 2 above and 7
+below (5 above and 8 below the line in all, hover fill still 3 from the top and 1 from the bottom); the editor
+footer (the crumbs) keeps 28 through a new `Look.footerHeight`, because its height was not read on the client.
+
+Layout table. Islands Dark, normal density, screen scale 2, device px counted **up from the window's bottom**
+(the windows differ in height: client 2000, Ideate 1600). One column through the stem of the 'L' of "LF", runs
+of equal colour. Client: intellij-inspector `screenshot`. Ideate: compose-control `screenshot`, before = main
+91d1ff6.
+
+| Item | Client | Ideate before | Ideate after | Result |
+|---|---|---|---|---|
+| Island's last row, above the bottom | 63 | 61 | 63 | same |
+| 'L' first row (faint), above the bottom | 42 | 38 | 42 | same |
+| 'L' last row, above the bottom | 23 | 19 | 23 | same |
+| Bar's height (units) | 29 (component_tree) | 28 (code) | 29 (code) | same |
+
+Not checked: the info text and the progress text in the bar (they stay centred in the row, now 29 high, so they
+moved by half a unit; the client's placement of them was not read); a widget with an icon; the hover fill in a
+picture; compact density; the bar on a phone. No test: `Look` is a private object, the placement is covered by
+this measurement.
+
+Tests on the branch: `:compose:jvmTest` 682 total, 678 passed, 4 skipped, 0 failed; `:desktop:test` 56 total, 41
+passed, 15 skipped, 0 failed; spotlessCheck passes on compose, desktop and android.
