@@ -703,3 +703,66 @@ pointer, no keys, no menu item picked, no file opened from a list.
 - `parts` on the Settings tree (row 171's case); only the project tree was read live;
 - rows of a list in `component_tree` (only trees carry rows; `click` finds list rows);
 - `click` with `count` 2 on a button.
+
+## Addendum 2026-12-05 15:18 IST: plugin phase 3, open_file and the parity run before the driver goes (runtime, row 186)
+
+**intellij-inspector c870c74 and 5084d64.**
+- `open_file` runs in the app the plugin is in. The bridge sends it to the backend's port file
+  (`mcpBridge -PbackendPortFile=<file>`, property `intellij.inspector.backendPortFile`) and every other tool to
+  the app's. Without a backend port file, `open_file` is a tool error that says so.
+- The coordinator's three decisions after phase 2:
+  - `close_window` closes a Swing popup menu's window with `MenuSelectionManager.clearSelectedPath()` and answers
+    "not closed: a click on empty space closes it" if the window stays;
+  - `type` sets the field's whole text (its test failed first: expected "Slow" but was "ForeverSlow");
+  - driver tool listing `click`/`type`: nothing to do.
+- Lists carry rows in `component_tree` too, with their renderer's parts.
+- 5084d64: reading a row's `parts` lays out the tree's own shared renderer, which left its bounds at 241 × 25. The
+  same run's `component_properties` of the tree then showed `cellRenderer …[,0,0,241x25…]` where the driver
+  tool showed `[,-241,-25,0x0…]`. A reading tool must leave the app as it found it, so the renderer's bounds are
+  now put back (its test failed first).
+
+Tests: 36 total, 36 passed, 0 skipped, 0 failed. spotlessCheck passes.
+
+**Parity, one run of both against the same scratch client** (after 5084d64; `parts` left out of the comparison,
+as the driver tool has none):
+
+| Call | Same bytes |
+|---|---|
+| `list_windows` (frame and Settings) | yes |
+| `component_tree` Settings `SettingsTreeView$MyTree`, depth 0 | yes, 2404 bytes |
+| `component_properties` of that tree | yes, 5215 bytes |
+| `ui_color` (3 keys) | yes |
+| `screenshot` of the Settings tree | yes, 110372 bytes |
+| `component_tree` of the whole frame | yes, 133930 bytes |
+| `editor_metrics` (Main.java) | yes: lineHeight 21, ascent 15, descent 6 |
+
+**Row 171, the Settings row "Build, Execution, Deployment".** The tree gives the row x 3, width 241, height 25.
+Its renderer `SettingsTreeView$MyRenderer` is laid out at 241 × 25 with insets left 10 and right 10 (preferred
+227 × 25):
+
+| Part | x | width | preferred width |
+|---|---|---|---|
+| node icon `JLabel` | 10 | 16 | 16 |
+| text `SimpleColoredComponent` | 30 | 201 | 187 |
+| right `JLabel` (9 × 9 preferred) | 222 | 9 | 9 |
+
+So the text starts 4 units after the icon ends (10 + 16 = 26, text at 30).
+
+**Plugin-only checks in the same run:**
+- A list's rows: Search Everywhere's `SeResultJBList` rows are 24 high, 700 wide, at y 4, 28, 52, …, and their
+  parts are `RendererPanel`, `GroupHeaderSeparator`, `SelectablePanel`. A list row's text is its element's
+  `toString()`, here `SeResultListItemRow(presentation=…)`, not the text shown.
+- `type` "Slow" left the field holding exactly "Slow" (screenshot); "Include non-project items" stayed unticked.
+  `type` "Forever" over it gave exactly "Forever".
+- Right click on the project tree's "1: smoke" opened the context menu; `close_window` on it answered "closed the
+  menu", and only the frame was left.
+- `open_file` "src/demo/Slow.java" through `mcpBridge -PbackendPortFile`: the backend's copy answered "opened
+  1 editor(s)". The client's `editor_metrics` then read it (21 / 15), and the frame's title named the file
+  (masked). The bridge listed 13 tools.
+
+**Not checked:**
+- `open_file` in Gateway (it has no backend);
+- `close_window` on a JBPopup that is not a Swing menu (only the Search Everywhere popup, which closes with
+  WINDOW_CLOSING).
+
+The driver path is removed in the next commit, after telling intellij-android-ui.
