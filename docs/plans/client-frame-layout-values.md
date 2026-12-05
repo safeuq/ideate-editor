@@ -167,3 +167,38 @@ Islands.
 
 Tests on the branch: `:compose:jvmTest` 682 total, 678 passed, 4 skipped, 0 failed; `:desktop:test` 57 total, 42
 passed, 15 skipped, 0 failed; spotlessCheck passes on compose, desktop and android.
+
+## Addendum (2026-12-05, 17:31 IST): the client in compact density (row 189), read by intellij-head
+
+Same scratch client, set to compact through its own scratch `options/ui.lnf.xml` (`UISettings` `UI_DENSITY`
+`COMPACT`, written before the start and removed after), window 1400 × 1000 units, scale 2. Ideate: main 68a4e09
+with `IDEATE_UI_DENSITY=compact`, window 1200 × 800. Pictures in px; both islands' first painted row is 68.
+
+| Item | Client compact | Ideate compact (main) | Read from |
+|---|---|---|---|
+| Main toolbar | 32 | 32 (island top at the same row) | component_tree, pictures |
+| Island holder insets | 3 every side (normal also 3) | — | component_tree |
+| Island painted area inside the holder | 2 (`Island.borderWidth` 4 / 2) | 2 | pictures |
+| So: content inside the painted area | 1 unit (normal 0) | 0 | both |
+| Stripe: top panel inset, first button | 1, 32 × 32 | 1 (row 180), 32 × 32 | component_tree |
+| Header | 31 high, label baseline 20 (Inter 12 bold, preferred 15) | 31 | component_tree |
+| 'P' of "Project", rows / stem x | 93 to 109 / 98 | 91 to 107 / 96 | pictures: Ideate 1 unit high and 1 left |
+| Editor tab label | 31 high, at the island content's top; text Inter 12 | row 32 at the painted top, text 13 | component_tree |
+| Selected tab's shape | bounds 76 to 123 (stroke drawn 77-78 and 121-122) | 76 to 123 (stroke 76-77, 122-123) | pictures |
+| Line under the tabs, editor's first row | 130-131, 132 | 132-133, 134 | pictures |
+| Status bar | 23 high, widgets insets 4 / 3, text Inter 12 | 29, text 13 | component_tree |
+| 'L' of "LF", last row above the window's bottom | 16 (baseline 15 below the bar's top) | 22 | pictures |
+| Island's last row above the window's bottom | 49 | 61 | pictures |
+
+Fonts that change with density in the client (normal 13 → compact 12): the header title, the editor tab title, the
+status bar widgets, three action buttons. Not changed: the project tree (13), the main toolbar (13).
+
+Cause of most compact differences: the content of an island starts 3 units inside the island's component
+(XNextIslandHolder's insets) in both densities, while the painted area starts `Island.borderWidth / 2` inside it.
+Ideate puts content at the painted edge, which is only right in normal density.
+
+The shape's stroke in compact is drawn half a px further in than Ideate's, with the same bounds: same kind of
+sub-pixel difference as row 181, not taken up.
+
+Handed to intellij-qwen: task 5 (island content inset, compact tab row 30 and shape top 3), task 6 (editor tab and
+status bar widget font 12 in compact). Not yet handed out: the compact status bar's height 23 and its text.
