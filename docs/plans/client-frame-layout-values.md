@@ -330,3 +330,17 @@ client's `bg + 0.56 × (picture − bg)`.
 
 Tests: `:compose:jvmTest` 689 total, 685 passed, 4 skipped, 0 failed; `:desktop:test` 57 total, 42 passed,
 15 skipped, 0 failed; spotlessCheck passes on all three.
+
+## Addendum (2026-12-06, 01:10 IST): task 15, close button on unselected tabs (row 195), built by intellij-qwen, checked by intellij-head
+
+The client's `ActionPanel.paint` (platform-api …/ui/tabs/impl/ActionPanel.java:91-104) draws nothing, in the new UI
+for editor tabs, when the tab is not selected, not hovered, not modified and not pinned; its size is kept, so the
+tab does not change width. Ideate now shows the close button only on the selected or hovered editor tab
+(`editorTabShowsClose`) and keeps a 20 dp space otherwise. Ideate has no modified or pinned editors yet, so those
+two conditions are not used. Tool window tabs keep their button, as in the client.
+
+Checked live, normal density: the unselected proj.iml tab shows no close button; with the pointer over it the
+button shows, and the tab's width does not change.
+
+Tests: `:compose:jvmTest` 691 total, 687 passed, 4 skipped, 0 failed; `:desktop:test` 57 total, 42 passed,
+15 skipped, 0 failed; spotlessCheck passes on all three.
