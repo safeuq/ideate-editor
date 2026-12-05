@@ -287,6 +287,14 @@ object Islands {
     get() = islandGap / 2
 
   /**
+   * How far a round island's content starts inside its painted area: XNextIslandHolder's 3-unit
+   * insets minus [islandInset] (0 normal, 1 compact; read on JetBrains Client). 0 for square
+   * islands and without Islands.
+   */
+  val islandContentInset
+    get() = if (islandInset > 0.dp) 3.dp - islandInset else 0.dp
+
+  /**
    * Without Islands, the 1 dp line between panels (`OnePixelDivider` from `createCustomDivider`),
    * beside the stripes (`ToolWindowLeftToolbar`'s `customLineRight`) and under the main toolbar
    * (`customLineTop`). With square islands, paintIslandAreaRaw's `drawRect` in `Island.borderColor`
@@ -492,11 +500,12 @@ object Islands {
   /**
    * The editor tabs row, without the 1-unit line under it. Islands, normal: the client's TabLabel
    * is 41 high from the island's top and its last unit is that line (read on JetBrains Client,
-   * Islands Dark). Compact, and every theme without Islands: measured earlier, not read from the
-   * client's tree.
+   * Islands Dark). Compact: read on JetBrains Client: a 31 high label whose last unit is the line,
+   * the shape 3 below the label's top, both [islandContentInset] below the painted island. Every
+   * theme without Islands: measured earlier, not read from the client's tree.
    */
   val tabRowHeight
-    get() = if (isIslands) byDensity(40.dp, 32.dp) else 32.dp
+    get() = if (isIslands) byDensity(40.dp, 30.dp) else 32.dp
 
   val tabHeight = 24.dp
 
@@ -506,10 +515,11 @@ object Islands {
 
   /**
    * The shape's top below the row's top. Normal: floor((41 - 28) / 2), IslandsTabPainter's `y`.
-   * Compact: (32 - 24) / 2.
+   * Compact: read on JetBrains Client: the shape 3 below the label's top, both [islandContentInset]
+   * below the painted island (see [tabRowHeight]).
    */
   val editorTabShapeTop
-    get() = byDensity(6.dp, 4.dp)
+    get() = byDensity(6.dp, 3.dp)
 
   val tabSelectedBackground
     get() = color("EditorTabs.underlinedTabBackground")

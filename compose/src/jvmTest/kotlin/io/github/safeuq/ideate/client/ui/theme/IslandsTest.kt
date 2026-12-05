@@ -296,9 +296,23 @@ class IslandsTest {
       assertEquals(6.dp, Islands.editorTabShapeTop)
     }
     inDensity(UiDensity.COMPACT) {
-      assertEquals(32.dp, Islands.tabRowHeight)
+      assertEquals(30.dp, Islands.tabRowHeight)
       assertEquals(24.dp, Islands.editorTabShapeHeight)
-      assertEquals(4.dp, Islands.editorTabShapeTop)
+      assertEquals(3.dp, Islands.editorTabShapeTop)
+    }
+  }
+
+  /**
+   * Row 189: XNextIslandHolder insets a round island's content 3 units, and the painted area starts
+   * `Island.borderWidth / 2` inside (3 normal, 4 compact halved): 0 normal, 1 compact.
+   */
+  @Test
+  fun islandContentInsetFollowsTheDensity() {
+    inDensity(UiDensity.NORMAL) {
+      assertEquals(0.dp, Islands.islandContentInset)
+    }
+    inDensity(UiDensity.COMPACT) {
+      assertEquals(1.dp, Islands.islandContentInset)
     }
   }
 

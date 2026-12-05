@@ -1322,7 +1322,7 @@ fun ClientScreen(
 
 /**
  * An island: its area in [Islands.islandBackground] and, round, its border line
- * ([Islands.islandEdge]).
+ * ([Islands.islandEdge]). Its content starts [Islands.islandContentInset] inside the painted area.
  */
 private fun Modifier.island(radius: Dp) = drawBehind {
   if (radius > 0.dp && Islands.isIslands && !Islands.isSquareIslands)
@@ -1335,6 +1335,7 @@ private fun Modifier.island(radius: Dp) = drawBehind {
 }
   .clip(RoundedCornerShape(radius))
   .background(Islands.islandBackground)
+  .padding(Islands.islandContentInset)
 
 /**
  * The islands' corner radius: IntelliJ's everywhere, except on a phone held upright, where a page
