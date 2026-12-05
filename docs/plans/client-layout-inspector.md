@@ -659,3 +659,47 @@ name comes from its `toString()`, `EditorComponent file=RdProtocolFile: /private
 - the plugin's tools in Gateway or in the backend beyond `list_windows`;
 - `component_properties` in an app without `com.intellij.dev`;
 - `run_action` / `show_tool_window` / `close_window` in a window that is active.
+
+## Addendum 2026-12-05 15:11 IST: plugin phase 2 built and checked live (runtime, row 186)
+
+**intellij-inspector ddaff8c and a7ddad2.**
+- `click` posts press, release and click into the app's event queue (`Toolkit.systemEventQueue.postEvent`) for a
+  component's centre, or for the centre of the row `text` of the first tree or list under it, once or twice (the
+  second triple has click count 2). It answers at once and names what it clicked. A right press is the popup
+  trigger. It refuses a component that is not showing or is 0 × 0.
+- `type` inserts text at the end of the first showing text field, through its document.
+- `run_action` is now queued with `invokeLater`, as the coordinator asked, and answers "queued <id> (not waited
+  for)".
+- `component_tree`: each tree row carries `parts`, the row renderer's component laid out at the row's size and
+  its children down to depth 3, named by class. (a7ddad2 fixed this: IntelliJ's renderers answer `toString()`
+  with their text, so the first live run showed "smoke" as the class.)
+- The tool list has 13 tools, with the standing rules in the descriptions of `click` and `type`.
+
+Tests: 31 total, 31 passed, 0 skipped, 0 failed. spotlessCheck passes.
+
+The five live checks: a scratch client on scratch backend 5994, and a scratch Gateway (own four folders). No real
+pointer, no keys, no menu item picked, no file opened from a list.
+
+| Check | Result |
+|---|---|
+| 1. A button that opens a screen | Gateway's "New Connection" (`JButton`): the welcome frame switched to "Connect to SSH" (Connection, Username, Host, Port 22). The frame stayed **inactive**. Nothing on that screen was pressed; Gateway was stopped by PID. The settings folder's mtime is unchanged (1796315442). |
+| 2. A double click that expands a folder | Project tree row "6: src", count 2: `src` expanded and `demo` with its four files showed. Done once with the frame active and once inactive (the second double click collapsed `src` again). |
+| 3. A right click's menu in a window that is not active | Row "12: Main", right: the context menu opened (a `Popup$HeavyWeightWindow`, 321 × 943) with the frame **inactive**, and the frame stayed inactive. It also opens with the frame active. |
+| 4. Search Everywhere with typed text | `run_action SearchEverywhere`, then `type` "Slow": the results showed "Slow of demo", the class Slow, "public class Slow {" and others. It works with the frame active and with it inactive. |
+| 5. Does the frame ever become active? | Not through any of our calls. The client's frame was **active from its own launch** (as in rows 177 and 178) until the user switched apps. After that it stayed inactive through clicks, the menu, Search Everywhere and `type`. Gateway's frame was inactive throughout. |
+
+**Found, not changed (for the coordinator):**
+- `close_window` does not close a popup menu. A `HeavyWeightWindow` ignores WINDOW_CLOSING. A `click` on empty
+  space (the project tree's centre, below its rows) closed it, with the frame active and with it inactive. The
+  Search Everywhere popup *does* close with `close_window`.
+- Search Everywhere restores the last query, and `type` appends to it. The second search read
+  "SlowForeverForever", found nothing, and the IDE itself then ticked "Include non-project items" (we did not touch
+  it). A `type` that replaces the text would need a decision: the plan says "at the end".
+- `click` and `type` are in the shared tool list, so the driver tool now lists them but answers "Unknown tool"
+  until phase 3 removes it.
+
+**Not checked in phase 2:**
+- the renderer-parts class-name fix live (only its test, which failed first);
+- `parts` on the Settings tree (row 171's case); only the project tree was read live;
+- rows of a list in `component_tree` (only trees carry rows; `click` finds list rows);
+- `click` with `count` 2 on a button.
