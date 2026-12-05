@@ -63,6 +63,7 @@ import io.github.safeuq.ideate.client.ui.component.IndeterminateHorizontalProgre
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 
 /**
  * IntelliJ's status bar in the new UI (`IdeStatusBarImpl`, docs/status-bar.md): the breadcrumbs on
@@ -494,7 +495,7 @@ private fun ProcessesPopup(
               .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            BasicText(task.title, maxLines = 2, style = fonts.label())
+            BasicText(task.title, maxLines = 2, style = fonts.uiWrappedText())
             Row(verticalAlignment = Alignment.CenterVertically) {
               Bar(task, Modifier.weight(1f))
               Spacer(Modifier.width(8.dp))
@@ -506,7 +507,7 @@ private fun ProcessesPopup(
                 lines.joinToString("\n"),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                style = fonts.label(Islands.textSecondary),
+                style = fonts.uiWrappedText(color = Islands.textSecondary),
               )
           }
         }

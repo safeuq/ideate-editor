@@ -106,6 +106,7 @@ import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlin.math.roundToInt
 
 /**
@@ -309,7 +310,7 @@ internal fun SearchEverywherePopup(
           if (popup.unavailable)
             IdeateBundle.message("search.everywhere.unavailable", popup.tab.title.lowercase())
           else IdeateBundle.message("search.everywhere.nothing.found"),
-          style = fonts.label(Islands.textSecondary),
+          style = fonts.uiWrappedText(color = Islands.textSecondary),
           modifier = Modifier.padding(horizontal = Looks.rowInset * 2, vertical = 12.dp),
         )
       }

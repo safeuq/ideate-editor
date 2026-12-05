@@ -83,6 +83,7 @@ import io.github.safeuq.ideate.client.ui.lux.LuxPainter
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlin.math.roundToInt
 
 /**
@@ -190,13 +191,13 @@ private fun BackendPopupView(popup: BackendPopup, session: ClientSession) {
       BasicText(
         swingText(popup.title),
         Modifier.fillMaxWidth(),
-        style = text.copy(color = Islands.textSecondary),
+        style = LocalClientFonts.current.uiWrappedText(color = Islands.textSecondary),
       )
     }
     var first = true
     popup.items.forEach { item ->
       when (item) {
-        is PopupLabel -> BasicText(item.text, style = text)
+        is PopupLabel -> BasicText(item.text, style = LocalClientFonts.current.uiWrappedText())
         is PopupLux -> LuxSurface(item.surface, session)
         is PopupList ->
           PopupListView(
@@ -232,7 +233,7 @@ private fun BackendPopupView(popup: BackendPopup, session: ClientSession) {
             BasicText(
               problem,
               style =
-                text.copy(
+                LocalClientFonts.current.uiWrappedText(
                   color = if (item.isError) Islands.textError else Islands.textSecondary,
                 ),
             )

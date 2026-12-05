@@ -47,6 +47,7 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.editor
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlinx.coroutines.delay
 
 /**
@@ -372,7 +373,7 @@ private fun NewConnectionDialog(
         actions.formChanged(form.copy(method = LoginMethod.OPEN_SSH))
       }
       if (form.method == LoginMethod.OPEN_SSH) {
-        val note = fonts.label(Islands.textSecondary)
+        val note = fonts.uiWrappedText(color = Islands.textSecondary)
         when (val key = dialog.openSshKey) {
           null -> {}
           OpenSshKeyState.Loading ->
@@ -492,7 +493,7 @@ private fun AuthenticateDialog(
   ) {
     BasicText(
       IdeateBundle.message("ssh.authentication.to", dialog.host.name),
-      style = fonts.label(),
+      style = fonts.uiWrappedText(),
     )
     LabeledField(dialog.prompt, typed, { typed = it }, secret = true)
   }

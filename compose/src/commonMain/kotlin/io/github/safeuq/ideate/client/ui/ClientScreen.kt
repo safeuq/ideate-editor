@@ -121,6 +121,7 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.ligatures
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
@@ -1476,7 +1477,7 @@ private fun BackendToolWindowContent(
       BasicText(
         // Empty until the backend's content arrives, a moment after the window opens.
         view?.label ?: "",
-        style = LocalClientFonts.current.label().copy(color = Islands.textSecondary),
+        style = LocalClientFonts.current.uiWrappedText(color = Islands.textSecondary),
       )
     }
     return
@@ -1654,7 +1655,7 @@ private fun EditorIsland(
           BasicText(
             if (state.tree.nodes.isEmpty()) IdeateBundle.message("editor.connecting")
             else IdeateBundle.message("editor.empty.hint"),
-            style = fonts.label(Islands.textSecondary),
+            style = fonts.uiWrappedText(color = Islands.textSecondary),
             modifier = Modifier.padding(16.dp),
           )
         }

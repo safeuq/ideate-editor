@@ -15,7 +15,7 @@ import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.h4
-import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 
 /** The icon at the left of a [MessageDialog], as IntelliJ's `Messages.get…Icon()`. */
 enum class MessageKind(val iconPath: String) {
@@ -63,7 +63,7 @@ fun MessageDialog(
       icons.painter(kind.iconPath)?.let { Image(it, null, Modifier.size(32.dp)) }
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         BasicText(title, style = fonts.h4())
-        BasicText(message, style = fonts.label())
+        BasicText(message, style = fonts.uiWrappedText())
         // 22 between the message and the buttons: 8 from the column plus 14.
         DialogButtons(actions, Modifier.padding(top = 14.dp), focused)
       }

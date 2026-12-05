@@ -55,8 +55,10 @@ import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
 import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
 import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.h3
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -605,7 +607,7 @@ private fun LinkPage(state: ConnectScreenState, actions: ConnectActions, styles:
 internal fun Notice(text: String, styles: ConnectStyles, color: Color = Islands.textSecondary) =
   BasicText(
     text,
-    style = styles.body.copy(color = color),
+    style = LocalClientFonts.current.uiWrappedText(color = color),
     modifier = Modifier.padding(horizontal = Gateway.contentInset, vertical = 8.dp),
   )
 

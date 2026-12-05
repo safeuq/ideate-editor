@@ -147,6 +147,7 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
 import io.github.safeuq.ideate.client.ui.theme.ligatures
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -2829,7 +2830,7 @@ private fun ProblemHoverPanel(
       }
       .padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 9.dp),
   ) {
-    BasicText(text, style = style)
+    BasicText(text, style = LocalClientFonts.current.uiWrappedText())
     if (fix != null) {
       Row(Modifier.padding(top = 8.dp)) {
         HoverLink(fix.text, if (IS_MAC) "⌥⇧⏎" else "Alt+Shift+Enter", style) { onFix(fix.actionId) }
@@ -2997,7 +2998,7 @@ private fun StripeMarksTooltip(texts: List<AnnotatedString>) {
             .height(1.dp)
             .background(Islands.separator),
         )
-      BasicText(text, style = style)
+      BasicText(text, style = LocalClientFonts.current.uiWrappedText())
     }
   }
 }

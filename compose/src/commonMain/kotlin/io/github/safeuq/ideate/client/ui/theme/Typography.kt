@@ -10,6 +10,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.session.Ligatures
+import io.github.safeuq.ideate.client.ui.UiLineBox
 
 /**
  * Fonts the screens use; the platform supplies them (desktop: files in the JetBrains Client's JBR).
@@ -38,6 +39,24 @@ fun ligatureFeatures(on: Boolean): String? = if (on) null else "liga 0, calt 0"
 /** `JBFont.label()`: the UI font at the user's size (Inter 13). */
 fun ClientFonts.label(color: Color = Islands.text) =
   TextStyle(color = color, fontFamily = ui, fontSize = Islands.UI_FONT_SIZE.sp)
+
+/**
+ * Swing's line box for UI text that wraps (row 171): lines [UiLineBox] apart, e.g. Inter 13 17
+ * apart, as in JetBrains Client. Single-line text keeps Compose's box (label() and the rest).
+ */
+fun ClientFonts.uiWrappedText(
+  size: Float = Islands.UI_FONT_SIZE,
+  weight: FontWeight? = null,
+  color: Color = Islands.text,
+) =
+  TextStyle(
+    color = color,
+    fontFamily = ui,
+    fontSize = size.sp,
+    fontWeight = weight,
+    lineHeight = UiLineBox.of(size).height.sp,
+    lineHeightStyle = UiLineBox.lineHeightStyle(size),
+  )
 
 /** A tool window header's title, e.g. "Project": label() at ToolWindow.Header's size, semibold. */
 fun ClientFonts.toolWindowTitle(color: Color = Islands.text) =

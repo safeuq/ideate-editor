@@ -52,6 +52,7 @@ import io.github.safeuq.ideate.client.ui.component.tooltipBox
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlinx.coroutines.delay
 
 /**
@@ -234,7 +235,7 @@ internal fun InspectionsWidget(
  */
 @Composable
 private fun TrafficLightPopup(lines: List<String>, onPointerOver: (Boolean) -> Unit) {
-  val style = LocalClientFonts.current.label()
+  val style = LocalClientFonts.current.uiWrappedText()
   Column(
     Modifier.tooltipBox(Islands.editorTooltipBackground, Islands.popupBorder)
       .pointerInput(Unit) {

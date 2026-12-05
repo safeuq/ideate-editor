@@ -19,7 +19,7 @@ import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
-import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 
 /**
  * The Structure tool window: the backend's tree for the selected file, drawn with the Project
@@ -50,7 +50,7 @@ fun StructureView(
       BasicText(
         if (state.selectedEditor == null) IdeateBundle.message("structure.no.file.open")
         else IdeateBundle.message("structure.loading"),
-        style = fonts.label(Islands.textSecondary),
+        style = fonts.uiWrappedText(color = Islands.textSecondary),
       )
     }
     return

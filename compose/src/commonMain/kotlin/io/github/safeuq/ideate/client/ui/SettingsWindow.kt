@@ -78,6 +78,7 @@ import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlin.math.ceil
 
 /**
@@ -419,7 +420,7 @@ private fun PageLinks(node: SettingsNode, onSelect: (String) -> Unit) {
   ) {
     node.description?.let {
       // A JLabel: `<html>` text is rendered as HTML (the groups' descriptions are).
-      BasicText(swingText(it), style = fonts.label())
+      BasicText(swingText(it), style = fonts.uiWrappedText())
       Spacer(Modifier.height(SettingsLook.descriptionGap))
     }
     Column(Modifier.padding(start = SettingsLook.linksIndent)) {

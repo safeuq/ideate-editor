@@ -3,6 +3,13 @@ package io.github.safeuq.ideate.client.ui
 import kotlin.math.ceil
 
 /**
+ * Java's `FontMetrics` rounding: `sun.font.FontDesignMetrics.roundingUpValue`, set to 0.95f in its
+ * static initializer (JBR 25.0.4.1, javap); `getAscent()` is `(int)(roundingUpValue + ascent)`, the
+ * same for the descent. Shared by [EditorLineMetrics] and [UiLineBox].
+ */
+internal const val ROUNDING_UP = 0.95f
+
+/**
  * An editor line's vertical metrics in whole units, worked out as IntelliJ does
  * (`EditorView.createNewMetrics` and the overhangs after it, lines 841 to 850 in 263.7307.200).
  *
@@ -21,12 +28,6 @@ internal data class EditorLineMetrics(
   val caretHeight: Int,
 ) {
   companion object {
-    /**
-     * Java's `FontMetrics` rounding: `sun.font.FontDesignMetrics.roundingUpValue`, set to 0.95f in
-     * its static initializer (JBR 25.0.4.1, javap); `getAscent()` is `(int)(roundingUpValue +
-     * ascent)`, the same for the descent.
-     */
-    private const val ROUNDING_UP = 0.95f
 
     /**
      * JetBrains Mono's `hhea` ascent 1020 and descent 300 of 1000 units per em; leading 0.

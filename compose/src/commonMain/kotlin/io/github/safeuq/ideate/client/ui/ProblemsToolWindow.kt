@@ -41,7 +41,7 @@ import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
-import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 
 /** The Problems window's tabs, with ProblemsViewBundle's titles. */
 enum class ProblemsTab {
@@ -89,7 +89,7 @@ fun ProblemsToolWindow(
         // problems.view.highlighting.problems.not.found.
         if (file == null) IdeateBundle.message("problems.no.selected.file")
         else IdeateBundle.message("problems.not.found.in.file", file.path.substringAfterLast('/')),
-        style = LocalClientFonts.current.label(Islands.textSecondary),
+        style = LocalClientFonts.current.uiWrappedText(color = Islands.textSecondary),
       )
     }
     return
@@ -428,7 +428,7 @@ private fun ProjectErrorsPanel(
         // ProblemsViewBundle: problems.view.project.empty.
         BasicText(
           IdeateBundle.message("problems.project.empty"),
-          style = LocalClientFonts.current.label(Islands.textSecondary),
+          style = LocalClientFonts.current.uiWrappedText(color = Islands.textSecondary),
         )
       }
       return@ToolbarBeside

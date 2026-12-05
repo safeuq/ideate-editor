@@ -42,6 +42,7 @@ import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 
 /** `diff.divider.width` (registry.properties): the divider between the two sides. */
 private val DIVIDER_WIDTH = 24.dp
@@ -57,7 +58,7 @@ fun DiffPanes(state: SessionState, diff: DiffTab, scheme: EditorScheme, modifier
   diff.notice?.let { notice ->
     BasicText(
       notice,
-      style = fonts.label(Islands.textSecondary),
+      style = fonts.uiWrappedText(color = Islands.textSecondary),
       modifier = modifier.padding(16.dp),
     )
     return

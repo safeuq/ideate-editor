@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
-import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 
 /** Where [HelpTooltip] sits next to its content (`HelpTooltip.Alignment`). */
 enum class TooltipAlignment {
@@ -107,7 +107,7 @@ fun TooltipPanel(text: AnnotatedString) {
     Modifier.tooltipBox(Islands.tooltipBackground, Islands.tooltipBackground)
       .padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 9.dp),
   ) {
-    BasicText(text, style = LocalClientFonts.current.label())
+    BasicText(text, style = LocalClientFonts.current.uiWrappedText())
   }
 }
 
