@@ -295,9 +295,11 @@ internal fun inlineProgress(tasks: List<BackgroundTask>, popupShown: Boolean): I
  * indicator, and the counter, which keeps its width with no text. That width and the insets are the
  * room IntelliJ leaves after the bar's buttons. A tap opens or closes the Processes popup
  * (`triggerPopupShowing`). [withText] false (a phone held upright) leaves the task's text out.
+ * Hover effect bounds: `InfoAndProgressPanel.kt:1389` (`getWidgetEffectBounds`): the panel bounds
+ * minus the room the counter keeps for alignment. Here the whole counter is left out, which differs
+ * only while a count like "2" shows.
  */
-// ponytail: no spinner (`AsyncProcessIcon`) for a task that isn't for the status bar, and no hover
-// fill; add them with IntelliJ's SpinningProgressIcon frames and WidgetEffectRenderer if missed.
+// ponytail: no spinner (`AsyncProcessIcon`) for a task that isn't for the status bar.
 @Composable
 private fun InlineProgressPanel(
   progress: InlineProgress,
@@ -307,17 +309,28 @@ private fun InlineProgressPanel(
   modifier: Modifier = Modifier,
 ) {
   val fonts = LocalClientFonts.current
+  val interaction = remember { MutableInteractionSource() }
+  val hovered by interaction.collectIsHoveredAsState()
   Row(
     modifier
+      .hoverable(interaction)
       .focusProperties { canFocus = false }
-      .clickable(onClick = onClick)
+      .clickable(interaction, null, onClick = onClick)
       .semantics { contentDescription = IdeateBundle.message("status.processes.show.all") }
       .padding(horizontal = Look.widgetInset),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    progress.hideLink?.let { BasicText(it, maxLines = 1, style = fonts.label(Look.text)) }
-    if (progress.indicatorVisible) ProgressIndicator(progress.indicator, withText, session)
-    Counter(progress.counterNumber, progress.counterText)
+    Row(
+      Modifier.background(if (hovered) Look.hover else Color.Transparent, Look.shape),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      progress.hideLink?.let {
+        BasicText(it, maxLines = 1, style = fonts.label(statusBarTextColor(hovered)))
+      }
+      if (progress.indicatorVisible)
+        ProgressIndicator(progress.indicator, withText, session, statusBarTextColor(hovered))
+    }
+    Counter(progress.counterNumber, progress.counterText, statusBarTextColor(hovered))
   }
 }
 
@@ -328,14 +341,19 @@ private fun InlineProgressPanel(
  * after.
  */
 @Composable
-private fun ProgressIndicator(task: BackgroundTask, withText: Boolean, session: ClientSession) {
+private fun ProgressIndicator(
+  task: BackgroundTask,
+  withText: Boolean,
+  session: ClientSession,
+  textColor: Color,
+) {
   if (withText)
     BasicText(
       task.text?.takeIf { it.isNotEmpty() } ?: task.title,
       Modifier.widthIn(max = Look.titleMaxWidth),
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      style = LocalClientFonts.current.label(Look.text),
+      style = LocalClientFonts.current.label(textColor),
     )
   Box(Modifier.padding(start = 8.dp, end = 4.dp)) {
     Bar(task, Modifier.width(Look.compactBarWidth))
@@ -350,8 +368,8 @@ private fun ProgressIndicator(task: BackgroundTask, withText: Boolean, session: 
  * doesn't move as the count changes and keeps that room when there is no count.
  */
 @Composable
-private fun Counter(number: Int, text: String) {
-  val style = LocalClientFonts.current.label(Look.text)
+private fun Counter(number: Int, text: String, textColor: Color) {
+  val style = LocalClientFonts.current.label(textColor)
   val measurer = rememberTextMeasurer()
   val density = LocalDensity.current
   val digits = number.toString().length
@@ -594,3 +612,7 @@ private object Look {
   val shape = RoundedCornerShape(4.dp)
   val popupShape = RoundedCornerShape(8.dp)
 }
+
+/** The status bar text colour: hover when the pointer is over the bar, normal otherwise. */
+internal fun statusBarTextColor(hovered: Boolean): Color =
+  if (hovered) Look.hoverText else Look.text
