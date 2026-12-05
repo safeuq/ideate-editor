@@ -1678,8 +1678,10 @@ private fun EditorIsland(
 
 /**
  * Editor tabs: file icon, name and a close button; the selected one is a rounded "pill" like
- * Islands Dark (measured on the real client). IntelliJ shows the close button on every tab, on the
- * right, by default (`UISettings.showCloseButton`, `closeTabButtonOnTheRight`).
+ * Islands Dark (measured on the real client). The close button shows only when the tab is selected
+ * or hovered (`ActionPanel.paint` hides it on unselected, unhovered, non-modified, unpinned tabs;
+ * Ideate has no modified/pinned state for editors). Tool window HeaderTabs keep their button
+ * always.
  */
 @Composable
 private fun EditorTabs(
@@ -1897,7 +1899,9 @@ private fun EditorTabs(
                   softWrap = false,
                 )
                 Spacer(Modifier.width(Islands.byDensity(2.dp, 0.dp)))
-                TabCloseButton(editor.name) { session.closeEditor(editor.path) }
+                if (editorTabShowsClose(selected, hovered))
+                  TabCloseButton(editor.name) { session.closeEditor(editor.path) }
+                else Spacer(Modifier.size(20.dp))
               }
             }
           }
@@ -1960,6 +1964,14 @@ internal fun fileIconPath(state: SessionState, path: String) =
   state.tabIcons[path]
     ?: state.tree.nodes.values.firstOrNull { it.path == path }?.iconPaths?.firstOrNull()
     ?: "expui/fileTypes/text.svg"
+
+/**
+ * Editor tab close button visibility: shown when the tab is selected or hovered, matching
+ * IntelliJ's `ActionPanel.paint` which hides the close button on unselected, unhovered,
+ * non-modified, unpinned tabs (platform-api …/ui/tabs/impl/ActionPanel.java:91-104). Ideate has no
+ * modified/pinned state for editors.
+ */
+internal fun editorTabShowsClose(selected: Boolean, hovered: Boolean): Boolean = selected || hovered
 
 /** IntelliJ's tab close button: `closeSmall`, `closeSmallHovered` under the pointer. */
 @Composable
