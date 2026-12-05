@@ -366,3 +366,55 @@ restarted (it keeps the old JMX connection); the client's frame was the active w
 anyone asking for it.
 
 Tests in client-inspector: 13 total, 13 passed, 0 skipped, 0 failed; spotlessCheck clean.
+
+## Addendum (2026-12-05, 11:05 IST): rename to `intellij-inspector`, and a stdio bridge so it is a registered MCP server (row 178)
+
+By the coordinator (intellij-fable). The user: "Let's do that. Also rename it to intellij-inspector. Ask runtime
+session to do it". "That" is registering the tool with Claude the way `ideate-window` is. Built by runtime.
+
+**Today:** the tool is an HTTP MCP server on a port that changes on each start
+(`build/run/client-inspect-mcp.port`), so sessions call it with `curl`. `ideate-window` has the same problem and
+solves it with a stdio bridge: `AgentWindowBridge.kt` in compose-control (98 lines) answers `initialize` and
+`tools/list` itself and forwards every `tools/call` to the port read from the port file at that moment; Claude starts
+it through `compose_hot_reload_proxy.py` with `COMPOSE_HOT_RELOAD_TASK=:desktop:agentWindowMcp`.
+
+**Part 1, rename** (text written before this addendum keeps the old name; docs are append-only):
+
+| What | From | To |
+|---|---|---|
+| Folder (local git repository, no remote) | `JBR/client-inspector` | `JBR/intellij-inspector` |
+| `settings.gradle.kts` `rootProject.name` | client-inspector | intellij-inspector |
+| Kotlin package and source folders | `client.inspector` | `intellij.inspector` |
+| `application.mainClass` | `client.inspector.MainKt` | `intellij.inspector.MainKt` |
+| MCP `serverInfo.name` (`McpServer`'s `serverName`) | client-inspector | intellij-inspector |
+| Port file | `build/run/client-inspect-mcp.port` | `build/run/intellij-inspector-mcp.port` |
+| README title and every mention | client-inspector | intellij-inspector |
+
+Class names (`ClientDriverTools`, `McpServer`) and tool names stay. The options `-PclientJmx`, `-PbackendJmx`,
+`-PclientApp` stay.
+
+**Part 2, the bridge** (in intellij-inspector):
+- `Main.kt` writes `"<port> <its own process id>"` into the port file (today only the port), the same form
+  compose-control's port file has.
+- The tool descriptions move out of the `ClientDriverTools` instance (to its companion or a top-level value), so
+  they can be listed without a driver.
+- New `Bridge.kt`, a copy of `AgentWindowBridge.kt` (compose-control 9a73036) with these differences: its local
+  server is `McpServer` over a `ToolSet` that has the descriptions and whose `run` is never reached; the property
+  is `intellij.inspector.portFile`; the two error texts say "intellij-inspector isn't running: start it with
+  `./gradlew run -PclientJmx=127.0.0.1:<port>` against a scratch client" and "intellij-inspector didn't answer
+  within 30 seconds". It keeps the dead-process check and the soft path (a tool error, never a dead server).
+- New Gradle task `mcpBridge` (`JavaExec`, `standardInput = System.\`in\``, main `intellij.inspector.BridgeKt`,
+  `-Dintellij.inspector.portFile=<the port file>`), modelled on `:desktop:agentWindowMcp` in ideate-editor
+  `desktop/build.gradle.kts`.
+- Tests: the bridge answers `tools/list` with all tools and no port file; a `tools/call` with no port file is a
+  tool error with the "isn't running" text; a `tools/call` with a port file pointing at a local test HTTP server
+  comes back unchanged.
+
+**Part 3, the entry** (the coordinator adds it after reading the diff; nobody else edits Claude's settings): local
+scope of `/Users/safeuq/Files/XFlow/Claude`, name `intellij-inspector`, `python3
+…/compose-hot-reload-proxy/compose_hot_reload_proxy.py` with `COMPOSE_HOT_RELOAD_PROJECT=<…/JBR/intellij-inspector>`,
+`COMPOSE_HOT_RELOAD_TASK=mcpBridge` and the same `JAVA_HOME` as the `ideate-window` entry. No `use_project` call is
+needed, as there is one folder. The tools then appear as `mcp__intellij-inspector__<tool>` after a session restart.
+
+**Unchanged:** the tool itself is still started by hand against a scratch client (`./gradlew run -PclientJmx=…`),
+and every standing rule above holds (scratch clients only, 127.0.0.1, stop after reading, reads and opens only).
