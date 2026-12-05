@@ -309,3 +309,24 @@ backend) is skipped. Plugin icons the backend sends with their SVG still work.
 
 Tests: `:compose:jvmTest` 688 total, 684 passed, 4 skipped, 0 failed; `:desktop:test` 57 total, 42 passed,
 15 skipped, 0 failed; spotlessCheck passes on all three.
+
+## Addendum (2026-12-06, 00:31 IST): task 14, inactive window (row 194), built by intellij-qwen, checked by intellij-head
+
+With an Islands theme, the client paints the frame parts at `Island.inactiveAlpha` while the window is not active
+(IslandsUICustomization.kt:134; Islands Dark sets 0.56, the default is 0.5). Ideate now fades the same parts when
+its window is not focused: the status bar, the main toolbar, the tool window stripes, and the project-colour
+gradient. The islands (editor and tool window content) and popups are not faded, and without Islands nothing
+changes. Ideate has no nav bar. The gradient is drawn on the root, so it takes the alpha as a parameter: only the
+horizontal gradient is faded, and the vertical fade into the background stays at full strength, which gives the
+client's `bg + 0.56 × (picture − bg)`.
+
+| Window not focused, normal, scale 2 | JetBrains Client | Ideate before | Ideate after |
+|---|---|---|---|
+| Status bar "LF" text | #6a6d71 | #9fa2a8 | #6a6d71 |
+| Main toolbar "Current File" text | not measured | #d1d3d9 | #86888d |
+| Left stripe icon | not measured | #c3c5cb | #7e8085 |
+| Editor text (not faded) | not faded | #bcbec4 | #bcbec4 |
+| Gradient, x 400 y 10 | #32392d by the formula, not measured | #3c472e | #333a2d |
+
+Tests: `:compose:jvmTest` 689 total, 685 passed, 4 skipped, 0 failed; `:desktop:test` 57 total, 42 passed,
+15 skipped, 0 failed; spotlessCheck passes on all three.
