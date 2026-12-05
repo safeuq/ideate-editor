@@ -361,3 +361,22 @@ A tab the backend opens by itself was not checked live, only by the code and the
 
 Tests: `:compose:jvmTest` 698 total, 694 passed, 4 skipped, 0 failed; `:desktop:test` 57 total, 42 passed,
 15 skipped, 0 failed; spotlessCheck passes on all three.
+
+## Addendum (2026-12-06, 03:20 IST): task 17, selected tab text (row 192), built by intellij-qwen, checked by intellij-head
+
+With Islands, editor tabs use `IslandsTabTheme` (IslandsTabPainter.kt:86-113). The selected tab's text is
+`EditorTabs.underlinedTabForeground` (else `DefaultTabs.underlinedTabForeground`, else the label foreground) while
+the focus is in that editor window, and `EditorTabs.underlinedTabInactiveForeground` (else `JBColor(0x000000,
+0xFFFFFF)`) when the focus is elsewhere (TabLabel.getActiveTextColor, TabLabel.kt:249-258). The client picture of
+row 192 had the focus outside the editor, hence #ffffff. Ideate now does the same; the defaults are in
+`INTELLIJ_DEFAULTS`, and the client's dumped colour tables are unchanged.
+
+| Islands Dark, selected tab text | JetBrains Client | Ideate before | Ideate after (live) |
+|---|---|---|---|
+| focus in the editor | #d1d3d9 (source) | #d1d3d9 | #d1d3d9 |
+| focus in the Project tree | #ffffff (measured) | #d1d3d9 | #ffffff |
+
+Islands Light takes `EditorTabs.underlinedTabForeground` #000000 from its table (unit test, not checked live).
+
+Tests: `:compose:jvmTest` 700 total, 696 passed, 4 skipped, 0 failed; `:desktop:test` 57 total, 42 passed,
+15 skipped, 0 failed; spotlessCheck passes on all three.
