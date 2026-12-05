@@ -71,3 +71,40 @@ Tests on the branch: `:compose:jvmTest` 681 total, 677 passed, 4 skipped, 0 fail
 passed, 15 skipped, 0 failed; spotlessCheck passes on compose, desktop and android. The new test
 (`IslandsTest.stripeTopInsetIsOneUnit`) only pins the constant; the placement itself is covered by the picture
 measurement above, not by a test.
+
+## Addendum (2026-12-05, 17:06 IST): row 184 built (intellij-qwen), corrected and checked against the client (fable)
+
+**A correction to the table at the top.** The editor tab label's "1 below the tabs component's top" is not extra
+height inside the island: the tabs component starts 1 unit above the island's first solid row, so the label starts
+exactly at the island's top. Measured from the island's top, the label is 41 high, and its last unit is the line
+under the tabs. Ideate draws that line outside its row, so the row is 40.
+
+What was built, Islands themes in normal density only:
+- `Islands.tabRowHeight` 32 → 40, `Islands.editorTabShapeHeight` 28 (was `tabHeight`, 24), `Islands.editorTabShapeTop` 6;
+  the tab's wrapper sits at the row's top with that padding, and the inner row fills the height.
+- Compact density and themes without Islands are unchanged (32, 24, 4, which is what centring gave before).
+
+My brief to intellij-qwen had two errors, found in the first live picture and fixed by me in a second commit: it
+said 42 and 7 (counting that 1 unit twice), and it aligned the tab at the top of a row that wraps its content and
+is itself centred, so the shape sat 4.5 units too low. It also changed the row for themes without Islands, which
+were never read on the client; that is taken back.
+
+Layout table. Islands Dark, normal density, screen scale 2, device px from the window's top, one column through
+the selected tab left of its icon, runs of equal colour. Client: intellij-inspector `screenshot`. Ideate:
+compose-control `screenshot`, Main.java opened through the backend (`open_file`), before = main 91d1ff6.
+
+| Item | Client | Ideate before | Ideate after | Result |
+|---|---|---|---|---|
+| Island's first solid row | 86 | 86 | 86 | same |
+| Shape's first and last row | 98 to 153 | 94 to 141 | 98 to 153 | same |
+| Shape's height | 56 | 48 | 56 | same |
+| Shape's border | 2 px, #40434a | 2 px, #40434a | 2 px, #40434a | same |
+| Line under the tabs | 166 to 167 | 150 to 151 | 166 to 167 | same |
+| Editor's first row | 168 | 152 | 168 | same |
+
+Not checked: the tab's text baseline and icon position inside the taller shape against the client; compact
+density on the client; themes without Islands; several tabs, the hidden-tabs button, the row on a phone.
+
+Tests on the branch: `:compose:jvmTest` 682 total, 678 passed, 4 skipped, 0 failed; `:desktop:test` 56 total, 41
+passed, 15 skipped, 0 failed; spotlessCheck passes on compose, desktop and android. The new test pins the three
+values per density; the placement is covered by the picture measurement, not by a test.
