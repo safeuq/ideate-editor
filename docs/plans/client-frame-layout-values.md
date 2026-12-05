@@ -344,3 +344,20 @@ button shows, and the tab's width does not change.
 
 Tests: `:compose:jvmTest` 691 total, 687 passed, 4 skipped, 0 failed; `:desktop:test` 57 total, 42 passed,
 15 skipped, 0 failed; spotlessCheck passes on all three.
+
+## Addendum (2026-12-06, 01:35 IST): task 16, where a new tab goes (row 196), built by intellij-qwen, checked by intellij-head
+
+The client's `EditorWindow.addComposite` (EditorWindow.kt:342-349) puts a new tab at `selectedIndex + 1`
+(`UISettings.openTabsAtTheEnd` is false by default); tabs reopened from the saved workspace keep their saved
+place. Ideate used to add every new tab at the end. Now `indexForNewTab` gives the client's place, for a file
+Ideate opens (`openFile`) and for one the backend opens by itself (its `document-<id>` placeholder gets the place
+when it first appears, and `nameDocument` swaps in the path at the same place).
+
+| Tabs before, selected | File opened | JetBrains Client | Ideate before | Ideate after |
+|---|---|---|---|---|
+| Main.java, proj.iml; Main.java | misc.xml (Project tree) | Main.java, misc.xml, proj.iml | Main.java, proj.iml, misc.xml | Main.java, misc.xml, proj.iml (checked live) |
+
+A tab the backend opens by itself was not checked live, only by the code and the unit tests of `indexForNewTab`.
+
+Tests: `:compose:jvmTest` 698 total, 694 passed, 4 skipped, 0 failed; `:desktop:test` 57 total, 42 passed,
+15 skipped, 0 failed; spotlessCheck passes on all three.
