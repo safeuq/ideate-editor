@@ -798,3 +798,15 @@ removed from the scratch folders, and both port files were deleted.
   the older build. They still forward to the same port file. Only a restarted bridge has `open_file` routing.
 - The entry needs `-PbackendPortFile=<repo>/build/run/intellij-inspector-backend.port` among the proxy's Gradle
   arguments for `open_file` to work.
+
+## Addendum 2026-12-05 15:21 IST: correction, the backend's port file needs no entry change (runtime, row 186)
+
+The addendum above said the registered entry needs `-PbackendPortFile`. That was wrong:
+`compose_hot_reload_proxy.py` passes a fixed `GRADLE_ARGUMENTS = ["--no-daemon", "--quiet", "--console=plain"]`,
+so the entry cannot add one. intellij-inspector 01993ed gives `mcpBridge` a default,
+`build/run/intellij-inspector-backend.port` (`-PbackendPortFile` still names another). So the entry stays as it is,
+and the scratch backend is started with `-Dintellij.inspector.portFile=<repo>/build/run/intellij-inspector-backend.port`.
+
+Checked: `mcpBridge` with no options, with no backend running, answered `open_file` with "The backend's
+intellij-inspector isn't running: no live backend wrote its port file". Tests: 36 total, 36 passed, 0 skipped,
+0 failed.
