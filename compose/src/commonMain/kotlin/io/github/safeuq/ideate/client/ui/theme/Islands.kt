@@ -661,6 +661,9 @@ object Islands {
   val stripeHighlightTop
     get() = byDensity(5.dp, 4.dp)
 
+  /** ToolWindowToolbar's top panel: `JBUI.Borders.customLineTop`, 1 unit above the first button. */
+  val stripeTopInset = 1.dp
+
   val stripeHighlightStart = 5.dp
 
   val stripeHighlightEnd

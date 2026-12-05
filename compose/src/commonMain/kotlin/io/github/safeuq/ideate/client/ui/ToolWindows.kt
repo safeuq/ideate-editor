@@ -436,7 +436,10 @@ fun ToolWindowBar(
         // Buttons against the window edge; the bar's extra 3 dp face the islands.
         horizontalAlignment = if (mirrored) Alignment.End else Alignment.Start,
       ) {
-        Column(horizontalAlignment = if (mirrored) Alignment.End else Alignment.Start) {
+        Column(
+          Modifier.padding(top = Islands.stripeTopInset),
+          horizontalAlignment = if (mirrored) Alignment.End else Alignment.Start,
+        ) {
           Groups(top)
         }
         Column(horizontalAlignment = if (mirrored) Alignment.End else Alignment.Start) {

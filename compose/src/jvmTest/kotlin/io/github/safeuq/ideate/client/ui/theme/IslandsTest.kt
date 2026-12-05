@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -275,5 +276,14 @@ class IslandsTest {
   fun ligatureFeaturesFollowTheSetting() {
     kotlin.test.assertEquals("liga 0, calt 0", ligatureFeatures(false))
     kotlin.test.assertEquals(null, ligatureFeatures(true))
+  }
+
+  /**
+   * Row 180: ToolWindowToolbar.kt line 61, `JBUI.Borders.customLineTop`, 1 unit above the first
+   * button.
+   */
+  @Test
+  fun stripeTopInsetIsOneUnit() {
+    assertEquals(1.dp, Islands.stripeTopInset)
   }
 }
