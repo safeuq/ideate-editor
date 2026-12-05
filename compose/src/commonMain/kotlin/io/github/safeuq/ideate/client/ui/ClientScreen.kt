@@ -64,6 +64,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -1160,7 +1161,7 @@ fun ClientScreen(
                   second = { EditorAndRight(Modifier.fillMaxSize()) },
                 )
             }
-            val main = Modifier.weight(1f).fillMaxHeight()
+            val main = Modifier.weight(1f).fillMaxHeight().padding(vertical = Islands.islandInset)
             if (windows.openOn(Side.BOTTOM).isEmpty()) Panes(main)
             else
               SplitPane(
@@ -1197,7 +1198,14 @@ fun ClientScreen(
               active = activeWindow,
             )
             PanelLine(vertical = true)
-            val main = Modifier.weight(1f).fillMaxHeight().padding(end = Islands.islandGap)
+            val main =
+              Modifier.weight(1f)
+                .fillMaxHeight()
+                .padding(
+                  top = Islands.islandInset,
+                  end = Islands.islandGap,
+                  bottom = Islands.islandInset,
+                )
             val window = compactWindow
             when {
               window == null -> Editor(main)
@@ -1311,8 +1319,21 @@ fun ClientScreen(
   }
 }
 
-private fun Modifier.island(radius: Dp) =
-  clip(RoundedCornerShape(radius)).background(Islands.islandBackground)
+/**
+ * An island: its area in [Islands.islandBackground] and, round, its border line
+ * ([Islands.islandEdge]).
+ */
+private fun Modifier.island(radius: Dp) = drawBehind {
+  if (radius > 0.dp && Islands.isIslands && !Islands.isSquareIslands)
+    drawPath(
+      Path().apply {
+        addRoundRect(Islands.islandEdge(size.width, size.height, radius.toPx(), density))
+      },
+      Islands.panelLineColor,
+    )
+}
+  .clip(RoundedCornerShape(radius))
+  .background(Islands.islandBackground)
 
 /**
  * The islands' corner radius: IntelliJ's everywhere, except on a phone held upright, where a page

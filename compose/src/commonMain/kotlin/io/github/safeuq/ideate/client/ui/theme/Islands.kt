@@ -1,6 +1,8 @@
 package io.github.safeuq.ideate.client.ui.theme
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -277,6 +279,14 @@ object Islands {
       else 0.dp
 
   /**
+   * paintIslandAreaRaw's `offset`, `Island.borderWidth / 2` (3, compact 2): how far inside its
+   * component a round island's area starts on every side; half of [islandGap]. 0 for square islands
+   * and without Islands.
+   */
+  val islandInset
+    get() = islandGap / 2
+
+  /**
    * Without Islands, the 1 dp line between panels (`OnePixelDivider` from `createCustomDivider`),
    * beside the stripes (`ToolWindowLeftToolbar`'s `customLineRight`) and under the main toolbar
    * (`customLineTop`). With square islands, paintIslandAreaRaw's `drawRect` in `Island.borderColor`
@@ -296,6 +306,26 @@ object Islands {
    */
   val panelLineColor
     get() = if (isIslands) color("Island.borderColor") else borders
+
+  /**
+   * paintIslandAreaRaw's border line (drawLine / drawArc, 1 unit, Island.borderColor) as one shape:
+   * the island's area grown by half a unit on every side and moved half a device px right and down
+   * (Java2D's stroke normalisation), its corner radius grown by half a unit. At scale 2: one
+   * half-covered px outside the left and top edges, the right and bottom ones solid one px further,
+   * then a half px (measured on JetBrains Client, row 175). [density]: px per dp. Not ported: the
+   * client fills the area outside a corner with quadTo curves, not a circle.
+   */
+  fun islandEdge(width: Float, height: Float, radius: Float, density: Float): RoundRect {
+    val half = 0.5f * density
+    val left = 0.5f - half
+    return RoundRect(
+      left,
+      left,
+      width + 0.5f + half,
+      height + 0.5f + half,
+      CornerRadius(radius + half),
+    )
+  }
 
   val text
     get() = color("Label.foreground") // *.foreground = text-default = gray-130
@@ -644,13 +674,13 @@ object Islands {
   val stripeHighlight
     get() = color("ActionButton.pressedBackground")
 
-  // Square islands (High Contrast): the button and ToolWindowLeftToolbar's 1-unit customLineRight
-  // (ToolWindow.Stripe.borderColor, transparent there); the island's own border line follows.
-  // Otherwise measured 35 in compact against Gateway (2026-11-17): the button and 3 to the islands.
-  // ponytail: round islands keep the measured 3; the formula (button + 1 + borderWidth / 2) gives
-  // 41 normal / 35 compact, not applied until the client's distance to the island edge is measured.
+  // ToolWindowLeftToolbar: the button and its 1-unit customLineRight, then, with Islands, the
+  // island's area starts [islandInset] further (paintIslandAreaRaw): 41, compact 35; square islands
+  // (High Contrast) 38, compact 33.
+  // ponytail: without Islands the measured 3 stays (Gateway, 2026-11-17), not re-measured in row
+  // 175.
   val stripeThickness
-    get() = stripeButtonWidth + if (isSquareIslands) 1.dp else 3.dp
+    get() = stripeButtonWidth + if (isIslands) 1.dp + islandInset else 3.dp
 
   /** Editor.Gutter.emptyAnnotationAreaWidth: 4 (code default), compact 0. */
   val gutterEmptyAnnotationArea

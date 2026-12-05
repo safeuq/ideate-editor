@@ -33,30 +33,60 @@ class IslandsFromThemeTest {
     )
   }
 
-  /** radius, gap, panel line, stripe, header tab underline, for normal then compact density. */
+  /**
+   * radius, gap, panel line, stripe, header tab underline, island inset, for normal then compact
+   * density.
+   */
   private fun values(theme: UiTheme) =
     UiDensity.entries.map { uiDensity ->
       Islands.density = uiDensity
       LafManager.setCurrentLookAndFeel(theme)
       with(Islands) {
-        listOf(islandRadius, islandGap, panelLine, stripeThickness, headerTabUnderlineHeight)
+        listOf(
+          islandRadius,
+          islandGap,
+          panelLine,
+          stripeThickness,
+          headerTabUnderlineHeight,
+          islandInset,
+        )
       }
     }
 
   @Test
   fun `High Contrast has square touching islands with a border line, Islands Dark round ones`() {
+    val islands =
+      listOf(
+        listOf(10.dp, 6.dp, 0.dp, 41.dp, 3.dp, 3.dp),
+        listOf(8.dp, 4.dp, 0.dp, 35.dp, 3.dp, 2.dp),
+      )
+    assertEquals(islands, values(ISLANDS_DARK))
+    assertEquals(islands, values(ISLANDS_LIGHT))
     assertEquals(
-      listOf(listOf(10.dp, 6.dp, 0.dp, 40.dp, 3.dp), listOf(8.dp, 4.dp, 0.dp, 35.dp, 3.dp)),
-      values(ISLANDS_DARK),
-    )
-    assertEquals(
-      listOf(listOf(0.dp, 0.dp, 1.dp, 38.dp, 5.dp), listOf(0.dp, 0.dp, 1.dp, 33.dp, 5.dp)),
+      listOf(
+        listOf(0.dp, 0.dp, 1.dp, 38.dp, 5.dp, 0.dp),
+        listOf(0.dp, 0.dp, 1.dp, 33.dp, 5.dp, 0.dp),
+      ),
       values(HIGH_CONTRAST),
     )
     assertEquals(
-      listOf(listOf(0.dp, 0.dp, 1.dp, 40.dp, 3.dp), listOf(0.dp, 0.dp, 1.dp, 35.dp, 3.dp)),
+      listOf(
+        listOf(0.dp, 0.dp, 1.dp, 40.dp, 3.dp, 0.dp),
+        listOf(0.dp, 0.dp, 1.dp, 35.dp, 3.dp, 0.dp),
+      ),
       values(DARK),
     )
+  }
+
+  @Test
+  fun `the island edge is the area grown by half a unit, moved half a device px right and down`() {
+    fun edge(density: Float) =
+      Islands.islandEdge(100f, 50f, 20f, density).let {
+        listOf(it.left, it.top, it.right, it.bottom, it.topLeftCornerRadius.x)
+      }
+    assertEquals(listOf(-0.5f, -0.5f, 101.5f, 51.5f, 21f), edge(2f))
+    assertEquals(listOf(0f, 0f, 101f, 51f, 20.5f), edge(1f))
+    assertEquals(listOf(-0.8125f, -0.8125f, 101.8125f, 51.8125f, 21.3125f), edge(2.625f))
   }
 }
 
