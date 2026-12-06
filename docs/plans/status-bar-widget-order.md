@@ -36,3 +36,26 @@ The client order cannot come from these anchors alone. Candidates, to check with
 3. A saved drag order (`WidgetSorter`) in the config the client used for row 183's picture.
 
 What to read: the client's right-panel component order and each widget's id (intellij-inspector `component_tree` on the status bar), and Ideate's log of the anchors it receives for these five ids. The two icons need their widget ids too.
+
+## Addendum (2026-12-06, 07:01 IST): live check of JetBrains Client
+
+Scratch backend 263.7307.200 (port 5997) and scratch JetBrains Client 263.7307.200 with its own config folder, `src/demo/Main.java` open, read with intellij-inspector. The order is the same as in row 183's picture, and the scratch config holds no saved drag order (`StatusBarWidgetSettings` widget order), so candidate 3 is ruled out.
+
+| x in the right panel | Shows | `STATUS_BAR_WIDGET_ID` | Made by |
+|---|---|---|---|
+| 1 (97 wide) | page-with-magnifier icon and `2 spaces` | code style widget (a `JPanel` holding a `TextPanelViewControl`) | backend, custom widget |
+| 98 | lock | `ReadOnlyAttribute` (`IconPresentationComponent`) | client |
+| 130 | `1:1` | `Position` (`TextPanel`) | client |
+| 162 | `LF` | `LineSeparator` (`BeTextPanel`, `statusBarModel.id2Widgets.[LineSeparator]`) | backend |
+| 193 | `UTF-8` | `Encoding` | backend |
+| 249 | exclamation icon | `IdeMessagePanel` (FatalError) | client |
+
+So the page icon is part of the code style widget, not a widget of its own. The exclamation icon is the client's own error widget; it shows even with no errors.
+
+The client has its own factories for these ids in `lib/intellij.frontend.split.customization.jar`, with the same anchors as the backend (Position none, LineSeparator after Position, Encoding after LineSeparator, PowerSaveMode after Encoding, InsertOverwrite after PowerSaveMode, CodeStyleStatusBarWidget and ReadOnlyAttribute after InsertOverwrite, Notifications after ReadOnlyAttribute, FatalError after Notifications, Memory and settingsEntryPointWidget last).
+
+Running the client's own `LoadingOrder.sortByLoadingOrder` (client jars, scratchpad `sim/Sim.java`) on these ids and anchors gives `Position, LineSeparator, Encoding, PowerSaveMode, InsertOverwrite, ReadOnlyAttribute, CodeStyleStatusBarWidget, …`, Position first again. So candidate 2 (other anchors) does not explain it either, as far as the anchors Ideate receives go. `addWidget` re-sorts on every add (`IdeStatusBarImpl.kt:999-1009`).
+
+What is left: the client's widget registry holds hidden widgets too (three hidden `TextPanelViewControl` panels, hidden `TextPanel`s, the language services widget), and some ids may be there twice (a client widget and a backend widget). `sortByLoadingOrder` keeps only the last entry per id in its lookup map, so a hidden duplicate can move the chain. To settle it, read the registry itself: each bean's id, anchor (`LoadingOrder`) and `gridx`. intellij-inspector has no tool for that yet; a small `status_bar_widgets` tool (reads `IdeStatusBarImpl`'s right panel `GridBagLayout.getConstraints(component).gridx` and the widget registry by reflection) would do it.
+
+No brief for qwen until that is known: the fix depends on which rule the client follows.
