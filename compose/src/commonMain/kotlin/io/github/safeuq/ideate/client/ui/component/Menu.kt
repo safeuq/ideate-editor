@@ -28,16 +28,25 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,7 +65,10 @@ import io.github.safeuq.ideate.client.ui.SubMenu
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * IntelliJ's popup menu (`IdeaPopupMenuUI`; rows as `PopupListElementRenderer` draws them in
@@ -127,6 +139,64 @@ fun Menu(
       }
     }
   }
+  // Cascade submenu tracking.
+  val tracker = remember { MouseMovementTracker() }
+  var childBounds: IntBounds? by remember { mutableStateOf(null) }
+  val rowBounds = remember { mutableMapOf<RowKey, Rect>() }
+  var rootCoordinates: LayoutCoordinates? by remember { mutableStateOf(null) }
+  var lastPointerKey: RowKey? by remember { mutableStateOf(null) }
+  val scope = rememberCoroutineScope()
+  val restJob = remember { arrayOfNulls<Job>(1) }
+  val density = LocalDensity.current.density
+  LaunchedEffect(child) {
+    if (child == null) {
+      childBounds = null
+      tracker.reset()
+    }
+  }
+
+  // IntelliJ's ListPopupImpl.MyMouseMotionListener.mouseMoved (748), isMovingToSubmenu (802).
+  // Resting on a row opens the child after SUBMENU_HOVER_DELAY_MILLIS of rest,
+  // as ListPopupImpl's disposeChildren / showNextStepPopup does for a resting pointer.
+  fun handleMove(position: Offset) {
+    val key =
+      rowBounds.entries.firstOrNull { entry -> entry.value.contains(position) }?.key ?: return
+    val screen = rootCoordinates?.localToScreen(position)?.takeIf { it.isValid() } ?: return
+    val pointerOnScreen =
+      IntOffset(
+        (screen.x / density).roundToInt(),
+        (screen.y / density).roundToInt(),
+      )
+    // IntelliJ returns false when there is no child (isMovingToSubmenu 802-812)
+    val moving = child != null && tracker.isMovingTowards(pointerOnScreen, childBounds)
+    if (pointerSelects(key, lastPointerKey, moving)) {
+      selected = key
+      restJob[0]?.cancel()
+      restJob[0] = scope.launch {
+        delay(SUBMENU_HOVER_DELAY_MILLIS)
+        if (lastPointerKey == key) {
+          child =
+            if (key != null) {
+              val currentRows = path.lastOrNull()?.entries ?: entries()
+              val entry =
+                currentRows
+                  ?.indices
+                  ?.firstOrNull { currentRows.keyOf(it) == key }
+                  ?.let { currentRows[it] }
+              if (entry is SubMenu && entry.enabled) key else null
+            } else null
+        }
+      }
+      lastPointerKey = key
+    }
+  }
+  val currentHandleMove by rememberUpdatedState(::handleMove)
+  // A cascade row's bounds in the menu's own coordinates, for the row under the pointer.
+  fun Modifier.recordRowBounds(key: RowKey?): Modifier = onGloballyPositioned { coordinates ->
+    val bounds = rootCoordinates?.localBoundingBoxOf(coordinates) ?: return@onGloballyPositioned
+    key?.let { rowBounds[it] = bounds }
+  }
+
   Column(
     Modifier.onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -172,6 +242,21 @@ fun Menu(
       .heightIn(max = Menus.maxHeight)
       .popupContainer(Menus.radius)
       .padding(vertical = Menus.verticalInset)
+      .then(if (cascade) Modifier.onGloballyPositioned { rootCoordinates = it } else Modifier)
+      .then(
+        if (cascade)
+          Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+              while (true) {
+                val event = awaitPointerEvent()
+                if (event.type == PointerEventType.Move) {
+                  currentHandleMove(event.changes.first().position)
+                }
+              }
+            }
+          }
+        else Modifier,
+      )
       .verticalScroll(rememberScrollState()),
   ) {
     path.lastOrNull()?.let { submenu ->
@@ -195,28 +280,52 @@ fun Menu(
       when (entry) {
         MenuSeparator -> Separator()
         is MenuItem ->
-          MenuRow(
-            entry.label,
-            entry.shortcut,
-            entry.enabled,
-            // A toggle that is on shows IntelliJ's check mark in the icon column (ActionMenuItem
-            // with Toggleable); one that is off keeps the column empty.
-            entry.iconPath ?: CHECKED_ICON.takeIf { entry.checked == true },
-            false,
-            rowHeight,
-            text,
-            selected = selected == key,
-            onHover = { selected = key },
-            // Resting on a plain item closes the open submenu, as ListPopupImpl's disposeChildren.
-            onHoverRest = if (cascade) ({ child = null }) else null,
-            labelIconPath = entry.labelIconPath,
-          ) {
-            choose(key, entry)
-          }
+          if (cascade)
+            Box(
+              Modifier.recordRowBounds(key),
+            ) {
+              MenuRow(
+                entry.label,
+                entry.shortcut,
+                entry.enabled,
+                // A toggle that is on shows IntelliJ's check mark in the icon column
+                // (ActionMenuItem with Toggleable); one that is off keeps the column empty.
+                entry.iconPath ?: CHECKED_ICON.takeIf { entry.checked == true },
+                false,
+                rowHeight,
+                text,
+                selected = selected == key,
+                onHover = {},
+                onHoverRest = null,
+                labelIconPath = entry.labelIconPath,
+              ) {
+                choose(key, entry)
+              }
+            }
+          else
+            MenuRow(
+              entry.label,
+              entry.shortcut,
+              entry.enabled,
+              // A toggle that is on shows IntelliJ's check mark in the icon column (ActionMenuItem
+              // with Toggleable); one that is off keeps the column empty.
+              entry.iconPath ?: CHECKED_ICON.takeIf { entry.checked == true },
+              false,
+              rowHeight,
+              text,
+              selected = selected == key,
+              onHover = { selected = key },
+              onHoverRest = null,
+              labelIconPath = entry.labelIconPath,
+            ) {
+              choose(key, entry)
+            }
         is SubMenu ->
           if (cascade)
             // The Box spans the menu's width at the row's top, the child's anchor.
-            Box(Modifier.fillMaxWidth()) {
+            Box(
+              Modifier.fillMaxWidth().recordRowBounds(key),
+            ) {
               MenuRow(
                 entry.label,
                 null,
@@ -226,8 +335,8 @@ fun Menu(
                 rowHeight,
                 text,
                 selected = selected == key || child == key,
-                onHover = { selected = key },
-                onHoverRest = { child = key },
+                onHover = {},
+                onHoverRest = null,
                 onChevronClick = entry.onClick?.let { { open(key) } },
               ) {
                 choose(key, entry)
@@ -239,13 +348,32 @@ fun Menu(
                   }
                 // Escape in the submenu, or a click on this menu, closes the submenu only.
                 AppPopup(position, onDismissRequest = { child = null }) {
-                  Menu(
-                    { entry.entries },
-                    rowHeight,
-                    cascade = true,
-                    back = { child = null },
-                    close = close,
-                  )
+                  Box(
+                    Modifier.onGloballyPositioned { coordinates ->
+                      val positionOnScreen = coordinates.positionOnScreen()
+                      // Unspecified (NaN) until the popup window has a place on screen.
+                      if (!positionOnScreen.isValid()) return@onGloballyPositioned
+                      childBounds =
+                        IntBounds(
+                          (positionOnScreen.x / density).roundToInt(),
+                          (positionOnScreen.y / density).roundToInt(),
+                          (coordinates.size.width / density).roundToInt(),
+                          (coordinates.size.height / density).roundToInt(),
+                        )
+                    },
+                  ) {
+                    Menu(
+                      { entry.entries },
+                      rowHeight,
+                      cascade = true,
+                      back = {
+                        childBounds = null
+                        tracker.reset()
+                        child = null
+                      },
+                      close = close,
+                    )
+                  }
                 }
               }
             }
@@ -290,8 +418,6 @@ private fun MenuRow(
   val interaction = remember { MutableInteractionSource() }
   val hovered by interaction.collectIsHoveredAsState()
   // ListPopupImpl's submenu timer: the pointer resting 250 ms on a row.
-  // ponytail: no "moving towards the submenu" test (ListPopupImpl.isMovingToSubmenu); the 250 ms
-  // delay already covers a straight move into the submenu. Add it if a diagonal move closes it.
   if (onHover != null) LaunchedEffect(hovered) { if (hovered) onHover() }
   if (onHoverRest != null)
     LaunchedEffect(hovered) {
@@ -430,6 +556,15 @@ internal fun resolvePath(entries: List<MenuEntry>?, keys: List<RowKey>): List<Su
     rows = submenu.entries
   }
   return path
+}
+
+/** Whether the pointer move should select [key] and switch from [lastPointerKey]. */
+internal fun pointerSelects(
+  key: RowKey?,
+  lastPointerKey: RowKey?,
+  movingToChild: Boolean,
+): Boolean {
+  return key != null && key != lastPointerKey && !movingToChild
 }
 
 @Composable

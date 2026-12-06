@@ -1328,3 +1328,17 @@ baseline 30 px = 15 units under the line's top (docs/plans/text-effect-lines.md,
 static initializer), so the ascent is `(int)(0.95 + 12.24)` = 13 and the descent `(int)(0.95 + 3.6)` = 4. Ideate now
 works these out in `ui/EditorLineMetrics.kt` (ideate-editor, row 156) and draws the caret 17 units high, 2 under the
 line's top, as line 59 says.
+
+## Addendum (2026-12-06, 14:53 IST): a cascade submenu stays open while the pointer moves towards it (task 27)
+
+Cascade menus (submenus beside their parent) now follow `ListPopupImpl.MyMouseMotionListener.mouseMoved` (ListPopupImpl.java:746-775). On each pointer move, the row under the pointer is selected only if it is a new row and the pointer is not moving towards the open submenu (`isMovingToSubmenu`, 802-812, through `MouseMovementTracker`). The 250 ms rest then opens that row's submenu or closes the open one. Pointer and submenu bounds are compared on screen in logical pixels, because the submenu is its own popup window. Menus that open submenus in place are unchanged.
+
+Checked live in the Project tool window's options menu (View Mode, Move To, Resize):
+
+| Pointer path | Result |
+|---|---|
+| Rest on View Mode | its submenu opens at y 156 |
+| Down-right across Move To towards that submenu, with a 400 ms stop on Move To | View Mode stays selected, its submenu stays open |
+| Left, away from the submenu, onto Move To | Move To is selected, its submenu opens at y 180 |
+
+Review note: qwen's version crashed with "Cannot round NaN value" in three desktop tests: `positionOnScreen()` is NaN until the popup window is placed, so both screen values are now skipped until they are valid. Totals: compose 742 / 738 passed / 4 skipped / 0 failed, desktop 57 / 42 / 15 / 0.
