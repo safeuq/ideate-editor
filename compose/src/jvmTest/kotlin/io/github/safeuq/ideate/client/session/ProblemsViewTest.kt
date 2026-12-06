@@ -130,4 +130,63 @@ class ProblemsViewTest {
     )
     assertEquals(listOf(50), other)
   }
+
+  @Test
+  fun problemsAtShowsErrorAndWarningAtTheSameOffset() {
+    val offset = text.indexOf("Strin")
+    val highlights =
+      listOf(
+        highlight(1, offset, 400, "Cannot resolve symbol 'Strin'"),
+        highlight(2, offset, 300, "Variable 'unused' is never used"),
+      )
+    val problems = ProblemsView.problemsAt(highlights, offset)
+    // Both returned, error first (most severe).
+    assertEquals(2, problems.size)
+    assertEquals(1L, problems[0].id)
+    assertEquals(2L, problems[1].id)
+  }
+
+  @Test
+  fun problemsAtDeduplicatesByTooltipText() {
+    val offset = text.indexOf("Strin")
+    val sameText = "Cannot resolve symbol 'Strin'"
+    val highlights =
+      listOf(
+        highlight(1, offset, 400, sameText),
+        highlight(2, offset, 300, sameText),
+      )
+    val problems = ProblemsView.problemsAt(highlights, offset)
+    // Only one kept (deduplicated by tooltip).
+    assertEquals(1, problems.size)
+  }
+
+  @Test
+  fun problemsAtSortsSameSeverityByCaseSensitiveText() {
+    val offset = text.indexOf("Strin")
+    val highlights =
+      listOf(
+        highlight(1, offset, 400, "b problem"),
+        highlight(2, offset, 400, "B problem"),
+      )
+    val problems = ProblemsView.problemsAt(highlights, offset)
+    // "B problem" before "b problem" (uppercase sorts first in case-sensitive compare).
+    assertEquals(
+      listOf("B problem", "b problem"),
+      problems.map { requireNotNull(it.info).description },
+    )
+  }
+
+  @Test
+  fun problemsAtSkipsHighlightsNotCoveringTheOffset() {
+    val offset = text.indexOf("Strin")
+    val highlights =
+      listOf(
+        highlight(1, offset, 400, "Problem at offset"),
+        highlight(2, offset + 20, 300, "Problem far away"),
+      )
+    val problems = ProblemsView.problemsAt(highlights, offset)
+    // Only the one covering the offset.
+    assertEquals(1, problems.size)
+    assertEquals("Problem at offset", requireNotNull(problems[0].info).description)
+  }
 }

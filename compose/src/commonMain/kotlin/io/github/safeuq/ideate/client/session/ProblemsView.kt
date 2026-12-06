@@ -343,18 +343,31 @@ object ProblemsView {
   private const val ERROR = 400
 
   /**
-   * The problem under [offset] whose text shows when the pointer rests there: the one with the
-   * highest severity among the highlighters that cover it and have a tooltip or description.
+   * All problems at [offset], deduplicated by tooltip text, most severe first — as IntelliJ's
+   * `DaemonTooltipRendererProvider` does (DaemonTooltipRendererProvider.java:38-83).
    */
-  // ponytail: one problem; IntelliJ's hover lists every problem at the offset, most severe first.
-  fun problemAt(highlights: List<Highlight>, offset: Int): Highlight? =
-    highlights
-      .filter { highlight ->
+  fun problemsAt(highlights: List<Highlight>, offset: Int): List<Highlight> {
+    val tooltips = HashSet<String>()
+    val infos: MutableList<Highlight> = mutableListOf()
+    for (highlight in highlights) {
+      val info = highlight.info
+      val tooltip = info?.toolTip ?: info?.description
+      if (
         offset >= highlight.start &&
           offset < highlight.end &&
-          highlight.info.let { it != null && (it.toolTip ?: it.description) != null }
+          tooltip != null &&
+          tooltips.add(tooltip)
+      ) {
+        infos.add(highlight)
       }
-      .maxByOrNull { requireNotNull(it.info).severity }
+    }
+    infos.sortWith(
+      compareBy<Highlight> { requireNotNull(it.info).severity }
+        .reversed()
+        .thenBy { requireNotNull(it.info).toolTip ?: it.info.description },
+    )
+    return infos
+  }
 
   /**
    * `HighlightingProblem.getText`: the description, cut at its first line break with "…" unless it
