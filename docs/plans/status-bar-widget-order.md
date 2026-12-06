@@ -80,3 +80,7 @@ Hidden widgets in the registry: InsertOverwrite, GridAggregator, GridPosition, w
 So the client's sorted order is the one Ideate already shows, and no change is needed in `orderByAnchors`. The other order (`2 spaces`, lock, `1:1`, `LF`, `UTF-8`), seen in row 183's picture and in the first live run at about 07:15 IST, did not come back. What made it is not known. The likely cause is that the grid columns were briefly out of date, but that is a guess. If it shows again, run `status_bar_widgets` at that moment: `gridx` against x tells whether the layout or the sort was behind.
 
 Left over, a real gap: the client always shows its error widget (FatalError, `IdeMessagePanel`, an exclamation mark in a circle) at the right end; Ideate has none.
+
+## Addendum (2026-12-06, 10:37 IST): correction, the error widget
+
+The last addendum said the client always shows its error widget. That was wrong. `IdeMessagePanel.java:226` (`updateIcon`) sets `setVisible(state != MessagePool.State.NoErrors)`: the icon shows only while the client's own message pool holds errors, and the scratch client had logged some. It reports the client's own exceptions, not the backend's, so it is not a gap in Ideate's status bar. Row 191 has nothing left.
