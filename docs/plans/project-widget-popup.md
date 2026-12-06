@@ -807,3 +807,7 @@ first of its `leftIcons`.
 `projectName` and the name's avatar until it is there. An icon-jar icon is 16 dp in the avatar's
 20 dp box (the backend's own sizes, 12 in 16, are for its 16 px toolbar icons).
 `BackendPopups.whenIconReady(id, use)` gives the widget its deferred icon.
+
+## Addendum (2026-12-06, 12:47 IST): the filter uses IntelliJ's matcher (task 25)
+
+The first known difference above is gone: `PopupList.shows` now uses `speedSearchMatcher`, a port of `SpeedSearch.createNewMatcher` (SpeedSearch.java:142-170): `NameUtil.MatcherBuilder("*" + filter)`, ignore case, hard separators `"\u001F"` (SpeedSearchUtil.java:31; the value is copied because SpeedSearchUtil is not on the compose classpath). Examples: `gc` shows `getCount` and hides `getString`; `b*a` shows `beta`. The matcher is built once per filter change. Totals: compose 728 / 724 passed / 4 skipped / 0 failed, desktop 57 / 42 / 15 / 0. Not checked live.

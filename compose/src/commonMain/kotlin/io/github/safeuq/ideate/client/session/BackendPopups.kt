@@ -4,6 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
+import com.intellij.psi.codeStyle.NameUtil
+import com.intellij.util.text.Matcher
+import com.intellij.util.text.matching.MatchingMode
 import com.jetbrains.ide.model.uiautomation.BeBehaviorControl
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeControlContainer
@@ -55,6 +58,29 @@ import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.ui.lux.resolveLuxColor
 
 /**
+ * "Unit Separator" (\u001F), from `SpeedSearchUtil.getDefaultHardSeparators()`
+ * (`intellij-community-263.7307.200/platform/platform-api/src/com/intellij/ui/speedSearch/SpeedSearchUtil.java:31`).
+ * SpeedSearchUtil does not resolve on the compose classpath; copy the value.
+ */
+private const val HARD_SEPARATORS = "\u001F"
+
+/**
+ * Port of `SpeedSearch.createNewMatcher` plus the try/catch from `updatePattern`
+ * (`intellij-community-263.7307.200/platform/platform-api/src/com/intellij/ui/speedSearch/SpeedSearch.java:142-170`).
+ * Returns null when the pattern cannot be built.
+ */
+internal fun speedSearchMatcher(pattern: String): Matcher? {
+  try {
+    return NameUtil.MatcherBuilder("*$pattern")
+      .withMatchingMode(MatchingMode.IGNORE_CASE)
+      .withSeparators(HARD_SEPARATORS)
+      .build()
+  } catch (_: Exception) {
+    return null
+  }
+}
+
+/**
  * One line of a backend popup, flattened from its `BeControl` tree: a label, or a text box the user
  * types into.
  */
@@ -97,20 +123,25 @@ class PopupList(
   var filter by mutableStateOf("")
     private set
 
+  /** Cached speed-search matcher, rebuilt when [filter] changes. */
+  private var matcher: Matcher? = null
+
   /**
    * Whether [row] passes [filter], against its text and the lines under it
    * (`PopupLineStep.getTextFor` joins every text of the line), e.g. `bet` shows `beta` and a row
    * whose path has `/beta-old`.
    */
-  // ponytail: a substring check; IntelliJ's SpeedSearch uses its name matcher (camel humps, `*`).
-  fun shows(row: PopupRow): Boolean =
-    filter.isEmpty() ||
-      row.text.contains(filter, ignoreCase = true) ||
-      row.details.any { it.text.contains(filter, ignoreCase = true) }
+  fun shows(row: PopupRow): Boolean {
+    val currentMatcher = matcher
+    return filter.isEmpty() ||
+      (currentMatcher != null &&
+        (currentMatcher.matches(row.text) || row.details.any { currentMatcher.matches(it.text) }))
+  }
 
   /** [text] is the new [filter]; the first row it shows becomes the selected one. */
   fun type(text: String) {
     filter = text
+    matcher = speedSearchMatcher(text)
     selected = rows.indexOfFirst(::shows)
   }
 
