@@ -59,3 +59,24 @@ Running the client's own `LoadingOrder.sortByLoadingOrder` (client jars, scratch
 What is left: the client's widget registry holds hidden widgets too (three hidden `TextPanelViewControl` panels, hidden `TextPanel`s, the language services widget), and some ids may be there twice (a client widget and a backend widget). `sortByLoadingOrder` keeps only the last entry per id in its lookup map, so a hidden duplicate can move the chain. To settle it, read the registry itself: each bean's id, anchor (`LoadingOrder`) and `gridx`. intellij-inspector has no tool for that yet; a small `status_bar_widgets` tool (reads `IdeStatusBarImpl`'s right panel `GridBagLayout.getConstraints(component).gridx` and the widget registry by reflection) would do it.
 
 No brief for qwen until that is known: the fix depends on which rule the client follows.
+
+## Addendum (2026-12-06, 10:37 IST): the registry read, and the order not reproduced
+
+intellij-inspector got a `status_bar_widgets` tool (intellij-inspector 1371047, task 21 by qwen, fixed and checked by intellij-head): it reads `IdeStatusBarImpl`'s widget registry by reflection and gives each widget's id, anchor, visibility, x and `gridx`, plus `buildSortedRightWidgets`' order.
+
+A second live run (same scratch backend and client, `Main.java` open, read right away and again 60 s later) showed the client in **Ideate's order**:
+
+| x | Widget | anchor | gridx |
+|---|---|---|---|
+| 1 | `1:1` Position (client) | ANY | 4 |
+| 33 | `LF` LineSeparator (backend) | after Position | 6 |
+| 64 | `UTF-8` Encoding (backend) | after LineSeparator | 7 |
+| 120 | page icon + `2 spaces` CodeStyleStatusBarWidget (backend) | after InsertOverwrite | 8 |
+| 217 | lock ReadOnlyAttribute (client) | after InsertOverwrite | 11 |
+| 249 | error icon FatalError (client) | after Notifications | 12 |
+
+Hidden widgets in the registry: InsertOverwrite, GridAggregator, GridPosition, webDeployment.default.server.widget, LanguageServiceStatusBarWidget, JSONSchemaSelector, largeFileEncodingWidget. No id is there twice (the registry is a map by id). `sortedRight`: InsertOverwrite, GridAggregator, GridPosition, webDeployment.default.server.widget, Position, LanguageServiceStatusBarWidget, LineSeparator, Encoding, CodeStyleStatusBarWidget, JSONSchemaSelector, largeFileEncodingWidget, ReadOnlyAttribute, FatalError.
+
+So the client's sorted order is the one Ideate already shows, and no change is needed in `orderByAnchors`. The other order (`2 spaces`, lock, `1:1`, `LF`, `UTF-8`), seen in row 183's picture and in the first live run at about 07:15 IST, did not come back. What made it is not known. The likely cause is that the grid columns were briefly out of date, but that is a guess. If it shows again, run `status_bar_widgets` at that moment: `gridx` against x tells whether the layout or the sort was behind.
+
+Left over, a real gap: the client always shows its error widget (FatalError, `IdeMessagePanel`, an exclamation mark in a circle) at the right end; Ideate has none.
