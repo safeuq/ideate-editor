@@ -344,3 +344,19 @@ Settled by the live runs, replacing the **Inferred** items above:
 | Where do the backend's insert-handler edits arrive? | In the answer to the `EditorChooseLookupItem` request: item `length()` after `greeting.len` came back as `+"gth"`, then `+"("`, `+")"`, caret 232, which the client follows like any other edit the backend changed. |
 
 Known differences from JetBrains Client: the first autopopup of a session can carry `expui/fileTypes/java.svg` as the item icon where the real popup shows the variable icon; the footer tip seen in the real popup ("Press ^. to choose…") did not arrive as an `Advertisement` event in our runs.
+
+## Addendum (2026-12-06, 12:43 IST): finish characters (task 24)
+
+`charFilterResult` (Completion.kt) is a port of `DefaultCharFilter.acceptChar` (DefaultCharFilter.java:16-27): an identifier character narrows the popup; `. , ; = space : (` select the current item and finish; `-` narrows only if an item still matches (Ideate has no matcher on its side, so `-` always hides); anything else hides the popup.
+
+Finishing is left to the backend. JetBrains Client sends every typed character as `RdTypeKeyRequest` (docs/edit-protocol-client.md, 1.2). The backend's own `LookupTypedHandler` (103-140) then finishes its copy of the lookup with that character, if the lookup is focused and has a current item (Ideate already reports both through `LookupStateChanged`). The item's insert handler sees the real character. So on a focused popup with a selected item, Ideate drops its popup without CloseSession or ItemSelected and types the character as usual (`typedInLookup` gives LEAVE_TO_BACKEND).
+
+Checked live on a scratch backend, with the same keys in Ideate and in JetBrains Client (`Sys`, Down, Up, `.`, `err`, Down, Up, `.`, `printl`, Down, Up, `(`):
+
+| Client | Result |
+|---|---|
+| JetBrains Client | `System.out.println();`, caret inside the parentheses |
+| Ideate, qwen's first version (ItemSelected, then type `(`) | `System.out.println(());` |
+| Ideate now | `System.err.println();`, caret inside the parentheses |
+
+The autopopup is SEMI_FOCUSED, so a finish character there only hides the popup, as in IntelliJ. Totals: compose 721 / 717 passed / 4 skipped / 0 failed, desktop 57 / 42 / 15 / 0.

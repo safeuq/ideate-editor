@@ -18,6 +18,87 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
+/**
+ * Result of classifying a typed character during completion lookup. Port of
+ * `DefaultCharFilter.acceptChar`
+ * (platform/lang-impl/src/com/intellij/codeInsight/completion/DefaultCharFilter.java:16-27).
+ */
+internal enum class CharFilterResult {
+  /** Add the character to the completion prefix. */
+  ADD_TO_PREFIX,
+
+  /**
+   * Finish the lookup with the current item and this character; the item's insert handler decides
+   * whether the character is added. Only when the lookup is focused and has a current item
+   * (LookupTypedHandler.java:103-140), else the lookup hides.
+   */
+  SELECT_ITEM_AND_FINISH_LOOKUP,
+
+  /** Close the lookup; the character is typed as usual. */
+  HIDE_LOOKUP,
+}
+
+/**
+ * Classifies [character] for completion lookup, porting `DefaultCharFilter.acceptChar`
+ * (platform/lang-impl/src/com/intellij/codeInsight/completion/DefaultCharFilter.java:16-27).
+ *
+ * @param minusMatches True if adding `-` to the prefix still matches some item; only used for `-`.
+ */
+internal fun charFilterResult(
+  character: Char,
+  minusMatches: () -> Boolean = { false },
+): CharFilterResult {
+  return when {
+    Character.isJavaIdentifierPart(character) -> CharFilterResult.ADD_TO_PREFIX
+    character == '.' ||
+      character == ',' ||
+      character == ';' ||
+      character == '=' ||
+      character == ' ' ||
+      character == ':' ||
+      character == '(' -> CharFilterResult.SELECT_ITEM_AND_FINISH_LOOKUP
+    character == '-' ->
+      if (minusMatches()) CharFilterResult.ADD_TO_PREFIX else CharFilterResult.HIDE_LOOKUP
+    else -> CharFilterResult.HIDE_LOOKUP
+  }
+}
+
+/** What a character typed while the popup is open does to it; see [typedInLookup]. */
+internal enum class TypedInLookup {
+  /** The character narrows the popup. */
+  ADD_TO_PREFIX,
+
+  /** Ideate drops its popup without telling the backend; the backend finishes its lookup. */
+  LEAVE_TO_BACKEND,
+
+  /** The popup closes (Cancel), then the character is typed as usual. */
+  CANCEL,
+}
+
+/**
+ * What Ideate does with its popup when [result] comes back for a typed character. JetBrains Client
+ * sends every typed character to the backend as `RdTypeKeyRequest` (docs/edit-protocol-client.md,
+ * 1.2), and the backend's own `LookupTypedHandler` (LookupTypedHandler.java:103-140) finishes its
+ * lookup with that character when the lookup is focused and has a current item. The item's insert
+ * handler then sees the real character. So for SELECT_ITEM_AND_FINISH_LOOKUP on a focused popup
+ * with a selected item, Ideate only drops its own popup and lets the character go the same way.
+ *
+ * Example: `System.out.printl` with `println()` selected in a focused popup, then `(`: the result
+ * is `System.out.println()` with the caret inside, as in JetBrains Client. Sending ItemSelected
+ * first and then typing `(` gave `System.out.println(())` (checked live, 2026-12-06).
+ */
+internal fun typedInLookup(
+  result: CharFilterResult,
+  focused: Boolean,
+  hasSelection: Boolean,
+): TypedInLookup =
+  when {
+    result == CharFilterResult.ADD_TO_PREFIX -> TypedInLookup.ADD_TO_PREFIX
+    result == CharFilterResult.SELECT_ITEM_AND_FINISH_LOOKUP && focused && hasSelection ->
+      TypedInLookup.LEAVE_TO_BACKEND
+    else -> TypedInLookup.CANCEL
+  }
+
 internal const val COMPLETION_SERVICE =
   "com.intellij.platform.completion.common.split.RpcCompletionService"
 private const val SERVICE = "com.intellij.platform.completion.common.split.RpcCompletionService"
@@ -153,27 +234,39 @@ class Completion(
    */
   fun typed(edit: EditSession, character: Char): Boolean {
     val current = popup?.takeIf { it.edit === edit } ?: return false
-    if (!Character.isJavaIdentifierPart(character)) {
-      // ponytail: IntelliJ inserts the selected item first for some characters ('.', '(' in a
-      // focused popup).
-      cancel()
-      return false
+    // ponytail: Ideate has no client-side matcher for the `-` case; `minusMatches` always returns
+    // false, so `-` always hides the lookup. The backend's matcher is unaffected.
+    val action =
+      typedInLookup(charFilterResult(character), current.focused, current.selectedId != null)
+    when (action) {
+      TypedInLookup.ADD_TO_PREFIX -> {
+        edit.type(character)
+        current.prefix += character
+        current.typedSinceOpen++
+        command("PrefixChanged") {
+          put("requestId", id(current.requestId))
+          put(
+            "update",
+            buildJsonObject {
+              put("type", "$PROTOCOL.RpcPrefixUpdate.Append")
+              put("char", character.toString())
+            },
+          )
+        }
+        show(current)
+        return true
+      }
+      TypedInLookup.LEAVE_TO_BACKEND -> {
+        // No CloseSession and no ItemSelected: the backend's lookup finishes itself.
+        popup = null
+        publish(null)
+        return false
+      }
+      TypedInLookup.CANCEL -> {
+        cancel()
+        return false
+      }
     }
-    edit.type(character)
-    current.prefix += character
-    current.typedSinceOpen++
-    command("PrefixChanged") {
-      put("requestId", id(current.requestId))
-      put(
-        "update",
-        buildJsonObject {
-          put("type", "$PROTOCOL.RpcPrefixUpdate.Append")
-          put("char", character.toString())
-        },
-      )
-    }
-    show(current)
-    return true
   }
 
   /**

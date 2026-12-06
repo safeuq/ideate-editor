@@ -67,6 +67,59 @@ class CompletionTest {
     assertEquals(BackspaceInLookup.HIDE, backspaceInLookup(prefixLength = 0, typedSinceOpen = 0))
   }
 
+  @Test
+  fun charFilterResultIdentifierCharactersAddToPrefix() {
+    assertEquals(CharFilterResult.ADD_TO_PREFIX, charFilterResult('a'))
+    assertEquals(CharFilterResult.ADD_TO_PREFIX, charFilterResult('_'))
+    assertEquals(CharFilterResult.ADD_TO_PREFIX, charFilterResult('1'))
+  }
+
+  @Test
+  fun charFilterResultFinishCharactersSelectAndFinish() {
+    assertEquals(CharFilterResult.SELECT_ITEM_AND_FINISH_LOOKUP, charFilterResult('.'))
+    assertEquals(CharFilterResult.SELECT_ITEM_AND_FINISH_LOOKUP, charFilterResult(','))
+    assertEquals(CharFilterResult.SELECT_ITEM_AND_FINISH_LOOKUP, charFilterResult(';'))
+    assertEquals(CharFilterResult.SELECT_ITEM_AND_FINISH_LOOKUP, charFilterResult('='))
+    assertEquals(CharFilterResult.SELECT_ITEM_AND_FINISH_LOOKUP, charFilterResult(' '))
+    assertEquals(CharFilterResult.SELECT_ITEM_AND_FINISH_LOOKUP, charFilterResult(':'))
+    assertEquals(CharFilterResult.SELECT_ITEM_AND_FINISH_LOOKUP, charFilterResult('('))
+  }
+
+  @Test
+  fun charFilterResultHyphenWithMatchesAddToPrefix() {
+    assertEquals(CharFilterResult.ADD_TO_PREFIX, charFilterResult('-', minusMatches = { true }))
+  }
+
+  @Test
+  fun charFilterResultHyphenWithoutMatchesHides() {
+    assertEquals(CharFilterResult.HIDE_LOOKUP, charFilterResult('-', minusMatches = { false }))
+  }
+
+  @Test
+  fun charFilterResultOtherCharactersHideLookup() {
+    assertEquals(CharFilterResult.HIDE_LOOKUP, charFilterResult(')'))
+    assertEquals(CharFilterResult.HIDE_LOOKUP, charFilterResult('+'))
+  }
+
+  @Test
+  fun aFinishCharacterInAFocusedPopupIsLeftToTheBackend() {
+    val finish = CharFilterResult.SELECT_ITEM_AND_FINISH_LOOKUP
+    assertEquals(
+      TypedInLookup.LEAVE_TO_BACKEND,
+      typedInLookup(finish, focused = true, hasSelection = true),
+    )
+    assertEquals(TypedInLookup.CANCEL, typedInLookup(finish, focused = false, hasSelection = true))
+    assertEquals(TypedInLookup.CANCEL, typedInLookup(finish, focused = true, hasSelection = false))
+    assertEquals(
+      TypedInLookup.CANCEL,
+      typedInLookup(CharFilterResult.HIDE_LOOKUP, focused = true, hasSelection = true),
+    )
+    assertEquals(
+      TypedInLookup.ADD_TO_PREFIX,
+      typedInLookup(CharFilterResult.ADD_TO_PREFIX, focused = false, hasSelection = false),
+    )
+  }
+
   /** An rd `ColorizedIconModel` keeps its tint, as the serialized blob does. */
   @Test
   fun aColorizedIconModelKeepsItsTint() {
