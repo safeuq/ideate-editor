@@ -411,3 +411,9 @@ Checked with unit tests and the full suites (compose 703 / 699 passed / 4 skippe
 The counter now sits inside the hover fill at its real text width. Only its spare room stays outside, as `InfoAndProgressPanel.kt:1389` (`getWidgetEffectBounds`) leaves it. `counterSpareRoom(widestTextWidth, textWidth)` gives that room: the widest count text ("+8") minus the real one. For example, with widest 14 and "+1" at 11, the spare room is 3; with no count (""), it is 14. The panel keeps its total width.
 
 Checked with unit tests and the full suites (compose 708 / 704 passed / 4 skipped / 0 failed, desktop 57 / 42 / 15 / 0). Not checked live.
+
+## Addendum (2026-12-06, 11:09 IST): task 22, IntelliJ's natural order
+
+`naturalCompare` (session/NaturalCompare.kt) is now a line-by-line port of `NaturalComparator.java:16-132` with `Strings.compare(char, char, boolean)` (Strings.java:46-67). It replaces the rough copy in `RemoteSettings` and is used where the client uses `StringUtil.naturalCompare`: the Settings tree (`Weighted.COMPARATOR`), the Problems sort (`ProblemsViewNodeComparator.kt:28-41`) and the Keymap list. Examples: "test10" before "test010" before "test011"; "T1" before "t1" before "t001"; "7403515080361171695" after "07403515080361171694". NaturalCompareTest copies IntelliJ's own cases (StringUtilTest.java:245-305).
+
+Review note: qwen's first port returned the upper-case difference in the character compare, where IntelliJ returns the lower-case one, and added a rule of its own to pass a test; replaced by the exact port. Totals: compose 711 / 707 passed / 4 skipped / 0 failed, desktop 57 / 42 / 15 / 0.
