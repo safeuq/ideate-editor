@@ -405,3 +405,9 @@ The progress area in the status bar now gets the hover fill (`Look.hover`, round
 The client's fill bounds come from `InfoAndProgressPanel.kt:1389` (`getWidgetEffectBounds`): the panel minus the counter's spare room, `CounterLabel.getWidthAdditionForAlignmemt` (line 1554), which is the widest count text ("+8") minus the real one. Ideate leaves the whole counter outside the fill for now. That differs only while a count like "+1" shows. Task 20 (qwen) moves the counter inside the fill and keeps only its spare room outside.
 
 Checked with unit tests and the full suites (compose 703 / 699 passed / 4 skipped / 0 failed, desktop 57 / 42 / 15 / 0). Not checked live.
+
+## Addendum (2026-12-06, 05:40 IST): task 20, the counter inside the progress hover fill (row 189 e)
+
+The counter now sits inside the hover fill at its real text width. Only its spare room stays outside, as `InfoAndProgressPanel.kt:1389` (`getWidgetEffectBounds`) leaves it. `counterSpareRoom(widestTextWidth, textWidth)` gives that room: the widest count text ("+8") minus the real one. For example, with widest 14 and "+1" at 11, the spare room is 3; with no count (""), it is 14. The panel keeps its total width.
+
+Checked with unit tests and the full suites (compose 708 / 704 passed / 4 skipped / 0 failed, desktop 57 / 42 / 15 / 0). Not checked live.
