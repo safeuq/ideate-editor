@@ -312,40 +312,6 @@ object SettingsTree {
       .thenComparator { first, second ->
         naturalCompare(first.displayName, second.displayName)
       }
-
-  /** Case-insensitive; runs of digits compare as numbers ("Item 2" before "Item 10"). */
-  fun naturalCompare(first: String, second: String): Int {
-    var firstIndex = 0
-    var secondIndex = 0
-    while (firstIndex < first.length && secondIndex < second.length) {
-      val firstChar = first[firstIndex]
-      val secondChar = second[secondIndex]
-      if (firstChar.isDigit() && secondChar.isDigit()) {
-        val firstEnd = digitsEnd(first, firstIndex)
-        val secondEnd = digitsEnd(second, secondIndex)
-        val firstNumber = first.substring(firstIndex, firstEnd).trimStart('0')
-        val secondNumber = second.substring(secondIndex, secondEnd).trimStart('0')
-        val byNumber =
-          if (firstNumber.length != secondNumber.length) firstNumber.length - secondNumber.length
-          else firstNumber.compareTo(secondNumber)
-        if (byNumber != 0) return byNumber
-        firstIndex = firstEnd
-        secondIndex = secondEnd
-      } else {
-        val byChar = firstChar.lowercaseChar().compareTo(secondChar.lowercaseChar())
-        if (byChar != 0) return byChar
-        firstIndex++
-        secondIndex++
-      }
-    }
-    return (first.length - firstIndex) - (second.length - secondIndex)
-  }
-
-  private fun digitsEnd(text: String, start: Int): Int {
-    var end = start
-    while (end < text.length && text[end].isDigit()) end++
-    return end
-  }
 }
 
 /**

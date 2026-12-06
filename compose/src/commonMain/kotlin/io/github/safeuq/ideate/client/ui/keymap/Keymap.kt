@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.safeuq.ideate.client.connect.StoredText
+import io.github.safeuq.ideate.client.session.naturalCompare
 import io.github.safeuq.ideate.client.ui.IS_MAC
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -197,11 +198,11 @@ object KeymapManager {
    */
   fun popupKeymaps(isMac: Boolean = IS_MAC): List<Keymap> {
     val defaultName = defaultKeymapName(isMac)
-    // ponytail: NaturalComparator as case-insensitive order, no bundled name has digits in it.
     val byName =
       compareBy<Keymap> { it.name != defaultName }
-        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.presentableName(isMac) }
-        .thenBy { it.presentableName(isMac) }
+        .thenComparator { first, second ->
+          naturalCompare(first.presentableName(isMac), second.presentableName(isMac))
+        }
     return allKeymaps(isMac)
       .filter { !it.presentableName(isMac).startsWith('$') }
       .filter { !isMac || it.name != Keymap.DEFAULT_IDEA_KEYMAP }

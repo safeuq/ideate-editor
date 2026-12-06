@@ -370,13 +370,11 @@ object ProblemsView {
    * `ProblemsViewNodeComparator` with "sort by severity" on (the default): severity high to low,
    * then line, column, text.
    */
-  // ponytail: text compared without case, not IntelliJ's natural compare (digits by value); only
-  // decides between two problems of one severity at the same position.
   val ProblemsViewNodeComparator: Comparator<HighlightingProblem> =
     compareByDescending<HighlightingProblem> { it.severity }
       .thenBy { it.line }
       .thenBy { it.column }
-      .thenBy(String.CASE_INSENSITIVE_ORDER) { it.text }
+      .thenComparator { first, second -> naturalCompare(first.text, second.text) }
 
   private fun String.count(from: Int, until: Int): Int {
     var lines = 0
