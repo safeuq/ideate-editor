@@ -296,8 +296,7 @@ internal fun inlineProgress(tasks: List<BackgroundTask>, popupShown: Boolean): I
  * room IntelliJ leaves after the bar's buttons. A tap opens or closes the Processes popup
  * (`triggerPopupShowing`). [withText] false (a phone held upright) leaves the task's text out.
  * Hover effect bounds: `InfoAndProgressPanel.kt:1389` (`getWidgetEffectBounds`): the panel bounds
- * minus the room the counter keeps for alignment. Here the whole counter is left out, which differs
- * only while a count like "2" shows.
+ * minus the spare room the counter reserves for alignment outside the fill.
  */
 // ponytail: no spinner (`AsyncProcessIcon`) for a task that isn't for the status bar.
 @Composable
@@ -311,6 +310,11 @@ private fun InlineProgressPanel(
   val fonts = LocalClientFonts.current
   val interaction = remember { MutableInteractionSource() }
   val hovered by interaction.collectIsHoveredAsState()
+  val measurements = counterMeasurements(progress.counterNumber, progress.counterText)
+  val spareRoom =
+    with(LocalDensity.current) {
+      counterSpareRoom(measurements.widestTextWidth, measurements.textWidth).toDp()
+    }
   Row(
     modifier
       .hoverable(interaction)
@@ -329,8 +333,13 @@ private fun InlineProgressPanel(
       }
       if (progress.indicatorVisible)
         ProgressIndicator(progress.indicator, withText, session, statusBarTextColor(hovered))
+      Counter(
+        progress.counterText,
+        measurements.textWidth,
+        statusBarTextColor(hovered),
+      )
     }
-    Counter(progress.counterNumber, progress.counterText, statusBarTextColor(hovered))
+    Spacer(Modifier.width(spareRoom))
   }
 }
 
@@ -363,28 +372,14 @@ private fun ProgressIndicator(
 }
 
 /**
- * IntelliJ's `CounterLabel`: its text 4 after the indicator (`emptyLeft(4)`), as wide as the widest
- * of "+0" to "+9" (or "+10" to "+99", …, for as many digits as [number] has), so the indicator
- * doesn't move as the count changes and keeps that room when there is no count.
+ * IntelliJ's `CounterLabel`: its text 4 after the indicator (`emptyLeft(4)`), as wide as the real
+ * text only. The spare alignment room is taken by a Spacer outside this composable.
  */
 @Composable
-private fun Counter(number: Int, text: String, textColor: Color) {
+private fun Counter(text: String, textWidth: Int, textColor: Color) {
   val style = LocalClientFonts.current.label(textColor)
-  val measurer = rememberTextMeasurer()
   val density = LocalDensity.current
-  val digits = number.toString().length
-  val width =
-    remember(style, digits, text) {
-      val range =
-        when (digits) {
-          1 -> 0..9
-          2 -> 10..99
-          3 -> 100..999
-          else -> null
-        }
-      val widest = range?.maxOf { measurer.measure("+$it", style).size.width }
-      with(density) { (widest ?: measurer.measure(text, style).size.width).toDp() }
-    }
+  val width = with(density) { textWidth.toDp() }
   BasicText(text, Modifier.padding(start = 4.dp).width(width), maxLines = 1, style = style)
 }
 
@@ -613,6 +608,40 @@ private object Look {
   val popupShape = RoundedCornerShape(8.dp)
 }
 
+/**
+ * The counter's spare alignment room: the extra width the widest digit takes over the real text, as
+ * `CounterLabel.getWidthAdditionForAlignmemt` derives it. Zero when the real text is at least as
+ * wide as the widest.
+ */
+internal fun counterSpareRoom(widestTextWidth: Int, textWidth: Int): Int =
+  (widestTextWidth - textWidth).coerceAtLeast(0)
+
 /** The status bar text colour: hover when the pointer is over the bar, normal otherwise. */
 internal fun statusBarTextColor(hovered: Boolean): Color =
   if (hovered) Look.hoverText else Look.text
+
+/** Result of measuring the counter's widest and real text widths. */
+private data class CounterMeasurements(val widestTextWidth: Int, val textWidth: Int)
+
+/** Measure the widest and real counter text widths once for this number and text. */
+@Composable
+private fun counterMeasurements(number: Int, text: String): CounterMeasurements {
+  val fonts = LocalClientFonts.current
+  val style = fonts.label(statusBarTextColor(false))
+  val measurer = rememberTextMeasurer()
+  return remember(number, text, style) {
+    val digits = number.toString().length
+    val range =
+      when (digits) {
+        1 -> 0..9
+        2 -> 10..99
+        3 -> 100..999
+        else -> null
+      }
+    val widestTextWidth =
+      range?.maxOf { measurer.measure("+$it", style).size.width }
+        ?: measurer.measure(text, style).size.width
+    val textWidth = measurer.measure(text, style).size.width
+    CounterMeasurements(widestTextWidth, textWidth)
+  }
+}
