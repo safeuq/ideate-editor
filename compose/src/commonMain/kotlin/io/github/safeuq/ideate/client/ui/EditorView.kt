@@ -123,6 +123,7 @@ import io.github.safeuq.ideate.client.session.GutterIcons
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.HoverFix
 import io.github.safeuq.ideate.client.session.IndentGuide
+import io.github.safeuq.ideate.client.session.Ligatures
 import io.github.safeuq.ideate.client.session.LineAnnotation
 import io.github.safeuq.ideate.client.session.LineBreakpoint
 import io.github.safeuq.ideate.client.session.Lookup
@@ -386,7 +387,7 @@ fun EditorView(
   val folds = if (kind == EditorKind.MAIN_EDITOR) file.foldRegions else emptyList()
   val visual = remember(lines, folds) { VisualLines(lines.starts, file.text.length, folds) }
   val foldAnchors = remember(lines, folds) { Folding.anchors(folds, lines::lineOf) }
-  val useLigatures = ligatures.editor
+  val useLigatures = usesLigatures(ligatures, isConsole)
   val textStyle =
     remember(fonts, scheme, useLigatures) {
       TextStyle(
@@ -3032,3 +3033,7 @@ internal fun textTop(baseline: Float, firstBaseline: Float) = baseline - floor(f
 internal fun dropClosedFindStates(states: MutableMap<String, *>, openPaths: Set<String>) {
   states.keys.retainAll(openPaths)
 }
+
+/** A console draws with the console's ligature flag, every other editor with the editor's. */
+internal fun usesLigatures(settings: Ligatures, isConsole: Boolean): Boolean =
+  if (isConsole) settings.console else settings.editor

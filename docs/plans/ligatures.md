@@ -102,3 +102,22 @@ skipped.
 - Ideate doesn't watch the files: a change made in the user's IntelliJ shows at Ideate's next project open.
 - The other font settings (family, size, line spacing, the terminal's column spacing) are still constants.
 - Consoles (`console-font.xml`) are not read.
+
+## Addendum (2026-12-07, 19:53 IST): consoles (row 169's leftover)
+
+The console (Run, Build output) no longer draws with the editor's flag unconditionally. IntelliJ's
+rule (intellij-community 263.7307.200): the console uses the editor's font preferences unless
+`options/console-font.xml` (component `ConsoleFont`, `AppConsoleFontOptions.java`) has
+`USE_EDITOR_FONT` = `"false"` (its default is true, `ConsoleFontState.USE_EDITOR_FONT`), in which
+case the console uses that file's own `USE_LIGATURES`
+(`AbstractColorsScheme.getConsoleFontPreferences`, lines 813-816).
+
+| `console-font.xml` (`ConsoleFont`) | editor-font.xml `USE_LIGATURES` | console |
+|---|---|---|
+| missing | true | on (follows the editor) |
+| `USE_LIGATURES` true, no `USE_EDITOR_FONT` | false | off (follows the editor) |
+| `USE_EDITOR_FONT` false | true | off (its own, default off) |
+| `USE_EDITOR_FONT` false, `USE_LIGATURES` true | false | on |
+
+Tests: `JetBrainsWorkspaceConsoleLigaturesTest`, `ConsoleLigaturesTest`.
+Live check: by intellij-android-ui.

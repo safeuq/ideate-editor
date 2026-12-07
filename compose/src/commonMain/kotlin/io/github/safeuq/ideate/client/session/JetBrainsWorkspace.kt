@@ -412,14 +412,43 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * from `options/terminal-font.xml` (`TerminalFontSettingsService`, `TerminalFontOptions`), each
    * `<option name="USE_LIGATURES" value="true" />` when on. They are separate, and a missing file
    * or option is off, IntelliJ's default (`FontPreferencesImpl`). Measured in JetBrains Client:
-   * these client-side files decide, not the backend's (docs/plans/ligatures.md, row 169).
+   * these client-side files decide, not the backend's (docs/plans/ligatures.md, row 169). The
+   * console's (`AppConsoleFontOptions.java`, platform/editor-ui-ex, options/console-font.xml,
+   * component `ConsoleFont`) is the editor's unless the file has `USE_EDITOR_FONT` = "false" (its
+   * default is true, `ConsoleFontState.USE_EDITOR_FONT`), then its own `USE_LIGATURES`
+   * (`AbstractColorsScheme.getConsoleFontPreferences`, lines 813-816).
    */
-  fun ligatures(projectId: String) =
-    Ligatures(
-      editor = optionIsTrue(projectId, "editor-font.xml", "DefaultFont", "USE_LIGATURES"),
-      terminal =
-        optionIsTrue(projectId, "terminal-font.xml", "TerminalFontOptions", "USE_LIGATURES"),
-    )
+  fun ligatures(projectId: String): Ligatures {
+    val editor = optionIsTrue(projectId, "editor-font.xml", "DefaultFont", "USE_LIGATURES")
+    val terminal =
+      optionIsTrue(projectId, "terminal-font.xml", "TerminalFontOptions", "USE_LIGATURES")
+    val console =
+      if (optionValue(projectId, "console-font.xml", "ConsoleFont", "USE_EDITOR_FONT") == "false") {
+        optionIsTrue(projectId, "console-font.xml", "ConsoleFont", "USE_LIGATURES")
+      } else {
+        editor
+      }
+    return Ligatures(editor = editor, terminal = terminal, console = console)
+  }
+
+  /**
+   * The `value` of the first `<option name=[option]>` under `<root>/options/[file]`'s `<component
+   * name=[component]>`; null when the file, the component or the option is missing.
+   */
+  private fun optionValue(
+    projectId: String,
+    file: String,
+    component: String,
+    option: String,
+  ): String? {
+    val settings = File(rootFor(projectId), "options/$file")
+    if (!settings.isFile) return null
+    val element = parse(settings).documentElement.component(component) ?: return null
+    return element
+      .children("option")
+      .firstOrNull { it.getAttribute("name") == option }
+      ?.getAttribute("value")
+  }
 
   /**
    * `<root>/options/[file]`'s `<component name=[component]>` has `<option name=[option]
@@ -430,14 +459,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     file: String,
     component: String,
     option: String,
-  ): Boolean {
-    val settings = File(rootFor(projectId), "options/$file")
-    if (!settings.isFile) return false
-    val element = parse(settings).documentElement.component(component) ?: return false
-    return element.children("option").any {
-      it.getAttribute("name") == option && it.getAttribute("value") == "true"
-    }
-  }
+  ): Boolean = optionValue(projectId, file, component, option) == "true"
 
   private fun rootFor(projectId: String): File {
     val hash = sha1(projectId)
@@ -655,5 +677,12 @@ fun offsetOf(text: String, position: TextPosition): Int {
   return minOf(lineStart + position.column, lineEnd)
 }
 
-/** IntelliJ's "Enable ligatures" for the editor and for the terminal; both off by default. */
-data class Ligatures(val editor: Boolean = false, val terminal: Boolean = false)
+/**
+ * IntelliJ's "Enable ligatures" for the editor, the terminal and consoles; all off by default, a
+ * console following the editor's unless it has its own font.
+ */
+data class Ligatures(
+  val editor: Boolean = false,
+  val terminal: Boolean = false,
+  val console: Boolean = editor,
+)
