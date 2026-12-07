@@ -3,11 +3,16 @@ package io.github.safeuq.ideate.client.ui.keymap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import com.jetbrains.rd.ide.model.KeyStrokeModel
-import io.github.safeuq.ideate.client.ui.DoubleShift
 
 /** What a view does with the actions a key stroke finds, IntelliJ's focused component context. */
 interface KeyContext {
@@ -41,7 +46,15 @@ object KeymapDispatcher {
 
   private var firstStroke: KeyStrokeModel? = null
   private var waitStarted = 0L
-  private val doubleShift = DoubleShift()
+  // The action runs in ClientScreen, which reads doubleShiftActionIds; here it only reports.
+  private val doubleShift = ModifierGestureDispatcher(VK_SHIFT, -1) { true }
+
+  /**
+   * An event has come from the platform's pre-keyboard stage (Android). Once one has, only those
+   * count: the later delivery repeats them, and more Shift events arrive there too (most likely the
+   * keyboard app's own), which made a real double Shift fail some of the time.
+   */
+  private var seenBeforeSoftKeyboard = false
 
   /**
    * [event] as a shortcut for [context]: true when it matched one (it never types then), or started
@@ -101,23 +114,72 @@ object KeymapDispatcher {
     val ids =
       if (first != null) secondStrokeIds(first, stroke) else KeymapShortcuts.actionIdsFor(stroke)
     if (!ids.any(context::perform)) return false
+    doubleShift.resetState()
     reset()
     return true
   }
 
   /**
    * The actions of the double Shift gesture (`shift SHIFT`, `dblClick`) when this key event
-   * completes one, else none; [DoubleShift] tells. ponytail: only double Shift is detected; the
-   * keymaps' other gestures (double Ctrl, `meta 1`) are not.
+   * completes one, else none; [ModifierGestureDispatcher] tells. [beforeSoftKeyboard]: [event]
+   * comes from the platform's pre-keyboard stage (Android). ponytail: only double Shift is
+   * detected; the keymaps' other gestures (double Ctrl, `meta 1`) are not.
    */
-  fun doubleShiftActionIds(
-    shift: Boolean,
-    down: Boolean,
-    time: Long,
+  fun doubleShiftActionIds(event: KeyEvent, beforeSoftKeyboard: Boolean): List<String> {
+    val id = gestureEventId(event.type) ?: return emptyList()
+    val gestureEvent =
+      GestureKeyEvent(
+        gestureKeyCode(event),
+        id,
+        gestureModifiers(event),
+        System.currentTimeMillis(),
+      )
+    return doubleShiftActionIds(gestureEvent, beforeSoftKeyboard)
+  }
+
+  /**
+   * [doubleShiftActionIds] after the conversion; tests call it, since a Compose KeyEvent can't be
+   * built in one.
+   */
+  internal fun doubleShiftActionIds(
+    event: GestureKeyEvent,
     beforeSoftKeyboard: Boolean,
   ): List<String> {
-    if (!doubleShift.onKey(shift, down, time, beforeSoftKeyboard)) return emptyList()
+    if (beforeSoftKeyboard) seenBeforeSoftKeyboard = true
+    else if (seenBeforeSoftKeyboard) return emptyList()
+    if (!doubleShift.dispatch(event)) return emptyList()
     return KeymapShortcuts.gestureActionIds()[DOUBLE_SHIFT].orEmpty()
+  }
+
+  private fun gestureEventId(type: KeyEventType): KeyEventId? =
+    when (type) {
+      KeyEventType.KeyDown -> KeyEventId.KEY_PRESSED
+      KeyEventType.KeyUp -> KeyEventId.KEY_RELEASED
+      else -> null
+    }
+
+  /** AWT's key code; 0 (VK_UNDEFINED) for a key no keymap names, "another key" as in AWT. */
+  private fun gestureKeyCode(event: KeyEvent): Int =
+    when (event.key) {
+      Key.ShiftLeft,
+      Key.ShiftRight -> VK_SHIFT
+      Key.CtrlLeft,
+      Key.CtrlRight -> VK_CONTROL
+      Key.AltLeft,
+      Key.AltRight -> VK_ALT
+      Key.MetaLeft,
+      Key.MetaRight -> VK_META
+      else -> keyStrokeOf(event)?.keyCode ?: 0
+    }
+
+  /** On a Shift release `isShiftPressed` is false already, as in AWT. */
+  private fun gestureModifiers(event: KeyEvent): Int {
+    var modifiers = 0
+    if (event.isShiftPressed) modifiers = modifiers or SHIFT_DOWN_MASK
+    if (event.isCtrlPressed) modifiers = modifiers or CTRL_DOWN_MASK
+    if (event.isAltPressed) modifiers = modifiers or ALT_DOWN_MASK
+    if (event.isMetaPressed) modifiers = modifiers or META_DOWN_MASK
+    return modifiers
   }
 
   /**
@@ -133,6 +195,8 @@ object KeymapDispatcher {
    * the log.
    */
   private fun run(stroke: KeyStrokeModel, ids: List<String>, context: KeyContext): Boolean {
+    // MyAnActionListener.beforeActionPerformed (ModifierKeyDoubleClickHandler.kt lines 89-99).
+    doubleShift.resetState()
     if (ids.any(context::perform)) return true
     val backendIds = promote(ids.filter(KeymapShortcuts::isBackendAction))
     if (backendIds.isEmpty()) return false
@@ -216,6 +280,12 @@ object KeymapDispatcher {
   internal fun reset() {
     firstStroke = null
     waitingText = null
+  }
+
+  /** Tests only: forget the soft-keyboard stage and any half-done double Shift. */
+  internal fun resetDoubleShift() {
+    seenBeforeSoftKeyboard = false
+    doubleShift.resetState()
   }
 
   private fun isLetterOrDigit(keyCode: Int) = keyCode in 0x30..0x39 || keyCode in 0x41..0x5A

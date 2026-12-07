@@ -1,0 +1,81 @@
+package io.github.safeuq.ideate.client.ui.keymap
+
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/**
+ * [KeymapDispatcher.doubleShiftActionIds]: the keymap's `shift SHIFT` actions, Ideate's
+ * soft-keyboard rule, and the reset when a keymap action runs. The timing rules are
+ * [ModifierGestureDispatcherTest]'s.
+ */
+class DoubleShiftTest {
+  @AfterTest
+  fun reset() {
+    KeymapDispatcher.resetDoubleShift()
+    KeymapDispatcher.reset()
+    KeymapManager.loadState(null)
+  }
+
+  @Test
+  fun twoQuickPressesOpenSearchEverywhere() {
+    assertEquals(
+      listOf(emptyList(), emptyList(), emptyList(), listOf(SEARCH_EVERYWHERE)),
+      doubleShift().map { KeymapDispatcher.doubleShiftActionIds(it, beforeSoftKeyboard = false) },
+    )
+  }
+
+  @Test
+  fun onlyEventsBeforeTheSoftKeyboardCountOnceSeen() {
+    val events = doubleShift()
+    events.forEach { KeymapDispatcher.doubleShiftActionIds(it, beforeSoftKeyboard = true) }
+    assertEquals(
+      List(4) { emptyList<String>() },
+      events.map { KeymapDispatcher.doubleShiftActionIds(it, beforeSoftKeyboard = false) },
+    )
+    assertEquals(
+      listOf(SEARCH_EVERYWHERE),
+      events.map { KeymapDispatcher.doubleShiftActionIds(it, beforeSoftKeyboard = true) }.last(),
+    )
+  }
+
+  /** IntelliJ's MyAnActionListener: an action that runs between the presses ends the gesture. */
+  @Test
+  fun aKeymapActionBetweenEndsIt() {
+    val (press, release, secondPress, secondRelease) = doubleShift()
+    KeymapDispatcher.doubleShiftActionIds(press, beforeSoftKeyboard = false)
+    KeymapDispatcher.doubleShiftActionIds(release, beforeSoftKeyboard = false)
+    val context =
+      object : KeyContext {
+        override val editableText = false
+
+        override fun perform(actionId: String) = true
+
+        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Unit) =
+          answered(true)
+      }
+    // Escape, `EditorEscape` in the default keymap, run by the view itself.
+    assertEquals(
+      true,
+      KeymapDispatcher.dispatch(checkNotNull(KeyStrokeText.parse("ESCAPE")), context, 0),
+    )
+    assertEquals(
+      listOf(emptyList<String>(), emptyList()),
+      listOf(secondPress, secondRelease).map {
+        KeymapDispatcher.doubleShiftActionIds(it, beforeSoftKeyboard = false)
+      },
+    )
+  }
+
+  /** Shift down, up, down, up, as AWT gives them: Shift's flag on its press, none on release. */
+  private fun doubleShift(): List<GestureKeyEvent> {
+    val now = System.currentTimeMillis()
+    val press = GestureKeyEvent(VK_SHIFT, KeyEventId.KEY_PRESSED, SHIFT_DOWN_MASK, now)
+    val release = GestureKeyEvent(VK_SHIFT, KeyEventId.KEY_RELEASED, 0, now)
+    return listOf(press, release, press, release)
+  }
+
+  private companion object {
+    const val SEARCH_EVERYWHERE = "SearchEverywhere"
+  }
+}

@@ -66,8 +66,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
@@ -262,15 +260,7 @@ fun ClientScreen(
     onDoubleShiftKey@{ event: androidx.compose.ui.input.key.KeyEvent, beforeSoftKeyboard: Boolean ->
       if (session.searchEverywhere == null) return@onDoubleShiftKey false
       if (state.search != null) return@onDoubleShiftKey false
-      val shift = event.key == Key.ShiftLeft || event.key == Key.ShiftRight
-      val down = event.type == KeyEventType.KeyDown
-      KeymapDispatcher.doubleShiftActionIds(
-          shift,
-          down,
-          System.currentTimeMillis(),
-          beforeSoftKeyboard,
-        )
-        .any(rootKeys::perform)
+      KeymapDispatcher.doubleShiftActionIds(event, beforeSoftKeyboard).any(rootKeys::perform)
     }
   // "Waiting for second stroke" after the first stroke of a two-stroke shortcut.
   LaunchedEffect(KeymapDispatcher.waitingText) { KeymapDispatcher.waitingText?.let { notice = it } }

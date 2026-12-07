@@ -1122,3 +1122,16 @@ that needs the user's OK. Until then those cells come from the source.
 ExperimentalLight, so `UiThemePaletteScopeManager` puts each `Checkbox.*` key in `UiThemePaletteCheckBoxScope`, and
 `NewThemeCheckboxPatcher` recolours the New UI checkbox and radio SVGs by element id. Ideate's `IconJar` ISLANDS_LIGHT
 does the same, with the same values as Light. Checked in the 263.7307.200 sources only.
+
+## Addendum (2026-12-07, 13:37 IST): double Shift runs on ModifierGestureDispatcher
+
+`KeymapDispatcher.doubleShiftActionIds(event, beforeSoftKeyboard)` now feeds IntelliJ's ported state machine
+(`ModifierGestureDispatcher(VK_SHIFT, -1)`, bcf773a) instead of Ideate's own `DoubleShift`, which is deleted. Ideate's
+Android rule stays in front of it: once an event has come before the soft keyboard, later deliveries are ignored.
+As IntelliJ's `MyAnActionListener` does, any keymap action that runs (`run`, and `performOwn` when a root action ran)
+resets a half-done double Shift. Tests: `keymap/DoubleShiftTest` (3).
+
+Live check on the desktop app, through the agent MCP: Shift Shift opened Search Everywhere; Shift, Shift+End, Shift
+did not; Shift, 1 s, Shift did not. The agent sent modifier keys with `KEY_LOCATION_UNKNOWN`, which Compose maps to
+neither `Key.ShiftLeft` nor `Key.ShiftRight`, so no agent-driven double Shift had ever fired; compose-control now sends
+them with `KEY_LOCATION_LEFT`, as a keyboard does. Not checked on Android yet.
