@@ -1190,3 +1190,42 @@ Review note (2026-12-07, 14:52 IST, intellij-head): accepted as is. Not checked 
 ## Addendum (2026-12-07, 15:20 IST): the second-stroke timeout (task 35)
 
 `KeymapDispatcher.expireWait(now)` now ends a first-stroke wait whose two seconds ran out, reusing `waitingFirstStroke`'s check, as IntelliJ's `init` coroutine does (`IdeKeyEventDispatcher.kt` lines 160-170): it resets the dispatcher and `ClientScreen` clears its notice two seconds after the first stroke, without waiting for another key, and only if the notice still shows that wait's text. A new first stroke restarts the effect, as `collectLatest` restarts IntelliJ's.
+
+## Addendum (2026-12-07, 16:51 IST): Run Anything text size (row 197)
+
+Why the double-Ctrl Run Anything popup's text draws at roughly half of Ideate's own text while Search
+Everywhere looks normal. Reading only; no code changed.
+
+What the Run Anything popup's text sizes are, if it is the BeControl tree (DefaultPopupContent) drawn by
+`BackendPopupView` — every site, with its size:
+
+| Place | Rendered at | Size |
+| --- | --- | --- |
+| Popup title | `BackendPopupView.kt:190-195`, `uiWrappedText(color = Islands.textSecondary)` | 13 sp |
+| Each `BeLabel` ("Run Anything", the hint, the empty-state lines) | `BackendPopupView.kt:200`, `BasicText(item.text, style = uiWrappedText())` | 13 sp |
+| The search field and its placeholder | `BackendPopupView.kt:221-228` → `component/TextField.kt:99,150`, `fonts.label(...)` | 13 sp |
+| The field's problem text | `BackendPopupView.kt:230-238`, `uiWrappedText()` | 13 sp |
+
+`uiWrappedText` and `label` both take `Islands.UI_FONT_SIZE = 13` (`Typography.kt:45,54-67`,
+`Islands.kt:788`); the only smaller style in the file, the `12.sp` "small" at `BackendPopupView.kt:436`,
+is list-row details and is not reached by this popup (it has no list).
+
+Finding: no site in that path yields about half of 13 sp — every `BeControl` kind's text renders at
+13 sp, so the BeControl styles cannot explain the popup. The one place in the same popup that paints
+text at a size the backend picks is the Lux item: a `BeneluxView` flattens to `PopupLux`
+(`BackendPopups.kt:420-424`), drawn by `LuxSurface` (`BackendPopupView.kt:201,491-515`) with
+`LuxPainter`, which draws text at the backend's font size (`LuxPainter.kt:241`, `size.sp`) on a canvas
+scaled by `density.density / luxScreenScale` (`LuxPainter.kt:131-133`). A uniform shrink of the whole
+popup's content — title, the "Project" chip, the field, the hint — matches a Lux panel, and
+`flatten` logs nothing for a `BeneluxView`, so the log's `Backend popup ''`
+(`BackendPopups.kt:365`) and the missing "not shown inside" line fit it too.
+
+Proposed change (not made): first pin down whether the Run Anything popup's items include a `PopupLux`
+(one log line at `BackendPopups.kt`'s `place`/`flatten`, or a debug dump of `popup.items`). If they do,
+the fix is in the Lux scaling, not the popup styles: make the net scale come out at `density` — either
+scale text by `luxScreenScale` when the backend's transform lacks the screen scale, or report the
+screen scale the backend actually draws at (`Main.kt:96` reads the AWT `defaultTransform` scale).
+
+Unsettled: the code proves the BeControl path renders everything at 13 sp, so the evidence points at
+the Lux path, but nothing in the repo pins down which items the Run Anything popup carries; a live
+check (not allowed here) would settle it.
