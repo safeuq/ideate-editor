@@ -255,12 +255,12 @@ fun ClientScreen(
     session.foundActionTaken()
     if (!rootKeys.perform(actionId)) session.runFoundAction(actionId)
   }
-  // Called by both key modifiers below; true when the event opens Search Everywhere.
-  val onDoubleShiftKey =
-    onDoubleShiftKey@{ event: androidx.compose.ui.input.key.KeyEvent, beforeSoftKeyboard: Boolean ->
-      if (session.searchEverywhere == null) return@onDoubleShiftKey false
-      if (state.search != null) return@onDoubleShiftKey false
-      KeymapDispatcher.gestureActionIds(event, beforeSoftKeyboard).any(rootKeys::perform)
+  // Called by both key modifiers below; true when the event completes a keymap double-click
+  // gesture and its action ran.
+  val onGestureKey =
+    onGestureKey@{ event: androidx.compose.ui.input.key.KeyEvent, beforeSoftKeyboard: Boolean ->
+      if (state.search != null) return@onGestureKey false
+      KeymapDispatcher.runGesture(event, beforeSoftKeyboard, rootKeys)
     }
   // "Waiting for second stroke" after the first stroke of a two-stroke shortcut.
   LaunchedEffect(KeymapDispatcher.waitingText) { KeymapDispatcher.waitingText?.let { notice = it } }
@@ -284,10 +284,10 @@ fun ClientScreen(
       // before onPreviewKeyEvent: the keyboard app keeps `4` of a typed `$` (and commits "$") but
       // passes its Shift on, so two `$` looked like a double Shift. This sees every key first.
       .onPreInterceptKeyBeforeSoftKeyboard { event ->
-        onDoubleShiftKey(event, true)
+        onGestureKey(event, true)
       }
       .onPreviewKeyEvent { event ->
-        if (onDoubleShiftKey(event, false)) return@onPreviewKeyEvent true
+        if (onGestureKey(event, false)) return@onPreviewKeyEvent true
         // The root sees a key before the focused view: it takes only its own actions here (Go to
         // Class, File, Symbol, the main menu), whichever keys the keymap gives them.
         KeymapDispatcher.performOwn(event, rootKeys)

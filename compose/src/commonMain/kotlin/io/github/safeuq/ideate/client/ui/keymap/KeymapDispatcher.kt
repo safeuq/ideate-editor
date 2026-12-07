@@ -83,7 +83,7 @@ object KeymapDispatcher {
       // IntelliJ eats a second stroke that matches nothing and keeps waiting.
       if (ids.isEmpty()) return true
       reset()
-      run(stroke, ids, context)
+      run("Key ${stroke.keyCode}/${stroke.modifiers}", ids, context)
       return true
     }
     if (context.editableText && stroke.modifiers == 0 && isLetterOrDigit(stroke.keyCode)) {
@@ -97,7 +97,7 @@ object KeymapDispatcher {
       waitingText = WAITING_TEXT
       return true
     }
-    return run(stroke, ids, context)
+    return run("Key ${stroke.keyCode}/${stroke.modifiers}", ids, context)
   }
 
   /** Whether a first stroke waits for its second. */
@@ -121,13 +121,12 @@ object KeymapDispatcher {
   }
 
   /**
-   * The actions of the keymap's double-click gestures (`shift SHIFT`, `ctrl control`, `dblClick`)
-   * when this key event completes one, else none; [ModifierGestureDispatcher] tells.
-   * [beforeSoftKeyboard]: [event] comes from the platform's pre-keyboard stage (Android). A gesture
-   * whose key is not a modifier (`meta 1`) is skipped, as in IntelliJ.
+   * [event] as a keymap key, run like one: true when an action ran, false when no gesture
+   * completed, the backend lacks the action, or every action was disabled. [beforeSoftKeyboard]:
+   * [event] comes from the platform's pre-keyboard stage (Android).
    */
-  fun gestureActionIds(event: KeyEvent, beforeSoftKeyboard: Boolean): List<String> {
-    val id = gestureEventId(event.type) ?: return emptyList()
+  fun runGesture(event: KeyEvent, beforeSoftKeyboard: Boolean, context: KeyContext): Boolean {
+    val id = gestureEventId(event.type) ?: return false
     val gestureEvent =
       GestureKeyEvent(
         gestureKeyCode(event),
@@ -135,12 +134,29 @@ object KeymapDispatcher {
         gestureModifiers(event),
         System.currentTimeMillis(),
       )
-    return gestureActionIds(gestureEvent, beforeSoftKeyboard)
+    return runGesture(gestureEvent, beforeSoftKeyboard, context)
   }
 
   /**
-   * [gestureActionIds] after the conversion; tests call it, since a Compose KeyEvent can't be built
-   * in one.
+   * [runGesture] after the conversion, run through [run] as a keymap key; tests call it, since a
+   * Compose KeyEvent can't be built in one. True when an action ran, false when no gesture
+   * completed, the backend lacks the action, or every action was disabled.
+   */
+  internal fun runGesture(
+    event: GestureKeyEvent,
+    beforeSoftKeyboard: Boolean,
+    context: KeyContext,
+  ): Boolean {
+    val ids = gestureActionIds(event, beforeSoftKeyboard)
+    if (ids.isEmpty()) return false
+    return run("Gesture", ids, context)
+  }
+
+  /**
+   * The actions of the keymap's double-click gestures (`shift SHIFT`, `ctrl control`, `dblClick`)
+   * when this key event completes one, else none; [ModifierGestureDispatcher] tells.
+   * [beforeSoftKeyboard]: [event] comes from the platform's pre-keyboard stage (Android). A gesture
+   * whose key is not a modifier (`meta 1`) is skipped, as in IntelliJ.
    */
   internal fun gestureActionIds(
     event: GestureKeyEvent,
@@ -214,7 +230,7 @@ object KeymapDispatcher {
    * [SLOW_ANSWER_MS] is logged with the key, the action ids and the time, so a slow link shows in
    * the log.
    */
-  private fun run(stroke: KeyStrokeModel, ids: List<String>, context: KeyContext): Boolean {
+  private fun run(what: String, ids: List<String>, context: KeyContext): Boolean {
     // MyAnActionListener.beforeActionPerformed (ModifierKeyDoubleClickHandler.kt lines 89-99).
     gestureDispatchers.values.forEach { it.resetState() }
     if (ids.any(context::perform)) return true
@@ -242,7 +258,7 @@ object KeymapDispatcher {
     val waited = (System.nanoTime() - start) / 1_000_000
     if (waited > SLOW_ANSWER_MS)
       log(
-        "Key ${stroke.keyCode}/${stroke.modifiers}: waited $waited ms for $backendIds, " +
+        "$what: waited $waited ms for $backendIds, " +
           when (ran) {
             true -> "ran"
             false -> "all disabled"

@@ -1148,3 +1148,15 @@ in IntelliJ. A keymap reload keeps the dispatcher of an unchanged gesture (`reta
 Live check on the desktop app: Shift Shift still opens Search Everywhere; Ctrl Ctrl finds RunAnything but nothing
 shows, since Ideate has no Run Anything of its own and the id is offered only to the root view's actions. Running
 it on the backend is not done.
+
+## Addendum (2026-12-07, 14:24 IST): gestures run backend actions
+
+A completed double-click gesture now runs its actions through `KeymapDispatcher.run`, the same path a keymap key
+takes: the focused view's handler first, else the backend's action, waiting for its `update` answer. `ClientScreen`'s
+`onGestureKey` (was `onDoubleShiftKey`) calls the new `KeymapDispatcher.runGesture`, so Ctrl Ctrl reaches the
+backend's RunAnything instead of stopping at the root view; `run`'s slow-wait log names the source, "Key 17/128" or
+"Gesture". Tests: `keymap/KeymapGestureRunTest` (4), written before the code.
+
+Live check (2026-12-07, 14:28 IST, intellij-head): Ctrl Ctrl opened the backend's Run Anything popup ("RunAnything
+ran" in the status bar); Shift Shift still opened Search Everywhere. The Run Anything popup's text is drawn much
+smaller than Ideate's own text: not looked into yet.
