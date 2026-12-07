@@ -1237,3 +1237,33 @@ check (not allowed here) would settle it.
 Run Anything shows whether its text is Ideate's controls or one painted `PopupLux` (the row 197
 question). No test: no existing jvmTest builds a `BackendPopups` or drives a popup over the fake
 backend, and the brief forbids a new harness for a log line.
+
+## Addendum (2026-12-07, 19:42 IST): Run Anything text size fixed (row 197)
+
+Cause: the popup was too narrow, not the Lux text code. `BackendPopups` held every popup that isn't
+a list popup to New ▸ File's 300 (`Modifier.widthIn(max = Look.width)`). Run Anything is one
+`PopupLux` of 670 × 80, so `LuxSurface`'s canvas got about 290 and `drawImage(bitmap, dstSize =
+size)` stretched the 1340-px bitmap into it: glyphs and positions alike were pressed sideways by
+about 0.44, heights unchanged.
+
+Live log (one run, temporary println in `LuxPainter.drawText`, not committed): the backend's text
+box and Ideate's measured width agree, so `LuxPainter`'s sideways shrink never fires:
+
+| Text | Font | Box (backend) | Measured (Ideate) |
+| --- | --- | --- | --- |
+| Run Anything | Inter Bold 12 | 79.6 | 78.1 |
+| Run command or configuration | Inter 11 | 159.8 | 159.8 |
+| Type "?" to see all commands | Inter 11 | 153.8 | 153.1 |
+| Project | Inter 13 | 43.5 | 43.3 |
+
+Change: `sizesToContent` (`BackendPopupView.kt`) also sizes a popup with a `PopupLux` to its content
+(`width(IntrinsicSize.Max)`), as list popups already were. Test: `PopupWidthTest` (fails on the old
+rule).
+
+| | Before | After |
+| --- | --- | --- |
+| Popup content width (canvas) | ≈ 290 | 670 (= the panel's width) |
+| "Run Anything" drawn width | ≈ 33 | ≈ 78 (its measured width) |
+
+Seen live in Ideate only (Islands Dark, normal density, Retina); JetBrains Client was not opened.
+A window narrower than the panel still squeezes it; not handled.

@@ -65,6 +65,7 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BackendPopup
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.LuxDialog
+import io.github.safeuq.ideate.client.session.PopupItem
 import io.github.safeuq.ideate.client.session.PopupLabel
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupLux
@@ -107,7 +108,7 @@ fun BackendPopups(popups: List<BackendPopup>, session: ClientSession) {
   // ListPopupImpl is, and at least the backend's minimumSize (More Actions: 310); the others keep
   // New ▸ File's 300.
   val width =
-    if (popups.all { popup -> popup.items.any { it is PopupList && it.listPopup } })
+    if (sizesToContent(popups.map { it.items }))
       Modifier.width(IntrinsicSize.Max).widthIn(min = popups.maxOf { it.minimumWidth }.dp)
     else Modifier.widthIn(max = Look.width)
   PopupLayer(top.cancelOnClickOutside, onCancel = { session.popupCancel(top) }) {
@@ -513,6 +514,16 @@ private fun LuxSurface(surface: LuxDialog, session: ClientSession) {
     painted // read, so a painted batch redraws
     drawImage(bitmap, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
   }
+}
+
+/**
+ * Whether the popups are as wide as their content instead of New ▸ File's [Look.width]: a list
+ * popup is as wide as its longest row, as ListPopupImpl is, and a Lux panel (Run Anything, 670
+ * wide) as wide as the backend drew it; held to 300, its bitmap was stretched to less than half
+ * (row 197).
+ */
+internal fun sizesToContent(popupItems: List<List<PopupItem>>): Boolean = popupItems.all { items ->
+  items.any { (it is PopupList && it.listPopup) || it is PopupLux }
 }
 
 /**
