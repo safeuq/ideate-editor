@@ -145,6 +145,9 @@ object KeymapShortcuts {
    */
   @Volatile internal var backend: Map<String, List<KeymapShortcutsModel>> = emptyMap()
 
+  /** `actionId → presentation text` from the same registrations, for the waiting status text. */
+  @Volatile internal var backendTexts: Map<String, String> = emptyMap()
+
   @Volatile private var table: Table? = null
 
   /** Each keymap file read once: its `parent="…"` and its own actions. */
@@ -155,6 +158,9 @@ object KeymapShortcuts {
     val added = actions.filterIsInstance<ActionBaseModel>()
     if (added.isEmpty()) return
     backend = backend + added.associate { it.actionId to it.keymapShortcutsList }
+    backendTexts =
+      backendTexts +
+        added.mapNotNull { action -> action.presentation?.text?.let { action.actionId to it } }
   }
 
   /** Whether the backend has registered [actionId], so a shortcut can run it there. */
@@ -172,6 +178,19 @@ object KeymapShortcuts {
     current().shortcuts.any { (actionId, shortcuts) ->
       allowed(actionId) &&
         shortcuts.any { it.secondKeyStroke != null && KeyStrokeText.same(it.firstKeyStroke, first) }
+    }
+
+  /** Every (action id, second stroke) pair whose shortcut starts with [first], in keymap order. */
+  fun secondStrokesAfter(
+    first: KeyStrokeModel,
+    allowed: (String) -> Boolean = { true },
+  ): List<Pair<String, KeyStrokeModel>> =
+    current().shortcuts.flatMap { (actionId, shortcuts) ->
+      if (!allowed(actionId)) emptyList()
+      else
+        shortcuts
+          .filter { it.secondKeyStroke != null && KeyStrokeText.same(it.firstKeyStroke, first) }
+          .map { actionId to checkNotNull(it.secondKeyStroke) }
     }
 
   /** Actions by `dblClick` gesture, e.g. `shift SHIFT` → `SearchEverywhere`. */

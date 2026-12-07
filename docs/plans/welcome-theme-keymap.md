@@ -1175,3 +1175,14 @@ Review note (2026-12-07, 14:50 IST, intellij-head): `runningAction` is set for e
 IntelliJ's `Dispatcher.run` does (lines 540-546), not only for gestures with an action key. Not checked live: the
 agent's `press` sends a press and a release together, so it cannot hold Alt (Ctrl) while pressing an arrow; the
 four MultiCaretGestureTest cases cover the sequence.
+
+## Addendum (2026-12-07, 14:48 IST): the second-stroke status text
+
+While a two-stroke shortcut waits for its second stroke, the status bar now says what IntelliJ's
+`IdeKeyEventDispatcher.getSecondStrokeMessage` (lines 576-597) says: `Prefix key pressed: `, then each action's presentation
+text and its second stroke as text, `Go to File (Ctrl+F)`, joined by `, `, in keymap order — not always "Waiting for second
+stroke". `KeymapShortcuts.secondStrokesAfter` lists the pairs and `backendTexts` holds the presentation texts from `registerActions`;
+IntelliJ always has a text, Ideate knows only what the backend registered, so an action's id stands in when it sent none. Tests:
+`keymap/SecondStrokeMessageTest` (4).
+
+Review note (2026-12-07, 14:52 IST, intellij-head): accepted as is. Not checked live (it needs the Emacs keymap in the scratch app); SecondStrokeMessageTest runs on the real Emacs keymap file.

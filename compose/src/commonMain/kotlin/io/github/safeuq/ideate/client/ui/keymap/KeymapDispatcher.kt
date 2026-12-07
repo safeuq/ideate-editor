@@ -13,6 +13,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import com.jetbrains.rd.ide.model.KeyStrokeModel
+import io.github.safeuq.ideate.client.session.KeyStrokes
 import io.github.safeuq.ideate.client.ui.IS_MAC
 
 /** What a view does with the actions a key stroke finds, IntelliJ's focused component context. */
@@ -125,7 +126,14 @@ object KeymapDispatcher {
       if (!KeymapShortcuts.hasSecondStroke(stroke, allowed)) return false
       firstStroke = stroke
       waitStarted = now
-      waitingText = WAITING_TEXT
+      val entries =
+        KeymapShortcuts.secondStrokesAfter(stroke, allowed).mapNotNull { (actionId, second) ->
+          // IntelliJ always has a presentation text; Ideate knows only what the backend
+          // registered, so an id stands in for it when it sent none.
+          val text = KeymapShortcuts.backendTexts[actionId] ?: actionId
+          KeyStrokes.text(second, IS_MAC)?.let { text to it }
+        }
+      waitingText = if (entries.isEmpty()) WAITING_TEXT else secondStrokeMessage(entries)
       return true
     }
     return run("Key ${stroke.keyCode}/${stroke.modifiers}", ids, context)
@@ -397,3 +405,11 @@ object KeymapDispatcher {
   private const val SLOW_ANSWER_MS = 100L
   private const val WAITING_TEXT = "Waiting for second stroke"
 }
+
+/**
+ * The status text while a two-stroke shortcut waits for its second, IntelliJ's
+ * `IdeKeyEventDispatcher.getSecondStrokeMessage` (IdeKeyEventDispatcher.kt lines 576-597): `Prefix
+ * key pressed: `, then each entry as `<presentation text> (<second stroke>)`, joined by `", "`.
+ */
+internal fun secondStrokeMessage(entries: List<Pair<String, String>>): String =
+  "Prefix key pressed: " + entries.joinToString(", ") { "${it.first} (${it.second})" }
