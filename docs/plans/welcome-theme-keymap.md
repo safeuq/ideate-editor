@@ -1135,3 +1135,16 @@ Live check on the desktop app, through the agent MCP: Shift Shift opened Search 
 did not; Shift, 1 s, Shift did not. The agent sent modifier keys with `KEY_LOCATION_UNKNOWN`, which Compose maps to
 neither `Key.ShiftLeft` nor `Key.ShiftRight`, so no agent-driven double Shift had ever fired; compose-control now sends
 them with `KEY_LOCATION_LEFT`, as a keyboard does. Not checked on Android yet.
+
+## Addendum (2026-12-07, 14:12 IST): every keymap double-click gesture
+
+`KeymapDispatcher.gestureActionIds` (was `doubleShiftActionIds`) now keeps one `ModifierGestureDispatcher` per
+`dblClick` gesture of the active keymap, read through `doubleClickShortcutOf` (IntelliJ's `toDoubleClickShortcut`,
+ModifierKeyDoubleClickHandler.kt lines 694-716). `$default.xml` gives two: `shift SHIFT` → SearchEverywhere and
+`ctrl control` → RunAnything; the Mac keymaps' `meta 1` (TestGestureAction) is not a modifier key and is skipped, as
+in IntelliJ. A keymap reload keeps the dispatcher of an unchanged gesture (`retainKeymapShortcuts`). Tests:
+`keymap/ModifierGesturesTest` (6), written before the code (first test-first task for intellij-qwen).
+
+Live check on the desktop app: Shift Shift still opens Search Everywhere; Ctrl Ctrl finds RunAnything but nothing
+shows, since Ideate has no Run Anything of its own and the id is offered only to the root view's actions. Running
+it on the backend is not done.

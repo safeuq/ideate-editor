@@ -260,7 +260,7 @@ fun ClientScreen(
     onDoubleShiftKey@{ event: androidx.compose.ui.input.key.KeyEvent, beforeSoftKeyboard: Boolean ->
       if (session.searchEverywhere == null) return@onDoubleShiftKey false
       if (state.search != null) return@onDoubleShiftKey false
-      KeymapDispatcher.doubleShiftActionIds(event, beforeSoftKeyboard).any(rootKeys::perform)
+      KeymapDispatcher.gestureActionIds(event, beforeSoftKeyboard).any(rootKeys::perform)
     }
   // "Waiting for second stroke" after the first stroke of a two-stroke shortcut.
   LaunchedEffect(KeymapDispatcher.waitingText) { KeymapDispatcher.waitingText?.let { notice = it } }

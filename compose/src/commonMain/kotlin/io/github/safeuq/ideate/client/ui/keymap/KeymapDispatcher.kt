@@ -46,8 +46,9 @@ object KeymapDispatcher {
 
   private var firstStroke: KeyStrokeModel? = null
   private var waitStarted = 0L
-  // The action runs in ClientScreen, which reads doubleShiftActionIds; here it only reports.
-  private val doubleShift = ModifierGestureDispatcher(VK_SHIFT, -1) { true }
+  // One dispatcher per gesture of the active keymap; the action runs in ClientScreen, which
+  // reads gestureActionIds, so the dispatcher's run always answers true.
+  private var gestureDispatchers: Map<DoubleClickShortcut, ModifierGestureDispatcher> = emptyMap()
 
   /**
    * An event has come from the platform's pre-keyboard stage (Android). Once one has, only those
@@ -114,18 +115,18 @@ object KeymapDispatcher {
     val ids =
       if (first != null) secondStrokeIds(first, stroke) else KeymapShortcuts.actionIdsFor(stroke)
     if (!ids.any(context::perform)) return false
-    doubleShift.resetState()
+    gestureDispatchers.values.forEach { it.resetState() }
     reset()
     return true
   }
 
   /**
-   * The actions of the double Shift gesture (`shift SHIFT`, `dblClick`) when this key event
-   * completes one, else none; [ModifierGestureDispatcher] tells. [beforeSoftKeyboard]: [event]
-   * comes from the platform's pre-keyboard stage (Android). ponytail: only double Shift is
-   * detected; the keymaps' other gestures (double Ctrl, `meta 1`) are not.
+   * The actions of the keymap's double-click gestures (`shift SHIFT`, `ctrl control`, `dblClick`)
+   * when this key event completes one, else none; [ModifierGestureDispatcher] tells.
+   * [beforeSoftKeyboard]: [event] comes from the platform's pre-keyboard stage (Android). A gesture
+   * whose key is not a modifier (`meta 1`) is skipped, as in IntelliJ.
    */
-  fun doubleShiftActionIds(event: KeyEvent, beforeSoftKeyboard: Boolean): List<String> {
+  fun gestureActionIds(event: KeyEvent, beforeSoftKeyboard: Boolean): List<String> {
     val id = gestureEventId(event.type) ?: return emptyList()
     val gestureEvent =
       GestureKeyEvent(
@@ -134,21 +135,40 @@ object KeymapDispatcher {
         gestureModifiers(event),
         System.currentTimeMillis(),
       )
-    return doubleShiftActionIds(gestureEvent, beforeSoftKeyboard)
+    return gestureActionIds(gestureEvent, beforeSoftKeyboard)
   }
 
   /**
-   * [doubleShiftActionIds] after the conversion; tests call it, since a Compose KeyEvent can't be
-   * built in one.
+   * [gestureActionIds] after the conversion; tests call it, since a Compose KeyEvent can't be built
+   * in one.
    */
-  internal fun doubleShiftActionIds(
+  internal fun gestureActionIds(
     event: GestureKeyEvent,
     beforeSoftKeyboard: Boolean,
   ): List<String> {
     if (beforeSoftKeyboard) seenBeforeSoftKeyboard = true
     else if (seenBeforeSoftKeyboard) return emptyList()
-    if (!doubleShift.dispatch(event)) return emptyList()
-    return KeymapShortcuts.gestureActionIds()[DOUBLE_SHIFT].orEmpty()
+    val wanted = LinkedHashMap<DoubleClickShortcut, MutableList<String>>()
+    for ((text, actionIds) in KeymapShortcuts.gestureActionIds()) {
+      val shortcut = KeyStrokeText.parse(text)?.let(::doubleClickShortcutOf) ?: continue
+      wanted.getOrPut(shortcut) { mutableListOf() } += actionIds
+    }
+    // retainKeymapShortcuts (lines 272-287): an unchanged shortcut keeps its dispatcher, so a
+    // keymap reload doesn't end a double click.
+    val retained = gestureDispatchers.filterKeys { it in wanted }
+    val dispatchers = LinkedHashMap(retained)
+    for (shortcut in wanted.keys - retained.keys) {
+      dispatchers[shortcut] =
+        ModifierGestureDispatcher(shortcut.modifierKeyCode, -1, shortcut.requiredModifiers) { true }
+    }
+    gestureDispatchers = dispatchers
+    // MyEventDispatcher.dispatch (lines 105-133) offers the event to every dispatcher, even after
+    // one returned true.
+    val completed =
+      gestureDispatchers.keys.filterTo(mutableListOf()) {
+        gestureDispatchers.getValue(it).dispatch(event)
+      }
+    return completed.flatMap { wanted.getValue(it) }
   }
 
   private fun gestureEventId(type: KeyEventType): KeyEventId? =
@@ -196,7 +216,7 @@ object KeymapDispatcher {
    */
   private fun run(stroke: KeyStrokeModel, ids: List<String>, context: KeyContext): Boolean {
     // MyAnActionListener.beforeActionPerformed (ModifierKeyDoubleClickHandler.kt lines 89-99).
-    doubleShift.resetState()
+    gestureDispatchers.values.forEach { it.resetState() }
     if (ids.any(context::perform)) return true
     val backendIds = promote(ids.filter(KeymapShortcuts::isBackendAction))
     if (backendIds.isEmpty()) return false
@@ -282,10 +302,14 @@ object KeymapDispatcher {
     waitingText = null
   }
 
-  /** Tests only: forget the soft-keyboard stage and any half-done double Shift. */
+  /**
+   * Tests only: forget the soft-keyboard stage and every dispatcher, so nothing of one test's
+   * gestures (in particular the other-key memory, which [ModifierGestureDispatcher.resetState]
+   * keeps, as IntelliJ's does) leaks into the next test's.
+   */
   internal fun resetDoubleShift() {
     seenBeforeSoftKeyboard = false
-    doubleShift.resetState()
+    gestureDispatchers = emptyMap()
   }
 
   private fun isLetterOrDigit(keyCode: Int) = keyCode in 0x30..0x39 || keyCode in 0x41..0x5A
@@ -297,6 +321,5 @@ object KeymapDispatcher {
 
   /** A wait longer than this is logged. */
   private const val SLOW_ANSWER_MS = 100L
-  private const val DOUBLE_SHIFT = "shift SHIFT"
   private const val WAITING_TEXT = "Waiting for second stroke"
 }

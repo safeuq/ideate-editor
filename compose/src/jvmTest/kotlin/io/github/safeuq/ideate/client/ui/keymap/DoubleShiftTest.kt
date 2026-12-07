@@ -5,8 +5,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * [KeymapDispatcher.doubleShiftActionIds]: the keymap's `shift SHIFT` actions, Ideate's
- * soft-keyboard rule, and the reset when a keymap action runs. The timing rules are
+ * [KeymapDispatcher.gestureActionIds]: the keymap's `shift SHIFT` actions, Ideate's soft-keyboard
+ * rule, and the reset when a keymap action runs. The timing rules are
  * [ModifierGestureDispatcherTest]'s.
  */
 class DoubleShiftTest {
@@ -21,21 +21,21 @@ class DoubleShiftTest {
   fun twoQuickPressesOpenSearchEverywhere() {
     assertEquals(
       listOf(emptyList(), emptyList(), emptyList(), listOf(SEARCH_EVERYWHERE)),
-      doubleShift().map { KeymapDispatcher.doubleShiftActionIds(it, beforeSoftKeyboard = false) },
+      doubleShift().map { KeymapDispatcher.gestureActionIds(it, beforeSoftKeyboard = false) },
     )
   }
 
   @Test
   fun onlyEventsBeforeTheSoftKeyboardCountOnceSeen() {
     val events = doubleShift()
-    events.forEach { KeymapDispatcher.doubleShiftActionIds(it, beforeSoftKeyboard = true) }
+    events.forEach { KeymapDispatcher.gestureActionIds(it, beforeSoftKeyboard = true) }
     assertEquals(
       List(4) { emptyList<String>() },
-      events.map { KeymapDispatcher.doubleShiftActionIds(it, beforeSoftKeyboard = false) },
+      events.map { KeymapDispatcher.gestureActionIds(it, beforeSoftKeyboard = false) },
     )
     assertEquals(
       listOf(SEARCH_EVERYWHERE),
-      events.map { KeymapDispatcher.doubleShiftActionIds(it, beforeSoftKeyboard = true) }.last(),
+      events.map { KeymapDispatcher.gestureActionIds(it, beforeSoftKeyboard = true) }.last(),
     )
   }
 
@@ -43,8 +43,8 @@ class DoubleShiftTest {
   @Test
   fun aKeymapActionBetweenEndsIt() {
     val (press, release, secondPress, secondRelease) = doubleShift()
-    KeymapDispatcher.doubleShiftActionIds(press, beforeSoftKeyboard = false)
-    KeymapDispatcher.doubleShiftActionIds(release, beforeSoftKeyboard = false)
+    KeymapDispatcher.gestureActionIds(press, beforeSoftKeyboard = false)
+    KeymapDispatcher.gestureActionIds(release, beforeSoftKeyboard = false)
     val context =
       object : KeyContext {
         override val editableText = false
@@ -62,7 +62,7 @@ class DoubleShiftTest {
     assertEquals(
       listOf(emptyList<String>(), emptyList()),
       listOf(secondPress, secondRelease).map {
-        KeymapDispatcher.doubleShiftActionIds(it, beforeSoftKeyboard = false)
+        KeymapDispatcher.gestureActionIds(it, beforeSoftKeyboard = false)
       },
     )
   }

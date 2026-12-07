@@ -22,7 +22,7 @@ class ModifierGestureDispatcherTest {
       ModifierGestureDispatcher(VK_SHIFT, VK_BACK_SPACE) {
         true.also { shiftShiftKeyActionInvocationCount++ }
       },
-      ModifierGestureDispatcher(VK_CONTROL, -1, VK_ALT) {
+      ModifierGestureDispatcher(VK_CONTROL, -1, ALT_MASK) {
         true.also { ctrlCtrlWithAltActionInvocationCount++ }
       },
     )

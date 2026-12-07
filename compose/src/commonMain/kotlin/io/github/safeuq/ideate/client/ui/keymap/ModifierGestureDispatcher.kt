@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.ui.keymap
 
+import com.jetbrains.rd.ide.model.KeyStrokeModel
+
 // Key codes and modifier masks with the values of `java.awt.event.KeyEvent` and
 // `java.awt.event.InputEvent`; commonMain is also built for Android, which has no AWT.
 internal const val VK_BACK_SPACE = 8
@@ -59,19 +61,19 @@ internal data class GestureKeyEvent(
 
 /**
  * A double press of [modifierKeyCode] (Shift Shift, Ctrl Ctrl), or a double press followed by
- * [actionKeyCode] (Shift Shift Backspace), optionally while [requiredModifierKeyCode] is held. A
- * line-by-line port of the `Dispatcher` inner class of IntelliJ's ModifierKeyDoubleClickHandler.kt
- * (lines 392-548) and its helpers (715-750). [run] stands for `run(event)`: it performs the action
- * and returns true when one ran. Whoever wires this in must call [resetState] on every dispatcher
- * before any other action runs, as `MyAnActionListener.beforeActionPerformed` does (lines 89-99).
+ * [actionKeyCode] (Shift Shift Backspace), optionally while a modifier of [requiredModifierMask] is
+ * held. A line-by-line port of the `Dispatcher` inner class of IntelliJ's
+ * ModifierKeyDoubleClickHandler.kt (lines 392-548) and its helpers (715-750); its constructor takes
+ * the mask directly (line 306). [run] stands for `run(event)`: it performs the action and returns
+ * true when one ran. Whoever wires this in must call [resetState] on every dispatcher before any
+ * other action runs, as `MyAnActionListener.beforeActionPerformed` does (lines 89-99).
  */
 internal class ModifierGestureDispatcher(
   private val modifierKeyCode: Int,
   private val actionKeyCode: Int,
-  requiredModifierKeyCode: Int = -1,
+  private val requiredModifierMask: Int = 0,
   private val run: () -> Boolean,
 ) {
-  private val requiredModifierMask = getRequiredModifierMask(requiredModifierKeyCode)
   private var firstPressed = false
   private var secondPressed = false
   private var firstReleased = false
@@ -187,11 +189,29 @@ private fun normalizeModifiers(modifiers: Int): Int {
 private fun hasUnsupportedModifiers(modifiers: Int): Boolean =
   (modifiers and SUPPORTED_MODIFIER_INPUT_MASKS.inv()) != 0
 
-private fun getRequiredModifierMask(requiredModifierKeyCode: Int): Int {
-  if (requiredModifierKeyCode == -1) return 0
-  val modifierMask = getModifierMask(requiredModifierKeyCode)
-  require(modifierMask != 0) { "Unsupported required modifier keyCode: $requiredModifierKeyCode" }
-  return modifierMask
-}
-
 private fun getModifierMask(keyCode: Int): Int = KEY_CODE_TO_MODIFIER_MAP[keyCode] ?: 0
+
+/**
+ * The double click a keymap gesture stroke describes: a double press of its modifier key, needing
+ * [requiredModifiers] held as well (0 when none). IntelliJ's `DoubleClickShortcut`
+ * (ModifierKeyDoubleClickHandler.kt lines 682-693).
+ */
+internal data class DoubleClickShortcut(val modifierKeyCode: Int, val requiredModifiers: Int)
+
+/**
+ * [DoubleClickShortcut] for a keymap gesture stroke, IntelliJ's `toDoubleClickShortcut`
+ * (ModifierKeyDoubleClickHandler.kt lines 694-716) minus its `type != dblClick` check, since
+ * Ideate's keymaps keep only `dblClick` gestures already. [stroke.keyCode] and [stroke.modifiers]
+ * are AWT values, as `KeyStrokeText.parse` gives them (`*_DOWN_MASK` bits). Null when the key is
+ * not a modifier, or the stroke's modifiers do not include the key's own flag.
+ */
+internal fun doubleClickShortcutOf(stroke: KeyStrokeModel): DoubleClickShortcut? {
+  val modifierKeyCode = stroke.keyCode
+  val modifierMask = KEY_CODE_TO_MODIFIER_MAP[modifierKeyCode] ?: return null
+  val strokeModifiers = stroke.modifiers
+  if (hasUnsupportedModifiers(strokeModifiers)) return null
+  val shortcutModifiers = normalizeModifiers(strokeModifiers) and SUPPORTED_MODIFIER_MASKS
+  if ((shortcutModifiers and modifierMask) == 0) return null
+  val requiredModifiers = shortcutModifiers and modifierMask.inv()
+  return DoubleClickShortcut(modifierKeyCode, requiredModifiers)
+}
