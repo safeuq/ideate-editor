@@ -363,6 +363,14 @@ internal class BackendPopups(
         place(popup)
         shown[id] = popup
         log("Backend popup '${popup.title}'")
+        // Which items the popup carries, in order: whether its text is drawn by Ideate (a label or
+        // a field) or painted by the backend (Lux), the row 197 question.
+        log(
+          "Backend popup ${popup.id} items: " +
+            popup.items.joinToString(prefix = "[", postfix = "]") {
+              it::class.simpleName.orEmpty()
+            },
+        )
         publish(shown.values.toList())
         if (unknown.isNotEmpty()) onUnknownContent(popup)
       }

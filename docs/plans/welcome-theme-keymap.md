@@ -1229,3 +1229,11 @@ screen scale the backend actually draws at (`Main.kt:96` reads the AWT `defaultT
 Unsettled: the code proves the BeControl path renders everything at 13 sp, so the evidence points at
 the Lux path, but nothing in the repo pins down which items the Run Anything popup carries; a live
 check (not allowed here) would settle it.
+
+## Addendum (2026-12-07, 16:56 IST): popup item kinds in the log (row 197)
+
+`BackendPopups` now logs the item kinds a shown backend popup carries, in order, under its
+`Backend popup '<title>'` line — `Backend popup 1 items: [PopupLabel, PopupTextField]` — so a live
+Run Anything shows whether its text is Ideate's controls or one painted `PopupLux` (the row 197
+question). No test: no existing jvmTest builds a `BackendPopups` or drives a popup over the fake
+backend, and the brief forbids a new harness for a log line.
