@@ -1342,3 +1342,19 @@ Checked live in the Project tool window's options menu (View Mode, Move To, Resi
 | Left, away from the submenu, onto Move To | Move To is selected, its submenu opens at y 180 |
 
 Review note: qwen's version crashed with "Cannot round NaN value" in three desktop tests: `positionOnScreen()` is NaN until the popup window is placed, so both screen values are now skipped until they are valid. Totals: compose 742 / 738 passed / 4 skipped / 0 failed, desktop 57 / 42 / 15 / 0.
+
+## Addendum (2026-12-07, 15:12 IST): shortcut text (task 34)
+
+`KeyStrokes.text` is now a port of `KeymapTextContext.getKeystrokeText` (KeymapTextContext.java:155-169) with `MacKeymapUtil.getKeyStrokeText` (MacKeymapUtil.java:108-121) on a Mac, replacing a hand-written table. Fixed choices: `isNativeShortcutSymbolsDisabled()` false, `MacKeymapUtil.get` returns the symbol, `isSimplifiedMacShortcuts` false. Keys whose text changed:
+
+| Key | Platform | Old | New | Source |
+|---|---|---|---|---|
+| Enter | Mac | ↩ (U+21A9) | ⏎ (U+23CE) | `MacKeymapUtil.RETURN`, MacKeymapUtil.java:32, 85 |
+| Comma | Mac | , | , (unchanged; macOS toolkit text) | `KeyEvent.getKeyText` under LWCToolkit (awtosx.properties) |
+| Comma | other | , | Comma | `KeyEvent.getKeyText`, awt.properties default |
+| Quote | Mac | ' | ' (unchanged; macOS toolkit text) | `KeyEvent.getKeyText` under LWCToolkit (awtosx.properties) |
+| Quote | other | ' | Quote | `KeyEvent.getKeyText`, awt.properties default |
+| Minus | Mac | - | - (unchanged) | MacKeymapUtil.java:88 |
+| Modifiers | other | Ctrl+Alt+Shift+Meta order | Meta+Ctrl+Alt+Shift order, AWT names | `KeymapTextContext.getModifiersText` → `KeyEvent.getKeyModifiersText`, KeymapTextContext.java:219 |
+
+AWT strings were checked with the JetBrains JBR's toolkits: the non-Mac names from `awt.properties` (`KeyEvent.getKeyText`: Backspace, Tab, Enter, Escape, Space, Page Up, Page Down, End, Home, Left, Up, Right, Down, Comma, Minus, Period, Slash, Semicolon, Equals, Delete, Insert, Quote) and `getKeyModifiersText` (`Meta+Ctrl+Alt+Shift`); the Mac punctuation from the LWCToolkit's `awtosx.properties` (`,` `'` `-`). Everything else renders as before.

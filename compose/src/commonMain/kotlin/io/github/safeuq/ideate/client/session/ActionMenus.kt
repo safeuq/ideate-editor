@@ -728,65 +728,120 @@ internal fun presentationOf(
  * `Ctrl+Shift+C` elsewhere. Codes are Java AWT's (`KeyEvent.VK_*`, `InputEvent.*_DOWN_MASK`).
  */
 internal object KeyStrokes {
+  /**
+   * `KeymapTextContext.getKeystrokeText` (KeymapTextContext.java lines 155-169): on a Mac,
+   * `MacKeymapUtil.getKeyStrokeText` (MacKeymapUtil.java lines 108-121), else the modifier names
+   * then the key. Fixed choices: `isNativeShortcutSymbolsDisabled()` is false, `MacKeymapUtil.get`
+   * returns the symbol, `isSimplifiedMacShortcuts` is false. Null for a key code IntelliJ has no
+   * text for, as the hand-written table this replaces gave.
+   */
   fun text(stroke: KeyStrokeModel, mac: Boolean): String? {
-    val key = keyName(stroke.keyCode, mac) ?: return null
+    val key = keyText(stroke.keyCode, mac) ?: return null
     val modifiers = stroke.modifiers
     fun has(newMask: Int, oldMask: Int) = modifiers and (newMask or oldMask) != 0
-    val shift = has(0x40, 0x1)
-    val control = has(0x80, 0x2)
-    val meta = has(0x100, 0x4)
-    val alt = has(0x200, 0x8)
     return if (mac) {
+      // MacKeymapUtil.getModifiersText (lines 50-61) then the key, no delimiter.
       buildString {
-        if (control) append('⌃')
-        if (alt) append('⌥')
-        if (shift) append('⇧')
-        if (meta) append('⌘')
+        if (has(0x80, 0x2)) append('\u2303') // CTRL: CONTROL
+        if (has(0x200, 0x8)) append('\u2325') // ALT: OPTION
+        if (has(0x40, 0x1)) append('\u21E7') // SHIFT: SHIFT
+        if (has(0x100, 0x4)) append('\u2318') // META: COMMAND
         append(key)
       }
     } else {
+      // getModifiersText(modifiers, true) (lines 201-225): KeyEvent.getKeyModifiersText, whose
+      // AWT strings (awt.properties defaults) list Meta+Ctrl+Alt+Shift with "+"; plus after.
       listOfNotNull(
-          "Ctrl".takeIf { control },
-          "Alt".takeIf { alt },
-          "Shift".takeIf { shift },
-          "Meta".takeIf { meta },
+          "Meta".takeIf { has(0x100, 0x4) },
+          "Ctrl".takeIf { has(0x80, 0x2) },
+          "Alt".takeIf { has(0x200, 0x8) },
+          "Shift".takeIf { has(0x40, 0x1) },
           key,
         )
         .joinToString("+")
     }
   }
 
-  private fun keyName(code: Int, mac: Boolean): String? =
+  /**
+   * `KeymapTextContext.getKeyText` (lines 171-190): ten literal keys, everything else the platform
+   * default — `MacKeymapUtil.getKeyText` on a Mac, AWT's `KeyEvent.getKeyText` off it.
+   */
+  private fun keyText(code: Int, mac: Boolean): String? =
+    when (code) {
+      0xC0 -> "`" // VK_BACK_QUOTE
+      0x6C -> "," // VK_SEPARATOR
+      0x6E -> "." // VK_DECIMAL
+      0x2F -> "/" // VK_SLASH
+      0x5C -> "\\" // VK_BACK_SLASH
+      0x2E -> "." // VK_PERIOD
+      0x3B -> ";" // VK_SEMICOLON
+      0x5D -> "]" // VK_CLOSE_BRACKET
+      0x5B -> "[" // VK_OPEN_BRACKET
+      0x3D -> "=" // VK_EQUALS
+      else -> if (mac) macKeyText(code) ?: macAwtKeyText(code) else awtKeyText(code)
+    }
+
+  /** `MacKeymapUtil.getKeyText` (MacKeymapUtil.java lines 67-106) with symbols enabled. */
+  private fun macKeyText(code: Int): String? =
+    when (code) {
+      0x08 -> "\u232B" // VK_BACK_SPACE: BACKSPACE
+      0x1B -> "\u238B" // VK_ESCAPE: ESCAPE
+      0x09 -> "\u21E5" // VK_TAB: TAB
+      0x20 -> "Space" // VK_SPACE
+      0x7F -> "\u2326" // VK_DELETE: DELETE
+      0x24 -> "\u2196" // VK_HOME: HOME
+      0x23 -> "\u2198" // VK_END: END
+      0x21 -> "\u21DE" // VK_PAGE_UP: PAGE_UP
+      0x22 -> "\u21DF" // VK_PAGE_DOWN: PAGE_DOWN
+      0x26 -> "\u2191" // VK_UP: UP
+      0x28 -> "\u2193" // VK_DOWN: DOWN
+      0x25 -> "\u2190" // VK_LEFT: LEFT
+      0x27 -> "\u2192" // VK_RIGHT: RIGHT
+      0x6D,
+      0x2D -> "-" // VK_SUBTRACT, VK_MINUS
+      0x0A -> "\u23CE" // VK_ENTER: RETURN
+      else -> null // default: KeyEvent.getKeyText(code)
+    }
+
+  /**
+   * AWT's `KeyEvent.getKeyText` (awt.properties defaults) for the codes Ideate's table had; AWT's
+   * "Unknown keyCode: 0x…" stays null, as the table's `else -> null` was. Checked with the
+   * JetBrains JBR's non-Mac toolkit.
+   */
+  private fun awtKeyText(code: Int): String? =
     when (code) {
       in 0x30..0x39,
       in 0x41..0x5A -> code.toChar().toString()
       in 0x70..0x7B -> "F${code - 0x6F}"
-      0x08 -> if (mac) "⌫" else "Backspace"
-      0x7F -> if (mac) "⌦" else "Delete"
-      0x0A -> if (mac) "↩" else "Enter"
-      0x1B -> if (mac) "⎋" else "Escape"
-      0x09 -> if (mac) "⇥" else "Tab"
-      0x20 -> "Space"
-      0x25 -> if (mac) "←" else "Left"
-      0x26 -> if (mac) "↑" else "Up"
-      0x27 -> if (mac) "→" else "Right"
-      0x28 -> if (mac) "↓" else "Down"
-      0x24 -> if (mac) "↖" else "Home"
-      0x23 -> if (mac) "↘" else "End"
-      0x21 -> if (mac) "⇞" else "Page Up"
-      0x22 -> if (mac) "⇟" else "Page Down"
-      0x9B -> "Insert"
-      0x2C -> ","
-      0x2E -> "."
-      0x2F -> "/"
-      0x3B -> ";"
-      0x3D -> "="
-      0x2D -> "-"
-      0x5B -> "["
-      0x5C -> "\\"
-      0x5D -> "]"
-      0xC0 -> "`"
-      0xDE -> "'"
+      0x08 -> "Backspace" // VK_BACK_SPACE
+      0x09 -> "Tab" // VK_TAB
+      0x0A -> "Enter" // VK_ENTER
+      0x1B -> "Escape" // VK_ESCAPE
+      0x20 -> "Space" // VK_SPACE
+      0x21 -> "Page Up" // VK_PAGE_UP
+      0x22 -> "Page Down" // VK_PAGE_DOWN
+      0x23 -> "End" // VK_END
+      0x24 -> "Home" // VK_HOME
+      0x25 -> "Left" // VK_LEFT
+      0x26 -> "Up" // VK_UP
+      0x27 -> "Right" // VK_RIGHT
+      0x28 -> "Down" // VK_DOWN
+      0x2C -> "Comma" // VK_COMMA: not in getKeyText's switch, so AWT writes it
+      0x2D -> "Minus" // VK_MINUS
+      0x7F -> "Delete" // VK_DELETE
+      0x9B -> "Insert" // VK_INSERT
+      0xDE -> "Quote" // VK_QUOTE
       else -> null
+    }
+
+  /**
+   * AWT's `KeyEvent.getKeyText` on macOS (the LWCToolkit's awtosx.properties overrides), for the
+   * Mac codes that fall through `macKeyText`: there the toolkit writes the punctuation as typed.
+   */
+  private fun macAwtKeyText(code: Int): String? =
+    when (code) {
+      0x2C -> "," // VK_COMMA
+      0xDE -> "'" // VK_QUOTE
+      else -> awtKeyText(code)
     }
 }
