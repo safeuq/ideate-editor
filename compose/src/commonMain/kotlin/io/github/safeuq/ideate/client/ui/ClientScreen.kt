@@ -264,6 +264,13 @@ fun ClientScreen(
     }
   // "Waiting for second stroke" after the first stroke of a two-stroke shortcut.
   LaunchedEffect(KeymapDispatcher.waitingText) { KeymapDispatcher.waitingText?.let { notice = it } }
+  // IdeKeyEventDispatcher's init (lines 160-170): after two seconds a wait still running resets
+  // and clears the status text; a new first stroke changes waitingText and restarts this effect.
+  LaunchedEffect(KeymapDispatcher.waitingText) {
+    val shown = KeymapDispatcher.waitingText ?: return@LaunchedEffect
+    delay(2_000)
+    if (KeymapDispatcher.expireWait(System.currentTimeMillis()) && notice == shown) notice = null
+  }
   // Search Everywhere's earlier searches, per tab, for as long as this screen lives.
   val searchHistories = remember { mutableMapOf<SearchTab, SearchHistory>() }
   // The root takes the focus when the screen first shows, so ⌘O and double Shift work before

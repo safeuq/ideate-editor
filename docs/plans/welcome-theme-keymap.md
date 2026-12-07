@@ -1186,3 +1186,7 @@ IntelliJ always has a text, Ideate knows only what the backend registered, so an
 `keymap/SecondStrokeMessageTest` (4).
 
 Review note (2026-12-07, 14:52 IST, intellij-head): accepted as is. Not checked live (it needs the Emacs keymap in the scratch app); SecondStrokeMessageTest runs on the real Emacs keymap file.
+
+## Addendum (2026-12-07, 15:20 IST): the second-stroke timeout (task 35)
+
+`KeymapDispatcher.expireWait(now)` now ends a first-stroke wait whose two seconds ran out, reusing `waitingFirstStroke`'s check, as IntelliJ's `init` coroutine does (`IdeKeyEventDispatcher.kt` lines 160-170): it resets the dispatcher and `ClientScreen` clears its notice two seconds after the first stroke, without waiting for another key, and only if the notice still shows that wait's text. A new first stroke restarts the effect, as `collectLatest` restarts IntelliJ's.

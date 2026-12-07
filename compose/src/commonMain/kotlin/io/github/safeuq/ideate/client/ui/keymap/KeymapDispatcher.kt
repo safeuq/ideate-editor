@@ -379,6 +379,18 @@ object KeymapDispatcher {
     return firstStroke
   }
 
+  /**
+   * IntelliJ's `init` (IdeKeyEventDispatcher.kt lines 160-170): a coroutine waits
+   * `actionSystem.secondKeystrokeTimeout` after the first stroke and, if the dispatcher still
+   * waits, resets it and clears the status text. Whether this call ended a wait that timed out, so
+   * the screen can clear its notice; the timeout check itself stays in [waitingFirstStroke].
+   */
+  fun expireWait(now: Long): Boolean {
+    val waiting = firstStroke != null
+    waitingFirstStroke(now)
+    return waiting && firstStroke == null
+  }
+
   internal fun reset() {
     firstStroke = null
     waitingText = null
