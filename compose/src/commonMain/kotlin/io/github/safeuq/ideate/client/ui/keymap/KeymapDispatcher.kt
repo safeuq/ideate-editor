@@ -13,6 +13,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import com.jetbrains.rd.ide.model.KeyStrokeModel
+import io.github.safeuq.ideate.client.ui.IS_MAC
 
 /** What a view does with the actions a key stroke finds, IntelliJ's focused component context. */
 interface KeyContext {
@@ -46,9 +47,39 @@ object KeymapDispatcher {
 
   private var firstStroke: KeyStrokeModel? = null
   private var waitStarted = 0L
-  // One dispatcher per gesture of the active keymap; the action runs in ClientScreen, which
-  // reads gestureActionIds, so the dispatcher's run always answers true.
+  // One dispatcher per gesture of the active keymap and of MULTI_CARET_GESTURES; the action runs
+  // in ClientScreen, which reads gestureActionIds, so the dispatcher's run only reports.
   private var gestureDispatchers: Map<DoubleClickShortcut, ModifierGestureDispatcher> = emptyMap()
+
+  /**
+   * IntelliJ registers six gestures besides the keymap's (`init`, ModifierKeyDoubleClickHandler.kt
+   * lines 78-87): double press the multi-caret modifier, keep it held, then an action key.
+   */
+  private val MULTI_CARET_GESTURES =
+    listOf(
+      VK_UP to "EditorCloneCaretAbove",
+      VK_DOWN to "EditorCloneCaretBelow",
+      VK_LEFT to "EditorLeftWithSelection",
+      VK_RIGHT to "EditorRightWithSelection",
+      VK_HOME to "EditorLineStartWithSelection",
+      VK_END to "EditorLineEndWithSelection",
+    )
+
+  /** `getMultiCaretActionModifier` (ModifierKeyDoubleClickHandler.kt line 616). */
+  private val MULTI_CARET_MODIFIER = if (IS_MAC) VK_ALT else VK_CONTROL
+
+  /** The gestures whose `run` was called by the last [gestureActionIds] event. */
+  private val firedGestures = mutableListOf<DoubleClickShortcut>()
+
+  /** Whether the last [gestureActionIds] event was consumed without an action running. */
+  private var lastGestureConsumed = false
+
+  /**
+   * IntelliJ's `runningAction` (ModifierKeyDoubleClickHandler.kt lines 76, 93, 540-546): while any
+   * gesture's own action performs, `MyAnActionListener.beforeActionPerformed` skips the dispatcher
+   * reset, so a held arrow key runs again on each press (`repeatedInvocationOnKeyHold`).
+   */
+  private var runningAction = false
 
   /**
    * An event has come from the platform's pre-keyboard stage (Android). Once one has, only those
@@ -148,8 +179,15 @@ object KeymapDispatcher {
     context: KeyContext,
   ): Boolean {
     val ids = gestureActionIds(event, beforeSoftKeyboard)
-    if (ids.isEmpty()) return false
-    return run("Gesture", ids, context)
+    // A gesture with an action key consumes the action key's release and typed events without
+    // running (dispatch returns true, run is not called); those must not go on to the keymap.
+    if (ids.isEmpty()) return lastGestureConsumed
+    runningAction = true
+    try {
+      return run("Gesture", ids, context)
+    } finally {
+      runningAction = false
+    }
   }
 
   /**
@@ -163,11 +201,19 @@ object KeymapDispatcher {
     beforeSoftKeyboard: Boolean,
   ): List<String> {
     if (beforeSoftKeyboard) seenBeforeSoftKeyboard = true
-    else if (seenBeforeSoftKeyboard) return emptyList()
+    else if (seenBeforeSoftKeyboard) {
+      lastGestureConsumed = false
+      return emptyList()
+    }
     val wanted = LinkedHashMap<DoubleClickShortcut, MutableList<String>>()
     for ((text, actionIds) in KeymapShortcuts.gestureActionIds()) {
       val shortcut = KeyStrokeText.parse(text)?.let(::doubleClickShortcutOf) ?: continue
       wanted.getOrPut(shortcut) { mutableListOf() } += actionIds
+    }
+    for ((actionKeyCode, actionId) in MULTI_CARET_GESTURES) {
+      wanted.getOrPut(DoubleClickShortcut(MULTI_CARET_MODIFIER, 0, actionKeyCode)) {
+        mutableListOf()
+      } += actionId
     }
     // retainKeymapShortcuts (lines 272-287): an unchanged shortcut keeps its dispatcher, so a
     // keymap reload doesn't end a double click.
@@ -175,16 +221,27 @@ object KeymapDispatcher {
     val dispatchers = LinkedHashMap(retained)
     for (shortcut in wanted.keys - retained.keys) {
       dispatchers[shortcut] =
-        ModifierGestureDispatcher(shortcut.modifierKeyCode, -1, shortcut.requiredModifiers) { true }
+        ModifierGestureDispatcher(
+          shortcut.modifierKeyCode,
+          shortcut.actionKeyCode,
+          shortcut.requiredModifiers,
+        ) {
+          firedGestures += shortcut
+          true
+        }
     }
     gestureDispatchers = dispatchers
+    firedGestures.clear()
     // MyEventDispatcher.dispatch (lines 105-133) offers the event to every dispatcher, even after
     // one returned true.
-    val completed =
-      gestureDispatchers.keys.filterTo(mutableListOf()) {
-        gestureDispatchers.getValue(it).dispatch(event)
-      }
-    return completed.flatMap { wanted.getValue(it) }
+    // With an action key, dispatch also returns true for the action key's KEY_RELEASED and
+    // KEY_TYPED, but only calls run on KEY_PRESSED: the ids come from the run calls.
+    var consumed = false
+    for ((_, dispatcher) in gestureDispatchers) {
+      if (dispatcher.dispatch(event)) consumed = true
+    }
+    lastGestureConsumed = consumed
+    return firedGestures.flatMap { wanted.getValue(it) }
   }
 
   private fun gestureEventId(type: KeyEventType): KeyEventId? =
@@ -231,8 +288,9 @@ object KeymapDispatcher {
    * the log.
    */
   private fun run(what: String, ids: List<String>, context: KeyContext): Boolean {
-    // MyAnActionListener.beforeActionPerformed (ModifierKeyDoubleClickHandler.kt lines 89-99).
-    gestureDispatchers.values.forEach { it.resetState() }
+    // MyAnActionListener.beforeActionPerformed (ModifierKeyDoubleClickHandler.kt lines 89-99);
+    // runningAction (lines 92-95) skips the reset while a gesture's own action runs.
+    if (!runningAction) gestureDispatchers.values.forEach { it.resetState() }
     if (ids.any(context::perform)) return true
     val backendIds = promote(ids.filter(KeymapShortcuts::isBackendAction))
     if (backendIds.isEmpty()) return false

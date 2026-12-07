@@ -11,6 +11,12 @@ internal const val VK_SHIFT = 16
 internal const val VK_CONTROL = 17
 internal const val VK_ALT = 18
 internal const val VK_ESCAPE = 27
+internal const val VK_END = 35
+internal const val VK_HOME = 36
+internal const val VK_LEFT = 37
+internal const val VK_UP = 38
+internal const val VK_RIGHT = 39
+internal const val VK_DOWN = 40
 internal const val VK_META = 157
 internal const val SHIFT_MASK = 1
 internal const val CTRL_MASK = 2
@@ -193,10 +199,15 @@ private fun getModifierMask(keyCode: Int): Int = KEY_CODE_TO_MODIFIER_MAP[keyCod
 
 /**
  * The double click a keymap gesture stroke describes: a double press of its modifier key, needing
- * [requiredModifiers] held as well (0 when none). IntelliJ's `DoubleClickShortcut`
- * (ModifierKeyDoubleClickHandler.kt lines 682-693).
+ * [requiredModifiers] held as well (0 when none), then optionally [actionKeyCode] (a double press
+ * alone when -1). IntelliJ's `DoubleClickShortcut` (ModifierKeyDoubleClickHandler.kt lines
+ * 682-693); its `ShortcutDispatcherKey` also carries the action key.
  */
-internal data class DoubleClickShortcut(val modifierKeyCode: Int, val requiredModifiers: Int)
+internal data class DoubleClickShortcut(
+  val modifierKeyCode: Int,
+  val requiredModifiers: Int,
+  val actionKeyCode: Int = -1,
+)
 
 /**
  * [DoubleClickShortcut] for a keymap gesture stroke, IntelliJ's `toDoubleClickShortcut`

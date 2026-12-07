@@ -1160,3 +1160,18 @@ backend's RunAnything instead of stopping at the root view; `run`'s slow-wait lo
 Live check (2026-12-07, 14:28 IST, intellij-head): Ctrl Ctrl opened the backend's Run Anything popup ("RunAnything
 ran" in the status bar); Shift Shift still opened Search Everywhere. The Run Anything popup's text is drawn much
 smaller than Ideate's own text: not looked into yet.
+
+## Addendum (2026-12-07, 14:41 IST): multi-caret double-click gestures
+
+Besides the keymap's, `KeymapDispatcher` now registers IntelliJ's six built-in gestures
+(ModifierKeyDoubleClickHandler.kt `init`, lines 78-87): double press the multi-caret modifier (`getMultiCaretActionModifier`,
+line 616: Alt on macOS, Ctrl elsewhere), keep it held, then Up, Down, Left, Right, Home or End, each running
+EditorCloneCaretAbove/Below, EditorLeft/RightWithSelection or EditorLineStart/EndWithSelection on the backend. `DoubleClickShortcut`
+gained IntelliJ's `actionKeyCode` field; the ids come from the dispatchers whose `run` was called, not from dispatch returning true, so
+the action key's release is consumed but not re-run, and a held arrow repeats. As IntelliJ's `runningAction` guard does (lines 92-95),
+the dispatcher reset in `run` is skipped while such a gesture's own action performs. Tests: `keymap/MultiCaretGestureTest` (4).
+
+Review note (2026-12-07, 14:50 IST, intellij-head): `runningAction` is set for every gesture's own action, as
+IntelliJ's `Dispatcher.run` does (lines 540-546), not only for gestures with an action key. Not checked live: the
+agent's `press` sends a press and a release together, so it cannot hold Alt (Ctrl) while pressing an arrow; the
+four MultiCaretGestureTest cases cover the sequence.
