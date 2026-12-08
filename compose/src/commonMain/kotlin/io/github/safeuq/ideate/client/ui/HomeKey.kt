@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
+import io.github.safeuq.ideate.client.session.VisualLines
+
 /**
  * The column Home moves the caret to on a logical line, as IntelliJ's `moveCaretToLineStart` does
  * (`EditorActionUtil.java`:440-488; no soft wrap and no fold before the caret here): with Smart
@@ -108,4 +110,39 @@ internal fun upDownOrigin(
 ): Int {
   if (selectionStart == selectionEnd) return caret
   return if (down) maxOf(selectionStart, selectionEnd) else minOf(selectionStart, selectionEnd)
+}
+
+/**
+ * Where the plain Up and Down arrows go and the column they keep, exactly what EditorView's
+ * `arrowWithSelection` did: from the caret's row without a selection, or from the [upDownOrigin]'s
+ * row with one (its column then becomes the kept one); one row up or down via
+ * [VisualLines.offsetAt], which clamps a column past the row's end to that end. On the first row up
+ * the target is 0 and on the last row down `textLength`, and the kept column is the column of that
+ * target, as `moveTo`'s `keepColumn = false` branch sets it
+ * (`currentVisual.columnOf(currentVisual.visualRowOf(target), target)`).
+ */
+internal fun verticalArrowTarget(
+  visual: VisualLines,
+  textLength: Int,
+  caret: Int,
+  selectionStart: Int,
+  selectionEnd: Int,
+  preferredColumn: Int,
+  upward: Boolean,
+): Pair<Int, Int> {
+  var column = preferredColumn
+  val row =
+    if (selectionStart == selectionEnd) visual.visualRowOf(caret)
+    else {
+      val origin = upDownOrigin(caret, selectionStart, selectionEnd, down = !upward)
+      column = visual.columnOf(visual.visualRowOf(origin), origin)
+      visual.visualRowOf(origin)
+    }
+  return if (upward) {
+    if (row > 0) visual.offsetAt(row - 1, column) to column
+    else 0 to visual.columnOf(visual.visualRowOf(0), 0)
+  } else {
+    if (row + 1 < visual.rowCount) visual.offsetAt(row + 1, column) to column
+    else textLength to visual.columnOf(visual.visualRowOf(textLength), textLength)
+  }
 }

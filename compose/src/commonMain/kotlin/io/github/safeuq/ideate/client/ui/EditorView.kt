@@ -1241,22 +1241,21 @@ fun EditorView(
         moveTo(visual.offsetAt(fromRow + 1, preferredColumn), extend, keepColumn = true)
       else moveTo(file.text.length, extend)
     // With a selection the plain arrow starts at the selection's edge and keeps its column,
-    // IntelliJ's moveToOffset reset (MoveCaretUpOrDownHandler.java:25-33).
+    // IntelliJ's moveToOffset reset (MoveCaretUpOrDownHandler.java:25-33); verticalArrowTarget
+    // does the whole step, including the first/last row cases' preferred column.
     fun arrowWithSelection(upward: Boolean) {
-      if (currentFile.selectionStart == currentFile.selectionEnd) {
-        if (upward) up(false) else down(false)
-        return
-      }
-      val origin =
-        upDownOrigin(
+      val (target, column) =
+        verticalArrowTarget(
+          visual,
+          file.text.length,
           caret,
           currentFile.selectionStart,
           currentFile.selectionEnd,
-          down = !upward,
+          preferredColumn,
+          upward,
         )
-      val originRow = visual.visualRowOf(origin)
-      preferredColumn = visual.columnOf(originRow, origin)
-      if (upward) up(false, originRow) else down(false, originRow)
+      moveTo(target, false, keepColumn = true)
+      preferredColumn = column
     }
     // ⌘- / ⌘= and the Folding menu, run here as JetBrains Client does (its own folding model).
     fun fold(changes: Map<Long, Boolean>) = foldKeepingCaret(changes)

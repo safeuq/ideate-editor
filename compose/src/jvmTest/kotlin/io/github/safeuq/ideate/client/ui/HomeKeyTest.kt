@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import io.github.safeuq.ideate.client.session.VisualLines
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -118,5 +119,29 @@ class HomeKeyTest {
     // Anchor 8, caret 2: the edge does not depend on the selection's direction.
     assertEquals(8, upDownOrigin(2, 8, 2, down = true))
     assertEquals(2, upDownOrigin(2, 8, 2, down = false))
+  }
+
+  @Test
+  fun verticalArrowsMoveFromTheEdgeRowAndColumn() {
+    // "abcdef\nab\nabcdef": line starts 0, 7, 10, text length 16, no folds so 3 rows.
+    val text = "abcdef\nab\nabcdef"
+    val visual = VisualLines(intArrayOf(0, 7, 10), text.length, emptyList())
+    fun target(caret: Int, start: Int, end: Int, preferred: Int, upward: Boolean) =
+      verticalArrowTarget(visual, text.length, caret, start, end, preferred, upward)
+    // No selection, caret 4 (row 0, column 4), preferred 4, down: row 1 column 4 clamps to
+    // "ab"'s end, offset 9; the column stays 4 (keepColumn = true).
+    assertEquals(9 to 4, target(4, 4, 4, 4, upward = false))
+    // Selection 1..4 (caret 4), down: origin the end 4, row 0, its column 4 → offsetAt(1, 4) = 9.
+    assertEquals(9 to 4, target(4, 1, 4, 4, upward = false))
+    // Selection 4..12 (caret 4), down: origin 12 is on the last row, so the target is the text's
+    // end 16 and the column becomes offset 16's column (row 2, column 6) — moveTo's
+    // keepColumn = false branch (columnOf(visualRowOf(target), target)), not the old 4.
+    assertEquals(16 to 6, target(4, 4, 12, 4, upward = false))
+    // Selection 12..4 (caret 12), up: origin 4 is on the first row, so the target is 0 and the
+    // column becomes offset 0's column (row 0, column 0), as moveTo's keepColumn = false sets.
+    assertEquals(0 to 0, target(12, 12, 4, 4, upward = true))
+    // Selection 11..15 (row 2), up: origin 11 (row 2, column 1) → row 1 column 1 = offset 8,
+    // and the kept column becomes the origin's 1, not the passed 4.
+    assertEquals(8 to 1, target(11, 11, 15, 4, upward = true))
   }
 }
