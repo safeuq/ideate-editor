@@ -478,9 +478,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
 
   /**
    * What editors show (`options/editor.xml`, component `EditorSettings`):
-   * `EditorSettingsExternalizable.java`:84, 87, 88, 93, 101, 116 — line numbers, gutter icons, the
-   * folding outline, indent guides and sticky lines all default to true, only "false" turns either
-   * off; the block caret defaults to false, only "true" turns it on (line 101).
+   * `EditorSettingsExternalizable.java`:84, 87, 88, 93, 101, 109-113, 116 — line numbers, gutter
+   * icons, the folding outline, indent guides and sticky lines all default to true, only "false"
+   * turns either off; the block caret defaults to false, only "true" turns it on (line 101); the
+   * whitespace marks default to off, only "true" turns them on (lines 109-113).
    * `STICKY_LINES_LIMIT` (line 94) defaults to 5 and is not clamped (`StickyLinesManager.kt`:65
    * reads `editor.settings.stickyLinesLimit`).
    */
@@ -511,6 +512,40 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
           "EditorSettings",
           "ARE_GUTTER_ICONS_SHOWN",
         ) != "false",
+      whitespaces =
+        Whitespaces(
+          shown =
+            optionValue(projectId, "editor.xml", "EditorSettings", "IS_WHITESPACES_SHOWN") ==
+              "true",
+          leading =
+            optionValue(
+              projectId,
+              "editor.xml",
+              "EditorSettings",
+              "IS_LEADING_WHITESPACES_SHOWN",
+            ) != "false",
+          inner =
+            optionValue(
+              projectId,
+              "editor.xml",
+              "EditorSettings",
+              "IS_INNER_WHITESPACES_SHOWN",
+            ) != "false",
+          trailing =
+            optionValue(
+              projectId,
+              "editor.xml",
+              "EditorSettings",
+              "IS_TRAILING_WHITESPACES_SHOWN",
+            ) != "false",
+          selection =
+            optionValue(
+              projectId,
+              "editor.xml",
+              "EditorSettings",
+              "IS_SELECTION_WHITESPACES_SHOWN",
+            ) != "false",
+        ),
     )
 
   /**
@@ -904,4 +939,23 @@ data class EditorShown(
    * their clicks and collapses the icons column and the gap after it to 0.
    */
   val gutterIcons: Boolean = true,
+  /**
+   * Which whitespace characters get a mark (`EditorSettingsExternalizable.java`:109-113); the marks
+   * themselves are off until "Show whitespace" turns them on.
+   */
+  val whitespaces: Whitespaces = Whitespaces(),
+)
+
+/**
+ * The whitespace settings of `options/editor.xml`, component `EditorSettings`
+ * (`EditorSettingsExternalizable.java`:109-113): the marks are off until `IS_WHITESPACES_SHOWN` is
+ * "true"; leading, inner, trailing and selection whitespace are on by default and only "false"
+ * turns them off.
+ */
+data class Whitespaces(
+  val shown: Boolean = false,
+  val leading: Boolean = true,
+  val inner: Boolean = true,
+  val trailing: Boolean = true,
+  val selection: Boolean = true,
 )

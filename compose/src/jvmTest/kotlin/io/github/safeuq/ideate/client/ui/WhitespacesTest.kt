@@ -1,0 +1,73 @@
+package io.github.safeuq.ideate.client.ui
+
+import io.github.safeuq.ideate.client.session.Whitespaces
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/** The port of LineWhitespacePaintingStrategy: which whitespace characters get a mark. */
+class WhitespacesTest {
+
+  private val shown = Whitespaces(shown = true)
+
+  @Test
+  fun leadingInnerTrailing() {
+    // "  a b  ": leading edge 2, trailing edge 5 — columns 0, 1 leading; 3 inner; 5, 6 trailing.
+    assertEquals(
+      listOf(0, 1, 3, 5, 6),
+      whitespaceMarks("  a b  ", shown, -1, -1),
+    )
+  }
+
+  @Test
+  fun nothingWhenNotShown() {
+    assertEquals(emptyList(), whitespaceMarks("  a b  ", Whitespaces(), -1, -1))
+  }
+
+  @Test
+  fun eachSettingHidesItsOwn() {
+    assertEquals(
+      listOf(3, 5, 6),
+      whitespaceMarks("  a b  ", shown.copy(leading = false), -1, -1),
+    )
+    assertEquals(
+      listOf(0, 1, 5, 6),
+      whitespaceMarks("  a b  ", shown.copy(inner = false), -1, -1),
+    )
+    assertEquals(
+      listOf(0, 1, 3),
+      whitespaceMarks("  a b  ", shown.copy(trailing = false), -1, -1),
+    )
+  }
+
+  @Test
+  fun selectionRevivesHiddenInner() {
+    // showWhitespaceAtOffset (:48-61): a hidden inner character is shown when the selection
+    // setting is on and the offset is inside the selection.
+    assertEquals(
+      listOf(0, 1, 3, 5, 6),
+      whitespaceMarks("  a b  ", shown.copy(inner = false), 2, 5),
+    )
+    assertEquals(
+      listOf(0, 1, 5, 6),
+      whitespaceMarks("  a b  ", shown.copy(inner = false, selection = false), 2, 5),
+    )
+  }
+
+  @Test
+  fun tabAndIdeographicSpace() {
+    // WHITESPACE_CHARS is " ", '\t' and '\u3000' (LineWhitespacePaintingStrategy.java:11-12).
+    assertEquals(listOf(0, 2), whitespaceMarks("\ta\u3000b", shown, -1, -1))
+  }
+
+  @Test
+  fun onlyWhitespaceFallsUnderTheTrailingSetting() {
+    // A line of only whitespace: CharArrayUtil.shiftBackward(0, len - 1) finds no non-whitespace
+    // character and returns minOffset - 1 = -1, so the trailing edge is -1 + 1 = 0;
+    // shiftForward over [0, 0) returns its endOffset 0, so the leading edge is 0 too. Every
+    // character is then at or after the trailing edge, so the leading setting never applies.
+    assertEquals(
+      listOf(0, 1, 2),
+      whitespaceMarks("   ", shown.copy(leading = false), -1, -1),
+    )
+  }
+}

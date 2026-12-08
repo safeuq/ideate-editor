@@ -224,3 +224,11 @@ while folded regions stay folded. The folding column narrows to the 9 dp fold ic
 becomes an empty map, so no icon is drawn or clickable and the icons column is 0 wide. The gap
 after the icons column collapses to 0 as well; the gap before it (line markers) and the consoles
 and embedded editors stay as they are.
+
+## Addendum (2026-12-08 16:10 IST): which whitespace is shown
+
+The five whitespace options of `options/editor.xml` (lines 109-113) are read into `Whitespaces`
+on `EditorShown`, and `whitespaceMarks` ports `LineWhitespacePaintingStrategy`: before the
+leading edge the leading setting decides, at or after the trailing edge the trailing one, between
+them the inner one, with the selection setting reviving a hidden character inside the selection.
+Drawing the marks is the next task; `EditorView` is untouched.

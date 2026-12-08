@@ -1,0 +1,51 @@
+package io.github.safeuq.ideate.client.ui
+
+import io.github.safeuq.ideate.client.session.Whitespaces
+
+/**
+ * The columns (indexes into `lineText`) of the whitespace characters that get a mark, in order —
+ * the port of `LineWhitespacePaintingStrategy.showWhitespaceAtOffset`
+ * (LineWhitespacePaintingStrategy.java:48-61) over one line, as `EditorPainter` applies it
+ * (`EditorPainter.java`:1025 checks the same three characters).
+ *
+ * The trailing edge is one past the last non-whitespace character (`CharArrayUtil.shiftBackward`
+ * over the line plus 1, LineWhitespacePaintingStrategy.java:43) and the leading edge is the first
+ * non-whitespace character (`CharArrayUtil.shiftForward`, :44). A line of only whitespace:
+ * `shiftBackward` finds nothing and returns `minOffset - 1`, so the trailing edge is the line start
+ * (0), and `shiftForward` over `[0, 0)` returns 0, so the leading edge is the line start too and
+ * every character falls under the trailing setting.
+ *
+ * Before the leading edge the leading setting decides, at or after the trailing edge the trailing
+ * setting, between them the inner setting; if that one is false the character is still shown when
+ * the selection setting is true and the offset is inside the selection (`isOffsetInSelection`).
+ * `selectionStart`/`selectionEnd` are columns in this line, end exclusive; `-1, -1` means the line
+ * is not selected — what `EditorLine` gets when there is no selection (`EditorView.kt`:2060-2061).
+ * `showAnyWhitespace` (:32-39) is only a shortcut; the result is the same without it.
+ */
+internal fun whitespaceMarks(
+  lineText: String,
+  settings: Whitespaces,
+  selectionStart: Int,
+  selectionEnd: Int,
+): List<Int> {
+  if (!settings.shown) return emptyList()
+  val chars = " \t\u3000" // WHITESPACE_CHARS (LineWhitespacePaintingStrategy.java:11-12).
+  // currentTrailingEdge = shiftBackward(chars, 0, len - 1) + 1 (update, :43).
+  var offset = lineText.length - 1
+  while (offset >= 0 && chars.indexOf(lineText[offset]) >= 0) offset--
+  val trailingEdge = offset + 1
+  // currentLeadingEdge = shiftForward(chars, 0, trailingEdge) (:44).
+  var leadingEdge = 0
+  while (leadingEdge < trailingEdge && chars.indexOf(lineText[leadingEdge]) >= 0) leadingEdge++
+  val marks = ArrayList<Int>(trailingEdge)
+  for (column in lineText.indices) {
+    if (chars.indexOf(lineText[column]) < 0) continue
+    val shown =
+      if (column < leadingEdge) settings.leading
+      else if (column >= trailingEdge) settings.trailing else settings.inner
+    val inSelection =
+      selectionStart >= 0 && selectionEnd >= 0 && column in selectionStart until selectionEnd
+    if (shown || (settings.selection && inSelection)) marks.add(column)
+  }
+  return marks
+}

@@ -675,6 +675,18 @@ class JetBrainsWorkspaceTest {
     assertEquals(EditorShown(gutterIcons = false), workspace.editorShown(projectId))
     editor("""<option name="ARE_GUTTER_ICONS_SHOWN" value="x" />""")
     assertEquals(EditorShown(), workspace.editorShown(projectId))
+    // The whitespace settings: the marks are off by default, only "true" turns them on.
+    assertEquals(Whitespaces(), workspace.editorShown(projectId).whitespaces)
+    editor("""<option name="IS_WHITESPACES_SHOWN" value="true" />""")
+    assertEquals(Whitespaces(shown = true), workspace.editorShown(projectId).whitespaces)
+    editor(
+      """<option name="IS_TRAILING_WHITESPACES_SHOWN" value="false" />
+         <option name="IS_WHITESPACES_SHOWN" value="true" />""",
+    )
+    assertEquals(
+      Whitespaces(shown = true, trailing = false),
+      workspace.editorShown(projectId).whitespaces,
+    )
   }
 
   @Test
