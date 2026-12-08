@@ -102,6 +102,6 @@ fun ClientFonts.h4(color: Color = Islands.text) =
 fun ClientFonts.h3(color: Color = Islands.text) =
   label(color).copy(fontSize = (Islands.UI_FONT_SIZE + 3).sp)
 
-/** The editor font at the user's size (JetBrains Mono 12), for code and paths. */
+/** The editor font at the user's size, for code, paths and the code popups. */
 fun ClientFonts.editor(color: Color = Islands.text) =
-  TextStyle(color = color, fontFamily = editor, fontSize = Islands.EDITOR_FONT_SIZE.sp)
+  TextStyle(color = color, fontFamily = editor, fontSize = editorFont.size.sp)

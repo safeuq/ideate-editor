@@ -19,4 +19,12 @@ class ConsoleFontTest {
     editorFont = EditorFont()
     consoleFont = EditorFont()
   }
+
+  /** Row 169: the line number size is the editor's font size minus 1, floored at 1. */
+  @Test
+  fun lineNumberFontSizeFloorsAtOne() {
+    assertEquals(11f, lineNumberFontSize(EditorFont(size = 12f)))
+    assertEquals(12f, lineNumberFontSize(EditorFont(size = 13f)))
+    assertEquals(1f, lineNumberFontSize(EditorFont(size = 1f)))
+  }
 }

@@ -402,8 +402,8 @@ fun EditorView(
       )
     }
   val lineNumberStyle =
-    remember(fonts) {
-      TextStyle(fontFamily = fonts.editor, fontSize = Islands.LINE_NUMBER_FONT_SIZE.sp)
+    remember(fonts, font) {
+      TextStyle(fontFamily = fonts.editor, fontSize = lineNumberFontSize(font).sp)
     }
 
   // Every icon of a visual row, in GutterIcons.ordered's order (ClientSession sorts them); an
@@ -3051,3 +3051,14 @@ internal fun usesLigatures(settings: Ligatures, isConsole: Boolean): Boolean =
 
 /** The font of an editor: the console's when it is a console ([consoleFont] vs [editorFont]). */
 internal fun fontFor(isConsole: Boolean): EditorFont = if (isConsole) consoleFont else editorFont
+
+/**
+ * The line number size: the editor's own plain font at `max(1f, size + delta)`
+ * (`EditorGutterComponentImpl.java`:885-889), where `delta` is the advanced setting
+ * `editor.gutter.linenumber.font.size.delta`, default **-1** (intellij.platform.ide.impl.xml:1558).
+ * The setting is not read; -1 is the constant.
+ */
+internal fun lineNumberFontSize(font: EditorFont): Float =
+  max(1f, font.size + LINE_NUMBER_FONT_SIZE_DELTA)
+
+private const val LINE_NUMBER_FONT_SIZE_DELTA = -1f

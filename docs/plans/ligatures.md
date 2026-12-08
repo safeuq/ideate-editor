@@ -149,3 +149,11 @@ editor's whole font unless `console-font.xml` (`ConsoleFont`) has `USE_EDITOR_FO
 then the console file's own font, its `LINE_SPACING` missing defaulting to 1.2
 (`AbstractColorsScheme.getConsoleFontPreferences`, lines 813-816). `fontFor(isConsole)` picks it
 next to `usesLigatures`, and `terminalFont` takes the console's font from the same place.
+
+## Addendum (2026-12-08 14:38 IST): line numbers and code popups (row 169)
+
+Line numbers now use the editor's own font size (a console's for a console) at
+`max(1f, size - 1)`, the -1 being `editor.gutter.linenumber.font.size.delta`'s default
+(`EditorGutterComponentImpl.java` 885-889). `ClientFonts.editor` — the completion, parameter
+info and usages popups — uses `editorFont.size` too; `Islands.EDITOR_FONT_SIZE` and
+`Islands.LINE_NUMBER_FONT_SIZE` are gone.
