@@ -445,3 +445,45 @@ internal fun duplicatedLine(text: String, caret: Int, folds: List<FoldRegion>): 
   return if (line.endsWith('\n')) DuplicatedLine(rangeEnd, line, caret + line.length)
   else DuplicatedLine(rangeEnd, "\n$line", caret + line.length + 1)
 }
+
+/** The range [deletedLines] deletes, and where the caret ends up after the deletion. */
+internal data class DeletedLines(val start: Int, val end: Int, val caretAfter: Int)
+
+/**
+ * What Delete Line deletes for one caret, as `DeleteLineAction` does it
+ * (`DeleteLineAction.java`:37-100): the line of `selectionStart`, with a selection's end stepped
+ * back one character so a selection ending at a line's start leaves that line, up to the line end
+ * plus its `\n`, or the previous line's `\n` on the last line; the caret keeps its column on the
+ * line that holds `start` in the new text, clamped to that line's length. null when a collapsed
+ * fold touches the range — `EditorUtil.getNotFoldedLineStartOffset` / `getNotFoldedLineEndOffset`
+ * (`EditorUtil.java`:695-740) widen it over folds — or a tab stands where a visual column would
+ * expand.
+ */
+// shortcut: a collapsed fold touching [start, end] and a tab in the caret's line before the
+// caret or anywhere in the target line go to the backend, which expands the tabs.
+internal fun deletedLines(
+  text: String,
+  caret: Int,
+  selectionStart: Int,
+  selectionEnd: Int,
+  folds: List<FoldRegion>,
+): DeletedLines? {
+  var start = text.lastIndexOf('\n', selectionStart - 1) + 1
+  val endBase =
+    if (selectionEnd > 0 && selectionEnd != selectionStart) selectionEnd - 1 else selectionEnd
+  var end = text.indexOf('\n', endBase).let { if (it == -1) text.length else it }
+  if (end < text.length) end++ else if (start > 0) start--
+  if (folds.any { !it.expanded && it.start <= end && it.end >= start }) return null
+  val newText = text.removeRange(start, end)
+  val targetStart = newText.lastIndexOf('\n', start - 1) + 1
+  val targetEnd = newText.indexOf('\n', start).let { if (it == -1) newText.length else it }
+  val caretLineStart = text.lastIndexOf('\n', caret - 1) + 1
+  if (
+    text.substring(caretLineStart, caret).contains('\t') ||
+      newText.substring(targetStart, targetEnd).contains('\t')
+  )
+    return null
+  if (start == end) return DeletedLines(start, start, caret)
+  val column = caret - caretLineStart
+  return DeletedLines(start, end, targetStart + minOf(column, targetEnd - targetStart))
+}

@@ -60,6 +60,7 @@ import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.VirtualFileArrayTimestampModel
 import com.jetbrains.rd.ide.model.VirtualFileTimestampModel
 import io.github.safeuq.ideate.client.ui.deleteToWordRange
+import io.github.safeuq.ideate.client.ui.deletedLines
 import io.github.safeuq.ideate.client.ui.duplicatedLine
 
 private val DEBUG = System.getenv("CLIENT_EDIT_DEBUG") != null
@@ -557,6 +558,25 @@ class EditSession(
       line.caretAfter,
       "#Duplicate Line or Selection",
       "#Duplicate Line or Selection",
+      null,
+      null,
+    )
+  }
+
+  /** Deletes the caret's line, as `DeleteLineAction.getRangeToDelete` (:78-100) does it. */
+  fun deleteLine() = perform {
+    val lines =
+      deletedLines(text, caret, selectionStart, selectionEnd, emptyList()) ?: return@perform
+    // The folds were checked by EditorView, which sends a fold-touched line to the backend.
+    if (lines.start == lines.end) return@perform
+    editorAction(
+      "EditorDeleteLine",
+      lines.start,
+      text.substring(lines.start, lines.end),
+      "",
+      lines.caretAfter,
+      "#Delete Line",
+      "#Delete Line",
       null,
       null,
     )

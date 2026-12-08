@@ -1616,6 +1616,7 @@ private fun EditorIsland(
               session.deleteToWord(actionId, toStart, camelWords)
             },
             session::duplicateLine,
+            session::deleteLine,
           )
         }
       Box(Modifier.fillMaxWidth().weight(1f)) {

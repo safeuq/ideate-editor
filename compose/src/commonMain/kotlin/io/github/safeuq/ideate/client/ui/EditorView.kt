@@ -396,6 +396,8 @@ class EditorActions(
   val deleteToWord: (String, Boolean, Boolean) -> Unit = { _, _, _ -> },
   /** Duplicate Line: copies the caret's line, as the session's [EditSession.duplicateLine] does. */
   val duplicateLine: () -> Unit = {},
+  /** Delete Line: deletes the caret's line, as the session's [EditSession.deleteLine] does. */
+  val deleteLine: () -> Unit = {},
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -1472,6 +1474,22 @@ fun EditorView(
             )
               return false
             if (editable) actions.duplicateLine()
+          }
+          // EditorDeleteLine (DeleteLineAction.java:37-100): null means a collapsed fold
+          // touches the line (EditorUtil.java:695-740) or a tab stands where a visual
+          // column would expand, and the backend does those.
+          "EditorDeleteLine" -> {
+            if (
+              deletedLines(
+                file.text,
+                caret,
+                currentFile.selectionStart,
+                currentFile.selectionEnd,
+                folds,
+              ) == null
+            )
+              return false
+            if (editable) actions.deleteLine()
           }
           "\$Cut" -> if (editable) cut()
           "\$Paste" -> if (editable) paste()

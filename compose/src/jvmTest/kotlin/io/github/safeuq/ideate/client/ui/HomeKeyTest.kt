@@ -389,4 +389,41 @@ class HomeKeyTest {
       "another line",
     )
   }
+
+  @Test
+  fun deletedLines() {
+    // Rows from the brief's task-79 table, hand-checked against DeleteLineAction.java:37-100.
+    val text = "ab\ncde\nf"
+    fun check(
+      text: String,
+      caret: Int,
+      selectionStart: Int = caret,
+      selectionEnd: Int = caret,
+      folds: List<FoldRegion> = emptyList(),
+      expected: DeletedLines?,
+    ) = assertEquals(expected, deletedLines(text, caret, selectionStart, selectionEnd, folds))
+    check(text, 4, expected = DeletedLines(3, 7, 4))
+    check(text, 1, expected = DeletedLines(0, 3, 1))
+    check(text, 8, expected = DeletedLines(6, 8, 4)) // last line: the previous \n goes
+    check(text, 5, selectionStart = 1, expected = DeletedLines(0, 7, 1)) // column clamped
+    check(
+      text,
+      3,
+      selectionStart = 1,
+      expected = DeletedLines(0, 3, 0),
+    ) // selection ends at a line start
+    check("abc", 2, expected = DeletedLines(0, 3, 0))
+    check("abcdef\nxy", 5, expected = DeletedLines(0, 7, 2))
+    check("", 0, expected = DeletedLines(0, 0, 0))
+    // Tabs: before the caret, or in the target line.
+    assertEquals(null, deletedLines("\tab\ncd", 2, 2, 2, emptyList()), "tab before the caret")
+    assertEquals(null, deletedLines("ab\ncd\n\tx", 4, 4, 4, emptyList()), "tab in the target line")
+    // Folds on the row's text, caret 4: the range is [3, 7).
+    val notTouching = FoldRegion(1, 1, 2, "...", expanded = false)
+    val touching = FoldRegion(2, 2, 4, "...", expanded = false)
+    val open = FoldRegion(3, 2, 4, "...", expanded = true)
+    check(text, 4, folds = listOf(notTouching), expected = DeletedLines(3, 7, 4))
+    check(text, 4, folds = listOf(touching), expected = null)
+    check(text, 4, folds = listOf(open), expected = DeletedLines(3, 7, 4))
+  }
 }
