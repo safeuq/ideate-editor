@@ -214,3 +214,28 @@ The live runs went through a scratch script (an example, not a repo path), in fi
    and `JAVA_TOOL_OPTIONS` holding the test JVM's `ideate.data` and `ideate.jetbrains.config` scratch folders.
 5. Stop the backend by its exact PID after `ps -o command= -p`, then anything still on 5997, and print the pass or
    fail verdict from the JUnit XML.
+
+## Addendum (2026-12-09, 04:00 IST): pane-relative clicks
+
+Commit `a985405` tags the `Box` in `LuxPaneView` `"LuxPane"`. Commit `d090973` adds `LuxPaneClicks.kt`
+to the desktop tests: `panePoint` finds the largest pane tagged `"LuxPane"` and returns a click point
+the pane's top-left plus an offset that was measured on a screenshot of the same test.
+
+The semantics bounds (`boundsInRoot`) are in physical pixels, while the `WindowDriver` takes logical
+pixels, so the pane's top-left is divided by the node's own `layoutInfo.density.density`. On a 2x
+screen the click otherwise lands at twice the distance from the window's top-left corner.
+
+The five row-143 tests as of 2026-12-09, each run with one fresh backend on port 5997 (IST times are
+when each run ended):
+
+| Test | Result | IST | Reason when it fails |
+|---|---|---|---|
+| `RunTabsLiveTest.runTabs` | passes | 03:47 | — |
+| `RunTabsLiveTest.closeRunningTab` | passes | 02:04 | — |
+| `RunTabsLiveTest.terminateRunningTab` | passes | 02:07 | — |
+| `WindowDriverTest.hoverClickAndType` | passes | 03:58 | — (the Terminal stripe click went from the fixed pixels (17 × 660) to the stripe node's centre; runs 1 and 2 failed one step earlier, the click into `Main.java` landing on the empty background before the editor rendered, fixed with a 2 s settle) |
+| `RunTabsLiveTest.buildTree` | fails | 03:21 | the eye click reaches the backend — the click point is the eye glyph's centre and a tooltip appears over the button — but the tree's filtering state never changes and `:app:hello` never appears. Issue 358: the backend log shows "Illegal scheduler for current action" around the click |
+
+`runTabs` runs on the `smoke` project, not `gradle-smoke`. Restore `smoke/.idea/workspace.xml` with
+`git checkout` before each run: the backend rewrites it (changelist entries, completion-feature
+state) and the run configuration must stay as committed.
