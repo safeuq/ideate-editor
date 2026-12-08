@@ -403,6 +403,8 @@ class EditorActions(
    * [EditSession.startNewLine] does.
    */
   val startNewLine: () -> Unit = {},
+  /** Split Line: splits the caret's line, as the session's [EditSession.splitLine] does. */
+  val splitLine: () -> Unit = {},
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -1506,6 +1508,12 @@ fun EditorView(
           }
           // EditorStartNewLine (StartNewLineAction.java:28-38): an edit, so it needs editable.
           "EditorStartNewLine" -> if (editable) actions.startNewLine()
+          // EditorSplitLine (SplitLineAction.executeWriteAction): a selection goes to the
+          // backend, whose Enter handler would delete it and whose caret markers we lack.
+          "EditorSplitLine" -> {
+            if (currentFile.selectionStart != currentFile.selectionEnd) return false
+            if (editable) actions.splitLine()
+          }
           "\$Cut" -> if (editable) cut()
           "\$Paste" -> if (editable) paste()
           "EditorPasteSimple" -> if (editable) pasteSimple()

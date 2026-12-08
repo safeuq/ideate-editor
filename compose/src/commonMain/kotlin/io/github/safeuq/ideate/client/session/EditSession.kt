@@ -62,6 +62,7 @@ import com.jetbrains.rd.ide.model.VirtualFileTimestampModel
 import io.github.safeuq.ideate.client.ui.deleteToWordRange
 import io.github.safeuq.ideate.client.ui.deletedLines
 import io.github.safeuq.ideate.client.ui.duplicatedLine
+import io.github.safeuq.ideate.client.ui.splitLineInsert
 import io.github.safeuq.ideate.client.ui.startNewLineInsert
 
 private val DEBUG = System.getenv("CLIENT_EDIT_DEBUG") != null
@@ -594,6 +595,25 @@ class EditSession(
       offset + inserted.length,
       "#Start New Line",
       "#Typing",
+      null,
+      null,
+    )
+  }
+
+  /** Splits the caret's line, as `SplitLineAction.executeWriteAction` does it. */
+  fun splitLine() = perform {
+    // A selection goes to the backend: EditorView returns false for it already.
+    if (selectionStart != selectionEnd) return@perform
+    val split = splitLineInsert(text, caret)
+    // The caret after is the old caret in both cases (SplitLineAction.executeWriteAction).
+    editorAction(
+      "EditorSplitLine",
+      split.offset,
+      "",
+      split.inserted,
+      caret,
+      "#Split Line",
+      if (split.viaEnter) "#Typing" else "#Split Line",
       null,
       null,
     )

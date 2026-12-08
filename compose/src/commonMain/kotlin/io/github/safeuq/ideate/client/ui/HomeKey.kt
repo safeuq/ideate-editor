@@ -513,3 +513,23 @@ internal fun startNewLineInsert(text: String, caret: Int): Pair<Int, String> {
   val indent = text.substring(lineStart, lineEnd).takeWhile { it == ' ' || it == '\t' }
   return lineEnd to "\n$indent"
 }
+
+/**
+ * What Split Line inserts: the offset, the inserted text, and whether the Enter handler does it.
+ */
+internal data class SplitLine(val offset: Int, val inserted: String, val viaEnter: Boolean)
+
+/**
+ * What Split Line inserts at the caret, as `SplitLineAction.executeWriteAction` does it: when the
+ * text from the line's start to the caret is only ' '/'\t' (or empty), a copy of it plus a `\n`
+ * goes at the line's start; otherwise the Enter handler runs at the caret with the same indent
+ * guess `EditSession.enter()` makes — `"\n"` plus that leading ' '/'\t' run — and the Enter handler
+ * renames the command to "Typing" (`EnterHandler.java`:103).
+ */
+internal fun splitLineInsert(text: String, caret: Int): SplitLine {
+  val lineStart = text.lastIndexOf('\n', caret - 1) + 1
+  val beforeCaret = text.substring(lineStart, caret)
+  if (beforeCaret.all { it == ' ' || it == '\t' })
+    return SplitLine(lineStart, beforeCaret + "\n", false)
+  return SplitLine(caret, "\n" + beforeCaret.takeWhile { it == ' ' || it == '\t' }, true)
+}

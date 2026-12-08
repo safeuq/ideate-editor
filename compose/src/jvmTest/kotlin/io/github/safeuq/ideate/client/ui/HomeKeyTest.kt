@@ -451,4 +451,18 @@ class HomeKeyTest {
     check("", 0, 0, "\n")
     check("   ", 1, 3, "\n   ")
   }
+
+  @Test
+  fun splitLineInserts() {
+    // Rows from the brief's task-82 table, hand-checked against SplitLineAction.executeWriteAction.
+    fun check(text: String, caret: Int, expected: SplitLine) =
+      assertEquals(expected, splitLineInsert(text, caret))
+    check("ab cd", 2, SplitLine(2, "\n", true))
+    check("  ab", 3, SplitLine(3, "\n  ", true))
+    check("  ab", 2, SplitLine(0, "  \n", false))
+    check("ab", 0, SplitLine(0, "\n", false))
+    check("x\n\tab", 3, SplitLine(2, "\t\n", false))
+    check("x\n\tab", 4, SplitLine(4, "\n\t", true))
+    check("", 0, SplitLine(0, "\n", false))
+  }
 }
