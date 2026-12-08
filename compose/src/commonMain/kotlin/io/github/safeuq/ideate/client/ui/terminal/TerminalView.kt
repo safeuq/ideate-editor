@@ -143,9 +143,11 @@ fun TerminalView(
   val metrics =
     remember(baseStyle, density, terminalFont) {
       val sample = measurer.measure("0".repeat(100), baseStyle)
+      val glyphWidth = sample.size.width / 100f
+      val (cellWidth, _) = cellMetricsWidths(glyphWidth, terminalFont.columnSpacing)
       val (lineHeight, baseline) =
         terminalLine(terminalFont.size, terminalFont.lineSpacing, density.density)
-      CellMetrics(cellWidth = sample.size.width / 100f, lineHeight, baseline)
+      CellMetrics(glyphWidth, cellWidth, lineHeight, baseline)
     }
   val inset = with(density) { VERTICAL_INSET.toPx() }
   val leftInset = with(density) { LEFT_INSET.toPx() }
@@ -451,8 +453,16 @@ internal fun terminalLine(fontSize: Float, lineSpacing: Float, density: Float): 
     (line.baseline * density).roundToInt().toFloat()
 }
 
-/** Cell size in px: [cellWidth] of one character, [lineHeight], [baseline] from a line's top. */
-private class CellMetrics(val cellWidth: Float, val lineHeight: Float, val baseline: Float)
+/**
+ * Cell size in px: [glyphWidth] of one character at the terminal font, [cellWidth] of its column
+ * ([columnSpacing] wide, `TerminalUiUtils.kt`:533-538), [lineHeight], [baseline] from a line's top.
+ */
+private class CellMetrics(
+  val glyphWidth: Float,
+  val cellWidth: Float,
+  val lineHeight: Float,
+  val baseline: Float,
+)
 
 /** `TerminalUi.blockTopInset` and `blockBottomInset`: 6 above the first line, 6 below the last. */
 private val VERTICAL_INSET = 6.dp
@@ -473,6 +483,16 @@ internal fun terminalRows(height: Float, lineHeight: Float) = (height / lineHeig
 /** Columns that fit in [width] px after the [leftInset]. */
 internal fun terminalColumns(width: Float, leftInset: Float, cellWidth: Float) =
   ((width - leftInset) / cellWidth).toInt()
+
+/**
+ * The cell width in px and the extra width a column has over a glyph: `cellWidth = glyphWidth *
+ * columnSpacing`, `extra = cellWidth - glyphWidth`, the space IntelliJ centres a glyph in
+ * (`ComplexTextFragment.java`:78-110). Returns (cellWidth, extra).
+ */
+internal fun cellMetricsWidths(glyphWidth: Float, columnSpacing: Float): Pair<Float, Float> {
+  val cellWidth = glyphWidth * columnSpacing
+  return cellWidth to cellWidth - glyphWidth
+}
 
 private const val BLINK_PERIOD_MS = 500L
 private const val DEFAULT_SELECTION = 0xFF214283L
@@ -540,13 +560,23 @@ private fun DrawScope.drawScreen(
       // The color goes in at draw time: the measurer's cache returns the layout of the same text in
       // an earlier color (color doesn't change the layout), e.g. a letter last measured under the
       // cursor in the background color, which then stays invisible.
-      val layout = measurer.measure(run.text, style)
+      // The run is drawn on the widened cells: each glyph starts extra/2 into its cell, as
+      // IntelliJ centres them (`ComplexTextFragment.java`:78-110). Wide characters (CJK, two
+      // cells) are not handled specially: their glyphs simply start a bit left of centre.
+      val extra = metrics.cellWidth - metrics.glyphWidth
+      val layout =
+        if (extra > 0)
+          measurer.measure(
+            run.text,
+            style.copy(letterSpacing = extra.toSp()),
+          )
+        else measurer.measure(run.text, style)
       drawText(
         layout,
         color = style.color,
         topLeft =
           Offset(
-            leftInset + run.column * metrics.cellWidth,
+            leftInset + run.column * metrics.cellWidth + (extra / 2f).coerceAtLeast(0f),
             textTop(y + metrics.baseline, layout.firstBaseline),
           ),
       )

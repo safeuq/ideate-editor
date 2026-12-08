@@ -177,3 +177,10 @@ state with its offset kept, and the constant is deleted.
 `EditorFont` now carries the terminal's `COLUMN_SPACING` from `options/terminal-font.xml`
 (default 1.0; `TerminalFontSettingsService.kt`:323, 328). The view side waits: `TerminalView.kt`
 draws whole runs as one text (:540-553), so a wider cell would not spread the characters yet.
+
+## Addendum (2026-12-08 15:08 IST): terminal text on widened cells (row 169)
+
+The terminal's cell width is now `glyphWidth × columnSpacing` (`cellMetricsWidths`), and a run
+with extra width is measured with that extra as `letterSpacing` and drawn `extra / 2` further
+right, centring each glyph in its cell as `ComplexTextFragment.java`:78-110 does; wide
+characters (CJK) are not handled specially.
