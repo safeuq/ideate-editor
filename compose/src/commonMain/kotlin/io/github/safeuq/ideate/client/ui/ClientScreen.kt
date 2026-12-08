@@ -121,6 +121,7 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.caretBlinking
 import io.github.safeuq.ideate.client.ui.theme.consoleFont
 import io.github.safeuq.ideate.client.ui.theme.editorFont
+import io.github.safeuq.ideate.client.ui.theme.editorShown
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.ligatures
 import io.github.safeuq.ideate.client.ui.theme.lineNumberFontSizeDelta
@@ -295,6 +296,7 @@ fun ClientScreen(
     lineNumberFontSizeDelta = withContext(Dispatchers.IO) { session.lineNumberFontSizeDelta() }
     uiFontSize = withContext(Dispatchers.IO) { session.uiFontSize() }
     caretBlinking = withContext(Dispatchers.IO) { session.caretBlinking() }
+    editorShown = withContext(Dispatchers.IO) { session.editorShown() }
     terminalFont = withContext(Dispatchers.IO) { session.terminalFont() }
   }
   BoxWithConstraints(

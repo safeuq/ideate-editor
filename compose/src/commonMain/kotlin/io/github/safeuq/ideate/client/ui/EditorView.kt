@@ -149,6 +149,7 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.caretBlinking
 import io.github.safeuq.ideate.client.ui.theme.consoleFont
 import io.github.safeuq.ideate.client.ui.theme.editorFont
+import io.github.safeuq.ideate.client.ui.theme.editorShown
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
 import io.github.safeuq.ideate.client.ui.theme.ligatures
@@ -384,6 +385,9 @@ fun EditorView(
   // A console and an embedded editor (the commit message box) have no line numbers or icons.
   val showGutter =
     kind == EditorKind.MAIN_EDITOR || kind == EditorKind.DIFF_SIDE || kind == EditorKind.PREVIEW
+  // "Show line numbers" off (EditorSettingsExternalizable.java:84) hides the numbers and narrows
+  // the gutter; consoles and embedded editors show none either way.
+  val showLineNumbers = showGutter && editorShown.lineNumbers
   val fonts = LocalClientFonts.current
   val density = LocalDensity.current
   val measurer = rememberTextMeasurer(cacheSize = 512)
@@ -480,6 +484,7 @@ fun EditorView(
       unifiedLineNumbers,
       maxGutterIcons,
       annotationWidths,
+      showLineNumbers,
     ) {
       with(density) {
         // IntelliJ's line metrics in whole units (EditorLineMetrics), not Skia's: at size 12 the
@@ -500,7 +505,10 @@ fun EditorView(
                 .toFloat(),
             ),
           )
-        val lineNumberWidth = numberWidth(unifiedLineNumbers?.maxLeft ?: lines.count)
+        // The line-number column is 0 wide when "Show line numbers" is off, so the gutter
+        // narrows as EditorGutterComponentImpl.calcGutterWidth does.
+        val lineNumberWidth =
+          if (showLineNumbers) numberWidth(unifiedLineNumbers?.maxLeft ?: lines.count) else 0f
         // IntelliJ's new UI gutter (EditorGutterLayout.createNewUILayout): the empty annotation
         // area and the gap after the VCS markers, the line numbers right-aligned, a gap, the icons
         // (17), a gap, folding 11, 6. Normal density, two-digit numbers: 4 + 4 + 14 + 4 + 17 + 4 +
@@ -516,9 +524,12 @@ fun EditorView(
         val numbersLeft = annotationColumns.numbersLeft
         val lineNumbersRight = numbersLeft + lineNumberWidth
         // EditorGutterComponentImpl.paintLineNumbers: the second column after a gap.
-        val additionalLineNumbersRight = unifiedLineNumbers?.let {
-          lineNumbersRight + Islands.gutterGap.toPx() + numberWidth(it.maxRight)
-        }
+        val additionalLineNumbersRight =
+          unifiedLineNumbers
+            ?.takeIf { showLineNumbers }
+            ?.let {
+              lineNumbersRight + Islands.gutterGap.toPx() + numberWidth(it.maxRight)
+            }
         val iconAreaLeft =
           (additionalLineNumbersRight ?: lineNumbersRight) + Islands.gutterGap.toPx()
         // EditorGutterComponentImpl: 17 (START_ICON_AREA_WIDTH), wider when a line has more icons.
@@ -700,8 +711,10 @@ fun EditorView(
   // IndentGuideRenderer: a guide is drawn on the lines after its start line and before its end
   // line.
   val guidesByLine =
-    remember(file.indentGuides, lines) {
+    remember(file.indentGuides, lines, editorShown.indentGuides) {
       val result = HashMap<Int, MutableList<IndentGuide>>()
+      // "Show indent guides" off (EditorSettingsExternalizable.java:116): no guides at all.
+      if (!editorShown.indentGuides) return@remember result
       for (guide in file.indentGuides) {
         for (line in guide.startLine + 1 until minOf(guide.endLine, lines.count)) {
           result.getOrPut(line) { mutableListOf() } += guide
@@ -884,7 +897,9 @@ fun EditorView(
   // IntelliJ's IndentsModel.getCaretIndentGuide plus IndentGuideRenderer.isCaretOnGuide: the guide
   // at the caret's column whose block holds the caret is drawn in the selected color.
   val caretGuide =
-    remember(file.indentGuides, caret, lines) {
+    remember(file.indentGuides, caret, lines, editorShown.indentGuides) {
+      // No guides shown: no caret guide either (IndentsModel.getCaretIndentGuide).
+      if (!editorShown.indentGuides) return@remember null
       val column = caret - lines.starts[caretLine]
       file.indentGuides.firstOrNull { guide ->
         val firstNonSpace =
@@ -2049,6 +2064,7 @@ fun EditorView(
                 else null,
               caretVisible = !readOnly && focused && caretOn && row == caretRow,
               showGutter = showGutter,
+              showLineNumbers = showLineNumbers,
               selectionStart = if (inSelection) selectionStart else -1,
               selectionEnd = if (inSelection) selectionEnd else -1,
               scroll = scroll,
@@ -2149,6 +2165,7 @@ fun EditorView(
                     caretColumn = null,
                     caretVisible = false,
                     showGutter = showGutter,
+                    showLineNumbers = showLineNumbers,
                     selectionStart = -1,
                     selectionEnd = -1,
                     scroll = scroll,
@@ -2438,6 +2455,8 @@ private fun EditorLine(
   caretRowShown: Boolean = true,
   /** False in a console: no line number, no gutter icon. */
   showGutter: Boolean,
+  /** False when "Show line numbers" is off ([editorShown]): no numbers are drawn. */
+  showLineNumbers: Boolean,
   selectionStart: Int,
   selectionEnd: Int,
   scroll: SidewaysScroll,
@@ -2486,15 +2505,17 @@ private fun EditorLine(
     }
   val layout =
     remember(annotated, textStyle) { measurer.measure(annotated, textStyle, softWrap = false) }
-  fun measureNumber(number: Int?) = number?.let {
-    measurer.measure(AnnotatedString(it.toString()), lineNumberStyle)
-  }
+  fun measureNumber(number: Int?) =
+    // "Show line numbers" off: neither the left nor the right column is measured, so the
+    // drawing loop below skips both.
+    if (!showLineNumbers) null
+    else number?.let { measurer.measure(AnnotatedString(it.toString()), lineNumberStyle) }
   val lineNumber =
-    remember(line, lineNumberStyle, unifiedLineNumbers) {
+    remember(line, lineNumberStyle, unifiedLineNumbers, showLineNumbers) {
       measureNumber(if (unifiedLineNumbers == null) line + 1 else unifiedLineNumbers.left(line))
     }
   val additionalLineNumber =
-    remember(line, lineNumberStyle, unifiedLineNumbers) {
+    remember(line, lineNumberStyle, unifiedLineNumbers, showLineNumbers) {
       measureNumber(unifiedLineNumbers?.right(line))
     }
   val annotationLayouts =

@@ -190,3 +190,10 @@ characters (CJK) are not handled specially.
 The caret's blink loop now follows `options/editor.xml`'s `EditorSettings`: `IS_CARET_BLINKING`
 (default true, only "false" turns it off — the caret then stays on) and `CARET_BLINKING_PERIOD`
 (default 500, clamped to 10..1500 per `BLINKING_RANGE`).
+
+## Addendum (2026-12-08 15:29 IST): line numbers and indent guides shown
+
+"Show line numbers" off (`ARE_LINE_NUMBERS_SHOWN`) now hides the numbers and gives the
+line-number column no width, narrowing the gutter; "Show indent guides" off
+(`IS_INDENT_GUIDES_SHOWN`) draws no guides and no caret guide. Both default to true; only
+"false" turns either off.

@@ -623,6 +623,33 @@ class JetBrainsWorkspaceTest {
     assertEquals(500L, workspace.caretBlinking(projectId).periodMillis)
   }
 
+  /** "Show line numbers" and "Show indent guides": both on by default, only "false" turns off. */
+  @Test
+  fun readsEditorShown() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    File(root, "options").mkdirs()
+    fun editor(options: String) =
+      File(root, "options/editor.xml")
+        .writeText(
+          """<application><component name="EditorSettings">$options</component></application>""",
+        )
+    // No file: both shown.
+    assertEquals(EditorShown(), workspace.editorShown(projectId))
+    // Each option "false" turns that one off.
+    editor("""<option name="ARE_LINE_NUMBERS_SHOWN" value="false" />""")
+    assertEquals(EditorShown(lineNumbers = false), workspace.editorShown(projectId))
+    editor("""<option name="IS_INDENT_GUIDES_SHOWN" value="false" />""")
+    assertEquals(EditorShown(indentGuides = false), workspace.editorShown(projectId))
+    editor(
+      """<option name="ARE_LINE_NUMBERS_SHOWN" value="true" />""",
+    )
+    // "true" keeps it on, and so does a value that is not a boolean.
+    assertEquals(EditorShown(lineNumbers = true), workspace.editorShown(projectId))
+    editor("""<option name="ARE_LINE_NUMBERS_SHOWN" value="x" />""")
+    assertEquals(EditorShown(lineNumbers = true), workspace.editorShown(projectId))
+  }
+
   @Test
   fun readsRememberSizeForEachToolWindow() {
     val root = newRoot()

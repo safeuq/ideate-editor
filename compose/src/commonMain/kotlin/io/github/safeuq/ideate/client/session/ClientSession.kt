@@ -3651,6 +3651,12 @@ class ClientSession(
     return savedEditors?.caretBlinking(id) ?: CaretBlinking()
   }
 
+  /** What editors show ([JetBrainsWorkspace.editorShown]); both shown while no project is shown. */
+  fun editorShown(): EditorShown {
+    val id = projectId?.value ?: return EditorShown()
+    return savedEditors?.editorShown(id) ?: EditorShown()
+  }
+
   /**
    * The terminal's font size and line spacing ([JetBrainsWorkspace.terminalFont]); IntelliJ's
    * defaults while no project is shown.

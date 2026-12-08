@@ -11,6 +11,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.session.CaretBlinking
 import io.github.safeuq.ideate.client.session.EditorFont
+import io.github.safeuq.ideate.client.session.EditorShown
 import io.github.safeuq.ideate.client.session.Ligatures
 import io.github.safeuq.ideate.client.ui.UiLineBox
 
@@ -57,6 +58,12 @@ var uiFontSize by mutableStateOf(13f)
  * then.
  */
 var caretBlinking by mutableStateOf(CaretBlinking())
+
+/**
+ * Whether editors show line numbers and indent guides, as read for the shown project
+ * (`ClientScreen`); both shown until then.
+ */
+var editorShown by mutableStateOf(EditorShown())
 
 /**
  * The terminal's font size and line spacing, as read for the shown project (`ClientScreen`);

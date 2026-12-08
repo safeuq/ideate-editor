@@ -104,6 +104,8 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
 
       override fun caretBlinking(projectId: String) = workspace.caretBlinking(projectId)
 
+      override fun editorShown(projectId: String) = workspace.editorShown(projectId)
+
       override fun terminalFont(projectId: String) = workspace.terminalFont(projectId)
 
       override fun readProblemsOptions(projectId: String) = workspace.readProblemsOptions(projectId)
@@ -154,6 +156,9 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
 
     /** The caret's blinking ([JetBrainsWorkspace.caretBlinking]). */
     fun caretBlinking(projectId: String): CaretBlinking = CaretBlinking()
+
+    /** What editors show ([JetBrainsWorkspace.editorShown]). */
+    fun editorShown(projectId: String): EditorShown = EditorShown()
 
     /** The terminal's font size and line spacing ([JetBrainsWorkspace.terminalFont]). */
     fun terminalFont(projectId: String): EditorFont = EditorFont(lineSpacing = 1f)

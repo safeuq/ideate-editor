@@ -477,6 +477,19 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   }
 
   /**
+   * Whether editors show line numbers and indent guides (`options/editor.xml`, component
+   * `EditorSettings`, `EditorSettingsExternalizable.java`:84, 116): both default to true, only
+   * "false" turns either off.
+   */
+  fun editorShown(projectId: String): EditorShown =
+    EditorShown(
+      lineNumbers =
+        optionValue(projectId, "editor.xml", "EditorSettings", "ARE_LINE_NUMBERS_SHOWN") != "false",
+      indentGuides =
+        optionValue(projectId, "editor.xml", "EditorSettings", "IS_INDENT_GUIDES_SHOWN") != "false",
+    )
+
+  /**
    * The UI font size from "Use custom font" (`options/other.xml`, component
    * `NotRoamableUiSettings`, `NotRoamableUiSettings.kt`:21-30; options lines 150-175): `fontSize`
    * when `overrideLafFonts` is "true" and the size is above 0 (lines 88-90), else the default 13 on
@@ -844,3 +857,9 @@ data class EditorFont(
  * IntelliJ's (`EditorSettingsExternalizable.java`:80-81, `BLINKING_RANGE` at :47).
  */
 data class CaretBlinking(val blinking: Boolean = true, val periodMillis: Long = 500)
+
+/**
+ * What editors show: line numbers and indent guides, both on by default
+ * (`EditorSettingsExternalizable.java`:84, 116).
+ */
+data class EditorShown(val lineNumbers: Boolean = true, val indentGuides: Boolean = true)
