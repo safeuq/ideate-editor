@@ -243,6 +243,15 @@ internal fun foldingAreaWidth(outlineShown: Boolean): Int =
   if (outlineShown) FOLD_ICON_SIZE + 2 else FOLD_ICON_SIZE
 
 /**
+ * Whether the fold icons of expanded regions are visible: with the pointer over the gutter, or
+ * always when "Show folding outline only on hover" is off
+ * (`EditorGutterComponentImpl.updateFoldingOutlineVisibility`,
+ * EditorGutterComponentImpl.java:488-497).
+ */
+internal fun foldIconsShown(overGutter: Boolean, onlyOnHover: Boolean): Boolean =
+  overGutter || !onlyOnHover
+
+/**
  * What the editor asks the session to do; the session applies it locally first and syncs it with
  * the backend.
  */
@@ -2107,7 +2116,7 @@ fun EditorView(
               scroll = scroll,
               folded = visualRow.takeIf { it.isFolded },
               foldAnchor = foldAnchors[line],
-              foldAnchorShown = overGutter,
+              foldAnchorShown = foldIconsShown(overGutter, editorShown.foldingOutlineOnlyOnHover),
               breakpoint = breakpointsByLine[line],
             )
           }

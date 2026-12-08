@@ -245,3 +245,10 @@ rectangle for the ideographic space, with the scale `font.size / 13` (EditorPain
 `EditorShown.fullLineHeightCaret`, and `EditorLineMetrics.of` with it gives the caret a top of 0
 and a height of the line height (EditorView.java:829, 847-850), for the bar and the block caret
 alike. The terminal's caret is its own and unchanged.
+
+## Addendum (16:51 IST): folding outline only on hover
+
+`IS_FOLDING_OUTLINE_SHOWN_ONLY_ON_HOVER` (`EditorSettingsExternalizable.java`:89) now reaches
+`EditorShown.foldingOutlineOnlyOnHover`, and `foldIconsShown(overGutter, onlyOnHover)` shows the
+expanded regions' fold icons under the pointer or always with the setting off
+(EditorGutterComponentImpl.java:488-497).

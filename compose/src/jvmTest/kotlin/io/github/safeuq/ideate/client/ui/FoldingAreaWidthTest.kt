@@ -12,4 +12,13 @@ class FoldingAreaWidthTest {
     assertEquals(11, foldingAreaWidth(true))
     assertEquals(9, foldingAreaWidth(false))
   }
+
+  @Test
+  fun foldIconsShownWithOrWithoutHover() {
+    // updateFoldingOutlineVisibility (EditorGutterComponentImpl.java:488-497): visible under the
+    // pointer, or always with "only on hover" off.
+    assertEquals(false, foldIconsShown(false, true))
+    assertEquals(true, foldIconsShown(true, true))
+    assertEquals(true, foldIconsShown(false, false))
+  }
 }

@@ -478,7 +478,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
 
   /**
    * What editors show (`options/editor.xml`, component `EditorSettings`):
-   * `EditorSettingsExternalizable.java`:84, 87, 88, 93, 101, 102, 109-113, 116 — line numbers,
+   * `EditorSettingsExternalizable.java`:84, 87, 88, 89, 93, 101, 102, 109-113, 116 — line numbers,
    * gutter icons, the folding outline, indent guides and sticky lines all default to true, only
    * "false" turns either off; the block caret and the full line height caret default to false, only
    * "true" turns them on (lines 101 and 102); the whitespace marks default to off, only "true"
@@ -504,6 +504,13 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
           "editor.xml",
           "EditorSettings",
           "IS_FOLDING_OUTLINE_SHOWN",
+        ) != "false",
+      foldingOutlineOnlyOnHover =
+        optionValue(
+          projectId,
+          "editor.xml",
+          "EditorSettings",
+          "IS_FOLDING_OUTLINE_SHOWN_ONLY_ON_HOVER",
         ) != "false",
       gutterIcons =
         optionValue(
@@ -941,6 +948,11 @@ data class EditorShown(
    * fold icons and their clicks, the regions stay folded.
    */
   val foldingOutline: Boolean = true,
+  /**
+   * The fold icons of expanded regions show only under the pointer
+   * (`EditorSettingsExternalizable.java`:89), on by default; off shows them always.
+   */
+  val foldingOutlineOnlyOnHover: Boolean = true,
   /**
    * The gutter icons (`EditorSettingsExternalizable.java`:87), on by default; off hides them and
    * their clicks and collapses the icons column and the gap after it to 0.
