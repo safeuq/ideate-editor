@@ -276,3 +276,33 @@ private fun collapsedRegionAt(folds: List<FoldRegion>, offset: Int): FoldRegion?
   folds
     .filter { !it.expanded && it.start <= offset && offset < it.end }
     .maxByOrNull { it.end - it.start }
+
+/** Where a Page Up / Page Down leaves the caret and the first visible row. */
+internal data class PageMove(val caretRow: Int, val firstVisibleRow: Int)
+
+/**
+ * Where Page Up and Page Down move the caret and the view, as `EditorActionUtil.moveCaretPageUp`
+ * (:811-818) and `moveCaretPageDown` (:820-829) do, in visual rows: up, the caret and the first
+ * visible row each go up a page, clamped to the first row (the scroll stays "not above the top");
+ * down, the caret goes down a page clamped to the last row and the first visible row goes down a
+ * page no further than `rowCount - pageRows` — the `contentSize.height - visibleArea.height` bottom
+ * the scroll is capped at — and never below the first row. A [pageRows] of 0 moves nothing.
+ */
+internal fun pageMove(
+  caretRow: Int,
+  rowCount: Int,
+  firstVisibleRow: Int,
+  pageRows: Int,
+  down: Boolean,
+): PageMove {
+  if (down) {
+    return PageMove(
+      minOf(rowCount - 1, caretRow + pageRows),
+      minOf(firstVisibleRow + pageRows, maxOf(0, rowCount - pageRows)),
+    )
+  }
+  return PageMove(
+    maxOf(0, caretRow - pageRows),
+    maxOf(0, firstVisibleRow - pageRows),
+  )
+}

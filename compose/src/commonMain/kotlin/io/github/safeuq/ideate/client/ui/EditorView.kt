@@ -1257,6 +1257,22 @@ fun EditorView(
       moveTo(target, false, keepColumn = true)
       preferredColumn = column
     }
+    // Page Up / Page Down (EditorActionUtil.moveCaretPageUp :811-818, moveCaretPageDown
+    // :820-829): a page is whole visible rows, the scroll moves one page and the caret keeps its
+    // column, clamped to the first / last row.
+    fun page(down: Boolean, extend: Boolean) {
+      val layout = listState.layoutInfo
+      // No laid-out row yet means no page size; the key does nothing until the list is measured.
+      val lineHeight = layout.visibleItemsInfo.firstOrNull()?.size ?: return
+      val pageRows = (layout.viewportEndOffset - layout.viewportStartOffset) / lineHeight
+      val move = pageMove(row, visual.rowCount, listState.firstVisibleItemIndex, pageRows, down)
+      // Scroll first, then move the caret, so the caret-follow effect finds the caret already
+      // shown.
+      stickyScroll.launch {
+        listState.scrollToItem(move.firstVisibleRow)
+        moveTo(visual.offsetAt(move.caretRow, preferredColumn), extend, keepColumn = true)
+      }
+    }
     // ⌘- / ⌘= and the Folding menu, run here as JetBrains Client does (its own folding model).
     fun fold(changes: Map<Long, Boolean>) = foldKeepingCaret(changes)
     // IntelliJ's smart Home (EditorActionUtil.moveCaretToLineStart, in HomeKey.kt).
@@ -1309,6 +1325,10 @@ fun EditorView(
       "EditorUpWithSelection" -> up(true)
       "EditorDown" -> arrowWithSelection(upward = false)
       "EditorDownWithSelection" -> down(true)
+      "EditorPageUp" -> page(down = false, extend = false)
+      "EditorPageUpWithSelection" -> page(down = false, extend = true)
+      "EditorPageDown" -> page(down = true, extend = false)
+      "EditorPageDownWithSelection" -> page(down = true, extend = true)
       "EditorLineStart" -> lineStart(false)
       "EditorLineStartWithSelection" -> lineStart(true)
       "EditorLineEnd" -> lineEnd(false)

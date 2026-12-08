@@ -236,4 +236,34 @@ class HomeKeyTest {
     check(9, expanded, false, 6)
     check(11, expanded, false, 9)
   }
+
+  @Test
+  fun pageMoves() {
+    // Rows from the brief's task-73 table, following EditorActionUtil.moveCaretPageUp (:811-818)
+    // and moveCaretPageDown (:820-829): the caret and the first visible row a page each, the
+    // caret clamped to the first / last row, the scroll never past rowCount - pageRows.
+    fun check(
+      caretRow: Int,
+      rowCount: Int,
+      firstVisibleRow: Int,
+      pageRows: Int,
+      down: Boolean,
+      caretRowOut: Int,
+      firstVisibleRowOut: Int,
+    ) {
+      val move = pageMove(caretRow, rowCount, firstVisibleRow, pageRows, down)
+      assertEquals(
+        PageMove(caretRowOut, firstVisibleRowOut),
+        move,
+        "($caretRow, $rowCount, $firstVisibleRow, $pageRows, $down)",
+      )
+    }
+    check(50, 200, 40, 20, false, 30, 20)
+    check(5, 200, 0, 20, false, 0, 0)
+    check(50, 200, 40, 20, true, 70, 60)
+    check(195, 200, 180, 20, true, 199, 180)
+    check(170, 200, 165, 20, true, 190, 180)
+    check(3, 10, 0, 20, true, 9, 0)
+    check(7, 50, 2, 0, true, 7, 2)
+  }
 }
