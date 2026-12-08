@@ -324,3 +324,44 @@ dependencies {
   // JetBrains' Fleet jars are built against coroutines 1.11 (see desktop/build.gradle.kts).
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 }
+
+// The JVM tests read the shared resources from the classpath and can't see an APK that lost one.
+val resourceTree = rootProject.file("compose/src/commonMain/resources")
+val debugApk = layout.buildDirectory.file("outputs/apk/debug/ideate-debug.apk")
+val checkApkResources =
+  tasks.register("checkApkResources") {
+    group = "verification"
+    description =
+      "Fails when ideate-debug.apk lacks any file under compose/src/commonMain/resources."
+    dependsOn("assembleDebug")
+    doLast {
+      val apkFile = debugApk.get().asFile
+      if (!apkFile.isFile) {
+        throw GradleException(
+          "checkApkResources: no APK at $apkFile; run :android:assembleDebug first",
+        )
+      }
+      val resourceFiles = resourceTree.walkTopDown().filter { it.isFile }.toList()
+      if (resourceFiles.isEmpty()) {
+        throw GradleException("checkApkResources: no files under $resourceTree")
+      }
+      val missing = mutableListOf<String>()
+      ZipFile(apkFile).use { zip ->
+        for (resourceFile in resourceFiles) {
+          val entryPath = resourceFile.relativeTo(resourceTree).invariantSeparatorsPath
+          if (zip.getEntry(entryPath) == null) missing += entryPath
+        }
+      }
+      if (missing.isNotEmpty()) {
+        throw GradleException(
+          "checkApkResources: ${missing.size} resource(s) missing from ${apkFile.name}:\n" +
+            missing.joinToString("\n"),
+        )
+      }
+      println(
+        "checkApkResources: ${resourceFiles.size} of ${resourceFiles.size} resources in ${apkFile.name}",
+      )
+    }
+  }
+
+tasks.matching { it.name == "assembleDebug" }.configureEach { finalizedBy(checkApkResources) }
