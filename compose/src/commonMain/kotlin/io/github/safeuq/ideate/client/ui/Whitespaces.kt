@@ -11,6 +11,24 @@ import kotlin.math.roundToInt
 internal fun whitespaceScale(fontSize: Float): Float = fontSize / 13f
 
 /**
+ * The columns one line marks ([whitespaceMarks] with the line's own choice): none when the marks
+ * are off; with no selection (`null, null`) the line's whitespace alone decides; with a selection
+ * the selection setting revives hidden characters inside the selection columns.
+ */
+internal fun lineWhitespaceColumns(
+  lineText: String,
+  whitespaces: Whitespaces,
+  selectionStartColumn: Int?,
+  selectionEndColumn: Int?,
+): List<Int> =
+  when {
+    !whitespaces.shown -> emptyList()
+    selectionStartColumn == null || selectionEndColumn == null ->
+      whitespaceMarks(lineText, whitespaces, -1, -1)
+    else -> whitespaceMarks(lineText, whitespaces, selectionStartColumn, selectionEndColumn)
+  }
+
+/**
  * A feature's size at a scale, `calcFeatureSize` (EditorPainter.java:998-1000): the unscaled size
  * scaled and rounded, never below 1.
  */

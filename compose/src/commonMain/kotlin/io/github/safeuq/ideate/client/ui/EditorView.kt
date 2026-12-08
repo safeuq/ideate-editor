@@ -2598,10 +2598,9 @@ private fun EditorLine(
   // line is not selected.
   val whitespaceColumns =
     remember(lineText, whitespaces, selectionStart, selectionEnd) {
-      if (!whitespaces.shown) emptyList()
-      else if (selectionStart < 0) whitespaceMarks(lineText, whitespaces, -1, -1)
+      if (selectionStart < 0) lineWhitespaceColumns(lineText, whitespaces, null, null)
       else
-        whitespaceMarks(
+        lineWhitespaceColumns(
           lineText,
           whitespaces,
           column(maxOf(selectionStart, lineStart)),

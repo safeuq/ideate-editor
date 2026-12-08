@@ -10,6 +10,26 @@ class WhitespacesTest {
   private val shown = Whitespaces(shown = true)
 
   @Test
+  fun lineWithoutSelectionStillMarks() {
+    // The line choice (lineWhitespaceColumns): an unselected line's whitespace marks on their
+    // own — this is the case the old `selectionStart < 0 → emptyList()` branch in EditorLine's
+    // remember showed nothing on.
+    assertEquals(listOf(0, 1, 3), lineWhitespaceColumns("  a ", shown, null, null))
+    assertEquals(emptyList(), lineWhitespaceColumns("  a ", Whitespaces(), null, null))
+  }
+
+  @Test
+  fun lineWithSelectionRevivesHiddenInner() {
+    // "a b" with inner off: column 1 is hidden, but a 0..3 selection revives it; without the
+    // selection nothing is marked.
+    assertEquals(
+      listOf(1),
+      lineWhitespaceColumns("a b", shown.copy(inner = false), 0, 3),
+    )
+    assertEquals(emptyList(), lineWhitespaceColumns("a b", shown.copy(inner = false), null, null))
+  }
+
+  @Test
   fun scaleAndFeatureSize() {
     // getWhiteSpaceScale (EditorPainter.java:1108) and calcFeatureSize (:998-1000).
     assertEquals(1f, whitespaceScale(13f))
