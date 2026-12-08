@@ -238,3 +238,10 @@ Drawing the marks is the next task; `EditorView` is untouched.
 `EditorLine` now draws the columns `whitespaceMarks` returns: a pixel-centred dot for a space, a
 horizontal line for a tab (`featureSize(5, scale)` gap, `max(scale, 1 px)` stroke), an outline
 rectangle for the ideographic space, with the scale `font.size / 13` (EditorPainter.java:1007-1100).
+
+## Addendum (16:46 IST): full line height caret
+
+`IS_FULL_LINE_HEIGHT_CURSOR` (`EditorSettingsExternalizable.java`:102) now reaches
+`EditorShown.fullLineHeightCaret`, and `EditorLineMetrics.of` with it gives the caret a top of 0
+and a height of the line height (EditorView.java:829, 847-850), for the bar and the block caret
+alike. The terminal's caret is its own and unchanged.

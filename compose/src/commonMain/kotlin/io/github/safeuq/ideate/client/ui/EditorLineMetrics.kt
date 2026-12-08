@@ -11,7 +11,8 @@ internal const val ROUNDING_UP = 0.95f
 
 /**
  * An editor line's vertical metrics in whole units, worked out as IntelliJ does
- * (`EditorView.createNewMetrics` and the overhangs after it, lines 841 to 850 in 263.7307.200).
+ * (`EditorView.createNewMetrics` and the overhangs after it, lines 841 to 850 in 263.7307.200, and
+ * the full line height caret at 829 and 847-850).
  *
  * Example, JetBrains Mono 12 with line spacing 1.2: font height 13 + 4 = 17, [lineHeight] 21,
  * [descent] 6, [baseline] 15, [caretTop] 2, [caretHeight] 17. Size 13: 14 + 4 = 18, 22, 6, 16, 2,
@@ -38,7 +39,11 @@ internal data class EditorLineMetrics(
     private const val ASCENT_EM = 1.02f
     private const val DESCENT_EM = 0.30f
 
-    fun of(fontSize: Float, lineSpacing: Float): EditorLineMetrics {
+    fun of(
+      fontSize: Float,
+      lineSpacing: Float,
+      fullLineHeightCaret: Boolean = false,
+    ): EditorLineMetrics {
       val ascent = (ROUNDING_UP + ASCENT_EM * fontSize).toInt()
       val fontDescent = (ROUNDING_UP + DESCENT_EM * fontSize).toInt()
       val fontHeight = ascent + fontDescent
@@ -46,12 +51,15 @@ internal data class EditorLineMetrics(
       val descent = fontDescent + (lineHeight - fontHeight) / 2
       val topOverhang = fontHeight - lineHeight + descent - fontDescent
       val bottomOverhang = fontDescent - descent
+      // IS_FULL_LINE_HEIGHT_CURSOR (EditorSettingsExternalizable.java:102): a full line height
+      // caret starts at the line top, so it overhangs nothing (EditorView.java:829, 847-850).
       return EditorLineMetrics(
         lineHeight = lineHeight,
         baseline = lineHeight - descent,
         descent = descent,
-        caretTop = -topOverhang,
-        caretHeight = lineHeight + topOverhang + bottomOverhang,
+        caretTop = if (fullLineHeightCaret) 0 else -topOverhang,
+        caretHeight =
+          if (fullLineHeightCaret) lineHeight else lineHeight + topOverhang + bottomOverhang,
       )
     }
   }

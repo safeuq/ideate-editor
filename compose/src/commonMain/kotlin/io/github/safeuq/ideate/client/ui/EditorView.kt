@@ -505,6 +505,7 @@ fun EditorView(
       showLineNumbers,
       editorShown.foldingOutline,
       editorShown.gutterIcons,
+      editorShown.fullLineHeightCaret,
     ) {
       with(density) {
         // IntelliJ's line metrics in whole units (EditorLineMetrics), not Skia's: at size 12 the
@@ -512,7 +513,8 @@ fun EditorView(
         // A density that is not a whole number (the phone, 2.625) gives whole units, not whole
         // pixels, so each value is rounded to a pixel; not compared with IntelliJ there.
         val sample = measurer.measure("0".repeat(100), textStyle)
-        val line = EditorLineMetrics.of(font.size, font.lineSpacing)
+        val line =
+          EditorLineMetrics.of(font.size, font.lineSpacing, editorShown.fullLineHeightCaret)
         fun pixels(units: Int) = (units * density.density).roundToInt().toFloat()
         fun numberWidth(largest: Int) =
           max(

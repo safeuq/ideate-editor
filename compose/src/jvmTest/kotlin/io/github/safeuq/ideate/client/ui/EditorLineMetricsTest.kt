@@ -21,6 +21,22 @@ class EditorLineMetricsTest {
   }
 
   @Test
+  fun fullLineHeightCaret() {
+    // IS_FULL_LINE_HEIGHT_CURSOR (EditorView.java:829, 847-850): the caret starts at the line's
+    // top and is the line height; the rest of the metrics do not change.
+    assertEquals(
+      EditorLineMetrics(
+        lineHeight = 21,
+        baseline = 15,
+        descent = 6,
+        caretTop = 0,
+        caretHeight = 21,
+      ),
+      EditorLineMetrics.of(12f, 1.2f, fullLineHeightCaret = true),
+    )
+  }
+
+  @Test
   fun size13() {
     // Font height 14 + 4 = 18; ceil(18 × 1.2) = 22; descent 4 + 2 = 6.
     assertEquals(

@@ -478,12 +478,12 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
 
   /**
    * What editors show (`options/editor.xml`, component `EditorSettings`):
-   * `EditorSettingsExternalizable.java`:84, 87, 88, 93, 101, 109-113, 116 — line numbers, gutter
-   * icons, the folding outline, indent guides and sticky lines all default to true, only "false"
-   * turns either off; the block caret defaults to false, only "true" turns it on (line 101); the
-   * whitespace marks default to off, only "true" turns them on (lines 109-113).
-   * `STICKY_LINES_LIMIT` (line 94) defaults to 5 and is not clamped (`StickyLinesManager.kt`:65
-   * reads `editor.settings.stickyLinesLimit`).
+   * `EditorSettingsExternalizable.java`:84, 87, 88, 93, 101, 102, 109-113, 116 — line numbers,
+   * gutter icons, the folding outline, indent guides and sticky lines all default to true, only
+   * "false" turns either off; the block caret and the full line height caret default to false, only
+   * "true" turns them on (lines 101 and 102); the whitespace marks default to off, only "true"
+   * turns them on (lines 109-113). `STICKY_LINES_LIMIT` (line 94) defaults to 5 and is not clamped
+   * (`StickyLinesManager.kt`:65 reads `editor.settings.stickyLinesLimit`).
    */
   fun editorShown(projectId: String): EditorShown =
     EditorShown(
@@ -512,6 +512,13 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
           "EditorSettings",
           "ARE_GUTTER_ICONS_SHOWN",
         ) != "false",
+      fullLineHeightCaret =
+        optionValue(
+          projectId,
+          "editor.xml",
+          "EditorSettings",
+          "IS_FULL_LINE_HEIGHT_CURSOR",
+        ) == "true",
       whitespaces =
         Whitespaces(
           shown =
@@ -939,6 +946,11 @@ data class EditorShown(
    * their clicks and collapses the icons column and the gap after it to 0.
    */
   val gutterIcons: Boolean = true,
+  /**
+   * The caret spans the whole line (`EditorSettingsExternalizable.java`:102), off by default; on,
+   * its top is the line's top and its height the line height (EditorView.java:829, 847-850).
+   */
+  val fullLineHeightCaret: Boolean = false,
   /**
    * Which whitespace characters get a mark (`EditorSettingsExternalizable.java`:109-113); the marks
    * themselves are off until "Show whitespace" turns them on.

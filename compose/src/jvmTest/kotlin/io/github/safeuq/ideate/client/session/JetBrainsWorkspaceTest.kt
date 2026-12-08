@@ -675,6 +675,12 @@ class JetBrainsWorkspaceTest {
     assertEquals(EditorShown(gutterIcons = false), workspace.editorShown(projectId))
     editor("""<option name="ARE_GUTTER_ICONS_SHOWN" value="x" />""")
     assertEquals(EditorShown(), workspace.editorShown(projectId))
+    // The full line height caret: off by default, only "true" turns it on.
+    assertEquals(false, workspace.editorShown(projectId).fullLineHeightCaret)
+    editor("""<option name="IS_FULL_LINE_HEIGHT_CURSOR" value="true" />""")
+    assertEquals(true, workspace.editorShown(projectId).fullLineHeightCaret)
+    editor("""<option name="IS_FULL_LINE_HEIGHT_CURSOR" value="x" />""")
+    assertEquals(false, workspace.editorShown(projectId).fullLineHeightCaret)
     // The whitespace settings: the marks are off by default, only "true" turns them on.
     assertEquals(Whitespaces(), workspace.editorShown(projectId).whitespaces)
     editor("""<option name="IS_WHITESPACES_SHOWN" value="true" />""")
