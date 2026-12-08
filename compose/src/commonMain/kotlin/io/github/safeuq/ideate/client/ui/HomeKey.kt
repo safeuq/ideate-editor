@@ -93,6 +93,18 @@ internal fun swappedCaret(caret: Int, selectionStart: Int, selectionEnd: Int): I
 }
 
 /**
+ * What Escape gives the caret, as `EscapeAction` does it (`EscapeAction.java`:27-57): with a
+ * selection the caret stays where it is and the selection drops (`removeSelection()`, :27-39), and
+ * a sticky selection would also end in the same method; Ideate has none. null without a selection —
+ * `isEnabledForCaret` (:48-57) is false there and the key goes on to the next Escape handler, which
+ * in Ideate means `performEditorAction` returns false.
+ */
+internal fun escapeCaret(caret: Int, selectionStart: Int, selectionEnd: Int): Int? {
+  if (selectionStart == selectionEnd) return null
+  return caret
+}
+
+/**
  * Where Left and Right move the caret with a selection, as `MoveCaretLeftOrRightHandler.doExecute`
  * does (`MoveCaretLeftOrRightHandler.java`:32-67): with a selection and the caret inside it,
  * endpoints included (:37-48), the caret drops the selection and goes to the selection's end for

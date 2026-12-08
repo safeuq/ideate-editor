@@ -426,4 +426,14 @@ class HomeKeyTest {
     check(text, 4, folds = listOf(touching), expected = null)
     check(text, 4, folds = listOf(open), expected = DeletedLines(3, 7, 4))
   }
+
+  @Test
+  fun escapeCarets() {
+    fun check(caret: Int, selectionStart: Int, selectionEnd: Int, caretOut: Int?) =
+      assertEquals(caretOut, escapeCaret(caret, selectionStart, selectionEnd))
+    check(5, 2, 5, 5)
+    check(2, 2, 5, 2)
+    check(4, 4, 4, null)
+    check(0, 0, 0, null)
+  }
 }

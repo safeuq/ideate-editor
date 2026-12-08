@@ -1385,6 +1385,14 @@ fun EditorView(
         swappedCaret(caret, currentFile.selectionStart, currentFile.selectionEnd)?.let {
           actions.moveCaret(it, caret)
         }
+      // EditorEscape (EscapeAction.java:27-57): the selection drops and the caret stays; not an
+      // edit, so it sits outside the editable check. null means no selection — the key goes on
+      // to the backend. The change popup, usages, Parameter Info and the lookup take Escape
+      // before the keymap; this branch only runs when none of those is open.
+      "EditorEscape" ->
+        escapeCaret(caret, currentFile.selectionStart, currentFile.selectionEnd)?.let {
+          actions.moveCaret(it, it)
+        } ?: return false
       "EditorLineStart" -> lineStart(false)
       "EditorLineStartWithSelection" -> lineStart(true)
       "EditorLineEnd" -> lineEnd(false)
