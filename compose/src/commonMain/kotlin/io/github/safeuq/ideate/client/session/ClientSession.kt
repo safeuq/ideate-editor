@@ -936,6 +936,12 @@ class ClientSession(
     selectedEditSession()?.moveCaret(offset, anchor)
   }
 
+  /** Delete to Word Start / End, run in the selected file; the completion hides first. */
+  fun deleteToWord(actionId: String, toStart: Boolean, camelWords: Boolean) = onRd {
+    completion?.cancel()
+    selectedEditSession()?.deleteToWord(actionId, toStart, camelWords)
+  }
+
   /**
    * Paste, as JetBrains Client does it (FrontendCopyPasteManagerHolder.syncClipboard, then
    * EditorPaste): [text], the system clipboard, goes to `ClipboardModel.content` first, so the

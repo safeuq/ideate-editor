@@ -1612,6 +1612,9 @@ private fun EditorIsland(
             { providerId, line -> session.annotationAction(providerId, line) },
             { point -> session.annotationMenu(point) },
             session::breakpointClick,
+            { actionId, toStart, camelWords ->
+              session.deleteToWord(actionId, toStart, camelWords)
+            },
           )
         }
       Box(Modifier.fillMaxWidth().weight(1f)) {

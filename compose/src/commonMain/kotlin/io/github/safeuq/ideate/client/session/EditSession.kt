@@ -59,6 +59,7 @@ import com.jetbrains.rd.ide.model.TextControlId
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.VirtualFileArrayTimestampModel
 import com.jetbrains.rd.ide.model.VirtualFileTimestampModel
+import io.github.safeuq.ideate.client.ui.deleteToWordRange
 
 private val DEBUG = System.getenv("CLIENT_EDIT_DEBUG") != null
 private const val CHOOSE_LOOKUP_ITEM = "#Choose Lookup Item"
@@ -494,6 +495,51 @@ class EditSession(
         null,
         RdDelGroupId(),
       )
+    }
+  }
+
+  /**
+   * Delete to Word Start / End, as `DeleteToWordBoundaryHandler.java`:37-60 does: a selection goes
+   * first; otherwise [deleteToWordRange] deletes the range. `name` is "#" + the action's text
+   * (`ActionsBundle.properties`:162-165), as "#Delete" is for EditorDelete.
+   */
+  fun deleteToWord(actionId: String, toStart: Boolean, camelWords: Boolean) = perform {
+    val name =
+      when (actionId) {
+        "EditorDeleteToWordStart" -> "#Delete to Word Start"
+        "EditorDeleteToWordStartInDifferentHumpsMode" ->
+          "#Delete to Word Start in Different \"CamelHumps\" Mode"
+        "EditorDeleteToWordEnd" -> "#Delete to Word End"
+        "EditorDeleteToWordEndInDifferentHumpsMode" ->
+          "#Delete to Word End in Different \"CamelHumps\" Mode"
+        else -> error("Not a delete-to-word action: $actionId")
+      }
+    if (selectionStart != selectionEnd) {
+      editorAction(
+        actionId,
+        selectionStart,
+        text.substring(selectionStart, selectionEnd),
+        "",
+        selectionStart,
+        name,
+        name,
+        null,
+        RdDelGroupId(),
+      )
+    } else {
+      val (start, end) = deleteToWordRange(text, caret, camelWords, toStart)
+      if (start < end)
+        editorAction(
+          actionId,
+          start,
+          text.substring(start, end),
+          "",
+          start,
+          name,
+          name,
+          null,
+          RdDelGroupId(),
+        )
     }
   }
 

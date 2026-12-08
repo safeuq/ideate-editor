@@ -327,4 +327,37 @@ class HomeKeyTest {
     check(9, 9, 3, 3)
     check(5, 5, 5, null)
   }
+
+  @Test
+  fun deleteToWordRanges() {
+    // Values checked against a simulation of IntelliJ's
+    // DeleteToWordBoundaryHandler.java:37-60 and EditorActionUtil :166-281, :340-405.
+    val text = "foo bar.baz\n  qux"
+    fun check(caret: Int, camelWords: Boolean, toStart: Boolean, start: Int, end: Int) {
+      val (startOut, endOut) = deleteToWordRange(text, caret, camelWords, toStart)
+      assertEquals(start to end, startOut to endOut, "($caret, $camelWords, $toStart)")
+    }
+    check(0, false, false, 0, 3)
+    check(3, false, false, 3, 4) // only the space: IDEA-211756
+    check(4, false, false, 4, 7)
+    check(7, false, false, 7, 8) // the "."
+    check(11, false, false, 11, 12) // the "\n"
+    check(12, false, false, 12, 14) // the two spaces
+    check(17, false, false, 17, 17)
+    check(3, false, true, 0, 3)
+    check(4, false, true, 0, 4)
+    check(11, false, true, 8, 11)
+    check(12, false, true, 11, 12) // the "\n"
+    check(14, false, true, 12, 14)
+    check(0, false, true, 0, 0)
+    // camel rows on "fooBarBaz".
+    fun checkHumps(caret: Int, camelWords: Boolean, toStart: Boolean, start: Int, end: Int) {
+      val (startOut, endOut) = deleteToWordRange("fooBarBaz", caret, camelWords, toStart)
+      assertEquals(start to end, startOut to endOut, "($caret, $camelWords, $toStart)")
+    }
+    checkHumps(9, true, true, 6, 9)
+    checkHumps(9, false, true, 0, 9)
+    checkHumps(0, true, false, 0, 3)
+    checkHumps(0, false, false, 0, 9)
+  }
 }

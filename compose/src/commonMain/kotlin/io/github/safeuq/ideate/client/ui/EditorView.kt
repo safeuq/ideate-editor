@@ -392,6 +392,8 @@ class EditorActions(
   val annotationMenu: (IntOffset) -> Unit = {},
   /** A gutter click that adds or removes a line breakpoint ([Breakpoints.click]). */
   val breakpointClick: (BreakpointClick) -> Unit = {},
+  /** Delete to Word Start / End: the action id, the direction, and the camel-words flag. */
+  val deleteToWord: (String, Boolean, Boolean) -> Unit = { _, _, _ -> },
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -1446,6 +1448,16 @@ fun EditorView(
           "EditorEnter" -> if (editable) actions.key(EditorKey.ENTER)
           "EditorBackSpace" -> if (editable) actions.key(EditorKey.BACKSPACE)
           "EditorDelete" -> if (editable) actions.key(EditorKey.DELETE)
+          // Delete to Word Start / End (DeleteToWordBoundaryHandler.java:37-60); the
+          // InDifferentHumpsMode ids flip the camel flag (myNegateCamelMode).
+          "EditorDeleteToWordStart" ->
+            if (editable) actions.deleteToWord(actionId, true, editorShown.camelWords)
+          "EditorDeleteToWordStartInDifferentHumpsMode" ->
+            if (editable) actions.deleteToWord(actionId, true, !editorShown.camelWords)
+          "EditorDeleteToWordEnd" ->
+            if (editable) actions.deleteToWord(actionId, false, editorShown.camelWords)
+          "EditorDeleteToWordEndInDifferentHumpsMode" ->
+            if (editable) actions.deleteToWord(actionId, false, !editorShown.camelWords)
           "\$Cut" -> if (editable) cut()
           "\$Paste" -> if (editable) paste()
           "EditorPasteSimple" -> if (editable) pasteSimple()

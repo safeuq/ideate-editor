@@ -197,6 +197,47 @@ internal fun previousWordStop(text: String, caret: Int, camelWords: Boolean): In
   return stop
 }
 
+/**
+ * The range Delete to Word Start and Delete to Word End delete, as
+ * `DeleteToWordBoundaryHandler.java`:37-60 does: the caller deletes a selection itself, else this
+ * range — equal when nothing is deleted. `EditorActionUtil.getRangeToWordEnd` (:166-171) is
+ * caret..`getNextCaretStopOffset(CaretStopPolicy.BOTH)` and `getRangeToWordStart` (:173-177) is
+ * `getPreviousCaretStopOffset(CaretStopPolicy.WORD_START)`..caret; the line limits with line stop
+ * BOTH (`getNextLineStopOffset` / `getPreviousLineStopOffset`, :340-405): forward, the text's
+ * length on the last line, else the line's end (the `\n` offset) unless the caret is at the line's
+ * end, when it is the next line's start; backward, 0 on the first line, else the line's start
+ * unless the caret is at it, when it is the previous line's end. A caret already at the limit
+ * deletes nothing; otherwise the step starts one character away and goes while before the limit
+ * until the policy's stop (:191-269, 271-281) — forward [isWordStart] or [isWordEnd]
+ * (`CaretStopOptions.kt`:24-27, BOTH), backward [isWordStart] only (WORD_START). The same shortcut
+ * as [nextWordStop] applies: no lexeme/quote stops, no RTL.
+ */
+internal fun deleteToWordRange(
+  text: String,
+  caret: Int,
+  camelWords: Boolean,
+  toStart: Boolean,
+): Pair<Int, Int> {
+  if (!toStart) {
+    val newline = text.indexOf('\n', caret)
+    val limit = if (newline == -1) text.length else if (caret == newline) newline + 1 else newline
+    if (caret == limit) return caret to caret
+    var stop = caret + 1
+    while (
+      stop < limit && !isWordStart(text, stop, camelWords) && !isWordEnd(text, stop, camelWords)
+    ) stop++
+    return caret to stop
+  }
+  val previousNewline = text.lastIndexOf('\n', caret - 1)
+  val lineStart = if (previousNewline == -1) 0 else previousNewline + 1
+  val limit =
+    if (previousNewline == -1) 0 else if (caret == lineStart) previousNewline else lineStart
+  if (caret == limit) return caret to caret
+  var stop = caret - 1
+  while (stop > limit && !isWordStart(text, stop, camelWords)) stop--
+  return stop to caret
+}
+
 private fun isWordStart(text: String, offset: Int, camelWords: Boolean) =
   isWordBoundary(text, offset, camelWords, isStart = true)
 
