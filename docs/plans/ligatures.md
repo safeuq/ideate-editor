@@ -274,3 +274,10 @@ Left and Right now follow `MoveCaretLeftOrRightHandler` (`MoveCaretLeftOrRightHa
 ported as `leftRightTarget` in `ui/HomeKey.kt`): with the caret inside the selection, endpoints
 included, the arrow drops the selection and goes to its edge; otherwise it steps one character.
 The `…WithSelection` actions keep their own handlers.
+
+## Addendum (17:38 IST): Up and Down with a selection
+
+Up and Down now follow `MoveCaretUpOrDownHandler`
+(`MoveCaretUpOrDownHandler.java`:23-33, ported as `upDownOrigin` in `ui/HomeKey.kt`): with a
+selection the plain arrow starts at the selection's edge and keeps its column, IntelliJ's
+`moveToOffset` reset. The `…WithSelection` actions keep today's code path.

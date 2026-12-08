@@ -107,4 +107,16 @@ class HomeKeyTest {
     assertEquals(1, leftRightTarget(0, 2, 8, right = true))
     assertEquals(-1, leftRightTarget(0, 2, 8, right = false))
   }
+
+  @Test
+  fun upDownStartFromTheSelectionsEdge() {
+    // MoveCaretUpOrDownHandler.java:25-33: down starts at the selection's end, up at its start.
+    assertEquals(5, upDownOrigin(5, 5, 5, down = true))
+    assertEquals(5, upDownOrigin(5, 5, 5, down = false))
+    assertEquals(8, upDownOrigin(8, 2, 8, down = true))
+    assertEquals(2, upDownOrigin(8, 2, 8, down = false))
+    // Anchor 8, caret 2: the edge does not depend on the selection's direction.
+    assertEquals(8, upDownOrigin(2, 8, 2, down = true))
+    assertEquals(2, upDownOrigin(2, 8, 2, down = false))
+  }
 }

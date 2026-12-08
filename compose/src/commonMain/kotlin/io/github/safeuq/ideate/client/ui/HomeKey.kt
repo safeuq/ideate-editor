@@ -93,3 +93,19 @@ internal fun leftRightTarget(
   if (low != high && caret in low..high) return if (right) high else low
   return if (right) caret + 1 else caret - 1
 }
+
+/**
+ * The offset Up and Down start from with a selection, as `MoveCaretUpOrDownHandler.doExecute` does
+ * (`MoveCaretUpOrDownHandler.java`:23-33): the caret first goes to the selection's end for down and
+ * its start for up — whichever way the selection was made — and then moves one line from there;
+ * without a selection it stays where it is.
+ */
+internal fun upDownOrigin(
+  caret: Int,
+  selectionStart: Int,
+  selectionEnd: Int,
+  down: Boolean,
+): Int {
+  if (selectionStart == selectionEnd) return caret
+  return if (down) maxOf(selectionStart, selectionEnd) else minOf(selectionStart, selectionEnd)
+}

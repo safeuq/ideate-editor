@@ -1171,13 +1171,34 @@ fun EditorView(
     val line = lines.lineOf(caret)
     // Up and down go by visual rows: a collapsed region is one row.
     val row = visual.visualRowOf(caret)
-    fun up(extend: Boolean) =
-      if (row > 0) moveTo(visual.offsetAt(row - 1, preferredColumn), extend, keepColumn = true)
+    // fromRow is the caret's row, or the selection's edge row with the plain arrows (IntelliJ's
+    // MoveCaretUpOrDownHandler, see upDownOrigin below).
+    fun up(extend: Boolean, fromRow: Int = row) =
+      if (fromRow > 0)
+        moveTo(visual.offsetAt(fromRow - 1, preferredColumn), extend, keepColumn = true)
       else moveTo(0, extend)
-    fun down(extend: Boolean) =
-      if (row + 1 < visual.rowCount)
-        moveTo(visual.offsetAt(row + 1, preferredColumn), extend, keepColumn = true)
+    fun down(extend: Boolean, fromRow: Int = row) =
+      if (fromRow + 1 < visual.rowCount)
+        moveTo(visual.offsetAt(fromRow + 1, preferredColumn), extend, keepColumn = true)
       else moveTo(file.text.length, extend)
+    // With a selection the plain arrow starts at the selection's edge and keeps its column,
+    // IntelliJ's moveToOffset reset (MoveCaretUpOrDownHandler.java:25-33).
+    fun arrowWithSelection(upward: Boolean) {
+      if (currentFile.selectionStart == currentFile.selectionEnd) {
+        if (upward) up(false) else down(false)
+        return
+      }
+      val origin =
+        upDownOrigin(
+          caret,
+          currentFile.selectionStart,
+          currentFile.selectionEnd,
+          down = !upward,
+        )
+      val originRow = visual.visualRowOf(origin)
+      preferredColumn = visual.columnOf(originRow, origin)
+      if (upward) up(false, originRow) else down(false, originRow)
+    }
     // ⌘- / ⌘= and the Folding menu, run here as JetBrains Client does (its own folding model).
     fun fold(changes: Map<Long, Boolean>) = foldKeepingCaret(changes)
     // IntelliJ's smart Home (EditorActionUtil.moveCaretToLineStart, in HomeKey.kt).
@@ -1226,9 +1247,9 @@ fun EditorView(
           false,
         )
       "EditorRightWithSelection" -> moveTo(caret + 1, true)
-      "EditorUp" -> up(false)
+      "EditorUp" -> arrowWithSelection(upward = true)
       "EditorUpWithSelection" -> up(true)
-      "EditorDown" -> down(false)
+      "EditorDown" -> arrowWithSelection(upward = false)
       "EditorDownWithSelection" -> down(true)
       "EditorLineStart" -> lineStart(false)
       "EditorLineStartWithSelection" -> lineStart(true)
