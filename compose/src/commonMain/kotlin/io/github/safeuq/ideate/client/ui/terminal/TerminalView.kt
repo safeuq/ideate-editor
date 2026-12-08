@@ -78,10 +78,10 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.textTop
-import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
 import io.github.safeuq.ideate.client.ui.theme.ligatures
+import io.github.safeuq.ideate.client.ui.theme.terminalFont
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -131,19 +131,20 @@ fun TerminalView(
   val palette = remember(scheme) { TerminalPalette(scheme) }
   val useLigatures = ligatures.terminal
   val baseStyle =
-    remember(fonts, palette, useLigatures) {
+    remember(fonts, palette, useLigatures, terminalFont) {
       TextStyle(
         fontFamily = fonts.editor,
-        fontSize = Islands.EDITOR_FONT_SIZE.sp,
+        fontSize = terminalFont.size.sp,
         color = Color(palette.foreground),
         fontFeatureSettings = ligatureFeatures(useLigatures),
       )
     }
-  // IntelliJ's terminal output is an editor at line spacing 1.0 (row 166).
+  // IntelliJ's terminal output is an editor at the terminal's line spacing (rows 166, 169).
   val metrics =
-    remember(baseStyle, density) {
+    remember(baseStyle, density, terminalFont) {
       val sample = measurer.measure("0".repeat(100), baseStyle)
-      val (lineHeight, baseline) = terminalLine(Islands.EDITOR_FONT_SIZE, density.density)
+      val (lineHeight, baseline) =
+        terminalLine(terminalFont.size, terminalFont.lineSpacing, density.density)
       CellMetrics(cellWidth = sample.size.width / 100f, lineHeight, baseline)
     }
   val inset = with(density) { VERTICAL_INSET.toPx() }
@@ -440,12 +441,12 @@ fun TerminalView(
 
 /**
  * The terminal's line height and baseline from a line's top, in whole px: IntelliJ's editor line at
- * spacing 1.0 ([EditorLineMetrics]). JetBrains Mono 12 at density 2: 17 and 13 units, so 34 and 26
- * px, as measured in JetBrains Client (row 166); Compose's own height, ceil(31.68) = 32, was 1
- * short.
+ * the terminal's line spacing ([EditorLineMetrics]). JetBrains Mono 12 at density 2 and spacing
+ * 1.0: 17 and 13 units, so 34 and 26 px, as measured in JetBrains Client (row 166); Compose's own
+ * height, ceil(31.68) = 32, was 1 short.
  */
-internal fun terminalLine(fontSize: Float, density: Float): Pair<Float, Float> {
-  val line = EditorLineMetrics.of(fontSize, 1f)
+internal fun terminalLine(fontSize: Float, lineSpacing: Float, density: Float): Pair<Float, Float> {
+  val line = EditorLineMetrics.of(fontSize, lineSpacing)
   return (line.lineHeight * density).roundToInt().toFloat() to
     (line.baseline * density).roundToInt().toFloat()
 }

@@ -3615,6 +3615,15 @@ class ClientSession(
     return savedEditors?.editorFont(id) ?: EditorFont()
   }
 
+  /**
+   * The terminal's font size and line spacing ([JetBrainsWorkspace.terminalFont]); IntelliJ's
+   * defaults while no project is shown.
+   */
+  fun terminalFont(): EditorFont {
+    val id = projectId?.value ?: return EditorFont(lineSpacing = 1f)
+    return savedEditors?.terminalFont(id) ?: EditorFont(lineSpacing = 1f)
+  }
+
   /** Writes [layout] for the shown project; nothing while no project is shown. */
   fun saveLayout(layout: SavedLayout) {
     val id = projectId?.value ?: return

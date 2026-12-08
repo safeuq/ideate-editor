@@ -429,6 +429,55 @@ class JetBrainsWorkspaceTest {
     assertEquals(EditorFont(size = 13f, lineSpacing = 1.2f), workspace.editorFont(projectId))
   }
 
+  /**
+   * Row 169: the terminal's own file wins, its line spacing defaults to 1.0; without it the
+   * console's font, a 1.2 line spacing becoming 1.0.
+   */
+  @Test
+  fun readsTerminalFontSizeAndLineSpacing() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    File(root, "options").mkdirs()
+    fun font(file: String, component: String, options: String) =
+      File(root, "options/$file")
+        .writeText(
+          """<application><component name="$component">$options</component></application>""",
+        )
+    // The terminal's own file: size and line spacing from it.
+    font(
+      "terminal-font.xml",
+      "TerminalFontOptions",
+      """<option name="FONT_SIZE" value="14" /><option name="LINE_SPACING" value="1.1" />""",
+    )
+    assertEquals(EditorFont(size = 14f, lineSpacing = 1.1f), workspace.terminalFont(projectId))
+    // No LINE_SPACING there: the terminal's default 1.0, not the editor's 1.2.
+    font(
+      "terminal-font.xml",
+      "TerminalFontOptions",
+      """<option name="FONT_SIZE" value="14" />""",
+    )
+    assertEquals(EditorFont(size = 14f, lineSpacing = 1.0f), workspace.terminalFont(projectId))
+    // No terminal file: the console's font, which is the editor's; a default line spacing
+    // becomes 1.0.
+    File(root, "options/terminal-font.xml").delete()
+    font("editor-font.xml", "DefaultFont", """<option name="FONT_SIZE" value="12" />""")
+    assertEquals(EditorFont(size = 12f, lineSpacing = 1.0f), workspace.terminalFont(projectId))
+    // A line spacing that is not the default is kept.
+    font(
+      "editor-font.xml",
+      "DefaultFont",
+      """<option name="FONT_SIZE" value="12" /><option name="LINE_SPACING" value="1.5" />""",
+    )
+    assertEquals(EditorFont(size = 12f, lineSpacing = 1.5f), workspace.terminalFont(projectId))
+    // The console's own font when USE_EDITOR_FONT is false.
+    font(
+      "console-font.xml",
+      "ConsoleFont",
+      """<option name="USE_EDITOR_FONT" value="false" /><option name="FONT_SIZE" value="16" />""",
+    )
+    assertEquals(EditorFont(size = 16f, lineSpacing = 1.0f), workspace.terminalFont(projectId))
+  }
+
   @Test
   fun readsRememberSizeForEachToolWindow() {
     val root = newRoot()

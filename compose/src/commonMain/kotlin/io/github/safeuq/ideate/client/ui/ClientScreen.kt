@@ -121,6 +121,7 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.editorFont
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.ligatures
+import io.github.safeuq.ideate.client.ui.theme.terminalFont
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -286,6 +287,7 @@ fun ClientScreen(
   LaunchedEffect(state.projectId) {
     ligatures = withContext(Dispatchers.IO) { session.ligatures() }
     editorFont = withContext(Dispatchers.IO) { session.editorFont() }
+    terminalFont = withContext(Dispatchers.IO) { session.terminalFont() }
   }
   BoxWithConstraints(
     Modifier.fillMaxSize()

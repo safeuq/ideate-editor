@@ -131,3 +131,13 @@ The size is `FONT_SIZE_2D` when it is not IntelliJ's default (13), otherwise `FO
 (`AppFontOptions.copyState`, lines 74-75 — a default 2D value is treated as "not set", so the
 integer field wins); the line spacing is `LINE_SPACING`. A missing file, option or an unparsable
 value gives IntelliJ's default for that field (`FontPreferences.java`:21, :23).
+
+## Addendum (2026-12-08 13:40 IST): terminal font size and line spacing (row 169)
+
+The terminal's font size and line spacing now come from the client's
+`options/terminal-font.xml` (`TerminalFontOptions`) when that file exists — the shared size rule
+and `LINE_SPACING` defaulting to 1.0, not the editor's 1.2 — and with no file the terminal takes
+the console's font: the editor's unless `console-font.xml` has `USE_EDITOR_FONT` = "false", then
+the console file's, with a line spacing of the default 1.2 becoming 1.0
+(`TerminalFontSettingsService.kt`, lines 35, 96-106, 314-318, 327). `TerminalView` draws with
+both; `terminalLine` takes the line spacing.

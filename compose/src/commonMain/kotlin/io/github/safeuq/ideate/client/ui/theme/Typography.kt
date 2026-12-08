@@ -35,6 +35,12 @@ var ligatures by mutableStateOf(Ligatures())
 var editorFont by mutableStateOf(EditorFont())
 
 /**
+ * The terminal's font size and line spacing, as read for the shown project (`ClientScreen`);
+ * IntelliJ's defaults until then.
+ */
+var terminalFont by mutableStateOf(EditorFont(lineSpacing = 1f))
+
+/**
  * The font features for IntelliJ's "Enable ligatures": none when on; off, JetBrains Mono's `liga`
  * and `calt` are turned off, which Compose turns on by default (`->`, `!=` and `=>` are `calt`).
  */
