@@ -210,3 +210,10 @@ line-number column no width, narrowing the gutter; "Show indent guides" off
 (`paintCaretBlock`): a filled CARET_COLOR rectangle to the next column, one `charWidth` wide at
 the end of a line, with the character under it redrawn in white or black by `ColorUtil.isDark`
 (`caretTextColor`).
+
+## Addendum (2026-12-08 15:55 IST): folding outline setting
+
+`IS_FOLDING_OUTLINE_SHOWN` (default true) now hides the whole outline when off: the fold anchors
+become an empty map, so no fold icons are drawn and clicks on the folding column find nothing,
+while folded regions stay folded. The folding column narrows to the 9 dp fold icon
+(`foldingAreaWidth`) for a real file editor; the consoles and embedded editors keep their widths.

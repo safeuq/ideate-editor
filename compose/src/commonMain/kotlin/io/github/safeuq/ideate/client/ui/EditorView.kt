@@ -234,6 +234,14 @@ private const val FOLDING_AREA_WIDTH = 11
 private const val FOLD_ICON_SIZE = 9
 
 /**
+ * The folding column's width: the fold icon's 9 dp plus the 2 dp gap when the outline is shown
+ * (`EditorGutterComponentImpl.getFoldingAreaWidth`, EditorGutterComponentImpl.java:2006-2009), the
+ * icon alone when "Show code folding outline" is off.
+ */
+internal fun foldingAreaWidth(outlineShown: Boolean): Int =
+  if (outlineShown) FOLD_ICON_SIZE + 2 else FOLD_ICON_SIZE
+
+/**
  * What the editor asks the session to do; the session applies it locally first and syncs it with
  * the backend.
  */
@@ -396,7 +404,13 @@ fun EditorView(
   // rows; a collapsed region's lines are one row.
   val folds = if (kind == EditorKind.MAIN_EDITOR) file.foldRegions else emptyList()
   val visual = remember(lines, folds) { VisualLines(lines.starts, file.text.length, folds) }
-  val foldAnchors = remember(lines, folds) { Folding.anchors(folds, lines::lineOf) }
+  // "Show code folding outline" off (EditorSettingsExternalizable.java:88): no anchors, so no
+  // fold icons are drawn and clicks on the folding column find nothing (EditorGutterComponentImpl
+  // :784-786, :2209). Regions stay folded.
+  val foldAnchors =
+    remember(lines, folds, editorShown.foldingOutline) {
+      if (editorShown.foldingOutline) Folding.anchors(folds, lines::lineOf) else emptyMap()
+    }
   val useLigatures = usesLigatures(ligatures, isConsole)
   val font = fontFor(isConsole)
   val textStyle =
@@ -485,6 +499,7 @@ fun EditorView(
       maxGutterIcons,
       annotationWidths,
       showLineNumbers,
+      editorShown.foldingOutline,
     ) {
       with(density) {
         // IntelliJ's line metrics in whole units (EditorLineMetrics), not Skia's: at size 12 the
@@ -543,7 +558,12 @@ fun EditorView(
           if (isConsole) 11.dp.toPx()
           // EditorTextField's editor (the commit message box): no gutter, a small inset.
           else if (kind == EditorKind.EMBEDDED) 4.dp.toPx()
-          else iconAreaLeft + iconsAreaWidth + Islands.gutterGap.toPx() + 11.dp.toPx() + 6.dp.toPx()
+          else
+            iconAreaLeft +
+              iconsAreaWidth +
+              Islands.gutterGap.toPx() +
+              foldingAreaWidth(editorShown.foldingOutline).dp.toPx() +
+              6.dp.toPx()
         EditorMetrics(
           lineHeight = pixels(line.lineHeight),
           baseline = pixels(line.baseline),

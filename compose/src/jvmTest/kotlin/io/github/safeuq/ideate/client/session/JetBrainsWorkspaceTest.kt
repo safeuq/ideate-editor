@@ -663,6 +663,12 @@ class JetBrainsWorkspaceTest {
     assertEquals(EditorShown(blockCaret = true), workspace.editorShown(projectId))
     editor("""<option name="IS_BLOCK_CURSOR" value="x" />""")
     assertEquals(EditorShown(), workspace.editorShown(projectId))
+    // The folding outline: on by default, only "false" turns it off.
+    assertTrue(workspace.editorShown(projectId).foldingOutline)
+    editor("""<option name="IS_FOLDING_OUTLINE_SHOWN" value="false" />""")
+    assertEquals(EditorShown(foldingOutline = false), workspace.editorShown(projectId))
+    editor("""<option name="IS_FOLDING_OUTLINE_SHOWN" value="x" />""")
+    assertEquals(EditorShown(), workspace.editorShown(projectId))
   }
 
   @Test
