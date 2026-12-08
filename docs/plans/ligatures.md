@@ -157,3 +157,10 @@ Line numbers now use the editor's own font size (a console's for a console) at
 (`EditorGutterComponentImpl.java` 885-889). `ClientFonts.editor` — the completion, parameter
 info and usages popups — uses `editorFont.size` too; `Islands.EDITOR_FONT_SIZE` and
 `Islands.LINE_NUMBER_FONT_SIZE` are gone.
+
+## Addendum (2026-12-08 14:44 IST): the line-number size setting (row 169)
+
+The line-number size delta is now read from `options/advancedSettings.xml` (component
+`AdvancedSettings`, the `settings` map's `editor.gutter.linenumber.font.size.delta` entry),
+default -1 when the file, entry, or value is missing or not a whole number. `lineNumberFontSize`
+takes it as a parameter, so the gutter follows the setting.

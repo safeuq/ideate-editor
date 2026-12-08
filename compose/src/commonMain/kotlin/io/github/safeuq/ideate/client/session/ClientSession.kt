@@ -3625,6 +3625,15 @@ class ClientSession(
   }
 
   /**
+   * The line-number size delta ([JetBrainsWorkspace.lineNumberFontSizeDelta]); IntelliJ's default
+   * while no project is shown.
+   */
+  fun lineNumberFontSizeDelta(): Int {
+    val id = projectId?.value ?: return -1
+    return savedEditors?.lineNumberFontSizeDelta(id) ?: -1
+  }
+
+  /**
    * The terminal's font size and line spacing ([JetBrainsWorkspace.terminalFont]); IntelliJ's
    * defaults while no project is shown.
    */

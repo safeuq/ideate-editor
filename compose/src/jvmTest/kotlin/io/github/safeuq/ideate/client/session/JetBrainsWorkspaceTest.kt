@@ -515,6 +515,32 @@ class JetBrainsWorkspaceTest {
     assertEquals(EditorFont(size = 12f, lineSpacing = 1.2f), workspace.consoleFont(projectId))
   }
 
+  /** Row 169: the advanced setting's line-number size delta, -1 unless a whole number is saved. */
+  @Test
+  fun readsLineNumberFontSizeDelta() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    File(root, "options").mkdirs()
+    val settings = File(root, "options/advancedSettings.xml")
+    fun advanced(entries: String) =
+      settings.writeText(
+        """<application><component name="AdvancedSettings"><option name="settings"><map>$entries</map></option></component></application>""",
+      )
+    // No file: the default -1.
+    assertEquals(-1, workspace.lineNumberFontSizeDelta(projectId))
+    // A whole number wins.
+    advanced("""<entry key="editor.gutter.linenumber.font.size.delta" value="0" />""")
+    assertEquals(0, workspace.lineNumberFontSizeDelta(projectId))
+    advanced("""<entry key="editor.gutter.linenumber.font.size.delta" value="2" />""")
+    assertEquals(2, workspace.lineNumberFontSizeDelta(projectId))
+    // A value that is not a whole number: the default -1.
+    advanced("""<entry key="editor.gutter.linenumber.font.size.delta" value="x" />""")
+    assertEquals(-1, workspace.lineNumberFontSizeDelta(projectId))
+    // Other entries only: the default -1.
+    advanced("""<entry key="ide.first.visible.frame.on.the.screen" value="true" />""")
+    assertEquals(-1, workspace.lineNumberFontSizeDelta(projectId))
+  }
+
   @Test
   fun readsRememberSizeForEachToolWindow() {
     val root = newRoot()

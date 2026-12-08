@@ -41,6 +41,12 @@ var editorFont by mutableStateOf(EditorFont())
 var consoleFont by mutableStateOf(EditorFont())
 
 /**
+ * The line-number size delta, as read for the shown project (`ClientScreen`); IntelliJ's default
+ * until then.
+ */
+var lineNumberFontSizeDelta by mutableStateOf(-1)
+
+/**
  * The terminal's font size and line spacing, as read for the shown project (`ClientScreen`);
  * IntelliJ's defaults until then.
  */

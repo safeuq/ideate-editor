@@ -151,6 +151,7 @@ import io.github.safeuq.ideate.client.ui.theme.editorFont
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
 import io.github.safeuq.ideate.client.ui.theme.ligatures
+import io.github.safeuq.ideate.client.ui.theme.lineNumberFontSizeDelta
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -402,7 +403,7 @@ fun EditorView(
       )
     }
   val lineNumberStyle =
-    remember(fonts, font) {
+    remember(fonts, font, lineNumberFontSizeDelta) {
       TextStyle(fontFamily = fonts.editor, fontSize = lineNumberFontSize(font).sp)
     }
 
@@ -3054,11 +3055,10 @@ internal fun fontFor(isConsole: Boolean): EditorFont = if (isConsole) consoleFon
 
 /**
  * The line number size: the editor's own plain font at `max(1f, size + delta)`
- * (`EditorGutterComponentImpl.java`:885-889), where `delta` is the advanced setting
- * `editor.gutter.linenumber.font.size.delta`, default **-1** (intellij.platform.ide.impl.xml:1558).
- * The setting is not read; -1 is the constant.
+ * (`EditorGutterComponentImpl.java`:885-889), the delta from the advanced setting
+ * `editor.gutter.linenumber.font.size.delta`, default -1 ([lineNumberFontSizeDelta]).
  */
-internal fun lineNumberFontSize(font: EditorFont): Float =
-  max(1f, font.size + LINE_NUMBER_FONT_SIZE_DELTA)
-
-private const val LINE_NUMBER_FONT_SIZE_DELTA = -1f
+internal fun lineNumberFontSize(
+  font: EditorFont,
+  delta: Int = lineNumberFontSizeDelta,
+): Float = max(1f, font.size + delta)

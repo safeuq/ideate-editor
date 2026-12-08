@@ -460,6 +460,30 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     ?: optionValue(projectId, file, component, "FONT_SIZE")?.toFloatOrNull() ?: 13f
 
   /**
+   * The line-number size delta: the `editor.gutter.linenumber.font.size.delta` entry of
+   * `options/advancedSettings.xml`'s `settings` map (component `AdvancedSettings`,
+   * `AdvancedSettingsImpl.kt`:297-304), whose default is -1 (intellij.platform.ide.impl.xml:1558).
+   * IntelliJ writes only settings that differ from their default, so a missing file, entry, or a
+   * value that is not a whole number gives -1.
+   */
+  fun lineNumberFontSizeDelta(projectId: String): Int {
+    val settings = File(rootFor(projectId), "options/advancedSettings.xml")
+    if (!settings.isFile) return -1
+    val component = parse(settings).documentElement.component("AdvancedSettings") ?: return -1
+    val map =
+      component
+        .children("option")
+        .firstOrNull { it.getAttribute("name") == "settings" }
+        ?.children("map")
+        ?.firstOrNull() ?: return -1
+    return map
+      .children("entry")
+      .firstOrNull { it.getAttribute("key") == "editor.gutter.linenumber.font.size.delta" }
+      ?.getAttribute("value")
+      ?.toIntOrNull() ?: -1
+  }
+
+  /**
    * The console's font size and line spacing (`AbstractColorsScheme.getConsoleFontPreferences`,
    * lines 813-816): the editor's whole font unless `console-font.xml` (`ConsoleFont`) has
    * `USE_EDITOR_FONT` = "false", then the console file's own font with the shared size rule and

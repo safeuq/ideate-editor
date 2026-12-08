@@ -27,4 +27,10 @@ class ConsoleFontTest {
     assertEquals(12f, lineNumberFontSize(EditorFont(size = 13f)))
     assertEquals(1f, lineNumberFontSize(EditorFont(size = 1f)))
   }
+
+  /** Row 169: the delta comes from the advanced setting. */
+  @Test
+  fun lineNumberFontSizeTakesTheDelta() {
+    assertEquals(12f, lineNumberFontSize(EditorFont(size = 12f), delta = 0))
+  }
 }
