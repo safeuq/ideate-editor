@@ -46,8 +46,7 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 /**
  * Run and Build tool windows (plan phase 2) against a live backend, on the `smoke` project (plan
  * appendix B plus `Forever`, which sleeps) for `runTabs`, and on `gradle-smoke` for `buildTab`.
- * Skipped unless `DRIVER_LINK` is set; PNGs and logs go to `DRIVER_OUT`. `DRIVER_RERUN_X` /
- * `DRIVER_RERUN_Y`: where the panel's Rerun button is in the 1200 x 800 window.
+ * Skipped unless `DRIVER_LINK` is set; PNGs and logs go to `DRIVER_OUT`.
  */
 @OptIn(ExperimentalTestApi::class)
 class RunTabsLiveTest {
@@ -170,11 +169,15 @@ class RunTabsLiveTest {
       }
       shot("run-1-main")
 
-      // The panel's own Rerun button (the first icon of its toolbar, at (431, 577) in this 1200 x
-      // 800 window) runs Main again: a click on the backend-painted toolbar. A run makes a new
-      // console.
+      // Re-run Main through the main toolbar's run widget instead of the panel's own Rerun: the
+      // Run panel paints as one backend Lux bitmap in landscape, so its toolbar row (Rerun, Stop,
+      // …) is pixels with no node — the named toolbar cells of buildPortrait exist only in the
+      // stacked portrait build view. The widget runs its selected configuration, so the smoke
+      // project's .idea/workspace.xml must select Application.Main (RunManager selected).
+      // The widget's Run button carries the backend's description
+      // "Run the selected configuration" and is unique. A run makes a new console.
       val before = session.state.value.consoles.keys.toSet()
-      onRoot().performMouseInput { click(Offset(431f, 577f)) }
+      onNodeWithContentDescription("Run the selected configuration").performClick()
       waitUntil(timeoutMillis = 30_000) {
         (session.state.value.consoles.keys - before).isNotEmpty()
       }
