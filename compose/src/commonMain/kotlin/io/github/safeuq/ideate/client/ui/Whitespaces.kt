@@ -1,6 +1,20 @@
 package io.github.safeuq.ideate.client.ui
 
 import io.github.safeuq.ideate.client.session.Whitespaces
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * The whitespace paint scale, `getWhiteSpaceScale` (EditorPainter.java:1108): the editor font size
+ * over `FontPreferences.DEFAULT_FONT_SIZE`, 13.
+ */
+internal fun whitespaceScale(fontSize: Float): Float = fontSize / 13f
+
+/**
+ * A feature's size at a scale, `calcFeatureSize` (EditorPainter.java:998-1000): the unscaled size
+ * scaled and rounded, never below 1.
+ */
+internal fun featureSize(unscaled: Int, scale: Float): Int = max(1, (scale * unscaled).roundToInt())
 
 /**
  * The columns (indexes into `lineText`) of the whitespace characters that get a mark, in order —

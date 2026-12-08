@@ -10,6 +10,15 @@ class WhitespacesTest {
   private val shown = Whitespaces(shown = true)
 
   @Test
+  fun scaleAndFeatureSize() {
+    // getWhiteSpaceScale (EditorPainter.java:1108) and calcFeatureSize (:998-1000).
+    assertEquals(1f, whitespaceScale(13f))
+    assertEquals(5, featureSize(5, 12f / 13f))
+    assertEquals(1, featureSize(1, 0.3f))
+    assertEquals(10, featureSize(5, 2f))
+  }
+
+  @Test
   fun leadingInnerTrailing() {
     // "  a b  ": leading edge 2, trailing edge 5 — columns 0, 1 leading; 3 inner; 5, 6 trailing.
     assertEquals(

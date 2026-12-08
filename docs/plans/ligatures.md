@@ -232,3 +232,9 @@ on `EditorShown`, and `whitespaceMarks` ports `LineWhitespacePaintingStrategy`: 
 leading edge the leading setting decides, at or after the trailing edge the trailing one, between
 them the inner one, with the selection setting reviving a hidden character inside the selection.
 Drawing the marks is the next task; `EditorView` is untouched.
+
+## Addendum (16:36 IST): whitespace marks drawn
+
+`EditorLine` now draws the columns `whitespaceMarks` returns: a pixel-centred dot for a space, a
+horizontal line for a tab (`featureSize(5, scale)` gap, `max(scale, 1 px)` stroke), an outline
+rectangle for the ideographic space, with the scale `font.size / 13` (EditorPainter.java:1007-1100).

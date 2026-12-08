@@ -136,6 +136,7 @@ import io.github.safeuq.ideate.client.session.TextEffect
 import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.session.UsagesPopup
 import io.github.safeuq.ideate.client.session.VisualLines
+import io.github.safeuq.ideate.client.session.Whitespaces
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.htmlText
@@ -2087,6 +2088,10 @@ fun EditorView(
               lineNumberStyle = lineNumberStyle,
               unifiedLineNumbers = unifiedLineNumbers,
               blockCaret = editorShown.blockCaret,
+              // The sticky-line call site below keeps the default (off): a sticky line's line is
+              // drawn without whitespace marks, as in IntelliJ the strategy only sees the editor's
+              // own settings.
+              whitespaces = editorShown.whitespaces,
               caretRowShown = kind != EditorKind.EMBEDDED,
               caretColumn =
                 if ((!readOnly || kind == EditorKind.PREVIEW) && caretRow == row)
@@ -2503,6 +2508,8 @@ private fun EditorLine(
   showLineNumbers: Boolean,
   /** True when a block caret replaces the bar (`editorShown.blockCaret`). */
   blockCaret: Boolean = false,
+  /** Which whitespace marks this line shows ([editorShown]); off by default. */
+  whitespaces: Whitespaces = Whitespaces(),
   selectionStart: Int,
   selectionEnd: Int,
   scroll: SidewaysScroll,
@@ -2584,6 +2591,22 @@ private fun EditorLine(
       !foldAnchor.expanded -> icons.painter("expui/gutter/unfold.svg")
       foldAnchorShown -> icons.painter("expui/gutter/fold.svg")
       else -> null
+    }
+  // The columns that get a whitespace mark (whitespaceMarks, ui/Whitespaces.kt). The selection
+  // arrives as document offsets and becomes columns the way the selection drawing below does
+  // (column(maxOf(selectionStart, lineStart)), column(selectionEnd), :2636-2638); -1, -1 when the
+  // line is not selected.
+  val whitespaceColumns =
+    remember(lineText, whitespaces, selectionStart, selectionEnd) {
+      if (!whitespaces.shown) emptyList()
+      else if (selectionStart < 0) whitespaceMarks(lineText, whitespaces, -1, -1)
+      else
+        whitespaceMarks(
+          lineText,
+          whitespaces,
+          column(maxOf(selectionStart, lineStart)),
+          column(minOf(selectionEnd, rowEnd)),
+        )
     }
 
   Canvas(Modifier.fillMaxWidth().height(height)) {
@@ -2691,6 +2714,70 @@ private fun EditorLine(
           topLeft = Offset(textLeft, textTop(metrics.baseline, layout.firstBaseline)),
         )
         for (highlight in highlights) drawEffect(highlight, ::column, ::x, metrics, font)
+
+        // The whitespace marks (EditorPainter.paintWhitespace :1007-1100): a dot for a space,
+        // a horizontal line for a tab, an outline rectangle for the ideographic space.
+        if (whitespaces.shown && whitespaceColumns.isNotEmpty()) {
+          val scale = whitespaceScale(font.size)
+          val scaleDp = with(density) { scale.dp.toPx() }
+          val charHeight = metrics.charWidth.roundToInt()
+          val twoDp = with(density) { 2.dp.toPx() }
+          val fourDp = with(density) { 4.dp.toPx() }
+          for (mark in whitespaceColumns) {
+            val startX = x(mark)
+            val endX = x(mark + 1)
+            val color =
+              if (lineText[mark] == '\t')
+                // TABS falls back to WHITESPACES (EditorColors.java:27-28).
+                scheme.color("TABS") ?: scheme.color("WHITESPACES")
+              else scheme.color("WHITESPACES")
+            val argb = color ?: continue
+            when (lineText[mark]) {
+              ' ' -> {
+                // :1029-1041: a dot `scale` wide centred in the cell, its centre at the middle
+                // of a device pixel (roundToPixelCenter :1002-1005: floor, then half a pixel).
+                // IntelliJ
+                // then moves back by scale / 2 to get the ellipse's corner; drawCircle takes the
+                // centre.
+                val dotX = floor((startX + endX) / 2f) + 0.5f
+                val dotY = floor(size.height / 2f) + 0.5f
+                drawCircle(Color(argb), scaleDp / 2f, Offset(dotX, dotY))
+              }
+              '\t' -> {
+                // The default HORIZONTAL_LINE mode (:1074-1081): a line at
+                // yToUse - charHeight / 2, yToUse = baseline - 1 (:1020), to
+                // max(startX + 1, endX - tabGap); tabGap = featureSize(5, scale) (:1104); the
+                // stroke is max(scale, one device pixel) (:1043).
+                val yMid = (metrics.baseline - 1 - charHeight / 2).toFloat()
+                val tabGap = with(density) { featureSize(5, scale).dp.toPx() }
+                drawLine(
+                  Color(argb),
+                  Offset(startX, yMid),
+                  Offset(maxOf(startX + 1f, endX - tabGap), yMid),
+                  strokeWidth = maxOf(scaleDp, 1f),
+                )
+              }
+              '\u3000' -> {
+                // :1084-1093: an outline rectangle, stroke featureSize(1, scale).
+                val strokeWidth = with(density) { featureSize(1, scale).dp.toPx() }
+                drawRect(
+                  color = Color(argb),
+                  topLeft =
+                    Offset(
+                      startX + twoDp + strokeWidth / 2f,
+                      (metrics.baseline - 1 - charHeight + strokeWidth / 2f).toFloat(),
+                    ),
+                  size =
+                    Size(
+                      endX - startX - fourDp - (strokeWidth - 1f),
+                      (charHeight - (strokeWidth - 1f)).toFloat(),
+                    ),
+                  style = Stroke(strokeWidth),
+                )
+              }
+            }
+          }
+        }
 
         if (caretColumn != null && caretVisible) {
           scheme.color("CARET_COLOR")?.let { caretColor ->
