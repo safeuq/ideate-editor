@@ -536,6 +536,12 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         lineSpacing =
           optionValue(projectId, "terminal-font.xml", "TerminalFontOptions", "LINE_SPACING")
             ?.toFloatOrNull() ?: 1.0f,
+        // The column spacing widens every character cell
+        // (TerminalUiUtils.kt:501, 533-538); default 1.0
+        // (TerminalFontSettingsService.kt:323, 328).
+        columnSpacing =
+          optionValue(projectId, "terminal-font.xml", "TerminalFontOptions", "COLUMN_SPACING")
+            ?.toFloatOrNull() ?: 1.0f,
       )
     }
     // NoStateLoaded: the console's font, and its line spacing unless it is the default 1.2.
@@ -808,6 +814,10 @@ data class Ligatures(
 /**
  * The editor's font size and line spacing; the defaults are IntelliJ's, from
  * `FontPreferences.java`:21 `DEFAULT_FONT_SIZE` (13 on macOS with JetBrains Mono) and :23
- * `DEFAULT_LINE_SPACING`.
+ * `DEFAULT_LINE_SPACING`. [columnSpacing] is used by the terminal only.
  */
-data class EditorFont(val size: Float = 13f, val lineSpacing: Float = 1.2f)
+data class EditorFont(
+  val size: Float = 13f,
+  val lineSpacing: Float = 1.2f,
+  val columnSpacing: Float = 1f,
+)

@@ -478,6 +478,31 @@ class JetBrainsWorkspaceTest {
     assertEquals(EditorFont(size = 16f, lineSpacing = 1.0f), workspace.terminalFont(projectId))
   }
 
+  /** Row 169: the terminal's column spacing, 1.0 unless a whole setting widens the cells. */
+  @Test
+  fun readsTerminalColumnSpacing() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    File(root, "options").mkdirs()
+    fun font(options: String) =
+      File(root, "options/terminal-font.xml")
+        .writeText(
+          """<application><component name="TerminalFontOptions">$options</component></application>""",
+        )
+    // COLUMN_SPACING 1.2 widens the cells.
+    font("""<option name="COLUMN_SPACING" value="1.2" />""")
+    assertEquals(1.2f, workspace.terminalFont(projectId).columnSpacing)
+    // No COLUMN_SPACING: the default 1.0.
+    font("""<option name="FONT_SIZE" value="14" />""")
+    assertEquals(1.0f, workspace.terminalFont(projectId).columnSpacing)
+    // A value that does not parse: the default 1.0.
+    font("""<option name="COLUMN_SPACING" value="x" />""")
+    assertEquals(1.0f, workspace.terminalFont(projectId).columnSpacing)
+    // No terminal-font.xml at all: 1.0.
+    File(root, "options/terminal-font.xml").delete()
+    assertEquals(1.0f, workspace.terminalFont(projectId).columnSpacing)
+  }
+
   /** Row 169: the console's font is the editor's unless the console file says otherwise. */
   @Test
   fun readsConsoleFontSizeAndLineSpacing() {

@@ -171,3 +171,9 @@ The UI font size now comes from "Use custom font" (`options/other.xml`, componen
 `NotRoamableUiSettings`): the saved `fontSize` when `overrideLafFonts` is "true" and the size
 is above 0, else macOS's default 13. Every `Islands.UI_FONT_SIZE` use reads the new `uiFontSize`
 state with its offset kept, and the constant is deleted.
+
+## Addendum (2026-12-08 14:59 IST): terminal column spacing (row 169)
+
+`EditorFont` now carries the terminal's `COLUMN_SPACING` from `options/terminal-font.xml`
+(default 1.0; `TerminalFontSettingsService.kt`:323, 328). The view side waits: `TerminalView.kt`
+draws whole runs as one text (:540-553), so a wider cell would not spread the characters yet.
