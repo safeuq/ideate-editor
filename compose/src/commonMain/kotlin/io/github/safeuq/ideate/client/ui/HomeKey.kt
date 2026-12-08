@@ -79,6 +79,20 @@ internal fun endOffset(
 }
 
 /**
+ * Where EditorSwapSelectionBoundaries moves the caret, as `SwapSelectionBoundariesAction.Handler`
+ * does: with no selection — [selectionStart] equal to [selectionEnd] — nothing happens and the
+ * result is null; otherwise the caret goes to the other end of the selection — the end when it sits
+ * at the start, the start otherwise — while the selection itself stays the same and only the end
+ * holding the caret changes.
+ */
+internal fun swappedCaret(caret: Int, selectionStart: Int, selectionEnd: Int): Int? {
+  val low = minOf(selectionStart, selectionEnd)
+  val high = maxOf(selectionStart, selectionEnd)
+  if (low == high) return null
+  return if (caret == low) high else low
+}
+
+/**
  * Where Left and Right move the caret with a selection, as `MoveCaretLeftOrRightHandler.doExecute`
  * does (`MoveCaretLeftOrRightHandler.java`:32-67): with a selection and the caret inside it,
  * endpoints included (:37-48), the caret drops the selection and goes to the selection's end for

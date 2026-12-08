@@ -1371,6 +1371,13 @@ fun EditorView(
       "EditorScrollUp" -> scrollLines(-1)
       "EditorScrollDown" -> scrollLines(1)
       "EditorScrollToCenter" -> scrollToCenter()
+      // EditorSwapSelectionBoundaries (Emacs C-x X; SwapSelectionBoundariesAction.Handler): the
+      // caret goes to the other end of the selection and the old caret becomes the anchor, so the
+      // same range stays selected.
+      "EditorSwapSelectionBoundaries" ->
+        swappedCaret(caret, currentFile.selectionStart, currentFile.selectionEnd)?.let {
+          actions.moveCaret(it, caret)
+        }
       "EditorLineStart" -> lineStart(false)
       "EditorLineStartWithSelection" -> lineStart(true)
       "EditorLineEnd" -> lineEnd(false)

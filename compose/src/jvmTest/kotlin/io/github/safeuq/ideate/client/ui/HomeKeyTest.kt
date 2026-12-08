@@ -311,4 +311,20 @@ class HomeKeyTest {
     check(50, 100, 10, 1000)
     check(3, 5, 300, 0)
   }
+
+  @Test
+  fun swappedCarets() {
+    // Rows from the brief's task-76 table; swappedCaret follows
+    // SwapSelectionBoundariesAction.Handler: no selection means null, otherwise the other end.
+    fun check(caret: Int, selectionStart: Int, selectionEnd: Int, caretOut: Int?) =
+      assertEquals(
+        caretOut,
+        swappedCaret(caret, selectionStart, selectionEnd),
+        "($caret, $selectionStart, $selectionEnd)",
+      )
+    check(3, 3, 9, 9)
+    check(9, 3, 9, 3)
+    check(9, 9, 3, 3)
+    check(5, 5, 5, null)
+  }
 }
