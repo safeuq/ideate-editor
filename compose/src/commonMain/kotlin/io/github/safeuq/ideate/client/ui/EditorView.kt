@@ -2090,15 +2090,20 @@ fun EditorView(
             }
           }
         val sticky by
-          remember(stickyScopes, metrics, viewportHeight) {
+          remember(stickyScopes, metrics, viewportHeight, editorShown) {
             derivedStateOf {
-              stickyPanel(
-                stickyScopes,
-                listState.firstVisibleItemIndex * metrics.lineHeight +
-                  listState.firstVisibleItemScrollOffset,
-                metrics.lineHeight,
-                viewportHeight.toFloat(),
-              )
+              // "Show sticky lines" off (EditorSettingsExternalizable.java:93,
+              // StickyLinesManager.areStickyLinesShown): the panel is empty.
+              if (!editorShown.stickyLines) StickyPanel.EMPTY
+              else
+                stickyPanel(
+                  stickyScopes,
+                  listState.firstVisibleItemIndex * metrics.lineHeight +
+                    listState.firstVisibleItemScrollOffset,
+                  metrics.lineHeight,
+                  viewportHeight.toFloat(),
+                  limit = editorShown.stickyLinesLimit,
+                )
             }
           }
         val stickyShown = sticky.lines.isNotEmpty()

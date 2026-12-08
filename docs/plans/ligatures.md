@@ -197,3 +197,9 @@ The caret's blink loop now follows `options/editor.xml`'s `EditorSettings`: `IS_
 line-number column no width, narrowing the gutter; "Show indent guides" off
 (`IS_INDENT_GUIDES_SHOWN`) draws no guides and no caret guide. Both default to true; only
 "false" turns either off.
+
+## Addendum (2026-12-08 15:34 IST): sticky lines settings
+
+`SHOW_STICKY_LINES` off now empties the sticky panel and `STICKY_LINES_LIMIT` sets its limit
+(default 5, unclamped), read with the rest of `EditorShown` from `editor.xml`'s
+`EditorSettings`.

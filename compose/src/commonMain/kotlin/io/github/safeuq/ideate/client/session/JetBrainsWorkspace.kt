@@ -477,9 +477,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   }
 
   /**
-   * Whether editors show line numbers and indent guides (`options/editor.xml`, component
-   * `EditorSettings`, `EditorSettingsExternalizable.java`:84, 116): both default to true, only
-   * "false" turns either off.
+   * What editors show (`options/editor.xml`, component `EditorSettings`):
+   * `EditorSettingsExternalizable.java`:84, 93, 116 — line numbers, indent guides and sticky lines
+   * all default to true, only "false" turns either off. `STICKY_LINES_LIMIT` (line 94) defaults to
+   * 5 and is not clamped (`StickyLinesManager.kt`:65 reads `editor.settings.stickyLinesLimit`).
    */
   fun editorShown(projectId: String): EditorShown =
     EditorShown(
@@ -487,6 +488,11 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         optionValue(projectId, "editor.xml", "EditorSettings", "ARE_LINE_NUMBERS_SHOWN") != "false",
       indentGuides =
         optionValue(projectId, "editor.xml", "EditorSettings", "IS_INDENT_GUIDES_SHOWN") != "false",
+      stickyLines =
+        optionValue(projectId, "editor.xml", "EditorSettings", "SHOW_STICKY_LINES") != "false",
+      stickyLinesLimit =
+        optionValue(projectId, "editor.xml", "EditorSettings", "STICKY_LINES_LIMIT")?.toIntOrNull()
+          ?: 5,
     )
 
   /**
@@ -859,7 +865,12 @@ data class EditorFont(
 data class CaretBlinking(val blinking: Boolean = true, val periodMillis: Long = 500)
 
 /**
- * What editors show: line numbers and indent guides, both on by default
- * (`EditorSettingsExternalizable.java`:84, 116).
+ * What editors show: line numbers, indent guides and sticky lines, all on by default, and the most
+ * sticky lines pinned, 5 by default (`EditorSettingsExternalizable.java`:84, 93, 94, 116).
  */
-data class EditorShown(val lineNumbers: Boolean = true, val indentGuides: Boolean = true)
+data class EditorShown(
+  val lineNumbers: Boolean = true,
+  val indentGuides: Boolean = true,
+  val stickyLines: Boolean = true,
+  val stickyLinesLimit: Int = 5,
+)

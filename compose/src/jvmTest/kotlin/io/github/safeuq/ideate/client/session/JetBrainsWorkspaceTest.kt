@@ -648,6 +648,15 @@ class JetBrainsWorkspaceTest {
     assertEquals(EditorShown(lineNumbers = true), workspace.editorShown(projectId))
     editor("""<option name="ARE_LINE_NUMBERS_SHOWN" value="x" />""")
     assertEquals(EditorShown(lineNumbers = true), workspace.editorShown(projectId))
+    // Sticky lines: on by default, only "false" turns it off; the limit defaults to 5 and a
+    // value that is not a number means 5.
+    assertEquals(5, workspace.editorShown(projectId).stickyLinesLimit)
+    editor("""<option name="SHOW_STICKY_LINES" value="false" />""")
+    assertEquals(EditorShown(stickyLines = false), workspace.editorShown(projectId))
+    editor("""<option name="STICKY_LINES_LIMIT" value="3" />""")
+    assertEquals(3, workspace.editorShown(projectId).stickyLinesLimit)
+    editor("""<option name="STICKY_LINES_LIMIT" value="x" />""")
+    assertEquals(5, workspace.editorShown(projectId).stickyLinesLimit)
   }
 
   @Test
