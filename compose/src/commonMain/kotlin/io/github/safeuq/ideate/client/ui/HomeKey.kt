@@ -431,8 +431,8 @@ internal data class DuplicatedLine(val offset: Int, val inserted: String, val ca
  * What Duplicate Line inserts for a caret without a selection, as
  * `DuplicateAction.duplicateLinesRange` (`DuplicateAction.java`:62-81) does: the caret's line —
  * from its start to the next line's start, or the text's length on the last line — is copied right
- * after itself, the caret moves to the same column on the copy, and on the last line a `\n` is prefixed to
- * the copy. null when a collapsed fold touches the line, since
+ * after itself, the caret moves to the same column on the copy, and on the last line a `\n` is
+ * prefixed to the copy. null when a collapsed fold touches the line, since
  * `EditorUtil.calcSurroundingTextRange` (`EditorUtil.java`:590-640) widens the line over it and
  * that needs the backend.
  */
