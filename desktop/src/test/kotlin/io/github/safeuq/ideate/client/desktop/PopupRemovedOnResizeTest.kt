@@ -16,30 +16,35 @@ import androidx.compose.ui.window.WindowExceptionHandler
 import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Row 153: narrowing the window removes a popup while Compose 1.12.2 measures the main owner, and
- * its measure loop then fails on the disposed popup owner. [DisposedOwnerGuard] skips that one
- * exception, and the next frame lays out the rest at the new width.
+ * Narrows a window while a popup is open and asserts the window keeps laying out at the new width
+ * and the exception handler records nothing. Compose 1.12.2 failed this with "RootNodeOwner is
+ * already disposed" from the measure loop (row 153, CMP-10884); Compose 1.13.0 skips disposed
+ * owners, so no guard is needed.
  */
 @OptIn(ExperimentalComposeUiApi::class)
-class DisposedOwnerGuardTest {
+class PopupRemovedOnResizeTest {
   @Test
-  fun aPopupRemovedByAResizeSkipsOneFrameAndTheNextLaysOutTheRest() {
+  fun aPopupRemovedByAResizeLaysOutWithoutAnError() {
     if (GraphicsEnvironment.isHeadless()) return
     val toDefault = AtomicInteger()
+    val thrown = AtomicReference<Throwable>()
     val mainWidth = AtomicInteger()
     val popupWidth = AtomicInteger()
     lateinit var frame: ComposeWindow
     SwingUtilities.invokeAndWait {
       frame = ComposeWindow()
-      frame.exceptionHandler =
-        DisposedOwnerGuard.skipDisposedOwner(WindowExceptionHandler { toDefault.incrementAndGet() })
+      frame.exceptionHandler = WindowExceptionHandler { throwable ->
+        thrown.compareAndSet(null, throwable)
+        toDefault.incrementAndGet()
+      }
       frame.bounds = Rectangle(100, 100, 800, 400)
       frame.setContent {
         BoxWithConstraints(Modifier.fillMaxSize().onSizeChanged { mainWidth.set(it.width) }) {
@@ -57,49 +62,13 @@ class DisposedOwnerGuardTest {
       val wide = mainWidth.get()
       SwingUtilities.invokeAndWait { frame.setSize(500, 400) }
       waitUntil { mainWidth.get() < wide && popupWidth.get() == mainWidth.get() }
-      assertEquals(0, toDefault.get(), "the disposed-owner exception reached the default handler")
+      assertNull(thrown.get(), "the measure loop threw at the window's exception handler")
+      assertEquals(0, toDefault.get(), "the exception reached the default handler")
       assertTrue(mainWidth.get() < wide, "the window's content was not laid out at the new width")
       assertEquals(mainWidth.get(), popupWidth.get(), "the remaining popup kept the old width")
     } finally {
       SwingUtilities.invokeAndWait { frame.dispose() }
     }
-  }
-
-  @Test
-  fun onlyThatExceptionIsSkipped() {
-    val inLoop =
-      IllegalArgumentException("RootNodeOwner is already disposed").apply {
-        stackTrace =
-          arrayOf(
-            StackTraceElement(
-              "androidx.compose.ui.scene.CanvasLayersComposeSceneImpl",
-              "doMeasureAndLayout",
-              null,
-              299,
-            ),
-          )
-      }
-    assertTrue(DisposedOwnerGuard.isDisposedOwnerInMeasureLoop(inLoop))
-    assertFalse(
-      DisposedOwnerGuard.isDisposedOwnerInMeasureLoop(
-        IllegalArgumentException("RootNodeOwner is already disposed"),
-      ),
-      "matched without the measure loop's frame",
-    )
-    assertFalse(
-      DisposedOwnerGuard.isDisposedOwnerInMeasureLoop(
-        IllegalStateException("RootNodeOwner is already disposed").apply {
-          stackTrace = inLoop.stackTrace
-        },
-      ),
-      "matched another exception type",
-    )
-    assertFalse(
-      DisposedOwnerGuard.isDisposedOwnerInMeasureLoop(
-        IllegalArgumentException("other").apply { stackTrace = inLoop.stackTrace },
-      ),
-      "matched another message",
-    )
   }
 
   private fun waitUntil(condition: () -> Boolean) {
