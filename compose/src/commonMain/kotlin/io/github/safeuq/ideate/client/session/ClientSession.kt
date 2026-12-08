@@ -3634,6 +3634,15 @@ class ClientSession(
   }
 
   /**
+   * The UI font size ([JetBrainsWorkspace.uiFontSize]); macOS's default 13 while no project is
+   * shown.
+   */
+  fun uiFontSize(): Float {
+    val id = projectId?.value ?: return 13f
+    return savedEditors?.uiFontSize(id) ?: 13f
+  }
+
+  /**
    * The terminal's font size and line spacing ([JetBrainsWorkspace.terminalFont]); IntelliJ's
    * defaults while no project is shown.
    */

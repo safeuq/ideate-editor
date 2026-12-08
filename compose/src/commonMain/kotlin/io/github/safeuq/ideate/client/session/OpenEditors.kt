@@ -100,6 +100,8 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
       override fun lineNumberFontSizeDelta(projectId: String) =
         workspace.lineNumberFontSizeDelta(projectId)
 
+      override fun uiFontSize(projectId: String) = workspace.uiFontSize(projectId)
+
       override fun terminalFont(projectId: String) = workspace.terminalFont(projectId)
 
       override fun readProblemsOptions(projectId: String) = workspace.readProblemsOptions(projectId)
@@ -144,6 +146,9 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
 
     /** The line-number size delta ([JetBrainsWorkspace.lineNumberFontSizeDelta]). */
     fun lineNumberFontSizeDelta(projectId: String): Int = -1
+
+    /** The UI font size ([JetBrainsWorkspace.uiFontSize]). */
+    fun uiFontSize(projectId: String): Float = 13f
 
     /** The terminal's font size and line spacing ([JetBrainsWorkspace.terminalFont]). */
     fun terminalFont(projectId: String): EditorFont = EditorFont(lineSpacing = 1f)

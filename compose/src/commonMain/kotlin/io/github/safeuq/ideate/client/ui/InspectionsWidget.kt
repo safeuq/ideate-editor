@@ -52,6 +52,7 @@ import io.github.safeuq.ideate.client.ui.component.tooltipBox
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlinx.coroutines.delay
 
@@ -139,7 +140,7 @@ internal fun InspectionsWidget(
   val icons = LocalIcons.current
   val countStyle =
     LocalClientFonts.current.label(Islands.iconTextForeground).let {
-      it.copy(fontSize = (Islands.UI_FONT_SIZE - 2).sp)
+      it.copy(fontSize = (uiFontSize - 2).sp)
     }
   Row(
     modifier.padding(InspectionsWidgetLook.toolbarPadding),

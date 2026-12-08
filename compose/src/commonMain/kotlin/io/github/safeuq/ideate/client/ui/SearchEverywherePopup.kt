@@ -106,6 +106,7 @@ import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlin.math.roundToInt
 
@@ -360,7 +361,7 @@ private fun ActionFooter(description: String?) {
     style =
       LocalClientFonts.current
         .label(Islands.color("Popup.Advertiser.foreground"))
-        .copy(fontSize = (Islands.UI_FONT_SIZE + fontSizeOffset).sp),
+        .copy(fontSize = (uiFontSize + fontSizeOffset).sp),
     maxLines = 1,
     modifier =
       Modifier.fillMaxWidth()

@@ -164,3 +164,10 @@ The line-number size delta is now read from `options/advancedSettings.xml` (comp
 `AdvancedSettings`, the `settings` map's `editor.gutter.linenumber.font.size.delta` entry),
 default -1 when the file, entry, or value is missing or not a whole number. `lineNumberFontSize`
 takes it as a parameter, so the gutter follows the setting.
+
+## Addendum (2026-12-08 14:50 IST): the UI font size
+
+The UI font size now comes from "Use custom font" (`options/other.xml`, component
+`NotRoamableUiSettings`): the saved `fontSize` when `overrideLafFonts` is "true" and the size
+is above 0, else macOS's default 13. Every `Islands.UI_FONT_SIZE` use reads the new `uiFontSize`
+state with its offset kept, and the constant is deleted.

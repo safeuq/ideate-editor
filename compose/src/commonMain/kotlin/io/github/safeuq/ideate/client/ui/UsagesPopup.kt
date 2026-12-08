@@ -34,6 +34,7 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.editor
 import io.github.safeuq.ideate.client.ui.theme.medium
+import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 
 /**
@@ -80,7 +81,7 @@ internal fun UsagesPopupView(popup: UsagesPopup, onChoose: (Int) -> Unit) {
     if (popup.complete && popup.rows.isEmpty()) {
       BasicText(
         IdeateBundle.message("usages.none.found", popup.scope),
-        style = fonts.uiWrappedText(Islands.UI_FONT_SIZE - 1, color = Usages.secondary),
+        style = fonts.uiWrappedText(uiFontSize - 1, color = Usages.secondary),
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
       )
     }

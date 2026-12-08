@@ -152,6 +152,7 @@ import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
 import io.github.safeuq.ideate.client.ui.theme.ligatures
 import io.github.safeuq.ideate.client.ui.theme.lineNumberFontSizeDelta
+import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -451,7 +452,9 @@ fun EditorView(
   val currentAnnotationsByLine by rememberUpdatedState(annotationsByLine)
   // New UI: JBFont.regular() (getFontForText), not the editor font.
   val annotationStyle =
-    remember(fonts) { TextStyle(fontFamily = fonts.ui, fontSize = Islands.UI_FONT_SIZE.sp) }
+    remember(fonts, uiFontSize) {
+      TextStyle(fontFamily = fonts.ui, fontSize = uiFontSize.sp)
+    }
   val annotationWidths =
     remember(file.annotations, annotationProviders, annotationStyle) {
       annotationProviders.map { id ->

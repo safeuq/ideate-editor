@@ -460,6 +460,23 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     ?: optionValue(projectId, file, component, "FONT_SIZE")?.toFloatOrNull() ?: 13f
 
   /**
+   * The UI font size from "Use custom font" (`options/other.xml`, component
+   * `NotRoamableUiSettings`, `NotRoamableUiSettings.kt`:21-30; options lines 150-175): `fontSize`
+   * when `overrideLafFonts` is "true" and the size is above 0 (lines 88-90), else the default 13 on
+   * macOS. `fontScale` (`UISettings.restoreFontSize`) is not applied, as for the editor.
+   */
+  fun uiFontSize(projectId: String): Float {
+    val override = optionIsTrue(projectId, "other.xml", "NotRoamableUiSettings", "overrideLafFonts")
+    if (!override) return 13f
+    return optionValue(projectId, "other.xml", "NotRoamableUiSettings", "fontSize")
+      ?.toFloatOrNull()
+      ?.takeIf {
+        it > 0f
+      } // 0 or less means "not set" (lines 88-90).
+    ?: 13f
+  }
+
+  /**
    * The line-number size delta: the `editor.gutter.linenumber.font.size.delta` entry of
    * `options/advancedSettings.xml`'s `settings` map (component `AdvancedSettings`,
    * `AdvancedSettingsImpl.kt`:297-304), whose default is -1 (intellij.platform.ide.impl.xml:1558).

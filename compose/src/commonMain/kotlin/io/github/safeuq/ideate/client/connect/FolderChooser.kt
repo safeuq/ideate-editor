@@ -39,6 +39,7 @@ import io.github.safeuq.ideate.client.ui.dialog.DialogStyle
 import io.github.safeuq.ideate.client.ui.dialog.DialogWrapper
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 
 /**
  * IntelliJ's folder chooser ("Open File or Project", `FileChooserDialogImpl`), for folders in
@@ -63,7 +64,7 @@ fun FolderChooser(
     TextStyle(
       color = Islands.text,
       fontFamily = fonts.ui,
-      fontSize = Islands.UI_FONT_SIZE.sp,
+      fontSize = uiFontSize.sp,
     )
 
   // Folder contents by path, loaded through Termux when a folder is first expanded.

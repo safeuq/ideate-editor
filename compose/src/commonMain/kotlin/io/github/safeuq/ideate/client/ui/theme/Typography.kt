@@ -47,6 +47,11 @@ var consoleFont by mutableStateOf(EditorFont())
 var lineNumberFontSizeDelta by mutableStateOf(-1)
 
 /**
+ * The UI font size, as read for the shown project (`ClientScreen`); macOS's default 13 until then.
+ */
+var uiFontSize by mutableStateOf(13f)
+
+/**
  * The terminal's font size and line spacing, as read for the shown project (`ClientScreen`);
  * IntelliJ's defaults until then.
  */
@@ -63,7 +68,7 @@ fun ligatureFeatures(on: Boolean): String? = if (on) null else "liga 0, calt 0"
 
 /** `JBFont.label()`: the UI font at the user's size (Inter 13). */
 fun ClientFonts.label(color: Color = Islands.text) =
-  TextStyle(color = color, fontFamily = ui, fontSize = Islands.UI_FONT_SIZE.sp)
+  TextStyle(color = color, fontFamily = ui, fontSize = uiFontSize.sp)
 
 /**
  * Swing's line box for UI text that wraps (row 171): lines [UiLineBox] apart, e.g. Inter 13 17
@@ -71,7 +76,7 @@ fun ClientFonts.label(color: Color = Islands.text) =
  * except [toolWindowTitle].
  */
 fun ClientFonts.uiWrappedText(
-  size: Float = Islands.UI_FONT_SIZE,
+  size: Float = uiFontSize,
   weight: FontWeight? = null,
   color: Color = Islands.text,
 ) =
@@ -94,19 +99,18 @@ fun ClientFonts.toolWindowTitle(color: Color = Islands.text) =
 
 /** `JBFont.medium()` = `label().lessOn(1)`. */
 fun ClientFonts.medium(color: Color = Islands.text) =
-  label(color).copy(fontSize = (Islands.UI_FONT_SIZE - 1).sp)
+  label(color).copy(fontSize = (uiFontSize - 1).sp)
 
 /** `JBFont.small()` = `label().lessOn(2)`: comment text under a field. */
 fun ClientFonts.small(color: Color = Islands.text) =
-  label(color).copy(fontSize = (Islands.UI_FONT_SIZE - 2).sp)
+  label(color).copy(fontSize = (uiFontSize - 2).sp)
 
 /** `JBFont.h4()` = `label().biggerOn(1).asBold()`. */
 fun ClientFonts.h4(color: Color = Islands.text) =
-  label(color).copy(fontSize = (Islands.UI_FONT_SIZE + 1).sp, fontWeight = FontWeight.Bold)
+  label(color).copy(fontSize = (uiFontSize + 1).sp, fontWeight = FontWeight.Bold)
 
 /** `JBFont.h3()` = `label().biggerOn(3)`. */
-fun ClientFonts.h3(color: Color = Islands.text) =
-  label(color).copy(fontSize = (Islands.UI_FONT_SIZE + 3).sp)
+fun ClientFonts.h3(color: Color = Islands.text) = label(color).copy(fontSize = (uiFontSize + 3).sp)
 
 /** The editor font at the user's size, for code, paths and the code popups. */
 fun ClientFonts.editor(color: Color = Islands.text) =

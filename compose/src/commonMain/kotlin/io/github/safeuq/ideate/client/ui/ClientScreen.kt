@@ -124,6 +124,7 @@ import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.ligatures
 import io.github.safeuq.ideate.client.ui.theme.lineNumberFontSizeDelta
 import io.github.safeuq.ideate.client.ui.theme.terminalFont
+import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -291,6 +292,7 @@ fun ClientScreen(
     editorFont = withContext(Dispatchers.IO) { session.editorFont() }
     consoleFont = withContext(Dispatchers.IO) { session.consoleFont() }
     lineNumberFontSizeDelta = withContext(Dispatchers.IO) { session.lineNumberFontSizeDelta() }
+    uiFontSize = withContext(Dispatchers.IO) { session.uiFontSize() }
     terminalFont = withContext(Dispatchers.IO) { session.terminalFont() }
   }
   BoxWithConstraints(

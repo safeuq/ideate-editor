@@ -451,13 +451,13 @@ object Islands {
     get() = byDensity(41.dp, 31.dp) // ToolWindow.Header.height (code default 41, compact 31)
 
   val headerFontSize
-    get() = UI_FONT_SIZE + byDensity(0f, -1f) // ToolWindow.Header.fontSizeOffset.compact -1
+    get() = uiFontSize + byDensity(0f, -1f) // ToolWindow.Header.fontSizeOffset.compact -1
 
   val editorTabFontSize
-    get() = UI_FONT_SIZE + byDensity(0f, -1f) // EditorTabs.fontSizeOffset.compact -1
+    get() = uiFontSize + byDensity(0f, -1f) // EditorTabs.fontSizeOffset.compact -1
 
   val statusBarFontSize
-    get() = UI_FONT_SIZE + byDensity(0f, -1f) // StatusBar.fontSizeOffset.compact -1
+    get() = uiFontSize + byDensity(0f, -1f) // StatusBar.fontSizeOffset.compact -1
 
   /** `JBUI.CurrentTheme.EditorTabs.unselectedBlend`, default 1.0. */
   val editorTabUnselectedBlend
@@ -724,7 +724,7 @@ object Islands {
     get() = byDensity(40.dp, 32.dp) // 30 + 6 + 4; compact 26 + 3 + 3
 
   val toolbarFontSize
-    get() = UI_FONT_SIZE + byDensity(0f, -1f) // MainToolbar.fontSizeOffset.compact -1
+    get() = uiFontSize + byDensity(0f, -1f) // MainToolbar.fontSizeOffset.compact -1
 
   // Tool window bar: StripeToolbar.Button.size 37,40 (compact 32,32), iconSize 20 (compact 16).
   // Width across the bar, length along it.
@@ -784,6 +784,4 @@ object Islands {
    */
   val gutterGap
     get() = byDensity(4.dp, 2.dp)
-
-  const val UI_FONT_SIZE = 13f // Inter 13 (user setting)
 }

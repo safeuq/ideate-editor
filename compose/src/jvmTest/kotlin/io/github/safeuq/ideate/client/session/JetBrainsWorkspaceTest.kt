@@ -541,6 +541,35 @@ class JetBrainsWorkspaceTest {
     assertEquals(-1, workspace.lineNumberFontSizeDelta(projectId))
   }
 
+  /** "Use custom font": the saved size only with overrideLafFonts, above 0; else macOS's 13. */
+  @Test
+  fun readsUiFontSize() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    File(root, "options").mkdirs()
+    fun other(options: String) =
+      File(root, "options/other.xml")
+        .writeText(
+          """<application><component name="NotRoamableUiSettings">$options</component></application>""",
+        )
+    // No file: the default 13.
+    assertEquals(13f, workspace.uiFontSize(projectId))
+    // The override with a size above 0 wins.
+    other(
+      """<option name="overrideLafFonts" value="true" /><option name="fontSize" value="15.0" />""",
+    )
+    assertEquals(15f, workspace.uiFontSize(projectId))
+    // A size without the override: the default 13.
+    other("""<option name="fontSize" value="15.0" />""")
+    assertEquals(13f, workspace.uiFontSize(projectId))
+    // 0 means "not set" (NotRoamableUiSettings.kt lines 88-90).
+    other("""<option name="overrideLafFonts" value="true" /><option name="fontSize" value="0" />""")
+    assertEquals(13f, workspace.uiFontSize(projectId))
+    // A value that is not a number: the default 13.
+    other("""<option name="overrideLafFonts" value="true" /><option name="fontSize" value="x" />""")
+    assertEquals(13f, workspace.uiFontSize(projectId))
+  }
+
   @Test
   fun readsRememberSizeForEachToolWindow() {
     val root = newRoot()
