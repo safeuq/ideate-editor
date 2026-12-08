@@ -118,6 +118,7 @@ import io.github.safeuq.ideate.client.ui.terminal.TerminalTabsState
 import io.github.safeuq.ideate.client.ui.terminal.TerminalToolWindow
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.editorFont
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.ligatures
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
@@ -284,6 +285,7 @@ fun ClientScreen(
   // IntelliJ's "Enable ligatures" of the project's JetBrains folder, read once per project.
   LaunchedEffect(state.projectId) {
     ligatures = withContext(Dispatchers.IO) { session.ligatures() }
+    editorFont = withContext(Dispatchers.IO) { session.editorFont() }
   }
   BoxWithConstraints(
     Modifier.fillMaxSize()

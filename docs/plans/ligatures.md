@@ -121,3 +121,13 @@ case the console uses that file's own `USE_LIGATURES`
 
 Tests: `JetBrainsWorkspaceConsoleLigaturesTest`, `ConsoleLigaturesTest`.
 Live check: by intellij-android-ui.
+
+## Addendum (2026-12-08 13:28 IST): editor font size and line spacing (row 169)
+
+The editor's font size and line spacing now come from the client's
+`options/editor-font.xml` (`AppEditorFontOptions`, component `DefaultFont`) like the ligature
+flag, and the editor draws with them (`EditorView`); the terminal keeps `Islands`' constants.
+The size is `FONT_SIZE_2D` when it is not IntelliJ's default (13), otherwise `FONT_SIZE`
+(`AppFontOptions.copyState`, lines 74-75 — a default 2D value is treated as "not set", so the
+integer field wins); the line spacing is `LINE_SPACING`. A missing file, option or an unparsable
+value gives IntelliJ's default for that field (`FontPreferences.java`:21, :23).

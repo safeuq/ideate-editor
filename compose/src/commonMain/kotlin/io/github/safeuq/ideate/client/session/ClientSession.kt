@@ -3606,6 +3606,15 @@ class ClientSession(
     return savedEditors?.ligatures(id) ?: Ligatures()
   }
 
+  /**
+   * The editor's font size and line spacing ([JetBrainsWorkspace.editorFont]); IntelliJ's defaults
+   * while no project is shown.
+   */
+  fun editorFont(): EditorFont {
+    val id = projectId?.value ?: return EditorFont()
+    return savedEditors?.editorFont(id) ?: EditorFont()
+  }
+
   /** Writes [layout] for the shown project; nothing while no project is shown. */
   fun saveLayout(layout: SavedLayout) {
     val id = projectId?.value ?: return

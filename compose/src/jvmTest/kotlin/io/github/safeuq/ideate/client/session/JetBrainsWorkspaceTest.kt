@@ -388,6 +388,47 @@ class JetBrainsWorkspaceTest {
     assertFalse(workspace.ligatures(projectId).editor)
   }
 
+  /**
+   * Row 169: the size is FONT_SIZE_2D unless it is the default, then FONT_SIZE; unparsable is
+   * IntelliJ's default.
+   */
+  @Test
+  fun readsEditorFontSizeAndLineSpacing() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    // No file: IntelliJ's defaults (FontPreferences.java:21 and :23).
+    assertEquals(EditorFont(size = 13f, lineSpacing = 1.2f), workspace.editorFont(projectId))
+    File(root, "options").mkdirs()
+    fun font(options: String) =
+      File(root, "options/editor-font.xml")
+        .writeText(
+          """<application><component name="DefaultFont">$options</component></application>""",
+        )
+    font(
+      """<option name="FONT_SIZE" value="12" />
+              <option name="LINE_SPACING" value="1.5" />""",
+    )
+    assertEquals(EditorFont(size = 12f, lineSpacing = 1.5f), workspace.editorFont(projectId))
+    // FONT_SIZE_2D that is not the default wins over FONT_SIZE (AppFontOptions.java:74-75).
+    font(
+      """<option name="FONT_SIZE" value="12" />
+              <option name="FONT_SIZE_2D" value="14.5" />""",
+    )
+    assertEquals(EditorFont(size = 14.5f, lineSpacing = 1.2f), workspace.editorFont(projectId))
+    // A FONT_SIZE_2D at the default loses to FONT_SIZE.
+    font(
+      """<option name="FONT_SIZE" value="12" />
+              <option name="FONT_SIZE_2D" value="13" />""",
+    )
+    assertEquals(EditorFont(size = 12f, lineSpacing = 1.2f), workspace.editorFont(projectId))
+    // Unparsable values and a missing LINE_SPACING give IntelliJ's defaults for those fields.
+    font(
+      """<option name="FONT_SIZE" value="big" />
+              <option name="LINE_SPACING" value="wide" />""",
+    )
+    assertEquals(EditorFont(size = 13f, lineSpacing = 1.2f), workspace.editorFont(projectId))
+  }
+
   @Test
   fun readsRememberSizeForEachToolWindow() {
     val root = newRoot()

@@ -432,6 +432,28 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   }
 
   /**
+   * The editor's font size and line spacing from `options/editor-font.xml` (`AppEditorFontOptions`,
+   * component `DefaultFont`): the size is `FONT_SIZE_2D` when it is not IntelliJ's default, else
+   * `FONT_SIZE` (`AppFontOptions.copyState`, lines 74-75); the line spacing is `LINE_SPACING` (line
+   * 80). A missing file, option or an unparsable value gives IntelliJ's default for that field:
+   * `FontPreferences.java`:21 `DEFAULT_FONT_SIZE` and :23 `DEFAULT_LINE_SPACING`.
+   */
+  fun editorFont(projectId: String): EditorFont {
+    val size =
+      optionValue(projectId, "editor-font.xml", "DefaultFont", "FONT_SIZE_2D")
+        ?.toFloatOrNull()
+        ?.takeIf {
+          it != 13f
+        } // AppFontOptions.java:74-75: the default 2D value loses to FONT_SIZE.
+      ?: optionValue(projectId, "editor-font.xml", "DefaultFont", "FONT_SIZE")?.toFloatOrNull()
+        ?: 13f
+    val lineSpacing =
+      optionValue(projectId, "editor-font.xml", "DefaultFont", "LINE_SPACING")?.toFloatOrNull()
+        ?: 1.2f
+    return EditorFont(size = size, lineSpacing = lineSpacing)
+  }
+
+  /**
    * The `value` of the first `<option name=[option]>` under `<root>/options/[file]`'s `<component
    * name=[component]>`; null when the file, the component or the option is missing.
    */
@@ -686,3 +708,10 @@ data class Ligatures(
   val terminal: Boolean = false,
   val console: Boolean = editor,
 )
+
+/**
+ * The editor's font size and line spacing; the defaults are IntelliJ's, from
+ * `FontPreferences.java`:21 `DEFAULT_FONT_SIZE` (13 on macOS with JetBrains Mono) and :23
+ * `DEFAULT_LINE_SPACING`.
+ */
+data class EditorFont(val size: Float = 13f, val lineSpacing: Float = 1.2f)

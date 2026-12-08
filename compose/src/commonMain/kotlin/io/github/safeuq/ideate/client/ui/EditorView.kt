@@ -145,6 +145,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.editorFont
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
 import io.github.safeuq.ideate.client.ui.theme.ligatures
@@ -389,10 +390,10 @@ fun EditorView(
   val foldAnchors = remember(lines, folds) { Folding.anchors(folds, lines::lineOf) }
   val useLigatures = usesLigatures(ligatures, isConsole)
   val textStyle =
-    remember(fonts, scheme, useLigatures) {
+    remember(fonts, scheme, useLigatures, editorFont) {
       TextStyle(
         fontFamily = fonts.editor,
-        fontSize = Islands.EDITOR_FONT_SIZE.sp,
+        fontSize = editorFont.size.sp,
         color = Color(scheme.foreground),
         fontFeatureSettings = ligatureFeatures(useLigatures),
       )
@@ -478,7 +479,7 @@ fun EditorView(
         // A density that is not a whole number (the phone, 2.625) gives whole units, not whole
         // pixels, so each value is rounded to a pixel; not compared with IntelliJ there.
         val sample = measurer.measure("0".repeat(100), textStyle)
-        val line = EditorLineMetrics.of(Islands.EDITOR_FONT_SIZE, Islands.LINE_SPACING)
+        val line = EditorLineMetrics.of(editorFont.size, editorFont.lineSpacing)
         fun pixels(units: Int) = (units * density.density).roundToInt().toFloat()
         fun numberWidth(largest: Int) =
           max(
@@ -2569,7 +2570,7 @@ private fun EditorLine(
           val key =
             if (guide.indentLevel == selectedGuideLevel) "SELECTED_INDENT_GUIDE" else "INDENT_GUIDE"
           val guideColor = scheme.color(key) ?: continue
-          val shift = (Math.round(5 * Islands.EDITOR_FONT_SIZE / 13f) / 2).dp.toPx()
+          val shift = (Math.round(5 * editorFont.size / 13f) / 2).dp.toPx()
           val guideX = textLeft + guide.indentLevel * metrics.charWidth - shift
           drawLine(
             Color(guideColor),
@@ -2734,7 +2735,7 @@ private fun DrawScope.drawEffect(
     x(to),
     metrics.baseline,
     metrics.lineHeight,
-    Islands.EDITOR_FONT_SIZE,
+    editorFont.size,
   )
 }
 
@@ -2909,7 +2910,7 @@ private fun EditorFragment(
   val labelStyle =
     TextStyle(
       fontFamily = LocalClientFonts.current.editor,
-      fontSize = (Islands.EDITOR_FONT_SIZE * 0.8f).sp,
+      fontSize = (editorFont.size * 0.8f).sp,
       color = Islands.text,
     )
   val labelBorder = Color(if (LafManager.currentTheme.isDark) 0xFFC8C8C8 else 0xFF808080)

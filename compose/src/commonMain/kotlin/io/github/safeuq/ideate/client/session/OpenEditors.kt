@@ -93,6 +93,8 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
 
       override fun ligatures(projectId: String) = workspace.ligatures(projectId)
 
+      override fun editorFont(projectId: String) = workspace.editorFont(projectId)
+
       override fun readProblemsOptions(projectId: String) = workspace.readProblemsOptions(projectId)
 
       override fun saveProblemsOptions(projectId: String, options: ProblemsOptions) =
@@ -126,6 +128,9 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
      * ([JetBrainsWorkspace.ligatures]).
      */
     fun ligatures(projectId: String): Ligatures = Ligatures()
+
+    /** The editor's font size and line spacing ([JetBrainsWorkspace.editorFont]). */
+    fun editorFont(projectId: String): EditorFont = EditorFont()
 
     /** The project's Problems View Options; null when none were saved. */
     fun readProblemsOptions(projectId: String): ProblemsOptions? = null

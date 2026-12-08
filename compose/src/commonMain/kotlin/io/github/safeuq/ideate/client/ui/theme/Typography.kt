@@ -9,6 +9,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.Ligatures
 import io.github.safeuq.ideate.client.ui.UiLineBox
 
@@ -26,6 +27,12 @@ val LocalClientFonts = staticCompositionLocalOf {
  * (`ClientScreen`); off, IntelliJ's default, until then.
  */
 var ligatures by mutableStateOf(Ligatures())
+
+/**
+ * The editor's font size and line spacing, as read for the shown project (`ClientScreen`);
+ * IntelliJ's defaults until then.
+ */
+var editorFont by mutableStateOf(EditorFont())
 
 /**
  * The font features for IntelliJ's "Enable ligatures": none when on; off, JetBrains Mono's `liga`
