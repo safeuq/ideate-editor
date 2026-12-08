@@ -176,3 +176,41 @@ The detailed plan is [`protocol-replay-tests.md`](protocol-replay-tests.md). Thr
   263.7307.200.
 - "One backend is shared by all tests of a run" does not hold: a backend refuses a second new client, so it is one
   backend per test.
+
+## Addendum (2026-12-09, 02:14 IST): row 143 runs
+
+`RunTabsLiveTest.runTabs` passes since `be7aefc`. Its Rerun click is now the main toolbar's run widget, the node with
+the content description "Run the selected configuration", because the landscape Run panel is one backend Lux bitmap
+with no node for its toolbar row (Rerun, Stop, … are pixels; the named toolbar cells exist only in the stacked
+portrait build view).
+
+The `smoke` project needs `.idea/workspace.xml` with `<component name="RunManager" selected="Application.Main" />`
+inside `<project version="4">`. Without it the backend selects the first configuration by name (`Application:
+Forever`), the widget runs Forever, and the next run of Forever stops on the backend's "Process 'Forever' Is
+Running — not allowed to run in parallel" dialog. The file also pins the selection between runs, because the backend
+rewrites it to whatever the widget last ran.
+
+The backend's plugins folder must hold `Kotlin/lib/jps/kotlin-jps-plugin.jar` (33,917,039 bytes, copied from the
+IntelliJ app's `plugins/Kotlin/lib/jps/`). Without it the Make step before a run fails with "kotlin-jps-plugin.jar
+doesn't exist" and no console appears.
+
+The five tests, run 2026-12-09 with one fresh backend each on port 5997 (IST times are when each run ended):
+
+| Test | Result | IST | Reason when it fails |
+|---|---|---|---|
+| `RunTabsLiveTest.runTabs` | passes (19.4 s) | 01:50 | — (was the fixed-pixel Rerun click at the old line 177; fixed by `be7aefc`) |
+| `RunTabsLiveTest.closeRunningTab` | passes | 02:04 | — (the old failure, the dialog never coming, did not reproduce) |
+| `RunTabsLiveTest.terminateRunningTab` | passes | 02:07 | — (same) |
+| `WindowDriverTest.hoverClickAndType` | fails, unchanged | 02:10 | hovers the panel's Rerun at fixed pixels (default 431 × 577): the landscape Run panel paints it as backend pixels, so no tooltip node ever appears ("Timed out after 10 s waiting for the tooltip's Lux dialog and window", line 49) |
+| `RunTabsLiveTest.buildTree` | fails, at line 359 | 02:12 | the "Show Successful Steps" eye button of the backend-painted build toolbar is clicked at fixed pixels (513 × 576, 592 × 634) that match no node (the window's semantics dump has no content description), so the step `:app:hello` never appears (20 s timeout). It gets further than the old failure: the run, the root row and the warning step all pass |
+
+The live runs went through a scratch script (an example, not a repo path), in five steps:
+
+1. Check port 5997 is free with `lsof` and stop if it is not.
+2. Start `remote-dev-server.sh run <project> --listenOn 127.0.0.1 --port 5997` with a fresh `idea.system.path` and
+   `idea.log.path` per test, the shared config and plugins folders.
+3. Read the join link into a shell variable only (never print it; logs are printed through a mask for `#tokens`).
+4. Run `./gradlew --no-daemon -q :desktop:test --rerun --tests '<class>.<method>'` with `DRIVER_LINK`, `DRIVER_OUT`
+   and `JAVA_TOOL_OPTIONS` holding the test JVM's `ideate.data` and `ideate.jetbrains.config` scratch folders.
+5. Stop the backend by its exact PID after `ps -o command= -p`, then anything still on 5997, and print the pass or
+   fail verdict from the JUnit XML.
