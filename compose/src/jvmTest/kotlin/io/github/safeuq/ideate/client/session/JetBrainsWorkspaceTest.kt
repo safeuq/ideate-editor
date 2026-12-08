@@ -657,6 +657,12 @@ class JetBrainsWorkspaceTest {
     assertEquals(3, workspace.editorShown(projectId).stickyLinesLimit)
     editor("""<option name="STICKY_LINES_LIMIT" value="x" />""")
     assertEquals(5, workspace.editorShown(projectId).stickyLinesLimit)
+    // The block caret: off by default, only "true" turns it on.
+    assertEquals(EditorShown(), workspace.editorShown(projectId))
+    editor("""<option name="IS_BLOCK_CURSOR" value="true" />""")
+    assertEquals(EditorShown(blockCaret = true), workspace.editorShown(projectId))
+    editor("""<option name="IS_BLOCK_CURSOR" value="x" />""")
+    assertEquals(EditorShown(), workspace.editorShown(projectId))
   }
 
   @Test

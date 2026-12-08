@@ -478,9 +478,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
 
   /**
    * What editors show (`options/editor.xml`, component `EditorSettings`):
-   * `EditorSettingsExternalizable.java`:84, 93, 116 — line numbers, indent guides and sticky lines
-   * all default to true, only "false" turns either off. `STICKY_LINES_LIMIT` (line 94) defaults to
-   * 5 and is not clamped (`StickyLinesManager.kt`:65 reads `editor.settings.stickyLinesLimit`).
+   * `EditorSettingsExternalizable.java`:84, 93, 101, 116 — line numbers, indent guides and sticky
+   * lines all default to true, only "false" turns either off; the block caret defaults to false,
+   * only "true" turns it on (line 101). `STICKY_LINES_LIMIT` (line 94) defaults to 5 and is not
+   * clamped (`StickyLinesManager.kt`:65 reads `editor.settings.stickyLinesLimit`).
    */
   fun editorShown(projectId: String): EditorShown =
     EditorShown(
@@ -493,6 +494,8 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       stickyLinesLimit =
         optionValue(projectId, "editor.xml", "EditorSettings", "STICKY_LINES_LIMIT")?.toIntOrNull()
           ?: 5,
+      blockCaret =
+        optionValue(projectId, "editor.xml", "EditorSettings", "IS_BLOCK_CURSOR") == "true",
     )
 
   /**
@@ -873,4 +876,6 @@ data class EditorShown(
   val indentGuides: Boolean = true,
   val stickyLines: Boolean = true,
   val stickyLinesLimit: Int = 5,
+  /** A block caret instead of the bar (`EditorSettingsExternalizable.java`:101), off by default. */
+  val blockCaret: Boolean = false,
 )

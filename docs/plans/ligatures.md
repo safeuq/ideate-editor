@@ -203,3 +203,10 @@ line-number column no width, narrowing the gutter; "Show indent guides" off
 `SHOW_STICKY_LINES` off now empties the sticky panel and `STICKY_LINES_LIMIT` sets its limit
 (default 5, unclamped), read with the rest of `EditorShown` from `editor.xml`'s
 `EditorSettings`.
+
+## Addendum (2026-12-08 15:43 IST): block caret
+
+`IS_BLOCK_CURSOR` (default false) now replaces the 2 px bar with IntelliJ's block caret
+(`paintCaretBlock`): a filled CARET_COLOR rectangle to the next column, one `charWidth` wide at
+the end of a line, with the character under it redrawn in white or black by `ColorUtil.isDark`
+(`caretTextColor`).

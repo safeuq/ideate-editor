@@ -2057,6 +2057,7 @@ fun EditorView(
               textStyle = textStyle,
               lineNumberStyle = lineNumberStyle,
               unifiedLineNumbers = unifiedLineNumbers,
+              blockCaret = editorShown.blockCaret,
               caretRowShown = kind != EditorKind.EMBEDDED,
               caretColumn =
                 if ((!readOnly || kind == EditorKind.PREVIEW) && caretRow == row)
@@ -2431,6 +2432,15 @@ fun EditorView(
   }
 }
 
+/**
+ * The colour of the character over a block caret: white on a dark caret colour, else black, as
+ * `EditorCaretPainter.paintCaretText` picks it (`EditorCaretPainter.java`:190, `CARET_LIGHT`
+ * Gray._255 and `CARET_DARK` Gray._0 at :42-43) through `ColorUtil.isDark`, whose threshold is
+ * `(getLuminance(c) + 0.05) / 0.05 < 4.5`.
+ */
+internal fun caretTextColor(caretColor: Long): Long =
+  if ((EditorScheme.relativeLuminance(caretColor) + 0.05) / 0.05 < 4.5) 0xFFFFFFFF else 0xFF000000
+
 @Composable
 private fun EditorLine(
   line: Int,
@@ -2462,6 +2472,8 @@ private fun EditorLine(
   showGutter: Boolean,
   /** False when "Show line numbers" is off ([editorShown]): no numbers are drawn. */
   showLineNumbers: Boolean,
+  /** True when a block caret replaces the bar (`editorShown.blockCaret`). */
+  blockCaret: Boolean = false,
   selectionStart: Int,
   selectionEnd: Int,
   scroll: SidewaysScroll,
@@ -2653,11 +2665,41 @@ private fun EditorLine(
 
         if (caretColumn != null && caretVisible) {
           scheme.color("CARET_COLOR")?.let { caretColor ->
-            drawRect(
-              Color(caretColor),
-              Offset(x(caretColumn), metrics.caretTop),
-              Size(2.dp.toPx(), metrics.caretHeight),
-            )
+            if (blockCaret) {
+              // paintCaretBlock (EditorCaretPainter.java:251): a filled rectangle from the
+              // caret's column to the next column (caretWidth, EditorCaretMutator.kt:389-405);
+              // at the end of the line the next column is virtual space, one plain space wide.
+              val atLineEnd = caretColumn >= lineText.length
+              val left = x(caretColumn)
+              val width = if (atLineEnd) metrics.charWidth else x(caretColumn + 1) - left
+              drawRect(
+                Color(caretColor),
+                Offset(left, metrics.caretTop),
+                Size(width, metrics.caretHeight),
+              )
+              if (!atLineEnd) {
+                // paintCaretText (:177-214): the character under the caret drawn again on top
+                // of the block, in white on a dark caret colour, else black (ColorUtil.isDark).
+                clipRect(
+                  left,
+                  metrics.caretTop,
+                  left + width,
+                  metrics.caretTop + metrics.caretHeight,
+                ) {
+                  drawText(
+                    layout,
+                    color = Color(caretTextColor(caretColor)),
+                    topLeft = Offset(textLeft, textTop(metrics.baseline, layout.firstBaseline)),
+                  )
+                }
+              }
+            } else {
+              drawRect(
+                Color(caretColor),
+                Offset(x(caretColumn), metrics.caretTop),
+                Size(2.dp.toPx(), metrics.caretHeight),
+              )
+            }
           }
         }
       }
