@@ -252,3 +252,11 @@ alike. The terminal's caret is its own and unchanged.
 `EditorShown.foldingOutlineOnlyOnHover`, and `foldIconsShown(overGutter, onlyOnHover)` shows the
 expanded regions' fold icons under the pointer or always with the setting off
 (EditorGutterComponentImpl.java:488-497).
+
+## Addendum (17:06 IST): Home key and Smart Home
+
+Home now runs IntelliJ's `moveCaretToLineStart` (`EditorActionUtil.java`:440-488, ported in
+`ui/HomeKey.kt`): inside the indent goes to column 0, at column 0 the smart indent column, and
+the result is clamped to the line's length where IntelliJ relies on virtual space.
+`SMART_HOME` (`EditorSettingsExternalizable.java`:99, on by default) turns the rule off to a
+plain column 0.

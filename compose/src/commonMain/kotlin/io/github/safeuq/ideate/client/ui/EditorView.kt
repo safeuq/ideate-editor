@@ -1180,12 +1180,16 @@ fun EditorView(
       else moveTo(file.text.length, extend)
     // ⌘- / ⌘= and the Folding menu, run here as JetBrains Client does (its own folding model).
     fun fold(changes: Map<Long, Boolean>) = foldKeepingCaret(changes)
-    // IntelliJ's smart Home: the first non-space character, then column 0 when already there.
+    // IntelliJ's smart Home (EditorActionUtil.moveCaretToLineStart, in HomeKey.kt).
     fun lineStart(extend: Boolean) {
-      val start = lines.starts[line]
-      val firstNonSpace =
-        (start until lines.end(line)).firstOrNull { !file.text[it].isWhitespace() } ?: start
-      moveTo(if (file.caret == firstNonSpace) start else firstNonSpace, extend)
+      val column =
+        homeColumn(
+          { lineIndex -> file.text.substring(lines.starts[lineIndex], lines.end(lineIndex)) },
+          line,
+          caret - lines.starts[line],
+          editorShown.smartHome,
+        )
+      moveTo(lines.starts[line] + column, extend)
     }
     when (actionId) {
       "EditorLeft" -> moveTo(caret - 1, false)

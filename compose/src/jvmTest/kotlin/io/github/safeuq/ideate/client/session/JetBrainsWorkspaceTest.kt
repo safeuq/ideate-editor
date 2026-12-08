@@ -690,6 +690,15 @@ class JetBrainsWorkspaceTest {
     assertEquals(true, workspace.editorShown(projectId).fullLineHeightCaret)
     editor("""<option name="IS_FULL_LINE_HEIGHT_CURSOR" value="x" />""")
     assertEquals(false, workspace.editorShown(projectId).fullLineHeightCaret)
+    // Smart Home: on by default, only "false" turns it off.
+    assertTrue(workspace.editorShown(projectId).smartHome)
+    editor("""<option name="SMART_HOME" value="false" />""")
+    assertEquals(
+      EditorShown(smartHome = false),
+      workspace.editorShown(projectId),
+    )
+    editor("""<option name="SMART_HOME" value="x" />""")
+    assertTrue(workspace.editorShown(projectId).smartHome)
     // The whitespace settings: the marks are off by default, only "true" turns them on.
     assertEquals(Whitespaces(), workspace.editorShown(projectId).whitespaces)
     editor("""<option name="IS_WHITESPACES_SHOWN" value="true" />""")

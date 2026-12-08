@@ -478,12 +478,13 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
 
   /**
    * What editors show (`options/editor.xml`, component `EditorSettings`):
-   * `EditorSettingsExternalizable.java`:84, 87, 88, 89, 93, 101, 102, 109-113, 116 — line numbers,
-   * gutter icons, the folding outline, indent guides and sticky lines all default to true, only
-   * "false" turns either off; the block caret and the full line height caret default to false, only
-   * "true" turns them on (lines 101 and 102); the whitespace marks default to off, only "true"
-   * turns them on (lines 109-113). `STICKY_LINES_LIMIT` (line 94) defaults to 5 and is not clamped
-   * (`StickyLinesManager.kt`:65 reads `editor.settings.stickyLinesLimit`).
+   * `EditorSettingsExternalizable.java`:84, 87, 88, 89, 93, 99, 101, 102, 109-113, 116 — line
+   * numbers, gutter icons, the folding outline, indent guides and sticky lines all default to true,
+   * only "false" turns either off; Smart Home defaults to true as well (line 99); the block caret
+   * and the full line height caret default to false, only "true" turns them on (lines 101 and 102);
+   * the whitespace marks default to off, only "true" turns them on (lines 109-113).
+   * `STICKY_LINES_LIMIT` (line 94) defaults to 5 and is not clamped (`StickyLinesManager.kt`:65
+   * reads `editor.settings.stickyLinesLimit`).
    */
   fun editorShown(projectId: String): EditorShown =
     EditorShown(
@@ -526,6 +527,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
           "EditorSettings",
           "IS_FULL_LINE_HEIGHT_CURSOR",
         ) == "true",
+      smartHome = optionValue(projectId, "editor.xml", "EditorSettings", "SMART_HOME") != "false",
       whitespaces =
         Whitespaces(
           shown =
@@ -963,6 +965,11 @@ data class EditorShown(
    * its top is the line's top and its height the line height (EditorView.java:829, 847-850).
    */
   val fullLineHeightCaret: Boolean = false,
+  /**
+   * Smart Home (`EditorSettingsExternalizable.java`:99), on by default; off moves Home to column 0
+   * (`EditorActionUtil.moveCaretToLineStart`, in `ui/HomeKey.kt`).
+   */
+  val smartHome: Boolean = true,
   /**
    * Which whitespace characters get a mark (`EditorSettingsExternalizable.java`:109-113); the marks
    * themselves are off until "Show whitespace" turns them on.
