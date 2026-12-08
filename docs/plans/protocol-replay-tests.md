@@ -291,3 +291,13 @@ Agreed with ui before writing (ui's step C implementer writes the RemoteSettings
 - They are written against the generated model, not RemoteSettings' method names, and checked the same way:
   `SettingsScenesTest` drives the client's `ConfigurableModel` directly. Answering only the first content request
   fails it.
+
+## Addendum (2026-12-09, 00:02 IST)
+
+Phase 5 status (2026-12-09): item 1 is built as `RegexSourceTest` in `:compose:jvmTest` (939aac1): it reads
+every regex literal under `compose/src/commonMain`, `android/src/main` and `desktop/src/main` (37 read, 3 with
+unescaped templates skipped), and fails on a `}` that Android's ICU rejects and the JVM accepts, the 00bea06
+bug. Item 2 is built as the Gradle task `checkApkResources` (cbeba38), a verification task finalized by
+`:android:assembleDebug`, not as a test class: it fails when `ideate-debug.apk` lacks any file under
+`compose/src/commonMain/resources` and lists the missing paths. Item 3 (the instrumented emulator test) is
+still not built.

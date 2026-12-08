@@ -230,3 +230,26 @@ Checked on the debug APK: `aapt2 dump badging` reports
 
 A launcher can keep showing the old icon for a while after an update; if it does, removing the app's
 shortcut from the home screen and adding it again, or restarting the phone, makes it read the new one.
+
+## Addendum (2026-12-09, 00:02 IST)
+
+The Android app now compiles against API 37.1 (db499db): android/build.gradle.kts sets
+`compileSdk { version = release(37) { minorApiLevel = 1 } }`, AGP 9.3.0's form. Reason: since da30697
+(Compose 1.13.0) the androidx 1.13.0 AARs say they need 37.1, and `:android:checkDebugAarMetadata` failed with
+"Dependency 'androidx.compose.animation:animation-android:1.13.0' requires libraries and applications that depend
+on it to compile against version 37.1 or later of the Android APIs. :android is currently compiled against
+android-37.0." (issue 357).
+
+The SDK needs the platform `platforms;android-37.1`. Install it with `sdkmanager "platforms;android-37.1"`.
+sdkmanager needs Java 17 or newer; the macOS default Java 11 fails with `UnsupportedClassVersionError`
+(class file version 61.0), so set JAVA_HOME to a newer JDK first (the JetBrains Client's JBR works).
+
+A Gradle task `checkApkResources` (group verification) runs after every `:android:assembleDebug` (cbeba38).
+It fails when `ideate-debug.apk` lacks any file under `compose/src/commonMain/resources` (24 today: 15 keymaps,
+1 messages, 8 themes), and lists the missing paths. Reason: the JVM tests read these from the classpath and
+can't see an APK that lost one.
+
+This replaces the first bullet of "Build", which said the Android SDK requirement ends with "AGP downloads
+platform 37 itself": the app now compiles against API 37.1 and the SDK must hold `platforms;android-37.1`,
+installed with sdkmanager on a Java 17 or newer JDK. That bullet's other statements and the rest of "Build"
+stand.
