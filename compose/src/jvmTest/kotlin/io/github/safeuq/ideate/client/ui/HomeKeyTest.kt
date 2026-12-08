@@ -144,4 +144,25 @@ class HomeKeyTest {
     // and the kept column becomes the origin's 1, not the passed 4.
     assertEquals(8 to 1, target(11, 11, 15, 4, upward = true))
   }
+
+  @Test
+  fun nextAndPreviousWordStops() {
+    // (text, caret) -> next, previous from the brief's table; every value checked against
+    // getNextCaretStopOffset / getPreviousCaretStopOffset (EditorActionUtil.java:190-268).
+    fun check(text: String, caret: Int, next: Int, previous: Int) {
+      assertEquals(next, nextWordStop(text, caret), "next in $text at $caret")
+      assertEquals(previous, previousWordStop(text, caret), "previous in $text at $caret")
+    }
+    check("foo bar\nbaz", 0, 3, 0)
+    check("foo bar\nbaz", 3, 7, 0)
+    check("foo bar\nbaz", 7, 8, 4)
+    check("foo bar\nbaz", 8, 11, 7)
+    check("foo bar\nbaz", 11, 11, 8)
+    check("foo(bar)", 0, 3, 0)
+    check("foo(bar)", 3, 4, 0)
+    check("foo(bar)", 4, 7, 3)
+    check("foo(bar)", 8, 8, 7)
+    check("ab\n  cd", 2, 3, 0)
+    check("ab\n  cd", 5, 7, 2)
+  }
 }
