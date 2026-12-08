@@ -44,7 +44,7 @@ kotlin {
       implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
       // The HTML parser android.text.Html uses (HtmlText.kt ports its converter).
       implementation("org.ccil.cowan.tagsoup:tagsoup:1.2.1")
-      implementation("org.jetbrains.compose.foundation:foundation:1.12.2")
+      implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
     }
     jvmTest.dependencies {
       implementation(files(protocolJarFiles))
