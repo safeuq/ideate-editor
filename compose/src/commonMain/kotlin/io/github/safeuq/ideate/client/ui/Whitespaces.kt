@@ -1,6 +1,9 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import io.github.safeuq.ideate.client.session.Whitespaces
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -80,4 +83,78 @@ internal fun whitespaceMarks(
     if (shown || (settings.selection && inSelection)) marks.add(column)
   }
   return marks
+}
+
+/**
+ * The space dot's centre and radius (`EditorPainter.java`:1029-1041): a dot `scale` dp wide centred
+ * in the cell, its centre at the middle of a device pixel (roundToPixelCenter, :1002-1005: floor,
+ * then half a pixel). `x.dp.toPx()` is `x * pixelsPerDp` throughout. `lineHeight` is the row's
+ * drawn height ([EditorLine]'s `size.height`), the y the canvas uses.
+ */
+internal fun spaceDot(
+  startX: Float,
+  endX: Float,
+  lineHeight: Float,
+  scale: Float,
+  pixelsPerDp: Float,
+): Pair<Offset, Float> {
+  val dotX = floor((startX + endX) / 2f) + 0.5f
+  val dotY = floor(lineHeight / 2f) + 0.5f
+  return Offset(dotX, dotY) to scale * pixelsPerDp / 2f
+}
+
+/**
+ * The tab mark's line ends and stroke (`EditorPainter.java`:1074-1081): a line at yToUse -
+ * charHeight / 2, yToUse = baseline - 1 (:1020), to max(startX + 1, endX - tabGap); tabGap =
+ * featureSize(5, scale) (:1104); the stroke is max(scale, one device pixel) (:1043). `baseline` is
+ * [EditorLine]'s `metrics.baseline`, `charHeight` its `metrics.charWidth` rounded.
+ */
+internal fun tabLine(
+  startX: Float,
+  endX: Float,
+  baseline: Float,
+  charHeight: Int,
+  scale: Float,
+  pixelsPerDp: Float,
+): Triple<Offset, Offset, Float> {
+  // The default HORIZONTAL_LINE mode (:1074-1081): a line at
+  // yToUse - charHeight / 2, yToUse = baseline - 1 (:1020), to
+  // max(startX + 1, endX - tabGap); tabGap = featureSize(5, scale) (:1104); the
+  // stroke is max(scale, one device pixel) (:1043).
+  val yMid = (baseline - 1 - charHeight / 2).toFloat()
+  val tabGap = featureSize(5, scale) * pixelsPerDp
+  return Triple(
+    Offset(startX, yMid),
+    Offset(maxOf(startX + 1f, endX - tabGap), yMid),
+    maxOf(scale * pixelsPerDp, 1f),
+  )
+}
+
+/**
+ * The ideographic space mark's rectangle (`EditorPainter.java`:1084-1093): an outline rectangle,
+ * stroke featureSize(1, scale) dp. Same inputs as [tabLine].
+ */
+internal fun ideographicBox(
+  startX: Float,
+  endX: Float,
+  baseline: Float,
+  charHeight: Int,
+  scale: Float,
+  pixelsPerDp: Float,
+): Triple<Offset, Size, Float> {
+  // :1084-1093: an outline rectangle, stroke featureSize(1, scale).
+  val strokeWidth = featureSize(1, scale) * pixelsPerDp
+  val twoDp = 2f * pixelsPerDp
+  val fourDp = 4f * pixelsPerDp
+  return Triple(
+    Offset(
+      startX + twoDp + strokeWidth / 2f,
+      (baseline - 1 - charHeight + strokeWidth / 2f).toFloat(),
+    ),
+    Size(
+      endX - startX - fourDp - (strokeWidth - 1f),
+      (charHeight - (strokeWidth - 1f)).toFloat(),
+    ),
+    strokeWidth,
+  )
 }

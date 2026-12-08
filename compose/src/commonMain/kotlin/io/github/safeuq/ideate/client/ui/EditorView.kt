@@ -2854,10 +2854,7 @@ private fun EditorLine(
         // a horizontal line for a tab, an outline rectangle for the ideographic space.
         if (whitespaces.shown && whitespaceColumns.isNotEmpty()) {
           val scale = whitespaceScale(font.size)
-          val scaleDp = with(density) { scale.dp.toPx() }
           val charHeight = metrics.charWidth.roundToInt()
-          val twoDp = with(density) { 2.dp.toPx() }
-          val fourDp = with(density) { 4.dp.toPx() }
           for (mark in whitespaceColumns) {
             val startX = x(mark)
             val endX = x(mark + 1)
@@ -2868,45 +2865,26 @@ private fun EditorLine(
               else scheme.color("WHITESPACES")
             val argb = color ?: continue
             when (lineText[mark]) {
+              // The marks' geometry (EditorPainter.paintWhitespace :1007-1100) lives in
+              // Whitespaces.kt: a dot for a space, a horizontal line for a tab, an outline
+              // rectangle for the ideographic space.
               ' ' -> {
-                // :1029-1041: a dot `scale` wide centred in the cell, its centre at the middle
-                // of a device pixel (roundToPixelCenter :1002-1005: floor, then half a pixel).
-                // IntelliJ
-                // then moves back by scale / 2 to get the ellipse's corner; drawCircle takes the
-                // centre.
-                val dotX = floor((startX + endX) / 2f) + 0.5f
-                val dotY = floor(size.height / 2f) + 0.5f
-                drawCircle(Color(argb), scaleDp / 2f, Offset(dotX, dotY))
+                val (dotCenter, radius) =
+                  spaceDot(startX, endX, size.height, scale, density.density)
+                drawCircle(Color(argb), radius, dotCenter)
               }
               '\t' -> {
-                // The default HORIZONTAL_LINE mode (:1074-1081): a line at
-                // yToUse - charHeight / 2, yToUse = baseline - 1 (:1020), to
-                // max(startX + 1, endX - tabGap); tabGap = featureSize(5, scale) (:1104); the
-                // stroke is max(scale, one device pixel) (:1043).
-                val yMid = (metrics.baseline - 1 - charHeight / 2).toFloat()
-                val tabGap = with(density) { featureSize(5, scale).dp.toPx() }
-                drawLine(
-                  Color(argb),
-                  Offset(startX, yMid),
-                  Offset(maxOf(startX + 1f, endX - tabGap), yMid),
-                  strokeWidth = maxOf(scaleDp, 1f),
-                )
+                val (lineStart, lineEnd, strokeWidth) =
+                  tabLine(startX, endX, metrics.baseline, charHeight, scale, density.density)
+                drawLine(Color(argb), lineStart, lineEnd, strokeWidth = strokeWidth)
               }
               '\u3000' -> {
-                // :1084-1093: an outline rectangle, stroke featureSize(1, scale).
-                val strokeWidth = with(density) { featureSize(1, scale).dp.toPx() }
+                val (topLeft, boxSize, strokeWidth) =
+                  ideographicBox(startX, endX, metrics.baseline, charHeight, scale, density.density)
                 drawRect(
                   color = Color(argb),
-                  topLeft =
-                    Offset(
-                      startX + twoDp + strokeWidth / 2f,
-                      (metrics.baseline - 1 - charHeight + strokeWidth / 2f).toFloat(),
-                    ),
-                  size =
-                    Size(
-                      endX - startX - fourDp - (strokeWidth - 1f),
-                      (charHeight - (strokeWidth - 1f)).toFloat(),
-                    ),
+                  topLeft = topLeft,
+                  size = boxSize,
                   style = Stroke(strokeWidth),
                 )
               }

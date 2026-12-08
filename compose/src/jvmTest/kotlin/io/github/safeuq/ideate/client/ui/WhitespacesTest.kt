@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import io.github.safeuq.ideate.client.session.Whitespaces
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -97,6 +99,36 @@ class WhitespacesTest {
     assertEquals(
       listOf(0, 1, 2),
       whitespaceMarks("   ", shown.copy(leading = false), -1, -1),
+    )
+  }
+
+  @Test
+  fun spaceDotCentresInItsCell() {
+    // Cell 10..18 of a 21-high row: centre (14.5, 10.5), radius the scale's half at density 1.
+    // IntelliJ's corner is the centre (EditorPainter.java:1029-1041, roundToPixelCenter
+    // :1002-1005), so the radius is the diameter, never subtracted from the centre.
+    assertEquals(Offset(14.5f, 10.5f) to 0.5f, spaceDot(10f, 18f, 21f, 1f, 1f))
+    // The diameter is scale dp: density 2 doubles it, radius 1.
+    assertEquals(1f, spaceDot(10f, 18f, 21f, 1f, 2f).second)
+  }
+
+  @Test
+  fun tabLineEndsAndStroke() {
+    // featureSize(5, 1) = 5 dp = 10 px at density 2: end max(11, 30 - 10) = 20; y = 15 - 1 - 7/2
+    // = 11 (integer division); stroke max(scale * density, 1) = max(2, 1) = 2.
+    assertEquals(
+      Triple(Offset(10f, 11f), Offset(20f, 11f), 2f),
+      tabLine(10f, 30f, 15f, 7, 1f, 2f),
+    )
+  }
+
+  @Test
+  fun ideographicBoxAtDensityTwo() {
+    // featureSize(1, 1) = 1 dp = 2 px stroke; twoDp = 4, fourDp = 8. Top-left = (10 + 4 + 1,
+    // 15 - 1 - 7 + 1) = (15, 8); size = (30 - 10 - 8 - 1, 7 - 1) = (11, 6); stroke 2.
+    assertEquals(
+      Triple(Offset(15f, 8f), Size(11f, 6f), 2f),
+      ideographicBox(10f, 30f, 15f, 7, 1f, 2f),
     )
   }
 }
