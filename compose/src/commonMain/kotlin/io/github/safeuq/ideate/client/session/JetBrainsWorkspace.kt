@@ -478,11 +478,12 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
 
   /**
    * What editors show (`options/editor.xml`, component `EditorSettings`):
-   * `EditorSettingsExternalizable.java`:84, 87, 88, 89, 93, 99, 101, 102, 109-113, 116 — line
+   * `EditorSettingsExternalizable.java`:53, 84, 86-89, 93, 99, 101, 102, 109-113, 116, 362 — line
    * numbers, gutter icons, the folding outline, indent guides and sticky lines all default to true,
    * only "false" turns either off; Smart Home defaults to true as well (line 99); the block caret
    * and the full line height caret default to false, only "true" turns them on (lines 101 and 102);
-   * the whitespace marks default to off, only "true" turns them on (lines 109-113).
+   * the whitespace marks default to off, only "true" turns them on (lines 109-113); the line
+   * numeration defaults to ABSOLUTE, a name the enum does not know included (lines 53, 86, 362).
    * `STICKY_LINES_LIMIT` (line 94) defaults to 5 and is not clamped (`StickyLinesManager.kt`:65
    * reads `editor.settings.stickyLinesLimit`).
    */
@@ -528,6 +529,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
           "IS_FULL_LINE_HEIGHT_CURSOR",
         ) == "true",
       smartHome = optionValue(projectId, "editor.xml", "EditorSettings", "SMART_HOME") != "false",
+      lineNumeration =
+        LineNumeration.entries.firstOrNull {
+          it.name == optionValue(projectId, "editor.xml", "EditorSettings", "LINE_NUMERATION")
+        } ?: LineNumeration.ABSOLUTE,
       whitespaces =
         Whitespaces(
           shown =
@@ -975,7 +980,26 @@ data class EditorShown(
    * themselves are off until "Show whitespace" turns them on.
    */
   val whitespaces: Whitespaces = Whitespaces(),
+  /**
+   * How the gutter numbers the lines (`EditorSettingsExternalizable.java`:53, 86, 362,
+   * `LINE_NUMERATION`): absolute, relative to the caret's line, or hybrid.
+   */
+  val lineNumeration: LineNumeration = LineNumeration.ABSOLUTE,
 )
+
+/**
+ * The line numbering of `option` LINE_NUMERATION (`EditorSettings.java`:264-268): the gutter shows
+ * absolute numbers, numbers relative to the caret's line, or both — the caret's line absolute, the
+ * rest relative.
+ */
+enum class LineNumeration {
+  /** The line's own number, 1-based. */
+  ABSOLUTE,
+  /** The distance to the caret's row; the caret's row shows 0. */
+  RELATIVE,
+  /** The caret's row shows its first line's number, the others their distance to it. */
+  HYBRID,
+}
 
 /**
  * The whitespace settings of `options/editor.xml`, component `EditorSettings`

@@ -711,6 +711,14 @@ class JetBrainsWorkspaceTest {
       Whitespaces(shown = true, trailing = false),
       workspace.editorShown(projectId).whitespaces,
     )
+    // Line numeration: ABSOLUTE by default, a name the enum does not know included.
+    assertEquals(LineNumeration.ABSOLUTE, workspace.editorShown(projectId).lineNumeration)
+    editor("""<option name="LINE_NUMERATION" value="RELATIVE" />""")
+    assertEquals(LineNumeration.RELATIVE, workspace.editorShown(projectId).lineNumeration)
+    editor("""<option name="LINE_NUMERATION" value="HYBRID" />""")
+    assertEquals(LineNumeration.HYBRID, workspace.editorShown(projectId).lineNumeration)
+    editor("""<option name="LINE_NUMERATION" value="x" />""")
+    assertEquals(LineNumeration.ABSOLUTE, workspace.editorShown(projectId).lineNumeration)
   }
 
   @Test

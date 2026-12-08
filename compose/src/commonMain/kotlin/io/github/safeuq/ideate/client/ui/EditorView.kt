@@ -127,6 +127,7 @@ import io.github.safeuq.ideate.client.session.IndentGuide
 import io.github.safeuq.ideate.client.session.Ligatures
 import io.github.safeuq.ideate.client.session.LineAnnotation
 import io.github.safeuq.ideate.client.session.LineBreakpoint
+import io.github.safeuq.ideate.client.session.LineNumeration
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupKey
 import io.github.safeuq.ideate.client.session.ParameterInfoState
@@ -157,6 +158,7 @@ import io.github.safeuq.ideate.client.ui.theme.ligatures
 import io.github.safeuq.ideate.client.ui.theme.lineNumberFontSizeDelta
 import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -250,6 +252,26 @@ internal fun foldingAreaWidth(outlineShown: Boolean): Int =
  */
 internal fun foldIconsShown(overGutter: Boolean, onlyOnHover: Boolean): Boolean =
   overGutter || !onlyOnHover
+
+/**
+ * The number the gutter shows for a visual row (`EditorSettings.lineNumeration`, LINE_NUMERATION,
+ * `EditorSettingsExternalizable.java`:53, 86, 362): the line's own 1-based number (ABSOLUTE), the
+ * row's distance to the caret's row with the caret's row at 0 (RELATIVE, IntelliJ
+ * RelativeLineHelper.getRelativeLine, RelativeLineHelper.kt:25-55 — visible rows stand in for the
+ * fold arithmetic since a collapsed region is one visual row), or the caret's row showing its first
+ * line's number and the others their distance (HYBRID, getHybridLine, :25-34).
+ */
+internal fun displayedLineNumber(
+  numeration: LineNumeration,
+  row: Int,
+  caretRow: Int,
+  firstLine: Int,
+): Int =
+  when (numeration) {
+    LineNumeration.ABSOLUTE -> firstLine + 1
+    LineNumeration.RELATIVE -> abs(row - caretRow)
+    LineNumeration.HYBRID -> if (row == caretRow) firstLine + 1 else abs(row - caretRow)
+  }
 
 /**
  * What the editor asks the session to do; the session applies it locally first and syncs it with
@@ -2154,6 +2176,11 @@ fun EditorView(
               lineNumberStyle = lineNumberStyle,
               unifiedLineNumbers = unifiedLineNumbers,
               blockCaret = editorShown.blockCaret,
+              displayedNumber =
+                displayedLineNumber(editorShown.lineNumeration, row, caretRow, line),
+              // The sticky-line call site below keeps the default (absolute): a sticky line's
+              // gutter number is the line's own, as IntelliJ's strategy sees only the editor's
+              // own settings there.
               // The sticky-line call site below keeps the default (off): a sticky line's line is
               // drawn without whitespace marks, as in IntelliJ the strategy only sees the editor's
               // own settings.
@@ -2574,6 +2601,10 @@ private fun EditorLine(
   showLineNumbers: Boolean,
   /** True when a block caret replaces the bar (`editorShown.blockCaret`). */
   blockCaret: Boolean = false,
+  /**
+   * The number this row shows ([displayedLineNumber]); null draws the line's own number, 1-based.
+   */
+  displayedNumber: Int? = null,
   /** Which whitespace marks this line shows ([editorShown]); off by default. */
   whitespaces: Whitespaces = Whitespaces(),
   selectionStart: Int,
@@ -2630,8 +2661,14 @@ private fun EditorLine(
     if (!showLineNumbers) null
     else number?.let { measurer.measure(AnnotatedString(it.toString()), lineNumberStyle) }
   val lineNumber =
-    remember(line, lineNumberStyle, unifiedLineNumbers, showLineNumbers) {
-      measureNumber(if (unifiedLineNumbers == null) line + 1 else unifiedLineNumbers.left(line))
+    remember(line, lineNumberStyle, unifiedLineNumbers, displayedNumber, showLineNumbers) {
+      measureNumber(
+        when {
+          unifiedLineNumbers != null -> unifiedLineNumbers.left(line)
+          displayedNumber != null -> displayedNumber
+          else -> line + 1
+        },
+      )
     }
   val additionalLineNumber =
     remember(line, lineNumberStyle, unifiedLineNumbers, showLineNumbers) {

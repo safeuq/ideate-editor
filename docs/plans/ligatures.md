@@ -281,3 +281,11 @@ Up and Down now follow `MoveCaretUpOrDownHandler`
 (`MoveCaretUpOrDownHandler.java`:23-33, ported as `upDownOrigin` in `ui/HomeKey.kt`): with a
 selection the plain arrow starts at the selection's edge and keeps its column, IntelliJ's
 `moveToOffset` reset. The `…WithSelection` actions keep today's code path.
+
+## Addendum (17:51 IST): relative and hybrid line numbers
+
+The gutter now reads `LINE_NUMERATION` (`EditorSettingsExternalizable.java`:53, 86, 362) into
+`editorShown.lineNumeration` and draws each visual row's number through `displayedLineNumber` in
+`ui/EditorView.kt`: absolute (default), the row's distance to the caret's row, or the caret's row
+absolute with the others relative. Diff (unified) numbers keep priority, and the sticky-line call
+site keeps the absolute default.
