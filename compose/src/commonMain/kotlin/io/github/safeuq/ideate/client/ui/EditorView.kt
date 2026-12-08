@@ -1314,10 +1314,13 @@ fun EditorView(
       "EditorLineEnd" -> lineEnd(false)
       "EditorLineEndWithSelection" -> lineEnd(true)
       // Next/Previous Word run here as in JetBrains Client (NextPrevWordHandler.java:42-47).
-      "EditorNextWord" -> moveTo(nextWordStop(file.text, caret), false)
-      "EditorNextWordWithSelection" -> moveTo(nextWordStop(file.text, caret), true)
-      "EditorPreviousWord" -> moveTo(previousWordStop(file.text, caret), false)
-      "EditorPreviousWordWithSelection" -> moveTo(previousWordStop(file.text, caret), true)
+      "EditorNextWord" -> moveTo(nextWordStop(file.text, caret, editorShown.camelWords), false)
+      "EditorNextWordWithSelection" ->
+        moveTo(nextWordStop(file.text, caret, editorShown.camelWords), true)
+      "EditorPreviousWord" ->
+        moveTo(previousWordStop(file.text, caret, editorShown.camelWords), false)
+      "EditorPreviousWordWithSelection" ->
+        moveTo(previousWordStop(file.text, caret, editorShown.camelWords), true)
       "CollapseRegion" -> fold(Folding.collapseAt(folds, line, lines::lineOf))
       "ExpandRegion" -> fold(Folding.expandAt(folds, line, lines::lineOf))
       "CollapseAllRegions" -> fold(Folding.all(folds, expanded = false))

@@ -529,6 +529,8 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
           "IS_FULL_LINE_HEIGHT_CURSOR",
         ) == "true",
       smartHome = optionValue(projectId, "editor.xml", "EditorSettings", "SMART_HOME") != "false",
+      camelWords =
+        optionValue(projectId, "editor.xml", "EditorSettings", "IS_CAMEL_WORDS") == "true",
       lineNumeration =
         LineNumeration.entries.firstOrNull {
           it.name == optionValue(projectId, "editor.xml", "EditorSettings", "LINE_NUMERATION")
@@ -975,6 +977,12 @@ data class EditorShown(
    * (`EditorActionUtil.moveCaretToLineStart`, in `ui/HomeKey.kt`).
    */
   val smartHome: Boolean = true,
+  /**
+   * CamelHumps words (`EditorSettingsExternalizable.java`:119, `IS_CAMEL_WORDS`), off by default;
+   * on makes Next/Previous Word stop at camel humps (`NextPrevWordHandler.java`:43-46,
+   * `EditorActionUtil.isHumpBound`, in `ui/HomeKey.kt`).
+   */
+  val camelWords: Boolean = false,
   /**
    * Which whitespace characters get a mark (`EditorSettingsExternalizable.java`:109-113); the marks
    * themselves are off until "Show whitespace" turns them on.

@@ -150,8 +150,12 @@ class HomeKeyTest {
     // (text, caret) -> next, previous from the brief's table; every value checked against
     // getNextCaretStopOffset / getPreviousCaretStopOffset (EditorActionUtil.java:190-268).
     fun check(text: String, caret: Int, next: Int, previous: Int) {
-      assertEquals(next, nextWordStop(text, caret), "next in $text at $caret")
-      assertEquals(previous, previousWordStop(text, caret), "previous in $text at $caret")
+      assertEquals(next, nextWordStop(text, caret, camelWords = false), "next in $text at $caret")
+      assertEquals(
+        previous,
+        previousWordStop(text, caret, camelWords = false),
+        "previous in $text at $caret",
+      )
     }
     check("foo bar\nbaz", 0, 3, 0)
     check("foo bar\nbaz", 3, 7, 0)
@@ -164,5 +168,33 @@ class HomeKeyTest {
     check("foo(bar)", 8, 8, 7)
     check("ab\n  cd", 2, 3, 0)
     check("ab\n  cd", 5, 7, 2)
+  }
+
+  @Test
+  fun camelWordsStops() {
+    // Rows from the brief's task-71 table; forward scans use isWordEnd, backward isWordStart, so
+    // "foo_bar"@0's next 3 is an end hump (hump 'o' before '_' while 'b' after it is the start).
+    fun check(text: String, caret: Int, next: Int, previous: Int, camelWords: Boolean) {
+      assertEquals(next, nextWordStop(text, caret, camelWords), "next in $text at $caret")
+      assertEquals(
+        previous,
+        previousWordStop(text, caret, camelWords),
+        "previous in $text at $caret",
+      )
+    }
+    check("fooBarBaz", 0, 3, 0, camelWords = true)
+    check("fooBarBaz", 3, 6, 0, camelWords = true)
+    check("fooBarBaz", 9, 9, 6, camelWords = true)
+    check("fooBarBaz", 4, 6, 3, camelWords = true)
+    check("HTMLParser", 0, 4, 0, camelWords = true)
+    check("HTMLParser", 10, 10, 4, camelWords = true)
+    check("foo_bar", 0, 3, 0, camelWords = true)
+    check("foo_bar", 3, 7, 0, camelWords = true)
+    check("foo_bar", 7, 7, 4, camelWords = true)
+    check("a\$b1C", 0, 1, 0, camelWords = true)
+    check("a\$b1C", 1, 4, 0, camelWords = true)
+    check("a\$b1C", 5, 5, 4, camelWords = true)
+    check("fooBarBaz", 0, 9, 0, camelWords = false)
+    check("fooBarBaz", 9, 9, 0, camelWords = false)
   }
 }

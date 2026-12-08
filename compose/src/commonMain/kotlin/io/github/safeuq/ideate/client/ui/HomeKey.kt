@@ -150,19 +150,20 @@ internal fun verticalArrowTarget(
 /**
  * Where Next Word moves the caret to, as `NextPrevWordHandler` runs it with the default stop policy
  * (`NextPrevWordHandler.java`:42-47; `CaretStopOptions.kt`:48-49, 80 — forward: word end, line
- * start): the limit is the next line's start, the text's length on the last line
+ * start), with camel humps when [camelWords] is on (`EditorActionUtil.java`:942-958, 960-975): the
+ * limit is the next line's start, the text's length on the last line
  * (`EditorActionUtil.java`:363-377); a caret already at the limit stays there; otherwise the step
  * starts at caret + 1 and goes forward while before the limit until [isWordEnd]
  * (`EditorActionUtil.java`:190-210, 250-268), so the result may be the limit itself.
  */
-// shortcut: no lexeme/quote stops (need the highlighter), no camel humps, no folds or RTL; add when
-// a user hits them.
-internal fun nextWordStop(text: String, caret: Int): Int {
+// shortcut: no lexeme/quote stops (need the highlighter), no folds or RTL; add when a user hits
+// them.
+internal fun nextWordStop(text: String, caret: Int, camelWords: Boolean): Int {
   val newline = text.indexOf('\n', caret)
   val limit = if (newline == -1) text.length else newline + 1
   if (caret == limit) return limit
   var stop = caret + 1
-  while (stop < limit && !isWordEnd(text, stop)) stop++
+  while (stop < limit && !isWordEnd(text, stop, camelWords)) stop++
   return stop
 }
 
@@ -171,23 +172,30 @@ internal fun nextWordStop(text: String, caret: Int): Int {
  * — backward: word start, line end): the limit is 0 on the first line, else the end of the previous
  * line — the `\n` that ends it (`EditorActionUtil.java`:390-405); a caret already at the limit
  * stays there; otherwise the step starts at caret - 1 and goes back while after the limit until
- * [isWordStart] (`EditorActionUtil.java`:222-248, 250-268).
+ * [isWordStart] (`EditorActionUtil.java`:222-248, 250-268), camel humps when [camelWords] is on.
  */
-internal fun previousWordStop(text: String, caret: Int): Int {
+internal fun previousWordStop(text: String, caret: Int, camelWords: Boolean): Int {
   val previousNewline = text.lastIndexOf('\n', caret - 1)
   val limit = if (previousNewline == -1) 0 else previousNewline
   if (caret == limit) return limit
   var stop = caret - 1
-  while (stop > limit && !isWordStart(text, stop)) stop--
+  while (stop > limit && !isWordStart(text, stop, camelWords)) stop--
   return stop
 }
 
-private fun isWordStart(text: String, offset: Int) = isWordBoundary(text, offset, isStart = true)
+private fun isWordStart(text: String, offset: Int, camelWords: Boolean) =
+  isWordBoundary(text, offset, camelWords, isStart = true)
 
-private fun isWordEnd(text: String, offset: Int) = isWordBoundary(text, offset, isStart = false)
+private fun isWordEnd(text: String, offset: Int, camelWords: Boolean) =
+  isWordBoundary(text, offset, camelWords, isStart = false)
 
-/** [isWordBoundary] with camel humps off (`EditorActionUtil.java`:934-960). */
-private fun isWordBoundary(text: String, offset: Int, isStart: Boolean): Boolean {
+/** [isWordBoundary] (`EditorActionUtil.java`:942-958); [camelWords] adds the camel hump check. */
+private fun isWordBoundary(
+  text: String,
+  offset: Int,
+  camelWords: Boolean,
+  isStart: Boolean,
+): Boolean {
   if (offset < 0 || offset > text.length) return false
   val previous = if (offset > 0) text[offset - 1] else '\u0000'
   val current = if (offset < text.length) text[offset] else '\u0000'
@@ -195,8 +203,25 @@ private fun isWordBoundary(text: String, offset: Int, isStart: Boolean): Boolean
   val neighbor = if (isStart) previous else current
   if (isIdentifierPart(word)) {
     if (!isIdentifierPart(neighbor)) return true
+    if (camelWords && isHumpBound(text, offset, isStart)) return true
   }
   return isPunctuation(word) && !isPunctuation(neighbor)
+}
+
+/**
+ * [isHumpBound] (`EditorActionUtil.java`:960-975): a camel hump, `_`/`$` run or an acronym edge.
+ */
+private fun isHumpBound(text: String, offset: Int, isStart: Boolean): Boolean {
+  if (offset <= 0 || offset >= text.length) return false
+  val previous = text[offset - 1]
+  val current = text[offset]
+  val next = if (offset + 1 < text.length) text[offset + 1] else '\u0000'
+  val hump = if (isStart) current else previous
+  val neighbor = if (isStart) previous else current
+  return (previous.isLowerCase() || previous.isDigit()) && current.isUpperCase() ||
+    neighbor == '_' && hump != '_' ||
+    neighbor == '$' && hump.isLetterOrDigit() ||
+    previous.isUpperCase() && current.isUpperCase() && next.isLowerCase()
 }
 
 /** commonMain has no `isJavaIdentifierPart`; underscore and dollar are identifier parts in Java. */
