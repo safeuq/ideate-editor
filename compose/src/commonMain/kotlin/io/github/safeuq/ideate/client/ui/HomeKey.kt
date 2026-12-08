@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.VisualLines
 
 /**
@@ -156,8 +157,7 @@ internal fun verticalArrowTarget(
  * starts at caret + 1 and goes forward while before the limit until [isWordEnd]
  * (`EditorActionUtil.java`:190-210, 250-268), so the result may be the limit itself.
  */
-// shortcut: no lexeme/quote stops (need the highlighter), no folds or RTL; add when a user hits
-// them.
+// shortcut: no lexeme/quote stops (need the highlighter), no RTL; add when a user hits them.
 internal fun nextWordStop(text: String, caret: Int, camelWords: Boolean): Int {
   val newline = text.indexOf('\n', caret)
   val limit = if (newline == -1) text.length else newline + 1
@@ -231,3 +231,48 @@ private fun isIdentifierPart(character: Char) =
 /** Punctuation is anything that is neither an identifier part nor whitespace (:972). */
 private fun isPunctuation(character: Char) =
   !(isIdentifierPart(character) || character.isWhitespace())
+
+/**
+ * Where a word move lands, jumping over collapsed folds (`EditorActionUtil.moveToNextCaretStop`,
+ * :676-705, forward; `moveToPreviousCaretStop`, :770-794, backward): forward, a caret at the text's
+ * length stays and a caret inside a collapsed region jumps to the region's end, else the
+ * [nextWordStop] result stays unless a region sits at it, in which case the region's start takes
+ * it; backward, a caret at 0 stays and a caret past a region's first character jumps to the
+ * region's start, else the [previousWordStop] result stays unless a region sits at it past its
+ * start, in which case the region's end takes it. A region is "at" an offset when it is collapsed
+ * and holds it — `start <= offset < end`; among those the widest wins
+ * (`FoldRegionsCache.java`:212-225, 125-152 — the cache stores `end - 1` and compares inclusively).
+ */
+internal fun wordMoveTarget(
+  text: String,
+  caret: Int,
+  camelWords: Boolean,
+  folds: List<FoldRegion>,
+  forward: Boolean,
+): Int {
+  if (forward) {
+    if (caret == text.length) return caret
+    collapsedRegionAt(folds, caret)?.let {
+      return it.end
+    }
+    val stop = nextWordStop(text, caret, camelWords)
+    if (stop == caret) return stop
+    return collapsedRegionAt(folds, stop)?.start ?: stop
+  }
+  if (caret == 0) return caret
+  collapsedRegionAt(folds, caret - 1)?.let {
+    return it.start
+  }
+  val stop = previousWordStop(text, caret, camelWords)
+  if (stop == caret) return stop
+  val region = collapsedRegionAt(folds, stop)
+  return if (region != null && stop > region.start) region.end else stop
+}
+
+/**
+ * The widest collapsed region holding [offset], as `FoldRegionsCache` scans (:125-152, 212-225).
+ */
+private fun collapsedRegionAt(folds: List<FoldRegion>, offset: Int): FoldRegion? =
+  folds
+    .filter { !it.expanded && it.start <= offset && offset < it.end }
+    .maxByOrNull { it.end - it.start }

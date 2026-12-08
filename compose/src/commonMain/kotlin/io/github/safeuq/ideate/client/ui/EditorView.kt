@@ -1314,13 +1314,49 @@ fun EditorView(
       "EditorLineEnd" -> lineEnd(false)
       "EditorLineEndWithSelection" -> lineEnd(true)
       // Next/Previous Word run here as in JetBrains Client (NextPrevWordHandler.java:42-47).
-      "EditorNextWord" -> moveTo(nextWordStop(file.text, caret, editorShown.camelWords), false)
+      // Word moves jump over collapsed folds as EditorActionUtil.moveToNextCaretStop does
+      // (:676-705, :770-794); the "DifferentHumpsMode" ids use the opposite of the setting
+      // (NextPrevWordHandler.java:42-46).
+      "EditorNextWord" ->
+        moveTo(
+          wordMoveTarget(file.text, caret, editorShown.camelWords, folds, forward = true),
+          false,
+        )
       "EditorNextWordWithSelection" ->
-        moveTo(nextWordStop(file.text, caret, editorShown.camelWords), true)
+        moveTo(
+          wordMoveTarget(file.text, caret, editorShown.camelWords, folds, forward = true),
+          true,
+        )
       "EditorPreviousWord" ->
-        moveTo(previousWordStop(file.text, caret, editorShown.camelWords), false)
+        moveTo(
+          wordMoveTarget(file.text, caret, editorShown.camelWords, folds, forward = false),
+          false,
+        )
       "EditorPreviousWordWithSelection" ->
-        moveTo(previousWordStop(file.text, caret, editorShown.camelWords), true)
+        moveTo(
+          wordMoveTarget(file.text, caret, editorShown.camelWords, folds, forward = false),
+          true,
+        )
+      "EditorNextWordInDifferentHumpsMode" ->
+        moveTo(
+          wordMoveTarget(file.text, caret, !editorShown.camelWords, folds, forward = true),
+          false,
+        )
+      "EditorNextWordInDifferentHumpsModeWithSelection" ->
+        moveTo(
+          wordMoveTarget(file.text, caret, !editorShown.camelWords, folds, forward = true),
+          true,
+        )
+      "EditorPreviousWordInDifferentHumpsMode" ->
+        moveTo(
+          wordMoveTarget(file.text, caret, !editorShown.camelWords, folds, forward = false),
+          false,
+        )
+      "EditorPreviousWordInDifferentHumpsModeWithSelection" ->
+        moveTo(
+          wordMoveTarget(file.text, caret, !editorShown.camelWords, folds, forward = false),
+          true,
+        )
       "CollapseRegion" -> fold(Folding.collapseAt(folds, line, lines::lineOf))
       "ExpandRegion" -> fold(Folding.expandAt(folds, line, lines::lineOf))
       "CollapseAllRegions" -> fold(Folding.all(folds, expanded = false))

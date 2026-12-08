@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.VisualLines
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -196,5 +197,43 @@ class HomeKeyTest {
     check("a\$b1C", 5, 5, 4, camelWords = true)
     check("fooBarBaz", 0, 9, 0, camelWords = false)
     check("fooBarBaz", 9, 9, 0, camelWords = false)
+  }
+
+  @Test
+  fun wordMovesSkipFolds() {
+    // Rows from the brief's task-72 table on "ab cd ef gh" with a region [3, 8): forward jumps
+    // follow EditorActionUtil.moveToNextCaretStop (:676-705), backward moveToPreviousCaretStop
+    // (:770-794); expanded regions never count.
+    val collapsed =
+      listOf(FoldRegion(id = 1, start = 3, end = 8, placeholder = "...", expanded = false))
+    val expanded =
+      listOf(FoldRegion(id = 1, start = 3, end = 8, placeholder = "...", expanded = true))
+    fun check(caret: Int, folds: List<FoldRegion>, forward: Boolean, expected: Int) {
+      assertEquals(
+        expected,
+        wordMoveTarget("ab cd ef gh", caret, camelWords = false, folds, forward),
+        "$forward at $caret",
+      )
+    }
+    check(0, collapsed, true, 2)
+    check(2, collapsed, true, 3)
+    check(3, collapsed, true, 8)
+    check(8, collapsed, true, 11)
+    check(11, collapsed, true, 11)
+    check(0, expanded, true, 2)
+    check(2, expanded, true, 5)
+    check(3, expanded, true, 5)
+    check(8, expanded, true, 11)
+    check(11, expanded, true, 11)
+    check(0, collapsed, false, 0)
+    check(3, collapsed, false, 0)
+    check(8, collapsed, false, 3)
+    check(9, collapsed, false, 8)
+    check(11, collapsed, false, 9)
+    check(0, expanded, false, 0)
+    check(3, expanded, false, 0)
+    check(8, expanded, false, 6)
+    check(9, expanded, false, 6)
+    check(11, expanded, false, 9)
   }
 }
