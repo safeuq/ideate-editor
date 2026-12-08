@@ -48,3 +48,29 @@ private fun firstNonSpaceColumn(text: String): Int {
   }
   return -1
 }
+
+/**
+ * The offset End moves the caret to, as IntelliJ's `moveCaretToLineEnd(editor, isWithSelection,
+ * ignoreTrailingWhitespace)` does (`EditorActionUtil.java`:604-660): `newOffset` starts at the
+ * row's end and walks back over `' '` and `'\t'` only, not below the line's start (:636-645); the
+ * caret goes to the row's end when there is no trailing whitespace, it is already at `newOffset`,
+ * or the action does not ignore trailing whitespace, and to `newOffset` otherwise (:647-658).
+ * `LineEndAction.java`:22 and `LineEndWithSelectionAction.java`:30 both pass `!(editor instanceof
+ * TextComponentEditor)`, true for a real editor.
+ */
+internal fun endOffset(
+  text: String,
+  rowEnd: Int,
+  lineStart: Int,
+  caret: Int,
+  ignoreTrailingWhitespace: Boolean = true,
+): Int {
+  var newOffset = rowEnd
+  var index = rowEnd - 1
+  while (index >= lineStart && (text[index] == ' ' || text[index] == '\t')) {
+    newOffset = index
+    index--
+  }
+  return if (newOffset == rowEnd || newOffset == caret || !ignoreTrailingWhitespace) rowEnd
+  else newOffset
+}

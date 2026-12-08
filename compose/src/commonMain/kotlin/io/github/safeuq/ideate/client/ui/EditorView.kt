@@ -1191,6 +1191,16 @@ fun EditorView(
         )
       moveTo(lines.starts[line] + column, extend)
     }
+    // IntelliJ's End (EditorActionUtil.moveCaretToLineEnd, in HomeKey.kt); both actions pass the
+    // same ignoreTrailingWhitespace as LineEndAction.java:22 and
+    // LineEndWithSelectionAction.java:30.
+    fun lineEnd(extend: Boolean) {
+      val rowEnd = visual.row(row).end
+      moveTo(
+        endOffset(file.text, rowEnd, lines.starts[lines.lineOf(rowEnd)], caret),
+        extend,
+      )
+    }
     when (actionId) {
       "EditorLeft" -> moveTo(caret - 1, false)
       "EditorLeftWithSelection" -> moveTo(caret - 1, true)
@@ -1202,8 +1212,8 @@ fun EditorView(
       "EditorDownWithSelection" -> down(true)
       "EditorLineStart" -> lineStart(false)
       "EditorLineStartWithSelection" -> lineStart(true)
-      "EditorLineEnd" -> moveTo(visual.row(row).end, false)
-      "EditorLineEndWithSelection" -> moveTo(visual.row(row).end, true)
+      "EditorLineEnd" -> lineEnd(false)
+      "EditorLineEndWithSelection" -> lineEnd(true)
       "CollapseRegion" -> fold(Folding.collapseAt(folds, line, lines::lineOf))
       "ExpandRegion" -> fold(Folding.expandAt(folds, line, lines::lineOf))
       "CollapseAllRegions" -> fold(Folding.all(folds, expanded = false))

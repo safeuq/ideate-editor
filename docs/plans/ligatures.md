@@ -260,3 +260,10 @@ Home now runs IntelliJ's `moveCaretToLineStart` (`EditorActionUtil.java`:440-488
 the result is clamped to the line's length where IntelliJ relies on virtual space.
 `SMART_HOME` (`EditorSettingsExternalizable.java`:99, on by default) turns the rule off to a
 plain column 0.
+
+## Addendum (17:12 IST): End key
+
+End now runs IntelliJ's `moveCaretToLineEnd` (`EditorActionUtil.java`:604-660, ported as
+`endOffset` in `ui/HomeKey.kt`): it stops before trailing spaces and tabs unless it is already
+at one of the stops, as both End actions pass `ignoreTrailingWhitespace` for real editors
+(`LineEndAction.java`:22, `LineEndWithSelectionAction.java`:30).

@@ -48,4 +48,44 @@ class HomeKeyTest {
       1 -> "\tfoo"
       else -> ""
     }
+
+  @Test
+  fun endStopsBeforeTrailingWhitespace() {
+    // "foo   ": "foo" ends at 3, the row at 6.
+    assertEquals(3, endOffset("foo   ", 6, 0, caret = 0))
+    // At the first non-space the caret goes on to the row's end (:650).
+    assertEquals(6, endOffset("foo   ", 6, 0, caret = 3))
+    assertEquals(3, endOffset("foo   ", 6, 0, caret = 4))
+    // At the row's end newOffset 3 is neither the row's end nor the caret, so it goes back to 3
+    // (:650's condition fails on all three).
+    assertEquals(3, endOffset("foo   ", 6, 0, caret = 6))
+    // No trailing whitespace: newOffset == the row's end, the caret goes to the row's end.
+    assertEquals(3, endOffset("foo", 3, 0, caret = 0))
+  }
+
+  @Test
+  fun tabsCountAsTrailingWhitespace() {
+    assertEquals(4, endOffset("\tfoo\t ", 6, 0, caret = 0))
+    assertEquals(6, endOffset("\tfoo\t ", 6, 0, caret = 4))
+  }
+
+  @Test
+  fun allSpacesLineGoesToItsEndBecauseTheCaretIsThere() {
+    // Walking back over "   " reaches the line start, newOffset 0; the caret is at 0, so
+    // newOffset == caret and the first branch sends the caret to the row's end 3, not to 0.
+    assertEquals(3, endOffset("   ", 3, 0, caret = 0))
+    // With the caret past 0 the walk stands: newOffset 0 is neither the row's end nor the caret.
+    assertEquals(0, endOffset("   ", 3, 0, caret = 3))
+  }
+
+  @Test
+  fun ignoreTrailingWhitespaceFalseGoesToEnd() {
+    assertEquals(6, endOffset("foo   ", 6, 0, caret = 0, ignoreTrailingWhitespace = false))
+  }
+
+  @Test
+  fun secondLineWalksBackOnlyWithinItsOwnLine() {
+    // "ab\ncd  ": the second line starts at 3, ends at 7; the walk stops at 'd', column 5.
+    assertEquals(5, endOffset("ab\ncd  ", 7, 3, caret = 3))
+  }
 }
