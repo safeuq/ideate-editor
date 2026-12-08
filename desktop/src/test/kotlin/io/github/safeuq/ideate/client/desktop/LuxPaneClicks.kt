@@ -72,6 +72,33 @@ internal fun nodePoint(owners: Collection<SemanticsOwner>, text: String): Offset
   )
 }
 
+/**
+ * The centre of the tool window bar's button whose content description is [name], in the logical
+ * coordinates the input events use, or null if the bar has not listed it yet. The main toolbar has
+ * a Run and a Build button too, so — as `RunTabsLiveTest`'s `stripeIndex` does — the bar is the
+ * node on the left edge or the bottom edge (`positionInRoot` is in physical pixels, the same
+ * thresholds suffice for the rule). Returns the first match, as `stripeIndex` does.
+ */
+internal fun stripeCenter(owners: Collection<SemanticsOwner>, name: String): Offset? {
+  val stripe =
+    owners
+      .flatMap { owner -> allNodes(owner.rootSemanticsNode) }
+      .filter { node ->
+        node.config.contains(SemanticsProperties.ContentDescription) &&
+          node.config.get(SemanticsProperties.ContentDescription).any { it == name }
+      }
+      .firstOrNull {
+        it.positionInRoot.x < 100f ||
+          it.positionInRoot.y > 700f // the left bar, or a phone's bottom bar
+      } ?: return null
+  val density = stripe.layoutInfo.density.density
+  val bounds = stripe.boundsInRoot
+  return Offset(
+    (bounds.left + bounds.width / 2) / density,
+    (bounds.top + bounds.height / 2) / density,
+  )
+}
+
 /** Every semantics node under [node], the node itself included. */
 private fun allNodes(node: SemanticsNode): List<SemanticsNode> = buildList {
   add(node)

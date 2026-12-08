@@ -95,6 +95,9 @@ class WindowDriverTest {
         session.state.value.editors.any { it.path == file }
       }
       val before = session.state.value.editors.first { it.path == file }.text
+      // The editor view renders after the backend opens the file: without the settle the click
+      // below landed on the empty background twice on 2026-12-09 and the typing went nowhere.
+      Thread.sleep(2_000)
       // The editor's own text carries no semantics and a click on the tab focuses the tab, not
       // the document, so the click lands in the code area — right of the Project panel (x 414),
       // below the tab strip — on the second line of the file (the caret and the typing below
@@ -106,8 +109,17 @@ class WindowDriverTest {
       }
       driver.screenshot("typed")
 
-      // A tool window button: the Terminal stripe button opens a terminal tab.
-      driver.click(17, 660)
+      // A tool window button: the Terminal stripe button opens a terminal tab. The stripe button
+      // carries the content description "Terminal", but the main toolbar's buttons can too, so it
+      // is the one on the left edge (the rule `RunTabsLiveTest`'s stripeIndex applies). The stripe
+      // fills in as the backend lists the windows: wait for it to appear, then settle as
+      // openStripe does before clicking, at the node's centre (LuxPaneClicks.stripeCenter).
+      driver.waitUntil(40.seconds, "the Terminal stripe button") {
+        stripeCenter(driver.window.semanticsOwners, "Terminal") != null
+      }
+      Thread.sleep(1_500)
+      val terminal = requireNotNull(stripeCenter(driver.window.semanticsOwners, "Terminal"))
+      driver.click(terminal.x.toInt(), terminal.y.toInt())
       driver.waitUntil(30.seconds, "a terminal tab") { session.state.value.terminals.isNotEmpty() }
       driver.screenshot("terminal")
     } finally {
