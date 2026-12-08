@@ -53,6 +53,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -894,7 +895,9 @@ fun LuxPaneView(
   }
   var consoleShare by remember { mutableFloatStateOf(BUILD_CONSOLE_SHARE) }
   Box(
-    modifier.onGloballyPositioned { coordinates ->
+    // The pane a backend-painted toolbar is laid out in: a test reads its top-left from here and
+    // clicks the backend's pixels relative to it (docs/plans/regression-tests.md, 2026-12-09).
+    modifier.testTag("LuxPane").onGloballyPositioned { coordinates ->
       // The whole pane, not the part on screen (boundsInWindow is cut at the window's edge): while
       // a
       // tool window page slides in or out the panel moves, it doesn't get narrower, so the backend
