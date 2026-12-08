@@ -74,3 +74,22 @@ internal fun endOffset(
   return if (newOffset == rowEnd || newOffset == caret || !ignoreTrailingWhitespace) rowEnd
   else newOffset
 }
+
+/**
+ * Where Left and Right move the caret with a selection, as `MoveCaretLeftOrRightHandler.doExecute`
+ * does (`MoveCaretLeftOrRightHandler.java`:32-67): with a selection and the caret inside it,
+ * endpoints included (:37-48), the caret drops the selection and goes to the selection's end for
+ * right and its start for left; otherwise it steps one character (:67). The step is unclamped;
+ * `moveTo` clamps it to the text.
+ */
+internal fun leftRightTarget(
+  caret: Int,
+  selectionStart: Int,
+  selectionEnd: Int,
+  right: Boolean,
+): Int {
+  val low = minOf(selectionStart, selectionEnd)
+  val high = maxOf(selectionStart, selectionEnd)
+  if (low != high && caret in low..high) return if (right) high else low
+  return if (right) caret + 1 else caret - 1
+}

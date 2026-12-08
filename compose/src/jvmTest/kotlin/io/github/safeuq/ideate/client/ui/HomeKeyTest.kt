@@ -88,4 +88,23 @@ class HomeKeyTest {
     // "ab\ncd  ": the second line starts at 3, ends at 7; the walk stops at 'd', column 5.
     assertEquals(5, endOffset("ab\ncd  ", 7, 3, caret = 3))
   }
+
+  @Test
+  fun arrowsStepWithoutASelection() {
+    assertEquals(6, leftRightTarget(5, 5, 5, right = true))
+    assertEquals(4, leftRightTarget(5, 5, 5, right = false))
+  }
+
+  @Test
+  fun arrowsGoToTheSelectionsEdge() {
+    // Caret at an endpoint counts as inside (MoveCaretLeftOrRightHandler.java:42, IDEADEV-36957).
+    assertEquals(8, leftRightTarget(8, 2, 8, right = true))
+    assertEquals(2, leftRightTarget(8, 2, 8, right = false))
+    // Anchor 8, caret 2: the handler compares start and end regardless of direction.
+    assertEquals(8, leftRightTarget(2, 8, 2, right = true))
+    assertEquals(2, leftRightTarget(2, 8, 2, right = false))
+    // Caret outside the selection steps one character (cannot happen in Ideate; the rule says so).
+    assertEquals(1, leftRightTarget(0, 2, 8, right = true))
+    assertEquals(-1, leftRightTarget(0, 2, 8, right = false))
+  }
 }

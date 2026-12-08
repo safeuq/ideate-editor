@@ -1202,9 +1202,29 @@ fun EditorView(
       )
     }
     when (actionId) {
-      "EditorLeft" -> moveTo(caret - 1, false)
+      // IntelliJ's Left/Right (MoveCaretLeftOrRightHandler): with the caret inside the selection,
+      // the arrow goes to its edge; currentFile is the snapshot moveTo reads.
+      "EditorLeft" ->
+        moveTo(
+          leftRightTarget(
+            caret,
+            currentFile.selectionStart,
+            currentFile.selectionEnd,
+            right = false,
+          ),
+          false,
+        )
       "EditorLeftWithSelection" -> moveTo(caret - 1, true)
-      "EditorRight" -> moveTo(caret + 1, false)
+      "EditorRight" ->
+        moveTo(
+          leftRightTarget(
+            caret,
+            currentFile.selectionStart,
+            currentFile.selectionEnd,
+            right = true,
+          ),
+          false,
+        )
       "EditorRightWithSelection" -> moveTo(caret + 1, true)
       "EditorUp" -> up(false)
       "EditorUpWithSelection" -> up(true)

@@ -267,3 +267,10 @@ End now runs IntelliJ's `moveCaretToLineEnd` (`EditorActionUtil.java`:604-660, p
 `endOffset` in `ui/HomeKey.kt`): it stops before trailing spaces and tabs unless it is already
 at one of the stops, as both End actions pass `ignoreTrailingWhitespace` for real editors
 (`LineEndAction.java`:22, `LineEndWithSelectionAction.java`:30).
+
+## Addendum (17:33 IST): Left and Right with a selection
+
+Left and Right now follow `MoveCaretLeftOrRightHandler` (`MoveCaretLeftOrRightHandler.java`:32-67,
+ported as `leftRightTarget` in `ui/HomeKey.kt`): with the caret inside the selection, endpoints
+included, the arrow drops the selection and goes to its edge; otherwise it steps one character.
+The `…WithSelection` actions keep their own handlers.
