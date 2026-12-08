@@ -954,6 +954,12 @@ class ClientSession(
     selectedEditSession()?.deleteLine()
   }
 
+  /** Starts a new line after the caret's line; the completion hides first. */
+  fun startNewLine() = onRd {
+    completion?.cancel()
+    selectedEditSession()?.startNewLine()
+  }
+
   /**
    * Paste, as JetBrains Client does it (FrontendCopyPasteManagerHolder.syncClipboard, then
    * EditorPaste): [text], the system clipboard, goes to `ClipboardModel.content` first, so the

@@ -436,4 +436,19 @@ class HomeKeyTest {
     check(4, 4, 4, null)
     check(0, 0, 0, null)
   }
+
+  @Test
+  fun startNewLineInserts() {
+    // Rows from the brief's task-81 table, hand-checked against StartNewLineAction.java:28-38.
+    fun check(text: String, caret: Int, expectedOffset: Int, expectedInserted: String) {
+      assertEquals(expectedOffset to expectedInserted, startNewLineInsert(text, caret))
+    }
+    check("ab\n  cd\nef", 5, 7, "\n  ")
+    check("ab\n  cd\nef", 1, 2, "\n")
+    check("ab\n  cd\nef", 10, 10, "\n")
+    check("ab\n  cd\nef", 3, 7, "\n  ") // caret at the line's start
+    check("\tx", 0, 2, "\n\t")
+    check("", 0, 0, "\n")
+    check("   ", 1, 3, "\n   ")
+  }
 }

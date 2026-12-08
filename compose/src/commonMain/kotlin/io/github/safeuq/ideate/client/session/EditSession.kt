@@ -62,6 +62,7 @@ import com.jetbrains.rd.ide.model.VirtualFileTimestampModel
 import io.github.safeuq.ideate.client.ui.deleteToWordRange
 import io.github.safeuq.ideate.client.ui.deletedLines
 import io.github.safeuq.ideate.client.ui.duplicatedLine
+import io.github.safeuq.ideate.client.ui.startNewLineInsert
 
 private val DEBUG = System.getenv("CLIENT_EDIT_DEBUG") != null
 private const val CHOOSE_LOOKUP_ITEM = "#Choose Lookup Item"
@@ -577,6 +578,22 @@ class EditSession(
       lines.caretAfter,
       "#Delete Line",
       "#Delete Line",
+      null,
+      null,
+    )
+  }
+
+  /** Starts a new line after the caret's line, as `StartNewLineAction` (:28-38) does it. */
+  fun startNewLine() = perform {
+    val (offset, inserted) = startNewLineInsert(text, caret)
+    editorAction(
+      "EditorStartNewLine",
+      offset,
+      "",
+      inserted,
+      offset + inserted.length,
+      "#Start New Line",
+      "#Typing",
       null,
       null,
     )

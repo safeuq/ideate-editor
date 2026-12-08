@@ -499,3 +499,17 @@ internal fun deletedLines(
   val column = caret - caretLineStart
   return DeletedLines(start, end, targetStart + minOf(column, targetEnd - targetStart))
 }
+
+/**
+ * What Start New Line inserts at the caret, as `StartNewLineAction` (:28-38) ends up doing: the
+ * selection drops without being deleted, the caret goes to the line's end, and the Enter handler
+ * runs there, so the insert goes at the line end — the next `\n` at or after [caret], or
+ * `text.length` — as `"\n"` plus the line's leading ' '/'\t' run, following the indent
+ * `EditSession.enter()` guesses; the backend's smart indent can differ and replaces the guess.
+ */
+internal fun startNewLineInsert(text: String, caret: Int): Pair<Int, String> {
+  val lineEnd = text.indexOf('\n', caret).let { if (it == -1) text.length else it }
+  val lineStart = text.lastIndexOf('\n', lineEnd - 1) + 1
+  val indent = text.substring(lineStart, lineEnd).takeWhile { it == ' ' || it == '\t' }
+  return lineEnd to "\n$indent"
+}

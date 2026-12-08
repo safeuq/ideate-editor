@@ -1617,6 +1617,7 @@ private fun EditorIsland(
             },
             session::duplicateLine,
             session::deleteLine,
+            session::startNewLine,
           )
         }
       Box(Modifier.fillMaxWidth().weight(1f)) {

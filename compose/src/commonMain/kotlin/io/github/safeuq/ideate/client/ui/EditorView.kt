@@ -398,6 +398,11 @@ class EditorActions(
   val duplicateLine: () -> Unit = {},
   /** Delete Line: deletes the caret's line, as the session's [EditSession.deleteLine] does. */
   val deleteLine: () -> Unit = {},
+  /**
+   * Start New Line: inserts a new line after the caret's line, as the session's
+   * [EditSession.startNewLine] does.
+   */
+  val startNewLine: () -> Unit = {},
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -1499,6 +1504,8 @@ fun EditorView(
               return false
             if (editable) actions.deleteLine()
           }
+          // EditorStartNewLine (StartNewLineAction.java:28-38): an edit, so it needs editable.
+          "EditorStartNewLine" -> if (editable) actions.startNewLine()
           "\$Cut" -> if (editable) cut()
           "\$Paste" -> if (editable) paste()
           "EditorPasteSimple" -> if (editable) pasteSimple()
