@@ -266,4 +266,30 @@ class HomeKeyTest {
     check(3, 10, 0, 20, true, 9, 0)
     check(7, 50, 2, 0, true, 7, 2)
   }
+
+  @Test
+  fun pageTopAndBottomRows() {
+    // Rows from the brief's task-74 tables; lineHeight is 20 everywhere. pageTopRow follows
+    // EditorActionUtil.moveCaretPageTop (:892-904), pageBottomRow moveCaretPageBottom
+    // (:907-920).
+    fun checkTop(first: Int, offset: Int, height: Int, rowOut: Int) =
+      assertEquals(
+        rowOut,
+        pageTopRow(first, offset, height, 20),
+        "top ($first, $offset, $height)",
+      )
+    fun checkBottom(first: Int, offset: Int, height: Int, rowCount: Int, rowOut: Int) =
+      assertEquals(
+        rowOut,
+        pageBottomRow(first, offset, height, 20, rowCount),
+        "bottom ($first, $offset, $height, $rowCount)",
+      )
+    checkTop(5, 0, 200, 5)
+    checkTop(5, 7, 200, 6)
+    checkTop(5, 7, 10, 5)
+    checkBottom(5, 0, 200, 100, 14)
+    checkBottom(5, 10, 210, 100, 15)
+    checkBottom(5, 7, 200, 10, 9)
+    checkBottom(0, 0, 10, 100, 0)
+  }
 }

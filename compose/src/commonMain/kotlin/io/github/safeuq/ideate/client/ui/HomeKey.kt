@@ -306,3 +306,41 @@ internal fun pageMove(
     maxOf(0, firstVisibleRow - pageRows),
   )
 }
+
+/**
+ * The row Page Top moves the caret to, as `EditorActionUtil.moveCaretPageTop` (:892-904) does: `y =
+ * firstVisibleRow * lineHeight + firstVisibleOffset` is the view's scroll position, and the row is
+ * `y / lineHeight`; when the top row is partly scrolled out — `y` past the row's top — and the next
+ * row's top is inside the view — `y + height` past the next row's top — the row below takes the
+ * caret. The view does not scroll.
+ */
+internal fun pageTopRow(
+  firstVisibleRow: Int,
+  firstVisibleOffset: Int,
+  viewportHeight: Int,
+  lineHeight: Int,
+): Int {
+  val y = firstVisibleRow * lineHeight + firstVisibleOffset
+  val row = y / lineHeight
+  return if (y > row * lineHeight && y + viewportHeight > (row + 1) * lineHeight) row + 1 else row
+}
+
+/**
+ * The row Page Bottom moves the caret to, as `EditorActionUtil.moveCaretPageBottom` (:907-920)
+ * does: `maxY = firstVisibleRow * lineHeight + firstVisibleOffset + height - lineHeight` and the
+ * row is `maxY` rounded down (`Math.floorDiv` for a negative `maxY`), clamped to `0..rowCount - 1`
+ * the way `moveToVisualPosition` clamps past the end. IntelliJ's `lineNumber--` check cannot fire
+ * when every row is `lineHeight` tall, so it is left out. The view does not scroll.
+ */
+internal fun pageBottomRow(
+  firstVisibleRow: Int,
+  firstVisibleOffset: Int,
+  viewportHeight: Int,
+  lineHeight: Int,
+  rowCount: Int,
+): Int {
+  val y = firstVisibleRow * lineHeight + firstVisibleOffset
+  val maxY = y + viewportHeight - lineHeight
+  val row = Math.floorDiv(maxY, lineHeight)
+  return row.coerceIn(0, rowCount - 1)
+}

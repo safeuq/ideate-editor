@@ -1273,6 +1273,22 @@ fun EditorView(
         moveTo(visual.offsetAt(move.caretRow, preferredColumn), extend, keepColumn = true)
       }
     }
+    // Page Top / Page Bottom (EditorActionUtil.moveCaretPageTop :892-904,
+    // moveCaretPageBottom :907-920): the view does not scroll; the caret goes to a row and keeps
+    // its visual column.
+    fun pageEdge(bottom: Boolean, extend: Boolean) {
+      val layout = listState.layoutInfo
+      // No laid-out row yet means no row height; the key does nothing until the list is measured.
+      val lineHeight = layout.visibleItemsInfo.firstOrNull()?.size ?: return
+      val height = layout.viewportEndOffset - layout.viewportStartOffset
+      val first = listState.firstVisibleItemIndex
+      val offset = listState.firstVisibleItemScrollOffset
+      val target =
+        if (bottom) pageBottomRow(first, offset, height, lineHeight, visual.rowCount)
+        else pageTopRow(first, offset, height, lineHeight)
+      // The caret keeps its visual column (moveToVisualPosition with the caret's column).
+      moveTo(visual.offsetAt(target, visual.columnOf(row, caret)), extend)
+    }
     // ⌘- / ⌘= and the Folding menu, run here as JetBrains Client does (its own folding model).
     fun fold(changes: Map<Long, Boolean>) = foldKeepingCaret(changes)
     // IntelliJ's smart Home (EditorActionUtil.moveCaretToLineStart, in HomeKey.kt).
@@ -1329,6 +1345,10 @@ fun EditorView(
       "EditorPageUpWithSelection" -> page(down = false, extend = true)
       "EditorPageDown" -> page(down = true, extend = false)
       "EditorPageDownWithSelection" -> page(down = true, extend = true)
+      "EditorMoveToPageTop" -> pageEdge(bottom = false, extend = false)
+      "EditorMoveToPageTopWithSelection" -> pageEdge(bottom = false, extend = true)
+      "EditorMoveToPageBottom" -> pageEdge(bottom = true, extend = false)
+      "EditorMoveToPageBottomWithSelection" -> pageEdge(bottom = true, extend = true)
       "EditorLineStart" -> lineStart(false)
       "EditorLineStartWithSelection" -> lineStart(true)
       "EditorLineEnd" -> lineEnd(false)
