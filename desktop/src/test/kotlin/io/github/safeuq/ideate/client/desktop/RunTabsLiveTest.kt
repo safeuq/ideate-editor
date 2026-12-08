@@ -351,11 +351,13 @@ class RunTabsLiveTest {
       poll(10_000) { !consoleHas("Executing ':app:hello'") }
       shot("build-tree-2-warning")
 
-      // Successful steps are hidden; the eye button's "Show Successful Steps" shows them.
+      // Successful steps are hidden; the eye button's "Show Successful Steps" shows them. The eye
+      // is painted by the backend into the pane's bitmap, so it is clicked at its centre (141,
+      // 583) minus the pane's top-left from the semantics node (36, 565), both read off the same
+      // state (out/build-tree-2-warning.png and the semantics dump, 2026-12-09).
       assertTrue(rows()!!.none { it.contains(":app:hello") }, "${rows()}")
-      onRoot().performMouseInput { click(Offset(513f, 576f)) }
-      Thread.sleep(2_000)
-      onRoot().performMouseInput { click(Offset(592f, 634f)) }
+      val eyePoint = panePoint(106f, 18f)
+      onRoot().performMouseInput { click(eyePoint) }
       poll(20_000) { rows()?.any { it.contains(":app:hello") } == true }
       println("[rows with successful steps] ${rows()}")
       onNodeWithText(":app:hello", substring = true).performClick()

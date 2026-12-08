@@ -9,11 +9,14 @@ import kotlin.time.Duration.Companion.seconds
 import org.junit.jupiter.api.Assumptions.assumeTrue
 
 /**
- * Self-test of [WindowDriver] on the `smoke` project. Skipped unless `DRIVER_LINK` is set.
- * `DRIVER_RERUN_X` / `DRIVER_RERUN_Y`: the Run panel's Rerun button in the 1200 × 800 window.
+ * Self-test of [WindowDriver] on the `smoke` project. Skipped unless `DRIVER_LINK` is set. The Run
+ * panel's Rerun button is painted by the backend into the pane's bitmap, so it is clicked at
+ * [RERUN_OFFSET_X] × [RERUN_OFFSET_Y] px from the pane's top-left (the icon's centre minus the
+ * pane's top-left, both measured off the test's own shot).
  */
 class WindowDriverTest {
   @Test
+  @androidx.compose.runtime.tooling.ComposeToolingApi
   fun hoverClickAndType() {
     val link = System.getenv("DRIVER_LINK")
     assumeTrue(link != null, "DRIVER_LINK is not set")
@@ -40,10 +43,11 @@ class WindowDriverTest {
       }
       driver.screenshot("before-hover")
 
-      val rerunX = System.getenv("DRIVER_RERUN_X")?.toInt() ?: 431
-      val rerunY = System.getenv("DRIVER_RERUN_Y")?.toInt() ?: 577
-      driver.move(rerunX - 30, rerunY)
-      driver.move(rerunX, rerunY)
+      // The semantics bounds are in physical px; the helper divides them by the pane's layout
+      // density so the point is in the logical coordinates the input events use.
+      val rerun = panePoint(driver.window.semanticsOwners, RERUN_OFFSET_X, RERUN_OFFSET_Y)
+      driver.move((rerun.x - 30).toInt(), rerun.y.toInt())
+      driver.move(rerun.x.toInt(), rerun.y.toInt())
       // The Rerun tooltip is a popup window. It must stay: one Lux dialog with the same id for
       // 3 s (before the fix it was replaced about every 0.75 s).
       driver.waitUntil(10.seconds, "the tooltip's Lux dialog and window") {
@@ -67,12 +71,14 @@ class WindowDriverTest {
       assertTrue(timeline.isEmpty(), "the tooltip changed from $tooltipIds: $timeline")
       assertTrue(driver.popupWindows().isNotEmpty(), "the tooltip's window closed")
 
-      // A menu goes through WindowPopupHost too. The Project tool window's title.
-      driver.move(75, 47)
+      // A menu goes through WindowPopupHost too. The Project tool window's title: a semantics
+      // node with the text "Project", clicked at its centre.
+      val projectTitle = nodePoint(driver.window.semanticsOwners, "Project")
+      driver.move(projectTitle.x.toInt(), projectTitle.y.toInt())
       driver.waitUntil(10.seconds, "the tooltip to go") {
         session.state.value.luxDialogs.isEmpty() && driver.popupWindows().isEmpty()
       }
-      driver.click(75, 47)
+      driver.click(projectTitle.x.toInt(), projectTitle.y.toInt())
       driver.waitUntil(10.seconds, "the menu window") { driver.popupWindows().isNotEmpty() }
       driver.screenshot("menu")
       driver.dismissPopups()
@@ -89,7 +95,11 @@ class WindowDriverTest {
         session.state.value.editors.any { it.path == file }
       }
       val before = session.state.value.editors.first { it.path == file }.text
-      driver.click(800, 300)
+      // The editor's own text carries no semantics and a click on the tab focuses the tab, not
+      // the document, so the click lands in the code area — right of the Project panel (x 414),
+      // below the tab strip — on the second line of the file (the caret and the typing below
+      // verified with it, 2026-12-09).
+      driver.click(600, 160)
       driver.type("Q")
       driver.waitUntil(10.seconds, "the typed character in the document") {
         session.state.value.editors.first { it.path == file }.text.length == before.length + 1
@@ -104,5 +114,15 @@ class WindowDriverTest {
       driver.close()
       session.stop()
     }
+  }
+
+  /**
+   * The Rerun glyph's centre minus the Run pane's top-left in logical px: the glyph centre (61.75,
+   * 589.5) and the pane's top-left (41, 572.5), both read off the same `smoke` shot
+   * (out/before-hover-0.png, a 2400 × 1600 capture of the 1200 × 800 window, 2026-12-09).
+   */
+  private companion object {
+    const val RERUN_OFFSET_X = 21f
+    const val RERUN_OFFSET_Y = 17f
   }
 }
