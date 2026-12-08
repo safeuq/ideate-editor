@@ -719,3 +719,7 @@ arguments, the same `-P` options and port file.
 
 A session started before the rename keeps the old tool names until it is restarted. Text in this repository written
 before this addendum says `ideate-window`; read it as `compose-control`.
+
+## Addendum (2026-12-08, 23:16 IST)
+
+Compose Multiplatform is 1.13.0 since da30697 (row 174). `:compose` now depends on JetBrains Compose foundation 1.13.0, and on Android `org.jetbrains.compose.foundation:foundation:1.13.0` resolves to `androidx.compose.foundation:foundation:1.13.0` (the `foundation-android` 1.13.0 Gradle module file names it). The 1.12.2 and 1.12.1 versions in the module table and the build notes above are from before the bump.
