@@ -599,7 +599,10 @@ fun EditorView(
         // The line-number column is 0 wide when "Show line numbers" is off, so the gutter
         // narrows as EditorGutterComponentImpl.calcGutterWidth does.
         val lineNumberWidth =
-          if (showLineNumbers) numberWidth(unifiedLineNumbers?.maxLeft ?: lines.count) else 0f
+          lineNumberColumnWidth(
+            showLineNumbers,
+            numberWidth(unifiedLineNumbers?.maxLeft ?: lines.count),
+          )
         // IntelliJ's new UI gutter (EditorGutterLayout.createNewUILayout): the empty annotation
         // area and the gap after the VCS markers, the line numbers right-aligned, a gap, the icons
         // (17), a gap, folding 11, 6. Normal density, two-digit numbers: 4 + 4 + 14 + 4 + 17 + 4 +
@@ -805,15 +808,16 @@ fun EditorView(
   // line.
   val guidesByLine =
     remember(file.indentGuides, lines, editorShown.indentGuides) {
-      val result = HashMap<Int, MutableList<IndentGuide>>()
       // "Show indent guides" off (EditorSettingsExternalizable.java:116): no guides at all.
-      if (!editorShown.indentGuides) return@remember result
-      for (guide in file.indentGuides) {
-        for (line in guide.startLine + 1 until minOf(guide.endLine, lines.count)) {
-          result.getOrPut(line) { mutableListOf() } += guide
+      indentGuidesShown(editorShown.indentGuides, HashMap<Int, MutableList<IndentGuide>>()) {
+        val result = HashMap<Int, MutableList<IndentGuide>>()
+        for (guide in file.indentGuides) {
+          for (line in guide.startLine + 1 until minOf(guide.endLine, lines.count)) {
+            result.getOrPut(line) { mutableListOf() } += guide
+          }
         }
+        result
       }
-      result
     }
   val longestLine =
     remember(lines) { (0 until lines.count).maxOfOrNull { lines.end(it) - lines.starts[it] } ?: 0 }
@@ -873,7 +877,8 @@ fun EditorView(
     if (!caretBlinking.blinking) return@LaunchedEffect
     while (focused) {
       delay(caretBlinking.periodMillis)
-      caretOn = !caretOn
+      // Blinking off: the caret stays on (caretOnAfter); on: it toggles.
+      caretOn = caretOnAfter(caretBlinking.blinking, caretOn)
     }
   }
 
@@ -992,15 +997,17 @@ fun EditorView(
   val caretGuide =
     remember(file.indentGuides, caret, lines, editorShown.indentGuides) {
       // No guides shown: no caret guide either (IndentsModel.getCaretIndentGuide).
-      if (!editorShown.indentGuides) return@remember null
-      val column = caret - lines.starts[caretLine]
-      file.indentGuides.firstOrNull { guide ->
-        val firstNonSpace =
-          (lines.starts[guide.startLine] until lines.end(guide.startLine)).firstOrNull {
-            file.text[it] != ' ' && file.text[it] != '\t'
-          } ?: lines.starts[guide.startLine]
-        val end = if (guide.endLine < lines.count) lines.starts[guide.endLine] else file.text.length
-        column == guide.indentLevel && caret >= firstNonSpace && caret < end
+      indentGuidesShown(editorShown.indentGuides, null) {
+        val column = caret - lines.starts[caretLine]
+        file.indentGuides.firstOrNull { guide ->
+          val firstNonSpace =
+            (lines.starts[guide.startLine] until lines.end(guide.startLine)).firstOrNull {
+              file.text[it] != ' ' && file.text[it] != '\t'
+            } ?: lines.starts[guide.startLine]
+          val end =
+            if (guide.endLine < lines.count) lines.starts[guide.endLine] else file.text.length
+          column == guide.indentLevel && caret >= firstNonSpace && caret < end
+        }
       }
     }
 
@@ -2663,6 +2670,32 @@ internal fun gutterIconsShown(
   icons: List<GutterIcon>,
   rowOf: (Int) -> Int,
 ): Map<Int, List<GutterIcon>> = if (gutterIcons) icons.groupBy { rowOf(it.offset) } else emptyMap()
+
+/**
+ * The line-number column's width: 0 wide when "Show line numbers" is off
+ * (EditorSettingsExternalizable.java:101), so the gutter narrows as
+ * EditorGutterComponentImpl.calcGutterWidth does. [numberWidth] is
+ * `numberWidth(unifiedLineNumbers?.maxLeft ?: lines.count)`.
+ */
+internal fun lineNumberColumnWidth(showLineNumbers: Boolean, numberWidth: Float): Float =
+  if (showLineNumbers) numberWidth else 0f
+
+/**
+ * The "Show indent guides" decision (EditorSettingsExternalizable.java:116) shared by the two
+ * remember blocks in EditorView: the guides by line (off: an empty map) and the caret's guide (off:
+ * null, IndentsModel.getCaretIndentGuide). [offValue] is what the setting off returns, [on] what it
+ * computes when on.
+ */
+internal fun <T> indentGuidesShown(indentGuides: Boolean, offValue: T, on: () -> T): T =
+  if (indentGuides) on() else offValue
+
+/**
+ * The caret's state one blink step later: with "Caret blinking" off (IS_CARET_BLINKING,
+ * EditorSettingsExternalizable.java:80) it stays on, with it on the caret toggles (the loop's delay
+ * of `periodMillis` happens before the step).
+ */
+internal fun caretOnAfter(blinking: Boolean, wasOn: Boolean): Boolean =
+  if (blinking) !wasOn else true
 
 @Composable
 private fun EditorLine(

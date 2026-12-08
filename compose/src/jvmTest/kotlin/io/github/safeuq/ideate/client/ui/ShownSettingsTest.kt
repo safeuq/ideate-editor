@@ -2,8 +2,10 @@ package io.github.safeuq.ideate.client.ui
 
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.GutterIcon
+import io.github.safeuq.ideate.client.session.IndentGuide
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 /**
  * The three "off means empty" settings of EditorView: sticky lines, fold anchors and gutter icons
@@ -58,5 +60,43 @@ class ShownSettingsTest {
     // Shown: the icon's row (4) has it.
     assertEquals(mapOf(4 to icons), gutterIconsShown(true, icons, rowOf))
     assertEquals(emptyMap<Int, List<GutterIcon>>(), gutterIconsShown(false, icons, rowOf))
+  }
+
+  @Test
+  fun lineNumberColumnWidthFollowsItsSetting() {
+    val numberWidth = 42f
+    // Shown: the measured width passes through; off: the column is 0 wide.
+    assertEquals(42f, lineNumberColumnWidth(true, numberWidth))
+    assertEquals(0f, lineNumberColumnWidth(false, numberWidth))
+  }
+
+  @Test
+  fun indentGuidesFollowTheirSetting() {
+    val guide = IndentGuide(1, 2, 10)
+    // The guides-by-line block: shown returns its map, off an empty one.
+    val byLine = mapOf(3 to mutableListOf(guide))
+    assertEquals(
+      byLine,
+      indentGuidesShown(true, HashMap<Int, MutableList<IndentGuide>>()) { byLine },
+    )
+    assertEquals(
+      emptyMap<Int, MutableList<IndentGuide>>(),
+      indentGuidesShown(false, HashMap<Int, MutableList<IndentGuide>>()) { byLine },
+    )
+    // The caret-guide block: shown returns the guide, off null.
+    val caretGuide: IndentGuide? = indentGuidesShown(true, null) { guide }
+    assertEquals(guide, caretGuide)
+    val offGuide: IndentGuide? = indentGuidesShown(false, null) { guide }
+    assertNull(offGuide)
+  }
+
+  @Test
+  fun caretBlinkingFollowsItsSetting() {
+    // Blinking off: the caret stays on whatever its state (EditorSettingsExternalizable.java:80).
+    assertEquals(true, caretOnAfter(false, false))
+    assertEquals(true, caretOnAfter(false, true))
+    // Blinking on: it toggles every periodMillis.
+    assertEquals(false, caretOnAfter(true, true))
+    assertEquals(true, caretOnAfter(true, false))
   }
 }
