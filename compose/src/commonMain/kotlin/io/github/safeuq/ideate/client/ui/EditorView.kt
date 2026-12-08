@@ -482,7 +482,7 @@ fun EditorView(
   // :784-786, :2209). Regions stay folded.
   val foldAnchors =
     remember(lines, folds, editorShown.foldingOutline) {
-      if (editorShown.foldingOutline) Folding.anchors(folds, lines::lineOf) else emptyMap()
+      foldAnchorsShown(editorShown.foldingOutline, folds, lines::lineOf)
     }
   val useLigatures = usesLigatures(ligatures, isConsole)
   val font = fontFor(isConsole)
@@ -504,10 +504,7 @@ fun EditorView(
   // icon on a line hidden in a fold goes to the fold's row, as IntelliJ's gutter.
   val gutterIconsByLine =
     remember(file.gutterIcons, lines, visual, editorShown.gutterIcons) {
-      // "Show gutter icons" off (EditorGutterComponentImpl.java:1262): no icons are shown or
-      // clickable and nothing widens the icons column (:1288).
-      if (editorShown.gutterIcons) file.gutterIcons.groupBy { visual.visualRowOf(it.offset) }
-      else emptyMap()
+      gutterIconsShown(editorShown.gutterIcons, file.gutterIcons) { visual.visualRowOf(it) }
     }
   // Read by the pointer handlers, which restart only on a new file or new metrics.
   val currentGutterIcons by rememberUpdatedState(gutterIconsByLine)
@@ -2253,18 +2250,15 @@ fun EditorView(
         val sticky by
           remember(stickyScopes, metrics, viewportHeight, editorShown) {
             derivedStateOf {
-              // "Show sticky lines" off (EditorSettingsExternalizable.java:93,
-              // StickyLinesManager.areStickyLinesShown): the panel is empty.
-              if (!editorShown.stickyLines) StickyPanel.EMPTY
-              else
-                stickyPanel(
-                  stickyScopes,
-                  listState.firstVisibleItemIndex * metrics.lineHeight +
-                    listState.firstVisibleItemScrollOffset,
-                  metrics.lineHeight,
-                  viewportHeight.toFloat(),
-                  limit = editorShown.stickyLinesLimit,
-                )
+              stickyPanelShown(
+                editorShown.stickyLines,
+                stickyScopes,
+                listState.firstVisibleItemIndex * metrics.lineHeight +
+                  listState.firstVisibleItemScrollOffset,
+                metrics.lineHeight,
+                viewportHeight.toFloat(),
+                limit = editorShown.stickyLinesLimit,
+              )
             }
           }
         val stickyShown = sticky.lines.isNotEmpty()
@@ -2629,6 +2623,46 @@ internal fun blockCaret(
   val width = if (atLineEnd) charWidth else columnX(caretColumn + 1) - left
   return BlockCaret(left, caretTop, width, caretHeight, !atLineEnd)
 }
+
+/**
+ * The sticky lines panel ("Show sticky lines" off, EditorSettingsExternalizable.java:93,
+ * `StickyLinesManager.areStickyLinesShown`: the panel is empty) or, on, [stickyPanel]'s result.
+ * [scrollY], [lineHeight] and [editorHeight] come from the caller as today:
+ * `listState.firstVisibleItemIndex * metrics.lineHeight + firstVisibleItemScrollOffset`,
+ * `metrics.lineHeight` and `viewportHeight.toFloat()`.
+ */
+internal fun stickyPanelShown(
+  stickyLines: Boolean,
+  scopes: List<StickyScope>,
+  scrollY: Float,
+  lineHeight: Float,
+  editorHeight: Float,
+  limit: Int,
+): StickyPanel =
+  if (!stickyLines) StickyPanel.EMPTY
+  else stickyPanel(scopes, scrollY, lineHeight, editorHeight, limit = limit)
+
+/**
+ * The fold anchors by start line, or none when "Show code folding outline" is off
+ * (EditorSettingsExternalizable.java:88): no anchors, so no fold icons are drawn and clicks on the
+ * folding column find nothing (EditorGutterComponentImpl :784-786, :2209). Regions stay folded.
+ */
+internal fun foldAnchorsShown(
+  foldingOutline: Boolean,
+  regions: List<FoldRegion>,
+  lineOf: (Int) -> Int,
+): Map<Int, FoldRegion> = if (foldingOutline) Folding.anchors(regions, lineOf) else emptyMap()
+
+/**
+ * Every gutter icon by its visual row, or none when "Show gutter icons" is off
+ * (EditorGutterComponentImpl.java:1262): no icons are shown or clickable and nothing widens the
+ * icons column (:1288). [rowOf] maps an icon's offset to its row (VisualLines.visualRowOf).
+ */
+internal fun gutterIconsShown(
+  gutterIcons: Boolean,
+  icons: List<GutterIcon>,
+  rowOf: (Int) -> Int,
+): Map<Int, List<GutterIcon>> = if (gutterIcons) icons.groupBy { rowOf(it.offset) } else emptyMap()
 
 @Composable
 private fun EditorLine(
