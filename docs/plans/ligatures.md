@@ -184,3 +184,9 @@ The terminal's cell width is now `glyphWidth × columnSpacing` (`cellMetricsWidt
 with extra width is measured with that extra as `letterSpacing` and drawn `extra / 2` further
 right, centring each glyph in its cell as `ComplexTextFragment.java`:78-110 does; wide
 characters (CJK) are not handled specially.
+
+## Addendum (2026-12-08 15:13 IST): caret blinking
+
+The caret's blink loop now follows `options/editor.xml`'s `EditorSettings`: `IS_CARET_BLINKING`
+(default true, only "false" turns it off — the caret then stays on) and `CARET_BLINKING_PERIOD`
+(default 500, clamped to 10..1500 per `BLINKING_RANGE`).

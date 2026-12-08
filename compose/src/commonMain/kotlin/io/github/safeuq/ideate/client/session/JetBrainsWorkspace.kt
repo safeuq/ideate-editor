@@ -460,6 +460,23 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     ?: optionValue(projectId, file, component, "FONT_SIZE")?.toFloatOrNull() ?: 13f
 
   /**
+   * Whether the caret blinks and how often, from "Caret blinking (ms)" (`options/editor.xml`,
+   * component `EditorSettings`, `EditorSettingsExternalizable.java`:44, 80-81): `IS_CARET_BLINKING`
+   * defaults to true, only "false" turns it off; `CARET_BLINKING_PERIOD` defaults to 500 and is
+   * clamped to 10..1500 (`BLINKING_RANGE`, line 47, `UINumericRange.fit`). A missing file, option
+   * or unparsable value means the default.
+   */
+  fun caretBlinking(projectId: String): CaretBlinking {
+    val blinking =
+      optionValue(projectId, "editor.xml", "EditorSettings", "IS_CARET_BLINKING") != "false"
+    val periodMillis =
+      optionValue(projectId, "editor.xml", "EditorSettings", "CARET_BLINKING_PERIOD")
+        ?.toLongOrNull()
+        ?.coerceIn(10L, 1500L) ?: 500L
+    return CaretBlinking(blinking = blinking, periodMillis = periodMillis)
+  }
+
+  /**
    * The UI font size from "Use custom font" (`options/other.xml`, component
    * `NotRoamableUiSettings`, `NotRoamableUiSettings.kt`:21-30; options lines 150-175): `fontSize`
    * when `overrideLafFonts` is "true" and the size is above 0 (lines 88-90), else the default 13 on
@@ -821,3 +838,9 @@ data class EditorFont(
   val lineSpacing: Float = 1.2f,
   val columnSpacing: Float = 1f,
 )
+
+/**
+ * The caret's blinking: whether it blinks and every how many milliseconds; the defaults are
+ * IntelliJ's (`EditorSettingsExternalizable.java`:80-81, `BLINKING_RANGE` at :47).
+ */
+data class CaretBlinking(val blinking: Boolean = true, val periodMillis: Long = 500)

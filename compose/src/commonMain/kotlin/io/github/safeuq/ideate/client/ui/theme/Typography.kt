@@ -9,6 +9,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import io.github.safeuq.ideate.client.session.CaretBlinking
 import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.Ligatures
 import io.github.safeuq.ideate.client.ui.UiLineBox
@@ -50,6 +51,12 @@ var lineNumberFontSizeDelta by mutableStateOf(-1)
  * The UI font size, as read for the shown project (`ClientScreen`); macOS's default 13 until then.
  */
 var uiFontSize by mutableStateOf(13f)
+
+/**
+ * The caret's blinking, as read for the shown project (`ClientScreen`); IntelliJ's defaults until
+ * then.
+ */
+var caretBlinking by mutableStateOf(CaretBlinking())
 
 /**
  * The terminal's font size and line spacing, as read for the shown project (`ClientScreen`);

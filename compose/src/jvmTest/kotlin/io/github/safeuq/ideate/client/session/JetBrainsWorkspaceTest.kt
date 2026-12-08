@@ -595,6 +595,34 @@ class JetBrainsWorkspaceTest {
     assertEquals(13f, workspace.uiFontSize(projectId))
   }
 
+  /** Caret blinking (ms): the defaults, "false" turning the blinking off, the period clamped. */
+  @Test
+  fun readsCaretBlinking() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    File(root, "options").mkdirs()
+    fun editor(options: String) =
+      File(root, "options/editor.xml")
+        .writeText(
+          """<application><component name="EditorSettings">$options</component></application>""",
+        )
+    // No file: the defaults.
+    assertEquals(CaretBlinking(), workspace.caretBlinking(projectId))
+    // Only "false" turns the blinking off.
+    editor("""<option name="IS_CARET_BLINKING" value="false" />""")
+    assertEquals(CaretBlinking(blinking = false), workspace.caretBlinking(projectId))
+    // The period: 800 is kept; below 10 and above 1500 are clamped into BLINKING_RANGE.
+    editor("""<option name="CARET_BLINKING_PERIOD" value="800" />""")
+    assertEquals(800L, workspace.caretBlinking(projectId).periodMillis)
+    editor("""<option name="CARET_BLINKING_PERIOD" value="5" />""")
+    assertEquals(10L, workspace.caretBlinking(projectId).periodMillis)
+    editor("""<option name="CARET_BLINKING_PERIOD" value="4000" />""")
+    assertEquals(1500L, workspace.caretBlinking(projectId).periodMillis)
+    // A value that does not parse: the default 500.
+    editor("""<option name="CARET_BLINKING_PERIOD" value="x" />""")
+    assertEquals(500L, workspace.caretBlinking(projectId).periodMillis)
+  }
+
   @Test
   fun readsRememberSizeForEachToolWindow() {
     val root = newRoot()

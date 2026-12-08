@@ -3643,6 +3643,15 @@ class ClientSession(
   }
 
   /**
+   * The caret's blinking ([JetBrainsWorkspace.caretBlinking]); IntelliJ's defaults while no project
+   * is shown.
+   */
+  fun caretBlinking(): CaretBlinking {
+    val id = projectId?.value ?: return CaretBlinking()
+    return savedEditors?.caretBlinking(id) ?: CaretBlinking()
+  }
+
+  /**
    * The terminal's font size and line spacing ([JetBrainsWorkspace.terminalFont]); IntelliJ's
    * defaults while no project is shown.
    */

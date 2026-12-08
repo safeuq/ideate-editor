@@ -146,6 +146,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.caretBlinking
 import io.github.safeuq.ideate.client.ui.theme.consoleFont
 import io.github.safeuq.ideate.client.ui.theme.editorFont
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -759,10 +760,13 @@ fun EditorView(
   // doesn't take focus, so choosing an item still works.
   LaunchedEffect(focused) { if (!focused && lookup != null) actions.lookupKey(LookupKey.CANCEL) }
 
-  LaunchedEffect(caret, focused) {
+  LaunchedEffect(caret, focused, caretBlinking) {
     caretOn = true
+    // Caret blinking off (IS_CARET_BLINKING): the caret stays on, no loop
+    // (EditorSettingsExternalizable.java:80).
+    if (!caretBlinking.blinking) return@LaunchedEffect
     while (focused) {
-      delay(500)
+      delay(caretBlinking.periodMillis)
       caretOn = !caretOn
     }
   }
