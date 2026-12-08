@@ -430,8 +430,11 @@ fun EditorView(
   // Every icon of a visual row, in GutterIcons.ordered's order (ClientSession sorts them); an
   // icon on a line hidden in a fold goes to the fold's row, as IntelliJ's gutter.
   val gutterIconsByLine =
-    remember(file.gutterIcons, lines, visual) {
-      file.gutterIcons.groupBy { visual.visualRowOf(it.offset) }
+    remember(file.gutterIcons, lines, visual, editorShown.gutterIcons) {
+      // "Show gutter icons" off (EditorGutterComponentImpl.java:1262): no icons are shown or
+      // clickable and nothing widens the icons column (:1288).
+      if (editorShown.gutterIcons) file.gutterIcons.groupBy { visual.visualRowOf(it.offset) }
+      else emptyMap()
     }
   // Read by the pointer handlers, which restart only on a new file or new metrics.
   val currentGutterIcons by rememberUpdatedState(gutterIconsByLine)
@@ -500,6 +503,7 @@ fun EditorView(
       annotationWidths,
       showLineNumbers,
       editorShown.foldingOutline,
+      editorShown.gutterIcons,
     ) {
       with(density) {
         // IntelliJ's line metrics in whole units (EditorLineMetrics), not Skia's: at size 12 the
@@ -547,9 +551,12 @@ fun EditorView(
             }
         val iconAreaLeft =
           (additionalLineNumbersRight ?: lineNumbersRight) + Islands.gutterGap.toPx()
-        // EditorGutterComponentImpl: 17 (START_ICON_AREA_WIDTH), wider when a line has more icons.
+        // EditorGutterComponentImpl: 17 (START_ICON_AREA_WIDTH), wider when a line has more icons;
+        // 0 when "Show gutter icons" is off, which hides every icon (:1262, :1288).
         val iconsAreaWidthDp =
-          GutterIcons.iconsAreaWidth(maxGutterIcons, GUTTER_ICON_SIZE, GUTTER_ICON_GAP)
+          if (editorShown.gutterIcons)
+            GutterIcons.iconsAreaWidth(maxGutterIcons, GUTTER_ICON_SIZE, GUTTER_ICON_GAP)
+          else 0
         val iconsAreaWidth = iconsAreaWidthDp.dp.toPx()
         val gutterWidth =
           // A console (ConsoleViewUtil.setupConsoleEditor: no line numbers, no line markers,
@@ -561,7 +568,9 @@ fun EditorView(
           else
             iconAreaLeft +
               iconsAreaWidth +
-              Islands.gutterGap.toPx() +
+              // The gap after the icons column is 0 with no icons shown (:2180-2186,
+              // getGapAfterIconsArea); the gap before them, inside iconAreaLeft, stays.
+              (if (editorShown.gutterIcons) Islands.gutterGap.toPx() else 0f) +
               foldingAreaWidth(editorShown.foldingOutline).dp.toPx() +
               6.dp.toPx()
         EditorMetrics(

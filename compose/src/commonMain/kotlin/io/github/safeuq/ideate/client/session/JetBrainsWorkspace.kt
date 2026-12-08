@@ -478,11 +478,11 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
 
   /**
    * What editors show (`options/editor.xml`, component `EditorSettings`):
-   * `EditorSettingsExternalizable.java`:84, 88, 93, 101, 116 — line numbers, indent guides, sticky
-   * lines and the folding outline all default to true, only "false" turns either off; the block
-   * caret defaults to false, only "true" turns it on (line 101). `STICKY_LINES_LIMIT` (line
-   * 94) defaults to 5 and is not clamped (`StickyLinesManager.kt`:65 reads
-   *     `editor.settings.stickyLinesLimit`).
+   * `EditorSettingsExternalizable.java`:84, 87, 88, 93, 101, 116 — line numbers, gutter icons, the
+   * folding outline, indent guides and sticky lines all default to true, only "false" turns either
+   * off; the block caret defaults to false, only "true" turns it on (line 101).
+   * `STICKY_LINES_LIMIT` (line 94) defaults to 5 and is not clamped (`StickyLinesManager.kt`:65
+   * reads `editor.settings.stickyLinesLimit`).
    */
   fun editorShown(projectId: String): EditorShown =
     EditorShown(
@@ -503,6 +503,13 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
           "editor.xml",
           "EditorSettings",
           "IS_FOLDING_OUTLINE_SHOWN",
+        ) != "false",
+      gutterIcons =
+        optionValue(
+          projectId,
+          "editor.xml",
+          "EditorSettings",
+          "ARE_GUTTER_ICONS_SHOWN",
         ) != "false",
     )
 
@@ -876,9 +883,9 @@ data class EditorFont(
 data class CaretBlinking(val blinking: Boolean = true, val periodMillis: Long = 500)
 
 /**
- * What editors show: line numbers, indent guides, sticky lines and the folding outline, all on by
- * default, the block caret off, and the most sticky lines pinned, 5 by default
- * (`EditorSettingsExternalizable.java`:84, 88, 93, 94, 101, 116).
+ * What editors show: line numbers, indent guides, sticky lines, the folding outline and the gutter
+ * icons, all on by default, the block caret off, and the most sticky lines pinned, 5 by default
+ * (`EditorSettingsExternalizable.java`:84, 87, 88, 93, 94, 101, 116).
  */
 data class EditorShown(
   val lineNumbers: Boolean = true,
@@ -892,4 +899,9 @@ data class EditorShown(
    * fold icons and their clicks, the regions stay folded.
    */
   val foldingOutline: Boolean = true,
+  /**
+   * The gutter icons (`EditorSettingsExternalizable.java`:87), on by default; off hides them and
+   * their clicks and collapses the icons column and the gap after it to 0.
+   */
+  val gutterIcons: Boolean = true,
 )

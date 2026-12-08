@@ -669,6 +669,12 @@ class JetBrainsWorkspaceTest {
     assertEquals(EditorShown(foldingOutline = false), workspace.editorShown(projectId))
     editor("""<option name="IS_FOLDING_OUTLINE_SHOWN" value="x" />""")
     assertEquals(EditorShown(), workspace.editorShown(projectId))
+    // The gutter icons: on by default, only "false" turns them off.
+    assertTrue(workspace.editorShown(projectId).gutterIcons)
+    editor("""<option name="ARE_GUTTER_ICONS_SHOWN" value="false" />""")
+    assertEquals(EditorShown(gutterIcons = false), workspace.editorShown(projectId))
+    editor("""<option name="ARE_GUTTER_ICONS_SHOWN" value="x" />""")
+    assertEquals(EditorShown(), workspace.editorShown(projectId))
   }
 
   @Test

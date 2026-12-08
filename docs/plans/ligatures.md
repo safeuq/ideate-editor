@@ -217,3 +217,10 @@ the end of a line, with the character under it redrawn in white or black by `Col
 become an empty map, so no fold icons are drawn and clicks on the folding column find nothing,
 while folded regions stay folded. The folding column narrows to the 9 dp fold icon
 (`foldingAreaWidth`) for a real file editor; the consoles and embedded editors keep their widths.
+
+## Addendum (2026-12-08 16:02 IST): gutter icons setting
+
+`ARE_GUTTER_ICONS_SHOWN` (default true) now hides the gutter icons when off: `gutterIconsByLine`
+becomes an empty map, so no icon is drawn or clickable and the icons column is 0 wide. The gap
+after the icons column collapses to 0 as well; the gap before it (line markers) and the consoles
+and embedded editors stay as they are.
