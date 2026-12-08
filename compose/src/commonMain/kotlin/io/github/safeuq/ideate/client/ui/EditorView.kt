@@ -2601,6 +2601,35 @@ fun EditorView(
 internal fun caretTextColor(caretColor: Long): Long =
   if ((EditorScheme.relativeLuminance(caretColor) + 0.05) / 0.05 < 4.5) 0xFFFFFFFF else 0xFF000000
 
+/** The block caret's rectangle: its edges and whether the character under it is redrawn. */
+internal data class BlockCaret(
+  val left: Float,
+  val top: Float,
+  val width: Float,
+  val height: Float,
+  val redrawsCharacter: Boolean,
+)
+
+/**
+ * The block caret's rectangle, `EditorCaretPainter.paintCaretBlock`
+ * (`EditorCaretPainter.java`:251): a filled rectangle from the caret's column to the next column
+ * (caretWidth, `EditorCaretMutator.kt`:389-405); at the end of the line the next column is virtual
+ * space, one plain space wide, and no character is redrawn under it.
+ */
+internal fun blockCaret(
+  caretColumn: Int,
+  lineLength: Int,
+  columnX: (Int) -> Float,
+  charWidth: Float,
+  caretTop: Float,
+  caretHeight: Float,
+): BlockCaret {
+  val atLineEnd = caretColumn >= lineLength
+  val left = columnX(caretColumn)
+  val width = if (atLineEnd) charWidth else columnX(caretColumn + 1) - left
+  return BlockCaret(left, caretTop, width, caretHeight, !atLineEnd)
+}
+
 @Composable
 private fun EditorLine(
   line: Int,
@@ -2897,23 +2926,30 @@ private fun EditorLine(
             if (blockCaret) {
               // paintCaretBlock (EditorCaretPainter.java:251): a filled rectangle from the
               // caret's column to the next column (caretWidth, EditorCaretMutator.kt:389-405);
-              // at the end of the line the next column is virtual space, one plain space wide.
-              val atLineEnd = caretColumn >= lineText.length
-              val left = x(caretColumn)
-              val width = if (atLineEnd) metrics.charWidth else x(caretColumn + 1) - left
+              // at the end of the line the next column is virtual space, one plain space wide
+              // (blockCaret, same file).
+              val block =
+                blockCaret(
+                  caretColumn,
+                  lineText.length,
+                  ::x,
+                  metrics.charWidth,
+                  metrics.caretTop,
+                  metrics.caretHeight,
+                )
               drawRect(
                 Color(caretColor),
-                Offset(left, metrics.caretTop),
-                Size(width, metrics.caretHeight),
+                Offset(block.left, block.top),
+                Size(block.width, block.height),
               )
-              if (!atLineEnd) {
+              if (block.redrawsCharacter) {
                 // paintCaretText (:177-214): the character under the caret drawn again on top
                 // of the block, in white on a dark caret colour, else black (ColorUtil.isDark).
                 clipRect(
-                  left,
-                  metrics.caretTop,
-                  left + width,
-                  metrics.caretTop + metrics.caretHeight,
+                  block.left,
+                  block.top,
+                  block.left + block.width,
+                  block.top + block.height,
                 ) {
                   drawText(
                     layout,
