@@ -118,6 +118,7 @@ import io.github.safeuq.ideate.client.ui.terminal.TerminalTabsState
 import io.github.safeuq.ideate.client.ui.terminal.TerminalToolWindow
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.consoleFont
 import io.github.safeuq.ideate.client.ui.theme.editorFont
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.ligatures
@@ -287,6 +288,7 @@ fun ClientScreen(
   LaunchedEffect(state.projectId) {
     ligatures = withContext(Dispatchers.IO) { session.ligatures() }
     editorFont = withContext(Dispatchers.IO) { session.editorFont() }
+    consoleFont = withContext(Dispatchers.IO) { session.consoleFont() }
     terminalFont = withContext(Dispatchers.IO) { session.terminalFont() }
   }
   BoxWithConstraints(

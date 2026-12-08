@@ -95,6 +95,8 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
 
       override fun editorFont(projectId: String) = workspace.editorFont(projectId)
 
+      override fun consoleFont(projectId: String) = workspace.consoleFont(projectId)
+
       override fun terminalFont(projectId: String) = workspace.terminalFont(projectId)
 
       override fun readProblemsOptions(projectId: String) = workspace.readProblemsOptions(projectId)
@@ -133,6 +135,9 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
 
     /** The editor's font size and line spacing ([JetBrainsWorkspace.editorFont]). */
     fun editorFont(projectId: String): EditorFont = EditorFont()
+
+    /** The console's font size and line spacing ([JetBrainsWorkspace.consoleFont]). */
+    fun consoleFont(projectId: String): EditorFont = EditorFont()
 
     /** The terminal's font size and line spacing ([JetBrainsWorkspace.terminalFont]). */
     fun terminalFont(projectId: String): EditorFont = EditorFont(lineSpacing = 1f)

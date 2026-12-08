@@ -141,3 +141,11 @@ the console's font: the editor's unless `console-font.xml` has `USE_EDITOR_FONT`
 the console file's, with a line spacing of the default 1.2 becoming 1.0
 (`TerminalFontSettingsService.kt`, lines 35, 96-106, 314-318, 327). `TerminalView` draws with
 both; `terminalLine` takes the line spacing.
+
+## Addendum (2026-12-08 14:33 IST): console font size and line spacing (row 169)
+
+A console editor now draws with the console's font size and line spacing (`consoleFont`): the
+editor's whole font unless `console-font.xml` (`ConsoleFont`) has `USE_EDITOR_FONT` = "false",
+then the console file's own font, its `LINE_SPACING` missing defaulting to 1.2
+(`AbstractColorsScheme.getConsoleFontPreferences`, lines 813-816). `fontFor(isConsole)` picks it
+next to `usesLigatures`, and `terminalFont` takes the console's font from the same place.

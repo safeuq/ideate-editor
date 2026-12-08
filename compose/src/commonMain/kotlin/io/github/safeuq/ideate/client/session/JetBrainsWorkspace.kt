@@ -460,6 +460,25 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     ?: optionValue(projectId, file, component, "FONT_SIZE")?.toFloatOrNull() ?: 13f
 
   /**
+   * The console's font size and line spacing (`AbstractColorsScheme.getConsoleFontPreferences`,
+   * lines 813-816): the editor's whole font unless `console-font.xml` (`ConsoleFont`) has
+   * `USE_EDITOR_FONT` = "false", then the console file's own font with the shared size rule and
+   * `LINE_SPACING`, missing → 1.2 (`FontPreferences.DEFAULT_LINE_SPACING`,
+   * FontPreferences.java:23).
+   */
+  fun consoleFont(projectId: String): EditorFont {
+    if (optionValue(projectId, "console-font.xml", "ConsoleFont", "USE_EDITOR_FONT") == "false") {
+      return EditorFont(
+        size = fontSize(projectId, "console-font.xml", "ConsoleFont"),
+        lineSpacing =
+          optionValue(projectId, "console-font.xml", "ConsoleFont", "LINE_SPACING")?.toFloatOrNull()
+            ?: 1.2f,
+      )
+    }
+    return editorFont(projectId)
+  }
+
+  /**
    * The terminal's font size and line spacing (`plugins/terminal`,
    * `TerminalFontSettingsService.kt`): from `options/terminal-font.xml` (component
    * `TerminalFontOptions`, line 35; the editor's base class, line 31) when the file is there, with
@@ -479,19 +498,13 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       )
     }
     // NoStateLoaded: the console's font, and its line spacing unless it is the default 1.2.
-    val ownConsoleFont =
-      optionValue(projectId, "console-font.xml", "ConsoleFont", "USE_EDITOR_FONT") == "false"
-    val fileAndComponent =
-      if (ownConsoleFont) "console-font.xml" to "ConsoleFont"
-      else "editor-font.xml" to "DefaultFont"
+    val console = consoleFont(projectId)
     return EditorFont(
-      size = fontSize(projectId, fileAndComponent.first, fileAndComponent.second),
+      size = console.size,
       lineSpacing =
-        optionValue(projectId, fileAndComponent.first, fileAndComponent.second, "LINE_SPACING")
-          ?.toFloatOrNull()
-          ?.takeIf {
-            it != 1.2f
-          } ?: 1.0f,
+        console.lineSpacing.takeIf {
+          it != 1.2f
+        } ?: 1.0f,
     )
   }
 

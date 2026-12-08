@@ -35,6 +35,12 @@ var ligatures by mutableStateOf(Ligatures())
 var editorFont by mutableStateOf(EditorFont())
 
 /**
+ * The console's font size and line spacing, as read for the shown project (`ClientScreen`);
+ * IntelliJ's defaults until then.
+ */
+var consoleFont by mutableStateOf(EditorFont())
+
+/**
  * The terminal's font size and line spacing, as read for the shown project (`ClientScreen`);
  * IntelliJ's defaults until then.
  */

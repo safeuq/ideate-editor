@@ -111,6 +111,7 @@ import io.github.safeuq.ideate.client.session.Breakpoints
 import io.github.safeuq.ideate.client.session.ChangeLines
 import io.github.safeuq.ideate.client.session.ChangeMarkers
 import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.EditorScheme
@@ -145,6 +146,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.consoleFont
 import io.github.safeuq.ideate.client.ui.theme.editorFont
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
@@ -389,11 +391,12 @@ fun EditorView(
   val visual = remember(lines, folds) { VisualLines(lines.starts, file.text.length, folds) }
   val foldAnchors = remember(lines, folds) { Folding.anchors(folds, lines::lineOf) }
   val useLigatures = usesLigatures(ligatures, isConsole)
+  val font = fontFor(isConsole)
   val textStyle =
-    remember(fonts, scheme, useLigatures, editorFont) {
+    remember(fonts, scheme, useLigatures, font) {
       TextStyle(
         fontFamily = fonts.editor,
-        fontSize = editorFont.size.sp,
+        fontSize = font.size.sp,
         color = Color(scheme.foreground),
         fontFeatureSettings = ligatureFeatures(useLigatures),
       )
@@ -479,7 +482,7 @@ fun EditorView(
         // A density that is not a whole number (the phone, 2.625) gives whole units, not whole
         // pixels, so each value is rounded to a pixel; not compared with IntelliJ there.
         val sample = measurer.measure("0".repeat(100), textStyle)
-        val line = EditorLineMetrics.of(editorFont.size, editorFont.lineSpacing)
+        val line = EditorLineMetrics.of(font.size, font.lineSpacing)
         fun pixels(units: Int) = (units * density.density).roundToInt().toFloat()
         fun numberWidth(largest: Int) =
           max(
@@ -2012,6 +2015,7 @@ fun EditorView(
             EditorLine(
               line = line,
               lines = lines,
+              font = font,
               highlights =
                 if (!visualRow.isFolded) highlightsByLine[line].orEmpty()
                 else
@@ -2121,6 +2125,7 @@ fun EditorView(
                   EditorLine(
                     line = pinnedLine,
                     lines = lines,
+                    font = font,
                     highlights = highlightsByLine[pinnedLine].orEmpty(),
                     guides = guidesByLine[pinnedLine].orEmpty(),
                     selectedGuideLevel = -1,
@@ -2310,7 +2315,7 @@ fun EditorView(
             PopupPlacement(IntOffset(0, (y - height / 2).roundToInt()), 0),
             focusable = false,
           ) {
-            EditorFragment(file, lines, scheme, metrics, firstLine, shownLines, width, height)
+            EditorFragment(file, lines, scheme, metrics, firstLine, shownLines, width, height, font)
           }
         }
         stripeMarks?.let { (highlights, y) ->
@@ -2403,6 +2408,8 @@ private fun EditorLine(
   highlights: List<Highlight>,
   guides: List<IndentGuide>,
   selectedGuideLevel: Int,
+  /** [fontFor] of this editor: the console's font when it is a console. */
+  font: EditorFont,
   gutterIcons: List<GutterIcon>,
   /** The change markers painted on this line ([ChangeMarkers.paintedLines]). */
   changeMarkers: List<ChangeLines> = emptyList(),
@@ -2570,7 +2577,7 @@ private fun EditorLine(
           val key =
             if (guide.indentLevel == selectedGuideLevel) "SELECTED_INDENT_GUIDE" else "INDENT_GUIDE"
           val guideColor = scheme.color(key) ?: continue
-          val shift = (Math.round(5 * editorFont.size / 13f) / 2).dp.toPx()
+          val shift = (Math.round(5 * font.size / 13f) / 2).dp.toPx()
           val guideX = textLeft + guide.indentLevel * metrics.charWidth - shift
           drawLine(
             Color(guideColor),
@@ -2608,7 +2615,7 @@ private fun EditorLine(
           layout,
           topLeft = Offset(textLeft, textTop(metrics.baseline, layout.firstBaseline)),
         )
-        for (highlight in highlights) drawEffect(highlight, ::column, ::x, metrics)
+        for (highlight in highlights) drawEffect(highlight, ::column, ::x, metrics, font)
 
         if (caretColumn != null && caretVisible) {
           scheme.color("CARET_COLOR")?.let { caretColor ->
@@ -2722,6 +2729,7 @@ private fun DrawScope.drawEffect(
   column: (Int) -> Int,
   x: (Int) -> Float,
   metrics: EditorMetrics,
+  font: EditorFont,
 ) {
   val effect = highlight.style.effect ?: return
   val color = Color(highlight.style.effectColor ?: return)
@@ -2735,7 +2743,7 @@ private fun DrawScope.drawEffect(
     x(to),
     metrics.baseline,
     metrics.lineHeight,
-    editorFont.size,
+    font.size,
   )
 }
 
@@ -2898,6 +2906,8 @@ private fun EditorFragment(
   shownLines: Int,
   width: Float,
   height: Float,
+  /** [fontFor] of the file's editor: the console's font when it is a console. */
+  font: EditorFont,
 ) {
   val density = LocalDensity.current
   val listState = remember(file.path, firstLine) { LazyListState(firstLine) }
@@ -2910,7 +2920,7 @@ private fun EditorFragment(
   val labelStyle =
     TextStyle(
       fontFamily = LocalClientFonts.current.editor,
-      fontSize = (editorFont.size * 0.8f).sp,
+      fontSize = (font.size * 0.8f).sp,
       color = Islands.text,
     )
   val labelBorder = Color(if (LafManager.currentTheme.isDark) 0xFFC8C8C8 else 0xFF808080)
@@ -3038,3 +3048,6 @@ internal fun dropClosedFindStates(states: MutableMap<String, *>, openPaths: Set<
 /** A console draws with the console's ligature flag, every other editor with the editor's. */
 internal fun usesLigatures(settings: Ligatures, isConsole: Boolean): Boolean =
   if (isConsole) settings.console else settings.editor
+
+/** The font of an editor: the console's when it is a console ([consoleFont] vs [editorFont]). */
+internal fun fontFor(isConsole: Boolean): EditorFont = if (isConsole) consoleFont else editorFont

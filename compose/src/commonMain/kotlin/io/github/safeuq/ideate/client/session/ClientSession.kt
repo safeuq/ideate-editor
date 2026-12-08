@@ -3616,6 +3616,15 @@ class ClientSession(
   }
 
   /**
+   * The console's font size and line spacing ([JetBrainsWorkspace.consoleFont]); IntelliJ's
+   * defaults while no project is shown.
+   */
+  fun consoleFont(): EditorFont {
+    val id = projectId?.value ?: return EditorFont()
+    return savedEditors?.consoleFont(id) ?: EditorFont()
+  }
+
+  /**
    * The terminal's font size and line spacing ([JetBrainsWorkspace.terminalFont]); IntelliJ's
    * defaults while no project is shown.
    */

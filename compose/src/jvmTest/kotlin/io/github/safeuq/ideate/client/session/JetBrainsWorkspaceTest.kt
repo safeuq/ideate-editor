@@ -478,6 +478,43 @@ class JetBrainsWorkspaceTest {
     assertEquals(EditorFont(size = 16f, lineSpacing = 1.0f), workspace.terminalFont(projectId))
   }
 
+  /** Row 169: the console's font is the editor's unless the console file says otherwise. */
+  @Test
+  fun readsConsoleFontSizeAndLineSpacing() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    File(root, "options").mkdirs()
+    fun font(file: String, component: String, options: String) =
+      File(root, "options/$file")
+        .writeText(
+          """<application><component name="$component">$options</component></application>""",
+        )
+    // No console file: the editor's values.
+    font("editor-font.xml", "DefaultFont", """<option name="FONT_SIZE" value="12" />""")
+    assertEquals(EditorFont(size = 12f, lineSpacing = 1.2f), workspace.consoleFont(projectId))
+    // The console's own font: size by the shared rule, LINE_SPACING from the file.
+    font(
+      "console-font.xml",
+      "ConsoleFont",
+      """<option name="USE_EDITOR_FONT" value="false" /><option name="FONT_SIZE" value="15" /><option name="LINE_SPACING" value="1.4" />""",
+    )
+    assertEquals(EditorFont(size = 15f, lineSpacing = 1.4f), workspace.consoleFont(projectId))
+    // No LINE_SPACING: the default 1.2, not the terminal's 1.0.
+    font(
+      "console-font.xml",
+      "ConsoleFont",
+      """<option name="USE_EDITOR_FONT" value="false" /><option name="FONT_SIZE" value="15" />""",
+    )
+    assertEquals(EditorFont(size = 15f, lineSpacing = 1.2f), workspace.consoleFont(projectId))
+    // USE_EDITOR_FONT true: the editor's values even with a size in the console file.
+    font(
+      "console-font.xml",
+      "ConsoleFont",
+      """<option name="USE_EDITOR_FONT" value="true" /><option name="FONT_SIZE" value="15" />""",
+    )
+    assertEquals(EditorFont(size = 12f, lineSpacing = 1.2f), workspace.consoleFont(projectId))
+  }
+
   @Test
   fun readsRememberSizeForEachToolWindow() {
     val root = newRoot()
