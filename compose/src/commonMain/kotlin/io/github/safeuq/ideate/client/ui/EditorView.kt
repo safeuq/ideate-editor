@@ -228,8 +228,8 @@ private class EditorMetrics(
 }
 
 /** Gutter icons are drawn 14 dp; IntelliJ's GAP_BETWEEN_ICONS is 3. */
-private const val GUTTER_ICON_SIZE = 14
-private const val GUTTER_ICON_GAP = 3
+internal const val GUTTER_ICON_SIZE = 14
+internal const val GUTTER_ICON_GAP = 3
 
 /** The folding column: 11 dp (the 9 dp fold icon + 2) before the gutter's last 6 dp. */
 private const val FOLDING_AREA_FROM_RIGHT = 17
@@ -252,6 +252,47 @@ internal fun foldingAreaWidth(outlineShown: Boolean): Int =
  */
 internal fun foldIconsShown(overGutter: Boolean, onlyOnHover: Boolean): Boolean =
   overGutter || !onlyOnHover
+
+/** The gutter's icon and total width: the icons column's width in dp and the gutter's own. */
+internal data class GutterRight(val iconsAreaWidthDp: Int, val gutterWidth: Float)
+
+/**
+ * The gutter's right part's width: the icons column, then the columns after it. `x.dp.toPx()` is
+ * `x * pixelsPerDp` throughout, `pixelsPerDp` the [Density]'s density.
+ */
+internal fun gutterRight(
+  iconAreaLeft: Float,
+  maxGutterIcons: Int,
+  gutterIcons: Boolean,
+  foldingOutline: Boolean,
+  isConsole: Boolean,
+  isEmbedded: Boolean,
+  gutterGapPx: Float,
+  pixelsPerDp: Float,
+): GutterRight {
+  // EditorGutterComponentImpl: 17 (START_ICON_AREA_WIDTH), wider when a line has more icons;
+  // 0 when "Show gutter icons" is off, which hides every icon (:1262, :1288).
+  val iconsAreaWidthDp =
+    if (gutterIcons) GutterIcons.iconsAreaWidth(maxGutterIcons, GUTTER_ICON_SIZE, GUTTER_ICON_GAP)
+    else 0
+  val iconsAreaWidth = iconsAreaWidthDp * pixelsPerDp
+  // A console (ConsoleViewUtil.setupConsoleEditor: no line numbers, no line markers,
+  // folding outline on) keeps only the folding column, empty: the fold icon's 9 + 2 = 11
+  // (EditorGutterLayout, getFoldingAreaWidth), text right after it.
+  // EditorTextField's editor (the commit message box): no gutter, a small inset.
+  val gutterWidth =
+    if (isConsole) 11f * pixelsPerDp
+    else if (isEmbedded) 4f * pixelsPerDp
+    else
+      iconAreaLeft +
+        iconsAreaWidth +
+        // The gap after the icons column is 0 with no icons shown (:2180-2186,
+        // getGapAfterIconsArea); the gap before them, inside iconAreaLeft, stays.
+        (if (gutterIcons) gutterGapPx else 0f) +
+        foldingAreaWidth(foldingOutline) * pixelsPerDp +
+        6f * pixelsPerDp
+  return GutterRight(iconsAreaWidthDp, gutterWidth)
+}
 
 /**
  * The number the gutter shows for a visual row (`EditorSettings.lineNumeration`, LINE_NUMERATION,
@@ -586,39 +627,31 @@ fun EditorView(
         val iconAreaLeft =
           (additionalLineNumbersRight ?: lineNumbersRight) + Islands.gutterGap.toPx()
         // EditorGutterComponentImpl: 17 (START_ICON_AREA_WIDTH), wider when a line has more icons;
-        // 0 when "Show gutter icons" is off, which hides every icon (:1262, :1288).
-        val iconsAreaWidthDp =
-          if (editorShown.gutterIcons)
-            GutterIcons.iconsAreaWidth(maxGutterIcons, GUTTER_ICON_SIZE, GUTTER_ICON_GAP)
-          else 0
-        val iconsAreaWidth = iconsAreaWidthDp.dp.toPx()
-        val gutterWidth =
-          // A console (ConsoleViewUtil.setupConsoleEditor: no line numbers, no line markers,
-          // folding outline on) keeps only the folding column, empty: the fold icon's 9 + 2 = 11
-          // (EditorGutterLayout, getFoldingAreaWidth), text right after it.
-          if (isConsole) 11.dp.toPx()
-          // EditorTextField's editor (the commit message box): no gutter, a small inset.
-          else if (kind == EditorKind.EMBEDDED) 4.dp.toPx()
-          else
-            iconAreaLeft +
-              iconsAreaWidth +
-              // The gap after the icons column is 0 with no icons shown (:2180-2186,
-              // getGapAfterIconsArea); the gap before them, inside iconAreaLeft, stays.
-              (if (editorShown.gutterIcons) Islands.gutterGap.toPx() else 0f) +
-              foldingAreaWidth(editorShown.foldingOutline).dp.toPx() +
-              6.dp.toPx()
+        // 0 when "Show gutter icons" is off, which hides every icon (:1262, :1288); and the
+        // gutter's total width (gutterRight, same file).
+        val gutterRight =
+          gutterRight(
+            iconAreaLeft,
+            maxGutterIcons,
+            editorShown.gutterIcons,
+            editorShown.foldingOutline,
+            isConsole,
+            kind == EditorKind.EMBEDDED,
+            Islands.gutterGap.toPx(),
+            density.density,
+          )
         EditorMetrics(
           lineHeight = pixels(line.lineHeight),
           baseline = pixels(line.baseline),
           caretTop = pixels(line.caretTop),
           caretHeight = pixels(line.caretHeight),
           charWidth = sample.size.width / 100f,
-          gutterWidth = gutterWidth,
+          gutterWidth = gutterRight.gutterWidth,
           lineNumbersRight = lineNumbersRight,
           additionalLineNumbersRight = additionalLineNumbersRight,
           // Icons area (17 px) after the line numbers and their gap.
           iconAreaLeft = iconAreaLeft,
-          iconsAreaWidth = iconsAreaWidthDp,
+          iconsAreaWidth = gutterRight.iconsAreaWidthDp,
           annotationColumns = annotationColumns,
         )
       }

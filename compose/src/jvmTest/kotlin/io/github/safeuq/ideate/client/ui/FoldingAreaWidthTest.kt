@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import io.github.safeuq.ideate.client.session.GutterIcons
 import io.github.safeuq.ideate.client.session.LineNumeration
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,6 +52,52 @@ class FoldingAreaWidthTest {
     assertEquals(
       2,
       displayedLineNumber(LineNumeration.HYBRID, row = 9, caretRow = 7, firstLine = 9),
+    )
+  }
+
+  @Test
+  fun gutterRightWidths() {
+    fun right(
+      gutterIcons: Boolean,
+      foldingOutline: Boolean,
+      isConsole: Boolean = false,
+      isEmbedded: Boolean = false,
+      pixelsPerDp: Float = 1f,
+    ) =
+      gutterRight(
+        iconAreaLeft = 30f,
+        maxGutterIcons = 1,
+        gutterIcons = gutterIcons,
+        foldingOutline = foldingOutline,
+        isConsole = isConsole,
+        isEmbedded = isEmbedded,
+        gutterGapPx = 4f,
+        pixelsPerDp = pixelsPerDp,
+      )
+    val iconsWidth = GutterIcons.iconsAreaWidth(1, GUTTER_ICON_SIZE, GUTTER_ICON_GAP).toFloat()
+    // All on: line numbers' columns (30) + icons + the gap + folding 11 + 6.
+    assertEquals(
+      GutterRight(iconsWidth.toInt(), 30f + iconsWidth + 4f + 11f + 6f),
+      right(true, true),
+    )
+    // "Show gutter icons" off: the icons column and the gap after it are both 0 (:1262, :1288;
+    // :2180-2186).
+    assertEquals(GutterRight(0, 47f), right(false, true))
+    // "Show folding outline" off: the folding column alone, 9 (foldingAreaWidth).
+    assertEquals(
+      GutterRight(iconsWidth.toInt(), 30f + iconsWidth + 4f + 9f + 6f),
+      right(true, false),
+    )
+    assertEquals(GutterRight(0, 45f), right(false, false))
+    // A console keeps only the empty folding column, 11; an embedded editor an inset of 4.
+    assertEquals(GutterRight(iconsWidth.toInt(), 11f), right(true, true, isConsole = true))
+    // The icons column follows its own flag even when the console ignores the width.
+    assertEquals(GutterRight(0, 11f), right(false, true, isConsole = true))
+    assertEquals(GutterRight(iconsWidth.toInt(), 4f), right(true, true, isEmbedded = true))
+    // Density 2: dp values double, the gap is already px.
+    assertEquals(
+      GutterRight(iconsWidth.toInt(), 30f + 2f * (iconsWidth + 11f + 6f) + 4f),
+      right(true, true, pixelsPerDp = 2f),
     )
   }
 }
