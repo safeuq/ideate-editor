@@ -292,4 +292,23 @@ class HomeKeyTest {
     checkBottom(5, 7, 200, 10, 9)
     checkBottom(0, 0, 10, 100, 0)
   }
+
+  @Test
+  fun centerScrollYs() {
+    // Rows from the brief's task-75 table; lineHeight is 20 and scrollOffset the default 1.
+    // centerScrollY follows ScrollToCenterAction.java:32 through ScrollPositionCalculatorImpl
+    // (:120-147, :186-188).
+    fun check(caretRow: Int, rowCount: Int, viewportHeight: Int, yOut: Int) =
+      assertEquals(
+        yOut,
+        centerScrollY(caretRow, rowCount, viewportHeight, 20, scrollOffset = 1),
+        "($caretRow, $rowCount, $viewportHeight)",
+      )
+    check(50, 100, 300, 900)
+    check(2, 100, 300, 0)
+    check(99, 100, 300, 1700)
+    check(50, 100, 30, 995)
+    check(50, 100, 10, 1000)
+    check(3, 5, 300, 0)
+  }
 }

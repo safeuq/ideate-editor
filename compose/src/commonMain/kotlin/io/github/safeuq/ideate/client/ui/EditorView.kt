@@ -1289,6 +1289,25 @@ fun EditorView(
       // The caret keeps its visual column (moveToVisualPosition with the caret's column).
       moveTo(visual.offsetAt(target, visual.columnOf(row, caret)), extend)
     }
+    // Scroll Up / Scroll Down (ScrollUpAction.java:22 and ScrollDownAction, via
+    // EditorActionUtil.scrollRelatively) move the view one row, the caret does not move.
+    fun scrollLines(lines: Int) {
+      // No laid-out row yet means no row height; the key does nothing until the list is measured.
+      val lineHeight = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: return
+      stickyScroll.launch { listState.scrollBy((lines * lineHeight).toFloat()) }
+    }
+    // Scroll to Center (ScrollToCenterAction.java:32, ScrollPositionCalculatorImpl :120-147 and
+    // :186-188, in HomeKey.kt): the caret's row lands mid-view, clamped to the content.
+    fun scrollToCenter() {
+      val layout = listState.layoutInfo
+      // No laid-out row yet means no row height; the key does nothing until the list is measured.
+      val lineHeight = layout.visibleItemsInfo.firstOrNull()?.size ?: return
+      val height = layout.viewportEndOffset - layout.viewportStartOffset
+      // shortcut: the "vertical scroll offset" setting is fixed at its default 1; read editor.xml
+      // when someone changes it.
+      val y = centerScrollY(row, visual.rowCount, height, lineHeight, scrollOffset = 1)
+      stickyScroll.launch { listState.scrollToItem(y / lineHeight, y % lineHeight) }
+    }
     // ⌘- / ⌘= and the Folding menu, run here as JetBrains Client does (its own folding model).
     fun fold(changes: Map<Long, Boolean>) = foldKeepingCaret(changes)
     // IntelliJ's smart Home (EditorActionUtil.moveCaretToLineStart, in HomeKey.kt).
@@ -1349,6 +1368,9 @@ fun EditorView(
       "EditorMoveToPageTopWithSelection" -> pageEdge(bottom = false, extend = true)
       "EditorMoveToPageBottom" -> pageEdge(bottom = true, extend = false)
       "EditorMoveToPageBottomWithSelection" -> pageEdge(bottom = true, extend = true)
+      "EditorScrollUp" -> scrollLines(-1)
+      "EditorScrollDown" -> scrollLines(1)
+      "EditorScrollToCenter" -> scrollToCenter()
       "EditorLineStart" -> lineStart(false)
       "EditorLineStartWithSelection" -> lineStart(true)
       "EditorLineEnd" -> lineEnd(false)

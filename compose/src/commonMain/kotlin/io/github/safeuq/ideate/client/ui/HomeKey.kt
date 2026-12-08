@@ -344,3 +344,27 @@ internal fun pageBottomRow(
   val row = Math.floorDiv(maxY, lineHeight)
   return row.coerceIn(0, rowCount - 1)
 }
+
+/**
+ * Where Scroll to Center leaves the view's scroll `y`, in pixels, as `ScrollToCenterAction.java`:32
+ * does through `ScrollPositionCalculatorImpl` (:120-147, :186-188): the caret's row at `caretY =
+ * caretRow * lineHeight`, a `topBound` a `scrollOffset` rows above it, and one third of the
+ * viewport below the caret — `oneThird = caretY - viewportHeight / 3`; when that third would scroll
+ * above `topBound` the view takes `oneThird`, else the true centre `caretY - max(0,
+ * viewportHeight - lineHeight) / 2`, clamped to `0..rowCount * lineHeight - viewportHeight`. The
+ * caret does not move.
+ */
+internal fun centerScrollY(
+  caretRow: Int,
+  rowCount: Int,
+  viewportHeight: Int,
+  lineHeight: Int,
+  scrollOffset: Int,
+): Int {
+  val caretY = caretRow * lineHeight
+  val topBound = (caretRow - scrollOffset) * lineHeight
+  val oneThird = caretY - viewportHeight / 3
+  val center =
+    if (oneThird < topBound) oneThird else caretY - maxOf(0, viewportHeight - lineHeight) / 2
+  return center.coerceIn(0, maxOf(0, rowCount * lineHeight - viewportHeight))
+}
