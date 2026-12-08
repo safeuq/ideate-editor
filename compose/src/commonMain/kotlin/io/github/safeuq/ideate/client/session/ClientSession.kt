@@ -942,6 +942,12 @@ class ClientSession(
     selectedEditSession()?.deleteToWord(actionId, toStart, camelWords)
   }
 
+  /** Duplicates the caret's line in the selected file; the completion hides first. */
+  fun duplicateLine() = onRd {
+    completion?.cancel()
+    selectedEditSession()?.duplicateLine()
+  }
+
   /**
    * Paste, as JetBrains Client does it (FrontendCopyPasteManagerHolder.syncClipboard, then
    * EditorPaste): [text], the system clipboard, goes to `ClipboardModel.content` first, so the

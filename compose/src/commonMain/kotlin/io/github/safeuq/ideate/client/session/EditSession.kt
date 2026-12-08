@@ -60,6 +60,7 @@ import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.VirtualFileArrayTimestampModel
 import com.jetbrains.rd.ide.model.VirtualFileTimestampModel
 import io.github.safeuq.ideate.client.ui.deleteToWordRange
+import io.github.safeuq.ideate.client.ui.duplicatedLine
 
 private val DEBUG = System.getenv("CLIENT_EDIT_DEBUG") != null
 private const val CHOOSE_LOOKUP_ITEM = "#Choose Lookup Item"
@@ -541,6 +542,24 @@ class EditSession(
           RdDelGroupId(),
         )
     }
+  }
+
+  /** Duplicates the caret's line, as `DuplicateAction.duplicateLinesRange` (:62-81) does it. */
+  fun duplicateLine() = perform {
+    if (selectionStart != selectionEnd) return@perform
+    // The folds were checked by EditorView, which sends a fold-touched line to the backend.
+    val line = duplicatedLine(text, caret, emptyList()) ?: return@perform
+    editorAction(
+      "EditorDuplicate",
+      line.offset,
+      "",
+      line.inserted,
+      line.caretAfter,
+      "#Duplicate Line or Selection",
+      "#Duplicate Line or Selection",
+      null,
+      null,
+    )
   }
 
   /** Moves the caret, with a selection when [anchor] differs from [offset]. */

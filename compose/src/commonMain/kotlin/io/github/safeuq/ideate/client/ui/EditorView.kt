@@ -394,6 +394,8 @@ class EditorActions(
   val breakpointClick: (BreakpointClick) -> Unit = {},
   /** Delete to Word Start / End: the action id, the direction, and the camel-words flag. */
   val deleteToWord: (String, Boolean, Boolean) -> Unit = { _, _, _ -> },
+  /** Duplicate Line: copies the caret's line, as the session's [EditSession.duplicateLine] does. */
+  val duplicateLine: () -> Unit = {},
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -1224,9 +1226,10 @@ fun EditorView(
 
   /**
    * The editor actions Ideate runs itself, by the id the keymap gives the key (IntelliJ's
-   * `EditorActionHandler`s). Others, e.g. `GotoDeclaration` or `EditorDuplicate`, go to the
-   * backend. The console takes only the moves, `$Copy` and `$SelectAll`. An edit in a read-only
-   * file is taken and does nothing, as before keymaps.
+   * `EditorActionHandler`s). Others, e.g. `GotoDeclaration`, go to the backend. So does
+   * `EditorDuplicate` with a selection or a collapsed fold on the line. The console takes only the
+   * moves, `$Copy` and `$SelectAll`. An edit in a read-only file is taken and does nothing, as
+   * before keymaps.
    */
   fun performEditorAction(actionId: String): Boolean {
     val line = lines.lineOf(caret)
@@ -1458,6 +1461,18 @@ fun EditorView(
             if (editable) actions.deleteToWord(actionId, false, editorShown.camelWords)
           "EditorDeleteToWordEndInDifferentHumpsMode" ->
             if (editable) actions.deleteToWord(actionId, false, !editorShown.camelWords)
+          // EditorDuplicate (DuplicateAction.java:46-81), only without a selection: IntelliJ
+          // selects the copy, and the local edit path cannot set a selection; and a collapsed
+          // fold touching the line widens it over folds (EditorUtil.java:590-640). Both go
+          // to the backend.
+          "EditorDuplicate" -> {
+            if (
+              currentFile.selectionStart != currentFile.selectionEnd ||
+                duplicatedLine(file.text, caret, folds) == null
+            )
+              return false
+            if (editable) actions.duplicateLine()
+          }
           "\$Cut" -> if (editable) cut()
           "\$Paste" -> if (editable) paste()
           "EditorPasteSimple" -> if (editable) pasteSimple()

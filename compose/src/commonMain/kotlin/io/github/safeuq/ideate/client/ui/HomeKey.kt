@@ -423,3 +423,25 @@ internal fun centerScrollY(
     if (oneThird < topBound) oneThird else caretY - maxOf(0, viewportHeight - lineHeight) / 2
   return center.coerceIn(0, maxOf(0, rowCount * lineHeight - viewportHeight))
 }
+
+/** The line [duplicatedLine] inserts, and where the caret ends up after the insertion. */
+internal data class DuplicatedLine(val offset: Int, val inserted: String, val caretAfter: Int)
+
+/**
+ * What Duplicate Line inserts for a caret without a selection, as
+ * `DuplicateAction.duplicateLinesRange` (`DuplicateAction.java`:62-81) does: the caret's line —
+ * from its start to the next line's start, or the text's length on the last line — is copied right
+ * after itself, the caret moves to the same column on the copy, and on the last line a `\n` is prefixed to
+ * the copy. null when a collapsed fold touches the line, since
+ * `EditorUtil.calcSurroundingTextRange` (`EditorUtil.java`:590-640) widens the line over it and
+ * that needs the backend.
+ */
+// shortcut: any collapsed fold touching the line goes to the backend, even one inside the line.
+internal fun duplicatedLine(text: String, caret: Int, folds: List<FoldRegion>): DuplicatedLine? {
+  val lineStart = text.lastIndexOf('\n', caret - 1) + 1
+  val rangeEnd = text.indexOf('\n', caret).let { if (it == -1) text.length else it + 1 }
+  if (folds.any { !it.expanded && it.start < rangeEnd && it.end >= lineStart }) return null
+  val line = text.substring(lineStart, rangeEnd)
+  return if (line.endsWith('\n')) DuplicatedLine(rangeEnd, line, caret + line.length)
+  else DuplicatedLine(rangeEnd, "\n$line", caret + line.length + 1)
+}

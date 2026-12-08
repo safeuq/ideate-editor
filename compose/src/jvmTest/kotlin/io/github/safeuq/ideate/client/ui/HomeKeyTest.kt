@@ -360,4 +360,33 @@ class HomeKeyTest {
     checkHumps(0, true, false, 0, 3)
     checkHumps(0, false, false, 0, 9)
   }
+
+  @Test
+  fun duplicatedLines() {
+    // Rows from the brief's task-78 table, hand-checked against DuplicateAction.java:62-81.
+    val text = "ab\ncd\nef"
+    fun check(caret: Int, expected: DuplicatedLine?) =
+      assertEquals(expected, duplicatedLine(text, caret, emptyList()), "caret $caret")
+    check(1, DuplicatedLine(3, "ab\n", 4))
+    check(3, DuplicatedLine(6, "cd\n", 6))
+    check(4, DuplicatedLine(6, "cd\n", 7))
+    check(7, DuplicatedLine(8, "\nef", 10))
+    check(8, DuplicatedLine(8, "\nef", 11))
+    // Edge texts.
+    assertEquals(DuplicatedLine(0, "\n", 1), duplicatedLine("", 0, emptyList()), "empty text")
+    assertEquals(DuplicatedLine(3, "\n", 4), duplicatedLine("ab\n", 3, emptyList()), "trailing \n")
+    // Folds: a collapsed region touching the line means null; expanded or elsewhere is fine.
+    val folded = FoldRegion(1, 1, 4, "...", expanded = false)
+    val open = FoldRegion(2, 1, 4, "...", expanded = true)
+    val earlier = FoldRegion(3, 0, 3, "...", expanded = false)
+    val another = FoldRegion(4, 6, 7, "...", expanded = false)
+    assertEquals(null, duplicatedLine(text, 1, listOf(folded)), "collapsed on the line")
+    assertEquals(DuplicatedLine(3, "ab\n", 4), duplicatedLine(text, 1, listOf(open)), "expanded")
+    assertEquals(null, duplicatedLine(text, 4, listOf(earlier)), "ends at the line's start")
+    assertEquals(
+      DuplicatedLine(3, "ab\n", 4),
+      duplicatedLine(text, 1, listOf(another)),
+      "another line",
+    )
+  }
 }
