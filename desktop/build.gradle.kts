@@ -2,6 +2,7 @@ import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.jetbrains.compose.reload.gradle.ComposeHotRun
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -288,7 +289,24 @@ val dmgInput by
     duplicatesStrategy = DuplicatesStrategy.FAIL
     into(dmgFolder.map { it.dir("input") })
     from(tasks.jar)
-    from(configurations.runtimeClasspath)
+    // Since Compose 1.13.0 two jars can share a file name: org.jetbrains.compose.runtime's
+    // runtime-saveable-desktop (an empty redirect) and androidx.compose.runtime's (the classes).
+    // jpackage puts every jar in this folder on the class path, so a clashing jar gets its group
+    // as a prefix and both are kept.
+    val runtimeArtifacts =
+      configurations.runtimeClasspath.flatMap { it.incoming.artifacts.resolvedArtifacts }
+    val runtimeJarNames = runtimeArtifacts.map { artifacts ->
+      val clashing = artifacts.groupBy { it.file.name }.filterValues { it.size > 1 }.keys
+      artifacts.associate { artifact ->
+        val id = artifact.id.componentIdentifier
+        val name = artifact.file.name
+        artifact.file to
+          if (name in clashing && id is ModuleComponentIdentifier) "${id.group}-$name" else name
+      }
+    }
+    from(runtimeJarNames.map { it.keys }) {
+      eachFile { name = runtimeJarNames.get().getValue(file) }
+    }
     from(files("$jetbrainsClientLib/intellij.platform.icons.jar", dmgIconsJar)) {
       into("client/lib")
     }
