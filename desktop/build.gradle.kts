@@ -291,8 +291,8 @@ val dmgInput by
     from(tasks.jar)
     // Since Compose 1.13.0 two jars can share a file name: org.jetbrains.compose.runtime's
     // runtime-saveable-desktop (an empty redirect) and androidx.compose.runtime's (the classes).
-    // jpackage puts every jar in this folder on the class path, so a clashing jar gets its group
-    // as a prefix and both are kept.
+    // jpackage puts every jar in this folder on the class path, so a clashing jar is named
+    // group+name and both are kept (not group:name: ":" separates class path entries).
     val runtimeArtifacts =
       configurations.runtimeClasspath.flatMap { it.incoming.artifacts.resolvedArtifacts }
     val runtimeJarNames = runtimeArtifacts.map { artifacts ->
@@ -301,7 +301,7 @@ val dmgInput by
         val id = artifact.id.componentIdentifier
         val name = artifact.file.name
         artifact.file to
-          if (name in clashing && id is ModuleComponentIdentifier) "${id.group}-$name" else name
+          if (name in clashing && id is ModuleComponentIdentifier) "${id.group}+$name" else name
       }
     }
     from(runtimeJarNames.map { it.keys }) {
