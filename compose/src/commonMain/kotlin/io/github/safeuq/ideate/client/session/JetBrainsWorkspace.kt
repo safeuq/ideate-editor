@@ -145,7 +145,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     // IntelliJ works out the fingerprint again for a leaf it finds without one.
     leaf.removeAttribute("ideFingerprint")
     files.forEach(leaf::removeChild)
-    for (tab in tabs) leaf.append(updated(document, stored[URL_PREFIX + tab.path], tab))
+    // One <file> per path: appending a stored element twice crashes Android's DOM.
+    val once =
+      tabs.groupBy { it.path }.values.map { same -> same.firstOrNull { it.current } ?: same[0] }
+    for (tab in once) leaf.append(updated(document, stored[URL_PREFIX + tab.path], tab))
     write(workspaceFile, document)
   }
 

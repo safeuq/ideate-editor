@@ -55,6 +55,28 @@ class JetBrainsWorkspaceTest {
     assertEquals(273, tabs[3].relativeCaretPosition)
   }
 
+  /**
+   * A file open in two tabs is saved once, as the current tab when either is. Before, its stored
+   * `<file>` was appended twice: the JDK DOM moved it (the later tab's place and state won), and
+   * Android's DOM threw IndexOutOfBoundsException on every save, which crashed the app.
+   */
+  @Test
+  fun aFileOpenTwiceIsSavedOnce() {
+    val workspace = JetBrainsWorkspace(emptyList(), newRoot())
+    workspace.save(projectId, listOf(WorkspaceTab("/p/A.java")))
+    workspace.save(
+      projectId,
+      listOf(
+        WorkspaceTab("/p/A.java", current = true),
+        WorkspaceTab("/p/B.java"),
+        WorkspaceTab("/p/A.java"),
+      ),
+    )
+    val tabs = checkNotNull(workspace.read(projectId))
+    assertEquals(listOf("/p/A.java", "/p/B.java"), tabs.map { it.path })
+    assertTrue(tabs[0].current)
+  }
+
   /** Row 149: a JDK class tab keeps its VFS URL, and an entry saved without one still reads. */
   @Test
   fun aLibraryTabKeepsItsUrl() {
