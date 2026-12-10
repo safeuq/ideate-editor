@@ -1696,13 +1696,6 @@ private fun EditorIsland(
 }
 
 /**
- * Editor tabs: file icon, name and a close button; the selected one is a rounded "pill" like
- * Islands Dark (measured on the real client). The close button shows only when the tab is selected
- * or hovered (`ActionPanel.paint` hides it on unselected, unhovered, non-modified, unpinned tabs;
- * Ideate has no modified/pinned state for editors). Tool window HeaderTabs keep their button
- * always.
- */
-/**
  * The line under the editor tabs is the tab row's border (JBEditorTabsBorder), so with no file open
  * there is none, as JetBrains Client's empty editor has no tab row (issue 361). Not while sticky
  * lines show either: their panel starts right there.
@@ -1710,6 +1703,13 @@ private fun EditorIsland(
 internal fun underTabsBorderShown(hasTabs: Boolean, stickyShown: Boolean): Boolean =
   hasTabs && !stickyShown
 
+/**
+ * Editor tabs: file icon, name and a close button; the selected one is a rounded "pill" like
+ * Islands Dark (measured on the real client). The close button shows only when the tab is selected
+ * or hovered (`ActionPanel.paint` hides it on unselected, unhovered, non-modified, unpinned tabs;
+ * Ideate has no modified/pinned state for editors). Tool window HeaderTabs keep their button
+ * always.
+ */
 @Composable
 private fun EditorTabs(
   state: SessionState,
