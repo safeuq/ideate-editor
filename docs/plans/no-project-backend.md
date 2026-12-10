@@ -80,3 +80,7 @@ Open decisions for the user (through intellij-head):
   page, or something else.
 - On a desktop SSH host, whether writing into that host's `~/IdeaProjects/IdeaHome` is acceptable.
   IntelliJ itself writes there.
+
+## Addendum (2026-12-10, 13:54 IST): no active file after a client joins
+
+intellij-android asked whether a `~/Library/Caches/JetBrains/RemoteDev/active/<pid>` file appears for IdeaHome once a client joins a backend started without a project. It does not. I started the scratch backend with `remote-dev-server.sh run` and no path (scratch config, port 5999), and the Ideate desktop app joined it. The app logged `Project … (…/projects/IdeaHome) added`, and 20 seconds later `active/` held only the two files that were already there before the backend started. Neither file belongs to the scratch backend. So the Termux script's `project_of` will not see IdeaHome as the project.

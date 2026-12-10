@@ -485,3 +485,25 @@ Fixes from the review of 77ec1d3..1bf2ce7:
 4. **Breakpoints after a reconnect:** a new initial set empties `SessionState.breakpoints` before following the new ones.
 5. **Per-document fold and VCS maps:** `foldEvents`, `foldStates`, `loggedFolds` and `loggedVcsMarkers` (now keyed by document) are cleared when the document's lifetime ends.
 6. Islands.kt: the `VersionControl.MarkerPopup.*` entries moved above the `// JBColor.PanelBackground` comment.
+
+## Addendum (2026-12-10, 13:54 IST): issue 321 B, the line-number right-click menu
+
+Issue 321 B: "the gutter menu's actions get the caret's line, not the clicked line." Research and one live run (scratch backend, `Main.java`, right click on line number 4 with the caret on line 1).
+
+**What JetBrains Client shows.** `EditorGutterComponentImpl.getPopupActionGroup` builds the line-number menu from two parts:
+
+| Part | Group | Where it runs | Items |
+|---|---|---|---|
+| 1 | `XDebugger.Hover.Breakpoint.Context.Menu`, taken from the gutter property `line.number.hover.icon.context.menu` | frontend only (`AddLineBreakpointAction` implements `SplitDebuggerAction`, behaviour `FrontendOnly`) | Add Line Breakpoint, Add Conditional Breakpoint, Add Logging Breakpoint |
+| — | separator | | |
+| 2 | `EditorGutterPopupMenu` (`IdeActions.GROUP_EDITOR_GUTTER`) | backend | Add Bookmark, Add Mnemonic Bookmark…, Soft-Wrap, Appearance |
+
+Part 1 is there only in the new UI, only over `LINE_NUMBERS_AREA`, and only while `BreakpointPromoterEditorListener` has set the hover icon. It sets it on mouse hover once `FrontendEditorLinesBreakpointsInfoManager.getBreakpointsInfoForLine(editor, line).types` finds a breakpoint type, which is the RPC `XBreakpointTypeApi.getBreakpointsInfo` that Ideate already calls (`FindKernel.breakpointsInfo`). The same listener sets `active.line.number` and the hover icon (the "hover ghost" of issue 321 F).
+
+**Why sending the line to the backend is not the fix.** The client also sends the line to the backend as `GutterActiveLineTimestampModel(activeLine)` (`GutterActiveLineTimestampProvider`). The backend's `GutterActiveLineTimestamp` turns it into `DebuggerUIUtil.ACTIVE_LINE_NUMBER`. In the 263.7307.200 sources only `AddLineBreakpointAction` reads that key, and the backend never shows that action because it is `FrontendOnly`. I tried it live: Ideate sent the timestamp for line 3 (0-based) after `getBreakpointsInfo` answered `[{"availableTypes":[{"id":"java-line"}],"singleBreakpointVariant":true}]`, and the backend menu still had the same four items. That change was not committed.
+
+**Fix plan.**
+1. On a right click on a line number, call `breakpointsInfo` for that line (as `breakpointClick` does). When `availableTypes` is not empty, put three local items, then a separator, above the backend's `EditorGutterPopupMenu` items, in the same menu code (`ActionMenus`, fit width, hover, selection).
+2. Add Line Breakpoint: the same install as `ClientSession.breakpointClick` with `BreakpointClick.Install(line)` (`Breakpoints.installationRequest` → `toggleLineBreakpoint`).
+3. Add Conditional Breakpoint and Add Logging Breakpoint: install the breakpoint, then open the breakpoint editor balloon (`DebuggerUIUtil.showXBreakpointEditorBalloon`) with the condition field or "log message" on. Ideate has no breakpoint editor yet, so these two wait for it (a separate issue).
+4. Test: a unit test that the menu gets the three items for a line with a type and none for a line without, failing without the change. Then check live that Add Line Breakpoint on line 4 adds the breakpoint on line 4 while the caret stays on line 1.
