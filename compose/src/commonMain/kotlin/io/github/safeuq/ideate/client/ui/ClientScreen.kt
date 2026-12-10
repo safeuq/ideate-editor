@@ -1553,7 +1553,8 @@ private fun EditorIsland(
     // EditorTabs.underTabsBorderColor. Not while sticky lines show at the editor's top (user
     // request): their panel starts right there.
     var stickyShown by remember { mutableStateOf(false) }
-    if (!stickyShown) EditorBorder(Islands.underTabsBorder)
+    if (underTabsBorderShown(state.editors.isNotEmpty(), stickyShown))
+      EditorBorder(Islands.underTabsBorder)
     val scheme = state.scheme
     val diff = selected?.let { state.diffs[it.path] }
     if (diff != null && scheme != null) {
@@ -1701,6 +1702,14 @@ private fun EditorIsland(
  * Ideate has no modified/pinned state for editors). Tool window HeaderTabs keep their button
  * always.
  */
+/**
+ * The line under the editor tabs is the tab row's border (JBEditorTabsBorder), so with no file open
+ * there is none, as JetBrains Client's empty editor has no tab row (issue 361). Not while sticky
+ * lines show either: their panel starts right there.
+ */
+internal fun underTabsBorderShown(hasTabs: Boolean, stickyShown: Boolean): Boolean =
+  hasTabs && !stickyShown
+
 @Composable
 private fun EditorTabs(
   state: SessionState,

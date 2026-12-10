@@ -137,3 +137,15 @@ buttons", with the table above and the live result.
 3. Each button: New Markdown File opens an editor (or the backend's dialog), Open File shows the
    backend's file chooser, Open Terminal shows the Terminal tool window.
 4. Retest pending row 33's "panel not drawn after a dialog closed" with the dialog Open File shows.
+
+## Addendum (2026-12-10, 10:38 IST): no line above the empty editor (issue 361)
+
+With every tab closed, the editor island showed a 1 dp line at its top. `EditorTabs` draws nothing with no editors, but `EditorBorder(Islands.underTabsBorder)` (the JBEditorTabsBorder line under the tab row) was drawn regardless.
+
+| Top of the editor island, no file open | JetBrains Client | Ideate before | Ideate after |
+|---|---|---|---|
+| Tab row | none (no `EditorWindow`, so no `JBEditorTabs`) | none (0 dp) | none (0 dp) |
+| Line under the tabs | none (the border belongs to `JBEditorTabs`) | 1 dp, `underTabsBorder` | none |
+| First content | empty-text hint / welcome tab, centred | at y = 1 dp | at y = 0 |
+
+The JetBrains Client column comes from the 263.7307.200 sources (`JBEditorTabsBorder` is the tabs component's border), not a live comparison. Fix: `underTabsBorderShown(hasTabs, stickyShown)` in ClientScreen.kt. Test: `UnderTabsBorderTest`, which fails under the old rule. Not checked live; no phone looked at.
