@@ -810,3 +810,49 @@ Follow-up (2026-12-02, 15:22 IST), row 26 review fixes:
   unchanged), so nothing was changed for it. The earlier failed ⌘A came after the clear icon had taken the
   focus. The agent MCP sends AWT key events, so a real keyboard's path through the macOS menu bar's
   Select All accelerator was not checked.
+
+## Addendum (2026-12-10, 10:36 IST): what Replace sends (row 26, issue 259)
+
+Answers section 3's open question from IntelliJ 263.7307.200's sources and the edit protocol notes, not from a live recording. **[Seen code]** unless marked.
+
+**Replace** (`LivePreviewController.performReplace` → `FindUtil.doReplace`):
+
+1. An undo-transparent action moves the caret to the match's end.
+2. `CommandProcessor.executeCommand(project, …, name = null, group = null)` runs `document.replaceString(start, end, replacement)`.
+3. The search results update and the next match is selected.
+
+`DocumentMutatorImpl.replaceString` goes through `OptimizedTextReplacement`, which trims the common prefix and suffix. So the one document event only covers what changed:
+
+| Text | Match | Replacement | Event: offset, oldText → newText |
+|---|---|---|---|
+| `fooBar` | 0..6 | `fooBaz` | 5, `r` → `z` |
+| `foo bar` | 0..3 | `baz` | 0, `foo` → `baz` |
+| `abc` | 0..3 | `abc` | no event |
+
+**Replace All** (`performReplaceAll` → `FindUtil.replace(…, delegate)` → `doReplace(toPrompt = false)`):
+
+- It collects every match that the delegate doesn't exclude, starting from 0 (the bar's model is global).
+- It builds the new text, then runs one command (name null) with these steps:
+  - `document.setText(newText)`;
+  - the caret moves to its old offset, shifted by each replacement that ends before it;
+  - the selection is removed.
+- `setText` is `replaceString(0, length, text, wholeText = true)`. It is also trimmed, so the event covers the first through the last changed character, with `isWholeTextReplaced = true`.
+- On the wire that is one `RdDocumentChange` with `isWholeTextReplaced = true`. The receiver applies it as prefix + newText + suffix (edit-protocol.md), the same as a range change. The flag is not part of the version hash (`VersionHashes.change`).
+- Afterwards the status bar shows `FindBundle "0.occurrences.replaced"` ("{0} occurrences replaced"), through `ReplaceInProjectManager.reportNumberReplacedOccurrences`.
+
+**On the wire** (edit-protocol-client.md: a frontend-only command is recorded and sent as `FrontendApplyPatchRequest` = `RdApplyPatchRequest(patch)`):
+
+- A command with no name travels as `RdCommandName("#")` at start and finish, group null, not transparent.
+- The patch is `[cmd start "#", RdCaretStateSnapshot(wrap=true), RdDocumentChange, RdCaretStateSnapshot(wrap=false), cmd finish "#"]`. **[Inferred]** from the typing patches' shape.
+- Whether a transparent marker follows a command whose patch is already sent: **[Open]**, check live.
+
+**Replacement text** (`FindManagerBase.getStringToReplace`):
+
+- With .* on, `RegExReplacementBuilder` builds it. It handles `$0`–`$9`, `${name}`, the escapes `\n \r \t \b \f \xhh`, and the case escapes `\l \u \L \U \E`. A bad template throws IllegalArgumentException, which becomes "Invalid replacement string" (`find.replace.invalid.replacement.string.title`).
+- Then Preserve Case: registry `ide.find.word.based.preserve.case=true` picks `PreserveCaseUtil.applyCase(found, replacement)` (word by word), not `replaceWithCaseRespect`.
+- Test cases to port: `PreserveCaseUtilTest` (applyCase) and `FindManagerTest.doTestRegexpReplace` (e.g. `SOMETHING`, find `ome`, `\l$0` → `SoMETHING`).
+
+**Split for the build:**
+
+- (a) qwen: `ui/EditorReplace.kt`, a port of the replacement rules, the trimming and Replace All's text and caret, plus `EditSession.replace` sending the patch above. Test-first.
+- (b) ui: the replace row (⌘R, Replace, Replace All, Exclude, Aa), checked live, which also settles the marker question.
