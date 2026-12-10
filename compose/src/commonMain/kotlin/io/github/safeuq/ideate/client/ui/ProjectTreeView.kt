@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -298,6 +299,13 @@ private fun TreeRow(
   // Commit tree's "Changes" and "Unversioned Files" groups).
   val hasIcon = node.iconPaths.isNotEmpty()
   val textX = if (hasIcon) iconX + 16.dp + Islands.treeTextGap else iconX
+  // The gesture detectors below outlive a recomposition (keyed on the id), so they call the
+  // current handlers: Structure's toggle reads the collapsed set of the latest composition (issue
+  // 359: a kept first-composition handler collapsed a row again instead of expanding it).
+  val currentPress by rememberUpdatedState(onPress)
+  val currentDoubleClick by rememberUpdatedState(onDoubleClick)
+  val currentChevron by rememberUpdatedState(onChevron)
+  val currentScrolling by rememberUpdatedState(scrolling)
 
   Box(
     Modifier.fillMaxWidth()
@@ -310,8 +318,8 @@ private fun TreeRow(
         // (tryAwaitRelease is false) and selects nothing. In Structure a selection also moves the
         // editor. A press that only stops a fling doesn't select either.
         detectTapGestures(
-          onPress = { if (!scrolling() && tryAwaitRelease()) onPress() },
-          onDoubleTap = { onDoubleClick() },
+          onPress = { if (!currentScrolling() && tryAwaitRelease()) currentPress() },
+          onDoubleTap = { currentDoubleClick() },
         )
       },
   ) {
@@ -359,7 +367,7 @@ private fun TreeRow(
                   node.id,
                 ) {
                   detectTapGestures(
-                    onPress = { if (!scrolling() && tryAwaitRelease()) onChevron() },
+                    onPress = { if (!currentScrolling() && tryAwaitRelease()) currentChevron() },
                   )
                 },
             )
