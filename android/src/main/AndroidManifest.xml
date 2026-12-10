@@ -16,9 +16,13 @@
         android:theme="@style/Theme.Ideate">
         <!-- Any orientation; the layout follows the window's shape (docs/mobile-layout.md). A rotation or a hardware
              keyboard change must not recreate the activity, because the session lives in it. -->
+        <!-- One connections window: its ConnectController is the process's (IdeateProcess), which
+             EditorActivity reads. A second one (DeX restoring tasks, or EditorActivity's redirect)
+             replaced it, so the editor found no session, closed and opened yet another one. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
             android:windowSoftInputMode="adjustResize|stateHidden">
             <intent-filter>
