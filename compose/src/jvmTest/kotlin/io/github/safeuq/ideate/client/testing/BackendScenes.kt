@@ -10,12 +10,46 @@ import com.jetbrains.codeWithMe.model.remoteSettingsModel
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.rd.framework.IProtocol
+import com.jetbrains.rd.ide.model.ChangeReason
+import com.jetbrains.rd.ide.model.CreationSide
+import com.jetbrains.rd.ide.model.DefaultFileEditorModel
+import com.jetbrains.rd.ide.model.DeferredCompositeModel
+import com.jetbrains.rd.ide.model.FileEditorCompositeModel
+import com.jetbrains.rd.ide.model.FileEditorIdAndModel
+import com.jetbrains.rd.ide.model.FileEditorPolicyKind
+import com.jetbrains.rd.ide.model.FileEditorProviderModel
+import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.OpenModeModel
+import com.jetbrains.rd.ide.model.OpenWithFocusRequest
+import com.jetbrains.rd.ide.model.PatchEngineDocumentModel
+import com.jetbrains.rd.ide.model.PatchEngineTextControlModel
+import com.jetbrains.rd.ide.model.RdCaretId
+import com.jetbrains.rd.ide.model.RdCaretState
 import com.jetbrains.rd.ide.model.RdCodeWithMeProject
+import com.jetbrains.rd.ide.model.RdDocumentId
+import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
+import com.jetbrains.rd.ide.model.RdDocumentVersion
+import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
+import com.jetbrains.rd.ide.model.RdFileEditorId
+import com.jetbrains.rd.ide.model.RdFileId
+import com.jetbrains.rd.ide.model.RdFileIdOld
 import com.jetbrains.rd.ide.model.RdOpenSolution
+import com.jetbrains.rd.ide.model.RdPatch
+import com.jetbrains.rd.ide.model.RdPatchDocumentVersion
+import com.jetbrains.rd.ide.model.RdPatchWithMetadata
 import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.RdResetDocumentChange
 import com.jetbrains.rd.ide.model.Solution
+import com.jetbrains.rd.ide.model.TextControlExtension
+import com.jetbrains.rd.ide.model.TextControlInitialState
+import com.jetbrains.rd.ide.model.TextControlLocation
+import com.jetbrains.rd.ide.model.documentsOperationModel
+import com.jetbrains.rd.ide.model.fileEditorsModel
+import com.jetbrains.rd.ide.model.requestResponseModel
 import com.jetbrains.rd.ide.model.solutionModel
 import com.jetbrains.rd.util.lifetime.Lifetime
+import io.github.safeuq.ideate.client.session.EditorIdentity
+import io.github.safeuq.ideate.client.session.VersionHashes
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -38,6 +72,136 @@ internal fun IProtocol.addSolution(key: Int, hostPath: String): Solution {
     )
   solutionModel.solutions[key] = solution
   return solution
+}
+
+/**
+ * The backend opens [path] with [text], e.g. "/demo/Main.java" and "class Main {}": a document for
+ * an [RdFileIdOld] (the file has no path the client's VFS knows, so no `findFile` answer is needed)
+ * goes into `documentsOperationModel.documents` with an EditorTab text control whose [projectId]
+ * must be the shown solution's, or the client drops the control as belonging to a foreign project,
+ * and a reset patch for [text] follows, making the client's edit session ready and giving the file
+ * a tab. The tab index is 24, the first composite of the file.
+ */
+internal fun IProtocol.openDocument(
+  projectId: RdProjectId,
+  path: String,
+  text: String,
+): RdDocumentId {
+  val documentId = RdDocumentIdWithFileId(RdFileIdOld("file", path.substringAfterLast('/')))
+  val document =
+    PatchEngineDocumentModel(emptyList(), CreationSide.Backend, false, documentId.toString())
+  val control =
+    KernelAwareTextControlId(
+      "editor",
+      documentId,
+      24,
+      TextControlLocation.EditorTab,
+      "c",
+      projectId,
+    )
+  document.textControls[control] = textControlModel()
+  documentsOperationModel.documents[documentId] = document
+  val version = RdDocumentVersion(0, VersionHashes.reset(text))
+  documentsOperationModel.requestResponseModel.backendPatches.fire(
+    RdPatchWithMetadata(
+      RdPatch(
+        listOf(RdResetDocumentChange(text, documentId, version, RdDocumentVersion(-1, 0), "")),
+        emptyList(),
+        emptyList(),
+        listOf(RdPatchDocumentVersion(version, "", documentId)),
+      ),
+      ChangeReason.INIT,
+      "",
+      0,
+    ),
+  )
+  return documentId
+}
+
+/**
+ * The text control [openDocument] puts on its document, the caret at offset 0 of the reset
+ * document.
+ *
+ * The generated class publishes no constructor Kotlin can name: its metadata shows the 26-parameter
+ * constructor as private, and the five-parameter constructor the backend's own code calls exists
+ * only in the class file's bytecode. This helper reaches that public constructor through Java
+ * reflection — the same one a real backend caller uses, with parameters focusOnCreation: Boolean?,
+ * creationSide: CreationSide, extensions: Array<TextControlExtension>, initialState:
+ * TextControlInitialState, deferFrontendBound: Boolean.
+ */
+private fun textControlModel(): PatchEngineTextControlModel =
+  PatchEngineTextControlModel::class
+    .java
+    .getConstructor(
+      Boolean::class.javaObjectType,
+      CreationSide::class.java,
+      Array<TextControlExtension>::class.java,
+      TextControlInitialState::class.java,
+      Boolean::class.javaPrimitiveType,
+    )
+    .newInstance(
+      null,
+      CreationSide.Backend,
+      emptyArray<TextControlExtension>(),
+      TextControlInitialState(
+        RdCaretState(RdCaretId(false, 0), emptyList(), RdDocumentVersion(-1, 0)),
+      ),
+      false,
+    ) as PatchEngineTextControlModel
+
+/**
+ * The solution the backend opened for [projectId]; the composite and document scenes reach the
+ * solution's models through it, e.g. the composite scene for `RdProjectId("p-alpha")` finds the
+ * solution [addSolution] made for "/work/alpha".
+ */
+private fun IProtocol.solutionFor(projectId: RdProjectId): Solution =
+  requireNotNull(solutionModel.solutions.values.singleOrNull { it.projectId == projectId }) {
+    "No solution for $projectId in solutionModel.solutions: call addSolution first"
+  }
+
+/**
+ * The backend makes a composite for a file: an entry in the solution's
+ * `fileEditorsModel.backendDeferredComposites`, e.g. `addComposite(RdFileIdOld("file",
+ * "Main.java"), RdFileEditorCompositeId(fileId, "c", 24, RdProjectId("p-alpha")))`. The entry comes
+ * before the composite's model, as the backend sends it; [setCompositeEditor] sets the model
+ * afterwards.
+ */
+internal fun IProtocol.addComposite(fileId: RdFileId, compositeId: RdFileEditorCompositeId) {
+  solutionFor(compositeId.projectId).fileEditorsModel.backendDeferredComposites[compositeId] =
+    DeferredCompositeModel(
+      OpenWithFocusRequest(0, false, false, OpenModeModel.DEFAULT, false, false, false),
+      false,
+    )
+}
+
+/**
+ * The composite's model arrives with its text editor in it, e.g. `setCompositeEditor(composite(29),
+ * 29)` sends `FileEditorCompositeModel` with `text-editor#29` as the only editor, the way the
+ * backend names it (`text-editor` with the composite's index). The client's edit session takes this
+ * id and no longer holds the user's actions.
+ */
+internal fun IProtocol.setCompositeEditor(compositeId: RdFileEditorCompositeId, index: Int) {
+  val deferred =
+    requireNotNull(
+      solutionFor(compositeId.projectId).fileEditorsModel.backendDeferredComposites[compositeId],
+    ) {
+      "No deferred composite $compositeId: call addComposite first"
+    }
+  val editorId = RdFileEditorId(compositeId, EditorIdentity.TEXT_EDITOR_PROVIDER, index)
+  deferred.model.set(
+    FileEditorCompositeModel(
+      compositeId.fileId,
+      listOf(
+        FileEditorIdAndModel(
+          editorId,
+          DefaultFileEditorModel(
+            BeLabel(false),
+            FileEditorProviderModel("text-editor", FileEditorPolicyKind.NONE),
+          ),
+        ),
+      ),
+    ),
+  )
 }
 
 /**
