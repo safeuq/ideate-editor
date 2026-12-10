@@ -1,0 +1,146 @@
+package io.github.safeuq.ideate.client.session
+
+import com.jetbrains.rd.ide.model.DocOffsetAndVirtualModel
+import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.RdApplyPatchRequest
+import com.jetbrains.rd.ide.model.RdCaret
+import com.jetbrains.rd.ide.model.RdCaretId
+import com.jetbrains.rd.ide.model.RdCaretState
+import com.jetbrains.rd.ide.model.RdCaretStateSnapshot
+import com.jetbrains.rd.ide.model.RdCmdItem
+import com.jetbrains.rd.ide.model.RdDocumentChange
+import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
+import com.jetbrains.rd.ide.model.RdDocumentVersion
+import com.jetbrains.rd.ide.model.RdEditorVersion
+import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
+import com.jetbrains.rd.ide.model.RdFileIdOld
+import com.jetbrains.rd.ide.model.RdPatch
+import com.jetbrains.rd.ide.model.RdPatchCmdFinish
+import com.jetbrains.rd.ide.model.RdPatchCmdStart
+import com.jetbrains.rd.ide.model.RdPatchDocumentVersion
+import com.jetbrains.rd.ide.model.RdPatchEditorVersion
+import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.RdRequest
+import com.jetbrains.rd.ide.model.RdResetDocumentChange
+import com.jetbrains.rd.ide.model.RdSelection
+import com.jetbrains.rd.ide.model.TextControlLocation
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+
+/**
+ * The find bar's Replace as JetBrains Client sends it (docs/feature-parity-plan.md, addendum "what
+ * Replace sends"): a frontend command with no name, recorded and sent as one RdApplyPatchRequest
+ * holding one document change, not split into a delete and an insert.
+ */
+class EditReplaceTest {
+  private val documentId = RdDocumentIdWithFileId(RdFileIdOld("file", "Main.java"))
+  private val projectId = RdProjectId("project")
+  private val control =
+    KernelAwareTextControlId(
+      "editor",
+      documentId,
+      1,
+      TextControlLocation.EditorTab,
+      "client",
+      projectId,
+    )
+  private val sent = mutableListOf<RdRequest>()
+  private val session =
+    EditSession(
+      EditorIdentity(
+        documentId,
+        control,
+        EditorIdentity.textEditorId(
+          RdFileEditorCompositeId(documentId.fileId, "client", 1, projectId),
+        ),
+        projectId,
+      ),
+      CommandChain(),
+      { request -> (sent.size + 1L).also { sent += request } },
+      changed = {},
+      outOfStep = {},
+    )
+
+  init {
+    val text = "foo bar"
+    val document = RdDocumentVersion(0, VersionHashes.reset(text))
+    session.backendPatch(
+      RdPatch(
+        listOf(RdResetDocumentChange(text, documentId, document, RdDocumentVersion(-1, 0), "")),
+        emptyList(),
+        emptyList(),
+        listOf(RdPatchDocumentVersion(document, "", documentId)),
+      ),
+    )
+    val id = RdCaretId(true, 1)
+    val at = DocOffsetAndVirtualModel(0, 0, false)
+    session.backendPatch(
+      RdPatch(
+        listOf(
+          RdCaretStateSnapshot(
+            false,
+            RdCaretState(id, listOf(RdCaret(id, at, RdSelection(at, at))), document),
+            control,
+          ),
+        ),
+        emptyList(),
+        emptyList(),
+        listOf(
+          RdPatchEditorVersion(
+            RdEditorVersion(0, document.hash, VersionHashes.caret(1, 0, 0, 0)),
+            control,
+          ),
+        ),
+      ),
+    )
+  }
+
+  @Test
+  fun replaceIsOneUnnamedCommandWithOneChange() {
+    session.replace(
+      offset = 4,
+      oldText = "bar",
+      newText = "baz",
+      caretAfter = 7,
+      wholeTextReplaced = false,
+    )
+    assertEquals("foo baz", session.text)
+    assertEquals(7, session.caret)
+    // No transparent marker after it: whether JetBrains Client sends one is checked live later.
+    val request = assertIs<RdApplyPatchRequest>(sent.single())
+    val changes = request.patch.changes
+    assertEquals(5, changes.size)
+    val start = assertIs<RdPatchCmdStart>(assertIs<RdCmdItem>(changes[0]).descriptor)
+    assertEquals("#", start.commandName?.name)
+    assertFalse(start.isTransparent)
+    assertEquals(null, start.groupId)
+    assertEquals(0, assertIs<RdCaretStateSnapshot>(changes[1]).state.carets.single().offset.offset)
+    val change = assertIs<RdDocumentChange>(changes[2])
+    assertEquals(4, change.offset)
+    assertEquals("bar", change.oldText)
+    assertEquals("baz", change.newText)
+    assertEquals(7, change.oldDocumentLength)
+    assertEquals(false, change.isWholeTextReplaced)
+    assertEquals(7, assertIs<RdCaretStateSnapshot>(changes[3]).state.carets.single().offset.offset)
+    val finish = assertIs<RdPatchCmdFinish>(assertIs<RdCmdItem>(changes[4]).descriptor)
+    assertEquals("#", finish.commandName?.name)
+  }
+
+  @Test
+  fun replaceAllMarksTheWholeTextReplaced() {
+    session.replace(
+      offset = 0,
+      oldText = "foo",
+      newText = "x",
+      caretAfter = 5,
+      wholeTextReplaced = true,
+    )
+    assertEquals("x bar", session.text)
+    assertEquals(5, session.caret)
+    val change =
+      assertIs<RdDocumentChange>(assertIs<RdApplyPatchRequest>(sent.single()).patch.changes[2])
+    assertEquals(true, change.isWholeTextReplaced)
+  }
+}

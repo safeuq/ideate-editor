@@ -981,6 +981,33 @@ class EditSession(
     sendTransparentMarker()
   }
 
+  /**
+   * The find bar's Replace and Replace All: a frontend command with no name sent as
+   * RdApplyPatchRequest (feature-parity-plan.md, "what Replace sends").
+   */
+  fun replace(
+    offset: Int,
+    oldText: String,
+    newText: String,
+    caretAfter: Int,
+    wholeTextReplaced: Boolean,
+  ) = perform {
+    edit(
+      offset,
+      oldText,
+      newText,
+      caretAfter,
+      "#",
+      "#",
+      null,
+      null,
+      splitReplacement = false,
+      wholeTextReplaced = wholeTextReplaced,
+    ) { patch ->
+      RdApplyPatchRequest(patch)
+    }
+  }
+
   private fun edit(
     offset: Int,
     oldText: String,
@@ -990,6 +1017,8 @@ class EditSession(
     finishName: String,
     startGroup: RdCmdGroupId?,
     finishGroup: RdCmdGroupId?,
+    splitReplacement: Boolean = true,
+    wholeTextReplaced: Boolean = false,
     request: (RdPatch) -> RdRequest,
   ) {
     val before = snapshot()
@@ -1001,7 +1030,8 @@ class EditSession(
     // typing 'x' over ");" at 208 answers change(208, -');', +'') v0->1, then change(208, +'x')
     // v1->2.
     val parts =
-      if (oldText.isNotEmpty() && newText.isNotEmpty()) listOf(oldText to "", "" to newText)
+      if (splitReplacement && oldText.isNotEmpty() && newText.isNotEmpty())
+        listOf(oldText to "", "" to newText)
       else listOf(oldText to newText)
     val documentChanges = parts.map { (removed, inserted) ->
       val from = documentVersion
@@ -1019,7 +1049,7 @@ class EditSession(
           RdTextModificationKind.NotSpecified,
           text.length,
           null,
-          false,
+          wholeTextReplaced,
           identity.documentId,
           to,
           from,
