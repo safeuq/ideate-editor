@@ -140,18 +140,73 @@ class FakeBackendTest {
     session.moveCaret(3)
     fakeBackend.settle()
 
-    val namedEditorIds =
-      requests
-        .mapNotNull(::patchOf)
-        .flatMap { patch -> patch.changes.filterIsInstance<RdCmdItem>() }
-        .flatMap { item -> item.descriptor.commandMeta }
-        .mapNotNull { meta -> meta.fileEditorId }
-        .map { strict -> strict.id }
-        .distinct()
+    val namedEditorIds = namedEditorIds(requests)
     assertTrue(
       namedEditorIds.isNotEmpty(),
       "No request named a file editor id: the caret move never reached the backend",
     )
     assertEquals(listOf(newestEditorId), namedEditorIds)
   }
+
+  /**
+   * Row 101, the protocol-level version of FileEditorIdTest: tabs reopened together, Main.java in
+   * composite 3 whose text editor the backend names `text-editor#2` (2a8a6b0). The order: the
+   * deferred composite and the document come with no model, so the client only has the guess
+   * `text-editor#3` from the composite's index; the user's caret move arrives before the model.
+   * Before 2a8a6b0 the move went out at once naming #3 — the failing-first run below shows it. Now
+   * the action is held until `FileEditorCompositeModel.editors` gives #2, then goes out
+   * naming #2; #3 never appears.
+   */
+  @Test
+  fun actionsWaitForTheFileEditorId() {
+    val projectId = RdProjectId("p-alpha")
+    val fileId = RdFileIdOld("file", "Main.java")
+    fun composite(index: Int) = RdFileEditorCompositeId(fileId, "c", index, projectId)
+    val backendEditorId = RdFileEditorId(composite(3), "text-editor", 2)
+
+    fakeBackend.backend { protocol -> protocol.addSolution(1, "/work/alpha") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    assertNull(session.state.value.startFailure)
+    assertNull(session.state.value.failure)
+
+    val requests = CopyOnWriteArrayList<RdRequest>()
+    fakeBackend.backend { protocol ->
+      protocol.documentsOperationModel.requestResponseModel.requestsWithTime.advise(
+        protocol.lifetime,
+      ) {
+        requests += it.requests.map { holder -> holder.request }
+      }
+      protocol.addComposite(fileId, composite(3))
+      protocol.openDocument(projectId, "/demo/Main.java", "class Main {}")
+    }
+    fakeBackend.settle()
+
+    session.moveCaret(3)
+    fakeBackend.settle()
+    assertEquals(
+      emptyList(),
+      namedEditorIds(requests),
+      "The caret move went out before the composite's model named its text editor",
+    )
+
+    fakeBackend.backend { protocol -> protocol.setCompositeEditor(composite(3), 2) }
+    fakeBackend.settle()
+    assertEquals(
+      listOf(backendEditorId),
+      namedEditorIds(requests),
+      "The held caret move must go out naming the model's text-editor#2; #3 is only the guess",
+    )
+  }
+
+  /** The file editor ids the given requests name, each once, in order. */
+  private fun namedEditorIds(requests: List<RdRequest>): List<RdFileEditorId?> =
+    requests
+      .mapNotNull(::patchOf)
+      .flatMap { patch -> patch.changes.filterIsInstance<RdCmdItem>() }
+      .flatMap { item -> item.descriptor.commandMeta }
+      .mapNotNull { meta -> meta.fileEditorId }
+      .map { strict -> strict.id }
+      .distinct()
 }
