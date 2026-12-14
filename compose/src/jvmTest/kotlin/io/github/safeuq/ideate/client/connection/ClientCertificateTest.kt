@@ -7,6 +7,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ClientCertificateTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/386
+   *
+   * Stored identity decodes to the same key and certificates.
+   */
   @Test
   fun storedIdentityDecodesToTheSameKeyAndCertificates() {
     val link =

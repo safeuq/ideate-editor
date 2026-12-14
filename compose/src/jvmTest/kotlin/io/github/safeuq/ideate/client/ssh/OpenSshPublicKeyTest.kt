@@ -25,6 +25,11 @@ class OpenSshPublicKeyTest {
   private val ed25519 = "ssh-ed25519 AAAAC3Nza termux-galaxy-s24-plus"
   private val rsa = "ssh-rsa AAAAB3Nza termux-old"
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/376
+   *
+   * First existing key wins and later files are not read.
+   */
   @Test
   fun firstExistingKeyWinsAndLaterFilesAreNotRead() {
     val files = FakeFiles(mapOf("/home/u0_a1/.ssh/id_ed25519.pub" to "$ed25519\n"))
@@ -32,6 +37,11 @@ class OpenSshPublicKeyTest {
     assertEquals(listOf("/home/u0_a1/.ssh/id_ed25519.pub"), files.asked)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/376
+   *
+   * Falls back to RSA.
+   */
   @Test
   fun fallsBackToRsa() {
     val files = FakeFiles(mapOf("/home/u0_a1/.ssh/id_rsa.pub" to rsa))
@@ -39,6 +49,11 @@ class OpenSshPublicKeyTest {
     assertEquals(3, files.asked.size)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/376
+   *
+   * No file or blank file is missing.
+   */
   @Test
   fun noFileOrBlankFileIsMissing() {
     assertEquals(OpenSshKeyState.Missing, OpenSshPublicKey.load(FakeFiles(emptyMap())))
@@ -46,12 +61,22 @@ class OpenSshPublicKeyTest {
     assertEquals(OpenSshKeyState.Missing, OpenSshPublicKey.load(blank))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/376
+   *
+   * A failed read is failed with its message.
+   */
   @Test
   fun aFailedReadIsFailedWithItsMessage() {
     val files = FakeFiles(emptyMap(), IllegalStateException("Termux didn't answer"))
     assertEquals(OpenSshKeyState.Failed("Termux didn't answer"), OpenSshPublicKey.load(files))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/376
+   *
+   * Missing text says why and what to do.
+   */
   @Test
   fun missingTextSaysWhyAndWhatToDo() {
     val text = OpenSshPublicKey.missingText("~/.ssh", "Make one with `ssh-keygen -t ed25519`")

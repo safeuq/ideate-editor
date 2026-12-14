@@ -22,6 +22,11 @@ class ProjectTreeTest {
       sortKey,
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/388
+   *
+   * Visible rows follow sort keys and only show children of expanded nodes.
+   */
   @Test
   fun visibleRowsFollowSortKeysAndOnlyShowChildrenOfExpandedNodes() {
     // Like the backend sends them for the smoke project: roots with sort keys -1, 0, 1; children of

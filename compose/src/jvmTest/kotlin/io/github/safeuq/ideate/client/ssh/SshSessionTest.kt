@@ -66,6 +66,11 @@ class SshSessionTest {
     assertTrue("HOST_KEY_NOT_VERIFIABLE" in failure.toString(), failure.toString())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/380
+   *
+   * Password login runs commands in the login shell.
+   */
   @Test
   fun passwordLoginRunsCommandsInTheLoginShell() {
     val password = System.getenv("IDEATE_SSH_TEST_PASSWORD")
@@ -87,6 +92,11 @@ class SshSessionTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/380
+   *
+   * Key file login and a generated key work.
+   */
   @Test
   fun keyFileLoginAndAGeneratedKeyWork() {
     val keyPath = System.getenv("IDEATE_SSH_TEST_KEY")
@@ -105,6 +115,11 @@ class SshSessionTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/380
+   *
+   * Forward reaches a port on the host's loopback.
+   */
   @Test
   fun forwardReachesAPortOnTheHostsLoopback() {
     val keyPath = System.getenv("IDEATE_SSH_TEST_KEY")

@@ -20,6 +20,11 @@ class LastActiveTest {
 
   private fun text(then: Long) = lastActive(then, now, zone, locale)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/382
+   *
+   * Recent times in minutes.
+   */
   @Test
   fun recentTimesInMinutes() {
     assertEquals("Moments ago", text(now - 10_000))
@@ -28,6 +33,11 @@ class LastActiveTest {
     assertEquals("1 hour ago", text(now - 61 * 60_000))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/382
+   *
+   * Today yesterday then the date.
+   */
   @Test
   fun todayYesterdayThenTheDate() {
     // The JDK's locale data puts a narrow no-break space (U+202F) before am/pm; IntelliJ formats

@@ -979,3 +979,11 @@ Not covered:
 - 298 and 336: `PopupRemovedOnResizeTest.aPopupRemovedByAResizeLaysOutWithoutAnError` passes without the fix, so it is linked to issue 368 as a behaviour check.
 
 `tests-without-links.txt` drops: IslandsFromThemeTest, PopupRemovedOnResizeTest.
+
+## Addendum 2026-12-14 11:47 IST: phase 2, the last 80 tests
+
+Decided by intellij-head. The 78 tests with no issue link to one closed issue per adding commit, opened after the fact: 92d71ae → 369 d74e9e6 → 370 7e5798b → 371 baff9f9 → 372 b64109c → 373 be401a6 → 374 f75e97b → 375 0e628e2 → 376 a050c15 → 377 864704b → 378 1a7ab28 → 379 4fe2986 → 380 081ff82 → 381 3ba51d8 → 382 016bd61 → 383 a54b5c7 → 384 56939e2 → 385 31e2f5f → 386 eafa065 → 387 4c63aed → 388 38482e5 → 389.
+
+RemoteHostTest.launchErrorsStillFail (160) and BackendUndoTest.aPatchForAnotherDocumentKeepsIt (299) link to issue 368 as behaviour checks: they do not fail without their fix.
+
+Row 155 (issue 321) got the undo check: 35 of its 36 tests have a compile error inside them at their fix's parent; GutterIconsTest.theHandShowsAsInIntelliJ compiles at 22a2b5d's parent and fails there. All 36 stay linked.

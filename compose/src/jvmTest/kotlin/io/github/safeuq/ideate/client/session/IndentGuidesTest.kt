@@ -7,6 +7,11 @@ import kotlin.test.assertEquals
 class IndentGuidesTest {
   private val noComments: (Int) -> Boolean = { false }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/374
+   *
+   * Method body gets one guide at the method's indent.
+   */
   @Test
   fun methodBodyGetsOneGuideAtTheMethodsIndent() {
     // The smoke project's Main.java: class at 0, method at 2, body at 4.
@@ -28,6 +33,11 @@ class IndentGuidesTest {
     assertEquals(listOf(IndentGuide(2, 3, 8)), IndentGuides.compute(text, noComments))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/374
+   *
+   * Blank lines inside a block keep its guide.
+   */
   @Test
   fun blankLinesInsideABlockKeepItsGuide() {
     val text = "a {\n  b {\n    c\n\n    d\n  }\n}\n"
@@ -35,6 +45,11 @@ class IndentGuidesTest {
     assertEquals(listOf(IndentGuide(2, 1, 5)), IndentGuides.compute(text, noComments))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/374
+   *
+   * Blank run before a closing brace stays in the block.
+   */
   @Test
   fun blankRunBeforeAClosingBraceStaysInTheBlock() {
     // Line 3 is blank and followed by "  }": IntelliJ gives it the block's indent (topIndent).
@@ -42,6 +57,11 @@ class IndentGuidesTest {
     assertEquals(listOf(IndentGuide(2, 1, 4)), IndentGuides.compute(text, noComments))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/374
+   *
+   * Comment lines count as blank.
+   */
   @Test
   fun commentLinesCountAsBlank() {
     val text = "a {\n  b {\n    c\n// note\n    d\n  }\n}\n"
@@ -52,6 +72,11 @@ class IndentGuidesTest {
     assertEquals(listOf(IndentGuide(2, 1, 5)), guides)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/374
+   *
+   * Tabs advance to the next tab stop.
+   */
   @Test
   fun tabsAdvanceToTheNextTabStop() {
     val text = "a {\n\tb {\n\t\tc\n\t}\n}\n"

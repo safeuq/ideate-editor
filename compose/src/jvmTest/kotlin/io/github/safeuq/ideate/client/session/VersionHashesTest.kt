@@ -20,6 +20,11 @@ class VersionHashesTest {
     |"""
       .trimMargin()
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/385
+   *
+   * Document hashes follow the recorded chain.
+   */
   @Test
   fun documentHashesFollowTheRecordedChain() {
     assertEquals(260, original.length)
@@ -35,6 +40,11 @@ class VersionHashesTest {
     assertEquals(-2740688552363290787, VersionHashes.change(afterEnter, 215, 215, 265, "", "i"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/385
+   *
+   * Caret hashes match the recorded editor versions.
+   */
   @Test
   fun caretHashesMatchTheRecordedEditorVersions() {
     assertEquals(122078, VersionHashes.caret(1, 0, 0, 0))

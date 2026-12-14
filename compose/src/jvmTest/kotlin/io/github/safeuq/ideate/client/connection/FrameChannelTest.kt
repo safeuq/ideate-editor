@@ -9,6 +9,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class FrameChannelTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/383
+   *
+   * Frames round trip through one deflate stream.
+   */
   @Test
   fun framesRoundTripThroughOneDeflateStream() {
     val wire = ByteArrayOutputStream()
@@ -28,6 +33,11 @@ class FrameChannelTest {
     assertContentEquals(byteArrayOf(9, 8, 7), message.payload)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/383
+   *
+   * Every flush ends with sync marker and uncompressed bytes match the doc.
+   */
   @Test
   fun everyFlushEndsWithSyncMarkerAndUncompressedBytesMatchTheDoc() {
     val wire = ByteArrayOutputStream()

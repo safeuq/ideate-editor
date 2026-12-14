@@ -7,12 +7,22 @@ import kotlin.test.assertTrue
 
 class BackendPopupsSpeedSearchTest {
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/371
+   *
+   * Speed search matcher gc matches get count.
+   */
   @Test
   fun speedSearchMatcherGcMatchesGetCount() {
     val matcher = speedSearchMatcher("gc")!!
     assertTrue(matcher.matches("getCount"), "gc should match getCount")
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/371
+   *
+   * Speed search matcher bet matches beta and beta case.
+   */
   @Test
   fun speedSearchMatcherBetMatchesBetaAndBetaCase() {
     val matcher = speedSearchMatcher("bet")!!
@@ -20,18 +30,33 @@ class BackendPopupsSpeedSearchTest {
     assertTrue(matcher.matches("Beta"), "bet should match Beta (ignore case)")
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/371
+   *
+   * Speed search matcher xyz does not match beta.
+   */
   @Test
   fun speedSearchMatcherXyzDoesNotMatchBeta() {
     val matcher = speedSearchMatcher("xyz")!!
     assertFalse(matcher.matches("beta"), "xyz should not match beta")
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/371
+   *
+   * Speed search matcher bstar finds beta.
+   */
   @Test
   fun speedSearchMatcherBStarFindsBeta() {
     val matcher = speedSearchMatcher("b*a")!!
     assertTrue(matcher.matches("beta"), "b*a should match beta")
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/371
+   *
+   * Popup filters get type when type gc.
+   */
   @Test
   fun popupFiltersGetTypeWhenTypeGc() {
     val popup =
@@ -50,6 +75,11 @@ class BackendPopupsSpeedSearchTest {
     assertEquals(0, popup.selected)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/371
+   *
+   * Popup empty filter shows all.
+   */
   @Test
   fun popupEmptyFilterShowsAll() {
     val popup =
@@ -65,6 +95,11 @@ class BackendPopupsSpeedSearchTest {
     assertTrue(popup.shows(popup.rows[1]))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/371
+   *
+   * Popup shows details text too.
+   */
   @Test
   fun popupShowsDetailsTextToo() {
     val popup =

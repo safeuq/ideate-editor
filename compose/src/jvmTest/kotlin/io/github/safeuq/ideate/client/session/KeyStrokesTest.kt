@@ -56,6 +56,11 @@ class KeyStrokesTest {
     assertNull(KeyStrokes.text(stroke(0xFFFF, 0), mac = true))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/375
+   *
+   * Mac enter is return symbol.
+   */
   @Test
   fun macEnterIsReturnSymbol() {
     // MacKeymapUtil.java:85 returns RETURN, "\u23CE" (MacKeymapUtil.java:32).
@@ -64,6 +69,11 @@ class KeyStrokesTest {
     assertEquals("Enter", KeyStrokes.text(stroke(0x0A, 0), mac = false))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/375
+   *
+   * Mac punctuation is typed as on the keyboard.
+   */
   @Test
   fun macPunctuationIsTypedAsOnTheKeyboard() {
     // The macOS toolkit (LWCToolkit's awtosx.properties) writes these as typed; on other
@@ -74,6 +84,11 @@ class KeyStrokesTest {
     assertEquals("Quote", KeyStrokes.text(stroke(0xDE, 0), mac = false))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/375
+   *
+   * Mac key symbols.
+   */
   @Test
   fun macKeySymbols() {
     // MacKeymapUtil.java:71, get(ESCAPE, …), ESCAPE at :22.
@@ -97,6 +112,11 @@ class KeyStrokesTest {
     assertEquals("Page Up", KeyStrokes.text(stroke(0x21, 0), mac = false))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/375
+   *
+   * Named key combinations.
+   */
   @Test
   fun namedKeyCombinations() {
     // ⌥ (OPTION, MacKeymapUtil.java:28, :53) then Space as the word (MacKeymapUtil.java:74).
@@ -117,6 +137,8 @@ class KeyStrokesTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/375
+   *
    * AWT's VK_OPEN_BRACKET 0x5B, VK_BACK_SLASH 0x5C, VK_CLOSE_BRACKET 0x5D (not Windows' 0xDB-0xDD).
    */
   @Test

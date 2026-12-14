@@ -75,6 +75,11 @@ class ProblemsViewTest {
     assertEquals("one line", ProblemsView.problemText("one line"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/387
+   *
+   * Status items count per severity most severe first.
+   */
   @Test
   fun statusItemsCountPerSeverityMostSevereFirst() {
     val severities = listOf(HighlightSeverity("S400", 400, listOf("error.svg"), "Error", null))
@@ -156,6 +161,11 @@ class ProblemsViewTest {
     assertEquals(listOf(50), other)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/377
+   *
+   * Problems at shows error and warning at the same offset.
+   */
   @Test
   fun problemsAtShowsErrorAndWarningAtTheSameOffset() {
     val offset = text.indexOf("Strin")
@@ -171,6 +181,11 @@ class ProblemsViewTest {
     assertEquals(2L, problems[1].id)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/377
+   *
+   * Problems at deduplicates by tooltip text.
+   */
   @Test
   fun problemsAtDeduplicatesByTooltipText() {
     val offset = text.indexOf("Strin")
@@ -185,6 +200,11 @@ class ProblemsViewTest {
     assertEquals(1, problems.size)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/377
+   *
+   * Problems at sorts same severity by case sensitive text.
+   */
   @Test
   fun problemsAtSortsSameSeverityByCaseSensitiveText() {
     val offset = text.indexOf("Strin")
@@ -201,6 +221,11 @@ class ProblemsViewTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/377
+   *
+   * Problems at skips highlights not covering the offset.
+   */
   @Test
   fun problemsAtSkipsHighlightsNotCoveringTheOffset() {
     val offset = text.indexOf("Strin")

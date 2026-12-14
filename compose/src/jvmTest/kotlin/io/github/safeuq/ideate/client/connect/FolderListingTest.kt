@@ -15,17 +15,32 @@ class FolderListingTest {
     hasHiddenFolders: Boolean = false,
   ) = Termux.Folder(name, isProject = false, hasFolders, hasHiddenFolders)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/370
+   *
+   * Empty folder has no arrow before it is expanded.
+   */
   @Test
   fun emptyFolderHasNoArrowBeforeItIsExpanded() {
     assertEquals(false, hasChildFolders(null, folder("empty"), showHidden = false))
     assertEquals(false, hasChildFolders(null, folder("empty"), showHidden = true))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/370
+   *
+   * Folder with sub folders has an arrow before it is expanded.
+   */
   @Test
   fun folderWithSubFoldersHasAnArrowBeforeItIsExpanded() {
     assertEquals(true, hasChildFolders(null, folder("src", hasFolders = true), showHidden = false))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/370
+   *
+   * Hidden sub folders count only when hidden files are shown.
+   */
   @Test
   fun hiddenSubFoldersCountOnlyWhenHiddenFilesAreShown() {
     val project = folder("xtool", hasHiddenFolders = true) // only .idea inside
@@ -33,6 +48,11 @@ class FolderListingTest {
     assertEquals(true, hasChildFolders(null, project, showHidden = true))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/370
+   *
+   * Loaded listing wins over the parent's listing.
+   */
   @Test
   fun loadedListingWinsOverTheParentsListing() {
     // The folder changed on disk after its parent was listed.
@@ -41,11 +61,21 @@ class FolderListingTest {
     assertEquals(true, hasChildFolders(listOf(folder("out")), folder("build"), showHidden = false))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/370
+   *
+   * Root keeps its arrow until loaded.
+   */
   @Test
   fun rootKeepsItsArrowUntilLoaded() {
     assertEquals(true, hasChildFolders(null, null, showHidden = false))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/370
+   *
+   * Parses the listing and sorts ignoring case.
+   */
   @Test
   fun parsesTheListingAndSortsIgnoringCase() {
     val folders = Termux.parseFolders("folder/00/b\nproject/11/A b\nfolder/10/.config\n")
@@ -59,12 +89,21 @@ class FolderListingTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/370
+   *
+   * Rejects a listing in the old format.
+   */
   @Test
   fun rejectsAListingInTheOldFormat() {
     assertFailsWith<IllegalArgumentException> { Termux.parseFolders("folder/xtool\n") }
   }
 
-  /** Runs the real script with the system `sh`, as Termux runs it with its own. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/370
+   *
+   * Runs the real script with the system `sh`, as Termux runs it with its own.
+   */
   @Test
   fun scriptReportsSubFoldersOfEachFolder() {
     val home = Files.createTempDirectory("folder-listing")

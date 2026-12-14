@@ -43,6 +43,11 @@ class RemoteHostTest {
   private val smoke = "/data/data/com.termux/files/home/intellij/smoke"
   private val xtool = "/data/data/com.termux/files/home/Files/Projects/Xflow/xtool"
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/369
+   *
+   * Parses a status.
+   */
   @Test
   fun parsesAStatus() {
     val parsed = HostData.status(status(30916, project(xtool, 1794898860473, connected = true)))
@@ -55,6 +60,11 @@ class RemoteHostTest {
     assertTrue(parsed.isReady)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/369
+   *
+   * A status from the status command without a backend is not ready.
+   */
   @Test
   fun aStatusFromTheStatusCommandWithoutABackendIsNotReady() {
     // host-status when nothing runs: the status command's own process, not unattended.
@@ -66,6 +76,11 @@ class RemoteHostTest {
     assertNull(HostData.statusCommandOutput("no status here"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/369
+   *
+   * Recent projects follow Gateway.
+   */
   @Test
   fun recentProjectsFollowGateway() {
     val projects =
@@ -91,6 +106,11 @@ class RemoteHostTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/369
+   *
+   * Installed IDEs drop unknown products.
+   */
   @Test
   fun installedIdesDropUnknownProducts() {
     assertEquals(
@@ -100,6 +120,11 @@ class RemoteHostTest {
     assertNull(HostData.installedIde(ide, null, productInfo.replace("\"IU\"", "\"XX\"")))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/369
+   *
+   * Worker replies skip noise and throw errors.
+   */
   @Test
   fun workerRepliesSkipNoiseAndThrowErrors() {
     val noise = "motd line\n{\"type\":\"debug\",\"data\":\"x\"}\n"
@@ -120,6 +145,11 @@ class RemoteHostTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/369
+   *
+   * Logs dir is Gateway's per project folder.
+   */
   @Test
   fun logsDirIsGatewaysPerProjectFolder() {
     assertEquals(
@@ -207,6 +237,11 @@ class RemoteHostTest {
       ),
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/389
+   *
+   * Picks the worker in one call and calls it Gateway's way.
+   */
   @Test
   fun picksTheWorkerInOneCallAndCallsItGatewaysWay() {
     val fake = fakeWorker()
@@ -225,6 +260,11 @@ class RemoteHostTest {
     assertTrue("'$worker' host-status '--ide-path=$ide' '--project-path=$xtool'" in fake.commands)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/369
+   *
+   * Falls back to the shell without a working worker.
+   */
   @Test
   fun fallsBackToTheShellWithoutAWorkingWorker() {
     assertTrue(RemoteHosts.forCommands(fakeWorker(withWorker = false)::run) is ShellHost)
@@ -249,6 +289,11 @@ class RemoteHostTest {
     assertEquals(host.installedIdes(), both.ides)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/369
+   *
+   * Status is null while the backend starts.
+   */
   @Test
   fun statusIsNullWhileTheBackendStarts() {
     val fake = FakeHost(fakeWorker().replies + ("host-status" to ExecResult(14, "", "")))
@@ -277,6 +322,11 @@ class RemoteHostTest {
     assertTrue(fake.commands.any { "host-launch" in it }, "${fake.commands}")
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/368
+   *
+   * Does not fail without the fix for issue 160; kept as a behaviour check.
+   */
   @Test
   fun launchErrorsStillFail() {
     val error = """{"type":"error","errorCode":"CommandError","data":"no"}"""

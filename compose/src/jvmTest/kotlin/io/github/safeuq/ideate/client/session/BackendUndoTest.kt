@@ -54,6 +54,11 @@ class BackendUndoTest {
     assertNull(session.backendUndo)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/368
+   *
+   * Does not fail without the fix for issue 299; kept as a behaviour check.
+   */
   @Test
   fun aPatchForAnotherDocumentKeepsIt() {
     session.backendUndo = false

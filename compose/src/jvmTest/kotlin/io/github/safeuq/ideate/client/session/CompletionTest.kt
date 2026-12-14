@@ -7,6 +7,11 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 class CompletionTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/384
+   *
+   * Camel humps match like the recorded popup.
+   */
   @Test
   fun camelHumpsMatchLikeTheRecordedPopup() {
     // Recorded for the prefix "gre": greeting, getRegistry and getReceiver were all offered.
@@ -31,6 +36,11 @@ class CompletionTest {
     assertEquals(setOf(0, 1, 6, 7), matchedIndices("StBu", "StringBuilder"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/384
+   *
+   * Icon id blob holds the icon path.
+   */
   @Test
   fun iconIdBlobHoldsTheIconPath() {
     // `presentation.icon.serializedValue` of the recorded item "greeting".
@@ -83,6 +93,11 @@ class CompletionTest {
     assertEquals(BackspaceInLookup.HIDE, backspaceInLookup(prefixLength = 0, typedSinceOpen = 0))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/372
+   *
+   * Char filter result identifier characters add to prefix.
+   */
   @Test
   fun charFilterResultIdentifierCharactersAddToPrefix() {
     assertEquals(CharFilterResult.ADD_TO_PREFIX, charFilterResult('a'))
@@ -90,6 +105,11 @@ class CompletionTest {
     assertEquals(CharFilterResult.ADD_TO_PREFIX, charFilterResult('1'))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/372
+   *
+   * Char filter result finish characters select and finish.
+   */
   @Test
   fun charFilterResultFinishCharactersSelectAndFinish() {
     assertEquals(CharFilterResult.SELECT_ITEM_AND_FINISH_LOOKUP, charFilterResult('.'))
@@ -101,22 +121,42 @@ class CompletionTest {
     assertEquals(CharFilterResult.SELECT_ITEM_AND_FINISH_LOOKUP, charFilterResult('('))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/372
+   *
+   * Char filter result hyphen with matches add to prefix.
+   */
   @Test
   fun charFilterResultHyphenWithMatchesAddToPrefix() {
     assertEquals(CharFilterResult.ADD_TO_PREFIX, charFilterResult('-', minusMatches = { true }))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/372
+   *
+   * Char filter result hyphen without matches hides.
+   */
   @Test
   fun charFilterResultHyphenWithoutMatchesHides() {
     assertEquals(CharFilterResult.HIDE_LOOKUP, charFilterResult('-', minusMatches = { false }))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/372
+   *
+   * Char filter result other characters hide lookup.
+   */
   @Test
   fun charFilterResultOtherCharactersHideLookup() {
     assertEquals(CharFilterResult.HIDE_LOOKUP, charFilterResult(')'))
     assertEquals(CharFilterResult.HIDE_LOOKUP, charFilterResult('+'))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/372
+   *
+   * A finish character in a focused popup is left to the backend.
+   */
   @Test
   fun aFinishCharacterInAFocusedPopupIsLeftToTheBackend() {
     val finish = CharFilterResult.SELECT_ITEM_AND_FINISH_LOOKUP

@@ -33,6 +33,11 @@ class RemoteHostSshTest {
     return SshSession.open(host, port, user, login) { _, _, _ -> true }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/369
+   *
+   * Answers and agrees with the shell.
+   */
   @Test
   fun answersAndAgreesWithTheShell() {
     open().use { session ->

@@ -15,6 +15,11 @@ class NaturalCompareTest {
 
   // --- Transitivity: # < 0b < " 0b" ---
   // (StringUtilTest.java:245-252)
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/378
+   *
+   * Test natural compare transitivity.
+   */
   @Test
   fun testNaturalCompareTransitivity() {
     // # < 0b
@@ -27,6 +32,11 @@ class NaturalCompareTest {
 
   // --- Asymmetric comparisons ---
   // (StringUtilTest.java:269-273)
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/378
+   *
+   * Test natural compare stability.
+   */
   @Test
   fun testNaturalCompareStability() {
     // naturalCompare(a, b) != naturalCompare(b, a)
@@ -37,6 +47,11 @@ class NaturalCompareTest {
 
   // --- Full sort orders ---
   // (StringUtilTest.java:276-305)
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/378
+   *
+   * Test natural compare.
+   */
   @Test
   fun testNaturalCompare() {
     var numbers = listOf("1a000001", "000001a1", "001a0001", "0001A001", "00001a01", "01a00001")

@@ -14,6 +14,11 @@ class ConnectionHistoryTest {
     """[{"kind":"LINK","name":"smoke · 127.0.0.1:5991","host":"127.0.0.1","port":5991,""" +
       """"fingerprint":"A7FD8A50","lastLink":"tcp://127.0.0.1:5991#jt=e29d662f&fp=A7FD8A50","identity":"MIIB…","lastConnected":1763290000000}]"""
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/381
+   *
+   * Reads history written by org.json.
+   */
   @Test
   fun readsHistoryWrittenByOrgJson() {
     val entry = ConnectionHistory(MemoryText(writtenByOrgJson)).entries().single()
@@ -24,6 +29,11 @@ class ConnectionHistoryTest {
     assertEquals(1763290000000, entry.lastConnected)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/381
+   *
+   * Saves newest first one per key and reads back.
+   */
   @Test
   fun savesNewestFirstOnePerKeyAndReadsBack() {
     val storage = MemoryText(writtenByOrgJson)
