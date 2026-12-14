@@ -10,11 +10,21 @@ class HeldCountsTest {
   private val threeErrors = listOf(StatusItem("ERROR", emptyList(), 3, "3 errors"))
   private val lastFinished = "/p/A.java" to threeErrors
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/311
+   *
+   * Another files counts are not held.
+   */
   @Test
   fun anotherFilesCountsAreNotHeld() {
     assertNull(heldItems(lastFinished, "/p/B.java", emptyRun = true))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/311
+   *
+   * The same files counts are held while its new run has found nothing.
+   */
   @Test
   fun theSameFilesCountsAreHeldWhileItsNewRunHasFoundNothing() {
     assertEquals(threeErrors, heldItems(lastFinished, "/p/A.java", emptyRun = true))

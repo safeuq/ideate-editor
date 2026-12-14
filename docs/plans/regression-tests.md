@@ -814,3 +814,41 @@ Tests a row's commits added or changed that were left unlinked:
 - 169/170 `RunPopupFilterTest.withoutTheToggleAllButHiddenShow`, 192/195 `DialogLookTest` south padding, 194 desktop `UiLineBoxTest.labelKeepsComposeBox`, 150 `TermuxAgentBridgeTest.aBridgeThatCantReachTheAgentSaysHowToStartIt`: no compile error of their own at the parent, and they can't run there because other tests in the file don't compile.
 - Tests a commit only edited (not added) with no compile error inside them, e.g. `JetBrainsWorkspaceTest.convertsBetweenOffsetsAndPositions`, `SearchEverywhereTest.rowsInWeightOrder`: they guard older fixes.
 
+## Addendum (2026-12-14, 11:24 IST): step 1, batch 8 linked
+
+Methods as in the batch 6 and 7 addenda.
+
+| Bug | Method | Tests linked |
+|---|---|---|
+| 275 | parent | `SearchEverywhereTest`: anExactMatchAtTheTopGoesAboveTheFrozenRows, aTabsFirstBatchIsFrozenAtOnce (fails), aLaterRowGoesBelowTheFrozenRows, aRowReplacedBeforeItArrivesIsNotShown (fails on cd009e4's parent), allTabActionRowsGoInAmongTheBackendRowsByMatchWeight |
+| 277 | parent | `DiffMarksTest.unifiedBlockColourFollowsItsBackgroundType`, `UnifiedLineNumbersTest` (both), `OpensFileTabTest` (commits shared with 207, 210, 208) |
+| 281 | main-undo + parent | main-undo: `FakeBackendTest.actionsWaitForTheFileEditorId`. parent: `FileEditorIdTest` (both; `EditSession.kt` no longer reverses on main) |
+| 285 | born-in-fix (main) | `PatchDocumentsTest` (both) |
+| 296 | parent | `SearchEverywhereTest.lateScopesOfAClosedPopupAreDropped` (fails; `SearchEverywhere.kt` no longer reverses on main). 5dcf745's `MenuKeysTest` and `SessionSlotTest` belong to rows 133–135. |
+| 299 | main-undo | `BackendUndoTest.aBackendDocumentChangeDropsTheUndoAnswer` |
+| 300 | born-in-fix (main) + main-undo | `StoppedSchedulerTest.anActionThatThrowsIsDropped` (born-in-fix), `KeymapDispatcherTest.aSecondAnswerForOneActionIsIgnored` (fails) |
+| 303 | parent | `UndoAvailableTest.unknownStacksFollowTheBackendsUndoUpdate` |
+| 304 | parent | `ToolWindowContextTest` (all 3), `KeymapDispatcherTest.vcsPairsAreAskedInPromotedOrder` |
+| 305 | parent | `SearchHeaderRowTest.headerActionsKeepTheirSizeAtPhoneWidth` |
+| 308 | parent | `ProjectFailedTest.theStartFailureWaitEndsWithItsScope` (fails) |
+| 309 | parent | `ClosedProjectsTest.leavingDropsTheClosedProjectMessages` (fails) |
+| 310 | parent | `UndoTargetTest` (theFocusedDiffSideIsTheUndoTarget, withoutAFocusedEmbeddedEditorTheSelectedTabIs, aFocusedEmbeddedEditorGetsTheBarOutsideTheEditorArea) |
+| 311 | parent | `HeldCountsTest` (both) |
+| 312 | main-undo + parent | main-undo: `ShortcutAnswerTest.anEditorWithoutBackendActionsAnswersAtOnce`. parent: `ShortcutAnswerTest.aSessionNotConnectedAnswersAtOnce` (fails), `StoppedSchedulerTest.anActionAfterTheSessionStoppedIsDroppedAndLogged` (commit shared with 239) |
+
+0951b5c is listed for 303 to 311, but its message names rows 138–141 only (bugs 311, 310, 309, 308). Each of its tests is linked to the one bug it was written for; 303, 304 and 305 get only their own commits' tests.
+
+Tests changed since the fix (same checks):
+
+- 275: `aRowReplacedBeforeItArrivesIsNotShown` builds its search with the shared `fakeSearch` helper instead of its own fake backend.
+- 296: asserts `popup?.scopes?.get(SearchTab.TEXT)` is null instead of `popup?.textScopes` (the field was generalised per tab).
+- 309: builds its controller with the shared `testConnectController()`.
+
+Not covered:
+
+- 295: its test (`press escape in a popup dialog dismisses it`, e5172e7) was in `ComposeWindowInputTest`, which moved to compose-control without it.
+- 297: the row's only own commit, fa4828d, adds a test and no fix; feb837b and c55ba40 are other rows' fixes.
+- 298: the guard 7461b5e added and its test were removed by 1175de5 when Compose 1.13.0 fixed the cause. The renamed `PopupRemovedOnResizeTest` would need Compose 1.12.2 to fail; not tried.
+- 306, 307: the fixes are to the live tests themselves (skipped without a backend); there is no production fix to undo.
+
+`tests-without-links.txt` loses the files now fully linked: ClosedProjectsTest FileEditorIdTest PatchDocumentsTest StoppedSchedulerTest ToolWindowContextTest UndoTargetTest HeldCountsTest SearchHeaderRowTest.

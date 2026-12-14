@@ -10,6 +10,8 @@ class StoppedSchedulerTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/239
    *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/312
+   *
    * An action after the session stopped is dropped and logged.
    */
   @Test
@@ -25,7 +27,11 @@ class StoppedSchedulerTest {
     assertEquals(listOf("Session stopped; dropped an action"), logged)
   }
 
-  /** Row 151: an action that throws on the rd thread is answered for too, once. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/300
+   *
+   * Row 151: an action that throws on the rd thread is answered for too, once.
+   */
   @Test
   fun anActionThatThrowsIsDropped() {
     val lifetime = LifetimeDefinition()

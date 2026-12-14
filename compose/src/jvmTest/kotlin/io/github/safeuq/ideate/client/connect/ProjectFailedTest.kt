@@ -87,7 +87,11 @@ class ProjectFailedTest {
     assertTrue(wait.isCancelled, "the wait still holds the stopped session")
   }
 
-  /** Row 141: the wait is the caller's scope's child, so cancelling the scope ends it too. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/308
+   *
+   * Row 141: the wait is the caller's scope's child, so cancelling the scope ends it too.
+   */
   @Test
   fun theStartFailureWaitEndsWithItsScope() {
     val session =

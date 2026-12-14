@@ -9,6 +9,8 @@ class OpensFileTabTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/208
    *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/277
+   *
    * Only an EditorTab control makes a file tab.
    */
   @Test

@@ -151,6 +151,8 @@ class KeymapDispatcherTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/304
+   *
    * Row 146: ⌘D in the Commit list asks Compare.SameVersion before CompareTwoFiles, as IntelliJ's
    * VcsActionPromoter orders them; keymap order alone opened the Select File to Compare dialog.
    */
@@ -168,6 +170,8 @@ class KeymapDispatcherTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/300
+   *
    * Row 151: an action answered twice (disabled, then dropped after it threw) asks the next
    * candidate once, not twice.
    */

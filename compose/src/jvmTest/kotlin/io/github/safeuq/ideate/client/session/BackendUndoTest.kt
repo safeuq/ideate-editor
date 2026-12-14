@@ -34,6 +34,11 @@ class BackendUndoTest {
       outOfStep = {},
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/299
+   *
+   * A backend document change drops the undo answer.
+   */
   @Test
   fun aBackendDocumentChangeDropsTheUndoAnswer() {
     session.backendUndo = false

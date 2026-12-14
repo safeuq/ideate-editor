@@ -14,6 +14,11 @@ class ToolWindowContextTest {
   private val project = RdProjectId("project")
   private val selection = """[{"path":"src/demo/Main.java"}]"""
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/304
+   *
+   * The commit list sends its selection.
+   */
   @Test
   fun theCommitListSendsItsSelection() {
     val context = ClientSession.toolWindowContext(project, "Commit", 7, selection).toString()
@@ -21,6 +26,11 @@ class ToolWindowContextTest {
     assertContains(context, "src/demo/Main.java")
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/304
+   *
+   * The project tree sends its selected row.
+   */
   @Test
   fun theProjectTreeSendsItsSelectedRow() {
     val context = ClientSession.toolWindowContext(project, "Project", 7, selection).toString()
@@ -28,6 +38,11 @@ class ToolWindowContextTest {
     assertContains(context, "7")
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/304
+   *
+   * Any other window has no context of its own.
+   */
   @Test
   fun anyOtherWindowHasNoContextOfItsOwn() {
     assertNull(ClientSession.toolWindowContext(project, "Structure", 7, selection))

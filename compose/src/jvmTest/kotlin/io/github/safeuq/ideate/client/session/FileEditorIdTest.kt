@@ -89,6 +89,11 @@ class FileEditorIdTest {
     Regex("providerId = \"${EditorIdentity.TEXT_EDITOR_PROVIDER}\" index = $index(?!\\d)")
       .containsMatchIn(request.toString())
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/281
+   *
+   * Actions wait for the backends id and then use it.
+   */
   @Test
   fun actionsWaitForTheBackendsIdAndThenUseIt() {
     assertFalse(identity.fileEditorKnown)
@@ -119,6 +124,11 @@ class FileEditorIdTest {
     assertTrue(names(sent[before], 2))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/281
+   *
+   * A known id is used at once.
+   */
   @Test
   fun aKnownIdIsUsedAtOnce() {
     identity.fileEditorArrived(real)

@@ -187,6 +187,8 @@ class FakeBackendTest {
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/234
    *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/281
+   *
    * Row 101, the protocol-level version of FileEditorIdTest: tabs reopened together, Main.java in
    * composite 3 whose text editor the backend names `text-editor#2` (2a8a6b0). The order: the
    * deferred composite and the document come with no model, so the client only has the guess

@@ -24,6 +24,11 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalTestApi::class)
 class SearchHeaderRowTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/305
+   *
+   * Header actions keep their size at phone width.
+   */
   @Test
   fun headerActionsKeepTheirSizeAtPhoneWidth() =
     runDesktopComposeUiTest(width = 393, height = 100) {

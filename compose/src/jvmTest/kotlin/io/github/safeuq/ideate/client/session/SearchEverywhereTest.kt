@@ -342,6 +342,11 @@ class SearchEverywhereTest {
     ActionHistory.loadState(null)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/275
+   *
+   * All tab action rows go in among the backend rows by match weight.
+   */
   @Test
   fun allTabActionRowsGoInAmongTheBackendRowsByMatchWeight() {
     // As JetBrains Client's All tab for "main": Maintenance above Main.java, Mark File Dirty below.
@@ -402,6 +407,8 @@ class SearchEverywhereTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/275
+   *
    * `SeResultListModel.pendingReplacementElementUuids`: a row replaced before it arrived stays out.
    */
   @Test
@@ -418,7 +425,11 @@ class SearchEverywhereTest {
     assertEquals(listOf("new"), sink.popup!!.rows.map { it.uuid })
   }
 
-  /** `SeResultList.indexToAdd` from `frozenCount`: rows already frozen keep their places. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/275
+   *
+   * `SeResultList.indexToAdd` from `frozenCount`: rows already frozen keep their places.
+   */
   @Test
   fun aLaterRowGoesBelowTheFrozenRows() {
     val low = searchRow(item("low", "Low.java", 9000))!!
@@ -431,6 +442,8 @@ class SearchEverywhereTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/275
+   *
    * `SeResultListModel.shouldFreezeImmediately`: a tab's first 15 rows stay; the 16th goes below.
    */
   @Test
@@ -467,6 +480,8 @@ class SearchEverywhereTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/275
+   *
    * `indexToAdd`'s shouldIgnoreFrozenElements: with the list at its top, an exact match goes above
    * the frozen first batch; scrolled down, it goes below it as any other row.
    */
@@ -699,6 +714,8 @@ class SearchEverywhereTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/296
+   *
    * Row 136: the scopes and masks a closed popup asked for arrive after it opened again; they are
    * dropped, as scope ids belong to the session that made them.
    */

@@ -15,6 +15,8 @@ class UnifiedLineNumbersTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/210
    *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/277
+   *
    * Each unified line gets the plan's left and right numbers.
    */
   @Test
@@ -28,6 +30,8 @@ class UnifiedLineNumbersTest {
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/210
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/277
    *
    * The largest numbers size the columns.
    */

@@ -43,6 +43,11 @@ class PatchDocumentsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/285
+   *
+   * A caret only patch concerns its controls document.
+   */
   @Test
   fun aCaretOnlyPatchConcernsItsControlsDocument() {
     val patch =
@@ -55,6 +60,11 @@ class PatchDocumentsTest {
     assertEquals(setOf(left, right), patchDocuments(patch))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/285
+   *
+   * A document is named once and in order.
+   */
   @Test
   fun aDocumentIsNamedOnceAndInOrder() {
     val reset =

@@ -17,11 +17,21 @@ class UndoTargetTest {
       embeddedEditors = mapOf("kernel:side" to diffSide),
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/310
+   *
+   * The focused diff side is the undo target.
+   */
   @Test
   fun theFocusedDiffSideIsTheUndoTarget() {
     assertEquals(diffSide, state.copy(focusedEmbedded = "kernel:side").undoTarget())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/310
+   *
+   * Without afocused embedded editor the selected tab is.
+   */
   @Test
   fun withoutAFocusedEmbeddedEditorTheSelectedTabIs() {
     assertEquals(tab, state.undoTarget())
@@ -29,7 +39,11 @@ class UndoTargetTest {
     assertNull(state.copy(focusedEmbedded = "kernel:gone").undoTarget())
   }
 
-  /** The commit message box has the focus outside the editor area: the bar still shows. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/310
+   *
+   * The commit message box has the focus outside the editor area: the bar still shows.
+   */
   @Test
   fun aFocusedEmbeddedEditorGetsTheBarOutsideTheEditorArea() {
     assertEquals(diffSide, state.copy(focusedEmbedded = "kernel:side").keyBarEditor(false))

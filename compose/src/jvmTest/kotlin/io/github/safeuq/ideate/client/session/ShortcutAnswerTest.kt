@@ -14,6 +14,8 @@ class ShortcutAnswerTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/239
    *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/312
+   *
    * A session not connected answers at once.
    */
   @Test
@@ -32,6 +34,8 @@ class ShortcutAnswerTest {
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/239
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/312
    *
    * The editors made without a backend (e.g. the Problems view's) answer instead of staying silent.
    */

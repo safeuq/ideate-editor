@@ -23,6 +23,8 @@ class UndoAvailableTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/303
+   *
    * Row 147: with the stacks unknown, the backend's `$Undo` update decides, e.g. disabled on
    * String.java from the JDK's src.zip; typing since still offers Undo.
    */

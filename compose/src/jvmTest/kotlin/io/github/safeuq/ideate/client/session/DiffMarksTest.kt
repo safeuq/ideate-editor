@@ -173,6 +173,8 @@ class DiffMarksTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/207
    *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/277
+   *
    * Unified block colour follows its background type.
    */
   @Test
