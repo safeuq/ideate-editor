@@ -82,6 +82,11 @@ class ActionSearchTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/183
+   *
+   * Actions are ranked by IntelliJ's matcher weights: an exact name first.
+   */
   @Test
   fun `an exact name comes before names that only start with it`() {
     assertEquals("Format", ids("format").first())

@@ -5,6 +5,7 @@ import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeControlWithGridConstraints
 import com.jetbrains.ide.model.uiautomation.BeGridConstraints
 import com.jetbrains.ide.model.uiautomation.BeGridLayoutPanel
+import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeMargin
 import com.jetbrains.ide.model.uiautomation.BeMarginItem
 import com.jetbrains.ide.model.uiautomation.BeMarginModifier
@@ -171,5 +172,21 @@ class BackendPopupRowTest {
     styled.margin.set(BeMarginModifier(margin(16, 6, 16, 6)))
     val row = BeRow.of(BeTreeGridLine(listOf(styled))) { null }
     assertEquals(RowInsets(16, 6, 16, 6, iconGap = 8, lineGap = 2), row.insets)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/119
+   *
+   * A row whose icon is on its label (More Actions' "Debug 'Forever'") shows that icon.
+   */
+  @Test
+  fun aLabelsIconIsTheRowsIcon() {
+    val label =
+      BeLabel(false).also {
+        it.text.set("Debug 'Forever'")
+        it.icon.set(EmptyIconModel(16, 16))
+      }
+    val row = BeRow.of(BeTreeGridLine(listOf(label))) { "debug.svg" }
+    assertEquals("debug.svg", row.icon)
   }
 }

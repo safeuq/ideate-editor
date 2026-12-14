@@ -909,10 +909,9 @@ fun EditorView(
     if (fromTop == null) {
       listState.scrollToItem(maxOf(0, visual.visualRowOf(caret) - height / lineHeight / 2))
     } else {
-      // The saved place: the caret line this far below the view's top, rounded to whole lines so
-      // no line is cut at the top (the two clients' line heights can differ).
-      val linesAbove = (fromTop * density.density / lineHeight).roundToInt()
-      listState.scrollToItem(maxOf(0, visual.visualRowOf(caret) - linesAbove))
+      val (row, offset) =
+        restoredScroll(visual.visualRowOf(caret), fromTop * density.density, lineHeight)
+      listState.scrollToItem(row, offset)
     }
   }
 
@@ -3649,3 +3648,12 @@ internal fun lineNumberFontSize(
   font: EditorFont,
   delta: Int = lineNumberFontSizeDelta,
 ): Float = max(1f, font.size + delta)
+
+/**
+ * Where a saved place scrolls to, as the list's first row and the pixels into it: [caretRow]
+ * [fromTopPx] below the view's top, rounded to whole lines so no line is cut at the top (the two
+ * clients' line heights can differ). Example: caret row 40, 230 px below the top, 18 px lines: 13
+ * lines above, so row 27 at offset 0.
+ */
+internal fun restoredScroll(caretRow: Int, fromTopPx: Float, lineHeight: Int): Pair<Int, Int> =
+  maxOf(0, caretRow - (fromTopPx / lineHeight).roundToInt()) to 0
