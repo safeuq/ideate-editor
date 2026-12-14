@@ -393,3 +393,19 @@ Every new or linked test: the `Bug:` KDoc line plus one line on what it guards; 
 | [364](https://github.com/safeuq/ideate-editor/issues/364) | `AndroidWindowsTest.mainActivityIsSingleTask` | yes (no `launchMode`) |
 
 The link line: ktfmt (spotless) joins a KDoc's first lines into one paragraph, so the `Bug:` line is followed by an empty `*` line to stay on its own. `TestLinksTest` should accept that form.
+
+## Addendum (2026-12-14, 09:41 IST): where the UI tests live
+
+Most composables the step 3 fixes touched are `internal` to the compose module (`SshPage`, `ConnectStyles`, `StartProgress`'s helpers). A test in `desktop/src/test` cannot see them. So compose's jvmTest now has the same UI-test dependencies as the desktop module: `libs.compose.ui.test`, plus `org.jetbrains.compose.desktop:desktop-jvm-<os>-<arch>` for Skia (what `compose.desktop.currentOs` gives the desktop module). With them, the UI tests use `runDesktopComposeUiTest` in `compose/src/jvmTest`, next to the code they test, and the link guard test already scans that folder. `desktop/src/test` stays for what needs the desktop app itself (windows, the agent, Lux painting).
+
+First batch:
+
+| Bug | Test |
+|---|---|
+| 158 | `EmptySshPageTest.anEmptyPageHasOneButton` |
+| 159 | `EmptySshPageTest.theTwoLinesHaveNoGap` |
+| 163 | `EmptySshPageTest.newProjectIs26DpBelowTheText` |
+| 62 | `StartProgressTest.aNarrowPopupCancelsWithTheRoundCross` |
+| 63 | `StartProgressTest.theCrossDoesNotMakeThePopupTaller` (without the fix: 66 dp instead of 46) |
+
+Each one failed with its own fix undone in today's code, and passed with the fix restored.

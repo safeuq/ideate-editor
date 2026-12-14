@@ -52,9 +52,22 @@ kotlin {
       // has at run time (docs/plans/protocol-replay-tests.md, "Found while building").
       implementation(files(fleetJars.map { "$jetbrainsClientLib/$it" }))
       implementation(kotlin("test"))
+      // Compose UI tests of internal composables (issue 365): ui-test plus Skia for this machine,
+      // as the desktop module's compose.desktop.currentOs.
+      implementation(libs.compose.ui.test)
+      implementation("org.jetbrains.compose.desktop:desktop-jvm-$desktopTarget:1.13.0")
     }
   }
 }
+
+/** compose.desktop.currentOs's suffix, e.g. `macos-arm64`. */
+val desktopTarget: String
+  get() {
+    val os = System.getProperty("os.name").lowercase()
+    val arch = if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) "arm64" else "x64"
+    val name = if ("mac" in os) "macos" else if ("win" in os) "windows" else "linux"
+    return "$name-$arch"
+  }
 
 tasks.named<Test>("jvmTest") {
   useJUnitPlatform()
