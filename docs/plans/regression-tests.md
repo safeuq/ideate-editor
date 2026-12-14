@@ -1,241 +1,171 @@
-# A test for every fixed bug, and a downloaded backend for the tests that need one (pending rows 113 and 116)
+# Regression tests for every fix (plan, 2026-12-14)
 
-Started 2026-12-02 01:49 IST. The user asked for a test for each case we fix, so a later change does not break it
-again, and for the backend to be downloaded the way JetBrains Client is when a test needs one. This is the proposal
-as given to the user; they asked for it to be saved as a plan. **Nothing here is built yet.** The licence question
-in "Not known yet" must be answered before any code is written.
+The user asked (2026-12-14): every fix gets a test so it isn't broken again, and every test class or method links to its bug on the Ideate project with a short description of what it guards.
 
-Standing rule since 2026-12-01 (pending row 113): every bug fix lands with a test that fails without the fix. Where
-that is not possible, the pending row says why in one sentence. Reports give totals (total / passed / skipped /
-failed), not "pass".
+## How the list was made
 
-## Two kinds of test
+- 306 closed issues on safeuq/ideate-editor (all migrated rows are typed Bug, so features are in it too).
+- Each issue was matched to its commits by the commit links in its body ("Commit: safeuq/ideate-editor@…") and by "row N" / "issue N" in commit messages.
+- Result: 186 fixes changed a test in the same commit, 98 changed code with no test, 18 were docs only, 4 have no commit on main.
+- Only 27 of the 212 test files name an issue or row today.
+- Plus the fixes of 2026-12-10: a55b416 (issue 364 crash, has test `aFileOpenTwiceIsSavedOnce`) and c2ed9cd (one connections window, issue 364, no test).
 
-| Kind | Needs a backend | Runs in | Use it for |
-|---|---|---|---|
-| Replay test (row 113) | No | `:compose:jvmTest`, before every push | Bugs caused by the order of backend messages. Example: row 112, where a file had composite id 24 and got a second one, 29, after a diff tab |
-| Backend test (row 116) | Yes | a new task `:compose:backendTest`, run on demand and before each release DMG | Bugs where the backend's own answer matters. Example: row 101, where the backend refused every select because Ideate guessed the editor id (`text-editor#3` guessed, `text-editor#2` real) |
+A commit that changed "a test" does not prove the test guards that bug; step 1 checks each one.
 
-How to choose: write a replay test when the bug can be shown by feeding recorded messages into `ClientSession` or
-`EditSession`. Write a backend test only when that is not possible. A replay test takes milliseconds; a backend
-takes about a minute to start.
+## The link rule
 
-`backendTest` is never part of `:compose:jvmTest`, so the run before each push stays fast and needs no download.
+Every test method (or its class, when all its methods guard one bug) has a KDoc that starts with the bug link and one line on what it guards:
 
-## Replay tests (row 113)
+```kotlin
+/**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/364
+ * A file open in two tabs is saved once; Android's DOM threw on the second append.
+ */
+@Test
+fun aFileOpenTwiceIsSavedOnce() { … }
+```
 
-A test helper feeds `ClientSession` / `EditSession` a recorded order of protocol events (deferred composite, text
-control, composite model, patches, answers) with no backend. The order is written by hand or taken from an app log
-(`~/Library/Logs/Ideate/ideate.log`, row 115). First cases: row 112's two composites for one file, and row 101's
-editor id arriving after the text control.
+A guard test, `TestLinksTest` (compose jvmTest), reads every `*Test.kt` under `compose/src/jvmTest` and `desktop/src/test` and fails when a `@Test` has neither its own `Bug: https://github.com/safeuq/ideate-editor/issues/N` line nor one on its class. Tests that guard a feature, not a bug, link the feature's issue the same way. It lands first, with a list of the files not yet done, so it can be turned on file by file.
 
-Still to be written before this is built, as row 113 says: which seams `ClientSession` needs, what one recorded
-event looks like, and how a log line maps to one. That goes into this file as an addendum.
+## Step 1: link the existing tests (186 fixes)
 
-## Downloading the backend (row 116)
+For each fix below, find the test methods its commits added or changed (`git show <sha> -- '*Test.kt'`), check that the test fails without the fix (revert the fix's production lines in a scratch worktree, run that test), and add the KDoc. A test that does not fail without its fix is reported, not linked: the fix then moves to step 2.
 
-Checked on 2026-12-02 against `https://download.jetbrains.com` (HEAD requests) and the releases list at
-`https://data.services.jetbrains.com/products/releases?code=IIU&type=release,eap,rc`:
+This is mechanical: qwen tasks of 20 fixes each, about 10 tasks.
 
-| What | File | Result | Size |
-|---|---|---|---|
-| JetBrains Client (downloaded today) | `idea/code-with-me/JetBrainsClient-263.7307.200-aarch64.sit` | 200 | 923,913,247 bytes |
-| IntelliJ IDEA 2026.3 (build 263.7307.200), Apple silicon | `idea/idea-2026.3-aarch64.dmg` | 200 | 1,559,271,818 bytes |
-| Its checksum | `idea/idea-2026.3-aarch64.dmg.sha256` | 200 | 90 bytes |
-| The same, Intel Mac | `idea/idea-2026.3.dmg` | in the releases list | 1,617,547,564 bytes |
-| Linux | `idea/idea-2026.3.tar.gz`, `idea/idea-2026.3-aarch64.tar.gz` | in the releases list | about 1.66 GB |
-| By build number: `idea/idea-263.7307.200-aarch64.dmg`, `idea/ideaIU-263.7307.200-aarch64.dmg`, the `.tar.gz` and `.sit` forms | | 404 | |
-| A zip-style macOS archive: `idea/idea-2026.3-aarch64.sit` | | 404 | |
+## Step 2: new tests, easy (28)
 
-Two differences from the client download:
+A JVM unit test, or a FakeBackend replay test (row 113 harness: `BackendScenes.kt`, `FakeBackendTest.kt`). Each is written failing-first: remove the fix's lines, see the test fail, restore.
 
-- **The name.** A release is named by version (`idea-2026.3-aarch64.dmg`). Only preview builds are named by build
-  number (`idea-263.8311.100-aarch64.dmg` for the 2026.3.1 release candidate). So the build number in
-  `jetbrains.client.build` cannot be used to form the name.
-- **The format.** macOS has a `.dmg` only. The client's `.sit` is a zip archive and is unpacked with
-  `/usr/bin/unzip`; a `.dmg` has to be mounted.
+| Bug | Title | Test |
+|---|---|---|
+| [13](https://github.com/safeuq/ideate-editor/issues/13) | SSH hosts ask "Take over?" when a running backend has another client;  | SshController with a fake status: "Take over?" when another client is connected |
+| [18](https://github.com/safeuq/ideate-editor/issues/18) | SSH host key question matches Gateway's | host key question text (title, key type, MD5 line) from SshConnector |
+| [24](https://github.com/safeuq/ideate-editor/issues/24) | Known limit removed | same as 18: dialog title |
+| [25](https://github.com/safeuq/ideate-editor/issues/25) | New ▸ File, Directory and Java Class name popups (BeControl activePopu | replay: New ▸ File/Directory/Java Class popups open |
+| [28](https://github.com/safeuq/ideate-editor/issues/28) | New ▸ Java Class | replay: New Java Class kind list |
+| [51](https://github.com/safeuq/ideate-editor/issues/51) | Every tool window opens (header + "Tool window not implemented" for th | every tool window opens, unknown ones show the placeholder |
+| [67](https://github.com/safeuq/ideate-editor/issues/67) | Project and Structure headers get IntelliJ's buttons (user request | replay: Project and Structure headers get the backend buttons |
+| [71](https://github.com/safeuq/ideate-editor/issues/71) | Backend popups go where the backend placed them | replay: backend popups open where the backend placed them |
+| [83](https://github.com/safeuq/ideate-editor/issues/83) | Row 44, extra "127.0.0.1 | ConnectController with a fake Termux: no extra "Running" row when the port probe and status race |
+| [103](https://github.com/safeuq/ideate-editor/issues/103) | Restored scroll rounded to whole lines; the file a history reconnect o | restored scroll rounds to whole lines; history reconnect file gets its caret |
+| [105](https://github.com/safeuq/ideate-editor/issues/105) | Tool windows | replay: closing the last tab collapses a tool window the backend hides |
+| [117](https://github.com/safeuq/ideate-editor/issues/117) | Run widget icons drawn from their _stroke.svg variants (outlined Run,  | run widget icon path maps to its _stroke.svg variant |
+| [119](https://github.com/safeuq/ideate-editor/issues/119) | More Actions rows show their icons (read from the row's label, as Popu | More Actions row icon read from the row label |
+| [128](https://github.com/safeuq/ideate-editor/issues/128) | Project tabs, stage 2 | replay: two projects over one backend connection |
+| [130](https://github.com/safeuq/ideate-editor/issues/130) | Project tab corner radius from the theme's Island.arc (10 dp) | project tab corner radius equals the theme Island.arc |
+| [131](https://github.com/safeuq/ideate-editor/issues/131) | A project closed from a tab that is not selected and opened again coul | replay: a project closed from an unselected tab opens again and expands |
+| [144](https://github.com/safeuq/ideate-editor/issues/144) | The connect screen's device page no longer lists open ports 5990 to 59 | device page lists no open ports 5990-5999 |
+| [147](https://github.com/safeuq/ideate-editor/issues/147) | This device page on the desktop (#20) | this device page reads IntelliJ's recentProjects.xml |
+| [161](https://github.com/safeuq/ideate-editor/issues/161) | Run widget follows the selected editor | replay: the run widget follows the selected editor |
+| [180](https://github.com/safeuq/ideate-editor/issues/180) | 70 | replay: backend menus from a panel open at the backend position |
+| [181](https://github.com/safeuq/ideate-editor/issues/181) | 88 | replay: Git branches New Branch/Rename open their dialogs |
+| [183](https://github.com/safeuq/ideate-editor/issues/183) | 74 | Search Everywhere Actions tab: IntelliJ's matcher ranks the backend's actions |
+| [187](https://github.com/safeuq/ideate-editor/issues/187) | 89 | replay: a diff text control never closes or replaces a file's tab |
+| [200](https://github.com/safeuq/ideate-editor/issues/200) | Row 82 | replay: Commit changes list right click/long press selects the row first |
+| [206](https://github.com/safeuq/ideate-editor/issues/206) | 87 | replay: commit message box does not move the breadcrumbs |
+| [220](https://github.com/safeuq/ideate-editor/issues/220) | Row 111 | agent runs put Ideate data and JetBrains config under build/ |
+| [288](https://github.com/safeuq/ideate-editor/issues/288) | Row 111 | test runs never read or write the real data folder |
+| [353](https://github.com/safeuq/ideate-editor/issues/353) | Row 193 | title bar gradient blends like the client (not Oklab lerp) |
 
-Changes, all in `ideate-gradle/src/main/kotlin/io/github/safeuq/ideate/gradle/JetBrainsClientPlugin.kt` unless
-named otherwise:
+## Step 3: new tests, medium (33)
 
-1. **New property** `jetbrains.backend.version=2026.3` in `gradle.properties`, next to
-   `jetbrains.client.build=263.7307.200`.
-2. **A folder the developer names wins**, in the client's order: `-Pjetbrains.backend.home=…`,
-   `jetbrains.backend.home` in `local.properties`, the `JETBRAINS_BACKEND_HOME` variable. Example value:
-   `/Users/<name>/Applications/IntelliJ IDEA.app`. Nothing is downloaded then.
-3. **Download when none is named**: the existing Ivy repository "JetBrains IDE Installers" gets a second
-   `includeModule("idea", "idea")`; the notation is group `idea`, name `idea`, version `2026.3`, classifier
-   `aarch64` on Apple silicon, ext `dmg`. A second artifact transform, `ExtractIntelliJIdea`, mounts the `.dmg`
-   read-only (`hdiutil attach -nobrowse -readonly -mountpoint <folder>`), copies `IntelliJ IDEA.app` into Gradle's
-   transform cache with `ditto` (it keeps symbolic links), and unmounts it in a `finally`.
-4. **Build check**: fail when `Contents/Resources/product-info.json` of the result does not carry the
-   `buildNumber` of `jetbrains.client.build`, naming both values.
-5. **Resolved only when needed**: the backend is resolved by the `backendTest` task, not while Gradle configures
-   the build. The client is resolved on every build; 1.56 GB must not be added to that.
-6. macOS only for now, as the client download is.
+A Compose UI test with `runComposeUiTest` in `desktop/src/test` (as `PopupLayerTest`, `SearchHeaderRowTest`): sizes and positions from semantics bounds, touch and mouse input from `performTouchInput`/`performMouseInput`. Some need a shared fixture first (a `ClientScreen` with a fake session); building it is the first task of this step.
 
-## What a backend test does
+| Bug | Title | Test |
+|---|---|---|
+| [8](https://github.com/safeuq/ideate-editor/issues/8) | Stripe selected button stays #393B40 | stripe button colour for an open unfocused tool window |
+| [9](https://github.com/safeuq/ideate-editor/issues/9) | Shared UI components, last pieces | Link colour and click |
+| [16](https://github.com/safeuq/ideate-editor/issues/16) | #10 (runtime) | completion popup closes when the editor loses focus |
+| [33](https://github.com/safeuq/ideate-editor/issues/33) | Toolbar dropdowns (project widget, Current File) get IntelliJ's box | toolbar dropdown box height and padding |
+| [37](https://github.com/safeuq/ideate-editor/issues/37) | Phone upright (user request) | phone upright: one island flush with the screen sides |
+| [38](https://github.com/safeuq/ideate-editor/issues/38) | Split gap widens to 12 dp around the pill while a finger drags (the pi | split gap widens to 12 dp while dragging |
+| [39](https://github.com/safeuq/ideate-editor/issues/39) | Split pill shows as soon as a finger presses the border, not only afte | split pill shows on press |
+| [44](https://github.com/safeuq/ideate-editor/issues/44) | The soft keyboard's Enter takes the selected suggestion instead of ins | Enter with the completion popup open takes the item (common key path; the soft keyboard part is Android) |
+| [55](https://github.com/safeuq/ideate-editor/issues/55) | Editor gutter | gutter line numbers start after the annotation area |
+| [57](https://github.com/safeuq/ideate-editor/issues/57) | Editor tab row | tab row scrolls sideways, last tab keeps its × |
+| [62](https://github.com/safeuq/ideate-editor/issues/62) | Progress popup on a phone held upright | progress popup round × on a narrow window |
+| [63](https://github.com/safeuq/ideate-editor/issues/63) | Progress popup | progress popup height is the same with and without × |
+| [64](https://github.com/safeuq/ideate-editor/issues/64) | Connect screen | "Take over?" in a message dialog |
+| [68](https://github.com/safeuq/ideate-editor/issues/68) | Trees select on release, so a swipe that starts on a row no longer sel | trees select on release; a swipe from a row selects nothing |
+| [73](https://github.com/safeuq/ideate-editor/issues/73) | Menus and popup lists use IntelliJ's 24 dp rows for touch too (were 40 | menu and popup rows are 24 dp, also for touch |
+| [79](https://github.com/safeuq/ideate-editor/issues/79) | Phone held upright | phone upright: breadcrumbs are the editor island footer, 28 dp |
+| [88](https://github.com/safeuq/ideate-editor/issues/88) | Tool window bar buttons show IntelliJ's HelpTooltip (name; no shortcut | tool window bar buttons show the HelpTooltip |
+| [109](https://github.com/safeuq/ideate-editor/issues/109) | Phone upright | after closing the last tab both swipe directions work |
+| [118](https://github.com/safeuq/ideate-editor/issues/118) | List popups (More Actions, the project widget's) as wide as their long | list popup as wide as its longest row |
+| [133](https://github.com/safeuq/ideate-editor/issues/133) | Phone layouts | project switch slides the screens |
+| [135](https://github.com/safeuq/ideate-editor/issues/135) | Phone project slide | project slide keeps the screen width |
+| [136](https://github.com/safeuq/ideate-editor/issues/136) | Phone upright | island pages keep their width while swiped |
+| [145](https://github.com/safeuq/ideate-editor/issues/145) | Connecting | connect window shows the "Connecting to" popup with Cancel |
+| [148](https://github.com/safeuq/ideate-editor/issues/148) | The handshake popup reads "Establishing connection" / "Performing hand | handshake popup texts |
+| [149](https://github.com/safeuq/ideate-editor/issues/149) | Progress popups name no project, host or script (user request) | progress popups name no project, host or script |
+| [158](https://github.com/safeuq/ideate-editor/issues/158) | SSH page with no hosts showed two buttons (New Project, New Connection | empty SSH page shows one button |
+| [159](https://github.com/safeuq/ideate-editor/issues/159) | Empty SSH page | empty SSH page: no gap between the two lines |
+| [163](https://github.com/safeuq/ideate-editor/issues/163) | Empty SSH page | empty SSH page: New Project 26 dp below the text |
+| [165](https://github.com/safeuq/ideate-editor/issues/165) | No inline error messages | a dialog error opens the error message dialog over it |
+| [201](https://github.com/safeuq/ideate-editor/issues/201) | Row 81 | Commit window: double click selects and runs the backend action |
+| [204](https://github.com/safeuq/ideate-editor/issues/204) | 69, step 4 | replay: Git log diff draws change and syntax colours |
+| [205](https://github.com/safeuq/ideate-editor/issues/205) | 69, step 5 | replay: diff tab shows the backend diff toolbar |
+| [209](https://github.com/safeuq/ideate-editor/issues/209) | Row 96 item 1 | replay: side by side/Unified switch redraws |
 
-1. Starts `<backend>/Contents/bin/remote-dev-server.sh run <fixture project> --port <free port>` with
-   `IJ_JAVA_OPTIONS` setting `-Didea.config.path`, `-Didea.system.path`, `-Didea.log.path`, `-Didea.plugins.path`
-   (all under `compose/build/backend-test/`) and `-Didea.project.path=<scratch folder>`.
-2. Reads the join link with `remote-dev-server.sh status <fixture project>` into a variable. It is a secret: never
-   printed, never written to a report.
-3. Connects a `ClientSession` with no window, does the steps of the bug, and checks the result.
-4. Stops the backend with `remote-dev-server.sh stop <fixture project>` with the same `IJ_JAVA_OPTIONS`.
+## Step 4: complex (28)
 
-One backend is shared by all tests of a run. The fixture project is a small Java project in the test resources,
-copied to a scratch folder before the backend opens it. The tests never use ports 5993 or 5996, the user's own
-backend, or the folder `~/Library/Application Support/JetBrains/IntelliJIdea2026.3`.
+These need something the repo does not have yet. Proposed order:
 
-## Not known yet
+1. **Android tests** (21, 23, 36, 45, 46, 50, 85, 95, 364/c2ed9cd): add an `android/src/test` source set with Robolectric for activities, the manifest and services; the soft keyboard ones need an instrumented test on the emulator.
+2. **Screenshot tests** (19, 20, 80, 81, 104, 125, 164, 282): `desktop/.../Snapshots.kt` already renders; compare against stored PNGs with a small tolerance.
+3. **Live backend tests** (26, 56, 69, 70, 82): run against a scratch backend like `LuxPopupLiveTest`, skipped unless a variable names the backend.
+4. **macOS window** (30, 106, 120, 140) and **live SSH** (4): checked by hand from a list, not automated.
 
-- **Licence.** Not checked: whether a downloaded IntelliJ IDEA with an empty config folder accepts a client without
-  a licence. Every test backend so far ran from the user's installed copy. If it refuses, the download alone gives
-  no working backend and item 2 (a named folder) is the only way. Check this first, on port 5997.
-- **When backend tests run.** Suggested: on demand and before each release DMG, not before every push. The user has
-  not decided.
+| Bug | Title | Why complex |
+|---|---|---|
+| [4](https://github.com/safeuq/ideate-editor/issues/4) | SSH | live SSH to a Mac (needs the ideate-sshd container) |
+| [12](https://github.com/safeuq/ideate-editor/issues/12) | Shared components tried on Android (emulator | Android emulator |
+| [19](https://github.com/safeuq/ideate-editor/issues/19) | Tree selection band | pixel look (screenshot test) |
+| [20](https://github.com/safeuq/ideate-editor/issues/20) | Start popup | animation (screenshot over time) |
+| [21](https://github.com/safeuq/ideate-editor/issues/21) | Screen off | Android foreground service and Doze |
+| [23](https://github.com/safeuq/ideate-editor/issues/23) | No foreground service or connection notification | Android Doze |
+| [26](https://github.com/safeuq/ideate-editor/issues/26) | 11b | Lux dialogs need a live backend |
+| [30](https://github.com/safeuq/ideate-editor/issues/30) | Main toolbar drawn in the title bar (user request) | macOS title bar (JBR CustomTitleBar) |
+| [36](https://github.com/safeuq/ideate-editor/issues/36) | Android system bars (user request) | Android system bars |
+| [45](https://github.com/safeuq/ideate-editor/issues/45) | Tapping the editor brings the soft keyboard back after Back hid it (us | Android soft keyboard |
+| [46](https://github.com/safeuq/ideate-editor/issues/46) | Tapping the editor brings the soft keyboard back after the hardware Es | Android soft keyboard and hardware Escape |
+| [50](https://github.com/safeuq/ideate-editor/issues/50) | Connections window and editor window are two windows (user request) | Android activities (no Android test source set yet) |
+| [56](https://github.com/safeuq/ideate-editor/issues/56) | Backend dialogs follow every preferred size, as JetBrains Client does | Lux dialog sizes need a live backend |
+| [69](https://github.com/safeuq/ideate-editor/issues/69) | Welcome project (user request, IntelliJ's IdeaHome screen) | Lux welcome panel needs a live backend |
+| [70](https://github.com/safeuq/ideate-editor/issues/70) | The welcome panel is drawn whole after a client reconnects | Lux redraw after reconnect, live backend |
+| [75](https://github.com/safeuq/ideate-editor/issues/75) | Editor mouse pointer as IntelliJ (user request) | pointer icons per area |
+| [80](https://github.com/safeuq/ideate-editor/issues/80) | Editor lines (user request) | pixel look of the footer line |
+| [81](https://github.com/safeuq/ideate-editor/issues/81) | Sticky lines (user request) | pixel look of the sticky lines border |
+| [82](https://github.com/safeuq/ideate-editor/issues/82) | Terminal | terminal echo over a live shell |
+| [85](https://github.com/safeuq/ideate-editor/issues/85) | Launcher icon over a task started by am start -n stacked a second conn | Android activities (same family as 364) |
+| [95](https://github.com/safeuq/ideate-editor/issues/95) | Ideate starts Termux's ssh-agent when it isn't running (user request,  | Termux ssh-agent on the phone |
+| [104](https://github.com/safeuq/ideate-editor/issues/104) | Build tab on a phone upright | pixel look of the Build tab divider |
+| [106](https://github.com/safeuq/ideate-editor/issues/106) | Desktop full screen on macOS keeps the window's buttons in the toolbar | macOS full screen |
+| [120](https://github.com/safeuq/ideate-editor/issues/120) | macOS traffic lights grey, not black, when the window is unfocused in  | macOS window appearance |
+| [125](https://github.com/safeuq/ideate-editor/issues/125) | Tree selection band scrolls with the content at both ends (drawRowBand | pixel look of the selection band while scrolling |
+| [140](https://github.com/safeuq/ideate-editor/issues/140) | Desktop | AWT window background on resize |
+| [164](https://github.com/safeuq/ideate-editor/issues/164) | Dialogs (Connect to SSH, Choose IDE and Project, folder chooser, backe | look of dialogs (screenshot test) |
+| [282](https://github.com/safeuq/ideate-editor/issues/282) | Row 100 | row alignment against JetBrains Client (screenshot test) |
 
-## Order of work
+## No test needed (9)
 
-1. Check the licence point.
-2. Write the replay helper's detail (seams, event format, log mapping) into this file.
-3. Build the replay helper with rows 112 and 101 as first cases.
-4. Add the backend download and `backendTest` with one first case.
+| Bug | Title | Why |
+|---|---|---|
+| [6](https://github.com/safeuq/ideate-editor/issues/6) | Build reads jetbrains.client.lib from local.properties, as the user's  | build setup |
+| [32](https://github.com/safeuq/ideate-editor/issues/32) | desktop | build setup |
+| [138](https://github.com/safeuq/ideate-editor/issues/138) | macOS DMG of the desktop app | packaging |
+| [139](https://github.com/safeuq/ideate-editor/issues/139) | DMG version is 0.1.0 | packaging |
+| [141](https://github.com/safeuq/ideate-editor/issues/141) | Android app uses the Ideate launcher icon (dark set, bulb on black) | launcher icon resource |
+| [189](https://github.com/safeuq/ideate-editor/issues/189) | Row 58 | a screenshot task, not a fix |
+| [232](https://github.com/safeuq/ideate-editor/issues/232) | 121 | texts moved to the bundle; covered by the bundle tests if any |
+| [250](https://github.com/safeuq/ideate-editor/issues/250) | Row 56 | Gradle property |
+| [347](https://github.com/safeuq/ideate-editor/issues/347) | Row 187 | rename, not a bug |
 
-## Addendum (2026-12-02 05:31 IST): the live desktop tests that already exist
 
-The plan above did not know that `desktop/src/test` already holds 15 tests that drive the real screen against a live
-backend. They are skipped unless `DRIVER_LINK` is set, so a normal `./gradlew :desktop:test` reports them as skipped
-(52 desktop tests before this addendum: 37 ran, 15 skipped). Run on main 5ce69fe and on yesterday's main 4e55224 on
-2026-12-02 (runtime, backend on port 5994).
 
-| Test | What it covers | Project | Result on 5ce69fe |
-|---|---|---|---|
-| ConsoleRunTest.programOutputArrives | Run `Main` and `Slow`; the console text grows as the program prints, stderr colored | smoke | pass |
-| TerminalUiTest.terminalToolWindow | Terminal window from its bar button, `ls -la` with colors | smoke | pass |
-| TerminalLiveTest.terminalAgainstALiveBackend | Terminal session, input and output | smoke | pass |
-| LuxPopupLiveTest.branchesCloseOnOutsideClick | Git branches popup closes on an outside click | smoke (a git repo) | pass |
-| LuxPopupLiveTest.branchesSearchTakesText | Typed keys filter the branches popup | smoke (a git repo) | pass |
-| DesktopDriverTest.gradleToolWindowAndToolbar | Gradle window, toolbar Expand All | gradle-smoke | pass |
-| DesktopDriverTest.statusBar | Status bar widgets and breadcrumbs | smoke, `DRIVER_FILE` = Main.java's path | pass |
-| RunTabsLiveTest.buildTab | Build window after Build Project | gradle-smoke | pass |
-| RunTabsLiveTest.buildWindowTree | Build tree in the Build window | gradle-smoke | pass |
-| RunTabsLiveTest.buildPortrait | Build window on an upright phone | gradle-smoke, `DRIVER_WIDTH=411 DRIVER_HEIGHT=891` | pass |
-| RunTabsLiveTest.runTabs | Run tabs, Rerun click, `Forever` and `Slow` tabs | smoke | fails (line 177), also on 4e55224 |
-| RunTabsLiveTest.closeRunningTab | Close a running tab; the backend's "process is running" dialog | smoke | fails (line 242), also on 4e55224 |
-| RunTabsLiveTest.terminateRunningTab | Terminate in that dialog | smoke | fails (line 272), also on 4e55224 |
-| RunTabsLiveTest.buildTree | Build tree in the Run window of `hello`, Show Successful Steps | gradle-smoke | fails (line 351), also on 4e55224 |
-| WindowDriverTest.hoverClickAndType | A real window: hover tooltip on Rerun, click, type | smoke | fails waiting for the tooltip (line 49), also on 4e55224 |
+## Who does what
 
-The four RunTabsLiveTest failures and their reasons are pending row 143. WindowDriverTest also failed twice out of three on
-main with a different error, a snapshot error at `LafManager.currentTheme`; that was a race in the tests' setup, fixed
-with row 142 (see below), and its tooltip timeout is the same as on 4e55224.
-
-How they are started:
-
-1. One backend per test. A backend refuses a second new client, so one join link serves one test; the KDoc of
-   `TerminalLiveTest` and `LuxPopupLiveTest` says so. Item 3 of "What a backend test does" above (one backend shared by
-   all tests of a run) does not hold for these tests.
-2. Start the backend with its own `idea.config.path`, `idea.system.path`, `idea.log.path` and `idea.plugins.path`
-   (in `IJ_JAVA_OPTIONS`), a free port, and the project folder as the argument of `remote-dev-server.sh run`.
-3. Read the join link from the backend's output into a shell variable only, and pass it as `DRIVER_LINK` in the
-   environment of `./gradlew :desktop:test --rerun --tests '<class>.<method>'`. `--rerun`, because Gradle does not see
-   an environment change and would report the test task as up to date.
-4. Give the test JVM `ideate.data` and `ideate.jetbrains.config` scratch folders (the test task does not set them).
-5. Stop the backend after each test, by its exact PID, and wait for the port to be free.
-
-The test projects, made in a scratch folder (Appendix B of docs/terminal-and-consoles-plan.md, with these additions):
-
-- `smoke`: `src/demo/Main.java`, `Slow.java`, and `Forever.java`, which prints `waiting forever` and then sleeps
-  (RunTabsLiveTest waits for that text). Shared configurations `Main`, `Slow` and `Forever` in
-  `.idea/runConfigurations`. It must be a git repository with one commit for LuxPopupLiveTest's branches popup.
-- `gradle-smoke`: as in Appendix B, plus `.idea/gradle.xml` linking the Gradle project, so the backend imports it on
-  open. The first Gradle test after a clean start downloads Gradle 9.6.0 and can time out; run one Gradle test first.
-
-## Addendum (2026-12-02 05:31 IST): row 142, state made after the first composition's snapshot
-
-`WindowDriver.open` composed `ClientScreen` before anything had made `LafManager`, `KeymapManager` or
-`KeymapDispatcher`. When the session's thread made one of them while the first composition ran, its state was newer
-than the composition's snapshot, and reading it there threw "Reading a state that was created after the snapshot was
-taken or in a snapshot that has not yet been applied" (at `MacTitleBar.kt:53`). The app is not affected: Main.kt and
-MainActivity load laf.xml and keymap.xml, and so make these objects, before the first composition. The live tests now
-call `makeProcessStateFirst()` before they compose, as Main.kt does. `ProcessStateFirstTest` makes the three objects
-in a fresh class loader after a snapshot was taken and reads them in it: the error without the call, a read with it.
-Making the state with `Snapshot.global { mutableStateOf(…) }` does not help; a probe showed such a state is still
-unreadable in a snapshot taken before it.
-
-## Addendum (2026-12-02, 18:17 IST): the plan for row 113 is in its own file
-
-The detailed plan is [`protocol-replay-tests.md`](protocol-replay-tests.md). Three things in this file change with it:
-
-- "Replay tests" are not replays of recorded bytes. The test starts a second rd protocol in its own process and
-  drives it as the backend (checked: a solution added on that side arrived in the client's `solutionModel`, 1 test,
-  0.09 s). Recorded bytes would break whenever the client makes its models in another order.
-- The downloaded backend (row 116) moves to the last phase. It is only needed on a machine without IntelliJ IDEA
-  263.7307.200.
-- "One backend is shared by all tests of a run" does not hold: a backend refuses a second new client, so it is one
-  backend per test.
-
-## Addendum (2026-12-09, 02:14 IST): row 143 runs
-
-`RunTabsLiveTest.runTabs` passes since `be7aefc`. Its Rerun click is now the main toolbar's run widget, the node with
-the content description "Run the selected configuration", because the landscape Run panel is one backend Lux bitmap
-with no node for its toolbar row (Rerun, Stop, … are pixels; the named toolbar cells exist only in the stacked
-portrait build view).
-
-The `smoke` project needs `.idea/workspace.xml` with `<component name="RunManager" selected="Application.Main" />`
-inside `<project version="4">`. Without it the backend selects the first configuration by name (`Application:
-Forever`), the widget runs Forever, and the next run of Forever stops on the backend's "Process 'Forever' Is
-Running — not allowed to run in parallel" dialog. The file also pins the selection between runs, because the backend
-rewrites it to whatever the widget last ran.
-
-The backend's plugins folder must hold `Kotlin/lib/jps/kotlin-jps-plugin.jar` (33,917,039 bytes, copied from the
-IntelliJ app's `plugins/Kotlin/lib/jps/`). Without it the Make step before a run fails with "kotlin-jps-plugin.jar
-doesn't exist" and no console appears.
-
-The five tests, run 2026-12-09 with one fresh backend each on port 5997 (IST times are when each run ended):
-
-| Test | Result | IST | Reason when it fails |
-|---|---|---|---|
-| `RunTabsLiveTest.runTabs` | passes (19.4 s) | 01:50 | — (was the fixed-pixel Rerun click at the old line 177; fixed by `be7aefc`) |
-| `RunTabsLiveTest.closeRunningTab` | passes | 02:04 | — (the old failure, the dialog never coming, did not reproduce) |
-| `RunTabsLiveTest.terminateRunningTab` | passes | 02:07 | — (same) |
-| `WindowDriverTest.hoverClickAndType` | fails, unchanged | 02:10 | hovers the panel's Rerun at fixed pixels (default 431 × 577): the landscape Run panel paints it as backend pixels, so no tooltip node ever appears ("Timed out after 10 s waiting for the tooltip's Lux dialog and window", line 49) |
-| `RunTabsLiveTest.buildTree` | fails, at line 359 | 02:12 | the "Show Successful Steps" eye button of the backend-painted build toolbar is clicked at fixed pixels (513 × 576, 592 × 634) that match no node (the window's semantics dump has no content description), so the step `:app:hello` never appears (20 s timeout). It gets further than the old failure: the run, the root row and the warning step all pass |
-
-The live runs went through a scratch script (an example, not a repo path), in five steps:
-
-1. Check port 5997 is free with `lsof` and stop if it is not.
-2. Start `remote-dev-server.sh run <project> --listenOn 127.0.0.1 --port 5997` with a fresh `idea.system.path` and
-   `idea.log.path` per test, the shared config and plugins folders.
-3. Read the join link into a shell variable only (never print it; logs are printed through a mask for `#tokens`).
-4. Run `./gradlew --no-daemon -q :desktop:test --rerun --tests '<class>.<method>'` with `DRIVER_LINK`, `DRIVER_OUT`
-   and `JAVA_TOOL_OPTIONS` holding the test JVM's `ideate.data` and `ideate.jetbrains.config` scratch folders.
-5. Stop the backend by its exact PID after `ps -o command= -p`, then anything still on 5997, and print the pass or
-   fail verdict from the JUnit XML.
-
-## Addendum (2026-12-09, 04:00 IST): pane-relative clicks
-
-Commit `a985405` tags the `Box` in `LuxPaneView` `"LuxPane"`. Commit `d090973` adds `LuxPaneClicks.kt`
-to the desktop tests: `panePoint` finds the largest pane tagged `"LuxPane"` and returns a click point
-the pane's top-left plus an offset that was measured on a screenshot of the same test.
-
-The semantics bounds (`boundsInRoot`) are in physical pixels, while the `WindowDriver` takes logical
-pixels, so the pane's top-left is divided by the node's own `layoutInfo.density.density`. On a 2x
-screen the click otherwise lands at twice the distance from the window's top-left corner.
-
-The five row-143 tests as of 2026-12-09, each run with one fresh backend on port 5997 (IST times are
-when each run ended):
-
-| Test | Result | IST | Reason when it fails |
-|---|---|---|---|
-| `RunTabsLiveTest.runTabs` | passes | 03:47 | — |
-| `RunTabsLiveTest.closeRunningTab` | passes | 02:04 | — |
-| `RunTabsLiveTest.terminateRunningTab` | passes | 02:07 | — |
-| `WindowDriverTest.hoverClickAndType` | passes | 03:58 | — (the Terminal stripe click went from the fixed pixels (17 × 660) to the stripe node's centre; runs 1 and 2 failed one step earlier, the click into `Main.java` landing on the empty background before the editor rendered, fixed with a 2 s settle) |
-| `RunTabsLiveTest.buildTree` | fails | 03:21 | the eye click reaches the backend — the click point is the eye glyph's centre and a tooltip appears over the button — but the tree's filtering state never changes and `:app:hello` never appears. Issue 358: the backend log shows "Illegal scheduler for current action" around the click |
-
-`runTabs` runs on the `smoke` project, not `gradle-smoke`. Restore `smoke/.idea/workspace.xml` with
-`git checkout` before each run: the backend rewrites it (changelist entries, completion-feature
-state) and the run configuration must stay as committed.
+- qwen writes the tests (local model, no plan usage): one brief per batch, test-first, the link rule in every brief.
+- intellij-head reviews, runs the suites, pushes.
+- Order: the guard test, then step 1, then step 2, then step 3; step 4 waits for the user's choice of which tools to add.
