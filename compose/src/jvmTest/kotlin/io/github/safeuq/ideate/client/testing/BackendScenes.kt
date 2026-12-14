@@ -47,6 +47,7 @@ import com.jetbrains.ide.model.uiautomation.GridOrientation
 import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
 import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.ide.model.ActionReferenceModel
+import com.jetbrains.rd.ide.model.ActionTimestampSetModel
 import com.jetbrains.rd.ide.model.BackgroundType
 import com.jetbrains.rd.ide.model.BeAbstractPopup
 import com.jetbrains.rd.ide.model.BeAbstractPopupSettings
@@ -576,13 +577,21 @@ internal fun unifiedViewer(control: KernelAwareTextControlId) =
 /**
  * The backend answers every breadcrumbs request of [solution] (`getNavBarElements`) with [texts],
  * given from the project in, e.g. `"demo", "Crumb.java"`; the backend lists them from the caret
- * out, so they are sent reversed. Each is a folder with no file of its own.
+ * out, so they are sent reversed. Each is a folder with no file of its own. Each request's context
+ * (the project and the editor it is for) is added to [asked].
  */
-internal fun answerBreadcrumbs(solution: Solution, vararg texts: String) {
+internal fun answerBreadcrumbs(
+  solution: Solution,
+  vararg texts: String,
+  asked: MutableList<ActionTimestampSetModel>? = null,
+) {
   val elements = texts.mapIndexed { index, text ->
     NavBarElementModel(index.toLong(), text, null, true, false, false, true, "/$text", "/$text")
   }
-  solution.navigationBarModel.getNavBarElements.set { _ -> elements.asReversed() }
+  solution.navigationBarModel.getNavBarElements.set { context ->
+    asked?.add(context)
+    elements.asReversed()
+  }
 }
 
 /**
