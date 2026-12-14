@@ -720,3 +720,39 @@ Tested in compose-control: 216 (`AgentCursorLookTest`).
 Not covered: 217 (the agent cursor hides when idle), 219 (no glide to the same point), 221 (click first). Their fixes have no test here or in compose-control.
 
 `tests-without-links.txt` loses 11 files that are now fully linked.
+
+## Addendum (2026-12-14, 11:20 IST): step 1, batch 7 linked
+
+Methods as in the batch 6 addendum. Where the main undo was only partial (one of the fix's files no longer reversed on main), the tests that still compiled and passed prove nothing; those tests were checked on the fix's parent instead, and the row names both methods.
+
+| Bug | Method | Tests linked |
+|---|---|---|
+| 225 | parent | `SecondProjectSessionTest.everyProjectSessionOnOneConnectionAdvisesActionRegistrations`, `StripeLookTest` (all 3), `IslandsTest.selectedEditorTabFollowsFocus`, `IslandsFromThemeTest` (High Contrast has square touching islands…, isIslands follows the merged Islands key), `LafManagerTest` (findTheme finds all 8 themes…). The last three failed on the parent; the rest can't compile there. |
+| 226 | main-undo | `ThemeNumbersTest.compactDensityReadsTheCompactKeyFirst` |
+| 227 | born-in-fix (main) | `UiDensitySourceTest` (both) |
+| 228 | parent | `StartStepTest.failedStepSetsStartFailure` |
+| 229 | parent | `IdeateBundleTest` (fillsMessageFormatParameters, missingKeyThrowsNamingTheKey) |
+| 230, 231 | parent (same commit, d2a4e34) | `PopupWindowTest.cascadeSubmenuSurvivesRebuiltEntries` (fails on the parent) |
+| 233 | parent | `PopupWindowTest.leftClosesCascadeAndRightReopensIt` (fails on the parent) |
+| 234 | main-undo + parent | main-undo: `FakeBackendTest` (actionsWaitForTheFileEditorId, aSecondCompositeForOneFileIsUsed; both added by this row's commits). parent: `PopupWindowTest` (choosingGivesTheKeysBackToTheField, escapeGivesTheKeysBackToTheField fail on the parent; dd605fd's `ClientScreen.kt` and `IconButton.kt` no longer reverse on main). |
+| 235 | born-in-fix (main) | `TextToggleMnemonicTest` (both; the fix made the `mnemonic` helper's target) |
+| 236 | born-in-fix (main) | `HeaderAndIconButtonFocusTest` (header press makes the window active) |
+| 237 | born-in-fix (main) | `HeaderAndIconButtonFocusTest` (tab reaches a focusable icon button) |
+| 238 | parent | `FocusBackToEditorTest` (all 3). On main the undo of `ClientScreen.kt` fails, so they still compile and pass there. |
+| 239 | born-in-fix (main) + main-undo + parent | born-in-fix: `ShownProjectClosedTest` (both). main-undo: `ShortcutAnswerTest.anEditorWithoutBackendActionsAnswersAtOnce`. parent: `ShortcutAnswerTest.aSessionNotConnectedAnswersAtOnce` (fails), `StoppedSchedulerTest.anActionAfterTheSessionStoppedIsDroppedAndLogged` (can't compile). |
+| 240 | born-in-fix (main) | `UndoAvailableTest` (theCommitMessageBoxRunsTheBackendAction, aGuessedTabIdRunsTheBackendActionUntilTheRealIdArrives, redoIsOfferedOnTheBackendActionPath). 6b2e266's `noFileEditorIdRunsTheBackendAction` no longer exists; 3357f8a replaced it. |
+| 245 | parent | `JetBrainsWorkspaceTest.problemsOptionsRoundTripKeepsTheRest` (main undo of `JetBrainsWorkspace.kt` fails) |
+| 246 | born-in-fix (main) + parent | born-in-fix: `ToolbarOverflowTest.popupPositionRightAlignsForRightSide`. parent: the other 3 (3f9a439, shared with 214). |
+| 266 | main-undo + parent | main-undo: `SavedLayoutTest.aMovedWindowIsSavedAtItsNewPlace`. parent: `StretchTest.aStretchMovesTheSideAndStopsShortOfTheEdge` (96d6888's `ToolWindows.kt` no longer reverses on main). |
+| 269 | parent | `ActionMenusTest.aMenuTheBackendSentIsPublishedWithoutAskingForItsGroup`, `DiffPairingTest` (all 3; a40c41e is shared with 188) |
+| 274 | parent | `ActionNameMatchTest` (both), `ActionFooterTextTest` (all 3; 36bd9d6 is shared with 213) |
+
+Tests changed since the fix (they still check the same thing):
+
+- 225: `IslandsTest.selectedEditorTabFollowsFocus` now gets the colours from `Islands.headerTabColors(selected = true, active = focused, hovered = false)` instead of `editorTabSelectedColors(focused)`; the asserted colours are the same. `IslandsFromThemeTest` (High Contrast…) now checks six values per island instead of five, Islands Dark's tab height is 41 dp instead of 40, and Islands Light is checked too. It still asserts square touching islands for High Contrast and round ones for Islands.
+- 230, 231, 233: the `PopupWindowTest` steps now run inside `stepWithFocusRetry`; same assertions.
+- 234: `FakeBackendTest.aSecondCompositeForOneFileIsUsed` uses the shared `namedEditorIds` helper (as in batch 6).
+
+Not covered: none in batch 7.
+
+`tests-without-links.txt` loses 14 files that are now fully linked.

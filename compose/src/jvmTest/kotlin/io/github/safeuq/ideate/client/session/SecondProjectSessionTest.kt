@@ -12,6 +12,11 @@ import kotlin.test.assertEquals
  * "Duplicate handler" for the app-wide keymap's handler and the session never made its models.
  */
 class SecondProjectSessionTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/225
+   *
+   * Every project session on one connection advises action registrations.
+   */
   @Test
   fun everyProjectSessionOnOneConnectionAdvisesActionRegistrations() {
     val registerActions = Signal<List<ActionRegistrationModel>>()

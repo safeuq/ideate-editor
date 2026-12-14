@@ -16,6 +16,11 @@ class IslandsFromThemeTest {
     LafManager.noStateLoaded()
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/225
+   *
+   * IsIslands follows the merged Islands key.
+   */
   @Test
   fun `isIslands follows the merged Islands key`() {
     assertEquals(
@@ -53,6 +58,11 @@ class IslandsFromThemeTest {
       }
     }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/225
+   *
+   * High Contrast has square touching islands with a border line, Islands Dark round ones.
+   */
   @Test
   fun `High Contrast has square touching islands with a border line, Islands Dark round ones`() {
     val islands =

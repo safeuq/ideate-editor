@@ -11,6 +11,11 @@ import kotlin.test.assertEquals
  * editor) the answer is "not enabled" at once, and the key goes on.
  */
 class ShortcutAnswerTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/239
+   *
+   * A session not connected answers at once.
+   */
   @Test
   fun aSessionNotConnectedAnswersAtOnce() {
     val link = JoinLink("127.0.0.1", 1, "token", "AB", "tcp://127.0.0.1:1")
@@ -26,6 +31,8 @@ class ShortcutAnswerTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/239
+   *
    * The editors made without a backend (e.g. the Problems view's) answer instead of staying silent.
    */
   @Test

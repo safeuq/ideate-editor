@@ -7,6 +7,11 @@ import kotlin.test.assertEquals
 class StretchTest {
   private val start = PaneWeights(left = 0.2f, right = 0.3f, bottom = 0.3f)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/266
+   *
+   * A stretch moves the side and stops short of the edge.
+   */
   @Test
   fun aStretchMovesTheSideAndStopsShortOfTheEdge() {
     assertEquals(0.25f, stretched(start, Side.LEFT, 0.05f, leftOpen = true).left, 1e-6f)

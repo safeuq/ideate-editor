@@ -4,6 +4,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class DiffPairingTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/269
+   *
+   * Controls before viewer.
+   */
   @Test
   fun controlsBeforeViewer() {
     val pairing = DiffPairing()
@@ -16,6 +21,11 @@ class DiffPairingTest {
     assertEquals(listOf("left", "right"), claimed)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/269
+   *
+   * Viewer before controls.
+   */
   @Test
   fun viewerBeforeControls() {
     val pairing = DiffPairing()
@@ -26,6 +36,11 @@ class DiffPairingTest {
     assertEquals(listOf("right", "left"), claimed)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/269
+   *
+   * Gone control or viewer is not claimed.
+   */
   @Test
   fun goneControlOrViewerIsNotClaimed() {
     val pairing = DiffPairing()

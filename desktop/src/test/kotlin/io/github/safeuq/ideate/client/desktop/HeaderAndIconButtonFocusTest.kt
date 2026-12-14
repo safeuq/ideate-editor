@@ -40,6 +40,8 @@ class HeaderAndIconButtonFocusTest {
   private val icons = IconProvider { ColorPainter(Color.Gray) }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/236
+   *
    * Row 131: a press on the title or a header button activates the window (its content focused).
    */
   @Test
@@ -76,7 +78,11 @@ class HeaderAndIconButtonFocusTest {
       onNodeWithText("active").assertExists()
     }
 
-  /** Row 130: Tab reaches a connect page's icon button. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/237
+   *
+   * Row 130: Tab reaches a connect page's icon button.
+   */
   @Test
   fun `tab reaches a focusable icon button`() =
     runDesktopComposeUiTest(width = 400, height = 300) {

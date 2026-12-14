@@ -44,6 +44,11 @@ class UndoAvailableTest {
 
 /** Row 150: which way Undo and Redo go, as JetBrains Client's UndoRedoActionCustomization picks. */
 class UndoPathTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/240
+   *
+   * The commit message box runs the backend action.
+   */
   @Test
   fun theCommitMessageBoxRunsTheBackendAction() {
     val documentId = RdDocumentIdWithFileId(RdFileIdInMem("commit-message"))
@@ -60,6 +65,11 @@ class UndoPathTest {
     assertEquals(UndoPath.BACKEND_ACTION, undoPath(box))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/240
+   *
+   * A guessed tab id runs the backend action until the real id arrives.
+   */
   @Test
   fun aGuessedTabIdRunsTheBackendActionUntilTheRealIdArrives() {
     val documentId = RdDocumentIdWithFileId(RdFileIdOld("file", "Main.java"))
@@ -80,6 +90,11 @@ class UndoPathTest {
     assertEquals(UndoPath.UNDO_REDO_REQUEST, undoPath(tab))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/240
+   *
+   * Redo is offered on the backend action path.
+   */
   @Test
   fun redoIsOfferedOnTheBackendActionPath() {
     assertTrue(redoAvailable(false, false, false, backendAction = true))

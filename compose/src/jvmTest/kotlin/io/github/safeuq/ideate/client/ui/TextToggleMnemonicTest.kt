@@ -9,6 +9,11 @@ class TextToggleMnemonicTest {
   private fun mnemonic(alt: Boolean, ctrl: Boolean, shift: Boolean, isMac: Boolean) =
     isTextToggleMnemonic(alt = alt, ctrl = ctrl, shift = shift, meta = false, isMac = isMac)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/235
+   *
+   * Off amac only alt alone toggles.
+   */
   @Test
   fun offAMacOnlyAltAloneToggles() {
     assertTrue(mnemonic(alt = true, ctrl = false, shift = false, isMac = false))
@@ -17,6 +22,11 @@ class TextToggleMnemonicTest {
     assertFalse(mnemonic(alt = true, ctrl = false, shift = true, isMac = false))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/235
+   *
+   * On amac ctrl alt and alt toggle but not with shift.
+   */
   @Test
   fun onAMacCtrlAltAndAltToggleButNotWithShift() {
     assertTrue(mnemonic(alt = true, ctrl = true, shift = false, isMac = true))

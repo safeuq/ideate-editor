@@ -18,6 +18,11 @@ class UiDensitySourceTest {
         )
     }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/227
+   *
+   * The config override is read instead of the users settings.
+   */
   @Test
   fun theConfigOverrideIsReadInsteadOfTheUsersSettings() {
     val scratch = settingsFolder("COMPACT")
@@ -30,6 +35,11 @@ class UiDensitySourceTest {
     usersRoot.deleteRecursively()
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/227
+   *
+   * The environment still wins.
+   */
   @Test
   fun theEnvironmentStillWins() {
     val scratch = settingsFolder("COMPACT")

@@ -145,6 +145,8 @@ class IslandsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/225
+   *
    * The selected editor tab follows the editor's focus (EditorTabbedContainer.isActiveTabs):
    * IslandsTabPainter.getColors with Islands, JBDefaultTabPainter.paintUnderline without.
    */

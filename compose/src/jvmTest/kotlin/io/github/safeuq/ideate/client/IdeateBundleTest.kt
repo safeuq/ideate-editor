@@ -58,6 +58,11 @@ class IdeateBundleTest {
     assertEquals(emptySet(), inBundle - inCode, "keys in the bundle that no code uses")
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/229
+   *
+   * Fills message format parameters.
+   */
   @Test
   fun fillsMessageFormatParameters() {
     assertEquals("Project closed: beta", IdeateBundle.message("project.closed.title", "beta"))
@@ -67,6 +72,11 @@ class IdeateBundleTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/229
+   *
+   * Missing key throws naming the key.
+   */
   @Test
   fun missingKeyThrowsNamingTheKey() {
     val failure = assertFailsWith<IllegalArgumentException> { IdeateBundle.message("no.such.key") }

@@ -24,7 +24,6 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/ChangeMarkersT
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/CompletionTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/CounterStatusTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/CustomStyleTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/DiffPairingTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/EditReplaceTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/EditRetryTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/EmbeddedEditorTest.kt
@@ -56,15 +55,11 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/RunPopupFilter
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/RunToolbarTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/SavedScreenTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/SearchEverywhereTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/SecondProjectSessionTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/SettingsMenuAndGroupsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/SettingsScenesTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/SettingsTreeTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/SettingsWindowRulesTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/ShortcutAnswerTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/ShownProjectClosedTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/ShownProjectTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/StartStepTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/StartWhenListedTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/StatusBarTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/StoppedSchedulerTest.kt
@@ -96,7 +91,6 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ssh/ShellHostTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ssh/SshSessionTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ssh/SshSetupTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ssh/TermuxAgentBridgeTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/ActionNameMatchTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/CaretTextColorTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/ConsoleFontTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/CounterSpareRoomTest.kt
@@ -107,7 +101,6 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/EditorSearchTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/EditorTabCloseButtonTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/FindInFilesPagingTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/FindRow161Test.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/FocusBackToEditorTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/FoldingAreaWidthTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/HeaderLineTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/HeldCountsTest.kt
@@ -127,11 +120,7 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/ShortenContainerTex
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/ShownSettingsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/StatusBarTextColorTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/StickyLinesTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/StretchTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/StripeLookTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/TextToggleMnemonicTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/ToolWindowButtonsTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/ToolbarOverflowTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/TreeRowHighlightTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/UiLineBoxTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/WelcomeScreenRightTabComboBoxModelTest.kt
@@ -167,13 +156,11 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/theme/IslandsFromTh
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/theme/IslandsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/theme/LafManagerTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/theme/ThemeKeysTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/theme/ThemeNumbersTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/theme/UiDensityTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/theme/UiThemeTest.kt
 desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/ConsoleEditorTest.kt
 desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/ConsoleRunTest.kt
 desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/DesktopDriverTest.kt
-desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/HeaderAndIconButtonFocusTest.kt
 desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/LuxPainterTest.kt
 desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/LuxPopupLiveTest.kt
 desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/PopupEscapeInputTest.kt
@@ -189,6 +176,5 @@ desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/TerminalLiveTest.
 desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/TerminalUiTest.kt
 desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/TrackPointerTest.kt
 desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/TreeRowCurrentHandlersTest.kt
-desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/UiDensitySourceTest.kt
 desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/UiLineBoxTest.kt
 desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/WindowDriverTest.kt

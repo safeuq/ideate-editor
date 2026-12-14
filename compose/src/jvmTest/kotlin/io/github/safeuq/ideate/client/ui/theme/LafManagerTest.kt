@@ -110,6 +110,11 @@ class LafManagerTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/225
+   *
+   * FindTheme finds all 8 themes, and the Islands ones and High Contrast draw islands.
+   */
   @Test
   fun `findTheme finds all 8 themes, and the Islands ones and High Contrast draw islands`() {
     val ids =

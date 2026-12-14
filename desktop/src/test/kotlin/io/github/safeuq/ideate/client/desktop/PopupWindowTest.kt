@@ -136,6 +136,10 @@ class PopupWindowTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/230
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/231
+   *
    * Row 108: a cascade submenu stayed open only while its [SubMenu] was equal to the one clicked.
    * Entries are rebuilt on every recomposition of the menu's caller, with new `onClick` lambdas, so
    * any recomposition (seconds later, for an unrelated state change) closed the open submenu.
@@ -184,6 +188,8 @@ class PopupWindowTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/233
+   *
    * ListPopupImpl's Left (goBack: myParent.disposeChildren) closes the cascade and leaves the
    * parent's selection on the submenu row; Right on that row opens it again with its first item
    * selected (handleRightKeyPressed, selectFirstSelectableItem).
@@ -246,6 +252,8 @@ class PopupWindowTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/234
+   *
    * Row 124: a menu opened from a button while a text field had the focus gave the keys to the
    * button when it closed, so typing went nowhere. IntelliJ's AbstractPopup gives the focus back to
    * the component that had it before the popup showed.
@@ -255,7 +263,11 @@ class PopupWindowTest {
     input.press(KeyEvent.VK_ESCAPE, inside = popup)
   }
 
-  /** The same after choosing an item with a click. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/234
+   *
+   * The same after choosing an item with a click.
+   */
   @Test
   fun choosingGivesTheKeysBackToTheField() = keysBackAfter { input, popup ->
     input.click(40, 18, inside = popup)

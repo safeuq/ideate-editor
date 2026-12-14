@@ -12,12 +12,16 @@ class ToolbarOverflowTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/214
    *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/246
+   *
    * Hides what does not fit.
    */
   @Test fun hidesWhatDoesNotFit() = assertEquals(5, fitCount(List(8) { 24 }, 136, 12))
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/214
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/246
    *
    * Last needs no reserve.
    */
@@ -26,11 +30,15 @@ class ToolbarOverflowTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/214
    *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/246
+   *
    * Nothing fits.
    */
   @Test fun nothingFits() = assertEquals(0, fitCount(listOf(24), 10, 12))
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/246
+   *
    * Row 97: toolbar popup positioning — horizontal left-aligns by default, right-aligns when the
    * tool window is on the right side (`ActionToolbarImpl.showAutoPopup`, IntelliJ 263).
    */

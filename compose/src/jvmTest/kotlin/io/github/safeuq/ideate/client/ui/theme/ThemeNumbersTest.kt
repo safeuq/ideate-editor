@@ -41,7 +41,11 @@ class ThemeNumbersTest {
       assertNull(DARCULA.insets("Popup.Advertiser.borderInsets"))
     }
 
-  /** `LafManagerImpl` copies `<key>.compact` onto `<key>` in compact density (row 75). */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/226
+   *
+   * `LafManagerImpl` copies `<key>.compact` onto `<key>` in compact density (row 75).
+   */
   @Test
   fun compactDensityReadsTheCompactKeyFirst() {
     inDensity(UiDensity.NORMAL) { assertEquals(20, DARCULA.int("List.rowHeight")) }

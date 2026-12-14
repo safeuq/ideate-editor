@@ -8,6 +8,8 @@ class ActionFooterTextTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/213
    *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/274
+   *
    * Shortens past eighty.
    */
   @Test
@@ -20,12 +22,16 @@ class ActionFooterTextTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/213
    *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/274
+   *
    * Keeps eighty.
    */
   @Test fun keepsEighty() = assertEquals("b".repeat(80), shortenWithEllipsis("b".repeat(80), 80))
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/213
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/274
    *
    * Null is empty.
    */

@@ -15,6 +15,8 @@ class StripeLookTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/8
    *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/225
+   *
    * An open tool window whose button isn't focused is PUSHED, not the focused blue.
    */
   @Test
@@ -40,6 +42,8 @@ class StripeLookTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/8
    *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/225
+   *
    * An open tool window whose button isn't focused is PUSHED, not the focused blue.
    */
   @Test
@@ -62,6 +66,11 @@ class StripeLookTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/225
+   *
+   * Only tool window icons are tinted when focused.
+   */
   @Test
   fun onlyToolWindowIconsAreTintedWhenFocused() {
     val white = androidx.compose.ui.graphics.Color.White

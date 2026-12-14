@@ -918,6 +918,11 @@ class JetBrainsWorkspaceTest {
     assertEquals(listOf("Run", "Project"), workspace.readLayout(projectId)!!.recent)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/245
+   *
+   * Problems options round trip keeps the rest.
+   */
   @Test
   fun problemsOptionsRoundTripKeepsTheRest() {
     val root = rootWithSample()

@@ -7,6 +7,11 @@ import kotlin.test.assertEquals
 
 /** Row 118: a start-up step that throws marks the session failed and the throw stays inside. */
 class StartStepTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/228
+   *
+   * Failed step sets start failure.
+   */
   @Test
   fun failedStepSetsStartFailure() {
     val link = JoinLink("127.0.0.1", 1, "token", "AB", "tcp://127.0.0.1:1")

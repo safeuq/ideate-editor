@@ -30,7 +30,11 @@ class SavedLayoutTest {
     assertFalse("Commit" in workspace.readLayout(projectId)!!.visible)
   }
 
-  /** Row 47, Move To: a window the file already lists gets its new side and half written. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/266
+   *
+   * Row 47, Move To: a window the file already lists gets its new side and half written.
+   */
   @Test
   fun aMovedWindowIsSavedAtItsNewPlace() {
     val workspace = JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile())

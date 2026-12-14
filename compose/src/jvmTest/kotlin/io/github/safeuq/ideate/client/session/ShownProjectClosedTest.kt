@@ -8,6 +8,11 @@ import kotlin.test.assertNull
 
 /** Row 144: a dying connection ends every project's lifetime; that is no close to switch from. */
 class ShownProjectClosedTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/239
+   *
+   * A closed project switches to one still open.
+   */
   @Test
   fun aClosedProjectSwitchesToOneStillOpen() {
     assertEquals(
@@ -16,6 +21,11 @@ class ShownProjectClosedTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/239
+   *
+   * A dying connection switches nowhere.
+   */
   @Test
   fun aDyingConnectionSwitchesNowhere() {
     // The connection's lifetime is the solution lifetimes' parent, as in BackendConnection.

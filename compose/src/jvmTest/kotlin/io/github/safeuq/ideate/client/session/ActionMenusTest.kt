@@ -96,6 +96,11 @@ class ActionMenusTest {
     assertEquals(listOf("EditorToggleUseSoftWraps", "SaveAll"), chosen)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/269
+   *
+   * A menu the backend sent is published without asking for its group.
+   */
   @Test
   fun aMenuTheBackendSentIsPublishedWithoutAskingForItsGroup() {
     // Never bound to a protocol: an expandGroup request would throw.
