@@ -1,0 +1,64 @@
+package io.github.safeuq.ideate.client.connect
+
+import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
+import io.github.safeuq.ideate.client.session.OpenEditors
+import io.github.safeuq.ideate.client.testing.MemoryText
+import java.nio.file.Files
+
+/**
+ * Shared setup for tests of the connect screen (issue 365): a controller with nothing saved and no
+ * Termux, actions that do nothing unless a test passes its own, and a screen on the Link page with
+ * nothing going on.
+ */
+internal fun testConnectActions(
+  answerQuestion: () -> Unit = {},
+  cancelQuestion: () -> Unit = {},
+  dismissMessage: () -> Unit = {},
+  cancelStart: () -> Unit = {},
+) =
+  ConnectActions(
+    pageChanged = {},
+    linkChanged = {},
+    fileChanged = {},
+    connectLink = {},
+    openDiscovered = {},
+    openSaved = {},
+    removeSaved = {},
+    allowTermux = {},
+    newProject = {},
+    stopTermux = {},
+    listFolders = { _, _ -> },
+    refresh = {},
+    answerQuestion = answerQuestion,
+    cancelQuestion = cancelQuestion,
+    dismissMessage = dismissMessage,
+    cancelStart = cancelStart,
+  )
+
+/** The Link page with no backends, no history, nothing busy and nothing asked. */
+internal val idleConnectState =
+  ConnectScreenState(
+    ConnectPage.LINK,
+    link = "",
+    file = "",
+    discovered = emptyList(),
+    history = emptyList(),
+    termux = null,
+    busy = null,
+    message = null,
+    question = null,
+    opening = null,
+  )
+
+/** A controller with empty stores, a workspace in a new temporary folder and no Termux. */
+internal fun testConnectController() =
+  ConnectController(
+    ConnectionHistory(MemoryText()),
+    MemoryText(),
+    MemoryText(),
+    OpenEditors(
+      MemoryText(),
+      JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile()),
+    ),
+    termux = null,
+  )
