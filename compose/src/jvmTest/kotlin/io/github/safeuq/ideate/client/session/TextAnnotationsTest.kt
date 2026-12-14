@@ -5,6 +5,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class TextAnnotationsTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/55
+   *
+   * The line numbers start after IntelliJ's empty annotation area and a gap, not at the island's
+   * edge.
+   */
   @Test
   fun withoutAnnotationsTheNumbersStartAfterTheEmptyAreaAndAGap() {
     val columns = TextAnnotations.columns(emptyList(), 4f, 4f, 5f)
