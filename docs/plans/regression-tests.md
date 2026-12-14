@@ -169,3 +169,211 @@ These need something the repo does not have yet. Proposed order:
 - qwen writes the tests (local model, no plan usage): one brief per batch, test-first, the link rule in every brief.
 - intellij-head reviews, runs the suites, pushes.
 - Order: the guard test, then step 1, then step 2, then step 3; step 4 waits for the user's choice of which tools to add.
+
+
+## Addendum 2026-12-14: who does what, and accessibility tests
+
+The user decided (2026-12-14): implement everything except tests that drive macOS accessibility; never write a test that already exists.
+
+**Accessibility tests: noted, skipped.** 30 (toolbar in the title bar) and 106 (full screen keeps the window buttons) could be checked through macOS accessibility (System Events via `osascript`: window frame and the frames of the close/minimise/zoom buttons). Not done now: they need Accessibility permission, a real window, and bring the window to the front. They stay checks by hand. 120, 140 and 75 are tested from inside the app instead (the values the fix sets), see the UI list.
+
+**Before writing any test:** look for one that already covers the fix (`git grep` for the function, the issue number, the row number; the step 1 table below lists the test files each fix's commits touched). If one exists and fails without the fix, only add the `Bug:` KDoc. Write a new test only when none exists or the existing one does not fail without the fix.
+
+| Session | Work |
+|---|---|
+| qwen (tasks from intellij-head, one at a time) | `TestLinksTest`; step 1 in 10 batches of 20 (table below); then the 28 easy tests |
+| intellij-android-ui | the 33 medium tests; the 8 screenshot tests (19, 20, 80, 81, 104, 125, 164, 282); app-side checks for 75 (pointer icon the code sets per area), 120 (window appearance the code sets when unfocused), 140 (AWT window background equals the theme's) |
+| intellij-android | Android: Robolectric source set and tests for 21, 23, 36, 50, 85, 95 (fake Termux) and 364 / c2ed9cd (one MainActivity, `singleTask`); emulator tests for 45, 46; live-backend tests for 26, 56, 69, 70, 82 (skipped unless a backend is given, as `LuxPopupLiveTest`); live SSH test for 4 (ideate-sshd container, as `SshSessionTest`) |
+
+Every new or linked test: the `Bug:` KDoc line plus one line on what it guards; failing-first (undo the fix, see it fail, restore); commit subject ends with `(issue N)`.
+
+### Step 1 table (186 fixes, 10 batches)
+
+| Batch | Bug | Title | Commits | Test files the commits touched |
+|---|---|---|---|---|
+| 1 | [1](https://github.com/safeuq/ideate-editor/issues/1) | Row 197 | 097bd1c 7d68fa8 | KeymapGestureRunTest.kt, PopupWidthTest.kt |
+| 1 | [2](https://github.com/safeuq/ideate-editor/issues/2) | Context menus from the backend | 0a42d25 bb3bc92 | KeyStrokesTest.kt |
+| 1 | [3](https://github.com/safeuq/ideate-editor/issues/3) | Shared UI components, steps 1 to 9 (theme, Button, TextField | 6d43a84 04f0664 | UiDensityTest.kt |
+| 1 | [14](https://github.com/safeuq/ideate-editor/issues/14) | Search field's history popup (5 recent searches, newest firs | a50902f | SearchHistoryTest.kt |
+| 1 | [15](https://github.com/safeuq/ideate-editor/issues/15) | Paste from the Android soft keyboard | 4bfde74 | KeyboardTextTest.kt |
+| 1 | [17](https://github.com/safeuq/ideate-editor/issues/17) | Backend dialogs over Lux | b41edc0 a4ad924 | LuxPainterTest.kt |
+| 1 | [22](https://github.com/safeuq/ideate-editor/issues/22) | #12 | bdc23a8 | OpenEditorsTest.kt |
+| 1 | [27](https://github.com/safeuq/ideate-editor/issues/27) | #13 | 8029cee | OpenEditorsTest.kt |
+| 1 | [29](https://github.com/safeuq/ideate-editor/issues/29) | Tool window bar, tree indent, git colours and titles as Gate | 9ebbcd4 | InitialsTest.kt |
+| 1 | [31](https://github.com/safeuq/ideate-editor/issues/31) | #14, #15 | 9fe1d06 | ToolWindowButtonsTest.kt |
+| 1 | [34](https://github.com/safeuq/ideate-editor/issues/34) | Pane layout part A (shared with runtime) | 932b77f | OpenEditorsTest.kt, SplitPaneTest.kt |
+| 1 | [35](https://github.com/safeuq/ideate-editor/issues/35) | Pane layout part B (user spec, reviewed as https | 65ada5f 799e7a7 | ToolWindowButtonsTest.kt |
+| 1 | [40](https://github.com/safeuq/ideate-editor/issues/40) | Wide backend dialogs stay readable | a474715 | DialogFitTest.kt |
+| 1 | [41](https://github.com/safeuq/ideate-editor/issues/41) | Completion popup closes when Backspace reaches the prefix's  | 503c909 | CompletionTest.kt |
+| 1 | [42](https://github.com/safeuq/ideate-editor/issues/42) | Typing stopped for good after the backend answered an edit w | e0ee98b | EditRetryTest.kt |
+| 1 | [43](https://github.com/safeuq/ideate-editor/issues/43) | Typing and caret moves all refused after a reconnect ("not m | b886130 | EditRetryTest.kt |
+| 1 | [47](https://github.com/safeuq/ideate-editor/issues/47) | Editor protocol read in full on both sides (item 24, user re | 28bf0fc | EditRetryTest.kt |
+| 1 | [48](https://github.com/safeuq/ideate-editor/issues/48) | Item 23, the first refused edit after a reconnect (The offse | 28bf0fc | EditRetryTest.kt |
+| 1 | [49](https://github.com/safeuq/ideate-editor/issues/49) | SSH | 2e00e1f | ShellHostTest.kt |
+| 1 | [52](https://github.com/safeuq/ideate-editor/issues/52) | Editor text effects painted as IntelliJ's EffectPainter2D do | 599d8fa | EditorEffectsTest.kt |
+| 2 | [53](https://github.com/safeuq/ideate-editor/issues/53) | Undo / redo parity (item 25), keys and state | bdd3abf 4b94f7e | UndoAvailableTest.kt |
+| 2 | [54](https://github.com/safeuq/ideate-editor/issues/54) | Item 27, go to declaration or usages | 000a2ef | ShellHostTest.kt, UsageRowTest.kt |
+| 2 | [58](https://github.com/safeuq/ideate-editor/issues/58) | Search Everywhere rows | 72adb50 1485de3 d6e720f 2f45ec0 02a3246 | SearchEverywhereTest.kt, SearchFiltersTest.kt, ShortenContainerTextTest.kt |
+| 2 | [59](https://github.com/safeuq/ideate-editor/issues/59) | Navigation lands on the declaration | 7a5a74f | EditRetryTest.kt |
+| 2 | [60](https://github.com/safeuq/ideate-editor/issues/60) | A second project opens in the running backend, as Gateway do | b85440b | ShownProjectTest.kt |
+| 2 | [61](https://github.com/safeuq/ideate-editor/issues/61) | This phone | 5cd2d36 | OpenProjectPathTest.kt |
+| 2 | [66](https://github.com/safeuq/ideate-editor/issues/66) | Editors no longer reopen across projects (user report) | f6c4cc2 | OpenEditorsTest.kt |
+| 2 | [72](https://github.com/safeuq/ideate-editor/issues/72) | Gradle tool window | e5a19b8 | ToolbarRefreshTest.kt |
+| 2 | [74](https://github.com/safeuq/ideate-editor/issues/74) | Status bar (user request, phone layout as proposed) | 0071a3b | DesktopDriverTest.kt, StatusBarTest.kt |
+| 2 | [76](https://github.com/safeuq/ideate-editor/issues/76) | Desktop popups past the window's edge (user report | 5d3b06e fd08948 | PopupWindowTest.kt |
+| 2 | [77](https://github.com/safeuq/ideate-editor/issues/77) | Pasted error "Task … rejected from …SingleThreadSchedulerBas | efa2556 | StoppedSchedulerTest.kt |
+| 2 | [78](https://github.com/safeuq/ideate-editor/issues/78) | Status bar task laid out as IntelliJ's InfoAndProgressPanel  | d85e98e | InlineProgressTest.kt |
+| 2 | [84](https://github.com/safeuq/ideate-editor/issues/84) | Row 43, terminal empty after a reconnect (also when Android  | b16c16c | TerminalLineTest.kt |
+| 2 | [86](https://github.com/safeuq/ideate-editor/issues/86) | Reconnect keeps the screen (user report | bab1a6b 099dd98 | HandOverTest.kt |
+| 2 | [87](https://github.com/safeuq/ideate-editor/issues/87) | Double Shift no longer opens Search Everywhere for the Shift | 9a9045f 72135bc | DoubleShiftTest.kt |
+| 2 | [89](https://github.com/safeuq/ideate-editor/issues/89) | Keyboard bar (user request) | 957bf29 3a60a14 5affc2a | TerminalKeyInputTest.kt |
+| 2 | [90](https://github.com/safeuq/ideate-editor/issues/90) | Blank "Local" terminal tab after the app restarts (S24, user | a6b128c | TerminalSessionsTest.kt |
+| 2 | [91](https://github.com/safeuq/ideate-editor/issues/91) | Termux's ~/.ssh on Android (user request) | 7ac8032 | SshSetupTest.kt |
+| 2 | [92](https://github.com/safeuq/ideate-editor/issues/92) | Reconnect stays invisible (user report on the S24 | 8cb6f53 | ForegroundClockTest.kt, HandOverTest.kt, SavedScreenTest.kt |
+| 2 | [93](https://github.com/safeuq/ideate-editor/issues/93) | Backend dialogs wider than a portrait phone (row 46) | 4285f42 aabed26 29f61f7 | RunPopupFilterTest.kt |
+| 3 | [94](https://github.com/safeuq/ideate-editor/issues/94) | Leaving a session threw NetworkOnMainThreadException (row 47 | aba9315 96355e1 96d6888 ccaf642 5777801 | SavedLayoutTest.kt, SettingsLookTest.kt, StretchTest.kt |
+| 3 | [96](https://github.com/safeuq/ideate-editor/issues/96) | Blank "Local" terminal tab, the exit path (S24 check the UI  | 55d3c97 | TerminalLiveTest.kt, TerminalSessionsTest.kt |
+| 3 | [97](https://github.com/safeuq/ideate-editor/issues/97) | Restored terminal after a reconnect matched to the live one  | a0c065a d209d6a 313896f f763eff | ParameterInfoTest.kt, TerminalLineTest.kt |
+| 3 | [98](https://github.com/safeuq/ideate-editor/issues/98) | Editor tabs kept in JetBrains Client's own files (workspace/ | 38dc4c9 | JetBrainsWorkspaceTest.kt, OpenEditorsTest.kt, jetbrains-workspace-sample.xml |
+| 3 | [99](https://github.com/safeuq/ideate-editor/issues/99) | Build tool window on a phone upright (user request) | 979922a | RunTabsLiveTest.kt, StackedBuildTest.kt |
+| 3 | [100](https://github.com/safeuq/ideate-editor/issues/100) | Editor tabs reopen at the same scroll position with the sele | 33f4a0d | JetBrainsWorkspaceTest.kt |
+| 3 | [101](https://github.com/safeuq/ideate-editor/issues/101) | Build tool window on a phone upright, follow-up (user reques | 418af4a c22d9a1 d32a5e6 | BuildToolbarCellsTest.kt, RunTabsLiveTest.kt, StackedBuildTest.kt, TerminalLineTest.kt |
+| 3 | [102](https://github.com/safeuq/ideate-editor/issues/102) | Wide layout (desktop, tablet sideways; user comment on "IDEa | b3a470b | ToolWindowButtonsTest.kt |
+| 3 | [107](https://github.com/safeuq/ideate-editor/issues/107) | Phone upright | fc1f086 | BuildToolbarCellsTest.kt, StackedBuildTest.kt |
+| 3 | [108](https://github.com/safeuq/ideate-editor/issues/108) | Lux console scrolls sideways on a phone (shares the tool win | e1c08d4 | BuildToolbarCellsTest.kt, StackedBuildTest.kt |
+| 3 | [110](https://github.com/safeuq/ideate-editor/issues/110) | Desktop full screen on macOS, corrected | f75b0e0 | WindowDriver.kt |
+| 3 | [111](https://github.com/safeuq/ideate-editor/issues/111) | Touch drags in the editor, console and Project/Structure tre | 4ee0588 | PannedAxesTest.kt |
+| 3 | [112](https://github.com/safeuq/ideate-editor/issues/112) | Lux named colours resolve as JetBrains Client does (JBColor. | f48390d 725e2d5 | ThemeKeysTest.kt |
+| 3 | [113](https://github.com/safeuq/ideate-editor/issues/113) | Theme icons, as IntelliJ | 57c694d | IconJarTest.kt |
+| 3 | [114](https://github.com/safeuq/ideate-editor/issues/114) | Islands Light follows the OS live (themes step 2) | 71446d9 | IslandsTest.kt, UiDensityTest.kt, WindowDriver.kt |
+| 3 | [115](https://github.com/safeuq/ideate-editor/issues/115) | Run widget works, as JetBrains Client (plan by intellij-fabl | 92634f7 | RunToolbarTest.kt |
+| 3 | [116](https://github.com/safeuq/ideate-editor/issues/116) | Run widget | 28c7bab | RunToolbarTest.kt |
+| 3 | [121](https://github.com/safeuq/ideate-editor/issues/121) | Project widget (main toolbar) | bc1f64b 858dad9 da5c375 cafe582 | BackendPopupRowTest.kt |
+| 3 | [122](https://github.com/safeuq/ideate-editor/issues/122) | GroupHeaderSeparator (bold medium caption, Popup.separatorIn | 6cf54ad | IslandsTest.kt |
+| 3 | [123](https://github.com/safeuq/ideate-editor/issues/123) | HTML menu texts (e.g. the selector's <html>All Configuration | f16c621 | HtmlTextTest.kt |
+| 4 | [124](https://github.com/safeuq/ideate-editor/issues/124) | Project popup, user reports | 9782cdb 6408ad7 | BackendPopupRowTest.kt |
+| 4 | [126](https://github.com/safeuq/ideate-editor/issues/126) | Project tabs, stage 1 | c48a24c | ProjectTabsTest.kt |
+| 4 | [127](https://github.com/safeuq/ideate-editor/issues/127) | Usages popup after a ⌘-click closes on a press outside it (p | 7c4c7fd | PopupWindowTest.kt |
+| 4 | [129](https://github.com/safeuq/ideate-editor/issues/129) | Project tabs look as IntelliJ (header gradient behind the ba | a33b523 | ProjectTabsTest.kt |
+| 4 | [132](https://github.com/safeuq/ideate-editor/issues/132) | "Out of step with the backend" on every reopened editor | 6c0a651 | CaretRestoreOrderTest.kt |
+| 4 | [134](https://github.com/safeuq/ideate-editor/issues/134) | SlidePager | f73eaa5 | PagerSlotsTest.kt |
+| 4 | [146](https://github.com/safeuq/ideate-editor/issues/146) | This device page, data side (ideate-editor docs/local-backen | bc1746a c32f2b7 | HostDataTest.kt, RemoteHostTest.kt, ShellHostTest.kt |
+| 4 | [150](https://github.com/safeuq/ideate-editor/issues/150) | Plain error messages (user request) | 1b95592 | ShellHostTest.kt, TermuxAgentBridgeTest.kt |
+| 4 | [151](https://github.com/safeuq/ideate-editor/issues/151) | #49 parts 1, 2, 4 (This device follow-ups) | 97676e2 6186a7b | HiddenRecentProjectsTest.kt, TextCutTest.kt |
+| 4 | [152](https://github.com/safeuq/ideate-editor/issues/152) | #33 Welcome project | 4b6d61c | WelcomeFeatureGridTest.kt |
+| 4 | [153](https://github.com/safeuq/ideate-editor/issues/153) | #42 Main menu, phases 1 to 3. The backend's MainMenu tree is | 26423df 93bbab1 1a644d5 | ActionMenusTest.kt |
+| 4 | [154](https://github.com/safeuq/ideate-editor/issues/154) | #42 Main menu follow-up. Items act on the last focused pane | 0d35156 | MainMenuClientItemsTest.kt |
+| 4 | [155](https://github.com/safeuq/ideate-editor/issues/155) | #54 Submenus open beside their parent in a window, as Intell | 9a00d09 | SubmenuPositionTest.kt |
+| 4 | [156](https://github.com/safeuq/ideate-editor/issues/156) | Tool window header tabs (Terminal, Run/Build, Problems) draw | f6d94ea | IslandsTest.kt |
+| 4 | [157](https://github.com/safeuq/ideate-editor/issues/157) | Run console showed ANSI-coloured output without colour; colo | d23e286 | CustomStyleTest.kt |
+| 4 | [160](https://github.com/safeuq/ideate-editor/issues/160) | SSH from the Tab S6 Lite to the S24 showed "No reply from th | 542fc70 | RemoteHostTest.kt |
+| 4 | [162](https://github.com/safeuq/ideate-editor/issues/162) | #57 ideate-editor main not formatted | a5d1ef0 | RemoteHostTest.kt |
+| 4 | [166](https://github.com/safeuq/ideate-editor/issues/166) | Right-click menu in the Git (VCS) tool window | aeda4e6 64b7079 3aacb28 116d804 8ebc104 | ActionMenusTest.kt, DiffGeometryTest.kt, DiffMarksTest.kt, DiffPairingTest.kt |
+| 4 | [167](https://github.com/safeuq/ideate-editor/issues/167) | Git window | aeda4e6 | ActionMenusTest.kt |
+| 4 | [168](https://github.com/safeuq/ideate-editor/issues/168) | Search Everywhere tabs (owner ui) | bf8ed73 e638bd9 3398329 38b63a9 86965b5 | ActionSearchTest.kt, SearchEverywhereTest.kt |
+| 5 | [169](https://github.com/safeuq/ideate-editor/issues/169) | Run configuration dropdown | 29f61f7 | RunPopupFilterTest.kt |
+| 5 | [170](https://github.com/safeuq/ideate-editor/issues/170) | Cmd+O (Go to Class) works on a freshly opened client before  | 29f61f7 | RunPopupFilterTest.kt |
+| 5 | [171](https://github.com/safeuq/ideate-editor/issues/171) | Tool windows | 6ea730f f93e619 b6ae87d 2aa216a d01d997 | JetBrainsWorkspaceTest.kt, SavedLayoutTest.kt |
+| 5 | [172](https://github.com/safeuq/ideate-editor/issues/172) | Tool window layout extras (row 76) | 03f2838 29cb7d8 230f38b f78a430 d3d5df6 | JetBrainsWorkspaceTest.kt, NextSideWeightsTest.kt, SavedLayoutTest.kt, ToolWindowButtonsTest.kt |
+| 5 | [173](https://github.com/safeuq/ideate-editor/issues/173) | Commit window (row 63) | 13c24be 39cf701 | ChangesViewClientTest.kt, SavedLayoutTest.kt |
+| 5 | [174](https://github.com/safeuq/ideate-editor/issues/174) | Tool windows (row 66) | d61d3ec | BackendTabsTest.kt |
+| 5 | [175](https://github.com/safeuq/ideate-editor/issues/175) | Commit message box (row 83) | 749f15a 07056bc | EmbeddedEditorTest.kt |
+| 5 | [176](https://github.com/safeuq/ideate-editor/issues/176) | 68 | 2be4831 | SpinningProgressTest.kt |
+| 5 | [177](https://github.com/safeuq/ideate-editor/issues/177) | 65 | adbde89 | TouchLongPressEventsTest.kt |
+| 5 | [178](https://github.com/safeuq/ideate-editor/issues/178) | 79 | 265e9a2 | NextSideWeightsTest.kt |
+| 5 | [179](https://github.com/safeuq/ideate-editor/issues/179) | 78 | 265e9a2 | NextSideWeightsTest.kt |
+| 5 | [184](https://github.com/safeuq/ideate-editor/issues/184) | 86 | dc5ce33 | CompletionTest.kt |
+| 5 | [186](https://github.com/safeuq/ideate-editor/issues/186) | 90 | bc63fe2 | ActionSearchTest.kt |
+| 5 | [188](https://github.com/safeuq/ideate-editor/issues/188) | 69, step 1 | a40c41e | DiffPairingTest.kt |
+| 5 | [190](https://github.com/safeuq/ideate-editor/issues/190) | Row 45 | 313896f f763eff | ParameterInfoTest.kt |
+| 5 | [191](https://github.com/safeuq/ideate-editor/issues/191) | Row 92, the action part | 9f8757c | ActionSearchTest.kt |
+| 5 | [192](https://github.com/safeuq/ideate-editor/issues/192) | Row 173 | f167800 | DialogLookTest.kt |
+| 5 | [193](https://github.com/safeuq/ideate-editor/issues/193) | Row 172 | 96355e1 | SettingsLookTest.kt |
+| 5 | [194](https://github.com/safeuq/ideate-editor/issues/194) | Row 171 | 96355e1 0d5e654 8a8013a 7f1eb5b f6f2cb3 | SettingsLookTest.kt, UiLineBoxTest.kt |
+| 5 | [195](https://github.com/safeuq/ideate-editor/issues/195) | Row 170 | f167800 954b76c 7e07c54 | DialogLookTest.kt |
+| 6 | [196](https://github.com/safeuq/ideate-editor/issues/196) | Row 169 | 5ef8340 5fb5dfb dca4d5c e4ee957 4c6041d | CellMetricsWidthsTest.kt, ConsoleFontTest.kt, ConsoleLigaturesTest.kt, IslandsTest.kt, JetBrainsWorkspaceConsoleLigaturesTest.kt, JetBrainsWorkspaceTest.kt |
+| 6 | [197](https://github.com/safeuq/ideate-editor/issues/197) | Row 168 | ae01b08 9991935 | PaneAreaTest.kt |
+| 6 | [198](https://github.com/safeuq/ideate-editor/issues/198) | Row 84 | d112660 | ChangesViewClientTest.kt |
+| 6 | [199](https://github.com/safeuq/ideate-editor/issues/199) | Row 80 | 67cae77 | ChangesViewClientTest.kt |
+| 6 | [202](https://github.com/safeuq/ideate-editor/issues/202) | 69, step 2 | 8ebc104 | DiffMarksTest.kt |
+| 6 | [203](https://github.com/safeuq/ideate-editor/issues/203) | 69, step 3 | 116d804 | DiffGeometryTest.kt |
+| 6 | [207](https://github.com/safeuq/ideate-editor/issues/207) | 96, part 1 | ccef91a | DiffMarksTest.kt |
+| 6 | [208](https://github.com/safeuq/ideate-editor/issues/208) | 96, part 3 | 31fe4b9 | OpensFileTabTest.kt |
+| 6 | [210](https://github.com/safeuq/ideate-editor/issues/210) | Row 96 item 2 | ff15c5d | UnifiedLineNumbersTest.kt |
+| 6 | [211](https://github.com/safeuq/ideate-editor/issues/211) | Row 69 long-file checks | 3d1c300 6aee277 | EditRetryTest.kt |
+| 6 | [213](https://github.com/safeuq/ideate-editor/issues/213) | Row 91 | 36bd9d6 | ActionFooterTextTest.kt |
+| 6 | [214](https://github.com/safeuq/ideate-editor/issues/214) | Row 97 | 3f9a439 | ToolbarOverflowTest.kt |
+| 6 | [215](https://github.com/safeuq/ideate-editor/issues/215) | Row 75 steps 1–3 | 47d791a 0785d2a | IslandsTest.kt, ThemeNumbersTest.kt |
+| 6 | [216](https://github.com/safeuq/ideate-editor/issues/216) | Row 108 | baf88cb | AgentCursorLookTest.kt, AgentCursorOverlay.kt, AgentMcpServer.kt, ComposeWindowInput.kt |
+| 6 | [217](https://github.com/safeuq/ideate-editor/issues/217) | Row 108 | ee48b68 | AgentCursorOverlay.kt |
+| 6 | [218](https://github.com/safeuq/ideate-editor/issues/218) | Row 75 | 7353e3f | ThemeNumbersTest.kt |
+| 6 | [219](https://github.com/safeuq/ideate-editor/issues/219) | Row 108 | 8dc328c | ComposeWindowInput.kt |
+| 6 | [221](https://github.com/safeuq/ideate-editor/issues/221) | Row 108 | 82cf0f6 | AgentCursorOverlay.kt, ComposeWindowInput.kt |
+| 6 | [223](https://github.com/safeuq/ideate-editor/issues/223) | 112 | 5ac8641 94402c2 729b94e ea748d6 9c968fe | BackendScenes.kt, FakeBackend.kt, FakeBackendTest.kt, PairedWire.kt, TwoCompositesTest.kt |
+| 6 | [224](https://github.com/safeuq/ideate-editor/issues/224) | 115 (user, 2026-12-01 15 | be0f6c3 | LogFileTest.kt |
+| 7 | [225](https://github.com/safeuq/ideate-editor/issues/225) | 114 (user, 2026-12-01/02) | 9e3ddd1 b18816d f5f9e67 2dd7fd1 41ba57b | ActionMenusTest.kt, HostKeymapTest.kt, IconJarTest.kt, IslandsFromThemeTest.kt, IslandsTest.kt, KeyEventStrokesTest.kt |
+| 7 | [226](https://github.com/safeuq/ideate-editor/issues/226) | 75 (open part, 2026-12-02) | ab2cad4 | ThemeNumbersTest.kt |
+| 7 | [227](https://github.com/safeuq/ideate-editor/issues/227) | 119 | 848d15b | UiDensitySourceTest.kt |
+| 7 | [228](https://github.com/safeuq/ideate-editor/issues/228) | 118 part 1 | 9e9ee81 | StartStepTest.kt |
+| 7 | [229](https://github.com/safeuq/ideate-editor/issues/229) | 50 | cfdee1d | IdeateBundleTest.kt |
+| 7 | [230](https://github.com/safeuq/ideate-editor/issues/230) | 117 | d2a4e34 | ComposeWindowInput.kt, ComposeWindowInputTest.kt, PopupWindowTest.kt |
+| 7 | [231](https://github.com/safeuq/ideate-editor/issues/231) | 108 (open gap) | d2a4e34 | ComposeWindowInput.kt, ComposeWindowInputTest.kt, PopupWindowTest.kt |
+| 7 | [233](https://github.com/safeuq/ideate-editor/issues/233) | Row 108 follow-up, menu keys | 3c9ec7c | PopupWindowTest.kt |
+| 7 | [234](https://github.com/safeuq/ideate-editor/issues/234) | 124 (a) | dd605fd 94402c2 729b94e ea748d6 9c968fe | BackendScenes.kt, FakeBackend.kt, FakeBackendTest.kt, PairedWire.kt, PopupWindowTest.kt |
+| 7 | [235](https://github.com/safeuq/ideate-editor/issues/235) | 128 | 7ba6dff | TextToggleMnemonicTest.kt |
+| 7 | [236](https://github.com/safeuq/ideate-editor/issues/236) | 131 (2026-12-02 04 | 885957e | HeaderAndIconButtonFocusTest.kt |
+| 7 | [237](https://github.com/safeuq/ideate-editor/issues/237) | 130 (2026-12-02 04 | 06893c4 | HeaderAndIconButtonFocusTest.kt |
+| 7 | [238](https://github.com/safeuq/ideate-editor/issues/238) | 132 (2026-12-02 04 | df06c86 | FocusBackToEditorTest.kt, PopupLayerTest.kt |
+| 7 | [239](https://github.com/safeuq/ideate-editor/issues/239) | 144 (2026-12-02 06 | 7788468 b005b45 | ShortcutAnswerTest.kt, ShownProjectClosedTest.kt, StoppedSchedulerTest.kt |
+| 7 | [240](https://github.com/safeuq/ideate-editor/issues/240) | 150 (2026-12-02 07 | 6b2e266 3357f8a | UndoAvailableTest.kt |
+| 7 | [245](https://github.com/safeuq/ideate-editor/issues/245) | Row 98 | 9809976 | JetBrainsWorkspaceTest.kt |
+| 7 | [246](https://github.com/safeuq/ideate-editor/issues/246) | Row 97 | 3f9a439 7f830e8 | ToolbarOverflowTest.kt |
+| 7 | [266](https://github.com/safeuq/ideate-editor/issues/266) | Row 47 | ed99b02 5e54fe4 5777801 ccaf642 96d6888 | SavedLayoutTest.kt, SettingsLookTest.kt, StretchTest.kt |
+| 7 | [269](https://github.com/safeuq/ideate-editor/issues/269) | Row 69 | aeda4e6 3d1c300 a40c41e f3a5fb3 64b7079 | ActionMenusTest.kt, DiffGeometryTest.kt, DiffMarksTest.kt, DiffPairingTest.kt |
+| 7 | [274](https://github.com/safeuq/ideate-editor/issues/274) | Row 91 | 2449819 36bd9d6 d5a947b | ActionFooterTextTest.kt, ActionNameMatchTest.kt |
+| 8 | [275](https://github.com/safeuq/ideate-editor/issues/275) | Row 93 | e638bd9 3097fb3 b46454b cd009e4 61299a3 | SearchEverywhereTest.kt |
+| 8 | [277](https://github.com/safeuq/ideate-editor/issues/277) | Row 96 | ccef91a 25afe6e ff15c5d 31fe4b9 | DiffMarksTest.kt, OpensFileTabTest.kt, UnifiedLineNumbersTest.kt |
+| 8 | [281](https://github.com/safeuq/ideate-editor/issues/281) | Row 101 | 4b6f200 2a8a6b0 94402c2 | FakeBackendTest.kt, FileEditorIdTest.kt |
+| 8 | [285](https://github.com/safeuq/ideate-editor/issues/285) | Row 106 | 966e872 | PatchDocumentsTest.kt |
+| 8 | [295](https://github.com/safeuq/ideate-editor/issues/295) | Row 123 | e5172e7 8128720 | ComposeWindowInputTest.kt |
+| 8 | [296](https://github.com/safeuq/ideate-editor/issues/296) | Row 136 | 5dcf745 | MenuKeysTest.kt, SearchEverywhereTest.kt, SessionSlotTest.kt |
+| 8 | [297](https://github.com/safeuq/ideate-editor/issues/297) | Row 154 | feb837b fa4828d c55ba40 | GutterMarkupsTest.kt, SearchEverywhereTest.kt, TrackPointerTest.kt, UndoAvailableTest.kt, UndoTargetTest.kt |
+| 8 | [298](https://github.com/safeuq/ideate-editor/issues/298) | Row 153 | feb837b 7461b5e 1175de5 | DisposedOwnerGuardTest.kt, PopupRemovedOnResizeTest.kt, UndoAvailableTest.kt, UndoTargetTest.kt |
+| 8 | [299](https://github.com/safeuq/ideate-editor/issues/299) | Row 152 | a4da982 | BackendUndoTest.kt, KeymapDispatcherTest.kt, StoppedSchedulerTest.kt |
+| 8 | [300](https://github.com/safeuq/ideate-editor/issues/300) | Row 151 | a4da982 | BackendUndoTest.kt, KeymapDispatcherTest.kt, StoppedSchedulerTest.kt |
+| 8 | [303](https://github.com/safeuq/ideate-editor/issues/303) | Row 147 | 0951b5c feb837b | ClosedProjectsTest.kt, HeldCountsTest.kt, ProjectFailedTest.kt, UndoAvailableTest.kt, UndoTargetTest.kt |
+| 8 | [304](https://github.com/safeuq/ideate-editor/issues/304) | Row 146 | 0951b5c 13b63fa | ClosedProjectsTest.kt, HeldCountsTest.kt, KeymapDispatcherTest.kt, ProjectFailedTest.kt, ToolWindowContextTest.kt, UndoTargetTest.kt |
+| 8 | [305](https://github.com/safeuq/ideate-editor/issues/305) | Row 145 | 0951b5c 8de6d35 | ClosedProjectsTest.kt, HeldCountsTest.kt, ProjectFailedTest.kt, SearchHeaderRowTest.kt, UndoTargetTest.kt |
+| 8 | [306](https://github.com/safeuq/ideate-editor/issues/306) | Row 143 | f511472 0ef970a d090973 a985405 7316467 | LuxPaneClicks.kt, RunTabsLiveTest.kt, WindowDriverTest.kt |
+| 8 | [307](https://github.com/safeuq/ideate-editor/issues/307) | Row 142 | bcedcb9 | DesktopDriverTest.kt, LuxPopupLiveTest.kt, ProcessStateFirstTest.kt, RunTabsLiveTest.kt, TerminalUiTest.kt, WindowDriver.kt |
+| 8 | [308](https://github.com/safeuq/ideate-editor/issues/308) | Row 141 | 0951b5c | ClosedProjectsTest.kt, HeldCountsTest.kt, ProjectFailedTest.kt, UndoTargetTest.kt |
+| 8 | [309](https://github.com/safeuq/ideate-editor/issues/309) | Row 140 | 0951b5c | ClosedProjectsTest.kt, HeldCountsTest.kt, ProjectFailedTest.kt, UndoTargetTest.kt |
+| 8 | [310](https://github.com/safeuq/ideate-editor/issues/310) | Row 139 | 0951b5c feb837b | ClosedProjectsTest.kt, HeldCountsTest.kt, ProjectFailedTest.kt, UndoAvailableTest.kt, UndoTargetTest.kt |
+| 8 | [311](https://github.com/safeuq/ideate-editor/issues/311) | Row 138 | 0951b5c | ClosedProjectsTest.kt, HeldCountsTest.kt, ProjectFailedTest.kt, UndoTargetTest.kt |
+| 8 | [312](https://github.com/safeuq/ideate-editor/issues/312) | Row 137 | b005b45 | ShortcutAnswerTest.kt, StoppedSchedulerTest.kt |
+| 9 | [313](https://github.com/safeuq/ideate-editor/issues/313) | Row 135 | 5ce69fe 5dcf745 | MenuKeysTest.kt, SearchEverywhereTest.kt, SessionSlotTest.kt |
+| 9 | [314](https://github.com/safeuq/ideate-editor/issues/314) | Row 134 | 5dcf745 | MenuKeysTest.kt, SearchEverywhereTest.kt, SessionSlotTest.kt |
+| 9 | [315](https://github.com/safeuq/ideate-editor/issues/315) | Row 133 | 5ce69fe 5dcf745 | MenuKeysTest.kt, SearchEverywhereTest.kt, SessionSlotTest.kt |
+| 9 | [316](https://github.com/safeuq/ideate-editor/issues/316) | Row 129 | 3ddbd0d | IdeateBundleTest.kt |
+| 9 | [317](https://github.com/safeuq/ideate-editor/issues/317) | Row 127 | 7ca5e88 | ProjectFailedTest.kt |
+| 9 | [318](https://github.com/safeuq/ideate-editor/issues/318) | Row 126 | 7ca5e88 | ProjectFailedTest.kt |
+| 9 | [319](https://github.com/safeuq/ideate-editor/issues/319) | Row 125 | 7ca5e88 | ProjectFailedTest.kt |
+| 9 | [322](https://github.com/safeuq/ideate-editor/issues/322) | Row 156 | 16177e5 ba112c2 e3a9040 ec3bb14 016f2db | EditorEffectsTest.kt, EditorLineMetricsTest.kt |
+| 9 | [324](https://github.com/safeuq/ideate-editor/issues/324) | Row 158 | 3e29c7f | PopupWindowTest.kt |
+| 9 | [326](https://github.com/safeuq/ideate-editor/issues/326) | Row 160 | ce71307 c55ba40 | GutterIconsTest.kt, GutterMarkupsTest.kt, TrackPointerTest.kt |
+| 9 | [327](https://github.com/safeuq/ideate-editor/issues/327) | Row 163 | c76306d 8128720 | ComposeWindowInput.kt, ComposeWindowInputTest.kt |
+| 9 | [328](https://github.com/safeuq/ideate-editor/issues/328) | Row 164 | c76306d 29bdfdc | ComposeWindowInput.kt, ComposeWindowInputTest.kt, PopupWindowTest.kt |
+| 9 | [329](https://github.com/safeuq/ideate-editor/issues/329) | Row 166 | 18215a0 | TerminalLineTest.kt |
+| 9 | [330](https://github.com/safeuq/ideate-editor/issues/330) | Row 162 | ea748d6 3e29c7f | FakeBackend.kt, PopupWindowTest.kt |
+| 9 | [331](https://github.com/safeuq/ideate-editor/issues/331) | Row 161 | 18d6649 f682cf3 | EditorSearchTest.kt, FindInFilesKernelTest.kt, FindInFilesPagingTest.kt, FindRow161Test.kt |
+| 9 | [333](https://github.com/safeuq/ideate-editor/issues/333) | Row 167 | 01aa2bb a8a0c60 3cce146 | AgentCursorLookTest.kt, AgentCursorOverlay.kt, AgentMain.kt, AgentMcpServer.kt, AgentMcpServerTest.kt, AgentWindowBridge.kt |
+| 9 | [334](https://github.com/safeuq/ideate-editor/issues/334) | Row 176 | 6773dd0 | IslandsFromThemeTest.kt |
+| 9 | [335](https://github.com/safeuq/ideate-editor/issues/335) | Row 175 | 6773dd0 beeff6e d2c7477 | IslandsFromThemeTest.kt, ProjectTabsTest.kt |
+| 9 | [336](https://github.com/safeuq/ideate-editor/issues/336) | Row 174 | cc1e8cf db499db 17e7385 1175de5 da30697 | PopupRemovedOnResizeTest.kt |
+| 9 | [340](https://github.com/safeuq/ideate-editor/issues/340) | Row 180 | 1876760 91d1ff6 bcdd7a2 | IslandsTest.kt |
+| 10 | [343](https://github.com/safeuq/ideate-editor/issues/343) | Row 184 | 1705316 354082b bcdd7a2 | IslandsTest.kt |
+| 10 | [350](https://github.com/safeuq/ideate-editor/issues/350) | Row 190 | d95baa5 | IconJarTest.kt |
+| 10 | [352](https://github.com/safeuq/ideate-editor/issues/352) | Row 192 | 05130d2 | IslandsTest.kt |
+| 10 | [354](https://github.com/safeuq/ideate-editor/issues/354) | Row 194 | f1dc59b | IslandsTest.kt |
+| 10 | [355](https://github.com/safeuq/ideate-editor/issues/355) | Row 195 | 6dfbc72 | EditorTabCloseButtonTest.kt |
+| 10 | [356](https://github.com/safeuq/ideate-editor/issues/356) | Row 196 | e8169e4 | TabOrderInsertTest.kt |
