@@ -277,6 +277,8 @@ android {
     targetSdk = 36
     versionCode = 1
     versionName = "0.1"
+    // android/src/androidTest: emulator tests, run only on request (connectedDebugAndroidTest).
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
   compileOptions {
@@ -330,6 +332,12 @@ dependencies {
   testImplementation("junit:junit:4.13.2")
   testImplementation("org.robolectric:robolectric:4.18.1")
   testImplementation("androidx.test:core:1.7.0")
+  androidTestImplementation(kotlin("test"))
+  androidTestImplementation("androidx.test:runner:1.7.0")
+  androidTestImplementation("androidx.test.ext:junit:1.3.0")
+  androidTestImplementation(platform("androidx.compose:compose-bom:2026.09.00"))
+  androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+  debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
 // The JVM tests read the shared resources from the classpath and can't see an APK that lost one.

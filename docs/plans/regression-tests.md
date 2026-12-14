@@ -409,3 +409,7 @@ First batch:
 | 63 | `StartProgressTest.theCrossDoesNotMakeThePopupTaller` (without the fix: 66 dp instead of 46) |
 
 Each one failed with its own fix undone in today's code, and passed with the fix restored.
+
+## Addendum 2026-12-14 09:44 IST: emulator tests for 45 and 46
+
+`android/src/androidTest/.../SoftKeyboardTest.kt` (Compose `createComposeRule`, a box with `editorTextInput` and focus): keyboard shows, Back (45) or Escape (46) hides it, a tap must bring it back. Not part of the normal run: `ANDROID_SERIAL=<emulator> ./gradlew :android:connectedDebugAndroidTest`, after `adb shell settings put secure show_ime_with_hard_keyboard 1` (an emulator has a hardware keyboard, so no soft keyboard shows otherwise). Checked on `Pixel_3a_API_34_runtime` started with `-read-only -no-window`: both pass, both fail with the tap branch of `EditorTextInputNode.onPointerEvent` turned off ("keyboard not shown after tapping the editor").
