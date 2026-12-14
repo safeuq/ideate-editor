@@ -1,12 +1,18 @@
 package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.rd.ide.model.LxDialog
+import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxPoint
 import com.jetbrains.rd.ide.model.LxRect
 import com.jetbrains.rd.ide.model.LxSize
+import com.jetbrains.rd.ide.model.LxWindowEvent
+import com.jetbrains.rd.ide.model.LxWindowEventType
+import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.showLuxDialog
+import io.github.safeuq.ideate.client.testing.showLuxPopup
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -66,5 +72,34 @@ class LuxDialogsTest {
     fakeBackend.backend { dialog.inputLocation.set(LxRect(12, 40, 1, 18)) }
     fakeBackend.settle()
     assertEquals(true, session.dialog(1).acceptsText)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/26
+   *
+   * A popup over a dialog (e.g. Rename's Scope list) leaves the focus with its dialog, as an OS
+   * does for a combo's list: the dialog is activated and focused, the popup is not.
+   */
+  @Test
+  fun aPopupLeavesTheFocusWithItsDialog() {
+    val session = session()
+    val focusEvents = CopyOnWriteArrayList<Pair<Int, LxWindowEventType>>()
+    fun recordFocus(id: Int, window: LxPanel, lifetime: Lifetime) =
+      window.events.advise(lifetime) { event ->
+        (event as? LxWindowEvent)?.let { focusEvents += id to it.type }
+      }
+    fakeBackend.backend { protocol ->
+      recordFocus(1, protocol.showLuxDialog(1, LxSize(400, 200)), protocol.lifetime)
+    }
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      recordFocus(2, protocol.showLuxPopup(2, LxSize(200, 100)), protocol.lifetime)
+    }
+    fakeBackend.settle()
+    assertEquals(listOf(1, 2), session.state.value.luxDialogs.map { it.id })
+    assertEquals(
+      listOf(1 to LxWindowEventType.Activated, 1 to LxWindowEventType.GainedFocus),
+      focusEvents.toList(),
+    )
   }
 }

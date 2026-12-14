@@ -74,6 +74,7 @@ import com.jetbrains.rd.ide.model.LxIdeFrameRef
 import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxPanelInfo
 import com.jetbrains.rd.ide.model.LxSize
+import com.jetbrains.rd.ide.model.LxWindow
 import com.jetbrains.rd.ide.model.OpenModeModel
 import com.jetbrains.rd.ide.model.OpenWithFocusRequest
 import com.jetbrains.rd.ide.model.PatchEngineDocumentModel
@@ -426,6 +427,33 @@ internal fun IProtocol.showLuxDialog(id: Int, preferred: LxSize): LxDialog {
   dialog.preferredSize.set(preferred)
   dialog.visible.set(true)
   return dialog
+}
+
+/**
+ * The backend shows popup window [id] (an `LxWindow` that is no frame, e.g. a dialog's combo list)
+ * at [preferred] size. [focusable] is its `focusableWindowState`.
+ */
+internal fun IProtocol.showLuxPopup(
+  id: Int,
+  preferred: LxSize,
+  focusable: Boolean = true,
+): LxWindow {
+  val popup =
+    LxWindow(
+      LxIdeFrameRef(),
+      false,
+      true,
+      false,
+      emptyList(),
+      LuxLayoutSource.Backend,
+      true,
+      LxDialogInfo("ideate-test-popup", "ideate-test-popup"),
+    )
+  luxModel.components[id] = popup
+  popup.focusableWindowState.set(focusable)
+  popup.preferredSize.set(preferred)
+  popup.visible.set(true)
+  return popup
 }
 
 /**
