@@ -473,3 +473,13 @@ Live tests for 70 and 82 are not needed.
 | the switch to a default pane in `ProjectViewPanes.bind` | "expected Projects and Files but was null" |
 
 Not covered by a test: 69's other two commits. b8b0109 is the choice in a backend list popup running its action, and 87c408e is `closeRequested` handing over to a project opened in This Window.
+
+## Addendum 2026-12-14 10:03 IST: 4 in SshSessionTest
+
+`SshSessionTest.aHostKeyAnswerAfter30SecondsIsWaitedFor` guards the key-exchange timeout from 32b2677. Its host key check answers "no" after 35 s, so the connection must end with `HOST_KEY_NOT_VERIFIABLE`, not with SSHJ's timeout. It stops before any log-in, so any SSH server will do. It ran against this Mac's Remote Login:
+
+`IDEATE_SSH_TEST_HOST=127.0.0.1 IDEATE_SSH_TEST_PORT=22 IDEATE_SSH_TEST_USER=$(whoami) ./gradlew :compose:jvmTest --tests '*SshSessionTest.aHostKey*'` (about 40 s).
+
+It also runs against the `ideate-sshd` container, like the other tests in the class. With the transport timeout kept at 30 s during the key exchange, it fails with "Timeout expired: 30000 MILLISECONDS".
+
+Not covered: 4's host key question shown as a message dialog above the Connect dialog (`MessageDialog`, a UI test), and the end-to-end project open.

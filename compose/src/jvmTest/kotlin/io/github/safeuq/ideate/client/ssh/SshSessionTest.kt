@@ -1,9 +1,11 @@
 package io.github.safeuq.ideate.client.ssh
 
+import io.github.safeuq.ideate.client.testing.MemoryText
 import java.io.File
 import java.net.Socket
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
 
@@ -22,16 +24,7 @@ class SshSessionTest {
   private val port = System.getenv("IDEATE_SSH_TEST_PORT")?.toInt() ?: 22
   private val user = System.getenv("IDEATE_SSH_TEST_USER").orEmpty()
   private val seenKeys = mutableListOf<String>()
-  private val knownHostsText =
-    object : io.github.safeuq.ideate.client.connect.StoredText {
-      var text: String? = null
-
-      override fun read() = text
-
-      override fun write(text: String) {
-        this.text = text
-      }
-    }
+  private val knownHostsText = MemoryText()
   private val knownHosts = KnownHosts(knownHostsText)
   private val verdicts = mutableListOf<KnownHosts.Verdict>()
 
@@ -47,6 +40,30 @@ class SshSessionTest {
   private fun open(login: SshLogin): SshSession {
     assumeTrue(host != null, "IDEATE_SSH_TEST_HOST not set")
     return SshSession.open(host, port, user, login, trustAll)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/4
+   *
+   * The key exchange waits for the host key answer, which the user may give after SSHJ's 30 s
+   * transport timeout: the connection failed with a timeout while the question was still open. Here
+   * the answer is "no" after 35 s, so the connection ends at the host key, before any log-in.
+   */
+  @Test
+  fun aHostKeyAnswerAfter30SecondsIsWaitedFor() {
+    assumeTrue(host != null, "IDEATE_SSH_TEST_HOST not set")
+    var answered = false
+    val slowNo = HostKeyCheck { _, _, _ ->
+      Thread.sleep(35_000)
+      answered = true
+      false
+    }
+    val failure =
+      assertFailsWith<Exception> {
+        SshSession.open(host, port, user, SshLogin.Password("never sent"), slowNo)
+      }
+    assertTrue(answered, "the connection failed before the answer: $failure")
+    assertTrue("HOST_KEY_NOT_VERIFIABLE" in failure.toString(), failure.toString())
   }
 
   @Test
