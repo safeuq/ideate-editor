@@ -1,6 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
-import io.github.safeuq.ideate.client.connect.StoredText
+import io.github.safeuq.ideate.client.testing.MemoryText
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -76,14 +76,6 @@ class SettingsWindowRulesTest {
       listOf("Editor", "General", "Code Folding"),
       SettingsTree.path(tree, "editor.preferences.folding").map { it.displayName },
     )
-  }
-
-  private class MemoryText(var text: String? = null) : StoredText {
-    override fun read() = text
-
-    override fun write(text: String) {
-      this.text = text
-    }
   }
 
   @AfterTest

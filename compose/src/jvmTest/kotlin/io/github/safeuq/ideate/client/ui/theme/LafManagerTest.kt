@@ -1,6 +1,6 @@
 package io.github.safeuq.ideate.client.ui.theme
 
-import io.github.safeuq.ideate.client.connect.StoredText
+import io.github.safeuq.ideate.client.testing.MemoryText
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -8,13 +8,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LafManagerTest {
-  private class MemoryText(var text: String? = null) : StoredText {
-    override fun read(): String? = text
-
-    override fun write(text: String) {
-      this.text = text
-    }
-  }
 
   @AfterTest
   fun reset() {

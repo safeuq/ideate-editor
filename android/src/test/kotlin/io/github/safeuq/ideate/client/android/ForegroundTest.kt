@@ -17,6 +17,7 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class ForegroundTest {
+  // Not compose's testing/MemoryText: Android unit tests can't see compose's jvmTest sources.
   private class MemoryText(private var text: String? = null) : StoredText {
     override fun read() = text
 

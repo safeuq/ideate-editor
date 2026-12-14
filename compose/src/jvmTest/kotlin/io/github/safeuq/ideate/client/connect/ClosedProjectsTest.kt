@@ -2,19 +2,13 @@ package io.github.safeuq.ideate.client.connect
 
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
+import io.github.safeuq.ideate.client.testing.MemoryText
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /** Row 140: a "Project closed" message still waiting for OK does not outlive the connection. */
 class ClosedProjectsTest {
-  private class MemoryText(var text: String? = null) : StoredText {
-    override fun read(): String? = text
-
-    override fun write(text: String) {
-      this.text = text
-    }
-  }
 
   @Test
   fun leavingDropsTheClosedProjectMessages() {

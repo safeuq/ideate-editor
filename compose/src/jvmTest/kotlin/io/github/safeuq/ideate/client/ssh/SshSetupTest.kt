@@ -1,8 +1,8 @@
 package io.github.safeuq.ideate.client.ssh
 
 import com.hierynomus.sshj.userauth.agent.AgentProxy
-import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.connect.defaultLoginMethod
+import io.github.safeuq.ideate.client.testing.MemoryText
 import java.security.KeyPairGenerator
 import java.security.PublicKey
 import kotlin.test.Test
@@ -12,13 +12,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SshSetupTest {
-  private class MemoryText(var text: String? = null) : StoredText {
-    override fun read() = text
-
-    override fun write(text: String) {
-      this.text = text
-    }
-  }
 
   private class MemorySecrets : SecretStore {
     val values = mutableMapOf<String, String>()

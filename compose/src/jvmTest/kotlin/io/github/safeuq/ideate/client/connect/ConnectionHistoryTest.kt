@@ -1,16 +1,10 @@
 package io.github.safeuq.ideate.client.connect
 
+import io.github.safeuq.ideate.client.testing.MemoryText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ConnectionHistoryTest {
-  private class MemoryText(var text: String?) : StoredText {
-    override fun read() = text
-
-    override fun write(text: String) {
-      this.text = text
-    }
-  }
 
   /**
    * As the Android app wrote it with org.json before 2026-11-17: null values (here project,

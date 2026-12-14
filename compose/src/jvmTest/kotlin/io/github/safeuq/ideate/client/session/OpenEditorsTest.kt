@@ -1,21 +1,12 @@
 package io.github.safeuq.ideate.client.session
 
-import io.github.safeuq.ideate.client.connect.StoredText
+import io.github.safeuq.ideate.client.testing.MemoryText
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class OpenEditorsTest {
-  private class MemoryText : StoredText {
-    var text: String? = null
-
-    override fun read() = text
-
-    override fun write(text: String) {
-      this.text = text
-    }
-  }
 
   private fun workspace() =
     JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile())

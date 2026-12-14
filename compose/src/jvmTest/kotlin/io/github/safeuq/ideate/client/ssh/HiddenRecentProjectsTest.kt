@@ -1,17 +1,10 @@
 package io.github.safeuq.ideate.client.ssh
 
-import io.github.safeuq.ideate.client.connect.StoredText
+import io.github.safeuq.ideate.client.testing.MemoryText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class HiddenRecentProjectsTest {
-  private class MemoryText(var text: String? = null) : StoredText {
-    override fun read() = text
-
-    override fun write(text: String) {
-      this.text = text
-    }
-  }
 
   private fun project(path: String, lastOpened: Long) =
     RecentProject(path, "/Applications/IntelliJ IDEA.app/Contents", lastOpened, running = false)
