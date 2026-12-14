@@ -60,6 +60,11 @@ class PopupLayerTest {
     return counts
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/238
+   *
+   * A press outside cancels and reaches the screen.
+   */
   @Test
   fun `a press outside cancels and reaches the screen`() {
     val counts = pressAt(cancelOnClickOutside = true, Offset(20f, 250f))
@@ -67,6 +72,11 @@ class PopupLayerTest {
     assertEquals(1, counts.screenTaps, "screen taps")
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/238
+   *
+   * A press inside the popup neither cancels nor reaches the screen.
+   */
   @Test
   fun `a press inside the popup neither cancels nor reaches the screen`() {
     val counts = pressAt(cancelOnClickOutside = true, Offset(200f, 70f))
@@ -74,6 +84,11 @@ class PopupLayerTest {
     assertEquals(0, counts.screenTaps, "screen taps")
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/238
+   *
+   * Without cancelOnClickOutside the screen takes no presses.
+   */
   @Test
   fun `without cancelOnClickOutside the screen takes no presses`() {
     val counts = pressAt(cancelOnClickOutside = false, Offset(20f, 250f))

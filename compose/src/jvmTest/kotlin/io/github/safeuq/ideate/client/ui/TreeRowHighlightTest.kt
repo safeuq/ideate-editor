@@ -7,6 +7,11 @@ import kotlin.test.assertNull
 
 /** Settings' tree (wide selection) paints no hover, as JetBrains Client's; other trees do. */
 class TreeRowHighlightTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Hover only without wide selection.
+   */
   @Test
   fun hoverOnlyWithoutWideSelection() {
     assertEquals(

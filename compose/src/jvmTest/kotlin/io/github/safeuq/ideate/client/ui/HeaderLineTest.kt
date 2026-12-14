@@ -5,6 +5,11 @@ import kotlin.test.assertEquals
 
 /** The line under a tool window header, by IntelliJ's `ToolWindowHeader.paintComponent` rule. */
 class HeaderLineTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/29
+   *
+   * Follows intellij.
+   */
   @Test
   fun followsIntellij() {
     // (bottom, tabCount, toolbar, portrait) to whether the line shows

@@ -34,11 +34,21 @@ class MultiCaretGestureTest {
     KeymapManager.loadState(null)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/428
+   *
+   * Double press hold and up clones the caret above.
+   */
   @Test
   fun doublePressHoldAndUpClonesTheCaretAbove() {
     assertEquals(listOf("backend:EditorCloneCaretAbove"), gesture(VK_UP))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/428
+   *
+   * Every key of the six.
+   */
   @Test
   fun everyKeyOfTheSix() {
     assertEquals(
@@ -57,7 +67,11 @@ class MultiCaretGestureTest {
     )
   }
 
-  /** IntelliJ's `repeatedInvocationOnKeyHold`: each press of the held arrow runs it again. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/428
+   *
+   * IntelliJ's `repeatedInvocationOnKeyHold`: each press of the held arrow runs it again.
+   */
   @Test
   fun aHeldArrowRepeats() {
     assertEquals(
@@ -66,7 +80,11 @@ class MultiCaretGestureTest {
     )
   }
 
-  /** A single press of the modifier and an arrow is an ordinary key, not the gesture. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/428
+   *
+   * A single press of the modifier and an arrow is an ordinary key, not the gesture.
+   */
   @Test
   fun oneModifierPressIsNotTheGesture() {
     KeymapShortcuts.backend = MULTI_CARET_ACTIONS.associateWith { emptyList() }

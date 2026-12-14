@@ -8,6 +8,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
 class WelcomeScreenRightTabImplTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/152
+   *
+   * The three buttons carry JetBrains Client's feature keys.
+   */
   @Test
   fun `the three buttons carry JetBrains Client's feature keys`() {
     assertEquals(
@@ -16,6 +21,11 @@ class WelcomeScreenRightTabImplTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/152
+   *
+   * Every button icon is in the client's icons jar for both themes.
+   */
   @Test
   fun `every button icon is in the client's icons jar for both themes`() {
     val clientLib =

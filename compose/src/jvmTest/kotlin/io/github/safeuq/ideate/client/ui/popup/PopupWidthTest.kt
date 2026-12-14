@@ -31,6 +31,11 @@ class PopupWidthTest {
     assertTrue(sizesToContent(listOf(listOf(PopupList(emptyList(), listPopup = true)))))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1
+   *
+   * A label popup keeps the cap.
+   */
   @Test
   fun aLabelPopupKeepsTheCap() {
     assertFalse(sizesToContent(listOf(listOf(PopupLabel("Name")))))

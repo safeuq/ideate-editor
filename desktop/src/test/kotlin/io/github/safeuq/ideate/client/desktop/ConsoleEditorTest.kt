@@ -76,6 +76,11 @@ class ConsoleEditorTest {
       ),
     )!!
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Console editor has no gutter and colors stderr.
+   */
   @Test
   fun consoleEditorHasNoGutterAndColorsStderr() {
     val out = File(System.getenv("DRIVER_OUT") ?: "build/driver").apply { mkdirs() }

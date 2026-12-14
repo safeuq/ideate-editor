@@ -63,6 +63,11 @@ class TermuxAgentBridgeTest {
     override fun close() = server.close()
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/390
+   *
+   * Connects sends the token and speaks the agent protocol.
+   */
   @Test
   fun connectsSendsTheTokenAndSpeaksTheAgentProtocol() {
     FakeBridge(token, 0).use { bridge ->
@@ -79,6 +84,11 @@ class TermuxAgentBridgeTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/390
+   *
+   * A wrong token fails with aclear message.
+   */
   @Test
   fun aWrongTokenFailsWithAClearMessage() {
     FakeBridge(token, 0).use { bridge ->
@@ -90,6 +100,11 @@ class TermuxAgentBridgeTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/390
+   *
+   * A bridge that cant reach the agent says how to start it.
+   */
   @Test
   fun aBridgeThatCantReachTheAgentSaysHowToStartIt() {
     FakeBridge(token, 'A'.code).use { bridge ->
@@ -102,6 +117,11 @@ class TermuxAgentBridgeTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/390
+   *
+   * No file or nothing listening means no agent.
+   */
   @Test
   fun noFileOrNothingListeningMeansNoAgent() {
     assertNull(TermuxAgentBridge { null }.connect())
@@ -109,6 +129,11 @@ class TermuxAgentBridgeTest {
     assertNull(TermuxAgentBridge { "$freePort $token" }.connect())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/390
+   *
+   * A rejected kept token is read again once and tried.
+   */
   @Test
   fun aRejectedKeptTokenIsReadAgainOnceAndTried() {
     FakeBridge(token, 0).use { bridge ->
@@ -129,6 +154,11 @@ class TermuxAgentBridgeTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/390
+   *
+   * A token that turns stale after being kept is replaced by one read and one retry.
+   */
   @Test
   fun aTokenThatTurnsStaleAfterBeingKeptIsReplacedByOneReadAndOneRetry() {
     val first = FakeBridge(token, 0)
@@ -149,6 +179,11 @@ class TermuxAgentBridgeTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/390
+   *
+   * A malformed file is reported.
+   */
   @Test
   fun aMalformedFileIsReported() {
     assertFailsWith<IllegalStateException> { TermuxAgentBridge { "5980" }.connect() }

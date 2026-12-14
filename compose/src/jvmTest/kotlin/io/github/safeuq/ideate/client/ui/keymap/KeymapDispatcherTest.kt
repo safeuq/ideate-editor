@@ -38,6 +38,11 @@ class KeymapDispatcherTest {
     KeymapManager.loadState(null)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * Emacs C-x waits, then C-f finds GotoFile.
+   */
   @Test
   fun `Emacs C-x waits, then C-f finds GotoFile`() {
     KeymapManager.loadState("""<active_keymap name="Emacs" />""")
@@ -50,6 +55,11 @@ class KeymapDispatcherTest {
     assertNull(KeymapDispatcher.waitingText)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * A second stroke after two seconds is a first stroke again.
+   */
   @Test
   fun `a second stroke after two seconds is a first stroke again`() {
     KeymapManager.loadState("""<active_keymap name="Emacs" />""")
@@ -59,6 +69,11 @@ class KeymapDispatcherTest {
     assertFalse("GotoFile" in context.performed)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * The go-to shortcuts find GotoClass.
+   */
   @Test
   fun `the go-to shortcuts find GotoClass`() {
     val context = RecordingContext(known = setOf("GotoClass"))
@@ -77,6 +92,11 @@ class KeymapDispatcherTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * A letter in editable text types.
+   */
   @Test
   fun `a letter in editable text types`() {
     val context = RecordingContext(editableText = true, known = setOf("\$SelectAll"))
@@ -85,6 +105,11 @@ class KeymapDispatcherTest {
     assertEquals(emptyList(), context.asked)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * A stroke no keymap names is not a shortcut.
+   */
   @Test
   fun `a stroke no keymap names is not a shortcut`() {
     val context = RecordingContext()
@@ -92,6 +117,8 @@ class KeymapDispatcherTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
    * `IdeKeyEventDispatcher.processAction` keeps a key only when an action ran: a key whose backend
    * action is disabled goes on to the focused field or the system.
    */
@@ -112,7 +139,11 @@ class KeymapDispatcherTest {
     }
   }
 
-  /** A backend answer slower than 100 ms leaves a line with the key, the ids and the time. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * A backend answer slower than 100 ms leaves a line with the key, the ids and the time.
+   */
   @Test
   fun `a slow backend answer is logged`() {
     KeymapManager.loadState(null)

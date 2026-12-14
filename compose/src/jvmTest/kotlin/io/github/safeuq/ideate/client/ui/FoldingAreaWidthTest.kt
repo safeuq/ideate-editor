@@ -8,6 +8,11 @@ import kotlin.test.assertEquals
 /** The folding column's width (EditorGutterComponentImpl.getFoldingAreaWidth). */
 class FoldingAreaWidthTest {
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/394
+   *
+   * Anchor width plus gap when shown.
+   */
   @Test
   fun anchorWidthPlusGapWhenShown() {
     // The 9 dp fold icon plus its 2 dp gap; the icon alone with the outline off.
@@ -15,6 +20,11 @@ class FoldingAreaWidthTest {
     assertEquals(9, foldingAreaWidth(false))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/395
+   *
+   * Fold icons shown with or without hover.
+   */
   @Test
   fun foldIconsShownWithOrWithoutHover() {
     // updateFoldingOutlineVisibility (EditorGutterComponentImpl.java:488-497): visible under the
@@ -24,6 +34,11 @@ class FoldingAreaWidthTest {
     assertEquals(true, foldIconsShown(false, false))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/396
+   *
+   * Displayed line number per numeration.
+   */
   @Test
   fun displayedLineNumberPerNumeration() {
     // ABSOLUTE: the line's own number, 1-based.
@@ -55,6 +70,11 @@ class FoldingAreaWidthTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/397
+   *
+   * Gutter right widths.
+   */
   @Test
   fun gutterRightWidths() {
     fun right(

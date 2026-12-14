@@ -22,6 +22,11 @@ class ProjectErrorsToolbarTest {
       row.problem?.text ?: row.filePath!!.substringAfterLast('/')
     }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * Files come in arrival order and problems by position.
+   */
   @Test
   fun filesComeInArrivalOrderAndProblemsByPosition() {
     assertEquals(
@@ -36,6 +41,11 @@ class ProjectErrorsToolbarTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * Sort by name orders files and their problems by name.
+   */
   @Test
   fun sortByNameOrdersFilesAndTheirProblemsByName() {
     assertEquals(
@@ -50,6 +60,11 @@ class ProjectErrorsToolbarTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * View options has only the sort items.
+   */
   @Test
   fun viewOptionsHasOnlyTheSortItems() {
     val toolbar =
@@ -67,7 +82,11 @@ class ProjectErrorsToolbarTest {
     assertEquals(false, (toolbar[1] as SubMenu).enabled)
   }
 
-  /** `FileNode`: a file row's folder writes the home folder as `~`. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * `FileNode`: a file row's folder writes the home folder as `~`.
+   */
   @Test
   fun fileRowsWriteTheHomeFolderAsTilde() {
     assertEquals("~/demo/src", fileLocation("/Users/me/demo/src/Main.java", home = "/Users/me"))

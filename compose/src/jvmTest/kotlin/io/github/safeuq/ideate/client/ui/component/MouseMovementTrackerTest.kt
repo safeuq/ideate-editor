@@ -13,6 +13,11 @@ class MouseMovementTrackerTest {
   // isMovementTowards tests
   // ---------------------------------------------------------------------
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/424
+   *
+   * Null previous returns true when bounds present.
+   */
   @Test
   fun `null previous returns true when bounds present`() {
     assertTrue(
@@ -21,11 +26,21 @@ class MouseMovementTrackerTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/424
+   *
+   * Null bounds always returns false.
+   */
   @Test
   fun `null bounds always returns false`() {
     assertFalse(isMovementTowards(IntOffset(10, 50), IntOffset(20, 52), null))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/424
+   *
+   * Movement right towards box is true.
+   */
   @Test
   fun `movement right towards box is true`() {
     // dx = 10, dy = -2 — mouse moves right (away from x=0) and slightly up.
@@ -37,6 +52,11 @@ class MouseMovementTrackerTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/424
+   *
+   * Movement left away from box is false.
+   */
   @Test
   fun `movement left away from box is false`() {
     // dx = 10, dy = 0 — mouse moves left, bounds are to the right of prevLocation.
@@ -47,6 +67,11 @@ class MouseMovementTrackerTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/424
+   *
+   * Straight right along y=50 (inside height) is true.
+   */
   @Test
   fun `straight right along y=50 (inside height) is true`() {
     // dy == 0 branch: location.y (50) in [0, 100) && dx>0 xor bounds.x(100) > location.x(20)
@@ -71,6 +96,11 @@ class MouseMovementTrackerTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/424
+   *
+   * Straight right along y=150 (outside height) is false.
+   */
   @Test
   fun `straight right along y=150 (outside height) is false`() {
     // dy == 0: location.y (150) >= bounds.y + bounds.height (100) -> not in [0, 100)
@@ -81,6 +111,11 @@ class MouseMovementTrackerTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/424
+   *
+   * Point inside bounds is always true.
+   */
   @Test
   fun `point inside bounds is always true`() {
     // bounds.contains(120, 50) -> true regardless of previous
@@ -94,6 +129,11 @@ class MouseMovementTrackerTest {
   // MouseMovementTracker tests
   // ---------------------------------------------------------------------
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/424
+   *
+   * Step below margin is not stored.
+   */
   @Test
   fun `step below margin is not stored`() {
     // (10, 50) -> (11, 50): distance = 1 < 2, not stored.
@@ -111,6 +151,11 @@ class MouseMovementTrackerTest {
     assertFalse(tracker.isMovingTowards(IntOffset(10, 60), bounds))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/424
+   *
+   * Tracker right then away.
+   */
   @Test
   fun `tracker right then away`() {
     val tracker = MouseMovementTracker()
@@ -136,6 +181,11 @@ class MouseMovementTrackerTest {
     assertFalse(tracker.isMovingTowards(IntOffset(10, 60), bounds))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/424
+   *
+   * Reset returns true on first call.
+   */
   @Test
   fun `reset returns true on first call`() {
     val tracker = MouseMovementTracker()

@@ -15,6 +15,11 @@ import kotlin.test.assertNotNull
 class WelcomeScreenRightTabComboBoxModelTest {
   @AfterTest fun reset() = LafManager.noStateLoaded()
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * Theme lists the 8 themes in IntelliJ's order.
+   */
   @Test
   fun `Theme lists the 8 themes in IntelliJ's order`() {
     assertEquals(
@@ -32,6 +37,11 @@ class WelcomeScreenRightTabComboBoxModelTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * SetByIndex switches the theme only when the name still matches.
+   */
   @Test
   fun `setByIndex switches the theme only when the name still matches`() {
     val model = ThemeModel()
@@ -42,6 +52,11 @@ class WelcomeScreenRightTabComboBoxModelTest {
     assertEquals(1, model.currentItemIndex())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * The icon follows the theme's brightness and is in the client's icons jar.
+   */
   @Test
   fun `the icon follows the theme's brightness and is in the client's icons jar`() {
     assertEquals("expui/meetNewUi/darkTheme.svg", ThemeModel.getIcon(ISLANDS_DARK))
@@ -63,6 +78,11 @@ class WelcomeScreenRightTabComboBoxModelTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * Choosing a keymap makes it active.
+   */
   @Test
   fun `choosing a keymap makes it active`() {
     val model = WelcomeScreenRightTabComboBoxModel.KeymapModel()

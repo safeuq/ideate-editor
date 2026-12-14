@@ -32,6 +32,11 @@ class SecondStrokeTimeoutTest {
     KeymapDispatcher.dispatch(checkNotNull(KeyStrokeText.parse("control X")), NoContext(), now)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/430
+   *
+   * Still waiting before two seconds.
+   */
   @Test
   fun stillWaitingBeforeTwoSeconds() {
     waitAt(1_000)
@@ -39,6 +44,11 @@ class SecondStrokeTimeoutTest {
     assertNotNull(KeymapDispatcher.waitingText)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/430
+   *
+   * Cleared after two seconds.
+   */
   @Test
   fun clearedAfterTwoSeconds() {
     waitAt(1_000)
@@ -49,12 +59,21 @@ class SecondStrokeTimeoutTest {
     assertNotNull(text)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/430
+   *
+   * Nothing to expire when not waiting.
+   */
   @Test
   fun nothingToExpireWhenNotWaiting() {
     assertEquals(false, KeymapDispatcher.expireWait(now = 10_000))
   }
 
-  /** A wait that ended with its second stroke is not expired later. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/430
+   *
+   * A wait that ended with its second stroke is not expired later.
+   */
   @Test
   fun aFinishedWaitIsNotExpired() {
     waitAt(1_000)

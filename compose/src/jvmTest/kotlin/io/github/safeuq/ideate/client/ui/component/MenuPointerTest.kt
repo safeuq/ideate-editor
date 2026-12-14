@@ -11,25 +11,41 @@ import kotlin.test.assertEquals
  */
 class MenuPointerTest {
 
-  /** A new row and not moving towards the child: selects it. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/423
+   *
+   * A new row and not moving towards the child: selects it.
+   */
   @Test
   fun selectsNewRowWhenNotMovingToChild() {
     assertEquals(true, pointerSelects(RowKey("B", 0), RowKey("A", 0), false))
   }
 
-  /** A new row while moving towards the child: keeps the last selection. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/423
+   *
+   * A new row while moving towards the child: keeps the last selection.
+   */
   @Test
   fun skipsNewRowWhenMovingToChild() {
     assertEquals(false, pointerSelects(RowKey("B", 0), RowKey("A", 0), true))
   }
 
-  /** The same row as lastPointerKey: no-op. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/423
+   *
+   * The same row as lastPointerKey: no-op.
+   */
   @Test
   fun skipsSameRowAsLastPointerKey() {
     assertEquals(false, pointerSelects(RowKey("B", 0), RowKey("B", 0), false))
   }
 
-  /** No row (null key): never selects. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/423
+   *
+   * No row (null key): never selects.
+   */
   @Test
   fun nullKeyNeverSelects() {
     assertEquals(false, pointerSelects(null, RowKey("A", 0), false))

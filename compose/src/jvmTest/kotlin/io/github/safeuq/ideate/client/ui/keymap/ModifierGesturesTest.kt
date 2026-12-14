@@ -18,17 +18,32 @@ class ModifierGesturesTest {
     KeymapManager.loadState(null)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/427
+   *
+   * A modifier and its own flag is adouble click.
+   */
   @Test
   fun aModifierAndItsOwnFlagIsADoubleClick() {
     assertEquals(DoubleClickShortcut(VK_SHIFT, 0), shortcut("shift SHIFT"))
     assertEquals(DoubleClickShortcut(VK_CONTROL, 0), shortcut("ctrl control"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/427
+   *
+   * Another held modifier is required.
+   */
   @Test
   fun anotherHeldModifierIsRequired() {
     assertEquals(DoubleClickShortcut(VK_SHIFT, ALT_MASK), shortcut("alt shift SHIFT"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/427
+   *
+   * Not adouble click shortcut.
+   */
   @Test
   fun notADoubleClickShortcut() {
     // Not a modifier key: the Mac keymaps' TestGestureAction.
@@ -38,6 +53,11 @@ class ModifierGesturesTest {
     assertNull(shortcut("ctrl SHIFT"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/427
+   *
+   * Double ctrl finds run anything.
+   */
   @Test
   fun doubleCtrlFindsRunAnything() {
     assertEquals(
@@ -46,6 +66,11 @@ class ModifierGesturesTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/427
+   *
+   * Double shift still finds search everywhere.
+   */
   @Test
   fun doubleShiftStillFindsSearchEverywhere() {
     assertEquals(
@@ -54,6 +79,11 @@ class ModifierGesturesTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/427
+   *
+   * Ctrl between two shifts finds nothing.
+   */
   @Test
   fun ctrlBetweenTwoShiftsFindsNothing() {
     val now = System.currentTimeMillis()

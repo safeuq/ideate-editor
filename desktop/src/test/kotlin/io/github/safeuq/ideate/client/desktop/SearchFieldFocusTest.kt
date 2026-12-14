@@ -25,6 +25,11 @@ import kotlin.test.Test
 /** Row 26: the field's clear icon empties it and leaves the caret in it, as IntelliJ's does. */
 @OptIn(ExperimentalTestApi::class)
 class SearchFieldFocusTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Clear keeps the focus in the field.
+   */
   @Test
   fun `clear keeps the focus in the field`() =
     runDesktopComposeUiTest(width = 400, height = 100) {

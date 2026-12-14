@@ -5,6 +5,11 @@ import kotlin.test.assertEquals
 
 /** xterm's colors 16 to 255 (spec 2.4): the cube's corners and steps, and the grey ramp's ends. */
 class TerminalPaletteTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Xterm cube and greys.
+   */
   @Test
   fun xtermCubeAndGreys() {
     assertEquals(0xFF000000L, TerminalPalette.xtermColor(16))

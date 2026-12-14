@@ -27,6 +27,11 @@ class ModifierGestureDispatcherTest {
       },
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/426
+   *
+   * Shift shift successful case.
+   */
   @Test
   fun shiftShiftSuccessfulCase() {
     press()
@@ -37,6 +42,11 @@ class ModifierGestureDispatcherTest {
     assertInvocationCounts(1, 0)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/426
+   *
+   * Long second click.
+   */
   @Test
   fun longSecondClick() {
     press()
@@ -47,6 +57,11 @@ class ModifierGestureDispatcherTest {
     assertInvocationCounts(0, 0)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/426
+   *
+   * Shift shift key successful case.
+   */
   @Test
   fun shiftShiftKeySuccessfulCase() {
     press()
@@ -58,7 +73,11 @@ class ModifierGestureDispatcherTest {
     assertInvocationCounts(0, 1)
   }
 
-  /** IntelliJ asserts the keymap's Shift+Backspace ran once; neither double click runs. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/426
+   *
+   * IntelliJ asserts the keymap's Shift+Backspace ran once; neither double click runs.
+   */
   @Test
   fun shiftKey() {
     press()
@@ -67,6 +86,11 @@ class ModifierGestureDispatcherTest {
     release()
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/426
+   *
+   * Repeated invocation on key hold.
+   */
   @Test
   fun repeatedInvocationOnKeyHold() {
     press()
@@ -78,7 +102,11 @@ class ModifierGestureDispatcherTest {
     assertInvocationCounts(0, 2)
   }
 
-  /** IntelliJ also asserts the keymap's Shift+Enter ran once. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/426
+   *
+   * IntelliJ also asserts the keymap's Shift+Enter ran once.
+   */
   @Test
   fun noTriggeringAfterUnrelatedAction() {
     press()
@@ -94,6 +122,11 @@ class ModifierGestureDispatcherTest {
     assertEquals(0, shiftShiftKeyActionInvocationCount)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/426
+   *
+   * Shift shift other modifier no action.
+   */
   @Test
   fun shiftShiftOtherModifierNoAction() {
     press()
@@ -108,6 +141,11 @@ class ModifierGestureDispatcherTest {
     assertInvocationCounts(0, 0)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/426
+   *
+   * Ctrl ctrl with required alt successful case.
+   */
   @Test
   fun ctrlCtrlWithRequiredAltSuccessfulCase() {
     ctrlPressWithAlt()
@@ -118,6 +156,11 @@ class ModifierGestureDispatcherTest {
     assertEquals(1, ctrlCtrlWithAltActionInvocationCount)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/426
+   *
+   * Ctrl ctrl with required alt allows physical alt key event.
+   */
   @Test
   fun ctrlCtrlWithRequiredAltAllowsPhysicalAltKeyEvent() {
     altPress()
@@ -129,6 +172,11 @@ class ModifierGestureDispatcherTest {
     assertEquals(1, ctrlCtrlWithAltActionInvocationCount)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/426
+   *
+   * Ctrl ctrl with required alt does not trigger without alt.
+   */
   @Test
   fun ctrlCtrlWithRequiredAltDoesNotTriggerWithoutAlt() {
     ctrlPress()

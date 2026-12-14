@@ -10,6 +10,11 @@ class QuickFixesEntryTest {
   private val problem =
     HighlightingProblem(7, 42, 3, 4, "unused", "Variable 'unused' is never used", 200, "W", true)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * A click on afix with options runs the fix and its arrow opens the options.
+   */
   @Test
   fun aClickOnAFixWithOptionsRunsTheFixAndItsArrowOpensTheOptions() {
     val runs = mutableListOf<Pair<Int, String>>()

@@ -26,6 +26,11 @@ class ProjectTabsTest {
     LafManager.noStateLoaded()
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/339
+   *
+   * Insets follow configureToolWindowPane with Islands, the stripe without.
+   */
   @Test
   fun `insets follow configureToolWindowPane with Islands, the stripe without`() {
     val islands = listOf(listOf(39.dp, 40.dp, 2.dp), listOf(34.dp, 35.dp, 2.dp))

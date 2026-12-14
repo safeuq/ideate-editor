@@ -11,6 +11,11 @@ class WhitespacesTest {
 
   private val shown = Whitespaces(shown = true)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/419
+   *
+   * Line without selection still marks.
+   */
   @Test
   fun lineWithoutSelectionStillMarks() {
     // The line choice (lineWhitespaceColumns): an unselected line's whitespace marks on their
@@ -20,6 +25,11 @@ class WhitespacesTest {
     assertEquals(emptyList(), lineWhitespaceColumns("  a ", Whitespaces(), null, null))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/419
+   *
+   * Line with selection revives hidden inner.
+   */
   @Test
   fun lineWithSelectionRevivesHiddenInner() {
     // "a b" with inner off: column 1 is hidden, but a 0..3 selection revives it; without the
@@ -31,6 +41,11 @@ class WhitespacesTest {
     assertEquals(emptyList(), lineWhitespaceColumns("a b", shown.copy(inner = false), null, null))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/420
+   *
+   * Scale and feature size.
+   */
   @Test
   fun scaleAndFeatureSize() {
     // getWhiteSpaceScale (EditorPainter.java:1108) and calcFeatureSize (:998-1000).
@@ -40,6 +55,11 @@ class WhitespacesTest {
     assertEquals(10, featureSize(5, 2f))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/421
+   *
+   * Leading inner trailing.
+   */
   @Test
   fun leadingInnerTrailing() {
     // "  a b  ": leading edge 2, trailing edge 5 — columns 0, 1 leading; 3 inner; 5, 6 trailing.
@@ -49,11 +69,21 @@ class WhitespacesTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/421
+   *
+   * Nothing when not shown.
+   */
   @Test
   fun nothingWhenNotShown() {
     assertEquals(emptyList(), whitespaceMarks("  a b  ", Whitespaces(), -1, -1))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/421
+   *
+   * Each setting hides its own.
+   */
   @Test
   fun eachSettingHidesItsOwn() {
     assertEquals(
@@ -70,6 +100,11 @@ class WhitespacesTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/421
+   *
+   * Selection revives hidden inner.
+   */
   @Test
   fun selectionRevivesHiddenInner() {
     // showWhitespaceAtOffset (:48-61): a hidden inner character is shown when the selection
@@ -84,12 +119,22 @@ class WhitespacesTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/421
+   *
+   * Tab and ideographic space.
+   */
   @Test
   fun tabAndIdeographicSpace() {
     // WHITESPACE_CHARS is " ", '\t' and '\u3000' (LineWhitespacePaintingStrategy.java:11-12).
     assertEquals(listOf(0, 2), whitespaceMarks("\ta\u3000b", shown, -1, -1))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/421
+   *
+   * Only whitespace falls under the trailing setting.
+   */
   @Test
   fun onlyWhitespaceFallsUnderTheTrailingSetting() {
     // A line of only whitespace: CharArrayUtil.shiftBackward(0, len - 1) finds no non-whitespace
@@ -102,6 +147,11 @@ class WhitespacesTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/422
+   *
+   * Space dot centres in its cell.
+   */
   @Test
   fun spaceDotCentresInItsCell() {
     // Cell 10..18 of a 21-high row: centre (14.5, 10.5), radius the scale's half at density 1.
@@ -112,6 +162,11 @@ class WhitespacesTest {
     assertEquals(1f, spaceDot(10f, 18f, 21f, 1f, 2f).second)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/422
+   *
+   * Tab line ends and stroke.
+   */
   @Test
   fun tabLineEndsAndStroke() {
     // featureSize(5, 1) = 5 dp = 10 px at density 2: end max(11, 30 - 10) = 20; y = 15 - 1 - 7/2
@@ -122,6 +177,11 @@ class WhitespacesTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/422
+   *
+   * Ideographic box at density two.
+   */
   @Test
   fun ideographicBoxAtDensityTwo() {
     // featureSize(1, 1) = 1 dp = 2 px stroke; twoDp = 4, fourDp = 8. Top-left = (10 + 4 + 1,

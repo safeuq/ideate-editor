@@ -32,6 +32,11 @@ class ProcessStateFirstTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/307
+   *
+   * Objects made before the first composition read in it.
+   */
   @Test
   fun objectsMadeBeforeTheFirstCompositionReadInIt() {
     assertEquals("read", inFreshLoader(madeFirst = true))

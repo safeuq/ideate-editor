@@ -8,6 +8,11 @@ import kotlin.test.assertEquals
 /** Home's column, IntelliJ's moveCaretToLineStart (EditorActionUtil.java:440-488). */
 class HomeKeyTest {
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/398
+   *
+   * Caret inside indent goes to zero.
+   */
   @Test
   fun caretInsideIndentGoesToZero() {
     // The case today's rule got wrong: inside the indent, IntelliJ goes to column 0, not to the
@@ -19,16 +24,31 @@ class HomeKeyTest {
     assertEquals(4, homeColumn(::linesText, 0, 0, smartHome = true))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/398
+   *
+   * Tabs count as spaces.
+   */
   @Test
   fun tabsCountAsSpaces() {
     assertEquals(1, homeColumn(::linesText, 1, 0, smartHome = true))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/398
+   *
+   * Smart home off goes to zero.
+   */
   @Test
   fun smartHomeOffGoesToZero() {
     assertEquals(0, homeColumn(::linesText, 0, 7, smartHome = false))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/398
+   *
+   * Blank line takes the line above clamped to its length.
+   */
   @Test
   fun blankLineTakesTheLineAboveClampedToItsLength() {
     // The column found on "  x" above (2) is clamped to the blank line's length: no virtual space.
@@ -39,6 +59,11 @@ class HomeKeyTest {
     assertEquals(0, homeColumn({ n -> if (n == 0) "  x" else "      " }, 1, 6, smartHome = true))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/398
+   *
+   * First line with no indent.
+   */
   @Test
   fun firstLineWithNoIndent() {
     assertEquals(0, homeColumn({ _ -> "" }, 0, 0, smartHome = true))
@@ -51,6 +76,11 @@ class HomeKeyTest {
       else -> ""
     }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/399
+   *
+   * End stops before trailing whitespace.
+   */
   @Test
   fun endStopsBeforeTrailingWhitespace() {
     // "foo   ": "foo" ends at 3, the row at 6.
@@ -65,12 +95,22 @@ class HomeKeyTest {
     assertEquals(3, endOffset("foo", 3, 0, caret = 0))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/399
+   *
+   * Tabs count as trailing whitespace.
+   */
   @Test
   fun tabsCountAsTrailingWhitespace() {
     assertEquals(4, endOffset("\tfoo\t ", 6, 0, caret = 0))
     assertEquals(6, endOffset("\tfoo\t ", 6, 0, caret = 4))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/399
+   *
+   * All spaces line goes to its end because the caret is there.
+   */
   @Test
   fun allSpacesLineGoesToItsEndBecauseTheCaretIsThere() {
     // Walking back over "   " reaches the line start, newOffset 0; the caret is at 0, so
@@ -80,23 +120,43 @@ class HomeKeyTest {
     assertEquals(0, endOffset("   ", 3, 0, caret = 3))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/399
+   *
+   * Ignore trailing whitespace false goes to end.
+   */
   @Test
   fun ignoreTrailingWhitespaceFalseGoesToEnd() {
     assertEquals(6, endOffset("foo   ", 6, 0, caret = 0, ignoreTrailingWhitespace = false))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/399
+   *
+   * Second line walks back only within its own line.
+   */
   @Test
   fun secondLineWalksBackOnlyWithinItsOwnLine() {
     // "ab\ncd  ": the second line starts at 3, ends at 7; the walk stops at 'd', column 5.
     assertEquals(5, endOffset("ab\ncd  ", 7, 3, caret = 3))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/400
+   *
+   * Arrows step without aselection.
+   */
   @Test
   fun arrowsStepWithoutASelection() {
     assertEquals(6, leftRightTarget(5, 5, 5, right = true))
     assertEquals(4, leftRightTarget(5, 5, 5, right = false))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/400
+   *
+   * Arrows go to the selections edge.
+   */
   @Test
   fun arrowsGoToTheSelectionsEdge() {
     // Caret at an endpoint counts as inside (MoveCaretLeftOrRightHandler.java:42, IDEADEV-36957).
@@ -110,6 +170,11 @@ class HomeKeyTest {
     assertEquals(-1, leftRightTarget(0, 2, 8, right = false))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/401
+   *
+   * Up down start from the selections edge.
+   */
   @Test
   fun upDownStartFromTheSelectionsEdge() {
     // MoveCaretUpOrDownHandler.java:25-33: down starts at the selection's end, up at its start.
@@ -122,6 +187,11 @@ class HomeKeyTest {
     assertEquals(2, upDownOrigin(2, 8, 2, down = false))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/402
+   *
+   * Vertical arrows move from the edge row and column.
+   */
   @Test
   fun verticalArrowsMoveFromTheEdgeRowAndColumn() {
     // "abcdef\nab\nabcdef": line starts 0, 7, 10, text length 16, no folds so 3 rows.
@@ -146,6 +216,11 @@ class HomeKeyTest {
     assertEquals(8 to 1, target(11, 11, 15, 4, upward = true))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/403
+   *
+   * Next and previous word stops.
+   */
   @Test
   fun nextAndPreviousWordStops() {
     // (text, caret) -> next, previous from the brief's table; every value checked against
@@ -171,6 +246,11 @@ class HomeKeyTest {
     check("ab\n  cd", 5, 7, 2)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/404
+   *
+   * Camel words stops.
+   */
   @Test
   fun camelWordsStops() {
     // Rows from the brief's task-71 table; forward scans use isWordEnd, backward isWordStart, so
@@ -199,6 +279,11 @@ class HomeKeyTest {
     check("fooBarBaz", 9, 9, 0, camelWords = false)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/405
+   *
+   * Word moves skip folds.
+   */
   @Test
   fun wordMovesSkipFolds() {
     // Rows from the brief's task-72 table on "ab cd ef gh" with a region [3, 8): forward jumps
@@ -237,6 +322,11 @@ class HomeKeyTest {
     check(11, expanded, false, 9)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/406
+   *
+   * Page moves.
+   */
   @Test
   fun pageMoves() {
     // Rows from the brief's task-73 table, following EditorActionUtil.moveCaretPageUp (:811-818)
@@ -267,6 +357,11 @@ class HomeKeyTest {
     check(7, 50, 2, 0, true, 7, 2)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/407
+   *
+   * Page top and bottom rows.
+   */
   @Test
   fun pageTopAndBottomRows() {
     // Rows from the brief's task-74 tables; lineHeight is 20 everywhere. pageTopRow follows
@@ -293,6 +388,11 @@ class HomeKeyTest {
     checkBottom(0, 0, 10, 100, 0)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/408
+   *
+   * Center scroll ys.
+   */
   @Test
   fun centerScrollYs() {
     // Rows from the brief's task-75 table; lineHeight is 20 and scrollOffset the default 1.
@@ -312,6 +412,11 @@ class HomeKeyTest {
     check(3, 5, 300, 0)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/409
+   *
+   * Swapped carets.
+   */
   @Test
   fun swappedCarets() {
     // Rows from the brief's task-76 table; swappedCaret follows
@@ -328,6 +433,11 @@ class HomeKeyTest {
     check(5, 5, 5, null)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/410
+   *
+   * Delete to word ranges.
+   */
   @Test
   fun deleteToWordRanges() {
     // Values checked against a simulation of IntelliJ's
@@ -361,6 +471,11 @@ class HomeKeyTest {
     checkHumps(0, false, false, 0, 9)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/411
+   *
+   * Duplicated lines.
+   */
   @Test
   fun duplicatedLines() {
     // Rows from the brief's task-78 table, hand-checked against DuplicateAction.java:62-81.
@@ -390,6 +505,11 @@ class HomeKeyTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/412
+   *
+   * Deleted lines.
+   */
   @Test
   fun deletedLines() {
     // Rows from the brief's task-79 table, hand-checked against DeleteLineAction.java:37-100.
@@ -427,6 +547,11 @@ class HomeKeyTest {
     check(text, 4, folds = listOf(open), expected = DeletedLines(3, 7, 4))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/413
+   *
+   * Escape carets.
+   */
   @Test
   fun escapeCarets() {
     fun check(caret: Int, selectionStart: Int, selectionEnd: Int, caretOut: Int?) =
@@ -437,6 +562,11 @@ class HomeKeyTest {
     check(0, 0, 0, null)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/414
+   *
+   * Start new line inserts.
+   */
   @Test
   fun startNewLineInserts() {
     // Rows from the brief's task-81 table, hand-checked against StartNewLineAction.java:28-38.
@@ -452,6 +582,11 @@ class HomeKeyTest {
     check("   ", 1, 3, "\n   ")
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/415
+   *
+   * Split line inserts.
+   */
   @Test
   fun splitLineInserts() {
     // Rows from the brief's task-82 table, hand-checked against SplitLineAction.executeWriteAction.

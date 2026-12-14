@@ -29,6 +29,11 @@ class SecondStrokeMessageTest {
     KeymapManager.loadState(null)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/429
+   *
+   * One action.
+   */
   @Test
   fun oneAction() {
     assertEquals(
@@ -37,6 +42,11 @@ class SecondStrokeMessageTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/429
+   *
+   * Several actions in order.
+   */
   @Test
   fun severalActionsInOrder() {
     assertEquals(
@@ -45,6 +55,11 @@ class SecondStrokeMessageTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/429
+   *
+   * Emacs control xnames go to file.
+   */
   @Test
   fun emacsControlXNamesGoToFile() {
     KeymapManager.loadState("""<active_keymap name="Emacs" />""")
@@ -61,7 +76,11 @@ class SecondStrokeMessageTest {
     assertTrue("Go to File… ($controlF)" in text, text)
   }
 
-  /** An action the backend gave no text for is named by its id. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/429
+   *
+   * An action the backend gave no text for is named by its id.
+   */
   @Test
   fun anActionWithoutTextShowsItsId() {
     KeymapManager.loadState("""<active_keymap name="Emacs" />""")

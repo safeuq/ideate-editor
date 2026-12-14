@@ -6,6 +6,11 @@ import kotlin.test.assertEquals
 /** The colour of the character over a block caret (EditorCaretPainter.paintCaretText). */
 class CaretTextColorTest {
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/391
+   *
+   * White on dark black on light.
+   */
   @Test
   fun whiteOnDarkBlackOnLight() {
     // A dark caret colour: the character over it is white.
@@ -18,6 +23,11 @@ class CaretTextColorTest {
     assertEquals(0xFFFFFFFF, caretTextColor(0xFF1E1F22))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/392
+   *
+   * Block caret widths.
+   */
   @Test
   fun blockCaretWidths() {
     fun block(caretColumn: Int, lineLength: Int, columnX: (Int) -> Float) =

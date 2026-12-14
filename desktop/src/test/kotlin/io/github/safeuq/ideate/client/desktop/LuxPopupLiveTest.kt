@@ -88,6 +88,8 @@ class LuxPopupLiveTest {
   // (WindowPopupHost); this in-window harness blocks hover under a focusable popup.
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/433
+   *
    * A list popup with no dialog open (the Git branches list, on a git project) still closes on a
    * click outside it. The Run toolbar's More menu is not a Lux popup (it is a backend list popup).
    */
@@ -103,7 +105,11 @@ class LuxPopupLiveTest {
     waitUntil(timeoutMillis = 15_000) { session.popupIds().isEmpty() }
   }
 
-  /** The Git branches popup is focusable, so typed keys reach it and its list filters. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/433
+   *
+   * The Git branches popup is focusable, so typed keys reach it and its list filters.
+   */
   @Test
   fun branchesSearchTakesText() = drive { session, shot ->
     waitUntil(timeoutMillis = 60_000) { session.state.value.projectName != null }

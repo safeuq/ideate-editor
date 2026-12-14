@@ -111,6 +111,11 @@ class LuxPainterTest {
     assertEquals(0f, pixels[10, 44].alpha, "left of the button: nothing drawn")
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/262
+   *
+   * At the reported screen scale the backend's transform carries it, not the canvas too.
+   */
   @Test
   fun `at the reported screen scale the backend's transform carries it, not the canvas too`() {
     // A Retina Mac: the backend was told scale 2, so its transform includes it (10 → 20 px).
@@ -185,6 +190,11 @@ class LuxPainterTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/17
+   *
+   * An unknown theme key falls back to the color the backend sent with it.
+   */
   @Test
   fun `an unknown theme key falls back to the color the backend sent with it`() {
     val pixels =
@@ -198,6 +208,11 @@ class LuxPainterTest {
     assertEquals(Triple(10, 20, 30), pixels.rgb(5, 5))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/17
+   *
+   * Clear state drops the transform and clip.
+   */
   @Test
   fun `clear state drops the transform and clip`() {
     val pixels =
@@ -216,6 +231,11 @@ class LuxPainterTest {
     assertEquals(Triple(0, 0, 255), pixels.rgb(55, 55))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/17
+   *
+   * An image is cached by id, reused, and gone once the backend removes it.
+   */
   @Test
   fun `an image is cached by id, reused, and gone once the backend removes it`() {
     val png =

@@ -19,6 +19,11 @@ class KeyEventStrokesTest {
     assertEquals(KeyStrokeText.parse(text)?.modifiers, stroke.modifiers, text)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * Keys become the strokes the keymaps name.
+   */
   @Test
   fun `keys become the strokes the keymaps name`() {
     assertStroke("meta O", Key.O, meta = true)
@@ -27,6 +32,11 @@ class KeyEventStrokesTest {
     assertStroke("F12", Key.F12)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * A modifier key alone is no stroke.
+   */
   @Test
   fun `a modifier key alone is no stroke`() {
     assertNull(keyStrokeOf(Key.ShiftLeft, shift = true, control = false, alt = false, meta = false))

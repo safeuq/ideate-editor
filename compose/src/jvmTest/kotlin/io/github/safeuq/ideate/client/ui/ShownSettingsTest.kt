@@ -19,6 +19,11 @@ class ShownSettingsTest {
   private val scopes =
     listOf(StickyScope(2, 100, 41), StickyScope(4, 30, 80), StickyScope(10, 20, 200))
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/416
+   *
+   * Sticky lines follow their setting.
+   */
   @Test
   fun stickyLinesFollowTheirSetting() {
     val lineHeight = 20f
@@ -42,6 +47,11 @@ class ShownSettingsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/416
+   *
+   * Fold anchors follow their setting.
+   */
   @Test
   fun foldAnchorsFollowTheirSetting() {
     // A region over lines 0..9 (lineOf: offset / 10): an anchor on line 0.
@@ -52,6 +62,11 @@ class ShownSettingsTest {
     assertEquals(emptyMap<Int, FoldRegion>(), foldAnchorsShown(false, regions, lineOf))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/416
+   *
+   * Gutter icons follow their setting.
+   */
   @Test
   fun gutterIconsFollowTheirSetting() {
     val icon = GutterIcon(40, listOf("run.svg"), id = 17)
@@ -62,6 +77,11 @@ class ShownSettingsTest {
     assertEquals(emptyMap<Int, List<GutterIcon>>(), gutterIconsShown(false, icons, rowOf))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/417
+   *
+   * Line number column width follows its setting.
+   */
   @Test
   fun lineNumberColumnWidthFollowsItsSetting() {
     val numberWidth = 42f
@@ -70,6 +90,11 @@ class ShownSettingsTest {
     assertEquals(0f, lineNumberColumnWidth(false, numberWidth))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/417
+   *
+   * Indent guides follow their setting.
+   */
   @Test
   fun indentGuidesFollowTheirSetting() {
     val guide = IndentGuide(1, 2, 10)
@@ -90,6 +115,11 @@ class ShownSettingsTest {
     assertNull(offGuide)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/417
+   *
+   * Caret blinking follows its setting.
+   */
   @Test
   fun caretBlinkingFollowsItsSetting() {
     // Blinking off: the caret stays on whatever its state (EditorSettingsExternalizable.java:80).

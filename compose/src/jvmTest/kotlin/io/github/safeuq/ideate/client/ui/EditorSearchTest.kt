@@ -8,23 +8,43 @@ class EditorSearchTest {
   private fun ranges(text: String, options: FindOptions) =
     (findAll(text, options) as FindResult.Matches).ranges
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Plain ignores case unless match case.
+   */
   @Test
   fun plainIgnoresCaseUnlessMatchCase() {
     assertEquals(listOf(0..2, 4..6), ranges("Foo foo", FindOptions("foo")))
     assertEquals(listOf(4..6), ranges("Foo foo", FindOptions("foo", matchCase = true)))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Whole words skips parts of identifiers.
+   */
   @Test
   fun wholeWordsSkipsPartsOfIdentifiers() {
     assertEquals(listOf(0..2), ranges("foo foobar _foo", FindOptions("foo", wholeWords = true)))
     assertEquals(listOf(0..2, 4..6, 12..14), ranges("foo foobar _foo", FindOptions("foo")))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Overlapping matches continue after the match.
+   */
   @Test
   fun overlappingMatchesContinueAfterTheMatch() {
     assertEquals(listOf(0..1, 2..3), ranges("aaaa", FindOptions("aa")))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Regex with groups and line anchors.
+   */
   @Test
   fun regexWithGroupsAndLineAnchors() {
     val text = "int a;\nlong b;\nint c;"
@@ -36,22 +56,42 @@ class EditorSearchTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Regex skips empty matches.
+   */
   @Test
   fun regexSkipsEmptyMatches() {
     assertEquals(listOf(1..1), ranges("abc", FindOptions("b*", regex = true)))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Bad regex is bad pattern.
+   */
   @Test
   fun badRegexIsBadPattern() {
     assertTrue(findAll("abc", FindOptions("(", regex = true)) is FindResult.BadPattern)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Empty query finds nothing.
+   */
   @Test
   fun emptyQueryFindsNothing() {
     assertEquals(emptyList(), ranges("abc", FindOptions("")))
     assertEquals(emptyList(), ranges("abc", FindOptions("", regex = true)))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Current index wraps to the first.
+   */
   @Test
   fun currentIndexWrapsToTheFirst() {
     val matches = listOf(0..1, 5..6, 10..11)
@@ -61,6 +101,11 @@ class EditorSearchTest {
     assertEquals(0, currentIndex(emptyList(), 0))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Open query is the one line selection else the last query.
+   */
   @Test
   fun openQueryIsTheOneLineSelectionElseTheLastQuery() {
     assertEquals("String", findBarOpenQuery("String", "last"))
@@ -68,6 +113,11 @@ class EditorSearchTest {
     assertEquals("last", findBarOpenQuery("", "last"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Sideways scroll shows amatch off to the side.
+   */
   @Test
   fun sidewaysScrollShowsAMatchOffToTheSide() {
     // Shown already: no scroll.

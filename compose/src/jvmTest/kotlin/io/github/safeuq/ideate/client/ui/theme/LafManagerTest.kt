@@ -15,6 +15,11 @@ class LafManagerTest {
     LafManager.noStateLoaded()
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * Laf xml round trip keeps autodetect, the preferred themes and the current one.
+   */
   @Test
   fun `laf xml round trip keeps autodetect, the preferred themes and the current one`() {
     val xml =
@@ -52,6 +57,11 @@ class LafManagerTest {
     assertEquals(saved, LafManager.getState())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * No state follows the system.
+   */
   @Test
   fun `no state follows the system`() {
     LafManager.loadState(null)
@@ -63,12 +73,22 @@ class LafManagerTest {
     assertEquals(ISLANDS_DARK, LafManager.currentTheme)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * An unknown theme id gives Islands Dark.
+   */
   @Test
   fun `an unknown theme id gives Islands Dark`() {
     LafManager.loadState("""<component name="LafManager"><laf themeId="Nope" /></component>""")
     assertEquals(ISLANDS_DARK, LafManager.currentTheme)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * Defaults are left out of the state.
+   */
   @Test
   fun `defaults are left out of the state`() {
     LafManager.noStateLoaded()
@@ -81,6 +101,11 @@ class LafManagerTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * SyncTheme does nothing without autodetect.
+   */
   @Test
   fun `syncTheme does nothing without autodetect`() {
     LafManager.loadState("""<component name="LafManager"></component>""")
@@ -88,6 +113,11 @@ class LafManagerTest {
     assertEquals(ISLANDS_DARK, LafManager.currentTheme)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * SyncTheme switches to the preferred theme and saves.
+   */
   @Test
   fun `syncTheme switches to the preferred theme and saves`() {
     val storage = MemoryText()
@@ -103,6 +133,11 @@ class LafManagerTest {
     assertTrue("""<laf themeId="Islands Darcula" />""" in storage.text!!, storage.text)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * Every listed theme has its bundled theme json.
+   */
   @Test
   fun `every listed theme has its bundled theme json`() {
     for (theme in LafManager.themes) {

@@ -39,6 +39,11 @@ class UiLineBoxTest {
         constraints = Constraints(maxWidth = (150 * density).toInt()),
       )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/194
+   *
+   * Label keeps compose box.
+   */
   @Test
   fun labelKeepsComposeBox() {
     // Today's box (label() on main, measured 2026-12-05): 16 px with the baseline at 12.860765 at
@@ -86,6 +91,11 @@ class UiLineBoxTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/434
+   *
+   * Tool window title has swing line box.
+   */
   @Test
   fun toolWindowTitleHasSwingLineBox() {
     // Row 182: the header's title takes Swing's line box (Inter 13: 17 high) so centring it in the

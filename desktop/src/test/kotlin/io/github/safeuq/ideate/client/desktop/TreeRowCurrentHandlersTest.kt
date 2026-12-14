@@ -31,6 +31,11 @@ import kotlin.test.assertEquals
  */
 @OptIn(ExperimentalTestApi::class)
 class TreeRowCurrentHandlersTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/359
+   *
+   * A second chevron click expands the row again.
+   */
   @Test
   fun aSecondChevronClickExpandsTheRowAgain() =
     runDesktopComposeUiTest(width = 300, height = 200) {

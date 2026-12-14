@@ -10,6 +10,11 @@ import kotlin.test.assertTrue
 class UiThemeTest {
   @AfterTest fun backToDark() = LafManager.setCurrentLookAndFeel(LafManager.defaultDarkTheme)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/432
+   *
+   * Each theme names its editor scheme.
+   */
   @Test
   fun eachThemeNamesItsEditorScheme() {
     assertTrue(LafManager.defaultDarkTheme.isDark)
@@ -19,6 +24,11 @@ class UiThemeTest {
     assertEquals("Light", LafManager.defaultLightTheme.editorSchemeId)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/432
+   *
+   * Theme keys follow the current theme.
+   */
   @Test
   fun themeKeysFollowTheCurrentTheme() {
     assertEquals(Color(0xFF191A1C), ThemeKeys.color("Panel.background"))
@@ -28,6 +38,11 @@ class UiThemeTest {
     assertEquals(Color(0x12000000), ThemeKeys.color("Made.Up.hoverBackground"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/432
+   *
+   * Listeners hear each change until removed.
+   */
   @Test
   fun listenersHearEachChangeUntilRemoved() {
     val heard = mutableListOf<String>()

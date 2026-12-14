@@ -36,6 +36,11 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
  */
 @OptIn(ExperimentalTestApi::class)
 class TerminalUiTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Terminal tool window.
+   */
   @Test
   fun terminalToolWindow() {
     val link = System.getenv("DRIVER_LINK")
@@ -155,7 +160,13 @@ class TerminalUiTest {
     }
   }
 
-  /** The keyboard bar by itself, Ctrl on (no soft keyboard exists on the desktop to show it). */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/260
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * The keyboard bar by itself, Ctrl on (no soft keyboard exists on the desktop to show it).
+   */
   @Test
   fun keyboardBar() {
     val out = File(System.getenv("DRIVER_OUT") ?: "build/driver").apply { mkdirs() }

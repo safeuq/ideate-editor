@@ -20,6 +20,8 @@ import kotlin.test.assertTrue
  */
 class PopupEscapeInputTest {
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/295
+   *
    * Row 123: `press` into a [WindowPopupHost] dialog (a local menu since 3c9ec7c) reaches its
    * Compose content, so Escape dismisses it. At least once: the focus listener may dismiss too.
    */

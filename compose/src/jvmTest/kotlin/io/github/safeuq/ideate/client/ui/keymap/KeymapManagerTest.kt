@@ -13,6 +13,11 @@ class KeymapManagerTest {
     KeymapManager.loadState(null)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * The mac list is the client's list in its order.
+   */
   @Test
   fun `the mac list is the client's list in its order`() {
     val names =
@@ -38,6 +43,11 @@ class KeymapManagerTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * Off a mac the macOS keymaps are hidden and XWin comes first.
+   */
   @Test
   fun `off a mac the macOS keymaps are hidden and XWin comes first`() {
     val names = KeymapManager.popupKeymaps(isMac = false).map { it.name }
@@ -45,6 +55,11 @@ class KeymapManagerTest {
     assertFalse(names.any { it.startsWith("Mac OS X") || it.endsWith("OSX") })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * Keymap xml round trips.
+   */
   @Test
   fun `keymap xml round trips`() {
     KeymapManager.setActiveKeymap(checkNotNull(KeymapManager.findKeymap("Emacs")))
@@ -59,6 +74,11 @@ class KeymapManagerTest {
     assertEquals("Emacs", KeymapManager.activeKeymap.name)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * The default keymap writes no element.
+   */
   @Test
   fun `the default keymap writes no element`() {
     assertEquals(
@@ -67,6 +87,11 @@ class KeymapManagerTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * An unknown or blank name loads the default.
+   */
   @Test
   fun `an unknown or blank name loads the default`() {
     KeymapManager.loadState("""<active_keymap name="macOS copy" />""")
@@ -75,6 +100,11 @@ class KeymapManagerTest {
     assertEquals(KeymapManager.defaultKeymapName(), KeymapManager.activeKeymap.name)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * Parent names come from the files.
+   */
   @Test
   fun `parent names come from the files`() {
     // Both files say parent="${'$'}default"; the plan's "Mac OS X 10.5+ → Mac OS X" was wrong.
@@ -85,6 +115,11 @@ class KeymapManagerTest {
     assertNull(parents[Keymap.DEFAULT_IDEA_KEYMAP])
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * Unix desktop picks the longest matching name first.
+   */
   @Test
   fun `unix desktop picks the longest matching name first`() {
     assertEquals(UnixDesktop.GNOME, UnixDesktop.find("ubuntu:GNOME", null, null))

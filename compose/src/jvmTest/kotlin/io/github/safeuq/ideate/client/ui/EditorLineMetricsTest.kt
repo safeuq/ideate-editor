@@ -25,6 +25,11 @@ class EditorLineMetricsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/393
+   *
+   * Full line height caret.
+   */
   @Test
   fun fullLineHeightCaret() {
     // IS_FULL_LINE_HEIGHT_CURSOR (EditorView.java:829, 847-850): the caret starts at the line's
@@ -61,6 +66,11 @@ class EditorLineMetricsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/322
+   *
+   * Text is drawn so its glyphs sit on the baseline.
+   */
   @Test
   fun textIsDrawnSoItsGlyphsSitOnTheBaseline() {
     // JetBrains Mono 12 at density 2 reports its first baseline at 24.8 px and Skia draws the

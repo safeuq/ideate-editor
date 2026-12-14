@@ -12,6 +12,11 @@ class PreferencesHandlersTest {
   private val alpha = {}
   private val beta = {}
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Closing the focused window hands the item to the other.
+   */
   @Test
   fun closingTheFocusedWindowHandsTheItemToTheOther() {
     handlers.opened(alpha)
@@ -21,6 +26,11 @@ class PreferencesHandlersTest {
     assertSame(alpha, handler)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Closing the last window clears the item.
+   */
   @Test
   fun closingTheLastWindowClearsTheItem() {
     handlers.opened(alpha)
@@ -28,6 +38,11 @@ class PreferencesHandlersTest {
     assertNull(handler)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Closing another window keeps the focused one.
+   */
   @Test
   fun closingAnotherWindowKeepsTheFocusedOne() {
     handlers.opened(alpha)

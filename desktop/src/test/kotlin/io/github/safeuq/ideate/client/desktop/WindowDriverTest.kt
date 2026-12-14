@@ -15,6 +15,11 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
  * pane's top-left, both measured off the test's own shot).
  */
 class WindowDriverTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/435
+   *
+   * Hover click and type.
+   */
   @Test
   @androidx.compose.runtime.tooling.ComposeToolingApi
   fun hoverClickAndType() {

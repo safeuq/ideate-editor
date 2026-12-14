@@ -27,13 +27,28 @@ class EditorReplaceTest {
     return text.replaceRange(range, replacement.value)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Plain replacement is taken as it is.
+   */
   @Test
   fun plainReplacementIsTakenAsItIs() = assertEquals("a $1 c", replaceFirst("a b c", "b", "$1"))
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Regex groups.
+   */
   @Test
   fun regexGroups() = assertEquals("b=a", replaceFirst("a=b", "(\\w)=(\\w)", "$2=$1", regex = true))
 
   // FindManagerTest.doTestRegexpReplace cases.
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Regex case escapes.
+   */
   @Test
   fun regexCaseEscapes() {
     assertEquals("SoMETHING", replaceFirst("SOMETHING", "ome", "\\l$0", regex = true))
@@ -42,10 +57,20 @@ class EditorReplaceTest {
     assertEquals("sOMEthing", replaceFirst("something", "ome", "\\U$0\\E", regex = true))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Regex character escapes.
+   */
   @Test
   fun regexCharacterEscapes() =
     assertEquals("a\nb\tc", replaceFirst("a,b;c", ",(b);", "\\n$1\\t", regex = true))
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * A missing group is malformed.
+   */
   @Test
   fun aMissingGroupIsMalformed() {
     val options = FindOptions("(a)", regex = true)
@@ -53,6 +78,11 @@ class EditorReplaceTest {
   }
 
   // PreserveCaseUtilTest.applyCase cases (port the rest of that test's applyCase lines too).
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Preserve case follows the found words.
+   */
   @Test
   fun preserveCaseFollowsTheFoundWords() {
     assertEquals("Foo x", replaceFirst("Bar x", "bar", "foo", preserveCase = true))
@@ -60,6 +90,11 @@ class EditorReplaceTest {
     assertEquals("fooBar x", replaceFirst("bar x", "bar", "fooBar", preserveCase = true))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * A change is trimmed to what differs.
+   */
   @Test
   fun aChangeIsTrimmedToWhatDiffers() {
     assertEquals(TextChange(5, "r", "z"), trimmedChange("fooBar", 0, 6, "fooBaz"))
@@ -68,6 +103,11 @@ class EditorReplaceTest {
     assertNull(trimmedChange("abc", 0, 3, "abc"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Replace all builds the text and moves the caret after the last replacement.
+   */
   @Test
   fun replaceAllBuildsTheTextAndMovesTheCaretAfterTheLastReplacement() {
     val replacements = listOf(0..0 to "bb", 2..2 to "bb", 4..4 to "bb")
@@ -77,7 +117,11 @@ class EditorReplaceTest {
     )
   }
 
-  /** Every applyCase assertion of PreserveCaseUtilTest.testApplyCase (java-tests, :48-96). */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Every applyCase assertion of PreserveCaseUtilTest.testApplyCase (java-tests, :48-96).
+   */
   @Test
   fun applyCaseCasesFromIntelliJ() {
     // the same tests as the replaceWithCaseRespect ones, through applyCase

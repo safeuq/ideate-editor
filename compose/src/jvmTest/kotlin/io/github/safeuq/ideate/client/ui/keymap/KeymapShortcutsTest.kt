@@ -19,6 +19,11 @@ class KeymapShortcutsTest {
       second?.let(::stroke),
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * Every key stroke in the 15 keymap files parses.
+   */
   @Test
   fun `every key stroke in the 15 keymap files parses`() {
     val folder = File(checkNotNull(javaClass.classLoader.getResource("keymaps")).toURI())
@@ -40,6 +45,11 @@ class KeymapShortcutsTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * The key names are AWT's.
+   */
   @Test
   fun `the key names are AWT's`() {
     for ((name, code) in KeyStrokeText.KEY_CODES) {
@@ -47,12 +57,22 @@ class KeymapShortcutsTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * MacOS meta O is GotoClass.
+   */
   @Test
   fun `macOS meta O is GotoClass`() {
     assertEquals("GotoClass", ids(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP, "meta O").first())
     assertEquals("GotoClass", ids(Keymap.DEFAULT_IDEA_KEYMAP, "control N").first())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * A Mac OS X keymap swaps Ctrl and Meta in what it takes from its parent.
+   */
   @Test
   fun `a Mac OS X keymap swaps Ctrl and Meta in what it takes from its parent`() {
     // $default's Reformat Code is Ctrl+Alt+L; Mac OS X 10.5+ doesn't list it.
@@ -60,6 +80,11 @@ class KeymapShortcutsTest {
     assertTrue("ReformatCode" in ids(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP, "meta alt L"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * An action the keymap lists empty has no shortcut.
+   */
   @Test
   fun `an action the keymap lists empty has no shortcut`() {
     // Mac OS X 10.5+: <action id="MainMenuButton.ShowMenu" />.
@@ -70,12 +95,22 @@ class KeymapShortcutsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * Emacs C-x C-f is a two-stroke GotoFile.
+   */
   @Test
   fun `Emacs C-x C-f is a two-stroke GotoFile`() {
     assertEquals(listOf("GotoFile"), ids("Emacs", "control X", "control F"))
     assertEquals(emptyList(), ids("Emacs", "control F").filter { it == "GotoFile" })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/425
+   *
+   * The terminal plugin's own shortcuts go into the named keymaps and are inherited.
+   */
   @Test
   fun `the terminal plugin's own shortcuts go into the named keymaps and are inherited`() {
     val copy = "Terminal.CopySelectedText"
@@ -88,6 +123,11 @@ class KeymapShortcutsTest {
     assertTrue("Terminal.ClearBuffer" in ids("Mac OS X 10.5+", "meta K"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * The backend fills in actions the keymap doesn't cover, without Shift letters.
+   */
   @Test
   fun `the backend fills in actions the keymap doesn't cover, without Shift letters`() {
     fun shortcut(text: String) = KeyboardShortcutModel(stroke(text), null)
@@ -112,6 +152,11 @@ class KeymapShortcutsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * The double Shift gesture is SearchEverywhere.
+   */
   @Test
   fun `the double Shift gesture is SearchEverywhere`() {
     assertEquals(
@@ -143,6 +188,11 @@ class KeymapShortcutsTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * The tool window keys reach Ideate's windows by IntelliJ's action ids.
+   */
   @Test
   fun `the tool window keys reach Ideate's windows by IntelliJ's action ids`() {
     val id = io.github.safeuq.ideate.client.ui.activateToolWindowActionId("Problems View")

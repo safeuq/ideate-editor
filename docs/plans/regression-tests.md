@@ -987,3 +987,17 @@ Decided by intellij-head. The 78 tests with no issue link to one closed issue pe
 RemoteHostTest.launchErrorsStillFail (160) and BackendUndoTest.aPatchForAnotherDocumentKeepsIt (299) link to issue 368 as behaviour checks: they do not fail without their fix.
 
 Row 155 (issue 321) got the undo check: 35 of its 36 tests have a compile error inside them at their fix's parent; GutterIconsTest.theHandShowsAsInIntelliJ compiles at 22a2b5d's parent and fails there. All 36 stay linked.
+## Addendum (2026-12-14, 12:00 IST): phase 2, the 53 files of links-phase2-qwen.txt
+
+All 214 unlinked tests in these files are linked; the 51 files still on `tests-without-links.txt` leave it (38 remain, qwen's task 105). Each test takes its issue from the commit that added it: the row the commit names, or the issue that cites the commit.
+
+Bug-fix tests, checked by undoing the fix:
+- main-undo: 359 (`TreeRowCurrentHandlersTest`, 7c5ccb8 undone on main, fails).
+- parent (the test fails or can't compile at the fix's parent): 322 (ffef935), 194 (8a8013a), 252 (55154fc), 196 (5ee60fd, 1a875f0), 259 (703703f: `SearchFieldFocusTest` fails, `EditorSearchTest` can't compile), 262 (d1f85cc).
+- born-in-fix (on main, only the test fails to compile): 349 (86a0780, 0454f7e), 339 (d2c7477), 323 (76214c8), 195 (f167800), 1 (7d68fa8), 238 (df06c86), 307 (bcedcb9: `ProcessStateFirstTest` calls the helper the fix added, and checks the case without it itself).
+- 295: `PopupEscapeInputTest` was added as a guard; the bug never reproduced, so there is nothing to undo.
+- 433 (4e47400): `LuxPopupLiveTest` is a live test, skipped without a backend; not undo-checked.
+
+Feature tests: linked to the feature's issue (259, 267, 252, 261 and 260, 29, 17, 152, 323). Commits with no issue got one closed issue each, added to the project: eaa8b56 → 390, 25a9ce1 → 391, 3153786 → 392, 1271fcf → 393, bc9f421 → 394, 10ead25 → 395, d250c9b → 396, a3a1f3c → 397, b24647e → 398, 94f14a6 → 399, d6ae0b9 → 400, 1425edf → 401, a9b4def → 402, fb6b1df → 403, 2db3ac0 → 404, 12af0ce → 405, e7e45ad → 406, 33f90ef → 407, a9f37c5 → 408, eeb0a5f → 409, 7d70a0e → 410, a099bb7 → 411, 1c6d879 → 412, 7b309c9 → 413, fa810d3 → 414, fb4f40e → 415, 3cdbe78 → 416, f53aaac → 417, beaff19 → 418, c7afb01 → 419, 40098fa → 420, 0496ce2 → 421, f0e12e1 → 422, 929f400 → 423, 7f67727 → 424, cbcd5ec → 425, bcf773a → 426, 489b38a → 427, adfbbc0 → 428, 6a7b82c → 429, dc23dbd → 430, b06ca5f → 431, 19a1d39 → 432, 4e47400 → 433, a9f93ba → 434, 7165a3f → 435.
+
+The step 1 scripts now run every class in a test file, not only the class named like the file (the 334 miss).

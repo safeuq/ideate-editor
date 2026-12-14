@@ -8,6 +8,11 @@ import kotlin.test.assertEquals
 
 /** Row 170: the button row against JetBrains Client's "Open File or Project" (drawn 15 / 11). */
 class DialogLookTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/195
+   *
+   * South padding is the client's 12 by 8 slot plus the button's 3.
+   */
   @Test
   fun `south padding is the client's 12 by 8 slot plus the button's 3`() {
     val padding = DialogLook.southPadding

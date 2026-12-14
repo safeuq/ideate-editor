@@ -11,6 +11,11 @@ import kotlin.test.assertEquals
 class LuxPainterTest {
   @AfterTest fun backToDark() = LafManager.setCurrentLookAndFeel(LafManager.defaultDarkTheme)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * A DualColor gives its light half in a light theme and its dark half in a dark one.
+   */
   @Test
   fun `a DualColor gives its light half in a light theme and its dark half in a dark one`() {
     val color = DualColor(RgbaColor(255, 255, 255, 255), RgbaColor(0, 0, 0, 255))

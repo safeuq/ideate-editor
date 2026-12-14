@@ -18,12 +18,22 @@ class StickyLinesTest {
   private fun pinnedAt(firstVisibleLine: Int, offset: Float = 0f) =
     stickyPanel(scopes, firstVisibleLine * lineHeight + offset, lineHeight, editorHeight)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/418
+   *
+   * Nothing is pinned while the scope starts on screen.
+   */
   @Test
   fun nothingIsPinnedWhileTheScopeStartsOnScreen() {
     assertEquals(StickyPanel.EMPTY, pinnedAt(0))
     assertEquals(StickyPanel.EMPTY, pinnedAt(2))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/418
+   *
+   * Pins the enclosing scopes outer first.
+   */
   @Test
   fun pinsTheEnclosingScopesOuterFirst() {
     val panel = pinnedAt(12)
@@ -32,6 +42,11 @@ class StickyLinesTest {
     assertEquals(60f, panel.height)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/418
+   *
+   * A scope ending under the panel is pushed up.
+   */
   @Test
   fun aScopeEndingUnderThePanelIsPushedUp() {
     // Scrolled to line 17 + 10 px: the panel's third row ends at 350 + 60 = 410 px, 10 px into
@@ -42,11 +57,21 @@ class StickyLinesTest {
     assertEquals(50f, panel.height)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/418
+   *
+   * Short scopes are not pinned.
+   */
   @Test
   fun shortScopesAreNotPinned() {
     assertEquals(listOf(classScope), pinnedAt(41).lines.map { it.scope })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/418
+   *
+   * Keeps the longest scope of the same start line.
+   */
   @Test
   fun keepsTheLongestScopeOfTheSameStartLine() {
     val panel =
@@ -59,12 +84,22 @@ class StickyLinesTest {
     assertEquals(listOf(StickyScope(2, 60, 0)), panel.lines.map { it.scope })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/418
+   *
+   * Stops at the limit.
+   */
   @Test
   fun stopsAtTheLimit() {
     val nested = (0 until 8).map { StickyScope(it, 100 - it, it) }
     assertEquals(5, stickyPanel(nested, 30 * lineHeight, lineHeight, editorHeight).lines.size)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/418
+   *
+   * A short editor pins nothing.
+   */
   @Test
   fun aShortEditorPinsNothing() {
     assertEquals(StickyPanel.EMPTY, stickyPanel(scopes, 12 * lineHeight, lineHeight, 60f))

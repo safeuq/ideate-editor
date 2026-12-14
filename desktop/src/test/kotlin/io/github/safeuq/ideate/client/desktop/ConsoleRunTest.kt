@@ -16,6 +16,11 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
  * `DRIVER_OUT/console-run-log.txt`.
  */
 class ConsoleRunTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Program output arrives.
+   */
   @Test
   fun programOutputArrives() {
     val link = System.getenv("DRIVER_LINK")
