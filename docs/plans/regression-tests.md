@@ -431,3 +431,15 @@ Shared setup for Compose UI tests is in `compose/src/jvmTest/kotlin/io/github/sa
 | 118 | `PopupWidthTest.aListPopupFitsItsRows` |
 
 Each one failed with its own fix undone, and passed with the fix restored.
+
+
+## Addendum 2026-12-14 09:51 IST: 26 and 56 on the fake backend, not a live backend
+
+Both fixes are in `LuxDialogs`, which the fake backend (`compose/src/jvmTest/.../testing/FakeBackend.kt`) runs through the real `createModels`, so they are fake-backend tests and need no live backend: `compose/src/jvmTest/.../session/LuxDialogsTest.kt`. The new scene `IProtocol.showLuxDialog(id, preferred)` in `testing/BackendScenes.kt` shows an `LxDialog`; use it for any other Lux dialog test.
+
+| Issue | Test | Fails without the fix |
+|---|---|---|
+| 56 | `aDialogFollowsEveryPreferredSize`: 555 × 158, then 555 × 389 after showing | "expected (555, 389) but was (555, 158)" with `fit()` keeping the first size |
+| 26 | `aDialogTakesItsPositionAndTextFocus`: position (282, 242); `acceptsText` follows `inputLocation` | "(0, 242)" without the position advise; "expected true" without the `inputLocation` advise |
+
+Not covered: 26's popup leaving the focus with its dialog. The backend's popups are a window class the client does not have, so they arrive as `LxWindow_Unknown`, which the fake backend cannot send without hand-written bytes.

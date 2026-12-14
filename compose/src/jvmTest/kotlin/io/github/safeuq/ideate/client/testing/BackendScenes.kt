@@ -19,6 +19,11 @@ import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorPolicyKind
 import com.jetbrains.rd.ide.model.FileEditorProviderModel
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.LuxLayoutSource
+import com.jetbrains.rd.ide.model.LxDialog
+import com.jetbrains.rd.ide.model.LxDialogInfo
+import com.jetbrains.rd.ide.model.LxIdeFrameRef
+import com.jetbrains.rd.ide.model.LxSize
 import com.jetbrains.rd.ide.model.OpenModeModel
 import com.jetbrains.rd.ide.model.OpenWithFocusRequest
 import com.jetbrains.rd.ide.model.PatchEngineDocumentModel
@@ -45,6 +50,7 @@ import com.jetbrains.rd.ide.model.TextControlInitialState
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.ide.model.fileEditorsModel
+import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import com.jetbrains.rd.ide.model.solutionModel
 import com.jetbrains.rd.util.lifetime.Lifetime
@@ -299,4 +305,30 @@ internal fun RemoteSettingsSession.answerSettings(
     model.reset.advise(pageLifetime) { seen += "page reset $id" }
   }
   return backend
+}
+
+/**
+ * The backend shows a dialog (`LxDialog`, not modal, owned by the IDE frame) under [id] in
+ * `luxModel.components`: it asks for [preferred], e.g. `LxSize(555, 158)`, then turns visible.
+ * Returns the dialog, so the test can change its properties afterwards as the backend would.
+ */
+internal fun IProtocol.showLuxDialog(id: Int, preferred: LxSize): LxDialog {
+  val info = LxDialogInfo("ideate-test", "ideate-test")
+  val dialog =
+    LxDialog(
+      false,
+      false,
+      LxIdeFrameRef(),
+      false,
+      false,
+      false,
+      emptyList(),
+      LuxLayoutSource.Backend,
+      true,
+      info,
+    )
+  luxModel.components[id] = dialog
+  dialog.preferredSize.set(preferred)
+  dialog.visible.set(true)
+  return dialog
 }
