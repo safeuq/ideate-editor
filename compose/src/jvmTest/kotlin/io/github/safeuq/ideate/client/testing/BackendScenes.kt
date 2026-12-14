@@ -5,9 +5,13 @@ import com.jetbrains.codeWithMe.model.ConfigurableComponent
 import com.jetbrains.codeWithMe.model.ConfigurableGroupInfo
 import com.jetbrains.codeWithMe.model.ConfigurableInfo
 import com.jetbrains.codeWithMe.model.NavBarElementModel
+import com.jetbrains.codeWithMe.model.RdColoredFragment
 import com.jetbrains.codeWithMe.model.RdFileProperties
 import com.jetbrains.codeWithMe.model.RdFileSnapshot
+import com.jetbrains.codeWithMe.model.RdProjectViewAsyncPane
 import com.jetbrains.codeWithMe.model.RdProjectViewBePane
+import com.jetbrains.codeWithMe.model.RdProjectViewItem
+import com.jetbrains.codeWithMe.model.RdProjectViewItemDescriptor
 import com.jetbrains.codeWithMe.model.RemoteSettingsSession
 import com.jetbrains.codeWithMe.model.RemoteSettingsSessionKey
 import com.jetbrains.codeWithMe.model.navigationBarModel
@@ -23,16 +27,22 @@ import com.jetbrains.ide.model.highlighterRegistration.IdeaTextAttributesKey
 import com.jetbrains.ide.model.highlighterRegistration.highlighterRegistrationHostModel
 import com.jetbrains.ide.model.uiautomation.BeAlignment
 import com.jetbrains.ide.model.uiautomation.BeControl
+import com.jetbrains.ide.model.uiautomation.BeDock
 import com.jetbrains.ide.model.uiautomation.BeGrid
 import com.jetbrains.ide.model.uiautomation.BeGridElement
 import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeMarginType
+import com.jetbrains.ide.model.uiautomation.BePosition
 import com.jetbrains.ide.model.uiautomation.BeSizingType
+import com.jetbrains.ide.model.uiautomation.BeTabbedControl
+import com.jetbrains.ide.model.uiautomation.BeTabbedStyle
+import com.jetbrains.ide.model.uiautomation.BeToolWindow
 import com.jetbrains.ide.model.uiautomation.BeUnitSize
 import com.jetbrains.ide.model.uiautomation.BeneluxView
 import com.jetbrains.ide.model.uiautomation.GridOrientation
 import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.ide.model.ActionReferenceModel
+import com.jetbrains.rd.ide.model.BeIdeaToolWindow
 import com.jetbrains.rd.ide.model.BeSideBySideDiffViewer
 import com.jetbrains.rd.ide.model.BeUnifiedDiffViewer
 import com.jetbrains.rd.ide.model.ChangeReason
@@ -60,6 +70,7 @@ import com.jetbrains.rd.ide.model.PatchEngineTextControlModel
 import com.jetbrains.rd.ide.model.RdCaretId
 import com.jetbrains.rd.ide.model.RdCaretState
 import com.jetbrains.rd.ide.model.RdCodeWithMeProject
+import com.jetbrains.rd.ide.model.RdDndTargetType
 import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
 import com.jetbrains.rd.ide.model.RdDocumentVersion
@@ -76,6 +87,7 @@ import com.jetbrains.rd.ide.model.RdPatchDocumentVersion
 import com.jetbrains.rd.ide.model.RdPatchWithMetadata
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.RdResetDocumentChange
+import com.jetbrains.rd.ide.model.RdSimpleTextAttributes
 import com.jetbrains.rd.ide.model.RgbColor
 import com.jetbrains.rd.ide.model.Solution
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
@@ -89,6 +101,7 @@ import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import com.jetbrains.rd.ide.model.solutionModel
+import com.jetbrains.rd.ide.model.toolWindowModel
 import com.jetbrains.rd.ide.model.vcsModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.session.EditorIdentity
@@ -572,4 +585,62 @@ internal fun IProtocol.answerFileOpen(
     SuccessfulRequestComposite(compositeId)
   }
   return compositeId
+}
+
+/**
+ * The backend registers tool window [id] (e.g. "Build") in [solution], with no tabs and its tabs
+ * closeable, as `toolWindowModel.availableToolWindows` gets it. Returns the window, whose `state`
+ * the backend sets.
+ */
+internal fun addToolWindow(solution: Solution, id: String): BeToolWindow {
+  val window =
+    BeToolWindow(
+      BeLabel(false),
+      BeTabbedControl(BeDock.TOP, BeTabbedStyle.HORIZONTAL),
+      true,
+      BePosition.LEFT,
+      false,
+      false,
+      GridOrientation.Vertical,
+      solution.projectId,
+    )
+  solution.toolWindowModel.availableToolWindows[id] = BeIdeaToolWindow(window)
+  return window
+}
+
+/** A Project tree row under [parentId] (null for the root), e.g. `projectRow(1, "src", true)`. */
+internal fun projectRow(parentId: Int?, text: String, folder: Boolean): RdProjectViewItem =
+  RdProjectViewItem(
+    parentId,
+    RdProjectViewItemDescriptor(
+      listOf(RdColoredFragment(text, "", RdSimpleTextAttributes())),
+      null,
+      folder,
+      true,
+      true,
+      folder,
+      null,
+      folder,
+      "",
+      "/$text",
+      0,
+      RdDndTargetType.Default,
+    ),
+  )
+
+/**
+ * The backend's Project pane in [solution] (`projectViewModel.panes`, id "ProjectPane") with [rows]
+ * by id; an `expand` of a row adds the rows [children] lists under it before it answers, as the
+ * backend does, e.g. `mapOf(1 to mapOf(2 to projectRow(1, "src", true)))`.
+ */
+internal fun addProjectPane(
+  solution: Solution,
+  rows: Map<Int, RdProjectViewItem>,
+  children: Map<Int, Map<Int, RdProjectViewItem>> = emptyMap(),
+): RdProjectViewAsyncPane {
+  val pane = RdProjectViewAsyncPane(false, "ProjectPane", "Project", 0, false, null, "")
+  pane.expand.set { id -> children[id]?.let { pane.items.putAll(it) } }
+  solution.projectViewModel.panes.add(pane)
+  pane.items.putAll(rows)
+  return pane
 }

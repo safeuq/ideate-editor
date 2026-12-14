@@ -629,3 +629,26 @@ Not covered:
 
 - 206's other half: the crumbs follow the file tab while the commit box has the focus. That needs an embedded editor with the focus.
 - 187's "a diff control on an open file leaves the tab alone". That test passed with the guard removed, because a diff control now waits for its viewer either way.
+
+## Addendum 2026-12-14 10:39 IST: 131, 105, 51 and 67; 128 already has a test
+
+Each test fails with its fix undone.
+
+| Issue | Test | Fix undone for the check | Failure seen |
+|---|---|---|---|
+| 131 | `session/FakeBackendTest.aClosedProjectsSessionIsNotUsedAgain` | no `projectClosed = true` | alpha's session still counts as open |
+| 105 | `session/BackendToolWindowTest.theBackendHidingAShownWindowHidesIt` | only Active asks to show, Hidden asks nothing | `showRequest` null |
+| 51 | `session/WrappedIconTest.aWrappedIconShowsTheIconInside` | no `IconWithOverlayModel` case | `[]` instead of the Problems icon |
+| 67 | `session/ProjectTreeHeaderTest.expandSelectedOpensFoldersAsTheyArrive` | rows arriving under Expand Selected don't open | expanded `[1, 2]` instead of `[1, 2, 3]` |
+
+128 already has a test: `FakeBackendTest.twoProjectsOnOneConnectionBothMakeTheirModels`. It only needs its Bug link (step 1).
+
+New scenes in `testing/BackendScenes.kt`:
+
+- `addToolWindow(solution, id)` registers a tool window in `toolWindowModel.availableToolWindows`.
+- `addProjectPane(solution, rows, children)` and `projectRow(parentId, text, folder)` make a Project pane whose `expand` adds the child rows.
+
+Not covered:
+
+- 51's placeholder text: the "Tool window not implemented" text was removed later (105).
+- 131's ConnectController half, which makes a new session for a reopened project.

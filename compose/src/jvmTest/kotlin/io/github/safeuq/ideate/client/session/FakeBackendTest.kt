@@ -11,6 +11,7 @@ import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.RdRequest
 import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.ide.model.requestResponseModel
+import com.jetbrains.rd.ide.model.solutionModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addComposite
 import io.github.safeuq.ideate.client.testing.addSolution
@@ -20,6 +21,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -61,6 +63,29 @@ class FakeBackendTest {
     }
     assertEquals("/work/alpha", alpha.state.value.shownProject)
     assertEquals("/work/beta", beta.state.value.shownProject)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/131
+   *
+   * A project closed while it shared the connection marks its session closed and drops its tree, so
+   * the project opened again gets a new session whose tree rows expand.
+   */
+  @Test
+  fun aClosedProjectsSessionIsNotUsedAgain() {
+    fakeBackend.backend { protocol ->
+      protocol.addSolution(1, "/work/alpha")
+      protocol.addSolution(2, "/work/beta")
+    }
+    fakeBackend.settle()
+    val alpha = fakeBackend.session("/work/alpha")
+    val beta = fakeBackend.session("/work/beta")
+    fakeBackend.settle()
+    assertFalse(alpha.projectClosed, "alpha closed before its project was")
+    fakeBackend.backend { protocol -> protocol.solutionModel.solutions.remove(1) }
+    fakeBackend.settle()
+    assertTrue(alpha.projectClosed, "alpha's session still counts as open")
+    assertFalse(beta.projectClosed, "beta closed with alpha")
   }
 
   /** Row 144: the backend stopping ended every project; the shown one switched to another. */
