@@ -45,6 +45,12 @@ kotlin {
       // The HTML parser android.text.Html uses (HtmlText.kt ports its converter).
       implementation("org.ccil.cowan.tagsoup:tagsoup:1.2.1")
       implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
+      // The coroutines JetBrains' Fleet jars are built against, as the apps use (desktop and
+      // android
+      // build scripts); Compose alone resolves 1.9, which lacks SendChannel.close's
+      // default-argument
+      // bridge they call (issue 366).
+      implementation(libs.kotlinx.coroutines.core)
     }
     jvmTest.dependencies {
       implementation(files(protocolJarFiles))

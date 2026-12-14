@@ -43,13 +43,6 @@ fun showUi(
   content: @Composable () -> Unit,
   check: ComposeUiTest.() -> Unit,
 ) {
-  // The UI test runs inside runTest, which by default fails on any uncaught exception in the JVM,
-  // also one a kernel test's background coroutine left later (fleet's RpcClient and Transactor
-  // throw NoSuchMethodError against coroutines 1.9.0). kotlinx-coroutines-test's own switch for
-  // that, catchNonTestRelatedExceptions, is internal in 1.9.0, so it is set through its setter.
-  Class.forName("kotlinx.coroutines.test.TestScopeKt")
-    .getMethod("setCatchNonTestRelatedExceptions", Boolean::class.javaPrimitiveType)
-    .invoke(null, false)
   runDesktopComposeUiTest(width, height) {
     setContent {
       CompositionLocalProvider(LocalIcons provides IconProvider { ColorPainter(Color.Red) }) {
