@@ -26,6 +26,11 @@ import kotlin.test.assertEquals
  * saved caret back as soon as it hears of it. That move must not count in the patch's own check.
  */
 class CaretRestoreOrderTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/132
+   *
+   * A caret moved by the listener is not out of step.
+   */
   @Test
   fun aCaretMovedByTheListenerIsNotOutOfStep() {
     val documentId = RdDocumentIdWithFileId(RdFileIdOld("file", "Main.java"))

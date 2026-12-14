@@ -5,6 +5,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class PagerSlotsTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/134
+   *
+   * A page brought in by the finger keeps its slot.
+   */
   @Test
   fun aPageBroughtInByTheFingerKeepsItsSlot() {
     val slots = PagerSlots("middle")
@@ -16,6 +21,11 @@ class PagerSlotsTest {
     assertEquals(0, slots.slotOf("middle"), "the page left is still there to slide out")
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/134
+   *
+   * A page shown from elsewhere comes in on the side its order says.
+   */
   @Test
   fun aPageShownFromElsewhereComesInOnTheSideItsOrderSays() {
     val slots = PagerSlots("alpha")
@@ -28,6 +38,11 @@ class PagerSlotsTest {
     assertNull(slots.slotOf("gamma"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/134
+   *
+   * A side holds one page.
+   */
   @Test
   fun aSideHoldsOnePage() {
     val slots = PagerSlots("middle")

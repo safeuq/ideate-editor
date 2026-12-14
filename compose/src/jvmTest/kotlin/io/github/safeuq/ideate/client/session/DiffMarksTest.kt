@@ -44,6 +44,8 @@ class DiffMarksTest {
     )
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/166
+   *
    * Bug: https://github.com/safeuq/ideate-editor/issues/202
    *
    * Mix follows color util.
@@ -56,6 +58,8 @@ class DiffMarksTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/166
+   *
    * Bug: https://github.com/safeuq/ideate-editor/issues/202
    *
    * Ignored color is the foreground else the mix.
@@ -67,6 +71,8 @@ class DiffMarksTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/166
+   *
    * Bug: https://github.com/safeuq/ideate-editor/issues/202
    *
    * Block without inner mark has the full colour.
@@ -81,6 +87,8 @@ class DiffMarksTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/166
+   *
    * Bug: https://github.com/safeuq/ideate-editor/issues/202
    *
    * Block with inner mark has the ignored colour and the mark the full one.
@@ -101,6 +109,8 @@ class DiffMarksTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/166
+   *
    * Bug: https://github.com/safeuq/ideate-editor/issues/202
    *
    * Empty block is marked with the full colour.
@@ -114,6 +124,8 @@ class DiffMarksTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/166
+   *
    * Bug: https://github.com/safeuq/ideate-editor/issues/202
    *
    * Other highlights are unchanged.
@@ -127,6 +139,8 @@ class DiffMarksTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/166
+   *
    * Bug: https://github.com/safeuq/ideate-editor/issues/202
    *
    * Tab gets no diff marks and each pane only its own.

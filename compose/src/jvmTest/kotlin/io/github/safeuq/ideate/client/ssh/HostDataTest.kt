@@ -38,6 +38,11 @@ class HostDataTest {
 
   private val choco = "\$USER_HOME\$/Files/Projects/Java/OpenSource/IDLReasonerChoco"
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/146
+   *
+   * Reads an entry with the newest IDE of its product.
+   */
   @Test
   fun readsAnEntryWithTheNewestIdeOfItsProduct() {
     assertEquals(
@@ -58,6 +63,11 @@ class HostDataTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/146
+   *
+   * Without activation the open time counts.
+   */
   @Test
   fun withoutActivationTheOpenTimeCounts() {
     assertEquals(
@@ -72,6 +82,11 @@ class HostDataTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/146
+   *
+   * Only the newest settings folder per product.
+   */
   @Test
   fun onlyTheNewestSettingsFolderPerProduct() {
     val projects =
@@ -90,6 +105,11 @@ class HostDataTest {
     assertEquals(listOf("/work/newest"), projects.map { it.projectPath })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/146
+   *
+   * A missing folder is dropped.
+   */
   @Test
   fun aMissingFolderIsDropped() {
     assertEquals(
@@ -103,6 +123,11 @@ class HostDataTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/146
+   *
+   * Merges by path running first else latest.
+   */
   @Test
   fun mergesByPathRunningFirstElseLatest() {
     val backend =
@@ -122,6 +147,11 @@ class HostDataTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/146
+   *
+   * A corrupt file is skipped and the others still count.
+   */
   @Test
   fun aCorruptFileIsSkippedAndTheOthersStillCount() {
     assertEquals(
@@ -139,6 +169,11 @@ class HostDataTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/146
+   *
+   * A gone key with an escaped ampersand matches.
+   */
   @Test
   fun aGoneKeyWithAnEscapedAmpersandMatches() {
     assertEquals(

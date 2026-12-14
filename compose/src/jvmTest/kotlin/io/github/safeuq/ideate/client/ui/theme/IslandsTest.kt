@@ -125,7 +125,11 @@ class IslandsTest {
     }
   }
 
-  /** IslandsTabPainter.getColors in Islands Dark: fill and border of a header tab per state. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/156
+   *
+   * IslandsTabPainter.getColors in Islands Dark: fill and border of a header tab per state.
+   */
   @Test
   fun headerTabColorsFollowIslandsTabPainter() {
     fun colors(selected: Boolean, active: Boolean, hovered: Boolean) =

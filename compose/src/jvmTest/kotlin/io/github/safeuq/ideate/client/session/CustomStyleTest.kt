@@ -20,12 +20,22 @@ class CustomStyleTest {
       emptyMap(),
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/157
+   *
+   * Is dark follows color util.
+   */
   @Test
   fun isDarkFollowsColorUtil() {
     assertTrue(scheme(0xFF1E1F22).isDark)
     assertFalse(scheme(0xFFFFFFFF).isDark)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/157
+   *
+   * Custom style replaces the key for the scheme brightness.
+   */
   @Test
   fun customStyleReplacesTheKeyForTheSchemeBrightness() {
     val red = TextStyle(foreground = 0xFFF0524F)

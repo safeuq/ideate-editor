@@ -12,6 +12,8 @@ class DiffGeometryTest {
   private val inserted = DiffChange(7, 7, 7, 9)
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/166
+   *
    * Bug: https://github.com/safeuq/ideate-editor/issues/203
    *
    * Transfer line follows the addendum examples.
@@ -33,6 +35,8 @@ class DiffGeometryTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/166
+   *
    * Bug: https://github.com/safeuq/ideate-editor/issues/203
    *
    * Type from the empty side.
@@ -45,6 +49,8 @@ class DiffGeometryTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/166
+   *
    * Bug: https://github.com/safeuq/ideate-editor/issues/203
    *
    * Lines off screen are counted on from the first visible.
@@ -56,6 +62,8 @@ class DiffGeometryTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/166
+   *
    * Bug: https://github.com/safeuq/ideate-editor/issues/203
    *
    * A wedge starts at one point on the left.

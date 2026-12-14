@@ -30,6 +30,11 @@ class SearchEverywhereTest {
       )
       .jsonObject
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/168
+   *
+   * Row from item.
+   */
   @Test
   fun rowFromItem() {
     val row = searchRow(item("8d19", "Main.java", 11052)) as TargetRow
@@ -77,6 +82,11 @@ class SearchEverywhereTest {
       )
       .jsonObject
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/168
+   *
+   * Text row from item.
+   */
   @Test
   fun textRowFromItem() {
     val row = searchRow(textItem) as TextRow
@@ -87,6 +97,11 @@ class SearchEverywhereTest {
     assertEquals(true, row.chunks[1].bold)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/168
+   *
+   * Unknown presentation is dropped.
+   */
   @Test
   fun unknownPresentationIsDropped() {
     val adapted =
@@ -112,6 +127,11 @@ class SearchEverywhereTest {
         .jsonObject,
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/168
+   *
+   * Providers per tab.
+   */
   @Test
   fun providersPerTab() {
     assertEquals(
@@ -130,6 +150,11 @@ class SearchEverywhereTest {
     assertEquals(emptyList(), sorted.forTab(SearchTab.ACTIONS))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/168
+   *
+   * Tabs wrap around.
+   */
   @Test
   fun tabsWrapAround() {
     assertEquals(SearchTab.ALL, nextTab(SearchTab.TEXT, 1))
@@ -197,6 +222,11 @@ class SearchEverywhereTest {
     assertEquals(SearchTab.entries.reversed(), back)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/168
+   *
+   * Without the backend list every tab but actions still searches.
+   */
   @Test
   fun withoutTheBackendListEveryTabButActionsStillSearches() {
     val fallback = SortedProviderIds.WITHOUT_BACKEND_LIST

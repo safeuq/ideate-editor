@@ -12,6 +12,11 @@ class HiddenRecentProjectsTest {
   private val old = project("/Users/me/RESTest", 1_000)
   private val other = project("/Users/me/xtool", 2_000)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/151
+   *
+   * Hide filters the row.
+   */
   @Test
   fun hideFiltersTheRow() {
     val hidden = HiddenRecentProjects(MemoryText())
@@ -19,6 +24,11 @@ class HiddenRecentProjectsTest {
     assertEquals(listOf(other), hidden.visible("local", listOf(old, other)))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/151
+   *
+   * Newer use shows it again and clears the entry.
+   */
   @Test
   fun newerUseShowsItAgainAndClearsTheEntry() {
     val storage = MemoryText()
@@ -31,6 +41,11 @@ class HiddenRecentProjectsTest {
     assertEquals(listOf(old), hidden.visible("local", listOf(old)))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/151
+   *
+   * Other hosts unaffected.
+   */
   @Test
   fun otherHostsUnaffected() {
     val hidden = HiddenRecentProjects(MemoryText())
@@ -38,6 +53,11 @@ class HiddenRecentProjectsTest {
     assertEquals(listOf(old), hidden.visible("586e63d9", listOf(old)))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/151
+   *
+   * Empty or blank storage reads as empty.
+   */
   @Test
   fun emptyOrBlankStorageReadsAsEmpty() {
     assertEquals(listOf(old), HiddenRecentProjects(MemoryText(null)).visible("local", listOf(old)))

@@ -34,6 +34,11 @@ class MainMenuClientItemsTest {
       SubMenu("Help", emptyList()),
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/154
+   *
+   * A row goes after its anchor, greyed.
+   */
   @Test
   fun `a row goes after its anchor, greyed`() {
     val merged =
@@ -49,6 +54,11 @@ class MainMenuClientItemsTest {
     assertFalse((find.entries[1] as MenuItem).enabled)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/154
+   *
+   * A missing anchor goes after the previous row, else at the end.
+   */
   @Test
   fun `a missing anchor goes after the previous row, else at the end`() {
     val merged =
@@ -66,6 +76,11 @@ class MainMenuClientItemsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/154
+   *
+   * A label Ideate shows already is skipped.
+   */
   @Test
   fun `a label Ideate shows already is skipped`() {
     val merged = MainMenuClientItems.merge(menus, listOf(Row("Edit", "", "Delete", Kind.ITEM, "")))
@@ -73,6 +88,11 @@ class MainMenuClientItemsTest {
     assertEquals(true, (merged[0].entries[0] as MenuItem).enabled)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/154
+   *
+   * The whole Window menu goes after VCS.
+   */
   @Test
   fun `the whole Window menu goes after VCS`() {
     val merged = MainMenuClientItems.merge(menus)

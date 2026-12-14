@@ -58,6 +58,11 @@ class BackendPopupRowTest {
   }
 
   // A row of the project widget's popup, as a 263 backend sent it for the open project `beta`.
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/124
+   *
+   * A project row has its name its path below and its deferred icon.
+   */
   @Test
   fun aProjectRowHasItsNameItsPathBelowAndItsDeferredIcon() {
     val panel = BeGridLayoutPanel()
@@ -87,6 +92,11 @@ class BackendPopupRowTest {
   }
 
   // Typing in the project widget's popup: the rows that have the text in their name or path stay.
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/124
+   *
+   * Typing keeps the rows that have the text and selects the first.
+   */
   @Test
   fun typingKeepsTheRowsThatHaveTheTextAndSelectsTheFirst() {
     fun row(name: String, path: String?) =
@@ -112,6 +122,11 @@ class BackendPopupRowTest {
   // A project in a git repository, as ProjectToolbarWidgetAction's renderer sends it: the branch is
   // a line of its own with the branch icon. Seen joined as "~/work/commonsmain", and the branch
   // icon as the row's icon, before the cells were read apart.
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/124
+   *
+   * A project row keeps its path and its branch apart and its own icon.
+   */
   @Test
   fun aProjectRowKeepsItsPathAndItsBranchApartAndItsOwnIcon() {
     val branchIcon = EmptyIconModel(16, 16)
@@ -134,6 +149,11 @@ class BackendPopupRowTest {
   // The spacing of a project's row comes with the row: 16/6/16/6 around it, 8 after the avatar's
   // cell, 2 above and below each line (ProjectToolbarWidgetAction's renderer, seen on a 263
   // backend).
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/124
+   *
+   * A project row brings its spacing.
+   */
   @Test
   fun aProjectRowBringsItsSpacing() {
     fun margin(left: Int, top: Int, right: Int, bottom: Int) =

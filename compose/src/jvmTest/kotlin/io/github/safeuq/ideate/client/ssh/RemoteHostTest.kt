@@ -230,6 +230,11 @@ class RemoteHostTest {
     assertTrue(RemoteHosts.forCommands(fakeWorker(withWorker = false)::run) is ShellHost)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/146
+   *
+   * Projects and IDEs is one worker call and one shell script.
+   */
   @Test
   fun projectsAndIdesIsOneWorkerCallAndOneShellScript() {
     val fake = fakeWorker()
@@ -260,6 +265,11 @@ class RemoteHostTest {
         ),
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/160
+   *
+   * Launch without areply is started.
+   */
   @Test
   fun launchWithoutAReplyIsStarted() {
     val fake = launchHost(ExecResult(0, "", ""))

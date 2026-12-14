@@ -224,6 +224,11 @@ class ShellHostTest {
     return contents.canonicalFile
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/146
+   *
+   * Finds mac apps only on mac.
+   */
   @Test
   fun findsMacAppsOnlyOnMac() {
     if (host.os().os != HostOs.Os.MAC) return
@@ -251,6 +256,11 @@ class ShellHostTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/146
+   *
+   * Lists the IDE's recent projects.
+   */
   @Test
   fun listsTheIdesRecentProjects() {
     val ide = installIde()
@@ -283,6 +293,11 @@ class ShellHostTest {
     assertEquals(expected, host.recentProjects())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/146
+   *
+   * Stop runs the launchers stop.
+   */
   @Test
   fun stopRunsTheLaunchersStop() {
     val ide = installIde()
@@ -310,6 +325,11 @@ class ShellHostTest {
 
   private fun installIdePath() = home.resolve("intellij/idea-IU-263.7307.200").canonicalPath
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/150
+   *
+   * Failed command shows plain words.
+   */
   @Test
   fun failedCommandShowsPlainWords() {
     val failure =

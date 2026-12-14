@@ -79,16 +79,31 @@ class ActionMenusTest {
     return tree.entries("Group", inUnshownGroup = false).filterIsInstance<MenuItem>()
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/153
+   *
+   * A toggle that is on is checked.
+   */
   @Test
   fun aToggleThatIsOnIsChecked() {
     assertEquals(listOf(true, null), items(selected = true).map { it.checked })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/153
+   *
+   * A toggle without its state is unchecked.
+   */
   @Test
   fun aToggleWithoutItsStateIsUnchecked() {
     assertEquals(listOf(false, null), items(selected = null).map { it.checked })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/153
+   *
+   * A chosen item goes to the caller with its id.
+   */
   @Test
   fun aChosenItemGoesToTheCallerWithItsId() {
     val chosen = mutableListOf<String>()
@@ -97,6 +112,9 @@ class ActionMenusTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/166 Bug:
+   * https://github.com/safeuq/ideate-editor/issues/167
+   *
    * Bug: https://github.com/safeuq/ideate-editor/issues/269
    *
    * A menu the backend sent is published without asking for its group.

@@ -86,6 +86,8 @@ class PopupWindowTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/127
+   *
    * A popup that never takes the focus (the usages list): a press on it keeps it, a press in the
    * main window closes it. Pressed with posted events, not the real mouse.
    */

@@ -57,6 +57,11 @@ class ProjectTabsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/126
+   *
+   * Last tab takes the remainder.
+   */
   @Test
   fun lastTabTakesTheRemainder() {
     assertEquals(listOf(333, 333, 334), projectTabWidths(1000, 3))
@@ -64,6 +69,11 @@ class ProjectTabsTest {
     assertEquals(emptyList(), projectTabWidths(10, 0))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/129
+   *
+   * Neighbour stops at both ends.
+   */
   @Test
   fun neighbourStopsAtBothEnds() {
     val projects = listOf(OpenProject("alpha", "/work/alpha"), OpenProject("beta", "/work/beta"))

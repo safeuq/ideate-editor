@@ -19,11 +19,9 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/BackendTabsTes
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/BackendUndoTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/BreakpointsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/BulbIconTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/CaretRestoreOrderTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/ChangeMarkersTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/CompletionTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/CounterStatusTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/CustomStyleTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/EditReplaceTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/EditRetryTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/EmbeddedEditorTest.kt
@@ -39,7 +37,6 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/IndentGuidesTe
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/JetBrainsWorkspaceTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/KeyStrokesTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/LatestAfterDelayTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/MainMenuClientItemsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/NaturalCompareTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/OpenEditorsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/ParameterInfoTest.kt
@@ -82,8 +79,6 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/terminal/Termi
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/terminal/TerminalScreenTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/terminal/TerminalSessionsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/terminal/TerminalTitleTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ssh/HiddenRecentProjectsTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ssh/HostDataTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ssh/OpenSshPublicKeyTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ssh/RemoteHostSshTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ssh/RemoteHostTest.kt
@@ -108,7 +103,6 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/HomeKeyTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/IconJarTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/InlineProgressTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/NextSideWeightsTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/PagerSlotsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/PannedAxesTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/ProjectErrorsToolbarTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/ProjectTabsTest.kt
@@ -131,8 +125,6 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/component/MenuKeysT
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/component/MenuPointerTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/component/MouseMovementTrackerTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/component/SpinningProgressTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/component/SubmenuPositionTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/component/TextCutTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/dialog/DialogLookTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/keymap/DoubleShiftTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/keymap/KeyEventStrokesTest.kt
