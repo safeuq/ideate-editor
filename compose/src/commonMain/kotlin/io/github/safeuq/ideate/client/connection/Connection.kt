@@ -161,18 +161,27 @@ private class SingleKeyManager(private val certificate: ClientCertificate) :
   }
 }
 
+private const val FINGERPRINT_MISMATCH = "does not match fp"
+
+/**
+ * Whether a lost connection's reason is [FingerprintTrustManager]'s: the backend restarted with a
+ * new certificate, so its saved link can never work again.
+ */
+internal fun isBackendRestart(connectionLost: String?) =
+  FINGERPRINT_MISMATCH in connectionLost.orEmpty()
+
 /**
  * Trusts exactly one server certificate whose SHA3-256 fingerprint equals the join link's `fp`; no
  * CA, date or host checks.
  */
-private class FingerprintTrustManager(private val expectedFingerprint: String) : X509TrustManager {
+internal class FingerprintTrustManager(private val expectedFingerprint: String) : X509TrustManager {
   override fun checkServerTrusted(chain: Array<out X509Certificate>, authType: String) {
     if (chain.size != 1)
       throw CertificateException("Expected exactly 1 server certificate, got ${chain.size}")
     val fingerprint = ClientCertificate.fingerprint(chain.single())
     if (fingerprint != expectedFingerprint)
       throw CertificateException(
-        "Server fingerprint $fingerprint does not match fp $expectedFingerprint",
+        "Server fingerprint $fingerprint $FINGERPRINT_MISMATCH $expectedFingerprint",
       )
   }
 

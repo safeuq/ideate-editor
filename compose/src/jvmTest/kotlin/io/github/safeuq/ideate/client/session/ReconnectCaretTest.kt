@@ -65,4 +65,51 @@ class ReconnectCaretTest {
       Triple(editor.caret, editor.selectionStart, editor.selectionEnd),
     )
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/27
+   *
+   * A caret move is saved a second later, with no tab change, so the file reopens with the caret
+   * where it was left.
+   */
+  @Test
+  fun aCaretMoveIsSavedASecondLater() {
+    val path = "/home/demo/Main.java"
+    val slot =
+      OpenEditors(
+          MemoryText(),
+          JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile()),
+        )
+        .slot("link")
+    lateinit var project: RdProjectId
+    lateinit var composite: RdFileEditorCompositeId
+    fakeBackend.backend { protocol ->
+      val solution = protocol.addSolution(1, "/home/demo")
+      solution.isLoaded.set(true)
+      project = solution.projectId
+      composite = protocol.answerFileOpen(project, path, 7, 24)
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo", initialFile = path, savedEditors = slot)
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      protocol.openDocument(
+        project,
+        path,
+        "class Main {}",
+        fileId = RdFileIdNew(7, 7, 0),
+        withCaret = true,
+      )
+      protocol.setCompositeEditor(composite, 24)
+    }
+    fakeBackend.settle()
+    session.moveCaret(10)
+    fakeBackend.settle()
+    Thread.sleep(ClientSession.SAVE_DELAY_MS + 500)
+    fakeBackend.settle()
+    assertEquals(
+      TextPosition(0, 10),
+      slot.readTabs(project.value)?.single { it.path == path }?.caret?.position,
+    )
+  }
 }

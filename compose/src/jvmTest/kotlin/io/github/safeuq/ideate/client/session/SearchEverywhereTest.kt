@@ -163,6 +163,8 @@ class SearchEverywhereTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/297
+   *
    * Row 154: the agent's `press Tab` flipped between two tabs. The popup's key path (keyStrokeOf,
    * the keymap's SearchEverywhere.NextTab / PrevTab, selectNextTab / selectPreviousTab) visits
    * every tab once and wraps, as `SeTabsModel.selectNextTab` does.

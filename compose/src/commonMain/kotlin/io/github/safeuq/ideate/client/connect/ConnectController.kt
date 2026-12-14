@@ -25,6 +25,7 @@ import com.jetbrains.rd.util.lifetime.isAlive
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.connection.JoinLink
+import io.github.safeuq.ideate.client.connection.isBackendRestart
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SavedScreen
@@ -881,8 +882,7 @@ class ConnectController(
         pending = null
       }
     if (!connected) {
-      // Connection.kt's FingerprintTrustManager: "Server fingerprint … does not match fp …".
-      backendRestarted = "does not match fp" in candidate.state.value.connectionLost.orEmpty()
+      backendRestarted = isBackendRestart(candidate.state.value.connectionLost)
       candidate.stop()
       return false
     }
