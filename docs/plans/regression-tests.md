@@ -541,3 +541,14 @@ Not covered:
 - 201's `changesShowDiff` running `Diff.ShowDiff` with `CHANGES_VIEW_SELECTION`: it needs a scene for the backend's action system.
 - 68's phone pager asking only the panel under the finger (`SidewaysScroll.bounds`).
 - 68's Structure hiding 30 s after its file's tab closes.
+
+## Addendum 2026-12-14 10:17 IST: 44 and 16 in EditorLookupTest
+
+`compose/src/jvmTest/.../ui/EditorLookupTest.kt` runs `EditorView` through `showUi` with a completion popup (`Lookup`) and records what `EditorActions` receives; no backend. The 44 test takes the soft keyboard's target through `LocalEditorTextInput` and sends `KeyboardText.commit("\n")`, as Gboard does.
+
+| Test | Fix undone | Failure |
+|---|---|---|
+| 44 `theSoftKeyboardsEnterTakesTheSelectedSuggestion` | `enter()` without the `currentLookup` branch | "expected [lookup ACCEPT] but was [key ENTER]" |
+| 16 `theCompletionPopupClosesWhenTheEditorLosesFocus` | the `LaunchedEffect(focused)` that cancels the lookup | "expected [lookup CANCEL] but was []" |
+
+Not covered: 16's Gboard Paste check (`performContextMenuAction`), which is Android only.
