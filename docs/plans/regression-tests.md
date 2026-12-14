@@ -462,3 +462,14 @@ The user decided (2026-12-14): from the next test on, simple tests go to qwen an
 | 82 | none | A `showUi` test that drew "b" under the focused cursor, then as a run of its own, passed with e2452d1 undone too. On Compose Multiplatform 1.13.0, a `TextMeasurer` cache hit still shares the old paragraph (`multiParagraph` is the same object), but its `layoutInput.style.color` is the new color, and `drawText` paints in that color. So the bug cannot come back on this Compose version, and a test cannot fail first. If Compose is downgraded, write the test then: frame 1 is `TerminalRun(0, 2, "ab")` with the cursor at column 1, and frame 2 is `TerminalRun(0, 1, "b")` with the cursor at column 5. |
 
 Live tests for 70 and 82 are not needed.
+
+## Addendum 2026-12-14 10:01 IST: 69 on the fake backend
+
+`compose/src/jvmTest/.../session/WelcomePaneTest.kt` guards 69 without a live backend. The new shared scene `IProtocol.showLuxPane(solution, luxId)` in `testing/BackendScenes.kt` gives the solution's Project window a default `RdProjectViewBePane` ("Projects and Files") whose control is a `BeneluxView` of an `LxPanel`. The test checks that the pane is the current one and that `projectViews.panel` is that panel.
+
+| Part of the fix undone | Failure |
+|---|---|
+| `is BeneluxView -> showPanel(…)` in `ProjectViewPanes.showTree` | "no panel for the welcome pane" |
+| the switch to a default pane in `ProjectViewPanes.bind` | "expected Projects and Files but was null" |
+
+Not covered by a test: 69's other two commits. b8b0109 is the choice in a backend list popup running its action, and 87c408e is `closeRequested` handing over to a project opened in This Window.

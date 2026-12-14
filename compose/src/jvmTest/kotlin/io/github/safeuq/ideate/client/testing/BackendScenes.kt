@@ -4,11 +4,14 @@ import com.jetbrains.codeWithMe.model.BeControlConfigurableComponentContent
 import com.jetbrains.codeWithMe.model.ConfigurableComponent
 import com.jetbrains.codeWithMe.model.ConfigurableGroupInfo
 import com.jetbrains.codeWithMe.model.ConfigurableInfo
+import com.jetbrains.codeWithMe.model.RdProjectViewBePane
 import com.jetbrains.codeWithMe.model.RemoteSettingsSession
 import com.jetbrains.codeWithMe.model.RemoteSettingsSessionKey
+import com.jetbrains.codeWithMe.model.projectViewModel
 import com.jetbrains.codeWithMe.model.remoteSettingsModel
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeLabel
+import com.jetbrains.ide.model.uiautomation.BeneluxView
 import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.ide.model.ChangeReason
 import com.jetbrains.rd.ide.model.CreationSide
@@ -18,11 +21,14 @@ import com.jetbrains.rd.ide.model.FileEditorCompositeModel
 import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorPolicyKind
 import com.jetbrains.rd.ide.model.FileEditorProviderModel
+import com.jetbrains.rd.ide.model.IconModel
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
 import com.jetbrains.rd.ide.model.LuxLayoutSource
 import com.jetbrains.rd.ide.model.LxDialog
 import com.jetbrains.rd.ide.model.LxDialogInfo
 import com.jetbrains.rd.ide.model.LxIdeFrameRef
+import com.jetbrains.rd.ide.model.LxPanel
+import com.jetbrains.rd.ide.model.LxPanelInfo
 import com.jetbrains.rd.ide.model.LxSize
 import com.jetbrains.rd.ide.model.OpenModeModel
 import com.jetbrains.rd.ide.model.OpenWithFocusRequest
@@ -331,4 +337,31 @@ internal fun IProtocol.showLuxDialog(id: Int, preferred: LxSize): LxDialog {
   dialog.preferredSize.set(preferred)
   dialog.visible.set(true)
   return dialog
+}
+
+/**
+ * [solution]'s Project window gets a default pane the backend paints itself, as the welcome
+ * project's "Projects and Files": an `RdProjectViewBePane` whose control is a `BeneluxView` of the
+ * `LxPanel` put under [luxId] in `luxModel.components`. Returns the panel.
+ */
+internal fun IProtocol.showLuxPane(solution: Solution, luxId: Int): LxPanel {
+  val panel = LxPanel(LuxLayoutSource.Frontend, true, LxPanelInfo(emptyList(), "ideate-test", ""))
+  luxModel.components[luxId] = panel
+  // As textControlModel: the public constructor (id, name, weight, isDefaultPane, icon,
+  // popupActionGroup) is in the bytecode only, so Java reflection reaches it.
+  val pane =
+    RdProjectViewBePane::class
+      .java
+      .getConstructor(
+        String::class.java,
+        String::class.java,
+        Int::class.javaPrimitiveType,
+        Boolean::class.javaPrimitiveType,
+        IconModel::class.java,
+        String::class.java,
+      )
+      .newInstance("WelcomePane", "Projects and Files", 0, true, null, "") as RdProjectViewBePane
+  solution.projectViewModel.panes.add(pane)
+  pane.control.set(BeneluxView(luxId))
+  return panel
 }
