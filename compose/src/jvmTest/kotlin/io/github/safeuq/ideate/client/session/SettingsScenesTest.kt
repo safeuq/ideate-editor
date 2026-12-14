@@ -25,6 +25,11 @@ class SettingsScenesTest {
 
   @AfterTest fun closeBackend() = fakeBackend.close()
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * The backend answers every content request and records the order.
+   */
   @Test
   fun theBackendAnswersEveryContentRequestAndRecordsTheOrder() {
     lateinit var settingsBackend: SettingsBackend

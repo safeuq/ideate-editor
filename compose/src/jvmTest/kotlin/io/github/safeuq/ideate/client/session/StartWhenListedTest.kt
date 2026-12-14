@@ -10,6 +10,11 @@ class StartWhenListedTest {
   private val configurations = ViewableMap<String, String>()
   private val started = mutableListOf<String>()
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Starts once when the key is put removed and put again.
+   */
   @Test
   fun startsOnceWhenTheKeyIsPutRemovedAndPutAgain() {
     startWhenListed(session, configurations, "Application.Main") { started += it }
@@ -23,6 +28,11 @@ class StartWhenListedTest {
     assertEquals(listOf("first"), started)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Starts at once when the key is already listed.
+   */
   @Test
   fun startsAtOnceWhenTheKeyIsAlreadyListed() {
     configurations["Application.Main"] = "listed"

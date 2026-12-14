@@ -18,11 +18,21 @@ class TextAnnotationsTest {
     assertEquals(emptyList(), columns.lefts)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Empty providers take no room.
+   */
   @Test
   fun emptyProvidersTakeNoRoom() {
     assertEquals(8f, TextAnnotations.columns(listOf(0f, 0f), 4f, 4f, 5f).numbersLeft)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Columns get their text width plus the gap between annotations.
+   */
   @Test
   fun columnsGetTheirTextWidthPlusTheGapBetweenAnnotations() {
     // Blame: an empty provider, then "01/12/26 demo" (100) and a 40 wide one.
@@ -36,6 +46,11 @@ class TextAnnotationsTest {
     assertNull(columns.columnAt(154f))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Offsets map to lines.
+   */
   @Test
   fun offsetsMapToLines() {
     val starts = TextAnnotations.lineStarts("a\nbc\n\nd")

@@ -8,6 +8,11 @@ import kotlinx.coroutines.runBlocking
 
 /** ConfigurableEditor's re-check queue: the first item starts the wait, the latest one runs. */
 class LatestAfterDelayTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * The latest item runs once after the delay from the first.
+   */
   @Test
   fun theLatestItemRunsOnceAfterTheDelayFromTheFirst() = runBlocking {
     val ran = CopyOnWriteArrayList<String>()

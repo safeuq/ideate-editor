@@ -9,6 +9,11 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class HostKeymapTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * The model carries the whole parent chain, ending in an empty default.
+   */
   @Test
   fun `the model carries the whole parent chain, ending in an empty default`() {
     // A three-step chain on this system: on a Mac Eclipse (Mac OS X) → Mac OS X 10.5+ → $default,

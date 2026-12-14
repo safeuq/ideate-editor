@@ -35,6 +35,11 @@ class SettingsWindowRulesTest {
       node("preferences.pluginManager", "Plugins"),
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * The filter keeps matches and their parents only.
+   */
   @Test
   fun theFilterKeepsMatchesAndTheirParentsOnly() {
     val shown = SettingsTree.filter(tree, "FOLD")
@@ -46,6 +51,11 @@ class SettingsWindowRulesTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * A blank filter keeps everything and a name match keeps the row.
+   */
   @Test
   fun aBlankFilterKeepsEverythingAndANameMatchKeepsTheRow() {
     assertEquals(tree, SettingsTree.filter(tree, "  "))
@@ -55,6 +65,11 @@ class SettingsWindowRulesTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * The first page is the stored one then look feel then the first entry.
+   */
   @Test
   fun theFirstPageIsTheStoredOneThenLookFeelThenTheFirstEntry() {
     assertEquals(
@@ -70,6 +85,11 @@ class SettingsWindowRulesTest {
     assertNull(SettingsTree.firstPage(emptyList(), null))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * The path runs from the root.
+   */
   @Test
   fun thePathRunsFromTheRoot() {
     assertEquals(
@@ -84,6 +104,11 @@ class SettingsWindowRulesTest {
     SettingsDialogState.loadState(null)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * The stored file uses IntelliJ's keys.
+   */
   @Test
   fun theStoredFileUsesIntelliJsKeys() {
     val stored = MemoryText()

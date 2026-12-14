@@ -58,6 +58,11 @@ class TerminalScreenTest {
     TerminalScreenReader(buffer)
       .read(TerminalCursor(0, 0, true, TerminalCursorShape.BLOCK, true), alternate = false)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * A red word and a plain word are two runs.
+   */
   @Test
   fun aRedWordAndAPlainWordAreTwoRuns() {
     feed("\u001b[31mred\u001b[0m plain\r\n")
@@ -72,6 +77,11 @@ class TerminalScreenTest {
     assertEquals("red plain", screen().lines.first().text)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * History keeps lines that scrolled off.
+   */
   @Test
   fun historyKeepsLinesThatScrolledOff() {
     feed((1..6).joinToString("\r\n") { "line$it" })
@@ -84,6 +94,11 @@ class TerminalScreenTest {
     assertEquals(2, screen.screenTop)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Up arrow follows the program's cursor key mode.
+   */
   @Test
   fun upArrowFollowsTheProgramsCursorKeyMode() {
     assertContentEquals("\u001b[A".toByteArray(), terminal.getCodeForKey(KeyEvent.VK_UP, 0))

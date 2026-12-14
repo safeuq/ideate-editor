@@ -20,6 +20,11 @@ class ProblemsViewTest {
       info = HighlightInfo("S$severity", severity, description, null, null, null, false, false),
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * Lists errors before warnings with line and column.
+   */
   @Test
   fun listsErrorsBeforeWarningsWithLineAndColumn() {
     val problems =
@@ -35,6 +40,11 @@ class ProblemsViewTest {
     assertEquals(2 to 6, problems[1].line to problems[1].column)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * Leaves out highlights without description or below the level.
+   */
   @Test
   fun leavesOutHighlightsWithoutDescriptionOrBelowTheLevel() {
     val problems =
@@ -50,6 +60,11 @@ class ProblemsViewTest {
     assertEquals(listOf(3L), problems.map { it.highlightId })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * Cuts the text at the first line break unless html.
+   */
   @Test
   fun cutsTheTextAtTheFirstLineBreakUnlessHtml() {
     assertEquals("first…", ProblemsView.problemText("first\nsecond"))
@@ -86,6 +101,11 @@ class ProblemsViewTest {
   private fun problem(id: Long, line: Int, severity: Int, text: String) =
     HighlightingProblem(id, 0, line, 0, text, text, severity, "S$severity", false)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * View options filter and sort as IntelliJ.
+   */
   @Test
   fun viewOptionsFilterAndSortAsIntelliJ() {
     val problems =
@@ -109,6 +129,11 @@ class ProblemsViewTest {
     assertEquals(listOf(3L, 2L), ids(ProblemsOptions(hiddenSeverities = setOf(300))))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * Severity toggles are those below error split at server problems.
+   */
   @Test
   fun severityTogglesAreThoseBelowErrorSplitAtServerProblems() {
     fun severity(id: String, value: Int) = HighlightSeverity(id, value, emptyList(), id, null)

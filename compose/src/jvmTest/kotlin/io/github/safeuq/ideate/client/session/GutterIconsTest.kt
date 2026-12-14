@@ -8,6 +8,11 @@ class GutterIconsTest {
   private val runIcon =
     GutterIcon(0, listOf("run.svg"), id = 17, hasLeftAction = true, hasPopupGroup = true)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Action id is the client's gutter renderer action id.
+   */
   @Test
   fun actionIdIsTheClientsGutterRendererActionId() {
     assertEquals(
@@ -16,6 +21,11 @@ class GutterIconsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Left click runs the left action else shows the popup group.
+   */
   @Test
   fun leftClickRunsTheLeftActionElseShowsThePopupGroup() {
     assertEquals(
@@ -35,6 +45,11 @@ class GutterIconsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Right click runs the right action else shows the popup group.
+   */
   @Test
   fun rightClickRunsTheRightActionElseShowsThePopupGroup() {
     assertEquals(
@@ -50,6 +65,11 @@ class GutterIconsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Icons of a line go by kind weight then backend priority from its end.
+   */
   @Test
   fun iconsOfALineGoByKindWeightThenBackendPriorityFromItsEnd() {
     val error = GutterIcon(0, emptyList(), id = 1, kindWeight = GutterIcons.kindWeight("ErrorFix"))
@@ -61,18 +81,33 @@ class GutterIconsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Icons area widens for two icons like IntelliJ.
+   */
   @Test
   fun iconsAreaWidensForTwoIconsLikeIntelliJ() {
     assertEquals(17, GutterIcons.iconsAreaWidth(1, 14, 3))
     assertEquals(33, GutterIcons.iconsAreaWidth(2, 14, 3))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Left icons start two in and follow each other.
+   */
   @Test
   fun leftIconsStartTwoInAndFollowEachOther() {
     assertEquals(listOf(2), GutterIcons.iconLefts(listOf("LEFT"), 14, 3, 17, -4))
     assertEquals(listOf(2, 19), GutterIcons.iconLefts(listOf("LEFT", "LEFT"), 14, 3, 33, -4))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Right center and line numbers icons are laid out as process icons row for y.
+   */
   @Test
   fun rightCenterAndLineNumbersIconsAreLaidOutAsProcessIconsRowForY() {
     // RIGHT from the area's right edge: 33 - 14.
@@ -91,6 +126,11 @@ class GutterIconsTest {
     assertEquals(listOf(2), GutterIcons.iconLefts(listOf("LINE_NUMBERS"), 14, 3, 17, null))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * A hit is the icon not the gap after it.
+   */
   @Test
   fun aHitIsTheIconNotTheGapAfterIt() {
     val lefts = listOf(2, 19)
@@ -101,6 +141,11 @@ class GutterIconsTest {
     assertEquals(1, GutterIcons.iconIndexAt(lefts, 14, 19f))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Middle click runs the middle action only.
+   */
   @Test
   fun middleClickRunsTheMiddleActionOnly() {
     assertEquals(
@@ -110,6 +155,11 @@ class GutterIconsTest {
     assertNull(GutterIcons.middleClickAction(runIcon))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * The hand shows as in IntelliJ.
+   */
   @Test
   fun theHandShowsAsInIntelliJ() {
     val navigation = GutterIcon(0, listOf("implemented.svg"), id = 5, isNavigatable = true)
@@ -120,6 +170,11 @@ class GutterIconsTest {
     assertEquals(true, GutterIcons.showsHand(runIcon.copy(alignment = GutterIcons.LINE_NUMBERS)))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * A clicked icon's tooltip stays hidden until the pointer leaves it.
+   */
   @Test
   fun aClickedIconsTooltipStaysHiddenUntilThePointerLeavesIt() {
     assertEquals(17L, GutterIcons.tooltipHiddenAfterMove(17L, 17L))
@@ -128,6 +183,11 @@ class GutterIconsTest {
     assertNull(GutterIcons.tooltipHiddenAfterMove(null, 17L))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Right click opens the menu of its area.
+   */
   @Test
   fun rightClickOpensTheMenuOfItsArea() {
     val runIcon = GutterIcon(0, emptyList(), id = 1, hasPopupGroup = true)
@@ -140,6 +200,11 @@ class GutterIconsTest {
     assertEquals(GutterIcons.RightClick.EDITOR_MENU, GutterIcons.rightClickMenu(null, false))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Line numbers select whole lines.
+   */
   @Test
   fun lineNumbersSelectWholeLines() {
     // "a\nbb\nccc": lines start at 0, 2, 5; length 8.
@@ -152,6 +217,11 @@ class GutterIconsTest {
 }
 
 class PointAnchorTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * A popup at the mouse goes to the last click.
+   */
   @Test
   fun aPopupAtTheMouseGoesToTheLastClick() {
     val click = com.jetbrains.rd.ide.model.LxPoint(437.0, 115.0)

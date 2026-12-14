@@ -31,6 +31,11 @@ class SettingsTreeTest {
     emptyParents: List<EmptyParent> = emptyList(),
   ) = SettingsTree.build(infos, groups, emptySet(), emptyParents)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Each list keeps or leaves out its page.
+   */
   @Test
   fun eachListKeepsOrLeavesOutItsPage() {
     val result =
@@ -50,6 +55,11 @@ class SettingsTreeTest {
     assertEquals(listOf("preferences.keymap", "CodeWithMe"), result.leftOut)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Weight descending then natural case insensitive name.
+   */
   @Test
   fun weightDescendingThenNaturalCaseInsensitiveName() {
     val result =
@@ -64,6 +74,11 @@ class SettingsTreeTest {
     assertEquals(listOf("Zeta", "item 2", "Item 3", "Item 10"), result.roots.map { it.displayName })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Single entry group is replaced and empty group dropped.
+   */
   @Test
   fun singleEntryGroupIsReplacedAndEmptyGroupDropped() {
     val result =
@@ -77,6 +92,11 @@ class SettingsTreeTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Left out parent takes its children.
+   */
   @Test
   fun leftOutParentTakesItsChildren() {
     val result =
@@ -91,6 +111,11 @@ class SettingsTreeTest {
     assertEquals(listOf("preferences.editor", "child", "grandchild"), result.leftOut)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Empty parent keeps its children.
+   */
   @Test
   fun emptyParentKeepsItsChildren() {
     val result =
@@ -138,7 +163,11 @@ class SettingsTreeTest {
       "Advanced Settings/false/0",
     )
 
-  /** The user's choice (c): General and Color Scheme stay as nodes without a body. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * The user's choice (c): General and Color Scheme stay as nodes without a body.
+   */
   @Test
   fun realPageList() {
     val (result, total) = realTree(SettingsTree.CLIENT_PARENTS_WITHOUT_BODY)
@@ -161,7 +190,11 @@ class SettingsTreeTest {
     assertEquals(15, result.roots.single { it.displayName == "Skills" }.weight)
   }
 
-  /** Without the parents (the briefed numbers): their 20 pages go with them. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Without the parents (the briefed numbers): their 20 pages go with them.
+   */
   @Test
   fun realPageListWithoutEmptyParents() {
     val (result, total) = realTree(emptyList())
@@ -172,7 +205,11 @@ class SettingsTreeTest {
     assertEquals(15, result.roots.single { it.displayName == "Skills" }.weight)
   }
 
-  /** `proofread` is both a group and a page (Natural Languages): one node, children once. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * `proofread` is both a group and a page (Natural Languages): one node, children once.
+   */
   @Test
   fun pageWithAGroupsIdIsOneNode() {
     val result =
@@ -193,6 +230,11 @@ class SettingsTreeTest {
 }
 
 class PageCacheTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Seventh page releases the first.
+   */
   @Test
   fun seventhPageReleasesTheFirst() {
     val released = mutableListOf<String>()
@@ -201,6 +243,11 @@ class PageCacheTest {
     assertEquals(listOf("p1"), released)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Showing again moves it first.
+   */
   @Test
   fun showingAgainMovesItFirst() {
     val released = mutableListOf<String>()

@@ -7,6 +7,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 
 class ProblemQuickFixesTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * Writes the virtual file id the backend sent.
+   */
   @Test
   fun writesTheVirtualFileIdTheBackendSent() {
     assertEquals(
@@ -15,6 +20,11 @@ class ProblemQuickFixesTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * Reads quick fixes with their options.
+   */
   @Test
   fun readsQuickFixesWithTheirOptions() {
     val fixes =

@@ -21,6 +21,11 @@ class RemoteSettingsPagesTest {
 
   @AfterTest fun closeBackend() = fakeBackend.close()
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * A page let go asks for its content again when shown.
+   */
   @Test
   fun aPageLetGoAsksForItsContentAgainWhenShown() {
     // Requests per page id: each new ConfigurableComponent the client sets.

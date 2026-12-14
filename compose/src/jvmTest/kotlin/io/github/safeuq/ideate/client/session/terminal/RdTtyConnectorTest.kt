@@ -14,6 +14,11 @@ class RdTtyConnectorTest {
     return text.toString()
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Decodes a character split across two chunks.
+   */
   @Test
   fun decodesACharacterSplitAcrossTwoChunks() {
     // "€" is E2 82 AC; "😀" is F0 9F 98 80. Each is cut after its first byte, then 1 and 3 bytes.
@@ -26,6 +31,11 @@ class RdTtyConnectorTest {
     assertEquals("😀b", readAvailable())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Read ends with minus one after close.
+   */
   @Test
   fun readEndsWithMinusOneAfterClose() {
     connector.close()

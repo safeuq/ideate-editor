@@ -14,6 +14,11 @@ class ProjectErrorsTest {
   private fun apply(problems: MutableMap<String, ProjectProblem>, json: String) =
     applyProblemEvents(problems, Json.parseToJsonElement(json).jsonArray)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * Appeared updated and disappeared keep the list by id.
+   */
   @Test
   fun appearedUpdatedAndDisappearedKeepTheListById() {
     val problems = LinkedHashMap<String, ProjectProblem>()
@@ -49,6 +54,11 @@ class ProjectErrorsTest {
     assertEquals(listOf("Build file is fine"), problems.values.map { it.text })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * Offset at follows line and column.
+   */
   @Test
   fun offsetAtFollowsLineAndColumn() {
     val text = "package demo;\n\n    Strin greeting;\n}"
@@ -58,6 +68,11 @@ class ProjectErrorsTest {
     assertEquals(text.length, ProblemsView.offsetAt(text, line = 9, column = 0))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * A tab counts to the next tab stop.
+   */
   @Test
   fun aTabCountsToTheNextTabStop() {
     // "\tStrin": the tab fills columns 0 to 3, so column 4 is `S` (offset 15), as IntelliJ opens

@@ -60,7 +60,11 @@ class RemoteSettingsFakeBackendTest {
     return seen
   }
 
-  /** ThinClientRemoteSettingsManager.bindModel: `navigate` reaches the open window only. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * ThinClientRemoteSettingsManager.bindModel: `navigate` reaches the open window only.
+   */
   @Test
   fun navigateReachesTheOpenWindowOnly() {
     openWindow()
@@ -74,6 +78,11 @@ class RemoteSettingsFakeBackendTest {
     assertEquals(listOf("http.proxy"), navigated)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * A shown page is added asked for and checked.
+   */
   @Test
   fun aShownPageIsAddedAskedForAndChecked() {
     openWindow()
@@ -86,6 +95,11 @@ class RemoteSettingsFakeBackendTest {
     assertFalse(session.settingsStatus.applyEnabled)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Ok applies every modified page then the session.
+   */
   @Test
   fun okAppliesEveryModifiedPageThenTheSession() {
     openWindow()
@@ -119,6 +133,11 @@ class RemoteSettingsFakeBackendTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Apply applies the pages only and stays enabled on another page.
+   */
   @Test
   fun applyAppliesThePagesOnlyAndStaysEnabledOnAnotherPage() {
     openWindow()
@@ -146,6 +165,11 @@ class RemoteSettingsFakeBackendTest {
     assertFalse(session.settingsStatus.applyEnabled)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Cancel ends the pages then cancels the session.
+   */
   @Test
   fun cancelEndsThePagesThenCancelsTheSession() {
     openWindow()
@@ -167,6 +191,11 @@ class RemoteSettingsFakeBackendTest {
     assertFalse(session.settingsStatus.applyEnabled)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * A released page asks for its content again.
+   */
   @Test
   fun aReleasedPageAsksForItsContentAgain() {
     openWindow()
@@ -186,6 +215,11 @@ class RemoteSettingsFakeBackendTest {
     assertNotNull(pages["page1"]?.content)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Ok right after the backend says modified applies.
+   */
   @Test
   fun okRightAfterTheBackendSaysModifiedApplies() {
     openWindow()
@@ -208,6 +242,11 @@ class RemoteSettingsFakeBackendTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Ok before the backend says modified applies nothing.
+   */
   @Test
   fun okBeforeTheBackendSaysModifiedAppliesNothing() {
     openWindow()
@@ -226,6 +265,11 @@ class RemoteSettingsFakeBackendTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Revert resets only a loaded page.
+   */
   @Test
   fun revertResetsOnlyALoadedPage() {
     openWindow()
@@ -247,6 +291,11 @@ class RemoteSettingsFakeBackendTest {
     assertFalse(session.settingsStatus.revertEnabled)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Leaving a loaded page in the cache keeps its content.
+   */
   @Test
   fun leavingALoadedPageInTheCacheKeepsItsContent() {
     openWindow()
@@ -256,6 +305,11 @@ class RemoteSettingsFakeBackendTest {
     assertFalse("content released http.proxy" in takeSeen())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * The visible page falling out of the cache keeps its content.
+   */
   @Test
   fun theVisiblePageFallingOutOfTheCacheKeepsItsContent() {
     openWindow()
