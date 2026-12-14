@@ -302,7 +302,11 @@ class IslandsTest {
     assertEquals(1.dp, Islands.stripeTopInset)
   }
 
-  /** Row 184: IslandsTabPainter.kt lines 170-179, the tab row and the selected tab's shape. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/343
+   *
+   * Row 184: IslandsTabPainter.kt lines 170-179, the tab row and the selected tab's shape.
+   */
   @Test
   fun editorTabRowAndShapeFollowTheDensity() {
     inDensity(UiDensity.NORMAL) {
@@ -377,7 +381,11 @@ class IslandsTest {
     }
   }
 
-  /** Row 194: `Island.inactiveAlpha` follows the theme; Islands Dark 0.56, ExperimentalDark 0.5. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/354
+   *
+   * Row 194: `Island.inactiveAlpha` follows the theme; Islands Dark 0.56, ExperimentalDark 0.5.
+   */
   @Test
   fun inactiveAlphaFollowsTheTheme() {
     fun alpha(id: String) = LafManager.setCurrentLookAndFeel(LafManager.findTheme(id)!!)
@@ -388,6 +396,8 @@ class IslandsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/352
+   *
    * Selected editor tab text when focused: Islands Dark has no EditorTabs.underlinedTabForeground
    * so it follows the fallback chain to #D1D3D9. Islands Light has the key set to #000000 in the
    * colour table dump, so the getter returns that directly.
@@ -406,6 +416,8 @@ class IslandsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/352
+   *
    * Selected editor tab text when unfocused: EditorTabs.underlinedTabInactiveForeground doesn't
    * exist on any theme; falls back to black/light, white/dark.
    */

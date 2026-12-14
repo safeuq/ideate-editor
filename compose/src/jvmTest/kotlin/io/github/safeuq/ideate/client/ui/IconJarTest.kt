@@ -49,12 +49,22 @@ class IconJarTest {
     assertTrue("""fill="#363738" stroke="#6B6B6B"""" in svg, svg)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/350
+   *
+   * Layered path keeps one layer as is.
+   */
   @Test
   fun `layeredPathKeepsOneLayerAsIs`() {
     assertEquals("a.svg", IconJar.layeredPath(listOf("a.svg")))
     assertEquals("layered/a.svg|b.svg", IconJar.layeredPath(listOf("a.svg", "b.svg")))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/350
+   *
+   * Layered SVG stacks every layer.
+   */
   @Test
   fun `layeredSvgStacksEveryLayer`() {
     val jar = iconJar()
@@ -71,6 +81,11 @@ class IconJarTest {
     assertEquals(attribute(classRoot, "height"), attribute(stackedRoot, "height"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/350
+   *
+   * Layered SVG skips a layer it cannot resolve.
+   */
   @Test
   fun `layeredSvgSkipsALayerItCannotResolve`() {
     val jar = iconJar()

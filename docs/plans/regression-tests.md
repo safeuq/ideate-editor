@@ -889,3 +889,18 @@ Not covered:
 - 336: the Compose 1.13.0 bump. 1175de5's test passes at its parent; a run on Compose 1.12.2 was not tried (as for 298).
 
 `tests-without-links.txt` drops the files that are now fully linked:.
+
+## Addendum 2026-12-14 11:32 IST: step 1, batch 10 linked
+
+Same methods as the batches 4 and 5 addendum. No commit in batch 10 is shared between rows.
+
+| Bug | Tests linked | Method | Test file changed on main |
+|---|---|---|---|
+| 343 | 1 (IslandsTest.editorTabRowAndShapeFollowTheDensity) | born-in-fix (1705316; 354082b and bcdd7a2 touch no test; main-undo does not apply) | yes |
+| 350 | 3 (IconJarTest) | born-in-fix for layeredPathKeepsOneLayerAsIs; parent for the two layeredSvg tests (they fail with "Required value was null" at the parent when the layeredPath test is left out) | no |
+| 352 | 2 (IslandsTest selected-foreground tests) | born-in-fix | yes |
+| 354 | 1 (IslandsTest.inactiveAlphaFollowsTheTheme) | born-in-fix | yes |
+| 355 | 2 (EditorTabCloseButtonTest) | born-in-fix | no |
+| 356 | 7 (TabOrderInsertTest) | born-in-fix | no |
+
+Left unlinked: IslandsTest.stripeTopInsetIsOneUnit (1705316 only edited it, no compile error inside it) and IconJarTest's theme-palette test (older). EditorTabCloseButtonTest and TabOrderInsertTest are now fully linked and left tests-without-links.txt.

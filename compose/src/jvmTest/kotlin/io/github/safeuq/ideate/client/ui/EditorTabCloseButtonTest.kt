@@ -10,6 +10,11 @@ import kotlin.test.assertTrue
  * has no modified/pinned state for editors.
  */
 class EditorTabCloseButtonTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/355
+   *
+   * Shown when selected or hovered.
+   */
   @Test
   fun shownWhenSelectedOrHovered() {
     // Selected but not hovered → visible
@@ -20,6 +25,11 @@ class EditorTabCloseButtonTest {
     assertTrue(editorTabShowsClose(selected = true, hovered = true))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/355
+   *
+   * Hidden when neither selected nor hovered.
+   */
   @Test
   fun hiddenWhenNeitherSelectedNorHovered() {
     // Unselected and unhovered → hidden

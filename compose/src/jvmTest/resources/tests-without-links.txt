@@ -53,7 +53,6 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/ShownProjectTe
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/StartWhenListedTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/StatusBarTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/TabCloseTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/TabOrderInsertTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/TextAnnotationsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/TextEditTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/ToolbarRefreshTest.kt
@@ -81,7 +80,6 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/CounterSpareRoomTes
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/EditorLineMetricsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/EditorReplaceTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/EditorSearchTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/EditorTabCloseButtonTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/FoldingAreaWidthTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/HeaderLineTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/HomeKeyTest.kt
