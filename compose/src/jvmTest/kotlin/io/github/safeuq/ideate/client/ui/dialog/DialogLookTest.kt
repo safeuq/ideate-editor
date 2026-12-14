@@ -17,6 +17,12 @@ class DialogLookTest {
     assertEquals(11.dp, padding.calculateBottomPadding())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/192 Bug:
+   * https://github.com/safeuq/ideate-editor/issues/195
+   *
+   * Folder chooser has no line above its buttons, as FileChooserDialogImpl.
+   */
   @Test
   fun `folder chooser has no line above its buttons, as FileChooserDialogImpl`() {
     assertEquals(DialogStyle.NO_STYLE, folderChooserStyle)

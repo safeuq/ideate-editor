@@ -27,6 +27,11 @@ class ChangesViewClientTest {
           {"virtualFileId": null, "path": "/p/notes/b.txt", "isDirectory": false}]""",
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/173
+   *
+   * Parses achange list with one git change.
+   */
   @Test
   fun parsesAChangeListWithOneGitChange() {
     val parsed = parseChangeLists(lists)
@@ -44,6 +49,11 @@ class ChangesViewClientTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/173
+   *
+   * Parses unversioned files.
+   */
   @Test
   fun parsesUnversionedFiles() {
     val parsed = parseUnversioned(unversioned)
@@ -51,6 +61,11 @@ class ChangesViewClientTest {
     assertEquals("$RPC.InclusionDto.File", parsed.first().inclusion["type"]!!.toString().trim('"'))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/173
+   *
+   * Reads inclusion changed.
+   */
   @Test
   fun readsInclusionChanged() {
     val event =
@@ -65,6 +80,11 @@ class ChangesViewClientTest {
     assertEquals(setOf("/p/M.java", "/p/a.txt"), includedPaths(event))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/173
+   *
+   * Builds groups with counts and relative folders.
+   */
   @Test
   fun buildsGroupsWithCountsAndRelativeFolders() {
     val view =

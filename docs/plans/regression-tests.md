@@ -756,3 +756,61 @@ Tests changed since the fix (they still check the same thing):
 Not covered: none in batch 7.
 
 `tests-without-links.txt` loses 14 files that are now fully linked.
+
+## Addendum 2026-12-14 11:23 IST: step 1, batches 4 and 5 linked
+
+Method per row: **main-undo** (the fix's production lines reversed on today's main, test fails), **parent** (the fix commit's test files run at the fix's parent, test fails), **born-in-fix** (the test calls a function, type or parameter the fix created, so at the parent it has a compile error inside the test itself; counted as failing). A born-in-fix test was linked only when a compile error falls inside it, or inside a helper it calls that uses the new symbol. "Test file changed on main" means the test file differs between the fix commit and main.
+
+| Bug | Tests linked | Method | Test file changed on main |
+|---|---|---|---|
+| 124 | 4 | born-in-fix | yes |
+| 126 | 1 | born-in-fix | yes |
+| 127 | 1 | main-undo | yes |
+| 129 | 1 | born-in-fix | yes |
+| 132 | 1 | main-undo | no |
+| 134 | 3 | born-in-fix | no |
+| 146 | 11 | born-in-fix, parent | yes |
+| 150 | 1 | born-in-fix | yes |
+| 151 | 7 | born-in-fix | no |
+| 153 | 3 | born-in-fix | yes |
+| 154 | 4 | born-in-fix | no |
+| 155 | 3 | born-in-fix | no |
+| 156 | 1 | born-in-fix | yes |
+| 157 | 2 | born-in-fix | no |
+| 160 | 1 | parent | yes |
+| 166 | 12 | born-in-fix | yes |
+| 167 | 1 | born-in-fix | yes |
+| 168 | 6 | born-in-fix | yes |
+| 169 | 3 | born-in-fix | no |
+| 170 | 3 | born-in-fix | no |
+| 171 | 6 | born-in-fix | yes |
+| 172 | 18 | born-in-fix, parent | yes |
+| 173 | 4 | born-in-fix | yes |
+| 174 | 1 | born-in-fix | no |
+| 175 | 1 | born-in-fix | no |
+| 176 | 1 | born-in-fix | no |
+| 177 | 1 | born-in-fix | no |
+| 178 | 1 | main-undo | no |
+| 179 | 1 | main-undo | no |
+| 184 | 1 | parent | yes |
+| 186 | 1 | born-in-fix (main-undo does not compile) | yes |
+| 190 | 6 | born-in-fix | no |
+| 191 | 1 | born-in-fix | yes |
+| 192 | 1 | born-in-fix | no |
+| 193 | 5 | born-in-fix | yes |
+| 194 | 10 | born-in-fix | yes |
+| 195 | 1 | born-in-fix | no |
+
+Tests that carry two Bug lines are shared by two rows whose fix is the same commit: 166 and 167 (`aeda4e6`), 169 and 170 (`29f61f7`), 178 and 179 (`265e9a2`), 192 and 195 (`f167800`), 193 and 194 (`96355e1`).
+
+Not covered, nothing linked:
+- 152: `WelcomeFeatureGridTest.kt` is gone from main.
+- 162: formatting only (spotlessApply); `RemoteHostTest` passes at the parent.
+- 188: linked already by 0f29cf7 (with 269).
+
+Tests a row's commits added or changed that were left unlinked:
+- 160 `RemoteHostTest.launchErrorsStillFail`: passes at the parent.
+- 172 `NextSideWeightsTest.aWindowWithNoSavedWidthKeepsTheCurrentOne`, `ToolWindowButtonsTest.aHiddenButtonGoesUnderMoreAndAPlacedOneOnTheBar`: gone from main (renamed or replaced; the replacements are linked).
+- 169/170 `RunPopupFilterTest.withoutTheToggleAllButHiddenShow`, 192/195 `DialogLookTest` south padding, 194 desktop `UiLineBoxTest.labelKeepsComposeBox`, 150 `TermuxAgentBridgeTest.aBridgeThatCantReachTheAgentSaysHowToStartIt`: no compile error of their own at the parent, and they can't run there because other tests in the file don't compile.
+- Tests a commit only edited (not added) with no compile error inside them, e.g. `JetBrainsWorkspaceTest.convertsBetweenOffsetsAndPositions`, `SearchEverywhereTest.rowsInWeightOrder`: they guard older fixes.
+

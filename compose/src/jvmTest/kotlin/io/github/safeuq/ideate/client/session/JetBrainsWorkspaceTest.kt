@@ -279,6 +279,12 @@ class JetBrainsWorkspaceTest {
       it.getAttribute("id") == id
     }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/171 Bug:
+   * https://github.com/safeuq/ideate-editor/issues/172
+   *
+   * Layout round trip.
+   */
   @Test
   fun layoutRoundTrip() {
     val workspace = JetBrainsWorkspace(emptyList(), newRoot())
@@ -303,6 +309,11 @@ class JetBrainsWorkspaceTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/171
+   *
+   * Saving into the sample keeps the rest.
+   */
   @Test
   fun savingIntoTheSampleKeepsTheRest() {
     val root = rootWithLayoutSample()
@@ -339,6 +350,11 @@ class JetBrainsWorkspaceTest {
     assertEquals("0.3", unified.getAttribute("left"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/172
+   *
+   * Each window keeps its own weight.
+   */
   @Test
   fun eachWindowKeepsItsOwnWeight() {
     val root = rootWithLayoutSample()
@@ -757,6 +773,11 @@ class JetBrainsWorkspaceTest {
     assertEquals(LineNumeration.ABSOLUTE, workspace.editorShown(projectId).lineNumeration)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/172
+   *
+   * Reads remember size for each tool window.
+   */
   @Test
   fun readsRememberSizeForEachToolWindow() {
     val root = newRoot()
@@ -774,6 +795,11 @@ class JetBrainsWorkspaceTest {
     assertTrue(workspace.rememberSizeForEachToolWindow(projectId))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/171
+   *
+   * A split side gets a side weight pair.
+   */
   @Test
   fun aSplitSideGetsASideWeightPair() {
     val root = rootWithLayoutSample()
@@ -795,6 +821,11 @@ class JetBrainsWorkspaceTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/171
+   *
+   * A new window gets its place.
+   */
   @Test
   fun aNewWindowGetsItsPlace() {
     val root = rootWithLayoutSample()
@@ -843,6 +874,11 @@ class JetBrainsWorkspaceTest {
       ideate = ideate,
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/172
+   *
+   * Reads recent windows and Ideate layout.
+   */
   @Test
   fun readsRecentWindowsAndIdeateLayout() {
     val root = rootWithLayoutSample()
@@ -865,6 +901,11 @@ class JetBrainsWorkspaceTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/172
+   *
+   * Narrow save writes no widths.
+   */
   @Test
   fun narrowSaveWritesNoWidths() {
     val root = rootWithLayoutSample()
@@ -878,6 +919,11 @@ class JetBrainsWorkspaceTest {
     assertEquals("0.32979703", unified.getAttribute("bottom"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/172
+   *
+   * A new visible window gets no weight when narrow.
+   */
   @Test
   fun aNewVisibleWindowGetsNoWeightWhenNarrow() {
     val workspace = JetBrainsWorkspace(emptyList(), newRoot())
@@ -888,6 +934,11 @@ class JetBrainsWorkspaceTest {
     assertEquals(emptyMap(), layout.unifiedWeights)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/172
+   *
+   * Ideate null leaves the component.
+   */
   @Test
   fun ideateNullLeavesTheComponent() {
     val workspace = JetBrainsWorkspace(emptyList(), newRoot())
@@ -898,6 +949,11 @@ class JetBrainsWorkspaceTest {
     assertEquals(IdeateLayout(compactPage = Side.LEFT), workspace.readLayout(projectId)!!.ideate)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/172
+   *
+   * Recent is written after layout v2.
+   */
   @Test
   fun recentIsWrittenAfterLayoutV2() {
     val root = newRoot()

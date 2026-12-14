@@ -8,6 +8,11 @@ import kotlin.test.assertEquals
  * 171).
  */
 class UiLineBoxTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/194
+   *
+   * Inter ascent and descent round up on their own.
+   */
   @Test
   fun interAscentAndDescentRoundUpOnTheirOwn() {
     assertEquals(UiLineBox(11, 3), UiLineBox.of(11f))

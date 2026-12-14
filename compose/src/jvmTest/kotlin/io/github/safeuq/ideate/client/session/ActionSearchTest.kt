@@ -149,6 +149,11 @@ class ActionSearchTest {
     assertEquals(listOf("ReformatWithPrettierAction", "ReformatCode"), all.rows.map { it.actionId })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/191
+   *
+   * Frontend-only client actions show disabled, and not twice when the backend has the same text.
+   */
   @Test
   fun `frontend-only client actions show disabled, and not twice when the backend has the same text`() {
     search.clientActionsShown(FRONTEND_ONLY_CLIENT_ACTIONS)
@@ -246,6 +251,11 @@ class ActionSearchTest {
     assertEquals("Refactor", search.search("rename", false).single().location)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/186
+   *
+   * A row shows the first path whose groups are all visible, else no location.
+   */
   @Test
   fun `a row shows the first path whose groups are all visible, else no location`() {
     val mainMenu = group("MainMenu", "Main Menu", popup = false)

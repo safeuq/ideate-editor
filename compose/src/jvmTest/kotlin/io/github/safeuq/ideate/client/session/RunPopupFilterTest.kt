@@ -82,6 +82,12 @@ class RunPopupFilterTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/169 Bug:
+   * https://github.com/safeuq/ideate-editor/issues/170
+   *
+   * Collapsed shows recent pinned regular show and untagged.
+   */
   @Test
   fun collapsedShowsRecentPinnedRegularShowAndUntagged() {
     assertEquals(
@@ -90,6 +96,12 @@ class RunPopupFilterTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/169 Bug:
+   * https://github.com/safeuq/ideate-editor/issues/170
+   *
+   * Expanded shows all but hidden.
+   */
   @Test
   fun expandedShowsAllButHidden() {
     assertEquals(
@@ -103,6 +115,12 @@ class RunPopupFilterTest {
     assertEquals(listOf("Beta", "Pinned", "Alpha", "Shown", "Dupe", "Current File"), shown(null))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/169 Bug:
+   * https://github.com/safeuq/ideate-editor/issues/170
+   *
+   * The toggle keeps the popup open.
+   */
   @Test
   fun theToggleKeepsThePopupOpen() {
     assertEquals(true, shownItems().single { it.id == ALL_CONFIGURATIONS_TOGGLE }.keepOpen)

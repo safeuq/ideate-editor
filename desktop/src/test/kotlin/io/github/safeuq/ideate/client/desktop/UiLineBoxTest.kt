@@ -55,6 +55,11 @@ class UiLineBoxTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/194
+   *
+   * Wrapped text has swing line box.
+   */
   @Test
   fun wrappedTextHasSwingLineBox() {
     for ((size, pitch) in listOf(13f to 17, 12f to 15)) {

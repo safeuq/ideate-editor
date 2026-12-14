@@ -41,6 +41,11 @@ class ToolWindowButtonsTest {
     assertEquals(listOf("Bookmarks", "Coverage"), buttons.more.map { it.id })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/172
+   *
+   * A saved layout moves and orders the buttons.
+   */
   @Test
   fun aSavedLayoutMovesAndOrdersTheButtons() {
     val backend =
@@ -82,6 +87,8 @@ class ToolWindowButtonsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/172
+   *
    * Bug: https://github.com/safeuq/ideate-editor/issues/35
    *
    * Each screen layout keeps its own rule of which windows stay open; switching layouts does not
@@ -120,6 +127,11 @@ class ToolWindowButtonsTest {
     assertEquals(listOf("Project", "Structure", "Database"), ids(portrait))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/172
+   *
+   * A hidden button goes under more and alisted one on the bar.
+   */
   @Test
   fun aHiddenButtonGoesUnderMoreAndAListedOneOnTheBar() {
     val backend =

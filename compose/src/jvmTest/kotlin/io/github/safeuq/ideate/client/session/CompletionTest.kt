@@ -16,6 +16,11 @@ class CompletionTest {
     assertNull(matchedIndices("gx", "greeting"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/184
+   *
+   * Matches as IntelliJ's completion does.
+   */
   @Test
   fun matchesAsIntelliJsCompletionDoes() {
     // CamelHumpMatcher's defaults: middle matching; a case-insensitive item also matches

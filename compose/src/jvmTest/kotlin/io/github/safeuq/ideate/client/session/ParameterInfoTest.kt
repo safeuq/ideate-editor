@@ -10,6 +10,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ParameterInfoTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/190
+   *
+   * Signature item bolds the current parameter without the space before it.
+   */
   @Test
   fun signatureItemBoldsTheCurrentParameterWithoutTheSpaceBeforeIt() {
     // As the backend sent it for `builder.insert(0, greeting)` with the caret on `greeting`.
@@ -28,6 +33,11 @@ class ParameterInfoTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/190
+   *
+   * An index past the parameters bolds nothing.
+   */
   @Test
   fun anIndexPastTheParametersBoldsNothing() {
     val item = SignatureItem("int ch", listOf(0), listOf(6), 1, true, true)
@@ -37,18 +47,33 @@ class ParameterInfoTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/190
+   *
+   * A method without parameters shows IntelliJ's placeholder.
+   */
   @Test
   fun aMethodWithoutParametersShowsIntelliJsPlaceholder() {
     val item = SignatureItem("", emptyList(), emptyList(), 0, false, false)
     assertEquals(SignatureRow("<no parameters>", null), ParameterInfo.toRow(item))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/190
+   *
+   * Html items lose their tags and keep the bold part.
+   */
   @Test
   fun htmlItemsLoseTheirTagsAndKeepTheBoldPart() {
     val item = HtmlRawSignatureItem("a: Int, <b>b: List&lt;String&gt;</b>", 1, false, false)
     assertEquals(SignatureRow("a: Int, b: List<String>", 8 until 23), ParameterInfo.toRow(item))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/190
+   *
+   * Raw presentation items join their parameters.
+   */
   @Test
   fun rawPresentationItemsJoinTheirParameters() {
     val item =
@@ -65,6 +90,11 @@ class ParameterInfoTest {
     assertEquals(SignatureRow("a: Int, b: String", 8 until 17), ParameterInfo.toRow(item))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/190
+   *
+   * A context gives one row per signature and the call range.
+   */
   @Test
   fun aContextGivesOneRowPerSignatureAndTheCallRange() {
     val context =

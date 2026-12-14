@@ -18,6 +18,11 @@ class BackendTabsTest {
     assertEquals(emptyList(), tabNames(emptyList()))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/174
+   *
+   * A single tab without a name shows no tab label.
+   */
   @Test
   fun aSingleTabWithoutANameShowsNoTabLabel() {
     assertFalse(BackendToolWindowView(tabs = listOf("")).hasTabLabels())

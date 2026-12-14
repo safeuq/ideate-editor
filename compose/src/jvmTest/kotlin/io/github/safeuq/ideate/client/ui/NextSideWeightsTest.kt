@@ -10,6 +10,11 @@ class NextSideWeightsTest {
   private val commitOnLeft = mapOf(Side.LEFT to listOf("Commit"))
   private val projectOnLeft = mapOf(Side.LEFT to listOf("Project"))
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/172
+   *
+   * A drag is recorded for the window shown.
+   */
   @Test
   fun aDragIsRecordedForTheWindowShown() {
     val (weights, windowWeights) =
@@ -24,6 +29,11 @@ class NextSideWeightsTest {
     assertEquals(mapOf("Commit" to 0.4f), windowWeights)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/172
+   *
+   * A switch takes the new windows width and records nothing.
+   */
   @Test
   fun aSwitchTakesTheNewWindowsWidthAndRecordsNothing() {
     val saved = mapOf("Commit" to 0.4f, "Project" to 0.2f)
@@ -44,6 +54,12 @@ class NextSideWeightsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/178 Bug:
+   * https://github.com/safeuq/ideate-editor/issues/179
+   *
+   * A window with no saved width takes IntelliJ's default.
+   */
   @Test
   fun aWindowWithNoSavedWidthTakesIntelliJsDefault() {
     val (weights, windowWeights) =
@@ -58,6 +74,11 @@ class NextSideWeightsTest {
     assertEquals(mapOf("Commit" to 0.4f), windowWeights)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/172
+   *
+   * A drag on a split side is recorded for both windows.
+   */
   @Test
   fun aDragOnASplitSideIsRecordedForBothWindows() {
     val both = mapOf(Side.LEFT to listOf("Project", "Structure"))

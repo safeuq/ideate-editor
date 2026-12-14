@@ -23,6 +23,11 @@ class EmbeddedEditorTest {
       projectId,
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/175
+   *
+   * Key is the kernel editor id.
+   */
   @Test
   fun keyIsTheKernelEditorId() {
     assertEquals("kernel:pecp68j6afdfimptnf61", embeddedEditorKey(control))

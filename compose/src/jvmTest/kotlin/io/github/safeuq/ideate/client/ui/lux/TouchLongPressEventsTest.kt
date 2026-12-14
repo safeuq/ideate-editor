@@ -5,6 +5,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class TouchLongPressEventsTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/177
+   *
+   * A long press lets go of the left button then right clicks.
+   */
   @Test
   fun aLongPressLetsGoOfTheLeftButtonThenRightClicks() {
     assertEquals(

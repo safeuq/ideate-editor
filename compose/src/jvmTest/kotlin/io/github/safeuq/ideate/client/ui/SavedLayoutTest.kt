@@ -16,6 +16,12 @@ class SavedLayoutTest {
   private fun buttons(vararg windows: ToolWindow) =
     ToolWindowButtons(windows.groupBy { it.place }, emptyList())
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/171 Bug:
+   * https://github.com/safeuq/ideate-editor/issues/172
+   *
+   * A window opened then closed is saved closed.
+   */
   @Test
   fun aWindowOpenedThenClosedIsSavedClosed() {
     val workspace = JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile())
@@ -52,6 +58,11 @@ class SavedLayoutTest {
     assertEquals(Place.LEFT_TOP, workspace.readLayout(projectId)!!.places["Commit"])
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/171
+   *
+   * A saved window the backend never listed is saved closed.
+   */
   @Test
   fun aSavedWindowTheBackendNeverListedIsSavedClosed() {
     val workspace = JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile())
@@ -77,6 +88,11 @@ class SavedLayoutTest {
     assertEquals(emptySet(), workspace.readLayout(projectId)!!.visible)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/172
+   *
+   * Compact open keeps the other places open.
+   */
   @Test
   fun compactOpenKeepsTheOtherPlacesOpen() {
     val windows = ToolWindowState()
@@ -88,6 +104,11 @@ class SavedLayoutTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/172
+   *
+   * Open but off screen is shown not closed.
+   */
   @Test
   fun openButOffScreenIsShownNotClosed() {
     val windows = ToolWindowState()
@@ -118,7 +139,11 @@ class SavedLayoutTest {
     assertEquals(null, windows.compactWindow(null, emptyList()))
   }
 
-  /** Item 5: Problems saved open, restored upright or sideways, saved again wide: still open. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/172
+   *
+   * Item 5: Problems saved open, restored upright or sideways, saved again wide: still open.
+   */
   @Test
   fun aBottomWindowRestoredNarrowStaysOpen() {
     for (layout in listOf(ScreenLayout.PORTRAIT, ScreenLayout.COMPACT)) {
