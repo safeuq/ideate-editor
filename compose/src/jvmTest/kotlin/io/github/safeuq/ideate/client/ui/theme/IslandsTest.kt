@@ -9,7 +9,11 @@ import kotlin.test.assertEquals
 class IslandsTest {
   @AfterTest fun backToDark() = LafManager.setCurrentLookAndFeel(LafManager.defaultDarkTheme)
 
-  /** Each chrome color in Islands Dark (the values it had as constants) and in Islands Light. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/114
+   *
+   * Each chrome color in Islands Dark (the values it had as constants) and in Islands Light.
+   */
   @Test
   fun chromeColorsFollowTheTheme() {
     val colors = {
@@ -111,6 +115,10 @@ class IslandsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/368
+   *
+   * Does not fail without the fix for issue 122; kept as a behaviour check.
+   *
    * GroupHeaderSeparator's keys through the theme's "*" map: separatorColor is popup-border in dark
    * (#33353B) but dialog-border in light (#E9EAEE); separatorForeground is text-secondary.
    */

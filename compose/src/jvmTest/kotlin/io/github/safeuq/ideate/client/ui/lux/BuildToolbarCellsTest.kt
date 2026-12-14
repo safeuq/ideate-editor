@@ -11,6 +11,11 @@ class BuildToolbarCellsTest {
   private val buildCells =
     stripCells(BUILD_VIEW_LABELS, 0, 0) + stripCells(BUILD_CONSOLE_LABELS, 44, 0)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/107
+   *
+   * Run cells are under its toolbar row.
+   */
   @Test
   fun runCellsAreUnderItsToolbarRow() {
     // Run at 411 dp: console strip at 382, under the 32 dp toolbar row
@@ -21,6 +26,11 @@ class BuildToolbarCellsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/101
+   *
+   * Cells are where the backend drew them.
+   */
   @Test
   fun cellsAreWhereTheBackendDrewThem() {
     // label to (x, y) of the cell's top left in the 73 dp panel, measured on the Mac backend
@@ -39,6 +49,11 @@ class BuildToolbarCellsTest {
     assertEquals(expected, actual)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/101
+   *
+   * Cells stay inside the panel and dont overlap.
+   */
   @Test
   fun cellsStayInsideThePanelAndDontOverlap() {
     val cells = buildCells
@@ -55,6 +70,11 @@ class BuildToolbarCellsTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/101
+   *
+   * A point in acell is sent at the place in the strip.
+   */
   @Test
   fun aPointInACellIsSentAtThePlaceInTheStrip() {
     // (cell label, point inside the cell) to the panel point the backend is told
@@ -72,6 +92,11 @@ class BuildToolbarCellsTest {
     assertEquals(expected, actual)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/101
+   *
+   * Panel origin puts the cell where it is drawn.
+   */
   @Test
   fun panelOriginPutsTheCellWhereItIsDrawn() {
     // Filter drawn at (94, 583) on the screen: the panel's top left must be at (89, 501)

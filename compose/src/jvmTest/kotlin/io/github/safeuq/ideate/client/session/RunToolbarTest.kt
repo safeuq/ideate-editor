@@ -77,6 +77,11 @@ class RunToolbarTest {
 
   private val hidden = presentation(0x880)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/115
+   *
+   * Nothing selected shows disabled run and debug then more and the empty slot.
+   */
   @Test
   fun nothingSelectedShowsDisabledRunAndDebugThenMoreAndTheEmptySlot() {
     val noEditor = "Cannot run the current file: the editor is not in focus"
@@ -101,6 +106,11 @@ class RunToolbarTest {
     assertEquals(noEditor, result.first().description)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/115
+   *
+   * A selected configuration enables run and debug.
+   */
   @Test
   fun aSelectedConfigurationEnablesRunAndDebug() {
     val result =
@@ -123,6 +133,11 @@ class RunToolbarTest {
     assertEquals(listOf(true, true, true, false), result.map { it.enabled })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/115
+   *
+   * A running configuration shows rerun debug stop and more.
+   */
   @Test
   fun aRunningConfigurationShowsRerunDebugStopAndMore() {
     val result =
@@ -146,6 +161,8 @@ class RunToolbarTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/116
+   *
    * Seen while debugging: Run is still listed visible next to Resume, but IntelliJ leaves it out.
    */
   @Test

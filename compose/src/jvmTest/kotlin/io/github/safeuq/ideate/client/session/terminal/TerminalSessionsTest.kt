@@ -19,7 +19,11 @@ class TerminalSessionsTest {
     assertEquals(true, session.outputConnected.valueOrNull)
   }
 
-  /** Ids from different app runs never meet, even after `exit` closed a restored session. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/96
+   *
+   * Ids from different app runs never meet, even after `exit` closed a restored session.
+   */
   @Test
   fun idsAreUniquePerRun() {
     assertEquals("SessionId#mhxk2v1c-1", TerminalSessions.sessionId("mhxk2v1c", 1))

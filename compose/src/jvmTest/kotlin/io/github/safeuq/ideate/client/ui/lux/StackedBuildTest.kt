@@ -12,6 +12,13 @@ class StackedBuildTest {
   private val tree = PanelBuildTree(modelUid = 6, bounds = bounds)
   private val console = PanelConsole(kernelEditorId = "pecp68j6afdfimptnf60", bounds = bounds)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/99
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/107
+   *
+   * Any panel with atree and aconsole on aphone upright.
+   */
   @Test
   fun anyPanelWithATreeAndAConsoleOnAPhoneUpright() {
     // (portrait, locals) to whether Ideate stacks them
@@ -28,6 +35,13 @@ class StackedBuildTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/107
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/108
+   *
+   * Strips come from the bounds.
+   */
   @Test
   fun stripsComeFromTheBounds() {
     // Run at 411 dp: the toolbar row is 32 tall, no left strip, the console's strip starts 3 right
@@ -45,6 +59,13 @@ class StackedBuildTest {
     assertEquals(BuildStrips(top = 0, left = 33, consoleLeft = 44), buildStrips(build))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/99
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/101
+   *
+   * Strips are both toolbar columns.
+   */
   @Test
   fun stripsAreBothToolbarColumns() {
     // Left strip 33 (32 and its divider), the tree's 8 (its least width), the console's strip 32:

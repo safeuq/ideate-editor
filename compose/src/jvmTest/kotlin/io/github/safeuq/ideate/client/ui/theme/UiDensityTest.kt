@@ -39,6 +39,11 @@ class UiDensityTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/114
+   *
+   * Sizes follow the density.
+   */
   @Test
   fun sizesFollowTheDensity() {
     val before = Islands.density

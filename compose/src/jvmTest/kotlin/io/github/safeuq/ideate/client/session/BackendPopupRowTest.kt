@@ -61,6 +61,8 @@ class BackendPopupRowTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/124
    *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/121
+   *
    * A project row has its name its path below and its deferred icon.
    */
   @Test
@@ -80,6 +82,11 @@ class BackendPopupRowTest {
   }
 
   // The same row in the popup opened from the second project: the avatar comes with the row.
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/121
+   *
+   * A project row can carry its avatar.
+   */
   @Test
   fun aProjectRowCanCarryItsAvatar() {
     val avatar =

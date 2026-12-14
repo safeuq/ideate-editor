@@ -34,6 +34,11 @@ class ThemeKeysTest {
     assertEquals(Color.Transparent, resolveLuxColor(NamedColor("Made.Up.nothing", null)))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/112
+   *
+   * Refuses aline that is not acolor.
+   */
   @Test
   fun refusesALineThatIsNotAColor() {
     assertFailsWith<IllegalArgumentException> { UiColorTable.parse(listOf("Panel.background\n")) }

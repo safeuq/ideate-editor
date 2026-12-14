@@ -10,12 +10,22 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class IconJarTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/113
+   *
+   * Light check box is recoloured by element id, fill and stroke from the two keys.
+   */
   @Test
   fun `light check box is recoloured by element id, fill and stroke from the two keys`() {
     val svg = IconJar.extra("laf/checkBox.svg", ISLANDS_LIGHT)!!
     assertTrue("""fill="#FFFFFF" stroke="#A8ADBD"""" in svg, svg)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/113
+   *
+   * An id of one key sets only the attributes the element has.
+   */
   @Test
   fun `an id of one key sets only the attributes the element has`() {
     val svg = IconJar.extra("laf/checkBoxSelectedFocused.svg", ISLANDS_LIGHT)!!
@@ -27,12 +37,22 @@ class IconJarTest {
     assertTrue("""stroke="#FFFFFF" stroke-width="2" stroke-linecap""" in svg, svg)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/113
+   *
+   * Dark keeps the dark check box as drawn.
+   */
   @Test
   fun `dark keeps the dark check box as drawn`() {
     val svg = IconJar.extra("laf/checkBox.svg", ISLANDS_DARK)!!
     assertTrue("""fill="#2B2D30" stroke="#5A5D63"""" in svg, svg)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/113
+   *
+   * Dark takes the dark file through the palette, light the plain file.
+   */
   @Test
   fun `dark takes the _dark file through the palette, light the plain file`() {
     assertTrue("#C3C5CB" in IconJar.extra("/markdown/link.svg", ISLANDS_DARK)!!)

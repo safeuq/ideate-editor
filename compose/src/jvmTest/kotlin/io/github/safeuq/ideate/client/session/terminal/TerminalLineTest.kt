@@ -13,6 +13,11 @@ import kotlin.test.assertTrue
 
 /** A reconnect's screen state (spec 3.3) becomes JediTerm lines with their colors and options. */
 class TerminalLineTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/97
+   *
+   * Entries become one line with their styles.
+   */
   @Test
   fun entriesBecomeOneLineWithTheirStyles() {
     val green =
@@ -34,6 +39,11 @@ class TerminalLineTest {
     assertNull(checkNotNull(line.getStyleAt(2)).background)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/97
+   *
+   * A line longer than the grid wraps into rows.
+   */
   @Test
   fun aLineLongerThanTheGridWrapsIntoRows() {
     val plain = BeTerminalEntryStyle(null, null, 0)

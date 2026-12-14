@@ -91,6 +91,8 @@ class ToolWindowButtonsTest {
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/35
    *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/102
+   *
    * Each screen layout keeps its own rule of which windows stay open; switching layouts does not
    * disturb the others.
    */

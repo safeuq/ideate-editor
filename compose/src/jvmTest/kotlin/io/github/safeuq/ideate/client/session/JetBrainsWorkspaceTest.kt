@@ -41,6 +41,11 @@ class JetBrainsWorkspaceTest {
     return root
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/98
+   *
+   * Reads the tabs jet brains client saved.
+   */
   @Test
   fun readsTheTabsJetBrainsClientSaved() {
     val workspace = JetBrainsWorkspace(emptyList(), rootWithSample())
@@ -97,6 +102,11 @@ class JetBrainsWorkspaceTest {
     assertTrue(old.all { it.url == null })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/98
+   *
+   * Writing keeps everything but the changed caret.
+   */
   @Test
   fun writingKeepsEverythingButTheChangedCaret() {
     val root = rootWithSample()
@@ -149,6 +159,11 @@ class JetBrainsWorkspaceTest {
     assertEquals(tabs.map { it.path }, checkNotNull(workspace.read(projectId)).map { it.path })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/100
+   *
+   * Keeps the scroll unless given one.
+   */
   @Test
   fun keepsTheScrollUnlessGivenOne() {
     val workspace = JetBrainsWorkspace(emptyList(), rootWithSample())
@@ -165,6 +180,11 @@ class JetBrainsWorkspaceTest {
     assertEquals(306, checkNotNull(workspace.read(projectId))[3].relativeCaretPosition)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/100
+   *
+   * Anchor is the selection end that is not the caret.
+   */
   @Test
   fun anchorIsTheSelectionEndThatIsNotTheCaret() {
     val start = TextPosition(2, 1)
@@ -176,6 +196,11 @@ class JetBrainsWorkspaceTest {
     assertEquals(start, WorkspaceCaret(start, start, start).anchorPosition())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/98
+   *
+   * Creates the project folder and its id.
+   */
   @Test
   fun createsTheProjectFolderAndItsId() {
     val root = newRoot()
@@ -195,6 +220,11 @@ class JetBrainsWorkspaceTest {
     assertEquals(emptyList(), workspace.read(projectId))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/98
+   *
+   * Writes atab it has no entry for plainly.
+   */
   @Test
   fun writesATabItHasNoEntryForPlainly() {
     val root = rootWithSample()
@@ -224,6 +254,11 @@ class JetBrainsWorkspaceTest {
     assertEquals(backendOpened, checkNotNull(workspace.read(projectId)).last())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/98
+   *
+   * Picks the product folder that has the project.
+   */
   @Test
   fun picksTheProductFolderThatHasTheProject() {
     val without = newRoot().also { File(it, "projects/other").mkdirs() }
@@ -239,6 +274,11 @@ class JetBrainsWorkspaceTest {
     assertNotNull(own)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/98
+   *
+   * Converts between offsets and positions.
+   */
   @Test
   fun convertsBetweenOffsetsAndPositions() {
     val text = "ab\ncd\n\nef"

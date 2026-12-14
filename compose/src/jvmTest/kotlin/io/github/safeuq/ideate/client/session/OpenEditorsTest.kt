@@ -14,6 +14,8 @@ class OpenEditorsTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/22
    *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/98
+   *
    * The store the reopen fix introduced still reads the plain JSON format those versions saved.
    */
   @Test
@@ -33,6 +35,8 @@ class OpenEditorsTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/34
    *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/98
+   *
    * Pane weights are kept per connection and a later save replaces the earlier one.
    */
   @Test
@@ -46,6 +50,11 @@ class OpenEditorsTest {
     assertEquals(mapOf("left" to 0.4f), store.readPanes(project))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/98
+   *
+   * Keeps tabs by project id and panes by connection.
+   */
   @Test
   fun keepsTabsByProjectIdAndPanesByConnection() {
     val store = OpenEditors(MemoryText(), workspace())

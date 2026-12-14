@@ -934,3 +934,41 @@ Left unlinked, 80 tests: no issue found, or the test passes without its fix. By 
 - 38482e5 (Connect and refresh an SSH host with one login shell each): `RemoteHostTest.picksTheWorkerInOneCallAndCallsItGatewaysWay`
 - 542fc70 (passes at the parent of its fix 542fc70 (issue 160), checked in batch 4): `RemoteHostTest.launchErrorsStillFail`
 - a4da982 (passes at the parent of its fix a4da982 (issue 299)): `BackendUndoTest.aPatchForAnotherDocumentKeepsIt`
+## Addendum (2026-12-14, 11:40 IST): step 1, batch 3 linked
+
+Batch 3 moved to intellij-android-ui from qwen. The methods are the same as in the batch 6 to 9 addenda. Only one row's fix still undoes cleanly on today's main (108). Every other fix either breaks production code when undone on main (later code uses what it added) or no longer reverses there, so the rest use the parent check.
+
+| Bug | Method | Tests linked |
+|---|---|---|
+| 96 | born-in-fix (main) | `TerminalSessionsTest.idsAreUniquePerRun` |
+| 97 | parent | `session/terminal/TerminalLineTest`: entriesBecomeOneLineWithTheirStyles, aLineLongerThanTheGridWrapsIntoRows (a0c065a; the Parameter Info commits listed for this row are row 45's feature) |
+| 98 | parent | `JetBrainsWorkspaceTest` (6 tests of 38dc4c9), `OpenEditorsTest` (all 3) |
+| 99 | parent | `StackedBuildTest`: stripsAreBothToolbarColumns, anyPanelWithATreeAndAConsoleOnAPhoneUpright (979922a's onlyBuildWindowWithATreeOnAPhoneUpright, renamed and widened by fc1f086) |
+| 100 | parent | `JetBrainsWorkspaceTest`: keepsTheScrollUnlessGivenOne, anchorIsTheSelectionEndThatIsNotTheCaret |
+| 101 | parent | `BuildToolbarCellsTest` (4 tests of c22d9a1), `StackedBuildTest.stripsAreBothToolbarColumns` (fails). 418af4a's tests pass at its parent. |
+| 102 | parent | `ToolWindowButtonsTest.eachLayoutKeepsItsOwnRule` (fails) |
+| 107 | parent | `BuildToolbarCellsTest.runCellsAreUnderItsToolbarRow`, `StackedBuildTest`: anyPanelWithATreeAndAConsoleOnAPhoneUpright, stripsComeFromTheBounds |
+| 108 | main-undo | `StackedBuildTest.stripsComeFromTheBounds` (fails, also at the parent) |
+| 111 | parent | `PannedAxesTest` (both) |
+| 112 | parent | `ThemeKeysTest.refusesALineThatIsNotAColor` |
+| 113 | parent | `IconJarTest` (the 4 tests of 57c694d) |
+| 114 | parent | `IslandsTest.chromeColorsFollowTheTheme`, `UiDensityTest.sizesFollowTheDensity` |
+| 115 | parent | `RunToolbarTest` (the 3 tests of 92634f7) |
+| 116 | parent | `RunToolbarTest.aVisibleDebuggerResumeTakesRunsPlace` (fails) |
+| 121 | parent | `BackendPopupRowTest`: aProjectRowHasItsNameItsPathBelowAndItsDeferredIcon (bc1f64b), aProjectRowCanCarryItsAvatar (858dad9) |
+| 123 | parent | `HtmlTextTest` (all 7) |
+
+Tests changed since the fix, beyond formatting:
+
+- 99: `stripsAreBothToolbarColumns` now expects 33 + 8 + 32 instead of 33 + 32 (the tree's least width was added by the 2026-11-23 cell geometry spec).
+- 101, 107: the console strip's cells sit 3 further right (row 108's fix), and the cells come from `buildCells` instead of the two constant lists.
+- 102: `ToolWindowState.open` no longer takes the layout. The wide part still asserts both side panes and the bottom area open together (this row's fix). The phone parts now assert a later rule: windows stay open, and the screen shows one.
+- 121: the path is asserted as `row.details` (`RowDetail`) instead of `row.description`.
+
+Not covered:
+
+- 94: the fix commit aba9315 adds no test. The row's other commits are row 47 and row 157 features.
+- 110: no test.
+- 122: 6cf54ad's `IslandsTest.groupHeaderKeysResolve` passes at its parent, so it is linked to issue 368 as a behaviour check (head's rule of 2026-12-14).
+
+`tests-without-links.txt` drops the files that are now fully linked: BackendPopupRowTest OpenEditorsTest RunToolbarTest TerminalLineTest PannedAxesTest HtmlTextTest BuildToolbarCellsTest StackedBuildTest.

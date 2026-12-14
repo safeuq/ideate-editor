@@ -12,6 +12,11 @@ import kotlin.test.assertTrue
 class HtmlTextTest {
   private fun AnnotatedString.styles() = spanStyles.map { Triple(it.item, it.start, it.end) }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/123
+   *
+   * Run configurations counter has no style.
+   */
   @Test
   fun runConfigurationsCounterHasNoStyle() {
     // RunToolbarPopup's row: an <a> without href adds no span and its style is never read.
@@ -22,6 +27,11 @@ class HtmlTextTest {
     assertEquals(emptyList(), text.getLinkAnnotations(0, text.length))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/123
+   *
+   * Bold.
+   */
   @Test
   fun bold() {
     val text = htmlText("<b>Bold</b>")
@@ -29,12 +39,22 @@ class HtmlTextTest {
     assertEquals(listOf(Triple(SpanStyle(fontWeight = FontWeight.Bold), 0, 4)), text.styles())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/123
+   *
+   * Font color.
+   */
   @Test
   fun fontColor() {
     val text = htmlText("<font color=\"#ff0000\">red</font>")
     assertEquals(listOf(Triple(SpanStyle(color = Color(0xFFFF0000)), 0, 3)), text.styles())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/123
+   *
+   * Span style color.
+   */
   @Test
   fun spanStyleColor() {
     val text = htmlText("a <span style=\"color:#9fa2a8\">grey</span>")
@@ -42,16 +62,31 @@ class HtmlTextTest {
     assertEquals(listOf(Triple(SpanStyle(color = Color(0xFF9FA2A8)), 2, 6)), text.styles())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/123
+   *
+   * Entities.
+   */
   @Test
   fun entities() {
     assertEquals("<>&", htmlText("&lt;&gt;&amp;").text)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/123
+   *
+   * Plain text is unchanged.
+   */
   @Test
   fun plainTextIsUnchanged() {
     assertEquals(AnnotatedString("a <b>  b</b>"), swingText("a <b>  b</b>"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/123
+   *
+   * Uncolored drops color only.
+   */
   @Test
   fun uncoloredDropsColorOnly() {
     val html = "<HTML><b><font color=\"red\">x</font></b><span style=\"color:#9fa2a8\">y</span>"
