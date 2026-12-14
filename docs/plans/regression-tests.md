@@ -1033,3 +1033,15 @@ New scene steps in `testing/BackendScenes.kt`: `openDocument` takes `controlName
 ## Addendum (2026-12-14, 12:13 IST): issue 366 fixed (fleet and coroutines 1.9)
 
 Cause: the compose module had no direct coroutines dependency, so Compose's 1.9.0 won there, while JetBrains' Fleet jars are built against 1.11 and call `SendChannel.close$default`, which 1.9 lacks. The desktop and Android apps were not affected: they already resolve 1.11 (kotlinx-coroutines-swing and kotlinx-coroutines-android 1.11.0). Only compose's tests ran on 1.9. Fix: compose's commonMain depends on `kotlinx-coroutines-core` 1.11.0 (catalog version `kotlinx-coroutines`, shared with coroutines-swing), so kotlinx-coroutines-test also resolves to 1.11.0. The `catchNonTestRelatedExceptions` workaround in `showUi` is removed. `FleetCoroutinesTest.fleetsCloseCallResolves` calls `close$default` and fails on 1.9 with "NoSuchMethodException: …SendChannel.close$default(…)".
+
+## Addendum 2026-12-14 12:19 IST: 4, 18, 68 and 206's focus half
+
+| Issue | Test | Fails with the fix undone |
+|---|---|---|
+| 18 | `connect/HostKeyTextTest.theQuestionNamesTheKeyAsGatewayDoes` | key type `RSA` instead of `ssh-rsa` (old `removePrefix("ssh-").uppercase()`) |
+| 4 | `connect/HostKeyQuestionTest.theQuestionIsAnsweredAboveTheConnectDialog` | no OK node when QuestionDialog is removed from SshOverlays or drawn first |
+| 68 | `ui/PhoneSplitPageTest.aSwipeAsksOnlyTheWindowUnderTheFinger` | "the swipe is not Project's" without the bounds check |
+| 68 | `ui/PhoneSplitPageTest.structureHidesThirtySecondsLate` | "not yet": the hide is sent at once without the delay |
+| 206 | `session/BreadcrumbsTest.theCommitBoxsFocusLeavesTheCrumbsOnTheFileTab` | the request names the commit box's editor when `refreshBreadcrumbs` uses `selectedEditSession()` |
+
+The pieces that had to move so they could be tested: `unknownHostKeyText` (SshController.kt), `SidewaysScroll.scrollsAt`, `StructureVisibility` (ClientScreen.kt), and `answerBreadcrumbs(asked = …)` in BackendScenes.kt. Commits: a80bf23d, 84404728, 673408ec and 406274dd. 187, 120's property line and the Gradle folders for 220/288 were skipped as head asked, but 120 and 220/288 were covered by af03dac7 in the meantime.
