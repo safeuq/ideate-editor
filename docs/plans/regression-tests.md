@@ -1082,3 +1082,7 @@ Commits: a02df556, 188cc778 and 2db2a853.
 ## Addendum (2026-12-14, 12:40 IST): 82 covered on Compose 1.13.0
 
 - **82:** `compose/src/jvmTest/.../ui/terminal/TerminalTextColorTest.aLetterDrawnAgainTakesItsNewColor` shows `TerminalView` with one run "b" in red, then the same run in green, and counts strongly red and green pixels. With e2452d1 undone (the run drawn through `drawText(measurer, run.text, topLeft, style)` again), it fails on Compose 1.13.0: "frame 2's b: 27 red pixels, 0 green pixels". The 09:58 note that 82 "cannot regress on Compose 1.13.0" holds only for `drawText(layout)` of a cache hit; the `drawText(measurer, …)` overload the old code used still draws the cached color. No Compose downgrade was needed.
+
+## Addendum (2026-12-14, 12:43 IST): 109's editor half covered
+
+- **109 (editor):** `ui/PhoneScreenTest.aSwipeAfterTheEditorClosesTurnsThePage` opens one file whose line is about 430 characters long, swipes left in the editor (scrolling it sideways along that line), closes the tab, then swipes right where the editor was. With `DisposableEffect(scroll) { onDispose { scroll.fit(0f, 0f) } }` removed from EditorView, it fails: "the Project page shows". No scene step was needed: the editor's sideways range comes from its longest line (`scroll.max` from `longestLine`), and the earlier fake document's "class A {}" fit the screen. The "Paused…" text is the status bar, not the editor. `session()` in the test takes the document `text` now.

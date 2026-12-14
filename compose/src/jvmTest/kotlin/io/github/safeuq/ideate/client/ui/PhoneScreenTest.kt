@@ -41,7 +41,11 @@ class PhoneScreenTest {
   @AfterTest fun closeBackend() = fakeBackend.close()
 
   /** A session on "/home/demo" with [files] open, e.g. "Main.java"; [crumbs] answer breadcrumbs. */
-  private fun session(files: List<String>, vararg crumbs: String): ClientSession {
+  private fun session(
+    files: List<String>,
+    vararg crumbs: String,
+    text: String = "class A {}\n",
+  ): ClientSession {
     fakeBackend.backend { protocol ->
       protocol.expectEditorSchemes()
       val solution = protocol.addSolution(1, "/home/demo")
@@ -49,7 +53,7 @@ class PhoneScreenTest {
       for (file in files) protocol.openDocument(
         solution.projectId,
         "/home/demo/$file",
-        "class A {}\n",
+        text,
       )
     }
     fakeBackend.settle()
@@ -172,6 +176,32 @@ class PhoneScreenTest {
       fakeBackend.settle()
       waitForIdle()
       onRoot().performTouchInput { swipe(Offset(100f, 48f), Offset(350f, 48f), 300) }
+      mainClock.advanceTimeBy(2_000)
+      waitForIdle()
+      assertTrue(
+        boundsOfText("Project").let { it.right > it.left },
+        "the Project page shows",
+      )
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/109
+   *
+   * After the last tab closes, a sideways swipe where the editor was turns the page: the gone
+   * editor's sideways scroll (scrolled right along a long line) no longer takes the swipe.
+   */
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun aSwipeAfterTheEditorClosesTurnsThePage() {
+    val session = session(listOf("Wide.java"), text = "class A { ${"int a; ".repeat(60)}}\n")
+    showPhone(session) {
+      onRoot().performTouchInput { swipe(Offset(300f, 300f), Offset(100f, 300f), 300) }
+      waitForIdle()
+      session.state.value.editors.forEach { session.closeEditor(it.path) }
+      fakeBackend.settle()
+      waitForIdle()
+      onRoot().performTouchInput { swipe(Offset(100f, 300f), Offset(350f, 300f), 300) }
       mainClock.advanceTimeBy(2_000)
       waitForIdle()
       assertTrue(
