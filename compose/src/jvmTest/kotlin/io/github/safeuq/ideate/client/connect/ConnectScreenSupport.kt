@@ -64,7 +64,10 @@ internal fun testConnectController() =
   )
 
 /** SSH page actions that do nothing. */
-internal val testSshActions =
+internal val testSshActions = sshActions()
+
+/** SSH page actions that do nothing but [answerQuestion]. */
+internal fun sshActions(answerQuestion: () -> Unit = {}) =
   SshActions(
     poll = {},
     authenticateHost = {},
@@ -84,7 +87,7 @@ internal val testSshActions =
     stopProject = { _, _ -> },
     removeHost = {},
     listFolders = { { _, _ -> } },
-    answerQuestion = {},
+    answerQuestion = answerQuestion,
     cancelQuestion = {},
     cancelProgress = {},
     dismissMessage = {},
