@@ -3,6 +3,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.process.JavaForkOptions
 import org.jetbrains.compose.reload.gradle.ComposeHotRun
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -16,6 +17,27 @@ plugins {
 val jetbrainsClientLib: String by rootProject.extra
 val protocolJars: List<String> by rootProject.extra
 val fleetJars: List<String> by rootProject.extra
+
+// Agent and test runs keep their own data and JetBrains config folders under build/, never the
+// user's ~/.ideate or ~/Library/Application Support/JetBrains (row 111). -PideateData and
+// -PjetbrainsConfig override them. The test task gets them too, so DataFolderTest checks them.
+fun <T> T.useScratchFolders() where T : Task, T : JavaForkOptions {
+  val ideateData =
+    providers.gradleProperty("ideateData").orNull
+      ?: layout.buildDirectory.dir("agent-data").get().asFile.path
+  val jetbrainsConfig =
+    providers.gradleProperty("jetbrainsConfig").orNull
+      ?: layout.buildDirectory.dir("agent-jetbrains-config").get().asFile.path
+  jvmArgs("-Dideate.data=$ideateData", "-Dideate.jetbrains.config=$jetbrainsConfig")
+  val overridden =
+    providers.gradleProperty("ideateData").isPresent ||
+      providers.gradleProperty("jetbrainsConfig").isPresent
+  jvmArgs("-Dideate.test.folderOverride=$overridden")
+  doFirst {
+    file(ideateData).mkdirs()
+    file(jetbrainsConfig).mkdirs()
+  }
+}
 
 dependencies {
   implementation(project(":compose"))
@@ -156,6 +178,7 @@ tasks {
 
   test {
     useJUnitPlatform()
+    useScratchFolders()
     // Fonts and icons, as the app reads them (DesktopDriverTest).
     systemProperty("jetbrains.client.lib", jetbrainsClientLib)
   }
@@ -193,20 +216,7 @@ tasks {
     )
     dependsOn("testClasses")
     providers.gradleProperty("agentMcpPort").orNull?.let { jvmArgs("-Dcompose.control.port=$it") }
-    // Agent and test runs keep their own data and JetBrains config folders under build/, never the
-    // user's ~/.ideate or ~/Library/Application Support/JetBrains (row 111). -PideateData and
-    // -PjetbrainsConfig override them.
-    val ideateData =
-      providers.gradleProperty("ideateData").orNull
-        ?: layout.buildDirectory.dir("agent-data").get().asFile.path
-    val jetbrainsConfig =
-      providers.gradleProperty("jetbrainsConfig").orNull
-        ?: layout.buildDirectory.dir("agent-jetbrains-config").get().asFile.path
-    jvmArgs("-Dideate.data=$ideateData", "-Dideate.jetbrains.config=$jetbrainsConfig")
-    doFirst {
-      file(ideateData).mkdirs()
-      file(jetbrainsConfig).mkdirs()
-    }
+    useScratchFolders()
     // -PagentCursor=false turns off the agent cursor overlay (compose-control).
     providers.gradleProperty("agentCursor").orNull?.let { jvmArgs("-Dcompose.control.cursor=$it") }
     jvmArgs("-Dcompose.control.portFile=${agentMcpPortFile.get().asFile.absolutePath}")

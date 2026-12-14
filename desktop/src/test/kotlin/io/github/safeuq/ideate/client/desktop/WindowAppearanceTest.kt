@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.desktop
 
 import androidx.compose.ui.graphics.Color
 import io.github.safeuq.ideate.client.paintWindowBackground
+import io.github.safeuq.ideate.client.useSystemAppearance
 import java.awt.GraphicsEnvironment
 import javax.swing.JFrame
 import javax.swing.JRootPane
@@ -17,6 +18,9 @@ class WindowAppearanceTest {
    */
   @Test
   fun theWindowsAppearanceFollowsTheTheme() {
+    // AWT's own parts (menus, file choosers) follow macOS's mode, as in JetBrains Client.
+    useSystemAppearance()
+    assertEquals("system", System.getProperty("apple.awt.application.appearance"))
     val rootPane = JRootPane()
     decorateWindowHeader(rootPane, isDark = true)
     assertEquals(
