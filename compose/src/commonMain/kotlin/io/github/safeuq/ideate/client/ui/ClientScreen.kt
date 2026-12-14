@@ -726,11 +726,7 @@ fun ClientScreen(
     // The backend builds the Structure tree only while the tool window shows. It hears of a hide
     // 30 s late: on a phone held upright a swipe to the editor and back would otherwise make the
     // phone's backend build the whole tree again.
-    val structureShown = ToolWindow.STRUCTURE in shown
-    LaunchedEffect(structureShown) {
-      if (!structureShown) delay(STRUCTURE_HIDE_DELAY_MS)
-      session.setStructureVisible(structureShown)
-    }
+    StructureVisibility(ToolWindow.STRUCTURE in shown, session::setStructureVisible)
     // And builds a backend tool window's content (Gradle's tree and toolbar) only while it shows.
     val backendShown =
       shown
@@ -1056,10 +1052,7 @@ fun ClientScreen(
         ScreenLayout.PORTRAIT -> {
           // Only the window the drag started on: Project over Structure each scroll on their own.
           fun scrolls(side: Side, dragX: Float, down: Offset) =
-            windows.openOn(side).any {
-              val scroll = scrollOf(it)
-              scroll.bounds.contains(down) && scroll.canScroll(dragX)
-            }
+            windows.openOn(side).any { scrollOf(it).scrollsAt(down, dragX) }
           fun twoIslands(target: Page) =
             when (target) {
               Page.LEFT -> windows.openOn(Side.LEFT).size > 1
@@ -2032,7 +2025,20 @@ internal fun TabCloseButton(fileName: String, onClose: () -> Unit) {
  */
 private val RUN_WINDOWS = setOf("Run", "Debug", "Build")
 
-private const val STRUCTURE_HIDE_DELAY_MS = 30_000L
+/**
+ * Tells [setVisible] whether the Structure tool window shows: at once when it shows, 30 s late when
+ * it hides, so a swipe to the editor and back on a phone held upright doesn't make the backend
+ * build the whole tree again.
+ */
+@Composable
+internal fun StructureVisibility(shown: Boolean, setVisible: (Boolean) -> Unit) {
+  LaunchedEffect(shown) {
+    if (!shown) delay(STRUCTURE_HIDE_DELAY_MS)
+    setVisible(shown)
+  }
+}
+
+internal const val STRUCTURE_HIDE_DELAY_MS = 30_000L
 
 /** CLIENT_MAIN_MENU_BUTTON=1: the main menu button also where the system menu bar has the menu. */
 private val MAIN_MENU_BUTTON_SWITCH = System.getenv("CLIENT_MAIN_MENU_BUTTON") == "1"

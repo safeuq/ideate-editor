@@ -57,6 +57,13 @@ class SidewaysScroll {
   /** Whether a sideways drag of [dragX] px (positive: the finger moves right) scrolls the panel. */
   fun canScroll(dragX: Float) = if (dragX > 0) x > 0f else x < max
 
+  /**
+   * Whether a drag of [dragX] that went down at [down] (root coordinates) scrolls this panel: only
+   * the panel under the finger is asked, so on a split page (Project over Structure) a long name in
+   * one doesn't keep the swipe from the other.
+   */
+  internal fun scrollsAt(down: Offset, dragX: Float) = bounds.contains(down) && canScroll(dragX)
+
   /** Sets [max] and keeps [x] inside it. */
   internal fun fit(contentWidth: Float, viewportWidth: Float) {
     max = maxOf(0f, contentWidth - viewportWidth)
