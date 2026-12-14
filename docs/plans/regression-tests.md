@@ -493,3 +493,17 @@ Not covered: 4's host key question shown as a message dialog above the Connect d
 | 164 | `DialogScreenshotTest.aDialogHasATitleBarAndTwoLines` | no line above the buttons: 3320 pixels differ |
 | 20 | `ProgressBarScreenshotTest.theIndeterminateBarIsIntellijs` | a plain fill: 1092 pixels differ |
 | 104 | `SplitLineScreenshotTest.aOnePixelSplitPaintsItsLine` | no line: 120 pixels differ |
+
+## Addendum (2026-12-14, 10:10 IST): screenshot tests, second batch
+
+| Bug | Test | Without the fix |
+|---|---|---|
+| 19 | `TreeBandScreenshotTest.theSelectionBandScrollsWithTheRow` | band stops at 0 with a rounded corner: 14 pixels differ (the test allows none) |
+| 125 | same test | band's right end stays at the panel: 251 pixels differ |
+| 282 | `CommitTreeScreenshotTest.commitRowsHaveTheClientsCheckBoxes` | 16 dp box, icon 20 dp after it: 1472 pixels differ |
+| 80 | `UnderTabsBorderTest.tabsShowTheLine` (existing; KDoc added) | no line under the tab row: fails |
+| 81 | `UnderTabsBorderTest.stickyLinesHideIt` (existing; KDoc added) | line kept over sticky lines: fails |
+
+Not covered: 80's other half, the footer line drawn as the gutter's (`EditorBorder` instead of a 1 dp Box). At the test's density the two paint the same pixels.
+
+Tests show icons as red squares (`showUi`'s `IconProvider`), so tree screenshots check where things are, not how the icons look.

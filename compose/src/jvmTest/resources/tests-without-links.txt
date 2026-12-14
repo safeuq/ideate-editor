@@ -145,7 +145,6 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/ToolWindowButtonsTe
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/ToolbarOverflowTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/TreeRowHighlightTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/UiLineBoxTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/UnderTabsBorderTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/WelcomeScreenRightTabComboBoxModelTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/WelcomeScreenRightTabImplTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/WhitespacesTest.kt
