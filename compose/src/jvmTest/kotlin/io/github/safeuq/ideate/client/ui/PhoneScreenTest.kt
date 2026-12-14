@@ -1,0 +1,151 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.answerBreadcrumbs
+import io.github.safeuq.ideate.client.testing.expectEditorSchemes
+import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.testing.sendEditorSchemes
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/**
+ * [ClientScreen] on a phone held upright (411 × 800 dp) over a fake-backend session: the editor
+ * page at rest, its island, tab row and footer.
+ */
+class PhoneScreenTest {
+  private val fakeBackend = FakeBackend()
+
+  @AfterTest fun closeBackend() = fakeBackend.close()
+
+  /** A session on "/home/demo" with [files] open, e.g. "Main.java"; [crumbs] answer breadcrumbs. */
+  private fun session(files: List<String>, vararg crumbs: String): ClientSession {
+    fakeBackend.backend { protocol ->
+      protocol.expectEditorSchemes()
+      val solution = protocol.addSolution(1, "/home/demo")
+      if (crumbs.isNotEmpty()) answerBreadcrumbs(solution, *crumbs)
+      for (file in files) protocol.openDocument(
+        solution.projectId,
+        "/home/demo/$file",
+        "class A {}\n",
+      )
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fakeBackend.backend { protocol -> protocol.sendEditorSchemes() }
+    fakeBackend.settle()
+    return session
+  }
+
+  private fun showPhone(session: ClientSession, check: ComposeUiTest.() -> Unit) =
+    showUi(
+      411,
+      800,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          ClientScreen(session.state.collectAsState().value, session)
+        }
+      },
+      check,
+    )
+
+  private fun SemanticsNode.all(): List<SemanticsNode> =
+    listOf(this) + children.flatMap { it.all() }
+
+  /** The nodes that draw a rounded shape over most of the screen's width: the islands. */
+  private fun ComposeUiTest.islands(): List<Pair<Rect, RoundedCornerShape>> =
+    onRoot().fetchSemanticsNode().all().mapNotNull { node ->
+      val shape = node.config.getOrNull(SemanticsProperties.Shape) as? RoundedCornerShape
+      if (shape != null && node.boundsInRoot.width > 300) node.boundsInRoot to shape else null
+    }
+
+  /** The tab row: the sideways scroll at the top of the editor island. */
+  private fun ComposeUiTest.tabRowScroll(): ScrollAxisRange =
+    onRoot()
+      .fetchSemanticsNode()
+      .all()
+      .first { node ->
+        node.config.getOrNull(SemanticsProperties.HorizontalScrollAxisRange) != null &&
+          node.boundsInRoot.top < 100 &&
+          node.boundsInRoot.width > 300
+      }
+      .config[SemanticsProperties.HorizontalScrollAxisRange]
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/37
+   *
+   * On a phone held upright a page at rest with one island draws it flush with the screen's sides
+   * and square; the gap and rounded corners come back only while the pages move.
+   */
+  @Test
+  fun aLoneIslandAtRestIsFlushAndSquare() {
+    showPhone(session(listOf("Main.java"))) {
+      waitForIdle()
+      val editorIsland = islands().filter { (bounds, _) -> bounds.left in 0f..1f }
+      assertTrue(
+        editorIsland.any { (bounds, shape) ->
+          bounds.right >= 410f && shape == RoundedCornerShape(0.dp)
+        },
+        "no flush square island in $editorIsland",
+      )
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/57
+   *
+   * The editor tabs are one row that scrolls sideways, and the selected tab scrolls into view:
+   * eight tabs don't fit 411 dp, and selecting the last scrolls the row to its end.
+   */
+  @Test
+  fun theSelectedTabScrollsIntoView() {
+    val session = session((1..8).map { "File$it.java" })
+    showPhone(session) {
+      waitForIdle()
+      assertTrue(tabRowScroll().maxValue() > 0f, "the tabs fit; no scrolling to check")
+      session.selectEditor(session.state.value.editors.last().path)
+      fakeBackend.settle()
+      waitForIdle()
+      assertTrue(tabRowScroll().value() > 0f, "the row did not scroll to the selected last tab")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/79
+   *
+   * On a phone held upright the breadcrumbs are the editor island's footer, under the editor, not
+   * in the status bar at the screen's bottom.
+   */
+  @Test
+  fun theBreadcrumbsAreTheEditorsFooter() {
+    val session = session(listOf("Main.java"), "demo", "Crumb.java")
+    showPhone(session) {
+      waitUntil(timeoutMillis = 5_000) { session.state.value.breadcrumbs.isNotEmpty() }
+      waitForIdle()
+      val island = islands().first { (bounds, _) -> bounds.left in 0f..1f }.first
+      val crumb = onNodeWithText("Crumb.java").fetchSemanticsNode().boundsInRoot
+      assertTrue(
+        crumb.top >= island.top && crumb.bottom <= island.bottom,
+        "crumb $crumb outside the editor island $island",
+      )
+    }
+  }
+}

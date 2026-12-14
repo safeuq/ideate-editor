@@ -4,11 +4,20 @@ import com.jetbrains.codeWithMe.model.BeControlConfigurableComponentContent
 import com.jetbrains.codeWithMe.model.ConfigurableComponent
 import com.jetbrains.codeWithMe.model.ConfigurableGroupInfo
 import com.jetbrains.codeWithMe.model.ConfigurableInfo
+import com.jetbrains.codeWithMe.model.NavBarElementModel
 import com.jetbrains.codeWithMe.model.RdProjectViewBePane
 import com.jetbrains.codeWithMe.model.RemoteSettingsSession
 import com.jetbrains.codeWithMe.model.RemoteSettingsSessionKey
+import com.jetbrains.codeWithMe.model.navigationBarModel
 import com.jetbrains.codeWithMe.model.projectViewModel
 import com.jetbrains.codeWithMe.model.remoteSettingsModel
+import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeEntry
+import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeModel
+import com.jetbrains.ide.model.highlighterRegistration.DefaultRegistryModel
+import com.jetbrains.ide.model.highlighterRegistration.IdeaEffectType
+import com.jetbrains.ide.model.highlighterRegistration.IdeaTextAttributes
+import com.jetbrains.ide.model.highlighterRegistration.IdeaTextAttributesKey
+import com.jetbrains.ide.model.highlighterRegistration.highlighterRegistrationHostModel
 import com.jetbrains.ide.model.uiautomation.BeAlignment
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeGrid
@@ -61,6 +70,7 @@ import com.jetbrains.rd.ide.model.RdPatchDocumentVersion
 import com.jetbrains.rd.ide.model.RdPatchWithMetadata
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.RdResetDocumentChange
+import com.jetbrains.rd.ide.model.RgbColor
 import com.jetbrains.rd.ide.model.Solution
 import com.jetbrains.rd.ide.model.TextControlExtension
 import com.jetbrains.rd.ide.model.TextControlInitialState
@@ -452,3 +462,52 @@ internal fun unifiedViewer(control: KernelAwareTextControlId) =
     DiffExtensionData("", emptyList(), emptyList()),
     control.documentId,
   )
+
+/**
+ * The backend answers every breadcrumbs request of [solution] (`getNavBarElements`) with [texts],
+ * given from the project in, e.g. `"demo", "Crumb.java"`; the backend lists them from the caret
+ * out, so they are sent reversed. Each is a folder with no file of its own.
+ */
+internal fun answerBreadcrumbs(solution: Solution, vararg texts: String) {
+  val elements = texts.mapIndexed { index, text ->
+    NavBarElementModel(index.toLong(), text, null, true, false, false, true, "/$text", "/$text")
+  }
+  solution.navigationBarModel.getNavBarElements.set { _ -> elements.asReversed() }
+}
+
+/**
+ * The backend sends its editor colour schemes to the registry the client set: "Darcula" with only
+ * TEXT (#BCBEC4 on #1E1F22) and "Islands Dark", empty, on top of it. That is enough for the
+ * client's default theme (Islands Dark) to resolve a scheme, which an editor needs before it shows.
+ * Call [expectEditorSchemes] before the session starts and this after it exists, as the backend
+ * sends them once the client set the registry.
+ */
+internal fun IProtocol.sendEditorSchemes() {
+  val registry =
+    requireNotNull(highlighterRegistrationHostModel.registry.valueOrNull as? DefaultRegistryModel) {
+      "No highlighter registry yet: create the session first"
+    }
+  val text =
+    ColorsSchemeEntry(
+      IdeaTextAttributesKey(fallback = null, externalName = "TEXT"),
+      false,
+      IdeaTextAttributes(
+        foregroundColor = RgbColor(0xBC, 0xBE, 0xC4),
+        backgroundColor = RgbColor(0x1E, 0x1F, 0x22),
+        effectColor = null,
+        errorStripeColor = null,
+        effectType = IdeaEffectType.BOXED,
+        fontType = 0,
+      ),
+    )
+  registry.colorsScheme.fire(ColorsSchemeModel("Darcula", listOf(text), emptyList()))
+  registry.colorsScheme.fire(ColorsSchemeModel("Islands Dark", emptyList(), emptyList()))
+}
+
+/**
+ * The backend's side of the highlighter registry, made before the client sets it: a value the
+ * client sends to an extension the backend has not made yet is lost. For [sendEditorSchemes].
+ */
+internal fun IProtocol.expectEditorSchemes() {
+  highlighterRegistrationHostModel
+}

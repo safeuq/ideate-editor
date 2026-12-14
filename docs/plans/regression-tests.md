@@ -552,3 +552,20 @@ Not covered:
 | 16 `theCompletionPopupClosesWhenTheEditorLosesFocus` | the `LaunchedEffect(focused)` that cancels the lookup | "expected [lookup CANCEL] but was []" |
 
 Not covered: 16's Gboard Paste check (`performContextMenuAction`), which is Android only.
+
+## Addendum 2026-12-14 10:25 IST: phone-screen tests (37, 57, 79); 109 not covered
+
+`ui/PhoneScreenTest.kt` renders `ClientScreen` at 411 × 800 dp over a FakeBackend session. Each test fails with its fix undone.
+
+| Issue | Test | Fix undone for the check | Failure seen |
+|---|---|---|---|
+| 37 | `aLoneIslandAtRestIsFlushAndSquare` | `LocalIslandRadius provides Islands.islandRadius` | the island is `(1, 33, 410, 741)` with 8 dp corners |
+| 57 | `theSelectedTabScrollsIntoView` | the selected-tab `LaunchedEffect` skipped | the row did not scroll to the selected last tab |
+| 79 | `theBreadcrumbsAreTheEditorsFooter` | `breadcrumbsFooter = false` | no "Crumb.java" node under the editor |
+
+New shared scenes in `testing/BackendScenes.kt`:
+
+- `IProtocol.expectEditorSchemes()` runs before the session starts, and `IProtocol.sendEditorSchemes()` runs after it. They send "Darcula" (TEXT only) and an empty "Islands Dark". Without schemes the editor stays on "Connecting…". The backend has to create the `highlighterRegistrationHostModel` extension first, or else the registry the client sets is lost.
+- `answerBreadcrumbs(solution, "demo", "Crumb.java")` answers `getNavBarElements`.
+
+Not covered: 109. A sideways swipe after the last tab closes still turns to the Project page even with both parts of the fix undone (the `tabRow` reset on dispose and `scroll.fit(0f, 0f)` in EditorView). The test pager doesn't reproduce the stale scroll, so the test was dropped.
