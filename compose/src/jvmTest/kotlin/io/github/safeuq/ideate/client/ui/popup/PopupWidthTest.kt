@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.ui.popup
 
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.session.PopupLabel
+import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupLux
 import kotlin.test.Test
 import kotlin.test.assertFalse
@@ -16,6 +17,16 @@ class PopupWidthTest {
   fun aLuxPanelPopupTakesThePanelsWidth() {
     val runAnything = LuxDialog(7, false, true, true, "", 670, 80)
     assertTrue(sizesToContent(listOf(listOf(PopupLux(runAnything)))))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/118
+   *
+   * A list popup (More Actions) is as wide as its longest row, as ListPopupImpl is, not cut at 300.
+   */
+  @Test
+  fun aListPopupFitsItsRows() {
+    assertTrue(sizesToContent(listOf(listOf(PopupList(emptyList(), listPopup = true)))))
   }
 
   @Test

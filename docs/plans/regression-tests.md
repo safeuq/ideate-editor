@@ -413,3 +413,21 @@ Each one failed with its own fix undone in today's code, and passed with the fix
 ## Addendum 2026-12-14 09:44 IST: emulator tests for 45 and 46
 
 `android/src/androidTest/.../SoftKeyboardTest.kt` (Compose `createComposeRule`, a box with `editorTextInput` and focus): keyboard shows, Back (45) or Escape (46) hides it, a tap must bring it back. Not part of the normal run: `ANDROID_SERIAL=<emulator> ./gradlew :android:connectedDebugAndroidTest`, after `adb shell settings put secure show_ime_with_hard_keyboard 1` (an emulator has a hardware keyboard, so no soft keyboard shows otherwise). Checked on `Pixel_3a_API_34_runtime` started with `-read-only -no-window`: both pass, both fail with the tap branch of `EditorTextInputNode.onPointerEvent` turned off ("keyboard not shown after tapping the editor").
+## Addendum (2026-12-14, 09:50 IST): shared UI test setup, second batch
+
+Shared setup for Compose UI tests is in `compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/testing/UiTestSupport.kt`. Use it instead of writing another wrapper:
+
+- `showUi(width, height, content, check)`: `runDesktopComposeUiTest` with every icon a red square, waits for idle, then runs `check`.
+- `testFonts`: `ClientFonts(FontFamily.Monospace, FontFamily.SansSerif)`.
+- `boundsOfText(text)` and `boundsOfTag(tag)`: a node's bounds in dp.
+
+`showUi` also turns off coroutines-test's `catchNonTestRelatedExceptions`. Without that, a UI test failed with `UncaughtExceptionsBeforeTest` whenever a kernel test had run before it: fleet's `RpcClient` and `Transactor` coroutines throw `NoSuchMethodError: SendChannel.close$default` against coroutines 1.9.0. Once the first UI test has run, coroutines-test collects every uncaught exception in the JVM. The switch is internal in 1.9.0, so it is set through its static setter. Compose jvmTest now also registers `FleetLoggerFactory` (as the desktop and Android apps do), which ends the `KLoggers` "Collection is empty" errors from the same tests.
+
+| Bug | Test |
+|---|---|
+| 39 | `SplitPaneTouchTest.aPressWidensTheGapBeforeTheFingerMoves` |
+| 38 | `SplitPaneTouchTest.aFingerDragKeepsTheGapAt12Dp` |
+| 73 | `TouchMenuRowsTest.aLongPressMenuHas24DpRows` (without the fix: 40 dp) |
+| 118 | `PopupWidthTest.aListPopupFitsItsRows` |
+
+Each one failed with its own fix undone, and passed with the fix restored.

@@ -3,13 +3,11 @@ package io.github.safeuq.ideate.client.connect
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.runDesktopComposeUiTest
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import io.github.safeuq.ideate.client.ui.theme.ClientFonts
+import io.github.safeuq.ideate.client.testing.boundsOfText
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.testing.testFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -43,19 +41,20 @@ class EmptySshPageTest {
     )
 
   private fun emptyPage(check: androidx.compose.ui.test.ComposeUiTest.() -> Unit) =
-    runDesktopComposeUiTest(width = 800, height = 600) {
-      setContent {
+    showUi(
+      800,
+      600,
+      {
         Column {
           SshPage(
             SshPageState(),
             actions,
-            ConnectStyles(ClientFonts(FontFamily.Monospace, FontFamily.SansSerif), false),
+            ConnectStyles(testFonts, false),
           )
         }
-      }
-      waitForIdle()
-      check()
-    }
+      },
+      check,
+    )
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/158
@@ -75,8 +74,8 @@ class EmptySshPageTest {
    */
   @Test
   fun theTwoLinesHaveNoGap() = emptyPage {
-    val first = onNodeWithText("Work on your code on").getBoundsInRoot()
-    val second = onNodeWithText("another host using SSH").getBoundsInRoot()
+    val first = boundsOfText("Work on your code on")
+    val second = boundsOfText("another host using SSH")
     assertEquals(first.bottom, second.top)
   }
 
@@ -87,8 +86,8 @@ class EmptySshPageTest {
    */
   @Test
   fun newProjectIs26DpBelowTheText() = emptyPage {
-    val second = onNodeWithText("another host using SSH").getBoundsInRoot()
-    val button = onNodeWithText("New Project").getBoundsInRoot()
+    val second = boundsOfText("another host using SSH")
+    val button = boundsOfText("New Project")
     assertEquals(26.dp, button.top - second.bottom)
   }
 }
