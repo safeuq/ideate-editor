@@ -43,6 +43,11 @@ class DiffMarksTest {
       diffMark = mark,
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/202
+   *
+   * Mix follows color util.
+   */
   @Test
   fun mixFollowsColorUtil() {
     // Per channel: 0x29 + round(0.6 × (0x1E − 0x29)) = 0x22, and so on.
@@ -50,12 +55,22 @@ class DiffMarksTest {
     assertEquals(inserted, DiffMarks.mix(inserted, editorBackground, 0.0))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/202
+   *
+   * Ignored color is the foreground else the mix.
+   */
   @Test
   fun ignoredColorIsTheForegroundElseTheMix() {
     assertEquals(deletedForeground, DiffMarks.ignoredColor(0xFF484A4A, deletedForeground, 0))
     assertEquals(0xFF222E2A, DiffMarks.ignoredColor(inserted, null, editorBackground))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/202
+   *
+   * Block without inner mark has the full colour.
+   */
   @Test
   fun blockWithoutInnerMarkHasTheFullColour() {
     val block = raw(1, 0, 10, DiffMark(DiffMarkerType.INSERTED, block = true))
@@ -65,6 +80,11 @@ class DiffMarksTest {
     assertFalse(highlight.emptyBlock)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/202
+   *
+   * Block with inner mark has the ignored colour and the mark the full one.
+   */
   @Test
   fun blockWithInnerMarkHasTheIgnoredColourAndTheMarkTheFullOne() {
     val block = raw(1, 0, 20, DiffMark(DiffMarkerType.MODIFIED, block = true))
@@ -80,6 +100,11 @@ class DiffMarksTest {
     assertEquals(modified, otherHighlight.style.background)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/202
+   *
+   * Empty block is marked with the full colour.
+   */
   @Test
   fun emptyBlockIsMarkedWithTheFullColour() {
     val empty = raw(1, 4, 4, DiffMark(DiffMarkerType.DELETED, block = true, emptyRange = true))
@@ -88,6 +113,11 @@ class DiffMarksTest {
     assertEquals(0xFF484A4A, highlight.style.background)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/202
+   *
+   * Other highlights are unchanged.
+   */
   @Test
   fun otherHighlightsAreUnchanged() {
     val plain = raw(1, 0, 3, null).copy(keyChains = listOf(listOf("DIFF_INSERTED")))
@@ -96,6 +126,11 @@ class DiffMarksTest {
     assertFalse(highlight.wholeLines)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/202
+   *
+   * Tab gets no diff marks and each pane only its own.
+   */
   @Test
   fun tabGetsNoDiffMarksAndEachPaneOnlyItsOwn() {
     val syntax = raw(1, 0, 7, null)
@@ -121,6 +156,11 @@ class DiffMarksTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/207
+   *
+   * Unified block colour follows its background type.
+   */
   @Test
   fun unifiedBlockColourFollowsItsBackgroundType() {
     val ignored = DiffMarks.mix(inserted, editorBackground, 0.6)

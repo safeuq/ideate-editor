@@ -6,6 +6,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class OpensFileTabTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/208
+   *
+   * Only an EditorTab control makes a file tab.
+   */
   @Test
   fun `only an EditorTab control makes a file tab`() {
     assertTrue(opensFileTab(listOf(TextControlLocation.EditorTab)))

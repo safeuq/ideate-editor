@@ -121,6 +121,8 @@ class FakeBackendTest {
     }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/223
+   *
    * Row 113, the protocol-level version of [TwoCompositesTest]. The order is the row 112 record in
    * docs/plans/typing-out-of-step.md, addendum "a second composite for one file held every action
    * (row 112)": Main.java was open at connect as composite 24 with its model (`text-editor#24`),

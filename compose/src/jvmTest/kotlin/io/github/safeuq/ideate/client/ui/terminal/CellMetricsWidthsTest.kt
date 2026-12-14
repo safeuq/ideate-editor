@@ -9,6 +9,11 @@ import kotlin.test.assertEquals
  * 78-110).
  */
 class CellMetricsWidthsTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/196
+   *
+   * Spreads the cell by the column spacing.
+   */
   @Test
   fun spreadsTheCellByTheColumnSpacing() {
     // No spacing: the cell is the glyph, there is no extra.

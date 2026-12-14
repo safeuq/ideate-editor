@@ -11,6 +11,11 @@ class DiffGeometryTest {
   private val modified = DiffChange(4, 5, 4, 5)
   private val inserted = DiffChange(7, 7, 7, 9)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/203
+   *
+   * Transfer line follows the addendum examples.
+   */
   @Test
   fun transferLineFollowsTheAddendumExamples() {
     val changes = listOf(modified, inserted)
@@ -27,6 +32,11 @@ class DiffGeometryTest {
     assertEquals(8, DiffGeometry.transferLine(10, fromRight))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/203
+   *
+   * Type from the empty side.
+   */
   @Test
   fun typeFromTheEmptySide() {
     assertEquals(DiffMarkerType.MODIFIED, DiffGeometry.type(modified))
@@ -34,12 +44,22 @@ class DiffGeometryTest {
     assertEquals(DiffMarkerType.DELETED, DiffGeometry.type(DiffChange(2, 4, 2, 2)))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/203
+   *
+   * Lines off screen are counted on from the first visible.
+   */
   @Test
   fun linesOffScreenAreCountedOnFromTheFirstVisible() {
     assertEquals(-5f, DiffGeometry.lineY(10, 11, 15f, 20f))
     assertEquals(55f, DiffGeometry.lineY(13, 11, 15f, 20f))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/203
+   *
+   * A wedge starts at one point on the left.
+   */
   @Test
   fun aWedgeStartsAtOnePointOnTheLeft() {
     val points = DiffGeometry.curveTrapezium(24f, 140f, 140f, 140f, 180f)

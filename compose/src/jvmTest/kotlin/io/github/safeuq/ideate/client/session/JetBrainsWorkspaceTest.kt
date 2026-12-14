@@ -376,7 +376,11 @@ class JetBrainsWorkspaceTest {
     assertEquals(0.25028935f, read.windowWeights["Notifications"])
   }
 
-  /** Row 169: each file on its own; a missing file or option, or false, is off. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/196
+   *
+   * Row 169: each file on its own; a missing file or option, or false, is off.
+   */
   @Test
   fun readsLigaturesForTheEditorAndTheTerminalSeparately() {
     val root = newRoot()
@@ -502,7 +506,11 @@ class JetBrainsWorkspaceTest {
     assertEquals(EditorFont(size = 16f, lineSpacing = 1.0f), workspace.terminalFont(projectId))
   }
 
-  /** Row 169: the terminal's column spacing, 1.0 unless a whole setting widens the cells. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/196
+   *
+   * Row 169: the terminal's column spacing, 1.0 unless a whole setting widens the cells.
+   */
   @Test
   fun readsTerminalColumnSpacing() {
     val root = newRoot()
@@ -564,7 +572,11 @@ class JetBrainsWorkspaceTest {
     assertEquals(EditorFont(size = 12f, lineSpacing = 1.2f), workspace.consoleFont(projectId))
   }
 
-  /** Row 169: the advanced setting's line-number size delta, -1 unless a whole number is saved. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/196
+   *
+   * Row 169: the advanced setting's line-number size delta, -1 unless a whole number is saved.
+   */
   @Test
   fun readsLineNumberFontSizeDelta() {
     val root = newRoot()

@@ -5,6 +5,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class ThemeNumbersTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/215
+   *
+   * Reads islands dark numbers.
+   */
   @Test
   fun readsIslandsDarkNumbers() =
     inDensity(UiDensity.NORMAL) {
@@ -15,10 +20,20 @@ class ThemeNumbersTest {
       assertNull(ISLANDS_DARK.int("Made.Up.number"))
     }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/215
+   *
+   * Darcula keeps the old tab height.
+   */
   @Test
   fun darculaKeepsTheOldTabHeight() =
     inDensity(UiDensity.NORMAL) { assertEquals(32, DARCULA.int("TabbedPane.tabHeight")) }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/218
+   *
+   * Insets fall back to the default when the key is missing.
+   */
   @Test
   fun insetsFallBackToTheDefaultWhenTheKeyIsMissing() =
     inDensity(UiDensity.NORMAL) {

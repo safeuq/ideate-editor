@@ -31,6 +31,11 @@ class TwoCompositesTest {
   private fun composite(index: Int) =
     RdFileEditorCompositeId(documentId.fileId, "c", index, projectId)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/223
+   *
+   * The newest composite is used and actions are not held.
+   */
   @Test
   fun theNewestCompositeIsUsedAndActionsAreNotHeld() {
     val compositeIds = mutableMapOf<String, RdFileEditorCompositeId>()

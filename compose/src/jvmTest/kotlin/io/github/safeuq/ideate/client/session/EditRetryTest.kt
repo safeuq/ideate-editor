@@ -363,6 +363,11 @@ class EditRetryTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/211
+   *
+   * A caret moved while taking the backends state is counted.
+   */
   @Test
   fun aCaretMovedWhileTakingTheBackendsStateIsCounted() {
     // A diff side's next difference came out of step; the backend's state has its caret at 2.

@@ -91,6 +91,11 @@ class ChangesViewClientTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/198
+   *
+   * A group with some files ticked is partly checked and the selected path is the selected row.
+   */
   @Test
   fun aGroupWithSomeFilesTickedIsPartlyCheckedAndTheSelectedPathIsTheSelectedRow() {
     val view =
@@ -109,6 +114,11 @@ class ChangesViewClientTest {
     assertEquals("/p/notes/b.txt", tree.nodes[tree.selected]?.path)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/199
+   *
+   * The selection is sent as jet brains clients changes view selection.
+   */
   @Test
   fun theSelectionIsSentAsJetBrainsClientsChangesViewSelection() {
     val base =

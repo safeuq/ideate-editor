@@ -681,3 +681,42 @@ Each test fails with its fix undone.
 | 28 | `session/BackendPopupContentTest.theJavaClassKindsShowAsAList` | the `BeTreeGrid` list left out | no `PopupList` |
 
 This completes the 14 fake-backend tests from the step 2 table. Not covered: 109 (the test passed with its fix undone) and 200's session half (the changes list comes over the Fleet kernel).
+
+## Addendum (2026-12-14, 11:11 IST): step 1, batch 6 linked
+
+Each row names how its tests were shown to guard the fix:
+
+- **main-undo:** the fix's production lines were undone on today's main and the tests failed.
+- **born-in-fix (main):** undoing the fix on main leaves the production code compiling, but the tests call a function the fix created, so they can't compile.
+- **parent:** the fix no longer undoes cleanly on main (later commits built on it). The tests were run on the fix's parent commit with the fix's own test files added. In every batch 6 row of this kind the tests then call a function or field the fix created, so they can't compile there. The test on main was compared with its version in the fix commit; changes are listed below.
+
+| Bug | Method | Tests linked |
+|---|---|---|
+| 196 | parent | `JetBrainsWorkspaceTest` (readsLigaturesForTheEditorAndTheTerminalSeparately, readsTerminalColumnSpacing, readsLineNumberFontSizeDelta), `IslandsTest.ligatureFeaturesFollowTheSetting`, `JetBrainsWorkspaceConsoleLigaturesTest` (all 4), `ConsoleLigaturesTest.aConsoleTakesTheConsoleFlag`, `CellMetricsWidthsTest.spreadsTheCellByTheColumnSpacing`, `ConsoleFontTest.lineNumberFontSizeTakesTheDelta` |
+| 197 | born-in-fix (main) | `PaneAreaTest` (all 6) |
+| 198 | parent | `ChangesViewClientTest.aGroupWithSomeFilesTickedIsPartlyCheckedAndTheSelectedPathIsTheSelectedRow` |
+| 199 | parent | `ChangesViewClientTest.theSelectionIsSentAsJetBrainsClientsChangesViewSelection` |
+| 202 | parent | `DiffMarksTest` (7 tests) |
+| 203 | parent | `DiffGeometryTest` (all 4) |
+| 207 | parent | `DiffMarksTest.unifiedBlockColourFollowsItsBackgroundType` |
+| 208 | born-in-fix (main) | `OpensFileTabTest` (only an EditorTab control makes a file tab) |
+| 210 | parent | `UnifiedLineNumbersTest` (both) |
+| 211 | main-undo | `EditRetryTest.aCaretMovedWhileTakingTheBackendsStateIsCounted` |
+| 213 | parent | `ActionFooterTextTest` (all 3) |
+| 214 | parent | `ToolbarOverflowTest` (hidesWhatDoesNotFit, lastNeedsNoReserve, nothingFits) |
+| 215 | parent | `ThemeNumbersTest` (readsIslandsDarkNumbers, darculaKeepsTheOldTabHeight) |
+| 218 | parent | `ThemeNumbersTest.insetsFallBackToTheDefaultWhenTheKeyIsMissing` |
+| 223 | main-undo | `TwoCompositesTest.theNewestCompositeIsUsedAndActionsAreNotHeld`, `FakeBackendTest.aSecondCompositeForOneFileIsUsed`. Undo used: `recordComposite` keeps the first composite again (`putIfAbsent`, as before the fix); both tests fail. |
+| 224 | parent | `LogFileTest` (all 3) |
+
+Tests changed since the fix (they still check the same thing):
+
+- 215: both tests now run inside `inDensity(UiDensity.NORMAL)`. The numbers they assert are the same.
+- 218: the Darcula half used to assert `DARCULA.insets(...) ?: listOf(6, 20, 6, 20)` equals the default; it now asserts `DARCULA.insets(...)` is null. Both say Darcula has no such key, so the caller's default applies.
+- 223: `FakeBackendTest.aSecondCompositeForOneFileIsUsed` now gets the editor ids through the shared `namedEditorIds(requests)` helper instead of its own chain. Same assertion.
+
+Tested in compose-control: 216 (`AgentCursorLookTest`).
+
+Not covered: 217 (the agent cursor hides when idle), 219 (no glide to the same point), 221 (click first). Their fixes have no test here or in compose-control.
+
+`tests-without-links.txt` loses 11 files that are now fully linked.

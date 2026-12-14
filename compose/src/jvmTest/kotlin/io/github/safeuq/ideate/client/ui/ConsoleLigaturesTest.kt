@@ -9,6 +9,11 @@ import kotlin.test.assertEquals
  * editor's.
  */
 class ConsoleLigaturesTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/196
+   *
+   * A console takes the console flag.
+   */
   @Test
   fun aConsoleTakesTheConsoleFlag() {
     val settings = Ligatures(editor = false, terminal = false, console = true)

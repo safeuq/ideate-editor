@@ -28,7 +28,11 @@ class ConsoleFontTest {
     assertEquals(1f, lineNumberFontSize(EditorFont(size = 1f)))
   }
 
-  /** Row 169: the delta comes from the advanced setting. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/196
+   *
+   * Row 169: the delta comes from the advanced setting.
+   */
   @Test
   fun lineNumberFontSizeTakesTheDelta() {
     assertEquals(12f, lineNumberFontSize(EditorFont(size = 12f), delta = 0))

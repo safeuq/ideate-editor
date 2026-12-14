@@ -26,6 +26,11 @@ class JetBrainsWorkspaceConsoleLigaturesTest {
   private val editorOn = """<option name="USE_LIGATURES" value="true" />"""
   private val ownFont = """<option name="USE_EDITOR_FONT" value="false" />"""
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/196
+   *
+   * Without console file the console follows the editor.
+   */
   @Test
   fun withoutConsoleFileTheConsoleFollowsTheEditor() {
     assertEquals(false, workspace.ligatures(projectId).console)
@@ -36,6 +41,11 @@ class JetBrainsWorkspaceConsoleLigaturesTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/196
+   *
+   * Console file without use editor font false still follows the editor.
+   */
   @Test
   fun consoleFileWithoutUseEditorFontFalseStillFollowsTheEditor() {
     font("editor-font.xml", "DefaultFont", editorOn)
@@ -46,6 +56,11 @@ class JetBrainsWorkspaceConsoleLigaturesTest {
     assertEquals(true, workspace.ligatures(projectId).console)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/196
+   *
+   * Own console font uses its own ligatures.
+   */
   @Test
   fun ownConsoleFontUsesItsOwnLigatures() {
     font("editor-font.xml", "DefaultFont", editorOn)
@@ -62,6 +77,11 @@ class JetBrainsWorkspaceConsoleLigaturesTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/196
+   *
+   * Options under another component are not the setting.
+   */
   @Test
   fun optionsUnderAnotherComponentAreNotTheSetting() {
     font("console-font.xml", "DefaultFont", ownFont + editorOn)

@@ -9,10 +9,25 @@ import kotlin.test.assertEquals
 
 /** Which toolbar buttons show before the » mark, as IntelliJ's `AutoLayoutStrategy` places them. */
 class ToolbarOverflowTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/214
+   *
+   * Hides what does not fit.
+   */
   @Test fun hidesWhatDoesNotFit() = assertEquals(5, fitCount(List(8) { 24 }, 136, 12))
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/214
+   *
+   * Last needs no reserve.
+   */
   @Test fun lastNeedsNoReserve() = assertEquals(3, fitCount(List(3) { 24 }, 72, 12))
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/214
+   *
+   * Nothing fits.
+   */
   @Test fun nothingFits() = assertEquals(0, fitCount(listOf(24), 10, 12))
 
   /**

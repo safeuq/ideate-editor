@@ -7,6 +7,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class LogFileTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/224
+   *
+   * Join link split across writes is masked.
+   */
   @Test
   fun joinLinkSplitAcrossWritesIsMasked() {
     val folder = Files.createTempDirectory("log").toFile()
@@ -19,11 +24,21 @@ class LogFileTest {
     folder.deleteRecursively()
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/224
+   *
+   * Editor ids are kept.
+   */
   @Test
   fun editorIdsAreKept() {
     assertEquals("Holding (have text-editor#29)", LogFile.mask("Holding (have text-editor#29)"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/224
+   *
+   * Rolls and keeps twelve.
+   */
   @Test
   fun rollsAndKeepsTwelve() {
     val folder = Files.createTempDirectory("log").toFile()
