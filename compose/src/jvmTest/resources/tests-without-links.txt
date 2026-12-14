@@ -77,7 +77,6 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/lux/LuxPainterTest.
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/popup/PopupWidthTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/terminal/TerminalColumnsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/terminal/TerminalPaletteTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/theme/IslandsFromThemeTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/theme/IslandsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/theme/LafManagerTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/theme/ThemeKeysTest.kt
@@ -90,7 +89,6 @@ desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/LuxPainterTest.kt
 desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/LuxPopupLiveTest.kt
 desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/PopupEscapeInputTest.kt
 desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/PopupLayerTest.kt
-desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/PopupRemovedOnResizeTest.kt
 desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/PopupWindowTest.kt
 desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/PreferencesHandlersTest.kt
 desktop/src/test/kotlin/io/github/safeuq/ideate/client/desktop/ProcessStateFirstTest.kt

@@ -121,6 +121,11 @@ class EditorTabUnderlineHeightTest {
     return Islands.editorTabUnderlineHeight
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/334
+   *
+   * EditorTabs.underlineHeight is 3 in Dark compact, 4 in Dark normal, 3 in Darcula and Light.
+   */
   @Test
   fun `follows the theme and density`() {
     assertEquals(3.dp, height(DARK, UiDensity.COMPACT))

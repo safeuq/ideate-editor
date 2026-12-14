@@ -31,6 +31,11 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalComposeUiApi::class)
 class PopupRemovedOnResizeTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/368
+   *
+   * Does not fail without the fix for issues 298 and 336; kept as a behaviour check.
+   */
   @Test
   fun aPopupRemovedByAResizeLaysOutWithoutAnError() {
     if (GraphicsEnvironment.isHeadless()) return

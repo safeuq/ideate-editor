@@ -972,3 +972,10 @@ Not covered:
 - 122: 6cf54ad's `IslandsTest.groupHeaderKeysResolve` passes at its parent, so it is linked to issue 368 as a behaviour check (head's rule of 2026-12-14).
 
 `tests-without-links.txt` drops the files that are now fully linked: BackendPopupRowTest OpenEditorsTest RunToolbarTest TerminalLineTest PannedAxesTest HtmlTextTest BuildToolbarCellsTest StackedBuildTest.
+
+## Addendum (2026-12-14, 11:45 IST): step 1, corrections to 334 and 336
+
+- 334 is covered after all. 6773dd0 put its test in a second class, `EditorTabUnderlineHeightTest`, inside `IslandsFromThemeTest.kt`. The step 1 runs picked tests by the file's name, so that class never ran. With 6773dd0's `Islands.kt` change undone on today's main, `follows the theme and density` fails ("expected: <3.0.dp> but was: <4.0.dp>"). It is now linked to 334 (main-undo). The other step 1 rows of batches 3 and 6 to 9 were checked for test files with a second class. The others (240's `UndoPathTest`, already linked; 326's `PointAnchorTest`, from row 155's feature; 307's helper class) change nothing.
+- 298 and 336: `PopupRemovedOnResizeTest.aPopupRemovedByAResizeLaysOutWithoutAnError` passes without the fix, so it is linked to issue 368 as a behaviour check.
+
+`tests-without-links.txt` drops: IslandsFromThemeTest, PopupRemovedOnResizeTest.
