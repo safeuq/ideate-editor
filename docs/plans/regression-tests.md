@@ -669,3 +669,15 @@ Each test fails with its fix undone.
 New scene in `testing/BackendScenes.kt`: `showBackendPopup(id, project, content, position)` puts a `DefaultPopupContent` popup in `activePopups`. The test fires its `loaded` after a settle.
 
 Not covered: 200's session half, the `ChangesViewPopupMenuShared` request. The changes list comes over the Fleet kernel, which the fake backend doesn't serve.
+
+## Addendum 2026-12-14 10:49 IST: 181, 25 and 28
+
+Each test fails with its fix undone.
+
+| Issue | Test | Fix undone for the check | Failure seen |
+|---|---|---|---|
+| 181 | `session/BackendMenuContextTest.aMenuInAToolWindowPanelSendsThePanelsContext` | no `BeContextIdTimestampModel` for the panel | context ids `[]` instead of `[42]` |
+| 25 | `session/BackendPopupContentTest.aNamePopupShowsItsFieldAndItsHint` | the field left out; then the Lux hint left out | `[PopupLux]`; then `[PopupTextField]` |
+| 28 | `session/BackendPopupContentTest.theJavaClassKindsShowAsAList` | the `BeTreeGrid` list left out | no `PopupList` |
+
+This completes the 14 fake-backend tests from the step 2 table. Not covered: 109 (the test passed with its fix undone) and 200's session half (the changes list comes over the Fleet kernel).

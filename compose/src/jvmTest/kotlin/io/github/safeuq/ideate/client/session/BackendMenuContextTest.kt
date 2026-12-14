@@ -1,0 +1,91 @@
+package io.github.safeuq.ideate.client.session
+
+import com.jetbrains.ide.model.uiautomation.BeContextIdTimestampModel
+import com.jetbrains.ide.model.uiautomation.BeLabel
+import com.jetbrains.ide.model.uiautomation.BePosition
+import com.jetbrains.ide.model.uiautomation.BeTab
+import com.jetbrains.ide.model.uiautomation.BeneluxView
+import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
+import com.jetbrains.rd.ide.model.ActionBehaviourSpecificationModel
+import com.jetbrains.rd.ide.model.ActionReferenceModel
+import com.jetbrains.rd.ide.model.AsyncActionGroupExpandResponse
+import com.jetbrains.rd.ide.model.BeActionMenu
+import com.jetbrains.rd.ide.model.BePopupPositionDirectTransferContext
+import com.jetbrains.rd.ide.model.GroupIdAndChildrenModel
+import com.jetbrains.rd.ide.model.GroupModel
+import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
+import com.jetbrains.rd.ide.model.PresentationModel
+import com.jetbrains.rd.ide.model.asyncActionsModel
+import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.addLuxPanel
+import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.addToolWindow
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/** The context a menu the backend opens itself ([ClientSession] showBackendMenu) sends. */
+class BackendMenuContextTest {
+  private val fakeBackend = FakeBackend()
+
+  @AfterTest fun closeBackend() = fakeBackend.close()
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/181
+   *
+   * A menu the backend opens in a Lux panel of a tool window (the Git window's branches tree) asks
+   * with the panel's `BeneluxView` dataId and the point, so New Branch from 'master'… gets a
+   * branch.
+   */
+  @Test
+  fun aMenuInAToolWindowPanelSendsThePanelsContext() {
+    val contextIds = CopyOnWriteArrayList<Int>()
+    fakeBackend.backend { protocol ->
+      protocol.asyncActionsModel.expandGroup.set { request ->
+        request.timestampSetModel.models.filterIsInstance<BeContextIdTimestampModel>().forEach {
+          contextIds += it.contextId
+        }
+        error("only the request is checked")
+      }
+      val git = addToolWindow(protocol.addSolution(1, "/home/demo"), "Version Control")
+      protocol.addLuxPanel(5)
+      val view = BeneluxView(5).apply { dataId.set(42) }
+      git.content.tabs.add(BeTab(BeLabel(false), view, false))
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    session.setBackendToolWindowsShown(setOf("Version Control"))
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      protocol.uIAutomationInteractionModel.contextMenu.set(
+        BeActionMenu(
+          ActionReferenceModel("Git.Branches.Popup"),
+          AsyncActionGroupExpandResponse(
+            emptyList(),
+            listOf(GroupIdAndChildrenModel("Git.Branches.Popup", listOf(group("Git.Branch.New")))),
+            emptyList(),
+          ),
+          "GitBranchesTree",
+          BePopupPositionDirectTransferContext(5, 30, 40, BePosition.BOTTOM),
+        ),
+      )
+    }
+    fakeBackend.settle()
+    assertEquals(listOf(42), contextIds)
+  }
+
+  private fun group(id: String) =
+    GroupModel(
+      false,
+      PresentationModel(0x882, id, null, null, emptyList(), false),
+      emptyList(),
+      OwnerAccessRequirementsModel(),
+      ActionBehaviourSpecificationModel.BackendOnly,
+      false,
+      false,
+      false,
+      id,
+    )
+}

@@ -1,0 +1,104 @@
+package io.github.safeuq.ideate.client.session
+
+import com.jetbrains.ide.model.uiautomation.BeBackendContextMenu
+import com.jetbrains.ide.model.uiautomation.BeChangeOwnerSize
+import com.jetbrains.ide.model.uiautomation.BeControl
+import com.jetbrains.ide.model.uiautomation.BeLabel
+import com.jetbrains.ide.model.uiautomation.BeShowBorders
+import com.jetbrains.ide.model.uiautomation.BeTextBox
+import com.jetbrains.ide.model.uiautomation.BeTextBoxSettings
+import com.jetbrains.ide.model.uiautomation.BeTreeConfiguration
+import com.jetbrains.ide.model.uiautomation.BeTreeGrid
+import com.jetbrains.ide.model.uiautomation.BeTreeGridLine
+import com.jetbrains.ide.model.uiautomation.BeTreeSelection
+import com.jetbrains.ide.model.uiautomation.BeneluxView
+import com.jetbrains.ide.model.uiautomation.ChildOffsetSize
+import com.jetbrains.ide.model.uiautomation.DoubleClickBehavior
+import com.jetbrains.ide.model.uiautomation.UpdateSourceTrigger
+import com.jetbrains.rd.ide.model.BeAbstractPopup
+import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.addLuxPanel
+import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.diffGrid
+import io.github.safeuq.ideate.client.testing.showBackendPopup
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/** What Ideate shows of a popup the backend sends as a `BeControl` tree ([BackendPopups]). */
+class BackendPopupContentTest {
+  private val fakeBackend = FakeBackend()
+
+  @AfterTest fun closeBackend() = fakeBackend.close()
+
+  /** The items of a popup holding [content], once the backend fired its `loaded`. */
+  private fun itemsOf(
+    content: (com.jetbrains.rd.framework.IProtocol) -> BeControl,
+  ): List<PopupItem> {
+    lateinit var popup: BeAbstractPopup
+    fakeBackend.backend { protocol ->
+      val project = protocol.addSolution(1, "/home/demo").projectId
+      popup = protocol.showBackendPopup(7, project, content(protocol), null)
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fakeBackend.backend { popup.loaded.fire(Unit) }
+    fakeBackend.settle()
+    return session.state.value.backendPopups.single().items
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/25
+   *
+   * New ▸ File's popup shows its name field and the backend's "already exists" hint (a Lux panel).
+   */
+  @Test
+  fun aNamePopupShowsItsFieldAndItsHint() {
+    val items = itemsOf { protocol ->
+      protocol.addLuxPanel(9)
+      diffGrid(BeTextBox(BeTextBoxSettings(UpdateSourceTrigger.TextChanged)), BeneluxView(9))
+    }
+    assertEquals(
+      listOf("PopupTextField", "PopupLux"),
+      items.map { it::class.simpleName },
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/28
+   *
+   * New ▸ Java Class shows the kinds (a `BeTreeGrid`) under the name field, one row each.
+   */
+  @Test
+  fun theJavaClassKindsShowAsAList() {
+    val items = itemsOf {
+      val kinds = BeTreeGridLine(emptyList())
+      for (kind in listOf("Class", "Interface")) {
+        kinds.children.add(BeTreeGridLine(listOf(BeLabel(false).apply { text.set(kind) })))
+      }
+      val tree =
+        BeTreeGrid(
+          kinds,
+          BeTreeConfiguration(
+            emptyList(),
+            BeTreeSelection.Single,
+            false,
+            ChildOffsetSize.DEFAULT,
+            false,
+            false,
+            BeShowBorders.All,
+            false,
+            BeBackendContextMenu(""),
+            false,
+            DoubleClickBehavior.DEFAULT_IDE,
+            0,
+            BeChangeOwnerSize.NONE,
+          ),
+        )
+      diffGrid(BeTextBox(BeTextBoxSettings(UpdateSourceTrigger.TextChanged)), tree)
+    }
+    val list = items.filterIsInstance<PopupList>().single()
+    assertEquals(listOf("Class", "Interface"), list.rows.map { it.text })
+  }
+}
