@@ -1057,3 +1057,20 @@ The pieces that had to move so they could be tested: `unknownHostKeyText` (SshCo
 
 - **Launch-link restore:** MainActivity's check moved into `restoresSavedScreen(intent, controller)`. `LaunchLinkRestoreTest.aLaunchLinkSkipsTheSavedScreen` (Robolectric, android/src/test) builds the Intent with and without `joinLink` and counts reads of the saved session. With the link check removed, it fails: "the saved session was read for a launch with a link. Expected <0>, actual <1>". The whole activity is not launched, because its onCreate loads fonts and icons and connects.
 - **Leaving off the main thread:** the fix now lives in `BackendConnection.close()` (moved there by b1202c4). `LeaveOffTheCallingThreadTest.closeEndsTheLifetimeOnAnotherThread` (compose jvmTest) records the thread the connection's lifetime ends on. With `terminate()` called directly, it fails: "the lifetime ended on the calling thread". It doesn't need Robolectric: the fix is about which thread runs the work, and a plain JVM test can see that.
+
+## Addendum 2026-12-14 12:33 IST: tests that now fail without their fix (109, 122, 322); 160, 299 and the label cap stay behaviour checks
+
+| Issue | New test | Fails with the fix undone |
+|---|---|---|
+| 109 | `ui/PhoneScreenTest.aSwipeAfterTheLastTabClosesTurnsThePage` | the tab row's reset on dispose removed: after 12 tabs, a tab-row scroll to 278 and closing all tabs, a right swipe where the row was leaves the page on the editor ("the Project page shows") |
+| 122 | `ui/popup/PopupHeadingTest.onlyALaterHeadingHasALine` | old separator: first caption 9 dp down instead of 3; `hideLine = false` only: 12 dp |
+| 322 | `ui/EditorEffectsTest.anUnderlinesEndsAreCutToWholeUnits` | `toWholeUnit` lines in `drawTextEffect` removed: pixels at x 10 and 21 half covered |
+
+The addendum of 10:25 IST said 109 couldn't be reproduced. That attempt swiped toward Project without scrolling anything first, so the stale scroll value was 0. 109's editor half (`scroll.fit(0f, 0f)` in EditorView) is still not covered, because the fake scene's editor stays "Paused…" and gets no sideways range. The old tests `IslandsTest.groupHeaderKeysResolve` and `EditorEffectsTest.endsAreCutToWholeUnits` stay as behaviour checks.
+
+These three stay behaviour checks because they guard against a fix that goes too far, so the code before the fix passes them too:
+- `RemoteHostTest.launchErrorsStillFail` (160). `launchWithoutAReplyIsStarted` guards the fix.
+- `BackendUndoTest.aPatchForAnotherDocumentKeepsIt` (299). `aBackendDocumentChangeDropsTheUndoAnswer` guards the fix.
+- `PopupWidthTest.aLabelPopupKeepsTheCap` (from 7d68fa80, row 197). `aLuxPanelPopupTakesThePanelsWidth` guards the fix.
+
+Commits: a02df556, 188cc778 and 2db2a853.
