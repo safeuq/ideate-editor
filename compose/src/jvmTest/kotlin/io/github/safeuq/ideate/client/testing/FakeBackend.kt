@@ -12,6 +12,7 @@ import com.jetbrains.rd.util.threading.SingleThreadScheduler
 import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.session.BackendConnection
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.ProtocolMarshallers
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -83,13 +84,20 @@ internal class FakeBackend {
 
   /**
    * A session for [project] (null: the welcome project) on this connection, started: its connect
-   * thread has handed `createModels` to the rd thread when this returns.
+   * thread has handed `createModels` to the rd thread when this returns. [initialFile] and
+   * [savedEditors] are a reconnect's: the file to open and the tabs saved last time.
    */
-  fun session(project: String?, onProjectSwitch: (String) -> Unit = {}): ClientSession {
+  fun session(
+    project: String?,
+    initialFile: String? = null,
+    savedEditors: OpenEditors.Slot? = null,
+    onProjectSwitch: (String) -> Unit = {},
+  ): ClientSession {
     val session =
       ClientSession(
         link,
-        initialFile = null,
+        initialFile = initialFile,
+        savedEditors = savedEditors,
         project = project,
         onProjectSwitch = onProjectSwitch,
         sharedConnection = connection,

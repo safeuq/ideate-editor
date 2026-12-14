@@ -60,6 +60,7 @@ import com.jetbrains.rd.ide.model.DefaultFileEditorModel
 import com.jetbrains.rd.ide.model.DefaultPopupContent
 import com.jetbrains.rd.ide.model.DeferredCompositeModel
 import com.jetbrains.rd.ide.model.DiffExtensionData
+import com.jetbrains.rd.ide.model.DocOffsetAndVirtualModel
 import com.jetbrains.rd.ide.model.FileEditorCompositeModel
 import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorPolicyKind
@@ -77,8 +78,10 @@ import com.jetbrains.rd.ide.model.OpenModeModel
 import com.jetbrains.rd.ide.model.OpenWithFocusRequest
 import com.jetbrains.rd.ide.model.PatchEngineDocumentModel
 import com.jetbrains.rd.ide.model.PatchEngineTextControlModel
+import com.jetbrains.rd.ide.model.RdCaret
 import com.jetbrains.rd.ide.model.RdCaretId
 import com.jetbrains.rd.ide.model.RdCaretState
+import com.jetbrains.rd.ide.model.RdCaretStateSnapshot
 import com.jetbrains.rd.ide.model.RdCodeWithMeProject
 import com.jetbrains.rd.ide.model.RdDndTargetType
 import com.jetbrains.rd.ide.model.RdDocumentId
@@ -97,6 +100,7 @@ import com.jetbrains.rd.ide.model.RdPatchDocumentVersion
 import com.jetbrains.rd.ide.model.RdPatchWithMetadata
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.RdResetDocumentChange
+import com.jetbrains.rd.ide.model.RdSelection
 import com.jetbrains.rd.ide.model.RdSimpleTextAttributes
 import com.jetbrains.rd.ide.model.RgbColor
 import com.jetbrains.rd.ide.model.Solution
@@ -154,15 +158,20 @@ internal fun IProtocol.addSolution(key: Int, hostPath: String, welcome: Boolean 
  * must be the shown solution's, or the client drops the control as belonging to a foreign project,
  * and a reset patch for [text] follows, making the client's edit session ready and giving the file
  * a tab. The tab index is 24, the first composite of the file. A [kind] other than EditorTab (e.g.
- * `Diff`, the diff of a closed file) gives the document no tab.
+ * `Diff`, the diff of a closed file) gives the document no tab. [fileId] is the id a file opened by
+ * path has, e.g. [answerFileOpen]'s `RdFileIdNew`; [withCaret] also sends the editor's caret at 0,
+ * as the real backend's first patch does, after which the client may move the caret (a saved caret
+ * is put back then).
  */
 internal fun IProtocol.openDocument(
   projectId: RdProjectId,
   path: String,
   text: String,
   kind: TextControlLocation = TextControlLocation.EditorTab,
+  fileId: RdFileId = RdFileIdOld("file", path.substringAfterLast('/')),
+  withCaret: Boolean = false,
 ): RdDocumentId {
-  val documentId = RdDocumentIdWithFileId(RdFileIdOld("file", path.substringAfterLast('/')))
+  val documentId = RdDocumentIdWithFileId(fileId)
   val document =
     PatchEngineDocumentModel(emptyList(), CreationSide.Backend, false, documentId.toString())
   val control =
@@ -180,7 +189,10 @@ internal fun IProtocol.openDocument(
   documentsOperationModel.requestResponseModel.backendPatches.fire(
     RdPatchWithMetadata(
       RdPatch(
-        listOf(RdResetDocumentChange(text, documentId, version, RdDocumentVersion(-1, 0), "")),
+        listOfNotNull(
+          RdResetDocumentChange(text, documentId, version, RdDocumentVersion(-1, 0), ""),
+          caretAtStart(version, control).takeIf { withCaret },
+        ),
         emptyList(),
         emptyList(),
         listOf(RdPatchDocumentVersion(version, "", documentId)),
@@ -192,6 +204,17 @@ internal fun IProtocol.openDocument(
   )
   return documentId
 }
+
+/** The caret snapshot of [control]'s editor: the caret at 0 of [version], no selection. */
+private fun caretAtStart(version: RdDocumentVersion, control: KernelAwareTextControlId) =
+  DocOffsetAndVirtualModel(0, 0, false).let { start ->
+    val caretId = RdCaretId(true, 1)
+    RdCaretStateSnapshot(
+      false,
+      RdCaretState(caretId, listOf(RdCaret(caretId, start, RdSelection(start, start))), version),
+      control,
+    )
+  }
 
 /**
  * The text control [openDocument] puts on its document, the caret at offset 0 of the reset
