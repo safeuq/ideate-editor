@@ -27,7 +27,9 @@ val composeControl =
     "Set composeControl=<path of the compose-control checkout> in ~/.gradle/gradle.properties"
   }
 
-check(file("$composeControl/settings.gradle.kts").exists()) { "No compose-control at $composeControl" }
+check(file("$composeControl/settings.gradle.kts").exists()) {
+  "No compose-control at $composeControl"
+}
 
 includeBuild(composeControl)
 
