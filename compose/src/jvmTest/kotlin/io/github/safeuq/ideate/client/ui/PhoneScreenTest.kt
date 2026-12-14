@@ -3,19 +3,24 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerBreadcrumbs
+import io.github.safeuq.ideate.client.testing.boundsOfText
 import io.github.safeuq.ideate.client.testing.expectEditorSchemes
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
@@ -145,6 +150,33 @@ class PhoneScreenTest {
       assertTrue(
         crumb.top >= island.top && crumb.bottom <= island.bottom,
         "crumb $crumb outside the editor island $island",
+      )
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/109
+   *
+   * After the last tab closes, a sideways swipe where the tab row was turns the page: the gone
+   * row's scroll (here 278 of 1826 to the right) no longer takes the swipe for itself.
+   */
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun aSwipeAfterTheLastTabClosesTurnsThePage() {
+    val session = session((1..12).map { "File$it.java" })
+    showPhone(session) {
+      onRoot().performTouchInput { swipe(Offset(300f, 48f), Offset(100f, 48f), 300) }
+      waitForIdle()
+      assertTrue(tabRowScroll().value() > 0f, "the tab row scrolled")
+      session.state.value.editors.forEach { session.closeEditor(it.path) }
+      fakeBackend.settle()
+      waitForIdle()
+      onRoot().performTouchInput { swipe(Offset(100f, 48f), Offset(350f, 48f), 300) }
+      mainClock.advanceTimeBy(2_000)
+      waitForIdle()
+      assertTrue(
+        boundsOfText("Project").let { it.right > it.left },
+        "the Project page shows",
       )
     }
   }
