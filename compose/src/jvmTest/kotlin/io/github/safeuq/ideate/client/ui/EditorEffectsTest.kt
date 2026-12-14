@@ -1,6 +1,20 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.TextEffect
+import io.github.safeuq.ideate.client.testing.showUi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -42,6 +56,35 @@ class EditorEffectsTest {
   fun staysInsideTheLineWhenThereIsLittleRoom() {
     // 2 units under the baseline: the wave moves up to fit.
     assertEquals(EffectLine(0.5f, 1.5f), underlineOf(TextEffect.WAVE_UNDERSCORE, 12f, 2f, 2f))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/322
+   *
+   * An underline from 10.6 to 21.9 px at density 2 is drawn from 10 to 20 px, as
+   * EditorPainter.paintTextEffect cuts its ends to whole units, with no half-covered pixel at
+   * either end.
+   */
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun anUnderlinesEndsAreCutToWholeUnits() {
+    lateinit var pixels: PixelMap
+    showUi(
+      40,
+      40,
+      {
+        CompositionLocalProvider(LocalDensity provides Density(2f)) {
+          Canvas(Modifier.size(20.dp)) {
+            drawTextEffect(TextEffect.LINE_UNDERSCORE, Color.Red, 10.6f, 21.9f, 20f, 30f, 12f)
+          }
+        }
+      },
+    ) {
+      pixels = onRoot().captureToImage().toPixelMap()
+    }
+    val row = (0 until 40).first { y -> pixels[15, y].alpha > 0f }
+    val alphas = (8..22).map { x -> pixels[x, row].alpha }
+    assertEquals(List(2) { 0f } + List(10) { 1f } + List(3) { 0f }, alphas, "x 8 to 22")
   }
 
   /**
