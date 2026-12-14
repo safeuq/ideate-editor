@@ -507,3 +507,21 @@ Not covered: 4's host key question shown as a message dialog above the Connect d
 Not covered: 80's other half, the footer line drawn as the gutter's (`EditorBorder` instead of a 1 dp Box). At the test's density the two paint the same pixels.
 
 Tests show icons as red squares (`showUi`'s `IconProvider`), so tree screenshots check where things are, not how the icons look.
+## Addendum 2026-12-14 10:12 IST: 209, 205 and 204 on the fake backend
+
+`compose/src/jvmTest/.../session/DiffTabTest.kt`. New shared scenes in `testing/BackendScenes.kt`:
+
+| Scene | What the backend does |
+|---|---|
+| `showDiffTab(compositeId, content)` | a composite whose only editor is a `DiffBeFileEditorModel` with `content` (Show Diff) |
+| `diffGrid(controls…)`, `diffGridItems(controls…)` | a `BeGrid` holding the toolbar and viewer; new `items` is a viewer switch |
+| `sideBySideViewer(left, right)`, `unifiedViewer(control)` | the viewers, built with `ActionReferenceModel` and an empty `DiffExtensionData` |
+| `addLuxPanel(luxId)` | a backend-painted `LxPanel`; `showLuxPane` now uses it |
+
+| Test | Fix undone | Failure |
+|---|---|---|
+| 209 `switchingToUnifiedRedrawsTheTab` | the `grid.items.change` watch in `openDiff` | "expected [kernel:diff-unified] but was [kernel:diff-left, kernel:diff-right]" |
+| 205 `theDiffTabTakesTheBackendsToolbar` | the `DiffViewerTree.luxView` block in `refresh` | "toolbar Lux id expected 4 but was null" |
+| 204 `aPaneTitleInsideAGridBagPanelIsShown` (calls `DiffViewerTree.read` directly) | the `BeGridBagLayoutPanel` branch in `walk` | "expected [a1b2c3 Main.java, Main.java] but was [, ]" |
+
+Not covered: 204's main part, early patches replayed into a diff side's session no longer pushing its highlights past the end of the text. That test needs a scene where the backend fills the side's client-made markup model (`MarkupTextControlExtension.markup`) with highlighters before the viewer claims the control. No such scene exists yet.

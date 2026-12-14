@@ -9,14 +9,25 @@ import com.jetbrains.codeWithMe.model.RemoteSettingsSession
 import com.jetbrains.codeWithMe.model.RemoteSettingsSessionKey
 import com.jetbrains.codeWithMe.model.projectViewModel
 import com.jetbrains.codeWithMe.model.remoteSettingsModel
+import com.jetbrains.ide.model.uiautomation.BeAlignment
 import com.jetbrains.ide.model.uiautomation.BeControl
+import com.jetbrains.ide.model.uiautomation.BeGrid
+import com.jetbrains.ide.model.uiautomation.BeGridElement
 import com.jetbrains.ide.model.uiautomation.BeLabel
+import com.jetbrains.ide.model.uiautomation.BeMarginType
+import com.jetbrains.ide.model.uiautomation.BeSizingType
+import com.jetbrains.ide.model.uiautomation.BeUnitSize
 import com.jetbrains.ide.model.uiautomation.BeneluxView
+import com.jetbrains.ide.model.uiautomation.GridOrientation
 import com.jetbrains.rd.framework.IProtocol
+import com.jetbrains.rd.ide.model.ActionReferenceModel
+import com.jetbrains.rd.ide.model.BeSideBySideDiffViewer
+import com.jetbrains.rd.ide.model.BeUnifiedDiffViewer
 import com.jetbrains.rd.ide.model.ChangeReason
 import com.jetbrains.rd.ide.model.CreationSide
 import com.jetbrains.rd.ide.model.DefaultFileEditorModel
 import com.jetbrains.rd.ide.model.DeferredCompositeModel
+import com.jetbrains.rd.ide.model.DiffExtensionData
 import com.jetbrains.rd.ide.model.FileEditorCompositeModel
 import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorPolicyKind
@@ -54,11 +65,14 @@ import com.jetbrains.rd.ide.model.Solution
 import com.jetbrains.rd.ide.model.TextControlExtension
 import com.jetbrains.rd.ide.model.TextControlInitialState
 import com.jetbrains.rd.ide.model.TextControlLocation
+import com.jetbrains.rd.ide.model.diffViewer.DiffBeFileEditorModel
+import com.jetbrains.rd.ide.model.diffViewer.diffViewersModel
 import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import com.jetbrains.rd.ide.model.solutionModel
+import com.jetbrains.rd.ide.model.vcsModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.session.EditorIdentity
 import io.github.safeuq.ideate.client.session.VersionHashes
@@ -345,8 +359,7 @@ internal fun IProtocol.showLuxDialog(id: Int, preferred: LxSize): LxDialog {
  * `LxPanel` put under [luxId] in `luxModel.components`. Returns the panel.
  */
 internal fun IProtocol.showLuxPane(solution: Solution, luxId: Int): LxPanel {
-  val panel = LxPanel(LuxLayoutSource.Frontend, true, LxPanelInfo(emptyList(), "ideate-test", ""))
-  luxModel.components[luxId] = panel
+  val panel = addLuxPanel(luxId)
   // As textControlModel: the public constructor (id, name, weight, isDefaultPane, icon,
   // popupActionGroup) is in the bytecode only, so Java reflection reaches it.
   val pane =
@@ -365,3 +378,77 @@ internal fun IProtocol.showLuxPane(solution: Solution, luxId: Int): LxPanel {
   pane.control.set(BeneluxView(luxId))
   return panel
 }
+
+/**
+ * The backend opens a diff tab (Show Diff): a composite for [compositeId] whose only editor is a
+ * `DiffBeFileEditorModel` with [content], e.g. `diffGrid(sideBySideViewer(left, right))`. The
+ * client names the tab `diff:<index>:<fileId>`.
+ */
+internal fun IProtocol.showDiffTab(compositeId: RdFileEditorCompositeId, content: BeControl) {
+  val solution = solutionFor(compositeId.projectId)
+  // The diff models' serializers, as the backend registers them before a diff composite.
+  solution.diffViewersModel
+  solution.vcsModel
+  addComposite(compositeId.fileId, compositeId)
+  val editorId = RdFileEditorId(compositeId, "diff", 0)
+  solution.fileEditorsModel.backendDeferredComposites
+    .getValue(compositeId)
+    .model
+    .set(
+      FileEditorCompositeModel(
+        compositeId.fileId,
+        listOf(
+          FileEditorIdAndModel(
+            editorId,
+            DiffBeFileEditorModel(
+              content,
+              FileEditorProviderModel("diff", FileEditorPolicyKind.NONE),
+            ),
+          ),
+        ),
+      ),
+    )
+}
+
+/**
+ * A panel the backend paints (Lux), laid out by the client: the content of a `BeneluxView(luxId)`,
+ * e.g. a tool window pane or the diff toolbar.
+ */
+internal fun IProtocol.addLuxPanel(luxId: Int): LxPanel {
+  val panel = LxPanel(LuxLayoutSource.Frontend, true, LxPanelInfo(emptyList(), "ideate-test", ""))
+  luxModel.components[luxId] = panel
+  return panel
+}
+
+/**
+ * A grid holding [controls] top to bottom, as the diff tab holds its toolbar and viewer; a viewer
+ * switch sets new `items`.
+ */
+internal fun diffGrid(vararg controls: BeControl): BeGrid =
+  BeGrid(GridOrientation.Vertical, BeMarginType.None).apply { items.set(diffGridItems(*controls)) }
+
+/** The `items` of a [diffGrid] showing [controls]. */
+internal fun diffGridItems(vararg controls: BeControl): List<BeGridElement> = controls.map {
+  BeGridElement(it, BeUnitSize(BeSizingType.Fill, 0), BeAlignment.Left)
+}
+
+/** A side by side diff viewer over the text controls [left] and [right]. */
+internal fun sideBySideViewer(left: KernelAwareTextControlId, right: KernelAwareTextControlId) =
+  BeSideBySideDiffViewer(
+    BeLabel(false),
+    left,
+    ActionReferenceModel("Diff.Left"),
+    right,
+    ActionReferenceModel("Diff.Right"),
+    DiffExtensionData("", emptyList(), emptyList()),
+  )
+
+/** A Unified diff viewer: one text control holds both sides' lines. */
+internal fun unifiedViewer(control: KernelAwareTextControlId) =
+  BeUnifiedDiffViewer(
+    BeLabel(false),
+    control,
+    ActionReferenceModel("Diff.Unified"),
+    DiffExtensionData("", emptyList(), emptyList()),
+    control.documentId,
+  )
