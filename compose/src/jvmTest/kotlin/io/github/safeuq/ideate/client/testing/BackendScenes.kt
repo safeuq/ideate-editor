@@ -78,6 +78,8 @@ import com.jetbrains.rd.ide.model.OpenModeModel
 import com.jetbrains.rd.ide.model.OpenWithFocusRequest
 import com.jetbrains.rd.ide.model.PatchEngineDocumentModel
 import com.jetbrains.rd.ide.model.PatchEngineTextControlModel
+import com.jetbrains.rd.ide.model.PresentationModel
+import com.jetbrains.rd.ide.model.RdCallActionRequest
 import com.jetbrains.rd.ide.model.RdCaret
 import com.jetbrains.rd.ide.model.RdCaretId
 import com.jetbrains.rd.ide.model.RdCaretState
@@ -111,6 +113,7 @@ import com.jetbrains.rd.ide.model.TextControlInitialState
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.WelcomeScreenProjectModel
 import com.jetbrains.rd.ide.model.WizardPopupContent
+import com.jetbrains.rd.ide.model.asyncActionsModel
 import com.jetbrains.rd.ide.model.diffViewer.DiffBeFileEditorModel
 import com.jetbrains.rd.ide.model.diffViewer.diffViewersModel
 import com.jetbrains.rd.ide.model.documentsOperationModel
@@ -757,4 +760,17 @@ private fun IProtocol.showPopup(
   position?.let(popup.context::set)
   uIAutomationInteractionModel.activePopups[id] = popup
   return popup
+}
+
+/**
+ * The backend finds every action enabled when the client asks (`update`), and each action the
+ * client then runs (`RdCallActionRequest`, e.g. `Diff.ShowDiff`) is added to [calls].
+ */
+internal fun IProtocol.recordActionCalls(calls: MutableList<RdCallActionRequest>) {
+  asyncActionsModel.update.set { request ->
+    PresentationModel(0x3, request.actionId, null, null, emptyList(), false)
+  }
+  documentsOperationModel.requestResponseModel.requestsWithTime.advise(lifetime) { requests ->
+    calls += requests.requests.map { it.request }.filterIsInstance<RdCallActionRequest>()
+  }
 }
