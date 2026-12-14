@@ -1074,3 +1074,7 @@ These three stay behaviour checks because they guard against a fix that goes too
 - `PopupWidthTest.aLabelPopupKeepsTheCap` (from 7d68fa80, row 197). `aLuxPanelPopupTakesThePanelsWidth` guards the fix.
 
 Commits: a02df556, 188cc778 and 2db2a853.
+## Addendum (2026-12-14, 12:36 IST): 80 covered; 298/336 checked on Compose 1.12.2
+
+- **80:** `EditorBorderTest.aOneDpLineIsAStrokeNotARoundedBox` draws `EditorBorder` (the footer's and the sticky lines' 1 dp line, drawn as the gutter's) at density 2.625 (the S24+). It reads the pixel rows: 2 solid, the third partly covered, the fourth empty. With `EditorBorder` back to e810522's 1 dp `Box`, it fails: "row 2 should be partly covered: [255, 255, 255, 0]". At the test's density of 1 the two can't be told apart.
+- **298, 336:** in a throwaway worktree with Compose set back to 1.12.2 (`compose-multiplatform`, foundation and desktop-jvm; one desktop test file also needed an `ExperimentalTestApi` opt-in to compile), `PopupRemovedOnResizeTest.aPopupRemovedByAResizeLaysOutWithoutAnError` fails: "the measure loop threw at the window's exception handler ==> expected: <null> but was: <java.lang.IllegalArgumentException: RootNodeOwner is already disposed>". It now links 298 and 336 instead of 368 and guards the 1.13.0 bump. This supersedes the earlier "not tried" and "behaviour check" notes for 298 and 336. The downgrade was not pushed.

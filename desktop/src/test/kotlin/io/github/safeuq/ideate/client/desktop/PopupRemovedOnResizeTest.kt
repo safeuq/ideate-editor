@@ -32,9 +32,11 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalComposeUiApi::class)
 class PopupRemovedOnResizeTest {
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/368
+   * Bug: https://github.com/safeuq/ideate-editor/issues/298
    *
-   * Does not fail without the fix for issues 298 and 336; kept as a behaviour check.
+   * Bug: https://github.com/safeuq/ideate-editor/issues/336
+   *
+   * Fails on Compose 1.12.2 ("RootNodeOwner is already disposed"); guards the 1.13.0 bump.
    */
   @Test
   fun aPopupRemovedByAResizeLaysOutWithoutAnError() {
