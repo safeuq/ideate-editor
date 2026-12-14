@@ -483,3 +483,13 @@ Not covered by a test: 69's other two commits. b8b0109 is the choice in a backen
 It also runs against the `ideate-sshd` container, like the other tests in the class. With the transport timeout kept at 30 s during the key exchange, it fails with "Timeout expired: 30000 MILLISECONDS".
 
 Not covered: 4's host key question shown as a message dialog above the Connect dialog (`MessageDialog`, a UI test), and the end-to-end project open.
+
+## Addendum (2026-12-14, 10:04 IST): screenshot tests
+
+`assertScreenshot(name, node = onRoot())` in `testing/UiTestSupport.kt` compares a node's pixels with `compose/src/jvmTest/resources/screenshots/<name>.png`. A pixel differs when a channel is more than 8 apart, and at most 0.1 % of the pixels may differ. On a mismatch the actual image goes to `compose/build/screenshots/<name>.png`. `./gradlew :compose:jvmTest -PrecordScreenshots=true --tests '*<Test>*'` writes the stored image instead; look at it before committing. A dialog is its own root: pass `onAllNodes(isRoot())[1]`. Infinite transitions don't advance under the test clock, so an animation is checked on its first frame only.
+
+| Bug | Test | Without the fix |
+|---|---|---|
+| 164 | `DialogScreenshotTest.aDialogHasATitleBarAndTwoLines` | no line above the buttons: 3320 pixels differ |
+| 20 | `ProgressBarScreenshotTest.theIndeterminateBarIsIntellijs` | a plain fill: 1092 pixels differ |
+| 104 | `SplitLineScreenshotTest.aOnePixelSplitPaintsItsLine` | no line: 120 pixels differ |

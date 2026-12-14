@@ -73,4 +73,11 @@ tasks.named<Test>("jvmTest") {
   useJUnitPlatform()
   // WelcomeFeatureGridTest reads the client's icons jar.
   systemProperty("jetbrainsClientLib", jetbrainsClientLib)
+  // Screenshot tests (UiTestSupport.assertScreenshot): stored images, and -PrecordScreenshots=true
+  // to write them.
+  systemProperty("screenshotDir", file("src/jvmTest/resources/screenshots").path)
+  systemProperty(
+    "recordScreenshots",
+    providers.gradleProperty("recordScreenshots").getOrElse("false"),
+  )
 }
