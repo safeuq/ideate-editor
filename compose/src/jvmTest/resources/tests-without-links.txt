@@ -121,9 +121,7 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/HeaderLineTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/HeldCountsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/HomeKeyTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/IconJarTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/InitialsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/InlineProgressTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/KeyboardTextTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/NextSideWeightsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/PagerSlotsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/PannedAxesTest.kt
@@ -132,7 +130,6 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/ProjectTabsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/QuickFixesEntryTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/SavedLayoutTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/SearchFiltersTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/SearchHistoryTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/SettingsLookTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/ShortenContainerTextTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/ShownSettingsTest.kt
@@ -153,14 +150,12 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/component/MenuKeysT
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/component/MenuPointerTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/component/MouseMovementTrackerTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/component/SpinningProgressTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/component/SplitPaneTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/component/SubmenuPositionTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/component/TextCutTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/dialog/DialogLookTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/keymap/DoubleShiftTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/keymap/KeyEventStrokesTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/keymap/KeymapDispatcherTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/keymap/KeymapGestureRunTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/keymap/KeymapManagerTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/keymap/KeymapShortcutsTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/keymap/ModifierGestureDispatcherTest.kt
@@ -169,7 +164,6 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/keymap/MultiCaretGe
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/keymap/SecondStrokeMessageTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/keymap/SecondStrokeTimeoutTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/lux/BuildToolbarCellsTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/lux/DialogFitTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/lux/LuxPainterTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/lux/PaneAreaTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/ui/lux/StackedBuildTest.kt

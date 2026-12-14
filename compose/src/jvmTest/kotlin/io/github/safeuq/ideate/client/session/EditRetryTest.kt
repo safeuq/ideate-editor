@@ -173,6 +173,12 @@ class EditRetryTest {
     assertEquals(1, session.backendCaretMoves)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/48
+   *
+   * An answer like the guess only confirms it: it does not take our versions back while later edits
+   * are pending, which is what made the first refused edit after a reconnect.
+   */
   @Test
   fun answersLikeTheGuessOnlyConfirmIt() {
     session.type('a')
@@ -182,6 +188,12 @@ class EditRetryTest {
     assertTrue(outOfStep.isEmpty())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/47
+   *
+   * An answer unlike the guess rebases: the pending edits are undone, it is applied with its
+   * versions checked, and the pending actions run again on the new text.
+   */
   @Test
   fun aDifferentAnswerIsTakenAndLaterTypingRunsAgainOnIt() {
     session.type('(')
@@ -197,6 +209,11 @@ class EditRetryTest {
     assertTrue(outOfStep.isEmpty())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/48
+   *
+   * Edits typed after an answer build on the versions after that answer, never on older ones.
+   */
   @Test
   fun anEarlierAnswerDoesntTakeOurVersionsBack() {
     session.type('x')
@@ -213,6 +230,11 @@ class EditRetryTest {
     assertTrue(outOfStep.isEmpty())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/47
+   *
+   * Typing goes on while answers are pending; it never waits for the backend.
+   */
   @Test
   fun typingGoesOnWhileAnswersArePending() {
     session.type('(')
@@ -221,6 +243,11 @@ class EditRetryTest {
     assertEquals("(b)", session.text)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/42
+   *
+   * An RdRetryResponse re-sends the refused request and every later one, once.
+   */
   @Test
   fun aRetrySendsEveryPendingRequestAgain() {
     session.type('a')
@@ -277,6 +304,11 @@ class EditRetryTest {
     assertEquals("ab", session.text)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/47
+   *
+   * A failure drops only that edit; the ones after it stay pending and are sent again.
+   */
   @Test
   fun aRefusedEditIsUndoneAndTheRestKept() {
     session.type('a')
@@ -285,6 +317,11 @@ class EditRetryTest {
     assertEquals("b", session.text)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/47
+   *
+   * A version mismatch in an answer calls for the backend's editor state rather than guessing on.
+   */
   @Test
   fun versionsThatDontMatchTheBackendsCallForItsState() {
     session.type('a')
@@ -294,6 +331,12 @@ class EditRetryTest {
     assertEquals(1, outOfStep.size)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/43
+   *
+   * While the refused-edit recovery takes the backend's state (dropAllRequests, getEditorStates),
+   * typing waits instead of building on versions the backend no longer has.
+   */
   @Test
   fun whileTakingTheBackendsStateTypingWaits() {
     session.type('a')

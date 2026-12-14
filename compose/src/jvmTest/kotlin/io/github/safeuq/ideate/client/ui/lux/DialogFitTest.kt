@@ -3,6 +3,11 @@ package io.github.safeuq.ideate.client.ui.lux
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
+/**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/40
+ *
+ * A wide backend dialog shrinks to fit the screen but never below the readable 0.75.
+ */
 class DialogFitTest {
   @Test
   fun keepsDialogsThatFitWhole() {

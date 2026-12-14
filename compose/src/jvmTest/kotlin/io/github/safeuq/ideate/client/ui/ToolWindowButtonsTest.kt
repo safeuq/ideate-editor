@@ -7,6 +7,12 @@ import kotlin.test.assertEquals
 
 /** Which of the backend's tool windows get a bar button, in which place, and which go under ⋯. */
 class ToolWindowButtonsTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/31
+   *
+   * The New UI default layout's bar buttons: sides and split from the backend, the client's own
+   * Terminal at the bottom, unavailable windows and stragglers under ⋯.
+   */
   @Test
   fun followsTheNewUiDefaultLayout() {
     val buttons =
@@ -75,6 +81,12 @@ class ToolWindowButtonsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/35
+   *
+   * Each screen layout keeps its own rule of which windows stay open; switching layouts does not
+   * disturb the others.
+   */
   @Test
   fun eachLayoutKeepsItsOwnRule() {
     val database = ToolWindow("Database", "Database", null, Place.RIGHT_TOP)

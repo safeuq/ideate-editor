@@ -10,6 +10,8 @@ import kotlin.test.assertTrue
 
 class PopupWidthTest {
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1
+   *
    * Run Anything (double Ctrl) is one Lux panel 670 wide (row 197). Held to New ▸ File's 300, its
    * bitmap was drawn squeezed sideways to less than half.
    */

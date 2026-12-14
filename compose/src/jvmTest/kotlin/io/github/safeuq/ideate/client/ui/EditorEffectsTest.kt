@@ -6,6 +6,11 @@ import kotlin.test.assertEquals
 
 /** IntelliJ's effect geometry for JetBrains Mono 12 with 5 units under the baseline. */
 class EditorEffectsTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/52
+   *
+   * Effect thickness and offset on a HiDPI screen, as IntelliJ's EffectPainter2D scales them.
+   */
   @Test
   fun onAHiDpiScreen() {
     assertEquals(EffectLine(1.5f, 0.5f), underlineOf(TextEffect.LINE_UNDERSCORE, 12f, 5f, 2f))
@@ -16,6 +21,11 @@ class EditorEffectsTest {
     assertEquals(EffectLine(-3.5f, 0.5f), strikeoutOf(12f, 2f))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/52
+   *
+   * Effects at density 1: one unit thick, the wave's offset three units below the baseline.
+   */
   @Test
   fun onAPlainScreen() {
     assertEquals(EffectLine(1f, 1f), underlineOf(TextEffect.LINE_UNDERSCORE, 12f, 5f, 1f))
@@ -23,6 +33,11 @@ class EditorEffectsTest {
     assertEquals(EffectLine(-3f, 1f), strikeoutOf(12f, 1f))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/52
+   *
+   * The wave moves up when the effect would fall outside the line's two units.
+   */
   @Test
   fun staysInsideTheLineWhenThereIsLittleRoom() {
     // 2 units under the baseline: the wave moves up to fit.

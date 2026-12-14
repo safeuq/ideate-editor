@@ -112,14 +112,17 @@ class TestLinksTest {
     return block.joinToString("\n")
   }
 
-  /** The KDoc above the nearest `class` declaration above [index], or null. */
+  /**
+   * The KDoc above the file's top-level `class` declaration, or null. Only a column-0 declaration
+   * counts: a test file's helper classes sit indented inside it, above some of the tests.
+   */
   private fun classKdocAbove(lines: List<String>, index: Int): String? {
     for (line in index - 1 downTo 0) {
-      val trimmed = lines[line].trim()
+      val raw = lines[line]
       if (
-        trimmed.startsWith("class ") ||
-          trimmed.startsWith("internal class ") ||
-          trimmed.startsWith("private class ")
+        raw.startsWith("class ") ||
+          raw.startsWith("internal class ") ||
+          raw.startsWith("private class ")
       ) {
         return kdocAbove(lines, line)
       }

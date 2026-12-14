@@ -7,6 +7,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/1
+ *
  * A completed double-click gesture runs its actions the way a keymap key does
  * (`KeymapDispatcher.run`): the view's own handler first, else the backend's action. Ctrl Ctrl →
  * RunAnything, which only the backend has.

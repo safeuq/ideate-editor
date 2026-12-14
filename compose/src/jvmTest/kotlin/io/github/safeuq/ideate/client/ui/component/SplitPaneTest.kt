@@ -4,6 +4,12 @@ import io.github.safeuq.ideate.client.ui.PaneWeights
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
+/**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/34
+ *
+ * Resizable panes: proportions clamped to each pane's least size, drags move the border, weights
+ * read back from the saved map.
+ */
 class SplitPaneTest {
   @Test
   fun keepsBothPanesAtLeastTheLeastSize() {

@@ -4,6 +4,11 @@ import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
+/**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/14
+ *
+ * The search field's history popup: five recent searches, newest first, blanks dropped.
+ */
 class SearchHistoryTest {
   @Test
   fun `newest first, no blanks, a repeat moves to the top, at most five`() {

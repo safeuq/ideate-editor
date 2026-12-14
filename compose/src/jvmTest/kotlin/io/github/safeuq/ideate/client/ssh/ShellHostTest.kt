@@ -124,6 +124,11 @@ class ShellHostTest {
     assertTrue(File(HostData.logsDir(host.remoteDevDir(), "IU", "/work/smoke")).isDirectory)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/49
+   *
+   * A launch that ends early is reported with its exit line and stderr, not waited out.
+   */
   @Test
   fun aLaunchThatEndsEarlyIsReported() {
     val ide = installIde()
@@ -162,6 +167,12 @@ class ShellHostTest {
     assertEquals(null, host.launchFailure(slow))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/49
+   *
+   * Only the newest launch in an appended log counts; lines before its start line are the last
+   * launch's.
+   */
   @Test
   fun launchFailureReadsOnlyTheNewestLaunch() {
     val start = HostData.LAUNCH_START

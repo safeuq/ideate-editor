@@ -78,6 +78,11 @@ class LuxPainterTest {
       Triple((it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt())
     }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/17
+   *
+   * A Lux panel's button gradient comes from the theme key under the backend's transform.
+   */
   @Test
   fun `a default button's gradient comes from the theme key, under its transform and the scale`() {
     // Rename's Refactor button: Button.default.startBackground → control-brand-bg #3871E1.
@@ -122,6 +127,11 @@ class LuxPainterTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/17
+   *
+   * A clip set under one transform stays in device space when a later operation moves it.
+   */
   @Test
   fun `the clip stays in device space when a later operation moves the transform`() {
     val pixels =
@@ -141,6 +151,11 @@ class LuxPainterTest {
     assertEquals(0f, pixels[2, 2].alpha, "before the second transform's origin")
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/17
+   *
+   * Text sits on its baseline and is shrunk into the width the backend measured.
+   */
   @Test
   fun `text is drawn at its baseline and shrunk into the width the backend measured`() {
     val pixels =

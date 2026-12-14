@@ -11,6 +11,11 @@ class OpenEditorsTest {
   private fun workspace() =
     JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile())
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/22
+   *
+   * The store the reopen fix introduced still reads the plain JSON format those versions saved.
+   */
   @Test
   fun readsWhatAnOlderVersionSaved() {
     val storage = MemoryText()
@@ -25,6 +30,11 @@ class OpenEditorsTest {
     assertNull(store.read("project:other"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/34
+   *
+   * Pane weights are kept per connection and a later save replaces the earlier one.
+   */
   @Test
   fun keepsPanesByConnection() {
     val store = OpenEditors(MemoryText(), workspace())

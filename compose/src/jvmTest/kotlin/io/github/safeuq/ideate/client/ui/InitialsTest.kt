@@ -3,7 +3,13 @@ package io.github.safeuq.ideate.client.ui
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** The project avatar's letters, as IntelliJ's `AvatarUtils.initials` gives them. */
+/**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/29
+ *
+ * The avatar's letters follow the camel case letters first, then the words around a delimiter.
+ *
+ * The project avatar's letters, as IntelliJ's `AvatarUtils.initials` gives them.
+ */
 class InitialsTest {
   @Test
   fun followsIntellij() {

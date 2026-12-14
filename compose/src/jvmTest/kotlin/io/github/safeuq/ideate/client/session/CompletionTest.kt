@@ -49,6 +49,12 @@ class CompletionTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/41
+   *
+   * Backspace in the lookup truncates the typed characters, restarts past them, and closes the
+   * popup once the caret reaches the prefix's start.
+   */
   @Test
   fun backspaceFollowsIntellijsLookup() {
     // Popup opened after "p", then "svm" typed into it.

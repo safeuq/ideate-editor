@@ -10,6 +10,11 @@ class KeyStrokesTest {
   private fun stroke(keyCode: Int, modifiers: Int) =
     KeyStrokeModel('\uFFFF', keyCode, modifiers, false)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/2
+   *
+   * The backend's context menus show shortcuts: Shift+Cmd+C reads ⇧⌘C on a Mac, AWT's names off it.
+   */
   @Test
   fun copyAbsolutePathIsShiftCommandC() {
     // VK_C with SHIFT_DOWN_MASK | META_DOWN_MASK.
@@ -19,18 +24,33 @@ class KeyStrokesTest {
     assertEquals("Meta+Shift+C", KeyStrokes.text(stroke(0x43, 0x40 or 0x100), mac = false))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/2
+   *
+   * macOS shortcut symbols come in Control, Option, Shift, Command order, not AWT's.
+   */
   @Test
   fun macOrderIsControlOptionShiftCommand() {
     // Optimize Imports on macOS: ⌃⌥O, with the old CTRL_MASK | ALT_MASK bits.
     assertEquals("⌃⌥O", KeyStrokes.text(stroke(0x4F, 0x2 or 0x8), mac = true))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/2
+   *
+   * Function keys read "Ctrl+Shift+F9" off a Mac and named keys their symbols on one.
+   */
   @Test
   fun functionAndNamedKeys() {
     assertEquals("Ctrl+Shift+F9", KeyStrokes.text(stroke(0x78, 0x80 or 0x40), mac = false))
     assertEquals("⌦", KeyStrokes.text(stroke(0x7F, 0), mac = true))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/2
+   *
+   * A key code IntelliJ has no name for shows no text rather than a crash or a placeholder.
+   */
   @Test
   fun unknownKeyGivesNoText() {
     assertNull(KeyStrokes.text(stroke(0xFFFF, 0), mac = true))

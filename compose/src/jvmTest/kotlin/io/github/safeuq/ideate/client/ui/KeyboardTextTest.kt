@@ -3,6 +3,11 @@ package io.github.safeuq.ideate.client.ui
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
+/**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/15
+ *
+ * Text and pastes from the Android soft keyboard, composed words turned into editor edits.
+ */
 class KeyboardTextTest {
   /** Records the edits as a string: a character typed, `⌫` Backspace, `⏎` Enter, `[…]` a paste. */
   private class Recorder : EditorTextTarget {
