@@ -1052,3 +1052,8 @@ The pieces that had to move so they could be tested: `unknownHostKeyText` (SshCo
 - **297:** a guard test, `SearchEverywhereTest.tabAndShiftTabVisitEveryTabOnceAndWrap`, already existed; it now carries the issue link. The fault was the agent's key path, not the app, so there is no fix to undo.
 - **3:** a feature build-out (shared components, steps 1 to 9), not a bug fix, so there is no single fix to undo.
 - **110:** macOS full-screen buttons, drawn by JBR and macOS: the title bar set once, JBR's ARGB colour, and the SDK 26 launcher. A test can't observe them; only a live check can.
+
+## Addendum (2026-12-14, 12:28 IST): issue 94's other two parts covered
+
+- **Launch-link restore:** MainActivity's check moved into `restoresSavedScreen(intent, controller)`. `LaunchLinkRestoreTest.aLaunchLinkSkipsTheSavedScreen` (Robolectric, android/src/test) builds the Intent with and without `joinLink` and counts reads of the saved session. With the link check removed, it fails: "the saved session was read for a launch with a link. Expected <0>, actual <1>". The whole activity is not launched, because its onCreate loads fonts and icons and connects.
+- **Leaving off the main thread:** the fix now lives in `BackendConnection.close()` (moved there by b1202c4). `LeaveOffTheCallingThreadTest.closeEndsTheLifetimeOnAnotherThread` (compose jvmTest) records the thread the connection's lifetime ends on. With `terminate()` called directly, it fails: "the lifetime ended on the calling thread". It doesn't need Robolectric: the fix is about which thread runs the work, and a plain JVM test can see that.

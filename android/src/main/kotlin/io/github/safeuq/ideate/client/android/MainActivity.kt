@@ -157,8 +157,7 @@ class MainActivity : ComponentActivity() {
     IdeateProcess.icons = icons
     // The editor window was open when Android ended the process: it opens again at once with its
     // saved screen, and this window shows nothing until it covers it.
-    // Not when started with a link: that connection is the one wanted.
-    val restored = intent.getStringExtra("joinLink") == null && controller.restoreSaved()
+    val restored = restoresSavedScreen(intent, controller)
 
     setContent {
       // A session shows in the editor window (EditorActivity); this one stays the connections
@@ -204,3 +203,10 @@ class MainActivity : ComponentActivity() {
       override fun write(text: String) = preferences.edit { putString(key, text) }
     }
 }
+
+/**
+ * Puts back the screen saved when Android ended the process, unless [intent] was started with a
+ * join link: that connection is the one wanted.
+ */
+internal fun restoresSavedScreen(intent: Intent, controller: ConnectController): Boolean =
+  intent.getStringExtra("joinLink") == null && controller.restoreSaved()
