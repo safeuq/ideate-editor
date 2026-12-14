@@ -30,7 +30,11 @@ class IdeateBundleTest {
       }
       .toSet()
 
-  /** Row 129: a comment says the English text; a bundle call there neither reads nor counts. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/316
+   *
+   * Row 129: a comment says the English text; a bundle call there neither reads nor counts.
+   */
   @Test
   fun noCommentHoldsABundleCall() {
     val inComments =

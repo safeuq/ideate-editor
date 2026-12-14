@@ -7,6 +7,11 @@ import kotlin.test.assertEquals
 
 /** The editor find bar (row 161): sideways scroll past a fold, and find states of closed tabs. */
 class FindRow161Test {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/331
+   *
+   * A match after acollapsed fold on its row is placed by drawn column.
+   */
   @Test
   fun aMatchAfterACollapsedFoldOnItsRowIsPlacedByDrawnColumn() {
     // "ab{0123456789}cd" with the braces' body collapsed to "{...}": "cd" is drawn at column 7.
@@ -16,6 +21,11 @@ class FindRow161Test {
     assertEquals(70f to 90f, matchXs(visual, 0, 14..15, 10f))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/331
+   *
+   * Find states of closed tabs are dropped.
+   */
   @Test
   fun findStatesOfClosedTabsAreDropped() {
     val states = mutableMapOf("a" to 1, "b" to 2, "c" to 3)

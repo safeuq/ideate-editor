@@ -88,6 +88,11 @@ class IslandsFromThemeTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/335
+   *
+   * The island edge is the area grown by half a unit, moved half a device px right and down.
+   */
   @Test
   fun `the island edge is the area grown by half a unit, moved half a device px right and down`() {
     fun edge(density: Float) =

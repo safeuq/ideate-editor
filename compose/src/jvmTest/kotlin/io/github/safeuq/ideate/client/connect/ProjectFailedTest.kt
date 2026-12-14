@@ -13,7 +13,11 @@ import kotlinx.coroutines.withTimeout
 
 /** ConnectController.projectFailed's decision and its wait (rows 125-127). */
 class ProjectFailedTest {
-  /** Row 125: a second failure adds its message; the first one stays to be read. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/319
+   *
+   * Row 125: a second failure adds its message; the first one stays to be read.
+   */
   @Test
   fun twoFailuresKeepBothMessages() {
     val open = listOf("/work/alpha", "/work/beta", "/work/gamma")
@@ -29,7 +33,11 @@ class ProjectFailedTest {
     )
   }
 
-  /** Row 126: the first session's own project was closed; the screen goes to one still open. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/318
+   *
+   * Row 126: the first session's own project was closed; the screen goes to one still open.
+   */
   @Test
   fun aShownFailureSwitchesToAProjectStillOpen() {
     val step =
@@ -73,7 +81,11 @@ class ProjectFailedTest {
     )
   }
 
-  /** Row 127: the wait for a start failure ends when the session stops. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/317
+   *
+   * Row 127: the wait for a start failure ends when the session stops.
+   */
   @Test
   fun theStartFailureWaitEndsWithTheSession() {
     val session =

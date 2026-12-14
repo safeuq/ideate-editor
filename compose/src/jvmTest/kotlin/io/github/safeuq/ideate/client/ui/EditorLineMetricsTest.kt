@@ -5,6 +5,11 @@ import kotlin.test.assertEquals
 
 /** IntelliJ's line metrics (EditorView.createNewMetrics) for JetBrains Mono, line spacing 1.2. */
 class EditorLineMetricsTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/322
+   *
+   * Size12 is what jet brains client measured.
+   */
   @Test
   fun size12IsWhatJetBrainsClientMeasured() {
     // Font height 13 + 4 = 17; ceil(17 × 1.2) = 21; descent 4 + (21 − 17) / 2 = 6.
@@ -36,6 +41,11 @@ class EditorLineMetricsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/322
+   *
+   * Size13.
+   */
   @Test
   fun size13() {
     // Font height 14 + 4 = 18; ceil(18 × 1.2) = 22; descent 4 + 2 = 6.

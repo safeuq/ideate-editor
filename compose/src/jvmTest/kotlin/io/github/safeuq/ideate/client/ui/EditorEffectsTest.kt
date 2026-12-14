@@ -44,6 +44,11 @@ class EditorEffectsTest {
     assertEquals(EffectLine(0.5f, 1.5f), underlineOf(TextEffect.WAVE_UNDERSCORE, 12f, 2f, 2f))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/322
+   *
+   * Ends are cut to whole units.
+   */
   @Test
   fun endsAreCutToWholeUnits() {
     // EditorPainter.paintTextEffect: (int) xFrom, (int) xTo. At density 2, 10.6 px is 5.3 units.

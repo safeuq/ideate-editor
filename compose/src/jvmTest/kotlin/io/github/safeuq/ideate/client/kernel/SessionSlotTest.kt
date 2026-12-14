@@ -8,6 +8,11 @@ import kotlin.test.assertTrue
 
 /** [SessionSlot]: a session made for a popup that closed meanwhile is not kept (row 136). */
 class SessionSlotTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/296
+   *
+   * A session made after the close is not kept.
+   */
   @Test
   fun aSessionMadeAfterTheCloseIsNotKept() {
     val slot = SessionSlot<String>()

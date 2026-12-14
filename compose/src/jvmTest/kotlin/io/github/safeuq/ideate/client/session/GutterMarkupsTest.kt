@@ -9,6 +9,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 class GutterMarkupsTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/326
+   *
+   * Same id from two sources keeps both.
+   */
   @Test
   fun sameIdFromTwoSourcesKeepsBoth() {
     val markups = GutterMarkups<String>()
@@ -18,6 +23,11 @@ class GutterMarkupsTest {
     assertEquals("editor markup", markups["editor:7"])
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/326
+   *
+   * Remove source drops only that sources entries.
+   */
   @Test
   fun removeSourceDropsOnlyThatSourcesEntries() {
     val markups = GutterMarkups<String>()
@@ -30,6 +40,11 @@ class GutterMarkupsTest {
     assertNull(markups["editor:8"])
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/326
+   *
+   * Advise once ends the call after the first answer.
+   */
   @Test
   fun adviseOnceEndsTheCallAfterTheFirstAnswer() {
     val signal = Signal<String>()

@@ -14,6 +14,11 @@ class FindInFilesPagingTest {
   private fun row(path: String, line: Int, offset: Int = line * 10) =
     FindInFilesRow(emptyList(), line, offset, 1, JsonPrimitive(path), path, path, null)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/331
+   *
+   * The cap grows by half apage per load more pass.
+   */
   @Test
   fun theCapGrowsByHalfAPagePerLoadMorePass() {
     val paging = FindInFilesPaging(pageSize)
@@ -28,6 +33,11 @@ class FindInFilesPagingTest {
     assertEquals(0, paging.frozenRowCount)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/331
+   *
+   * A pass that stops short of its cap has found everything.
+   */
   @Test
   fun aPassThatStopsShortOfItsCapHasFoundEverything() {
     val paging = FindInFilesPaging(pageSize)
@@ -35,6 +45,11 @@ class FindInFilesPagingTest {
     assertTrue(paging.isExhausted)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/331
+   *
+   * A pass that reaches its cap has more to find.
+   */
   @Test
   fun aPassThatReachesItsCapHasMoreToFind() {
     val paging = FindInFilesPaging(pageSize)
@@ -43,6 +58,11 @@ class FindInFilesPagingTest {
     assertFalse(paging.autoloadStalled)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/331
+   *
+   * A load more pass that added rows is worth chaining into another.
+   */
   @Test
   fun aLoadMorePassThatAddedRowsIsWorthChainingIntoAnother() {
     val paging = FindInFilesPaging(pageSize)
@@ -51,6 +71,11 @@ class FindInFilesPagingTest {
     assertFalse(paging.autoloadStalled)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/331
+   *
+   * A load more pass that added no row stops the chain but is not exhausted.
+   */
   @Test
   fun aLoadMorePassThatAddedNoRowStopsTheChainButIsNotExhausted() {
     val paging = FindInFilesPaging(pageSize)
@@ -62,6 +87,11 @@ class FindInFilesPagingTest {
     assertFalse(paging.autoloadStalled)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/331
+   *
+   * A load more pass keeps shown rows skips them by key and counts only new matches.
+   */
   @Test
   fun aLoadMorePassKeepsShownRowsSkipsThemByKeyAndCountsOnlyNewMatches() {
     val paging = FindInFilesPaging(pageSize)
@@ -88,6 +118,11 @@ class FindInFilesPagingTest {
     assertEquals(3, paging.fileCount)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/331
+   *
+   * Load more starts within half the viewport or fifty pixels of the end.
+   */
   @Test
   fun loadMoreStartsWithinHalfTheViewportOrFiftyPixelsOfTheEnd() {
     assertTrue(nearListEnd(yetToScroll = 199, viewportHeight = 400))
@@ -96,6 +131,11 @@ class FindInFilesPagingTest {
     assertFalse(nearListEnd(yetToScroll = 50, viewportHeight = 40))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/331
+   *
+   * The label follows find bundle.
+   */
   @Test
   fun theLabelFollowsFindBundle() {
     assertEquals("100+ matches in 7+ files", matchCountText(100, 7, incomplete = true))

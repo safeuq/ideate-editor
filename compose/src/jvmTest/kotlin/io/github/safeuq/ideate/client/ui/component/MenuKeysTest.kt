@@ -13,6 +13,8 @@ class MenuKeysTest {
     listOf(MenuItem("Cut"), MenuSeparator, MenuItem("Copy"), MenuItem("Paste", enabled = false))
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/314
+   *
    * ide.cycle.scrolling: Down on the last selectable row goes to the first, Up on the first to the
    * last.
    */
@@ -26,7 +28,11 @@ class MenuKeysTest {
     assertNull(nextSelectable(listOf(MenuSeparator, MenuItem("Paste", enabled = false)), null, 1))
   }
 
-  /** Enter chooses the selected row wherever it moved, and nothing once it is disabled or gone. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/315
+   *
+   * Enter chooses the selected row wherever it moved, and nothing once it is disabled or gone.
+   */
   @Test
   fun enterChoosesTheSelectedRowOnlyWhileSelectable() {
     val copy = rows.keyOf(2)
@@ -42,7 +48,13 @@ class MenuKeysTest {
     assertNull(rowToChoose(rows, rows.keyOf(3)))
   }
 
-  /** Two rows with one label are told apart, also after a row is added above both. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/313
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/315
+   *
+   * Two rows with one label are told apart, also after a row is added above both.
+   */
   @Test
   fun sameLabelRowsHaveTheirOwnKeys() {
     val twice = listOf(MenuItem("Run", id = "a"), MenuItem("Debug"), MenuItem("Run", id = "b"))
@@ -57,7 +69,11 @@ class MenuKeysTest {
     assertNull(rows.keyOf(1))
   }
 
-  /** The phone's in-place submenus are looked up again in the rebuilt entries, never kept stale. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/313
+   *
+   * The phone's in-place submenus are looked up again in the rebuilt entries, never kept stale.
+   */
   @Test
   fun inPlacePathFollowsTheCurrentEntries() {
     val path = listOf(RowKey("Refactor", 0), RowKey("Extract", 0))

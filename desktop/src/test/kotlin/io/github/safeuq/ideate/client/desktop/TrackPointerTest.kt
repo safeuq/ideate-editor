@@ -18,6 +18,11 @@ import kotlin.test.assertEquals
 /** ClientScreen's root follows the pointer in window dp, for "at the mouse" backend popups. */
 @OptIn(ExperimentalTestApi::class)
 class TrackPointerTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/326
+   *
+   * Pointer move is tracked in window dp through aconsuming child.
+   */
   @Test
   fun pointerMoveIsTrackedInWindowDpThroughAConsumingChild() = runDesktopComposeUiTest {
     var tracked: Pair<Double, Double>? = null

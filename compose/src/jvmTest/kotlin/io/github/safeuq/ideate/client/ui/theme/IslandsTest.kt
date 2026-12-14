@@ -292,6 +292,8 @@ class IslandsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/340
+   *
    * Row 180: ToolWindowToolbar.kt line 61, `JBUI.Borders.customLineTop`, 1 unit above the first
    * button.
    */

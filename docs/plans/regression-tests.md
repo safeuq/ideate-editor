@@ -852,3 +852,40 @@ Not covered:
 - 306, 307: the fixes are to the live tests themselves (skipped without a backend); there is no production fix to undo.
 
 `tests-without-links.txt` loses the files now fully linked: ClosedProjectsTest FileEditorIdTest PatchDocumentsTest StoppedSchedulerTest ToolWindowContextTest UndoTargetTest HeldCountsTest SearchHeaderRowTest.
+
+## Addendum (2026-12-14, 11:30 IST): step 1, batch 9 linked
+
+Methods are as in the batch 6 to 8 addenda. Batch 10 went to intellij-android, along with my undo results for it.
+
+| Bug | Method | Tests linked |
+|---|---|---|
+| 313 | parent | `MenuKeysTest`: sameLabelRowsHaveTheirOwnKeys, inPlacePathFollowsTheCurrentEntries. `Menu.kt` no longer reverses on main, so the main run proves nothing. |
+| 314 | parent | `MenuKeysTest.upAndDownWrap` |
+| 315 | parent | `MenuKeysTest`: enterChoosesTheSelectedRowOnlyWhileSelectable, sameLabelRowsHaveTheirOwnKeys (5ce69fe follows up rows 133 and 135) |
+| 296 | parent | `SessionSlotTest.aSessionMadeAfterTheCloseIsNotKept` (row 136; missed in batch 8) |
+| 316 | main-undo | `IdeateBundleTest.noCommentHoldsABundleCall` (fails) |
+| 317 | parent | `ProjectFailedTest.theStartFailureWaitEndsWithTheSession` |
+| 318 | parent | `ProjectFailedTest.aShownFailureSwitchesToAProjectStillOpen` |
+| 319 | parent | `ProjectFailedTest.twoFailuresKeepBothMessages` |
+| 322 | parent | `EditorEffectsTest.endsAreCutToWholeUnits`, `EditorLineMetricsTest`: size12IsWhatJetBrainsClientMeasured, size13 (ec3bb14; the row's other commits add no tests) |
+| 326 | parent | `GutterMarkupsTest` (all 3), desktop `TrackPointerTest.pointerMoveIsTrackedInWindowDpThroughAConsumingChild` (c55ba40; ce71307 is row 155's feature that was reviewed) |
+| 329 | parent | `ui/terminal/TerminalLineTest` (both) |
+| 331 | parent | `FindInFilesPagingTest` (all 8), `FindRow161Test` (both) (f682cf3; 18d6649 is row 26's feature that was reviewed) |
+| 335 | parent | `IslandsFromThemeTest`: the island edge is the area grown by half a unit, moved half a device px right and down (beeff6e; d2c7477 is row 179, 6773dd0 row 176) |
+| 340 | born-in-fix (main) | `IslandsTest.stripeTopInsetIsOneUnit` |
+
+For 317–319, 322, 326, 331 and 335, undoing the fix on today's main breaks production code (later code uses what the fix added), so these rows use the parent check. There, each test can't compile without the fix.
+
+Tests changed since the fix: 329's `matchesTheClientsTerminal` now passes a density of 1 as `terminalLine`'s new second argument; the expected values are the same. The other tests apply.py flagged differ only outside the function body.
+
+Tested in compose-control: 327 (row 163). Its test, `a press that removes the listener does not fail the release`, is in compose-control's `ComposeWindowInputTest`.
+
+Not covered:
+
+- 324, 328: test-only fixes (3e29c7f, 29bdfdc).
+- 330: a test that failed while the screen was locked. ea748d6 is row 113's fix, and 3e29c7f changes only the test.
+- 333: moving code to compose-control; there is no fix to undo.
+- 334: 6773dd0's tests pass at its parent.
+- 336: the Compose 1.13.0 bump. 1175de5's test passes at its parent; a run on Compose 1.12.2 was not tried (as for 298).
+
+`tests-without-links.txt` drops the files that are now fully linked:.
