@@ -27,6 +27,7 @@ import io.github.safeuq.ideate.client.ssh.SshHosts
 import io.github.safeuq.ideate.client.ssh.SshLogins
 import io.github.safeuq.ideate.client.ssh.SshSession
 import io.github.safeuq.ideate.client.ui.dialog.MessageKind
+import java.security.PublicKey
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -463,15 +464,13 @@ class SshController(
   private fun hostKeyCheck() = HostKeyCheck { host, port, key ->
     val type = SshSession.keyType(key)
     val fingerprint = SshSession.fingerprint(key)
-    val shown = KnownHosts.pattern(host, port)
     when (knownHosts.check(host, port, key)) {
       KnownHosts.Verdict.KNOWN -> true
       KnownHosts.Verdict.UNKNOWN ->
-        ask(
-            IdeateBundle.message("ssh.host.key.unknown", shown, type, fingerprint),
-            IdeateBundle.message("dialog.ok"),
-          )
-          .also { trusted -> if (trusted) knownHosts.trust(host, port, key) }
+        ask(unknownHostKeyText(host, port, key), IdeateBundle.message("dialog.ok")).also { trusted
+          ->
+          if (trusted) knownHosts.trust(host, port, key)
+        }
       KnownHosts.Verdict.CHANGED ->
         ask(
             IdeateBundle.message("ssh.host.key.changed", type, fingerprint),
@@ -897,3 +896,16 @@ internal fun otherClientConnected(
 ): Boolean =
   wasRunning &&
     status.projects.firstOrNull { it.projectPath == projectPath }?.controllerConnected == true
+
+/**
+ * Gateway's question for a host not in known_hosts, e.g. "The authenticity of host 'mac' cannot be
+ * established. ssh-ed25519 key fingerprint is c0:ec:02:…:1b:5a." (the key type as OpenSSH names it,
+ * the MD5 fingerprint in colon hex).
+ */
+internal fun unknownHostKeyText(host: String, port: Int, key: PublicKey): String =
+  IdeateBundle.message(
+    "ssh.host.key.unknown",
+    KnownHosts.pattern(host, port),
+    SshSession.keyType(key),
+    SshSession.fingerprint(key),
+  )
