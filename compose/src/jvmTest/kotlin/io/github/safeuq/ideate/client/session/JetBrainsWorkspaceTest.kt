@@ -56,6 +56,8 @@ class JetBrainsWorkspaceTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/364
+   *
    * A file open in two tabs is saved once, as the current tab when either is. Before, its stored
    * `<file>` was appended twice: the JDK DOM moved it (the later tab's place and state won), and
    * Android's DOM threw IndexOutOfBoundsException on every save, which crashed the app.
