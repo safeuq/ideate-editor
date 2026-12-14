@@ -12,6 +12,11 @@ class BackendTabsTest {
   private fun tab(name: String, closeable: Boolean) =
     BeTab(BeLabel(false).also { it.text.value = name }, BeLabel(false), closeable)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Tab names follow the backend's tabs.
+   */
   @Test
   fun tabNamesFollowTheBackendTabs() {
     assertEquals(listOf("Main", "Slow"), tabNames(listOf(tab("Main", true), tab("Slow", false))))

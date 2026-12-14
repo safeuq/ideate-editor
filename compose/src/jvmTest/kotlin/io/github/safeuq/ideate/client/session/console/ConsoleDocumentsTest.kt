@@ -54,6 +54,11 @@ class ConsoleDocumentsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Every change after the reset is applied.
+   */
   @Test
   fun everyChangeAfterTheResetIsApplied() {
     consoles.apply(append("java -classpath … demo.Main\n"))
@@ -62,6 +67,11 @@ class ConsoleDocumentsTest {
     assertEquals(emptyList(), outOfStep)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * A change with the wrong old version is reported and not applied.
+   */
   @Test
   fun aChangeWithTheWrongOldVersionIsReportedAndNotApplied() {
     consoles.apply(append("first\n"))

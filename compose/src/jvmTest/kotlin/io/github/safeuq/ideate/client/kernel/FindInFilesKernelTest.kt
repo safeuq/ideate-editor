@@ -10,6 +10,11 @@ import kotlinx.serialization.json.jsonObject
 
 /** Find in Files over `FindInFilesApi` (row 28): the JSON sent and received, seen live. */
 class FindInFilesKernelTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/258
+   *
+   * A query is sent as find model JSON.
+   */
   @Test
   fun aQueryIsSentAsFindModelJson() {
     assertEquals(
@@ -25,6 +30,11 @@ class FindInFilesKernelTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/258
+   *
+   * A result is read into a row.
+   */
   @Test
   fun aResultIsReadIntoARow() {
     val row = FindInFilesRow.decode(Json.parseToJsonElement(RESULT).jsonObject)
@@ -47,6 +57,11 @@ class FindInFilesKernelTest {
     assertEquals(null, row.iconId)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/258
+   *
+   * Find in path is drawn by Ideate not greyed out.
+   */
   @Test
   fun findInPathIsDrawnByIdeateNotGreyedOut() {
     assertEquals("FindInPath", ClientSession.FIND_IN_PATH)

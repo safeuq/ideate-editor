@@ -160,6 +160,11 @@ class ActionMenusTest {
     assertEquals(emptyList(), requests)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * Menus show the active keymap file's shortcut.
+   */
   @Test
   fun `menus show the active keymap file's shortcut`() {
     // Copy: Ctrl+C in $default, Meta+C in Mac OS X 10.5+, nothing sent for Emacs; the keymap files

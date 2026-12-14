@@ -11,6 +11,11 @@ class ChangeMarkersTest {
   private fun range(id: Long, start: Int, end: Int, type: Byte) =
     ChangeMarkers.lines(ChangeMarker(id, start, end, type), lineOf)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Kinds take IntelliJ's colour keys.
+   */
   @Test
   fun kindsTakeIntelliJsColourKeys() {
     assertEquals("MODIFIED_LINES_COLOR", ChangeMarkers.colorKey(ChangeMarkers.MODIFIED))
@@ -23,6 +28,11 @@ class ChangeMarkersTest {
     assertNull(ChangeMarkers.stripeKey(ChangeMarkers.EQUAL))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Ranges become lines as the client.
+   */
   @Test
   fun rangesBecomeLinesAsTheClient() {
     // Line 4 (0-based) modified: the highlighter covers its text, 40..49.
@@ -40,6 +50,11 @@ class ChangeMarkersTest {
     assertEquals(1f..9f, ChangeMarkers.paintedSpan(range(3, 0, 0, ChangeMarkers.DELETED), 20f, 1f))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Clicks hit their marker.
+   */
   @Test
   fun clicksHitTheirMarker() {
     val modified = range(1, 40, 49, ChangeMarkers.MODIFIED)
@@ -55,6 +70,11 @@ class ChangeMarkersTest {
     assertNull(ChangeMarkers.at(ranges, 206f, 20f))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Previous and next follow the tracker.
+   */
   @Test
   fun previousAndNextFollowTheTracker() {
     val first = range(1, 10, 19, ChangeMarkers.MODIFIED)
@@ -69,6 +89,11 @@ class ChangeMarkersTest {
     assertNull(ChangeMarkers.previous(listOf(first), first.line1))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Popup shows the old lines.
+   */
   @Test
   fun popupShowsTheOldLines() {
     val modified = range(1, 40, 49, ChangeMarkers.MODIFIED)

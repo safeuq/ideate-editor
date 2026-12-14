@@ -34,6 +34,11 @@ class FakeBackendTest {
 
   @AfterTest fun closeBackend() = fakeBackend.close()
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/290
+   *
+   * One session makes its models on a silent backend.
+   */
   @Test
   fun oneSessionMakesItsModelsOnASilentBackend() {
     val session = fakeBackend.session("/work/alpha")
@@ -93,7 +98,11 @@ class FakeBackendTest {
     assertFalse(beta.projectClosed, "beta closed with alpha")
   }
 
-  /** Row 144: the backend stopping ended every project; the shown one switched to another. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/239
+   *
+   * Row 144: the backend stopping ended every project; the shown one switched to another.
+   */
   @Test
   fun theConnectionEndingDoesNotSwitchProjects() {
     fakeBackend.backend { protocol ->

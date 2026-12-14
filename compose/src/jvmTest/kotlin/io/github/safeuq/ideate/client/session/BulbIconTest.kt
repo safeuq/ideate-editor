@@ -7,6 +7,11 @@ import kotlin.test.assertNull
 
 /** Pending row 102: the bulb's icon follows IntelliJ's `LightBulbUtil.getIcon`. */
 class BulbIconTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/280
+   *
+   * An error fix gives the red bulb.
+   */
   @Test
   fun anErrorFixGivesTheRedBulb() {
     assertEquals(

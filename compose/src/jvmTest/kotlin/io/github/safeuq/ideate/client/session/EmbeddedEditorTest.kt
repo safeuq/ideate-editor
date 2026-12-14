@@ -33,6 +33,11 @@ class EmbeddedEditorTest {
     assertEquals("kernel:pecp68j6afdfimptnf61", embeddedEditorKey(control))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/175
+   *
+   * Identity has no file editor but the in memory file.
+   */
   @Test
   fun identityHasNoFileEditorButTheInMemoryFile() {
     val identity = requireNotNull(EditorIdentity.of(documentId, control, null))

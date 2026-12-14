@@ -7,6 +7,11 @@ import kotlin.test.assertEquals
 
 /** The corner counter's texts and hover popup, as JetBrains Client's TrafficLightRenderer. */
 class CounterStatusTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * Daemon states map as frontend traffic light renderer.
+   */
   @Test
   fun daemonStatesMapAsFrontendTrafficLightRenderer() {
     fun analysis(state: BackendDaemonStateEnum?) = daemonStatus(state, null, null).analysis
@@ -23,6 +28,11 @@ class CounterStatusTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * Text status replaces the icon without items.
+   */
   @Test
   fun textStatusReplacesTheIconWithoutItems() {
     assertEquals("Analyzing…", ProblemsView.textStatus(DaemonStatus(AnalysisState.RUNNING, "")))
@@ -32,6 +42,11 @@ class CounterStatusTest {
     assertEquals(null, ProblemsView.textStatus(DaemonStatus(AnalysisState.FINISHED, "")))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * Count message fills the choice template.
+   */
   @Test
   fun countMessageFillsTheChoiceTemplate() {
     val template = "{0, choice, 1#{0} error|2#{0} errors}"
@@ -40,6 +55,11 @@ class CounterStatusTest {
     assertEquals("3 typos", ProblemsView.countMessage("{0} typos", 3))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * Popup lines follow traffic light popup.
+   */
   @Test
   fun popupLinesFollowTrafficLightPopup() {
     val items =

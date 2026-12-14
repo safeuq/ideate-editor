@@ -83,6 +83,11 @@ class BuildTreeModelTest {
       "$depth ${node.fragments.joinToString("") { it.text }}" to node.trailing
     }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * A running build shows its running task.
+   */
   @Test
   fun aRunningBuildShowsItsRunningTask() {
     val tree =
@@ -104,6 +109,11 @@ class BuildTreeModelTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * A finished successful task is hidden until successful steps show.
+   */
   @Test
   fun aFinishedSuccessfulTaskIsHiddenUntilSuccessfulStepsShow() {
     val events =
@@ -130,6 +140,11 @@ class BuildTreeModelTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Title is bold and hint is gray.
+   */
   @Test
   fun titleIsBoldAndHintIsGray() {
     val node = model(filterOff, update(5000, rootDone)).tree(0).nodes.getValue(1)
@@ -140,6 +155,11 @@ class BuildTreeModelTest {
     assertEquals(0xFF73767CL, node.fragments.last().foreground)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Icons are read from the serialized id.
+   */
   @Test
   fun iconsAreReadFromTheSerializedId() {
     val tree = model(filterOff, update(5000, rootRunning, warning), update(9100, taskDone)).tree(0)
@@ -150,6 +170,11 @@ class BuildTreeModelTest {
     assertEquals(DecodedIcon(null, false), decodeIcon("AAAAAAAAAAAAAAAAAAAAAAAAAAA="))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * An expose request opens the steps above and may select.
+   */
   @Test
   fun anExposeRequestOpensTheStepsAboveAndMaySelect() {
     val model =
@@ -170,6 +195,11 @@ class BuildTreeModelTest {
     assertEquals(setOf(1), model.tree(0).expanded)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Durations read like NLS messages.
+   */
   @Test
   fun durationsReadLikeNlsMessages() {
     assertEquals("3 ms", durationText(BuildDuration.Fixed(3), 0))

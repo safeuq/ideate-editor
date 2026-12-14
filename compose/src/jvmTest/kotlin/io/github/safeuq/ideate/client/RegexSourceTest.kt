@@ -14,6 +14,11 @@ import kotlin.test.assertTrue
  */
 class RegexSourceTest {
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/294
+   *
+   * Lone closing braces finds what ICU rejects.
+   */
   @Test
   fun loneClosingBracesFindsWhatIcuRejects() {
     assertEquals(listOf(21), loneClosingBraces("""\{0,\s*choice,\s*(.*)}"""))
@@ -26,6 +31,11 @@ class RegexSourceTest {
     assertEquals(listOf(1, 3), loneClosingBraces("x}y}"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/294
+   *
+   * No regex in the app has a lone closing brace.
+   */
   @Test
   fun noRegexInTheAppHasALoneClosingBrace() {
     val repoRoot = repoRoot()

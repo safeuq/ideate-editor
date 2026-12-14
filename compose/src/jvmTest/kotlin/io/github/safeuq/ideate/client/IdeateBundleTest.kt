@@ -53,6 +53,11 @@ class IdeateBundleTest {
       Properties().apply { load(reader) }.stringPropertyNames()
     }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/229
+   *
+   * Every key in code is in the bundle and none is unused.
+   */
   @Test
   fun everyKeyInCodeIsInTheBundleAndNoneIsUnused() {
     val inCode = keysInCode()

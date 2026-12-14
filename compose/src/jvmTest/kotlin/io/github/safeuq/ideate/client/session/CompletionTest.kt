@@ -42,6 +42,11 @@ class CompletionTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * Colorized icon blob keeps its tint.
+   */
   @Test
   fun colorizedIconBlobKeepsItsTint() {
     // `problemDto.icon.serializedValue` of a build error in Project Errors: IntelliJ's
@@ -131,7 +136,11 @@ class CompletionTest {
     )
   }
 
-  /** An rd `ColorizedIconModel` keeps its tint, as the serialized blob does. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * An rd `ColorizedIconModel` keeps its tint, as the serialized blob does.
+   */
   @Test
   fun aColorizedIconModelKeepsItsTint() {
     assertEquals(

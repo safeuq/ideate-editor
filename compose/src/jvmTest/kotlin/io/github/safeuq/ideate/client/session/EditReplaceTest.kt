@@ -97,6 +97,11 @@ class EditReplaceTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Replace is one unnamed command with one change.
+   */
   @Test
   fun replaceIsOneUnnamedCommandWithOneChange() {
     session.replace(
@@ -128,6 +133,11 @@ class EditReplaceTest {
     assertEquals("#", finish.commandName?.name)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Replace all marks the whole text replaced.
+   */
   @Test
   fun replaceAllMarksTheWholeTextReplaced() {
     session.replace(

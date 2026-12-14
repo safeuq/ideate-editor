@@ -18,6 +18,11 @@ class ErrorStripeTest {
   private fun spots(lineCount: Int, vararg highlights: Highlight) =
     ErrorStripe.spots(highlights.toList(), { it / 10 }, lineCount, 20f, 400f, 2f)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * A short file keeps its line positions.
+   */
   @Test
   fun aShortFileKeepsItsLinePositions() {
     // 10 lines of 20 px in a 400 px track: line 5 is at 100.
@@ -27,6 +32,11 @@ class ErrorStripeTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * A long file is scaled to the track.
+   */
   @Test
   fun aLongFileIsScaledToTheTrack() {
     // 40 lines of 20 px = 800 px in a 400 px track: line 20 is at 200; lines 20 to 30 end at 300.
@@ -36,11 +46,21 @@ class ErrorStripeTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * A highlighter without stripe color gets no mark.
+   */
   @Test
   fun aHighlighterWithoutStripeColorGetsNoMark() {
     assertEquals(emptyList(), spots(10, highlight(5, null)))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * A click goes to the nearest mark within two mark heights.
+   */
   @Test
   fun aClickGoesToTheNearestMarkWithinTwoMarkHeights() {
     // Marks at 100 to 102 (line 5) and 120 to 122 (line 6).
@@ -54,6 +74,11 @@ class ErrorStripeTest {
     assertEquals(0xFFFF0000, ErrorStripe.nearest(onOneLine, 101f, 2f)?.color)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * Line at is the opposite of spots.
+   */
   @Test
   fun lineAtIsTheOppositeOfSpots() {
     // 48 lines of 20 px on a 240 px track: scaled by 1/4, 5 px a line.
@@ -66,6 +91,11 @@ class ErrorStripeTest {
     assertEquals(5, ErrorStripe.lineAt(spot.top, 10, 20f, 400f))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/267
+   *
+   * A problem suppressed on the stripe gets no mark.
+   */
   @Test
   fun aProblemSuppressedOnTheStripeGetsNoMark() {
     val info =

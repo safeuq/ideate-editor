@@ -15,6 +15,11 @@ class BreakpointsTest {
   private val existing =
     LineBreakpoint(id, "/p/src/Main.java", 4, enabled = true, temporary = false)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Click on numbers or empty icons toggles the line's breakpoint.
+   */
   @Test
   fun clickOnNumbersOrEmptyIconsTogglesTheLinesBreakpoint() {
     assertEquals(BreakpointClick.Install(4), Breakpoints.click(GutterArea.LINE_NUMBERS, 4, null))
@@ -27,6 +32,11 @@ class BreakpointsTest {
     assertEquals(BreakpointClick.None, Breakpoints.click(GutterArea.OTHER, 4, existing))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * State gives a line breakpoint and its icon.
+   */
   @Test
   fun stateGivesALineBreakpointAndItsIcon() {
     val state =
@@ -45,6 +55,11 @@ class BreakpointsTest {
     assertNull(Breakpoints.fromState(id, buildJsonObject { put("enabled", true) }, null))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Request is the frontend's for a plain click.
+   */
   @Test
   fun requestIsTheFrontendsForAPlainClick() {
     val types = buildJsonArray { add(buildJsonObject { put("id", "java-line") }) }
@@ -56,6 +71,11 @@ class BreakpointsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Annotation columns are not line numbers.
+   */
   @Test
   fun annotationColumnsAreNotLineNumbers() {
     // Blame columns 0..40, line numbers 40..60, icons 64..80.

@@ -40,6 +40,11 @@ class FoldingTest {
   // The class body, lines 0..5.
   private val classBody = FoldRegion(3, 8, text.length, "{...}", true)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Collapsed region joins its lines into one row.
+   */
   @Test
   fun collapsedRegionJoinsItsLinesIntoOneRow() {
     val visual = VisualLines(starts, text.length, listOf(fBody, classBody))
@@ -57,6 +62,11 @@ class FoldingTest {
     assertNull(visual.placeholderAt(1, 3))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Region on one line keeps the row count.
+   */
   @Test
   fun regionOnOneLineKeepsTheRowCount() {
     val visual = VisualLines(starts, text.length, listOf(gBody))
@@ -64,6 +74,11 @@ class FoldingTest {
     assertEquals("  void g() {...}", visual.text(4, text))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Region inside a collapsed one is hidden with it.
+   */
   @Test
   fun regionInsideACollapsedOneIsHiddenWithIt() {
     val visual =
@@ -73,6 +88,11 @@ class FoldingTest {
     assertEquals(listOf(3L), visual.collapsed.map { it.id })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Caret inside a collapsed region expands it.
+   */
   @Test
   fun caretInsideACollapsedRegionExpandsIt() {
     val regions = listOf(fBody, classBody)
@@ -82,6 +102,11 @@ class FoldingTest {
     assertEquals(emptyMap(), Folding.toExpandForCaret(regions, fBody.end))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Groups toggle together and never expands stays.
+   */
   @Test
   fun groupsToggleTogetherAndNeverExpandsStays() {
     val first = fBody.copy(groupId = 7)
@@ -92,6 +117,11 @@ class FoldingTest {
     assertEquals(emptyMap(), Folding.toggle(regions, fixed, true))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Collapse and expand at the caret line.
+   */
   @Test
   fun collapseAndExpandAtTheCaretLine() {
     val regions = listOf(fBody.copy(expanded = true), classBody)
@@ -101,6 +131,11 @@ class FoldingTest {
     assertEquals(mapOf(1L to true), Folding.expandAt(listOf(fBody), 3, ::lineOf))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Collapsed by default shows collapsed on arrival.
+   */
   @Test
   fun collapsedByDefaultShowsCollapsedOnArrival() {
     // The session sets expanded = !collapsedByDefault until the user toggles; such a region shows
@@ -109,6 +144,11 @@ class FoldingTest {
     assertEquals(4, VisualLines(starts, text.length, listOf(arrived)).rowCount)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Anchors at start lines of regions over lines.
+   */
   @Test
   fun anchorsAtStartLinesOfRegionsOverLines() {
     val anchors = Folding.anchors(listOf(fBody.copy(expanded = true), gBody, classBody), ::lineOf)
@@ -117,6 +157,11 @@ class FoldingTest {
     assertEquals(3L, anchors.getValue(0).id)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Hidden lines map to the fold's row for stripe and gutter.
+   */
   @Test
   fun hiddenLinesMapToTheFoldsRowForStripeAndGutter() {
     val visual = VisualLines(starts, text.length, listOf(fBody))
@@ -136,6 +181,11 @@ class FoldingTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Collapse with the caret inside moves it to the outermost region's start.
+   */
   @Test
   fun collapseWithTheCaretInsideMovesItToTheOutermostRegionsStart() {
     val fOpen = fBody.copy(expanded = true)

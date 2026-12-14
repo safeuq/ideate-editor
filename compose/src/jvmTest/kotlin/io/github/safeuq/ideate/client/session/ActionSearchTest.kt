@@ -74,6 +74,11 @@ class ActionSearchTest {
     groups: Map<String, List<String>> = emptyMap(),
   ) = search.search(pattern, includeDisabled, groupNames = groups).map { it.actionId }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/183
+   *
+   * Refo puts Reformat Code first and keeps only the matches.
+   */
   @Test
   fun `refo puts Reformat Code first and keeps only the matches`() {
     assertEquals(
@@ -92,6 +97,11 @@ class ActionSearchTest {
     assertEquals("Format", ids("format").first())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/183
+   *
+   * A group name and the action's name together match by GROUP.
+   */
   @Test
   fun `a group name and the action's name together match by GROUP`() {
     val groups = mapOf("RenameElement" to listOf("Refactor"))
@@ -107,11 +117,21 @@ class ActionSearchTest {
     assertEquals(MatchMode.GROUP, matched.single().mode)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/183
+   *
+   * The description matches by word prefixes.
+   */
   @Test
   fun `the description matches by word prefixes`() {
     assertEquals(listOf("Unrelated"), ids("the project"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/183
+   *
+   * Disabled actions are left out unless asked for, and then come last.
+   */
   @Test
   fun `disabled actions are left out unless asked for, and then come last`() {
     assertEquals(emptyList(), ids("push"))
@@ -120,6 +140,11 @@ class ActionSearchTest {
     assertEquals(false, rows.single().enabled)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/183
+   *
+   * A row has no mnemonic mark, and a toggle shows its state.
+   */
   @Test
   fun `a row has no mnemonic mark, and a toggle shows its state`() {
     assertEquals("Rename...", search.search("rename", false).single().text)
@@ -128,11 +153,21 @@ class ActionSearchTest {
     assertEquals(null, search.search("rename", false).single().toggle)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/183
+   *
+   * A blank pattern finds nothing.
+   */
   @Test
   fun `a blank pattern finds nothing`() {
     assertEquals(emptyList(), ids(" "))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/183
+   *
+   * The backend's state replaces the registered one, and invisible actions go.
+   */
   @Test
   fun `the backend's state replaces the registered one, and invisible actions go`() {
     val presentations =
@@ -167,6 +202,11 @@ class ActionSearchTest {
     assertEquals(listOf("Unrelated"), ids("close project", includeDisabled = true))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/183
+   *
+   * With nothing enabled, disabled actions are included by themselves.
+   */
   @Test
   fun `with nothing enabled, disabled actions are included by themselves`() {
     val presentations = mapOf("Vcs.Push" to presentation("Push...", enabled = false))
@@ -176,6 +216,11 @@ class ActionSearchTest {
     assertEquals(true, results.autoIncluded)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/183
+   *
+   * Only the first matches are asked about.
+   */
   @Test
   fun `only the first matches are asked about`() {
     assertEquals(
@@ -198,6 +243,11 @@ class ActionSearchTest {
       id,
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/183
+   *
+   * Group names are the popup groups on the path, the main menu's first.
+   */
   @Test
   fun `group names are the popup groups on the path, the main menu's first`() {
     val mainMenu = group("MainMenu", "Main Menu", popup = false)
@@ -292,7 +342,11 @@ class ActionSearchTest {
     assertEquals("VCS | Git", location(mapOf("VcsGroups" to renamed)))
   }
 
-  /** `processRecentActions`: an empty pattern lists the recent actions, the last one run first. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
+   * `processRecentActions`: an empty pattern lists the recent actions, the last one run first.
+   */
   @Test
   fun `an empty pattern lists the recent actions, the last run first`() {
     ActionHistory.loadState(null)
@@ -304,7 +358,11 @@ class ActionSearchTest {
     }
   }
 
-  /** `saveRecentAction` keeps at most 25 and then adds or moves nothing; the file reads back. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
+   * `saveRecentAction` keeps at most 25 and then adds or moves nothing; the file reads back.
+   */
   @Test
   fun `the action history stops at its limit and reads back`() {
     ActionHistory.loadState(null)
