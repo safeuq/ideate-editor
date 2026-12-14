@@ -94,7 +94,7 @@ fun rememberMacTitleBar(window: ComposeWindow): TitleBarArea? {
 }
 
 /** `ComponentUtil.decorateWindowHeader`: the window's macOS appearance from the theme. */
-private fun decorateWindowHeader(rootPane: JRootPane, isDark: Boolean) {
+internal fun decorateWindowHeader(rootPane: JRootPane, isDark: Boolean) {
   rootPane.putClientProperty(
     "apple.awt.windowAppearance",
     if (isDark) "NSAppearanceNameVibrantDark" else "NSAppearanceNameVibrantLight",

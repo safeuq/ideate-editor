@@ -12,6 +12,11 @@ class StripeLookTest {
   private fun look(theme: UiTheme, visible: Boolean, focused: Boolean, hovered: Boolean) =
     stripeLook({ key -> checkNotNull(theme.color(key)) { key } }, visible, focused, hovered)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/8
+   *
+   * An open tool window whose button isn't focused is PUSHED, not the focused blue.
+   */
   @Test
   fun highContrast() {
     assertEquals(
@@ -32,6 +37,11 @@ class StripeLookTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/8
+   *
+   * An open tool window whose button isn't focused is PUSHED, not the focused blue.
+   */
   @Test
   fun islandsDark() {
     assertEquals(

@@ -593,3 +593,19 @@ Not covered:
 - 18: the key type text (`ssh-rsa` rather than `RSA`) is built in SshController's private host key check. Only the fingerprint is tested.
 
 Shared: `testSshActions` in `connect/ConnectScreenSupport.kt`, and `MemorySecrets` in `testing/MemorySecrets.kt`. The SSH page's dialogs, progress and question are drawn by `SshOverlays`, not `SshPage`. Issue 367 came from testing `SshPage` and was closed as not a bug.
+
+## Addendum (2026-12-14, 10:30 IST): simple tests, third batch
+
+| Bug | Test | Without the fix |
+|---|---|---|
+| 8 | `StripeLookTest.islandsDark`, `highContrast` (existing; KDocs added) | an open, unfocused button gets the focused blue |
+| 33 | `ToolbarDropdownScreenshotTest.aHoveredDropdownHasIntelliJsBox` | no hover fill: 1240 pixels differ |
+| 75 | `EditorPointerIconTest.eachAreaHasIntelliJsPointer` (`editorPointerIcon` pulled out of EditorView) | the arrow over the text |
+| 120 | `WindowAppearanceTest.theWindowsAppearanceFollowsTheTheme` (desktop; `decorateWindowHeader` now internal) | no `apple.awt.windowAppearance` |
+| 140 | `WindowAppearanceTest.theAwtWindowHasTheThemesBackground` (desktop; `paintWindowBackground` pulled out of IdeateWindow) | the AWT window stays #EEEEEE |
+| 220, 288 | `DataFolderTest.aGivenDataFolderIsUsed` (desktop; `dataFolder` pulled out of main) | `-Dideate.data` ignored, always ~/.ideate |
+
+Not covered:
+- 8: the hash head listed (6d52c3e) is the link and avatar commit. The stripe colours are tested in `stripeLook` itself.
+- 220/288: the Gradle run tasks' default folders under build/ (desktop/build.gradle.kts). Only the Main.kt half is tested.
+- 120: `apple.awt.application.appearance=system` at the top of main.

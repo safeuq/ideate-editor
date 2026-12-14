@@ -54,10 +54,7 @@ import org.jetbrains.skia.Image
  * extra does. History is kept in `~/.ideate/`.
  */
 fun main(arguments: Array<String>) {
-  // -Dideate.data=<folder> keeps test runs out of the user's own ~/.ideate (row 111).
-  val dataFolder =
-    System.getProperty("ideate.data")?.let(::File)
-      ?: File(System.getProperty("user.home"), ".ideate")
+  val dataFolder = dataFolder()
 
   // The app's log file (row 115); a packaged app's console goes nowhere.
   LogFile.install(
@@ -218,11 +215,7 @@ private fun IdeateWindow(
     // While the window is resized, AWT fills the newly uncovered strip with the window's own
     // background before Compose has drawn the new size; AWT's default is white.
     val windowBackground = Islands.windowBackground
-    SideEffect {
-      val awtBackground = java.awt.Color(windowBackground.toArgb())
-      window.background = awtBackground
-      window.contentPane.background = awtBackground
-    }
+    SideEffect { paintWindowBackground(window, windowBackground) }
     IdeateLocals(
       window,
       clientLib,
@@ -265,3 +258,25 @@ private class FileText(private val file: File) : StoredText {
 
   override fun write(text: String) = file.writeText(text)
 }
+
+/**
+ * The AWT window's own background and its content pane's: what AWT shows in a strip that was just
+ * uncovered.
+ */
+internal fun paintWindowBackground(
+  window: javax.swing.JFrame,
+  color: androidx.compose.ui.graphics.Color,
+) {
+  val awtBackground = java.awt.Color(color.toArgb())
+  window.background = awtBackground
+  window.contentPane.background = awtBackground
+}
+
+/**
+ * Ideate's data folder: `-Dideate.data=<folder>` keeps test runs out of the user's own ~/.ideate
+ * (row 111).
+ */
+internal fun dataFolder(
+  override: String? = System.getProperty("ideate.data"),
+  home: String = System.getProperty("user.home"),
+): File = override?.let(::File) ?: File(home, ".ideate")

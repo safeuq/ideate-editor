@@ -1,0 +1,51 @@
+package io.github.safeuq.ideate.client.desktop
+
+import androidx.compose.ui.graphics.Color
+import io.github.safeuq.ideate.client.paintWindowBackground
+import java.awt.GraphicsEnvironment
+import javax.swing.JFrame
+import javax.swing.JRootPane
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class WindowAppearanceTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/120
+   *
+   * The window's macOS appearance follows the theme, so an unfocused dark window's traffic lights
+   * are grey.
+   */
+  @Test
+  fun theWindowsAppearanceFollowsTheTheme() {
+    val rootPane = JRootPane()
+    decorateWindowHeader(rootPane, isDark = true)
+    assertEquals(
+      "NSAppearanceNameVibrantDark",
+      rootPane.getClientProperty("apple.awt.windowAppearance"),
+    )
+    decorateWindowHeader(rootPane, isDark = false)
+    assertEquals(
+      "NSAppearanceNameVibrantLight",
+      rootPane.getClientProperty("apple.awt.windowAppearance"),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/140
+   *
+   * The AWT window's background and its content pane's are the theme's, so a resize shows no white
+   * strip.
+   */
+  @Test
+  fun theAwtWindowHasTheThemesBackground() {
+    if (GraphicsEnvironment.isHeadless()) return
+    val frame = JFrame()
+    try {
+      paintWindowBackground(frame, Color(0xFF191A1C))
+      assertEquals(java.awt.Color(0x19, 0x1A, 0x1C), frame.background)
+      assertEquals(java.awt.Color(0x19, 0x1A, 0x1C), frame.contentPane.background)
+    } finally {
+      frame.dispose()
+    }
+  }
+}

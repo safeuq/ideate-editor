@@ -253,6 +253,17 @@ internal fun foldingAreaWidth(outlineShown: Boolean): Int =
 internal fun foldIconsShown(overGutter: Boolean, onlyOnHover: Boolean): Boolean =
   overGutter || !onlyOnHover
 
+/**
+ * The editor's mouse pointer, as IntelliJ: a hand over a link, a gutter icon or a change marker
+ * ([hand]), the arrow over the rest of the gutter, the I-beam over the text.
+ */
+internal fun editorPointerIcon(hand: Boolean, overGutter: Boolean): PointerIcon =
+  when {
+    hand -> PointerIcon.Hand
+    overGutter -> PointerIcon.Default
+    else -> PointerIcon.Text
+  }
+
 /** The gutter's icon and total width: the icons column's width in dp and the gutter's own. */
 internal data class GutterRight(val iconsAreaWidthDp: Int, val gutterWidth: Float)
 
@@ -2051,13 +2062,10 @@ fun EditorView(
                 event.type == KeyEventType.KeyDown && onKey(event)
               }
               .pointerHoverIcon(
-                when {
-                  link != null -> PointerIcon.Hand
-                  overGutterIcon -> PointerIcon.Hand
-                  hoveredChange != null -> PointerIcon.Hand
-                  overGutter -> PointerIcon.Default
-                  else -> PointerIcon.Text
-                },
+                editorPointerIcon(
+                  hand = link != null || overGutterIcon || hoveredChange != null,
+                  overGutter = overGutter,
+                ),
               )
               .pointerInput(file.path, metrics) {
                 // ⌘ (Ctrl) held over a symbol: ask the backend for its range and underline it.
