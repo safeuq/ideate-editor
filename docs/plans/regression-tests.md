@@ -652,3 +652,20 @@ Not covered:
 
 - 51's placeholder text: the "Tool window not implemented" text was removed later (105).
 - 131's ConnectController half, which makes a new session for a reopened project.
+
+## Addendum 2026-12-14 10:45 IST: 128 linked; 200, 71 and 180
+
+Each test fails with its fix undone.
+
+| Issue | Test | Fix undone for the check | Failure seen |
+|---|---|---|---|
+| 128 | `session/FakeBackendTest.twoProjectsOnOneConnectionBothMakeTheirModels` (existing, Bug link added) | the second session opens its own connection instead of `sharedConnection.attach` | `ConnectException: Connection refused` |
+| 200 | `ui/ProjectTreeGesturesTest.aLongPressSelectsTheRowBeforeTheMenu` | no `onSelect(node)` before `menu(node)` | `[menu 2]` instead of `[select 2, menu 2]` |
+| 71 | `session/BackendPopupPlaceTest.aPopupOpensWhereTheBackendPlacedIt` | `anchorOf` returns null for a Lux point | anchor `null` instead of `(57, 191)` |
+| 180 | `session/BackendPopupPlaceTest.aBackendMenuFromAPanelOpensWhereTheBackendPlacedIt` | no `anchorOf` fallback for a backend menu | anchor `null` |
+
+`tests-without-links.txt` no longer lists `FakeBackendTest.kt`.
+
+New scene in `testing/BackendScenes.kt`: `showBackendPopup(id, project, content, position)` puts a `DefaultPopupContent` popup in `activePopups`. The test fires its `loaded` after a settle.
+
+Not covered: 200's session half, the `ChangesViewPopupMenuShared` request. The changes list comes over the Fleet kernel, which the fake backend doesn't serve.

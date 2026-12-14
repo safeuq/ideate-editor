@@ -30,7 +30,6 @@ compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/EditReplaceTes
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/EditRetryTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/EmbeddedEditorTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/ErrorStripeTest.kt
-compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/FakeBackendTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/FileEditorIdTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/FoldingTest.kt
 compose/src/jvmTest/kotlin/io/github/safeuq/ideate/client/session/GutterIconsTest.kt

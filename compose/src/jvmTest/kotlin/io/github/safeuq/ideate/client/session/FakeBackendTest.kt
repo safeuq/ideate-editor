@@ -42,7 +42,12 @@ class FakeBackendTest {
     assertNull(session.state.value.failure)
   }
 
-  /** Row 118 part 2: before 9e3ddd1 the second session's createModels failed (row 114). */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/128
+   *
+   * Two projects share one backend connection; row 118 part 2: before 9e3ddd1 the second session's
+   * createModels failed (row 114).
+   */
   @Test
   fun twoProjectsOnOneConnectionBothMakeTheirModels() {
     fakeBackend.backend { protocol ->

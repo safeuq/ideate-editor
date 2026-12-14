@@ -27,6 +27,7 @@ import com.jetbrains.ide.model.highlighterRegistration.IdeaTextAttributesKey
 import com.jetbrains.ide.model.highlighterRegistration.highlighterRegistrationHostModel
 import com.jetbrains.ide.model.uiautomation.BeAlignment
 import com.jetbrains.ide.model.uiautomation.BeControl
+import com.jetbrains.ide.model.uiautomation.BeControlSizeCustom
 import com.jetbrains.ide.model.uiautomation.BeDock
 import com.jetbrains.ide.model.uiautomation.BeGrid
 import com.jetbrains.ide.model.uiautomation.BeGridElement
@@ -39,15 +40,22 @@ import com.jetbrains.ide.model.uiautomation.BeTabbedStyle
 import com.jetbrains.ide.model.uiautomation.BeToolWindow
 import com.jetbrains.ide.model.uiautomation.BeUnitSize
 import com.jetbrains.ide.model.uiautomation.BeneluxView
+import com.jetbrains.ide.model.uiautomation.DialogLayoutPersistenceMode
+import com.jetbrains.ide.model.uiautomation.DialogModality
 import com.jetbrains.ide.model.uiautomation.GridOrientation
+import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
 import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.ide.model.ActionReferenceModel
+import com.jetbrains.rd.ide.model.BeAbstractPopup
+import com.jetbrains.rd.ide.model.BeAbstractPopupSettings
 import com.jetbrains.rd.ide.model.BeIdeaToolWindow
+import com.jetbrains.rd.ide.model.BePopupPositionContext
 import com.jetbrains.rd.ide.model.BeSideBySideDiffViewer
 import com.jetbrains.rd.ide.model.BeUnifiedDiffViewer
 import com.jetbrains.rd.ide.model.ChangeReason
 import com.jetbrains.rd.ide.model.CreationSide
 import com.jetbrains.rd.ide.model.DefaultFileEditorModel
+import com.jetbrains.rd.ide.model.DefaultPopupContent
 import com.jetbrains.rd.ide.model.DeferredCompositeModel
 import com.jetbrains.rd.ide.model.DiffExtensionData
 import com.jetbrains.rd.ide.model.FileEditorCompositeModel
@@ -643,4 +651,52 @@ internal fun addProjectPane(
   solution.projectViewModel.panes.add(pane)
   pane.items.putAll(rows)
   return pane
+}
+
+/**
+ * The backend shows popup [id] holding [content] (`activePopups`, a `DefaultPopupContent`), placed
+ * at [position], e.g. `BePopupPositionDirectTransferContext(3, 17, 91, BePosition.BOTTOM)`, just
+ * under a button of Lux panel 3. The client reads the popup once the backend fires its `loaded`,
+ * which a test does after a settle, when the client watches the popup.
+ */
+internal fun IProtocol.showBackendPopup(
+  id: Int,
+  projectId: RdProjectId,
+  content: BeControl,
+  position: BePopupPositionContext?,
+): BeAbstractPopup {
+  val settings =
+    BeAbstractPopupSettings(
+      "",
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      "",
+      DialogModality.NON_MODAL,
+      DialogLayoutPersistenceMode.NONE,
+      false,
+      false,
+    )
+  val popup =
+    BeAbstractPopup(
+      projectId,
+      DefaultPopupContent(content, BeControlSizeCustom(200, 100)),
+      null,
+      // No title toolbars and no footer: empty labels.
+      BeLabel(false),
+      BeLabel(false),
+      BeLabel(false),
+      settings,
+      false,
+    )
+  position?.let(popup.context::set)
+  uIAutomationInteractionModel.activePopups[id] = popup
+  return popup
 }

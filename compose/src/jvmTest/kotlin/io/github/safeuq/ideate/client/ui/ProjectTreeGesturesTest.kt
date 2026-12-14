@@ -5,6 +5,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
@@ -119,6 +120,49 @@ class ProjectTreeGesturesTest {
       onNodeWithText("File2.kt").performTouchInput { swipe(center, center - Offset(0f, 80f)) }
       waitForIdle()
       assertEquals(listOf(1), selected, "only the tap selects")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/200
+   *
+   * A long press on a row of the Commit window's changes list selects the row before it asks for
+   * the menu, so the backend's menu is for that row.
+   */
+  @Test
+  fun aLongPressSelectsTheRowBeforeTheMenu() {
+    val events = mutableListOf<String>()
+    val files =
+      (1..2).associateWith { id ->
+        TreeNode(
+          id,
+          null,
+          listOf(TextFragment("File$id.kt", 0, null)),
+          emptyList(),
+          false,
+          false,
+          "/File$id.kt",
+          1,
+        )
+      }
+    showUi(
+      240,
+      60,
+      {
+        ProjectTreeView(
+          ProjectTree(files, selected = 1),
+          onToggle = {},
+          onSelect = { events += "select ${it.id}" },
+          onOpen = {},
+          onMenu = { events += "menu ${it.id}" },
+          menuEntries = { null },
+          modifier = Modifier.fillMaxSize(),
+        )
+      },
+    ) {
+      onNodeWithText("File2.kt").performTouchInput { longClick() }
+      waitForIdle()
+      assertEquals(listOf("select 2", "menu 2"), events)
     }
   }
 }
