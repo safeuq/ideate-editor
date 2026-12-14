@@ -54,6 +54,11 @@ class OpenEditorsTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/98
    *
    * Keeps tabs by project id and panes by connection.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/66
+   *
+   * Tabs are kept under the backend's project id while panes stay under the connection's key, so
+   * one backend on one port does not reopen another project's tabs.
    */
   @Test
   fun keepsTabsByProjectIdAndPanesByConnection() {

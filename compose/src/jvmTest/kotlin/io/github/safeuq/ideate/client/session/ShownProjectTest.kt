@@ -4,7 +4,14 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** One backend sends every open project as a solution; Ideate shows the one the user opened. */
+/**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/60
+ *
+ * Opening a second project in the running backend shows the one the user opened: `isShownProject`
+ * picks it by path, or the first when none was wanted.
+ *
+ * One backend sends every open project as a solution; Ideate shows the one the user opened.
+ */
 class ShownProjectTest {
   private val commons = "/data/data/com.termux/files/home/IdeaProjects/commons"
   private val xtool = "/data/data/com.termux/files/home/IdeaProjects/xtool"

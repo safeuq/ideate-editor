@@ -43,6 +43,11 @@ class TerminalKeyInputTest {
     assertFalse(input.ctrl)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/89
+   *
+   * Alt then B sends Esc then B and the sticky Alt goes off.
+   */
   @Test
   fun altThenBSendsEscThenBAndGoesOff() {
     input.toggleAlt()
@@ -51,6 +56,11 @@ class TerminalKeyInputTest {
     assertFalse(input.alt)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/89
+   *
+   * Sticky Alt and Ctrl join a key as AWT bits and go off after it.
+   */
   @Test
   fun stickyAltAndCtrlJoinAKeyAsAwtBitsAndGoOff() {
     input.toggleAlt()
@@ -63,6 +73,11 @@ class TerminalKeyInputTest {
     assertFalse(input.alt || input.ctrl)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/89
+   *
+   * Sticky Meta runs copy, paste, select all and clear buffer instead of reaching the shell.
+   */
   @Test
   fun metaRunsTheFourCommandsAndSendsNothing() {
     val commands = mutableListOf<Char>()
@@ -79,6 +94,11 @@ class TerminalKeyInputTest {
     assertEquals(emptyList(), sent)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/89
+   *
+   * Meta with any other character or key sends nothing and goes off.
+   */
   @Test
   fun metaWithAnyOtherCharacterOrKeySendsNothingAndGoesOff() {
     input.toggleMeta()

@@ -6,7 +6,14 @@ import io.github.safeuq.ideate.client.ui.SubMenu
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** A toolbar item's click runs the action, then asks for the toolbar again; also inside a group. */
+/**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/72
+ *
+ * A Gradle tool window's toolbar item: its click runs the action, then asks the backend for the
+ * toolbar again; also inside a group.
+ *
+ * A toolbar item's click runs the action, then asks for the toolbar again; also inside a group.
+ */
 class ToolbarRefreshTest {
   @Test
   fun everyItemRunsItsActionAndThenTheRefresh() {

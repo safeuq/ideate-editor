@@ -7,7 +7,14 @@ import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
-/** The status bar's widget order and its background tasks (docs/status-bar.md). */
+/**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/74
+ *
+ * The status bar (docs/status-bar.md): the backend's widgets kept at their anchors and its task
+ * events built into the task list.
+ *
+ * The status bar's widget order and its background tasks (docs/status-bar.md).
+ */
 class StatusBarTest {
   @Test
   fun widgetsFollowTheirAnchorsAsIntelliJsStatusBar() {

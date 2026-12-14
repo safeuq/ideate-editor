@@ -61,7 +61,13 @@ import kotlin.test.assertTrue
  * scene draws popups on one canvas, so this opens real windows.
  */
 class PopupWindowTest {
-  /** A 200 dp popup above a 400 × 300 window at (100, 400): all of it above the window's top. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/76
+   *
+   * A popup past the window's edge gets its own window, so it is whole and drawn.
+   *
+   * A 200 dp popup above a 400 × 300 window at (100, 400): all of it above the window's top.
+   */
   @Test
   fun popupAboveTheWindowIsWholeAndDrawn() {
     val popup = showPopup(Rectangle(100, 400, 400, 300), Above) ?: return
@@ -74,7 +80,13 @@ class PopupWindowTest {
     assertTrue(drawn.red > 200 && drawn.green < 60, "popup drawn $drawn, not red")
   }
 
-  /** The same popup under a 160 × 120 window: 200 points tall, not cut to the window. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/76
+   *
+   * A popup larger than the window is measured against the screen, not cut to the window.
+   *
+   * The same popup under a 160 × 120 window: 200 points tall, not cut to the window.
+   */
   @Test
   fun popupLargerThanTheWindowIsNotCut() {
     val popup =

@@ -8,11 +8,16 @@ import kotlin.test.assertEquals
 /** A tap after the session stopped, e.g. while Ideate reconnects, is dropped, not thrown. */
 class StoppedSchedulerTest {
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/77
+   *
+   * A tap after the session stopped, e.g. while reconnecting, is dropped and logged rather than
+   * thrown as "Task … rejected from … [Terminated …]".
+   *
    * Bug: https://github.com/safeuq/ideate-editor/issues/239
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/312
    *
-   * An action after the session stopped is dropped and logged.
+   * An action after the session stopped is dropped and logged; the caller answers for it.
    */
   @Test
   fun anActionAfterTheSessionStoppedIsDroppedAndLogged() {

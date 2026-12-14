@@ -3,6 +3,12 @@ package io.github.safeuq.ideate.client.ui
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
+/**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/58
+ *
+ * Search Everywhere rows keep the fully qualified name, shortening its middle packages the way
+ * `shortenContainerText` does when the room runs out.
+ */
 class ShortenContainerTextTest {
   /** 10 px per character. */
   private fun width(text: String) = text.length * 10

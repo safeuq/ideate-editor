@@ -153,6 +153,12 @@ class EditRetryTest {
 
   private fun typed(id: Long) = (sent.first { it.first == id }.second as RdTypeKeyRequest).char
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/59
+   *
+   * Only the caret moves the backend makes by itself count, so navigating to a symbol centres the
+   * caret's line; the snapshot of the opened file is not a move.
+   */
   @Test
   fun onlyCaretMovesTheBackendMakesByItselfAreCounted() {
     // The caret snapshot that comes with the opened file is not a move.

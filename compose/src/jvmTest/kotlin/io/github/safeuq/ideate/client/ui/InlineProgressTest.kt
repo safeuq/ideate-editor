@@ -6,6 +6,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /** The status bar's task and counter, as IntelliJ's InlineProgressPanel picks them. */
+/**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/78
+ *
+ * The status bar's progress as IntelliJ's InfoAndProgressPanel: one task shows no count but keeps
+ * the counters' room, the bar's tasks come first, a task not for the status bar shows only its
+ * count, and an open popup hides the indicator.
+ */
 class InlineProgressTest {
   private val indexing = BackgroundTask(1, "Indexing")
   private val scanning = BackgroundTask(2, "Scanning files…", inStatusBar = false)

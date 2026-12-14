@@ -4,6 +4,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ForegroundClockTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/92
+   *
+   * The reconnect clock counts only the time in the foreground; the phone's freeze does not count.
+   */
   @Test
   fun countsOnlyTheTimeInTheForeground() {
     var time = 0L

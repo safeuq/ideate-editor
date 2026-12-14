@@ -4,7 +4,14 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/** Termux's `~/storage/shared` is a symlink; `intellij-backend start` lists the resolved path. */
+/**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/61
+ *
+ * "This phone" through Termux's symlinked path: `openProjectPath` is not open before start, then
+ * the same folder name, the last opened, or the exact path picks the project.
+ *
+ * Termux's `~/storage/shared` is a symlink; `intellij-backend start` lists the resolved path.
+ */
 class OpenProjectPathTest {
   private val viaSymlink =
     "/data/data/com.termux/files/home/storage/shared/Files/Projects/Xflow/commons"

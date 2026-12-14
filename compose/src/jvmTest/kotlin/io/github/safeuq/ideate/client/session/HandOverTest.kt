@@ -18,6 +18,11 @@ class HandOverTest {
       lookup = null,
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/86
+   *
+   * An empty new session keeps showing the previous panels and read-only editors.
+   */
   @Test
   fun emptyNewSessionShowsPreviousPanelsAndReadOnlyEditors() {
     val result = handOver(previous, SessionState(), emptySet())
@@ -27,6 +32,11 @@ class HandOverTest {
     assertFalse(result.done)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/86
+   *
+   * A field switches on the first new value and never falls back to the old one.
+   */
   @Test
   fun fieldSwitchesOnFirstValueAndNeverFallsBack() {
     val first = handOver(previous, SessionState(projectName = "new"), emptySet())
@@ -35,6 +45,11 @@ class HandOverTest {
     assertNull(later.shown.projectName)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/86
+   *
+   * An editor stays read-only until the new session sends an editable one.
+   */
   @Test
   fun editorStaysReadOnlyUntilNewOneIsEditable() {
     val loading =
@@ -45,6 +60,11 @@ class HandOverTest {
     assertEquals(editor("/a", true, "new"), ready.shown.editors.single())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/86
+   *
+   * New editors are appended, and transient things come from the current session.
+   */
   @Test
   fun newEditorsAreAppendedAndTransientThingsComeFromCurrent() {
     val current =
@@ -60,6 +80,11 @@ class HandOverTest {
     assertEquals("x", result.shown.connectionLost)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/86
+   *
+   * Done only when every field and editor has switched.
+   */
   @Test
   fun doneOnlyWhenEveryFieldAndEditorHasSwitched() {
     val allSwitched = handOverFieldNames
@@ -73,6 +98,11 @@ class HandOverTest {
   private fun node(id: Int, parentId: Int?, path: String) =
     TreeNode(id, parentId, emptyList(), emptyList(), true, true, path, id)
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/86
+   *
+   * The Project tree switches only once it shows every old row, folders reopened by path.
+   */
   @Test
   fun treeSwitchesOnlyOnceItShowsEveryOldRow() {
     // Old session: /p open, showing /p/src. The new session's ids differ.
@@ -84,6 +114,12 @@ class HandOverTest {
     assertEquals(reopened, handOver(withOld, SessionState(tree = reopened), emptySet()).shown.tree)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/92
+   *
+   * A settled handover shows new values for panels the old session never sent and drops gone
+   * editors.
+   */
   @Test
   fun settledShowsNewValuesForPanelsItNeverSentAndDropsGoneEditors() {
     // The new session has no breadcrumbs and not the file /a any more, and it says it has loaded.
@@ -96,6 +132,11 @@ class HandOverTest {
     assertTrue(handOver(previous, current, emptySet(), settled = true, forced = true).done)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/92
+   *
+   * A settled handover still waits for the project name, until forced.
+   */
   @Test
   fun settledStillWaitsForTheProjectNameUntilForced() {
     val current = SessionState()
@@ -105,6 +146,11 @@ class HandOverTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/92
+   *
+   * A settled handover still waits for an editor that is loading.
+   */
   @Test
   fun settledStillWaitsForAnEditorThatIsLoading() {
     val current = SessionState(editors = listOf(editor("/a", false, "new")))
@@ -113,6 +159,11 @@ class HandOverTest {
     assertFalse(result.done)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/92
+   *
+   * An editor waits for its highlights too.
+   */
   @Test
   fun editorWaitsForItsHighlightsToo() {
     val colors = listOf(Highlight(1, 0, 3, 0, TextStyle(foreground = 1)))

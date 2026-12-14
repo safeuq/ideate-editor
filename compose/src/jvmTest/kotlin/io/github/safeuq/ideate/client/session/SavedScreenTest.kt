@@ -12,6 +12,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
+/**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/92
+ *
+ * The last screen is kept through every reconnect, also after the app was killed: the round trip
+ * keeps what the screen draws, and unreadable text saves nothing.
+ */
 class SavedScreenTest {
   private fun line(text: String) =
     TerminalScreenLine(listOf(TerminalRun(0, text.length, text, TerminalPaint.Indexed(2))), false)

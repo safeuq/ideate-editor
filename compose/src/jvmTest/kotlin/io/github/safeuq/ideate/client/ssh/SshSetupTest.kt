@@ -112,6 +112,12 @@ class SshSetupTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/91
+   *
+   * A new connection starts with OpenSSH only when Termux offers it and the user preferred it;
+   * otherwise the generated key.
+   */
   @Test
   fun newConnectionsStartWithOpenSshOnlyWhenOfferedAndPreferred() {
     assertEquals(

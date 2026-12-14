@@ -8,6 +8,12 @@ import com.jetbrains.rd.ide.model.RdUsagePosition
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
+/**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/54
+ *
+ * The Show Usages popup's rows: the trimmed line with the usage marked, no mark outside the line,
+ * and the group title without its HTML.
+ */
 class UsageRowTest {
   // As the Mac backend sent it for `twice` in `    return twice(new Other().next());` (line 5).
   private fun usage(column: Int) =

@@ -87,6 +87,10 @@ class RunPopupFilterTest {
    * https://github.com/safeuq/ideate-editor/issues/170
    *
    * Collapsed shows recent pinned regular show and untagged.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/93
+   *
+   * With the toggle closed, recent, pinned, regular-show and untagged rows show.
    */
   @Test
   fun collapsedShowsRecentPinnedRegularShowAndUntagged() {
@@ -101,6 +105,10 @@ class RunPopupFilterTest {
    * https://github.com/safeuq/ideate-editor/issues/170
    *
    * Expanded shows all but hidden.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/93
+   *
+   * With the toggle open, all rows but hidden ones show, as IntelliJ's shouldBeShowing.
    */
   @Test
   fun expandedShowsAllButHidden() {
@@ -110,6 +118,11 @@ class RunPopupFilterTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/93
+   *
+   * A menu without the toggle shows all but hidden rows.
+   */
   @Test
   fun withoutTheToggleAllButHiddenShow() {
     assertEquals(listOf("Beta", "Pinned", "Alpha", "Shown", "Dupe", "Current File"), shown(null))
@@ -120,6 +133,10 @@ class RunPopupFilterTest {
    * https://github.com/safeuq/ideate-editor/issues/170
    *
    * The toggle keeps the popup open.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/93
+   *
+   * The "All Configurations" row keeps the popup open (KeepPopupOnPerform.Always).
    */
   @Test
   fun theToggleKeepsThePopupOpen() {

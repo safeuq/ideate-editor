@@ -972,6 +972,8 @@ class SearchEverywhereTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/58
+   *
    * SeAllTab's `autoToggle`: nothing found on the All tab ticks "Include non-project items" and
    * searches again with `IS_EVERYWHERE` true; a query outside that family unticks it; after the
    * user clicks the check box, nothing switches.

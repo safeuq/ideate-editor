@@ -84,6 +84,11 @@ class DesktopDriverTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/74
+   *
+   * The real IDE screen's status bar with a file open: its breadcrumbs and widgets, a breadcrumb's
+   * list, and a Gradle sync's task with the Processes popup.
+   *
    * The status bar (docs/status-bar.md) with `DRIVER_FILE=<file on the backend>` open: its
    * breadcrumbs and widgets, a breadcrumb's list, and a Gradle sync's task with the Processes
    * popup. `DRIVER_WIDTH`/`DRIVER_HEIGHT` (default 1200 × 800) set the screen; 411 × 860 is a phone

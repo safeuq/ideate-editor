@@ -14,6 +14,12 @@ import kotlin.test.assertTrue
 
 /** Undo and Redo's enabled state from what the backend told about its undo stacks. */
 class UndoAvailableTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/53
+   *
+   * Undo stays offered while the backend has not said its stack is empty; unknown counts as
+   * undoable once an edit happened.
+   */
   @Test
   fun undoIsOfferedUntilTheStacksAreKnownEmpty() {
     assertTrue(undoAvailable(sizesKnown = false, editedSince = false, anyUndo = false))
@@ -35,6 +41,11 @@ class UndoAvailableTest {
     assertTrue(undoAvailable(sizesKnown = false, editedSince = true, anyUndo = false, false))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/53
+   *
+   * Redo is offered only right after an undo, never while its stack is unknown or empty.
+   */
   @Test
   fun redoIsOfferedOnlyRightAfterAnUndo() {
     assertFalse(redoAvailable(sizesKnown = false, editedSince = false, anyRedo = false))

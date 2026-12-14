@@ -17,6 +17,11 @@ class TerminalLineTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/97
    *
    * Entries become one line with their styles.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/84
+   *
+   * After a reconnect, the screen state's entries become one line with their colors and options, so
+   * the terminal is not empty.
    */
   @Test
   fun entriesBecomeOneLineWithTheirStyles() {

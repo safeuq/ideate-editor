@@ -25,6 +25,12 @@ class DoubleShiftTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/87
+   *
+   * Typed characters' shift events do not count toward double Shift until the soft keyboard is
+   * seen, so typing $$ no longer opens Search Everywhere.
+   */
   @Test
   fun onlyEventsBeforeTheSoftKeyboardCountOnceSeen() {
     val events = doubleShift()
