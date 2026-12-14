@@ -1,0 +1,124 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import io.github.safeuq.ideate.client.session.ProjectTree
+import io.github.safeuq.ideate.client.session.TextFragment
+import io.github.safeuq.ideate.client.session.TreeNode
+import io.github.safeuq.ideate.client.testing.showUi
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class ProjectTreeGesturesTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/201
+   *
+   * In the Commit window a double click on a file row runs its own action (the backend's Show Diff)
+   * instead of opening the file; a folder row still folds.
+   */
+  @Test
+  fun aDoubleClickOnAFileRowRunsItsOwnAction() {
+    val doubleClicked = mutableListOf<Int>()
+    val opened = mutableListOf<Int>()
+    val toggled = mutableListOf<Int>()
+    showUi(
+      240,
+      60,
+      {
+        ProjectTreeView(
+          ProjectTree(
+            mapOf(
+              1 to
+                TreeNode(
+                  1,
+                  null,
+                  listOf(TextFragment("Changes", 1, null)),
+                  emptyList(),
+                  true,
+                  true,
+                  null,
+                  1,
+                ),
+              2 to
+                TreeNode(
+                  2,
+                  1,
+                  listOf(TextFragment("Main.kt", 0, null)),
+                  listOf("fileTypes/text.svg"),
+                  false,
+                  false,
+                  "/Main.kt",
+                  2,
+                ),
+            ),
+            expanded = setOf(1),
+          ),
+          onToggle = { toggled += it.id },
+          onSelect = {},
+          onOpen = { opened += it.id },
+          onDoubleClick = { doubleClicked += it.id },
+          modifier = Modifier.fillMaxSize(),
+        )
+      },
+    ) {
+      onNodeWithText("Main.kt").performMouseInput { doubleClick() }
+      waitForIdle()
+      onNodeWithText("Changes").performMouseInput { doubleClick() }
+      waitForIdle()
+      assertEquals(listOf(2), doubleClicked, "double clicked")
+      assertEquals(emptyList(), opened, "opened")
+      assertEquals(listOf(1), toggled, "folded")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/68
+   *
+   * A tree row selects on release: a swipe that starts on a row scrolls the tree and selects
+   * nothing (in Structure a selection also moves the editor); a tap still selects.
+   */
+  @Test
+  fun aSwipeThatStartsOnARowSelectsNothing() {
+    val selected = mutableListOf<Int>()
+    val files =
+      (1..40).associateWith { id ->
+        TreeNode(
+          id,
+          null,
+          listOf(TextFragment("File$id.kt", 0, null)),
+          emptyList(),
+          false,
+          false,
+          "/File$id.kt",
+          1,
+        )
+      }
+    showUi(
+      240,
+      120,
+      {
+        ProjectTreeView(
+          ProjectTree(files),
+          onToggle = {},
+          onSelect = { selected += it.id },
+          onOpen = {},
+          modifier = Modifier.fillMaxSize(),
+        )
+      },
+    ) {
+      onNodeWithText("File1.kt").performTouchInput { click() }
+      waitForIdle()
+      // 80 px up, past the touch slop, from the middle of the row.
+      onNodeWithText("File2.kt").performTouchInput { swipe(center, center - Offset(0f, 80f)) }
+      waitForIdle()
+      assertEquals(listOf(1), selected, "only the tap selects")
+    }
+  }
+}

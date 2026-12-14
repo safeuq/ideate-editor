@@ -525,3 +525,19 @@ Tests show icons as red squares (`showUi`'s `IconProvider`), so tree screenshots
 | 204 `aPaneTitleInsideAGridBagPanelIsShown` (calls `DiffViewerTree.read` directly) | the `BeGridBagLayoutPanel` branch in `walk` | "expected [a1b2c3 Main.java, Main.java] but was [, ]" |
 
 Not covered: 204's main part, early patches replayed into a diff side's session no longer pushing its highlights past the end of the text. That test needs a scene where the backend fills the side's client-made markup model (`MarkupTextControlExtension.markup`) with highlighters before the viewer claims the control. No such scene exists yet.
+
+## Addendum 2026-12-14 10:14 IST: 201 and 68 in ProjectTreeGesturesTest
+
+`compose/src/jvmTest/.../ui/ProjectTreeGesturesTest.kt` runs `ProjectTreeView` through `showUi`; no backend.
+
+| Test | Fix undone | Failure |
+|---|---|---|
+| 201 `aDoubleClickOnAFileRowRunsItsOwnAction` | `onDoubleClick` for rows without children (back to `openOrToggle`) | "double clicked expected [2] but was []" |
+| 68 `aSwipeThatStartsOnARowSelectsNothing` | `onPress` without `tryAwaitRelease` (select on touch-down) | "only the tap selects expected [1] but was [1, 2]" |
+
+The swipe is an 80 px drag from the row's middle. `swipeUp()` stays inside the 24 dp row, under the touch slop, so it is a tap and the test passed even with the fix undone.
+
+Not covered:
+- 201's `changesShowDiff` running `Diff.ShowDiff` with `CHANGES_VIEW_SELECTION`: it needs a scene for the backend's action system.
+- 68's phone pager asking only the panel under the finger (`SidewaysScroll.bounds`).
+- 68's Structure hiding 30 s after its file's tab closes.
