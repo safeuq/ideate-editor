@@ -14,32 +14,6 @@ import kotlin.test.assertEquals
 /** Gateway's SSH page with no hosts (`EmptySshPage`), drawn alone at desktop size. */
 @OptIn(ExperimentalTestApi::class)
 class EmptySshPageTest {
-  private val actions =
-    SshActions(
-      poll = {},
-      authenticateHost = {},
-      reconnect = {},
-      newConnection = {},
-      newProjectOn = {},
-      formChanged = {},
-      checkAndContinue = {},
-      ideChosen = {},
-      projectPathChanged = {},
-      startAndConnect = {},
-      authenticate = {},
-      cancelDialog = {},
-      dialogErrorClosed = {},
-      openProject = { _, _ -> },
-      removeRecent = { _, _ -> },
-      stopProject = { _, _ -> },
-      removeHost = {},
-      listFolders = { { _, _ -> } },
-      answerQuestion = {},
-      cancelQuestion = {},
-      cancelProgress = {},
-      dismissMessage = {},
-    )
-
   private fun emptyPage(check: androidx.compose.ui.test.ComposeUiTest.() -> Unit) =
     showUi(
       800,
@@ -48,7 +22,7 @@ class EmptySshPageTest {
         Column {
           SshPage(
             SshPageState(),
-            actions,
+            testSshActions,
             ConnectStyles(testFonts, false),
           )
         }

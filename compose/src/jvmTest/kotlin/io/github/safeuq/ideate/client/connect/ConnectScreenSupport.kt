@@ -62,3 +62,30 @@ internal fun testConnectController() =
     ),
     termux = null,
   )
+
+/** SSH page actions that do nothing. */
+internal val testSshActions =
+  SshActions(
+    poll = {},
+    authenticateHost = {},
+    reconnect = {},
+    newConnection = {},
+    newProjectOn = {},
+    formChanged = {},
+    checkAndContinue = {},
+    ideChosen = {},
+    projectPathChanged = {},
+    startAndConnect = {},
+    authenticate = {},
+    cancelDialog = {},
+    dialogErrorClosed = {},
+    openProject = { _, _ -> },
+    removeRecent = { _, _ -> },
+    stopProject = { _, _ -> },
+    removeHost = {},
+    listFolders = { { _, _ -> } },
+    answerQuestion = {},
+    cancelQuestion = {},
+    cancelProgress = {},
+    dismissMessage = {},
+  )

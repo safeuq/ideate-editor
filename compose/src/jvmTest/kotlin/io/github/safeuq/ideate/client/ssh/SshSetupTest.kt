@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.ssh
 
 import com.hierynomus.sshj.userauth.agent.AgentProxy
 import io.github.safeuq.ideate.client.connect.defaultLoginMethod
+import io.github.safeuq.ideate.client.testing.MemorySecrets
 import io.github.safeuq.ideate.client.testing.MemoryText
 import java.security.KeyPairGenerator
 import java.security.PublicKey
@@ -12,20 +13,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SshSetupTest {
-
-  private class MemorySecrets : SecretStore {
-    val values = mutableMapOf<String, String>()
-
-    override fun read(name: String) = values[name]
-
-    override fun write(name: String, value: String) {
-      values[name] = value
-    }
-
-    override fun delete(name: String) {
-      values.remove(name)
-    }
-  }
 
   private fun newKey(): PublicKey =
     KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair().public

@@ -569,3 +569,27 @@ New shared scenes in `testing/BackendScenes.kt`:
 - `answerBreadcrumbs(solution, "demo", "Crumb.java")` answers `getNavBarElements`.
 
 Not covered: 109. A sideways swipe after the last tab closes still turns to the Project page even with both parts of the fix undone (the `tabRow` reset on dispose and `scroll.fit(0f, 0f)` in EditorView). The test pager doesn't reproduce the stale scroll, so the test was dropped.
+
+
+## Addendum (2026-12-14, 10:25 IST): simple tests moved from qwen, first two batches
+
+| Bug | Test | Without the fix |
+|---|---|---|
+| 117 | `StrokeIconTest.aTintedButtonAsksForTheStrokeVariant` | only `run.svg` is asked for |
+| 119 | `BackendPopupRowTest.aLabelsIconIsTheRowsIcon` | row icon null |
+| 130 | `ProjectTabScreenshotTest.theSelectedTabHasTheIslandsCorners` | 5 dp corners: 73 pixels differ |
+| 353 | `ProjectGradientTest.theCentreIsBlendedAsTheClientDoes` | lerp: 41, 84, 147 instead of 41, 88, 157 |
+| 103 | `RestoredScrollTest.aRestoredScrollStartsOnAWholeLine` (`restoredScroll` pulled out of EditorView) | row 27 at offset 4 instead of 0 |
+| 183 | `ActionSearchTest.\`an exact name comes before names that only start with it\`` (existing; KDoc added) | ReformatCode before Format |
+| 148 | `ConnectingUntilAcceptedTest.theHandshakePopupIsNamedAsTheClients` | no title |
+| 149 | `ProgressPopupTextTest.theConnectingPopupNamesNoProject` | "Connecting to alpha" |
+| 18, 24 | `HostKeyQuestionTest.theHostKeyQuestionHasGatewaysTitle`, `HostKeyFingerprintTest.aHostKeyIsNamedAsGatewayDoes` | title "SSH"; `SHA256:…` fingerprint |
+| 13 | `SshTakeOverTest.aRunningBackendWithAnotherClientAsksFirst` (`otherClientConnected` pulled out of SshController) | no question |
+| 147 | `ThisDevicePageTest.thisComputersProjectsShow` | this computer stays CONNECTING with no projects |
+
+Not covered:
+- 103's other half: the file a history reconnect opens gets its saved caret. That needs a session with saved editors (a FakeBackend scene).
+- 83 and 144: edda9fa (144) removed the open-port rows, and 83's fix was inside that code. Nothing is left to test.
+- 18: the key type text (`ssh-rsa` rather than `RSA`) is built in SshController's private host key check. Only the fingerprint is tested.
+
+Shared: `testSshActions` in `connect/ConnectScreenSupport.kt`, and `MemorySecrets` in `testing/MemorySecrets.kt`. The SSH page's dialogs, progress and question are drawn by `SshOverlays`, not `SshPage`. Issue 367 came from testing `SshPage` and was closed as not a bug.

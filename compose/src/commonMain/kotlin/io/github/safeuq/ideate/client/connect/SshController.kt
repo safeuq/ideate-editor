@@ -810,13 +810,10 @@ class SshController(
           status.joinLink?.takeIf { it.isNotEmpty() }
             ?: status.projects.firstOrNull { it.projectPath == projectPath }?.joinLink
             ?: error("The backend for $projectPath has no join link")
-        // As for Termux's backend: a running backend with another client (Gateway on a laptop, or
-        // Ideate on another device) hands the session over only if the user says so.
-        val otherClient =
-          wasRunning &&
-            status.projects.firstOrNull { it.projectPath == projectPath }?.controllerConnected ==
-              true
-        if (otherClient && !ask(TAKE_OVER, IdeateBundle.message("connect.take.over")))
+        if (
+          otherClientConnected(wasRunning, status, projectPath) &&
+            !ask(TAKE_OVER, IdeateBundle.message("connect.take.over"))
+        )
           return@runCatching null
         // This computer's backend already listens on 127.0.0.1: its link is used as is.
         if (isLocal) return@runCatching link
@@ -887,3 +884,16 @@ class SshController(
     const val TERMUX_FILES = "/data/data/com.termux/files"
   }
 }
+
+/**
+ * Whether [projectPath] on a backend that was already running has another client (Gateway on a
+ * laptop, or Ideate on another device): as for Termux's backend, it is handed over only if the user
+ * says so. A backend this connection just started has none.
+ */
+internal fun otherClientConnected(
+  wasRunning: Boolean,
+  status: HostStatus,
+  projectPath: String,
+): Boolean =
+  wasRunning &&
+    status.projects.firstOrNull { it.projectPath == projectPath }?.controllerConnected == true
