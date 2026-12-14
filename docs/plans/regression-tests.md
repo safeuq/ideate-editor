@@ -443,3 +443,13 @@ Both fixes are in `LuxDialogs`, which the fake backend (`compose/src/jvmTest/...
 | 26 | `aDialogTakesItsPositionAndTextFocus`: position (282, 242); `acceptsText` follows `inputLocation` | "(0, 242)" without the position advise; "expected true" without the `inputLocation` advise |
 
 Not covered: 26's popup leaving the focus with its dialog. The backend's popups are a window class the client does not have, so they arrive as `LxWindow_Unknown`, which the fake backend cannot send without hand-written bytes.
+
+## Addendum 2026-12-14 (intellij-head): simple tests to qwen, complex to the other sessions
+
+The user decided (2026-12-14): from the next test on, simple tests go to qwen and complex tests to intellij-android-ui and intellij-android. qwen gets a complex test only when no simple ones are left.
+
+| Session | Remaining work |
+|---|---|
+| qwen | step 1 batches 1–10 (linking); the 28 easy tests; moved from intellij-android-ui: 8 (stripe button colour), 33 (toolbar dropdown box), 148 and 149 (popup texts), 75 (pointer icon per area, via hover), 120 (window appearance when unfocused), 140 (AWT window background) |
+| intellij-android-ui | 165, 64, 145 (connection flow); screenshot tests 19, 20, 80, 81, 104, 125, 164, 282; FakeBackend-scene tests 16, 37, 44, 57, 68, 79, 109, 201, 204, 205, 209 |
+| intellij-android | 82, 69, 70, 4; then a share of intellij-android-ui's complex list, split between them |
