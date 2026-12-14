@@ -284,6 +284,9 @@ android {
     targetCompatibility = JavaVersion.VERSION_17
   }
 
+  // Robolectric reads the merged manifest and resources (android/src/test).
+  testOptions.unitTests.isIncludeAndroidResources = true
+
   packaging {
     resources.excludes +=
       listOf(
@@ -323,6 +326,10 @@ dependencies {
   implementation("com.caverock:androidsvg-aar:1.4")
   // JetBrains' Fleet jars are built against coroutines 1.11 (see desktop/build.gradle.kts).
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+  testImplementation(kotlin("test"))
+  testImplementation("junit:junit:4.13.2")
+  testImplementation("org.robolectric:robolectric:4.18.1")
+  testImplementation("androidx.test:core:1.7.0")
 }
 
 // The JVM tests read the shared resources from the classpath and can't see an APK that lost one.

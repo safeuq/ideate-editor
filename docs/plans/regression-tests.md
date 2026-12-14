@@ -377,3 +377,19 @@ Every new or linked test: the `Bug:` KDoc line plus one line on what it guards; 
 | 10 | [354](https://github.com/safeuq/ideate-editor/issues/354) | Row 194 | f1dc59b | IslandsTest.kt |
 | 10 | [355](https://github.com/safeuq/ideate-editor/issues/355) | Row 195 | 6dfbc72 | EditorTabCloseButtonTest.kt |
 | 10 | [356](https://github.com/safeuq/ideate-editor/issues/356) | Row 196 | e8169e4 | TabOrderInsertTest.kt |
+
+## Addendum 2026-12-14 09:40 IST: Android unit tests (Robolectric)
+
+`android/src/test` now exists, with Robolectric 4.18.1 (`testOptions.unitTests.isIncludeAndroidResources`, so the merged manifest and resources are read). Run: `./gradlew :android:testDebugUnitTest`, with a JDK 17+ as `JAVA_HOME` (about 40 s, the first run downloads the android-all jar).
+
+| Bug | Test | Fails without the fix |
+|---|---|---|
+| [21](https://github.com/safeuq/ideate-editor/issues/21) | `ForegroundTest.connectionIsRetriedOnlyWhileAWindowIsStarted`: `IdeateProcess.started` keeps `inForeground` true while either window runs, false when both stopped | yes (no `inForeground` update) |
+| [23](https://github.com/safeuq/ideate-editor/issues/23) | `ForegroundTest.noForegroundService`: no service, no `FOREGROUND_SERVICE` permission | yes (6053d80's service put back) |
+| [36](https://github.com/safeuq/ideate-editor/issues/36) | `AndroidWindowsTest.systemBarsAreTransparent`: transparent status and navigation bars, no contrast scrim, cutout mode ALWAYS (EditorActivity with no controller, which redirects at once) | yes (no `edgeToEdge`) |
+| [50](https://github.com/safeuq/ideate-editor/issues/50) | `AndroidWindowsTest.editorOpensInItsOwnTaskOnlyInMultiWindow` | yes (no task flags) |
+| [85](https://github.com/safeuq/ideate-editor/issues/85) | `AndroidWindowsTest.launcherIntentOverAnotherTaskRootFinishes` | yes (no `isTaskRoot` check) |
+| [95](https://github.com/safeuq/ideate-editor/issues/95) | `TermuxAgentStartTest`: a fake Termux (a `ContextWrapper` that answers RUN_COMMAND through its PendingIntent); no bridge → `intellij-backend ssh-agent start` once, never again after a failure | yes (no start) |
+| [364](https://github.com/safeuq/ideate-editor/issues/364) | `AndroidWindowsTest.mainActivityIsSingleTask` | yes (no `launchMode`) |
+
+The link line: ktfmt (spotless) joins a KDoc's first lines into one paragraph, so the `Bug:` line is followed by an empty `*` line to stay on its own. `TestLinksTest` should accept that form.
