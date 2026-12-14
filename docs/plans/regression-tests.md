@@ -1001,3 +1001,21 @@ Bug-fix tests, checked by undoing the fix:
 Feature tests: linked to the feature's issue (259, 267, 252, 261 and 260, 29, 17, 152, 323). Commits with no issue got one closed issue each, added to the project: eaa8b56 → 390, 25a9ce1 → 391, 3153786 → 392, 1271fcf → 393, bc9f421 → 394, 10ead25 → 395, d250c9b → 396, a3a1f3c → 397, b24647e → 398, 94f14a6 → 399, d6ae0b9 → 400, 1425edf → 401, a9b4def → 402, fb6b1df → 403, 2db3ac0 → 404, 12af0ce → 405, e7e45ad → 406, 33f90ef → 407, a9f37c5 → 408, eeb0a5f → 409, 7d70a0e → 410, a099bb7 → 411, 1c6d879 → 412, 7b309c9 → 413, fa810d3 → 414, fb4f40e → 415, 3cdbe78 → 416, f53aaac → 417, beaff19 → 418, c7afb01 → 419, 40098fa → 420, 0496ce2 → 421, f0e12e1 → 422, 929f400 → 423, 7f67727 → 424, cbcd5ec → 425, bcf773a → 426, 489b38a → 427, adfbbc0 → 428, 6a7b82c → 429, dc23dbd → 430, b06ca5f → 431, 19a1d39 → 432, 4e47400 → 433, a9f93ba → 434, 7165a3f → 435.
 
 The step 1 scripts now run every class in a test file, not only the class named like the file (the 334 miss).
+
+## Addendum 2026-12-14 12:07 IST: issue 368's fake-backend group
+
+Each test fails on main with its fix undone. Scenes are in BackendScenes.kt.
+
+| Issue | Commit | Test | Scene added |
+|---|---|---|---|
+| 69 (list popup choice, b8b0109; closeRequested, 87c408e) | 5136bb5 | BackendListPopupTest, WelcomeProjectHandOverTest | showBackendListPopup; addSolution(welcome = true); FakeBackend.session(null) |
+| 103 (caret half, 2dfc6e9) | fff499b | ReconnectCaretTest | openDocument(fileId, withCaret); FakeBackend.session(initialFile, savedEditors) |
+| 201 (Diff.ShowDiff runs, c9b62fc) | f4b73c8 | ChangesListActionsTest.showDiffRunsTheBackendsActionOnTheSelection | recordActionCalls |
+| 200 (row menu, session half, 3b48329) | 0810007 | ChangesListActionsTest.theRowMenuIsTheBackendsChangesPopupOnTheSelection | none |
+| 26 (popup leaves focus with its dialog, db50292) | ddb224f | LuxDialogsTest.aPopupLeavesTheFocusWithItsDialog | showLuxPopup |
+
+Findings:
+- 200/201 need no Fleet kernel changes list: `changesContext()` sends `CHANGES_VIEW_SELECTION` even for an empty list, which is enough to check the action and its context.
+- 26 needs no hand-written bytes: `LxWindow` is a concrete, registered class, so the fake backend sends a popup as `LxWindow` directly.
+- 103: the client restores a caret only after the first caret item (`RdCaretStateSnapshot`) gives the editor a caret version. A caret move is held until the composite's editor model arrives (`setCompositeEditor`).
+- 204 went to intellij-android-ui (head, 2026-12-14).
