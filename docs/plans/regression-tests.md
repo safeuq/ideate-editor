@@ -609,3 +609,23 @@ Not covered:
 - 8: the hash head listed (6d52c3e) is the link and avatar commit. The stripe colours are tested in `stripeLook` itself.
 - 220/288: the Gradle run tasks' default folders under build/ (desktop/build.gradle.kts). Only the Main.kt half is tested.
 - 120: `apple.awt.application.appearance=system` at the top of main.
+## Addendum 2026-12-14 10:33 IST: 206, 187 and 161 on the fake backend
+
+Each test fails with its fix undone.
+
+| Issue | Test | Fix undone for the check | Failure seen |
+|---|---|---|---|
+| 206 | `session/BreadcrumbsTest.anEmptyAnswerKeepsTheCrumbs` | Breadcrumbs publishes an empty answer | crumbs `[]` instead of `[demo, Main.java]` |
+| 187 | `session/FileTabTest.aTabOpenedAfterTheDiffGetsTheText` | `diffCameFirst = false` | the tab has no text |
+| 161 | `session/RunWidgetTest.theWidgetAsksAgainWhenTheEditorArrives` | no `runToolbar?.refresh()` when the composite's model arrives | run widget asks: 2 before the editor, 2 after |
+
+New shared scenes in `testing/BackendScenes.kt`:
+
+- `addTextControl(document, project, name, kind)` adds a second text control.
+- `openDocument(..., kind)` takes a control kind; `Diff` gives a document with no tab.
+- `answerFileOpen(project, path, backendId, index)` answers `findFile` and `requestComposite`, so `session.open(path)` gets a composite.
+
+Not covered:
+
+- 206's other half: the crumbs follow the file tab while the commit box has the focus. That needs an embedded editor with the focus.
+- 187's "a diff control on an open file leaves the tab alone". That test passed with the guard removed, because a diff control now waits for its viewer either way.

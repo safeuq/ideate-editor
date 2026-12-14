@@ -5,12 +5,15 @@ import com.jetbrains.codeWithMe.model.ConfigurableComponent
 import com.jetbrains.codeWithMe.model.ConfigurableGroupInfo
 import com.jetbrains.codeWithMe.model.ConfigurableInfo
 import com.jetbrains.codeWithMe.model.NavBarElementModel
+import com.jetbrains.codeWithMe.model.RdFileProperties
+import com.jetbrains.codeWithMe.model.RdFileSnapshot
 import com.jetbrains.codeWithMe.model.RdProjectViewBePane
 import com.jetbrains.codeWithMe.model.RemoteSettingsSession
 import com.jetbrains.codeWithMe.model.RemoteSettingsSessionKey
 import com.jetbrains.codeWithMe.model.navigationBarModel
 import com.jetbrains.codeWithMe.model.projectViewModel
 import com.jetbrains.codeWithMe.model.remoteSettingsModel
+import com.jetbrains.codeWithMe.model.vfsModel
 import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeEntry
 import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeModel
 import com.jetbrains.ide.model.highlighterRegistration.DefaultRegistryModel
@@ -63,7 +66,10 @@ import com.jetbrains.rd.ide.model.RdDocumentVersion
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileEditorId
 import com.jetbrains.rd.ide.model.RdFileId
+import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdFileIdOld
+import com.jetbrains.rd.ide.model.RdFileType
+import com.jetbrains.rd.ide.model.RdLanguage
 import com.jetbrains.rd.ide.model.RdOpenSolution
 import com.jetbrains.rd.ide.model.RdPatch
 import com.jetbrains.rd.ide.model.RdPatchDocumentVersion
@@ -72,6 +78,7 @@ import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.RdResetDocumentChange
 import com.jetbrains.rd.ide.model.RgbColor
 import com.jetbrains.rd.ide.model.Solution
+import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
 import com.jetbrains.rd.ide.model.TextControlExtension
 import com.jetbrains.rd.ide.model.TextControlInitialState
 import com.jetbrains.rd.ide.model.TextControlLocation
@@ -116,12 +123,14 @@ internal fun IProtocol.addSolution(key: Int, hostPath: String): Solution {
  * goes into `documentsOperationModel.documents` with an EditorTab text control whose [projectId]
  * must be the shown solution's, or the client drops the control as belonging to a foreign project,
  * and a reset patch for [text] follows, making the client's edit session ready and giving the file
- * a tab. The tab index is 24, the first composite of the file.
+ * a tab. The tab index is 24, the first composite of the file. A [kind] other than EditorTab (e.g.
+ * `Diff`, the diff of a closed file) gives the document no tab.
  */
 internal fun IProtocol.openDocument(
   projectId: RdProjectId,
   path: String,
   text: String,
+  kind: TextControlLocation = TextControlLocation.EditorTab,
 ): RdDocumentId {
   val documentId = RdDocumentIdWithFileId(RdFileIdOld("file", path.substringAfterLast('/')))
   val document =
@@ -131,7 +140,7 @@ internal fun IProtocol.openDocument(
       "editor",
       documentId,
       24,
-      TextControlLocation.EditorTab,
+      kind,
       "c",
       projectId,
     )
@@ -510,4 +519,57 @@ internal fun IProtocol.sendEditorSchemes() {
  */
 internal fun IProtocol.expectEditorSchemes() {
   highlighterRegistrationHostModel
+}
+
+/**
+ * A second text control on [documentId], e.g. kind `Diff` for the diff viewer's side of a file that
+ * [openDocument] opened in a tab (Compare with Same Repository Version).
+ */
+internal fun IProtocol.addTextControl(
+  documentId: RdDocumentId,
+  projectId: RdProjectId,
+  name: String,
+  kind: TextControlLocation,
+) {
+  val document =
+    requireNotNull(documentsOperationModel.documents[documentId]) { "No document $documentId" }
+  val control = KernelAwareTextControlId(name, documentId, 25, kind, "c", projectId)
+  document.textControls[control] = textControlModel()
+}
+
+/**
+ * The backend answers the client opening [path] (e.g. "/home/demo/Main.java"), as for a tap in the
+ * Project tree: the VFS's `findFile` gives the file id `RdFileIdNew(backendId)`, and
+ * `requestComposite` gives composite [index] and adds it to `backendDeferredComposites`, with no
+ * model yet ([setCompositeEditor] sends it). Returns the composite's id.
+ */
+internal fun IProtocol.answerFileOpen(
+  projectId: RdProjectId,
+  path: String,
+  backendId: Int,
+  index: Int,
+): RdFileEditorCompositeId {
+  val fileId = RdFileIdNew(backendId, backendId, 0)
+  val compositeId = RdFileEditorCompositeId(fileId, "c", index, projectId)
+  val fileType = RdFileType("JAVA", "Java", "java", null, false, false, RdLanguage("JAVA"))
+  val properties =
+    RdFileProperties(
+      path.substringAfterLast('/'),
+      path,
+      "file",
+      true,
+      0,
+      0,
+      0,
+      null,
+      true,
+      fileType,
+      false,
+    )
+  vfsModel.findFile.set { _ -> RdFileSnapshot(fileId, properties) }
+  solutionFor(projectId).fileEditorsModel.requestComposite.set { _ ->
+    addComposite(fileId, compositeId)
+    SuccessfulRequestComposite(compositeId)
+  }
+  return compositeId
 }
