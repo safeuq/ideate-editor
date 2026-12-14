@@ -49,6 +49,8 @@ import com.jetbrains.rd.ide.model.ActionReferenceModel
 import com.jetbrains.rd.ide.model.BeAbstractPopup
 import com.jetbrains.rd.ide.model.BeAbstractPopupSettings
 import com.jetbrains.rd.ide.model.BeIdeaToolWindow
+import com.jetbrains.rd.ide.model.BeListPopupLine
+import com.jetbrains.rd.ide.model.BePopupContent
 import com.jetbrains.rd.ide.model.BePopupPositionContext
 import com.jetbrains.rd.ide.model.BeSideBySideDiffViewer
 import com.jetbrains.rd.ide.model.BeUnifiedDiffViewer
@@ -98,10 +100,13 @@ import com.jetbrains.rd.ide.model.RdResetDocumentChange
 import com.jetbrains.rd.ide.model.RdSimpleTextAttributes
 import com.jetbrains.rd.ide.model.RgbColor
 import com.jetbrains.rd.ide.model.Solution
+import com.jetbrains.rd.ide.model.StepPopupContent
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
 import com.jetbrains.rd.ide.model.TextControlExtension
 import com.jetbrains.rd.ide.model.TextControlInitialState
 import com.jetbrains.rd.ide.model.TextControlLocation
+import com.jetbrains.rd.ide.model.WelcomeScreenProjectModel
+import com.jetbrains.rd.ide.model.WizardPopupContent
 import com.jetbrains.rd.ide.model.diffViewer.DiffBeFileEditorModel
 import com.jetbrains.rd.ide.model.diffViewer.diffViewersModel
 import com.jetbrains.rd.ide.model.documentsOperationModel
@@ -122,8 +127,11 @@ import java.util.concurrent.CopyOnWriteArrayList
  * [FakeBackend.backend].
  */
 
-/** Opens a project at [hostPath], e.g. "/work/alpha", as the solution under [key]. */
-internal fun IProtocol.addSolution(key: Int, hostPath: String): Solution {
+/**
+ * Opens a project at [hostPath], e.g. "/work/alpha", as the solution under [key]; [welcome] makes
+ * it IntelliJ's welcome project (IdeaHome), which the backend opens when no project was given.
+ */
+internal fun IProtocol.addSolution(key: Int, hostPath: String, welcome: Boolean = false): Solution {
   val name = hostPath.trimEnd('/').substringAfterLast('/')
   val solution =
     Solution(
@@ -134,6 +142,7 @@ internal fun IProtocol.addSolution(key: Int, hostPath: String): Solution {
       ),
       emptyList(),
     )
+  if (welcome) solution.welcomeScreenProject.set(WelcomeScreenProjectModel(false))
   solutionModel.solutions[key] = solution
   return solution
 }
@@ -664,6 +673,32 @@ internal fun IProtocol.showBackendPopup(
   projectId: RdProjectId,
   content: BeControl,
   position: BePopupPositionContext?,
+): BeAbstractPopup =
+  showPopup(id, projectId, DefaultPopupContent(content, BeControlSizeCustom(200, 100)), position)
+
+/**
+ * The backend shows list popup [id] titled [title] with one row per [rows] text, as a `ListPopup`
+ * of the backend's (`WizardPopupContent`), e.g. New ▾ on the welcome project. A row's
+ * [BeListPopupLine.signal] fires when the client chooses it.
+ */
+internal fun IProtocol.showBackendListPopup(
+  id: Int,
+  projectId: RdProjectId,
+  title: String,
+  vararg rows: String,
+): BeAbstractPopup {
+  val step = StepPopupContent(title)
+  step.items.addAll(
+    rows.map { text -> BeListPopupLine(false, listOf(BeLabel(false).also { it.text.set(text) })) },
+  )
+  return showPopup(id, projectId, WizardPopupContent(step, emptyList()), null)
+}
+
+private fun IProtocol.showPopup(
+  id: Int,
+  projectId: RdProjectId,
+  popupContent: BePopupContent,
+  position: BePopupPositionContext?,
 ): BeAbstractPopup {
   val settings =
     BeAbstractPopupSettings(
@@ -687,7 +722,7 @@ internal fun IProtocol.showBackendPopup(
   val popup =
     BeAbstractPopup(
       projectId,
-      DefaultPopupContent(content, BeControlSizeCustom(200, 100)),
+      popupContent,
       null,
       // No title toolbars and no footer: empty labels.
       BeLabel(false),

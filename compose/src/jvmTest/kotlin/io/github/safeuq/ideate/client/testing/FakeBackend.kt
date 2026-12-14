@@ -82,10 +82,10 @@ internal class FakeBackend {
   }
 
   /**
-   * A session for [project] on this connection, started: its connect thread has handed
-   * `createModels` to the rd thread when this returns.
+   * A session for [project] (null: the welcome project) on this connection, started: its connect
+   * thread has handed `createModels` to the rd thread when this returns.
    */
-  fun session(project: String, onProjectSwitch: (String) -> Unit = {}): ClientSession {
+  fun session(project: String?, onProjectSwitch: (String) -> Unit = {}): ClientSession {
     val session =
       ClientSession(
         link,
