@@ -10,16 +10,21 @@ import com.jetbrains.rd.ide.model.BeDiffContentPanel
 import com.jetbrains.rd.ide.model.BeSideBySideDiffViewer
 import com.jetbrains.rd.ide.model.DiffExtensionData
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdOld
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.TextControlLocation
 import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.addDiffMark
 import io.github.safeuq.ideate.client.testing.addLuxPanel
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.diffGrid
 import io.github.safeuq.ideate.client.testing.diffGridItems
+import io.github.safeuq.ideate.client.testing.expectEditorSchemes
+import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.showDiffTab
 import io.github.safeuq.ideate.client.testing.sideBySideViewer
 import io.github.safeuq.ideate.client.testing.unifiedViewer
@@ -129,5 +134,80 @@ class DiffTabTest {
       )
     val diff = DiffViewerTree.read(viewer) {}
     assertEquals(listOf("a1b2c3 Main.java", "Main.java"), diff.sides.map { it.title })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/204
+   *
+   * A Git log diff side's markup is filled before its edit session exists. The session replays the
+   * side's early full-text patch, which must not move the marks: each changed block stays where the
+   * backend put it, not past the end of the text.
+   */
+  @Test
+  fun marksMadeBeforeTheSidesSessionStayInPlace() {
+    val text = "class Main {\n  int a;\n}\n"
+    lateinit var left: KernelAwareTextControlId
+    lateinit var right: KernelAwareTextControlId
+    fakeBackend.backend { it.expectEditorSchemes() }
+    val sides = listOf("left" to "/home/demo/Main.java (a1b2c3)", "right" to "/home/demo/Main.java")
+    val documents = mutableMapOf<String, RdDocumentId>()
+    fakeBackend.backend { protocol ->
+      val project = protocol.addSolution(1, "/home/demo").projectId
+      for ((name, path) in sides) documents[name] =
+        protocol.openDocument(
+          project,
+          path,
+          text,
+          kind = TextControlLocation.Diff,
+          controlName = "diff-$name",
+          withMarkup = true,
+        )
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fakeBackend.backend { it.sendEditorSchemes() }
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      documents.values.forEachIndexed { index, documentId ->
+        protocol.addDiffMark(
+          RdProjectId("p-demo"),
+          documentId,
+          text,
+          id = index + 1L,
+          start = 13,
+          end = 22,
+        )
+      }
+    }
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      val project = RdProjectId("p-demo")
+      fun control(name: String) =
+        KernelAwareTextControlId(
+          "diff-$name",
+          documents.getValue(name),
+          24,
+          TextControlLocation.Diff,
+          "c",
+          project,
+        )
+      left = control("left")
+      right = control("right")
+      protocol.showDiffTab(
+        RdFileEditorCompositeId(RdFileIdOld("diff", "Main.java"), "c", 5, project),
+        diffGrid(sideBySideViewer(left, right)),
+      )
+    }
+    fakeBackend.settle()
+    for (side in listOf(left, right)) {
+      val editor = session.state.value.embeddedEditors[embeddedEditorKey(side)]
+      assertEquals(text, editor?.text, "${side.kernelEditorId} text")
+      assertEquals(
+        listOf(13 to 22),
+        editor?.highlights?.map { it.start to it.end },
+        side.kernelEditorId,
+      )
+    }
   }
 }

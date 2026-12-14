@@ -1019,3 +1019,8 @@ Findings:
 - 26 needs no hand-written bytes: `LxWindow` is a concrete, registered class, so the fake backend sends a popup as `LxWindow` directly.
 - 103: the client restores a caret only after the first caret item (`RdCaretStateSnapshot`) gives the editor a caret version. A caret move is held until the composite's editor model arrives (`setCompositeEditor`).
 - 204 went to intellij-android-ui (head, 2026-12-14).
+## Addendum (2026-12-14, 12:08 IST): 204 covered (from issue 368)
+
+`DiffTabTest.marksMadeBeforeTheSidesSessionStayInPlace` guards 3aacb28's fix for the Git log diff's change and syntax colours. Two diff sides (`openDocument` with kind `Diff`, `controlName` and `withMarkup`) get their full text before any diff viewer. The backend then marks lines 2 (13 to 22) in each side's markup (`addDiffMark`, a `DiffLineMarkHighlighterModel`). Only after that does `showDiffTab` show them side by side. Each side's edit session replays the early full-text patch, and the marks must stay at 13 to 22. With the `replayingEarlyPatches` check undone on main, the test fails: "diff-left ==> expected: <[(13, 22)]> but was: <[]>" (the marks were moved past the text's end). The fix's other half, the left pane title in a `BeGridBagLayoutPanel`, was already covered by `aPaneTitleInsideAGridBagPanelIsShown`.
+
+New scene steps in `testing/BackendScenes.kt`: `openDocument` takes `controlName` (the control's `kernelEditorId`, which keys a diff side) and `withMarkup` (a `MarkupTextControlExtension` on the control). `addDiffMark` fires a changed block into the markup the client set on that control; it touches `vcsModel` first, which registers the diff marks' serializers.

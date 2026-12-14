@@ -21,6 +21,7 @@ import com.jetbrains.codeWithMe.model.vfsModel
 import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeEntry
 import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeModel
 import com.jetbrains.ide.model.highlighterRegistration.DefaultRegistryModel
+import com.jetbrains.ide.model.highlighterRegistration.HighlighterProperties
 import com.jetbrains.ide.model.highlighterRegistration.IdeaEffectType
 import com.jetbrains.ide.model.highlighterRegistration.IdeaTextAttributes
 import com.jetbrains.ide.model.highlighterRegistration.IdeaTextAttributesKey
@@ -46,6 +47,7 @@ import com.jetbrains.ide.model.uiautomation.GridOrientation
 import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
 import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.ide.model.ActionReferenceModel
+import com.jetbrains.rd.ide.model.BackgroundType
 import com.jetbrains.rd.ide.model.BeAbstractPopup
 import com.jetbrains.rd.ide.model.BeAbstractPopupSettings
 import com.jetbrains.rd.ide.model.BeIdeaToolWindow
@@ -54,17 +56,23 @@ import com.jetbrains.rd.ide.model.BePopupContent
 import com.jetbrains.rd.ide.model.BePopupPositionContext
 import com.jetbrains.rd.ide.model.BeSideBySideDiffViewer
 import com.jetbrains.rd.ide.model.BeUnifiedDiffViewer
+import com.jetbrains.rd.ide.model.BorderType
 import com.jetbrains.rd.ide.model.ChangeReason
 import com.jetbrains.rd.ide.model.CreationSide
 import com.jetbrains.rd.ide.model.DefaultFileEditorModel
 import com.jetbrains.rd.ide.model.DefaultPopupContent
 import com.jetbrains.rd.ide.model.DeferredCompositeModel
 import com.jetbrains.rd.ide.model.DiffExtensionData
+import com.jetbrains.rd.ide.model.DiffLineMarkHighlighterModel
+import com.jetbrains.rd.ide.model.DiffMarkerType
+import com.jetbrains.rd.ide.model.DiffPaintMode
 import com.jetbrains.rd.ide.model.DocOffsetAndVirtualModel
 import com.jetbrains.rd.ide.model.FileEditorCompositeModel
 import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorPolicyKind
 import com.jetbrains.rd.ide.model.FileEditorProviderModel
+import com.jetbrains.rd.ide.model.HighlighterElement
+import com.jetbrains.rd.ide.model.HighlighterList
 import com.jetbrains.rd.ide.model.IconModel
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
 import com.jetbrains.rd.ide.model.LuxLayoutSource
@@ -75,6 +83,7 @@ import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxPanelInfo
 import com.jetbrains.rd.ide.model.LxSize
 import com.jetbrains.rd.ide.model.LxWindow
+import com.jetbrains.rd.ide.model.MarkupTextControlExtension
 import com.jetbrains.rd.ide.model.OpenModeModel
 import com.jetbrains.rd.ide.model.OpenWithFocusRequest
 import com.jetbrains.rd.ide.model.PatchEngineDocumentModel
@@ -97,6 +106,7 @@ import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdFileIdOld
 import com.jetbrains.rd.ide.model.RdFileType
 import com.jetbrains.rd.ide.model.RdLanguage
+import com.jetbrains.rd.ide.model.RdMarkupModel
 import com.jetbrains.rd.ide.model.RdOpenSolution
 import com.jetbrains.rd.ide.model.RdPatch
 import com.jetbrains.rd.ide.model.RdPatchDocumentVersion
@@ -165,7 +175,9 @@ internal fun IProtocol.addSolution(key: Int, hostPath: String, welcome: Boolean 
  * `Diff`, the diff of a closed file) gives the document no tab. [fileId] is the id a file opened by
  * path has, e.g. [answerFileOpen]'s `RdFileIdNew`; [withCaret] also sends the editor's caret at 0,
  * as the real backend's first patch does, after which the client may move the caret (a saved caret
- * is put back then).
+ * is put back then). [controlName] names the control (its `kernelEditorId`, e.g. "diff-left" for
+ * one diff side; the client keys a diff side by it), and [withMarkup] gives the control the markup
+ * extension a diff side's change colours come through ([addDiffMark]).
  */
 internal fun IProtocol.openDocument(
   projectId: RdProjectId,
@@ -174,20 +186,23 @@ internal fun IProtocol.openDocument(
   kind: TextControlLocation = TextControlLocation.EditorTab,
   fileId: RdFileId = RdFileIdOld("file", path.substringAfterLast('/')),
   withCaret: Boolean = false,
+  controlName: String = "editor",
+  withMarkup: Boolean = false,
 ): RdDocumentId {
   val documentId = RdDocumentIdWithFileId(fileId)
   val document =
     PatchEngineDocumentModel(emptyList(), CreationSide.Backend, false, documentId.toString())
   val control =
     KernelAwareTextControlId(
-      "editor",
+      controlName,
       documentId,
       24,
       kind,
       "c",
       projectId,
     )
-  document.textControls[control] = textControlModel()
+  document.textControls[control] =
+    textControlModel(if (withMarkup) arrayOf(MarkupTextControlExtension()) else emptyArray())
   documentsOperationModel.documents[documentId] = document
   val version = RdDocumentVersion(0, VersionHashes.reset(text))
   documentsOperationModel.requestResponseModel.backendPatches.fire(
@@ -231,7 +246,9 @@ private fun caretAtStart(version: RdDocumentVersion, control: KernelAwareTextCon
  * creationSide: CreationSide, extensions: Array<TextControlExtension>, initialState:
  * TextControlInitialState, deferFrontendBound: Boolean.
  */
-private fun textControlModel(): PatchEngineTextControlModel =
+private fun textControlModel(
+  extensions: Array<TextControlExtension> = emptyArray(),
+): PatchEngineTextControlModel =
   PatchEngineTextControlModel::class
     .java
     .getConstructor(
@@ -244,7 +261,7 @@ private fun textControlModel(): PatchEngineTextControlModel =
     .newInstance(
       null,
       CreationSide.Backend,
-      emptyArray<TextControlExtension>(),
+      extensions,
       TextControlInitialState(
         RdCaretState(RdCaretId(false, 0), emptyList(), RdDocumentVersion(-1, 0)),
       ),
@@ -619,6 +636,60 @@ internal fun IProtocol.addTextControl(
     requireNotNull(documentsOperationModel.documents[documentId]) { "No document $documentId" }
   val control = KernelAwareTextControlId(name, documentId, 25, kind, "c", projectId)
   document.textControls[control] = textControlModel()
+}
+
+/**
+ * The backend marks [start] to [end] of [text], the text of [documentId], as a changed block
+ * (`DiffLineMarkHighlighterModel`, MODIFIED) in the markup the client set on the document's only
+ * text control, which [openDocument] made with `withMarkup` in the solution of [projectId]. The
+ * client sets that markup when the control arrives, so settle first.
+ */
+internal fun IProtocol.addDiffMark(
+  projectId: RdProjectId,
+  documentId: RdDocumentId,
+  text: String,
+  id: Long,
+  start: Int,
+  end: Int,
+) {
+  val document =
+    requireNotNull(documentsOperationModel.documents[documentId]) { "No document $documentId" }
+  val markup =
+    requireNotNull(
+      document.textControls.values
+        .single()
+        .extensions
+        .filterIsInstance<MarkupTextControlExtension>()
+        .single()
+        .markup
+        .valueOrNull as? RdMarkupModel,
+    ) {
+      "The client set no markup on $documentId's control yet: settle first"
+    }
+  // The diff marks' serializers, which VcsModel registers (as for [showDiffTab]).
+  solutionFor(projectId).vcsModel
+  val paint = DiffPaintMode(BackgroundType.DEFAULT, BorderType.NONE)
+  val mark =
+    DiffLineMarkHighlighterModel(
+      type = DiffMarkerType.MODIFIED,
+      editorMode = paint,
+      gutterMode = paint,
+      isEmptyRange = false,
+      isEOF = false,
+      layer = 0,
+      isExactRange = true,
+      documentVersion = RdDocumentVersion(0, VersionHashes.reset(text)),
+      isGreedyToLeft = false,
+      isGreedyToRight = false,
+      isThinErrorStripeMark = false,
+      textToHighlight = null,
+      textAttributesKey = null,
+      id = id,
+      properties = HighlighterProperties("", "", false, false, false, false),
+      start = start,
+      end = end,
+    )
+  markup.highlightersAdded.fire(HighlighterList(listOf(HighlighterElement(mark, emptyList()))))
 }
 
 /**
