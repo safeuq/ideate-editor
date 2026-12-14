@@ -453,3 +453,12 @@ The user decided (2026-12-14): from the next test on, simple tests go to qwen an
 | qwen | step 1 batches 1–10 (linking); the 28 easy tests; moved from intellij-android-ui: 8 (stripe button colour), 33 (toolbar dropdown box), 148 and 149 (popup texts), 75 (pointer icon per area, via hover), 120 (window appearance when unfocused), 140 (AWT window background) |
 | intellij-android-ui | 165, 64, 145 (connection flow); screenshot tests 19, 20, 80, 81, 104, 125, 164, 282; FakeBackend-scene tests 16, 37, 44, 57, 68, 79, 109, 201, 204, 205, 209 |
 | intellij-android | 82, 69, 70, 4; then a share of intellij-android-ui's complex list, split between them |
+
+## Addendum 2026-12-14 09:58 IST: 70 as a UI test, 82 has no failing test
+
+| Issue | Test | Without the fix |
+|---|---|---|
+| 70 | `compose/src/jvmTest/.../ui/lux/LuxPaneRepaintTest`: `LuxPaneView` on a fake-backend session (through `showUi`); the panel goes from 300 to 360 wide, and `onRepaint` must run once for each new bitmap | fails at the first check, "expected 1 but was 0", with `LaunchedEffect(bitmap) { onNewBitmap?.invoke() }` removed from `rememberLuxFrame` |
+| 82 | none | A `showUi` test that drew "b" under the focused cursor, then as a run of its own, passed with e2452d1 undone too. On Compose Multiplatform 1.13.0, a `TextMeasurer` cache hit still shares the old paragraph (`multiParagraph` is the same object), but its `layoutInput.style.color` is the new color, and `drawText` paints in that color. So the bug cannot come back on this Compose version, and a test cannot fail first. If Compose is downgraded, write the test then: frame 1 is `TerminalRun(0, 2, "ab")` with the cursor at column 1, and frame 2 is `TerminalRun(0, 1, "b")` with the cursor at column 5. |
+
+Live tests for 70 and 82 are not needed.
