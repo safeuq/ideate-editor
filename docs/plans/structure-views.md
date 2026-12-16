@@ -149,3 +149,27 @@ Measured with the inspector in JetBrains Client 263.7307.200 on GreetingService.
   would replace `StructureView` (rd tree + `StructureTreeApi` Physical tab) and cover #475 and
   #478; or keep the native tree and add the eye menu on top of `setTreeActionState` (Physical
   only; the rd tree has no sorter or filter call), which would need a D entry.
+
+## Addendum (2026-12-16, 15:17 IST): spike, Structure through the backend tool window path (#475, #478)
+
+Throwaway change, not committed: in `ClientScreen.kt` Structure was left out of the native
+`StructureView` branch and added to `backendShown`, so it went through
+`BackendToolWindowContent` like Gradle. Backend 6010, fresh start; Ideate desktop at 1200×800,
+then 400×860 (phone size).
+
+| Check | Result |
+|---|---|
+| Content arrives as a `BeneluxView` | Yes. Log: `Tool window Structure state Active`, then tabs `[""]` for `Main.java` and `["Logical", "Physical"]` for `GreetingService.java` |
+| Tree | Backend Lux panel; rows have JBC's visibility marks; root `GreetingService` with grey `demo │ SINGLETON` (#478 covered) |
+| Eye button | Shows in the header after the title; opens a menu through Ideate's menu code: Alphabetically, By Kind, By Visibility / Anonymous Classes, ✓Fields, Inherited, Lambdas, ✓Non-public / Members by Defining Type, Properties (#475 covered). Separators have no "Sort"/"Filter"/"Group" titles |
+| Tap expand arrow | Works (Methods opened, `welcome(): String` shown) |
+| Double tap a row | Selects it and moves the editor caret to 11:17 (navigation works) |
+| Tabs | Shown, but a tap only moves Ideate's highlight: the content stays Logical and the backend's selected index stays 0. The first highlight came from Ideate's own `structureTab` (473), not from the backend. Gap to close if we take this path |
+| Phone size (400×860) | Panel fits the width; text the same size as the native Project tree; tree too short to try scrolling |
+
+Screenshots (scratch, not in the repo): `spike-desktop-1.png`, `spike-desktop-greeting.png`,
+`spike-eye-menu.png`, `spike-tab-phys.png`, `spike-tab-logi.png`, `spike-expand.png`,
+`spike-phone-structure.png`, `spike-phone-tap.png`.
+
+Decision is the user's (via head): take this path (replacing `StructureView`, 241/474/473) or keep
+the native tree.
