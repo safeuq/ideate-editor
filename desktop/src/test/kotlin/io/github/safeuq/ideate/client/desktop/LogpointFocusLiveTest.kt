@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.Density
 import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.session.BreakpointClick
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.LookupKey
 import io.github.safeuq.ideate.client.ui.ClientScreen
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.lux.PngDecoder
@@ -107,6 +108,30 @@ class LogpointFocusLiveTest {
               .encodeToData()!!
               .bytes,
           )
+        // Completion in the box: the lookup belongs to the field, and Enter takes its item.
+        " + tot".forEach(session::type)
+        session.complete()
+        poll(20_000) {
+          session.state.value.lookup?.let { lookup ->
+            lookup.path in session.state.value.embeddedEditors &&
+              lookup.items.any { it.lookupString == "total" }
+          } == true
+        }
+        Thread.sleep(500)
+        waitForIdle()
+        onAllNodes(isRoot()).fetchSemanticsNodes().indices.forEach { index ->
+          File(System.getenv("DRIVER_OUT") ?: "build/driver")
+            .resolve("logpointLookup$index.png")
+            .writeBytes(
+              Image.makeFromBitmap(onAllNodes(isRoot())[index].captureToImage().asSkiaBitmap())
+                .encodeToData()!!
+                .bytes,
+            )
+        }
+        session.lookupKey(LookupKey.ACCEPT)
+        poll(20_000) {
+          session.state.value.breakpoints.values.any { "1 + 2 + total" in it.toString() }
+        }
       }
     } finally {
       File(System.getenv("DRIVER_OUT") ?: "build/driver")

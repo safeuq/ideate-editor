@@ -961,12 +961,9 @@ class ClientSession(
   fun type(character: Char) = onRd {
     val session = selectedEditSession() ?: return@onRd
     // While the completion popup is open, identifier letters narrow it down.
-    if (focusedEmbedded != null) session.type(character)
-    else if (completion?.typed(session, character) != true) {
+    if (completion?.typed(session, character) != true) {
       session.type(character)
-      mutableState.value.selectedEditor?.let { path ->
-        completion?.afterTyped(path, session, character)
-      }
+      completionPath()?.let { path -> completion?.afterTyped(path, session, character) }
     }
   }
 
@@ -1956,7 +1953,7 @@ class ClientSession(
 
   /** Ctrl+Space: basic completion at the caret of the selected file. */
   fun complete() = onRd {
-    val path = mutableState.value.selectedEditor ?: return@onRd
+    val path = completionPath() ?: return@onRd
     val session = selectedEditSession() ?: return@onRd
     completion?.complete(path, session) ?: log("Completion is not connected yet")
   }
@@ -3096,6 +3093,9 @@ class ClientSession(
       )
   }
 
+  /** The [Lookup.path] for the focused editor: an embedded editor's key, else the selected file. */
+  private fun completionPath(): String? = focusedEmbedded ?: mutableState.value.selectedEditor
+
   private fun selectedEditSession(): EditSession? {
     focusedEmbedded?.let { key ->
       return embeddedKeys.entries.firstOrNull { it.value == key }?.let { editSessions[it.key] }
@@ -3537,7 +3537,7 @@ class ClientSession(
             editSessionFor = { editorId ->
               editSessions.entries
                 .firstOrNull { it.value.kernelEditorId == editorId }
-                ?.let { pathOf(it.key) to it.value }
+                ?.let { (embeddedKeys[it.key] ?: pathOf(it.key)) to it.value }
             },
             publish = { lookup -> mutableState.update { it.copy(lookup = lookup) } },
             log = ::log,

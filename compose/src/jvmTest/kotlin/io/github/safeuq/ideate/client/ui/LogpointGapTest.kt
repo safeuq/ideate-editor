@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -32,6 +33,8 @@ import io.github.safeuq.ideate.client.session.BreakpointClick
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.LineBreakpoint
+import io.github.safeuq.ideate.client.session.Lookup
+import io.github.safeuq.ideate.client.session.LookupItem
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
@@ -466,6 +469,71 @@ class LogpointGapTest {
       onRoot().performKeyInput { pressKey(Key.Escape) }
       waitForIdle()
       assertEquals(listOf<BreakpointClick>(BreakpointClick.Remove(logpoint)), clicks)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/444
+   *
+   * The field's completion popup belongs to the field: Enter takes its selected item.
+   */
+  @Test
+  fun theFieldsLookupTakesEnter() {
+    val key = logpoint.id.toString()
+    val keys = mutableListOf<String>()
+    var show: ((String) -> Unit)? = null
+    val actions =
+      EditorActions(
+        type = {},
+        key = { keys += "key $it" },
+        moveCaret = { _, _ -> },
+        undo = {},
+        redo = {},
+        lookupKey = { keys += "lookup $it" },
+        openLogpointEditor = { _, onShown -> show = onShown },
+      )
+    var added by mutableStateOf<AddedLogpointBox?>(null)
+    var lookup by mutableStateOf<Lookup?>(null)
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file,
+            scheme,
+            actions,
+            Modifier.size(300.dp, 200.dp).testTag("editor"),
+            breakpoints = listOf(logpoint),
+            logpointBoxes = setOf(key),
+            addedLogpointBox = added,
+            embeddedEditors =
+              mapOf("kernel:7" to file.copy(path = "kernel:7", text = "a.to", caret = 4)),
+            embeddedLookup = lookup,
+          )
+        }
+      },
+    ) {
+      waitForIdle()
+      added = AddedLogpointBox(key, 1)
+      waitForIdle()
+      requireNotNull(show)("kernel:7")
+      waitForIdle()
+      lookup =
+        Lookup(
+          "kernel:7",
+          listOf(LookupItem("1", "toString", "toString", "()", "String", null, false, false)),
+          0,
+          "to",
+          true,
+          null,
+        )
+      waitForIdle()
+      keys.clear()
+      // The popup is a second root; the key goes to the editor's.
+      onAllNodes(isRoot())[0].performKeyInput { pressKey(Key.Enter) }
+      waitForIdle()
+      assertEquals(listOf("lookup ACCEPT"), keys)
     }
   }
 

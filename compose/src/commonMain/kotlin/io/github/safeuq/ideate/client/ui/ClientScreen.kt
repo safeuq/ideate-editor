@@ -1715,6 +1715,7 @@ private fun EditorIsland(
           logpointBoxes = state.logpointBoxes,
           addedLogpointBox = state.addedLogpointBox,
           embeddedEditors = state.embeddedEditors,
+          embeddedLookup = state.lookup?.takeIf { it.path in state.embeddedEditors },
           openPaths = remember(state.editors) { state.editors.map { it.path }.toSet() },
           topEndOverlay = {
             InspectionsWidget(

@@ -524,6 +524,8 @@ fun EditorView(
   openPaths: Set<String>? = null,
   /** The untabbed documents' editors by embedded editor key (the Log boxes' documents). */
   embeddedEditors: Map<String, EditorFile> = emptyMap(),
+  /** The completion popup of one of [embeddedEditors] (its path is the editor's key). */
+  embeddedLookup: Lookup? = null,
   /** The text area's background instead of the scheme's, e.g. a Log box field's. */
   background: Long? = null,
 ) {
@@ -2675,10 +2677,14 @@ fun EditorView(
                               paste = actions.paste,
                               pasteSimple = actions.pasteSimple,
                               copied = actions.copied,
+                              complete = actions.complete,
+                              lookupKey = actions.lookupKey,
+                              chooseLookupItem = actions.chooseLookupItem,
                             ),
                             fieldModifier.onFocusChanged { focus ->
                               actions.focusEmbedded(if (focus.hasFocus) logEditorKey else null)
                             },
+                            embeddedLookup?.takeIf { it.path == logEditorKey },
                             kind = EditorKind.EMBEDDED,
                             hint = IdeateBundle.message("logpoint.placeholder"),
                             background = logpointFieldBackground(LafManager.currentTheme.isDark),

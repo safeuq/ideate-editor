@@ -674,9 +674,9 @@ data class SignatureRow(
 )
 
 /**
- * IntelliJ's completion popup ("lookup") for the editor of [path]. [prefix] is the part of the
- * identifier typed before the caret, which the items replace; the popup sits under its first
- * character.
+ * IntelliJ's completion popup ("lookup") for the editor of [path] (an embedded editor's key, e.g.
+ * "kernel:<id>", for a field). [prefix] is the part of the identifier typed before the caret, which
+ * the items replace; the popup sits under its first character.
  */
 data class Lookup(
   val path: String,
