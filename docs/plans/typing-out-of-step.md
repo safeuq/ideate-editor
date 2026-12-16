@@ -217,3 +217,34 @@ skipped 4, failed 0.
 - Main.java closed and reopened: composite 6, click and typing worked (r112-after-main-reopened-crop.png).
 - `Cmd+Z` through the agent window works only when the editor has focus; once, after Search Everywhere, it reported
   "$Undo is disabled here" and the backspaces sent to clean up deleted real text, which a second `Cmd+Z` restored.
+
+## Addendum 2026-12-16 11:16 IST: how JetBrains Client sends a burst of typing (issue 278)
+
+Read from JetBrains Client 263.7307.200 bytecode (`intellij.rd.client.jar`, `intellij.rd.client.base.jar`, javap).
+JetBrains Client batches nothing; it sends one request per key, at once, and doesn't wait for the answer before the
+next key:
+
+| Step | Class and call | What it means for a burst |
+|---|---|---|
+| A key reaches the editor | `RdClientRawTypedHandlerBase.execute` → `lifetime.launch(Dispatchers.EDT + defaultModalityState, CoroutineStart.UNDISPATCHED) { … }` | the coroutine runs on the spot up to its first suspension, then `execute` returns and the next key is handled |
+| A typed character | `FrontendAsyncRawTypedHandler.executeBackendTypedAction` → `withActionContinuation { TypeKeyRequestFactory.createRequest(…); FrontendAsyncRequestExecutor.executeRequest(request) }` | the local edit and its patch are recorded and the `RdTypeKeyRequest` is submitted at once; only the coroutine waits for the answer, not the key queue |
+| Enter, Backspace, paste | `FrontendAsyncEditorActionHandler.doExecuteByStrategy` → `FrontendAsyncRequestExecutor.submitRequest(request)` | the same: submitted at once, not waited on |
+| Sending | `New` executor (default): one `RdRequestHolder` per `RdRequests`, no limit in flight (section 0 of docs/edit-protocol-client.md) | 40 lines = about 560 requests in flight together |
+| A string at once | `EditorImpl.type(String)` and input-method commit (`replaceInputMethodText`) call `processKeyTyped0(c)` per character; commit text skips control characters (`c >= 0x20 && c != 0x7F`) | a newline is never typed as a character; it comes as Enter |
+
+Ideate already does the same: `EditorTextTarget.typeOne` sends a typed key per character and Enter for each `'\n'`,
+and `EditSession` sends every request at once (same as the `New` executor). So there is no batching to copy.
+
+Checked again on main ea6e1301 with `TypeManyLinesLiveTest` (desktop, IntelliJ IDEA 263.7307.200 backend on 6020,
+fresh `src/Main.java`): ui's input (a newline, `// line 1` … `// line 40`, line 20 wider than the view) typed at the
+end of `public class Main {` in one burst, the keyboard's way.
+
+| Run | "beyond recovering" retries | Lines with `// line` in the saved file | Client text = backend file |
+|---|---|---|---|
+| 1 | 1 | 40 of 40 (file 45 lines) | yes |
+| 2 | 1 | 40 of 40 | yes |
+| 3 | 1 | 40 of 40 | yes |
+
+Not reproduced, as in the twelve runs above. The safety net from 2026-12-01 (`EditSession.retry` takes the backend's
+state after a second "beyond recovering") and the wrong-file-editor-id fix (2a8a6b0) stay. Remaining: ui's original
+run left no log, so its cause can't be proved.
