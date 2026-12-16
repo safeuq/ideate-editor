@@ -1698,6 +1698,7 @@ private fun EditorIsland(
             },
           breakpointEditor = state.breakpointEditor,
           logpointBoxes = state.logpointBoxes,
+          addedLogpointBox = state.addedLogpointBox,
           openPaths = remember(state.editors) { state.editors.map { it.path }.toSet() },
           topEndOverlay = {
             InspectionsWidget(

@@ -2639,7 +2639,10 @@ class ClientSession(
     mutableState.update { state ->
       before = state.logpointBoxes
       after = Breakpoints.logpointBoxes(state.logpointBoxes, state.breakpoints, initial)
-      state.copy(logpointBoxes = after)
+      state.copy(
+        logpointBoxes = after,
+        addedLogpointBox = AddedLogpointBox.next(state.addedLogpointBox, before, after),
+      )
     }
     Breakpoints.placementChanges(before, after, mutableState.value.breakpoints).forEach {
       (breakpoint, placement) ->

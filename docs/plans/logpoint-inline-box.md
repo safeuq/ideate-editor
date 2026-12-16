@@ -223,3 +223,24 @@ From the frontend jar (`intellij.debugger.logpoints.frontend.xml`, `javap -c`) a
 Not done: one caret only (`getAllPositionsForBreakpoints` takes every caret's line). Ideate's editor has one caret here.
 
 Found live: a new logpoint's box doesn't take focus (JetBrains Client: `XLogpointAddedEventTracker`). Issue 472.
+
+## Addendum 2026-12-16 14:33 IST: a new logpoint's box takes focus (issue 472)
+
+Read from the bytecode of `intellij.debugger.logpoints.frontend.jar` (JetBrains Client 263.7307.200).
+
+- `XLogpointAddedEventTracker(wasAdded, isLogpoint)` does not move focus. `editorShown()` returns true once for a newly added logpoint, and `XLogpointPromptObserver.editorShown` then only calls `XLogpointUsageCollector.logAdded` (usage statistics).
+- The focus comes from `XLogpointPromptObserver.createPrompt`, which runs when the observer decides a box should show (`shouldShowPrompt`). It ends with `XLogpointPrompt.createEditorsForOpenEditors(true)`. That makes a box in each open editor of the breakpoint's file, and calls `XLogpointEditor.focus()` on the first box only (the flag is cleared after one focus).
+- A file opened later gets its box through `XLogpointPrompt.editorOpened`, which does not focus.
+- The `xdebugger.navigate.to.breakpoint.expression` project remote topic (`NavigateToBreakpointExpressionRequest(breakpointId, breakpointSourceFileId, focusOnLoggingExpression)`) also calls `XLogpointPrompt.focus()`. But the backend sends it only from `BreakpointExpressionUsage.navigate` (Find Usages results inside breakpoint expressions), not when a logpoint is added. So it is not part of issue 472.
+
+What Ideate does:
+
+| Client | Ideate |
+|---|---|
+| `createPrompt` → `createEditorsForOpenEditors(true)` | `ClientSession.refreshLogpointBoxes` sets `SessionState.addedLogpointBox` (`AddedLogpointBox.next`) for a box that opened, e.g. `AddedLogpointBox("{\"uid\":4}", 3)` |
+| `XLogpointEditor.focus()` on the first open editor | `EditorView` sets `logpointFocus = IntoBox(line, 0)` when `addedLogpointBox` changes while its breakpoint's file shows |
+| `editorOpened` (no focus) | the `addedLogpointBox` value present when the view opened for a file is ignored |
+
+A breakpoint just added reaches Ideate as `BreakpointAdded`, so it is "first seen" (`initial`) like the start-up ones; the client's observer is also created fresh for it, and `createPrompt` focuses in both cases. Only an open editor decides, so Ideate does not tell the two apart either.
+
+Esc in a box that never lost focus and has no typed text then removes the logpoint (`shouldRemoveLogpointOnEscape`), which already worked once the box had focus.

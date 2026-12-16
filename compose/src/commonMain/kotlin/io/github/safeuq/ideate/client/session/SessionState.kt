@@ -451,6 +451,10 @@ data class SessionState(
   val breakpoints: Map<String, LineBreakpoint> = emptyMap(),
   /** The breakpoints (keys) whose logpoint "Log:" box shows ([Breakpoints.logpointBoxes]). */
   val logpointBoxes: Set<String> = emptySet(),
+  /**
+   * The last box a breakpoint change opened, which takes focus where its file shows (issue 472).
+   */
+  val addedLogpointBox: AddedLogpointBox? = null,
   /** The open breakpoint editor balloon, if any. */
   val breakpointEditor: BreakpointEditorRequest? = null,
   /** Each open file's tab icon from the backend, e.g. `/…/Main.java` to `nodes/class.svg`. */
@@ -704,3 +708,17 @@ data class ClipboardText(val text: String, val serial: Int)
  * of the folder chosen in it last, e.g. the files of `src`.
  */
 data class CrumbMenu(val anchorNodeId: Long, val items: List<Crumb>)
+
+/**
+ * A logpoint box that just opened: JetBrains Client's `XLogpointPromptObserver.createPrompt` calls
+ * `createEditorsForOpenEditors(true)`, which focuses the first open editor's new box
+ * (`XLogpointEditor.focus`), for a breakpoint just added or first seen alike. [serial] tells two
+ * openings of one box apart.
+ */
+data class AddedLogpointBox(val key: String, val serial: Int) {
+  companion object {
+    /** After boxes went from [before] to [after]: a box that opened replaces [last]. */
+    fun next(last: AddedLogpointBox?, before: Set<String>, after: Set<String>): AddedLogpointBox? =
+      (after - before).firstOrNull()?.let { AddedLogpointBox(it, (last?.serial ?: 0) + 1) } ?: last
+  }
+}

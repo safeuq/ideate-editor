@@ -2,6 +2,9 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
@@ -23,6 +26,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.AddedLogpointBox
 import io.github.safeuq.ideate.client.session.BreakpointClick
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
@@ -311,6 +315,41 @@ class LogpointGapTest {
         withCaret != firstLinePixels(),
         "no caret in the editor while the box has focus",
       )
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/472
+   *
+   * A box a change opened while the file shows takes focus; one there when the view opened doesn't.
+   */
+  @Test
+  fun aNewlyAddedLogpointsBoxTakesFocus() {
+    val key = logpoint.id.toString()
+    var added by mutableStateOf<AddedLogpointBox?>(AddedLogpointBox(key, 1))
+    val actions = EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {})
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file,
+            scheme,
+            actions,
+            Modifier.size(300.dp, 200.dp).testTag("editor"),
+            breakpoints = listOf(logpoint),
+            logpointBoxes = setOf(key),
+            addedLogpointBox = added,
+          )
+        }
+      },
+    ) {
+      waitForIdle()
+      onNodeWithTag("logpointField").assertIsNotFocused()
+      added = AddedLogpointBox(key, 2)
+      waitForIdle()
+      onNodeWithTag("logpointField").assertIsFocused()
     }
   }
 }

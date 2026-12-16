@@ -693,4 +693,18 @@ class BreakpointsTest {
       },
     )
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/472
+   *
+   * A box that opened becomes the added box, with a new serial; unchanged boxes keep the last one.
+   */
+  @Test
+  fun aBoxThatOpenedIsTheAddedBox() {
+    val first = AddedLogpointBox("b", 1)
+    assertEquals(first, AddedLogpointBox.next(null, emptySet(), setOf("b")))
+    assertEquals(first, AddedLogpointBox.next(first, setOf("b"), setOf("b")))
+    assertEquals(first, AddedLogpointBox.next(first, setOf("b"), emptySet()))
+    assertEquals(AddedLogpointBox("b", 2), AddedLogpointBox.next(first, emptySet(), setOf("b")))
+  }
 }

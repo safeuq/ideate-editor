@@ -111,6 +111,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
+import io.github.safeuq.ideate.client.session.AddedLogpointBox
 import io.github.safeuq.ideate.client.session.BreakpointClick
 import io.github.safeuq.ideate.client.session.BreakpointEditorRequest
 import io.github.safeuq.ideate.client.session.BreakpointHoverType
@@ -504,6 +505,8 @@ fun EditorView(
   breakpointEditor: BreakpointEditorRequest? = null,
   /** The [breakpoints] (keys) whose logpoint "Log:" box shows ([Breakpoints.logpointBoxes]). */
   logpointBoxes: Set<String> = emptySet(),
+  /** The last logpoint box that opened; it takes focus when its breakpoint is here. */
+  addedLogpointBox: AddedLogpointBox? = null,
   /** The paths of the open tabs, when this view shows them in turn: find bars of others go. */
   openPaths: Set<String>? = null,
 ) {
@@ -936,6 +939,15 @@ fun EditorView(
       breakpointsByLine.filterValues { it.id.toString() in logpointBoxes }.keys
     }
   var logpointFocus by remember { mutableStateOf<LogpointArrows.IntoBox?>(null) }
+  // A box opened while this file shows takes focus (createEditorsForOpenEditors(true)); the value
+  // already there when the view opened is an old one (editorOpened: no focus).
+  val shownAdded = remember(file.path) { mutableStateOf(addedLogpointBox) }
+  LaunchedEffect(addedLogpointBox) {
+    if (addedLogpointBox == shownAdded.value) return@LaunchedEffect
+    shownAdded.value = addedLogpointBox
+    val line = breakpoints.firstOrNull { it.id.toString() == addedLogpointBox?.key }?.line
+    if (line != null) logpointFocus = LogpointArrows.IntoBox(line, 0)
+  }
   // Focus in a child (the logpoint box's field): its keys are not the editor's.
   var focusInChild by remember { mutableStateOf(false) }
   var caretOn by remember { mutableStateOf(true) }
