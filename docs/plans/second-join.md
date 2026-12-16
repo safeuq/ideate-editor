@@ -47,3 +47,14 @@ Height: 20 + 18 + 8 + 17 + 8 + 45 + 17 = 133.
 **Build:** when a new connection fails while a session is open, show `MessageDialog(title = "Remote Development", kind = INFORMATION, one button "Close")` over the IDE screen; Close and Escape dismiss it. Its text, for the backend's `DECLINED`, is JetBrains Client's "Connection Declined by Host: User Declined". Any other failure keeps Ideate's own text, because JetBrains Client's text for it wasn't measured. On desktop `DialogWindow` already is a window of its own.
 
 **Open:** the icon is 28 in this client but 32 dp in `MessageDialog`. The client was in compact density, so this needs checking at the default density before the shared dialog changes; it isn't changed for 457.
+
+## Addendum (2026-12-16, 10:51 IST): measured again in a fresh config
+
+intellij-head asked for the density behind the first table. Both measurements:
+
+| Client config | UI density | Dialog | Content insets | Icon label | Text column | Title / message / buttons |
+| --- | --- | --- | --- | --- | --- | --- |
+| `jbc457` (first table) | no density setting in its `options` (taken as compact by mistake; the folder has no density key) | 370 × 133 | 20 / 20 / 17 / 17 | 28 × 28 | x 40, 293 wide | 18 / 17 at y 26 / 45 at y 51, top inset 11 |
+| `jbc301`, made fresh for this, nothing imported | default | 370 × 133 | 20 / 20 / 17 / 17 | 28 × 28 | x 40, 293 wide | 18 / 17 at y 26 / 45 at y 51, top inset 11 |
+
+The two match, so the first table holds at the default density. The icon is 28, and Ideate's `MessageDialog` draws it at 32 dp, which is issue 459.
