@@ -197,3 +197,21 @@ sizes. Checked: with the box's side padding changed from 7 to 8 it fails.
 
 Also seen in the client: the same container holds the other providers' boxes (Hot Swap "Apply HotSwap", 153 × 35;
 "Auto test on", 153 × 34; a 260 × 37 cluster box). Ideate doesn't show those (plan, providers section).
+
+## Addendum 2026-12-16 10:02 IST: real bounds not read, the box would not show
+
+Head asked for the shown box's real bounds once, after an edit to pom.xml in the client's own editor
+(scratch JetBrains Client on the Maven scratch backend, port 6020).
+
+| Try | Result |
+|---|---|
+| `open_file pom.xml`, then `run_action EditorDuplicate` | Document unchanged (11 lines) |
+| `click` on "Editor for pom.xml" (caret moved to line 11), then `EditorDuplicate` twice | Document unchanged |
+| `component_tree under EditorFloatingToolbar` | All `EditorFloatingToolbarComponent`s `visible: false`, bounds 40 × 34 at (20 + 60n, 20); the Maven one still has preferred 66 × 34 |
+
+Why: the client window never became active (`list_windows` active false), so the editor has no
+focus and `EditorDuplicate` does nothing. The inspector's `type` only fills search fields, and it has
+no tool to post a mouse move, while the box shows only on `mouseMoved`. The preferred sizes in the
+earlier addendum (66 × 34; buttons 26 × 24 at x 7 and 33, so a 22 × 22 icon area at 9 and 35) are
+still the measured values, and `EditorFloatingToolbarSizeTest` holds them. Reading the real
+bounds needs an inspector tool that types into an editor or posts a mouse move.
