@@ -12,6 +12,8 @@ class SearchFiltersTest {
     )
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
    * `SearchEverywhereFiltersAction.isActive`: the funnel's badge shows while a type is unticked.
    */
   @Test
@@ -22,7 +24,11 @@ class SearchFiltersTest {
     assertEquals(false, filterActive(types, listOf("Kotlin")))
   }
 
-  /** Each type row has the tick and the type's icon, as `ElementsChooser` draws it. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
+   * Each type row has the tick and the type's icon, as `ElementsChooser` draws it.
+   */
   @Test
   fun typeRowsShowTheTickAndTheTypesIcon() {
     var hidden: List<String>? = null

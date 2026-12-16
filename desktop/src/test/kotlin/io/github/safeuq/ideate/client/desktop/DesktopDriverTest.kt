@@ -36,6 +36,11 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
  */
 @OptIn(ExperimentalTestApi::class)
 class DesktopDriverTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/442
+   *
+   * Drives the Gradle tool window and the main toolbar against a live backend.
+   */
   @Test
   fun gradleToolWindowAndToolbar() {
     val link = System.getenv("DRIVER_LINK")

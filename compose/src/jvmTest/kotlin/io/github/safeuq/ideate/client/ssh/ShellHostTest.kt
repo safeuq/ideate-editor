@@ -65,6 +65,12 @@ class ShellHostTest {
     return ide.canonicalFile
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/369
+   *
+   * The remote dev folder is Library/Caches/JetBrains/RemoteDev on a Mac,
+   * .cache/JetBrains/RemoteDev elsewhere.
+   */
   @Test
   fun readsTheRemoteDevFolder() {
     val remoteDev = File(host.remoteDevDir())
@@ -106,6 +112,11 @@ class ShellHostTest {
     assertEquals(listOf("/work/smoke"), host.recentProjects().map { it.projectPath })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/369
+   *
+   * Status and launch go through the installed IDE's own script.
+   */
   @Test
   fun statusAndLaunchUseTheIdesScript() {
     val ide = installIde()
@@ -190,6 +201,11 @@ class ShellHostTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/389
+   *
+   * The probe picks a remote-dev worker that passes its check.
+   */
   @Test
   fun theProbePicksAWorkerThatPassesItsCheck() {
     val workers = File(host.remoteDevDir()).resolve("remote-dev-worker").apply { mkdirs() }
@@ -308,6 +324,11 @@ class ShellHostTest {
     assertEquals("stop /work/smoke\n", home.resolve("stopped").readText())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/369
+   *
+   * A host lists the folders under a path by name, each with whether it is a project.
+   */
   @Test
   fun listsFolders() {
     home.resolve("projects/xtool/.idea").mkdirs()

@@ -17,6 +17,11 @@ class SshSetupTest {
   private fun newKey(): PublicKey =
     KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair().public
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/439
+   *
+   * The SSH config takes the first value of each option and adds up the identity files.
+   */
   @Test
   fun configTakesTheFirstValueAndAddsUpIdentityFiles() {
     val config =
@@ -49,6 +54,11 @@ class SshSetupTest {
     assertEquals("other", OpenSshConfig.resolve(config, "server").user)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/439
+   *
+   * Known hosts ask about an unknown key and refuse a changed one.
+   */
   @Test
   fun knownHostsAskForUnknownKeysAndRefuseChangedOnes() {
     val storage = MemoryText()
@@ -65,6 +75,11 @@ class SshSetupTest {
     assertEquals(KnownHosts.Verdict.UNKNOWN, knownHosts.check("192.168.0.107", 8022, key))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/439
+   *
+   * Known hosts also trust the user's own known_hosts list.
+   */
   @Test
   fun knownHostsAlsoTrustTheUsersOwnList() {
     val key = newKey()
@@ -74,6 +89,11 @@ class SshSetupTest {
     assertEquals(KnownHosts.Verdict.KNOWN, knownHosts.check("server.lan", 22, key))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/439
+   *
+   * Saved hosts are saved, replaced and removed together with their secrets.
+   */
   @Test
   fun hostsAreSavedReplacedAndRemovedWithTheirSecrets() {
     val hosts = SshHosts(MemoryText())
@@ -93,6 +113,11 @@ class SshSetupTest {
     assertNull(secrets.read(SecretNames.password(phone)))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/439
+   *
+   * Log-ins come from the saved secrets or from the user.
+   */
   @Test
   fun loginsComeFromTheSavedSecretsOrTheUser() {
     val secrets = MemorySecrets()
@@ -145,6 +170,11 @@ class SshSetupTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/439
+   *
+   * OpenSSH mode uses the SSH config, the agent and the identity files.
+   */
   @Test
   fun openSshModeUsesTheConfigTheAgentAndTheIdentityFiles() {
     val files = FakeFiles()

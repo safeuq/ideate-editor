@@ -84,7 +84,11 @@ class JetBrainsWorkspaceTest {
     assertTrue(tabs[0].current)
   }
 
-  /** Row 149: a JDK class tab keeps its VFS URL, and an entry saved without one still reads. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/301
+   *
+   * Row 149: a JDK class tab keeps its VFS URL, and an entry saved without one still reads.
+   */
   @Test
   fun aLibraryTabKeepsItsUrl() {
     val workspace = JetBrainsWorkspace(emptyList(), newRoot())
@@ -473,6 +477,8 @@ class JetBrainsWorkspaceTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/196
+   *
    * Row 169: the size is FONT_SIZE_2D unless it is the default, then FONT_SIZE; unparsable is
    * IntelliJ's default.
    */
@@ -514,6 +520,8 @@ class JetBrainsWorkspaceTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/196
+   *
    * Row 169: the terminal's own file wins, its line spacing defaults to 1.0; without it the
    * console's font, a 1.2 line spacing becoming 1.0.
    */
@@ -591,7 +599,11 @@ class JetBrainsWorkspaceTest {
     assertEquals(1.0f, workspace.terminalFont(projectId).columnSpacing)
   }
 
-  /** Row 169: the console's font is the editor's unless the console file says otherwise. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/196
+   *
+   * Row 169: the console's font is the editor's unless the console file says otherwise.
+   */
   @Test
   fun readsConsoleFontSizeAndLineSpacing() {
     val root = newRoot()
@@ -658,7 +670,11 @@ class JetBrainsWorkspaceTest {
     assertEquals(-1, workspace.lineNumberFontSizeDelta(projectId))
   }
 
-  /** "Use custom font": the saved size only with overrideLafFonts, above 0; else macOS's 13. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/436
+   *
+   * "Use custom font": the saved size only with overrideLafFonts, above 0; else macOS's 13.
+   */
   @Test
   fun readsUiFontSize() {
     val root = newRoot()
@@ -687,7 +703,11 @@ class JetBrainsWorkspaceTest {
     assertEquals(13f, workspace.uiFontSize(projectId))
   }
 
-  /** Caret blinking (ms): the defaults, "false" turning the blinking off, the period clamped. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/437
+   *
+   * Caret blinking (ms): the defaults, "false" turning the blinking off, the period clamped.
+   */
   @Test
   fun readsCaretBlinking() {
     val root = newRoot()
@@ -715,7 +735,11 @@ class JetBrainsWorkspaceTest {
     assertEquals(500L, workspace.caretBlinking(projectId).periodMillis)
   }
 
-  /** "Show line numbers" and "Show indent guides": both on by default, only "false" turns off. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/438
+   *
+   * "Show line numbers" and "Show indent guides": both on by default, only "false" turns off.
+   */
   @Test
   fun readsEditorShown() {
     val root = newRoot()

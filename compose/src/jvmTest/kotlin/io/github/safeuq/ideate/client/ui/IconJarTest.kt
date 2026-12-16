@@ -60,6 +60,11 @@ class IconJarTest {
     assertEquals(null, IconJar.extra("missing.svg", ISLANDS_LIGHT))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * Every theme the Theme menu lists has a palette for the laf icons.
+   */
   @Test
   fun `every theme Theme menu lists has an icon palette`() {
     for (theme in LafManager.themes) {

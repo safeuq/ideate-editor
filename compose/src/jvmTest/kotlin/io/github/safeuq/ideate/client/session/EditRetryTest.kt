@@ -264,6 +264,12 @@ class EditRetryTest {
     assertEquals("ab", session.text)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/47
+   *
+   * A second retry of the same request undoes that edit and sends the rest again, as JetBrains
+   * Client does.
+   */
   @Test
   fun aSecondRetryDropsThatEditAndSendsTheRestAgain() {
     session.type('a')
@@ -297,12 +303,25 @@ class EditRetryTest {
     session.retry(lastEnter(), message)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/278
+   *
+   * An Enter the backend can't place twice takes the backend's state instead of dropping the
+   * newline.
+   */
   @Test
   fun anEnterTheBackendCantPlaceTwiceTakesTheBackendsState() {
     typeEnterTheBackendCantPlace("The offset was changed beyond recovering")
     assertEquals(1, outOfStep.size)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/368
+   *
+   * Does not fail without the fix for issue 278; kept as a behaviour check.
+   *
+   * Any other second retry still drops the edit.
+   */
   @Test
   fun otherSecondRetriesStillDropTheEdit() {
     typeEnterTheBackendCantPlace("Caret position was changed")

@@ -17,6 +17,11 @@ class DoubleShiftTest {
     KeymapManager.loadState(null)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/440
+   *
+   * Two quick Shift presses open Search Everywhere.
+   */
   @Test
   fun twoQuickPressesOpenSearchEverywhere() {
     assertEquals(
@@ -45,7 +50,11 @@ class DoubleShiftTest {
     )
   }
 
-  /** IntelliJ's MyAnActionListener: an action that runs between the presses ends the gesture. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/440
+   *
+   * IntelliJ's MyAnActionListener: an action that runs between the presses ends the gesture.
+   */
   @Test
   fun aKeymapActionBetweenEndsIt() {
     val (press, release, secondPress, secondRelease) = doubleShift()

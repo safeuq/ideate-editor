@@ -342,6 +342,8 @@ class PopupWindowTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/328
+   *
    * Row 164: [step]'s decision after a failure. Another app taking a popup's focus is retried once,
    * a second time fails with [FOCUS_TAKEN]; any other failure is thrown as it is.
    */
@@ -353,7 +355,11 @@ class PopupWindowTest {
     assertEquals(StepDecision.RETHROW, afterFailure(attempt = 2, focusTaken = false))
   }
 
-  /** Only a popup of the frame losing the focus to no window of ours counts, from fake events. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/328
+   *
+   * Only a popup of the frame losing the focus to no window of ours counts, from fake events.
+   */
   @Test
   fun onlyAPopupLosingTheFocusToAnotherAppCounts() {
     if (GraphicsEnvironment.isHeadless()) return
@@ -381,7 +387,11 @@ class PopupWindowTest {
     }
   }
 
-  /** The whole helper, with a fake focus loss fed to its listener: retry, failure, message. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/328
+   *
+   * The whole helper, with a fake focus loss fed to its listener: retry, failure, message.
+   */
   @Test
   fun stepRetriesOnceAndNamesTheCause() {
     if (GraphicsEnvironment.isHeadless()) return

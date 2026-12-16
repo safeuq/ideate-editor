@@ -89,6 +89,11 @@ class SettingsLookTest {
     assertEquals(15.dp, padding.end())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * The Settings title names the project after an en dash.
+   */
   @Test
   fun `title names the project with an en dash`() {
     assertEquals("Settings – vcs-demo", IdeateBundle.message("settings.title.project", "vcs-demo"))

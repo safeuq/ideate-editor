@@ -12,18 +12,33 @@ import kotlin.test.assertNull
 class ThemeKeysTest {
   private val grayXcf = RgbaColor(207, 207, 207, 255) // JBUI's fallback for pressedBackground
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/112
+   *
+   * Keys resolve from the client's UIManager table.
+   */
   @Test
   fun resolvesKeysFromTheClientsUiManager() {
     assertEquals(Color(0x29FFFFFF), ThemeKeys.color("ActionButton.pressedBackground"))
     assertEquals(Color(0xFF191A1C), ThemeKeys.color("Panel.background"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/112
+   *
+   * A key the UIManager lacks takes the first wildcard suffix that matches.
+   */
   @Test
   fun takesTheFirstWildcardSuffixForAKeyTheUiManagerLacks() {
     assertEquals(Color(0x17FFFFFF), ThemeKeys.color("Made.Up.hoverBackground"))
     assertNull(ThemeKeys.color("Made.Up.nothingLikeThis"))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/112
+   *
+   * A named colour uses the fallback only when the key is unknown, and is transparent without one.
+   */
   @Test
   fun aNamedColorUsesTheFallbackOnlyWhenTheKeyIsUnknownAndIsTransparentWithoutOne() {
     assertEquals(

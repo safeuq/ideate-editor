@@ -183,6 +183,8 @@ class IslandsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
    * Every colour getter, and every key other files read through [Islands.color], in all 8 themes.
    */
   @Test
@@ -241,6 +243,8 @@ class IslandsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
    * Every string literal in compose/src/commonMain that names a key of some theme table resolves
    * through [Islands.color] in all 8 themes: a key read in one place (RunWidget.iconColor in
    * MainToolbar's `when`) is caught as well as a getter.
@@ -277,7 +281,11 @@ class IslandsTest {
     assertEquals(emptyList(), missing)
   }
 
-  /** IntelliJ's isDarkHeader() without Islands: only Light has a dark toolbar in a light theme. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * IntelliJ's isDarkHeader() without Islands: only Light has a dark toolbar in a light theme.
+   */
   @Test
   fun onlyLightHasADarkHeader() {
     val dark =
@@ -330,6 +338,8 @@ class IslandsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/349
+   *
    * Row 189: XNextIslandHolder insets a round island's content 3 units, and the painted area starts
    * `Island.borderWidth / 2` inside (3 normal, 4 compact halved): 0 normal, 1 compact.
    */
@@ -344,6 +354,8 @@ class IslandsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/349
+   *
    * Row 189: EditorTabs.fontSizeOffset.compact and StatusBar.fontSizeOffset.compact, both -1, so
    * Inter 13 normal and Inter 12 compact.
    */
@@ -360,6 +372,8 @@ class IslandsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/349
+   *
    * ColorUtil.blendColorsInRgb, measured on JetBrains Client: Islands Dark text #D1D3D9 blended
    * into the tab background #191A1C at unselectedBlend 0.7 is #AFB1B6.
    */

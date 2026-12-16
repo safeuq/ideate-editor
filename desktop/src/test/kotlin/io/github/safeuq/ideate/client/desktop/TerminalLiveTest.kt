@@ -77,7 +77,11 @@ class TerminalLiveTest {
     return tab.id
   }
 
-  /** Both checks in one test: a join link works once, so one client run serves both. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Both checks in one test: a join link works once, so one client run serves both.
+   */
   @Test
   fun terminalAgainstALiveBackend() = withSession { session ->
     typingResizeTitleAndFullScreenProgram(session)

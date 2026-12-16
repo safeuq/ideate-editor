@@ -8,6 +8,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 
 /**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/261
+ *
  * A new session carries its size before the backend sees it (spec 3.4), so the shell starts at it.
  */
 class TerminalSessionsTest {

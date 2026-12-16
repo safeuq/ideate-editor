@@ -17,11 +17,21 @@ class UiDensityTest {
     """
       .trimIndent()
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/441
+   *
+   * Compact is read from IntelliJ's UI_DENSITY option.
+   */
   @Test
   fun readsCompact() {
     assertEquals(UiDensity.COMPACT, UiDensity.fromIntelliJSettings(compactSettings))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/441
+   *
+   * A missing option, or DEFAULT, is IntelliJ's normal density.
+   */
   @Test
   fun missingOptionIsIntelliJsDefault() {
     val settings = compactSettings.replace("""<option name="UI_DENSITY" value="COMPACT" />""", "")
@@ -32,6 +42,11 @@ class UiDensityTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/441
+   *
+   * An unknown UI_DENSITY value fails instead of picking a density.
+   */
   @Test
   fun unknownValueFails() {
     assertFailsWith<IllegalStateException> {

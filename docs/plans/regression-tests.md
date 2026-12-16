@@ -1086,3 +1086,11 @@ Commits: a02df556, 188cc778 and 2db2a853.
 ## Addendum (2026-12-14, 12:43 IST): 109's editor half covered
 
 - **109 (editor):** `ui/PhoneScreenTest.aSwipeAfterTheEditorClosesTurnsThePage` opens one file whose line is about 430 characters long, swipes left in the editor (scrolling it sideways along that line), closes the tab, then swipes right where the editor was. With `DisposableEffect(scroll) { onDispose { scroll.fit(0f, 0f) } }` removed from EditorView, it fails: "the Project page shows". No scene step was needed: the editor's sideways range comes from its longest line (`scroll.max` from `longestLine`), and the earlier fake document's "class A {}" fit the screen. The "Paused…" text is the status bar, not the editor. `session()` in the test takes the document `text` now.
+
+## Addendum 2026-12-16 08:56 IST: task 105, the last 18 files linked
+
+- 73 tests in 18 files get their `Bug:` link, from qwen's map (test, adding commit, issue), checked again: every adding commit matches `git log -S`, and every issue names the commit in its body or by its row. `tests-without-links.txt` is now empty, so every test in the repo carries a link.
+- The 15 tests whose commits had no issue link to 436–442 (fbe4a08b→436, 99937c2d→437, 57ed8606→438, bad98d12→439, 446afb5c→440, 35055410→441, 936d95cd→442).
+- `queriesBeforeProviderIdsAskOnceAndSearchTheLatest` (226c504f, "row 73 review") links 257: row 73 has no issue of its own, and 257's body lists rows 73 and 93 as part of it.
+- Undo checks. 8cc4bf55 (278): with the "changed beyond recovering" branch in `EditSession.retry` turned off, `EditRetryTest.anEnterTheBackendCantPlaceTwiceTakesTheBackendsState` fails ("expected: <1> but was: <0>"); `otherSecondRetriesStillDropTheEdit` passes, because it guards against the fix going too far, so it links 368 as a behaviour check. f24df388 (301): with `ideate-url` neither written nor read in `JetBrainsWorkspace`, `aLibraryTabKeepsItsUrl` fails ("expected: <[null, jrt:///…/String.class]> but was: <[null, null]>").
+- `TerminalSessionsTest` has one test, so its link goes in the class KDoc.

@@ -152,6 +152,11 @@ class RunTabsLiveTest {
   private fun ClientSession.consoleText(marker: String) =
     state.value.consoles.values.firstOrNull { it.text.contains(marker) }?.text
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * A run's tab and its console in the Run window, against a live backend.
+   */
   @Test
   fun runTabs() =
     drive("run") { session, shot ->
@@ -226,6 +231,11 @@ class RunTabsLiveTest {
       waitUntil(timeoutMillis = 15_000) { session.state.value.luxDialogs.isEmpty() }
     }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Closing the tab of a running process, against a live backend.
+   */
   @Test
   fun closeRunningTab() =
     drive("run-running") { session, shot ->
@@ -263,6 +273,11 @@ class RunTabsLiveTest {
       shot("running-4-after-hide-show")
     }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Terminating a running process from its tab, against a live backend.
+   */
   @Test
   fun terminateRunningTab() =
     drive("run-terminate") { session, shot ->
@@ -284,6 +299,11 @@ class RunTabsLiveTest {
       shot("terminate-1")
     }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * The Build tab after a Gradle build, against a live backend.
+   */
   @Test
   fun buildTab() =
     drive("build") { session, shot ->
@@ -308,6 +328,8 @@ class RunTabsLiveTest {
     }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
    * The Build tree (plan phase 3) in the Run window of a Gradle task, on `gradle-smoke`: the rows
    * with their icons and durations, and a tap on a step changes the console. The toolbar's eye
    * button is at (513, 576) and its "Show Successful Steps" at (592, 634) in the 1200 x 800 window.
@@ -375,7 +397,11 @@ class RunTabsLiveTest {
       poll(15_000) { consoleHas("Executing ':app:hello'") }
     }
 
-  /** The Build tree in the Build window, after Build Project on `gradle-smoke`. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * The Build tree in the Build window, after Build Project on `gradle-smoke`.
+   */
   @Test
   fun buildWindowTree() =
     drive("build-window-tree") { session, shot ->
@@ -402,6 +428,8 @@ class RunTabsLiveTest {
     }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/99
+   *
    * The Build window on a phone upright (`DRIVER_WIDTH=411 DRIVER_HEIGHT=891`; any window taller
    * than wide is the portrait layout): the console above the tree, the panel only its two toolbar
    * strips, and clicks on the strip still reach the backend: the eye button's menu opens, and "Show

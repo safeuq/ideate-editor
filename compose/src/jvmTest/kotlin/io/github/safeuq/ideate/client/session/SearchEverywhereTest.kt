@@ -44,6 +44,11 @@ class SearchEverywhereTest {
     assertEquals("smoke", row.location)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
+   * The backend's rows are listed in weight order, with their name matches, folder and location.
+   */
   @Test
   fun rowsInWeightOrder() {
     val notDeprecated =
@@ -237,6 +242,12 @@ class SearchEverywhereTest {
     assertTrue("ClassSearchEverywhereContributor" in fallback.forTab(SearchTab.ALL))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
+   * Queries typed before the provider ids arrive ask for them once and search only the latest
+   * query.
+   */
   @Test
   fun queriesBeforeProviderIdsAskOnceAndSearchTheLatest() {
     val providerIdCalls = mutableListOf<(kotlinx.serialization.json.JsonElement?) -> Unit>()
@@ -278,6 +289,12 @@ class SearchEverywhereTest {
     assertEquals(1, providerIdCalls.size)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/183
+   *
+   * The Actions tab searches on the client, drops old answers and runs the chosen action after the
+   * popup closes.
+   */
   @Test
   fun actionsTabSearchesOnTheClientDropsOldAnswersAndRunsAfterClosing() {
     val backend =
@@ -373,6 +390,8 @@ class SearchEverywhereTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/275
+   *
    * Row 93, as JetBrains Client's All tab showed it for "main" with Main.java recent: the backend's
    * class `Main` replaces the recent file `Main.java` (`JavaClassAndFileEqualityProvider`), and the
    * client keeps the file (`filterOutRecentFilesToReplaceIfNecessary`).
@@ -386,6 +405,11 @@ class SearchEverywhereTest {
     assertEquals(setOf("unseen"), keepingRecentFiles(setOf("unseen")) { providers[it] })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/275
+   *
+   * Pinned providers go first, and a provider that replaces a recent file takes its place.
+   */
   @Test
   fun pinnedProvidersGoFirstAndAReplacementTakesItsPlace() {
     val recent = searchRow(item("recent", "Main.java", 11001))!!
@@ -459,7 +483,11 @@ class SearchEverywhereTest {
     assertEquals("best", sink.popup!!.rows.last().uuid)
   }
 
-  /** `SeResultListMoreRow`: shown from the first row until the search ends, never selected. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
+   * `SeResultListMoreRow`: shown from the first row until the search ends, never selected.
+   */
   @Test
   fun theMoreRowShowsFromTheFirstRowUntilTheEnd() {
     val (search, sink) = fakeSearch(SearchTab.FILES)
@@ -472,7 +500,11 @@ class SearchEverywhereTest {
     assertEquals(false, sink.popup!!.moreRow)
   }
 
-  /** `SeTabVm` searches an empty pattern too; the backend's recent files are shown for it. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
+   * `SeTabVm` searches an empty pattern too; the backend's recent files are shown for it.
+   */
   @Test
   fun anEmptyQueryShowsWhatTheBackendSends() {
     val (_, sink) = fakeSearch(SearchTab.FILES)
@@ -510,6 +542,8 @@ class SearchEverywhereTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
    * `throttleUntilEssentialsArrive`: the All tab shows nothing until each essential provider has
    * sent a row or ended, then 100 ms later all at once; the search's end shows them at once.
    */
@@ -536,7 +570,11 @@ class SearchEverywhereTest {
     assertEquals(listOf("mai"), sink.popup!!.rows.map { it.uuid }, "the end sends the batch")
   }
 
-  /** The All tab's own action rows wait with the backend's while the essentials throttle holds. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
+   * The All tab's own action rows wait with the backend's while the essentials throttle holds.
+   */
   @Test
   fun allTabActionRowsWaitForTheEssentials() {
     val actions =
@@ -572,7 +610,11 @@ class SearchEverywhereTest {
     var popup: SearchPopup? = null
   }
 
-  /** `SeTextFilter.toState` with every toggle on: the client's keys, each with "true". */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
+   * `SeTextFilter.toState` with every toggle on: the client's keys, each with "true".
+   */
   @Test
   fun textFilterCarriesTheToggles() {
     val map = SearchTab.TEXT.filter(TextOptions(matchCase = true, words = true, regex = true))
@@ -582,7 +624,11 @@ class SearchEverywhereTest {
     )
   }
 
-  /** A toggle searches again with it, and the next popup opens with it, as `findInProjectModel`. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
+   * A toggle searches again with it, and the next popup opens with it, as `findInProjectModel`.
+   */
   @Test
   fun textTogglesSearchAgainAndStayForTheNextPopup() {
     val filters = mutableListOf<kotlinx.serialization.json.JsonObject>()
@@ -628,6 +674,8 @@ class SearchEverywhereTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
    * The header's scope and type go out as `SeTextFilter.toState` puts them, and a choice searches
    * again; the scopes and masks come from the backend when the popup opens.
    */
@@ -775,6 +823,8 @@ class SearchEverywhereTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
    * Files, Classes and Symbols send `SeTargetsFilter.toState()`: the scope as `SELECTED_SCOPE_ID`
    * and the unticked types as `HIDDEN_TYPES.default`; their first search waits for both, and a
    * change searches again. A chosen scope is found again by name in the next popup.
@@ -932,6 +982,8 @@ class SearchEverywhereTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
    * SePopupContentPane: a typed query that finds nothing on Files, Classes or Symbols switches to
    * the everywhere scope and searches again (`autoToggle(true)`); a query that no longer contains
    * it switches back (SeTabVm's `autoToggle(false)`); a scope the user picked stays.
@@ -1033,6 +1085,8 @@ class SearchEverywhereTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
    * SePopupContentPane checks for nothing found when the All tab's results end, the local actions
    * provider's included: action rows that come after an empty backend end keep the box unticked.
    */
@@ -1060,7 +1114,11 @@ class SearchEverywhereTest {
     assertEquals(false, popup?.everywhere)
   }
 
-  /** Neither the backend nor the actions find anything: the box ticks once, whichever is last. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
+   * Neither the backend nor the actions find anything: the box ticks once, whichever is last.
+   */
   @Test
   fun nothingFoundByBackendAndActionsTicksOnceWhicheverIsLast() {
     for (actionsLast in listOf(true, false)) {
@@ -1088,6 +1146,8 @@ class SearchEverywhereTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
    * SeAllFilterEditor's provider filter: the names from `getDisplayNameForProviders` by name, the
    * client's Top Hit left out; unticked providers are kept on the client
    * (`SearchEverywhereConfiguration`), not asked, and sent as `ENABLED_PROVIDER_IDS` with the
@@ -1189,6 +1249,8 @@ class SearchEverywhereTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
    * JComboboxAction's field: a typed mask is the filter's type as it is; blank or "All file types"
    * is none (`getNormalizedText`).
    */
@@ -1202,6 +1264,8 @@ class SearchEverywhereTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/257
+   *
    * FindSettings.recentFileMasks: the mask in use when the popup closes (`saveMask`) is listed
    * first next time, before the language masks; one used again moves to the top.
    */

@@ -16,6 +16,11 @@ class TerminalKeyInputTest {
       sendKey = { keyCode, modifiers -> sent += "key $keyCode/$modifiers" },
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Ctrl then C sends the interrupt byte and turns sticky Ctrl off.
+   */
   @Test
   fun ctrlThenCSendsTheInterruptByteAndGoesOff() {
     input.toggleCtrl()
@@ -27,6 +32,11 @@ class TerminalKeyInputTest {
     assertEquals("c", sent.last())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * Ctrl maps letters and brackets to control characters and leaves other characters alone.
+   */
   @Test
   fun ctrlMapsLettersAndBracketsAndLeavesOtherCharactersAlone() {
     assertEquals(0x01.toChar(), TerminalKeyInput.controlCharacter('a'))
@@ -36,6 +46,11 @@ class TerminalKeyInputTest {
     assertEquals(null, TerminalKeyInput.controlCharacter('1'))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   *
+   * A key press also ends sticky Ctrl.
+   */
   @Test
   fun aKeyPressAlsoEndsStickyCtrl() {
     input.toggleCtrl()
