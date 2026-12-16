@@ -1,0 +1,69 @@
+package io.github.safeuq.ideate.client.ui
+
+/**
+ * Visual line ↔ y in px, as IntelliJ's `EditorCoordinateMapper` (`visualLineToYRange`,
+ * `visualLineToY`, `yToVisualLine`, reached through `EditorView`). A line starts at `line ×
+ * lineHeight` plus the height of the block inlays before it
+ * (`InlayModel.getHeightOfBlockElementsBeforeVisualLine`), and a y inside the inlays above a line
+ * maps to that line.
+ *
+ * Every place that turns a line into a y, or a y into a line, goes through this class (issue 460),
+ * so a block inlay such as the logpoint box (issue 450) moves all of them together.
+ *
+ * shortcut: inlays above a line only, which is all the logpoint box needs; add the inlays below a
+ * line (`getInlaysHeight(line, false)`) when something sends them.
+ */
+internal class EditorCoordinateMapper(
+  val lineHeight: Int,
+  /** IntelliJ's `getVisibleLineCount`: the editor's visual rows. */
+  val visibleLineCount: Int,
+  /** Visual line → the total height of the block inlays shown above it. */
+  private val blockInlaysAbove: Map<Int, Int> = emptyMap(),
+) {
+  private val inlayLines = blockInlaysAbove.keys.sorted()
+
+  /** `heightsThrough[i]`: the height of the inlays above `inlayLines[0..i]`. */
+  private val heightsThrough =
+    inlayLines.runningFold(0) { sum, line -> sum + blockInlaysAbove.getValue(line) }.drop(1)
+
+  /** `InlayModel.getHeightOfBlockElementsBeforeVisualLine`: the inlays above lines up to [line]. */
+  fun heightOfBlockInlaysBeforeVisualLine(line: Int): Int {
+    val count = inlayLines.binarySearch(line).let { if (it >= 0) it + 1 else -it - 1 }
+    return if (count == 0) 0 else heightsThrough[count - 1]
+  }
+
+  fun visualLineToYRange(line: Int): IntArray {
+    val visualLine = maxOf(line, 0)
+    val startY = visualLine * lineHeight + heightOfBlockInlaysBeforeVisualLine(visualLine)
+    return intArrayOf(startY, startY + lineHeight)
+  }
+
+  fun visualLineToY(line: Int): Int = visualLineToYRange(line)[0]
+
+  fun yToVisualLine(y: Int): Int {
+    if (y < lineHeight) return 0
+    var lineMin = 0
+    var yMin = 0
+    var lineMax = visibleLineCount - 1
+    var yMax = visualLineToY(lineMax + 1)
+    if (y >= yMax) return lineMax + 1 + (y - yMax) / lineHeight
+    while (lineMin < lineMax) {
+      if (yMax - yMin == (lineMax - lineMin + 1) * lineHeight) {
+        return lineMin + (y - yMin) / lineHeight
+      }
+      val lineMid = (lineMin + lineMax) / 2
+      val (midStart, midEnd) = visualLineToYRange(lineMid)
+      if (y < midStart) {
+        val yMidMin = midStart - (blockInlaysAbove[lineMid] ?: 0)
+        if (y >= yMidMin) return lineMid
+        lineMax = lineMid - 1
+        yMax = yMidMin
+      } else {
+        if (y < midEnd) return lineMid
+        lineMin = lineMid + 1
+        yMin = midEnd
+      }
+    }
+    return lineMin
+  }
+}
