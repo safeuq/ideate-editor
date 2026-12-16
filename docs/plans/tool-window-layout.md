@@ -895,3 +895,16 @@ to 13:36), which D1 removed.
 Seen again, not a width problem: the left top place keeps the window the session showed last (here Commit), so
 `Project` is saved without `visible="true"` and IntelliJ opens with Commit in that place. IntelliJ does the same
 when Commit is the last window shown there.
+
+## Addendum (2026-12-16 11:40 IST): the Compose snapshot error in the 268 driver is the test's, not Ideate's
+
+The scratch `ToolWindowLayoutLiveTest` failed 2 of 11 runs (the layout was saved anyway) with
+`IllegalStateException: Reading a state that was created after the snapshot was taken or in a snapshot that has
+not yet been applied`, from `LafManager.getCurrentTheme` (UiTheme.kt:303) ← `Islands.color` ←
+`Islands.getWindowBackground` ← `ClientScreen` (ClientScreen.kt:328). `LafManager.currentTheme` is a
+`mutableStateOf` in a global object, so its state record is made when the object is first touched. The test never
+touches `LafManager` before `setContent`, so the object is made inside a composition snapshot, and a read from
+another snapshot can fail. The apps can't get there: desktop `Main.kt` (line 114) and Android `MainActivity` (line
+91) call `LafManager.loadState` before any composition, so the record is made in the global snapshot. A live test
+that wants to avoid it can do the same (`LafManager.loadState` or any `LafManager` read) before `setContent`.
+No issue opened.
