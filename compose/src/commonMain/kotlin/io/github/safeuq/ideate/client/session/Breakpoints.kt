@@ -116,6 +116,20 @@ data class LineBreakpointTypes(val any: Boolean, val interLine: Boolean)
  */
 data class BreakpointSpot(val line: Int, val betweenLines: Boolean)
 
+/**
+ * The gap between [rowBelow] and the row above it opened by [shift] px
+ * (`InterLineShiftAnimationImpl.ShiftState`): [forRow] is `getShiftForVisualLine`, the row above
+ * up, [rowBelow] down, the rest unmoved.
+ */
+data class InterLineShift(val rowBelow: Int, val shift: Float) {
+  fun forRow(row: Int): Float =
+    when (row) {
+      rowBelow - 1 -> -shift
+      rowBelow -> shift
+      else -> 0f
+    }
+}
+
 /** BreakpointPromoterEditorListener.BreakpointHoverType: which ghost the hover shows. */
 enum class BreakpointHoverType {
   /** The line type's icon on the line, "Add Breakpoint". */
@@ -226,8 +240,7 @@ object Breakpoints {
       // No inter-line configuration: the standard logic.
       return if (y < 0 || y >= lineHeight) null else BreakpointSpot(line, false)
     }
-    // calculateInterLineShift: no shift when block inlays already give 1.5 lines of room.
-    val shift = if (extraSpaceBelow >= lineHeight * 1.5f) 0f else (lineHeight - ascent) / 2
+    val shift = interLineShift(lineHeight, ascent, extraSpaceBelow)
     val padding = minOf(shift, lineHeight / 4)
     val onLine = y >= padding && y <= lineHeight - padding
     // BreakpointArea.from: ⌘/Ctrl wins over Shift.
@@ -237,6 +250,14 @@ object Breakpoints {
     if (!onlyShift && hitAbove || nextLine >= lineCount) return null
     return BreakpointSpot(nextLine, true)
   }
+
+  /**
+   * How far (px) the two line numbers move apart while the pointer is between the lines
+   * (`EditorUtil.calculateInterLineShift`): half the room under the ascent, none when [extraSpace]
+   * (block inlays above the lower line) already gives 1.5 lines. Line height 22, ascent 16 → 3.
+   */
+  fun interLineShift(lineHeight: Float, ascent: Float, extraSpace: Float): Float =
+    if (extraSpace >= lineHeight * 1.5f) 0f else (lineHeight - ascent) / 2
 
   /**
    * Add Logpoint at the caret's [line] (ToggleLogpointAction: XToggleLineBreakpointActionHandler

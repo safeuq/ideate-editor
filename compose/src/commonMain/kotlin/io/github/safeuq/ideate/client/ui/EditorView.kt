@@ -1,5 +1,8 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -134,6 +137,7 @@ import io.github.safeuq.ideate.client.session.GutterIcons
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.HoverFix
 import io.github.safeuq.ideate.client.session.IndentGuide
+import io.github.safeuq.ideate.client.session.InterLineShift
 import io.github.safeuq.ideate.client.session.Ligatures
 import io.github.safeuq.ideate.client.session.LineAnnotation
 import io.github.safeuq.ideate.client.session.LineBreakpoint
@@ -994,6 +998,33 @@ fun EditorView(
         }
     }
   val currentLogpointGaps by rememberUpdatedState(logpointGaps)
+  // The inter-line ghost opens a gap: the number above moves up and the one below down, 300 ms
+  // EASE_IN_OUT both ways; another gap starts from 0 (EditorGutterComponentImpl
+  // .updateInterLineShiftState → InterLineShiftAnimationImpl.startShift / stopShift).
+  val interLineTarget =
+    breakpointGhost
+      ?.takeIf { it.type == BreakpointHoverType.INTER_LINE_ONLY && it.line < lines.starts.size }
+      ?.let { ghost ->
+        val rowBelow = visual.visualRowOf(lines.starts[ghost.line])
+        val extraSpace = (logpointGaps[rowBelow] ?: 0).toFloat()
+        InterLineShift(
+          rowBelow,
+          Breakpoints.interLineShift(metrics.lineHeight, metrics.baseline, extraSpace),
+        )
+      }
+  val interLineShiftPx = remember(file.path) { Animatable(0f) }
+  var interLineRowBelow by remember(file.path) { mutableStateOf<Int?>(null) }
+  LaunchedEffect(interLineTarget) {
+    val spec = tween<Float>(INTER_LINE_SHIFT_MS, easing = CubicBezierEasing(.42f, 0f, .58f, 1f))
+    if (interLineTarget == null || interLineTarget.shift == 0f) {
+      interLineShiftPx.animateTo(0f, spec)
+      interLineRowBelow = null
+      return@LaunchedEffect
+    }
+    if (interLineRowBelow != interLineTarget.rowBelow) interLineShiftPx.snapTo(0f)
+    interLineRowBelow = interLineTarget.rowBelow
+    interLineShiftPx.animateTo(interLineTarget.shift, spec)
+  }
   // Lines with an inter-line breakpoint above them: no inter-line ghost there (the provider's
   // `availableFor`: XBreakpointUIUtil.findBreakpoint(…, INTER_LINE) == null).
   val interLineLines =
@@ -2774,6 +2805,11 @@ fun EditorView(
               breakpoint = breakpointsByLine[line],
               breakpointGhost = breakpointGhost?.takeIf { it.line == line }?.type,
               logpointGap = logpointGap,
+              gutterShift = {
+                interLineRowBelow?.let {
+                  InterLineShift(it, interLineShiftPx.value.roundToInt().toFloat()).forRow(row)
+                } ?: 0f
+              },
             )
           }
         }
@@ -3341,6 +3377,11 @@ private fun EditorLine(
    * line keeps its number (issue 460).
    */
   logpointGap: Int = 0,
+  /**
+   * How far (px) this row's line number and gutter icons are moved down, read while drawing: the
+   * inter-line hover gap ([InterLineShift.forRow], `getInterLineShiftForVisualLine`).
+   */
+  gutterShift: () -> Float = { 0f },
 ) {
   val density = LocalDensity.current
   val lineStart = lines.starts[line]
@@ -3656,42 +3697,65 @@ private fun EditorLine(
           ),
       )
     }
-    // Gutter: line number right-aligned on the editor's baseline, brighter on the caret line.
-    val numberColor =
-      scheme
-        .color(if (isCaretLine) "LINE_NUMBER_ON_CARET_ROW_COLOR" else "LINE_NUMBERS_COLOR")
-        ?.let { Color(it) } ?: Color.Gray
-    for ((number, right) in
-      listOf(
-        lineNumber to metrics.lineNumbersRight,
-        additionalLineNumber to metrics.additionalLineNumbersRight,
-      )) {
-      if (number == null || right == null) continue
-      // New UI, breakpoints over line numbers: the breakpoint's icon hides the number.
-      if ((breakpointPainter ?: ghostPainter) != null && right == metrics.lineNumbersRight) continue
-      drawText(
-        number,
-        color = numberColor,
-        topLeft =
-          Offset(right - number.size.width, textTop(metrics.baseline, number.firstBaseline)),
-      )
-    }
-    // Gutter icons (e.g. the green run marker), 14 dp, placed by their alignment.
+    // Numbers, icons and fold marks move with the inter-line gap; the ghost stays on the edge
+    // (paintLineNumbers: `yShifted` for the number, the unshifted `y` for a between-lines icon).
     val iconSize = GUTTER_ICON_SIZE.dp.toPx()
-    // The breakpoint (its renderer's alignment is LINE_NUMBERS in the new UI): centred over the
-    // line numbers column.
-    // The hover ghost at the theme's `Breakpoint.iconHoverAlpha` (Islands Dark 0.35).
-    (breakpointPainter ?: ghostPainter)?.let { painter ->
-      val numbersLeft = metrics.annotationColumns.numbersLeft
-      translate(
-        numbersLeft + (metrics.lineNumbersRight - numbersLeft - iconSize) / 2,
-        (size.height - iconSize) / 2,
-      ) {
-        with(painter) {
-          draw(
-            Size(iconSize, iconSize),
-            alpha = if (breakpointPainter != null) 1f else Islands.breakpointHoverAlpha,
-          )
+    translate(top = gutterShift()) {
+      // Gutter: line number right-aligned on the editor's baseline, brighter on the caret line.
+      val numberColor =
+        scheme
+          .color(if (isCaretLine) "LINE_NUMBER_ON_CARET_ROW_COLOR" else "LINE_NUMBERS_COLOR")
+          ?.let { Color(it) } ?: Color.Gray
+      for ((number, right) in
+        listOf(
+          lineNumber to metrics.lineNumbersRight,
+          additionalLineNumber to metrics.additionalLineNumbersRight,
+        )) {
+        if (number == null || right == null) continue
+        // New UI, breakpoints over line numbers: the breakpoint's icon hides the number.
+        if ((breakpointPainter ?: ghostPainter) != null && right == metrics.lineNumbersRight)
+          continue
+        drawText(
+          number,
+          color = numberColor,
+          topLeft =
+            Offset(right - number.size.width, textTop(metrics.baseline, number.firstBaseline)),
+        )
+      }
+      // Gutter icons (e.g. the green run marker), 14 dp, placed by their alignment.
+      // The breakpoint (its renderer's alignment is LINE_NUMBERS in the new UI): centred over the
+      // line numbers column.
+      // The hover ghost at the theme's `Breakpoint.iconHoverAlpha` (Islands Dark 0.35).
+      (breakpointPainter ?: ghostPainter)?.let { painter ->
+        val numbersLeft = metrics.annotationColumns.numbersLeft
+        translate(
+          numbersLeft + (metrics.lineNumbersRight - numbersLeft - iconSize) / 2,
+          (size.height - iconSize) / 2,
+        ) {
+          with(painter) {
+            draw(
+              Size(iconSize, iconSize),
+              alpha = if (breakpointPainter != null) 1f else Islands.breakpointHoverAlpha,
+            )
+          }
+        }
+      }
+      val iconLefts = metrics.iconLefts(gutterIcons, density.density)
+      gutterIconPainters.forEachIndexed { index, gutterIcon ->
+        if (gutterIcon == null) return@forEachIndexed
+        translate(iconLefts[index], (size.height - iconSize) / 2) {
+          with(gutterIcon) { draw(Size(iconSize, iconSize)) }
+        }
+      }
+      // Fold anchors (EditorGutterComponentImpl.drawFoldingAnchor, new UI): a collapsed region's
+      // Unfold icon always, an expanded one's Fold icon only while the pointer is over the gutter.
+      foldPainter?.let { painter ->
+        val iconSize = FOLD_ICON_SIZE.dp.toPx()
+        translate(
+          metrics.gutterWidth - FOLDING_AREA_FROM_RIGHT.dp.toPx(),
+          (size.height - iconSize) / 2,
+        ) {
+          with(painter) { draw(Size(iconSize, iconSize)) }
         }
       }
     }
@@ -3703,24 +3767,6 @@ private fun EditorLine(
       val right = numbersLeft + (metrics.lineNumbersRight - numbersLeft + iconSize) / 2
       translate(right - small, -small / 2) {
         with(painter) { draw(Size(small, small), alpha = Islands.breakpointHoverAlpha) }
-      }
-    }
-    val iconLefts = metrics.iconLefts(gutterIcons, density.density)
-    gutterIconPainters.forEachIndexed { index, gutterIcon ->
-      if (gutterIcon == null) return@forEachIndexed
-      translate(iconLefts[index], (size.height - iconSize) / 2) {
-        with(gutterIcon) { draw(Size(iconSize, iconSize)) }
-      }
-    }
-    // Fold anchors (EditorGutterComponentImpl.drawFoldingAnchor, new UI): a collapsed region's
-    // Unfold icon always, an expanded one's Fold icon only while the pointer is over the gutter.
-    foldPainter?.let { painter ->
-      val iconSize = FOLD_ICON_SIZE.dp.toPx()
-      translate(
-        metrics.gutterWidth - FOLDING_AREA_FROM_RIGHT.dp.toPx(),
-        (size.height - iconSize) / 2,
-      ) {
-        with(painter) { draw(Size(iconSize, iconSize)) }
       }
     }
     // VCS change markers (LineStatusMarkerDrawUtil.paintChangedLines, new UI): a bar rounded at
@@ -4167,6 +4213,8 @@ internal fun restoredScroll(caretRow: Int, fromTopPx: Float, lineHeight: Int): P
   maxOf(0, caretRow - (fromTopPx / lineHeight).roundToInt()) to 0
 
 /** The hover ghost's [line], the pointer's place [at] (for its tooltip) and its [type]. */
+private const val INTER_LINE_SHIFT_MS = 300
+
 private data class BreakpointGhost(val line: Int, val at: Offset, val type: BreakpointHoverType)
 
 /** What the ghost was last asked for: the [spot] and the modifiers that pick its type. */

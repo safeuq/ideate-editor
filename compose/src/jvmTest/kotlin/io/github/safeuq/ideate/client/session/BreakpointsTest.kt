@@ -707,4 +707,19 @@ class BreakpointsTest {
     assertEquals(first, AddedLogpointBox.next(first, setOf("b"), emptySet()))
     assertEquals(AddedLogpointBox("b", 2), AddedLogpointBox.next(first, emptySet(), setOf("b")))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/470
+   *
+   * EditorUtil.calculateInterLineShift + InterLineShiftAnimationImpl.getShiftForVisualLine:
+   * hovering between rows 3 and 4 at line height 22, ascent 16 moves row 3's number up 3 px and row
+   * 4's down 3 px, others stay; block inlays of 1.5 lines above row 4 give no shift.
+   */
+  @Test
+  fun hoverBetweenLinesMovesTheTwoNumbersApart() {
+    assertEquals(3f, Breakpoints.interLineShift(22f, 16f, extraSpace = 0f))
+    assertEquals(0f, Breakpoints.interLineShift(22f, 16f, extraSpace = 33f))
+    val shift = InterLineShift(rowBelow = 4, shift = 3f)
+    assertEquals(listOf(0f, -3f, 3f, 0f), listOf(2, 3, 4, 5).map(shift::forRow))
+  }
 }

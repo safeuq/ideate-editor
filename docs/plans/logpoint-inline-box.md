@@ -244,3 +244,20 @@ What Ideate does:
 A breakpoint just added reaches Ideate as `BreakpointAdded`, so it is "first seen" (`initial`) like the start-up ones; the client's observer is also created fresh for it, and `createPrompt` focuses in both cases. Only an open editor decides, so Ideate does not tell the two apart either.
 
 Esc in a box that never lost focus and has no typed text then removes the logpoint (`shouldRemoveLogpointOnEscape`), which already worked once the box had focus.
+
+## Addendum (2026-12-16, 17:19 IST): line numbers move apart between lines (issue 470)
+
+JetBrains Client, read from the sources and the logpoints frontend jar:
+
+| Step | JetBrains Client | Ideate |
+|---|---|---|
+| Trigger | `BreakpointPromoterEditorListener.updateActiveLineNumberIcon` sets `line.number.hover.between.lines` only for `INTER_LINE_ONLY` | `breakpointGhost` with `BreakpointHoverType.INTER_LINE_ONLY` |
+| Rows | `EditorGutterComponentImpl.updateInterLineShiftState`: the active line's visual line below, the one before it above | `InterLineShift(rowBelow)`, `rowBelow = visual.visualRowOf(lines.starts[ghost.line])` |
+| Size | `EditorUtil.calculateInterLineShift`: `(lineHeight − ascent) / 2`, 0 when block inlays above the lower line reach 1.5 lines | `Breakpoints.interLineShift` (also used by `spotAt`); line height 22, ascent 16 → 3 px |
+| Animation | `InterLineShiftAnimationImpl`: 300 ms, `Easing.EASE_IN_OUT` = `bezier(.42, 0, .58, 1)`, `round(from + (to − from) · t)`; a new pair starts from 0; `stopShift` animates back to 0 | `Animatable` with `tween(300, CubicBezierEasing(.42f, 0f, .58f, 1f))`, rounded per frame; new row → `snapTo(0)` |
+| What moves | `getShiftForVisualLine`: above −shift, below +shift; line numbers (`yShifted`), icon rows, fold anchors and icons | `EditorLine(gutterShift)`: numbers, breakpoint/ghost icon, gutter icons, fold mark |
+| What stays | the between-lines hover icon (`iconY = y − height / 2`, unshifted) and the text | the inter-line ghost and the text |
+
+Live check on Main.java, pointer on line 7's top edge: Before, 6 and 7 stay level with their text under the
+ghost; After, 6 and its fold arrow move up 3 px and 7 moves down 3 px. Test:
+`BreakpointsTest.hoverBetweenLinesMovesTheTwoNumbersApart`.
