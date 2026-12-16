@@ -2576,6 +2576,8 @@ class ClientSession(
             },
         )
       }
+      // Known only now whether each type may sit between lines: start every observer again.
+      refreshLogpointBoxes(kernel, mutableState.value.breakpoints.keys)
     }
     kernel.breakpoints { set ->
       val initial = set.json.jsonObject.getValue("initialBreakpoints").jsonArray
@@ -2604,6 +2606,7 @@ class ClientSession(
                 breakpointEditor = it.breakpointEditor?.takeIf { editor -> editor.key != key },
               )
             }
+            refreshLogpointBoxes(kernel, emptySet())
           }
           type.endsWith("BreakpointPresentationUpdated") -> {
             val key = json.getValue("breakpointId").toString()
@@ -2615,6 +2618,42 @@ class ClientSession(
           }
         }
       }
+    }
+  }
+
+  /**
+   * Opens and closes logpoint boxes after the breakpoints changed ([Breakpoints.logpointBoxes];
+   * [initial] are the breakpoints seen for the first time), and sends `setPlacement` for each box
+   * that opened or closed, as `XLogpointPromptObserver.showPrompt` / `hidePrompt`.
+   */
+  private fun refreshLogpointBoxes(kernel: SearchKernel, initial: Set<String>) {
+    var before = emptySet<String>()
+    var after = emptySet<String>()
+    mutableState.update { state ->
+      before = state.logpointBoxes
+      after = Breakpoints.logpointBoxes(state.logpointBoxes, state.breakpoints, initial)
+      state.copy(logpointBoxes = after)
+    }
+    Breakpoints.placementChanges(before, after, mutableState.value.breakpoints).forEach {
+      (breakpoint, placement) ->
+      log("Logpoint ${breakpoint.id}: setPlacement $placement")
+      kernel.setBreakpoint(
+        "setPlacement",
+        breakpoint.id,
+        ++breakpointRequestId,
+        JsonPrimitive(placement),
+      )
+    }
+  }
+
+  /**
+   * The logpoint box's typed [text] for breakpoint [key] ([Breakpoints.logpointExpressionChanges]).
+   */
+  fun saveLogpointExpression(key: String, text: String) = onRd {
+    val breakpoint = mutableState.value.breakpoints[key] ?: return@onRd
+    val kernel = findKernel ?: return@onRd log("No project kernel; logpoint not saved")
+    Breakpoints.logpointExpressionChanges(breakpoint, text).forEach { change ->
+      kernel.setBreakpoint(change.method, breakpoint.id, ++breakpointRequestId, change.value)
     }
   }
 
@@ -2631,6 +2670,7 @@ class ClientSession(
       ?.let { breakpoint ->
         mutableState.update { it.copy(breakpoints = it.breakpoints + (key to breakpoint)) }
       }
+    refreshLogpointBoxes(kernel, setOf(key))
     val stateFlow = flows.flow(dto["state"]) ?: return log("Breakpoint $key: no state stream")
     breakpointStates[key] =
       kernel.collect(stateFlow) { state ->
@@ -2641,6 +2681,7 @@ class ClientSession(
         mutableState.update {
           it.copy(breakpoints = Breakpoints.withState(it.breakpoints, key, breakpoint))
         }
+        refreshLogpointBoxes(kernel, emptySet())
       }
   }
 

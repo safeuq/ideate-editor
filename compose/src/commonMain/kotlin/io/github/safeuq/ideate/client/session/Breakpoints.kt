@@ -4,7 +4,6 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
-import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -257,15 +256,86 @@ object Breakpoints {
       breakpoint.fullLine
 
   /**
-   * The logpoint box's block inlay height for a [lineHeight] editor (`XLogpointEditor`'s panel):
-   * its 4 + 4 insets around the 54 high box, 62 at JetBrains Client's line height 22
-   * (docs/plans/logpoint-inline-box.md). The 40 beyond the line is scaled by [scale]. shortcut: the
-   * 40 is measured at one font size only; measure another size before trusting it there.
+   * `XLogpointPromptObserver.shouldShowPrompt(initial)`: [breakpoint] can be a logpoint and no
+   * other box shows at its place ([boxAtSamePosition], `XLogpointInterLineBreakpoints
+   * .hasLogpointAtSamePosition`). After a change ([initial] false), a breakpoint that does not
+   * suspend and has no log expression yet gets none, so unchecking Suspend opens no box.
    */
-  fun logpointInlayHeight(lineHeight: Int, scale: Float = 1f): Int =
-    lineHeight + (LOGPOINT_INLAY_EXTRA * scale).roundToInt()
+  fun shouldShowPrompt(
+    breakpoint: LineBreakpoint,
+    initial: Boolean,
+    boxAtSamePosition: Boolean,
+  ): Boolean {
+    if (!initial && breakpoint.suspendPolicy == "NONE" && breakpoint.logExpression.text().isBlank())
+      return false
+    return canBeLogpoint(breakpoint) && !boxAtSamePosition
+  }
 
-  private const val LOGPOINT_INLAY_EXTRA = 40
+  /**
+   * The breakpoints (keys) whose logpoint box shows, after [breakpoints] changed, as each
+   * breakpoint's `XLogpointPromptObserver`: at start ([initial], a breakpoint first seen)
+   * `shouldShowPrompt(true)`; on `breakpointChanged` a box opens when `shouldShowPrompt(false)`,
+   * and an open one closes once the breakpoint can no longer be a logpoint. Removed ones drop out.
+   */
+  fun logpointBoxes(
+    open: Set<String>,
+    breakpoints: Map<String, LineBreakpoint>,
+    initial: Set<String>,
+  ): Set<String> {
+    val boxes = open.filterTo(mutableSetOf()) { it in breakpoints }
+    breakpoints.forEach { (key, breakpoint) ->
+      val boxAtSamePosition = boxes.any { other ->
+        other != key &&
+          breakpoints.getValue(other).let {
+            it.path == breakpoint.path && it.line == breakpoint.line
+          }
+      }
+      when {
+        shouldShowPrompt(breakpoint, key in initial, boxAtSamePosition) -> boxes += key
+        key in boxes && !canBeLogpoint(breakpoint) -> boxes -= key
+      }
+    }
+    return boxes
+  }
+
+  /**
+   * The `setPlacement` calls for boxes going from [before] to [after]: `ensureLogpointPlacement`
+   * moves a breakpoint whose box shows between the lines (`INTER_LINE`), and `hidePrompt` moves it
+   * back onto its line (`ON_LINE`). A removed breakpoint sends nothing.
+   */
+  fun placementChanges(
+    before: Set<String>,
+    after: Set<String>,
+    breakpoints: Map<String, LineBreakpoint>,
+  ): List<Pair<LineBreakpoint, String>> =
+    (after - before).mapNotNull { key ->
+      breakpoints[key]?.takeIf { it.placement == "ON_LINE" }?.let { it to "INTER_LINE" }
+    } +
+      (before - after).mapNotNull { key ->
+        breakpoints[key]?.takeIf { it.placement == "INTER_LINE" }?.let { it to "ON_LINE" }
+      }
+
+  /**
+   * What the box sends for [text] (`XLogpointEditor.saveExpression`): the expression, blank as
+   * `XExpressionImpl.EMPTY_EXPRESSION`, then `setLogExpressionEnabled(true)` if logging it was off.
+   */
+  fun logpointExpressionChanges(breakpoint: LineBreakpoint, text: String): List<BreakpointChange> =
+    listOfNotNull(
+      BreakpointChange(
+        "setLogExpressionObject",
+        if (text.isBlank())
+          buildJsonObject {
+            put("expression", "")
+            put("language", JsonNull)
+            put("customInfo", JsonNull)
+            put("mode", "EXPRESSION")
+          }
+        else expressionDto(text, breakpoint.logExpression),
+      ),
+      BreakpointChange("setLogExpressionEnabled", JsonPrimitive(true)).takeIf {
+        !breakpoint.logExpressionEnabled
+      },
+    )
 
   private fun JsonObject?.text() = this?.get("expression")?.jsonPrimitive?.content.orEmpty()
 

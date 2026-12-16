@@ -172,7 +172,7 @@ internal val XBreakpointTypeApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> 
   )
 
 /**
- * The `XBreakpointApi` setters the breakpoint editor balloon sends (see
+ * The `XBreakpointApi` setters the breakpoint editor balloon and the logpoint box send (see
  * [XBreakpointApiDescriptor]).
  */
 internal val BREAKPOINT_SETTERS =
@@ -186,6 +186,7 @@ internal val BREAKPOINT_SETTERS =
     "setLogExpressionEnabled" to "enabled",
     "setLogExpressionObject" to "logExpression",
     "setTemporary" to "isTemporary",
+    "setPlacement" to "placement",
   )
 
 /**

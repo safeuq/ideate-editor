@@ -13,8 +13,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -48,6 +50,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -433,6 +436,8 @@ class EditorActions(
   val breakpointEnabled: (key: String, enabled: Boolean) -> Unit = { _, _ -> },
   /** Closes the balloon, saving these fields (null: nothing to save). */
   val closeBreakpointEditor: (BreakpointSettings?) -> Unit = {},
+  /** The logpoint box's typed text for a breakpoint (its key), saved every 500 ms. */
+  val saveLogpointExpression: (key: String, text: String) -> Unit = { _, _ -> },
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -492,6 +497,8 @@ fun EditorView(
   breakpoints: List<LineBreakpoint> = emptyList(),
   /** The open breakpoint editor balloon; it shows here when its breakpoint is in [breakpoints]. */
   breakpointEditor: BreakpointEditorRequest? = null,
+  /** The [breakpoints] (keys) whose logpoint "Log:" box shows ([Breakpoints.logpointBoxes]). */
+  logpointBoxes: Set<String> = emptySet(),
   /** The paths of the open tabs, when this view shows them in turn: find bars of others go. */
   openPaths: Set<String>? = null,
 ) {
@@ -910,6 +917,8 @@ fun EditorView(
   }
   var dragAnchor by remember(file.path) { mutableIntStateOf(0) }
   var focused by remember { mutableStateOf(false) }
+  // Focus in a child (the logpoint box's field): its keys are not the editor's.
+  var focusInChild by remember { mutableStateOf(false) }
   var caretOn by remember { mutableStateOf(true) }
   val focusRequester = remember { FocusRequester() }
   // Each file keeps its own scroll position, as each of IntelliJ's tabs does.
@@ -923,13 +932,13 @@ fun EditorView(
   // Every line ↔ y goes through it (IntelliJ's EditorCoordinateMapper, issue 460).
   // Logpoints' block inlays (XLogpointEditor) above their rows; none on a line inside a fold.
   val logpointGaps =
-    remember(breakpointsByLine, visual, metrics.lineHeight, density.density) {
+    remember(breakpointsByLine, logpointBoxes, visual, metrics.lineHeight, density.density) {
       breakpointsByLine.values
-        .filter { Breakpoints.canBeLogpoint(it) && it.line < lines.starts.size }
+        .filter { it.id.toString() in logpointBoxes && it.line < lines.starts.size }
         .map { visual.visualRowOf(lines.starts[it.line]) to it.line }
         .filter { (row, line) -> visual.lineOfRow(row) == line }
         .associate { (row, _) ->
-          row to Breakpoints.logpointInlayHeight(metrics.lineHeight.roundToInt(), density.density)
+          row to LogpointBoxLayout.inlayHeight(metrics.lineHeight.roundToInt(), density.density)
         }
     }
   val mapper =
@@ -2116,10 +2125,14 @@ fun EditorView(
                 )
               }
               .focusRequester(focusRequester)
-              .onFocusChanged { focused = it.hasFocus }
+              .onFocusChanged {
+                focused = it.hasFocus
+                focusInChild = it.hasFocus && !it.isFocused
+              }
               .then(LocalEditorTextInput.current(keyboardTarget))
               .focusable()
               .onPreviewKeyEvent { event ->
+                if (focusInChild) return@onPreviewKeyEvent false
                 // Letting go of ⌘ (Ctrl) drops the underline, as in IntelliJ.
                 if (
                   event.type == KeyEventType.KeyUp &&
@@ -2472,13 +2485,47 @@ fun EditorView(
             val lineGuides = guidesByLine[line].orEmpty()
             // A logpoint's block inlay sits in its line's item, above the line (issue 460).
             val logpointGap = logpointGaps[row] ?: 0
-            val logpointIcon =
-              breakpointsByLine[line]
-                ?.takeIf { logpointGap > 0 }
-                ?.let {
-                  LocalIcons.current.painter(Breakpoints.iconPath(it))
+            val logpoint = breakpointsByLine[line]?.takeIf { logpointGap > 0 }
+            if (logpoint != null) {
+              val lineText = lines.text(line)
+              val indent = lineText.length - lineText.trimStart().length
+              LogpointGap(
+                logpointGap,
+                LocalIcons.current.painter(Breakpoints.iconPath(logpoint)),
+                metrics,
+                showGutter,
+              ) { availableWidth ->
+                val boxX = metrics.gutterWidth + indent * metrics.charWidth
+                with(density) {
+                  LogpointBox(
+                    expression = Breakpoints.settingsOf(logpoint).logExpression,
+                    textStyle = textStyle,
+                    fieldHeight = metrics.lineHeight.toDp(),
+                    editorBackground = Color(background),
+                    onSave = { text ->
+                      actions.saveLogpointExpression(logpoint.id.toString(), text)
+                    },
+                    onEscape = { remove ->
+                      focusRequester.requestFocus()
+                      if (remove) actions.breakpointClick(BreakpointClick.Remove(logpoint))
+                    },
+                    modifier =
+                      Modifier.padding(
+                          start = boxX.toDp(),
+                          top = LogpointBoxLayout.INLAY_INSET.dp,
+                        )
+                        .width(
+                          LogpointBoxLayout.width(
+                              (availableWidth - boxX - ErrorStripe.THICKNESS.dp.toPx())
+                                .toDp()
+                                .value - LogpointBoxLayout.RIGHT_GAP,
+                            )
+                            .dp,
+                        ),
+                  )
                 }
-            if (logpointIcon != null) LogpointGap(logpointGap, logpointIcon, metrics, showGutter)
+              }
+            }
             EditorLine(
               line = line,
               lines = lines,
@@ -3485,23 +3532,44 @@ private fun EditorLine(
 }
 
 /**
- * The logpoint's block inlay above its line (`XLogpointEditor`'s place): [icon] centred over the
+ * The logpoint's block inlay above its line (`XLogpointEditor`'s panel): [icon] centred over the
  * line numbers column and on the gap's height, as the breakpoint's gutter renderer of an
- * `INTER_LINE` breakpoint, and no line number.
+ * `INTER_LINE` breakpoint, and no line number. [box] gets the width in px and draws the "Log:" box;
+ * a click right of the gutter belongs to the box's panel, so it moves no caret.
  */
 @Composable
-private fun LogpointGap(gap: Int, icon: Painter, metrics: EditorMetrics, showGutter: Boolean) {
+private fun LogpointGap(
+  gap: Int,
+  icon: Painter?,
+  metrics: EditorMetrics,
+  showGutter: Boolean,
+  box: @Composable (availableWidth: Float) -> Unit,
+) {
   val density = LocalDensity.current
-  Canvas(Modifier.fillMaxWidth().height(with(density) { gap.toDp() })) {
-    if (!showGutter) return@Canvas
-    val iconSize = GUTTER_ICON_SIZE.dp.toPx()
-    val numbersLeft = metrics.annotationColumns.numbersLeft
-    translate(
-      numbersLeft + (metrics.lineNumbersRight - numbersLeft - iconSize) / 2,
-      (size.height - iconSize) / 2,
-    ) {
-      with(icon) { draw(Size(iconSize, iconSize)) }
-    }
+  BoxWithConstraints(
+    Modifier.fillMaxWidth()
+      .height(with(density) { gap.toDp() })
+      .drawBehind {
+        if (!showGutter || icon == null) return@drawBehind
+        val iconSize = GUTTER_ICON_SIZE.dp.toPx()
+        val numbersLeft = metrics.annotationColumns.numbersLeft
+        translate(
+          numbersLeft + (metrics.lineNumbersRight - numbersLeft - iconSize) / 2,
+          (size.height - iconSize) / 2,
+        ) {
+          with(icon) { draw(Size(iconSize, iconSize)) }
+        }
+      }
+      .pointerInput(metrics.gutterWidth) {
+        awaitEachGesture {
+          val down = awaitFirstDown(requireUnconsumed = false)
+          if (down.position.x < metrics.gutterWidth) return@awaitEachGesture
+          down.consume()
+          waitForUpOrCancellation()?.consume()
+        }
+      },
+  ) {
+    box(constraints.maxWidth.toFloat())
   }
 }
 

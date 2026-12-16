@@ -1,0 +1,221 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LafManager
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.small
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
+/**
+ * The sizes of JetBrains Client's logpoint box (`XLogpointEditor`, module
+ * `intellij.debugger.logpoints.frontend`), in dp, as measured in docs/plans/logpoint-inline-box.md.
+ * Only the expression field follows the editor font; everything else is fixed.
+ */
+internal object LogpointBoxLayout {
+  /** The inlay panel's `JBEmptyBorder`, top and bottom. */
+  const val INLAY_INSET = 4
+  /**
+   * `LogpointLabel`: `UIUtil.ComponentStyle.SMALL` text, border 1 top and bottom, 6 at the sides.
+   */
+  const val LABEL_HEIGHT = 16
+  const val LABEL_PADDING = 6
+  /** The body's `ShadowJava2DBorder` insets (`ShadowJava2DPainter.Type.NOTIFICATION`). */
+  const val SHADOW = 5
+  const val ARC = 12
+  /** `createPanel`: `JBEmptyBorder(8, 12, 8, 8)` around the expression editor. */
+  const val PADDING_TOP = 8
+  const val PADDING_LEFT = 12
+  const val PADDING_BOTTOM = 8
+  const val PADDING_RIGHT = 8
+  /** `XLogpointInlayLayoutManager`: `min(500, available)`, at least 200. */
+  const val MAX_WIDTH = 500
+  const val MIN_WIDTH = 200
+  /** Kept free right of the box (`calculateAvailableWidth`). */
+  const val RIGHT_GAP = 8
+
+  /** `LogpointEditorLayeredPane.calculateTopOverflow`: the label's part above the body. */
+  val labelOverflow = maxOf(0, ceil(LABEL_HEIGHT * 0.6).toInt() - 4)
+
+  /** The label's place (`doLayout`): x = body inset + 12 − 6, y above the body's border. */
+  val labelX = SHADOW + PADDING_LEFT - LABEL_PADDING
+  val labelY = floor(labelOverflow + SHADOW - LABEL_HEIGHT * 0.6).toInt()
+
+  /** The box's height above and below its [fieldHeight] (`getTotalSize`). */
+  fun boxHeight(fieldHeight: Int) =
+    labelOverflow + SHADOW + PADDING_TOP + fieldHeight + PADDING_BOTTOM + SHADOW
+
+  /**
+   * The block inlay's height in px: the box (with a field [fieldHeightPx] high) plus
+   * `XLogpointInlayLayoutManager.preferredLayoutSize`'s 8. At line height 22 it is 62, at 24 64.
+   */
+  fun inlayHeight(fieldHeightPx: Int, density: Float) =
+    fieldHeightPx + ((boxHeight(0) + 2 * INLAY_INSET) * density).roundToInt()
+
+  /** The box's width for [available] dp right of its x. */
+  fun width(available: Float) =
+    available.coerceAtMost(MAX_WIDTH.toFloat()).coerceAtLeast(MIN_WIDTH.toFloat())
+}
+
+/**
+ * JetBrains Client's logpoint box (`XLogpointEditor`): a "Log:" caption on the top border of a
+ * rounded field holding the log expression, in the editor font. Typing saves the text every 500 ms
+ * (`setupSaveTypedExpressionEvery(500)`) through [onSave]. Esc (`handleEscapeKey`) calls [onEscape]
+ * with `true` when the breakpoint should go (`shouldRemoveLogpointOnEscape`: focus never left and
+ * nothing was typed since the box opened), else `false` (focus back to the editor).
+ */
+@Composable
+internal fun LogpointBox(
+  expression: String,
+  textStyle: TextStyle,
+  fieldHeight: Dp,
+  editorBackground: Color,
+  onSave: (String) -> Unit,
+  onEscape: (remove: Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val fonts = LocalClientFonts.current
+  val dark = LafManager.currentTheme.isDark
+  // LogpointEditorColors.FIELD_BACKGROUND / FIELD_BORDER (JBColor light, dark).
+  val fieldBackground = Color(if (dark) 0xFF2B2D30 else 0xFFF7F8FA)
+  val fieldBorder = Color(if (dark) 0xFF393B40 else 0xFFC9CCD6)
+  var text by remember { mutableStateOf(expression) }
+  var saved by remember { mutableStateOf(expression) }
+  var focused by remember { mutableStateOf(false) }
+  var focusLostSinceOpen by remember { mutableStateOf(false) }
+  var changedSinceOpen by remember { mutableStateOf(false) }
+  val currentSave by rememberUpdatedState(onSave)
+  LaunchedEffect(Unit) {
+    while (true) {
+      delay(500)
+      if (text != saved) {
+        saved = text
+        currentSave(text)
+      }
+    }
+  }
+  // LogpointLabel.setActive: the caption turns yellow (orange in light themes) while focused.
+  val labelColor =
+    if (focused) Color(if (dark) 0xFFF2C55C else 0xFFED820E) else Islands.contextHelpForeground
+  Box(modifier.testTag("logpointBox")) {
+    Box(
+      Modifier.padding(top = LogpointBoxLayout.labelOverflow.dp)
+        .fillMaxWidth()
+        .drawBehind {
+          val inset = LogpointBoxLayout.SHADOW.dp.toPx()
+          val arc = CornerRadius(LogpointBoxLayout.ARC.dp.toPx() / 2)
+          // The notification shadow: about 2 px just outside the border.
+          drawRoundRect(
+            Color.Black.copy(alpha = 0.06f),
+            Offset(inset - 3.dp.toPx(), inset - 2.dp.toPx()),
+            Size(size.width - 2 * inset + 6.dp.toPx(), size.height - 2 * inset + 5.dp.toPx()),
+            arc,
+          )
+          val box =
+            Size(size.width - 2 * inset + 2.dp.toPx(), size.height - 2 * inset + 2.dp.toPx())
+          val topLeft = Offset(inset - 1.dp.toPx(), inset - 1.dp.toPx())
+          drawRoundRect(fieldBackground, topLeft, box, arc)
+          drawRoundRect(fieldBorder, topLeft, box, arc, style = Stroke(1.dp.toPx()))
+        }
+        .padding(LogpointBoxLayout.SHADOW.dp)
+        .padding(
+          start = LogpointBoxLayout.PADDING_LEFT.dp,
+          top = LogpointBoxLayout.PADDING_TOP.dp,
+          end = LogpointBoxLayout.PADDING_RIGHT.dp,
+          bottom = LogpointBoxLayout.PADDING_BOTTOM.dp,
+        ),
+    ) {
+      BasicTextField(
+        value = text,
+        onValueChange = {
+          if (it != text) changedSinceOpen = true
+          text = it
+        },
+        singleLine = true,
+        textStyle = textStyle,
+        cursorBrush = SolidColor(textStyle.color),
+        modifier =
+          Modifier.fillMaxWidth()
+            .height(fieldHeight)
+            .testTag("logpointField")
+            .onFocusChanged {
+              // handleFocusLost: remembered, and the text saved.
+              if (focused && !it.hasFocus) {
+                focusLostSinceOpen = true
+                if (text != saved) {
+                  saved = text
+                  currentSave(text)
+                }
+              }
+              focused = it.hasFocus
+            }
+            .onPreviewKeyEvent { event ->
+              if (event.type != KeyEventType.KeyDown || event.key != Key.Escape) {
+                return@onPreviewKeyEvent false
+              }
+              onEscape(!focusLostSinceOpen && !changedSinceOpen)
+              true
+            },
+        decorationBox = { field ->
+          Box(contentAlignment = Alignment.CenterStart) {
+            if (text.isEmpty()) {
+              BasicText(
+                IdeateBundle.message("logpoint.placeholder"),
+                style = textStyle.copy(color = Islands.contextHelpForeground),
+              )
+            }
+            field()
+          }
+        },
+      )
+    }
+    // The caption sits on the border on the editor's background (fillRoundRect, arc 12).
+    Box(
+      Modifier.offset(LogpointBoxLayout.labelX.dp, LogpointBoxLayout.labelY.dp)
+        .height(LogpointBoxLayout.LABEL_HEIGHT.dp)
+        .background(editorBackground, RoundedCornerShape((LogpointBoxLayout.ARC / 2).dp))
+        .padding(horizontal = LogpointBoxLayout.LABEL_PADDING.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      BasicText(IdeateBundle.message("logpoint.label"), style = fonts.small(labelColor))
+    }
+  }
+}

@@ -131,3 +131,25 @@ The inspector runs `EditorIncreaseFontSize` with `under: "Editor for Main.java"`
 | 14 | 24 | 470 × 24 | 500 × 50 | 500 × 56 | 34 × 16 at 11, 1 | 160 − 72 − 24 = 64 |
 
 Only the field follows the editor line height; everything else stays fixed. So gap = line height + 40 at both sizes, and the 40 is made up of 8 + 6 + 5 + 8 + 8 + 5 (inlay, label overflow, shadow, padding top, padding bottom, shadow).
+
+## Addendum (2026-12-16, 11:54 IST): the box as built
+
+The box follows `XLogpointPromptObserver` (when it shows) and `XLogpointEditor` (what it does).
+
+| Part | Client | Ideate |
+|---|---|---|
+| When the box shows | `shouldShowPrompt(initial)`: on the first sight of a breakpoint, or on a change unless it went to suspend NONE with a blank expression; and the type `canBeLogpoint`, and no other box on the same line | `Breakpoints.shouldShowPrompt` / `Breakpoints.logpointBoxes`, kept in `SessionState.logpointBoxes` |
+| When it closes | `breakpointChanged`: a breakpoint that can no longer be a logpoint | same, in `logpointBoxes` |
+| Placement | the box opening sets `INTER_LINE`, closing sets `ON_LINE` | `Breakpoints.placementChanges` → `setPlacement` (`XBreakpointApi.setPlacement`) |
+| Saving | `setupSaveTypedExpressionEvery(500)` and on focus loss; blank → `EMPTY_EXPRESSION`; `setLogExpressionEnabled(true)` if it was off | `LogpointBox` ticker + `onFocusChanged`; `Breakpoints.logpointExpressionChanges` |
+| Esc | `shouldRemoveLogpointOnEscape`: nothing typed and focus never left → remove the breakpoint; else focus back to the editor | `LogpointBox` `onEscape(remove)` |
+| Size | box = 6 + 5 + 8 + field + 8 + 5, inlay = box + 8 | `LogpointBoxLayout.boxHeight` / `inlayHeight`, tested at line heights 22 and 24 |
+| Place | x at the line's first non-space column, width min(500, available), at least 200 | `LogpointBoxLayout.width`, `EditorView` |
+| Caption | "Log:", small font, grey; yellow (dark) / orange (light) while the field has focus | `LogpointBox` |
+| Clicks in the gap | belong to the box's panel; no caret move | `LogpointGap` consumes presses right of the gutter |
+
+Found in the live check: the editor's `onPreviewKeyEvent` sits on an ancestor of the box, so keys typed into the box were typed into the document as well. The editor now skips its key handler while focus is in a child (`focusInChild`). Test: `LogpointGapTest.keysInTheBoxDoNotReachTheDocument`.
+
+Live check on the scratch backend: the box shows on Main.java line 5, typing saves `total` and then `total+i` (seen in the breakpoint state from the backend), the document stays unchanged, and after a restart the box shows the saved text. Esc after typing keeps the breakpoint.
+
+Not copied (asked head for a D entry): the field has no completion or highlighting (the client uses an `XDebuggerExpressionEditor`), no Up/Down between the editor and the box (`setupKeyStrokes`), and the notification shadow is one faint ring instead of `ShadowJava2DPainter`.

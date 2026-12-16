@@ -410,14 +410,134 @@ class BreakpointsTest {
     assertFalse(Breakpoints.canBeLogpoint(logpoint.copy(supportsInterLinePlacement = false)))
   }
 
+  private val expression = buildJsonObject {
+    put("expression", "i")
+    put("language", buildJsonObject { put("id", "JAVA") })
+    put("customInfo", null as String?)
+    put("mode", "EXPRESSION")
+  }
+
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/460
+   * Bug: https://github.com/safeuq/ideate-editor/issues/450
    *
-   * The box's inlay is the line height plus 40: JetBrains Client measured 62 at line height 22
-   * (`XLogpointEditor`'s panel, 4 + 4 insets around the 54 high box).
+   * `XLogpointPromptObserver.shouldShowPrompt`: every logpoint gets its box when it is first seen;
+   * after a change, one that stopped suspending gets a box only once it has a log expression.
    */
   @Test
-  fun theLogpointGapIsTheLineHeightPlus40() {
-    assertEquals(62, Breakpoints.logpointInlayHeight(lineHeight = 22))
+  fun aBoxShowsForANewLogpointAndForOneThatGotAnExpression() {
+    assertTrue(Breakpoints.shouldShowPrompt(logpoint, initial = true, boxAtSamePosition = false))
+    assertFalse(Breakpoints.shouldShowPrompt(logpoint, initial = false, boxAtSamePosition = false))
+    assertTrue(
+      Breakpoints.shouldShowPrompt(
+        logpoint.copy(logExpression = expression),
+        initial = false,
+        boxAtSamePosition = false,
+      ),
+    )
+    assertFalse(Breakpoints.shouldShowPrompt(logpoint, initial = true, boxAtSamePosition = true))
+    assertFalse(
+      Breakpoints.shouldShowPrompt(
+        logpoint.copy(suspendPolicy = "ALL"),
+        initial = true,
+        boxAtSamePosition = false,
+      ),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/450
+   *
+   * `XLogpointPromptObserver.breakpointChanged`: an open box stays while the breakpoint can be a
+   * logpoint (also with a blank expression) and closes once it suspends; a removed one goes.
+   */
+  @Test
+  fun anOpenBoxStaysUntilTheBreakpointSuspends() {
+    val atStart =
+      Breakpoints.logpointBoxes(emptySet(), mapOf("b" to logpoint), initial = setOf("b"))
+    assertEquals(setOf("b"), atStart)
+    assertEquals(
+      setOf("b"),
+      Breakpoints.logpointBoxes(atStart, mapOf("b" to logpoint), initial = emptySet()),
+    )
+    assertEquals(
+      emptySet(),
+      Breakpoints.logpointBoxes(
+        atStart,
+        mapOf("b" to logpoint.copy(suspendPolicy = "ALL")),
+        initial = emptySet(),
+      ),
+    )
+    assertEquals(emptySet(), Breakpoints.logpointBoxes(atStart, emptyMap(), initial = emptySet()))
+    // Unchecking Suspend in the balloon opens no box (no expression yet).
+    assertEquals(
+      emptySet(),
+      Breakpoints.logpointBoxes(emptySet(), mapOf("b" to logpoint), initial = emptySet()),
+    )
+    // Two logpoints on one line: one box (hasLogpointAtSamePosition).
+    assertEquals(
+      1,
+      Breakpoints.logpointBoxes(
+          emptySet(),
+          mapOf("b" to logpoint, "c" to logpoint.copy(id = JsonPrimitive("c"))),
+          initial = setOf("b", "c"),
+        )
+        .size,
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/450
+   *
+   * `ensureLogpointPlacement` on show and `hidePrompt` on close: the breakpoint moves between the
+   * lines while its box shows, and back onto its line after.
+   */
+  @Test
+  fun showingTheBoxPutsTheBreakpointBetweenLinesAndClosingItPutsItBack() {
+    assertEquals(
+      listOf(logpoint to "INTER_LINE"),
+      Breakpoints.placementChanges(emptySet(), setOf("b"), mapOf("b" to logpoint)),
+    )
+    val between = logpoint.copy(placement = "INTER_LINE")
+    assertEquals(
+      emptyList(),
+      Breakpoints.placementChanges(emptySet(), setOf("b"), mapOf("b" to between)),
+    )
+    val suspending = between.copy(suspendPolicy = "ALL")
+    assertEquals(
+      listOf(suspending to "ON_LINE"),
+      Breakpoints.placementChanges(setOf("b"), emptySet(), mapOf("b" to suspending)),
+    )
+    // A removed breakpoint sends nothing.
+    assertEquals(emptyList(), Breakpoints.placementChanges(setOf("b"), emptySet(), emptyMap()))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/450
+   *
+   * `XLogpointEditor.saveExpression`: the typed text as the log expression, blank as
+   * `XExpressionImpl.EMPTY_EXPRESSION`, and logging the expression switched on if it was off.
+   */
+  @Test
+  fun theBoxSavesTheTypedExpression() {
+    assertEquals(
+      listOf(
+        "setLogExpressionObject" to
+          """{"expression":"total","language":{"id":"JAVA"},"customInfo":null,"mode":"EXPRESSION"}""",
+      ),
+      Breakpoints.logpointExpressionChanges(logpoint.copy(logExpression = expression), "total")
+        .map {
+          it.method to it.value.toString()
+        },
+    )
+    assertEquals(
+      listOf(
+        "setLogExpressionObject" to
+          """{"expression":"","language":null,"customInfo":null,"mode":"EXPRESSION"}""",
+        "setLogExpressionEnabled" to "true",
+      ),
+      Breakpoints.logpointExpressionChanges(logpoint.copy(logExpressionEnabled = false), " ").map {
+        it.method to it.value.toString()
+      },
+    )
   }
 }

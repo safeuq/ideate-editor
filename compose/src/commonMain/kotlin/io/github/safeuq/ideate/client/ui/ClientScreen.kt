@@ -1630,6 +1630,7 @@ private fun EditorIsland(
             editBreakpoint = session::editBreakpoint,
             breakpointEnabled = session::setBreakpointEnabled,
             closeBreakpointEditor = session::closeBreakpointEditor,
+            saveLogpointExpression = session::saveLogpointExpression,
           )
         }
       Box(
@@ -1685,6 +1686,7 @@ private fun EditorIsland(
               state.breakpoints.values.filter { it.path == selected.path }
             },
           breakpointEditor = state.breakpointEditor,
+          logpointBoxes = state.logpointBoxes,
           openPaths = remember(state.editors) { state.editors.map { it.path }.toSet() },
           topEndOverlay = {
             InspectionsWidget(
