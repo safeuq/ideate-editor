@@ -1,0 +1,77 @@
+package io.github.safeuq.ideate.client.session
+
+import io.github.safeuq.ideate.client.kernel.CREATE_DOCUMENT_PARAMETERS
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+
+class ExpressionDocumentsTest {
+  private val fileId = buildJsonObject { put("serializedValue", "RErg") }
+  private val logpoint =
+    LineBreakpoint(
+      id = buildJsonObject { put("uid", 3) },
+      path = "/p/src/Main.java",
+      line = 4,
+      enabled = true,
+      temporary = false,
+      suspendPolicy = "NONE",
+      logMessage = true,
+    )
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/444
+   *
+   * The Log box asks for its document as JetBrains Client does (traced 2026-12-16): CODE_FRAGMENT.
+   */
+  @Test
+  fun logBoxDocumentIsTheClientsCall() {
+    val call =
+      ExpressionDocuments.createDocumentArgs(
+        "8rginu2qkk8kps6rb0cu",
+        logpoint,
+        ExpressionField.LOG,
+        language = "JAVA",
+        firstNonSpaceOffset = 122,
+        fileId = fileId,
+      )
+    assertEquals(
+      """{"frontendDocumentId":{"uid":"8rginu2qkk8kps6rb0cu"},"breakpointId":{"uid":3},""" +
+        """"expression":{"expression":"","language":{"id":"JAVA"},"customInfo":null,"mode":"EXPRESSION"},""" +
+        """"sourcePosition":{"line":4,"offset":122,"fileId":{"serializedValue":"RErg"},"textRangeDto":null},""" +
+        """"evaluationMode":"CODE_FRAGMENT"}""",
+      call.toString(),
+    )
+    // The kernel sends the values in this order (XBreakpointApi.createDocument's parameters).
+    assertEquals(CREATE_DOCUMENT_PARAMETERS, call.keys.toList())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/444
+   *
+   * A field with text sends the breakpoint's own expression (its mode kept); Condition is
+   * EXPRESSION.
+   */
+  @Test
+  fun conditionSendsTheBreakpointsExpression() {
+    val condition =
+      Json.parseToJsonElement(
+          """{"expression":"i > 1","language":{"id":"JAVA"},"customInfo":null,"mode":"EXPRESSION"}""",
+        )
+        .jsonObject
+    val call =
+      ExpressionDocuments.createDocumentArgs(
+        "f",
+        logpoint.copy(condition = condition),
+        ExpressionField.CONDITION,
+        language = "JAVA",
+        firstNonSpaceOffset = 122,
+        fileId = fileId,
+      )
+    assertEquals(condition, call["expression"])
+    assertEquals(JsonPrimitive("EXPRESSION"), call["evaluationMode"])
+  }
+}

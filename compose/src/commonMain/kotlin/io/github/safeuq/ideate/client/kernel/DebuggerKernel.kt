@@ -189,10 +189,16 @@ internal val BREAKPOINT_SETTERS =
     "setPlacement" to "placement",
   )
 
+/** `XBreakpointApi.createDocument`'s parameters, in order. */
+internal val CREATE_DOCUMENT_PARAMETERS =
+  listOf("frontendDocumentId", "breakpointId", "expression", "sourcePosition", "evaluationMode")
+
 /**
  * IntelliJ's `XBreakpointApi` (platform/xdebugger-impl/rpc/.../XBreakpointApi.kt), its setters:
  * `setX(breakpointId: XBreakpointId, requestId: Long, value)`, the value as JSON (a Boolean, a
- * `SuspendPolicy` name or an `XExpressionDto?`).
+ * `SuspendPolicy` name or an `XExpressionDto?`). Also `createDocument(frontendDocumentId,
+ * breakpointId, expression, sourcePosition, evaluationMode): XExpressionDocumentDto?`, whose
+ * `expressionFlow` is a flow (session/ExpressionDocuments.kt).
  */
 internal val XBreakpointApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
   DebuggerApiDescriptor(
@@ -205,5 +211,10 @@ internal val XBreakpointApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
         "requestId" to RemoteKind.Data(Long.serializer()),
         value to debuggerJson,
       )
-    },
+    } +
+      signature(
+        "createDocument",
+        RemoteKind.Data(JsonWithFlowsSerializer(setOf("expressionFlow")).nullable),
+        *CREATE_DOCUMENT_PARAMETERS.map { it to debuggerJson }.toTypedArray(),
+      ),
   )

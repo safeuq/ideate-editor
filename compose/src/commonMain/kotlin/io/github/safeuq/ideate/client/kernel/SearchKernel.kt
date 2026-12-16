@@ -445,6 +445,21 @@ private constructor(
     value: JsonElement,
   ): Job = inKernel("Breakpoints") { it.breakpointApi.call(method, breakpointId, requestId, value) }
 
+  /**
+   * `XBreakpointApi.createDocument` with [args] by name (ExpressionDocuments.createDocumentArgs);
+   * [onResponse] gets the `XExpressionDocumentDto`, or null when the breakpoint type has no editors
+   * provider.
+   */
+  fun createExpressionDocument(args: JsonObject, onResponse: (JsonWithFlows?) -> Unit): Job =
+    inKernel("Breakpoints") { connected ->
+      val values = CREATE_DOCUMENT_PARAMETERS.map { name ->
+        requireNotNull(args[name]) { "createDocument needs $name" }
+      }
+      onResponse(
+        connected.breakpointApi.call("createDocument", *values.toTypedArray()) as JsonWithFlows?,
+      )
+    }
+
   private fun buildViewId(uid: Int) = buildJsonObject {
     put("uid", uid)
     put("modelIsOnClient", false)
