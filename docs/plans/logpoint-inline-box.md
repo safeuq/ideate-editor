@@ -120,3 +120,14 @@ Read with `javap -c` from `intellij.debugger.logpoints.frontend.jar` (263.7307.2
 Only the field's line height follows the editor font; the label follows the UI font. So Ideate takes the gap from its own box's measured height + 8, not from "line height + 40".
 
 A second editor font size could not be measured live: `EditorIncreaseFontSizeGlobal` (`ChangeEditorFontSizeAction`) is enabled only with `CommonDataKeys.EDITOR` in the data context, which needs a focused editor, and the inspector gives no focus.
+
+## Addendum (2026-12-16, 11:41 IST): second font size, measured
+
+The inspector runs `EditorIncreaseFontSize` with `under: "Editor for Main.java"`, which gives the action the editor's data context without focus. Then `EditorResetFontSize` the same way (back to 13 / 22).
+
+| Editor font | Line height | Field | Body | Pane | Label | Gap (lineY[4] − lineY[3] − line height) |
+|---|---|---|---|---|---|---|
+| 13 | 22 | 470 × 22 | 500 × 48 | 500 × 54 | 34 × 16 at 11, 1 | 150 − 66 − 22 = 62 |
+| 14 | 24 | 470 × 24 | 500 × 50 | 500 × 56 | 34 × 16 at 11, 1 | 160 − 72 − 24 = 64 |
+
+Only the field follows the editor line height; everything else stays fixed. So gap = line height + 40 at both sizes, and the 40 is made up of 8 + 6 + 5 + 8 + 8 + 5 (inlay, label overflow, shadow, padding top, padding bottom, shadow).
