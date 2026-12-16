@@ -390,3 +390,12 @@ Steps, in order:
    Then a live check in `LogpointFocusLiveTest` style, and a Before/After entry.
 
 Coordinate first: `EditorView.kt` is shared with intellij-android-ui (their 479 touches the bulb placement code).
+
+## Addendum 2026-12-16 17:48 IST: step 1 of the balloon plan is mostly measured already
+
+The measurements table from af46f678 (row "Condition / Evaluate and log") already covers step 1:
+- `ComboBox` 591 × 34, with `DarculaComboBoxBorder` insets 3 and a 31 × 34 arrow button on the right.
+- `XDebuggerEditorBase$3` 542 × 18 at 12, 8, made of the editor (520 × 18) and the expand icon (22).
+- JetBrains Mono 13, line height 18 (not 22).
+
+Those numbers come from the dialog, which is 591 wide. The balloon's field is 385 wide (`ExpressionRow`), so scale the width only. Still to measure with the inspector before building: the balloon's combo insets, the arrow icon's look, and the history popup.
