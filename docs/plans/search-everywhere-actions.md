@@ -551,3 +551,22 @@ A JetBrains Client 263.7307.200 protocol trace (`protocol.SEND,protocol.RECV`) o
 So the item's icon is a deferred icon whose base icon is the file type's. Ideate read only the first `.svg` path in the blob, the base icon, so it showed the Java file icon; JetBrains Client shows the icon the backend sent under the same id. On later completions the backend has the icon computed, so the blob is no longer deferred, which is why only the first completion after a start showed it.
 
 Fix: `Completion.addItem` reads the id with `deferredIconId` and swaps in the ready icon through `BackendPopups.whenIconReady` (the `readyIcons` map it already keeps for popup rows), now or when `deferredIconReady` arrives later. Test: `CompletionTest.aDeferredIconBlobGivesItsId` with the recorded blob. Not checked live in Ideate yet.
+
+## Addendum (2026-12-16, 15:19 IST): row 90 / #244, the cause confirmed
+
+- JetBrains Client 263.7307.200 ships git's backend module inside `plugins/vcs-git/lib/vcs-git.jar`
+  (`META-INF/plugin.xml`, `<module name="intellij.vcs.git.backend" required-if-available="intellij.platform.backend">`),
+  and that module declares `<group id="Git.MainMenu" class="git4idea.actions.GitMainMenuActionGroup" searchable="false">`
+  with `add-to-group group-id="VcsGroups"`.
+- The client does not load it. Its idea.log (scratch client on backend 6010):
+  `module intellij.platform.backend.split is excluded: Module 'intellij.platform.backend.split' is not available in 'frontend' product mode`
+  and `└ dependent module intellij.vcs.git.backend excluded`.
+- So `GotoActionModel.collectActions` in the client never sees `Git.MainMenu`. Push…'s only path there
+  is Main Menu > Git > `Vcs.MainMenu` > …, which `VcsMainMenuActionGroup` hides when Git is the
+  single VCS, so `GroupMapping` finds no visible path and the row has no location. Ideate walks the
+  backend's tree, which has the second path (`Git.MainMenu` is not a popup, so its name is the
+  top-level "Git").
+- The protocol still marks nothing: a group's module is not sent. Ways to match: (a) a list of group
+  ids from modules the client excludes in frontend mode (built from the client's plugin
+  descriptors; tied to the client version), or (b) accept the difference with a D entry.
+  Decision to head.
