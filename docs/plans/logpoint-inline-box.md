@@ -153,3 +153,7 @@ Found in the live check: the editor's `onPreviewKeyEvent` sits on an ancestor of
 Live check on the scratch backend: the box shows on Main.java line 5, typing saves `total` and then `total+i` (seen in the breakpoint state from the backend), the document stays unchanged, and after a restart the box shows the saved text. Esc after typing keeps the breakpoint.
 
 Not copied (asked head for a D entry): the field has no completion or highlighting (the client uses an `XDebuggerExpressionEditor`), no Up/Down between the editor and the box (`setupKeyStrokes`), and the notification shadow is one faint ring instead of `ShadowJava2DPainter`.
+
+## Addendum (2026-12-16, 11:58 IST): the parts not copied are issues, not deviations
+
+Head: these are gaps to close, so no D entry. The plain field is part of issue 444 (comment added there), Up/Down is issue 461, and the shadow is the new issue 467. `LogpointBox`'s KDoc names all three.

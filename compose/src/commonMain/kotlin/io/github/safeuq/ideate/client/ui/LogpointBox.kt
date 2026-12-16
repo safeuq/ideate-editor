@@ -101,6 +101,10 @@ internal object LogpointBoxLayout {
  * (`setupSaveTypedExpressionEvery(500)`) through [onSave]. Esc (`handleEscapeKey`) calls [onEscape]
  * with `true` when the breakpoint should go (`shouldRemoveLogpointOnEscape`: focus never left and
  * nothing was typed since the box opened), else `false` (focus back to the editor).
+ *
+ * Still to copy: the field is a plain text field, not a backend expression editor (issue 444);
+ * Up/Down do not move between the editor and the box (issue 461); the shadow is one faint ring, not
+ * `ShadowJava2DPainter`'s notification shadow (issue 467).
  */
 @Composable
 internal fun LogpointBox(
@@ -142,7 +146,7 @@ internal fun LogpointBox(
         .drawBehind {
           val inset = LogpointBoxLayout.SHADOW.dp.toPx()
           val arc = CornerRadius(LogpointBoxLayout.ARC.dp.toPx() / 2)
-          // The notification shadow: about 2 px just outside the border.
+          // shortcut: one faint ring for the notification shadow, issue 467 copies the painter.
           drawRoundRect(
             Color.Black.copy(alpha = 0.06f),
             Offset(inset - 3.dp.toPx(), inset - 2.dp.toPx()),
