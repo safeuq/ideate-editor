@@ -108,3 +108,16 @@ Structure tool window header, `GreetingService.java` open:
 - The bean row reads `GreetingService`: the rd node's `name` and `shortName` are both that, and
   JBC's rd presentation has no location string. JBC's `GreetingService demo | SINGLETON` comes
   from another path; issue 478.
+
+## Addendum (2026-12-16, 15:04 IST): the tab is kept per project (#473)
+
+- IntelliJ: `StructureViewWrapperImpl` writes the selected content's `tabName` into the project
+  service `StructureViewState.selectedTab` (workspace file) on rebuild and on project close, and
+  selects that tab when a composite view is built again.
+- Ideate: `SessionState.structureTab`, set by `ClientSession.setStructureTab`, which writes
+  `<component name="StructureViewState"><option name="selectedTab" value="Physical" /></component>`
+  into JetBrains Client's workspace file (`JetBrainsWorkspace.saveStructureTab`);
+  `reopenEditors` reads it back. Ideate saves on each tab click rather than on rebuild; the
+  stored value is the same. Test: JetBrainsWorkspaceTest.structureTabRoundTrip.
+- Live: Physical chosen, app restarted, Physical still selected; the scratch workspace file held
+  the component above.

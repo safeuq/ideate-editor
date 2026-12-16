@@ -779,8 +779,6 @@ fun ClientScreen(
     var structureCollapsed by remember { mutableStateOf(emptySet<String>()) }
     // The Problems window's selected tab, here for its header.
     var problemsTab by remember { mutableStateOf(ProblemsTab.FILE) }
-    // StructureViewWrapperImpl keeps the chosen tab's name (StructureViewState.selectedTab).
-    var structureTab by remember { mutableStateOf(StructureViews.LOGICAL) }
 
     @Composable
     fun Window(window: ToolWindow, modifier: Modifier) {
@@ -844,9 +842,9 @@ fun ClientScreen(
                 for (tab in listOf(StructureViews.LOGICAL, StructureViews.PHYSICAL)) {
                   HeaderTab(
                     tab,
-                    isSelected = tab == structureTab,
+                    isSelected = tab == state.structureTab,
                     isActive = isActive,
-                    onSelect = { structureTab = tab },
+                    onSelect = { session.setStructureTab(tab) },
                     onClose = null,
                   )
                 }
@@ -922,7 +920,7 @@ fun ClientScreen(
             terminalFocus = terminalFocus,
             terminalTabs = terminalTabs,
             problemsTab = problemsTab,
-            structureTab = structureTab,
+            structureTab = state.structureTab,
             portrait = layout == ScreenLayout.PORTRAIT && phoneWidth,
           )
         }

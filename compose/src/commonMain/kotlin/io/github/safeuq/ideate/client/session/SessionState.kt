@@ -498,6 +498,11 @@ data class SessionState(
   val problemFixes: ProblemFixes? = null,
   /** The Problems view's View Options. */
   val problemsOptions: ProblemsOptions = ProblemsOptions(),
+  /**
+   * Structure's chosen tab when the file has two views, kept per project as IntelliJ's
+   * `StructureViewState.selectedTab`.
+   */
+  val structureTab: String = StructureViews.LOGICAL,
   /** The completion popup, if one is open. */
   val lookup: Lookup? = null,
   /** The Parameter Info popup (Cmd+P), if one is open. */

@@ -113,6 +113,11 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
       override fun saveProblemsOptions(projectId: String, options: ProblemsOptions) =
         workspace.saveProblemsOptions(projectId, options)
 
+      override fun readStructureTab(projectId: String) = workspace.readStructureTab(projectId)
+
+      override fun saveStructureTab(projectId: String, tab: String) =
+        workspace.saveStructureTab(projectId, tab)
+
       override fun readSavedEditors(projectId: String): SavedEditors? =
         this@OpenEditors.read(PROJECT_PREFIX + projectId)
 
@@ -167,6 +172,13 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
     fun readProblemsOptions(projectId: String): ProblemsOptions? = null
 
     fun saveProblemsOptions(projectId: String, options: ProblemsOptions) {}
+
+    /**
+     * The project's Structure tab ([JetBrainsWorkspace.readStructureTab]); null when none saved.
+     */
+    fun readStructureTab(projectId: String): String? = null
+
+    fun saveStructureTab(projectId: String, tab: String) {}
 
     /** What an older version saved, for a project with no tabs saved yet. */
     fun readSavedEditors(projectId: String): SavedEditors?

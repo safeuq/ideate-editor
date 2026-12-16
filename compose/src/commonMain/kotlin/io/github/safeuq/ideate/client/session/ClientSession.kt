@@ -1649,6 +1649,15 @@ class ClientSession(
     projectId?.value?.let { id -> savedEditors?.saveProblemsOptions(id, options) }
   }
 
+  /**
+   * A Structure tab was chosen; kept in JetBrains Client's workspace file as `StructureViewState`
+   * (read back in [reopenEditors]), as `StructureViewWrapperImpl` keeps `selectedTab`.
+   */
+  fun setStructureTab(tab: String) {
+    mutableState.update { it.copy(structureTab = tab) }
+    projectId?.value?.let { id -> savedEditors?.saveStructureTab(id, tab) }
+  }
+
   /** A main menu item that ran: its id, its label and when it started. */
   private class MainMenuRun(val actionId: String, val label: String, val started: Long)
 
@@ -4249,6 +4258,7 @@ class ClientSession(
     slot.readProblemsOptions(id)?.let { options ->
       mutableState.update { it.copy(problemsOptions = options) }
     }
+    slot.readStructureTab(id)?.let { tab -> mutableState.update { it.copy(structureTab = tab) } }
     val tabs = slot.readTabs(id)
     val older = if (tabs == null) slot.readSavedEditors(id) else null
     // [initialFile] keeps its saved place, caret and scroll; it is opened after this, on top.

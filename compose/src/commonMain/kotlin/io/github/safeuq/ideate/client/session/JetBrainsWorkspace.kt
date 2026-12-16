@@ -231,6 +231,46 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     write(workspaceFile, document)
   }
 
+  /**
+   * [projectId]'s Structure tab (`Logical`, `Physical`) from IntelliJ's `StructureViewState`
+   * (`<option name="selectedTab" value="Physical" />`); null when none was saved.
+   */
+  fun readStructureTab(projectId: String): String? {
+    val root = rootFor(projectId)
+    val workspaceFile =
+      workspaceFile(root, workspaceId(root, projectId, create = false) ?: return null)
+    if (!workspaceFile.isFile) return null
+    val component = parse(workspaceFile).documentElement.component(STRUCTURE_STATE) ?: return null
+    return component
+      .children("option")
+      .firstOrNull { it.getAttribute("name") == SELECTED_TAB }
+      ?.getAttribute("value")
+      ?.takeIf { it.isNotEmpty() }
+  }
+
+  /** Writes [tab] into the project's `StructureViewState`, the component's other options kept. */
+  @Synchronized
+  fun saveStructureTab(projectId: String, tab: String) {
+    val root = rootFor(projectId)
+    val workspaceFile =
+      workspaceFile(root, checkNotNull(workspaceId(root, projectId, create = true)))
+    val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
+    val component =
+      document.documentElement.component(STRUCTURE_STATE)
+        ?: document.documentElement.append(document.createElement("component")).apply {
+          setAttribute("name", STRUCTURE_STATE)
+        }
+    component
+      .children("option")
+      .filter { it.getAttribute("name") == SELECTED_TAB }
+      .forEach(component::removeChild)
+    component.append(document.createElement("option")).apply {
+      setAttribute("name", SELECTED_TAB)
+      setAttribute("value", tab)
+    }
+    write(workspaceFile, document)
+  }
+
   /** [projectId]'s tool window layout; null when its file has no `ToolWindowManager` yet. */
   fun readLayout(projectId: String): SavedLayout? {
     val root = rootFor(projectId)
@@ -958,6 +998,8 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   private companion object {
     const val EDITOR_MANAGER = "FileEditorManager"
     const val PROBLEMS_STATE = "ProblemsViewState"
+    const val STRUCTURE_STATE = "StructureViewState"
+    const val SELECTED_TAB = "selectedTab"
     const val HIDE_BY_SEVERITY = "hideBySeverity"
     const val SORT_BY_SEVERITY = "sortBySeverity"
     const val SORT_BY_NAME = "sortByName"

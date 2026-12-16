@@ -1216,4 +1216,36 @@ class JetBrainsWorkspaceTest {
     val written = File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml").readText()
     assertEquals(original, written)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/473
+   *
+   * The Structure tab is kept per project in `StructureViewState`, as IntelliJ keeps `selectedTab`;
+   * saving again replaces it and leaves the file's tabs alone.
+   */
+  @Test
+  fun structureTabRoundTrip() {
+    val root = rootWithSample()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    val tabs = workspace.read(projectId)
+    assertEquals(null, workspace.readStructureTab(projectId))
+
+    workspace.saveStructureTab(projectId, "Physical")
+    workspace.saveStructureTab(projectId, "Logical")
+    workspace.saveStructureTab(projectId, "Physical")
+
+    assertEquals("Physical", workspace.readStructureTab(projectId))
+    val options =
+      xml(File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml"))
+        .all("component")
+        .single { it.getAttribute("name") == "StructureViewState" }
+        .all("option")
+    assertEquals(
+      listOf("selectedTab" to "Physical"),
+      options.map {
+        it.getAttribute("name") to it.getAttribute("value")
+      },
+    )
+    assertEquals(tabs, workspace.read(projectId))
+  }
 }
