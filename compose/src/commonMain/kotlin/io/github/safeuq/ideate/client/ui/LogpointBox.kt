@@ -25,8 +25,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -112,8 +114,9 @@ internal object LogpointBoxLayout {
  * the field's edges go to [onArrow] (`XLogpointCaretBackForthHandler`, see [LogpointArrows]);
  * [focusRequest] puts the field caret at a column and takes focus.
  *
- * Still to copy: the field is a plain text field, not a backend expression editor (issue 444); the
- * shadow is one faint ring, not `ShadowJava2DPainter`'s notification shadow (issue 467).
+ * The body is `ShadowJava2DBorder`: [drawNotificationShadow], then the rounded field.
+ *
+ * Still to copy: the field is a plain text field, not a backend expression editor (issue 444).
  */
 @Composable
 internal fun LogpointBox(
@@ -168,13 +171,9 @@ internal fun LogpointBox(
         .drawBehind {
           val inset = LogpointBoxLayout.SHADOW.dp.toPx()
           val arc = CornerRadius(LogpointBoxLayout.ARC.dp.toPx() / 2)
-          // shortcut: one faint ring for the notification shadow, issue 467 copies the painter.
-          drawRoundRect(
-            Color.Black.copy(alpha = 0.06f),
-            Offset(inset - 3.dp.toPx(), inset - 2.dp.toPx()),
-            Size(size.width - 2 * inset + 6.dp.toPx(), size.height - 2 * inset + 5.dp.toPx()),
-            arc,
-          )
+          drawNotificationShadow(inset, LogpointBoxLayout.ARC.dp.toPx()) { key ->
+            LafManager.currentTheme.color("Notification.Shadow.$key") ?: SHADOW_DEFAULT_COLOR
+          }
           val box =
             Size(size.width - 2 * inset + 2.dp.toPx(), size.height - 2 * inset + 2.dp.toPx())
           val topLeft = Offset(inset - 1.dp.toPx(), inset - 1.dp.toPx())
@@ -351,4 +350,73 @@ internal object LogpointArrows {
     text.substring(lineStart(text, line), lineEnd(text, line)).let {
       it.length - it.trimStart().length
     }
+}
+
+/** `ShadowJava2DPainter`'s `DEF_COLOR`, for a theme without the key: `Gray._200.withAlpha(50)`. */
+private val SHADOW_DEFAULT_COLOR = Color(200, 200, 200, 50)
+
+/**
+ * `ShadowJava2DPainter.paintShadow` (type `NOTIFICATION`, no hidden sides, no border colour) over
+ * the whole draw area, [inset] px on every side (`Notification.Shadow.borderInsets`). [color] gives
+ * `Notification.Shadow.<key>`, e.g. `top1Color`; Islands Dark has `#00000000` outside and
+ * `#00000010` inside. Each side is a linear gradient from its `0` colour at the outer edge to its
+ * `1` colour at the body; each corner square runs from its centre to the body's corner; the four
+ * [arc] squares under the body's rounded corners get the `1` colour.
+ */
+internal fun DrawScope.drawNotificationShadow(inset: Float, arc: Float, color: (String) -> Color) {
+  val width = size.width
+  val height = size.height
+  val right = width - inset
+  val bottom = height - inset
+  fun fill(brush: Brush, x: Float, y: Float, w: Float, h: Float) =
+    drawRect(brush, Offset(x, y), Size(w, h))
+  fun gradient(side: String, from: String, to: String, start: Offset, end: Offset) =
+    Brush.linearGradient(
+      listOf(color(side + from + "Color"), color(side + to + "Color")),
+      start,
+      end,
+    )
+  if (arc > 0) {
+    drawRect(color("topLeft1Color"), Offset(inset, inset), Size(arc, arc))
+    drawRect(color("topRight1Color"), Offset(right - arc, inset), Size(arc, arc))
+    drawRect(color("bottomRight1Color"), Offset(right - arc, bottom - arc), Size(arc, arc))
+    drawRect(color("bottomLeft1Color"), Offset(inset, bottom - arc), Size(arc, arc))
+  }
+  val sideWidth = width - 2 * inset
+  val sideHeight = height - 2 * inset
+  fill(
+    gradient("top", "0", "1", Offset(inset, 0f), Offset(inset, inset)),
+    inset,
+    0f,
+    sideWidth,
+    inset,
+  )
+  fill(
+    gradient("bottom", "1", "0", Offset(inset, bottom), Offset(inset, height)),
+    inset,
+    bottom,
+    sideWidth,
+    inset,
+  )
+  fill(
+    gradient("left", "0", "1", Offset(0f, inset), Offset(inset, inset)),
+    0f,
+    inset,
+    inset,
+    sideHeight,
+  )
+  fill(
+    gradient("right", "1", "0", Offset(right, inset), Offset(width, inset)),
+    right,
+    inset,
+    inset,
+    sideHeight,
+  )
+  val half = inset / 2
+  fun corner(side: String, x: Float, y: Float, toX: Float, toY: Float) =
+    fill(gradient(side, "0", "1", Offset(x + half, y + half), Offset(toX, toY)), x, y, inset, inset)
+  corner("topLeft", 0f, 0f, inset, inset)
+  corner("topRight", right, 0f, right, inset)
+  corner("bottomRight", right, bottom, right, bottom)
+  corner("bottomLeft", 0f, bottom, inset, bottom)
 }

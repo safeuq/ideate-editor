@@ -174,3 +174,16 @@ Example with `class Main {\n  int a;\n}` and the box above line 1 (indent 2): Do
 While the box has focus the editor draws no caret, as an IntelliJ editor without focus draws none (`focusInChild`).
 
 Tests: `LogpointArrowsTest` (the table), `LogpointGapTest.downEntersTheBoxAndUpLeavesIt` and `theEditorsCaretHidesWhileTheBoxHasFocus` (both fail without the fix). Checked live on backend 6010: Down/Up from `for (in|t` keep the column, Right at the line end enters the box, Left at its start returns to the line end, Down twice reaches line 5.
+
+## Addendum (2026-12-16, 12:14 IST): the notification shadow (issue 467)
+
+`drawNotificationShadow` in `LogpointBox.kt` copies `ShadowJava2DPainter.paintShadow` (community source, `platform/platform-impl/src/com/intellij/ui/ShadowJava2DPainter.kt`) for type `NOTIFICATION`, with arc 12 and no hidden sides. Colours are `Notification.Shadow.<side><0|1>Color` from the theme, falling back to `DEF_COLOR` (`Gray._200` at alpha 50).
+
+| Theme | Insets | Outer colour (`…0Color`) | Inner colour (`…1Color`) |
+|---|---|---|---|
+| Islands Dark | 5 | `#00000000` | `#00000010` |
+| Islands Light | 5 | `#FFFFFF00` | `#80808010` |
+
+What it paints: each side is a linear gradient from the 0 colour at the outer edge to the 1 colour at the body; each 5 × 5 corner runs from its centre to the body's corner; the four 12 × 12 squares under the body's rounded corners are filled with the 1 colour.
+
+Live check (Islands Dark, 2×): left and bottom sides show 2 dp of (24, 25, 27) on the editor's (25, 26, 28), the same as the JetBrains Client measurement in the table above. Test: `NotificationShadowTest`.
