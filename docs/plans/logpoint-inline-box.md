@@ -101,3 +101,22 @@ _Measured and written 10:48 IST._
 - The gap is `Breakpoints.logpointInlayHeight`: line height + 40, scaled. Live in Ideate at line height 22: line 4 to line 5 is 84 = 22 + 62, as JetBrains Client. The 40 is measured at one font size only.
 - The gap is drawn in the line's `LazyColumn` item, above the line, and the mapper gets it as `blockInlaysAbove`. The no-suspend icon sits centred on the gap; the line keeps its number. No gap for a line inside a collapsed fold.
 - Not done here (step 2 onward): the box itself, and Up/Down into it. A click in the gap moves the caret to the logpoint's line, as `yToVisualLine` maps it.
+
+## Addendum (2026-12-16, 11:40 IST): where the inlay height comes from
+
+Read with `javap -c` from `intellij.debugger.logpoints.frontend.jar` (263.7307.200), and checked against the inspector at editor font 13 (line height 22):
+
+| Part | Code | At font 13 |
+|---|---|---|
+| Inlay height | `XLogpointInlayLayoutManager.preferredLayoutSize`: content height + `JBUI.scale(8)`; width `JBUIScale.scale(500)` | 54 + 8 = 62 |
+| Content (`LogpointEditorLayeredPane`) | `getPreferredSize` = body's preferred height + `calculateTopOverflow()` | 48 + 6 = 54 |
+| `calculateTopOverflow` | `max(0, ceil(labelHeight × 0.6) − JBUI.scale(4))` | ceil(16 × 0.6) − 4 = 6 |
+| Body | `ShadowJava2DBorder` insets 5 + `JBEmptyBorder(8, 12, 8, 8)` + the field's preferred height | 5 + 8 + 22 + 8 + 5 = 48 |
+| Field | `XDebuggerExpressionEditor`: one editor line in the scheme's editor font | 22 |
+| Label | `LogpointLabel` (Inter 11, `UIUtil.ComponentStyle.SMALL`, border 1 / 6): 34 × 16 | — |
+| Label place (`doLayout`) | x = `max(0, body insets.left + 12 − 6)`, y = `floor(topOverflow + body insets.top − labelHeight × 0.6)` | 11, 1 |
+| Body place | 0, topOverflow, full width, height − topOverflow | 0, 6, 500 × 48 |
+
+Only the field's line height follows the editor font; the label follows the UI font. So Ideate takes the gap from its own box's measured height + 8, not from "line height + 40".
+
+A second editor font size could not be measured live: `EditorIncreaseFontSizeGlobal` (`ChangeEditorFontSizeAction`) is enabled only with `CommonDataKeys.EDITOR` in the data context, which needs a focused editor, and the inspector gives no focus.
