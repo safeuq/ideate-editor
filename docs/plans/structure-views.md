@@ -121,3 +121,31 @@ Structure tool window header, `GreetingService.java` open:
   stored value is the same. Test: JetBrainsWorkspaceTest.structureTabRoundTrip.
 - Live: Physical chosen, app restarted, Physical still selected; the scratch workspace file held
   the component above.
+
+## Addendum (2026-12-16, 15:09 IST): JetBrains Client's Structure is a backend Lux panel (#475, #478)
+
+Measured with the inspector in JetBrains Client 263.7307.200 on GreetingService.java (backend 6010):
+
+| Part | Component | Where it is built |
+|---|---|---|
+| Title, `Logical`, `Physical` tabs | `TabContentLayout$2`, `ContentTabLabel` (frontend) | the backend tool window's contents, one per view |
+| Header: eye, Options, Hide | `ActionButton`s in `ToolWindowHeader$1`; the eye has no accessible name | backend title actions (`StructureViewWrapperImpl.updateHeaderActions`: the `Structure.ViewOptions` group when `AppMode.isRemoteDevHost()`) |
+| Tree | `BeneluxView(luxId=2)` → `LuxFrontendPanel` | painted by the backend: its own `StructureViewWrapperImpl` and `StructureViewComponent` |
+
+- So JBC does not use the rd `CodeStructureTreeModel` or `StructureTreeApi` for this window: the
+  whole tree is the backend's Swing tree over Lux. That is why it has both tabs, the eye menu
+  (Sort: By Kind, By Visibility, Alphabetically; Filter: Inherited; Group …, from
+  `StructureViewComponent.getViewActions`) and the Logical root `GreetingService` with a grey
+  `demo | SINGLETON` part, none of which the rd tree carries.
+- JBC's Logical tab shows the bean as the top row with Autowires, Autowired In and Methods
+  collapsed.
+- The backend lists Structure in `toolWindowModel.availableToolWindows` (BackendToolWindows.kt
+  notes its icon), and Ideate already shows backend tool windows with Lux panes
+  (`BackendToolWindowContent`, `ProjectViews.showPanel`).
+- The eye menu could not be opened with the inspector (no accessible name to click by); its
+  entries above come from the source and the Physical model's actions (`KIND`,
+  `VISIBILITY_SORTER`, `ALPHA_COMPARATOR`, `SHOW_INHERITED`).
+- Open decision (head): show Structure through the backend tool window path, as JBC does, which
+  would replace `StructureView` (rd tree + `StructureTreeApi` Physical tab) and cover #475 and
+  #478; or keep the native tree and add the eye menu on top of `setTreeActionState` (Physical
+  only; the rd tree has no sorter or filter call), which would need a D entry.
