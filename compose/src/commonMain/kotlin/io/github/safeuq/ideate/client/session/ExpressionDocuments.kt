@@ -82,4 +82,30 @@ object ExpressionDocuments {
       put("evaluationMode", field.evaluationMode)
     }
   }
+
+  /**
+   * The offset of [line]'s first non-space character in [text] (spaces and tabs skipped), e.g. 122
+   * for ` int i` starting at 116; a blank line gives its end. `XSourcePosition` of the breakpoint
+   * as the client sends it.
+   */
+  fun firstNonSpaceOffset(text: String, line: Int): Int {
+    var offset = TextAnnotations.lineStarts(text)[line]
+    while (offset < text.length && (text[offset] == ' ' || text[offset] == '\t')) offset++
+    return offset
+  }
+
+  /**
+   * The language id of the file at [path] (`Language.getID()`), which an empty field's expression
+   * carries: `JAVA` for `.java`, as traced; `kotlin` for `.kt`/`.kts`.
+   */
+  // shortcut: Java and Kotlin only (the languages with logpoints in IntelliJ IDEA); take the id
+  // from
+  // the backend's file type when another language needs it.
+  fun languageOf(path: String): String =
+    when (path.substringAfterLast('.')) {
+      "java" -> "JAVA"
+      "kt",
+      "kts" -> "kotlin"
+      else -> error("No expression language for $path: only .java and .kt files have one")
+    }
 }

@@ -7,6 +7,8 @@ import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.documentsOperationModel
+import com.jetbrains.rd.util.lifetime.Lifetime
+import com.jetbrains.rd.util.reactive.IViewableMap
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addExpressionDocument
 import io.github.safeuq.ideate.client.testing.addSolution
@@ -14,6 +16,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The breakpoint expression editors' backend documents (ExpressionEditors). */
@@ -88,5 +91,39 @@ class ExpressionEditorsTest {
         protocol.documentsOperationModel.documents.getValue(documentId).textControls.isEmpty(),
       )
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/444
+   *
+   * Closing the editor removes the client's text control, then the document, as JetBrains Client
+   * does (no RPC), and the embedded editor goes.
+   */
+  @Test
+  fun closingRemovesTheControlThenTheDocument() {
+    fakeBackend.backend { it.addSolution(1, "/home/demo") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    var shownKey: String? = null
+    fakeBackend.client { session.expressionEditors.expect("box") { shownKey = it } }
+    lateinit var documentId: RdDocumentId
+    val removals = mutableListOf<String>()
+    fakeBackend.backend { protocol ->
+      documentId = protocol.addExpressionDocument("box", "")
+      val documents = protocol.documentsOperationModel.documents
+      documents.getValue(documentId).textControls.advise(Lifetime.Eternal) { event ->
+        if (event is IViewableMap.Event.Remove) removals += "control"
+      }
+      documents.advise(Lifetime.Eternal) { event ->
+        if (event is IViewableMap.Event.Remove) removals += "document"
+      }
+    }
+    fakeBackend.settle()
+    val key = assertNotNull(shownKey)
+    session.closeExpressionEditor(key)
+    fakeBackend.settle()
+    fakeBackend.backend { assertEquals(listOf("control", "document"), removals.toList()) }
+    assertNull(session.state.value.embeddedEditors[key])
   }
 }

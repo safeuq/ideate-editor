@@ -74,4 +74,28 @@ class ExpressionDocumentsTest {
     assertEquals(condition, call["expression"])
     assertEquals(JsonPrimitive("EXPRESSION"), call["evaluationMode"])
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/444
+   *
+   * sourcePosition's offset is the line's first non-space character, as traced (122 = 116 + 6).
+   */
+  @Test
+  fun offsetIsTheLinesFirstNonSpaceCharacter() {
+    val text = "class Main {\n  void f() {\n\t  int i;\n}\n"
+    assertEquals(29, ExpressionDocuments.firstNonSpaceOffset(text, 2))
+    // A blank line: its end.
+    assertEquals(4, ExpressionDocuments.firstNonSpaceOffset("a\n  \nb", 1))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/444
+   *
+   * An empty field's language is the file's: Java files send JAVA, as traced.
+   */
+  @Test
+  fun languageIsTheFilesLanguage() {
+    assertEquals("JAVA", ExpressionDocuments.languageOf("/home/demo/Main.java"))
+    assertEquals("kotlin", ExpressionDocuments.languageOf("/home/demo/Main.kt"))
+  }
 }

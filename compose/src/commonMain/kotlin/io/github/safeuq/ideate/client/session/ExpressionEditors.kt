@@ -17,6 +17,7 @@ import com.jetbrains.rd.ide.model.RdSelection
 import com.jetbrains.rd.ide.model.TextControlExtension
 import com.jetbrains.rd.ide.model.TextControlInitialState
 import com.jetbrains.rd.ide.model.TextControlLocation
+import com.jetbrains.rd.util.reactive.IMutableViewableMap
 
 /**
  * The breakpoint expression editors' backend documents (issue 444,
@@ -34,6 +35,9 @@ import com.jetbrains.rd.ide.model.TextControlLocation
 class ExpressionEditors(private val clientId: () -> String) {
   private val waiting = mutableMapOf<String, (String) -> Unit>()
 
+  /** The shown editors by key, each with what closes it. */
+  private val opened = mutableMapOf<String, () -> Unit>()
+
   /**
    * Before createDocument with [frontendDocumentId]: when the backend's document comes, [onShown]
    * gets the editor's `embeddedEditors` key.
@@ -47,7 +51,22 @@ class ExpressionEditors(private val clientId: () -> String) {
    * `KernelAwareTextControlId(fresh kernel editor id, document, tabIndex 1, Unknown, clientId,
    * project)`, as traced.
    */
+  /** createDocument answered null (no editors provider for the breakpoint type): no document. */
+  fun forget(frontendDocumentId: String) {
+    waiting.remove(frontendDocumentId)
+  }
+
+  /**
+   * Closes the editor shown under [key], as JetBrains Client does when it releases the editor:
+   * removes its text control, then the document. There is no RPC; the backend then releases its
+   * side (`hostReleasedEditor`).
+   */
+  fun close(key: String) {
+    opened.remove(key)?.invoke()
+  }
+
   internal fun documentAdded(
+    documents: IMutableViewableMap<RdDocumentId, PatchEngineDocumentModel>,
     documentId: RdDocumentId,
     document: PatchEngineDocumentModel,
     projectId: RdProjectId?,
@@ -68,7 +87,12 @@ class ExpressionEditors(private val clientId: () -> String) {
         requireNotNull(projectId) { "Expression document $documentId came before the project id" },
       )
     document.textControls[control] = clientTextControl()
-    onShown(embeddedEditorKey(control))
+    val key = embeddedEditorKey(control)
+    opened[key] = {
+      document.textControls.remove(control)
+      documents.remove(documentId)
+    }
+    onShown(key)
   }
 }
 

@@ -2664,6 +2664,43 @@ class ClientSession(
     }
   }
 
+  /**
+   * Opens a backend document for breakpoint [key]'s [field] (issue 444), as JetBrains Client's
+   * `FrontendXDebuggerEditorsProvider`: `createDocument`, then the client's own text control on the
+   * document ([ExpressionEditors]). [onShown] gets the editor's `embeddedEditors` key.
+   */
+  fun openExpressionEditor(key: String, field: ExpressionField, onShown: (String) -> Unit) = onRd {
+    val breakpoint = mutableState.value.breakpoints[key] ?: return@onRd log("No breakpoint $key")
+    val kernel = findKernel ?: return@onRd log("No project kernel; no expression editor")
+    val fileId =
+      compositeIds[breakpoint.path]?.fileId as? RdFileIdNew
+        ?: return@onRd log("No backend file id for ${breakpoint.path}; no expression editor")
+    val text =
+      editSessions.entries.firstOrNull { pathOf(it.key) == breakpoint.path }?.value?.text
+        ?: return@onRd log("${breakpoint.path} isn't open; no expression editor")
+    val frontendDocumentId = FleetRpc.newUid()
+    val args =
+      ExpressionDocuments.createDocumentArgs(
+        frontendDocumentId,
+        breakpoint,
+        field,
+        ExpressionDocuments.languageOf(breakpoint.path),
+        ExpressionDocuments.firstNonSpaceOffset(text, breakpoint.line),
+        virtualFileIdJson(fileId),
+      )
+    expressionEditors.expect(frontendDocumentId, onShown)
+    kernel.createExpressionDocument(args) { reply ->
+      if (reply == null)
+        onRd {
+          expressionEditors.forget(frontendDocumentId)
+          log("createDocument for $key: no editors provider")
+        }
+    }
+  }
+
+  /** Closes the expression editor shown under [key] ([openExpressionEditor]). */
+  fun closeExpressionEditor(key: String) = onRd { expressionEditors.close(key) }
+
   /** `getBreakpointTypeList`'s types that may sit between lines ([Breakpoints.interLineTypes]). */
   @Volatile private var interLineTypes: Set<String> = emptySet()
 
@@ -3248,7 +3285,7 @@ class ClientSession(
           attachMarkup(documentLifetime, documentId, projectMarkup, "document")
         }
       }
-      expressionEditors.documentAdded(documentId, document, projectId)
+      expressionEditors.documentAdded(documentsModel.documents, documentId, document, projectId)
       document.textControls.view(documentLifetime) { controlLifetime, controlId, control ->
         // Another open project's editor belongs to that project's session.
         val shownId = projectId
