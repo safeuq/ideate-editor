@@ -271,3 +271,20 @@ The line "attributes may be in another order than IntelliJ wrote them" in the 20
 - **Escapes**, as `JDOMUtil.escapeText`: attribute values get `&amp; &lt; &gt; &quot;` plus `&#10;`, `&#13;`, `&#9;`; text gets the first four only.
 
 Tests: `JetBrainsWorkspaceTest.aFileInIntelliJsFormatIsWrittenBackByteForByte`, `onlyTheChangedTabLinesDiffer`, `saveLayoutKeepsTheFormat`.
+
+## Addendum (2026-12-16, 10:01 IST): one connections window without singleTask (issue 452)
+
+c2ed9cd made `MainActivity` `singleTask` so the process has one `ConnectController` (issue 364). On the S24+ that had a side effect: an intent that reaches a `singleTask` activity at the root of its task finishes every activity above it. A launcher tap therefore closed `EditorActivity`, and the session ended. Also, `MainActivity` had no `onNewIntent`, so a join link sent to the running app was dropped.
+
+| Intent, editor open (task: `EditorActivity` over `MainActivity`) | `singleTask` (c2ed9cd) | Now (standard launch mode) |
+| --- | --- | --- |
+| launcher tap (`MAIN` + `LAUNCHER`, the task's own first intent) | goes to `MainActivity`; `EditorActivity` finished; "Disconnected" | Android only brings the task forward; the editor stays |
+| `am start -n …/.MainActivity --es joinLink <link>`, task started from the launcher | dropped | a second `MainActivity` starts on top, hands the intent to `IdeateProcess.connections` (the first one's controller connects the link) and finishes |
+| the same, task itself started by `am start -n …/.MainActivity` | dropped | still not seen: the intent equals the task's first one, so Android only brings the task forward |
+| a second task restored by DeX | one instance | the second one hands over and finishes, so there's still one controller |
+
+Android starts a new instance on top only when the intent differs from the task's first one (`filterEquals`: action, categories, data, component; extras don't count). A task started from the launcher has `MAIN` + `LAUNCHER`, so a link from `am start -n` differs and gets a fresh `onCreate`. A task started by `am start -n` itself matches, so a second link to it is not seen. `onNewIntent` handles the link when the connections window is on top.
+
+Checked on the S24+ (10:06–10:09 IST): Home and a launcher start with the editor open keep `EditorActivity` RESUMED over one `MainActivity`, with no new connection. A link sent to a launcher-started task reached the live controller, which tried to connect it. That second connection to the same backend was refused (`DECLINED`) and closed the session, which is a separate issue.
+
+Tests: `AndroidWindowsTest.mainActivityIsNotSingleTask`, `secondConnectionsWindowHandsOverAndFinishes`.

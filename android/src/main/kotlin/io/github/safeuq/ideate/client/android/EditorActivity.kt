@@ -43,6 +43,12 @@ internal object IdeateProcess {
   var controller: ConnectController? = null
   var fonts: ClientFonts? = null
   var icons: IconProvider? = null
+
+  /**
+   * The live connections window's intent handler: a join link connects in its controller. Set while
+   * a [MainActivity] lives; a second one hands its intent here and closes (issues 364, 452).
+   */
+  var connections: ((Intent) -> Unit)? = null
   private var started = 0
 
   /** A dropped connection is retried only while one of the two activities is on screen. */

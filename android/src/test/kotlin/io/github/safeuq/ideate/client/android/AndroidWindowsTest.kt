@@ -21,15 +21,39 @@ class AndroidWindowsTest {
   private val context = ApplicationProvider.getApplicationContext<android.app.Application>()
 
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/364
+   * Bug: https://github.com/safeuq/ideate-editor/issues/452
    *
-   * MainActivity is singleTask: a second connections window (with its own controller) can't open.
+   * MainActivity is not singleTask: a launcher tap delivered to a singleTask root finished the
+   * editor window above it and ended the session. One connections window per process is kept in
+   * onCreate instead ([secondConnectionsWindowHandsOverAndFinishes]).
    */
   @Test
-  fun mainActivityIsSingleTask() {
+  fun mainActivityIsNotSingleTask() {
     val info =
       context.packageManager.getActivityInfo(ComponentName(context, MainActivity::class.java), 0)
-    assertEquals(ActivityInfo.LAUNCH_SINGLE_TASK, info.launchMode)
+    assertEquals(ActivityInfo.LAUNCH_MULTIPLE, info.launchMode)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/452
+   *
+   * While a connections window lives (issue 364's one controller per process), a second one, here
+   * `am start … --es joinLink` over the editor, hands its intent to the first and closes at once,
+   * so the link connects instead of being dropped.
+   */
+  @Test
+  fun secondConnectionsWindowHandsOverAndFinishes() {
+    val received = mutableListOf<Intent>()
+    IdeateProcess.connections = { intent -> received += intent }
+    try {
+      val linkIntent =
+        Intent(context, MainActivity::class.java).putExtra("joinLink", "tcp://127.0.0.1:5990")
+      val activity = Robolectric.buildActivity(MainActivity::class.java, linkIntent).create().get()
+      assertTrue(activity.isFinishing)
+      assertEquals(listOf("tcp://127.0.0.1:5990"), received.map { it.getStringExtra("joinLink") })
+    } finally {
+      IdeateProcess.connections = null
+    }
   }
 
   /**

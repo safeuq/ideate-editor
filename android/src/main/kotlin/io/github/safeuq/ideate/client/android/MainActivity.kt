@@ -45,6 +45,13 @@ import io.github.safeuq.ideate.client.ui.theme.LafManager
 class MainActivity : ComponentActivity() {
   private lateinit var controller: ConnectController
 
+  /** This window's [IdeateProcess.connections]: a join link connects in [controller]. */
+  private val openIntent: (Intent) -> Unit = { intent ->
+    intent.getStringExtra("joinLink")?.let { link ->
+      controller.connectLink(link, intent.getStringExtra("openFile"))
+    }
+  }
+
   /** The restored editor window is on top of this one (this window has stopped). */
   private var editorCovers by mutableStateOf(false)
   private val termuxPermission =
@@ -61,6 +68,13 @@ class MainActivity : ComponentActivity() {
         intent.action == Intent.ACTION_MAIN &&
         intent.hasCategory(Intent.CATEGORY_LAUNCHER)
     ) {
+      finish()
+      return
+    }
+    // A connections window already lives (issue 364: one controller per process): it takes this
+    // intent, e.g. `am start … --es joinLink`, and this one closes, so the editor above it stays.
+    IdeateProcess.connections?.let { live ->
+      live(intent)
       finish()
       return
     }
@@ -148,11 +162,10 @@ class MainActivity : ComponentActivity() {
             deviceName = android.os.Build.MODEL,
           ),
       )
-    intent.getStringExtra("joinLink")?.let { extra ->
-      controller.connectLink(extra, intent.getStringExtra("openFile"))
-    }
+    openIntent(intent)
 
     IdeateProcess.controller = controller
+    IdeateProcess.connections = openIntent
     IdeateProcess.fonts = fonts
     IdeateProcess.icons = icons
     // The editor window was open when Android ended the process: it opens again at once with its
@@ -170,6 +183,12 @@ class MainActivity : ComponentActivity() {
       }
     }
     transparentCaptionBar()
+  }
+
+  // A link sent while this window is on top (or brought forward by an intent flag).
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    openIntent(intent)
   }
 
   // With the screen off the activities stop; a dropped connection is retried once one starts
@@ -191,6 +210,7 @@ class MainActivity : ComponentActivity() {
     if (!::controller.isInitialized) return super.onDestroy()
     controller.close()
     if (IdeateProcess.controller === controller) IdeateProcess.controller = null
+    if (IdeateProcess.connections === openIntent) IdeateProcess.connections = null
     super.onDestroy()
   }
 
