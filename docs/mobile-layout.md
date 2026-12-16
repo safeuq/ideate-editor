@@ -313,3 +313,15 @@ The first connection kind is now labelled "This device" on both platforms, in pl
 (`ideate/phone.svg`) on Android, `expui/nodes/desktop.svg` on the desktop. New Termux history
 entries are named like `This device · smoke`; entries saved earlier keep their old names, such as
 `This phone · smoke`.
+
+## Addendum (2026-12-16, 10:14 IST): tapping an open window's button closes it again (issue 447)
+
+On the S24+ held upright, a tap on the bar button of an open window (Project, Structure, Git) left it open; the header's Hide button closed it. `barClick` decides from `barAction(open, window in shown)`, and `shown` (the windows on screen) is a plain value of the composition. The bar kept the `barClick` from before the tap that opened the window, so the second tap saw:
+
+| Tap | `page` (a state) | `shown` it read | Action |
+| --- | --- | --- | --- |
+| 1st, editor showing | MIDDLE | `[]` | SHOW (opens Project) |
+| 2nd, before the fix | LEFT | `[]` (stale) | SHOW again: nothing changes |
+| 2nd, after the fix | LEFT | `[Project]` | CLOSE: back to the editor page |
+
+`barClick` now reads `shown` through `rememberUpdatedState`. Header Hide always worked because its lambda is made again with the window. Test: `PhoneScreenTest.tappingAnOpenWindowsButtonClosesIt`, where a finger taps Project twice.

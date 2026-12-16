@@ -11,6 +11,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -208,6 +211,44 @@ class PhoneScreenTest {
         boundsOfText("Project").let { it.right > it.left },
         "the Project page shows",
       )
+    }
+  }
+
+  /** The tool window bar's button for [name]: the lowest node with that description. */
+  private fun ComposeUiTest.barButton(name: String) =
+    onAllNodesWithContentDescription(name).fetchSemanticsNodes().maxBy { it.boundsInRoot.top }
+
+  /**
+   * Whether the editor page shows: a text containing [name] (the tab; the fake backend names it
+   * "document-<n>") lies inside the 411 dp screen.
+   */
+  private fun ComposeUiTest.editorPageShows(name: String) =
+    onAllNodesWithText(name, substring = true).fetchSemanticsNodes().any { node ->
+      node.boundsInRoot.let { it.left >= 0f && it.right <= 411f && it.right > it.left }
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/447
+   *
+   * On a phone held upright, a finger tapping an open window's bar button closes it, and with the
+   * last window of the left page gone the editor page shows again (docs/mobile-layout.md, "Tapping
+   * it again closes it"). On the S24+ the second tap left Project open.
+   */
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun tappingAnOpenWindowsButtonClosesIt() {
+    val session = session(listOf("Main.java"))
+    showPhone(session) {
+      waitUntil(timeoutMillis = 5_000) { editorPageShows("document-") }
+      val button = barButton("Project").boundsInRoot.center
+      onRoot().performTouchInput { click(button) }
+      mainClock.advanceTimeBy(2_000)
+      waitForIdle()
+      assertTrue(!editorPageShows("document-"), "the first tap opens the Project page")
+      onRoot().performTouchInput { click(button) }
+      mainClock.advanceTimeBy(2_000)
+      waitForIdle()
+      assertTrue(editorPageShows("document-"), "the second tap closes Project: the editor page")
     }
   }
 }

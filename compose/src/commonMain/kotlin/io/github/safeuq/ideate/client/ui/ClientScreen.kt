@@ -657,8 +657,13 @@ fun ClientScreen(
         }
     }
 
+    // The bar keeps the barClick it got when it last composed, so the windows on screen are read
+    // through a state: a plain [shown] there was the one from before the tap that opened a window,
+    // and the next tap on its button showed it instead of closing it (issue 447).
+    val shownNow by rememberUpdatedState(shown)
+
     fun barClick(window: ToolWindow) {
-      val action = barAction(windows.isOpen(window), window in shown)
+      val action = barAction(windows.isOpen(window), window in shownNow)
       if (action == BarAction.CLOSE) return closeWindow(window)
       if (action == BarAction.OPEN) windows.open(window)
       touched(window)
