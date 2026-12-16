@@ -385,8 +385,10 @@ class EditorActions(
   val gutterHover: (GutterIcon, Boolean) -> Unit = { _, _ -> },
   /** The tooltip text (HTML) of this gutter icon; null for none. */
   val gutterTooltip: (GutterIcon, (String?) -> Unit) -> Unit = { _, found -> found(null) },
-  /** A right click on the gutter off any icon: IntelliJ's gutter menu. */
-  val gutterAreaMenu: () -> Unit = {},
+  /**
+   * A right click on the gutter off any icon, at [area] on 0-based [line]: IntelliJ's gutter menu.
+   */
+  val gutterAreaMenu: (area: GutterArea, line: Int) -> Unit = { _, _ -> },
   /** The old text of the change marker of this highlighter id; null when it failed. */
   val changeMarkerOldContent: (Long, (String?) -> Unit) -> Unit = { _, found -> found(null) },
   /** Which of these change popup actions the backend has enabled at the caret. */
@@ -1991,7 +1993,10 @@ fun EditorView(
               }
               GutterIcons.RightClick.NOTHING -> {}
               GutterIcons.RightClick.GUTTER_MENU -> {
-                actions.gutterAreaMenu()
+                actions.gutterAreaMenu(
+                  breakpointAreaAt(position),
+                  currentLines.lineOf(offsetAt(position)),
+                )
                 gutterMenuAnchor = position
               }
               GutterIcons.RightClick.EDITOR_MENU -> {

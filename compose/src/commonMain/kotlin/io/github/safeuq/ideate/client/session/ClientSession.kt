@@ -2224,18 +2224,57 @@ class ClientSession(
   /**
    * A right click on the gutter off any icon (line numbers, the empty icon area, folding):
    * IntelliJ's gutter menu `EditorGutterPopupMenu` (IdeActions.GROUP_EDITOR_GUTTER) at
-   * ActionPlaces.EDITOR_GUTTER_POPUP, as EditorGutterComponentImpl.invokePopup. The caret stays.
+   * ActionPlaces.EDITOR_GUTTER_POPUP, as EditorGutterComponentImpl.invokePopup. The caret stays. On
+   * the line numbers of a line that takes a breakpoint, JetBrains Client's frontend breakpoint rows
+   * go on top ([Breakpoints.lineNumberMenuRows]); the backend never sends them.
    */
-  fun gutterAreaMenu() {
+  fun gutterAreaMenu(area: GutterArea, line: Int) {
     val serial = startMenu()
     onRd {
       val session = selectedEditSession() ?: return@onRd log("No editor; no gutter menu")
-      actionMenus?.show(
-        serial,
-        "EditorGutterPopupMenu",
-        EDITOR_GUTTER_POPUP_PLACE,
-        session.actionTimestamps(),
-      )
+      val menus = actionMenus ?: return@onRd
+      val kernel = findKernel
+      val fileId =
+        mutableState.value.selectedEditor?.let { compositeIds[it]?.fileId as? RdFileIdNew }
+      if (area != GutterArea.LINE_NUMBERS || line < 0 || kernel == null || fileId == null) {
+        menus.show(
+          serial,
+          "EditorGutterPopupMenu",
+          EDITOR_GUTTER_POPUP_PLACE,
+          session.actionTimestamps(),
+        )
+        return@onRd
+      }
+      // Both answers are needed; whichever comes last shows the menu. A failed info call never
+      // calls back, so its job's end stands in for it (with no info: no breakpoint rows).
+      var info: JsonElement? = null
+      var infoDone = false
+      var backendEntries: List<MenuEntry>? = null
+      fun showIfDone() {
+        val entries = backendEntries ?: return
+        if (!infoDone) return
+        val rows =
+          Breakpoints.lineNumberMenuRows(area, line, info) {
+            breakpointClick(BreakpointClick.Install(line))
+          }
+        mutableState.update {
+          if (it.contextMenu?.serial == serial)
+            it.copy(contextMenu = it.contextMenu.copy(entries = rows + entries))
+          else it
+        }
+      }
+      kernel
+        .breakpointsInfo(virtualFileIdJson(fileId), line, line) { answer -> info = answer }
+        .invokeOnCompletion {
+          onRd {
+            infoDone = true
+            showIfDone()
+          }
+        }
+      menus.expand("EditorGutterPopupMenu", EDITOR_GUTTER_POPUP_PLACE, session.actionTimestamps()) {
+        backendEntries = it
+        showIfDone()
+      }
     }
   }
 

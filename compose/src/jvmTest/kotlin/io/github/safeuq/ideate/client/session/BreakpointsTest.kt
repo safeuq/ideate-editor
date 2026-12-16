@@ -1,5 +1,8 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.ui.MenuEntry
+import io.github.safeuq.ideate.client.ui.MenuItem
+import io.github.safeuq.ideate.client.ui.MenuSeparator
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -85,5 +88,81 @@ class BreakpointsTest {
     assertEquals(GutterArea.OTHER, area(62f))
     assertEquals(GutterArea.ICONS, area(70f))
     assertEquals(GutterArea.OTHER, area(80f))
+  }
+
+  private val takesABreakpoint =
+    Json.parseToJsonElement(
+      """[{"availableTypes":[{"id":"java-line"}],"singleBreakpointVariant":true}]""",
+    )
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * A right click on the line number of a line that takes a breakpoint shows JetBrains Client's
+   * three breakpoint rows and a separator on top; the first adds the breakpoint, the other two are
+   * greyed out until Ideate has a breakpoint editor.
+   */
+  @Test
+  fun lineNumberMenuRowsForALineThatTakesABreakpoint() {
+    var added = 0
+    val rows =
+      Breakpoints.lineNumberMenuRows(GutterArea.LINE_NUMBERS, 3, takesABreakpoint) { added++ }
+    assertEquals(
+      listOf(
+        "Add Breakpoint" to true,
+        "Add Conditional Breakpoint\u2026" to false,
+        "Add Logging Breakpoint\u2026" to false,
+      ),
+      rows.take(3).map { (it as MenuItem).label to it.enabled },
+    )
+    assertEquals(listOf<MenuEntry>(MenuSeparator), rows.drop(3))
+    (rows[0] as MenuItem).onClick()
+    assertEquals(1, added)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * No breakpoint rows on a line that takes no breakpoint.
+   */
+  @Test
+  fun noRowsWhenTheLineTakesNoBreakpoint() =
+    assertEquals(
+      emptyList(),
+      Breakpoints.lineNumberMenuRows(
+        GutterArea.LINE_NUMBERS,
+        3,
+        Json.parseToJsonElement("""[{"availableTypes":[]}]"""),
+      ) {},
+    )
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * No breakpoint rows off the line numbers, off any line, or without an answer.
+   */
+  @Test
+  fun noRowsOffTheLineNumbers() {
+    assertEquals(
+      emptyList(),
+      Breakpoints.lineNumberMenuRows(GutterArea.ICONS, 3, takesABreakpoint) {},
+    )
+    assertEquals(
+      emptyList(),
+      Breakpoints.lineNumberMenuRows(GutterArea.OTHER, 3, takesABreakpoint) {},
+    )
+    assertEquals(
+      emptyList(),
+      Breakpoints.lineNumberMenuRows(GutterArea.LINE_NUMBERS, -1, takesABreakpoint) {},
+    )
+    assertEquals(emptyList(), Breakpoints.lineNumberMenuRows(GutterArea.LINE_NUMBERS, 3, null) {})
+    assertEquals(
+      emptyList(),
+      Breakpoints.lineNumberMenuRows(
+        GutterArea.LINE_NUMBERS,
+        3,
+        Json.parseToJsonElement("[1]"),
+      ) {},
+    )
   }
 }

@@ -1,5 +1,10 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.ui.MenuEntry
+import io.github.safeuq.ideate.client.ui.MenuItem
+import io.github.safeuq.ideate.client.ui.MenuSeparator
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -46,6 +51,30 @@ sealed interface BreakpointClick {
 }
 
 object Breakpoints {
+  /**
+   * The breakpoint rows on top of the line-number menu, JetBrains Client's frontend group
+   * `XDebugger.Hover.Breakpoint.Context.Menu`, or none. [info] is the backend's
+   * `getBreakpointsInfo` answer for [line]; the rows show only on the line numbers of a line with a
+   * breakpoint type. [addBreakpoint] adds one on [line].
+   */
+  fun lineNumberMenuRows(
+    area: GutterArea,
+    line: Int,
+    info: JsonElement?,
+    addBreakpoint: () -> Unit,
+  ): List<MenuEntry> {
+    if (area != GutterArea.LINE_NUMBERS || line < 0) return emptyList()
+    val types = ((info as? JsonArray)?.firstOrNull() as? JsonObject)?.get("availableTypes")
+    if ((types as? JsonArray).isNullOrEmpty()) return emptyList()
+    return listOf(
+      MenuItem(IdeateBundle.message("breakpoint.add"), onClick = addBreakpoint),
+      // shortcut: disabled until Ideate has a breakpoint editor (issue 321)
+      MenuItem(IdeateBundle.message("breakpoint.add.conditional"), enabled = false),
+      MenuItem(IdeateBundle.message("breakpoint.add.logging"), enabled = false),
+      MenuSeparator,
+    )
+  }
+
   private const val ICONS = "expui/breakpoints"
 
   /**
