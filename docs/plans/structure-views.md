@@ -241,3 +241,26 @@ So JetBrains Client has the same timing: the gear list is copied when the window
 when Structure turns visible with a file already open (the #476 measurement). Structure open at connect does not
 happen in JetBrains Client's own flow (run 2); in Ideate it does, because Ideate shows its saved windows at connect.
 Nothing changed in Ideate for this.
+
+## Addendum (2026-12-16, 17:39 IST): #484, holding Structure back until an editor is selected does not help
+
+Tried: `backendShownIds` in ClientScreen.kt left a Lux Structure out of `setBackendToolWindowsShown` until
+`state.selectedEditor` was set, so the backend would hear Structure turn visible with a file already open.
+
+Live run (backend 6010, Structure open at connect, Main.java restored), Ideate's log:
+
+| Time | Event |
+|---|---|
+| 17:38:53.204 | backend: Changing selected editor (Main.java) |
+| 17:38:53.345 | Tool window Structure state Active (held back about 2.5 s, as meant) |
+| 17:38:53.347 | Tool window Structure: tabs [], selected 0 |
+
+The ⋮ menu still had only View Mode, Move To and Resize. So the empty list does not come from the file being
+missing: the backend builds Structure's content (its tabs, and with them the gear list from
+`StructureViewWrapperImpl.selectionChanged`) only after the window's first show, and `HeaderActionsTracker`
+copies the list at that same show. The #476 measurement worked because it was a second show, with the content
+already built. The change was not pushed.
+
+Left to try: when a shown window's `tabs` turn non-empty for the first time, send Hidden and then Active once,
+so the tracker copies the list again. That is a second visibility change that JetBrains Client never sends, so
+it needs a D entry agreed first, and a check that the backend does not drop and rebuild Structure's tree on it.
