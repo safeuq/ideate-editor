@@ -204,3 +204,25 @@ Ideate's own `ToolWindow.STRUCTURE` when `structureIsLux` is false (test `anUnli
 Live: the button is at left bottom and the native tree shows GreetingService, `greeter: Greeter` and `welcome(): String`, with no
 Logical/Physical tabs, because with the flag off `PhysicalAndLogicalStructureViewBuilder.wrapPhysicalBuilderIfPossible` gives
 the physical builder only.
+
+## Addendum (2026-12-16, 17:02 IST): the ⋮ menu's navigation toggles (#477)
+
+| Ideate ⋮ menu | Items |
+|---|---|
+| Before | View Mode, Move To, Resize |
+| Backend list, sent as is | Expand All, Collapse All, Navigate with Single Click (on), Always Select Opened Element, then View Mode, Move To, Resize |
+| After | Navigate with Single Click (on), Always Select Opened Element, View Mode, Move To, Resize |
+
+- Where the list comes from: `StructureViewWrapperImpl` calls `setAdditionalGearActions(dotsActions)` in its
+  content manager's `selectionChanged`. The backend's `HeaderActionsTracker` (backend.split,
+  `BackendToolWindowHost.kt`) copies `toolWindow.decoration.actionGroup` into `additionalGearActions` only when
+  the window turns visible (`isActive` flips). When Structure is already Active at connect, the copy is taken
+  with no tabs yet (`tabs []` at the same millisecond) and is empty; hiding and showing the window sends all five.
+  JetBrains Client reads the same model, so this is not changed in Ideate.
+- Expand All and Collapse All come marked `FrontendOnly` (`ExpandAllAction` is
+  `ActionRemoteBehaviorSpecification.Frontend`). JetBrains Client's `BackendIdeActionViewControlKt.toAnAction`
+  (intellij.rd.ui) finds no client action for them and puts a hidden
+  `EmptyAction.createEmptyAction("action.unavailable", null, false)` in their place. Ideate now leaves out every
+  `FrontendOnly` header action (`shownOnClient` in BackendToolWindowViews.kt, test HeaderActionShownTest).
+- Still missing: Group Tabs (`ToolWindowImpl.ToggleContentUiTypeAction`, tabs as a combo box) and Remove from
+  Sidebar (`RemoveStripeButtonAction`). Both are IntelliJ's own window items that Ideate would build itself.

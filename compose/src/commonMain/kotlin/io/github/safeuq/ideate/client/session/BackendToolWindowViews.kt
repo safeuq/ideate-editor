@@ -14,6 +14,8 @@ import com.jetbrains.ide.model.uiautomation.BeToolWindowIdTimestampModel
 import com.jetbrains.ide.model.uiautomation.BeToolWindowState
 import com.jetbrains.ide.model.uiautomation.BeTreeGrid
 import com.jetbrains.ide.model.uiautomation.BeneluxView
+import com.jetbrains.rd.ide.model.ActionBaseModel
+import com.jetbrains.rd.ide.model.ActionBehaviourSpecificationModel
 import com.jetbrains.rd.ide.model.ActionModelWithId
 import com.jetbrains.rd.ide.model.ActionRegistrationModel
 import com.jetbrains.rd.ide.model.ActionTimestampSetModel
@@ -64,6 +66,15 @@ data class BackendToolWindowView(
  * buttons after the title (`titleActions`) and the header's toolbar (`headerToolbar`), both
  * `ActionPlaces.TOOLWINDOW_TITLE`.
  */
+/**
+ * Whether Ideate shows this backend header action. JetBrains Client turns each one into a client
+ * action (`BackendIdeActionViewControlKt.toAnAction`, intellij.rd.ui); a `FrontendOnly` one, e.g.
+ * Structure's Expand All, has no client action behind it, so it becomes a hidden
+ * `EmptyAction.createEmptyAction("action.unavailable", null, false)`. Ideate has none either.
+ */
+internal fun shownOnClient(action: ActionRegistrationModel): Boolean =
+  (action as? ActionBaseModel)?.remoteBehaviour != ActionBehaviourSpecificationModel.FrontendOnly
+
 enum class HeaderActions(val place: String) {
   GEAR("ToolwindowPopup"),
   TITLE("ToolwindowTitle"),
@@ -155,7 +166,8 @@ internal class BackendToolWindowViews(
       fun advise(kind: HeaderActions, list: IOptProperty<List<BeBackendIdeAction>>) =
         list.advise(windowLifetime) { actions ->
           headerActions[id] =
-            headerActions[id].orEmpty() + (kind to actions.mapNotNull { it.presentation })
+            headerActions[id].orEmpty() +
+              (kind to actions.mapNotNull { it.presentation }.filter(::shownOnClient))
           refreshHeader(id)
         }
       advise(HeaderActions.GEAR, model.additionalGearActions)
