@@ -52,6 +52,16 @@ class BackendConnection(
   var scheduler: IScheduler? = null
     private set
 
+  /**
+   * This client's id as the backend knows it, e.g. `F4A9…0AE9-1797403784407`: the
+   * `UNIQUE_IDENTIFIER` of the certificate the backend accepted ([ClientCertificate.clientId]),
+   * which the backend takes as the connection's `ClientId`. JetBrains Client puts it in the text
+   * controls it makes itself (`KernelAwareTextControlId.clientId`). Null until [open] or [openOn].
+   */
+  @Volatile
+  var clientId: String? = null
+    private set
+
   @Volatile private var protocol: IProtocol? = null
   private val lostListeners = java.util.concurrent.CopyOnWriteArrayList<(Throwable) -> Unit>()
 
@@ -179,22 +189,30 @@ class BackendConnection(
         lostListeners.forEach { it(cause) }
       }
     lifetime.onTermination { wire.terminate() }
-    openOn(wire, SingleThreadScheduler(lifetime, "rd"), onReady, started = wire::start)
+    openOn(
+      wire,
+      SingleThreadScheduler(lifetime, "rd"),
+      certificate.clientId,
+      onReady,
+      started = wire::start,
+    )
   }
 
   /**
-   * The client's rd protocol on [wire], with no socket: [open] passes the [SplitWire], a test the
-   * client side of a fake backend (docs/plans/protocol-replay-tests.md, phase 1). [started] runs on
-   * the calling thread right after the protocol is made, before [scheduler] and the protocol are
-   * set: [open] starts its wire there, in the order it always had. Then [onReady] with the protocol
-   * on [rdScheduler].
+   * The client's rd protocol on [wire] for the client [clientId], with no socket: [open] passes the
+   * [SplitWire], a test the client side of a fake backend (docs/plans/protocol-replay-tests.md,
+   * phase 1). [started] runs on the calling thread right after the protocol is made, before
+   * [scheduler] and the protocol are set: [open] starts its wire there, in the order it always had.
+   * Then [onReady] with the protocol on [rdScheduler].
    */
   internal fun openOn(
     wire: WireBase,
     rdScheduler: IScheduler,
+    clientId: String,
     onReady: (IProtocol) -> Unit,
     started: () -> Unit = {},
   ) {
+    this.clientId = clientId
     val protocol =
       Protocol(
         "ThinClient",

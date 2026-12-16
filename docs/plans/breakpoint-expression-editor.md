@@ -219,3 +219,41 @@ Ideate's rule, the same behaviour without the duplicates:
 - One new `createDocument` when the field's text is replaced from the breakpoint, under the same two conditions as `XLogpointEditor.setExpression`. When that happens, release the old document (text control Remove, then document Remove).
 - Typing never makes a new document, and neither does the `EXPRESSION` → `CODE_FRAGMENT` change; that arrives in `expressionFlow`.
 - Calls 1 and 3 have no visible effect, so they are not copied. No D entry (head, 2026-12-16 12:27 IST).
+
+## Addendum 2026-12-16 12:37 IST: the client's own text control, and its client id
+
+Steps 2 and 3 (session/ExpressionEditors.kt). The backend answers `createDocument` with a new
+`documents` entry whose extensions include `FrontendDocumentIdDocumentExtension`. The id in it
+is the plain UID Ideate sent, e.g. `frontendDocumentId = "u4g1ftfb5noajs7i12es"`. The document has
+no text control. JetBrains Client then adds its own, traced as:
+
+| Field | Traced value |
+|---|---|
+| `kernelEditorId` | fresh UID, e.g. `7r0b93hlher0ih7b0d8i` |
+| `documentId` | `RdDocumentIdWithFileId(RdFileIdInMem("86039eb0-…"))` |
+| `tabIndex` | 1 |
+| `kind` | `Unknown` |
+| `clientId` | `F4A90C11…0AE9-1797403784407` |
+| `projectId` | the project's `RdProjectId` |
+| `creationSide` | `Frontend` |
+| `extensions` | one, the markup extension (`extensions[0].markup`) |
+| `initialState` | caret `RdCaretId(isClient = true, 1)` at offset 0, no selection, `documentVersion -1/0` |
+| `deferFrontendBound` | false |
+
+**Where the client id comes from.** It is not sent by the backend. It is the
+`UNIQUE_IDENTIFIER` of the client certificate, which the client makes itself:
+`<authority fingerprint>-<millis>`, as `ClientCertificate.create` does. The backend takes the
+accepted certificate's id as the connection's `ClientId`. The traced value has exactly that
+shape. Ideate keeps it on the connection: `BackendConnection.clientId`, set by `open` from the
+certificate (tests pass `"c"` to `openOn`). `ExpressionEditors` reads it through
+`requireNotNull`, which fails with "No client id: the backend hasn't accepted this client's
+certificate yet". It is not taken from an editor tab's control, because the Log box can be open
+with no file tab.
+
+**What Ideate does.** `ExpressionEditors.expect(frontendDocumentId, onShown)` runs before the call.
+`ClientSession`'s documents view calls `documentAdded` for every new document. For an expected
+id, it adds the control above, built with `PatchEngineTextControlModel`'s public five-parameter
+constructor through reflection, the same way `BackendScenes.textControlModel` does. The session's
+existing untabbed path (the commit message box's) then gives the document an edit session and an
+`embeddedEditors` entry under `embeddedEditorKey(control)` (`kernel:<id>`), with no tab.
+A document with another id, or with no extension, is left alone.

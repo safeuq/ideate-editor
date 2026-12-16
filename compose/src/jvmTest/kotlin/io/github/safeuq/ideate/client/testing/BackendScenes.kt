@@ -78,6 +78,7 @@ import com.jetbrains.rd.ide.model.FileEditorCompositeModel
 import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorPolicyKind
 import com.jetbrains.rd.ide.model.FileEditorProviderModel
+import com.jetbrains.rd.ide.model.FrontendDocumentIdDocumentExtension
 import com.jetbrains.rd.ide.model.GatewayExitCustomizationInfo
 import com.jetbrains.rd.ide.model.GroupIdAndChildrenModel
 import com.jetbrains.rd.ide.model.HighlighterElement
@@ -112,6 +113,7 @@ import com.jetbrains.rd.ide.model.RdDocumentVersion
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileEditorId
 import com.jetbrains.rd.ide.model.RdFileId
+import com.jetbrains.rd.ide.model.RdFileIdInMem
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdFileIdOld
 import com.jetbrains.rd.ide.model.RdFileType
@@ -223,6 +225,41 @@ internal fun IProtocol.openDocument(
           RdResetDocumentChange(text, documentId, version, RdDocumentVersion(-1, 0), ""),
           caretAtStart(version, control).takeIf { withCaret },
         ),
+        emptyList(),
+        emptyList(),
+        listOf(RdPatchDocumentVersion(version, "", documentId)),
+      ),
+      ChangeReason.INIT,
+      "",
+      0,
+    ),
+  )
+  return documentId
+}
+
+/**
+ * The backend's answer to `XBreakpointApi.createDocument` (issue 444), as traced on JetBrains
+ * Client: an in-memory document (`RdFileIdInMem`, like the commit message box's) carrying
+ * `FrontendDocumentIdDocumentExtension([frontendDocumentId])`, with no text control (the client
+ * adds its own), then a reset patch for [text]. Returns the document's id.
+ */
+internal fun IProtocol.addExpressionDocument(
+  frontendDocumentId: String,
+  text: String,
+): RdDocumentId {
+  val documentId = RdDocumentIdWithFileId(RdFileIdInMem("fragment-$frontendDocumentId"))
+  documentsOperationModel.documents[documentId] =
+    PatchEngineDocumentModel(
+      listOf(FrontendDocumentIdDocumentExtension(frontendDocumentId)),
+      CreationSide.Backend,
+      false,
+      documentId.toString(),
+    )
+  val version = RdDocumentVersion(0, VersionHashes.reset(text))
+  documentsOperationModel.requestResponseModel.backendPatches.fire(
+    RdPatchWithMetadata(
+      RdPatch(
+        listOf(RdResetDocumentChange(text, documentId, version, RdDocumentVersion(-1, 0), "")),
         emptyList(),
         emptyList(),
         listOf(RdPatchDocumentVersion(version, "", documentId)),

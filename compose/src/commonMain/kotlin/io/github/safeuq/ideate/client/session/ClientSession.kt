@@ -474,6 +474,13 @@ class ClientSession(
    * Unknown): the backend draws them in a Lux panel, so they get no tab.
    */
   private val untabbedDocuments = mutableSetOf<RdDocumentId>()
+
+  /** The breakpoint expression editors' documents (issue 444); rd thread only. */
+  val expressionEditors = ExpressionEditors {
+    requireNotNull(connection.clientId) {
+      "No client id: the backend hasn't accepted this client's certificate yet"
+    }
+  }
   /** Diff viewers' sides and their `kind Diff` text controls, which come in either order. */
   private val diffPairing = DiffPairing()
   /** Each diff tab's editor id (its `DiffBeFileEditorModel`), by the tab's path. */
@@ -3241,6 +3248,7 @@ class ClientSession(
           attachMarkup(documentLifetime, documentId, projectMarkup, "document")
         }
       }
+      expressionEditors.documentAdded(documentId, document, projectId)
       document.textControls.view(documentLifetime) { controlLifetime, controlId, control ->
         // Another open project's editor belongs to that project's session.
         val shownId = projectId

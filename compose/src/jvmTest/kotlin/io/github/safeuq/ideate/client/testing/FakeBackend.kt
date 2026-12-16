@@ -50,7 +50,8 @@ internal class FakeBackend {
         backendWire,
         backendLifetime,
       )
-    connection.openOn(clientWire, clientScheduler, onReady = {})
+    // "c": the client id the scenes' own text controls carry (BackendScenes.openDocument).
+    connection.openOn(clientWire, clientScheduler, "c", onReady = {})
   }
 
   /**
