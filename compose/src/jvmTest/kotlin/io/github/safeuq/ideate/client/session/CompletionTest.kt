@@ -53,6 +53,29 @@ class CompletionTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/243
+   *
+   * A deferred icon blob gives its id, so the real icon sent on `deferredIconReady` replaces the
+   * base icon (the Java file icon on the first completion after a backend start).
+   */
+  @Test
+  fun aDeferredIconBlobGivesItsId() {
+    // `presentation.icon.serializedValue` of "total", recorded from JetBrains Client: base icon
+    // java.svg; the backend sent `deferredIconReady(id = 82)` with expui/nodes/variable.svg.
+    val total =
+      "Pj1d3rHk9q2MAAAAUgAAAAAAAAABKV1/a6Mo6e13AAAAAQAAAAguMPjbbDkRZwAAAGAAAAAAAAAAGAAAAGUAeABwAHUAaQAvAGYAaQBsAGUAVAB5AHAAZQBzAC8AagBhAHYAYQAuAHMAdgBnAAEMAAAAYwBvAG0ALgBpAG4AdABlAGwAbABpAGoAABAAAAAQAAAAAAAAAAAAAAAAAAAAAA=="
+    assertEquals(82L, deferredIconId(buildJsonObject { put("serializedValue", total) }))
+    assertEquals(
+      "expui/fileTypes/java.svg",
+      iconPath(buildJsonObject { put("serializedValue", total) }),
+    )
+    // A colorized icon is not deferred.
+    val colorized =
+      "cCnOMArcPva7AAAAvAOFVCcLAgAQAAAA1gAAAE0AAABbAAAA/wAAAAguMPjbbDkRkwAAAOYBAAAAAAAALgAAAGUAeABwAHUAaQAvAGcAZQBuAGUAcgBhAGwALwBpAG4AcwBwAGUAYwB0AGkAbwBuAHMALwBpAG4AcwBwAGUAYwB0AGkAbwBuAHMARQByAHIAbwByAC4AcwB2AGcAAQwAAABjAG8AbQAuAGkAbgB0AGUAbABsAGkAagAAEAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    assertNull(deferredIconId(buildJsonObject { put("serializedValue", colorized) }))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/267
    *
    * Colorized icon blob keeps its tint.

@@ -131,8 +131,16 @@ class Completion(
   private val editSessionFor: (kernelEditorId: String) -> Pair<String, EditSession>?,
   private val publish: (Lookup?) -> Unit,
   private val log: (String) -> Unit,
+  /**
+   * Runs the action with the path of `DeferredIconModel` [id]'s icon, now if the backend has sent
+   * it on `ShellModel.deferredIconReady`, or when it does ([BackendPopups.whenIconReady]).
+   */
+  private val whenIconReady: (id: Long, use: (String) -> Unit) -> Unit = { _, _ -> },
 ) {
   private var popup: Popup? = null
+
+  /** True while [onResponse] runs: an icon ready then needs no [show] of its own. */
+  private var handlingResponse = false
 
   /**
    * True once the backend has closed `autopopupRequests`; then [afterTyped] asks for the autopopup
@@ -425,8 +433,11 @@ class Completion(
     if (event["requestId"]?.jsonObject?.string("id") != current.requestId) return
     when (event.string("type").removePrefix("$PROTOCOL.RpcCompletionResponseEvent.")) {
       "NewItems" -> {
-        event["newItems"]!!.jsonArray.forEach { item ->
-          toLookupItem(item.jsonObject).let { current.items[it.id] = it }
+        handlingResponse = true
+        try {
+          event["newItems"]!!.jsonArray.forEach { json -> addItem(current, json.jsonObject) }
+        } finally {
+          handlingResponse = false
         }
         arrange(current, event["completionArrangement"]!!.jsonObject)
       }
@@ -452,6 +463,26 @@ class Completion(
       else -> return
     }
     show(current)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/243
+   *
+   * An item's icon can be a `DeferredIconModel`: its base icon (the file type's, e.g.
+   * `expui/fileTypes/java.svg` for a local variable of `Main.java`) stands in until the backend
+   * sends the real one, `expui/nodes/variable.svg`, on `ShellModel.deferredIconReady` under the
+   * same id. JetBrains Client 263.7307.200 shows the real icon (protocol trace in
+   * docs/plans/search-everywhere-actions.md); so does this.
+   */
+  private fun addItem(current: Popup, json: JsonObject) {
+    val item = toLookupItem(json)
+    current.items[item.id] = item
+    val iconId = deferredIconId(json["presentation"]?.jsonObject?.get("icon")) ?: return
+    whenIconReady(iconId) { path ->
+      val shown = current.items[item.id] ?: return@whenIconReady
+      current.items[item.id] = shown.copy(iconPath = path)
+      if (!handlingResponse) show(current)
+    }
   }
 
   private fun arrange(current: Popup, arrangement: JsonObject) {
@@ -592,6 +623,35 @@ internal fun iconPath(icon: JsonElement?): String? {
   if (text.length >= 4) strings += text.toString()
   val path = strings.firstOrNull { it.endsWith(".svg") } ?: return null
   return colorizeColor(bytes)?.let { "$COLORIZE_PREFIX$it/$path" } ?: path
+}
+
+/** `DeferredIconModel`'s RdId as its 8 bytes on the wire. */
+private val DEFERRED_ICON_MODEL_ID =
+  byteArrayOf(
+    0x3E,
+    0x3D,
+    0x5D,
+    0xDE.toByte(),
+    0xB1.toByte(),
+    0xE4.toByte(),
+    0xF6.toByte(),
+    0xAD.toByte(),
+  )
+
+/**
+ * The id of a `DeferredIconModel` blob, or null for any other icon. rd's polymorphic form: type id
+ * (8 bytes), length (4), then the model's `id`, a little-endian long, e.g. 82; its base icon
+ * follows.
+ */
+internal fun deferredIconId(icon: JsonElement?): Long? {
+  val blob =
+    (icon as? JsonObject)?.get("serializedValue")?.takeIf { it != JsonNull }?.jsonPrimitive?.content
+      ?: return null
+  val bytes = Base64.getDecoder().decode(blob)
+  if (bytes.size < 20 || !bytes.copyOf(8).contentEquals(DEFERRED_ICON_MODEL_ID)) return null
+  return (0..7).fold(0L) { value, index ->
+    value or ((bytes[12 + index].toLong() and 0xFF) shl 8 * index)
+  }
 }
 
 /** `ColorizedIconModel`'s RdId, -702882555496617616, as its 8 bytes on the wire. */

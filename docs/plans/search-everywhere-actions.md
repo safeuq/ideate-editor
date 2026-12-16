@@ -538,3 +538,16 @@ There is no JetBrains Client on a phone to copy, so this is a choice. At 393 dp 
 | Header actions on a second row | Every tab visible, but a second 40 dp row on every tab, also where nothing needs it | no |
 
 `SearchHeaderRow` (SearchEverywherePopup.kt) holds it. The tabs take the width the actions leave and scroll sideways, and the selected tab is scrolled into view with `ScrollState.scrollTo` from its placed position. `BringIntoViewRequester` was tried first and did not scroll in the test. At desktop width nothing changes: the tabs fit, and the actions still sit at the row's end. Emulator (Pixel 3a, 393 dp): Files tab shows All…Symbols plus "Project Files ▾" and the funnel at full size; on the Text tab, "Text" is scrolled into view next to "Project Files ▾" and "All file types ▾", and the scope menu opens. Test: desktop SearchHeaderRowTest. Its action sizes fail with the old spacer layout, and its tab position fails without the scroll.
+
+## Addendum 2026-12-16 14:24 IST: the first completion's Java file icon (issue `243`)
+
+A JetBrains Client 263.7307.200 protocol trace (`protocol.SEND,protocol.RECV`) on a fresh backend, with Ctrl+Space after `tot` in `total += i;` of `Main.java`:
+
+| Step | What arrives | Value |
+|---|---|---|
+| 1 | rd `ShellModel.deferredIconReady` | `DeferredIconCalculationResult(id = 82, icon = RowIconModel[expui/nodes/variable.svg])` |
+| 2 (4 ms later) | Fleet RPC `NewItems`, item `total` | `presentation.icon.serializedValue` = a `DeferredIconModel` blob: RdId `3e3d5ddeb1e4f6ad`, length 140, `id` 82 (little-endian long at byte 12), then its base icon `expui/fileTypes/java.svg` |
+
+So the item's icon is a deferred icon whose base icon is the file type's. Ideate read only the first `.svg` path in the blob, the base icon, so it showed the Java file icon; JetBrains Client shows the icon the backend sent under the same id. On later completions the backend has the icon computed, so the blob is no longer deferred, which is why only the first completion after a start showed it.
+
+Fix: `Completion.addItem` reads the id with `deferredIconId` and swaps in the ready icon through `BackendPopups.whenIconReady` (the `readyIcons` map it already keeps for popup rows), now or when `deferredIconReady` arrives later. Test: `CompletionTest.aDeferredIconBlobGivesItsId` with the recorded blob. Not checked live in Ideate yet.

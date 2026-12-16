@@ -3517,6 +3517,9 @@ class ClientSession(
             },
             publish = { lookup -> mutableState.update { it.copy(lookup = lookup) } },
             log = ::log,
+            whenIconReady = { id, use ->
+              backendPopups?.whenIconReady(id) { icon -> iconPaths(icon).firstOrNull()?.let(use) }
+            },
           )
         solutionLifetime.onTermination { completion = null }
         problemQuickFixes = ProblemQuickFixes(rpc, kernelProjectId, ::log)
