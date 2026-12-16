@@ -207,8 +207,15 @@ internal fun MenuOrSpinner(
   cascade: Boolean,
   close: () -> Unit,
 ) {
-  if (entries() == null) {
+  val shown = entries()
+  if (shown == null) {
     LoadingSpinnerPopup(anchor, close)
+    return
+  }
+  // No rows (the backend's answer failed, or every row is hidden): no menu, and the request is
+  // dropped, as IntelliJ's ActionPopupMenuImpl.show (issue 320); it was an empty 180 × 12 window.
+  if (shown.isEmpty()) {
+    LaunchedEffect(Unit) { close() }
     return
   }
   AppPopup(

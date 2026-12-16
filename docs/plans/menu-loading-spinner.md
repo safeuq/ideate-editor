@@ -91,3 +91,28 @@ Out of scope: StructureView's "Loading…" text (row 79), and SshPage.
     in a local build, not committed. A screenshot shows the spinner at the click point, then the
     menu.
   - The burger and the run selector open with no "Loading…" row.
+
+## Addendum (2026-12-16, 09:10 IST): an empty menu shows nothing (issue 320)
+
+Issue 320: a right click in the editor once opened an empty menu window, 180 × 12 pt, that stayed painted over the text after a click away. It wasn't reproduced in 5 tries on 2026-12-02, and it wasn't tried again for this fix. The code shows what makes that window:
+
+| Step | What happens |
+|---|---|
+| `ActionMenus.expand` | `finishIfDone` publishes `tidy(menu.entries(group))` even when the top group's request failed (`Menu EditorPopupMenu not built: …` in the log) or every row is hidden. The result is `[]`, not `null`. |
+| `MenuOrSpinner` | `null` means "still loading" (the spinner). An empty list went on to `AppPopup` + `Menu` with no rows. |
+| What shows | the menu's 180 dp minimum width (`Menu.kt`, `minWidth`) and only its top and bottom padding: the 180 × 12 window. |
+
+JetBrains Client never shows such a menu. `ActionPopupMenuImpl.show` (platform-impl, `ActionPopupMenuImpl.java:132`) logs "popup menu fails to show: no menu items" and returns when `getComponentCount() == 0`.
+
+Fix: `MenuOrSpinner` shows no popup for an empty list, and calls `close` once (`LaunchedEffect`), so the request is dropped as a click away would drop it. Every context menu and backend menu goes through it (`ContextMenuArea`, `MenuAt`). Test: `EmptyMenuTest`. `anEmptyMenuShowsNothingAndCloses` fails without the fix (`expected: <0> but was: <1>` popups); `aMenuWithRowsShowsAndStaysOpen` is the control.
+
+## Addendum (2026-12-16, 09:15 IST): issue 320 reproduced live, and checked with the fix
+
+`CLIENT_EDITOR_MENU_GROUP=NoSuchGroup` (the debug setting in `ClientSession.editorMenu`) makes the editor's right click ask for a group the backend doesn't have. The log says `Menu NoSuchGroup: 1 requests`, and the published entries are `[]`. Desktop app, live backend on 6010, `Main.java` open, right click at (900, 250) in the window, windows from the agent MCP's `list_windows`:
+
+| Build | Windows after the right click |
+|---|---|
+| main (06707b17) | main window, a popup **180 × 12** at the click point (948, 331 on screen), and the 16 × 16 intention bulb |
+| with the fix | main window and the 16 × 16 intention bulb only |
+
+On main the empty window closed after a click away in the editor. That run did not show the second half of the issue, a window that stays painted after the click away.
