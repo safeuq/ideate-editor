@@ -41,6 +41,8 @@ import io.github.safeuq.ideate.client.ui.ScreenLayout
 import io.github.safeuq.ideate.client.ui.SlidePager
 import io.github.safeuq.ideate.client.ui.TitleBarSpacer
 import io.github.safeuq.ideate.client.ui.ToolWindowState
+import io.github.safeuq.ideate.client.ui.dialog.DialogAction
+import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
 import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 import io.github.safeuq.ideate.client.ui.neighbourProject
 import io.github.safeuq.ideate.client.ui.screenLayout
@@ -239,6 +241,12 @@ class ConnectController(
   var inForeground by mutableStateOf(true)
   /** The session a reconnect attempt is bringing up; shown once the backend accepts it. */
   private var pending: ClientSession? = null
+
+  /**
+   * A link that failed while a session stayed open: [EditorApp] shows it over the IDE screen, as
+   * JetBrains Client's "Remote Development" window (issue 457). Null when there is none.
+   */
+  internal var joinFailed by mutableStateOf<ConnectMessage?>(null)
 
   /**
    * Makes a connection's session: link, file to open, identity, saved editors, project, in
@@ -582,7 +590,7 @@ class ConnectController(
         attempt = keptAttempt
         accepted = true
         opening = null
-        fail(IdeateBundle.message("connect.failed", lost))
+        joinFailed = joinFailedMessage(lost)
         return@launch
       }
       connectionLost(lost)
@@ -1440,6 +1448,16 @@ fun EditorApp(
     LaunchedEffect(current.startFailure) {
       if (current.startFailure != null) controller.projectFailed(session)
     }
+    controller.joinFailed?.let { failed ->
+      val close = { controller.joinFailed = null }
+      MessageDialog(
+        failed.title,
+        failed.text,
+        failed.kind,
+        listOf(DialogAction(IdeateBundle.message("dialog.close"), onClick = close)),
+        onCancel = close,
+      )
+    }
     controller.closedProjects.firstOrNull()?.let { closed ->
       MessageDialogOk(closed) { controller.closedProjects = controller.closedProjects.drop(1) }
     }
@@ -1534,6 +1552,19 @@ internal fun failureStep(
  * (PlatformFrontendSplitConnectionBundle `ij.light.handover.failed.title` / `.by.client`), e.g.
  * title `Project closed: beta` for `/work/beta`.
  */
+/**
+ * JetBrains Client's window for a link that failed while a session is open (issue 457): the
+ * backend's DECLINED (a join token works once) reads as the client's "Connection Declined by Host:
+ * User Declined"; any other failure keeps its own text.
+ */
+internal fun joinFailedMessage(lost: String) =
+  ConnectMessage(
+    if ("DECLINED" in lost) IdeateBundle.message("connect.join.declined")
+    else IdeateBundle.message("connect.failed", lost),
+    MessageKind.INFORMATION,
+    IdeateBundle.message("connect.join.failed.title"),
+  )
+
 internal fun closedProjectMessage(project: String?) =
   ConnectMessage(
     IdeateBundle.message("project.closed.message"),

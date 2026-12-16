@@ -28,3 +28,22 @@ The join token in a link works once. A second join with the same link is decline
 - Keep-session part: `startSession` remembers the accepted session and, if the new one fails, restores `attempt` and `accepted` and shows the failure. Test: `SecondJoinTest.aFailedLinkKeepsTheOpenSession`; it failed before the fix with "the open session stays … but was: null".
 - Not yet: the "Remote Development" window. Until it exists, the failure shows on the connect screen, which is hidden while a session is open.
 - Separate: issue 458, an accepted new link leaves the old session running.
+
+## Addendum (2026-12-16, 10:36 IST): the "Remote Development" window, measured
+
+Measured with the inspector on JetBrains Client 263.7307.200 (scratch config, imported in compact density, heap capped). The client was started on a link Ideate had already used, so the backend declined it. The window is IntelliJ's `AlertDialog` (`DialogWrapperPeerImpl$MyDialog`), the dialog Ideate's `MessageDialog` already copies.
+
+| Part | JetBrains Client | Ideate `MessageDialog` |
+| --- | --- | --- |
+| Window | 370 × 133 at scale 2, no title bar, `PopupBorder` | 370 wide, `dialogFrame` |
+| Content insets | `JBEmptyBorder` 20 top, 20 left, 17 bottom, 17 right; the button's `DarculaButtonBorder` adds 3, so 20 shows on every side | 20 all round |
+| Icon | information icon in a 28 × 28 `JLabel`; text column starts 40 px in (12 gap) | 32 dp icon, 12 gap |
+| Title | "Remote Development", Inter 14 bold, 18 high | `h4` |
+| Message | "Connection Declined by Host: User Declined", Inter 13, 17 high, 8 below the title | `uiWrappedText`, 8 gap |
+| Buttons | one, "Close", 78 × 34 with the border, panel top inset 11 (22 visible between message and button) | 8 + 14 = 22 |
+
+Height: 20 + 18 + 8 + 17 + 8 + 45 + 17 = 133.
+
+**Build:** when a new connection fails while a session is open, show `MessageDialog(title = "Remote Development", kind = INFORMATION, one button "Close")` over the IDE screen; Close and Escape dismiss it. Its text, for the backend's `DECLINED`, is JetBrains Client's "Connection Declined by Host: User Declined". Any other failure keeps Ideate's own text, because JetBrains Client's text for it wasn't measured. On desktop `DialogWindow` already is a window of its own.
+
+**Open:** the icon is 28 in this client but 32 dp in `MessageDialog`. The client was in compact density, so this needs checking at the default density before the shared dialog changes; it isn't changed for 457.

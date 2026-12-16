@@ -2,8 +2,10 @@ package io.github.safeuq.ideate.client.connect
 
 import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 import java.net.ServerSocket
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -56,17 +58,36 @@ class SecondJoinTest {
       )
       // The second session fails on its connect thread; its failure reaches the main dispatcher.
       repeat(50) {
-        if (controller.screenState().message != null) return@repeat
+        if (controller.joinFailed != null) return@repeat
         Thread.sleep(100)
         main.scheduler.advanceUntilIdle()
       }
 
-      assertNotNull(controller.screenState().message, "the failed link is reported")
+      val failed = assertNotNull(controller.joinFailed, "the failed link is reported")
+      assertEquals("Remote Development", failed.title)
+      assertEquals(MessageKind.INFORMATION, failed.kind)
+      assertNull(controller.screenState().message, "nothing waits on the hidden connect screen")
       assertSame(open, controller.session, "the open session stays")
       assertNull(controller.screenState().opening, "no connecting progress is left")
     } finally {
       controller.close()
       Dispatchers.resetMain()
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/457
+   *
+   * The backend's DECLINED reads as JetBrains Client's window: "Remote Development", "Connection
+   * Declined by Host: User Declined".
+   */
+  @Test
+  fun aDeclinedJoinReadsAsTheClients() {
+    val message =
+      joinFailedMessage(
+        "java.lang.IllegalStateException: Backend refused the connection: DECLINED",
+      )
+    assertEquals("Remote Development", message.title)
+    assertEquals("Connection Declined by Host: User Declined", message.text)
   }
 }
