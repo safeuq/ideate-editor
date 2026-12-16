@@ -4,20 +4,27 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.LineBreakpoint
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.UiTheme
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Bug: https://github.com/safeuq/ideate-editor/issues/321
@@ -43,7 +50,12 @@ class BreakpointHoverTest {
       emptyMap(),
     )
 
-  private fun hoverSecondLineNumber(takes: Boolean, tooltips: Int) {
+  private fun hoverSecondLineNumber(
+    takes: Boolean,
+    tooltips: Int,
+    breakpoints: List<LineBreakpoint> = emptyList(),
+    check: androidx.compose.ui.test.ComposeUiTest.() -> Unit = {},
+  ) {
     val asked = mutableListOf<Int>()
     val actions =
       EditorActions(
@@ -63,7 +75,13 @@ class BreakpointHoverTest {
       200,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          EditorView(file, scheme, actions, Modifier.size(300.dp, 200.dp).testTag("editor"))
+          EditorView(
+            file,
+            scheme,
+            actions,
+            Modifier.size(300.dp, 200.dp).testTag("editor"),
+            breakpoints = breakpoints,
+          )
         }
       },
     ) {
@@ -74,10 +92,57 @@ class BreakpointHoverTest {
       mainClock.advanceTimeBy(2_000)
       assertEquals(listOf(1), asked)
       onAllNodesWithText("Add Breakpoint").assertCountEquals(tooltips)
+      check()
     }
   }
 
   @Test fun aLineThatTakesABreakpointShowsTheAddTooltip() = hoverSecondLineNumber(true, 1)
 
   @Test fun aLineThatTakesNoBreakpointShowsNothing() = hoverSecondLineNumber(false, 0)
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * JetBrains Client (Islands Dark) draws the ghost at `Breakpoint.iconHoverAlpha` 0.35: its centre
+   * is (92, 49, 50) where a real breakpoint is (219, 92, 92) on the gutter's (25, 26, 28). The
+   * theme's value, not the 0.5 default.
+   */
+  @AfterTest fun backToDark() = LafManager.setCurrentLookAndFeel(LafManager.defaultDarkTheme)
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/321 */
+  @Test fun theGhostFadesTo35PercentInIslandsDark() = ghostAlpha(LafManager.defaultDarkTheme, 0.35f)
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/321 (Islands Light sets 0.3) */
+  @Test
+  fun theGhostFadesTo30PercentInIslandsLight() = ghostAlpha(LafManager.defaultLightTheme, 0.3f)
+
+  private fun ghostAlpha(theme: UiTheme, expected: Float) {
+    LafManager.setCurrentLookAndFeel(theme)
+    // A real breakpoint on line 3 gives the icon's own colour next to line 2's ghost.
+    val real =
+      LineBreakpoint(
+        JsonPrimitive("b3"),
+        "/Main.java",
+        2,
+        enabled = true,
+        temporary = false,
+        generalDescription = "Line breakpoint",
+      )
+    hoverSecondLineNumber(true, 1, listOf(real)) {
+      val pixels = onNodeWithTag("editor").captureToImage().toPixelMap()
+      fun reddest(top: Float, bottom: Float) =
+        (0 until (30 * density.density).toInt())
+          .flatMap { x ->
+            ((top * density.density).toInt() until (bottom * density.density).toInt()).map { y ->
+              pixels[x, y]
+            }
+          }
+          .maxBy { it.red - it.blue }
+      val ghost = reddest(21f, 42f)
+      val icon = reddest(42f, 63f)
+      val gutter = pixels[1, (70 * density.density).toInt()]
+      val alpha = (ghost.red - gutter.red) / (icon.red - gutter.red)
+      assertEquals(expected, alpha, 0.03f, "ghost $ghost, icon $icon, gutter $gutter")
+    }
+  }
 }

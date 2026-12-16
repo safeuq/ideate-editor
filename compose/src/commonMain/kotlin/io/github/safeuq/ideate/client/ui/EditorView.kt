@@ -3389,7 +3389,7 @@ private fun EditorLine(
     val iconSize = GUTTER_ICON_SIZE.dp.toPx()
     // The breakpoint (its renderer's alignment is LINE_NUMBERS in the new UI): centred over the
     // line numbers column.
-    // The hover ghost at `Breakpoint.iconHoverAlpha` (0.5).
+    // The hover ghost at the theme's `Breakpoint.iconHoverAlpha` (Islands Dark 0.35).
     (breakpointPainter ?: ghostPainter)?.let { painter ->
       val numbersLeft = metrics.annotationColumns.numbersLeft
       translate(
@@ -3397,7 +3397,10 @@ private fun EditorLine(
         (size.height - iconSize) / 2,
       ) {
         with(painter) {
-          draw(Size(iconSize, iconSize), alpha = if (breakpointPainter != null) 1f else 0.5f)
+          draw(
+            Size(iconSize, iconSize),
+            alpha = if (breakpointPainter != null) 1f else Islands.breakpointHoverAlpha,
+          )
         }
       }
     }

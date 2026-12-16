@@ -638,3 +638,22 @@ the layout table of the menu work; no change here.
   its state stream, as the frontend proxy's scope ends, and `Breakpoints.withState` ignores a key that is
   gone (test `aStateAfterTheRemovalDoesNotBringTheBreakpointBack`). Checked live: removed, it stayed gone.
 - The client's inline "Log:" box for a logging breakpoint is issue 450.
+
+## Addendum (2026-12-16, 10:25 IST): hover ghost, measured (issue 454 tools)
+
+Scratch JetBrains Client, `Main.java`, a `mouse_move` to (20, 161) of `EditorGutterComponentImpl` (line 5's number, line y 150–172). Window screenshots before and after:
+
+| Item | JetBrains Client (measured) | Ideate before | Ideate now |
+|---|---|---|---|
+| Ghost place | ink x 9–21, y 5–17 in the line: the same as a real breakpoint (line 7) | same place | same |
+| Ghost colour | (92, 49, 50) where the real one is (219, 92, 92) on the gutter's (25, 26, 28): alpha 0.35 | alpha 0.5 | theme's `Breakpoint.iconHoverAlpha` |
+| `Breakpoint.iconHoverAlpha` | Islands Dark / Dark 0.35, Islands Light / Light 0.3 (theme JSON), 0.5 when unset (`EditorGutterComponentImpl.java:987`) | — | same table values |
+| Tooltip text | gutter client property `line.number.hover.tooltip` = "Add Breakpoint" | "Add Breakpoint" | same |
+| Tooltip place | not measured | — | — |
+
+- Fix: `Islands.breakpointHoverAlpha` reads the key, and the gutter draws the ghost with it. Tests:
+  `theGhostFadesTo35PercentInIslandsDark` and `theGhostFadesTo30PercentInIslandsLight` compare the ghost
+  with a real breakpoint on the next line. Without the fix both read 0.5.
+- The tooltip didn't show for posted moves while the scratch window was inactive. The gutter queued it
+  (`TooltipController.showTooltipByMouseMove`), but no balloon appeared. Measuring its place would mean
+  focusing the client window and taking focus from the user, so it stays unmeasured.

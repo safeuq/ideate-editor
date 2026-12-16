@@ -489,6 +489,13 @@ object Islands {
     get() = LafManager.currentTheme.float("EditorTabs.unselectedAlpha") ?: 1f
 
   /**
+   * `Breakpoint.iconHoverAlpha` (EditorGutterComponentImpl.java:987), default 0.5: the ghost
+   * breakpoint over a hovered line number. Islands Dark 0.35, Islands Light 0.3.
+   */
+  val breakpointHoverAlpha
+    get() = LafManager.currentTheme.float("Breakpoint.iconHoverAlpha") ?: 0.5f
+
+  /**
    * `Island.inactiveAlpha` (`IslandsUICustomization.kt:134`), default 0.5. How far the islands
    * chrome fades when the window loses focus.
    */

@@ -215,3 +215,20 @@ no tool to post a mouse move, while the box shows only on `mouseMoved`. The pref
 earlier addendum (66 × 34; buttons 26 × 24 at x 7 and 33, so a 22 × 22 icon area at 9 and 35) are
 still the measured values, and `EditorFloatingToolbarSizeTest` holds them. Reading the real
 bounds needs an inspector tool that types into an editor or posts a mouse move.
+
+## Addendum (2026-12-16, 10:25 IST): the shown box, measured (issue 454 tools)
+
+Scratch JetBrains Client on a Maven scratch backend (copy of the 6020 project), with intellij-inspector's
+new `editor_insert` (a `<x.y>1</x.y>` text at the caret of `pom.xml`) and `mouse_move` (a
+MOUSE_MOVED over the editor panel). The box showed, and these bounds are the confirmed values:
+
+| Item | JetBrains Client (measured) | Ideate | Difference |
+|---|---|---|---|
+| Editor panel (`EditorImpl$PanelWithFloatingToolbar`) | 858 × 885, scroll bar 18 wide at x 840 | — | — |
+| `EditorFloatingToolbar` | (714, 20) 106 × 74 | — | — |
+| Maven box (`EditorFloatingToolbarComponent` "Action Toolbar") | (20, 20) in the container, 66 × 34: panel x 734–800, y 40–74 | 66 × 34 | 0 |
+| Box right edge left of the scroll bar | 840 − 800 = 40 | 40 | 0 |
+| Box top below the editor's top | 40 | 40 | 0 |
+| Buttons | "Sync Maven Changes" (7, 5) and "Hide This Notification" (33, 5), 26 × 24 | same | 0 |
+
+No difference, so no change. The edit was in a scratch copy of the project, never saved, and the copy is deleted.
