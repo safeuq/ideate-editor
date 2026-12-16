@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.ui.EditorCoordinateMapper
+
 /**
  * One painted mark on the scrollbar, in px from the track's top; [offset] is where its highlighter
  * starts in the text.
@@ -31,29 +33,29 @@ object ErrorStripe {
 
   /**
    * Where each highlighter with a stripe color is painted (`offsetsToYPositions`,
-   * `drawErrorStripeMarkers`): at its first line's top, down to its last line's top, at least
-   * [minMarkHeight] tall. A file shorter than the track keeps its own line positions; a longer one
-   * is scaled to the track. [highlights] are sorted by layer, lowest first.
+   * `drawErrorStripeMarkers`, lines to y by `visualLineToY`): at its first line's top, down to its
+   * last line's top, at least [minMarkHeight] tall. A file shorter than the track keeps its own
+   * line positions; a longer one is scaled to the track. [highlights] are sorted by layer, lowest
+   * first.
    */
   // ponytail: one spot per highlighter, painted in layer order, so a higher layer covers a lower
   // one. IntelliJ merges overlapping spots first; the pixels come out the same for opaque colors.
   fun spots(
     highlights: List<Highlight>,
     lineOf: (Int) -> Int,
-    lineCount: Int,
-    lineHeight: Float,
+    mapper: EditorCoordinateMapper,
     trackHeight: Float,
     minMarkHeight: Float,
   ): List<ErrorStripeSpot> {
-    val scale = scale(lineCount, lineHeight, trackHeight)
+    val scale = scale(mapper, trackHeight)
     return highlights.mapNotNull { highlight ->
       val color = highlight.errorStripeColor ?: return@mapNotNull null
       // HighlightInfoModel.suppressOnErrorStripe: a problem that asks for no mark gets none.
       if (highlight.info?.suppressOnErrorStripe == true) return@mapNotNull null
       val startLine = lineOf(highlight.start)
       val endLine = lineOf(highlight.end)
-      var top = startLine * lineHeight * scale
-      var bottom = if (endLine == startLine) top else endLine * lineHeight * scale
+      var top = mapper.visualLineToY(startLine) * scale
+      var bottom = if (endLine == startLine) top else mapper.visualLineToY(endLine) * scale
       if (bottom - top < minMarkHeight) bottom = top + minMarkHeight
       // drawSpot: a short thin mark is made a little taller.
       if (highlight.thinErrorStripeMark && bottom - top < 3 * minMarkHeight) {
@@ -68,15 +70,15 @@ object ErrorStripe {
    * The line the stripe stands for at [y] (`getVisualLineByEvent`), the opposite of [spots]: e.g.
    * 48 lines of 20 px on a 240 px track, y 220 → line 44.
    */
-  fun lineAt(y: Float, lineCount: Int, lineHeight: Float, trackHeight: Float): Int {
-    require(lineCount > 0) { "lineAt needs at least one line" }
-    return (y / (lineHeight * scale(lineCount, lineHeight, trackHeight)))
-      .toInt()
-      .coerceIn(0, lineCount - 1)
+  fun lineAt(y: Float, mapper: EditorCoordinateMapper, trackHeight: Float): Int {
+    require(mapper.visibleLineCount > 0) { "lineAt needs at least one line" }
+    return mapper
+      .yToVisualLine((y / scale(mapper, trackHeight)).toInt())
+      .coerceIn(0, mapper.visibleLineCount - 1)
   }
 
-  private fun scale(lineCount: Int, lineHeight: Float, trackHeight: Float): Float {
-    val sourceHeight = lineCount * lineHeight
+  private fun scale(mapper: EditorCoordinateMapper, trackHeight: Float): Float {
+    val sourceHeight = mapper.visualLineToY(mapper.visibleLineCount).toFloat()
     return if (sourceHeight < trackHeight || sourceHeight == 0f) 1f else trackHeight / sourceHeight
   }
 

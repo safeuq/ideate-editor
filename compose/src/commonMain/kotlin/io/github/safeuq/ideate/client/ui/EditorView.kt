@@ -919,6 +919,12 @@ fun EditorView(
   // first one.
   val currentLines by rememberUpdatedState(lines)
   val currentVisual by rememberUpdatedState(visual)
+  // Every line ↔ y goes through it (IntelliJ's EditorCoordinateMapper, issue 460).
+  val mapper =
+    remember(metrics.lineHeight, visual.rowCount) {
+      EditorCoordinateMapper(metrics.lineHeight.roundToInt(), visual.rowCount)
+    }
+  val currentMapper by rememberUpdatedState(mapper)
   val currentFoldAnchors by rememberUpdatedState(foldAnchors)
   val currentFile by rememberUpdatedState(file)
   val currentLookup by rememberUpdatedState(lookup)
@@ -950,8 +956,7 @@ fun EditorView(
     if (file.caretToShow == 0) return@LaunchedEffect
     // A file opened by the navigation itself has no layout yet.
     val height = snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
-    val lineHeight =
-      listState.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: return@LaunchedEffect
+    val lineHeight = mapper.lineHeight
     val fromTop = file.caretFromTop
     if (fromTop == null) {
       listState.scrollToItem(maxOf(0, visual.visualRowOf(caret) - height / lineHeight / 2))
@@ -966,11 +971,13 @@ fun EditorView(
   // `relative-caret-position`). It can be above or below the view.
   LaunchedEffect(file.path, lines) {
     snapshotFlow {
-      val lineHeight =
-        listState.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: return@snapshotFlow null
+      if (listState.layoutInfo.visibleItemsInfo.isEmpty()) return@snapshotFlow null
       val caretTop =
-        (currentVisual.visualRowOf(currentFile.caret) - listState.firstVisibleItemIndex) *
-          lineHeight - listState.firstVisibleItemScrollOffset
+        currentMapper.visualLineToY(currentVisual.visualRowOf(currentFile.caret)) -
+          currentMapper.scrollY(
+            listState.firstVisibleItemIndex,
+            listState.firstVisibleItemScrollOffset,
+          )
       (caretTop / density.density).roundToInt()
     }
       .collect { fromTop ->
@@ -996,7 +1003,7 @@ fun EditorView(
     if (readOnly || !focused || viewportHeight == 0) return@LaunchedEffect
     val layout = listState.layoutInfo
     val item = layout.visibleItemsInfo.firstOrNull { it.index == caretRow }
-    val lineHeight = layout.visibleItemsInfo.firstOrNull()?.size ?: 0
+    val lineHeight = mapper.lineHeight
     when {
       item == null && caretRow < listState.firstVisibleItemIndex -> listState.scrollToItem(caretRow)
       item == null -> {
@@ -1074,8 +1081,7 @@ fun EditorView(
     ErrorStripe.spots(
       currentFile.highlights,
       { currentVisual.visualRowOf(it) },
-      currentVisual.rowCount,
-      metrics.lineHeight,
+      currentMapper,
       trackHeight,
       minMarkHeight,
     )
@@ -1323,8 +1329,8 @@ fun EditorView(
     fun page(down: Boolean, extend: Boolean) {
       val layout = listState.layoutInfo
       // No laid-out row yet means no page size; the key does nothing until the list is measured.
-      val lineHeight = layout.visibleItemsInfo.firstOrNull()?.size ?: return
-      val pageRows = (layout.viewportEndOffset - layout.viewportStartOffset) / lineHeight
+      if (layout.visibleItemsInfo.isEmpty()) return
+      val pageRows = (layout.viewportEndOffset - layout.viewportStartOffset) / mapper.lineHeight
       val move = pageMove(row, visual.rowCount, listState.firstVisibleItemIndex, pageRows, down)
       // Scroll first, then move the caret, so the caret-follow effect finds the caret already
       // shown.
@@ -1339,13 +1345,12 @@ fun EditorView(
     fun pageEdge(bottom: Boolean, extend: Boolean) {
       val layout = listState.layoutInfo
       // No laid-out row yet means no row height; the key does nothing until the list is measured.
-      val lineHeight = layout.visibleItemsInfo.firstOrNull()?.size ?: return
+      if (layout.visibleItemsInfo.isEmpty()) return
       val height = layout.viewportEndOffset - layout.viewportStartOffset
-      val first = listState.firstVisibleItemIndex
-      val offset = listState.firstVisibleItemScrollOffset
+      val scrollY =
+        mapper.scrollY(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
       val target =
-        if (bottom) pageBottomRow(first, offset, height, lineHeight, visual.rowCount)
-        else pageTopRow(first, offset, height, lineHeight)
+        if (bottom) pageBottomRow(scrollY, height, mapper) else pageTopRow(scrollY, height, mapper)
       // The caret keeps its visual column (moveToVisualPosition with the caret's column).
       moveTo(visual.offsetAt(target, visual.columnOf(row, caret)), extend)
     }
@@ -1353,20 +1358,21 @@ fun EditorView(
     // EditorActionUtil.scrollRelatively) move the view one row, the caret does not move.
     fun scrollLines(lines: Int) {
       // No laid-out row yet means no row height; the key does nothing until the list is measured.
-      val lineHeight = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: return
-      stickyScroll.launch { listState.scrollBy((lines * lineHeight).toFloat()) }
+      if (listState.layoutInfo.visibleItemsInfo.isEmpty()) return
+      stickyScroll.launch { listState.scrollBy((lines * mapper.lineHeight).toFloat()) }
     }
     // Scroll to Center (ScrollToCenterAction.java:32, ScrollPositionCalculatorImpl :120-147 and
     // :186-188, in HomeKey.kt): the caret's row lands mid-view, clamped to the content.
     fun scrollToCenter() {
       val layout = listState.layoutInfo
       // No laid-out row yet means no row height; the key does nothing until the list is measured.
-      val lineHeight = layout.visibleItemsInfo.firstOrNull()?.size ?: return
+      if (layout.visibleItemsInfo.isEmpty()) return
       val height = layout.viewportEndOffset - layout.viewportStartOffset
       // shortcut: the "vertical scroll offset" setting is fixed at its default 1; read editor.xml
       // when someone changes it.
-      val y = centerScrollY(row, visual.rowCount, height, lineHeight, scrollOffset = 1)
-      stickyScroll.launch { listState.scrollToItem(y / lineHeight, y % lineHeight) }
+      val (item, offset) =
+        mapper.scrollPosition(centerScrollY(row, height, mapper, scrollOffset = 1))
+      stickyScroll.launch { listState.scrollToItem(item, offset) }
     }
     // ⌘- / ⌘= and the Folding menu, run here as JetBrains Client does (its own folding model).
     fun fold(changes: Map<Long, Boolean>) = foldKeepingCaret(changes)
@@ -1712,8 +1718,8 @@ fun EditorView(
     if (position.x <= areaLeft || position.x > areaLeft + 8 * density.density) return null
     val first = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return null
     // The ranges are in visual rows (VisualLines.rowRange).
-    val y = first.index * metrics.lineHeight + position.y - first.offset
-    return ChangeMarkers.at(currentChangeRanges, y, metrics.lineHeight)
+    val y = currentMapper.scrollY(first.index, -first.offset) + position.y
+    return ChangeMarkers.at(currentChangeRanges, y, currentMapper)
   }
 
   /**
@@ -1742,7 +1748,10 @@ fun EditorView(
   /** Previous / Next in the popup: the popup moves to that change, under its first line. */
   fun showChangeAt(range: ChangeLines) {
     val first = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return
-    val top = (range.line1 + 1 - first.index) * metrics.lineHeight + first.offset
+    val top =
+      (currentMapper.visualLineToYRange(range.line1)[1] -
+          currentMapper.scrollY(first.index, -first.offset))
+        .toFloat()
     showChange(range, top)
   }
 
@@ -2205,13 +2214,7 @@ fun EditorView(
                       var marks: Pair<List<Highlight>, Float>? = null
                       if (onStripe) {
                         val y = change.position.y
-                        val lineRow =
-                          ErrorStripe.lineAt(
-                            y,
-                            currentVisual.rowCount,
-                            metrics.lineHeight,
-                            size.height.toFloat(),
-                          )
+                        val lineRow = ErrorStripe.lineAt(y, currentMapper, size.height.toFloat())
                         val visible = listState.layoutInfo.visibleItemsInfo
                         val line = currentVisual.lineOfRow(lineRow)
                         val outOfView =
@@ -2473,6 +2476,7 @@ fun EditorView(
               hoveredChange = hoveredChange,
               scheme = scheme,
               metrics = metrics,
+              mapper = mapper,
               measurer = measurer,
               textStyle = textStyle,
               lineNumberStyle = lineNumberStyle,
@@ -2521,14 +2525,15 @@ fun EditorView(
             }
           }
         val sticky by
-          remember(stickyScopes, metrics, viewportHeight, editorShown) {
+          remember(stickyScopes, mapper, viewportHeight, editorShown) {
             derivedStateOf {
               stickyPanelShown(
                 editorShown.stickyLines,
                 stickyScopes,
-                listState.firstVisibleItemIndex * metrics.lineHeight +
-                  listState.firstVisibleItemScrollOffset,
-                metrics.lineHeight,
+                mapper
+                  .scrollY(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                  .toFloat(),
+                mapper,
                 viewportHeight.toFloat(),
                 limit = editorShown.stickyLinesLimit,
               )
@@ -2591,6 +2596,7 @@ fun EditorView(
                     row = line,
                     scheme = scheme,
                     metrics = metrics,
+                    mapper = mapper,
                     measurer = measurer,
                     textStyle = textStyle,
                     lineNumberStyle = lineNumberStyle,
@@ -2940,20 +2946,19 @@ internal fun blockCaret(
 /**
  * The sticky lines panel ("Show sticky lines" off, EditorSettingsExternalizable.java:93,
  * `StickyLinesManager.areStickyLinesShown`: the panel is empty) or, on, [stickyPanel]'s result.
- * [scrollY], [lineHeight] and [editorHeight] come from the caller as today:
- * `listState.firstVisibleItemIndex * metrics.lineHeight + firstVisibleItemScrollOffset`,
- * `metrics.lineHeight` and `viewportHeight.toFloat()`.
+ * [scrollY] and [editorHeight] come from the caller: [EditorCoordinateMapper.scrollY] of the list's
+ * position, and `viewportHeight.toFloat()`.
  */
 internal fun stickyPanelShown(
   stickyLines: Boolean,
   scopes: List<StickyScope>,
   scrollY: Float,
-  lineHeight: Float,
+  mapper: EditorCoordinateMapper,
   editorHeight: Float,
   limit: Int,
 ): StickyPanel =
   if (!stickyLines) StickyPanel.EMPTY
-  else stickyPanel(scopes, scrollY, lineHeight, editorHeight, limit = limit)
+  else stickyPanel(scopes, scrollY, mapper, editorHeight, limit = limit)
 
 /**
  * The fold anchors by start line, or none when "Show code folding outline" is off
@@ -3019,6 +3024,7 @@ private fun EditorLine(
   hoveredChange: Long? = null,
   scheme: EditorScheme,
   metrics: EditorMetrics,
+  mapper: EditorCoordinateMapper,
   measurer: TextMeasurer,
   textStyle: TextStyle,
   lineNumberStyle: TextStyle,
@@ -3430,13 +3436,13 @@ private fun EditorLine(
       val left =
         metrics.gutterWidth - (ChangeMarkers.AREA_FROM_RIGHT - ChangeMarkers.LEFT_IN_AREA) * unit
       val width = ChangeMarkers.WIDTH * unit
-      val lineTop = row * metrics.lineHeight
+      val lineTop = mapper.visualLineToY(row).toFloat()
       clipRect(0f, 0f, metrics.gutterWidth, size.height) {
         changeMarkers.forEach { range ->
           val color = scheme.color(ChangeMarkers.colorKey(range.marker.type)) ?: return@forEach
           val extra =
             if (range.marker.id == hoveredChange) ChangeMarkers.HOVER_EXTRA_WIDTH * unit else 0f
-          val span = ChangeMarkers.paintedSpan(range, metrics.lineHeight, unit)
+          val span = ChangeMarkers.paintedSpan(range, mapper, unit)
           drawRoundRect(
             Color(color),
             Offset(left - extra, span.start - lineTop),

@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.ui.EditorCoordinateMapper
 import kotlinx.serialization.Serializable
 
 /**
@@ -86,18 +87,20 @@ object ChangeMarkers {
   }
 
   /**
-   * The painted span, px from the document's top (`paintRect` / `paintTriangle`, new UI): a bar 1
-   * in from its lines' edges, or a deleted range's short bar across the edge above
-   * [ChangeLines.line1] (kept inside the document at the top).
+   * The painted span, px from the document's top (`paintRect` / `paintTriangle`, new UI; the lines'
+   * tops from `DiffDrawUtil.lineToY`, which is `visualLineToY`): a bar 1 in from its lines' edges,
+   * or a deleted range's short bar across the edge above [ChangeLines.line1] (kept inside the
+   * document at the top).
    */
   fun paintedSpan(
     range: ChangeLines,
-    lineHeight: Float,
+    mapper: EditorCoordinateMapper,
     unit: Float,
   ): ClosedFloatingPointRange<Float> {
-    if (!range.isEmpty) return range.line1 * lineHeight + unit..range.line2 * lineHeight - unit
+    val top = mapper.visualLineToY(range.line1).toFloat()
+    if (!range.isEmpty) return top + unit..mapper.visualLineToY(range.line2) - unit
     val half = DELETED_HALF_HEIGHT * unit
-    val y = maxOf(range.line1 * lineHeight, half)
+    val y = maxOf(top, half)
     return y - half + unit..y + half - unit
   }
 
@@ -109,11 +112,11 @@ object ChangeMarkers {
    * The marker under [y] (px from the document's top), as `LineStatusMarkerDrawUtil.isBlockUnderY`:
    * its lines, a deleted range a third of a line around its edge.
    */
-  fun at(ranges: List<ChangeLines>, y: Float, lineHeight: Float): ChangeLines? {
-    val gap = (lineHeight / 3).toInt()
+  fun at(ranges: List<ChangeLines>, y: Float, mapper: EditorCoordinateMapper): ChangeLines? {
+    val gap = mapper.lineHeight / 3
     return ranges.firstOrNull { range ->
-      var top = range.line1 * lineHeight
-      var bottom = range.line2 * lineHeight
+      var top = mapper.visualLineToY(range.line1).toFloat()
+      var bottom = mapper.visualLineToY(range.line2).toFloat()
       if (range.isEmpty) {
         top -= gap
         bottom += gap

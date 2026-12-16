@@ -375,65 +375,57 @@ internal fun pageMove(
 }
 
 /**
- * The row Page Top moves the caret to, as `EditorActionUtil.moveCaretPageTop` (:892-904) does: `y =
- * firstVisibleRow * lineHeight + firstVisibleOffset` is the view's scroll position, and the row is
- * `y / lineHeight`; when the top row is partly scrolled out — `y` past the row's top — and the next
- * row's top is inside the view — `y + height` past the next row's top — the row below takes the
+ * The row Page Top moves the caret to, as `EditorActionUtil.moveCaretPageTop` (:892-904) does: the
+ * row at the view's top, [scrollY] (`yToVisualLine`); when that row is partly scrolled out —
+ * [scrollY] past its top — and the next row's top is inside the view, the row below takes the
  * caret. The view does not scroll.
  */
-internal fun pageTopRow(
-  firstVisibleRow: Int,
-  firstVisibleOffset: Int,
-  viewportHeight: Int,
-  lineHeight: Int,
-): Int {
-  val y = firstVisibleRow * lineHeight + firstVisibleOffset
-  val row = y / lineHeight
-  return if (y > row * lineHeight && y + viewportHeight > (row + 1) * lineHeight) row + 1 else row
+internal fun pageTopRow(scrollY: Int, viewportHeight: Int, mapper: EditorCoordinateMapper): Int {
+  val row = mapper.yToVisualLine(scrollY)
+  return if (
+    scrollY > mapper.visualLineToY(row) && scrollY + viewportHeight > mapper.visualLineToY(row + 1)
+  )
+    row + 1
+  else row
 }
 
 /**
  * The row Page Bottom moves the caret to, as `EditorActionUtil.moveCaretPageBottom` (:907-920)
- * does: `maxY = firstVisibleRow * lineHeight + firstVisibleOffset + height - lineHeight` and the
- * row is `maxY` rounded down (`Math.floorDiv` for a negative `maxY`), clamped to `0..rowCount - 1`
- * the way `moveToVisualPosition` clamps past the end. IntelliJ's `lineNumber--` check cannot fire
- * when every row is `lineHeight` tall, so it is left out. The view does not scroll.
+ * does: the row at `maxY`, one line height above the view's bottom, one row up when `maxY` falls in
+ * the inlays above that row and the row above starts inside the view; clamped to the rows the way
+ * `moveToVisualPosition` clamps past the end. The view does not scroll.
  */
-internal fun pageBottomRow(
-  firstVisibleRow: Int,
-  firstVisibleOffset: Int,
-  viewportHeight: Int,
-  lineHeight: Int,
-  rowCount: Int,
-): Int {
-  val y = firstVisibleRow * lineHeight + firstVisibleOffset
-  val maxY = y + viewportHeight - lineHeight
-  val row = Math.floorDiv(maxY, lineHeight)
-  return row.coerceIn(0, rowCount - 1)
+internal fun pageBottomRow(scrollY: Int, viewportHeight: Int, mapper: EditorCoordinateMapper): Int {
+  val maxY = scrollY + viewportHeight - mapper.lineHeight
+  var row = mapper.yToVisualLine(maxY)
+  if (row > 0 && maxY < mapper.visualLineToY(row) && scrollY <= mapper.visualLineToY(row - 1)) {
+    row--
+  }
+  return row.coerceIn(0, mapper.visibleLineCount - 1)
 }
 
 /**
  * Where Scroll to Center leaves the view's scroll `y`, in pixels, as `ScrollToCenterAction.java`:32
- * does through `ScrollPositionCalculatorImpl` (:120-147, :186-188): the caret's row at `caretY =
- * caretRow * lineHeight`, a `topBound` a `scrollOffset` rows above it, and one third of the
- * viewport below the caret — `oneThird = caretY - viewportHeight / 3`; when that third would scroll
- * above `topBound` the view takes `oneThird`, else the true centre `caretY - max(0,
- * viewportHeight - lineHeight) / 2`, clamped to `0..rowCount * lineHeight - viewportHeight`. The
+ * does through `ScrollPositionCalculatorImpl` (:120-147, :186-188, `addVerticalOffsetToPosition`
+ * :200-216): the caret's row at `caretY`, a `topBound` at the row [scrollOffset] rows above it, and
+ * one third of the viewport below the caret — `oneThird = caretY - viewportHeight / 3`; when that
+ * third would scroll above `topBound` the view takes `oneThird`, else the true centre `caretY -
+ * max(0, viewportHeight - lineHeight) / 2`, clamped to `0..contentHeight - viewportHeight`. The
  * caret does not move.
  */
 internal fun centerScrollY(
   caretRow: Int,
-  rowCount: Int,
   viewportHeight: Int,
-  lineHeight: Int,
+  mapper: EditorCoordinateMapper,
   scrollOffset: Int,
 ): Int {
-  val caretY = caretRow * lineHeight
-  val topBound = (caretRow - scrollOffset) * lineHeight
+  val caretY = mapper.visualLineToY(caretRow)
+  val topBound = mapper.visualLineToY(maxOf(0, caretRow - scrollOffset))
   val oneThird = caretY - viewportHeight / 3
   val center =
-    if (oneThird < topBound) oneThird else caretY - maxOf(0, viewportHeight - lineHeight) / 2
-  return center.coerceIn(0, maxOf(0, rowCount * lineHeight - viewportHeight))
+    if (oneThird < topBound) oneThird else caretY - maxOf(0, viewportHeight - mapper.lineHeight) / 2
+  val contentHeight = mapper.visualLineToY(mapper.visibleLineCount)
+  return center.coerceIn(0, maxOf(0, contentHeight - viewportHeight))
 }
 
 /** The line [duplicatedLine] inserts, and where the caret ends up after the insertion. */

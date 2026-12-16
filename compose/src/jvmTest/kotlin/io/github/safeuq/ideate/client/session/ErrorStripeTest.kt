@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.ui.EditorCoordinateMapper
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -16,7 +17,13 @@ class ErrorStripeTest {
     )
 
   private fun spots(lineCount: Int, vararg highlights: Highlight) =
-    ErrorStripe.spots(highlights.toList(), { it / 10 }, lineCount, 20f, 400f, 2f)
+    ErrorStripe.spots(
+      highlights.toList(),
+      { it / 10 },
+      EditorCoordinateMapper(20, lineCount),
+      400f,
+      2f,
+    )
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/267
@@ -82,13 +89,13 @@ class ErrorStripeTest {
   @Test
   fun lineAtIsTheOppositeOfSpots() {
     // 48 lines of 20 px on a 240 px track: scaled by 1/4, 5 px a line.
-    assertEquals(44, ErrorStripe.lineAt(220f, 48, 20f, 240f))
-    assertEquals(0, ErrorStripe.lineAt(-3f, 48, 20f, 240f))
-    assertEquals(47, ErrorStripe.lineAt(500f, 48, 20f, 240f))
+    assertEquals(44, ErrorStripe.lineAt(220f, EditorCoordinateMapper(20, 48), 240f))
+    assertEquals(0, ErrorStripe.lineAt(-3f, EditorCoordinateMapper(20, 48), 240f))
+    assertEquals(47, ErrorStripe.lineAt(500f, EditorCoordinateMapper(20, 48), 240f))
     // A file shorter than the track keeps its own positions: 10 lines of 20 px, y 101 → line 5.
-    assertEquals(5, ErrorStripe.lineAt(101f, 10, 20f, 400f))
+    assertEquals(5, ErrorStripe.lineAt(101f, EditorCoordinateMapper(20, 10), 400f))
     val spot = spots(10, highlight(5, 0xFFFF0000)).single()
-    assertEquals(5, ErrorStripe.lineAt(spot.top, 10, 20f, 400f))
+    assertEquals(5, ErrorStripe.lineAt(spot.top, EditorCoordinateMapper(20, 10), 400f))
   }
 
   /**

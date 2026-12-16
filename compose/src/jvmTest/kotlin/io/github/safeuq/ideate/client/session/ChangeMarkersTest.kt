@@ -1,10 +1,13 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.ui.EditorCoordinateMapper
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class ChangeMarkersTest {
+  private val lines20 = EditorCoordinateMapper(lineHeight = 20, visibleLineCount = 100)
+
   // Lines of 10 characters each: line n starts at 10 n.
   private val lineOf = { offset: Int -> offset / 10 }
 
@@ -44,10 +47,13 @@ class ChangeMarkersTest {
     assertEquals(5..6, ChangeMarkers.paintedLines(deleted))
     assertEquals(4..4, ChangeMarkers.paintedLines(modified))
     // Line height 20, 1 px unit: a bar 1 in from its lines' edges; a deletion 2 × 5 − 2 high.
-    assertEquals(81f..99f, ChangeMarkers.paintedSpan(modified, 20f, 1f))
-    assertEquals(116f..124f, ChangeMarkers.paintedSpan(deleted, 20f, 1f))
+    assertEquals(81f..99f, ChangeMarkers.paintedSpan(modified, lines20, 1f))
+    assertEquals(116f..124f, ChangeMarkers.paintedSpan(deleted, lines20, 1f))
     // A deletion at the top stays inside the document.
-    assertEquals(1f..9f, ChangeMarkers.paintedSpan(range(3, 0, 0, ChangeMarkers.DELETED), 20f, 1f))
+    assertEquals(
+      1f..9f,
+      ChangeMarkers.paintedSpan(range(3, 0, 0, ChangeMarkers.DELETED), lines20, 1f),
+    )
   }
 
   /**
@@ -60,14 +66,14 @@ class ChangeMarkersTest {
     val modified = range(1, 40, 49, ChangeMarkers.MODIFIED)
     val deleted = range(2, 100, 100, ChangeMarkers.DELETED)
     val ranges = listOf(modified, deleted)
-    assertEquals(modified, ChangeMarkers.at(ranges, 80f, 20f))
-    assertEquals(modified, ChangeMarkers.at(ranges, 99f, 20f))
-    assertNull(ChangeMarkers.at(ranges, 100f, 20f))
+    assertEquals(modified, ChangeMarkers.at(ranges, 80f, lines20))
+    assertEquals(modified, ChangeMarkers.at(ranges, 99f, lines20))
+    assertNull(ChangeMarkers.at(ranges, 100f, lines20))
     // A deletion: a third of a line (6) either side of its edge at 200.
-    assertEquals(deleted, ChangeMarkers.at(ranges, 194f, 20f))
-    assertEquals(deleted, ChangeMarkers.at(ranges, 205f, 20f))
-    assertNull(ChangeMarkers.at(ranges, 193f, 20f))
-    assertNull(ChangeMarkers.at(ranges, 206f, 20f))
+    assertEquals(deleted, ChangeMarkers.at(ranges, 194f, lines20))
+    assertEquals(deleted, ChangeMarkers.at(ranges, 205f, lines20))
+    assertNull(ChangeMarkers.at(ranges, 193f, lines20))
+    assertNull(ChangeMarkers.at(ranges, 206f, lines20))
   }
 
   /**

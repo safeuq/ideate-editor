@@ -6,6 +6,7 @@ import kotlin.test.assertEquals
 class StickyLinesTest {
   private val lineHeight = 20f
   private val editorHeight = 800f // 40 lines
+  private val mapper = EditorCoordinateMapper(lineHeight = 20, visibleLineCount = 1000)
 
   // Lines (0-based): class 2..100, method 4..30, an if 10..20, a short if 40..42, method 50..99.
   private val classScope = StickyScope(2, 100, 41)
@@ -16,7 +17,7 @@ class StickyLinesTest {
   private val scopes = listOf(method, ifBlock, classScope, shortIf, secondMethod)
 
   private fun pinnedAt(firstVisibleLine: Int, offset: Float = 0f) =
-    stickyPanel(scopes, firstVisibleLine * lineHeight + offset, lineHeight, editorHeight)
+    stickyPanel(scopes, firstVisibleLine * lineHeight + offset, mapper, editorHeight)
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/418
@@ -78,7 +79,7 @@ class StickyLinesTest {
       stickyPanel(
         listOf(StickyScope(2, 10, 0), StickyScope(2, 60, 0)),
         20 * lineHeight,
-        lineHeight,
+        mapper,
         editorHeight,
       )
     assertEquals(listOf(StickyScope(2, 60, 0)), panel.lines.map { it.scope })
@@ -92,7 +93,7 @@ class StickyLinesTest {
   @Test
   fun stopsAtTheLimit() {
     val nested = (0 until 8).map { StickyScope(it, 100 - it, it) }
-    assertEquals(5, stickyPanel(nested, 30 * lineHeight, lineHeight, editorHeight).lines.size)
+    assertEquals(5, stickyPanel(nested, 30 * lineHeight, mapper, editorHeight).lines.size)
   }
 
   /**
@@ -102,6 +103,6 @@ class StickyLinesTest {
    */
   @Test
   fun aShortEditorPinsNothing() {
-    assertEquals(StickyPanel.EMPTY, stickyPanel(scopes, 12 * lineHeight, lineHeight, 60f))
+    assertEquals(StickyPanel.EMPTY, stickyPanel(scopes, 12 * lineHeight, mapper, 60f))
   }
 }

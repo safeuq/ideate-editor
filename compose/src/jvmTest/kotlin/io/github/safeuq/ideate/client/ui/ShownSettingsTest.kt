@@ -33,17 +33,42 @@ class ShownSettingsTest {
     // StickyLinesTest.pinsTheEnclosingScopesOuterFirst).
     assertEquals(
       3,
-      stickyPanelShown(true, scopes, scrollY, lineHeight, editorHeight, limit = 5).lines.size,
+      stickyPanelShown(
+          true,
+          scopes,
+          scrollY,
+          EditorCoordinateMapper(20, 1000),
+          editorHeight,
+          limit = 5,
+        )
+        .lines
+        .size,
     )
     // Shown with limit 1: one line pins.
     assertEquals(
       1,
-      stickyPanelShown(true, scopes, scrollY, lineHeight, editorHeight, limit = 1).lines.size,
+      stickyPanelShown(
+          true,
+          scopes,
+          scrollY,
+          EditorCoordinateMapper(20, 1000),
+          editorHeight,
+          limit = 1,
+        )
+        .lines
+        .size,
     )
     // Not shown: the empty panel, whatever the scopes.
     assertEquals(
       StickyPanel.EMPTY,
-      stickyPanelShown(false, scopes, scrollY, lineHeight, editorHeight, limit = 5),
+      stickyPanelShown(
+        false,
+        scopes,
+        scrollY,
+        EditorCoordinateMapper(20, 1000),
+        editorHeight,
+        limit = 5,
+      ),
     )
   }
 

@@ -370,13 +370,13 @@ class HomeKeyTest {
     fun checkTop(first: Int, offset: Int, height: Int, rowOut: Int) =
       assertEquals(
         rowOut,
-        pageTopRow(first, offset, height, 20),
+        pageTopRow(first * 20 + offset, height, EditorCoordinateMapper(20, visibleLineCount = 100)),
         "top ($first, $offset, $height)",
       )
     fun checkBottom(first: Int, offset: Int, height: Int, rowCount: Int, rowOut: Int) =
       assertEquals(
         rowOut,
-        pageBottomRow(first, offset, height, 20, rowCount),
+        pageBottomRow(first * 20 + offset, height, EditorCoordinateMapper(20, rowCount)),
         "bottom ($first, $offset, $height, $rowCount)",
       )
     checkTop(5, 0, 200, 5)
@@ -401,7 +401,12 @@ class HomeKeyTest {
     fun check(caretRow: Int, rowCount: Int, viewportHeight: Int, yOut: Int) =
       assertEquals(
         yOut,
-        centerScrollY(caretRow, rowCount, viewportHeight, 20, scrollOffset = 1),
+        centerScrollY(
+          caretRow,
+          viewportHeight,
+          EditorCoordinateMapper(20, rowCount),
+          scrollOffset = 1,
+        ),
         "($caretRow, $rowCount, $viewportHeight)",
       )
     check(50, 100, 300, 900)

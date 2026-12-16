@@ -19,8 +19,7 @@ internal data class StickyPanel(val lines: List<PinnedLine>, val height: Float) 
 
 /**
  * Which scope lines IntelliJ pins at the top of the editor, and where (`VisualStickyLines` in
- * IntelliJ 263.7307.200, without folding or soft wraps, so every line is [lineHeight] high and line
- * `n` starts at `n × lineHeight`):
+ * IntelliJ 263.7307.200, without folding or soft wraps; line tops from [mapper]'s `visualLineToY`):
  * - scopes shorter than [minScopeLines] lines are left out, and of scopes starting on the same line
  *   only the longest is kept;
  * - in order of their start line (outer scope first when two start together), a scope is pinned
@@ -35,11 +34,12 @@ internal data class StickyPanel(val lines: List<PinnedLine>, val height: Float) 
 internal fun stickyPanel(
   scopes: List<StickyScope>,
   scrollY: Float,
-  lineHeight: Float,
+  mapper: EditorCoordinateMapper,
   editorHeight: Float,
   limit: Int = 5,
   minScopeLines: Int = 5,
 ): StickyPanel {
+  val lineHeight = mapper.lineHeight.toFloat()
   if (lineHeight <= 0f || 2 * lineHeight > editorHeight / 2) return StickyPanel.EMPTY
   val candidates =
     scopes
@@ -50,8 +50,8 @@ internal fun stickyPanel(
   val pinned = mutableListOf<PinnedLine>()
   var height = 0f
   for (scope in candidates) {
-    val startBottom = (scope.primaryLine + 1) * lineHeight
-    val endTop = scope.scopeLine * lineHeight
+    val startBottom = mapper.visualLineToYRange(scope.primaryLine)[1].toFloat()
+    val endTop = mapper.visualLineToY(scope.scopeLine).toFloat()
     val endBottom = endTop + lineHeight
     val stickyY = scrollY + height + lineHeight
     if (startBottom < stickyY && stickyY <= endBottom) {

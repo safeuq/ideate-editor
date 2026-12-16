@@ -13,7 +13,7 @@ package io.github.safeuq.ideate.client.ui
  * shortcut: inlays above a line only, which is all the logpoint box needs; add the inlays below a
  * line (`getInlaysHeight(line, false)`) when something sends them.
  */
-internal class EditorCoordinateMapper(
+class EditorCoordinateMapper(
   val lineHeight: Int,
   /** IntelliJ's `getVisibleLineCount`: the editor's visual rows. */
   val visibleLineCount: Int,
@@ -39,6 +39,21 @@ internal class EditorCoordinateMapper(
   }
 
   fun visualLineToY(line: Int): Int = visualLineToYRange(line)[0]
+
+  /**
+   * Ideate's own, for its `LazyColumn` (IntelliJ scrolls one tall component instead): a line's item
+   * also holds the block inlays above the line, so it starts that much higher than the line.
+   */
+  fun itemTop(line: Int): Int = visualLineToY(line) - (blockInlaysAbove[line] ?: 0)
+
+  /** The list's scroll position, [firstIndex] at [firstOffset] px, as a y from the top. */
+  fun scrollY(firstIndex: Int, firstOffset: Int): Int = itemTop(firstIndex) + firstOffset
+
+  /** The item and the px into it that put [y] at the list's top: [scrollY]'s opposite. */
+  fun scrollPosition(y: Int): Pair<Int, Int> {
+    val line = yToVisualLine(maxOf(0, y))
+    return line to maxOf(0, y) - itemTop(line)
+  }
 
   fun yToVisualLine(y: Int): Int {
     if (y < lineHeight) return 0

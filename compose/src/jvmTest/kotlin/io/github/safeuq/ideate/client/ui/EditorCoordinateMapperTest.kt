@@ -63,4 +63,20 @@ class EditorCoordinateMapperTest {
     assertEquals(282, logpoint.visualLineToY(10))
     assertEquals(listOf(9, 10, 11), listOf(281, 282, 304).map(logpoint::yToVisualLine))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/460
+   *
+   * A line's list item starts above its inlays, and a scroll y maps to an item and the px into it.
+   */
+  @Test
+  fun scrollPositionsCountTheInlayInItsLinesItem() {
+    assertEquals(listOf(66, 88, 172), listOf(3, 4, 5).map(logpoint::itemTop))
+    assertEquals(98, logpoint.scrollY(firstIndex = 4, firstOffset = 10))
+    assertEquals(
+      listOf(0 to 0, 3 to 21, 4 to 0, 4 to 70, 5 to 0),
+      listOf(-3, 87, 88, 158, 172).map(logpoint::scrollPosition),
+    )
+    assertEquals(listOf(4 to 0, 4 to 21, 5 to 0), listOf(88, 109, 110).map(plain::scrollPosition))
+  }
 }
