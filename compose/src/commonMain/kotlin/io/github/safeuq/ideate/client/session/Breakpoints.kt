@@ -63,9 +63,7 @@ object Breakpoints {
     info: JsonElement?,
     addBreakpoint: () -> Unit,
   ): List<MenuEntry> {
-    if (area != GutterArea.LINE_NUMBERS || line < 0) return emptyList()
-    val types = ((info as? JsonArray)?.firstOrNull() as? JsonObject)?.get("availableTypes")
-    if ((types as? JsonArray).isNullOrEmpty()) return emptyList()
+    if (area != GutterArea.LINE_NUMBERS || line < 0 || !takesBreakpoint(info)) return emptyList()
     return listOf(
       MenuItem(IdeateBundle.message("breakpoint.add"), onClick = addBreakpoint),
       // shortcut: disabled until Ideate has a breakpoint editor (issue 321)
@@ -76,6 +74,21 @@ object Breakpoints {
   }
 
   private const val ICONS = "expui/breakpoints"
+
+  /**
+   * The hover ghost's icon: the line type's `enabledIcon`, `AllIcons.Debugger.Db_set_breakpoint`
+   * for the platform's line types (BreakpointPromoterEditorListener's ON_LINE_ONLY).
+   */
+  const val HOVER_ICON = "$ICONS/breakpoint.svg"
+
+  /**
+   * Whether a `getBreakpointsInfo` answer for one line has a breakpoint type, as
+   * XDebuggerLineChangeHandler.getBreakpointTypeSuggestion's `types.firstOrNull()`.
+   */
+  fun takesBreakpoint(info: JsonElement?): Boolean {
+    val types = ((info as? JsonArray)?.firstOrNull() as? JsonObject)?.get("availableTypes")
+    return !(types as? JsonArray).isNullOrEmpty()
+  }
 
   /**
    * The gutter area under [x] (px), off any icon: line numbers from [numbersLeft] (right of the

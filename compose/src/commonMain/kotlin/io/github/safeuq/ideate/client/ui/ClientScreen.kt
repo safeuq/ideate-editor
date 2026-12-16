@@ -1613,6 +1613,7 @@ private fun EditorIsland(
             session::deleteLine,
             session::startNewLine,
             session::splitLine,
+            lineTakesBreakpoint = session::lineTakesBreakpoint,
           )
         }
       Box(Modifier.fillMaxWidth().weight(1f)) {

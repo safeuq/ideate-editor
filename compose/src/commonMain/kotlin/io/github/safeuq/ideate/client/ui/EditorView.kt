@@ -418,6 +418,10 @@ class EditorActions(
   val startNewLine: () -> Unit = {},
   /** Split Line: splits the caret's line, as the session's [EditSession.splitLine] does. */
   val splitLine: () -> Unit = {},
+  /** Whether this line takes a breakpoint (the backend's `getBreakpointsInfo` has a type). */
+  val lineTakesBreakpoint: (line: Int, answer: (Boolean) -> Unit) -> Unit = { _, answer ->
+    answer(false)
+  },
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -700,6 +704,24 @@ fun EditorView(
   var middlePress by remember { mutableStateOf(false) }
   // A click on this icon ran its action or opened its menu: no tooltip until the pointer leaves it.
   var tooltipHiddenFor by remember(file.path) { mutableStateOf<Long?>(null) }
+  // The line whose number the pointer is over when it takes a breakpoint, and the tooltip's place:
+  // JetBrains Client's ghost breakpoint (BreakpointPromoterEditorListener) and its "Add Breakpoint"
+  // tooltip after TOOLTIP_DELAY_MS.
+  var breakpointGhost by remember(file.path) { mutableStateOf<Pair<Int, Offset>?>(null) }
+  val ghostLineHasBreakpoint = breakpointGhost?.let { breakpointsByLine[it.first] } != null
+  LaunchedEffect(breakpointGhost, ghostLineHasBreakpoint) {
+    val (_, position) = breakpointGhost ?: return@LaunchedEffect
+    // A line with a breakpoint shows that breakpoint, not the ghost.
+    if (ghostLineHasBreakpoint) return@LaunchedEffect
+    val tooltip = IdeateBundle.message("breakpoint.add")
+    try {
+      delay(TOOLTIP_DELAY_MS)
+      gutterTooltip = position to tooltip
+      awaitCancellation()
+    } finally {
+      if (gutterTooltip?.second == tooltip) gutterTooltip = null
+    }
+  }
   LaunchedEffect(hoveredGutterIcon?.first?.id) {
     gutterTooltip = null
     val (icon, position) = hoveredGutterIcon ?: return@LaunchedEffect
@@ -2068,7 +2090,11 @@ fun EditorView(
               }
               .pointerHoverIcon(
                 editorPointerIcon(
-                  hand = link != null || overGutterIcon || hoveredChange != null,
+                  hand =
+                    link != null ||
+                      overGutterIcon ||
+                      hoveredChange != null ||
+                      breakpointGhost != null,
                   overGutter = overGutter,
                 ),
               )
@@ -2079,6 +2105,7 @@ fun EditorView(
                 // the next pointer move after the key goes down.
                 awaitPointerEventScope {
                   var asked = -1
+                  var ghostAsked = -1
                   while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.first()
@@ -2120,6 +2147,32 @@ fun EditorView(
                       event.type == PointerEventType.Exit &&
                         (change.position.x !in 0f..size.width.toFloat() ||
                           change.position.y !in 0f..size.height.toFloat())
+                    // A new line under the pointer drops the ghost and asks whether the line takes
+                    // a breakpoint (XDebuggerLineChangeHandler.lineChanged); a late answer for
+                    // another line is dropped. The Exit a popup's opening sends is no move.
+                    val ghostLine =
+                      if (event.type == PointerEventType.Exit && !leftEditor) ghostAsked
+                      else if (
+                        change.type == PointerType.Mouse &&
+                          !leftEditor &&
+                          breakpointAreaAt(change.position) == GutterArea.LINE_NUMBERS &&
+                          listState.layoutInfo.visibleItemsInfo.any {
+                            change.position.y >= it.offset &&
+                              change.position.y < it.offset + it.size
+                          }
+                      )
+                        currentLines.lineOf(offsetAt(change.position))
+                      else -1
+                    if (ghostLine != ghostAsked) {
+                      ghostAsked = ghostLine
+                      breakpointGhost = null
+                      if (ghostLine >= 0) {
+                        val at = change.position
+                        actions.lineTakesBreakpoint(ghostLine) { takes ->
+                          if (takes && ghostAsked == ghostLine) breakpointGhost = ghostLine to at
+                        }
+                      }
+                    }
                     if (event.type == PointerEventType.Move || leftEditor) {
                       val onStripe =
                         !readOnly &&
@@ -2429,6 +2482,7 @@ fun EditorView(
               foldAnchor = foldAnchors[line],
               foldAnchorShown = foldIconsShown(overGutter, editorShown.foldingOutlineOnlyOnHover),
               breakpoint = breakpointsByLine[line],
+              breakpointGhost = breakpointGhost?.first == line,
             )
           }
         }
@@ -2944,6 +2998,8 @@ private fun EditorLine(
   annotationStyle: TextStyle = lineNumberStyle,
   /** The line breakpoint on this line, drawn over its number, if any. */
   breakpoint: LineBreakpoint? = null,
+  /** The pointer is over this line's number and the line takes a breakpoint: the ghost icon. */
+  breakpointGhost: Boolean = false,
 ) {
   val density = LocalDensity.current
   val lineStart = lines.starts[line]
@@ -3007,6 +3063,9 @@ private fun EditorLine(
   val icons = LocalIcons.current
   val gutterIconPainters = gutterIcons.map { icons.painter(it.iconPaths.first()) }
   val breakpointPainter = breakpoint?.let { icons.painter(Breakpoints.iconPath(it)) }
+  // EditorGutterComponentImpl.paintLineNumbers: the hover icon only on a line without one.
+  val ghostPainter =
+    if (breakpointGhost && breakpoint == null) icons.painter(Breakpoints.HOVER_ICON) else null
   val breakpointBackground =
     remember(scheme) { scheme.style(listOf(listOf("BREAKPOINT_ATTRIBUTES"))).background }
   val foldPainter =
@@ -3258,7 +3317,7 @@ private fun EditorLine(
       )) {
       if (number == null || right == null) continue
       // New UI, breakpoints over line numbers: the breakpoint's icon hides the number.
-      if (breakpointPainter != null && right == metrics.lineNumbersRight) continue
+      if ((breakpointPainter ?: ghostPainter) != null && right == metrics.lineNumbersRight) continue
       drawText(
         number,
         color = numberColor,
@@ -3270,13 +3329,16 @@ private fun EditorLine(
     val iconSize = GUTTER_ICON_SIZE.dp.toPx()
     // The breakpoint (its renderer's alignment is LINE_NUMBERS in the new UI): centred over the
     // line numbers column.
-    breakpointPainter?.let { painter ->
+    // The hover ghost at `Breakpoint.iconHoverAlpha` (0.5).
+    (breakpointPainter ?: ghostPainter)?.let { painter ->
       val numbersLeft = metrics.annotationColumns.numbersLeft
       translate(
         numbersLeft + (metrics.lineNumbersRight - numbersLeft - iconSize) / 2,
         (size.height - iconSize) / 2,
       ) {
-        with(painter) { draw(Size(iconSize, iconSize)) }
+        with(painter) {
+          draw(Size(iconSize, iconSize), alpha = if (breakpointPainter != null) 1f else 0.5f)
+        }
       }
     }
     val iconLefts = metrics.iconLefts(gutterIcons, density.density)

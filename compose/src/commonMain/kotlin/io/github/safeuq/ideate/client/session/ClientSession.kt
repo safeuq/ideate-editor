@@ -2468,6 +2468,19 @@ class ClientSession(
    * (`getBreakpointsInfo`, as FrontendEditorLinesBreakpointsInfoManager) and toggle one
    * (`toggleLineBreakpoint`), as XBreakpointUIUtil.toggleLineBreakpoint.
    */
+  /**
+   * Whether [line] of the selected editor takes a breakpoint, for the hover ghost: the backend's
+   * `getBreakpointsInfo`, as XDebuggerLineChangeHandler asks it. A failed call never answers.
+   */
+  fun lineTakesBreakpoint(line: Int, answer: (Boolean) -> Unit) = onRd {
+    val kernel = findKernel
+    val fileId = mutableState.value.selectedEditor?.let { compositeIds[it]?.fileId as? RdFileIdNew }
+    if (kernel == null || fileId == null) return@onRd answer(false)
+    kernel.breakpointsInfo(virtualFileIdJson(fileId), line, line) { info ->
+      answer(Breakpoints.takesBreakpoint(info))
+    }
+  }
+
   fun breakpointClick(click: BreakpointClick) = onRd {
     val kernel = findKernel ?: return@onRd log("No project kernel; no breakpoints")
     when (click) {
