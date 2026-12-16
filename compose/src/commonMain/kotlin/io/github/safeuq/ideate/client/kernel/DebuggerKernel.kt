@@ -82,7 +82,7 @@ class DebuggerJsonApi(private val proxy: suspend (String, Array<Any?>) -> Any?) 
   suspend fun call(method: String, vararg args: Any?): Any? = proxy(method, arrayOf(*args))
 }
 
-private class DebuggerApiDescriptor(
+internal class DebuggerApiDescriptor(
   private val fqn: String,
   private val signatures: Map<String, RpcSignature>,
 ) : RemoteApiDescriptor<DebuggerJsonApi> {
@@ -97,10 +97,10 @@ private class DebuggerApiDescriptor(
     error("$fqn is a client only")
 }
 
-private val debuggerJson = RemoteKind.Data(JsonElement.serializer())
-private val debuggerUnit = RemoteKind.Data(Unit.serializer())
+internal val debuggerJson = RemoteKind.Data(JsonElement.serializer())
+internal val debuggerUnit = RemoteKind.Data(Unit.serializer())
 
-private fun signature(
+internal fun signature(
   name: String,
   returns: RemoteKind,
   vararg parameters: Pair<String, RemoteKind>,

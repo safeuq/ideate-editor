@@ -15,6 +15,7 @@ import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.StructureTree
+import io.github.safeuq.ideate.client.session.StructureViews
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -32,6 +33,8 @@ import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 fun StructureView(
   state: SessionState,
   session: ClientSession,
+  /** [StructureViews.LOGICAL] or [StructureViews.PHYSICAL], when the file has both. */
+  tab: String,
   onNavigated: () -> Unit,
   modifier: Modifier,
   scroll: SidewaysScroll = remember { SidewaysScroll() },
@@ -42,7 +45,7 @@ fun StructureView(
   collapsed: Set<String> = emptySet(),
   onCollapsedChange: (Set<String>) -> Unit = {},
 ) {
-  val structure = state.structure
+  val structure = shownStructure(state, tab)
   var selected by remember { mutableStateOf<String?>(null) }
   if (structure.nodes.isEmpty() || structure.path != state.selectedEditor) {
     val fonts = LocalClientFonts.current
@@ -60,8 +63,9 @@ fun StructureView(
     remember(structure, collapsed, selected) { toProjectTree(structure, keys, collapsed, selected) }
   fun navigate(node: TreeNode) {
     selected = keys[node.id]
-    val offset = structure.nodes[node.sortKey].offset
-    if (offset >= 0) session.moveCaret(offset)
+    val structureNode = structure.nodes[node.sortKey]
+    if (structure === state.structurePhysical) session.navigateToPhysicalElement(structureNode.id)
+    else if (structureNode.offset >= 0) session.moveCaret(structureNode.offset)
   }
   ProjectTreeView(
     tree = tree,
@@ -83,6 +87,13 @@ fun StructureView(
     opensParents = true,
   )
 }
+
+/**
+ * The tree of the selected tab: the Physical one when the file has two views and it's chosen, else
+ * the backend's rd tree (StructureViews).
+ */
+fun shownStructure(state: SessionState, tab: String): StructureTree =
+  state.structurePhysical?.takeIf { tab == StructureViews.PHYSICAL } ?: state.structure
 
 /**
  * Collapse All: every row with children except the root, so the file's top level stays in view, as

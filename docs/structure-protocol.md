@@ -428,3 +428,11 @@ the backend's id. Ideate now does the same for user actions:
   composite 2 with `text-editor#3`. Typed text plus Duplicate Line (an editor action) in each: client text = backend
   file. Undo of the modules.xml edit (`RdUndoRedoRequest`) restored the file byte for byte. ui's 40-line input at the
   end of `public class Scratch {`: 47 lines on both sides, all 40 comment lines kept.
+
+## Addendum (2026-12-16, 14:29 IST): the Physical view over `StructureTreeApi` (#241)
+
+The rd tree is the first view of a `StructureViewComposite`, Logical for a Spring bean class.
+`StructureTreeApi.createStructureViewModel` gives the Physical view (`BackendStructureTreeService`
+line 143); its `nodes` flow sends JSON `null`, then a `TreeNodesDto` with `rootNode` and `nodes`
+(`id`, `parentId`, `index`). Ideate shows both as Logical/Physical tabs when they differ. Probe
+values, measurements and the design are in docs/plans/structure-views.md.

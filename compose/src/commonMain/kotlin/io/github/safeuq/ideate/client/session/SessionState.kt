@@ -516,6 +516,12 @@ data class SessionState(
   /** The Structure tool window's tree, for the file the backend sees as selected. */
   val structure: StructureTree = StructureTree(),
   /**
+   * The same file's Physical view when [structure] is another one (its Logical view), from
+   * `StructureTreeApi`; null when the file has one view. Then Structure shows tabs
+   * (StructureViews).
+   */
+  val structurePhysical: StructureTree? = null,
+  /**
    * The backend's main menu (`MainMenu`): File, Edit, View, … as submenus, with Ideate's own undo,
    * redo and Navigate items in place (ClientSession.refreshMainMenu).
    */

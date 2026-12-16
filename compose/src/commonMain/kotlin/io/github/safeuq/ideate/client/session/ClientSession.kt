@@ -3872,9 +3872,19 @@ class ClientSession(
   /** When Structure last became visible (System.nanoTime), until its tree arrives. */
   private var structureShownAt: Long? = null
 
+  /**
+   * The Physical structure model of [physicalStructurePath] (`StructureTreeApi`, model id
+   * [physicalStructureId]), open while Structure shows that file, and its latest tree.
+   */
+  private var physicalStructureJob: Job? = null
+  private var physicalStructurePath: String? = null
+  private var physicalStructureId = 0
+  private var physicalStructure: StructureTree? = null
+
   fun setStructureVisible(visible: Boolean) = onRd {
     if (visible && !structureVisible) structureShownAt = System.nanoTime()
     structureVisible = visible
+    if (!visible) closePhysicalStructure()
     val current = solution ?: return@onRd
     current.codeStructureTreeModel.toolWindowVisible.set(visible)
   }
@@ -4008,8 +4018,63 @@ class ClientSession(
           structureShownAt = null
         }
       mutableState.update { it.copy(structure = StructureTree(path, nodes)) }
+      path?.let(::followPhysicalStructure)
+      showStructureViews()
     }
     model.toolWindowVisible.set(structureVisible)
+  }
+
+  /**
+   * Opens the Physical structure model for [path] unless it's open already, as
+   * `StructureUiModelSession` does for a file (one model per file, closed when another opens).
+   */
+  private fun followPhysicalStructure(path: String) {
+    if (path == physicalStructurePath) return
+    closePhysicalStructure()
+    val fileId = compositeIds[path]?.fileId as? RdFileIdNew ?: return
+    val kernel = findKernel ?: return
+    val id = ++physicalStructureId
+    physicalStructurePath = path
+    physicalStructureJob =
+      kernel.structureViewModel(
+        id,
+        virtualFileIdJson(fileId),
+        onModel = { model -> if (model == null) log("Structure: no Physical model for $path") },
+        onNodes = { treeNodes ->
+          val tree = StructureViews.physicalTree(path, treeNodes) ?: return@structureViewModel
+          onRd {
+            if (id != physicalStructureId) return@onRd
+            physicalStructure = tree
+            showStructureViews()
+          }
+        },
+      )
+  }
+
+  private fun closePhysicalStructure() {
+    physicalStructureJob?.cancel()
+    physicalStructureJob = null
+    physicalStructurePath = null
+    physicalStructure = null
+    physicalStructureId++
+    mutableState.update { it.copy(structurePhysical = null) }
+  }
+
+  /** The Physical tab when the rd tree is the file's other (Logical) view. */
+  private fun showStructureViews() {
+    val physical = physicalStructure
+    mutableState.update {
+      val other = physical?.takeIf { tree ->
+        tree.path == it.structure.path && StructureViews.differ(it.structure, tree)
+      }
+      if (other == it.structurePhysical) it else it.copy(structurePhysical = other)
+    }
+  }
+
+  /** A click on a Physical tab row: the backend's `navigateToElement` moves the caret there. */
+  fun navigateToPhysicalElement(elementId: Int) = onRd {
+    if (physicalStructureJob == null) return@onRd
+    findKernel?.navigateToStructureElement(physicalStructureId, elementId)
   }
 
   private fun createProjectView(solutionLifetime: Lifetime, solution: Solution) {

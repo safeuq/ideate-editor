@@ -97,6 +97,7 @@ private constructor(
     val debugger: DebuggerJsonApi,
     val breakpointTypes: DebuggerJsonApi,
     val breakpointApi: DebuggerJsonApi,
+    val structureTree: DebuggerJsonApi,
     val remoteTopics: RemoteTopicApi,
   )
 
@@ -430,6 +431,50 @@ private constructor(
       )
     }
 
+  /**
+   * The backend's Physical structure of the selected editor's file [fileId] (`VirtualFileId` JSON),
+   * as `StructureUiModelSession` asks for it: `createStructureViewModel` with a new model [id],
+   * then every `TreeNodesDto` of its `nodes` flow to [onNodes] (the model DTO first to [onModel];
+   * null when the backend has no editor for the file). Cancel the job to close the model:
+   * `structureViewModelDisposed` follows, as `StructureTreeApi.callDisposeModel`.
+   */
+  fun structureViewModel(
+    id: Int,
+    fileId: JsonElement,
+    onModel: (JsonElement?) -> Unit,
+    onNodes: (JsonElement) -> Unit,
+  ): Job =
+    inKernel("Structure") {
+      val modelId = buildJsonObject { put("id", id) }
+      try {
+        val model =
+          it.structureTree.call(
+            "createStructureViewModel",
+            projectId(),
+            modelId,
+            buildJsonObject {},
+            fileId,
+          ) as JsonWithFlows?
+        onModel(model?.json)
+        model?.flow(model.json.jsonObject["nodes"])?.collect { nodes -> onNodes(nodes.json) }
+      } finally {
+        withContext(NonCancellable) {
+          it.structureTree.call("structureViewModelDisposed", projectId(), modelId)
+        }
+      }
+    }
+
+  /** `navigateToElement` on model [id]: the backend moves the caret to the element [elementId]. */
+  fun navigateToStructureElement(id: Int, elementId: Int): Job =
+    inKernel("Structure") {
+      it.structureTree.call(
+        "navigateToElement",
+        projectId(),
+        buildJsonObject { put("id", id) },
+        elementId,
+      )
+    }
+
   /** `removeBreakpoint(XBreakpointId)`. */
   fun removeBreakpoint(breakpointId: JsonElement): Job =
     inKernel("Breakpoints") { it.breakpointTypes.call("removeBreakpoint", breakpointId) }
@@ -595,6 +640,11 @@ private constructor(
                       XBreakpointApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(XBreakpointApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      StructureTreeApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(StructureTreeApiDescriptor.getApiFqn()),
                     ),
                     proxy.proxy(
                       RemoteTopicApiDescriptor,

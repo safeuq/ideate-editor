@@ -1,0 +1,86 @@
+# Structure tool window: Logical and Physical views (#241)
+
+Issue: https://github.com/safeuq/ideate-editor/issues/241. A file with several structure views
+(a Spring bean class has Logical and Physical) showed only the first in Ideate.
+
+## How IntelliJ does it
+
+- `StructureViewWrapperImpl.rebuildImpl` (platform/structure-view-impl/.../StructureViewWrapperImpl.kt):
+  for a `StructureViewComposite` it adds one content tab per `StructureViewDescriptor`, named
+  `view.title`. Logical comes first, then Physical (`StructureViewBundle`:
+  `structureview.tab.logical=Logical`, `structureview.tab.physical=Physical`).
+- The selected tab is `StructureViewState.selectedTab`, saved on rebuild and on project close.
+- JetBrains Client draws the Structure window from the backend (a Lux view), with the tabs in the
+  client's tool window header.
+
+## What Ideate gets over the wire
+
+- The rd structure tree (`CodeStructureTreeModel`) is the composite's first view: Logical when the
+  file has one. For `GreetingService` (a `@Service`) it is 12 nodes:
+  `GreetingService › Autowires › Greeter › Autowired In / Methods`, `Autowired In`, `Methods › welcome()`.
+- `StructureTreeApi.createStructureViewModel(projectId, id, fileEditorId, fileId)`
+  (`BackendStructureTreeService`, line 143) builds the **Physical** view of a
+  `PhysicalAndLogicalStructureViewBuilder`. Probe on the scratch Spring project, 56 ms after the rd tree:
+
+| Field | Value |
+|---|---|
+| `rootNodeShown` | `false` |
+| `minimumAutoExpandDepth` | `2` |
+| sorters | `KIND` (on), `VISIBILITY_SORTER` (off), `ALPHA_COMPARATOR` (on) |
+| node providers | `SHOW_INHERITED` (off) |
+| `nodes` flow | first JSON `null`, then a `TreeNodesDto` |
+| `rootNode` | id 0, `GreetingService.java` |
+| `nodes` | `GreetingService` (id 1, parent 0, index 0), `welcome(): String` (id 2, parent 1, index 0), `greeter: Greeter` (id 3, parent 1, index 1) |
+| `deferredProviderNodes` | a UID string |
+
+  The backend sorts; `index` is `wrapper.index` (`processTreeElement`).
+- No RPC says whether the file has a Logical view. Ideate compares the two trees: when the names
+  below the root differ (order aside), the file has two views (`StructureViews.differ`).
+
+## Measured in JetBrains Client 263.7307.200 (intellij-inspector, scale 2.0)
+
+Structure tool window header, `GreetingService.java` open:
+
+| Part | Class | x | Width | Height | Insets (L/R) | Font |
+|---|---|---|---|---|---|---|
+| Title "Structure" | `TabContentLayout$2` | 0 | 88 | 41 | 12 / 16 | Inter 13 bold |
+| Tab "Logical" (selected) | `ContentTabLabel` | 88 | 68 | 41 | 12 / 12 | Inter 13 plain |
+| Tab "Physical" | `ContentTabLabel` | 156 | 75 | 41 | 12 / 12 | Inter 13 plain |
+| Header toolbar | `ToolWindowHeader$toolbarPanel$1` | 246 | 98 | 41 | 12 / 8 | 3 buttons: view options (eye), Options, Hide |
+
+- The tab labels are the same `ContentTabLabel` pills as the Problems window, so Ideate reuses
+  `HeaderTab` after the title and `Islands.headerTitleEndInset` (16).
+- Logical is selected when the file opens. The Logical tab's root row is the bean,
+  `GreetingService demo | SINGLETON`, shown.
+- The inspector's click lands on a component's centre and could not select the Physical label, so
+  the Physical content is taken from the probe above.
+
+## Ideate's design
+
+- `ClientSession.followPhysicalStructure(path)` opens a `createStructureViewModel` for the selected
+  file, collects its `nodes` flow into `StructureViews.physicalTree`, and closes it
+  (`structureViewModelDisposed`) on file change or when Structure hides, as
+  `StructureUiModelSession`/`callDisposeModel` do.
+- `SessionState.structurePhysical` is set only when the Physical tree differs from the rd tree, so
+  a plain class shows no tabs.
+- Header: title, then `Logical` and `Physical` `HeaderTab`s. Logical shows the rd tree, Physical
+  the RPC tree. A Physical row navigates with `navigateToElement(projectId, id, elementId)`;
+  Logical rows move the caret as before.
+- Collapse All works on the shown tab's tree.
+
+## Gaps left (issues)
+
+- The selected tab is kept in memory only; IntelliJ saves it per project (`StructureViewState`).
+- Physical's root (`GreetingService.java`) is shown; IntelliJ hides it (`rootNodeShown:false`).
+  Ideate's rd tree also shows its file root, so both tabs keep one rule for now.
+- Sorters and node providers from the model (`KIND`, `ALPHA_COMPARATOR`, `SHOW_INHERITED`) are not
+  offered; the eye button (view options) is not drawn.
+- IntelliJ's Structure header has no Expand All / Collapse All buttons; Ideate's has.
+
+## Live check (2026-12-16, scratch Spring project, backend 6010)
+
+- `GreetingService.java`: header `Structure  Logical  Physical`, Logical selected; Logical shows
+  the rd tree (Autowires / Autowired In / Methods). Physical shows `GreetingService.java ›
+  GreetingService › welcome(): String, greeter: Greeter`.
+- Physical `greeter: Greeter` click: caret to 9:19 (`navigateToElement`).
+- `Plain.java` (no Spring view): no tabs, the plain tree.

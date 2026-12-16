@@ -105,6 +105,7 @@ import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.SettingsOpen
+import io.github.safeuq.ideate.client.session.StructureViews
 import io.github.safeuq.ideate.client.session.hasTabLabels
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
@@ -778,6 +779,8 @@ fun ClientScreen(
     var structureCollapsed by remember { mutableStateOf(emptySet<String>()) }
     // The Problems window's selected tab, here for its header.
     var problemsTab by remember { mutableStateOf(ProblemsTab.FILE) }
+    // StructureViewWrapperImpl keeps the chosen tab's name (StructureViewState.selectedTab).
+    var structureTab by remember { mutableStateOf(StructureViews.LOGICAL) }
 
     // The header buttons IntelliJ shows; the backend sends none for these two windows
     // (BeIdeaToolWindow.headerToolbar is empty), JetBrains Client draws them itself.
@@ -808,7 +811,7 @@ fun ClientScreen(
               "expui/general/collapseAll.svg",
               IdeateBundle.message("tree.collapse.all"),
             ) {
-              structureCollapsed = allStructureParents(state.structure)
+              structureCollapsed = allStructureParents(shownStructure(state, structureTab))
             },
           )
         else -> emptyList()
@@ -869,6 +872,20 @@ fun ClientScreen(
           if (window == ToolWindow.TERMINAL) {
             { isActive ->
               TerminalHeaderTabs(state, session, terminalTabs, isActive) { barClick(window) }
+            }
+          } else if (window == ToolWindow.STRUCTURE && state.structurePhysical != null) {
+            { isActive ->
+              Row {
+                for (tab in listOf(StructureViews.LOGICAL, StructureViews.PHYSICAL)) {
+                  HeaderTab(
+                    tab,
+                    isSelected = tab == structureTab,
+                    isActive = isActive,
+                    onSelect = { structureTab = tab },
+                    onClose = null,
+                  )
+                }
+              }
             }
           } else if (window == ToolWindow.PROBLEMS) {
             { isActive ->
@@ -940,6 +957,7 @@ fun ClientScreen(
             terminalFocus = terminalFocus,
             terminalTabs = terminalTabs,
             problemsTab = problemsTab,
+            structureTab = structureTab,
             portrait = layout == ScreenLayout.PORTRAIT && phoneWidth,
           )
         }
@@ -1400,6 +1418,7 @@ private fun ToolWindowContent(
   terminalFocus: TerminalFocus,
   terminalTabs: TerminalTabsState,
   problemsTab: ProblemsTab,
+  structureTab: String,
   portrait: Boolean,
 ) =
   when {
@@ -1456,6 +1475,7 @@ private fun ToolWindowContent(
       StructureView(
         state,
         session,
+        structureTab,
         onNavigated,
         Modifier.fillMaxSize(),
         scroll,
