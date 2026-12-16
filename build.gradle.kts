@@ -62,22 +62,31 @@ val protocolJars by
       // and their serializers (docs/plans/diff-viewer.md). Without them a Show Diff composite's
       // editor list can't be read. 820 KB, 49 classes. It sits in the VCS plugin, not in lib/.
       "../plugins/platform-vcs-plugin/lib/modules/intellij.platform.vcs.protocol.split.generated.jar",
+      // JetBrains Client's own Java lexer, which colours breakpoint expression fields as the
+      // client does (JavaSyntaxHighlighterFactory → JavaFileHighlighter; the backend sends no
+      // highlighters for those documents, docs/plans/breakpoint-expression-editor.md). The lexer
+      // and its platform syntax API; their util-8 classes come through sliceUtilJars.
+      "../plugins/java-plugin/lib/intellij.java.syntax.jar",
+      "intellij.platform.syntax.jar",
+      "intellij.platform.syntax.util.jar",
+      "intellij.platform.syntax.i18n.jar",
+      "intellij.platform.syntax.extensions.jar",
     ),
   )
 
 /**
- * Cuts [SLICED_JARS] down to the classes [SLICE_ROOT_JAR]'s classes reach, directly or through each
+ * Cuts [SLICED_JARS] down to the classes [SLICE_ROOT_JARS]' classes reach, directly or through each
  * other, e.g. `com/intellij/openapi/util/text/Strings`. util-8.jar is IntelliJ's whole util library
  * (16.6 MB) and carries its own copies of slf4j and the Kotlin standard library, which clash with
  * the app's: on Android as duplicate classes (the build fails), on desktop as two copies on the
  * class path. Names outside `com/intellij/` (the JDK, fastutil, annotations) aren't followed: the
  * matcher never runs the fastutil maps util-8 refers to. Fails on a reached `com/intellij/` class
  * no jar has, or past [SLICE_LIMIT] kept classes, so a new IntelliJ build can't pull half of util-8
- * in unseen. With 263.7307.200 it keeps 126 classes of util-8.jar and util_rt.jar (the matching
- * jar's own 46 come on top, unchanged).
+ * in unseen. With 263.7307.200 it keeps 175 classes of util-8.jar and util_rt.jar (126 for the
+ * matcher alone; the root jars' own classes come on top, unchanged).
  */
 abstract class SliceUtilJars : DefaultTask() {
-  @get:InputFile abstract val rootJar: RegularFileProperty
+  @get:InputFiles abstract val rootJars: ConfigurableFileCollection
   @get:InputFiles abstract val slicedJars: ConfigurableFileCollection
   @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
 
@@ -88,7 +97,7 @@ abstract class SliceUtilJars : DefaultTask() {
         deleteRecursively()
         mkdirs()
       }
-    val rootClasses = classesOf(rootJar.get().asFile)
+    val rootClasses = rootJars.files.flatMap { classesOf(it).entries }.associate { it.toPair() }
     val available =
       slicedJars.files.flatMap { jar -> classesOf(jar).entries }.associate { it.toPair() }
     val kept = mutableSetOf<String>()
@@ -98,11 +107,11 @@ abstract class SliceUtilJars : DefaultTask() {
         if (!name.startsWith("com/intellij/") || name in rootClasses || name in kept) continue
         val data =
           checkNotNull(available[name]) {
-            "$name, reached from $SLICE_ROOT_JAR, is in none of $SLICED_JARS"
+            "$name, reached from $SLICE_ROOT_JARS, is in none of $SLICED_JARS"
           }
         kept += name
         check(kept.size <= SLICE_LIMIT) {
-          "More than $SLICE_LIMIT classes of $SLICED_JARS reached from $SLICE_ROOT_JAR (last: $name)"
+          "More than $SLICE_LIMIT classes of $SLICED_JARS reached from $SLICE_ROOT_JARS (last: $name)"
         }
         pending += data
       }
@@ -117,7 +126,7 @@ abstract class SliceUtilJars : DefaultTask() {
         }
       }
     }
-    logger.lifecycle("$SLICED_JARS: kept ${kept.size} classes reached from $SLICE_ROOT_JAR")
+    logger.lifecycle("$SLICED_JARS: kept ${kept.size} classes reached from $SLICE_ROOT_JARS")
   }
 
   private fun classesOf(jar: File): Map<String, ByteArray> =
@@ -147,7 +156,15 @@ abstract class SliceUtilJars : DefaultTask() {
   }
 
   companion object {
-    const val SLICE_ROOT_JAR = "intellij.platform.util.text.matching.jar"
+    val SLICE_ROOT_JARS =
+      listOf(
+        "intellij.platform.util.text.matching.jar",
+        "../plugins/java-plugin/lib/intellij.java.syntax.jar",
+        "intellij.platform.syntax.jar",
+        "intellij.platform.syntax.util.jar",
+        "intellij.platform.syntax.i18n.jar",
+        "intellij.platform.syntax.extensions.jar",
+      )
     val SLICED_JARS = setOf("util-8.jar", "util_rt.jar")
     const val SLICE_LIMIT = 400
   }
@@ -155,7 +172,7 @@ abstract class SliceUtilJars : DefaultTask() {
 
 val sliceUtilJars by
   tasks.registering(SliceUtilJars::class) {
-    rootJar = file("$jetbrainsClientLib/${SliceUtilJars.SLICE_ROOT_JAR}")
+    rootJars.from(SliceUtilJars.SLICE_ROOT_JARS.map { "$jetbrainsClientLib/$it" })
     slicedJars.from(SliceUtilJars.SLICED_JARS.map { "$jetbrainsClientLib/$it" })
     outputDirectory = layout.buildDirectory.dir("util-slice")
   }

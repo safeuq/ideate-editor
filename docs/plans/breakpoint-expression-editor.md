@@ -340,3 +340,34 @@ Kotlin: the client also has the Kotlin plugin. Its `org.jetbrains.kotlin.lexer.K
 Ideate already compiles against jars from the client install (`protocolJarFiles` and the Fleet jars in `compose/build.gradle.kts`), so the Java lexer jars can come in the same way.
 
 Completion is still untraced: the inspector can't give the client window focus.
+
+## Addendum 2026-12-16 17:43 IST: Java field colours from the client's lexer (option A, built)
+
+- `JavaExpressionColours` runs the client's own `com.intellij.java.syntax.lexer.JavaLexer` (`LanguageLevel.HIGHEST`) over a Java field's text. It maps each token to the key chain from `AbstractBasicJavaFileHighlighter.fillStandardMaps` (for example `INTEGER_LITERAL` → `JAVA_NUMBER`, `DEFAULT_NUMBER`) at layer `HighlighterLayer.SYNTAX` (2000).
+- `ClientSession` adds these highlights to an embedded document's highlights when the field's breakpoint is in a `.java` file (`javaExpressionKeys`). Kotlin fields stay plain until #480.
+- Not done: the string escape sub-lexer (`JavaStringLiteralLexer`), so `\n` inside a string keeps the string colour.
+
+New client jars in `protocolJars`:
+
+| Jar | Size |
+|---|---|
+| `plugins/java-plugin/lib/intellij.java.syntax.jar` | 608 KB |
+| `lib/intellij.platform.syntax.jar` | 344 KB |
+| `lib/intellij.platform.syntax.util.jar` | 247 KB |
+| `lib/intellij.platform.syntax.i18n.jar` | 18 KB |
+| `lib/intellij.platform.syntax.extensions.jar` | 50 KB |
+
+The lexer also needs util-8 classes (`IntArrayList`, `CharArrayUtilKmp`), so `sliceUtilJars` now takes all of these jars as roots. It keeps 175 util-8/util_rt classes, up from 126.
+
+Android `:android:assembleDebug`, compared with origin/main:
+
+| | origin/main | with the lexer |
+|---|---|---|
+| APK entries, compressed | 60,026,523 B | 60,702,044 B (+0.68 MB) |
+| APK entries, uncompressed | 62,423,751 B | 63,107,773 B (+0.68 MB) |
+| dex growth | | `classes17.dex` +437 KB, `classes19.dex` +228 KB |
+
+The APK file in an incremental build can be much larger than its entries, because incremental packaging leaves unused space in the file. Measure the entries with `unzip -v`, not the file size.
+
+Live check (desktop, be472): `1 + 2` in the Log box shows both digits in the number colour.
+Android check (emulator-5554, be472 via `adb reverse`): a logpoint between lines 3 and 4, `1 + "a"` typed into its Log box; `1` in the number colour, `"a"` in the string colour; no class or verify errors in logcat.

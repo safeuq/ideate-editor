@@ -2699,7 +2699,10 @@ class ClientSession(
         ExpressionDocuments.firstNonSpaceOffset(text, breakpoint.line),
         virtualFileIdJson(fileId),
       )
-    expressionEditors.expect(frontendDocumentId, onShown)
+    expressionEditors.expect(frontendDocumentId) { shown ->
+      if (breakpoint.path.endsWith(".java")) javaExpressionKeys += shown
+      onShown(shown)
+    }
     kernel.createExpressionDocument(args) { reply ->
       val expressionFlow = reply?.flow(reply.json.jsonObject["expressionFlow"])
       if (expressionFlow == null)
@@ -2719,7 +2722,13 @@ class ClientSession(
   }
 
   /** Closes the expression editor shown under [key] ([openExpressionEditor]). */
-  fun closeExpressionEditor(key: String) = onRd { expressionEditors.close(key) }
+  fun closeExpressionEditor(key: String) = onRd {
+    javaExpressionKeys -= key
+    expressionEditors.close(key)
+  }
+
+  /** Embedded editor keys of Java expression fields, coloured by [JavaExpressionColours]. */
+  private val javaExpressionKeys = mutableSetOf<String>()
 
   /** `getBreakpointTypeList`'s types that may sit between lines ([Breakpoints.interLineTypes]). */
   @Volatile private var interLineTypes: Set<String> = emptySet()
@@ -4976,7 +4985,10 @@ class ClientSession(
     val sideKey = embeddedKeys[documentId]
     val raw =
       if (sideKey != null && documentId in diffSideDocuments) DiffMarks.ofSide(entries, sideKey)
-      else DiffMarks.withoutDiffSides(entries)
+      else
+        DiffMarks.withoutDiffSides(entries) +
+          // The backend sends no highlighters for a field's document; the client lexes it.
+          if (sideKey in javaExpressionKeys) JavaExpressionColours.of(text) else emptyList()
     val highlights =
       if (scheme == null) emptyList()
       else DiffMarks.toHighlights(raw, scheme).sortedWith(compareBy({ it.layer }, { it.start }))
