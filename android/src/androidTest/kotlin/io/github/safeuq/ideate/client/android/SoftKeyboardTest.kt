@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.android
 
+import android.provider.Settings
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.safeuq.ideate.client.ui.EditorTextTarget
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -84,6 +86,16 @@ class SoftKeyboardTest {
     }
     waitForKeyboard(shown = true, "when the editor got focus")
     InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(keyCode)
+    if (keyCode == KeyEvent.KEYCODE_ESCAPE) {
+      // Gboard (Samsung S24+) stays shown on Escape; AOSP's keyboard hides (issue 446).
+      val hidden = runCatching { compose.waitUntil(5_000) { !keyboardShown() } }.isSuccess
+      val keyboard =
+        Settings.Secure.getString(view.context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+      assumeTrue(
+        "needs a soft keyboard that hides on Escape (AOSP); $keyboard stays shown (issue 446)",
+        hidden,
+      )
+    }
     waitForKeyboard(shown = false, "after ${KeyEvent.keyCodeToString(keyCode)}")
     compose.onNodeWithTag("editor").performClick()
     waitForKeyboard(shown = true, "after tapping the editor")

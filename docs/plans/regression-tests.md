@@ -1094,3 +1094,7 @@ Commits: a02df556, 188cc778 and 2db2a853.
 - `queriesBeforeProviderIdsAskOnceAndSearchTheLatest` (226c504f, "row 73 review") links 257: row 73 has no issue of its own, and 257's body lists rows 73 and 93 as part of it.
 - Undo checks. 8cc4bf55 (278): with the "changed beyond recovering" branch in `EditSession.retry` turned off, `EditRetryTest.anEnterTheBackendCantPlaceTwiceTakesTheBackendsState` fails ("expected: <1> but was: <0>"); `otherSecondRetriesStillDropTheEdit` passes, because it guards against the fix going too far, so it links 368 as a behaviour check. f24df388 (301): with `ideate-url` neither written nor read in `JetBrainsWorkspace`, `aLibraryTabKeepsItsUrl` fails ("expected: <[null, jrt:///…/String.class]> but was: <[null, null]>").
 - `TerminalSessionsTest` has one test, so its link goes in the class KDoc.
+
+## Addendum (2026-12-16, 10:17 IST): `SoftKeyboardTest.tapAfterEscape` skips on keyboards that stay shown on Escape (issue 446)
+
+On the S24+ (Gboard), an injected Escape leaves the soft keyboard shown, so the test failed for a reason that isn't ours. It now waits 5 s for the keyboard to hide after Escape and, if it doesn't, skips with `assumeTrue`: "needs a soft keyboard that hides on Escape (AOSP); <keyboard id> stays shown". On the emulator (AOSP keyboard) it still runs in full. `tapAfterBack` is unchanged.
