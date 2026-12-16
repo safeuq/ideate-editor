@@ -84,3 +84,14 @@ Structure tool window header, `GreetingService.java` open:
   GreetingService › welcome(): String, greeter: Greeter`.
 - Physical `greeter: Greeter` click: caret to 9:19 (`navigateToElement`).
 - `Plain.java` (no Spring view): no tabs, the plain tree.
+
+## Addendum (2026-12-16, 14:38 IST): no Expand All / Collapse All in the header (#476)
+
+- IntelliJ's new UI puts them in the gear menu (`StructureViewComponent.getDotsActions` →
+  `setAdditionalGearActions`), but JetBrains Client's Structure ⋮ menu, measured with the
+  inspector on GreetingService.java, has none: Navigate with Single Click (on), Always Select
+  Opened Element, Group Tabs, View Mode, Move to, Resize, Remove from Sidebar.
+- Ideate's Structure header now has no buttons of its own (`headerActions` in ClientScreen.kt,
+  test HeaderActionsTest). Folding rows by hand still works.
+- Ideate's ⋮ menu has View Mode, Move To and Resize only; Navigate with Single Click, Always
+  Select Opened Element, Group Tabs and Remove from Sidebar are not offered (issue filed).

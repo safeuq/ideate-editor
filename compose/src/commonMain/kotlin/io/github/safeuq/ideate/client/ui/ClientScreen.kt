@@ -775,47 +775,12 @@ fun ClientScreen(
     var editorFocused by remember { mutableStateOf(false) }
     val terminalTabs = remember { TerminalTabsState() }
 
-    // Structure's folded rows, here for its header's Expand All and Collapse All.
+    // Structure's folded rows, kept while the window hides and shows.
     var structureCollapsed by remember { mutableStateOf(emptySet<String>()) }
     // The Problems window's selected tab, here for its header.
     var problemsTab by remember { mutableStateOf(ProblemsTab.FILE) }
     // StructureViewWrapperImpl keeps the chosen tab's name (StructureViewState.selectedTab).
     var structureTab by remember { mutableStateOf(StructureViews.LOGICAL) }
-
-    // The header buttons IntelliJ shows; the backend sends none for these two windows
-    // (BeIdeaToolWindow.headerToolbar is empty), JetBrains Client draws them itself.
-    fun headerActions(window: ToolWindow): List<HeaderAction> =
-      when {
-        window == ToolWindow.PROJECT &&
-          state.projectViews.current.let { it == null || it.paneId == PROJECT_PANE } ->
-          listOf(
-            HeaderAction("expui/general/locate.svg", "Select Opened File") {
-              session.selectOpenedFile()
-            },
-            HeaderAction("expui/general/expandAll.svg", "Expand Selected") {
-              session.expandSelected()
-            },
-            HeaderAction(
-              "expui/general/collapseAll.svg",
-              IdeateBundle.message("tree.collapse.all"),
-            ) {
-              session.collapseProjectTree()
-            },
-          )
-        window == ToolWindow.STRUCTURE ->
-          listOf(
-            HeaderAction("expui/general/expandAll.svg", IdeateBundle.message("tree.expand.all")) {
-              structureCollapsed = emptySet()
-            },
-            HeaderAction(
-              "expui/general/collapseAll.svg",
-              IdeateBundle.message("tree.collapse.all"),
-            ) {
-              structureCollapsed = allStructureParents(shownStructure(state, structureTab))
-            },
-          )
-        else -> emptyList()
-      }
 
     @Composable
     fun Window(window: ToolWindow, modifier: Modifier) {
@@ -914,7 +879,7 @@ fun ClientScreen(
                   )
                 }
               },
-        actions = headerActions(window),
+        actions = headerActions(window, state, session),
         onHeaderPress = { focusRequest = window.id },
         // ToolWindowImpl's gear group: the window's own actions, then IntelliJ's for every window.
         options =
@@ -1404,6 +1369,32 @@ private fun PanelLine(vertical: Boolean) {
 private val LocalIslandRadius = compositionLocalOf { Islands.islandRadius }
 
 /** `RdProjectViewAsyncPane` "ProjectPane": the Project view, the one with [SessionState.tree]. */
+/**
+ * The header buttons IntelliJ shows; the backend sends none for Project
+ * (BeIdeaToolWindow.headerToolbar is empty), JetBrains Client draws them itself. Structure has
+ * none: JetBrains Client's header shows only view options, Options and Hide, and its Options menu
+ * has no Expand All or Collapse All (docs/plans/structure-views.md).
+ */
+internal fun headerActions(
+  window: ToolWindow,
+  state: SessionState,
+  session: ClientSession,
+): List<HeaderAction> =
+  if (
+    window == ToolWindow.PROJECT &&
+      state.projectViews.current.let { it == null || it.paneId == PROJECT_PANE }
+  )
+    listOf(
+      HeaderAction("expui/general/locate.svg", "Select Opened File") {
+        session.selectOpenedFile()
+      },
+      HeaderAction("expui/general/expandAll.svg", "Expand Selected") { session.expandSelected() },
+      HeaderAction("expui/general/collapseAll.svg", IdeateBundle.message("tree.collapse.all")) {
+        session.collapseProjectTree()
+      },
+    )
+  else emptyList()
+
 private const val PROJECT_PANE = "ProjectPane"
 
 @Composable

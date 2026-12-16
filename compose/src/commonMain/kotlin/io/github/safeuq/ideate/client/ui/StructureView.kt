@@ -96,20 +96,6 @@ fun shownStructure(state: SessionState, tab: String): StructureTree =
   state.structurePhysical?.takeIf { tab == StructureViews.PHYSICAL } ?: state.structure
 
 /**
- * Collapse All: every row with children except the root, so the file's top level stays in view, as
- * IntelliJ's Structure does.
- */
-fun allStructureParents(structure: StructureTree): Set<String> {
-  if (structure.nodes.isEmpty()) return emptySet()
-  val keys = nameKeys(structure)
-  return structure.nodes
-    .drop(1)
-    .filter { it.children.isNotEmpty() }
-    .mapNotNull { keys[it.id] }
-    .toSet()
-}
-
-/**
  * `Main.java/Main/main(String[]): void`: a node's names from the root down, stable across rebuilds.
  */
 private fun nameKeys(structure: StructureTree): Map<Int, String> {
