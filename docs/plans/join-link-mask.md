@@ -87,3 +87,12 @@ checks every semantics property of every node for the token, hidden and revealed
 ## Addendum (2026-12-16, 10:39 IST): density
 
 The JetBrains Client measurements written today were made at the default (normal) density. The scratch config has no density setting saved. See check-box-gap-and-icon-button-focus.md.
+
+## Addendum (2026-12-16, 11:59 IST): connect errors masked too (issue 466)
+
+The field was masked, but the error dialogs weren't. A link pasted inside another gave `Couldn't connect` / `Illegal character in fragment at index 161: tcp://127.0.0.1:6030#jt=<token>&p=IUtcp://…#jt=<token>…`, which showed both tokens in clear. `JoinLinkMask.mask` also masked only the first `#jt=`, so the field showed the second link's token.
+
+- `JoinLinkMask.mask` now dots every `#jt=` value up to `&`, whitespace or the end, one dot per character as before.
+- `ConnectMessage` masks its text when it is made (private constructor, `invoke`). That covers every connect error: the controller's `fail` and `warn`, `joinFailed`, and the SSH page's messages.
+
+Tests: `ConnectErrorMaskTest.aMalformedLinksErrorMasksEveryToken` (through `connectLink`) and `everyTokenInAMessageIsDots`. Both fail without the change.

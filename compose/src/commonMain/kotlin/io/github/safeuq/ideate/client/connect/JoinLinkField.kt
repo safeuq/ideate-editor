@@ -26,16 +26,15 @@ internal const val JOIN_LINK_FIELD_TAG = "joinLinkField"
 internal const val JOIN_LINK_REVEAL_TAG = "joinLinkReveal"
 
 /**
- * Shows a join link's `jt` value as dots, one per character so the caret offsets stay the same:
- * `tcp://127.0.0.1:5990#jt=1988c27d…&p=IU` → `tcp://127.0.0.1:5990#jt=••••••••…&p=IU`. The echo
- * char is `JBPasswordField`'s `•`.
+ * Shows every join link's `jt` value in [link] as dots, one per character so the caret offsets stay
+ * the same: `tcp://127.0.0.1:5990#jt=1988c27d…&p=IU` → `tcp://127.0.0.1:5990#jt=••••••••…&p=IU`.
+ * Every one, not the first only: a link pasted inside another, and the error that names both, has
+ * two (issue 466). The echo char is `JBPasswordField`'s `•`.
  */
 internal object JoinLinkMask : VisualTransformation {
-  fun mask(link: String): String {
-    val start = link.indexOf("#jt=").takeIf { it >= 0 }?.plus("#jt=".length) ?: return link
-    val end = link.indexOf('&', start).takeIf { it >= 0 } ?: link.length
-    return link.substring(0, start) + "•".repeat(end - start) + link.substring(end)
-  }
+  private val token = Regex("(?<=#jt=)[^&\\s]+")
+
+  fun mask(link: String): String = token.replace(link) { "•".repeat(it.value.length) }
 
   override fun filter(text: AnnotatedString) =
     TransformedText(AnnotatedString(mask(text.text)), OffsetMapping.Identity)

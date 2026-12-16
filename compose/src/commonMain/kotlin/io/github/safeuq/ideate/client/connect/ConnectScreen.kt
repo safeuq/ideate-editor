@@ -123,12 +123,27 @@ enum class TermuxAccess {
   READY,
 }
 
-/** A message for the connect screen's message dialog, e.g. `Couldn't connect: …` as an error. */
-data class ConnectMessage(
+/**
+ * A message for the connect screen's message dialog, e.g. `Couldn't connect: …` as an error. Its
+ * [text] has every join token masked as the link field shows it ([JoinLinkMask]): a failure's own
+ * message can quote the whole link, e.g. `Illegal character in fragment at index 161: tcp://…#jt=…`
+ * (issue 466).
+ */
+@ConsistentCopyVisibility
+data class ConnectMessage
+private constructor(
   val text: String,
   val kind: MessageKind,
-  val title: String = IdeateBundle.message("connect.ide.backend"),
-)
+  val title: String,
+) {
+  companion object {
+    operator fun invoke(
+      text: String,
+      kind: MessageKind,
+      title: String = IdeateBundle.message("connect.ide.backend"),
+    ) = ConnectMessage(JoinLinkMask.mask(text), kind, title)
+  }
+}
 
 class Question(
   val text: String,
