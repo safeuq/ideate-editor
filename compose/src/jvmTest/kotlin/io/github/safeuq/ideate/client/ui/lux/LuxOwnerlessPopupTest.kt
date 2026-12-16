@@ -1,0 +1,76 @@
+package io.github.safeuq.ideate.client.ui.lux
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import com.jetbrains.rd.ide.model.LxSize
+import com.jetbrains.rd.ide.model.LxWindowEvent
+import com.jetbrains.rd.ide.model.LxWindowEventType
+import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.showLuxPopup
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class LuxOwnerlessPopupTest {
+  private val fakeBackend = FakeBackend()
+
+  @AfterTest fun closeBackend() = fakeBackend.close()
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/453
+   *
+   * In the in-window host a press outside a focusable ownerless popup (the Build eye's "Filters"
+   * tooltip) closes it and still reaches what is under it, as in JetBrains Client, where the popup
+   * is a window of its own.
+   */
+  @Test
+  fun anOutsidePressClosesThePopupAndStillLands() {
+    fakeBackend.backend { protocol -> protocol.addSolution(1, "/work/alpha") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    val windowEvents = CopyOnWriteArrayList<LxWindowEventType>()
+    fakeBackend.backend { protocol ->
+      protocol.showLuxPopup(2, LxSize(62, 34)).events.advise(protocol.lifetime) { event ->
+        (event as? LxWindowEvent)?.let { windowEvents += it.type }
+      }
+    }
+    fakeBackend.settle()
+    val presses = AtomicInteger()
+    showUi(
+      400,
+      300,
+      content = {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val state by session.state.collectAsState()
+          Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().testTag("under").clickable { presses.incrementAndGet() })
+            LuxDialogs(state.luxDialogs, session)
+          }
+        }
+      },
+    ) {
+      // The popup is at (0, 0), 62 × 34; the click goes to the middle, (200, 150).
+      onNodeWithTag("under").performClick()
+      waitForIdle()
+      fakeBackend.settle()
+      assertEquals(1, presses.get())
+      assertTrue(LxWindowEventType.Closing in windowEvents, "events: $windowEvents")
+    }
+  }
+}

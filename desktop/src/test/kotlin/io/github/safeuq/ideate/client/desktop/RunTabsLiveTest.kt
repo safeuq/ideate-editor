@@ -380,16 +380,18 @@ class RunTabsLiveTest {
       // state (out/build-tree-2-warning.png and the semantics dump, 2026-12-09).
       // The eye is IntelliJ's "Filters" popup group (`BuildViewFiltering`,
       // createFilteringActionsGroup): a click opens a menu with Show Warnings and Show Successful
-      // Steps, it toggles nothing (issue 358). The pointer rests on the row until the eye's
-      // tooltip has gone: while it is up, the in-window popup host loses the click (issue 453).
+      // Steps, it toggles nothing (issue 358). The click on the row lands while the eye's
+      // tooltip is still up, as in JetBrains Client (issue 453).
       // The backend keeps the choice (other.xml), so the run turns it back off at the end.
       fun toggleSuccessfulSteps() {
         onRoot().performMouseInput { click(panePoint(106f, 18f)) }
         poll(20_000) {
           onAllNodesWithText("Show Successful Steps").fetchSemanticsNodes().isNotEmpty()
         }
-        onNodeWithText("Show Successful Steps").performMouseInput { moveTo(center) }
-        poll(10_000) { session.state.value.luxDialogs.isEmpty() }
+        val tooltipUp = runCatching {
+          poll(5_000) { session.state.value.luxDialogs.any { it.popup } }
+        }
+        println("[tooltip up at the click] ${tooltipUp.isSuccess}")
         onNodeWithText("Show Successful Steps").performMouseInput { click(center) }
       }
       assertTrue(rows()!!.none { it.contains(":app:hello") }, "${rows()}")

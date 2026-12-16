@@ -347,8 +347,6 @@ fun ClientScreen(
       }
       .then(insets),
   ) {
-    // The backend's dialogs (Rename, New, Delete, …): windows of their own (docs/lux-protocol.md).
-    io.github.safeuq.ideate.client.ui.lux.LuxDialogs(state.luxDialogs, session)
     state.exitQuestion?.let { question -> key(question) { ExitQuestionDialog(question, session) } }
     // The Settings window (row 157): the client's own dialog, never the backend's action.
     state.settings?.let { open ->
@@ -1307,6 +1305,10 @@ fun ClientScreen(
           editorFocusRequests++
       }
     }
+    // The backend's dialogs (Rename, New, Delete, …): windows of their own (docs/lux-protocol.md).
+    // Here, over the screen, because a focusable popup with no dialog is drawn in the window on
+    // Android (issue 453).
+    io.github.safeuq.ideate.client.ui.lux.LuxDialogs(state.luxDialogs, session)
     // Over everything: the backend's BeControl popups (New ▸ File's name).
     io.github.safeuq.ideate.client.ui.popup.BackendPopups(
       state.backendPopups.filterNot { it.atCaret },

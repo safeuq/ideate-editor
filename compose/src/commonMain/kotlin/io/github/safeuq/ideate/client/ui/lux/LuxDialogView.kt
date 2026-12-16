@@ -91,16 +91,20 @@ import io.github.safeuq.ideate.client.session.changes.changesTree
 import io.github.safeuq.ideate.client.ui.EditorActions
 import io.github.safeuq.ideate.client.ui.EditorTextTarget
 import io.github.safeuq.ideate.client.ui.EditorView
+import io.github.safeuq.ideate.client.ui.LocalBackHandler
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.LocalLandscapeRequest
 import io.github.safeuq.ideate.client.ui.ProjectTreeView
 import io.github.safeuq.ideate.client.ui.SidewaysScroll
 import io.github.safeuq.ideate.client.ui.ToolWindowToolbar
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.SplitPane
+import io.github.safeuq.ideate.client.ui.component.WindowLayerPopupHost
 import io.github.safeuq.ideate.client.ui.console.ConsoleEditor
 import io.github.safeuq.ideate.client.ui.dialog.DialogTitleBar
 import io.github.safeuq.ideate.client.ui.dialog.dialogFrame
+import io.github.safeuq.ideate.client.ui.popup.PopupLayer
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.ThemeKeys
 import kotlin.math.min
@@ -128,12 +132,32 @@ fun LuxDialogs(dialogs: List<LuxDialog>, session: ClientSession) {
  * would cover the whole window, the panel under the still mouse would get a pointer exit, the
  * backend would hide its tooltip, the panel would get the enter back and the backend would show it
  * again, about every 0.75 s. [LuxDialogs] is at the root of the client screen, so the anchor is the
- * window's top left and the backend's position (window dp) is added to it.
+ * window's top left and the backend's position (window dp) is added to it. In the window (Android,
+ * tests) a focusable one is drawn over the screen through [PopupLayer] instead (issue 453).
  */
 @Composable
 private fun LuxOwnerlessPopup(popup: LuxDialog, session: ClientSession) {
   val density = LocalDensity.current.density
   fun send(event: LxEvent) = session.luxEvent(popup.id, event)
+  if (popup.focusableWindowState && LocalPopupHost.current === WindowLayerPopupHost) {
+    // In the window a focusable Compose Popup is modal and eats the outside press. The client's
+    // popup is a window of its own: the press reaches the main window and the popup, losing the
+    // focus, closes. PopupLayer does both, keys still go to the popup (issue 453).
+    LocalBackHandler.current(true) { closeWindow(::send) }
+    PopupLayer(cancelOnClickOutside = true, onCancel = { closeWindow(::send) }) {
+      Box(Modifier.fillMaxSize()) {
+        Box(
+          Modifier.offset {
+              IntOffset((popup.x * density).roundToInt(), (popup.y * density).roundToInt())
+            }
+            .dialogFrame(),
+        ) {
+          LuxSurface(popup, session, 1f, ::send, softKeyboard = false)
+        }
+      }
+    }
+    return
+  }
   AppPopup(
     position =
       object : PopupPositionProvider {
