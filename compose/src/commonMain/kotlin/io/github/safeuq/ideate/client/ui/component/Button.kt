@@ -26,6 +26,8 @@ import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import kotlin.math.ceil
+import kotlin.math.floor
 
 /**
  * IntelliJ's default button: the dialog's OK, filled with the accent (`DarculaButtonUI` with
@@ -108,6 +110,20 @@ private fun Button(
 /** A button's width for a label [textWidth] wide: the 14 padding each side, at least 72. */
 internal fun buttonWidth(textWidth: Dp): Dp =
   maxOf(ButtonLook.minWidth, textWidth + ButtonLook.horizontalPadding * 2)
+
+/**
+ * A message dialog button's width (`AlertDialog.createJButtonForAction`): [buttonWidth], then wider
+ * so the text starts at least 20 from the button's edge. The client centres the text in the width
+ * less the 3 right inset only (`UIUtil.getButtonTextHorizontalOffset`), so the offset it checks is
+ * (width + 3 - text) / 2 here, without the insets. E.g. Cancel 42 → 80, Close and Stop 94 → 132,
+ * Close and Keep Running 150 → 188, as JetBrains Client measured.
+ */
+internal fun alertButtonWidth(textWidth: Dp): Dp {
+  val text = ceil(textWidth.value) // FontMetrics.stringWidth is whole pixels
+  val width = buttonWidth(text.dp)
+  val offset = floor((width.value + 3 - text) / 2)
+  return width + (2 * maxOf(0f, 20 - offset)).dp
+}
 
 /** DarculaButtonUI and the Islands Dark theme (ManyIslandsDark.theme.json). */
 private object ButtonLook {

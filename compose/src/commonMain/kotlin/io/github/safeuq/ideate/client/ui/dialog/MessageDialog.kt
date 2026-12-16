@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
-import io.github.safeuq.ideate.client.ui.component.buttonWidth
+import io.github.safeuq.ideate.client.ui.component.alertButtonWidth
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.h4
@@ -35,7 +35,7 @@ enum class MessageKind(val iconPath: String) {
 /**
  * IntelliJ's standard message dialog (`Messages.showYesNoDialog`, `showOkCancelDialog`, …), as the
  * New UI draws it (`AlertDialog` in platform/platform-impl/…/ui/messages/AlertMessagesManager.kt):
- * no title bar, the 32 px [kind] icon at the left, the bold [title] (`JBFont.h4`) above the
+ * no title bar, the 28 px [kind] icon at the left, the bold [title] (`JBFont.h4`) above the
  * [message], the buttons at the bottom right. [actions] go in IntelliJ's order, the first being the
  * default; [DialogWrapper]'s south panel orders them for the platform. Escape calls [onCancel],
  * like the dialog's close; a click outside does nothing (AlertDialog is a modal DialogWrapper).
@@ -86,7 +86,7 @@ fun MessageDialog(
             onCheckedChange = onDoNotAsk,
           )
         // 22 between the message (or the check box) and the buttons: 8 from the column plus 14.
-        DialogButtons(actions, Modifier.padding(top = 14.dp), focused)
+        DialogButtons(actions, Modifier.padding(top = 14.dp), focused, alert = true)
       }
     }
   }
@@ -94,25 +94,29 @@ fun MessageDialog(
 
 /**
  * `AlertDialog.calculateInitialSize`: 370 wide, 440 for a message over 130 characters or buttons
- * over 278; buttons over 348 set the text column's width (at most 450) and the dialog grows around
- * it, e.g. 534 for Cancel, Close and Keep Running, Close and Stop.
+ * over 278; buttons over 348 set the text column's width and the dialog grows around them: the 20
+ * left inset, the 28 icon, its 12 gap and the 17 right inset (20 less the button's 3). E.g. 519 for
+ * Cancel, Close and Keep Running, Close and Stop (buttons 442), as JetBrains Client measured.
  */
 internal fun alertDialogWidth(message: String, buttonsWidth: Dp): Dp =
   when {
-    // The 20 padding each side, the 32 icon and its 12 gap.
-    buttonsWidth > 348.dp -> minOf(buttonsWidth, 450.dp) + 84.dp
+    buttonsWidth > 348.dp -> buttonsWidth + 77.dp
     buttonsWidth <= 278.dp && message.length <= 130 -> 370.dp
     else -> 440.dp
   }
 
-/** The width of [DialogButtons]' row for [actions]: each button's width, 12 apart. */
+/**
+ * The client's buttons panel width for [actions] (`myButtonsPanel.preferredSize`): each
+ * [alertButtonWidth] with its 3 insets each side, 12 apart. E.g. 86 + 194 + 138 + 24 = 442.
+ */
+internal fun alertButtonsWidth(textWidths: List<Dp>): Dp =
+  textWidths.fold((-12).dp) { total, text -> total + 12.dp + alertButtonWidth(text) + 6.dp }
+
 @Composable
 private fun buttonsWidth(actions: List<DialogAction>): Dp {
   val measurer = rememberTextMeasurer()
   val style = LocalClientFonts.current.label()
   return with(LocalDensity.current) {
-    actions.fold((-12).dp) { total, action ->
-      total + 12.dp + buttonWidth(measurer.measure(action.label, style).size.width.toDp())
-    }
+    alertButtonsWidth(actions.map { measurer.measure(it.label, style).size.width.toDp() })
   }
 }

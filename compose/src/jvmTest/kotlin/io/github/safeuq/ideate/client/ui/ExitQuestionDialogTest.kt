@@ -60,8 +60,10 @@ class ExitQuestionDialogTest {
    */
   @Test
   fun theDialogGrowsWithItsButtons() {
-    assertEquals(442.dp + 84.dp, alertDialogWidth("short", 442.dp))
-    assertEquals(450.dp + 84.dp, alertDialogWidth("short", 500.dp))
+    // Issue 465: the 20 inset, the 28 icon, its 12 gap and the 17 right inset; 519 as the client.
+    assertEquals(519.dp, alertDialogWidth("short", 442.dp))
+    // The message stops at 450, the buttons row doesn't.
+    assertEquals(577.dp, alertDialogWidth("short", 500.dp))
     assertEquals(370.dp, alertDialogWidth("short", 200.dp))
     assertEquals(440.dp, alertDialogWidth("short", 300.dp))
     assertEquals(440.dp, alertDialogWidth("x".repeat(131), 200.dp))

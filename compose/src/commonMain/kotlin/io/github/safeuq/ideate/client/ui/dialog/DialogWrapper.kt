@@ -33,6 +33,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -43,6 +45,7 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.component.DefaultButton
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
+import io.github.safeuq.ideate.client.ui.component.alertButtonWidth
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -193,18 +196,31 @@ internal fun DialogButtons(
   actions: List<DialogAction>,
   modifier: Modifier = Modifier,
   focused: DialogAction? = null,
+  /**
+   * A [MessageDialog]'s buttons (`AlertDialog`): [alertButtonWidth] each and 18 apart, the buttons
+   * panel's 12 between buttons plus their 3 insets.
+   */
+  alert: Boolean = false,
 ) {
+  val measurer = rememberTextMeasurer()
+  val labelStyle = LocalClientFonts.current.label()
+  val density = LocalDensity.current
   val default = actions.firstOrNull() ?: return
   require(focused == null || focused in actions) { "The focused action must be one of the actions" }
   val shown = if (IS_MAC) actions.drop(1) + default else actions
   val focusRequester = remember { FocusRequester() }
   Row(
     modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+    horizontalArrangement = Arrangement.spacedBy(if (alert) 18.dp else 12.dp, Alignment.End),
   ) {
     for (action in shown) {
-      val buttonModifier =
-        if (action === focused) Modifier.focusRequester(focusRequester) else Modifier
+      val sized =
+        if (!alert) Modifier
+        else {
+          val text = with(density) { measurer.measure(action.label, labelStyle).size.width.toDp() }
+          Modifier.width(alertButtonWidth(text))
+        }
+      val buttonModifier = if (action === focused) sized.focusRequester(focusRequester) else sized
       if (action === default)
         DefaultButton(action.label, buttonModifier, action.enabled, action.onClick)
       else OutlinedButton(action.label, buttonModifier, action.enabled, action.onClick)

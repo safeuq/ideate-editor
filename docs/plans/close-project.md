@@ -137,3 +137,22 @@ Button widths and the icon size are issue 465. Issue 360 isn't needed: the last 
 never closes the backend's project unless Close and Stop stops the backend.
 
 The greyed `MainMenuClientItems` row stays in the table; `ClientSession.withCloseProject` makes it live (enabled, runs `closeProject`), so it keeps its place after Recent Projects.
+
+## Addendum 2026-12-16, 11:08 IST: the dialog's button widths (issue 465)
+
+Read from the 263.7307.200 sources, then checked against the table above:
+
+- `DarculaButtonUI.getDarculaButtonSize` gives a button the text plus 14 each side, at least 72, plus its 3 insets each side (`DarculaButtonPainter.getBorderInsets`).
+- `AlertDialog.createJButtonForAction` then widens any button that isn't below that minimum: it checks how far the text starts from the button's edge (`UIUtil.getButtonTextHorizontalOffset`, which centres the text in the width less the right inset only), and makes that 20 if it is less.
+- Visible widths, without the insets: Cancel 42 of text → 72 → 80; Close and Stop 94 → 122 → 132; Close and Keep Running 150 → 178 → 188. These are the client's measured values.
+- The buttons panel (`HorizontalLayout`, 12 between buttons with their insets) is 86 + 194 + 138 + 24 = 442, so the visible gap is 18.
+- `calculateInitialSize`: a panel over 348 sets the dialog to the panel plus 20 + 28 + 12 + 17 = 519.
+
+Ideate now does the same:
+- `alertButtonWidth` (Button.kt);
+- `DialogButtons(alert = true)`, which gives each button that width and puts them 18 apart;
+- `alertButtonsWidth` and `alertDialogWidth` (MessageDialog.kt), with the 28 icon from issue 459.
+
+Tests:
+- `AlertButtonsTest` checks 80/132/188, 442 and 519, then the drawn widths and the 18 gaps.
+- `ExitQuestionDialogTest.theDialogGrowsWithItsButtons` now expects 519. It was 526 before the fix, and the drawn Cancel was 72.
