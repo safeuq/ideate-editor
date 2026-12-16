@@ -90,7 +90,10 @@ class SoftKeyboardTest {
       // Gboard (Samsung S24+) stays shown on Escape; AOSP's keyboard hides (issue 446).
       val hidden = runCatching { compose.waitUntil(5_000) { !keyboardShown() } }.isSuccess
       val keyboard =
-        Settings.Secure.getString(view.context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        Settings.Secure.getString(
+          view.context.contentResolver,
+          Settings.Secure.DEFAULT_INPUT_METHOD,
+        )
       assumeTrue(
         "needs a soft keyboard that hides on Escape (AOSP); $keyboard stays shown (issue 446)",
         hidden,
