@@ -93,3 +93,11 @@ The focused state (label colour, any field focus ring) was not shown live. The i
 Tests come first for each step: row-to-y with an inlay, `canBeLogpoint` against the example table, the calls sent on show, hide and typing, and the measured sizes.
 
 _Measured and written 10:48 IST._
+
+## Addendum (2026-12-16, 11:33 IST): step 1 part 3, the gap (issue 460)
+
+- `XBreakpointTypeApi.getBreakpointTypeList(projectId)` answers on the live backend. Types with `lineTypeInfo.supportsInterLinePlacement`: `{"id":"kotlin-line"}` and `{"id":"java-line"}`. Ideate reads the list once and leaves `breakpointTypesFlow` unopened.
+- `LineBreakpoint` now carries `typeId` (from `XBreakpointDto.typeId`), `placement` and `fullLine` (`highlightingRange == null`). `Breakpoints.canBeLogpoint` follows `XLogpointUtilsKt.canBeLogpoint`.
+- The gap is `Breakpoints.logpointInlayHeight`: line height + 40, scaled. Live in Ideate at line height 22: line 4 to line 5 is 84 = 22 + 62, as JetBrains Client. The 40 is measured at one font size only.
+- The gap is drawn in the line's `LazyColumn` item, above the line, and the mapper gets it as `blockInlaysAbove`. The no-suspend icon sits centred on the gap; the line keeps its number. No gap for a line inside a collapsed fold.
+- Not done here (step 2 onward): the box itself, and Up/Down into it. A click in the gap moves the caret to the logpoint's line, as `yToVisualLine` maps it.
