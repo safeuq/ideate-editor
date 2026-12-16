@@ -18,6 +18,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** The breakpoint expression editors' backend documents (ExpressionEditors). */
 class ExpressionEditorsTest {
@@ -125,5 +127,33 @@ class ExpressionEditorsTest {
     fakeBackend.settle()
     fakeBackend.backend { assertEquals(listOf("control", "document"), removals.toList()) }
     assertNull(session.state.value.embeddedEditors[key])
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/444
+   *
+   * The editor's latest `expressionFlow` value is kept for the save, until it closes.
+   */
+  @Test
+  fun theLatestExpressionIsKeptUntilClose() {
+    fakeBackend.backend { it.addSolution(1, "/home/demo") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    var shownKey: String? = null
+    val editors = session.expressionEditors
+    fakeBackend.client { editors.expect("box") { shownKey = it } }
+    fakeBackend.backend { it.addExpressionDocument("box", "") }
+    fakeBackend.settle()
+    val key = assertNotNull(shownKey)
+    val first = buildJsonObject { put("expression", "a") }
+    val latest = buildJsonObject { put("expression", "ab") }
+    fakeBackend.client {
+      editors.expressionChanged("box", first)
+      editors.expressionChanged("box", latest)
+      assertEquals(latest, editors.expression(key))
+      editors.close(key)
+      assertNull(editors.expression(key))
+    }
   }
 }

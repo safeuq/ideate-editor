@@ -478,12 +478,19 @@ object Breakpoints {
   /**
    * What the box sends for [text] (`XLogpointEditor.saveExpression`): the expression, blank as
    * `XExpressionImpl.EMPTY_EXPRESSION`, then `setLogExpressionEnabled(true)` if logging it was off.
+   * [documentExpression] is the box document's latest `expressionFlow` value (issue 444): sent as
+   * it is when its text is [text], as JetBrains Client sends its editor's expression.
    */
-  fun logpointExpressionChanges(breakpoint: LineBreakpoint, text: String): List<BreakpointChange> =
+  fun logpointExpressionChanges(
+    breakpoint: LineBreakpoint,
+    text: String,
+    documentExpression: JsonObject? = null,
+  ): List<BreakpointChange> =
     listOfNotNull(
       BreakpointChange(
         "setLogExpressionObject",
-        if (text.isBlank())
+        if (!text.isBlank() && documentExpression?.text() == text) documentExpression
+        else if (text.isBlank())
           buildJsonObject {
             put("expression", "")
             put("language", JsonNull)

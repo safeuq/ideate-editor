@@ -18,6 +18,8 @@ import com.jetbrains.rd.ide.model.TextControlExtension
 import com.jetbrains.rd.ide.model.TextControlInitialState
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.util.reactive.IMutableViewableMap
+import kotlinx.coroutines.Job
+import kotlinx.serialization.json.JsonObject
 
 /**
  * The breakpoint expression editors' backend documents (issue 444,
@@ -38,6 +40,39 @@ class ExpressionEditors(private val clientId: () -> String) {
   /** The shown editors by key, each with what closes it. */
   private val opened = mutableMapOf<String, () -> Unit>()
 
+  /** The shown editors' frontend document ids, by key. */
+  private val frontendIds = mutableMapOf<String, String>()
+
+  /** The latest `expressionFlow` value of each document, by frontend document id. */
+  private val expressions = mutableMapOf<String, JsonObject>()
+
+  /** What follows each document's `expressionFlow`, by frontend document id. */
+  private val follows = mutableMapOf<String, Job>()
+
+  private fun isOpen(frontendDocumentId: String) =
+    frontendDocumentId in waiting || frontendDocumentId in frontendIds.values
+
+  /**
+   * [job] follows the `expressionFlow` of [frontendDocumentId]'s reply; cancelled at once when the
+   * editor was closed or forgotten before the reply came.
+   */
+  fun following(frontendDocumentId: String, job: Job) {
+    if (isOpen(frontendDocumentId)) follows[frontendDocumentId] = job else job.cancel()
+  }
+
+  /** A new `expressionFlow` value: the expression the backend makes of the document's text. */
+  fun expressionChanged(frontendDocumentId: String, expression: JsonObject) {
+    if (isOpen(frontendDocumentId)) expressions[frontendDocumentId] = expression
+  }
+
+  /** The latest expression of the editor shown under [key], for the save; null before any. */
+  fun expression(key: String): JsonObject? = frontendIds[key]?.let(expressions::get)
+
+  private fun drop(frontendDocumentId: String) {
+    follows.remove(frontendDocumentId)?.cancel()
+    expressions.remove(frontendDocumentId)
+  }
+
   /**
    * Before createDocument with [frontendDocumentId]: when the backend's document comes, [onShown]
    * gets the editor's `embeddedEditors` key.
@@ -49,6 +84,7 @@ class ExpressionEditors(private val clientId: () -> String) {
   /** createDocument answered null (no editors provider for the breakpoint type): no document. */
   fun forget(frontendDocumentId: String) {
     waiting.remove(frontendDocumentId)
+    drop(frontendDocumentId)
   }
 
   /**
@@ -57,6 +93,7 @@ class ExpressionEditors(private val clientId: () -> String) {
    * side (`hostReleasedEditor`).
    */
   fun close(key: String) {
+    frontendIds.remove(key)?.let(::drop)
     opened.remove(key)?.invoke()
   }
 
@@ -88,6 +125,7 @@ class ExpressionEditors(private val clientId: () -> String) {
       )
     document.textControls[control] = clientTextControl()
     val key = embeddedEditorKey(control)
+    frontendIds[key] = frontendDocumentId
     opened[key] = {
       document.textControls.remove(control)
       documents.remove(documentId)

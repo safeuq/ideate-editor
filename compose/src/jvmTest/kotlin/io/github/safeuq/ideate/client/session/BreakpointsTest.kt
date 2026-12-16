@@ -662,4 +662,35 @@ class BreakpointsTest {
       },
     )
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/444
+   *
+   * With a backend document, the box saves the document's latest `expressionFlow` value as it is
+   * (its CODE_FRAGMENT mode and language), as JetBrains Client does; a stale value for other text
+   * is not used.
+   */
+  @Test
+  fun theBoxSavesTheDocumentsExpression() {
+    val fromDocument =
+      Json.parseToJsonElement(
+          """{"expression":"total","language":{"id":"JAVA"},"customInfo":null,"mode":"CODE_FRAGMENT"}""",
+        )
+        .jsonObject
+    assertEquals(
+      listOf("setLogExpressionObject" to fromDocument.toString()),
+      Breakpoints.logpointExpressionChanges(logpoint, "total", fromDocument).map {
+        it.method to it.value.toString()
+      },
+    )
+    assertEquals(
+      listOf(
+        "setLogExpressionObject" to
+          """{"expression":"total2","language":null,"customInfo":null,"mode":"EXPRESSION"}""",
+      ),
+      Breakpoints.logpointExpressionChanges(logpoint, "total2", fromDocument).map {
+        it.method to it.value.toString()
+      },
+    )
+  }
 }

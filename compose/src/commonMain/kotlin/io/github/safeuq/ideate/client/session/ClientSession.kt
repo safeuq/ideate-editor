@@ -2655,11 +2655,14 @@ class ClientSession(
 
   /**
    * The logpoint box's typed [text] for breakpoint [key] ([Breakpoints.logpointExpressionChanges]).
+   * [editorKey] is the box's backend document editor ([openExpressionEditor]), whose latest
+   * expression is saved; null for the plain field.
    */
-  fun saveLogpointExpression(key: String, text: String) = onRd {
+  fun saveLogpointExpression(key: String, text: String, editorKey: String? = null) = onRd {
     val breakpoint = mutableState.value.breakpoints[key] ?: return@onRd
     val kernel = findKernel ?: return@onRd log("No project kernel; logpoint not saved")
-    Breakpoints.logpointExpressionChanges(breakpoint, text).forEach { change ->
+    val documentExpression = editorKey?.let(expressionEditors::expression)
+    Breakpoints.logpointExpressionChanges(breakpoint, text, documentExpression).forEach { change ->
       kernel.setBreakpoint(change.method, breakpoint.id, ++breakpointRequestId, change.value)
     }
   }
@@ -2689,11 +2692,20 @@ class ClientSession(
       )
     expressionEditors.expect(frontendDocumentId, onShown)
     kernel.createExpressionDocument(args) { reply ->
-      if (reply == null)
-        onRd {
+      val expressionFlow = reply?.flow(reply.json.jsonObject["expressionFlow"])
+      if (expressionFlow == null)
+        return@createExpressionDocument onRd {
           expressionEditors.forget(frontendDocumentId)
           log("createDocument for $key: no editors provider")
         }
+      // The expression the backend makes of the document's text after each change, saved as is.
+      val job =
+        kernel.collect(expressionFlow) { expression ->
+          onRd {
+            expressionEditors.expressionChanged(frontendDocumentId, expression.json.jsonObject)
+          }
+        }
+      onRd { expressionEditors.following(frontendDocumentId, job) }
     }
   }
 
