@@ -240,6 +240,35 @@ class ConnectController(
   /** The session a reconnect attempt is bringing up; shown once the backend accepts it. */
   private var pending: ClientSession? = null
 
+  /**
+   * Makes a connection's session: link, file to open, identity, saved editors, project, in
+   * foreground, project switch, accepted. The real [ClientSession]; a test passes its own (issue
+   * 457).
+   */
+  internal var newSession:
+    (
+      JoinLink,
+      String?,
+      ClientCertificate?,
+      OpenEditors.Slot?,
+      String?,
+      () -> Boolean,
+      (String) -> Unit,
+      (ClientCertificate) -> Unit,
+    ) -> ClientSession =
+    { link, openFile, identity, savedEditors, project, inForeground, onProjectSwitch, onAccepted ->
+      ClientSession(
+        link,
+        openFile,
+        identity,
+        savedEditors,
+        project,
+        inForeground = inForeground,
+        onProjectSwitch = onProjectSwitch,
+        onAccepted = onAccepted,
+      )
+    }
+
   val actions =
     ConnectActions(
       pageChanged = { page = it },
@@ -502,6 +531,12 @@ class ConnectController(
    * open. A failure before that shows its message on the connect screen.
    */
   private fun startSession(current: Attempt, certificate: ClientCertificate?) {
+    // Like JetBrains Client, where a second join that the backend declines fails in a window of its
+    // own and the first stays connected: a session that is open stays if this one fails (issue
+    // 457).
+    // Not for a reconnect, whose session is already lost.
+    val kept = session.takeIf { accepted && reconnectJob?.isActive != true }
+    val keptAttempt = attempt
     attempt = current
     accepted = false
     message = null
@@ -518,14 +553,14 @@ class ConnectController(
     var failure: Job? = null
     lateinit var candidate: ClientSession
     candidate =
-      ClientSession(
+      newSession(
         current.link,
         current.openFile,
         certificate,
         openEditors.slot(current.editorsKey),
         current.project,
-        inForeground = { inForeground },
-        onProjectSwitch = projectSwitch(current),
+        { inForeground },
+        projectSwitch(current),
       ) { acceptedCertificate ->
         val encoded = acceptedCertificate.encode()
         main.launch {
@@ -543,6 +578,13 @@ class ConnectController(
       if (pending !== candidate) return@launch
       pending = null
       candidate.stop()
+      if (kept != null && session === kept) {
+        attempt = keptAttempt
+        accepted = true
+        opening = null
+        fail(IdeateBundle.message("connect.failed", lost))
+        return@launch
+      }
       connectionLost(lost)
     }
     candidate.start()
