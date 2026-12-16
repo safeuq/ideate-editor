@@ -66,6 +66,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
@@ -1546,6 +1548,9 @@ private fun EditorIsland(
     // EditorTabs.underTabsBorderColor. Not while sticky lines show at the editor's top (user
     // request): their panel starts right there.
     var stickyShown by remember { mutableStateOf(false) }
+    // The floating toolbar's auto-hiding boxes show on pointer moves and hide on Esc.
+    var editorPointerMoves by remember { mutableIntStateOf(0) }
+    var editorEscapes by remember { mutableIntStateOf(0) }
     if (underTabsBorderShown(state.editors.isNotEmpty(), stickyShown))
       EditorBorder(Islands.underTabsBorder)
     val scheme = state.scheme
@@ -1616,7 +1621,30 @@ private fun EditorIsland(
             lineTakesBreakpoint = session::lineTakesBreakpoint,
           )
         }
-      Box(Modifier.fillMaxWidth().weight(1f)) {
+      Box(
+        Modifier.fillMaxWidth()
+          .weight(1f)
+          // Watched only, nothing consumed: EditorMouseMotionListener.mouseMoved.
+          .pointerInput(Unit) {
+            awaitPointerEventScope {
+              var lastPosition: androidx.compose.ui.geometry.Offset? = null
+              while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull()
+                if (
+                  showsFloatingToolbar(event.type, change?.type, change?.position, lastPosition)
+                ) {
+                  editorPointerMoves++
+                }
+                lastPosition = change?.position
+              }
+            }
+          }
+          .onPreviewKeyEvent { event ->
+            if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) editorEscapes++
+            false
+          },
+      ) {
         EditorView(
           selected,
           scheme,
@@ -1657,6 +1685,13 @@ private fun EditorIsland(
               session::runEditorAction,
               // Over the editor's top right corner, left of the scrollbar's marks strip.
               Modifier.padding(end = ErrorStripe.THICKNESS.dp),
+            )
+            EditorFloatingToolbars(
+              state.floatingToolbars.filter { it.path == selected.path },
+              editorPointerMoves,
+              editorEscapes,
+              // EditorFloatingToolbar: 20 from the pane's layout plus FlowLayout's 20 gap.
+              Modifier.padding(top = 40.dp, end = ErrorStripe.THICKNESS.dp + 40.dp),
             )
           },
         )

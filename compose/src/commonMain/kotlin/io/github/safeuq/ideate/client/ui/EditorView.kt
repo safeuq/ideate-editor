@@ -2834,7 +2834,10 @@ fun EditorView(
           }
         }
       }
-      if (topEndOverlay != null) Box(Modifier.align(Alignment.TopEnd)) { topEndOverlay() }
+      if (topEndOverlay != null)
+        Box(Modifier.align(Alignment.TopEnd), contentAlignment = Alignment.TopEnd) {
+          topEndOverlay()
+        }
     }
   }
 }

@@ -13,6 +13,7 @@ import com.jetbrains.codeWithMe.model.RdProjectViewItem
 import com.jetbrains.codeWithMe.model.RdProjectViewNavigation
 import com.jetbrains.codeWithMe.model.SyntaxHighlighterModel
 import com.jetbrains.codeWithMe.model.VfsModel
+import com.jetbrains.codeWithMe.model.codeWithMeExternalSystemNotificationModel
 import com.jetbrains.codeWithMe.model.codeWithMeRunConfigurationsModel
 import com.jetbrains.codeWithMe.model.editorTabsModel
 import com.jetbrains.codeWithMe.model.navigationBarModel
@@ -141,6 +142,7 @@ import com.jetbrains.rd.ide.model.TextControlId
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.TextControlModel
 import com.jetbrains.rd.ide.model.ToolWindowComponentId
+import com.jetbrains.rd.ide.model.ToolbarKindModel
 import com.jetbrains.rd.ide.model.TooltipProviderModel
 import com.jetbrains.rd.ide.model.VcsGutterMarkHighlighterModel
 import com.jetbrains.rd.ide.model.VcsGutterMarkerId
@@ -188,6 +190,7 @@ import io.github.safeuq.ideate.client.session.buildtree.BuildTrees
 import io.github.safeuq.ideate.client.session.changes.ChangesViewClient
 import io.github.safeuq.ideate.client.session.console.ConsoleDocuments
 import io.github.safeuq.ideate.client.session.terminal.TerminalSessions
+import io.github.safeuq.ideate.client.ui.FloatingToolbar
 import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.IconJar
 import io.github.safeuq.ideate.client.ui.MenuEntry
@@ -398,6 +401,11 @@ class ClientSession(
     )
   /** Asks for the breadcrumbs again this long after the caret stops moving. */
   private var breadcrumbRefresh: java.util.concurrent.ScheduledFuture<*>? = null
+  /** The backend's `CodeWithMeExternalSystemNotificationModel.isNotificationVisible`. */
+  private var projectRefreshVisible = false
+  private var floatingToolbarRequest = 0
+  /** The file tab the floating toolbar was last asked for. */
+  private var floatingToolbarsAskedFor: String? = null
   private var backgroundTasks: BackgroundTasks? = null
   private val compositeIds = mutableMapOf<String, RdFileEditorCompositeId>()
 
@@ -2697,6 +2705,45 @@ class ClientSession(
     breadcrumbs.refresh(ActionTimestampSetModel(listOf(ProjectTimestampModel(project)) + editor))
   }
 
+  /**
+   * The selected file tab's floating toolbar boxes ([FloatingToolbarProvider]): each group asked
+   * for in the editor's context at `ContextToolbar`, as `AbstractFloatingToolbarComponent` updates
+   * its actions. A group with no item has no box (`hasVisibleActions`).
+   */
+  private fun refreshFloatingToolbars() {
+    val project = projectId ?: return
+    val menus = actionMenus ?: return
+    val path = mutableState.value.selectedEditor ?: return
+    val fileSession = editSessions.entries.firstOrNull { pathOf(it.key) == path }?.value ?: return
+    floatingToolbarsAskedFor = path
+    val number = ++floatingToolbarRequest
+    val context =
+      ActionTimestampSetModel(
+        listOf(ProjectTimestampModel(project)) + fileSession.actionTimestamps().models,
+      )
+    val providers =
+      FloatingToolbarProvider.entries.filter {
+        it != FloatingToolbarProvider.PROJECT_REFRESH || projectRefreshVisible
+      }
+    val boxes = arrayOfNulls<FloatingToolbar>(providers.size)
+    var pending = providers.size
+    providers.forEachIndexed { index, provider ->
+      menus.expand(
+        provider.groupId,
+        CONTEXT_TOOLBAR_PLACE,
+        context,
+        uiKind = ToolbarKindModel(true),
+      ) { entries ->
+        if (number != floatingToolbarRequest) return@expand
+        val items = entries.filterIsInstance<MenuItem>()
+        if (items.isNotEmpty()) boxes[index] = FloatingToolbar(path, provider.autoHide, items)
+        if (--pending == 0) {
+          mutableState.update { it.copy(floatingToolbars = boxes.filterNotNull()) }
+        }
+      }
+    }
+  }
+
   /** [refreshBreadcrumbs] once the caret has rested for [BREADCRUMB_DELAY_MS]. */
   private fun refreshBreadcrumbsSoon() {
     breadcrumbRefresh?.cancel(false)
@@ -3377,6 +3424,17 @@ class ClientSession(
           }
       solutionLifetime.onTermination { projectWidget = null }
       breadcrumbs.bind(solutionLifetime, newSolution.navigationBarModel, ::refreshBreadcrumbs)
+      // FrontendExternalSystemNotificationAwareHost: the Load Maven/Gradle Changes box.
+      newSolution.codeWithMeExternalSystemNotificationModel.isNotificationVisible.advise(
+        solutionLifetime,
+      ) { visible ->
+        projectRefreshVisible = visible
+        refreshFloatingToolbars()
+      }
+      solutionLifetime.onTermination {
+        projectRefreshVisible = false
+        mutableState.update { it.copy(floatingToolbars = emptyList()) }
+      }
       bindStructure(solutionLifetime, newSolution)
       bindUsages(solutionLifetime, newSolution)
       val terminals =
@@ -3948,7 +4006,10 @@ class ClientSession(
   private fun showEditor(path: String) {
     mutableState.update { it.copy(selectedEditor = path) }
     refreshBreadcrumbsSoon()
-    onRd { runToolbar?.refresh() }
+    onRd {
+      runToolbar?.refresh()
+      refreshFloatingToolbars()
+    }
     refreshMainMenu()
     val fileEditors = solution?.fileEditorsModel ?: return
     val compositeId = compositeIds[path] ?: return
@@ -4457,6 +4518,7 @@ class ClientSession(
     // The caret may have moved into another class or method.
     if (session != null && pathOf(documentId) == mutableState.value.selectedEditor) {
       refreshBreadcrumbsSoon()
+      if (floatingToolbarsAskedFor != pathOf(documentId)) refreshFloatingToolbars()
     }
     val text = session?.text ?: documentTexts[documentId] ?: return
     documentTexts[documentId] = text

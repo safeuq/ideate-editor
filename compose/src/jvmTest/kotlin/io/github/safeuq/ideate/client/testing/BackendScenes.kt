@@ -46,8 +46,13 @@ import com.jetbrains.ide.model.uiautomation.DialogModality
 import com.jetbrains.ide.model.uiautomation.GridOrientation
 import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
 import com.jetbrains.rd.framework.IProtocol
+import com.jetbrains.rd.ide.model.ActionBehaviourSpecificationModel
+import com.jetbrains.rd.ide.model.ActionIdAndPresentationModel
+import com.jetbrains.rd.ide.model.ActionModel
 import com.jetbrains.rd.ide.model.ActionReferenceModel
 import com.jetbrains.rd.ide.model.ActionTimestampSetModel
+import com.jetbrains.rd.ide.model.AsyncActionGroupExpandResponse
+import com.jetbrains.rd.ide.model.AsyncActionUpdateRequest
 import com.jetbrains.rd.ide.model.BackgroundType
 import com.jetbrains.rd.ide.model.BeAbstractPopup
 import com.jetbrains.rd.ide.model.BeAbstractPopupSettings
@@ -72,6 +77,7 @@ import com.jetbrains.rd.ide.model.FileEditorCompositeModel
 import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorPolicyKind
 import com.jetbrains.rd.ide.model.FileEditorProviderModel
+import com.jetbrains.rd.ide.model.GroupIdAndChildrenModel
 import com.jetbrains.rd.ide.model.HighlighterElement
 import com.jetbrains.rd.ide.model.HighlighterList
 import com.jetbrains.rd.ide.model.IconModel
@@ -87,6 +93,7 @@ import com.jetbrains.rd.ide.model.LxWindow
 import com.jetbrains.rd.ide.model.MarkupTextControlExtension
 import com.jetbrains.rd.ide.model.OpenModeModel
 import com.jetbrains.rd.ide.model.OpenWithFocusRequest
+import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PatchEngineDocumentModel
 import com.jetbrains.rd.ide.model.PatchEngineTextControlModel
 import com.jetbrains.rd.ide.model.PresentationModel
@@ -880,5 +887,43 @@ internal fun IProtocol.recordActionCalls(calls: MutableList<RdCallActionRequest>
   }
   documentsOperationModel.requestResponseModel.requestsWithTime.advise(lifetime) { requests ->
     calls += requests.requests.map { it.request }.filterIsInstance<RdCallActionRequest>()
+  }
+}
+
+/**
+ * The backend expands each group of [groups] to its actions (ids), each visible and enabled, and
+ * every other group to nothing; each request is added to [asked]. For toolbars the client asks for
+ * by group, e.g. the editor's floating toolbar (`ExternalSystem.ProjectRefreshActionGroup`).
+ */
+internal fun IProtocol.answerToolbarGroups(
+  groups: Map<String, List<String>>,
+  asked: MutableList<AsyncActionUpdateRequest> = CopyOnWriteArrayList(),
+) {
+  asyncActionsModel.expandGroup.set { request ->
+    asked += request
+    val actionIds = groups[request.actionId].orEmpty()
+    AsyncActionGroupExpandResponse(
+      actionIds.map { id ->
+        ActionIdAndPresentationModel(id, PresentationModel(0x3, id, null, null, emptyList(), false))
+      },
+      listOf(
+        GroupIdAndChildrenModel(
+          request.actionId,
+          actionIds.map { id ->
+            ActionModel(
+              PresentationModel(0x3, id, null, null, emptyList(), false),
+              emptyList(),
+              OwnerAccessRequirementsModel(),
+              ActionBehaviourSpecificationModel.BackendOnly,
+              false,
+              false,
+              false,
+              id,
+            )
+          },
+        ),
+      ),
+      emptyList(),
+    )
   }
 }
