@@ -4148,6 +4148,24 @@ class ClientSession(
   }
 
   /**
+   * [path] is now known for the file [backendId]: a saved caret that waited for it is put back if
+   * the editor is already there. The backend can send an editor it kept from the last session
+   * before the VFS names its file; [restoreCaret] then ran under `document-<id>` and the caret, the
+   * scroll and every later save of them waited for good (issue 301). JetBrains Client has no such
+   * wait: it saves the file id with the tab (`file-id` in workspace.xml) and reopens by it.
+   */
+  private fun restoreCaretOnceNamed(backendId: Int, path: String) {
+    if (path !in caretsToRestore) return
+    val session =
+      editSessions.entries
+        .firstOrNull { (documentId, _) ->
+          ((documentId as? RdDocumentIdWithFileId)?.fileId as? RdFileIdNew)?.backendId == backendId
+        }
+        ?.value ?: return
+    restoreCaret(path, session)
+  }
+
+  /**
    * The view's report of where [path]'s caret line is, [fromTop] dp below its top. Not kept while
    * the saved caret is still being put back: the view is not at the saved place yet.
    */
@@ -4185,7 +4203,9 @@ class ClientSession(
         tabOrder -= path
         return@advise finishedOpening(path)
       }
-      (snapshot.id as? RdFileIdNew)?.let { documentPaths[it.backendId] = path }
+      // The backend may already have sent this file's editor, kept from the last session, under
+      // `document-<id>`: name it as for a file the backend opened itself.
+      (snapshot.id as? RdFileIdNew)?.let { nameDocument(it.backendId, path) }
       if (select) mutableState.update { it.copy(selectedEditor = path) }
       currentSolution.fileEditorsModel.requestComposite
         .start(lifetime, RequestCompositeQuery(snapshot.id, tabUrls[path] ?: "file://$path"))
@@ -4915,6 +4935,8 @@ class ClientSession(
         selectedEditor = if (state.selectedEditor == unnamed) path else state.selectedEditor,
       )
     }
+    // After the rename: the restored caret is published under the path, onto the renamed editor.
+    restoreCaretOnceNamed(backendId, path)
     pendingBackendSelection?.let(::followBackendSelection)
   }
 
@@ -4967,6 +4989,11 @@ class ClientSession(
     val changeType: Byte? = null,
     /** A fold region (id, range, expanded = !collapsedByDefault); null for other highlighters. */
     val fold: FoldRegion? = null,
+    /**
+     * From the editor's own markup ([attachMarkup]'s "editor" source); see
+     * [Highlight.editorMarkup].
+     */
+    val editorMarkup: Boolean = false,
   ) {
     fun toHighlight(scheme: EditorScheme): Highlight {
       val style = (if (scheme.isDark) darkStyle else lightStyle) ?: scheme.style(keyChains)
@@ -4987,6 +5014,7 @@ class ClientSession(
             scheme.style(listOf(listOf(it))).errorStripeColor
           },
         thinErrorStripeMark,
+        editorMarkup = editorMarkup,
       )
     }
   }
@@ -5191,7 +5219,10 @@ class ClientSession(
     /** [toRaw] with its gutter icon's [GutterIcon.markupKey], `"$source:id"` as `highlights`. */
     fun HighlighterElement.toRaw(source: String): RawHighlight =
       toRaw().let { raw ->
-        raw.copy(gutterIcon = raw.gutterIcon?.copy(markupKey = "$source:${highlighter.id}"))
+        raw.copy(
+          gutterIcon = raw.gutterIcon?.copy(markupKey = "$source:${highlighter.id}"),
+          editorMarkup = source == "editor",
+        )
       }
 
     fun HighlighterElement.toRaw(): RawHighlight {

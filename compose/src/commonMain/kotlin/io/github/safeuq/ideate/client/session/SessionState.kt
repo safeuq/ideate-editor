@@ -141,6 +141,11 @@ data class Highlight(
    * the line before [start], or at the top of line 0.
    */
   val emptyBlock: Boolean = false,
+  /**
+   * From the editor's own markup (the identifier under the caret and the like), not the document's
+   * project markup that holds the code analysis results.
+   */
+  val editorMarkup: Boolean = false,
 )
 
 /**

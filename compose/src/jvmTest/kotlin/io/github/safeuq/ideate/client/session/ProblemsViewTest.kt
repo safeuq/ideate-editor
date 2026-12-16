@@ -76,6 +76,29 @@ class ProblemsViewTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/301
+   *
+   * A reopened String.java showed 192 errors: the editor's own markup held 192
+   * `ELEMENT_UNDER_CARET` (401) highlights, the occurrences of the word under the restored caret.
+   * `TrafficLightRenderer` counts only the project's document markup
+   * (`DocumentMarkupModel.forDocument`), never an editor's, so they are not counted.
+   */
+  @Test
+  fun theEditorsOwnHighlightsAreNotCounted() {
+    val severities = listOf(HighlightSeverity("S400", 400, listOf("error.svg"), "Error", null))
+    val items =
+      ProblemsView.statusItems(
+        listOf(
+          highlight(1, 0, 401, null).copy(editorMarkup = true),
+          highlight(2, 1, 401, null).copy(editorMarkup = true),
+          highlight(3, 2, 400, "unresolved"),
+        ),
+        severities,
+      )
+    assertEquals(listOf(StatusItem("S400", listOf("error.svg"), 1, "1 Error")), items)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/387
    *
    * Status items count per severity most severe first.

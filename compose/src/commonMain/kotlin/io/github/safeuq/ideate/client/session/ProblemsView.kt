@@ -143,8 +143,9 @@ object ProblemsView {
 
   /**
    * The counter's entries (`TrafficLightRenderer.getStatus`): one per severity that has
-   * highlighters above `TEXT_ATTRIBUTES` (`incErrorCount`), most severe first, with the count and
-   * the severity's count message, e.g. "2 errors" from `{0, choice, 1#{0} error|2#{0} errors}`.
+   * highlighters above `TEXT_ATTRIBUTES` (`incErrorCount`) in the document's project markup (not an
+   * editor's own, e.g. `ELEMENT_UNDER_CARET`), most severe first, with the count and the severity's
+   * count message, e.g. "2 errors" from `{0, choice, 1#{0} error|2#{0} errors}`.
    */
   // ponytail: no StatusItemMerger (IntelliJ can merge e.g. grammar and typo items into one);
   // add it when two items show where IntelliJ shows one.
@@ -154,6 +155,8 @@ object ProblemsView {
   ): List<StatusItem> {
     val counts =
       highlights
+        // TrafficLightRenderer counts the document's project markup only, never an editor's own.
+        .filterNot { it.editorMarkup }
         .mapNotNull { it.info }
         .filter { it.severity >= FILE_LEVEL }
         .groupingBy { it.severityId to it.severity }

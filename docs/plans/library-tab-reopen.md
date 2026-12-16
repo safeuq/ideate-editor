@@ -41,3 +41,14 @@ The counter's items are Ideate's own count (`ProblemsView.statusItems`): highlig
 - JetBrains Client saves its tabs (`config/workspace/<id>.xml`) only on Exit. A kill doesn't save them, and neither does SaveAll.
 - Exit asks "Stop the IDE Backend or Keep It Running". intellij-head allowed one exception to the inspector's no-buttons rule: click "Close and Keep Running" once, in the scratch client on my own backend, with "Don't ask again" left unticked.
 - A join link works once. `remote-dev-server.sh status <project>`, run with the backend's own `idea.*.path` values and `$CLAUDE_BACKEND_JVM`, prints a top-level `joinLink` with a new token each time. Each reconnect used a new one, and no backend restart was needed for it. (The first trace run restarted the backend before this was known.)
+
+## Addendum 2026-12-16, 11:28 IST: the two causes, fixed
+
+A per-document dump of the highlights (the `CLIENT_HIGHLIGHT_DUMP` debug switch, extended for this run only) and temporary logs in `restoreCaret` and `caretFromTop` showed two separate faults.
+
+1. **The 192 errors** were 192 `ELEMENT_UNDER_CARET` (severity 401) highlights from the editor's own markup. They mark the occurrences of the word under the restored caret (`String` at 142:20). `TrafficLightRenderer` counts only `DocumentMarkupModel.forDocument(document, project)`, never an editor's markup, and 401 is just above ERROR's 400, so Ideate counted them as errors. `Highlight.editorMarkup` now marks highlights from the "editor" source, and `ProblemsView.statusItems` skips them. `ProblemsViewTest.theEditorsOwnHighlightsAreNotCounted` fails without the filter (an S401 item).
+2. **The view at line 1** came from the reopen order. The backend kept String.java's editor from the last session, so its document and text control arrived before Ideate's `findFile` reply named the file. `restoreCaret` ran under `document-94006`, and the saved caret stayed waiting under the path for good. So the caret was never put back, the view never scrolled, and `caretFromTop` (`relative-caret-position`) was never saved again, which is why the saved entry had no scroll. The `findFile` reply now names the document through `nameDocument`, which renames the `document-<id>` editor and then calls `restoreCaretOnceNamed`. `ReconnectCaretTest.aTabTheBackendKeptGetsItsSavedCaret` fails without it (caret 0, not 10). JetBrains Client never has this wait: it saves `file-id` with the tab and reopens by it.
+
+Checked live after both fixes: the reopened String.java shows the green check and is scrolled to line 142, as in JetBrains Client, and its entry now saves `relative-caret-position="220"`. Reader Mode, which the client turns on for library sources, is a separate matter and wasn't looked at here.
+
+Found on the way: when a malformed link is in the field, the connect error shows the whole join link, token included. That is issue 466.
