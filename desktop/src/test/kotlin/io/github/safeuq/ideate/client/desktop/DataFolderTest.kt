@@ -1,9 +1,13 @@
 package io.github.safeuq.ideate.client.desktop
 
 import io.github.safeuq.ideate.client.dataFolder
+import io.github.safeuq.ideate.client.jetBrainsWorkspace
+import io.github.safeuq.ideate.client.session.WorkspaceTab
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import org.junit.jupiter.api.io.TempDir
 
 class DataFolderTest {
   /**
@@ -36,5 +40,26 @@ class DataFolderTest {
       File("build/agent-jetbrains-config").absolutePath,
       System.getProperty("ideate.jetbrains.config"),
     )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/289
+   *
+   * A run given `-Dideate.jetbrains.config` saves its tabs and layout there and writes nothing into
+   * the user's IntelliJ settings folder, though that folder has JetBrains Client's projects.
+   */
+  @Test
+  fun aGivenJetBrainsConfigFolderIsTheOnlyOneWritten(@TempDir temp: File) {
+    val home = temp.resolve("home")
+    val product = home.resolve("Library/Application Support/JetBrains/IntelliJIdea2026.3")
+    product.resolve("projects").mkdirs()
+    val scratch = temp.resolve("scratch")
+
+    jetBrainsWorkspace(temp.resolve("data"), override = scratch.path, home = home.path)
+      .save("project-id", listOf(WorkspaceTab("/project/Main.java", current = true)))
+
+    assertTrue(scratch.resolve("workspace").listFiles().orEmpty().isNotEmpty())
+    assertEquals(listOf("projects"), product.list().orEmpty().toList())
+    assertEquals(emptyList(), product.resolve("projects").list().orEmpty().toList())
   }
 }

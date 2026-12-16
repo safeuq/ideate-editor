@@ -908,3 +908,21 @@ another snapshot can fail. The apps can't get there: desktop `Main.kt` (line 114
 91) call `LafManager.loadState` before any composition, so the record is made in the global snapshot. A live test
 that wants to avoid it can do the same (`LafManager.loadState` or any `LafManager` read) before `setContent`.
 No issue opened.
+
+## Addendum (2026-12-16 11:42 IST): issue 289 (row 110), test runs no longer write the user's IntelliJ settings
+
+Checked on main 67c23243:
+
+| Run | `ideate.jetbrains.config` | Where tabs and layout go |
+|---|---|---|
+| `./gradlew :desktop:run`, `hotRun*`, `:desktop:test` (build script `useScratchFolders`, row 111) | `desktop/build/agent-jetbrains-config`, or `-PjetbrainsConfig=<folder>` | only that folder |
+| The packaged app | not set | the first product folder under `~/Library/Application Support/JetBrains` (newest first) that has JetBrains Client's `projects/`, the same file JetBrains Client writes; else `~/.ideate/jetbrains` |
+
+`DataFolderTest.agentAndTestRunsDefaultToBuildFolders` already checks that every test run gets the property.
+New: `DataFolderTest.aGivenJetBrainsConfigFolderIsTheOnlyOneWritten` makes a home with
+`IntelliJIdea2026.3/projects`, saves a tab through `jetBrainsWorkspace(dataFolder, override, home)` (now internal,
+with the override and home as parameters, as `dataFolder` has) and checks the file lands in the given folder and
+nothing new appears in the product folder. It fails with the override ignored.
+
+The packaged app still shares JetBrains Client's file (option A of the row). That is what JetBrains Client itself
+does, so it is not a deviation; B or C would be one and needs the user.

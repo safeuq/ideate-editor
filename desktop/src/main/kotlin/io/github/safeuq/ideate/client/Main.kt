@@ -230,11 +230,14 @@ private fun IdeateWindow(
  * folder, newest version first. The system property `ideate.jetbrains.config` names the one folder
  * to use instead, for tests.
  */
-private fun jetBrainsWorkspace(dataFolder: File): JetBrainsWorkspace {
-  System.getProperty("ideate.jetbrains.config")?.let { override ->
+internal fun jetBrainsWorkspace(
+  dataFolder: File,
+  override: String? = System.getProperty("ideate.jetbrains.config"),
+  home: String = System.getProperty("user.home"),
+): JetBrainsWorkspace {
+  override?.let {
     return JetBrainsWorkspace(listOf(File(override)), File(override))
   }
-  val home = System.getProperty("user.home")
   val configFolders =
     listOfNotNull(
       File(home, "Library/Application Support/JetBrains"),
