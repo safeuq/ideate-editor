@@ -177,3 +177,18 @@ platform/lang-impl).
 Not copied: the inlay-height term (`getBlockElementsForVisualLine`) for block inlays above the caret line, and
 `SHOW_INTENTION_BULB_ON_ANOTHER_LINE`. Live (6010, a scratch `Bulb1.java` with no package line, caret at 1:1): the red
 bulb moved from the tab row to under line 1. Tests: `EditorBulbTest`.
+
+## Addendum (2026-12-16, 16:47 IST): the bulb on a line with a logpoint box (#479)
+
+A logpoint's box is a block inlay above its line, drawn inside the line's list item, so `item.offset` is the box's top,
+not the text's. `bulbTop` now takes the text's top (`item.offset + logpointGaps[caretRow]`), `metrics.lineHeight` and
+the inlay height, and copies `getPositionMultiLine`'s `panelAndInlayHeight = inlay + lineHeight - (inlay - panel) / 2`.
+
+| Live (6010, scratch `Bulb1.java`, logpoint between lines 4 and 5, caret on line 5 `  int x = "s";`) | Bulb icon top (window y) |
+|---|---|
+| Before (fe2ce83f) | 150, over line 4's `void` |
+| After | 173, above the box, left of "Log:"; IntelliJ's formula gives 234.5 − 67 + 6 = 173.5 (inlay 62, line 22, panel 28) |
+
+`SHOW_INTENTION_BULB_ON_ANOTHER_LINE` is not a user setting: it is a project key (default 0, read with
+`.get(project, 0)`) that only `InlayRunToCursorEditorListener` sets, to `ACTION_BUTTON_SIZE + ACTION_BUTTON_GAP`, while the
+debugger's run-to-cursor button shows. Its issue is filed with that.

@@ -3126,7 +3126,9 @@ fun EditorView(
           val border = with(density) { 6.dp.toPx() }
           val icon = with(density) { 16.dp.toPx() }
           val roomLeft = indent * metrics.charWidth - scroll.x > icon + 2 * border
-          val y = bulbTop(item.offset.toFloat(), item.size.toFloat(), roomLeft, icon, border)
+          // A logpoint's box (a block inlay) sits in the item above the line's text.
+          val inlay = (logpointGaps[caretRow] ?: 0).toFloat()
+          val y = bulbTop(item.offset + inlay, metrics.lineHeight, roomLeft, icon, border, inlay)
           AppPopup(
             PopupPlacement(
               IntOffset((metrics.gutterWidth + border).roundToInt(), y.roundToInt()),
@@ -3877,8 +3879,9 @@ private const val PARAMETER_INFO_CLOSE_DELAY_MILLIS = 300L
 /**
  * The bulb icon's top, in the editor's visible area, as
  * `IntentionHintComponent.getPositionMultiLine` places its panel ([border], [icon], [border] high):
- * centred in the caret line when the line's text starts right of the panel ([roomLeft]); else on
- * the line above when the panel fits under the visible top, else under the line (on line 1 it would
+ * centred in the caret line ([lineTop] is the text's top, under any [inlayAbove] such as a
+ * logpoint's box) when the line's text starts right of the panel ([roomLeft]); else above the line
+ * and its inlays when that fits under the visible top, else under the line (on line 1 it would
  * otherwise go over the tabs).
  */
 internal fun bulbTop(
@@ -3887,11 +3890,15 @@ internal fun bulbTop(
   roomLeft: Boolean,
   icon: Float,
   border: Float,
+  inlayAbove: Float = 0f,
 ): Float {
   val panel = icon + 2 * border
+  // getPositionMultiLine's panelAndInlayHeight, with the block inlays above the caret line.
+  val panelAndInlay =
+    if (inlayAbove > 0) inlayAbove + lineHeight - (inlayAbove - panel) / 2 else panel
   return when {
     roomLeft -> lineTop + (lineHeight - icon) / 2
-    lineTop - panel >= 0 -> lineTop - panel + border
+    lineTop - panelAndInlay >= 0 -> lineTop - panelAndInlay + border
     else -> lineTop + lineHeight + border
   }
 }

@@ -80,4 +80,20 @@ class EditorBulbTest {
     assertEquals(100f - 16f - 6f, bulbTop(100f, 20f, roomLeft = false, icon = 16f, border = 6f))
     assertEquals(100f + 2f, bulbTop(100f, 20f, roomLeft = true, icon = 16f, border = 6f))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/479
+   *
+   * On a line with a logpoint's box (a block inlay above the text) the bulb goes above the box, by
+   * `getPositionMultiLine`'s `panelAndInlayHeight = inlay + lineHeight - (inlay - panel) / 2`, and
+   * is centred in the text line, not in the line plus its box.
+   */
+  @Test
+  fun aBulbOnALineWithALogpointBoxClearsTheBox() {
+    // Box 40 px above a 20 px line whose text starts at 140; panel 28: 40 + 20 - 6 = 54 above.
+    assertEquals(140f - 54f + 6f, bulbTop(140f, 20f, false, 16f, 6f, inlayAbove = 40f))
+    assertEquals(140f + 2f, bulbTop(140f, 20f, true, 16f, 6f, inlayAbove = 40f))
+    // No room above the box: under the line.
+    assertEquals(40f + 20f + 6f, bulbTop(40f, 20f, false, 16f, 6f, inlayAbove = 40f))
+  }
 }
