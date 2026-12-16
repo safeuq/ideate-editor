@@ -371,3 +371,22 @@ The APK file in an incremental build can be much larger than its entries, becaus
 
 Live check (desktop, be472): `1 + 2` in the Log box shows both digits in the number colour.
 Android check (emulator-5554, be472 via `adb reverse`): a logpoint between lines 3 and 4, `1 + "a"` typed into its Log box; `1` in the number colour, `"a"` in the string colour; no class or verify errors in logcat.
+
+## Addendum 2026-12-16 17:47 IST: plan for the balloon's Condition and "Evaluate and log" fields (not started)
+
+Where things stand: the Log box uses a backend document with completion (3b4bee62) and Java colours (eae42b39). The balloon (`BreakpointEditorBalloon.kt`, `ExpressionRow`) still uses a plain one-line `TextField`, 385 wide, inside a 40-high row with the field at x 9, y 6.
+
+Steps, in order:
+1. **Measure first.** With the inspector on JetBrains Client, open the balloon (`EditBreakpoint` after moving the caret with `EditorDown`, without clicking points) and measure `XDebuggerExpressionComboBox`: its border, insets, height, where the text starts and the caret line top. Put the layout table here before writing code.
+2. **Open one document per field.** The session side already supports this: `ClientSession.openExpressionEditor(key, ExpressionField.CONDITION | LOG, onShown)`, `closeExpressionEditor`, `focusEmbedded`, `javaExpressionKeys`. On the UI side:
+   - Rename the private `logpointDocument(key, actions)` in `EditorView.kt` to `expressionDocument(key, field, actions)`.
+   - Widen `EditorActions.openLogpointEditor` to take the `ExpressionField`. The Log box passes `LOG`.
+   - The balloon is called from `EditorView.kt` (~line 3090). Pass it `embeddedEditors`, `embeddedLookup`, `scheme` and the actions, so `ExpressionRow` can show a nested `EditorView(kind = EMBEDDED)` like the Log box does, with `complete`, `lookupKey` and `chooseLookupItem` wired.
+3. **Saving.** The balloon saves through `onDone(settings)`. Keep that path, but take `settings.condition` and `settings.logExpression` from the documents' text (`embeddedEditors[key].text`), the way the Log box tracks `changedSinceOpen`.
+4. **Keys.** The balloon's `onPreviewKeyEvent` takes Escape and Enter. While a field's lookup is open, Enter must go to the lookup (as in `theFieldsLookupTakesEnter`). So the balloon must not take Enter while `embeddedLookup` is for one of its fields.
+5. **Tests**, in `BreakpointEditorBalloonTest` style:
+   - the field edits the backend document, and Done saves its text;
+   - Enter with the field's lookup open picks the item and doesn't close the balloon.
+   Then a live check in `LogpointFocusLiveTest` style, and a Before/After entry.
+
+Coordinate first: `EditorView.kt` is shared with intellij-android-ui (their 479 touches the bulb placement code).
