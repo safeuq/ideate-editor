@@ -6,11 +6,13 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import com.jediterm.core.util.TermSize
 import com.jetbrains.codeWithMe.model.CwmRunConfigurationExecuteArgs
+import com.jetbrains.codeWithMe.model.RdEditorAreaFocusLocation
 import com.jetbrains.codeWithMe.model.RdFileIconParams
 import com.jetbrains.codeWithMe.model.RdFindFileParams
 import com.jetbrains.codeWithMe.model.RdProjectViewAsyncPane
 import com.jetbrains.codeWithMe.model.RdProjectViewItem
 import com.jetbrains.codeWithMe.model.RdProjectViewNavigation
+import com.jetbrains.codeWithMe.model.RdToolWindowFocusLocation
 import com.jetbrains.codeWithMe.model.SyntaxHighlighterModel
 import com.jetbrains.codeWithMe.model.VfsModel
 import com.jetbrains.codeWithMe.model.codeWithMeExternalSystemNotificationModel
@@ -18,6 +20,7 @@ import com.jetbrains.codeWithMe.model.codeWithMeRunConfigurationsModel
 import com.jetbrains.codeWithMe.model.editorTabsModel
 import com.jetbrains.codeWithMe.model.navigationBarModel
 import com.jetbrains.codeWithMe.model.projectViewModel
+import com.jetbrains.codeWithMe.model.userFocusModel
 import com.jetbrains.codeWithMe.model.vfsModel
 import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeModel
 import com.jetbrains.ide.model.highlighterRegistration.HighlightSeverityModel
@@ -768,6 +771,32 @@ class ClientSession(
   fun setFrameFocused(focused: Boolean) = onRd {
     val type = if (focused) LxWindowEventType.GainedFocus else LxWindowEventType.LostFocus
     solution?.ideFrameSynchronizerModel?.transferEvent?.fire(LxWindowEvent(type, null))
+    frameFocused = focused
+    sendUserFocus()
+  }
+
+  private var frameFocused = false
+  private var focusedToolWindow: RdActiveToolWindow? = null
+
+  /**
+   * Where the focus is, as JetBrains Client's `UserFocusManager.updateCurrentFocus` sets
+   * `userFocusModel.currentFocus`: the editor area, a tool window, or null once the window lost the
+   * focus. The backend's `GuestFileEditorManager` marks the selected editor focused for the editor
+   * area only, which `TrailingSpacesStripper` needs to keep the caret line's trailing space (issue
+   * 448). Ideate sends the tool window without the client's component path.
+   */
+  private fun sendUserFocus() {
+    val current = solution ?: return
+    val toolWindow = focusedToolWindow
+    val focus =
+      when {
+        !frameFocused -> null
+        toolWindow == null -> RdEditorAreaFocusLocation()
+        else ->
+          RdToolWindowFocusLocation(toolWindow.toolWindowId, toolWindow.contentName, emptyList())
+      }
+    log("User focus: ${toolWindow?.toolWindowId ?: if (focus == null) "none" else "editor area"}")
+    current.userFocusModel.currentFocus.set(focus)
   }
 
   /**
@@ -781,9 +810,9 @@ class ClientSession(
   fun setActiveToolWindow(id: String?, contentName: String?) = onRd {
     val current = solution ?: return@onRd
     log("Active tool window: $id")
-    current.toolWindowModel.active.set(
-      id?.let { RdActiveToolWindow(it, contentName?.let(::RdContentTabName)) },
-    )
+    focusedToolWindow = id?.let { RdActiveToolWindow(it, contentName?.let(::RdContentTabName)) }
+    current.toolWindowModel.active.set(focusedToolWindow)
+    sendUserFocus()
   }
 
   /**
@@ -3197,6 +3226,8 @@ class ClientSession(
       // Deviation D1 (docs/deviations.md): no frameSize; the backend keeps pixel widths on a
       // resize, so saved tool window widths shrink on every restart (row 72).
       newSolution.ideFrameSynchronizerModel.frameLocation.set(LxPoint(0.0, 0.0))
+      // The screen tells the focus on its first frame, before the project's model is here.
+      sendUserFocus()
       // Its Project tree names it (the root row): IdeaHome, then smoke after This Window.
       mutableState.update { it.copy(projectName = null) }
       solutionLifetime.onTermination {
