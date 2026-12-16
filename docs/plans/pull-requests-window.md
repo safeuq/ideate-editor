@@ -61,3 +61,18 @@ Air (the comment on #468): not the same cause. This backend loads `com.intellij.
 Sessions window availability is true", but the window is not in `toolWindowModel.availableToolWindows`:
 Ideate has it neither on a stripe nor under ⋯ (⋯ lists Bookmarks, Coverage, Database Output, Endpoints,
 Learn, Profiler, Spring). JetBrains Client must register it on its own side. Filed as its own issue.
+
+## Addendum (2026-12-16, 17:36 IST): ⋯ after the whole top of the left stripe (#469)
+
+`ToolWindowToolbar.initMoreButton` adds the More button to the top stripe's parent
+(`BorderLayout.CENTER`), so it comes after every group of the top stripe. Ideate put it after the
+LEFT_TOP group. Now `ToolWindowButtons.morePlace()` picks the group ⋯ closes: LEFT_BOTTOM when it has
+buttons, else LEFT_TOP. The phone bars, which show every group in one bar, use the same rule. Test:
+`ToolWindowButtonsTest.moreGoesAfterTheWholeTopOfTheLeftStripe`.
+
+| Left stripe | Before (origin/main) | After |
+|---|---|---|
+| Top part | Project, ⋯, separator, Structure | Project, separator, Structure, Bookmarks, ⋯ |
+| JetBrains Client (270 screen) | Project, Air, Commit, separator, Structure, ⋯ | |
+
+Bookmarks is on the After stripe because it was opened in the #468 check and its button is saved.

@@ -259,6 +259,14 @@ fun SavedLayout?.shown(window: ToolWindow): SavedLayout {
   )
 }
 
+/**
+ * The group ⋯ closes: the last one of the left stripe's top part that has buttons, e.g. LEFT_BOTTOM
+ * (Structure) when it has any, else LEFT_TOP. ToolWindowToolbar.initMoreButton adds the More button
+ * to the top stripe's parent, after every group of the top stripe.
+ */
+fun ToolWindowButtons.morePlace(): Place =
+  if (byPlace[Place.LEFT_BOTTOM].isNullOrEmpty()) Place.LEFT_TOP else Place.LEFT_BOTTOM
+
 /** The window's shape, which sets the rules of [ToolWindowState] (docs/mobile-layout.md). */
 enum class ScreenLayout {
   /** Phone or tablet held upright: side pages, the editor or the bottom windows in the middle. */
@@ -389,8 +397,8 @@ fun barAction(open: Boolean, onScreen: Boolean) =
 /**
  * A tool window bar: the buttons of [top]'s places from the start, separated by lines where a group
  * ends, and [foot]'s places at the far end (IntelliJ's new UI keeps the bottom windows at the foot
- * of each side's bar). ⋯ (windows without a button) closes the left top group. Scrolls when the
- * buttons don't fit.
+ * of each side's bar). ⋯ (windows without a button) closes the left stripe's top part. Scrolls when
+ * the buttons don't fit.
  */
 @Composable
 fun ToolWindowBar(
@@ -424,12 +432,14 @@ fun ToolWindowBar(
     )
   }
 
+  val morePlace = buttons.morePlace()
+
   @Composable
   fun Groups(places: List<Place>) {
     var first = true
     for (place in places) {
       val group = buttons.byPlace[place].orEmpty()
-      val withMore = place == Place.LEFT_TOP && buttons.more.isNotEmpty()
+      val withMore = place == morePlace && buttons.more.isNotEmpty()
       if (group.isEmpty() && !withMore) continue
       if (!first) Separator()
       first = false

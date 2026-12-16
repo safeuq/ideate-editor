@@ -189,4 +189,30 @@ class ToolWindowButtonsTest {
       toolWindowButtons(backend, hidden.shown(database)).byPlace[Place.RIGHT_TOP]?.map { it.id },
     )
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/469
+   *
+   * ⋯ closes the left stripe's top part, after Structure's group when it has buttons
+   * (ToolWindowToolbar.initMoreButton adds it to the top stripe's parent).
+   */
+  @Test
+  fun moreGoesAfterTheWholeTopOfTheLeftStripe() {
+    val backend =
+      listOf(
+        BackendToolWindow("Structure", "Structure", null, "LEFT", split = true),
+        BackendToolWindow("Bookmarks", "Bookmarks", null, "LEFT"),
+      )
+    assertEquals(Place.LEFT_BOTTOM, toolWindowButtons(backend).morePlace())
+    // Structure's button hidden: LEFT_BOTTOM is empty, so ⋯ follows Project.
+    val hidden =
+      SavedLayout(
+        emptySet(),
+        emptyMap(),
+        emptyMap(),
+        places = mapOf("Structure" to Place.LEFT_BOTTOM),
+        hiddenButtons = setOf("Structure"),
+      )
+    assertEquals(Place.LEFT_TOP, toolWindowButtons(backend, hidden).morePlace())
+  }
 }
