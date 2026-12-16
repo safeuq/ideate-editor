@@ -168,3 +168,32 @@ Layout, JetBrains Client (`AbstractFloatingToolbarComponent`, `EditorFloatingToo
 | Background | `Toolbar.Floating.background`, alpha 0.55 | same |
 | Corner | arc 6 (radius 3) | radius 3 |
 | Fade in / retention / fade out | 500 / 1500 / 1000 ms | 500 / 1500 / 1000 ms |
+
+## Addendum 2026-12-16 09:33 IST: measured in JetBrains Client (intellij-inspector)
+
+Measured with the `intellij-inspector` MCP in a scratch JetBrains Client 263.7307.200, Islands Dark. It ran with its
+own `idea.*` folders, on a scratch backend (Maven project, `pom.xml` open, after a change to `pom.xml`). The
+client had built the Load Maven Changes box (`EditorFloatingToolbar$EditorFloatingToolbarComponent`, name
+`Action Toolbar`) but not shown it yet (`visible: false`), so the sizes below are its preferred sizes and its
+children's laid-out bounds. The place comes from the `EditorFloatingToolbar` container's layout.
+Ideate's values are from `EditorFloatingToolbarSizeTest` (`showUi`, `getBoundsInRoot`) and the code.
+
+| Value | JetBrains Client (measured) | Ideate | Difference |
+|---|---|---|---|
+| Box, two buttons | preferred 66 × 34 | 66 × 34 | 0 |
+| Box insets (`JBEmptyBorder`) | top 5, left 7, bottom 5, right 7 | padding 5 / 7 | 0 |
+| Button with its border | `ActionButton` 26 × 24 at (7, 5), `ActionButtonBorder` 2 / 1 | 22 dp button + padding 2 / 1 | 0 |
+| Button icon area | 22 × 22 at (9, 6) and (35, 6) | 22 × 22 at (9, 6) and (35, 6) | 0 |
+| First button | `ExternalSystem.ProjectRefreshAction`, icon `expui/actions/buildLoadChanges.svg`, name "Sync Changes" | the backend's item, same icon path | 0 |
+| Background | `Toolbar.Floating.background` `#FF33353B` | Islands Dark `#FF33353B` | 0 |
+| Opacity | `HintRenderer.BACKGROUND_ALPHA` (`Popup.DEFAULT_HINT_OPACITY`) | 0.55 | 0 |
+| Corner | `fillRoundRect(…, 6, 6)` (radius 3) | radius 3 | 0 |
+| Container | `EditorFloatingToolbar` at y 20, boxes at y 20 inside (FlowLayout gap 20) | 40 below the editor's top | 0 |
+| Scroll bar next to it | `EditorImpl$MyScrollBar` 18 wide | `ErrorStripe.THICKNESS` 18 | 0 |
+| Box right edge | 970 − 18 − 20 − 20 = 912 in a 970 wide editor: 40 left of the scroll bar | 40 left of the stripe | 0 |
+
+No difference, so no code change. `EditorFloatingToolbarSizeTest.theBoxHasTheClientsSizes` holds the box and button
+sizes. Checked: with the box's side padding changed from 7 to 8 it fails.
+
+Also seen in the client: the same container holds the other providers' boxes (Hot Swap "Apply HotSwap", 153 × 35;
+"Auto test on", 153 × 34; a 260 × 37 cluster box). Ideate doesn't show those (plan, providers section).
