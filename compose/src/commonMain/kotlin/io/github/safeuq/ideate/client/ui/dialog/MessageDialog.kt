@@ -10,11 +10,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.LocalIcons
+import io.github.safeuq.ideate.client.ui.component.CheckboxRow
+import io.github.safeuq.ideate.client.ui.component.buttonWidth
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.h4
+import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 
 /** The icon at the left of a [MessageDialog], as IntelliJ's `Messages.get…Icon()`. */
@@ -46,12 +53,17 @@ fun MessageDialog(
   actions: List<DialogAction>,
   onCancel: () -> Unit,
   focused: DialogAction? = null,
+  /**
+   * The "Don't ask again" box (`Messages`' `DoNotAskOption`) and whether it is ticked; null: none.
+   * [onDoNotAsk] gets each change.
+   */
+  doNotAsk: Boolean? = null,
+  onDoNotAsk: (Boolean) -> Unit = {},
 ) {
   require(actions.isNotEmpty()) { "A message dialog needs at least one button" }
   val fonts = LocalClientFonts.current
   val icons = LocalIcons.current
-  // AlertDialog: 370 wide, 440 for a message over 130 characters.
-  val width = if (message.length <= 130) 370.dp else 440.dp
+  val width = alertDialogWidth(message, buttonsWidth(actions))
   DialogWindow(actions, onCancel, focusFrame = focused == null) {
     Row(
       Modifier.width(width)
@@ -64,9 +76,42 @@ fun MessageDialog(
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         BasicText(title, style = fonts.h4())
         BasicText(message, style = fonts.uiWrappedText())
-        // 22 between the message and the buttons: 8 from the column plus 14.
+        // 12 between the message and the check box: 8 from the column plus 4.
+        if (doNotAsk != null)
+          CheckboxRow(
+            IdeateBundle.message("dialog.do.not.ask"),
+            doNotAsk,
+            Modifier.padding(top = 4.dp),
+            onCheckedChange = onDoNotAsk,
+          )
+        // 22 between the message (or the check box) and the buttons: 8 from the column plus 14.
         DialogButtons(actions, Modifier.padding(top = 14.dp), focused)
       }
+    }
+  }
+}
+
+/**
+ * `AlertDialog.calculateInitialSize`: 370 wide, 440 for a message over 130 characters or buttons
+ * over 278; buttons over 348 set the text column's width (at most 450) and the dialog grows around
+ * it, e.g. 534 for Cancel, Close and Keep Running, Close and Stop.
+ */
+internal fun alertDialogWidth(message: String, buttonsWidth: Dp): Dp =
+  when {
+    // The 20 padding each side, the 32 icon and its 12 gap.
+    buttonsWidth > 348.dp -> minOf(buttonsWidth, 450.dp) + 84.dp
+    buttonsWidth <= 278.dp && message.length <= 130 -> 370.dp
+    else -> 440.dp
+  }
+
+/** The width of [DialogButtons]' row for [actions]: each button's width, 12 apart. */
+@Composable
+private fun buttonsWidth(actions: List<DialogAction>): Dp {
+  val measurer = rememberTextMeasurer()
+  val style = LocalClientFonts.current.label()
+  return with(LocalDensity.current) {
+    actions.fold((-12).dp) { total, action ->
+      total + 12.dp + buttonWidth(measurer.measure(action.label, style).size.width.toDp())
     }
   }
 }

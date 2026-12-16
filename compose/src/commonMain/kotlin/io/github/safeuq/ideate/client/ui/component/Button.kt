@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -103,6 +104,10 @@ private fun Button(
     BasicText(text, style = fonts.label(content), maxLines = 1)
   }
 }
+
+/** A button's width for a label [textWidth] wide: the 14 padding each side, at least 72. */
+internal fun buttonWidth(textWidth: Dp): Dp =
+  maxOf(ButtonLook.minWidth, textWidth + ButtonLook.horizontalPadding * 2)
 
 /** DarculaButtonUI and the Islands Dark theme (ManyIslandsDark.theme.json). */
 private object ButtonLook {

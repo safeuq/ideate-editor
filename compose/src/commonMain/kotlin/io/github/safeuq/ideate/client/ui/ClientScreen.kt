@@ -349,6 +349,7 @@ fun ClientScreen(
   ) {
     // The backend's dialogs (Rename, New, Delete, …): windows of their own (docs/lux-protocol.md).
     io.github.safeuq.ideate.client.ui.lux.LuxDialogs(state.luxDialogs, session)
+    state.exitQuestion?.let { question -> key(question) { ExitQuestionDialog(question, session) } }
     // The Settings window (row 157): the client's own dialog, never the backend's action.
     state.settings?.let { open ->
       key(open) { SettingsWindow(state, session, open, onClose = session::settingsWindowClosed) }

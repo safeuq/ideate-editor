@@ -14,6 +14,7 @@ import com.jetbrains.codeWithMe.model.RdProjectViewItem
 import com.jetbrains.codeWithMe.model.RdProjectViewItemDescriptor
 import com.jetbrains.codeWithMe.model.RemoteSettingsSession
 import com.jetbrains.codeWithMe.model.RemoteSettingsSessionKey
+import com.jetbrains.codeWithMe.model.codeWithMeConnectionExtModel
 import com.jetbrains.codeWithMe.model.navigationBarModel
 import com.jetbrains.codeWithMe.model.projectViewModel
 import com.jetbrains.codeWithMe.model.remoteSettingsModel
@@ -77,6 +78,7 @@ import com.jetbrains.rd.ide.model.FileEditorCompositeModel
 import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorPolicyKind
 import com.jetbrains.rd.ide.model.FileEditorProviderModel
+import com.jetbrains.rd.ide.model.GatewayExitCustomizationInfo
 import com.jetbrains.rd.ide.model.GroupIdAndChildrenModel
 import com.jetbrains.rd.ide.model.HighlighterElement
 import com.jetbrains.rd.ide.model.HighlighterList
@@ -137,6 +139,7 @@ import com.jetbrains.rd.ide.model.diffViewer.DiffBeFileEditorModel
 import com.jetbrains.rd.ide.model.diffViewer.diffViewersModel
 import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.ide.model.fileEditorsModel
+import com.jetbrains.rd.ide.model.gatewayCustomizationModel
 import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import com.jetbrains.rd.ide.model.solutionModel
@@ -926,4 +929,48 @@ internal fun IProtocol.answerToolbarGroups(
       emptyList(),
     )
   }
+}
+
+/**
+ * The backend closes a project when the client says so
+ * (`CodeWithMeConnectionExtModel.closeProject`, as `DisconnectOnProjectClosingListener` sends it):
+ * each id goes to [closed] and its solution is removed, as the backend disposes the project.
+ */
+internal fun IProtocol.closeProjectsWhenAsked(closed: MutableList<RdProjectId>) {
+  codeWithMeConnectionExtModel.closeProject.advise(lifetime) { projectId ->
+    closed += projectId
+    solutionModel.solutions.entries
+      .filter { it.value.projectId == projectId }
+      .forEach { solutionModel.solutions.remove(it.key) }
+  }
+}
+
+/**
+ * The backend's question before the client leaves [solution], as IntelliJ IDEA 263 sends it
+ * (`GatewayExitCustomizationInfo`), and each signal the client fires (`exitCall`, `primary`,
+ * `secondary`, `third`) added to [fired]. Both answers leave the client.
+ */
+internal fun IProtocol.stopOrKeepRunningQuestion(
+  solution: Solution,
+  fired: MutableList<String>,
+  exitSilently: Boolean = false,
+) {
+  val model = solution.gatewayCustomizationModel
+  val info =
+    GatewayExitCustomizationInfo(
+      "stopOrKeep",
+      "Stop the IDE Backend or Keep It Running",
+      "You are about to close the JetBrains Client. Do you also want to stop the IDE backend or " +
+        "keep it running on the host?",
+      exitSilently,
+      "Close and Stop",
+      "Close and Keep Running",
+      null,
+    )
+  info.secondaryActionWillExit.set(true)
+  model.exitCustomizationInfo.set(info)
+  model.exitCall.advise(lifetime) { fired += "exitCall" }
+  model.exitPrimaryAction.advise(lifetime) { fired += "primary" }
+  model.exitSecondaryAction.advise(lifetime) { fired += "secondary" }
+  model.exitThirdAction.advise(lifetime) { fired += "third" }
 }

@@ -139,6 +139,7 @@ fun main(arguments: Array<String>) {
           jetBrainsWorkspace(dataFolder),
         ),
       termux = null,
+      exitChoices = FileText(dataFolder.resolve("exit-choices.properties")),
       ssh =
         SshSetup(
           hosts = FileText(dataFolder.resolve("ssh-hosts.json")),

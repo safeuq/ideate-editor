@@ -518,6 +518,10 @@ data class SessionState(
    * `serial` is new each time so the same text shows again.
    */
   val notice: Notice? = null,
+  /** The backend's question before leaving the last project; answered by `answerExit`. */
+  val exitQuestion: ExitQuestion? = null,
+  /** The last project was closed and the session is over: the screen goes back to connect. */
+  val exited: Boolean = false,
   /** The run widget's buttons after the selector, as the backend says they are now. */
   val runButtons: List<RunToolbarButton> = emptyList(),
   /** The run widget's selector: the selected configuration, or "Current File". */

@@ -9,6 +9,7 @@ import com.jetbrains.rd.util.lifetime.LifetimeDefinition
 import com.jetbrains.rd.util.lifetime.LifetimeStatus
 import com.jetbrains.rd.util.reactive.IScheduler
 import com.jetbrains.rd.util.threading.SingleThreadScheduler
+import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.session.BackendConnection
 import io.github.safeuq.ideate.client.session.ClientSession
@@ -91,6 +92,7 @@ internal class FakeBackend {
     project: String?,
     initialFile: String? = null,
     savedEditors: OpenEditors.Slot? = null,
+    exitChoices: StoredText? = null,
     onProjectSwitch: (String) -> Unit = {},
   ): ClientSession {
     val session =
@@ -101,6 +103,7 @@ internal class FakeBackend {
         project = project,
         onProjectSwitch = onProjectSwitch,
         sharedConnection = connection,
+        exitChoices = exitChoices,
       )
     sessions += session
     session.start()

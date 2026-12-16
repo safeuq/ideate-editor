@@ -15,6 +15,7 @@ import com.jetbrains.codeWithMe.model.RdProjectViewNavigation
 import com.jetbrains.codeWithMe.model.RdToolWindowFocusLocation
 import com.jetbrains.codeWithMe.model.SyntaxHighlighterModel
 import com.jetbrains.codeWithMe.model.VfsModel
+import com.jetbrains.codeWithMe.model.codeWithMeConnectionExtModel
 import com.jetbrains.codeWithMe.model.codeWithMeExternalSystemNotificationModel
 import com.jetbrains.codeWithMe.model.codeWithMeRunConfigurationsModel
 import com.jetbrains.codeWithMe.model.editorTabsModel
@@ -73,6 +74,7 @@ import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorManagerEventModel
 import com.jetbrains.rd.ide.model.FoldRegionStateChangeEvent
 import com.jetbrains.rd.ide.model.FoldingHighlighterModel
+import com.jetbrains.rd.ide.model.GatewayCustomizationModel
 import com.jetbrains.rd.ide.model.GutterMarkHighlighterModel
 import com.jetbrains.rd.ide.model.GutterMarkHoverModel
 import com.jetbrains.rd.ide.model.HeavyProcessTypeModel
@@ -160,6 +162,7 @@ import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.ide.model.findUsagesHost
 import com.jetbrains.rd.ide.model.fleetRpcModel
+import com.jetbrains.rd.ide.model.gatewayCustomizationModel
 import com.jetbrains.rd.ide.model.hyperlinkHighlightingModel
 import com.jetbrains.rd.ide.model.ideFrameSynchronizerModel
 import com.jetbrains.rd.ide.model.luxModel
@@ -180,6 +183,7 @@ import com.jetbrains.rd.util.reactive.adviseOnce
 import com.jetbrains.rd.util.reactive.hasTrueValue
 import com.jetbrains.rd.util.reactive.viewNotNull
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
@@ -273,6 +277,8 @@ class ClientSession(
    * lists every open project on one connection. Null opens a connection for this session.
    */
   private val sharedConnection: BackendConnection? = null,
+  /** The exit answers kept by "Don't ask again" ([ExitChoices]); null keeps none. */
+  private val exitChoices: StoredText? = null,
   private val onAccepted: (ClientCertificate) -> Unit = {},
 ) {
   /** The connection; one per session until every open project shares one (shared-connection.md). */
@@ -334,6 +340,8 @@ class ClientSession(
     }
 
   private var solution: Solution? = null
+  /** The last project's exit customization while its question is open ([askUserAboutClosing]). */
+  private var exitModel: GatewayCustomizationModel? = null
   /** The open project's backend Settings pages (row 157); null with no project. */
   var remoteSettings: RemoteSettings? = null
     private set
@@ -1121,7 +1129,9 @@ class ClientSession(
       onItem = ::runMainMenuAction,
       shownActions = ActionMenus.MAIN_MENU_SHOWN_ACTIONS,
     ) { entries ->
-      val menus = MainMenuClientItems.merge(entries.filterIsInstance<SubMenu>().map(::withOwnItems))
+      val menus =
+        MainMenuClientItems.merge(entries.filterIsInstance<SubMenu>().map(::withOwnItems))
+          .map(::withCloseProject)
       mutableState.update { it.copy(mainMenu = menus) }
     }
   }
@@ -1132,6 +1142,29 @@ class ClientSession(
    * Search Everywhere, Class…, File… and Symbol…, which JetBrains Client adds from its own actions
    * (the backend's `GoToTargetEx` is empty), when Search Everywhere is there.
    */
+  /**
+   * File | Close Project, which JetBrains Client adds from its own `ThinClientCloseProject` (the
+   * table's greyed row, made live): [closeProject] on the shown project. Hidden for the welcome
+   * project when it is the only one, as `CloseProjectAction.shouldShow`. No shortcut: no IntelliJ
+   * keymap has one.
+   */
+  internal fun withCloseProject(menu: SubMenu): SubMenu {
+    if (menu.id != FILE_MENU) return menu
+    val state = mutableState.value
+    val shown = state.shownProject
+    val hidden = state.welcomeProject && state.openProjects.size <= 1
+    return menu.copy(
+      entries =
+        menu.entries.mapNotNull { entry ->
+          when {
+            entry !is MenuItem || entry.label != CLOSE_PROJECT_LABEL -> entry
+            hidden -> null
+            else -> entry.copy(enabled = shown != null, onClick = { shown?.let(::closeProject) })
+          }
+        },
+    )
+  }
+
   private fun withOwnItems(menu: SubMenu): SubMenu {
     val editor = mutableState.value.selectedEditor != null
     fun local(entries: List<MenuEntry>): List<MenuEntry> = entries.map { entry ->
@@ -1287,16 +1320,100 @@ class ClientSession(
     onProjectSwitch(hostPath)
   }
 
-  /** A project tab's close button: the backend's Close Project action for that project. */
+  /**
+   * File | Close Project, Search Everywhere's Close Project and a project tab's close button:
+   * JetBrains Client's `ThinClientCloseProject` (docs/plans/close-project.md). With another project
+   * open, the project closes and the backend is told as `DisconnectOnProjectClosingListener` does
+   * (`CodeWithMeConnectionExtModel.closeProject`); the backend then removes its solution, which
+   * closes the tab. The last project: [showWelcomeScreenOrExit].
+   */
   fun closeProject(hostPath: String) = onRd {
     val closing = openSolutions[hostPath] ?: return@onRd log("No open project at $hostPath")
-    actionMenus?.runAction(
-      "CloseProject",
-      MAIN_MENU,
-      ActionTimestampSetModel(listOf(ProjectTimestampModel(closing.projectId))),
-    ) {
-      log("CloseProject is disabled for $hostPath")
+    if (openSolutions.size == 1) return@onRd showWelcomeScreenOrExit(closing)
+    log("Close project $hostPath")
+    val protocol = luxProtocol ?: return@onRd
+    protocol.codeWithMeConnectionExtModel.closeProject.fire(closing.projectId)
+  }
+
+  /**
+   * `ThinClientWelcomeManager.showWelcomeScreenOrExit`: a remote-dev session with no project left
+   * exits the client (`Application.exit`), which `UnattendedHostClientApplicationListener` confirms
+   * in [askUserAboutClosing]. Ideate is always such a session.
+   */
+  private fun showWelcomeScreenOrExit(last: Solution) = askUserAboutClosing(last)
+
+  /**
+   * `UnattendedHostClientApplicationListener.askUserAboutClosing`: no exit customization from the
+   * backend exits at once; otherwise `exitCall` fires and the backend's question is asked
+   * ([SessionState.exitQuestion]), unless it is `exitSilently` or its answer was kept ("Don't ask
+   * again"); [answerExit] then tells the backend.
+   */
+  private fun askUserAboutClosing(last: Solution) {
+    val model = last.gatewayCustomizationModel
+    val info = model.exitCustomizationInfo.value
+    if (info == null) {
+      log("No exit customization; leaving")
+      return mutableState.update { it.copy(exited = true) }
     }
+    exitModel = model
+    model.exitCall.fire(Unit)
+    val remembered = ExitChoices.read(exitChoices, info.key)
+    when {
+      info.exitSilently -> notifyHostAboutClientExit(ExitAnswer.PRIMARY)
+      remembered != null -> notifyHostAboutClientExit(remembered)
+      else ->
+        mutableState.update {
+          it.copy(
+            exitQuestion =
+              ExitQuestion(
+                info.key,
+                info.title,
+                info.text,
+                info.primaryActionButtonText,
+                info.secondaryActionButtonText,
+                info.thirdActionButtonText,
+              ),
+          )
+        }
+    }
+  }
+
+  /** The exit question was answered; [doNotAsk]: its "Don't ask again" box was ticked. */
+  fun answerExit(answer: ExitAnswer, doNotAsk: Boolean) = onRd {
+    val question = mutableState.value.exitQuestion ?: return@onRd
+    mutableState.update { it.copy(exitQuestion = null) }
+    // DoNotAskOption.Adapter: nothing is kept on Cancel (shouldSaveOptionsOnCancel is false).
+    if (doNotAsk && answer != ExitAnswer.CANCEL)
+      ExitChoices.write(exitChoices, question.key, answer)
+    notifyHostAboutClientExit(answer)
+  }
+
+  /**
+   * `UnattendedHostClientApplicationListener.notifyHostAboutClientExit`: the answer's action fires
+   * and Ideate leaves when its `…WillExit` says so. Leaving goes back to the connect screen, not
+   * out of the app (docs/deviations.md D15).
+   */
+  private fun notifyHostAboutClientExit(answer: ExitAnswer) {
+    val model = exitModel ?: return
+    val info = model.exitCustomizationInfo.value ?: return
+    val willExit =
+      when (answer) {
+        ExitAnswer.PRIMARY -> {
+          model.exitPrimaryAction.fire(Unit)
+          info.primaryActionWillExit.valueOrNull ?: true
+        }
+        ExitAnswer.SECONDARY -> {
+          model.exitSecondaryAction.fire(Unit)
+          info.secondaryActionWillExit.value == true
+        }
+        ExitAnswer.THIRD -> {
+          model.exitThirdAction.fire(Unit)
+          info.thirdActionWillExit.value == true
+        }
+        ExitAnswer.CANCEL -> false
+      }
+    log("Exit answer $answer; leaving: $willExit")
+    if (willExit) mutableState.update { it.copy(exited = true) }
   }
 
   /**
@@ -1672,6 +1789,11 @@ class ClientSession(
           notice = Notice("$label is not supported in Ideate yet", (it.notice?.serial ?: 0) + 1),
         )
       }
+      return@onRd
+    }
+    // The backend registers its own CloseProject; JetBrains Client's ThinClientCloseProject runs.
+    if (actionId == CLOSE_PROJECT) {
+      mutableState.value.shownProject?.let(::closeProject)
       return@onRd
     }
     val context = actionContext() ?: return@onRd log("No project is open; $actionId not run")
@@ -3550,6 +3672,9 @@ class ClientSession(
         log("Backend closed project ${newSolution.projectId.value}")
         protocol.solutionModel.solutions.remove(solutionKey)
       }
+      // The exit question's model, made at once as UnattendedHostClientApplicationListener's
+      // ModelRegistrationListener does: what the backend sets before is lost otherwise.
+      newSolution.gatewayCustomizationModel
       val description =
         (newSolution.solutionOpenStrategy as? RdOpenSolution)?.description as? RdCodeWithMeProject
       val hostPath = description?.hostProjectBasePath
@@ -5020,6 +5145,9 @@ class ClientSession(
     }
 
     const val FILE_MENU = "FileMenu"
+    // The label of MainMenuClientItems' row and of the backend's CloseProject action.
+    const val CLOSE_PROJECT_LABEL = "Close Project"
+    const val CLOSE_PROJECT = "CloseProject"
     const val SHOW_SETTINGS = "ShowSettings"
     /** File's Project Structure…, which Settings… goes before (`FileMainSettingsGroup`). */
     const val SHOW_PROJECT_STRUCTURE = "ShowProjectStructureSettings"

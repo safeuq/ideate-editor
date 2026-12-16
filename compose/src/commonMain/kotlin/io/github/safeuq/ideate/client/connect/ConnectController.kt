@@ -88,6 +88,8 @@ class ConnectController(
    * process (docs/android-app.md, "Addendum (2026-11-23)"); null keeps none (the desktop).
    */
   private val savedSession: StoredText? = null,
+  /** The exit answers kept by "Don't ask again" (ExitChoices); null keeps none. */
+  private val exitChoices: StoredText? = null,
   ssh: SshSetup? = null,
 ) {
   /** The SSH page; it hands an opened project's forwarded link back to [connect]. */
@@ -274,6 +276,7 @@ class ConnectController(
         inForeground = inForeground,
         onProjectSwitch = onProjectSwitch,
         onAccepted = onAccepted,
+        exitChoices = exitChoices,
       )
     }
 
@@ -426,6 +429,7 @@ class ConnectController(
         certificate,
         openEditors.slot(lost.editorsKey),
         saved.project,
+        exitChoices = exitChoices,
       )
     session = standIn
     opener = standIn
@@ -692,6 +696,7 @@ class ConnectController(
               }
             },
             sharedConnection = first.connection,
+            exitChoices = exitChoices,
           )
         joined[hostPath] = made
         made.onStartFailure(main) { projectFailed(made) }
@@ -911,6 +916,7 @@ class ConnectController(
         selectedPath = shownTree?.let { tree -> tree.selected?.let { tree.nodes[it]?.path } },
         inForeground = { inForeground },
         onProjectSwitch = projectSwitch(current),
+        exitChoices = exitChoices,
       ) { acceptedCertificate ->
         val encoded = acceptedCertificate.encode()
         main.launch {
@@ -1376,6 +1382,8 @@ fun EditorApp(
     LaunchedEffect(current.connectionLost) {
       current.connectionLost?.let(controller::connectionLost)
     }
+    // The last project closed: the connect screen is Ideate's welcome (docs/deviations.md D15).
+    LaunchedEffect(current.exited) { if (current.exited) controller.leave() }
     LaunchedEffect(state.projectName, controller.isAccepted) {
       state.projectName?.let(controller::projectNamed)
     }
