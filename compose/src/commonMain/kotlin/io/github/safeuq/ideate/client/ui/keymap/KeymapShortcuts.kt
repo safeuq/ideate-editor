@@ -284,9 +284,10 @@ object KeymapShortcuts {
 
   /**
    * The terminal plugin's own `<keyboard-shortcut keymap="…">` lines for the actions the terminal
-   * runs itself (`plugin.xml` and `intellij.terminal.frontend.xml`). The backend never registers
-   * these, and IntelliJ adds them to the named keymap, so its children inherit them: Emacs gets
-   * Ctrl+C from `$default`, and the macOS keymaps get ⌘C through the Ctrl/⌘ swap.
+   * runs itself (`plugin.xml` and `intellij.terminal.frontend.xml`), and the logpoint plugin's for
+   * AddLogpoint (`intellij.debugger.logpoints.frontend.xml`). The backend never registers these,
+   * and IntelliJ adds them to the named keymap, so its children inherit them: Emacs gets Ctrl+C
+   * from `$default`, and the macOS keymaps get ⌘C through the Ctrl/⌘ swap.
    */
   private val PLUGIN_SHORTCUTS: Map<String, Map<String, List<String>>> =
     mapOf(
@@ -294,11 +295,15 @@ object KeymapShortcuts {
         mapOf(
           "Terminal.CopySelectedText" to listOf("control C", "control INSERT"),
           "Terminal.Paste" to listOf("control V", "shift INSERT"),
+          "AddLogpoint" to listOf("control alt F8"),
         ),
       "Default for XWin" to
         mapOf(
           "Terminal.CopySelectedText" to listOf("control shift C", "control C", "control INSERT"),
           "Terminal.Paste" to listOf("control shift V", "control V", "shift INSERT"),
+          // The logpoint plugin removes `control alt F8` here, GNOME and KDE (children of XWin):
+          // this entry hides the parent's.
+          "AddLogpoint" to listOf("control alt 8"),
         ),
       "Mac OS X" to mapOf("Terminal.ClearBuffer" to listOf("meta K")),
       "Mac OS X 10.5+" to mapOf("Terminal.ClearBuffer" to listOf("meta K")),

@@ -97,6 +97,36 @@ class BreakpointsTest {
     assertNull(spot(21f, line = 9))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/463
+   *
+   * Add Logpoint toggles the logpoint above the caret's line, not the breakpoint on it, and logs
+   * the selected text; Edit Logpoint finds only the logpoint above the line.
+   */
+  @Test
+  fun addLogpointTogglesTheOneAboveTheLine() {
+    val onLine = existing
+    val above = existing.copy(id = JsonPrimitive("lp"), placement = "INTER_LINE")
+    assertEquals(
+      BreakpointClick.Install(4, interLine = true, onLineFallback = false),
+      Breakpoints.addLogpoint(4, listOf(onLine), ""),
+    )
+    assertEquals(
+      BreakpointClick.Install(4, interLine = true, onLineFallback = false, logExpression = "i"),
+      Breakpoints.addLogpoint(4, emptyList(), "i"),
+    )
+    assertEquals(
+      BreakpointClick.Remove(above),
+      Breakpoints.addLogpoint(4, listOf(onLine, above), null),
+    )
+    assertEquals(above, Breakpoints.logpointAt(4, listOf(onLine, above)))
+    assertNull(Breakpoints.logpointAt(4, listOf(onLine)))
+    val types = buildJsonArray { add(buildJsonObject { put("id", "java-line") }) }
+    val request =
+      Breakpoints.installationRequest(types, 4, 78, JsonPrimitive("f"), true, logExpression = "i")
+    assertEquals("\"i\"", request["logExpression"]!!.jsonObject["expression"].toString())
+  }
+
   /** Bug: https://github.com/safeuq/ideate-editor/issues/462 (getBreakpointHoverType) */
   @Test
   fun hoverTypeFollowsThePromoter() {

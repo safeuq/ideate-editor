@@ -514,6 +514,7 @@ fun EditorView(
       if (kind != EditorKind.MAIN_EDITOR) emptyMap() else breakpoints.associateBy { it.line }
     }
   val currentBreakpoints by rememberUpdatedState(breakpointsByLine)
+  val currentBreakpointList by rememberUpdatedState(breakpoints)
   // A console and a diff side: no caret, no typing; text can be selected and copied.
   val readOnly = isConsole || kind == EditorKind.DIFF_SIDE || kind == EditorKind.PREVIEW
   // IntelliJ's hint grey for an empty EditorTextField (Component.infoForeground), from the theme.
@@ -1340,6 +1341,24 @@ fun EditorView(
    * before keymaps.
    */
   fun performEditorAction(actionId: String): Boolean {
+    // The logpoint actions are the client's own (intellij.debugger.logpoints.frontend).
+    if (kind == EditorKind.MAIN_EDITOR && actionId == "AddLogpoint") {
+      val selection =
+        currentFile.text.substring(
+          minOf(currentFile.selectionStart, currentFile.selectionEnd),
+          maxOf(currentFile.selectionStart, currentFile.selectionEnd),
+        )
+      actions.breakpointClick(
+        Breakpoints.addLogpoint(lines.lineOf(caret), currentBreakpointList, selection),
+      )
+      return true
+    }
+    if (kind == EditorKind.MAIN_EDITOR && actionId == "EditLogpoint") {
+      // isEnabled: only with a logpoint above the caret's line.
+      val logpoint = Breakpoints.logpointAt(lines.lineOf(caret), currentBreakpointList)
+      logpoint?.let { actions.editBreakpoint(it.id.toString()) }
+      return logpoint != null
+    }
     LogpointArrows.intoBox(
         actionId,
         currentFile.text,

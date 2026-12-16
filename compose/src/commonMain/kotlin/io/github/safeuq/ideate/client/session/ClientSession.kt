@@ -2772,8 +2772,18 @@ class ClientSession(
           if (types.isNullOrEmpty()) return@breakpointsInfo log("No breakpoint possible here")
           // getActualPlacement: between the lines only when a type may sit there, else on it.
           val interLine = click.interLine && Breakpoints.lineTypes(info, interLineTypes).interLine
+          // Add Logpoint: no fallback onto the line (its isEnabled is false there).
+          if (click.interLine && !interLine && !click.onLineFallback)
+            return@breakpointsInfo log("No logpoint possible above line ${click.line}")
           val request =
-            Breakpoints.installationRequest(types, click.line, lineStart, fileJson, interLine)
+            Breakpoints.installationRequest(
+              types,
+              click.line,
+              lineStart,
+              fileJson,
+              interLine,
+              click.logExpression,
+            )
           log("Toggle breakpoint: $request")
           kernel.toggleLineBreakpoint(request) { response ->
             log("Toggle breakpoint answered ${response?.json}")

@@ -141,6 +141,15 @@ sealed interface BreakpointClick {
      * (XToggleLineBreakpointActionHandler.getLineBreakpointToggleMode).
      */
     val interLine: Boolean = false,
+    /**
+     * Whether a line whose types can't sit between the lines gets one on the line instead
+     * (`getActualPlacement`'s `allowOnLineFallback`: a gutter click yes, Add Logpoint no).
+     */
+    val onLineFallback: Boolean = true,
+    /**
+     * The log expression's text, Add Logpoint's selected text (`logExpression ?: selectedText`).
+     */
+    val logExpression: String? = null,
   ) : BreakpointClick
 
   /** Remove this breakpoint (`removeBreakpoint`), as a click on a breakpoint does. */
@@ -228,6 +237,34 @@ object Breakpoints {
     if (!onlyShift && hitAbove || nextLine >= lineCount) return null
     return BreakpointSpot(nextLine, true)
   }
+
+  /**
+   * Add Logpoint at the caret's [line] (ToggleLogpointAction: XToggleLineBreakpointActionHandler
+   * with INTER_LINE, from the keyboard): removes the logpoint above the line if there is one
+   * (`findBreakpointAtLine(…, INTER_LINE)`), else adds one, logging [selectedText] if any, with no
+   * fallback onto the line. [breakpoints] are the file's.
+   */
+  fun addLogpoint(
+    line: Int,
+    breakpoints: Collection<LineBreakpoint>,
+    selectedText: String?,
+  ): BreakpointClick =
+    logpointAt(line, breakpoints)?.let { BreakpointClick.Remove(it) }
+      ?: BreakpointClick.Install(
+        line,
+        interLine = true,
+        onLineFallback = false,
+        logExpression = selectedText?.takeIf { it.isNotEmpty() },
+      )
+
+  /**
+   * The inter-line breakpoint above [line], Edit Logpoint's target
+   * (XDebuggerEditLogpointActionHandler: `findSelectedBreakpoint(…, INTER_LINE)`).
+   */
+  fun logpointAt(line: Int, breakpoints: Collection<LineBreakpoint>): LineBreakpoint? =
+    breakpoints.firstOrNull {
+      it.line == line && it.placement == "INTER_LINE"
+    }
 
   /** BreakpointPromoterEditorListener.getBreakpointHoverType. */
   fun hoverType(
@@ -595,6 +632,7 @@ object Breakpoints {
     lineStart: Int,
     fileId: JsonElement,
     interLine: Boolean = false,
+    logExpression: String? = null,
   ): JsonObject = buildJsonObject {
     put("types", types)
     put(
@@ -609,7 +647,7 @@ object Breakpoints {
     put("placement", if (interLine) "INTER_LINE" else "ON_LINE")
     put("isTemporary", false)
     put("isLogging", interLine)
-    put("logExpression", JsonNull)
+    put("logExpression", logExpression?.let { expressionDto(it, null) } ?: JsonNull)
     put("hasBreakpoints", false)
   }
 }

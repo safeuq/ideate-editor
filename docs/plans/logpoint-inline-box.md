@@ -206,3 +206,20 @@ Measured from the sources, not live: the inspector cannot hover. Community 263.7
 | Line-number Shift-click | `EditorImpl.clickOnBreakpointOverLineNumbers` ignores Shift: toggles | the Shift guard on the line-number branch is gone |
 
 Not done: `InterLineShiftAnimationImpl` (300 ms EASE_IN_OUT, line numbers move apart while hovering between lines). Follow-up: issue 470.
+
+## Addendum (2026-12-16, 12:34 IST): Add Logpoint and Edit Logpoint actions (issue 463)
+
+From the frontend jar (`intellij.debugger.logpoints.frontend.xml`, `javap -c`) and community `XToggleLineBreakpointActionHandler` / `XDebuggerEditBreakpointActionHandler`.
+
+| What | JetBrains Client | Ideate |
+|---|---|---|
+| Add Logpoint | `ToggleLogpointAction` = `XToggleLineBreakpointActionHandler(temporary = false, INTER_LINE)` | `EditorView.performEditorAction("AddLogpoint")` → `Breakpoints.addLogpoint` |
+| Shortcut | `$default`: `control alt F8`; GNOME, KDE, XWin: remove it, add `control alt 8` | `KeymapShortcuts.PLUGIN_SHORTCUTS`: `$default` and XWin (GNOME and KDE inherit XWin); ⌘⌥F8 on macOS through the Ctrl/⌘ swap |
+| Toggle | `findBreakpointAtLine(type, file, line, INTER_LINE)` → remove; else install; `canRemove` true from the keyboard | the file's INTER_LINE breakpoint at the caret line → `Remove`; else `Install(interLine, onLineFallback = false)` |
+| Placement | keyboard: no ON_LINE fallback (`allowOnLineFallback` only for gutter clicks); `isEnabled` false where no type sits between lines | the session logs "No logpoint possible above line N" and sends nothing |
+| Logging | `isInterLineAction` → `isLogging` true, no balloon; `logExpression ?: selectedText` | `isLogging` true; selected text → `logExpression` (`expressionDto`) |
+| Edit Logpoint | `XDebuggerEditLogpointActionHandler`: `findSelectedBreakpoint(…, INTER_LINE)` → editor balloon; no shortcut, no menu group | `"EditLogpoint"` → `Breakpoints.logpointAt` → `editBreakpoint`; returns false with no logpoint, so the backend gets it |
+
+Not done: one caret only (`getAllPositionsForBreakpoints` takes every caret's line). Ideate's editor has one caret here.
+
+Found live: a new logpoint's box doesn't take focus (JetBrains Client: `XLogpointAddedEventTracker`). Issue 472.

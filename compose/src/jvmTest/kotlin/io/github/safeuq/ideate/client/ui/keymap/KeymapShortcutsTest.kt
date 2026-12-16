@@ -124,6 +124,21 @@ class KeymapShortcutsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/463
+   *
+   * Add Logpoint's shortcuts from intellij.debugger.logpoints.frontend.xml: Ctrl+Alt+F8 (⌘⌥F8 on
+   * macOS through the Ctrl/⌘ swap), Ctrl+Alt+8 instead on the Linux keymaps.
+   */
+  @Test
+  fun `Add Logpoint has the logpoint plugin's shortcuts`() {
+    assertTrue("AddLogpoint" in ids("\$default", "control alt F8"))
+    assertTrue("AddLogpoint" in ids("Mac OS X 10.5+", "meta alt F8"))
+    assertTrue("AddLogpoint" in ids("Default for GNOME", "control alt 8"))
+    assertTrue("AddLogpoint" !in ids("Default for GNOME", "control alt F8"))
+    assertTrue("AddLogpoint" !in ids("Default for XWin", "control alt F8"))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/252
    *
    * The backend fills in actions the keymap doesn't cover, without Shift letters.
