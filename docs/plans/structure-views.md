@@ -226,3 +226,18 @@ the physical builder only.
   `FrontendOnly` header action (`shownOnClient` in BackendToolWindowViews.kt, test HeaderActionShownTest).
 - Still missing: Group Tabs (`ToolWindowImpl.ToggleContentUiTypeAction`, tabs as a combo box) and Remove from
   Sidebar (`RemoveStripeButtonAction`). Both are IntelliJ's own window items that Ideate would build itself.
+
+## Addendum (2026-12-16, 17:11 IST): JetBrains Client and the empty gear list
+
+Checked on a scratch JetBrains Client 263.7307.200 (own idea.* folders, intellij-inspector) on backend 6010:
+
+| Run | Order | Structure ⋮ menu in JetBrains Client |
+|---|---|---|
+| 1 | connect, show Structure (no file open), then open GreetingService.java (Logical/Physical tabs appear) | Group Tabs, View Mode, Move to, Resize, ─, Remove from Sidebar: no navigation toggles |
+| 2 | restart backend and client with the same client folders | the client brought back its default layout: Project open, Structure hidden, no file open |
+
+So JetBrains Client has the same timing: the gear list is copied when the window turns visible
+(`HeaderActionsTracker`), and nothing asks again when Structure's content arrives later. The toggles show only
+when Structure turns visible with a file already open (the #476 measurement). Structure open at connect does not
+happen in JetBrains Client's own flow (run 2); in Ideate it does, because Ideate shows its saved windows at connect.
+Nothing changed in Ideate for this.
