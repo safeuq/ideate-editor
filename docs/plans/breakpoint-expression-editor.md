@@ -196,3 +196,26 @@ The completion popup's position was not measured, because completion could not b
 - Ideate calls `createDocument` once per field. The client's extra calls come from `XDebuggerEditorBase` remaking the document when the mode changes. They are not needed for the protocol, and their documents are left unused.
 - Step 6 is two map removes (text control, then document), with no RPC.
 - The balloon fields' editor is 18 high (combo-box editor), not 22 like the Log box.
+
+## Addendum 2026-12-16 12:27 IST: why the client makes more than one document
+
+Read from community sources (`XDebuggerEditorBase`, `XDebuggerExpressionEditor`) and from `javap -c` of `intellij.debugger.logpoints.frontend.jar` (263.7307.200).
+
+The mode change is not the reason. The empty box's document is made with `expression.mode = "EXPRESSION"`. Once there is text, the change to `CODE_FRAGMENT` comes in `expressionFlow` on the **same** document (`8rgi…` above). No new `createDocument` is sent for it.
+
+The reason is that every `setExpression` makes a new document. `XDebuggerExpressionEditor.doSetText` calls `createDocumentAsync`. That method shows a local dummy document, then makes the real one in a `ReadAction.nonBlocking`. On the client, that is `FrontendXDebuggerEditorsProvider.createDocument`, which sends `createDocument` with a fresh frontend id. The three calls for the Log box:
+
+| Call | Frontend id | `expression.mode` | Where it comes from |
+|---|---|---|---|
+| 1 | `80rv…` | `CODE_FRAGMENT` | `XDebuggerExpressionEditor`'s constructor: `setExpression(changeMode(text, getMode()))`, and the box's editor mode is `CODE_FRAGMENT` (multi-line) |
+| 2 | `u4g1…` | `EXPRESSION` | `XLogpointExpressionEditor`'s constructor calls `setExpression` again with the breakpoint's own expression (`getLogExpressionObjectInt`, mode `EXPRESSION`) |
+| 3 | `8rgi…` | `EXPRESSION` | most likely call 2 run again. Its arguments are the same as call 2's. A `nonBlocking` read action is cancelled by any write action and then re-run (the source says so: "if a user typed something while createDocument, this read action will be canceled and re-run"), and each run binds a new frontend id. `coalesceBy(this)` drops the earlier result but cannot recall an RPC already sent. Not proven call by call |
+
+Later replacements go through `XLogpointEditor.setExpression`, called from `XLogpointPrompt.refreshFromBreakpoint` when the breakpoint changes. It replaces the text only when the field has no unsaved edits (current text == `lastSavedText`) and the new text differs. Each replacement is one more `setExpression`, so one more document.
+
+Ideate's rule, the same behaviour without the duplicates:
+
+- One `createDocument` when a field is shown. Send the field's `evaluationMode` and the breakpoint's current expression with its own `mode`.
+- One new `createDocument` when the field's text is replaced from the breakpoint, under the same two conditions as `XLogpointEditor.setExpression`. When that happens, release the old document (text control Remove, then document Remove).
+- Typing never makes a new document, and neither does the `EXPRESSION` → `CODE_FRAGMENT` change; that arrives in `expressionFlow`.
+- Calls 1 and 3 have no visible effect, so they are not copied. No D entry (head, 2026-12-16 12:27 IST).
