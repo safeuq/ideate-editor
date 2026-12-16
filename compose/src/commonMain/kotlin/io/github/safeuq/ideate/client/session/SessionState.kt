@@ -624,9 +624,16 @@ data class BackendMenu(
 /**
  * The structure of [path] as the backend sends it (`CodeStructureTreeModel.treeNodes`,
  * docs/structure-protocol.md): [nodes] in pre-order, `nodes[0]` the root; each node's
- * [StructureNode.children] are indexes into [nodes], not ids.
+ * [StructureNode.children] are indexes into [nodes], not ids. [rootShown] false hides `nodes[0]`
+ * and shows its children at the top: JetBrains Client's
+ * `ProtocolStructureViewBuilder.isRootNodeShown` is false for the rd tree; the Physical model says
+ * it in `rootNodeShown`.
  */
-data class StructureTree(val path: String? = null, val nodes: List<StructureNode> = emptyList())
+data class StructureTree(
+  val path: String? = null,
+  val nodes: List<StructureNode> = emptyList(),
+  val rootShown: Boolean = false,
+)
 
 data class StructureNode(
   /** The backend's id; new on every rebuild. */

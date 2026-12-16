@@ -18,7 +18,8 @@ class StructureViewsTest {
    */
   @Test
   fun physicalTreeFollowsParentsAndIndexes() {
-    val tree = StructureViews.physicalTree(PATH, Json.parseToJsonElement(TREE_NODES))!!
+    val tree =
+      StructureViews.physicalTree(PATH, Json.parseToJsonElement(TREE_NODES), rootShown = false)!!
 
     assertEquals(
       listOf("GreetingService.java", "GreetingService", "welcome(): String", "greeter: Greeter"),
@@ -40,7 +41,7 @@ class StructureViewsTest {
    */
   @Test
   fun aNullElementIsNoTree() {
-    assertNull(StructureViews.physicalTree(PATH, JsonNull))
+    assertNull(StructureViews.physicalTree(PATH, JsonNull, rootShown = false))
   }
 
   /**
@@ -51,7 +52,8 @@ class StructureViewsTest {
    */
   @Test
   fun treesDifferOnlyWhenTheirNodesDo() {
-    val physical = StructureViews.physicalTree(PATH, Json.parseToJsonElement(TREE_NODES))!!
+    val physical =
+      StructureViews.physicalTree(PATH, Json.parseToJsonElement(TREE_NODES), rootShown = false)!!
     val logical =
       tree("", "GreetingService", "Autowires", "Greeter", "Methods", "welcome(): String")
     val sameInSourceOrder =
@@ -59,6 +61,24 @@ class StructureViewsTest {
 
     assertTrue(StructureViews.differ(logical, physical))
     assertFalse(StructureViews.differ(sameInSourceOrder, physical))
+  }
+
+  /**
+   * The model's `rootNodeShown` (false for the Physical view: IntelliJ hides the file row) goes
+   * into the tree; a model without it hides the root too.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/474
+   */
+  @Test
+  fun rootShownComesFromTheModel() {
+    assertFalse(
+      StructureViews.rootNodeShown(Json.parseToJsonElement("""{"rootNodeShown":false}""")),
+    )
+    assertTrue(StructureViews.rootNodeShown(Json.parseToJsonElement("""{"rootNodeShown":true}""")))
+    assertFalse(StructureViews.rootNodeShown(null))
+    val tree =
+      StructureViews.physicalTree(PATH, Json.parseToJsonElement(TREE_NODES), rootShown = true)!!
+    assertTrue(tree.rootShown)
   }
 
   private fun tree(vararg names: String) =

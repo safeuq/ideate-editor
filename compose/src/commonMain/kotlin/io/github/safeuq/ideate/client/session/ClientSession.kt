@@ -4038,13 +4038,19 @@ class ClientSession(
     val kernel = findKernel ?: return
     val id = ++physicalStructureId
     physicalStructurePath = path
+    // createStructureViewModel's rootNodeShown; the nodes flow comes after the model.
+    var rootShown = false
     physicalStructureJob =
       kernel.structureViewModel(
         id,
         virtualFileIdJson(fileId),
-        onModel = { model -> if (model == null) log("Structure: no Physical model for $path") },
+        onModel = { model ->
+          if (model == null) log("Structure: no Physical model for $path")
+          rootShown = StructureViews.rootNodeShown(model)
+        },
         onNodes = { treeNodes ->
-          val tree = StructureViews.physicalTree(path, treeNodes) ?: return@structureViewModel
+          val tree =
+            StructureViews.physicalTree(path, treeNodes, rootShown) ?: return@structureViewModel
           onRd {
             if (id != physicalStructureId) return@onRd
             physicalStructure = tree

@@ -95,3 +95,16 @@ Structure tool window header, `GreetingService.java` open:
   test HeaderActionsTest). Folding rows by hand still works.
 - Ideate's ⋮ menu has View Mode, Move To and Resize only; Navigate with Single Click, Always
   Select Opened Element, Group Tabs and Remove from Sidebar are not offered (issue filed).
+
+## Addendum (2026-12-16, 14:52 IST): the file root is hidden (#474)
+
+- JetBrains Client's `ProtocolStructureViewBuilder.isRootNodeShown()` returns `false` (bytecode,
+  `intellij.rd.client.jar`), and the Physical model says `rootNodeShown: false`. Ideate now keeps
+  that in `StructureTree.rootShown` (false for the rd tree, the model's value for Physical) and
+  `toProjectTree` drops `nodes[0]`, so its children are the top rows. Tests: StructureRootTest,
+  StructureViewsTest.rootShownComesFromTheModel.
+- Live (backend 6010): Plain.java shows `Plain` on top; GreetingService's Logical tab shows the
+  bean on top, its Physical tab the class.
+- The bean row reads `GreetingService`: the rd node's `name` and `shortName` are both that, and
+  JBC's rd presentation has no location string. JBC's `GreetingService demo | SINGLETON` comes
+  from another path; issue 478.

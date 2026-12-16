@@ -39,8 +39,8 @@ fun StructureView(
   modifier: Modifier,
   scroll: SidewaysScroll = remember { SidewaysScroll() },
   /**
-   * Collapsed rows by name path (node ids change on every rebuild); kept by the caller for the
-   * header's Expand All and Collapse All.
+   * Collapsed rows by name path (node ids change on every rebuild); kept by the caller while the
+   * window hides and shows.
    */
   collapsed: Set<String> = emptySet(),
   onCollapsedChange: (Set<String>) -> Unit = {},
@@ -112,9 +112,9 @@ private fun nameKeys(structure: StructureTree): Map<Int, String> {
 
 /**
  * The pre-order list with child indexes, as the Project tree's id/parent map; `sortKey` keeps the
- * index.
+ * index. Without [StructureTree.rootShown] the root's children are the top rows.
  */
-private fun toProjectTree(
+internal fun toProjectTree(
   structure: StructureTree,
   keys: Map<Int, String>,
   collapsed: Set<String>,
@@ -124,13 +124,15 @@ private fun toProjectTree(
   structure.nodes.forEach { node ->
     node.children.forEach { child -> parents[structure.nodes[child].id] = node.id }
   }
+  val hidden = structure.nodes.firstOrNull()?.id?.takeUnless { structure.rootShown }
   val nodes =
     structure.nodes
-      .mapIndexed { index, node ->
+      .mapIndexedNotNull { index, node ->
+        if (node.id == hidden) return@mapIndexedNotNull null
         node.id to
           TreeNode(
             id = node.id,
-            parentId = parents[node.id],
+            parentId = parents[node.id]?.takeUnless { it == hidden },
             fragments = listOf(TextFragment(displayName(structure, index), 0, null)),
             iconPaths = node.iconPaths,
             hasChildren = node.children.isNotEmpty(),
@@ -147,7 +149,7 @@ private fun toProjectTree(
 /**
  * A node's name as the backend sent it (`getPresentableText`). Some structure views leave that
  * empty and draw their text another way, e.g. Spring's Logical view for a bean class; the backend
- * then sends `""`. The root then shows the file's name, as IntelliJ's root does.
+ * then sends `""`. A shown root then shows the file's name.
  */
 private fun displayName(structure: StructureTree, index: Int): String {
   val name = structure.nodes[index].name

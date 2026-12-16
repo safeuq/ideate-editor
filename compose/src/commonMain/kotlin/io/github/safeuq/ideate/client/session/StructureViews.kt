@@ -25,7 +25,7 @@ object StructureViews {
    * navigates with `navigateToElement` and the node's id. Null for a `null` element (the flow's
    * first).
    */
-  fun physicalTree(path: String, treeNodes: JsonElement): StructureTree? {
+  fun physicalTree(path: String, treeNodes: JsonElement, rootShown: Boolean): StructureTree? {
     val dto = treeNodes as? JsonObject ?: return null
     val root = dto["rootNode"] as? JsonObject ?: return null
     val elements = dto["nodes"]?.jsonArray.orEmpty().map { it.jsonObject }
@@ -42,8 +42,12 @@ object StructureViews {
       return position
     }
     visit(root)
-    return StructureTree(path, nodes)
+    return StructureTree(path, nodes, rootShown)
   }
+
+  /** The model's `rootNodeShown`; false when it's missing, as for the rd tree. */
+  fun rootNodeShown(model: JsonElement?): Boolean =
+    (model as? JsonObject)?.get("rootNodeShown")?.jsonPrimitive?.content == "true"
 
   /**
    * Whether [rdTree] is another view than [physical], so the file has two: their nodes' names below
