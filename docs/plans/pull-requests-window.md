@@ -76,3 +76,17 @@ buttons, else LEFT_TOP. The phone bars, which show every group in one bar, use t
 | JetBrains Client (270 screen) | Project, Air, Commit, separator, Structure, ⋯ | |
 
 Bookmarks is on the After stripe because it was opened in the #468 check and its button is saved.
+
+## Addendum 2026-12-16 17:37 IST: where JetBrains Client gets the Agent Sessions window (issue `486`)
+
+JetBrains Client 263.7307.200 registers it on its own side, so the backend never lists it in `availableToolWindows`:
+
+| What | Value (client, `plugins/air-plugin/lib/modules/intellij.air.frontend.session.toolwindow.jar`) |
+|---|---|
+| `<toolWindow>` | `id="air.threads"`, `anchor="left"`, icon `AirFrontendSessionToolwindowIcons.Air` (`icons/air.svg`), `factoryClass=AgentThreadsToolWindowFactory` |
+| Title and stripe text | `Agent Sessions` (`AgentThreadsBundle`: `toolwindow.title`, `toolwindow.stripe.air.threads`) |
+| Place on the stripe | `AgentThreadsToolWindowDefaultLayoutExtension` (`defaultToolWindowLayout`, `order="last"`) adds it to the default layout: left, after Project |
+| Shown when | `shouldBeAvailable` = not `areAgentSurfacesHiddenIn(project)`: hidden by registry `air.welcome.screen.hide.agent.sessions`, by the welcome project, or by `AgentHostSettingsState` choosing a separate window; `manage` follows `AgentWelcomeScreenSurfacesState.hidden` |
+| Content | `AgentThreadsToolWindowPanel`: the sessions tree and title actions, fed by Air's own RPC state classes (`AgentThreadsSessionRpcState`, `AgentThreadsChangedFilesRpcState`, `AgentSessionDiffRpcLoader`) |
+
+So the button alone is easy (a client window like Project and Terminal in `ToolWindow`), but its content is a whole Air UI over Air's RPC, which Ideate doesn't speak. A button that opens an empty window would be a deviation and needs a decision first; the content is a feature of its own.
