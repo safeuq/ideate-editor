@@ -37,16 +37,14 @@ object ExpressionDocuments {
    * "sourcePosition":{"line":4,"offset":122,"fileId":{…},"textRangeDto":null},
    * "evaluationMode":"CODE_FRAGMENT"}`.
    *
-   * [frontendDocumentId] is a fresh UID for this document. [language] is the file's language id
-   * (`JAVA`), used when the breakpoint has no expression yet. [firstNonSpaceOffset] is the offset
-   * of the first non-space character on the breakpoint's line (122 = line start 116 + 6 spaces).
+   * [frontendDocumentId] is a fresh UID for this document. [firstNonSpaceOffset] is the offset of
+   * the first non-space character on the breakpoint's line (122 = line start 116 + 6 spaces).
    * [fileId] is the `VirtualFileId` JSON that `toggleLineBreakpoint` uses.
    */
   fun createDocumentArgs(
     frontendDocumentId: String,
     breakpoint: LineBreakpoint,
     field: ExpressionField,
-    language: String,
     firstNonSpaceOffset: Int,
     fileId: JsonElement,
   ): JsonObject {
@@ -63,9 +61,13 @@ object ExpressionDocuments {
         "expression",
         current
           ?: buildJsonObject {
-            // XDebuggerEditorBase.setExpression: an empty expression in the file's language.
+            // XDebuggerEditorBase.setExpression gives an empty expression the file's language
+            // (LanguageUtil.getFileLanguage), which Ideate doesn't know: it takes the language of
+            // the breakpoint's other expression, else null. Deviation D16: the backend
+            // (createBackendDocument) passes a null language on to the editors provider, which
+            // takes it from the source position's context.
             put("expression", "")
-            put("language", buildJsonObject { put("id", language) })
+            put("language", otherLanguage(breakpoint, field) ?: JsonNull)
             put("customInfo", JsonNull)
             put("mode", "EXPRESSION")
           },
@@ -94,18 +96,12 @@ object ExpressionDocuments {
     return offset
   }
 
-  /**
-   * The language id of the file at [path] (`Language.getID()`), which an empty field's expression
-   * carries: `JAVA` for `.java`, as traced; `kotlin` for `.kt`/`.kts`.
-   */
-  // shortcut: Java and Kotlin only (the languages with logpoints in IntelliJ IDEA); take the id
-  // from
-  // the backend's file type when another language needs it.
-  fun languageOf(path: String): String =
-    when (path.substringAfterLast('.')) {
-      "java" -> "JAVA"
-      "kt",
-      "kts" -> "kotlin"
-      else -> error("No expression language for $path: only .java and .kt files have one")
-    }
+  /** The language of [breakpoint]'s expression other than [field]'s, e.g. `{"id":"JAVA"}`. */
+  private fun otherLanguage(breakpoint: LineBreakpoint, field: ExpressionField): JsonElement? =
+    when (field) {
+        ExpressionField.LOG -> breakpoint.condition
+        ExpressionField.CONDITION -> breakpoint.logExpression
+      }
+      ?.get("language")
+      ?.takeIf { it != JsonNull }
 }

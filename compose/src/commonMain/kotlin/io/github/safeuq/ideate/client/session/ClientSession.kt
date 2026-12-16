@@ -2684,7 +2684,6 @@ class ClientSession(
         frontendDocumentId,
         breakpoint,
         field,
-        ExpressionDocuments.languageOf(breakpoint.path),
         ExpressionDocuments.firstNonSpaceOffset(text, breakpoint.line),
         virtualFileIdJson(fileId),
       )

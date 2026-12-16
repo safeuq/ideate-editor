@@ -26,6 +26,8 @@ class ExpressionDocumentsTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/444
    *
    * The Log box asks for its document as JetBrains Client does (traced 2026-12-16): CODE_FRAGMENT.
+   * The client sends the file's language (`{"id":"JAVA"}`); with no other expression to take it
+   * from, Ideate sends null and the backend's editors provider decides (deviation D16).
    */
   @Test
   fun logBoxDocumentIsTheClientsCall() {
@@ -34,13 +36,12 @@ class ExpressionDocumentsTest {
         "8rginu2qkk8kps6rb0cu",
         logpoint,
         ExpressionField.LOG,
-        language = "JAVA",
         firstNonSpaceOffset = 122,
         fileId = fileId,
       )
     assertEquals(
       """{"frontendDocumentId":{"uid":"8rginu2qkk8kps6rb0cu"},"breakpointId":{"uid":3},""" +
-        """"expression":{"expression":"","language":{"id":"JAVA"},"customInfo":null,"mode":"EXPRESSION"},""" +
+        """"expression":{"expression":"","language":null,"customInfo":null,"mode":"EXPRESSION"},""" +
         """"sourcePosition":{"line":4,"offset":122,"fileId":{"serializedValue":"RErg"},"textRangeDto":null},""" +
         """"evaluationMode":"CODE_FRAGMENT"}""",
       call.toString(),
@@ -67,7 +68,6 @@ class ExpressionDocumentsTest {
         "f",
         logpoint.copy(condition = condition),
         ExpressionField.CONDITION,
-        language = "JAVA",
         firstNonSpaceOffset = 122,
         fileId = fileId,
       )
@@ -91,11 +91,27 @@ class ExpressionDocumentsTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/444
    *
-   * An empty field's language is the file's: Java files send JAVA, as traced.
+   * An empty field takes the language of the breakpoint's other expression, never the file's
+   * extension: a logpoint in a Groovy file still gets its field (D16).
    */
   @Test
-  fun languageIsTheFilesLanguage() {
-    assertEquals("JAVA", ExpressionDocuments.languageOf("/home/demo/Main.java"))
-    assertEquals("kotlin", ExpressionDocuments.languageOf("/home/demo/Main.kt"))
+  fun anEmptyFieldTakesTheOtherExpressionsLanguage() {
+    val condition =
+      Json.parseToJsonElement(
+          """{"expression":"i > 1","language":{"id":"Groovy"},"customInfo":null,"mode":"EXPRESSION"}""",
+        )
+        .jsonObject
+    val call =
+      ExpressionDocuments.createDocumentArgs(
+        "f",
+        logpoint.copy(path = "/p/src/Main.groovy", condition = condition),
+        ExpressionField.LOG,
+        firstNonSpaceOffset = 0,
+        fileId = fileId,
+      )
+    assertEquals(
+      """{"id":"Groovy"}""",
+      call["expression"]?.jsonObject?.get("language").toString(),
+    )
   }
 }

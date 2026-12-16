@@ -257,3 +257,27 @@ constructor through reflection, the same way `BackendScenes.textControlModel` do
 existing untabbed path (the commit message box's) then gives the document an edit session and an
 `embeddedEditors` entry under `embeddedEditorKey(control)` (`kernel:<id>`), with no tab.
 A document with another id, or with no extension, is left alone.
+
+## Addendum 2026-12-16 14:22 IST: where an empty field's language comes from (deviation D16)
+
+The client: `XDebuggerEditorBase.setExpression` gives an expression with no language, in order:
+
+1. the context's language;
+2. `LanguageUtil.getFileLanguage(sourcePosition.file)`, which is the traced `{"id":"JAVA"}`;
+3. the editors provider's file type language.
+
+The backend: `createBackendDocument` (BackendXDebugSessionApi.kt) passes `expression.xExpression()` (whose
+`getLanguage()` is `dto.language?.language()`, so it may be null) to the breakpoint type's
+`editorsProvider.createDocument` with the source position. A null language is allowed: the provider
+picks it from the context element at that position. `expressionFlow` uses the same
+`originalExpression.language`.
+
+Ideate does not know a file's language. Mapping file extensions (78f3988f's `languageOf`) threw for a
+Groovy, Scala or XML logpoint. So an empty field now sends the language of the breakpoint's other
+expression, or `null` if it has none:
+
+| Field | Language sent |
+|---|---|
+| Log box, empty, condition `{"id":"Groovy"}` | `{"id":"Groovy"}` |
+| Log box, empty, no condition | `null` (the client sends `{"id":"JAVA"}`) |
+| Any field with text | that expression's own language, unchanged |

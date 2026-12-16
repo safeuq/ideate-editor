@@ -46,11 +46,6 @@ class ExpressionEditors(private val clientId: () -> String) {
     waiting[frontendDocumentId] = onShown
   }
 
-  /**
-   * A document the backend added. If it is one [expect]ed, adds this client's text control to it:
-   * `KernelAwareTextControlId(fresh kernel editor id, document, tabIndex 1, Unknown, clientId,
-   * project)`, as traced.
-   */
   /** createDocument answered null (no editors provider for the breakpoint type): no document. */
   fun forget(frontendDocumentId: String) {
     waiting.remove(frontendDocumentId)
@@ -65,6 +60,11 @@ class ExpressionEditors(private val clientId: () -> String) {
     opened.remove(key)?.invoke()
   }
 
+  /**
+   * A document the backend added. If it is one [expect]ed, adds this client's text control to it:
+   * `KernelAwareTextControlId(fresh kernel editor id, document, tabIndex 1, Unknown, clientId,
+   * project)`, as traced.
+   */
   internal fun documentAdded(
     documents: IMutableViewableMap<RdDocumentId, PatchEngineDocumentModel>,
     documentId: RdDocumentId,
