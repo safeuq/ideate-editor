@@ -173,3 +173,25 @@ Screenshots (scratch, not in the repo): `spike-desktop-1.png`, `spike-desktop-gr
 
 Decision is the user's (via head): take this path (replacing `StructureView`, 241/474/473) or keep
 the native tree.
+
+## Addendum (2026-12-16, 16:04 IST): decision and build plan, Structure as Lux with the native tree as fallback (#475, #478)
+
+The user decided (via intellij-head): Structure shows the backend's Lux window, as JetBrains Client does; the
+native tree stays as the fallback, so it stays live and tested.
+
+When the backend serves Lux [bytecode: `BackendToolWindowModeProvider.getDefaultMode` in
+`intellij.platform.backend.split.jar`]: `Structure` is `PROJECTOR_INSTANCING` when
+`remoteDev.toolwindow.structure.lux.enabled` is on, else `FALLBACK`. `BackendServerToolWindowManager` hands only
+some modes to `BackendToolWindowHost.registerClientToolWindow`, which is what fills
+`toolWindowModel.availableToolWindows`; with `FALLBACK` JetBrains Client uses its own frontend Structure
+[inferred from the switch; the FALLBACK case was not seen live, this backend has the flag on].
+
+| Part | Lux (backend lists `Structure`) | Fallback (not listed) |
+|---|---|---|
+| Rule | `structureIsLux(state.toolWindows)` in `ClientScreen.kt` | same, false |
+| Content | `BackendToolWindowContent` (Lux panel, as Gradle) | `StructureView` (rd tree + RPC Physical), unchanged |
+| Header tabs | `BackendHeaderTabs`, a tap → `selectBackendTab` → `content.selectedIndex` (as JetBrains Client selects a backend window's content) | Ideate's Logical/Physical `HeaderTab`s, `setStructureTab` |
+| Shown to the backend | in `backendShown` → `setBackendToolWindowsShown` | `StructureVisibility` → `setStructureVisible` |
+| Eye button | the backend's title action (`HeaderActions.TITLE`) | none |
+
+Tests: `StructureLuxTest` (listed → Lux; not listed → native).

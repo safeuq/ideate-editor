@@ -92,6 +92,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.BackendToolWindow
 import io.github.safeuq.ideate.client.session.ClientAction
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.ErrorStripe
@@ -734,14 +735,20 @@ fun ClientScreen(
     // The backend builds the Structure tree only while the tool window shows. It hears of a hide
     // 30 s late: on a phone held upright a swipe to the editor and back would otherwise make the
     // phone's backend build the whole tree again.
-    StructureVisibility(ToolWindow.STRUCTURE in shown, session::setStructureVisible)
+    // When the backend serves Structure as Lux (structureIsLux) it builds that window instead, and
+    // the native tree is not asked for.
+    val structureLux = structureIsLux(state.toolWindows)
+    StructureVisibility(
+      ToolWindow.STRUCTURE in shown && !structureLux,
+      session::setStructureVisible,
+    )
     // And builds a backend tool window's content (Gradle's tree and toolbar) only while it shows.
     val backendShown =
       shown
         .map { it.id }
         .filter {
           it != ToolWindow.PROJECT.id &&
-            it != ToolWindow.STRUCTURE.id &&
+            (it != ToolWindow.STRUCTURE.id || structureLux) &&
             it != ToolWindow.TERMINAL.id &&
             it != ToolWindow.PROBLEMS.id
         }
@@ -837,7 +844,11 @@ fun ClientScreen(
             { isActive ->
               TerminalHeaderTabs(state, session, terminalTabs, isActive) { barClick(window) }
             }
-          } else if (window == ToolWindow.STRUCTURE && state.structurePhysical != null) {
+          } else if (
+            window == ToolWindow.STRUCTURE &&
+              !structureIsLux(state.toolWindows) &&
+              state.structurePhysical != null
+          ) {
             { isActive ->
               Row {
                 for (tab in listOf(StructureViews.LOGICAL, StructureViews.PHYSICAL)) {
@@ -1461,7 +1472,7 @@ private fun ToolWindowContent(
         // The scheme's FILESTATUS_<id> colour, e.g. FILESTATUS_IDEA_FILESTATUS_IGNORED D69A6B.
         fileStatusColor = { status -> state.scheme?.color("FILESTATUS_$status")?.let(::Color) },
       )
-    window == ToolWindow.STRUCTURE ->
+    window == ToolWindow.STRUCTURE && !structureIsLux(state.toolWindows) ->
       StructureView(
         state,
         session,
@@ -2091,6 +2102,16 @@ internal fun TabCloseButton(fileName: String, onClose: () -> Unit) {
  * chips in the header. ponytail: a fixed list; the backend has no flag for it.
  */
 private val RUN_WINDOWS = setOf("Run", "Debug", "Build")
+
+/**
+ * Whether Structure is the backend's Lux window, as in JetBrains Client: the backend lists it in
+ * `availableToolWindows` only when `BackendToolWindowModeProvider` gives it `PROJECTOR_INSTANCING`
+ * (`remoteDev.toolwindow.structure.lux.enabled`). With `FALLBACK` it is not listed and Ideate shows
+ * its own tree ([StructureView]), as JetBrains Client shows its frontend one.
+ */
+internal fun structureIsLux(toolWindows: List<BackendToolWindow>): Boolean = toolWindows.any {
+  it.id == ToolWindow.STRUCTURE.id
+}
 
 /**
  * Tells [setVisible] whether the Structure tool window shows: at once when it shows, 30 s late when
