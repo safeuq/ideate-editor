@@ -313,3 +313,30 @@ The Log box's field is now the breakpoint's backend document, shown as an embedd
 - The balloon's Condition and "Evaluate and log" fields.
 - Seen in the live check: the main editor's bulb shows over the tab row while the Log box has the focus (issue 479).
 - Text typed into the plain field in the moment before the document arrives is dropped: the document shows the backend's text. If that turns out to matter, copy the plain field's text into the document when it arrives.
+
+## Addendum 2026-12-16 16:14 IST: the field's colours come from the client's own lexer (step 4)
+
+Traced again on be444 (port 6023) with JetBrains Client 263.7307.200 and the protocol trace (`protocol.SEND,protocol.RECV`). The Log box on `Main.java` line 5, with `1 + 2` set into it through the inspector. In the client, both digits show in the number colour.
+
+What the backend sent for each document:
+
+| Received from the backend | `Main.java` (`RdFileIdNew`) | The Log box document (`RdFileIdInMem abf04592-…`) |
+|---|---|---|
+| `textControls[…].extensions[0].markup.highlightersAdded` | 2 (the syntax colours) | **none** |
+| `markup.isReady`, `daemon.settings` | yes | yes |
+| `daemon.highlightingProgressState` | 8 | 18 |
+| `extensions[1].markups[…].isReady` | yes | yes |
+
+The backend never sends highlighters for the field's document. JetBrains Client colours the field on its own side:
+- `JavaSyntaxHighlighterFactory` → `JavaFileHighlighter` (`plugins/java-plugin/lib/intellij.java.frontback.impl.jar`) maps tokens to keys such as `JAVA_NUMBER`.
+- The tokens come from `com.intellij.java.syntax.lexer.JavaLexer` (`plugins/java-plugin/lib/intellij.java.syntax.jar`, 608 KB). It depends only on the platform syntax API (`com.intellij.platform.syntax.*`, `lib/intellij.platform.syntax.jar`, 344 KB, plus `intellij.platform.syntax.util.jar`, 247 KB).
+
+So Ideate's field stays uncoloured because nothing is ever sent, not because a model is missing. Two experiments confirmed this, and neither was kept:
+- a visible range of the whole document: still no highlighters;
+- not creating the markups and waiting for the backend's: no markups arrive.
+
+Kotlin: the client also has the Kotlin plugin. Its `org.jetbrains.kotlin.lexer.KotlinLexer` is in `Kotlin/lib/intellij.libraries.kotlinc.kotlin.compiler.common.jar` (and `kotlin-compiler.jar`), a much larger dependency than the Java one.
+
+Ideate already compiles against jars from the client install (`protocolJarFiles` and the Fleet jars in `compose/build.gradle.kts`), so the Java lexer jars can come in the same way.
+
+Completion is still untraced: the inspector can't give the client window focus.
