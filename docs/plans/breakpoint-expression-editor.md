@@ -113,3 +113,86 @@ Do the Log box first (one field, already has its save rules), then the balloon's
   extra call? The client source suggests yes (step 6); the trace answers it.
 - One edit session per field, or a lighter editor-only model? Follow whatever step 3 of the trace
   shows the client doing.
+
+## Addendum 2026-12-16 12:25 IST: trace and measurements
+
+Traced on an own backend (IntelliJ IDEA 263.7307.200, scratch config, port 6023) with JetBrains Client 263.7307.200 (own idea.config/system/log/plugins paths, `idea.log.trace.categories=protocol.SEND,protocol.RECV`). Test project `src/Main.java`, a logpoint on line 5 (`suspend="NONE" log-message="true"`, seeded in workspace.xml). The Log box was read with intellij-inspector. One character was set into the box's document with the inspector's `type` tool. The balloon could not be opened because, with the client window inactive, the inspector could not move the caret. Its fields were read in the Breakpoints dialog (`ViewBreakpoints`) instead. That dialog uses the same `XBreakpointPropertiesPanel` with the same two `XDebuggerExpressionComboBox` fields.
+
+### 1. createDocument, as sent
+
+```
+XBreakpointApi.createDocument {
+  "frontendDocumentId": {"uid": "8rginu2qkk8kps6rb0cu"},
+  "breakpointId": {"uid": 3},
+  "expression": {"expression": "", "language": {"id": "JAVA"}, "customInfo": null, "mode": "EXPRESSION"},
+  "sourcePosition": {"line": 4, "offset": 122, "fileId": {"serializedValue": "RErg…AAA=="}, "textRangeDto": null},
+  "evaluationMode": "CODE_FRAGMENT"
+}
+→ {"backendDocumentId": {"uid": "j24789l9uer928k47mds"}, "expressionFlow": "3l5he0flm9r07ct8cvn7"}
+```
+
+Differences from the plan:
+
+| Item | Plan | Trace |
+|---|---|---|
+| `evaluationMode` | `"EXPRESSION"` | depends on the field. Log box: `"CODE_FRAGMENT"`. Dialog log field: `"CODE_FRAGMENT"`. Condition: `"EXPRESSION"` |
+| `expression.mode` | not given | the field's current expression. An empty log box sends `"EXPRESSION"` first and `"CODE_FRAGMENT"` once it has text; the condition sends `"EXPRESSION"` |
+| `sourcePosition` | null allowed | the box sends the breakpoint's line with `offset` at the line's first non-space (122 = line start 116 + 6 spaces) and the same `fileId` as `toggleLineBreakpoint` (Ideate already has it: `session/Breakpoints.kt`). The dialog sends `null` for some of its calls |
+| Calls per field | one | several. The box called `createDocument` 3 times when it was shown (frontend ids `u4g1…`, `80rv…`, `8rgi…`). The dialog called it 9 times for its 2 fields. Only the last document of each field got an editor; the earlier ones got no text control and were not removed during the trace |
+
+### 2. The backend's documents entry
+
+Before the `createDocument` reply, the backend sends `VfsModel.updates` with `RdFileSnapshot(id = RdFileIdInMem(descriptor = "86039eb0-…"), name = "fragment.java", path = "/fragment.java", protocol = "mock")`. It then adds to `DocumentsOperationModel.documents`:
+
+```
+key   = RdDocumentIdWithFileId(fileId = RdFileIdInMem(descriptor = "86039eb0-ccdf-453a-a315-34a670ca759a"))
+value = PatchEngineDocumentModel(
+  textControls = [],
+  extensions = [FrontendDocumentIdDocumentExtension(frontendDocumentId = "8rginu2qkk8kps6rb0cu"),
+                MarkupDocumentExtension(markups = []), UndoParametersDocumentExtension(isUndoDisabled = false)],
+  creationSide = Backend, isWriteThreadOnly = true, uniqueId = "unique-id-backend-N")
+```
+
+Next comes a `backendPatches` `RdResetDocumentChange(text = "", newVersion 0, changeReason = INIT)`. This is the same kind of in-memory document as the commit message box (`RdFileIdInMem`).
+
+### 3. The text control the client adds
+
+The client adds the text control (`FrontendTextControlHost` logs "Removing keepalive … going from 0 to 1 text controls"). It is added only for the field's last document:
+
+```
+SEND documents[RdFileIdInMem 86039eb0-…].textControls Add
+key   = KernelAwareTextControlId(kernelEditorId = "7r0b93hlher0ih7b0d8i", documentId = <the same>, tabIndex = 1,
+          kind = Unknown, clientId = "<the client's own id>", projectId = RdProjectId("<project id>"))
+value = PatchEngineTextControlModel(focusOnCreation = null, creationSide = Frontend,
+          initialState = caret 0 (RdCaretId isClient = true, number 1), visibleRange 0..0, …)
+```
+
+The backend accepts it with no other call, which answers the first open question. After that, the backend sends the field's markup (`extensions[1].markups`) and the text control's `extensions[0].markup` daemon state, as it does for a file editor.
+
+### 4. Typing, the expression flow and saving
+
+Setting `i` sent an ordinary `requestsWithTime` `RdApplyPatchRequest` (an `RdPatchCmdStart`, a caret snapshot, then the change), as in a file editor. The `expressionFlow` stream then sent `{"expression":"i","language":{"id":"JAVA"},"customInfo":null,"mode":"CODE_FRAGMENT"}`. The client saved with `XBreakpointApi.setLogExpressionObject {"breakpointId":{"uid":3},"requestId":2,"logExpression":<that flow value>}`. The backend then marked `i` as an error in both fields (red underline in the dialog screenshot). That is the backend's analysis of the fragment, not a client problem.
+
+### 5. Closing
+
+When the dialog closed, each field sent `textControls` Remove ("Editor released"), then `documents` Remove for its `RdFileIdInMem` key ("Closing", then `FrontendDocumentHost` "Unbinding document"). The backend answered each with `hostReleasedEditor(KernelAwareTextControlId …)`. There was no RPC call for the close. The earlier documents with no editor were not removed while the trace ran.
+
+### 6. Completion: not traced
+
+`CodeCompletion` run through the inspector on the field did nothing, because the client window was not active and the inspector cannot give it focus. No `RpcCompletionService` call was seen with `7r0b93hlher0ih7b0d8i`. This stays open. Check it in Ideate once step 3 is built, by sending a completion request with the field's `kernelEditorId`.
+
+### Measured (default density, Islands Dark, editor font JetBrains Mono 13)
+
+| Field | Outer box | Editor | Font, line | Other |
+|---|---|---|---|---|
+| Log box | see docs/plans/logpoint-inline-box.md (panel 903 × 62, box 500 × 48) | 470 × 22 at 12, 8 (`XDebuggerExpressionEditor`) | JetBrains Mono 13, line 22 (line spacing 1.2) | text ink 2 in |
+| Condition / Evaluate and log (`XDebuggerExpressionComboBox`) | `ComboBox` 591 × 34, `DarculaComboBoxBorder` insets 3; arrow button 31 × 34 at the right | `XDebuggerEditorBase$3` 542 × 18 at 12, 8: the editor 520 × 18 plus the expand icon 22 | JetBrains Mono 13, **line 18** (ascent 14, descent 4), not 22 | in the dialog the field starts 28 in under its check box (`JBEmptyBorder(0, 28, 0, 0)`) |
+
+The completion popup's position was not measured, because completion could not be triggered.
+
+### What changes in the build steps
+
+- Step 1: `createDocument` takes the field's `evaluationMode` and the current expression with its `mode`. For the Log box that is `CODE_FRAGMENT` and the breakpoint's position with the first non-space offset. The test checks that JSON.
+- Ideate calls `createDocument` once per field. The client's extra calls come from `XDebuggerEditorBase` remaking the document when the mode changes. They are not needed for the protocol, and their documents are left unused.
+- Step 6 is two map removes (text control, then document), with no RPC.
+- The balloon fields' editor is 18 high (combo-box editor), not 22 like the Log box.
