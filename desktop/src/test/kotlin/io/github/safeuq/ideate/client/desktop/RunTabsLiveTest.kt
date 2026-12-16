@@ -328,11 +328,12 @@ class RunTabsLiveTest {
     }
 
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/261
+   * Bug: https://github.com/safeuq/ideate-editor/issues/261 Bug:
+   * https://github.com/safeuq/ideate-editor/issues/358
    *
    * The Build tree (plan phase 3) in the Run window of a Gradle task, on `gradle-smoke`: the rows
    * with their icons and durations, and a tap on a step changes the console. The toolbar's eye
-   * button is at (513, 576) and its "Show Successful Steps" at (592, 634) in the 1200 x 800 window.
+   * opens the Filters menu, whose "Show Successful Steps" shows the task rows.
    */
   @Test
   fun buildTree() =
@@ -377,9 +378,22 @@ class RunTabsLiveTest {
       // is painted by the backend into the pane's bitmap, so it is clicked at its centre (141,
       // 583) minus the pane's top-left from the semantics node (36, 565), both read off the same
       // state (out/build-tree-2-warning.png and the semantics dump, 2026-12-09).
+      // The eye is IntelliJ's "Filters" popup group (`BuildViewFiltering`,
+      // createFilteringActionsGroup): a click opens a menu with Show Warnings and Show Successful
+      // Steps, it toggles nothing (issue 358). The pointer rests on the row until the eye's
+      // tooltip has gone: while it is up, the in-window popup host loses the click (issue 453).
+      // The backend keeps the choice (other.xml), so the run turns it back off at the end.
+      fun toggleSuccessfulSteps() {
+        onRoot().performMouseInput { click(panePoint(106f, 18f)) }
+        poll(20_000) {
+          onAllNodesWithText("Show Successful Steps").fetchSemanticsNodes().isNotEmpty()
+        }
+        onNodeWithText("Show Successful Steps").performMouseInput { moveTo(center) }
+        poll(10_000) { session.state.value.luxDialogs.isEmpty() }
+        onNodeWithText("Show Successful Steps").performMouseInput { click(center) }
+      }
       assertTrue(rows()!!.none { it.contains(":app:hello") }, "${rows()}")
-      val eyePoint = panePoint(106f, 18f)
-      onRoot().performMouseInput { click(eyePoint) }
+      toggleSuccessfulSteps()
       poll(20_000) { rows()?.any { it.contains(":app:hello") } == true }
       println("[rows with successful steps] ${rows()}")
       onNodeWithText(":app:hello", substring = true).performClick()
@@ -395,6 +409,10 @@ class RunTabsLiveTest {
       // Back to the whole run.
       onNodeWithText("hello: successful", substring = true).performClick()
       poll(15_000) { consoleHas("Executing ':app:hello'") }
+
+      // Hidden again, as the run found them.
+      toggleSuccessfulSteps()
+      poll(20_000) { rows()?.none { it.contains(":app:hello") } == true }
     }
 
   /**
