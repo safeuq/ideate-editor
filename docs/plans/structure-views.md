@@ -195,3 +195,12 @@ some modes to `BackendToolWindowHost.registerClientToolWindow`, which is what fi
 | Eye button | the backend's title action (`HeaderActions.TITLE`) | none |
 
 Tests: `StructureLuxTest` (listed → Lux; not listed → native).
+
+## Addendum (2026-12-16, 16:14 IST): the FALLBACK case checked live
+
+With the backend started with `-DremoteDev.toolwindow.structure.lux.enabled=false`, it does not list `Structure` at all, so
+before this fix the Structure stripe button was gone and the native tree could not be opened. `toolWindowButtons` now adds
+Ideate's own `ToolWindow.STRUCTURE` when `structureIsLux` is false (test `anUnlistedStructureWindowStillHasItsButton`).
+Live: the button is at left bottom and the native tree shows GreetingService, `greeter: Greeter` and `welcome(): String`, with no
+Logical/Physical tabs, because with the flag off `PhysicalAndLogicalStructureViewBuilder.wrapPhysicalBuilderIfPossible` gives
+the physical builder only.

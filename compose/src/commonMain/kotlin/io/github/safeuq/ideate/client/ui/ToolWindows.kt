@@ -191,7 +191,11 @@ fun toolWindowButtons(
   windows: List<BackendToolWindow>,
   saved: SavedLayout? = null,
 ): ToolWindowButtons {
-  val own = listOf(ToolWindow.PROJECT, ToolWindow.TERMINAL)
+  // Structure is the backend's when it lists it (Lux); otherwise Ideate's own tree, as JetBrains
+  // Client registers its frontend Structure when the backend's mode is FALLBACK.
+  val own =
+    listOf(ToolWindow.PROJECT, ToolWindow.TERMINAL) +
+      listOfNotNull(ToolWindow.STRUCTURE.takeUnless { structureIsLux(windows) })
   val available =
     (own +
         windows
