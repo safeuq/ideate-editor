@@ -396,6 +396,15 @@ private constructor(
     inKernel("Breakpoints") { flow.collect(onElement) }
 
   /**
+   * `XBreakpointTypeApi.getBreakpointTypeList` (FrontendXBreakpointTypesManager): the project's
+   * breakpoint types, as `XBreakpointTypeList` JSON.
+   */
+  fun breakpointTypes(onList: (JsonElement) -> Unit): Job =
+    inKernel("Breakpoints") {
+      onList(it.breakpointTypes.call("getBreakpointTypeList", projectId()) as JsonElement)
+    }
+
+  /**
    * `XBreakpointTypeApi.getBreakpointsInfo` for lines [start]..[endInclusive] (0-based) of the file
    * [fileId] (`VirtualFileId` JSON): one `XBreakpointsLineInfo` per line, null when the backend
    * cancelled.

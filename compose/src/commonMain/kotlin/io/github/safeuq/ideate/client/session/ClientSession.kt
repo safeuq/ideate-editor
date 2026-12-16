@@ -2564,6 +2564,19 @@ class ClientSession(
    * presentation updated) and each breakpoint's state flow, into [SessionState.breakpoints].
    */
   private fun startBreakpoints(kernel: SearchKernel) {
+    kernel.breakpointTypes { list ->
+      val types = Breakpoints.interLineTypes(list)
+      log("Breakpoint types between lines: $types")
+      interLineTypes = types
+      mutableState.update { state ->
+        state.copy(
+          breakpoints =
+            state.breakpoints.mapValues { (_, breakpoint) ->
+              breakpoint.copy(supportsInterLinePlacement = breakpoint.typeId in types)
+            },
+        )
+      }
+    }
     kernel.breakpoints { set ->
       val initial = set.json.jsonObject.getValue("initialBreakpoints").jsonArray
       log("Breakpoints: ${initial.size} at start ${set.json.toString().take(1500)}")
@@ -2605,20 +2618,26 @@ class ClientSession(
     }
   }
 
+  /** `getBreakpointTypeList`'s types that may sit between lines ([Breakpoints.interLineTypes]). */
+  @Volatile private var interLineTypes: Set<String> = emptySet()
+
   /** Adds an `XBreakpointDto` and follows its `state` flow (found in [flows]). */
   private fun followBreakpoint(kernel: SearchKernel, dto: JsonObject, flows: JsonWithFlows) {
     val id = dto.getValue("id")
     val key = id.toString()
     var icon = customIcon(dto["initialCustomPresentation"])
-    Breakpoints.fromState(id, dto.getValue("initialState").jsonObject, icon)?.let { breakpoint ->
-      mutableState.update { it.copy(breakpoints = it.breakpoints + (key to breakpoint)) }
-    }
+    val typeId = dto["typeId"].toString()
+    Breakpoints.fromState(id, dto.getValue("initialState").jsonObject, icon, typeId, interLineTypes)
+      ?.let { breakpoint ->
+        mutableState.update { it.copy(breakpoints = it.breakpoints + (key to breakpoint)) }
+      }
     val stateFlow = flows.flow(dto["state"]) ?: return log("Breakpoint $key: no state stream")
     breakpointStates[key] =
       kernel.collect(stateFlow) { state ->
         log("Breakpoint $key state ${state.json.toString().take(1500)}")
         icon = mutableState.value.breakpoints[key]?.customIcon ?: icon
-        val breakpoint = Breakpoints.fromState(id, state.json.jsonObject, icon)
+        val breakpoint =
+          Breakpoints.fromState(id, state.json.jsonObject, icon, typeId, interLineTypes)
         mutableState.update {
           it.copy(breakpoints = Breakpoints.withState(it.breakpoints, key, breakpoint))
         }

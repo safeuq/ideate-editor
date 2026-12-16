@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -920,9 +921,20 @@ fun EditorView(
   val currentLines by rememberUpdatedState(lines)
   val currentVisual by rememberUpdatedState(visual)
   // Every line ↔ y goes through it (IntelliJ's EditorCoordinateMapper, issue 460).
+  // Logpoints' block inlays (XLogpointEditor) above their rows; none on a line inside a fold.
+  val logpointGaps =
+    remember(breakpointsByLine, visual, metrics.lineHeight, density.density) {
+      breakpointsByLine.values
+        .filter { Breakpoints.canBeLogpoint(it) && it.line < lines.starts.size }
+        .map { visual.visualRowOf(lines.starts[it.line]) to it.line }
+        .filter { (row, line) -> visual.lineOfRow(row) == line }
+        .associate { (row, _) ->
+          row to Breakpoints.logpointInlayHeight(metrics.lineHeight.roundToInt(), density.density)
+        }
+    }
   val mapper =
-    remember(metrics.lineHeight, visual.rowCount) {
-      EditorCoordinateMapper(metrics.lineHeight.roundToInt(), visual.rowCount)
+    remember(metrics.lineHeight, visual.rowCount, logpointGaps) {
+      EditorCoordinateMapper(metrics.lineHeight.roundToInt(), visual.rowCount, logpointGaps)
     }
   val currentMapper by rememberUpdatedState(mapper)
   val currentFoldAnchors by rememberUpdatedState(foldAnchors)
@@ -2458,6 +2470,15 @@ fun EditorView(
                 selectionStart <= visualRow.end &&
                 selectionEnd >= lines.starts[line]
             val lineGuides = guidesByLine[line].orEmpty()
+            // A logpoint's block inlay sits in its line's item, above the line (issue 460).
+            val logpointGap = logpointGaps[row] ?: 0
+            val logpointIcon =
+              breakpointsByLine[line]
+                ?.takeIf { logpointGap > 0 }
+                ?.let {
+                  LocalIcons.current.painter(Breakpoints.iconPath(it))
+                }
+            if (logpointIcon != null) LogpointGap(logpointGap, logpointIcon, metrics, showGutter)
             EditorLine(
               line = line,
               lines = lines,
@@ -2507,6 +2528,7 @@ fun EditorView(
               foldAnchorShown = foldIconsShown(overGutter, editorShown.foldingOutlineOnlyOnHover),
               breakpoint = breakpointsByLine[line],
               breakpointGhost = breakpointGhost?.first == line,
+              logpointGap = logpointGap,
             )
           }
         }
@@ -3066,6 +3088,12 @@ private fun EditorLine(
   breakpoint: LineBreakpoint? = null,
   /** The pointer is over this line's number and the line takes a breakpoint: the ghost icon. */
   breakpointGhost: Boolean = false,
+  /**
+   * The height (px) of the logpoint's block inlay above the line ([Breakpoints.canBeLogpoint]), 0
+   * for none: [breakpoint]'s icon is drawn on the [LogpointGap] instead of on the line, and the
+   * line keeps its number (issue 460).
+   */
+  logpointGap: Int = 0,
 ) {
   val density = LocalDensity.current
   val lineStart = lines.starts[line]
@@ -3128,7 +3156,8 @@ private fun EditorLine(
   val height = with(density) { metrics.lineHeight.toDp() }
   val icons = LocalIcons.current
   val gutterIconPainters = gutterIcons.map { icons.painter(it.iconPaths.first()) }
-  val breakpointPainter = breakpoint?.let { icons.painter(Breakpoints.iconPath(it)) }
+  val breakpointPainter =
+    breakpoint?.takeIf { logpointGap == 0 }?.let { icons.painter(Breakpoints.iconPath(it)) }
   // EditorGutterComponentImpl.paintLineNumbers: the hover icon only on a line without one.
   val ghostPainter =
     if (breakpointGhost && breakpoint == null) icons.painter(Breakpoints.HOVER_ICON) else null
@@ -3451,6 +3480,27 @@ private fun EditorLine(
           )
         }
       }
+    }
+  }
+}
+
+/**
+ * The logpoint's block inlay above its line (`XLogpointEditor`'s place): [icon] centred over the
+ * line numbers column and on the gap's height, as the breakpoint's gutter renderer of an
+ * `INTER_LINE` breakpoint, and no line number.
+ */
+@Composable
+private fun LogpointGap(gap: Int, icon: Painter, metrics: EditorMetrics, showGutter: Boolean) {
+  val density = LocalDensity.current
+  Canvas(Modifier.fillMaxWidth().height(with(density) { gap.toDp() })) {
+    if (!showGutter) return@Canvas
+    val iconSize = GUTTER_ICON_SIZE.dp.toPx()
+    val numbersLeft = metrics.annotationColumns.numbersLeft
+    translate(
+      numbersLeft + (metrics.lineNumbersRight - numbersLeft - iconSize) / 2,
+      (size.height - iconSize) / 2,
+    ) {
+      with(icon) { draw(Size(iconSize, iconSize)) }
     }
   }
 }

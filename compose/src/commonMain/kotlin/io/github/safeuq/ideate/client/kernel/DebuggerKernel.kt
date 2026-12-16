@@ -139,12 +139,18 @@ internal val XDebuggerManagerApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi>
 
 /**
  * IntelliJ's `XBreakpointTypeApi` (platform/xdebugger-impl/rpc/.../XBreakpointTypeApi.kt):
- * `getBreakpointsInfo`, `toggleLineBreakpoint`, `removeBreakpoint`.
+ * `getBreakpointTypeList`, `getBreakpointsInfo`, `toggleLineBreakpoint`, `removeBreakpoint`.
+ * `getBreakpointTypeList`'s `breakpointTypesFlow` stays a plain UID: the types are read once.
  */
 internal val XBreakpointTypeApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
   DebuggerApiDescriptor(
     "$DEBUGGER_RPC_PACKAGE.XBreakpointTypeApi",
     mapOf(
+      signature(
+        "getBreakpointTypeList",
+        RemoteKind.Data(JsonElement.serializer()),
+        "project" to debuggerJson,
+      ),
       signature(
         "getBreakpointsInfo",
         RemoteKind.Data(JsonElement.serializer().nullable),

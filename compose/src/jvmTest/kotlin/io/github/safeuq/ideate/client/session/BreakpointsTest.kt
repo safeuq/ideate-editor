@@ -5,7 +5,9 @@ import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -330,5 +332,92 @@ class BreakpointsTest {
     val disabled = existing.copy(enabled = false)
     assertEquals(mapOf("b" to disabled), Breakpoints.withState(followed, "b", disabled))
     assertEquals(emptyMap(), Breakpoints.withState(followed, "b", null))
+  }
+
+  private val javaLine = """{"id":"java-line"}"""
+
+  /** The live backend's logpoint (line 5 of the test project): no suspend, logging on. */
+  private val logpoint =
+    LineBreakpoint(
+      JsonPrimitive("b"),
+      "/p/src/Main.java",
+      4,
+      enabled = true,
+      temporary = false,
+      suspendPolicy = "NONE",
+      logMessage = true,
+      typeId = javaLine,
+      supportsInterLinePlacement = true,
+    )
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/460
+   *
+   * The types that may sit between lines come from `getBreakpointTypeList`'s
+   * `lineTypeInfo.supportsInterLinePlacement`.
+   */
+  @Test
+  fun interLineTypesComeFromTheTypeList() {
+    val list =
+      Json.parseToJsonElement(
+        """{"breakpointTypes":[
+          {"id":{"id":"java-line"},"index":0,"lineTypeInfo":{"priority":100,"supportsInterLinePlacement":true}},
+          {"id":{"id":"java-method"},"index":1,"lineTypeInfo":{"priority":0,"supportsInterLinePlacement":false}},
+          {"id":{"id":"java-exception"},"index":2,"lineTypeInfo":null}],
+          "breakpointTypesFlow":"q1v6l0c4r0s8e5a2n7d3"}""",
+      )
+    assertEquals(setOf(javaLine), Breakpoints.interLineTypes(list))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/460
+   *
+   * The state's type, placement and whole-line range are read, and the type list decides whether
+   * the breakpoint may sit between lines.
+   */
+  @Test
+  fun stateGivesThePlacementAndTheType() {
+    val state =
+      Json.parseToJsonElement(
+          """{"enabled":true,"isTemporary":false,"suspendPolicy":"NONE","logMessage":true,
+          "lineBreakpointInfo":{"line":4,"fileUrl":"file:///p/src/Main.java","placement":"INTER_LINE",
+          "highlightingRange":null}}""",
+        )
+        .jsonObject
+    val read = Breakpoints.fromState(JsonPrimitive("b"), state, null, javaLine, setOf(javaLine))!!
+    assertEquals("INTER_LINE", read.placement)
+    assertTrue(read.fullLine)
+    assertTrue(read.supportsInterLinePlacement)
+    assertFalse(
+      Breakpoints.fromState(JsonPrimitive("b"), state, null, javaLine, emptySet())!!
+        .supportsInterLinePlacement,
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/460
+   *
+   * `XLogpointUtilsKt.canBeLogpoint`: a type that may sit between lines, no suspend, logging on,
+   * not temporary, and the whole line.
+   */
+  @Test
+  fun aLogpointDoesNotSuspendLogsAndCoversTheWholeLine() {
+    assertTrue(Breakpoints.canBeLogpoint(logpoint))
+    assertFalse(Breakpoints.canBeLogpoint(logpoint.copy(suspendPolicy = "ALL")))
+    assertFalse(Breakpoints.canBeLogpoint(logpoint.copy(logExpressionEnabled = false)))
+    assertFalse(Breakpoints.canBeLogpoint(logpoint.copy(temporary = true)))
+    assertFalse(Breakpoints.canBeLogpoint(logpoint.copy(fullLine = false)))
+    assertFalse(Breakpoints.canBeLogpoint(logpoint.copy(supportsInterLinePlacement = false)))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/460
+   *
+   * The box's inlay is the line height plus 40: JetBrains Client measured 62 at line height 22
+   * (`XLogpointEditor`'s panel, 4 + 4 insets around the 54 high box).
+   */
+  @Test
+  fun theLogpointGapIsTheLineHeightPlus40() {
+    assertEquals(62, Breakpoints.logpointInlayHeight(lineHeight = 22))
   }
 }

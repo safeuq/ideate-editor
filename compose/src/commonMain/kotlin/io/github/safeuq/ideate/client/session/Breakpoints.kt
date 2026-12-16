@@ -4,6 +4,7 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
+import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -12,6 +13,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
@@ -46,6 +49,14 @@ data class LineBreakpoint(
   val logExpressionEnabled: Boolean = true,
   /** `XExpressionDto` JSON, as [condition]. */
   val logExpression: JsonObject? = null,
+  /** `XBreakpointDto.typeId` JSON, e.g. `{"id":"java-line"}`. */
+  val typeId: String = "",
+  /** `XLineBreakpointInfo.placement`: `ON_LINE`, or `INTER_LINE` (drawn above its line). */
+  val placement: String = "ON_LINE",
+  /** `highlightingRange` is null: the breakpoint covers its whole line, not a lambda in it. */
+  val fullLine: Boolean = true,
+  /** The type's `lineTypeInfo.supportsInterLinePlacement`, from `getBreakpointTypeList`. */
+  val supportsInterLinePlacement: Boolean = false,
 )
 
 /**
@@ -188,7 +199,13 @@ object Breakpoints {
    * A breakpoint from `XBreakpointDtoState` JSON; null for one that is not a line breakpoint (no
    * `lineBreakpointInfo`).
    */
-  fun fromState(id: JsonElement, state: JsonObject, customIcon: String?): LineBreakpoint? {
+  fun fromState(
+    id: JsonElement,
+    state: JsonObject,
+    customIcon: String?,
+    typeId: String = "",
+    interLineTypes: Set<String> = emptySet(),
+  ): LineBreakpoint? {
     val info = state["lineBreakpointInfo"] as? JsonObject ?: return null
     return LineBreakpoint(
       id = id,
@@ -205,8 +222,50 @@ object Breakpoints {
       logStack = state["logStack"]?.jsonPrimitive?.boolean ?: false,
       logExpressionEnabled = state["isLogExpressionEnabled"]?.jsonPrimitive?.boolean ?: true,
       logExpression = state["logExpression"] as? JsonObject,
+      typeId = typeId,
+      placement = info["placement"]?.jsonPrimitive?.content ?: "ON_LINE",
+      fullLine = info["highlightingRange"].let { it == null || it is JsonNull },
+      supportsInterLinePlacement = typeId in interLineTypes,
     )
   }
+
+  /**
+   * The type ids (`XBreakpointTypeId` JSON) whose `lineTypeInfo.supportsInterLinePlacement` is
+   * true, from `XBreakpointTypeApi.getBreakpointTypeList`'s `XBreakpointTypeList`.
+   */
+  fun interLineTypes(typeList: JsonElement): Set<String> =
+    typeList.jsonObject
+      .getValue("breakpointTypes")
+      .jsonArray
+      .filter {
+        val info = it.jsonObject["lineTypeInfo"] as? JsonObject
+        info?.get("supportsInterLinePlacement")?.jsonPrimitive?.boolean == true
+      }
+      .map { it.jsonObject.getValue("id").toString() }
+      .toSet()
+
+  /**
+   * Whether [breakpoint] shows as a logpoint, JetBrains Client's `XLogpointUtilsKt.canBeLogpoint`
+   * (module `intellij.debugger.logpoints.frontend`): its type may sit between lines, and
+   * `hasLogpointTraits` (no suspend, logging on, not temporary) and `isSurelyFullLine`.
+   */
+  fun canBeLogpoint(breakpoint: LineBreakpoint): Boolean =
+    breakpoint.supportsInterLinePlacement &&
+      breakpoint.suspendPolicy == "NONE" &&
+      breakpoint.logExpressionEnabled &&
+      !breakpoint.temporary &&
+      breakpoint.fullLine
+
+  /**
+   * The logpoint box's block inlay height for a [lineHeight] editor (`XLogpointEditor`'s panel):
+   * its 4 + 4 insets around the 54 high box, 62 at JetBrains Client's line height 22
+   * (docs/plans/logpoint-inline-box.md). The 40 beyond the line is scaled by [scale]. shortcut: the
+   * 40 is measured at one font size only; measure another size before trusting it there.
+   */
+  fun logpointInlayHeight(lineHeight: Int, scale: Float = 1f): Int =
+    lineHeight + (LOGPOINT_INLAY_EXTRA * scale).roundToInt()
+
+  private const val LOGPOINT_INLAY_EXTRA = 40
 
   private fun JsonObject?.text() = this?.get("expression")?.jsonPrimitive?.content.orEmpty()
 
