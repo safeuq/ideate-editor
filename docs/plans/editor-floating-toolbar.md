@@ -232,3 +232,7 @@ MOUSE_MOVED over the editor panel). The box showed, and these bounds are the con
 | Buttons | "Sync Maven Changes" (7, 5) and "Hide This Notification" (33, 5), 26 × 24 | same | 0 |
 
 No difference, so no change. The edit was in a scratch copy of the project, never saved, and the copy is deleted.
+
+## Addendum (2026-12-16, 10:39 IST): density
+
+The JetBrains Client measurements written today were made at the default (normal) density. The scratch config has no density setting saved. See check-box-gap-and-icon-button-focus.md.

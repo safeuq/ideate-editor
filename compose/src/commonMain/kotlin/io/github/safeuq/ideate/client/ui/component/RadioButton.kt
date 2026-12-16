@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -65,16 +66,24 @@ internal fun toggleIcon(kind: String, selected: Boolean, enabled: Boolean, focus
     append(".svg")
   }
 
-/** The icon, the 4 px gap and the label: the row both radio buttons and check boxes use. */
+/**
+ * The icon, the gap (4 px, `RadioButton.iconTextGap`, `CheckBox.textIconGap`) and the label: the
+ * row both radio buttons and check boxes use.
+ */
 @Composable
-internal fun ToggleRow(text: String, iconPath: String, enabled: Boolean, modifier: Modifier) {
+internal fun ToggleRow(
+  text: String,
+  iconPath: String,
+  enabled: Boolean,
+  modifier: Modifier,
+  labelGap: Dp = 4.dp,
+) {
   val fonts = LocalClientFonts.current
   val icons = LocalIcons.current
   Row(
     modifier,
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement =
-      Arrangement.spacedBy(4.dp), // RadioButton.iconTextGap, CheckBox.textIconGap
+    horizontalArrangement = Arrangement.spacedBy(labelGap),
   ) {
     // 24 with the circle's 4 px insets (RadioButton.iconSize 24, RadioButton.borderInsets 4).
     icons.painter(iconPath)?.let { Image(it, null, Modifier.size(24.dp)) }

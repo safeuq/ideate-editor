@@ -290,4 +290,22 @@ class BreakpointEditorTest {
       assertEquals(8.dp + 9.dp, field.left - balloon.left)
     }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/449
+   *
+   * The client's Enabled and Suspend are a text-less `JBCheckBox` (28 wide, box ink 4..20) with the
+   * label as its own component 33 from the check box's left (a plain settings check box has its
+   * label at 28). The rows start 4 inside the body's 8 inset.
+   */
+  @Test
+  fun enabledAndSuspendLabelsStart33FromTheirCheckBoxes() {
+    showBalloon {
+      val balloon = onNodeWithTag("balloon").getBoundsInRoot()
+      for (label in listOf("Enabled", "Suspend:")) {
+        val text = onNodeWithText(label, useUnmergedTree = true).getBoundsInRoot()
+        assertEquals(8.dp + 4.dp + 33.dp, text.left - balloon.left, label)
+      }
+    }
+  }
 }

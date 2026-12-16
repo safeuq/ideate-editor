@@ -89,7 +89,11 @@ fun BreakpointEditorBalloon(
       BasicText(breakpoint.generalDescription, style = fonts.label())
     }
     Box(Modifier.height(32.dp).padding(start = 4.dp), contentAlignment = Alignment.CenterStart) {
-      CheckboxRow(IdeateBundle.message("breakpoint.editor.enabled"), settings.enabled) {
+      CheckboxRow(
+        IdeateBundle.message("breakpoint.editor.enabled"),
+        settings.enabled,
+        labelGap = BALLOON_LABEL_GAP,
+      ) {
         settings = settings.copy(enabled = it)
         onEnabled(it)
       }
@@ -103,6 +107,7 @@ fun BreakpointEditorBalloon(
         IdeateBundle.message("breakpoint.editor.suspend"),
         settings.suspend,
         Modifier.padding(start = 4.dp),
+        labelGap = BALLOON_LABEL_GAP,
       ) {
         settings = settings.copy(suspend = it)
         if (!it) showActions = true
@@ -248,3 +253,6 @@ private fun ExpressionRow(
     }
   }
 }
+
+/** The client's text-less check box (28 wide) and its own label 33 from its left (issue 449). */
+private val BALLOON_LABEL_GAP = 9.dp

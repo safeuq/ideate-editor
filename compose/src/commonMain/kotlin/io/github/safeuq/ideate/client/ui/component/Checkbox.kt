@@ -8,6 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /**
  * IntelliJ's check box with its label (`JBCheckBox` under `DarculaCheckBoxUI`; Jewel's
@@ -21,6 +23,12 @@ fun CheckboxRow(
   checked: Boolean,
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
+  /**
+   * From the 24 icon to the label, 4 as a plain `JBCheckBox` (Settings | Appearance, label at 28).
+   * 9 where the client puts the label beside a text-less check box (the breakpoint balloon's
+   * Enabled and Suspend: the 28 wide check box, then the label at 33).
+   */
+  labelGap: Dp = 4.dp,
   onCheckedChange: (Boolean) -> Unit,
 ) {
   val interaction = remember { MutableInteractionSource() }
@@ -28,14 +36,16 @@ fun CheckboxRow(
   ToggleRow(
     text,
     toggleIcon("checkBox", checked, enabled, focused),
-    enabled,
-    modifier.toggleable(
-      value = checked,
-      enabled = enabled,
-      role = Role.Checkbox,
-      interactionSource = interaction,
-      indication = null,
-      onValueChange = onCheckedChange,
-    ),
+    enabled = enabled,
+    labelGap = labelGap,
+    modifier =
+      modifier.toggleable(
+        value = checked,
+        enabled = enabled,
+        role = Role.Checkbox,
+        interactionSource = interaction,
+        indication = null,
+        onValueChange = onCheckedChange,
+      ),
   )
 }

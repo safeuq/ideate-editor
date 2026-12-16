@@ -657,3 +657,7 @@ Scratch JetBrains Client, `Main.java`, a `mouse_move` to (20, 161) of `EditorGut
 - The tooltip didn't show for posted moves while the scratch window was inactive. The gutter queued it
   (`TooltipController.showTooltipByMouseMove`), but no balloon appeared. Measuring its place would mean
   focusing the client window and taking focus from the user, so it stays unmeasured.
+
+## Addendum (2026-12-16, 10:39 IST): density
+
+The JetBrains Client measurements written today were made at the default (normal) density. The scratch config has no density setting saved. See check-box-gap-and-icon-button-focus.md.

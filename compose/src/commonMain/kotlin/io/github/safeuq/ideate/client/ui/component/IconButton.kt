@@ -67,6 +67,12 @@ fun IconButton(
    * ActionButton.
    */
   focusable: Boolean = false,
+  /**
+   * A text field's extension button (`TextFieldWithPopupHandlerUI.IconButton`), e.g. the join
+   * link's eye: a 1 px `Component.focusColor` ring when focused and no press fill. A toolbar button
+   * instead fills with the hover background when focused (ActionButton's SELECTED state).
+   */
+  inField: Boolean = false,
 ) {
   val interaction = remember { MutableInteractionSource() }
   val hovered by interaction.collectIsHoveredAsState()
@@ -84,15 +90,16 @@ fun IconButton(
       fill != null && pressed -> Islands.color("RunWidget.pressedBackground").compositeOver(fill)
       fill != null && hovered -> Islands.color("RunWidget.hoverBackground").compositeOver(fill)
       fill != null -> fill
-      pressed || selected -> IconButtonLook.pressedBackground
-      hovered -> IconButtonLook.hoverBackground
+      !inField && (pressed || selected) -> IconButtonLook.pressedBackground
+      hovered || (focusable && focused && !inField) -> IconButtonLook.hoverBackground
       else -> Color.Transparent
     }
   Box(
     modifier
       .size(width, size)
       .then(
-        if (focusable && focused) Modifier.border(2.dp, Islands.focusBorder, IconButtonLook.shape)
+        if (inField && focusable && focused)
+          Modifier.border(1.dp, Islands.focusBorder, IconButtonLook.shape)
         else Modifier,
       )
       .background(background, IconButtonLook.shape)

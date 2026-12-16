@@ -83,3 +83,7 @@ checks every semantics property of every node for the token, hidden and revealed
 - Left as it is: a focused button draws the shared 2 px focus ring, the client draws a 1 px line
   (`LW`); the shared `IconButton` also fills on press, which the extension does not. Both are the
   shared component's look on every Ideate page; changing it there is not part of this issue.
+
+## Addendum (2026-12-16, 10:39 IST): density
+
+The JetBrains Client measurements written today were made at the default (normal) density. The scratch config has no density setting saved. See check-box-gap-and-icon-button-focus.md.

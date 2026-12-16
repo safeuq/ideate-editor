@@ -78,6 +78,7 @@ internal fun JoinLinkField(value: String, onValueChange: (String) -> Unit) {
           .testTag(JOIN_LINK_REVEAL_TAG),
         size = 20.dp,
         focusable = true,
+        inField = true,
       )
     },
   )
