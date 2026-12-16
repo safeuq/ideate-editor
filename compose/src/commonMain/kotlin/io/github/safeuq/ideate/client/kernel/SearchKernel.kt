@@ -96,6 +96,7 @@ private constructor(
     val findInFiles: FindInFilesApi,
     val debugger: DebuggerJsonApi,
     val breakpointTypes: DebuggerJsonApi,
+    val breakpointApi: DebuggerJsonApi,
     val remoteTopics: RemoteTopicApi,
   )
 
@@ -424,6 +425,17 @@ private constructor(
   fun removeBreakpoint(breakpointId: JsonElement): Job =
     inKernel("Breakpoints") { it.breakpointTypes.call("removeBreakpoint", breakpointId) }
 
+  /**
+   * An `XBreakpointApi` setter ([BREAKPOINT_SETTERS]), e.g. `setEnabled(breakpointId, 7, false)`;
+   * [requestId] goes up with every call, as BreakpointRequestCounter.
+   */
+  fun setBreakpoint(
+    method: String,
+    breakpointId: JsonElement,
+    requestId: Long,
+    value: JsonElement,
+  ): Job = inKernel("Breakpoints") { it.breakpointApi.call(method, breakpointId, requestId, value) }
+
   private fun buildViewId(uid: Int) = buildJsonObject {
     put("uid", uid)
     put("modelIsOnClient", false)
@@ -554,6 +566,11 @@ private constructor(
                       XBreakpointTypeApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(XBreakpointTypeApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      XBreakpointApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(XBreakpointApiDescriptor.getApiFqn()),
                     ),
                     proxy.proxy(
                       RemoteTopicApiDescriptor,

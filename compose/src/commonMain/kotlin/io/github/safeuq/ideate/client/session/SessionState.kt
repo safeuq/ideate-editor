@@ -444,6 +444,8 @@ data class SessionState(
   val editors: List<EditorFile> = emptyList(),
   /** The project's line breakpoints (debugger API), by `XBreakpointId` JSON text. */
   val breakpoints: Map<String, LineBreakpoint> = emptyMap(),
+  /** The open breakpoint editor balloon, if any. */
+  val breakpointEditor: BreakpointEditorRequest? = null,
   /** Each open file's tab icon from the backend, e.g. `/…/Main.java` to `nodes/class.svg`. */
   val tabIcons: Map<String, String> = emptyMap(),
   val selectedEditor: String? = null,

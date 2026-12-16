@@ -204,11 +204,13 @@ import io.github.safeuq.ideate.client.ui.toolWindowButtons
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -217,6 +219,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -2262,8 +2265,8 @@ class ClientSession(
         val entries = backendEntries ?: return
         if (!infoDone) return
         val rows =
-          Breakpoints.lineNumberMenuRows(area, line, info) {
-            breakpointClick(BreakpointClick.Install(line))
+          Breakpoints.lineNumberMenuRows(area, line, info) { add ->
+            breakpointClick(BreakpointClick.Install(line, add))
           }
         mutableState.update {
           if (it.contextMenu?.serial == serial)
@@ -2429,7 +2432,14 @@ class ClientSession(
             followBreakpoint(kernel, json.getValue("breakpointDto").jsonObject, event)
           type.endsWith("BreakpointRemoved") -> {
             val key = json.getValue("breakpointId").toString()
-            mutableState.update { it.copy(breakpoints = it.breakpoints - key) }
+            // As the frontend's proxy scope ends: stop following its state.
+            breakpointStates.remove(key)?.cancel()
+            mutableState.update {
+              it.copy(
+                breakpoints = it.breakpoints - key,
+                breakpointEditor = it.breakpointEditor?.takeIf { editor -> editor.key != key },
+              )
+            }
           }
           type.endsWith("BreakpointPresentationUpdated") -> {
             val key = json.getValue("breakpointId").toString()
@@ -2449,22 +2459,19 @@ class ClientSession(
     val id = dto.getValue("id")
     val key = id.toString()
     var icon = customIcon(dto["initialCustomPresentation"])
-    fun put(state: JsonObject) {
-      val breakpoint = Breakpoints.fromState(id, state, icon)
-      mutableState.update {
-        it.copy(
-          breakpoints =
-            if (breakpoint == null) it.breakpoints - key else it.breakpoints + (key to breakpoint),
-        )
-      }
+    Breakpoints.fromState(id, dto.getValue("initialState").jsonObject, icon)?.let { breakpoint ->
+      mutableState.update { it.copy(breakpoints = it.breakpoints + (key to breakpoint)) }
     }
-    put(dto.getValue("initialState").jsonObject)
     val stateFlow = flows.flow(dto["state"]) ?: return log("Breakpoint $key: no state stream")
-    kernel.collect(stateFlow) { state ->
-      log("Breakpoint $key state ${state.json.toString().take(1500)}")
-      icon = mutableState.value.breakpoints[key]?.customIcon ?: icon
-      put(state.json.jsonObject)
-    }
+    breakpointStates[key] =
+      kernel.collect(stateFlow) { state ->
+        log("Breakpoint $key state ${state.json.toString().take(1500)}")
+        icon = mutableState.value.breakpoints[key]?.customIcon ?: icon
+        val breakpoint = Breakpoints.fromState(id, state.json.jsonObject, icon)
+        mutableState.update {
+          it.copy(breakpoints = Breakpoints.withState(it.breakpoints, key, breakpoint))
+        }
+      }
   }
 
   private fun customIcon(presentation: JsonElement?): String? =
@@ -2486,6 +2493,42 @@ class ClientSession(
     if (kernel == null || fileId == null) return@onRd answer(false)
     kernel.breakpointsInfo(virtualFileIdJson(fileId), line, line) { info ->
       answer(Breakpoints.takesBreakpoint(info))
+    }
+  }
+
+  /**
+   * The last `XBreakpointApi` request id; each setter takes the next (BreakpointRequestCounter).
+   */
+  private var breakpointRequestId = 0L
+
+  /** Each followed breakpoint's state stream, cancelled when the breakpoint is removed. */
+  private val breakpointStates = ConcurrentHashMap<String, Job>()
+
+  /** Opens the editor balloon on a breakpoint, as a right click on its icon. */
+  fun editBreakpoint(key: String) = mutableState.update {
+    it.copy(breakpointEditor = BreakpointEditorRequest(key))
+  }
+
+  /** The balloon's Enabled checkbox, sent at once as XLightBreakpointPropertiesPanel does. */
+  fun setBreakpointEnabled(key: String, enabled: Boolean) = onRd {
+    val breakpoint = mutableState.value.breakpoints[key] ?: return@onRd
+    val kernel = findKernel ?: return@onRd
+    kernel.setBreakpoint("setEnabled", breakpoint.id, ++breakpointRequestId, JsonPrimitive(enabled))
+  }
+
+  /**
+   * Closes the editor balloon and sends [settings]' changes ([Breakpoints.changes]), as the panel's
+   * saveProperties on close; null closes without saving (the breakpoint went away).
+   */
+  fun closeBreakpointEditor(settings: BreakpointSettings?) = onRd {
+    val request = mutableState.value.breakpointEditor ?: return@onRd
+    mutableState.update { it.copy(breakpointEditor = null) }
+    val breakpoint = mutableState.value.breakpoints[request.key] ?: return@onRd
+    val kernel = findKernel ?: return@onRd log("No project kernel; breakpoint not saved")
+    if (settings == null) return@onRd
+    Breakpoints.changes(breakpoint, settings).forEach { change ->
+      log("Breakpoint ${request.key}: ${change.method} ${change.value}")
+      kernel.setBreakpoint(change.method, breakpoint.id, ++breakpointRequestId, change.value)
     }
   }
 
@@ -2520,6 +2563,13 @@ class ClientSession(
           log("Toggle breakpoint: $request")
           kernel.toggleLineBreakpoint(request) { response ->
             log("Toggle breakpoint answered ${response?.json}")
+            // XLineBreakpointInstalledResponse; the breakpoint itself comes by its added event.
+            val id = (response?.json as? JsonObject)?.get("breakpointId")
+            if (id != null && click.add != BreakpointAdd.PLAIN) {
+              val editor =
+                BreakpointEditorRequest(id.toString(), click.add == BreakpointAdd.LOGGING)
+              mutableState.update { it.copy(breakpointEditor = editor) }
+            }
           }
         }
       }

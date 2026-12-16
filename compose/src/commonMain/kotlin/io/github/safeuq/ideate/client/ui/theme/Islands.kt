@@ -165,6 +165,10 @@ object Islands {
       // LineStatusMarkerPopupPanel: the change popup's toolbar and border.
       "VersionControl.MarkerPopup.Toolbar.background" to { color("Panel.background") },
       "VersionControl.MarkerPopup.borderColor" to { lightOrDark(0xFFCECECE, 0xFF4B4B4B) },
+      // The breakpoint editor balloon without DebuggerPopup.borderColor: the dialog balloon's
+      // ColorUtil.toAlpha(JBColor.DARK_GRAY (Gray._64 / Gray._192), 75)
+      // (PopupFactoryImpl.fillDialogBalloonBuilder).
+      "DebuggerPopup.borderColor" to { lightOrDark(0x4B404040, 0x4BC0C0C0) },
       // JBColor.PanelBackground
       "MainWindow.background" to { color("Panel.background") },
       "ToolWindow.background" to { color("Panel.background") },

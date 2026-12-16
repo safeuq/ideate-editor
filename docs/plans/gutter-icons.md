@@ -521,3 +521,120 @@ Part 1 is there only in the new UI, only over `LINE_NUMBERS_AREA`, and only whil
 - **Built:** `EditorActions.lineTakesBreakpoint(line, answer)`, given by `ClientSession.lineTakesBreakpoint` through `FindKernel.breakpointsInfo` and `Breakpoints.takesBreakpoint` (shared with the 321 B menu rows). `EditorView` keeps `breakpointGhost` (line and pointer place), asks once per line change and drops late answers for another line. `EditorLine` paints `Breakpoints.HOVER_ICON` at alpha 0.5 in the breakpoint's place. The tooltip is the gutter tooltip after `TOOLTIP_DELAY_MS`. The Exit that a popup's opening sends (the tooltip itself) does not clear the ghost; without this the tooltip cleared and re-asked in a loop (caught by `BreakpointHoverTest`).
 - **Left out:** the Shift variant (`ON_LINE_AS_FALLBACK`, the suspend-none icon), because Ideate's click has no Shift handling to match; the inter-line placement; the per-line info cache of `FrontendEditorLinesBreakpointsInfoManager` (one call per line change); the ghost staying while the gutter menu is open. The icon is always `breakpoint.svg`, the line types' `enabledIcon` for Java.
 - **Live check** (6010 backend, `Main.java`): over line number 5 the ghost showed at half strength and "Add Breakpoint" showed after the delay. A click added the solid breakpoint. Empty line 10 showed no ghost and no tooltip, and leaving the gutter cleared the ghost.
+
+## Addendum (2026-12-16, 09:11 IST): issue 321, the breakpoint editor balloon (plan)
+
+First version as agreed with intellij-head. The expression code editors (`XBreakpointApi.createDocument`), the per-type panels and More are issue 444.
+
+**JetBrains Client** (`DebuggerUIUtil.showXBreakpointEditorBalloon`, `XLightBreakpointPropertiesPanel`, `XSuspendPolicyPanel`, `XBreakpointActionsPanel`, `BreakpointEditor`):
+- **Opened by:** a right click on a breakpoint icon (`BreakpointGutterIconRenderer.getRightButtonClickAction` = `EditBreakpointAction.ContextAction`); Add Conditional Breakpoint / Add Logging Breakpoint after the install (`AddLineBreakpointAction.WithCondition`: condition enabled, the editor selection as condition; `WithLogging`: suspend NONE, then log expression = selection, else "Breakpoint hit" message on). The balloon goes below the point at the line numbers' centre and the line's middle.
+- **Rows, top to bottom:**
+  1. The breakpoint's `displayText` in bold, e.g. `Main.java:5`.
+  2. `Enabled`, 5 px above it.
+  3. `Suspend` with radios `All` and `Thread`. These are greyed while Suspend is off, and the line types say whether they show (`isSuspendThreadSupported`).
+  4. The condition. A `Condition:` label when the breakpoint has none, a `Condition:` checkbox when it has one, then the expression box under it.
+  5. Unchecking Suspend (or a breakpoint loaded with suspend NONE) adds the actions rows: `Log:` with `"Breakpoint hit" message` and `Stack trace`, `Evaluate and log:` (label or checkbox, as the condition) with its box, and `Remove once hit`.
+  6. `More (⇧⌘F8)` link left and `Done` right. Esc, Enter and Ctrl+Enter mean Done.
+- **Saving:** Enabled is sent at once. Everything else is sent when the balloon closes (Done, Esc, click outside). Each setter is sent only when its value changed (`FrontendXBreakpointProxy.updateStateIfNeeded`). A blank expression is sent as null with its "enabled" flag true. Each call carries a new `requestId` from one counter that only goes up (`BreakpointRequestCounter`).
+
+**Ideate:**
+- **`Breakpoints.kt`:**
+  - `LineBreakpoint` gains `displayText`, `suspendPolicy`, `conditionEnabled`, `condition` (`XExpressionDto` JSON), `logMessage`, `logStack`, `logExpressionEnabled` and `logExpression`, read by `fromState`.
+  - New `BreakpointSettings` (the balloon's fields), `Breakpoints.settingsOf(breakpoint)` and `Breakpoints.changes(breakpoint, settings): List<BreakpointChange>` (setter name and JSON value, in `saveProperties` order).
+  - `Breakpoints.expressionDto(text, previous)` keeps the old DTO's language and mode.
+  - `Breakpoints.withCondition` and `Breakpoints.withLogging` give the first changes after an Add Conditional or Add Logging install.
+- **`DebuggerKernel.kt`:** `XBreakpointApiDescriptor` (setEnabled, setSuspendPolicy, setConditionEnabled, setConditionExpression, setLogMessage, setLogStack, setLogExpressionEnabled, setLogExpressionObject, setTemporary), and `SearchKernel.setBreakpoint(method, id, requestId, value)`.
+- **`ClientSession`:**
+  - A `requestIds` counter.
+  - `SessionState.breakpointEditor: BreakpointEditorRequest?` (breakpoint key, path, line, show actions rows).
+  - `editBreakpoint(key)`, `setBreakpointEnabled` and `closeBreakpointEditor(settings)`.
+  - The 321 B rows 2 and 3 are enabled: install, then the `withCondition` / `withLogging` changes, then the balloon.
+- **`ui/BreakpointEditorBalloon.kt`:** the rows above, using `CheckboxRow`, `RadioButtonRow`, `TextField`, `Link` and `OutlinedButton`.
+  - The two expression boxes are one-line `TextField`s for now (issue 444).
+  - More is disabled.
+  - Fill `Panel.background`, border `DebuggerPopup.borderColor`, with the balloon's pointer.
+- **`EditorView`:** a right click on the line numbers of a line with a breakpoint calls `actions.editBreakpoint` instead of the gutter menu. The balloon shows in an `AppPopup` below that line's number.
+- **Thread radios:** `isSuspendThreadSupported` is not in the state, so the All and Thread radios always show (true for Java lines).
+- **Make Default:** the button is left out.
+- **Tests:**
+  - `BreakpointsTest`: `fromState` with the new fields; `changes` with nothing changed, Enabled, Suspend off (NONE), Thread, a condition typed, a blank condition, and the logging fields.
+  - `BreakpointEditorTest` (UI): the rows; unchecking Suspend shows the actions rows; Done gives the settings; Esc gives them too.
+  - An `EditorView` test: a right click on a breakpoint's number opens the editor, not the gutter menu.
+
+## Addendum (2026-12-16, 09:44 IST): issue 321, measured against JetBrains Client
+
+Measured with the intellij-inspector MCP on JetBrains Client 263.7307.200 (scratch config, dark theme,
+normal density), same backend and project as Ideate. All values are in window units (one unit is two
+pixels on this screen). Client values come from `component_tree` of `BalloonImpl$MyComponent` and the
+gutter, `ui_color` and the component's own picture. Ideate values come from the agent MCP picture of
+the running app (PID 20122) and the code.
+
+### Breakpoint editor balloon
+
+The client opened it with `EditBreakpoint` at the caret on line 7 (same panel as the gutter's right click).
+
+| Value | JetBrains Client | Ideate before | Difference / action |
+|---|---|---|---|
+| Title text | `generalDescription` ("Line breakpoint"), plain 13 | `displayText` ("Main.java:7"), bold | Use `generalDescription` from the state, plain (`getBreakpointNameLabel`, editor balloon case) |
+| Body width × height | 416 × 252 (suspend rows only) | 330 × 170 | Content width 400 fixed; sizes below |
+| Body insets (left, top, right, bottom) | 8, 5, 8, 5 (panel insets 8/21/8/5 minus the 16 pointer) | 5, 5, 5, 5 | 8, 5, 8, 5 |
+| Gap between rows | 5 | 4 | 5 |
+| Title row height | 21 | text only | 21 |
+| Enabled row | y 26, height 32, check box at x 4 (+4 inner inset) | y about 26 | height 32, start 4 |
+| Suspend row | y 68, height 33; All at x 103, Thread at x 155 | radios spaced 8 after the label | height 33; radio x from the row as the client |
+| Condition label row | y 106, height 21, label x 4 | label at x 0 | height 21, start 4 |
+| Condition field | x 6, y 132, 391 × 34 (combo with expand and history arrow) | x 0, 320 wide, one-line field | x 6, 391 wide; the code editor combo stays issue 444 |
+| Bottom row | y 202, height 40; More link x 0 (89 × 17, y 12); Done x 102, 78 × 34 incl. focus inset 3 | More left, Done at the right end | Done follows More with the client's gap (x 102), not pushed right |
+| Fill | `#191A1C` (Panel.background) | Panel.background | same |
+| Border | `#C0C0C0` at alpha 75 (DebuggerPopup.borderColor unset, toAlpha(Gray._192, 75)) | `0x4BC0C0C0` | same |
+| Corner arc | 6 (`BalloonImpl.DIALOG_ARC`), measured about 5 to 6 | 0 | 6 |
+| Pointer | on top, 24 wide, 16 long (`DIALOG_TOPBOTTOM_POINTER_*`), tip at the middle of the body | none | Draw it |
+| Placement | tip at the line numbers' centre and the line's middle; body centred on the tip, below it | popup's left edge at that point, no pointer | Centre the balloon on the point; body starts 16 below it |
+
+### Breakpoint icon in the gutter (task 101 and 06707b1)
+
+| Value | JetBrains Client | Ideate | Difference |
+|---|---|---|---|
+| Icon box | 14 × 14 svg, 12 circle | 14 dp box, 12 circle | none |
+| Circle x against the line number's right edge | right edge 6 left of the number's right edge (9..21, number ends 21+) | same (6) | none |
+| Vertical | centred on the line (line 194..216, circle 199..211) | centred (22 high lines) | none |
+| No-suspend breakpoint | `breakpointUnsuspendent.svg` (`#F2C55C`), no line background | red icon and red line | fixed: `Breakpoints.iconPath`, `Breakpoints.paintsLine` (tests) |
+
+### Gutter menu rows (task 101)
+
+The inspector `click` hits only a component's centre, which fell below the file's end, so the menu had no
+breakpoint rows; its rows are the same `ActionMenuItem` type: height 26, insets 1/13/1/13, menu border
+1 and 6 top and bottom, separators 9, 13 font. Ideate's 101 rows use the shared menu row, already sized by
+the layout table of the menu work; no change here.
+
+### Not measured
+
+- The hover ghost (alpha 0.5, `Breakpoint.iconHoverAlpha`) and its tooltip: the inspector can't send mouse
+  moves, so they stay as read from the sources in the 09:06 addendum.
+- The client's logging breakpoint shows an inline "Log:" expression box under its line; it is not in the
+  community sources. Separate issue.
+
+## Addendum (2026-12-16, 09:52 IST): issue 321, balloon rebuilt to the measured table, results
+
+- The balloon now uses the measured sizes from the table above: content 400 wide, insets 8/5/8/5, 5 between
+  rows, rows 21, 32, 10 + 33, the condition block 21 + 5 + 40 with the field at x 9, y 6, 385 wide, 30 before
+  the 40 bottom row, and Done at x 105. The title is `generalDescription`, plain. The outline is
+  `BalloonImpl`'s dialog shape: a pointer 24 wide and 16 long on top, quadratic corners of 6, fill
+  Panel.background, a 1 border in DebuggerPopup.borderColor. The popup is centred on the pointer's tip:
+  `BREAKPOINT_BALLOON_WIDTH` / 2 left of the line numbers' centre, at the line's middle.
+- Test `BreakpointEditorTest.sizesAsJetBrainsClient`: 416 wide, 16 + 252 high, the field 385 wide and 17 from
+  the left. It failed on the old layout (330 wide).
+- Live (Ideate PID 34621, same project): the balloon window was 416 × 268, its centre at x 430 against the
+  numbers' centre 429, its top at line 7's middle. Ink bands against the client's picture, body-relative
+  (top, bottom, left): title 10.5/23/13 against 10/22.5/12; Enabled 39/55/16 against 39/55/16; Suspend
+  row 81/98/16..233 against 80.5/98/16..233; Condition 114.5/124.5/12.5 against 114/124/12.5; Done's text
+  right edge 164.5 against 164. The pixels beside the pointer are transparent.
+- Left as they are: the check box label starts 5 earlier than the client's (shared `ToggleRow` gap, issue
+  449); More is shown disabled and the field is a one-line text field (issue 444); the logging rows' spacing
+  was not measured (the client showed only the suspend rows), so they use the same 5 gap and 4 start.
+- Found live and fixed with tests: a no-suspend breakpoint draws `breakpointUnsuspendent.svg` and no line
+  background (`Breakpoints.iconPath`, `Breakpoints.paintsLine`). A breakpoint's state that arrived after
+  `BreakpointRemoved` added it back (line 5 stayed drawn after a click removed it). Now the removal cancels
+  its state stream, as the frontend proxy's scope ends, and `Breakpoints.withState` ignores a key that is
+  gone (test `aStateAfterTheRemovalDoesNotBringTheBreakpointBack`). Checked live: removed, it stayed gone.
+- The client's inline "Log:" box for a logging breakpoint is issue 450.

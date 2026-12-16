@@ -107,6 +107,8 @@ import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.BreakpointClick
+import io.github.safeuq.ideate.client.session.BreakpointEditorRequest
+import io.github.safeuq.ideate.client.session.BreakpointSettings
 import io.github.safeuq.ideate.client.session.Breakpoints
 import io.github.safeuq.ideate.client.session.ChangeLines
 import io.github.safeuq.ideate.client.session.ChangeMarkers
@@ -422,6 +424,14 @@ class EditorActions(
   val lineTakesBreakpoint: (line: Int, answer: (Boolean) -> Unit) -> Unit = { _, answer ->
     answer(false)
   },
+  /**
+   * Opens the breakpoint editor balloon on this breakpoint (its key, `XBreakpointId` JSON text).
+   */
+  val editBreakpoint: (key: String) -> Unit = {},
+  /** The balloon's Enabled checkbox on this breakpoint. */
+  val breakpointEnabled: (key: String, enabled: Boolean) -> Unit = { _, _ -> },
+  /** Closes the balloon, saving these fields (null: nothing to save). */
+  val closeBreakpointEditor: (BreakpointSettings?) -> Unit = {},
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -479,6 +489,8 @@ fun EditorView(
   topEndOverlay: (@Composable () -> Unit)? = null,
   /** This file's line breakpoints. */
   breakpoints: List<LineBreakpoint> = emptyList(),
+  /** The open breakpoint editor balloon; it shows here when its breakpoint is in [breakpoints]. */
+  breakpointEditor: BreakpointEditorRequest? = null,
   /** The paths of the open tabs, when this view shows them in turn: find bars of others go. */
   openPaths: Set<String>? = null,
 ) {
@@ -2004,6 +2016,14 @@ fun EditorView(
               actions.annotationMenu(windowPoint(position))
               return@onOpen
             }
+            // A breakpoint's right-click action is its editor balloon
+            // (EditBreakpointAction.ContextAction).
+            if (breakpointAreaAt(position) == GutterArea.LINE_NUMBERS) {
+              currentBreakpoints[currentLines.lineOf(offsetAt(position))]?.let {
+                actions.editBreakpoint(it.id.toString())
+                return@onOpen
+              }
+            }
             when (rightClickAt(position)) {
               GutterIcons.RightClick.ICON_ACTION ->
                 GutterIcons.gutterClickAction(icon!!, rightButton = true)?.let {
@@ -2730,6 +2750,43 @@ fun EditorView(
             )
           }
         }
+        // Below the breakpoint's line number, as the balloon's Position.below at the line numbers'
+        // centre and the line's middle.
+        breakpointEditor?.let { request ->
+          val edited = breakpoints.firstOrNull { it.id.toString() == request.key } ?: return@let
+          val row =
+            visual.visualRowOf(
+              lines.starts.getOrElse(edited.line) {
+                return@let
+              },
+            )
+          val item =
+            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == row } ?: return@let
+          val numbersCentre = (metrics.annotationColumns.numbersLeft + metrics.lineNumbersRight) / 2
+          // The fields as last edited: a close from outside saves them, as BreakpointEditor's
+          // saveProperties runs on every close (Done, Escape, a click outside).
+          val latest = remember(request) { arrayOfNulls<BreakpointSettings>(1) }
+          AppPopup(
+            PopupPlacement(
+              // Balloon.Position.below: the pointer's tip at this point, the balloon centred on it.
+              IntOffset(
+                (numbersCentre - with(density) { BREAKPOINT_BALLOON_WIDTH.toPx() } / 2)
+                  .roundToInt(),
+                item.offset + item.size / 2,
+              ),
+              item.size,
+            ),
+            onDismissRequest = { actions.closeBreakpointEditor(latest[0]) },
+          ) {
+            BreakpointEditorBalloon(
+              edited,
+              request.logging,
+              onEnabled = { actions.breakpointEnabled(request.key, it) },
+              onDone = actions.closeBreakpointEditor,
+              onChange = { latest[0] = it },
+            )
+          }
+        }
         gutterTooltip?.let { (position, text) ->
           AppPopup(
             PopupPlacement(
@@ -3098,8 +3155,8 @@ private fun EditorLine(
     val isCaretLine = caretRowShown && caretColumn != null
     if (isCaretLine) scheme.color("CARET_ROW_COLOR")?.let { drawRect(Color(it)) }
     // A breakpoint's line (XBreakpointVisualRepresentation): BREAKPOINT_ATTRIBUTES' background over
-    // the text, none for a disabled breakpoint.
-    if (breakpoint?.enabled == true && showGutter)
+    // the text, none for a disabled breakpoint or one that does not suspend.
+    if (breakpoint != null && Breakpoints.paintsLine(breakpoint) && showGutter)
       breakpointBackground?.let {
         drawRect(
           Color(it),

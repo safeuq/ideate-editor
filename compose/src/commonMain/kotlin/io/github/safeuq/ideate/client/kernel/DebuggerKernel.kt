@@ -164,3 +164,39 @@ internal val XBreakpointTypeApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> 
       signature("removeBreakpoint", debuggerUnit, "breakpointId" to debuggerJson),
     ),
   )
+
+/**
+ * The `XBreakpointApi` setters the breakpoint editor balloon sends (see
+ * [XBreakpointApiDescriptor]).
+ */
+internal val BREAKPOINT_SETTERS =
+  listOf(
+    "setEnabled" to "enabled",
+    "setSuspendPolicy" to "suspendPolicy",
+    "setConditionEnabled" to "enabled",
+    "setConditionExpression" to "condition",
+    "setLogMessage" to "enabled",
+    "setLogStack" to "enabled",
+    "setLogExpressionEnabled" to "enabled",
+    "setLogExpressionObject" to "logExpression",
+    "setTemporary" to "isTemporary",
+  )
+
+/**
+ * IntelliJ's `XBreakpointApi` (platform/xdebugger-impl/rpc/.../XBreakpointApi.kt), its setters:
+ * `setX(breakpointId: XBreakpointId, requestId: Long, value)`, the value as JSON (a Boolean, a
+ * `SuspendPolicy` name or an `XExpressionDto?`).
+ */
+internal val XBreakpointApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
+  DebuggerApiDescriptor(
+    "$DEBUGGER_RPC_PACKAGE.XBreakpointApi",
+    BREAKPOINT_SETTERS.associate { (method, value) ->
+      signature(
+        method,
+        debuggerUnit,
+        "breakpointId" to debuggerJson,
+        "requestId" to RemoteKind.Data(Long.serializer()),
+        value to debuggerJson,
+      )
+    },
+  )

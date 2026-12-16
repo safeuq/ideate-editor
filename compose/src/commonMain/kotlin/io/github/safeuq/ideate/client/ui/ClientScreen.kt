@@ -1619,6 +1619,9 @@ private fun EditorIsland(
             session::startNewLine,
             session::splitLine,
             lineTakesBreakpoint = session::lineTakesBreakpoint,
+            editBreakpoint = session::editBreakpoint,
+            breakpointEnabled = session::setBreakpointEnabled,
+            closeBreakpointEditor = session::closeBreakpointEditor,
           )
         }
       Box(
@@ -1673,6 +1676,7 @@ private fun EditorIsland(
             remember(state.breakpoints, selected.path) {
               state.breakpoints.values.filter { it.path == selected.path }
             },
+          breakpointEditor = state.breakpointEditor,
           openPaths = remember(state.editors) { state.editors.map { it.path }.toSet() },
           topEndOverlay = {
             InspectionsWidget(

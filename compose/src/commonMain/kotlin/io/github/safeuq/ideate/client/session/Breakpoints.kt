@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
@@ -28,7 +29,60 @@ data class LineBreakpoint(
   val temporary: Boolean,
   /** The custom presentation's icon (e.g. valid / invalid once a session checked it), if any. */
   val customIcon: String? = null,
+  /**
+   * The editor balloon's title (`getBreakpointNameLabel`, editor balloon), e.g. `Line breakpoint`.
+   */
+  val generalDescription: String = "",
+  /** `SuspendPolicy`: `ALL`, `THREAD` or `NONE`. */
+  val suspendPolicy: String = "ALL",
+  val conditionEnabled: Boolean = true,
+  /**
+   * `XExpressionDto` JSON, e.g. `{"expression":"i >
+   * 1","language":{…},"customInfo":null,"mode":"EXPRESSION"}`.
+   */
+  val condition: JsonObject? = null,
+  val logMessage: Boolean = false,
+  val logStack: Boolean = false,
+  val logExpressionEnabled: Boolean = true,
+  /** `XExpressionDto` JSON, as [condition]. */
+  val logExpression: JsonObject? = null,
 )
+
+/**
+ * The breakpoint editor balloon's fields, as XLightBreakpointPropertiesPanel shows them. [suspend]
+ * off is `SuspendPolicy.NONE`; on, [suspendThread] picks `THREAD` over `ALL`.
+ */
+data class BreakpointSettings(
+  val enabled: Boolean,
+  val suspend: Boolean,
+  val suspendThread: Boolean,
+  val conditionEnabled: Boolean,
+  val condition: String,
+  val logMessage: Boolean,
+  val logStack: Boolean,
+  val logExpressionEnabled: Boolean,
+  val logExpression: String,
+  val temporary: Boolean,
+)
+
+/** The line-number menu's three add rows (AddLineBreakpointAction and its subclasses). */
+enum class BreakpointAdd {
+  PLAIN,
+  /** WithCondition: the balloon opens on the new breakpoint. */
+  CONDITIONAL,
+  /** WithLogging: the balloon opens with [Breakpoints.withLogging] applied. */
+  LOGGING,
+}
+
+/**
+ * The open breakpoint editor balloon: the breakpoint's key in [SessionState.breakpoints] (it may
+ * arrive after the request, from the backend's `BreakpointAdded` event) and whether it was opened
+ * by Add Logging Breakpoint.
+ */
+data class BreakpointEditorRequest(val key: String, val logging: Boolean = false)
+
+/** One `XBreakpointApi` setter call: its [method] and the value after the id and request id. */
+data class BreakpointChange(val method: String, val value: JsonElement)
 
 /** Where in the gutter a click landed, for [Breakpoints.click]. */
 enum class GutterArea {
@@ -41,8 +95,11 @@ enum class GutterArea {
 
 /** What a gutter click does to breakpoints. */
 sealed interface BreakpointClick {
-  /** Ask the backend to toggle a breakpoint on this 0-based line (`toggleLineBreakpoint`). */
-  data class Install(val line: Int) : BreakpointClick
+  /**
+   * Ask the backend to toggle a breakpoint on this 0-based line (`toggleLineBreakpoint`); [add]
+   * other than [BreakpointAdd.PLAIN] then opens the editor balloon on it.
+   */
+  data class Install(val line: Int, val add: BreakpointAdd = BreakpointAdd.PLAIN) : BreakpointClick
 
   /** Remove this breakpoint (`removeBreakpoint`), as a click on a breakpoint does. */
   data class Remove(val breakpoint: LineBreakpoint) : BreakpointClick
@@ -61,14 +118,17 @@ object Breakpoints {
     area: GutterArea,
     line: Int,
     info: JsonElement?,
-    addBreakpoint: () -> Unit,
+    addBreakpoint: (BreakpointAdd) -> Unit,
   ): List<MenuEntry> {
     if (area != GutterArea.LINE_NUMBERS || line < 0 || !takesBreakpoint(info)) return emptyList()
     return listOf(
-      MenuItem(IdeateBundle.message("breakpoint.add"), onClick = addBreakpoint),
-      // shortcut: disabled until Ideate has a breakpoint editor (issue 321)
-      MenuItem(IdeateBundle.message("breakpoint.add.conditional"), enabled = false),
-      MenuItem(IdeateBundle.message("breakpoint.add.logging"), enabled = false),
+      MenuItem(IdeateBundle.message("breakpoint.add")) { addBreakpoint(BreakpointAdd.PLAIN) },
+      MenuItem(IdeateBundle.message("breakpoint.add.conditional")) {
+        addBreakpoint(BreakpointAdd.CONDITIONAL)
+      },
+      MenuItem(IdeateBundle.message("breakpoint.add.logging")) {
+        addBreakpoint(BreakpointAdd.LOGGING)
+      },
       MenuSeparator,
     )
   }
@@ -137,8 +197,121 @@ object Breakpoints {
       enabled = state.getValue("enabled").jsonPrimitive.boolean,
       temporary = state.getValue("isTemporary").jsonPrimitive.boolean,
       customIcon = customIcon,
+      generalDescription = state["generalDescription"]?.jsonPrimitive?.content.orEmpty(),
+      suspendPolicy = state["suspendPolicy"]?.jsonPrimitive?.content ?: "ALL",
+      conditionEnabled = state["isConditionEnabled"]?.jsonPrimitive?.boolean ?: true,
+      condition = state["conditionExpression"] as? JsonObject,
+      logMessage = state["logMessage"]?.jsonPrimitive?.boolean ?: false,
+      logStack = state["logStack"]?.jsonPrimitive?.boolean ?: false,
+      logExpressionEnabled = state["isLogExpressionEnabled"]?.jsonPrimitive?.boolean ?: true,
+      logExpression = state["logExpression"] as? JsonObject,
     )
   }
+
+  private fun JsonObject?.text() = this?.get("expression")?.jsonPrimitive?.content.orEmpty()
+
+  /**
+   * The balloon's fields for [breakpoint], as the panels' loadProperties: a breakpoint that does
+   * not suspend shows Suspend off with the default policy (All) picked, and with no expression the
+   * checkbox is a label, counted as on.
+   */
+  fun settingsOf(breakpoint: LineBreakpoint) =
+    BreakpointSettings(
+      enabled = breakpoint.enabled,
+      suspend = breakpoint.suspendPolicy != "NONE",
+      suspendThread = breakpoint.suspendPolicy == "THREAD",
+      conditionEnabled = breakpoint.condition == null || breakpoint.conditionEnabled,
+      condition = breakpoint.condition.text(),
+      logMessage = breakpoint.logMessage,
+      logStack = breakpoint.logStack,
+      logExpressionEnabled = breakpoint.logExpression == null || breakpoint.logExpressionEnabled,
+      logExpression = breakpoint.logExpression.text(),
+      temporary = breakpoint.temporary,
+    )
+
+  /** Add Logging Breakpoint without a selection: no suspend, log the "Breakpoint hit" message. */
+  fun withLogging(settings: BreakpointSettings) = settings.copy(suspend = false, logMessage = true)
+
+  /**
+   * `XExpressionDto` JSON for [text], keeping [previous]'s language, custom info and mode; null for
+   * blank text (DebuggerUIUtil.isEmptyExpression).
+   */
+  fun expressionDto(text: String, previous: JsonObject?): JsonElement =
+    if (text.isBlank()) JsonNull
+    else
+      buildJsonObject {
+        put("expression", text)
+        put("language", previous?.get("language") ?: JsonNull)
+        put("customInfo", previous?.get("customInfo") ?: JsonNull)
+        put("mode", previous?.get("mode") ?: JsonPrimitive("EXPRESSION"))
+      }
+
+  /**
+   * The setters closing the balloon sends, in the panels' saveProperties order, each only when its
+   * value differs from [breakpoint] (FrontendXBreakpointProxy skips unchanged ones). A blank
+   * expression goes as null with its flag on.
+   */
+  fun changes(breakpoint: LineBreakpoint, settings: BreakpointSettings): List<BreakpointChange> {
+    val condition = expressionDto(settings.condition, breakpoint.condition)
+    val logExpression = expressionDto(settings.logExpression, breakpoint.logExpression)
+    val policy =
+      when {
+        !settings.suspend -> "NONE"
+        settings.suspendThread -> "THREAD"
+        else -> "ALL"
+      }
+    val all =
+      listOf(
+        Triple("setSuspendPolicy", JsonPrimitive(policy), JsonPrimitive(breakpoint.suspendPolicy)),
+        Triple(
+          "setLogMessage",
+          JsonPrimitive(settings.logMessage),
+          JsonPrimitive(breakpoint.logMessage),
+        ),
+        Triple("setLogStack", JsonPrimitive(settings.logStack), JsonPrimitive(breakpoint.logStack)),
+        Triple(
+          "setTemporary",
+          JsonPrimitive(settings.temporary),
+          JsonPrimitive(breakpoint.temporary),
+        ),
+        Triple(
+          "setLogExpressionEnabled",
+          JsonPrimitive(logExpression == JsonNull || settings.logExpressionEnabled),
+          JsonPrimitive(breakpoint.logExpressionEnabled),
+        ),
+        Triple("setLogExpressionObject", logExpression, breakpoint.logExpression ?: JsonNull),
+        Triple(
+          "setConditionEnabled",
+          JsonPrimitive(condition == JsonNull || settings.conditionEnabled),
+          JsonPrimitive(breakpoint.conditionEnabled),
+        ),
+        Triple("setConditionExpression", condition, breakpoint.condition ?: JsonNull),
+        Triple("setEnabled", JsonPrimitive(settings.enabled), JsonPrimitive(breakpoint.enabled)),
+      )
+    return all.filter { it.second != it.third }.map { BreakpointChange(it.first, it.second) }
+  }
+
+  /**
+   * [breakpoints] after a state of [key] arrived: [breakpoint] replaces it, null (no longer a line
+   * breakpoint) drops it, and a key that is no longer there (removed) stays out.
+   */
+  fun withState(
+    breakpoints: Map<String, LineBreakpoint>,
+    key: String,
+    breakpoint: LineBreakpoint?,
+  ): Map<String, LineBreakpoint> =
+    when {
+      key !in breakpoints -> breakpoints
+      breakpoint == null -> breakpoints - key
+      else -> breakpoints + (key to breakpoint)
+    }
+
+  /**
+   * Whether [breakpoint]'s line gets `BREAKPOINT_ATTRIBUTES`' background: not when it is disabled
+   * or does not suspend (XBreakpointVisualRepresentation.getBreakpointAttributes).
+   */
+  fun paintsLine(breakpoint: LineBreakpoint) =
+    breakpoint.enabled && breakpoint.suspendPolicy != "NONE"
 
   /**
    * The icon drawn for [breakpoint], as XBreakpointVisualRepresentation in the new UI: the custom
@@ -147,7 +320,12 @@ object Breakpoints {
    */
   fun iconPath(breakpoint: LineBreakpoint): String =
     when {
+      // XBreakpointUIUtil.calculateSpecialIcon with no session: suspendNoneDisabledIcon,
+      // disabledIcon, suspendNoneIcon (`Db_no_suspend_breakpoint`), then the custom presentation.
+      !breakpoint.enabled && breakpoint.suspendPolicy == "NONE" ->
+        "$ICONS/breakpointUnsuspendentDisabled.svg"
       !breakpoint.enabled -> "$ICONS/breakpointDisabled.svg"
+      breakpoint.suspendPolicy == "NONE" -> "$ICONS/breakpointUnsuspendent.svg"
       breakpoint.customIcon != null -> breakpoint.customIcon
       else -> "$ICONS/breakpoint.svg"
     }

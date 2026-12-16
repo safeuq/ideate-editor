@@ -99,25 +99,24 @@ class BreakpointsTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/321
    *
    * A right click on the line number of a line that takes a breakpoint shows JetBrains Client's
-   * three breakpoint rows and a separator on top; the first adds the breakpoint, the other two are
-   * greyed out until Ideate has a breakpoint editor.
+   * three breakpoint rows and a separator on top; each adds the breakpoint its way.
    */
   @Test
   fun lineNumberMenuRowsForALineThatTakesABreakpoint() {
-    var added = 0
+    val added = mutableListOf<BreakpointAdd>()
     val rows =
-      Breakpoints.lineNumberMenuRows(GutterArea.LINE_NUMBERS, 3, takesABreakpoint) { added++ }
+      Breakpoints.lineNumberMenuRows(GutterArea.LINE_NUMBERS, 3, takesABreakpoint) { added += it }
     assertEquals(
       listOf(
         "Add Breakpoint" to true,
-        "Add Conditional Breakpoint\u2026" to false,
-        "Add Logging Breakpoint\u2026" to false,
+        "Add Conditional Breakpoint\u2026" to true,
+        "Add Logging Breakpoint\u2026" to true,
       ),
       rows.take(3).map { (it as MenuItem).label to it.enabled },
     )
     assertEquals(listOf<MenuEntry>(MenuSeparator), rows.drop(3))
-    (rows[0] as MenuItem).onClick()
-    assertEquals(1, added)
+    rows.take(3).forEach { (it as MenuItem).onClick() }
+    assertEquals<List<BreakpointAdd>>(BreakpointAdd.entries, added)
   }
 
   /**
@@ -164,5 +163,172 @@ class BreakpointsTest {
         Json.parseToJsonElement("[1]"),
       ) {},
     )
+  }
+
+  private val fullState =
+    Json.parseToJsonElement(
+        """{"generalDescription":"Line breakpoint","enabled":true,"isTemporary":false,"suspendPolicy":"ALL",
+        "isConditionEnabled":true,"conditionExpression":{"expression":"i > 1","language":{"id":"JAVA"},
+        "customInfo":null,"mode":"EXPRESSION"},"logMessage":false,"logStack":false,
+        "isLogExpressionEnabled":true,"logExpression":null,
+        "lineBreakpointInfo":{"line":4,"fileUrl":"file:///p/src/Main.java","placement":"ON_LINE"}}""",
+      )
+      .jsonObject
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * The balloon's fields come from the breakpoint state: display text, suspend policy, the
+   * condition and the logging flags.
+   */
+  @Test
+  fun stateGivesTheEditorsFields() {
+    val breakpoint = Breakpoints.fromState(id, fullState, null)!!
+    assertEquals("Line breakpoint", breakpoint.generalDescription)
+    assertEquals(
+      BreakpointSettings(
+        enabled = true,
+        suspend = true,
+        suspendThread = false,
+        conditionEnabled = true,
+        condition = "i > 1",
+        logMessage = false,
+        logStack = false,
+        logExpressionEnabled = true,
+        logExpression = "",
+        temporary = false,
+      ),
+      Breakpoints.settingsOf(breakpoint),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Closing the balloon sends only the setters whose value changed, in saveProperties' order, and a
+   * typed expression keeps the old one's language.
+   */
+  @Test
+  fun changesAreTheChangedSetters() {
+    val breakpoint = Breakpoints.fromState(id, fullState, null)!!
+    val settings = Breakpoints.settingsOf(breakpoint)
+    assertEquals(emptyList(), Breakpoints.changes(breakpoint, settings))
+    assertEquals(
+      listOf("setSuspendPolicy" to "\"NONE\"", "setLogMessage" to "true", "setEnabled" to "false"),
+      Breakpoints.changes(
+          breakpoint,
+          settings.copy(suspend = false, logMessage = true, enabled = false),
+        )
+        .map { it.method to it.value.toString() },
+    )
+    assertEquals(
+      listOf("setSuspendPolicy" to "\"THREAD\""),
+      Breakpoints.changes(breakpoint, settings.copy(suspendThread = true)).map {
+        it.method to it.value.toString()
+      },
+    )
+    assertEquals(
+      listOf(
+        "setConditionExpression" to
+          """{"expression":"i > 2","language":{"id":"JAVA"},"customInfo":null,"mode":"EXPRESSION"}""",
+      ),
+      Breakpoints.changes(breakpoint, settings.copy(condition = "i > 2")).map {
+        it.method to it.value.toString()
+      },
+    )
+    // A blank condition goes as null, its flag on (XLightBreakpointPropertiesPanel.saveProperties).
+    assertEquals(
+      listOf("setConditionExpression" to "null"),
+      Breakpoints.changes(breakpoint, settings.copy(condition = " ", conditionEnabled = false))
+        .map {
+          it.method to it.value.toString()
+        },
+    )
+    assertEquals(
+      listOf(
+        "setLogExpressionObject" to
+          """{"expression":"total","language":null,"customInfo":null,"mode":"EXPRESSION"}""",
+      ),
+      Breakpoints.changes(breakpoint, settings.copy(logExpression = "total")).map {
+        it.method to it.value.toString()
+      },
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Add Logging Breakpoint stops suspending and logs the "Breakpoint hit" message
+   * (AddLineBreakpointAction.WithLogging, no selection).
+   */
+  @Test
+  fun addLoggingSettings() {
+    val plain =
+      Breakpoints.fromState(
+        id,
+        Json.parseToJsonElement(
+            fullState
+              .toString()
+              .replace(
+                """"isConditionEnabled":true,"conditionExpression":{"expression":"i > 1","language":{"id":"JAVA"},"customInfo":null,"mode":"EXPRESSION"}""",
+                """"isConditionEnabled":true,"conditionExpression":null""",
+              ),
+          )
+          .jsonObject,
+        null,
+      )!!
+    assertEquals(
+      listOf("setSuspendPolicy" to "\"NONE\"", "setLogMessage" to "true"),
+      Breakpoints.changes(plain, Breakpoints.withLogging(Breakpoints.settingsOf(plain))).map {
+        it.method to it.value.toString()
+      },
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * A breakpoint that does not suspend draws the no-suspend icon, over a custom one, as
+   * XBreakpointUIUtil.calculateSpecialIcon with no debug session (seen live: a logging breakpoint
+   * stayed the plain red dot).
+   */
+  @Test
+  fun aBreakpointThatDoesNotSuspendDrawsTheNoSuspendIcon() {
+    val logging = existing.copy(suspendPolicy = "NONE", customIcon = "x.svg")
+    assertEquals("expui/breakpoints/breakpointUnsuspendent.svg", Breakpoints.iconPath(logging))
+    assertEquals(
+      "expui/breakpoints/breakpointUnsuspendentDisabled.svg",
+      Breakpoints.iconPath(logging.copy(enabled = false)),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * Only an enabled breakpoint that suspends paints its line's background
+   * (XBreakpointVisualRepresentation.getBreakpointAttributes; seen in JetBrains Client: a logging
+   * breakpoint's line stays plain).
+   */
+  @Test
+  fun onlyASuspendingEnabledBreakpointPaintsItsLine() {
+    assertEquals(true, Breakpoints.paintsLine(existing))
+    assertEquals(false, Breakpoints.paintsLine(existing.copy(enabled = false)))
+    assertEquals(false, Breakpoints.paintsLine(existing.copy(suspendPolicy = "NONE")))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/321
+   *
+   * A state that arrives after the breakpoint was removed does not bring it back (seen live: line
+   * 5's breakpoint stayed drawn after a click removed it, its last state came after
+   * BreakpointRemoved).
+   */
+  @Test
+  fun aStateAfterTheRemovalDoesNotBringTheBreakpointBack() {
+    assertEquals(emptyMap(), Breakpoints.withState(emptyMap(), "b", existing))
+    val followed = mapOf("b" to existing)
+    val disabled = existing.copy(enabled = false)
+    assertEquals(mapOf("b" to disabled), Breakpoints.withState(followed, "b", disabled))
+    assertEquals(emptyMap(), Breakpoints.withState(followed, "b", null))
   }
 }
