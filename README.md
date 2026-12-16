@@ -60,6 +60,7 @@ docs/           all documentation (below)
 | [`plans/library-tab-reopen.md`](docs/plans/library-tab-reopen.md) | issue 301 (b): a JDK source tab reopened after a restart shows 192 errors and the wrong scroll while a ⌘B open is clean; what JetBrains Client sends on reconnect (traced) and how to take such a trace |
 | [`plans/check-box-gap-and-icon-button-focus.md`](docs/plans/check-box-gap-and-icon-button-focus.md) | Check box label gap (449) and IconButton focus and press (456), measured at normal density |
 | [`plans/logpoint-inline-box.md`](docs/plans/logpoint-inline-box.md) | issue 450: the logpoint inline "Log:" box (closed `intellij.debugger.logpoints.frontend`), when it shows, what it sends, sizes measured at normal density, and the block-inlay rows it needs |
+| [`plans/breakpoint-expression-editor.md`](docs/plans/breakpoint-expression-editor.md) | issue 444: breakpoint condition, log expression and Log box fields as code editors on backend documents (`XBreakpointApi.createDocument`, `bindToBackend`): the client flow, what Ideate has, what to trace and measure first, build steps |
 | [`mcp/setup.md`](docs/mcp/setup.md) | set up the two MCP servers that let an agent see and drive the running desktop app (Compose Hot Reload's, and Ideate's own for clicks at points) |
 
 Every finding goes into the matching doc in the same commit as the work; a new doc gets a row above.
