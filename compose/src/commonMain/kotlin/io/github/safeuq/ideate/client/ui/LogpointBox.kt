@@ -19,6 +19,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -28,11 +30,17 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -100,11 +108,12 @@ internal object LogpointBoxLayout {
  * rounded field holding the log expression, in the editor font. Typing saves the text every 500 ms
  * (`setupSaveTypedExpressionEvery(500)`) through [onSave]. Esc (`handleEscapeKey`) calls [onEscape]
  * with `true` when the breakpoint should go (`shouldRemoveLogpointOnEscape`: focus never left and
- * nothing was typed since the box opened), else `false` (focus back to the editor).
+ * nothing was typed since the box opened), else `false` (focus back to the editor). Plain arrows at
+ * the field's edges go to [onArrow] (`XLogpointCaretBackForthHandler`, see [LogpointArrows]);
+ * [focusRequest] puts the field caret at a column and takes focus.
  *
- * Still to copy: the field is a plain text field, not a backend expression editor (issue 444);
- * Up/Down do not move between the editor and the box (issue 461); the shadow is one faint ring, not
- * `ShadowJava2DPainter`'s notification shadow (issue 467).
+ * Still to copy: the field is a plain text field, not a backend expression editor (issue 444); the
+ * shadow is one faint ring, not `ShadowJava2DPainter`'s notification shadow (issue 467).
  */
 @Composable
 internal fun LogpointBox(
@@ -115,13 +124,26 @@ internal fun LogpointBox(
   onSave: (String) -> Unit,
   onEscape: (remove: Boolean) -> Unit,
   modifier: Modifier = Modifier,
+  /** A column to put the field's caret at and take focus ([LogpointArrows.intoBox]). */
+  focusRequest: Int? = null,
+  onFocusTaken: () -> Unit = {},
+  /** An arrow key in the field, with its caret and length; true when the editor took it. */
+  onArrow: (key: Key, caret: Int, length: Int) -> Boolean = { _, _, _ -> false },
 ) {
   val fonts = LocalClientFonts.current
   val dark = LafManager.currentTheme.isDark
   // LogpointEditorColors.FIELD_BACKGROUND / FIELD_BORDER (JBColor light, dark).
   val fieldBackground = Color(if (dark) 0xFF2B2D30 else 0xFFF7F8FA)
   val fieldBorder = Color(if (dark) 0xFF393B40 else 0xFFC9CCD6)
-  var text by remember { mutableStateOf(expression) }
+  var value by remember { mutableStateOf(TextFieldValue(expression)) }
+  val text = value.text
+  val fieldFocus = remember { FocusRequester() }
+  LaunchedEffect(focusRequest) {
+    val column = focusRequest ?: return@LaunchedEffect
+    value = value.copy(selection = TextRange(column.coerceIn(0, value.text.length)))
+    fieldFocus.requestFocus()
+    onFocusTaken()
+  }
   var saved by remember { mutableStateOf(expression) }
   var focused by remember { mutableStateOf(false) }
   var focusLostSinceOpen by remember { mutableStateOf(false) }
@@ -130,9 +152,9 @@ internal fun LogpointBox(
   LaunchedEffect(Unit) {
     while (true) {
       delay(500)
-      if (text != saved) {
-        saved = text
-        currentSave(text)
+      if (value.text != saved) {
+        saved = value.text
+        currentSave(value.text)
       }
     }
   }
@@ -168,10 +190,10 @@ internal fun LogpointBox(
         ),
     ) {
       BasicTextField(
-        value = text,
+        value = value,
         onValueChange = {
-          if (it != text) changedSinceOpen = true
-          text = it
+          if (it.text != text) changedSinceOpen = true
+          value = it
         },
         singleLine = true,
         textStyle = textStyle,
@@ -180,23 +202,38 @@ internal fun LogpointBox(
           Modifier.fillMaxWidth()
             .height(fieldHeight)
             .testTag("logpointField")
+            .focusRequester(fieldFocus)
             .onFocusChanged {
               // handleFocusLost: remembered, and the text saved.
               if (focused && !it.hasFocus) {
                 focusLostSinceOpen = true
-                if (text != saved) {
-                  saved = text
-                  currentSave(text)
+                if (value.text != saved) {
+                  saved = value.text
+                  currentSave(value.text)
                 }
               }
               focused = it.hasFocus
             }
             .onPreviewKeyEvent { event ->
-              if (event.type != KeyEventType.KeyDown || event.key != Key.Escape) {
-                return@onPreviewKeyEvent false
+              if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+              when (event.key) {
+                Key.Escape -> {
+                  onEscape(!focusLostSinceOpen && !changedSinceOpen)
+                  true
+                }
+                // XLogpointCaretBackForthHandler: plain arrows only, no selection.
+                Key.DirectionUp,
+                Key.DirectionDown,
+                Key.DirectionLeft,
+                Key.DirectionRight ->
+                  !event.isShiftPressed &&
+                    !event.isAltPressed &&
+                    !event.isCtrlPressed &&
+                    !event.isMetaPressed &&
+                    value.selection.collapsed &&
+                    onArrow(event.key, value.selection.start, text.length)
+                else -> false
               }
-              onEscape(!focusLostSinceOpen && !changedSinceOpen)
-              true
             },
         decorationBox = { field ->
           Box(contentAlignment = Alignment.CenterStart) {
@@ -222,4 +259,96 @@ internal fun LogpointBox(
       BasicText(IdeateBundle.message("logpoint.label"), style = fonts.small(labelColor))
     }
   }
+}
+
+/**
+ * Where an arrow key goes between the editor and a logpoint's box: JetBrains Client's
+ * `XLogpointCaretBackForthHandler` (`Up`, `Down`, `Left`, `Right`), the editor action handlers of
+ * `EditorUp` / `EditorDown` / `EditorLeft` / `EditorRight` in
+ * `intellij.debugger.logpoints.frontend`. Columns are characters from the line start
+ * (`LogicalPosition.column`, no tab widths).
+ */
+internal object LogpointArrows {
+  /**
+   * The box above document line [line] takes focus, its caret at [column] (clamped to its text).
+   */
+  data class IntoBox(val line: Int, val column: Int)
+
+  /**
+   * Editor → box for [actionId] with the caret at [caret] (`moveFromHostToLogpointEditor`); null
+   * leaves the key to the editor. Never with a selection (`moveInsideOrOutsideLogpointEditor`).
+   * [boxLines] are the lines with a box above them.
+   */
+  fun intoBox(
+    actionId: String,
+    text: String,
+    caret: Int,
+    hasSelection: Boolean,
+    boxLines: Set<Int>,
+  ): IntoBox? {
+    if (hasSelection) return null
+    val line = lineOf(text, caret)
+    val column = caret - lineStart(text, line)
+    // Down and Up: the box only takes a caret right of its line's first non-space character.
+    fun vertical(boxLine: Int) =
+      boxLine
+        .takeIf { it in boxLines && column >= indent(text, it) }
+        ?.let { IntoBox(it, column - indent(text, it)) }
+    return when (actionId) {
+      "EditorDown" -> vertical(line + 1)
+      "EditorUp" -> vertical(line)
+      // focusExpressionAtEnd / focusExpressionAtStart.
+      "EditorLeft" ->
+        IntoBox(line, Int.MAX_VALUE).takeIf { caret == lineStart(text, line) && line in boxLines }
+      "EditorRight" ->
+        IntoBox(line + 1, 0).takeIf { caret == lineEnd(text, line) && line + 1 in boxLines }
+      else -> null
+    }
+  }
+
+  /**
+   * Box → editor (`moveFromLogpointToHostEditor`, then `focusMainEditorAt`): the document offset
+   * for [key] with the one-line field's caret at [fieldCaret] of [fieldLength], for the box above
+   * [breakpointLine]; null leaves the key to the field.
+   */
+  fun outOfBox(
+    key: Key,
+    fieldCaret: Int,
+    fieldLength: Int,
+    text: String,
+    breakpointLine: Int,
+  ): Int? {
+    fun at(line: Int, column: Int) =
+      lineStart(text, line) + column.coerceAtMost(lineEnd(text, line) - lineStart(text, line))
+    val indent = indent(text, breakpointLine)
+    return when (key) {
+      Key.DirectionDown -> at(breakpointLine, fieldCaret + indent)
+      Key.DirectionUp ->
+        (breakpointLine - 1).takeIf { it >= 0 }?.let { at(it, fieldCaret + indent) }
+      Key.DirectionLeft ->
+        if (fieldCaret == 0) (breakpointLine - 1).takeIf { it >= 0 }?.let { lineEnd(text, it) }
+        else null
+      Key.DirectionRight -> if (fieldCaret == fieldLength) lineStart(text, breakpointLine) else null
+      else -> null
+    }
+  }
+
+  private fun lineOf(text: String, offset: Int) = text.substring(0, offset).count { it == '\n' }
+
+  private fun lineStart(text: String, line: Int): Int {
+    var start = 0
+    repeat(line) { start = text.indexOf('\n', start) + 1 }
+    return start
+  }
+
+  private fun lineEnd(text: String, line: Int) =
+    lineStart(text, line).let { start ->
+      text.indexOf('\n', start).takeIf { it >= 0 } ?: text.length
+    }
+
+  /** `firstNonWhitespaceColumn`: the line's leading spaces and tabs. */
+  private fun indent(text: String, line: Int) =
+    text.substring(lineStart(text, line), lineEnd(text, line)).let {
+      it.length - it.trimStart().length
+    }
 }

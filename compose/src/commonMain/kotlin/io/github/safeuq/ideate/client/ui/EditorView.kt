@@ -917,6 +917,12 @@ fun EditorView(
   }
   var dragAnchor by remember(file.path) { mutableIntStateOf(0) }
   var focused by remember { mutableStateOf(false) }
+  // The lines with a logpoint box above them, and the box an arrow key moves the caret into.
+  val logpointBoxLines =
+    remember(breakpointsByLine, logpointBoxes) {
+      breakpointsByLine.filterValues { it.id.toString() in logpointBoxes }.keys
+    }
+  var logpointFocus by remember { mutableStateOf<LogpointArrows.IntoBox?>(null) }
   // Focus in a child (the logpoint box's field): its keys are not the editor's.
   var focusInChild by remember { mutableStateOf(false) }
   var caretOn by remember { mutableStateOf(true) }
@@ -1314,6 +1320,17 @@ fun EditorView(
    * before keymaps.
    */
   fun performEditorAction(actionId: String): Boolean {
+    LogpointArrows.intoBox(
+        actionId,
+        currentFile.text,
+        caret,
+        currentFile.selectionStart != currentFile.selectionEnd,
+        logpointBoxLines,
+      )
+      ?.let {
+        logpointFocus = it
+        return true
+      }
     val line = lines.lineOf(caret)
     // Up and down go by visual rows: a collapsed region is one row.
     val row = visual.visualRowOf(caret)
@@ -2509,6 +2526,17 @@ fun EditorView(
                       focusRequester.requestFocus()
                       if (remove) actions.breakpointClick(BreakpointClick.Remove(logpoint))
                     },
+                    focusRequest = logpointFocus?.takeIf { it.line == logpoint.line }?.column,
+                    onFocusTaken = { logpointFocus = null },
+                    onArrow = { key, fieldCaret, length ->
+                      val target =
+                        LogpointArrows.outOfBox(key, fieldCaret, length, file.text, logpoint.line)
+                      if (target != null) {
+                        moveTo(target, false)
+                        focusRequester.requestFocus()
+                      }
+                      target != null
+                    },
                     modifier =
                       Modifier.padding(
                           start = boxX.toDp(),
@@ -2564,7 +2592,7 @@ fun EditorView(
                 if ((!readOnly || kind == EditorKind.PREVIEW) && caretRow == row)
                   visualRow.columnOf(caret)
                 else null,
-              caretVisible = !readOnly && focused && caretOn && row == caretRow,
+              caretVisible = !readOnly && focused && !focusInChild && caretOn && row == caretRow,
               showGutter = showGutter,
               showLineNumbers = showLineNumbers,
               selectionStart = if (inSelection) selectionStart else -1,

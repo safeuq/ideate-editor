@@ -157,3 +157,20 @@ Not copied (asked head for a D entry): the field has no completion or highlighti
 ## Addendum (2026-12-16, 11:58 IST): the parts not copied are issues, not deviations
 
 Head: these are gaps to close, so no D entry. The plain field is part of issue 444 (comment added there), Up/Down is issue 461, and the shadow is the new issue 467. `LogpointBox`'s KDoc names all three.
+
+## Addendum (2026-12-16, 12:09 IST): arrow keys between the editor and the box (issue 461)
+
+Copied from `XLogpointCaretBackForthHandler` (read from the bytecode; `setupKeyStrokes` registers it). Its base, `moveInsideOrOutsideLogpointEditor`, only acts with one caret and no selection. In Ideate the editor side is `LogpointArrows.intoBox`, called first in `performEditorAction`, and the box side is `LogpointArrows.outOfBox`, called from the field's `onPreviewKeyEvent` for plain arrows with no selection.
+
+| Key | Editor → box | Box → editor |
+|---|---|---|
+| Down | box above line + 1, caret column ≥ that line's indent; field caret at column − indent | field caret on its last line → line of the breakpoint, column + indent |
+| Up | box above the caret's line, same column rule; field caret at column − indent | field caret on line 0 → breakpoint line − 1, column + indent (none on line 0) |
+| Left | caret at line start, box above that line → field end | field offset 0 → end of the previous line |
+| Right | caret at line end, box above line + 1 → field start | field offset = length → start of the breakpoint line |
+
+Example with `class Main {\n  int a;\n}` and the box above line 1 (indent 2): Down at offset 4 (line 0, column 4) puts the field caret at 2. From field column 2, Down goes to offset 17 (line 1 starts at 13; column 2 + 2) and Up to offset 4; a column past the line end is clamped to it (21).
+
+While the box has focus the editor draws no caret, as an IntelliJ editor without focus draws none (`focusInChild`).
+
+Tests: `LogpointArrowsTest` (the table), `LogpointGapTest.downEntersTheBoxAndUpLeavesIt` and `theEditorsCaretHidesWhileTheBoxHasFocus` (both fail without the fix). Checked live on backend 6010: Down/Up from `for (in|t` keep the column, Right at the line end enters the box, Left at its start returns to the line end, Down twice reaches line 5.

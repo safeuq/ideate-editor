@@ -9,6 +9,9 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
@@ -52,7 +55,7 @@ class LogpointGapTest {
     EditorScheme(
       "Test",
       listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22))),
-      listOf(emptyMap()),
+      listOf(mapOf("CARET_COLOR" to 0xFFCED0D6)),
       emptyMap(),
     )
   private val logpoint =
@@ -73,6 +76,7 @@ class LogpointGapTest {
     saved: MutableList<Pair<String, String>> = mutableListOf(),
     clicks: MutableList<BreakpointClick> = mutableListOf(),
     typed: MutableList<Char> = mutableListOf(),
+    shown: EditorFile = file,
     check: ComposeUiTest.() -> Unit,
   ) {
     val actions =
@@ -91,7 +95,7 @@ class LogpointGapTest {
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
           EditorView(
-            file,
+            shown,
             scheme,
             actions,
             Modifier.size(300.dp, 200.dp).testTag("editor"),
@@ -251,6 +255,62 @@ class LogpointGapTest {
       onNodeWithTag("logpointField").performKeyInput { pressKey(Key.Escape) }
       waitForIdle()
       assertEquals(emptyList(), clicks)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/461
+   *
+   * Down from "class Main {" column 4 puts the caret in the box at column 2 (4 less the indent);
+   * after typing "x" there, Up puts the editor's caret on line 0 at column 3 (1 plus the indent).
+   */
+  @Test
+  fun downEntersTheBoxAndUpLeavesIt() {
+    val moved = mutableListOf<Int>()
+    withLogpoint(moved, shown = file.copy(caret = 4, selectionStart = 4, selectionEnd = 4)) {
+      onNodeWithTag("editor").performClick()
+      moved.clear()
+      onNodeWithTag("editor").performKeyInput { pressKey(Key.DirectionDown) }
+      waitForIdle()
+      onNodeWithTag("logpointField").assertIsFocused()
+      onNodeWithTag("logpointField").performTextInput("x")
+      onNodeWithTag("logpointField").assertTextEquals("x")
+      assertEquals(emptyList(), moved)
+      onNodeWithTag("logpointField").performKeyInput { pressKey(Key.DirectionUp) }
+      waitForIdle()
+      onNodeWithTag("logpointField").assertIsNotFocused()
+      assertEquals(listOf(3), moved)
+    }
+  }
+
+  /** The editor's first line (its top 20 px) as rows of pixels. */
+  private fun ComposeUiTest.firstLinePixels(): List<List<Int>> {
+    val pixels = onNodeWithTag("editor").captureToImage().toPixelMap()
+    return (0 until 20).map { y -> (0 until pixels.width).map { x -> pixels[x, y].hashCode() } }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/461
+   *
+   * With the box focused the editor's caret is not drawn, as an IntelliJ editor without focus draws
+   * none: Down from the end of "class Main {" takes the caret off the first line.
+   */
+  @Test
+  fun theEditorsCaretHidesWhileTheBoxHasFocus() {
+    withLogpoint(shown = file.copy(caret = 12, selectionStart = 12, selectionEnd = 12)) {
+      mainClock.autoAdvance = false
+      onNodeWithTag("editor").performClick()
+      mainClock.advanceTimeByFrame()
+      val withCaret = firstLinePixels()
+      onNodeWithTag("editor").performKeyInput { pressKey(Key.DirectionDown) }
+      mainClock.advanceTimeByFrame()
+      mainClock.advanceTimeByFrame()
+      onNodeWithTag("logpointField").assertIsFocused()
+      assertEquals(
+        true,
+        withCaret != firstLinePixels(),
+        "no caret in the editor while the box has focus",
+      )
     }
   }
 }
