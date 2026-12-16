@@ -605,4 +605,20 @@ class HomeKeyTest {
     check("x\n\tab", 4, SplitLine(4, "\n\t", true))
     check("", 0, SplitLine(0, "\n", false))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/460
+   *
+   * Page Bottom steps up a row when the point one line above the view's bottom falls in the inlays
+   * above a row, as `moveCaretPageBottom`'s `lineNumber--`.
+   */
+  @Test
+  fun pageBottomStepsUpOutOfAnInlay() {
+    // 20 px lines, a 60 px inlay above line 10: line 9 at 180, line 10 at 260; maxY 0 + 240 - 20
+    // = 220 is inside the inlay, which belongs to line 10.
+    val mapper =
+      EditorCoordinateMapper(20, visibleLineCount = 100, blockInlaysAbove = mapOf(10 to 60))
+    assertEquals(10, mapper.yToVisualLine(220))
+    assertEquals(9, pageBottomRow(scrollY = 0, viewportHeight = 240, mapper = mapper))
+  }
 }

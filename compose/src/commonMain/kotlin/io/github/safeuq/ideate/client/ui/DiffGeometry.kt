@@ -42,7 +42,8 @@ object DiffGeometry {
 
   /**
    * The y of [line]'s top in a side, from its first visible line ([firstIndex] at [firstOffset]
-   * px): every line has the same height, so lines off screen are counted on from it.
+   * px): every line has the same height, so lines off screen are counted on from it. It does not go
+   * through [EditorCoordinateMapper] because diff sides get no block inlays.
    */
   fun lineY(line: Int, firstIndex: Int, firstOffset: Float, lineHeight: Float): Float =
     firstOffset + (line - firstIndex) * lineHeight
