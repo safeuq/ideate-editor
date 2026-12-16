@@ -77,6 +77,7 @@ import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.isCtrlPressed
@@ -112,7 +113,9 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.BreakpointClick
 import io.github.safeuq.ideate.client.session.BreakpointEditorRequest
+import io.github.safeuq.ideate.client.session.BreakpointHoverType
 import io.github.safeuq.ideate.client.session.BreakpointSettings
+import io.github.safeuq.ideate.client.session.BreakpointSpot
 import io.github.safeuq.ideate.client.session.Breakpoints
 import io.github.safeuq.ideate.client.session.ChangeLines
 import io.github.safeuq.ideate.client.session.ChangeMarkers
@@ -133,6 +136,7 @@ import io.github.safeuq.ideate.client.session.IndentGuide
 import io.github.safeuq.ideate.client.session.Ligatures
 import io.github.safeuq.ideate.client.session.LineAnnotation
 import io.github.safeuq.ideate.client.session.LineBreakpoint
+import io.github.safeuq.ideate.client.session.LineBreakpointTypes
 import io.github.safeuq.ideate.client.session.LineNumeration
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupKey
@@ -424,10 +428,11 @@ class EditorActions(
   val startNewLine: () -> Unit = {},
   /** Split Line: splits the caret's line, as the session's [EditSession.splitLine] does. */
   val splitLine: () -> Unit = {},
-  /** Whether this line takes a breakpoint (the backend's `getBreakpointsInfo` has a type). */
-  val lineTakesBreakpoint: (line: Int, answer: (Boolean) -> Unit) -> Unit = { _, answer ->
-    answer(false)
-  },
+  /** This line's breakpoint types (the backend's `getBreakpointsInfo`), for the hover ghost. */
+  val lineTakesBreakpoint: (line: Int, answer: (LineBreakpointTypes) -> Unit) -> Unit =
+    { _, answer ->
+      answer(LineBreakpointTypes(false, false))
+    },
   /**
    * Opens the breakpoint editor balloon on this breakpoint (its key, `XBreakpointId` JSON text).
    */
@@ -727,13 +732,20 @@ fun EditorView(
   // The line whose number the pointer is over when it takes a breakpoint, and the tooltip's place:
   // JetBrains Client's ghost breakpoint (BreakpointPromoterEditorListener) and its "Add Breakpoint"
   // tooltip after TOOLTIP_DELAY_MS.
-  var breakpointGhost by remember(file.path) { mutableStateOf<Pair<Int, Offset>?>(null) }
-  val ghostLineHasBreakpoint = breakpointGhost?.let { breakpointsByLine[it.first] } != null
+  // Between the lines it is the logpoint's ghost and "Add Logpoint"
+  // (XLogpointInterLineConfigurationProvider).
+  var breakpointGhost by remember(file.path) { mutableStateOf<BreakpointGhost?>(null) }
+  val ghostLineHasBreakpoint = breakpointGhost?.let { breakpointsByLine[it.line] } != null
   LaunchedEffect(breakpointGhost, ghostLineHasBreakpoint) {
-    val (_, position) = breakpointGhost ?: return@LaunchedEffect
-    // A line with a breakpoint shows that breakpoint, not the ghost.
-    if (ghostLineHasBreakpoint) return@LaunchedEffect
-    val tooltip = IdeateBundle.message("breakpoint.add")
+    val ghost = breakpointGhost ?: return@LaunchedEffect
+    val position = ghost.at
+    val interLine = ghost.type == BreakpointHoverType.INTER_LINE_ONLY
+    // A line with a breakpoint shows that breakpoint, not the ghost; the inter-line ghost shows
+    // over it.
+    if (ghostLineHasBreakpoint && !interLine) return@LaunchedEffect
+    val tooltip =
+      if (interLine) IdeateBundle.message("logpoint.add")
+      else IdeateBundle.message("breakpoint.add")
     try {
       delay(TOOLTIP_DELAY_MS)
       gutterTooltip = position to tooltip
@@ -947,6 +959,14 @@ fun EditorView(
           row to LogpointBoxLayout.inlayHeight(metrics.lineHeight.roundToInt(), density.density)
         }
     }
+  val currentLogpointGaps by rememberUpdatedState(logpointGaps)
+  // Lines with an inter-line breakpoint above them: no inter-line ghost there (the provider's
+  // `availableFor`: XBreakpointUIUtil.findBreakpoint(…, INTER_LINE) == null).
+  val interLineLines =
+    remember(breakpoints) {
+      breakpoints.filter { it.placement == "INTER_LINE" }.mapTo(HashSet()) { it.line }
+    }
+  val currentInterLineLines by rememberUpdatedState(interLineLines)
   val mapper =
     remember(metrics.lineHeight, visual.rowCount, logpointGaps) {
       EditorCoordinateMapper(metrics.lineHeight.roundToInt(), visual.rowCount, logpointGaps)
@@ -1824,6 +1844,37 @@ fun EditorView(
         )
     }
 
+  /**
+   * The line (or the place between two lines) under [position] for breakpoints, with the pointer's
+   * [modifiers] ([Breakpoints.spotAt]); null off the rows.
+   */
+  fun breakpointSpotAt(position: Offset, modifiers: PointerKeyboardModifiers?): BreakpointSpot? {
+    val visible = listState.layoutInfo.visibleItemsInfo
+    fun rowAt(y: Float) = visible.firstOrNull { y >= it.offset && y < it.offset + it.size }
+    val item = rowAt(position.y) ?: return null
+    val line = currentVisual.lineOfRow(item.index)
+    val textTop = item.offset + (currentLogpointGaps[item.index] ?: 0)
+    val below = rowAt(position.y + metrics.lineHeight)
+    val shift = modifiers?.isShiftPressed == true
+    val onlyShift =
+      shift &&
+        modifiers?.isCtrlPressed != true &&
+        modifiers?.isAltPressed != true &&
+        modifiers?.isMetaPressed != true
+    return Breakpoints.spotAt(
+      y = position.y - textTop,
+      line = line,
+      lineCount = currentLines.count,
+      lineHeight = metrics.lineHeight,
+      ascent = metrics.baseline,
+      extraSpaceBelow = below?.let { currentLogpointGaps[it.index] }?.toFloat() ?: 0f,
+      onlyShift = onlyShift,
+      onLineModifier =
+        if (IS_MAC) modifiers?.isMetaPressed == true else modifiers?.isCtrlPressed == true,
+      interLineAvailable = { it !in currentInterLineLines },
+    )
+  }
+
   /** [position] in the editor (px) as a point in the window (dp). */
   fun windowPoint(position: Offset): IntOffset =
     ((editorOrigin + position) / density.density).let {
@@ -1846,11 +1897,29 @@ fun EditorView(
     return offset
   }
 
-  /** A left click at [position]: adds or removes the breakpoint of its line. */
-  fun breakpointClickAt(position: Offset) {
+  /**
+   * A left click at [position] with [modifiers]: adds or removes the breakpoint of its line, or
+   * between the lines (FrontendXLineBreakpointVisualizationManager.mouseClicked's
+   * `yToLogicalLineWithInterLineDetection`).
+   */
+  fun breakpointClickAt(position: Offset, modifiers: PointerKeyboardModifiers? = null) {
     val line = currentLines.lineOf(offsetAt(position))
+    val area = breakpointAreaAt(position)
+    val spot = breakpointSpotAt(position, modifiers)
+    val existing = currentBreakpoints[line]
+    // A logpoint's icon on its block inlay: a click on it removes it, as on any breakpoint icon.
+    val onLogpointIcon = spot == null && existing != null && existing.placement == "INTER_LINE"
     actions.breakpointClick(
-      Breakpoints.click(breakpointAreaAt(position), line, currentBreakpoints[line]),
+      if (spot == null && !onLogpointIcon) BreakpointClick.None
+      else
+        Breakpoints.click(
+          area,
+          spot?.line ?: line,
+          if (spot?.betweenLines == true) null else currentBreakpoints[spot?.line ?: line],
+          betweenLines = spot?.betweenLines == true,
+          shift = modifiers?.isShiftPressed == true,
+          alt = modifiers?.isAltPressed == true,
+        ),
     )
   }
 
@@ -2176,7 +2245,7 @@ fun EditorView(
                 // the next pointer move after the key goes down.
                 awaitPointerEventScope {
                   var asked = -1
-                  var ghostAsked = -1
+                  var ghostAsked: GhostAsk? = null
                   while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.first()
@@ -2218,29 +2287,39 @@ fun EditorView(
                       event.type == PointerEventType.Exit &&
                         (change.position.x !in 0f..size.width.toFloat() ||
                           change.position.y !in 0f..size.height.toFloat())
-                    // A new line under the pointer drops the ghost and asks whether the line takes
-                    // a breakpoint (XDebuggerLineChangeHandler.lineChanged); a late answer for
-                    // another line is dropped. The Exit a popup's opening sends is no move.
-                    val ghostLine =
+                    // A new spot under the pointer (a line, or between two lines), or other
+                    // modifiers, drops the ghost and asks for the line's breakpoint types
+                    // (BreakpointPromoterEditorListener.mouseMoved → XDebuggerLineChangeHandler);
+                    // a late answer for another spot is dropped. The Exit a popup's opening sends
+                    // is no move.
+                    val modifiers = event.keyboardModifiers
+                    val ghostAsk =
                       if (event.type == PointerEventType.Exit && !leftEditor) ghostAsked
                       else if (
                         change.type == PointerType.Mouse &&
                           !leftEditor &&
-                          breakpointAreaAt(change.position) == GutterArea.LINE_NUMBERS &&
-                          listState.layoutInfo.visibleItemsInfo.any {
-                            change.position.y >= it.offset &&
-                              change.position.y < it.offset + it.size
-                          }
+                          breakpointAreaAt(change.position) == GutterArea.LINE_NUMBERS
                       )
-                        currentLines.lineOf(offsetAt(change.position))
-                      else -1
-                    if (ghostLine != ghostAsked) {
-                      ghostAsked = ghostLine
+                        breakpointSpotAt(change.position, modifiers)?.let {
+                          GhostAsk(it, modifiers.isShiftPressed, modifiers.isAltPressed)
+                        }
+                      else null
+                    if (ghostAsk != ghostAsked) {
+                      ghostAsked = ghostAsk
                       breakpointGhost = null
-                      if (ghostLine >= 0) {
+                      if (ghostAsk != null) {
                         val at = change.position
-                        actions.lineTakesBreakpoint(ghostLine) { takes ->
-                          if (takes && ghostAsked == ghostLine) breakpointGhost = ghostLine to at
+                        actions.lineTakesBreakpoint(ghostAsk.spot.line) { types ->
+                          if (types.any && ghostAsked == ghostAsk) {
+                            val type =
+                              Breakpoints.hoverType(
+                                ghostAsk.spot.betweenLines,
+                                types.interLine,
+                                ghostAsk.shift,
+                                ghostAsk.alt,
+                              )
+                            breakpointGhost = BreakpointGhost(ghostAsk.spot.line, at, type)
+                          }
                         }
                       }
                     }
@@ -2295,7 +2374,6 @@ fun EditorView(
                         ProblemsView.problemsAt(currentFile.highlights, offsetAt(change.position))
                           .takeIf { it.isNotEmpty() }
                           ?.let { it to change.position }
-                    val modifiers = event.keyboardModifiers
                     val held = if (IS_MAC) modifiers.isMetaPressed else modifiers.isCtrlPressed
                     if (
                       !held ||
@@ -2456,11 +2534,10 @@ fun EditorView(
                     }
                     // New UI with breakpoints over the line numbers (EditorImpl,
                     // clickOnBreakpointOverLineNumbers): the press selects nothing, a drag selects
-                    // lines from the press, a click without a drag toggles the breakpoint.
+                    // lines from the press, a click without a drag toggles the breakpoint; with
+                    // Shift too (a logging one, or between the lines).
                     if (
-                      !modifiers.isShiftPressed &&
-                        primaryButton &&
-                        breakpointAreaAt(down.position) == GutterArea.LINE_NUMBERS
+                      primaryButton && breakpointAreaAt(down.position) == GutterArea.LINE_NUMBERS
                     ) {
                       var dragged = false
                       drag(down.id) { change ->
@@ -2468,7 +2545,7 @@ fun EditorView(
                         dragged = true
                         selectTo(change.position)
                       }
-                      if (!dragged) breakpointClickAt(down.position)
+                      if (!dragged) breakpointClickAt(down.position, modifiers)
                       return@awaitEachGesture
                     }
                     selectTo(down.position)
@@ -2602,7 +2679,7 @@ fun EditorView(
               foldAnchor = foldAnchors[line],
               foldAnchorShown = foldIconsShown(overGutter, editorShown.foldingOutlineOnlyOnHover),
               breakpoint = breakpointsByLine[line],
-              breakpointGhost = breakpointGhost?.first == line,
+              breakpointGhost = breakpointGhost?.takeIf { it.line == line }?.type,
               logpointGap = logpointGap,
             )
           }
@@ -3161,8 +3238,11 @@ private fun EditorLine(
   annotationStyle: TextStyle = lineNumberStyle,
   /** The line breakpoint on this line, drawn over its number, if any. */
   breakpoint: LineBreakpoint? = null,
-  /** The pointer is over this line's number and the line takes a breakpoint: the ghost icon. */
-  breakpointGhost: Boolean = false,
+  /**
+   * The pointer is over this line's number (or the top of it) and the line takes a breakpoint: the
+   * ghost icon of this hover type.
+   */
+  breakpointGhost: BreakpointHoverType? = null,
   /**
    * The height (px) of the logpoint's block inlay above the line ([Breakpoints.canBeLogpoint]), 0
    * for none: [breakpoint]'s icon is drawn on the [LogpointGap] instead of on the line, and the
@@ -3233,9 +3313,18 @@ private fun EditorLine(
   val gutterIconPainters = gutterIcons.map { icons.painter(it.iconPaths.first()) }
   val breakpointPainter =
     breakpoint?.takeIf { logpointGap == 0 }?.let { icons.painter(Breakpoints.iconPath(it)) }
-  // EditorGutterComponentImpl.paintLineNumbers: the hover icon only on a line without one.
+  // EditorGutterComponentImpl.paintLineNumbers: the hover icon only on a line without one; the
+  // inter-line one sits on the line's top edge over anything and keeps the number.
+  val interLineGhost = breakpointGhost == BreakpointHoverType.INTER_LINE_ONLY
   val ghostPainter =
-    if (breakpointGhost && breakpoint == null) icons.painter(Breakpoints.HOVER_ICON) else null
+    when {
+      breakpointGhost == null || interLineGhost || breakpoint != null -> null
+      breakpointGhost == BreakpointHoverType.ON_LINE_AS_FALLBACK ->
+        icons.painter(Breakpoints.NO_SUSPEND_ICON)
+      else -> icons.painter(Breakpoints.HOVER_ICON)
+    }
+  val interLineGhostPainter =
+    if (interLineGhost) icons.painter(Breakpoints.NO_SUSPEND_ICON) else null
   val breakpointBackground =
     remember(scheme) { scheme.style(listOf(listOf("BREAKPOINT_ATTRIBUTES"))).background }
   val foldPainter =
@@ -3512,6 +3601,16 @@ private fun EditorLine(
             alpha = if (breakpointPainter != null) 1f else Islands.breakpointHoverAlpha,
           )
         }
+      }
+    }
+    // The inter-line ghost: 0.75 of the icon, its right edge where the full icon's is, centred on
+    // the line's top edge (paintLineNumbers: `iconX = offset − width`, `iconY = y − height / 2`).
+    interLineGhostPainter?.let { painter ->
+      val numbersLeft = metrics.annotationColumns.numbersLeft
+      val small = iconSize * Breakpoints.INTER_LINE_ICON_SCALE
+      val right = numbersLeft + (metrics.lineNumbersRight - numbersLeft + iconSize) / 2
+      translate(right - small, -small / 2) {
+        with(painter) { draw(Size(small, small), alpha = Islands.breakpointHoverAlpha) }
       }
     }
     val iconLefts = metrics.iconLefts(gutterIcons, density.density)
@@ -3947,3 +4046,9 @@ internal fun lineNumberFontSize(
  */
 internal fun restoredScroll(caretRow: Int, fromTopPx: Float, lineHeight: Int): Pair<Int, Int> =
   maxOf(0, caretRow - (fromTopPx / lineHeight).roundToInt()) to 0
+
+/** The hover ghost's [line], the pointer's place [at] (for its tooltip) and its [type]. */
+private data class BreakpointGhost(val line: Int, val at: Offset, val type: BreakpointHoverType)
+
+/** What the ghost was last asked for: the [spot] and the modifiers that pick its type. */
+private data class GhostAsk(val spot: BreakpointSpot, val shift: Boolean, val alt: Boolean)

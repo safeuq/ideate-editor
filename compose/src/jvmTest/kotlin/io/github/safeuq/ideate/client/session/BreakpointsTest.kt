@@ -38,6 +38,98 @@ class BreakpointsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/462
+   *
+   * XToggleLineBreakpointActionHandler: between the lines a logging breakpoint above the line;
+   * Shift-click adds a logging one and never removes; Shift+Alt is a plain one.
+   */
+  @Test
+  fun betweenLinesAndShiftClicksAddLoggingBreakpoints() {
+    assertEquals(
+      BreakpointClick.Install(4, interLine = true),
+      Breakpoints.click(GutterArea.LINE_NUMBERS, 4, null, betweenLines = true),
+    )
+    assertEquals(
+      BreakpointClick.Install(4, BreakpointAdd.LOGGING),
+      Breakpoints.click(GutterArea.LINE_NUMBERS, 4, null, shift = true),
+    )
+    assertEquals(
+      BreakpointClick.Install(4),
+      Breakpoints.click(GutterArea.LINE_NUMBERS, 4, null, shift = true, alt = true),
+    )
+    assertEquals(
+      BreakpointClick.None,
+      Breakpoints.click(GutterArea.LINE_NUMBERS, 4, existing, shift = true),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/462
+   *
+   * EditorUtil.yToLogicalLineWithInterLineDetection + BreakpointArea.from at line height 22, ascent
+   * 16: a 3 px band at a line's top and bottom is between lines; Shift alone puts the whole line
+   * between it and the line above; ⌘ forces the line; no inter-line type keeps the standard logic.
+   */
+  @Test
+  fun spotFollowsTheInterLineBands() {
+    fun spot(
+      y: Float,
+      line: Int = 4,
+      onlyShift: Boolean = false,
+      onLine: Boolean = false,
+      extra: Float = 0f,
+      available: (Int) -> Boolean = { true },
+    ) = Breakpoints.spotAt(y, line, 10, 22f, 16f, extra, onlyShift, onLine, available)
+    assertEquals(BreakpointSpot(4, true), spot(1f))
+    assertEquals(BreakpointSpot(4, false), spot(3f))
+    assertEquals(BreakpointSpot(4, false), spot(19f))
+    assertEquals(BreakpointSpot(5, true), spot(20f))
+    assertEquals(BreakpointSpot(4, true), spot(8f, onlyShift = true))
+    // Shift alone: above the line from either half (BreakpointArea.from checks Shift first).
+    assertEquals(BreakpointSpot(4, true), spot(14f, onlyShift = true))
+    assertEquals(BreakpointSpot(4, false), spot(1f, onlyShift = true, onLine = true))
+    assertEquals(BreakpointSpot(4, false), spot(1f, available = { false }))
+    assertNull(spot(-2f, available = { false }))
+    // Block inlays of 1.5 lines below: no band.
+    assertEquals(BreakpointSpot(4, false), spot(1f, extra = 33f))
+    // Line 0's top edge is nothing; the last line's bottom edge too.
+    assertNull(spot(1f, line = 0))
+    assertNull(spot(21f, line = 9))
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/462 (getBreakpointHoverType) */
+  @Test
+  fun hoverTypeFollowsThePromoter() {
+    assertEquals(
+      BreakpointHoverType.INTER_LINE_ONLY,
+      Breakpoints.hoverType(true, true, false, false),
+    )
+    assertEquals(BreakpointHoverType.ON_LINE_ONLY, Breakpoints.hoverType(true, false, false, false))
+    assertEquals(
+      BreakpointHoverType.ON_LINE_AS_FALLBACK,
+      Breakpoints.hoverType(true, false, true, false),
+    )
+    assertEquals(BreakpointHoverType.ON_LINE_ONLY, Breakpoints.hoverType(false, true, true, true))
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/462 */
+  @Test
+  fun anInterLineRequestIsALoggingOneBetweenTheLines() {
+    val types = buildJsonArray { add(buildJsonObject { put("id", "java-line") }) }
+    val request =
+      Breakpoints.installationRequest(types, 4, 78, JsonPrimitive("f"), interLine = true)
+    assertEquals("\"INTER_LINE\"", request["placement"].toString())
+    assertEquals("true", request["isLogging"].toString())
+    val info = Json.parseToJsonElement("""[{"availableTypes":[{"id":"java-line"}]}]""")
+    assertEquals(
+      LineBreakpointTypes(true, true),
+      Breakpoints.lineTypes(info, setOf("""{"id":"java-line"}""")),
+    )
+    assertEquals(LineBreakpointTypes(true, false), Breakpoints.lineTypes(info, emptySet()))
+    assertEquals(LineBreakpointTypes(false, false), Breakpoints.lineTypes(null, emptySet()))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/321
    *
    * State gives a line breakpoint and its icon.

@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.LineBreakpoint
+import io.github.safeuq.ideate.client.session.LineBreakpointTypes
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
@@ -54,6 +55,10 @@ class BreakpointHoverTest {
     takes: Boolean,
     tooltips: Int,
     breakpoints: List<LineBreakpoint> = emptyList(),
+    interLine: Boolean = false,
+    y: Float = 32f,
+    tooltip: String = "Add Breakpoint",
+    expectedLine: Int = 1,
     check: androidx.compose.ui.test.ComposeUiTest.() -> Unit = {},
   ) {
     val asked = mutableListOf<Int>()
@@ -67,7 +72,7 @@ class BreakpointHoverTest {
         lookupKey = {},
         lineTakesBreakpoint = { line, answer ->
           asked += line
-          answer(takes)
+          answer(LineBreakpointTypes(takes, interLine))
         },
       )
     showUi(
@@ -87,11 +92,11 @@ class BreakpointHoverTest {
     ) {
       onNodeWithTag("editor").performMouseInput {
         // Line 2's number: the numbers column is 8..22 dp from the left, a line about 21 dp high.
-        moveTo(Offset(15.dp.toPx(), 32.dp.toPx()))
+        moveTo(Offset(15.dp.toPx(), y.dp.toPx()))
       }
       mainClock.advanceTimeBy(2_000)
-      assertEquals(listOf(1), asked)
-      onAllNodesWithText("Add Breakpoint").assertCountEquals(tooltips)
+      assertEquals(listOf(expectedLine), asked)
+      onAllNodesWithText(tooltip).assertCountEquals(tooltips)
       check()
     }
   }
@@ -99,6 +104,45 @@ class BreakpointHoverTest {
   @Test fun aLineThatTakesABreakpointShowsTheAddTooltip() = hoverSecondLineNumber(true, 1)
 
   @Test fun aLineThatTakesNoBreakpointShowsNothing() = hoverSecondLineNumber(false, 0)
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/462
+   *
+   * The top edge of line 2's number (its first pixel row, inside the `(lineHeight − ascent) / 2`
+   * band, EditorUtil.yToLogicalLineWithInterLineDetection with the MEDIUM hit area) is between
+   * lines 1 and 2: a line whose type may sit there shows "Add Logpoint"
+   * (XLogpointInterLineConfigurationProvider), not "Add Breakpoint".
+   */
+  @Test
+  fun theTopEdgeOfALineOffersALogpoint() =
+    hoverSecondLineNumber(true, 1, interLine = true, y = 22f, tooltip = "Add Logpoint")
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/462
+   *
+   * The same spot on a line whose types can't sit between lines: the plain ghost and "Add
+   * Breakpoint" (BreakpointPromoterEditorListener.getBreakpointHoverType → ON_LINE_ONLY).
+   */
+  @Test
+  fun theTopEdgeWithoutAnInterLineTypeOffersABreakpoint() =
+    hoverSecondLineNumber(true, 1, interLine = false, y = 22f)
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/462
+   *
+   * The bottom edge of line 2 (1.5 dp above line 3, the band is 3 dp at line height 22) is between
+   * lines 2 and 3: it asks about line 3.
+   */
+  @Test
+  fun theBottomEdgeOfALineOffersALogpointOnTheNextLine() =
+    hoverSecondLineNumber(
+      true,
+      1,
+      interLine = true,
+      y = 42.5f,
+      tooltip = "Add Logpoint",
+      expectedLine = 2,
+    )
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/321

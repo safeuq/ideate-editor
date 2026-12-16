@@ -103,13 +103,45 @@ enum class GutterArea {
   OTHER,
 }
 
+/**
+ * A line's breakpoint types for the hover ghost: whether it has any (`getBreakpointsInfo`), and
+ * whether one of them may sit between lines (`supportsInterLinePlacement`), as
+ * XDebuggerLineChangeHandler.getBreakpointTypeSuggestion.
+ */
+data class LineBreakpointTypes(val any: Boolean, val interLine: Boolean)
+
+/**
+ * The pointer's place in the line numbers, the platform's `BreakpointArea`: a line, or between it
+ * and the line above ([betweenLines], `BreakpointArea.InterLine`).
+ */
+data class BreakpointSpot(val line: Int, val betweenLines: Boolean)
+
+/** BreakpointPromoterEditorListener.BreakpointHoverType: which ghost the hover shows. */
+enum class BreakpointHoverType {
+  /** The line type's icon on the line, "Add Breakpoint". */
+  ON_LINE_ONLY,
+  /** Shift without Alt off an inter-line spot: the no-suspend icon on the line. */
+  ON_LINE_AS_FALLBACK,
+  /** The small no-suspend icon between the lines, "Add Logpoint". */
+  INTER_LINE_ONLY,
+}
+
 /** What a gutter click does to breakpoints. */
 sealed interface BreakpointClick {
   /**
    * Ask the backend to toggle a breakpoint on this 0-based line (`toggleLineBreakpoint`); [add]
    * other than [BreakpointAdd.PLAIN] then opens the editor balloon on it.
    */
-  data class Install(val line: Int, val add: BreakpointAdd = BreakpointAdd.PLAIN) : BreakpointClick
+  data class Install(
+    val line: Int,
+    val add: BreakpointAdd = BreakpointAdd.PLAIN,
+    /**
+     * Between the lines (`XLineBreakpointVerticalPlacement.INTER_LINE`): a logging breakpoint above
+     * [line] when one of its types may sit there, else on the line
+     * (XToggleLineBreakpointActionHandler.getLineBreakpointToggleMode).
+     */
+    val interLine: Boolean = false,
+  ) : BreakpointClick
 
   /** Remove this breakpoint (`removeBreakpoint`), as a click on a breakpoint does. */
   data class Remove(val breakpoint: LineBreakpoint) : BreakpointClick
@@ -144,6 +176,85 @@ object Breakpoints {
   }
 
   private const val ICONS = "expui/breakpoints"
+
+  /**
+   * The inter-line ghost: `AllIcons.Debugger.Db_no_suspend_breakpoint` at [INTER_LINE_ICON_SCALE]
+   * (XLogpointInterLineConfigurationProvider.createConfiguration: `IconUtil.scale(icon, gutter,
+   * 0.75f)`); the Shift fallback shows it at full size.
+   */
+  const val NO_SUSPEND_ICON = "$ICONS/breakpointUnsuspendent.svg"
+  const val INTER_LINE_ICON_SCALE = 0.75f
+
+  /**
+   * The pointer's [BreakpointSpot] in the line numbers, or null, as
+   * `EditorUtil.yToLogicalLineWithInterLineDetection` then `BreakpointArea.from`, with
+   * XLogpointInterLineConfigurationProvider's hit area MEDIUM (registry
+   * `xdebugger.logpoints.suggestion.area` default). [y] is from the top of [line]'s text (negative
+   * over a block inlay above it), all in px. [extraSpaceBelow] is the block inlays' height above
+   * the line under `y + lineHeight`. [interLineAvailable] is the provider's `availableFor`: no
+   * inter-line breakpoint at that line yet. [onlyShift] is Shift and no other modifier;
+   * [onLineModifier] is ⌘ on macOS, Ctrl elsewhere.
+   *
+   * Example at line height 22 and ascent 16: the inter-line band is `(22 − 16) / 2` = 3 px at the
+   * top and the bottom of a line; y = 1 on line 4 gives (4, between), y = 20 gives (5, between).
+   */
+  fun spotAt(
+    y: Float,
+    line: Int,
+    lineCount: Int,
+    lineHeight: Float,
+    ascent: Float,
+    extraSpaceBelow: Float,
+    onlyShift: Boolean,
+    onLineModifier: Boolean,
+    interLineAvailable: (Int) -> Boolean,
+  ): BreakpointSpot? {
+    if (line < 0) return null
+    val hitAbove = y < lineHeight / 2
+    val nextLine = line + if (hitAbove) 0 else 1
+    val configurationLine = if (!hitAbove && nextLine >= lineCount) line else nextLine
+    if (!interLineAvailable(configurationLine)) {
+      // No inter-line configuration: the standard logic.
+      return if (y < 0 || y >= lineHeight) null else BreakpointSpot(line, false)
+    }
+    // calculateInterLineShift: no shift when block inlays already give 1.5 lines of room.
+    val shift = if (extraSpaceBelow >= lineHeight * 1.5f) 0f else (lineHeight - ascent) / 2
+    val padding = minOf(shift, lineHeight / 4)
+    val onLine = y >= padding && y <= lineHeight - padding
+    // BreakpointArea.from: ⌘/Ctrl wins over Shift.
+    if (onLineModifier || !onlyShift && onLine) return BreakpointSpot(line, false)
+    if ((onlyShift || hitAbove) && line > 0) return BreakpointSpot(line, true)
+    // Below the line (or Shift on line 0's top half); line 0's top edge without Shift is nothing.
+    if (!onlyShift && hitAbove || nextLine >= lineCount) return null
+    return BreakpointSpot(nextLine, true)
+  }
+
+  /** BreakpointPromoterEditorListener.getBreakpointHoverType. */
+  fun hoverType(
+    betweenLines: Boolean,
+    useInterLinePlacement: Boolean,
+    shift: Boolean,
+    alt: Boolean,
+  ): BreakpointHoverType =
+    when {
+      betweenLines && useInterLinePlacement -> BreakpointHoverType.INTER_LINE_ONLY
+      shift && !alt -> BreakpointHoverType.ON_LINE_AS_FALLBACK
+      else -> BreakpointHoverType.ON_LINE_ONLY
+    }
+
+  /**
+   * [info]'s (a `getBreakpointsInfo` answer for one line) [LineBreakpointTypes]. Its types and
+   * [interLineTypes] are both `XBreakpointTypeId` JSON text, e.g. `{"id":"java-line"}`.
+   */
+  fun lineTypes(info: JsonElement?, interLineTypes: Set<String>): LineBreakpointTypes {
+    val types =
+      (((info as? JsonArray)?.firstOrNull() as? JsonObject)?.get("availableTypes") as? JsonArray)
+        .orEmpty()
+    return LineBreakpointTypes(
+      types.isNotEmpty(),
+      types.any { it.toString() in interLineTypes },
+    )
+  }
 
   /**
    * The hover ghost's icon: the line type's `enabledIcon`, `AllIcons.Debugger.Db_set_breakpoint`
@@ -185,12 +296,24 @@ object Breakpoints {
    * on the icons area off an icon toggles the line's breakpoint; anything else does nothing here.
    * With a breakpoint on the line the click removes it (XBreakpointUIUtil.selectBreakpointVariant
    * WithPopup: `findBreakpointAtLine` → `removeBreakpointIfPossible`), else the backend installs
-   * one.
+   * one. [betweenLines], [shift] and [alt] as XToggleLineBreakpointActionHandler reads them.
    */
-  fun click(area: GutterArea, line: Int, existing: LineBreakpoint?): BreakpointClick =
+  fun click(
+    area: GutterArea,
+    line: Int,
+    existing: LineBreakpoint?,
+    betweenLines: Boolean = false,
+    shift: Boolean = false,
+    alt: Boolean = false,
+  ): BreakpointClick =
     when {
       area == GutterArea.OTHER || line < 0 -> BreakpointClick.None
-      existing != null -> BreakpointClick.Remove(existing)
+      // XToggleLineBreakpointActionHandler: between the lines, a logging breakpoint and no popup.
+      betweenLines -> BreakpointClick.Install(line, interLine = true)
+      // Shift-click: never removes (`canRemove`).
+      existing != null -> if (shift) BreakpointClick.None else BreakpointClick.Remove(existing)
+      // Shift without Alt: a logging breakpoint with its editor (explicitLoggingRequested).
+      shift && !alt -> BreakpointClick.Install(line, BreakpointAdd.LOGGING)
       else -> BreakpointClick.Install(line)
     }
 
@@ -471,6 +594,7 @@ object Breakpoints {
     line: Int,
     lineStart: Int,
     fileId: JsonElement,
+    interLine: Boolean = false,
   ): JsonObject = buildJsonObject {
     put("types", types)
     put(
@@ -482,9 +606,9 @@ object Breakpoints {
         put("textRangeDto", JsonNull)
       },
     )
-    put("placement", "ON_LINE")
+    put("placement", if (interLine) "INTER_LINE" else "ON_LINE")
     put("isTemporary", false)
-    put("isLogging", false)
+    put("isLogging", interLine)
     put("logExpression", JsonNull)
     put("hasBreakpoints", false)
   }

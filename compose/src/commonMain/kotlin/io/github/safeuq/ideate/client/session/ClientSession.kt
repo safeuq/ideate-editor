@@ -2695,15 +2695,15 @@ class ClientSession(
    * (`toggleLineBreakpoint`), as XBreakpointUIUtil.toggleLineBreakpoint.
    */
   /**
-   * Whether [line] of the selected editor takes a breakpoint, for the hover ghost: the backend's
+   * [line]'s breakpoint types of the selected editor, for the hover ghost: the backend's
    * `getBreakpointsInfo`, as XDebuggerLineChangeHandler asks it. A failed call never answers.
    */
-  fun lineTakesBreakpoint(line: Int, answer: (Boolean) -> Unit) = onRd {
+  fun lineTakesBreakpoint(line: Int, answer: (LineBreakpointTypes) -> Unit) = onRd {
     val kernel = findKernel
     val fileId = mutableState.value.selectedEditor?.let { compositeIds[it]?.fileId as? RdFileIdNew }
-    if (kernel == null || fileId == null) return@onRd answer(false)
+    if (kernel == null || fileId == null) return@onRd answer(LineBreakpointTypes(false, false))
     kernel.breakpointsInfo(virtualFileIdJson(fileId), line, line) { info ->
-      answer(Breakpoints.takesBreakpoint(info))
+      answer(Breakpoints.lineTypes(info, interLineTypes))
     }
   }
 
@@ -2770,7 +2770,10 @@ class ClientSession(
           val types =
             (info as? JsonArray)?.firstOrNull()?.jsonObject?.get("availableTypes") as? JsonArray
           if (types.isNullOrEmpty()) return@breakpointsInfo log("No breakpoint possible here")
-          val request = Breakpoints.installationRequest(types, click.line, lineStart, fileJson)
+          // getActualPlacement: between the lines only when a type may sit there, else on it.
+          val interLine = click.interLine && Breakpoints.lineTypes(info, interLineTypes).interLine
+          val request =
+            Breakpoints.installationRequest(types, click.line, lineStart, fileJson, interLine)
           log("Toggle breakpoint: $request")
           kernel.toggleLineBreakpoint(request) { response ->
             log("Toggle breakpoint answered ${response?.json}")

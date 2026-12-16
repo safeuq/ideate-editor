@@ -187,3 +187,22 @@ Tests: `LogpointArrowsTest` (the table), `LogpointGapTest.downEntersTheBoxAndUpL
 What it paints: each side is a linear gradient from the 0 colour at the outer edge to the 1 colour at the body; each 5 × 5 corner runs from its centre to the body's corner; the four 12 × 12 squares under the body's rounded corners are filled with the 1 colour.
 
 Live check (Islands Dark, 2×): left and bottom sides show 2 dp of (24, 25, 27) on the editor's (25, 26, 28), the same as the JetBrains Client measurement in the table above. Test: `NotificationShadowTest`.
+
+## Addendum (2026-12-16, 12:25 IST): Shift-hover "Add Logpoint" between lines (issue 462)
+
+Measured from the sources, not live: the inspector cannot hover. Community 263.7307.200 sources plus the closed frontend jar (`javap -c`).
+
+| What | JetBrains Client | Ideate |
+|---|---|---|
+| Provider | `XLogpointInterLineConfigurationProvider` (frontend jar) | `Breakpoints.spotAt` / `hoverType` |
+| Hit area | registry `xdebugger.logpoints.suggestion.area`, default MEDIUM | MEDIUM only |
+| Band | `min(shift, lineHeight / 4)`, shift = `(lineHeight − ascent) / 2`, 0 when block inlays under `y + lineHeight` reach 1.5 lines (`EditorUtil.yToLogicalLineWithInterLineDetection`) | same; at line height 22, ascent 16 → 3 px at a line's top and bottom; on-line check is `<=` |
+| Modifiers | `BreakpointArea.from`: ⌘ (Ctrl off the Mac) → on the line; Shift alone → above the line from either half; line 0's top edge without Shift → nothing | same |
+| Available | `availableFor(line)`: no INTER_LINE breakpoint at that line | `interLineLines` from `placement` |
+| Hover type | `getBreakpointHoverType`: INTER_LINE_ONLY / ON_LINE_AS_FALLBACK (Shift, no Alt) / ON_LINE_ONLY | `BreakpointHoverType`, same rules |
+| Icon | `Db_no_suspend_breakpoint` scaled 0.75, alpha `Breakpoint.iconHoverAlpha`, `iconX = right − width`, `iconY = lineTop − height / 2`; the number stays | `breakpointUnsuspendent.svg` 0.75 × 14 dp = 10.5 dp, right edge = full icon's right edge, centred on the line's top |
+| Tooltip | `xdebugger.logpoints.add.tooltip` "Add Logpoint" | `logpoint.add` |
+| Click | `XToggleLineBreakpointActionHandler`: INTER_LINE placement, `isLogging` true, no balloon; Shift-click → logging + balloon, never removes; placement falls back to ON_LINE when no type supports inter-line | `BreakpointClick.Install(interLine)`, `installationRequest(…, interLine)`; Shift-click → `BreakpointAdd.LOGGING` |
+| Line-number Shift-click | `EditorImpl.clickOnBreakpointOverLineNumbers` ignores Shift: toggles | the Shift guard on the line-number branch is gone |
+
+Not done: `InterLineShiftAnimationImpl` (300 ms EASE_IN_OUT, line numbers move apart while hovering between lines). Follow-up: issue 470.
