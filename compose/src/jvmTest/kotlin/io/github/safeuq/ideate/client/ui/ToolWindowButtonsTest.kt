@@ -154,4 +154,39 @@ class ToolWindowButtonsTest {
     assertEquals(listOf("Database"), buttons.more.map { it.id })
     assertEquals(listOf("Project", "Learn"), buttons.byPlace[Place.LEFT_TOP]?.map { it.id })
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/468
+   *
+   * A window shown from ⋯ keeps a bar button from then on, also one whose button was hidden
+   * (ToolWindowManagerImpl.showToolWindowImpl: `isShowStripeButton = true`).
+   */
+  @Test
+  fun aShownWindowGetsItsButtonForGood() {
+    val backend =
+      listOf(
+        BackendToolWindow("Bookmarks", "Bookmarks", null, "LEFT"),
+        BackendToolWindow("Database", "Database", null, "RIGHT"),
+      )
+    val bookmarks = toolWindowButtons(backend).more.single { it.id == "Bookmarks" }
+    val shown = (null as SavedLayout?).shown(bookmarks)
+    assertEquals(
+      listOf("Project", "Bookmarks"),
+      toolWindowButtons(backend, shown).byPlace[Place.LEFT_TOP]?.map { it.id },
+    )
+    assertEquals(emptyList(), toolWindowButtons(backend, shown).more.map { it.id })
+    val hidden =
+      SavedLayout(
+        emptySet(),
+        emptyMap(),
+        emptyMap(),
+        places = mapOf("Database" to Place.RIGHT_TOP),
+        hiddenButtons = setOf("Database"),
+      )
+    val database = toolWindowButtons(backend, hidden).more.single { it.id == "Database" }
+    assertEquals(
+      listOf("Database"),
+      toolWindowButtons(backend, hidden.shown(database)).byPlace[Place.RIGHT_TOP]?.map { it.id },
+    )
+  }
 }

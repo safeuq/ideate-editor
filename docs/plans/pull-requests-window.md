@@ -31,3 +31,33 @@ Where IntelliJ does it:
 
 Not checked: anything after login (the pull request list, a pull request's details, the diff and review
 comments), which is most likely where the report's bug is. Waiting for the user (head is asking).
+
+## Addendum (2026-12-16, 17:29 IST): a window opened from ⋯ keeps its button (#468)
+
+JetBrains Client: `ToolWindowManagerImpl.showToolWindowImpl` sets `isShowStripeButton = true` on every
+window it shows, and when the window has no `order` yet (`-1`) it takes `layoutState.getNextOrder(paneId,
+anchor)` (`DesktopLayout.getNextOrder`: the largest order on that side + 1, or 0). So a window opened from ⋯
+gets a stripe button after the ones already there, and keeps it after it closes.
+
+Ideate before: `toolWindowButtons` puts a window on the stripe only when it is open, listed in the saved
+layout and not hidden, in `DEFAULT_LAYOUT`, or `onStripe`. A window opened from ⋯ was only open, so its
+button never showed, and it stayed under ⋯ after closing.
+
+Fix: `SavedLayout?.shown(window)` (ToolWindows.kt) lists the window's place and takes it out of
+`hiddenButtons`; `ClientScreen` applies it to `buttonsLayout` for every window that turns open, whichever
+way it was opened (⋯, Activate…ToolWindow, the backend's show request). No `order` is given: the button
+goes after the ordered ones, and the file gets `order="-1"`, which JetBrains Client turns into the next
+order the next time it shows the window. Test: `ToolWindowButtonsTest.aShownWindowGetsItsButtonForGood`.
+
+Live check (backend 6010, project `project`):
+
+| Step | Before (origin/main) | After |
+|---|---|---|
+| Left stripe at connect | Project, ⋯, Structure | Project, ⋯, Structure |
+| ⋯ ▸ Bookmarks | Bookmarks opens at LEFT_BOTTOM, no button | Bookmarks opens, its button after Structure, highlighted |
+| Bookmarks' button clicked (closed) | — | Bookmarks closes, its button stays |
+
+Air (the comment on #468): not the same cause. This backend loads `com.intellij.air` and logs "The Agent
+Sessions window availability is true", but the window is not in `toolWindowModel.availableToolWindows`:
+Ideate has it neither on a stripe nor under ⋯ (⋯ lists Bookmarks, Coverage, Database Output, Endpoints,
+Learn, Profiler, Spring). JetBrains Client must register it on its own side. Filed as its own issue.

@@ -628,6 +628,15 @@ fun ClientScreen(
       if (wasOpen) windows.open(ToolWindow(window.id, window.title, window.icon, place))
     }
 
+    // Every shown window keeps its bar button from then on, however it was opened (⋯, a key, the
+    // backend's show request): ToolWindowManagerImpl.showToolWindowImpl sets isShowStripeButton.
+    LaunchedEffect(Unit) {
+      snapshotFlow { windows.open.values.toList() }
+        .collect { open ->
+          buttonsLayout = open.fold(buttonsLayout) { saved, it -> saved.shown(it) }
+        }
+    }
+
     // Resize ▸ Stretch: by five widths (or heights) of a "W" label, as ResizeToolWindowAction
     // stretches by WindowAction.getPreferredDelta() × ide.windowSystem.hScrollChars (5).
     fun stretch(window: ToolWindow, grow: Boolean) {

@@ -243,6 +243,22 @@ fun toolWindowButtons(
   )
 }
 
+/**
+ * The layout after [window] was shown: its button stays on the bar from now on
+ * (ToolWindowManagerImpl.showToolWindowImpl sets `isShowStripeButton = true`), so a window opened
+ * from ⋯ keeps its button, e.g. Bookmarks at LEFT_TOP after Project. Its place is listed if it
+ * wasn't; no `order` is given, so the button goes after the ordered ones, as the file's
+ * `order="-1"` does on the next start.
+ */
+fun SavedLayout?.shown(window: ToolWindow): SavedLayout {
+  val base = this ?: SavedLayout(emptySet(), emptyMap(), emptyMap())
+  if (window.id in base.places && window.id !in base.hiddenButtons) return base
+  return base.copy(
+    places = mapOf(window.id to window.place) + base.places,
+    hiddenButtons = base.hiddenButtons - window.id,
+  )
+}
+
 /** The window's shape, which sets the rules of [ToolWindowState] (docs/mobile-layout.md). */
 enum class ScreenLayout {
   /** Phone or tablet held upright: side pages, the editor or the bottom windows in the middle. */
