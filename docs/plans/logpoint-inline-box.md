@@ -1,0 +1,95 @@
+# Logpoint inline "Log:" box (issue 450)
+
+JetBrains Client 263.7307.200 shows a logging breakpoint as a box between the lines, with a "Log:" caption and an expression field ("Enter expression to log"). This plan records where it comes from, what it sends, and how it measures, before Ideate builds it.
+
+## Where it comes from
+
+The code is closed. It lives in the frontend module `intellij.debugger.logpoints.frontend`, at `plugins/java-plugin/lib/modules/intellij.debugger.logpoints.frontend.jar` in the client dist. It was read with `javap -c`. The strings are in `messages/XLogpointFrontendBundle.properties`:
+
+| Key | Text |
+|---|---|
+| `xdebugger.logpoints.editor.label` | `Log:` |
+| `xdebugger.logpoints.editor.placeholder` | `Enter expression to log` |
+| `xdebugger.logpoints.add.tooltip` | `Add Logpoint` |
+| `action.AddLogpoint.text` / `.description` | `Add Logpoint` / `Add a logpoint above the current line` (Ctrl+Alt+F8) |
+| `action.EditLogpoint.text` | `Edit Logpoint` |
+
+The classes, in the order they run:
+
+1. `XLogpointPromptAttachmentProvider` (extension `xdebugger.frontendLineBreakpointAttachmentProvider`) gives every line breakpoint an `XLogpointPromptObserver`.
+2. `XLogpointPromptObserver` decides whether the box shows. It owns one `XLogpointPrompt`.
+3. `XLogpointPrompt` makes one `XLogpointEditor` per open editor of the file.
+4. `XLogpointEditor` is the block inlay (an `Inlay<ComponentInlayRenderer<JPanel>>`). It holds the `LogpointLabel`, an `XLogpointExpressionEditor` (an `XDebuggerExpressionEditor`), and `XLogpointInlayLayoutManager`.
+5. `XLogpointInterLinePlacementDetector` (extension `xdebugger.breakpointInterLinePlacementDetector`) tells the platform to draw such a breakpoint between lines.
+
+## When the box shows
+
+`XLogpointUtilsKt.canBeLogpoint(breakpoint)` is true when all of these hold:
+
+- the type's `supportsInterLinePlacement` (`XBreakpointTypeDto.lineTypeInfo`, from `XBreakpointTypeApi.getBreakpointTypeList`) is true;
+- `hasLogpointTraits`: `suspendPolicy == NONE`, `isLogExpressionEnabled`, and not `isTemporary`;
+- `isSurelyFullLine`: `lineBreakpointInfo.highlightingRange == null` (a whole-line breakpoint, not a lambda one).
+
+`XLogpointPromptObserver.shouldShowPrompt(initial)` is `canBeLogpoint && !hasLogpointAtSamePosition`, with one exception. When `initial` is false and there is no box yet, a breakpoint with `suspendPolicy == NONE` and a blank log expression gets no box.
+
+- **At start**, and when the registry setting changes, `shouldShowPrompt(true)` runs. Every existing logpoint gets its box.
+- **On each `breakpointChanged`**, `shouldShowPrompt(false)` runs. If it is true, the box shows. Otherwise, if a box is open and `canBeLogpoint` is now false, the box closes. So switching Suspend off in the balloon doesn't open a box on its own. A breakpoint gets one only once it has a log expression, or when the client starts.
+
+Example values:
+
+| Breakpoint state | Box |
+|---|---|
+| `suspend="NONE" log-message="true"`, no expression, logging on (the test project's line 5), at start | shown |
+| same, after unchecking Suspend in the balloon (no box before) | not shown |
+| `suspend="NONE"`, log expression `"i = " + i` | shown |
+| `suspend="ALL"` | not shown |
+| `isTemporary = true` | not shown |
+
+## What it sends
+
+| When | Call (`XLineBreakpointProxy`, then `XBreakpointApi`) | Ideate today |
+|---|---|---|
+| box shows (`showPrompt` → `ensureLogpointPlacement`) | `setPlacement(INTER_LINE)` if the placement is `ON_LINE` and the type supports inter-line | no `setPlacement` yet |
+| box closes (`hidePrompt`) | `setPlacement(ON_LINE)` if the placement is `INTER_LINE` | no |
+| typing (`setupSaveTypedExpressionEvery(500)`, `saveExpression`) | `setLogExpressionObject(text, or XExpressionImpl.EMPTY_EXPRESSION when blank)`, then `setLogExpressionEnabled(true)` if it was off | both exist (`DebuggerKernel` 180–181) |
+| focus lost (`handleFocusLost`) | `saveCurrentExpressionInHistory` | — |
+| Esc (`handleEscapeKey`) | hides the completion list if one is open. If focus never left and nothing was typed since the box opened (`shouldRemoveLogpointOnEscape`), it removes the breakpoint (`removeLogpointOnEsc`). Otherwise it moves focus back to the main editor | — |
+
+Other parts of the module, left for later issues: Up/Down/Left/Right crossing between the main editor and the box (`XLogpointCaretBackForthHandler`), the Shift-hover "Add Logpoint" between lines (`XLogpointInterLineConfigurationProvider`: the `Db_no_suspend_breakpoint` icon at 0.75 alpha), the Add/Edit Logpoint actions, and error marks in the field (`XLogpointMarkupUpdater`).
+
+## Measured against JetBrains Client
+
+Measured 2026-12-16 with intellij-inspector in a scratch JetBrains Client (config jbc321). Islands Dark, **default (normal) density**, editor font JetBrains Mono 13, line height 22. The test project's `Main.java` line 5 is `      total += i;` (6 spaces).
+
+| Part | JetBrains Client | Source |
+|---|---|---|
+| Place | a block inlay above the breakpoint's line. Line 4 ends at y 88 and line 5 starts at 150, so the gap is 62 | `XLineBreakpointVerticalPlacement.INTER_LINE`: "rendered above that line" |
+| Panel | 0, 88, 903 × 62 (the editor's width). Insets 4 top and bottom | `XLogpointEditor` panel, `JBEmptyBorder` |
+| Box x | 46, which is `offsetToXY(first non-space of the line).x` (6 × 7.8) | `XLogpointInlayLayoutManager.getXOffsetPosition` |
+| Box width | `min(500, available)`, at least 200. Available is the editor width minus the box x, the gutter, the scroll bar and 8 | `layoutContainer`, `calculateAvailableWidth` |
+| Box height | content + 8 (54 + 8 = 62) | `preferredLayoutSize` |
+| Layered pane | 500 × 54. The label sits at 11, 1 (34 × 16); the box body at 0, 6 (500 × 48) | `LogpointEditorLayeredPane` |
+| Box body | `ShadowJava2DBorder(arc 12, FIELD_BACKGROUND, FIELD_BORDER)`. Insets 5 (`ShadowJava2DPainter.Type.NOTIFICATION`). The rounded rect runs from inset − 1 (`LW`): a 1 px border, fill inside | `ShadowJava2DBorder.kt` (community) |
+| Field background | dark 0x2B2D30, light 0xF7F8FA. Measured (43, 45, 48) | `LogpointEditorColors.FIELD_BACKGROUND` |
+| Field border | dark 0x393B40, light 0xC9CCD6. Measured (57, 59, 64), 1 px. The box is 40 high, border to border | `LogpointEditorColors.FIELD_BORDER` |
+| Shadow | about 2 px of (24, 25, 27) outside the border on the editor's (25, 26, 28) | notification shadow |
+| Field padding | 8 top, 12 left, 8 bottom, 8 right. The expression editor is 470 × 22 | `createPanel`, `JBEmptyBorder(8, 12, 8, 8)` |
+| Field text | the editor font (JetBrains Mono 13), one line 22 high. Text ink starts 2 in (`EditorComponent` inset left 2) | `XDebuggerExpressionEditor` |
+| Placeholder | "Enter expression to log", (115, 118, 124) = 0x73767C | |
+| "Log:" label | `UIUtil.ComponentStyle.SMALL` (Inter 11), border 1 / 6. On a `fillRoundRect` (arc 12) of the editor scheme's default background, so it cuts the top border. Centred on the border: label 216–232, border at 225 (window y) | `LogpointLabel` |
+| Label colour | inactive `JBUI.CurrentTheme.ContextHelp.FOREGROUND`, measured (115, 118, 124). Active (field focused): dark 0xF2C55C, light 0xED820E | `LogpointLabel.setActive` |
+| Gutter | the breakpoint's own icon (no-suspend, 12 × 12, (242, 197, 92)) centred on the gap (y 236–248 against the gap 211–273). The gap has no line number. The logpoint's line has no breakpoint line highlight | screenshot |
+
+The focused state (label colour, any field focus ring) was not shown live. The inspector rules don't allow typing into the field, and Esc there would remove the breakpoint. The colours above come from the bytecode.
+
+## Ideate's plan
+
+1. **Block inlay rows in `EditorView`.** Today one `LazyColumn` item is one visual row of `lineHeight`. About 42 places assume that: paging, `scrollToItem`, `centerScrollY`, change markers, the error stripe, sticky lines, `HomeKey`, and diff geometry. The gap needs a shared row-to-y mapping (rows plus inlay heights above given lines), and those places have to use it. This is the large part.
+2. **Breakpoint type info.** Call `XBreakpointTypeApi.getBreakpointTypeList` once per project, and keep `typeId → lineTypeInfo.supportsInterLinePlacement`. Read `lineBreakpointInfo.placement` and `highlightingRange` into `LineBreakpoint`.
+3. **`LogpointPrompt`**, modelled on `XLogpointPromptObserver` and `XLogpointPrompt`: `canBeLogpoint`, `shouldShowPrompt(initial)`, `setPlacement` on show and hide.
+4. **`LogpointBox`**, modelled on `XLogpointEditor`: the sizes in the table above, a save every 500 ms through the existing `setLogExpressionObject` / `setLogExpressionEnabled`, and Esc as in `handleEscapeKey`.
+5. **Gutter**: the icon centred on the gap, no line number, and no line highlight for a logpoint.
+
+Tests come first for each step: row-to-y with an inlay, `canBeLogpoint` against the example table, the calls sent on show, hide and typing, and the measured sizes.
+
+_Measured and written 10:48 IST._

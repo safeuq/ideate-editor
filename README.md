@@ -58,6 +58,7 @@ docs/           all documentation (below)
 | [`plans/join-link-mask.md`](docs/plans/join-link-mask.md) | issues 283 and 302: the connect page's join token masked with a reveal button, IntelliJ's text field extension measured in JetBrains Client, and why the semantics need their own override (D13) |
 | [`plans/second-join.md`](docs/plans/second-join.md) | issue 457: a second join link while a session is open; JetBrains Client keeps the first session and fails the second in its own "Remote Development" window (join tokens work once); the open session now stays, the window is next |
 | [`plans/check-box-gap-and-icon-button-focus.md`](docs/plans/check-box-gap-and-icon-button-focus.md) | Check box label gap (449) and IconButton focus and press (456), measured at normal density |
+| [`plans/logpoint-inline-box.md`](docs/plans/logpoint-inline-box.md) | issue 450: the logpoint inline "Log:" box (closed `intellij.debugger.logpoints.frontend`), when it shows, what it sends, sizes measured at normal density, and the block-inlay rows it needs |
 | [`mcp/setup.md`](docs/mcp/setup.md) | set up the two MCP servers that let an agent see and drive the running desktop app (Compose Hot Reload's, and Ideate's own for clicks at points) |
 
 Every finding goes into the matching doc in the same commit as the work; a new doc gets a row above.
