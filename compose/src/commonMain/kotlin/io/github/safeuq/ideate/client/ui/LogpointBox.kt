@@ -76,6 +76,15 @@ internal object LogpointBoxLayout {
   const val PADDING_LEFT = 12
   const val PADDING_BOTTOM = 8
   const val PADDING_RIGHT = 8
+  /** `XDebuggerExpressionEditor`'s `EditorComponent` inset: the text starts 2 in. */
+  const val TEXT_INSET = 2
+
+  /**
+   * The start padding around the document's embedded editor, whose own inset is [embeddedInset] (4
+   * dp), so its text starts [PADDING_LEFT] + [TEXT_INSET] in as the client's.
+   */
+  fun editorPaddingLeft(embeddedInset: Int) = PADDING_LEFT + TEXT_INSET - embeddedInset
+
   /** `XLogpointInlayLayoutManager`: `min(500, available)`, at least 200. */
   const val MAX_WIDTH = 500
   const val MIN_WIDTH = 200
@@ -116,7 +125,8 @@ internal object LogpointBoxLayout {
  *
  * The body is `ShadowJava2DBorder`: [drawNotificationShadow], then the rounded field.
  *
- * Still to copy: the field is a plain text field, not a backend expression editor (issue 444).
+ * With [editor] the field is the breakpoint's backend document in an embedded editor
+ * (`XLogpointExpressionEditor`, issue 444); without it, a plain text field (no document yet).
  */
 @Composable
 internal fun LogpointBox(
@@ -132,18 +142,22 @@ internal fun LogpointBox(
   onFocusTaken: () -> Unit = {},
   /** An arrow key in the field, with its caret and length; true when the editor took it. */
   onArrow: (key: Key, caret: Int, length: Int) -> Boolean = { _, _, _ -> false },
+  editor: LogpointBoxEditor? = null,
 ) {
   val fonts = LocalClientFonts.current
   val dark = LafManager.currentTheme.isDark
   // LogpointEditorColors.FIELD_BACKGROUND / FIELD_BORDER (JBColor light, dark).
-  val fieldBackground = Color(if (dark) 0xFF2B2D30 else 0xFFF7F8FA)
+  val fieldBackground = Color(logpointFieldBackground(dark))
   val fieldBorder = Color(if (dark) 0xFF393B40 else 0xFFC9CCD6)
   var value by remember { mutableStateOf(TextFieldValue(expression)) }
-  val text = value.text
+  val text = editor?.text ?: value.text
+  val currentText by rememberUpdatedState(text)
+  val currentEditor by rememberUpdatedState(editor)
   val fieldFocus = remember { FocusRequester() }
   LaunchedEffect(focusRequest) {
-    val column = focusRequest ?: return@LaunchedEffect
-    value = value.copy(selection = TextRange(column.coerceIn(0, value.text.length)))
+    val column = (focusRequest ?: return@LaunchedEffect).coerceIn(0, currentText.length)
+    currentEditor?.moveCaret?.invoke(column)
+      ?: run { value = value.copy(selection = TextRange(column)) }
     fieldFocus.requestFocus()
     onFocusTaken()
   }
@@ -151,15 +165,37 @@ internal fun LogpointBox(
   var focused by remember { mutableStateOf(false) }
   var focusLostSinceOpen by remember { mutableStateOf(false) }
   var changedSinceOpen by remember { mutableStateOf(false) }
+  // The document replacing the plain field is not a focus loss: read before the field goes, the
+  // focus moves into the document's editor and the "lost since open" flag stays as it was.
+  val documentShown = editor != null
+  val focusedBeforeDocument = remember(documentShown) { focused }
+  val lostBeforeDocument = remember(documentShown) { focusLostSinceOpen }
+  LaunchedEffect(documentShown) {
+    if (!documentShown || !focusedBeforeDocument) return@LaunchedEffect
+    fieldFocus.requestFocus()
+    focusLostSinceOpen = lostBeforeDocument
+  }
+  // The document's first text is the expression the backend put in it; any other is typed.
+  var documentOpenText by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(editor?.text) {
+    val documentText = editor?.text ?: return@LaunchedEffect
+    if (documentOpenText == null) documentOpenText = documentText
+    else if (documentText != documentOpenText) changedSinceOpen = true
+  }
   val currentSave by rememberUpdatedState(onSave)
   LaunchedEffect(Unit) {
     while (true) {
       delay(500)
-      if (value.text != saved) {
-        saved = value.text
-        currentSave(value.text)
+      if (currentText != saved) {
+        saved = currentText
+        currentSave(currentText)
       }
     }
+  }
+  fun caretIfCollapsed(): Int? {
+    val shown = currentEditor
+    return if (shown != null) shown.selectionStart.takeIf { it == shown.selectionEnd }
+    else value.selection.takeIf { it.collapsed }?.start
   }
   // LogpointLabel.setActive: the caption turns yellow (orange in light themes) while focused.
   val labelColor =
@@ -182,70 +218,75 @@ internal fun LogpointBox(
         }
         .padding(LogpointBoxLayout.SHADOW.dp)
         .padding(
-          start = LogpointBoxLayout.PADDING_LEFT.dp,
+          start =
+            if (editor == null) LogpointBoxLayout.PADDING_LEFT.dp
+            else LogpointBoxLayout.editorPaddingLeft(EMBEDDED_EDITOR_INSET).dp,
           top = LogpointBoxLayout.PADDING_TOP.dp,
           end = LogpointBoxLayout.PADDING_RIGHT.dp,
           bottom = LogpointBoxLayout.PADDING_BOTTOM.dp,
         ),
     ) {
-      BasicTextField(
-        value = value,
-        onValueChange = {
-          if (it.text != text) changedSinceOpen = true
-          value = it
-        },
-        singleLine = true,
-        textStyle = textStyle,
-        cursorBrush = SolidColor(textStyle.color),
-        modifier =
-          Modifier.fillMaxWidth()
-            .height(fieldHeight)
-            .testTag("logpointField")
-            .focusRequester(fieldFocus)
-            .onFocusChanged {
-              // handleFocusLost: remembered, and the text saved.
-              if (focused && !it.hasFocus) {
-                focusLostSinceOpen = true
-                if (value.text != saved) {
-                  saved = value.text
-                  currentSave(value.text)
-                }
+      val fieldModifier =
+        Modifier.fillMaxWidth()
+          .height(fieldHeight)
+          .testTag("logpointField")
+          .focusRequester(fieldFocus)
+          .onFocusChanged {
+            // handleFocusLost: remembered, and the text saved.
+            if (focused && !it.hasFocus) {
+              focusLostSinceOpen = true
+              if (currentText != saved) {
+                saved = currentText
+                currentSave(currentText)
               }
-              focused = it.hasFocus
             }
-            .onPreviewKeyEvent { event ->
-              if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-              when (event.key) {
-                Key.Escape -> {
-                  onEscape(!focusLostSinceOpen && !changedSinceOpen)
-                  true
-                }
-                // XLogpointCaretBackForthHandler: plain arrows only, no selection.
-                Key.DirectionUp,
-                Key.DirectionDown,
-                Key.DirectionLeft,
-                Key.DirectionRight ->
-                  !event.isShiftPressed &&
-                    !event.isAltPressed &&
-                    !event.isCtrlPressed &&
-                    !event.isMetaPressed &&
-                    value.selection.collapsed &&
-                    onArrow(event.key, value.selection.start, text.length)
-                else -> false
-              }
-            },
-        decorationBox = { field ->
-          Box(contentAlignment = Alignment.CenterStart) {
-            if (text.isEmpty()) {
-              BasicText(
-                IdeateBundle.message("logpoint.placeholder"),
-                style = textStyle.copy(color = Islands.contextHelpForeground),
-              )
-            }
-            field()
+            focused = it.hasFocus
           }
-        },
-      )
+          .onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (event.key) {
+              Key.Escape -> {
+                onEscape(!focusLostSinceOpen && !changedSinceOpen)
+                true
+              }
+              // XLogpointCaretBackForthHandler: plain arrows only, no selection.
+              Key.DirectionUp,
+              Key.DirectionDown,
+              Key.DirectionLeft,
+              Key.DirectionRight ->
+                !event.isShiftPressed &&
+                  !event.isAltPressed &&
+                  !event.isCtrlPressed &&
+                  !event.isMetaPressed &&
+                  caretIfCollapsed()?.let { caret -> onArrow(event.key, caret, currentText.length) }
+                    ?: false
+              else -> false
+            }
+          }
+      if (editor != null) editor.content(fieldModifier)
+      else
+        BasicTextField(
+          value = value,
+          onValueChange = {
+            if (it.text != text) changedSinceOpen = true
+            value = it
+          },
+          singleLine = true,
+          textStyle = textStyle,
+          cursorBrush = SolidColor(textStyle.color),
+          modifier = fieldModifier,
+          decorationBox = { field ->
+            Box(contentAlignment = Alignment.CenterStart) {
+              if (text.isEmpty()) {
+                BasicText(
+                  IdeateBundle.message("logpoint.placeholder"),
+                  style = textStyle.copy(color = Islands.contextHelpForeground),
+                )
+              }
+              field()
+            }
+          },
+        )
     }
     // The caption sits on the border on the editor's background (fillRoundRect, arc 12).
     Box(
@@ -259,6 +300,22 @@ internal fun LogpointBox(
     }
   }
 }
+
+/** LogpointEditorColors.FIELD_BACKGROUND (JBColor light, dark), as ARGB. */
+internal fun logpointFieldBackground(dark: Boolean): Long = if (dark) 0xFF2B2D30 else 0xFFF7F8FA
+
+/**
+ * A Log box's field as its breakpoint's backend document (issue 444): the document's [text] and
+ * selection, [moveCaret] to put its caret at an offset, and [content], the embedded editor drawn
+ * with the box's field modifier (focus, keys, test tag).
+ */
+internal class LogpointBoxEditor(
+  val text: String,
+  val selectionStart: Int,
+  val selectionEnd: Int,
+  val moveCaret: (Int) -> Unit,
+  val content: @Composable (Modifier) -> Unit,
+)
 
 /**
  * Where an arrow key goes between the editor and a logpoint's box: JetBrains Client's

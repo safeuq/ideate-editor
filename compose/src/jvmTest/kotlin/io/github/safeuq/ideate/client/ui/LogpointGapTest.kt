@@ -20,6 +20,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
@@ -91,7 +92,7 @@ class LogpointGapTest {
         undo = {},
         redo = {},
         breakpointClick = { clicks += it },
-        saveLogpointExpression = { key, text -> saved += key to text },
+        saveLogpointExpression = { key, text, _ -> saved += key to text },
       )
     showUi(
       300,
@@ -351,5 +352,136 @@ class LogpointGapTest {
       waitForIdle()
       onNodeWithTag("logpointField").assertIsFocused()
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/444
+   *
+   * The box opens its breakpoint's backend document, shows it as an embedded editor, saves its text
+   * with the editor key, and closes the document when the box goes.
+   */
+  @Test
+  fun theBoxEditsTheBackendDocumentAndClosesIt() {
+    val key = logpoint.id.toString()
+    val opened = mutableListOf<String>()
+    val closed = mutableListOf<String>()
+    val saved = mutableListOf<Triple<String, String, String?>>()
+    var document by mutableStateOf(file.copy(path = "kernel:7", text = "a + 1", caret = 0))
+    var shown by mutableStateOf(true)
+    val actions =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = { _, _ -> },
+        undo = {},
+        redo = {},
+        saveLogpointExpression = { breakpoint, text, editorKey ->
+          saved += Triple(breakpoint, text, editorKey)
+        },
+        openLogpointEditor = { breakpoint, onShown ->
+          opened += breakpoint
+          onShown("kernel:7")
+        },
+        closeLogpointEditor = { closed += it },
+      )
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file,
+            scheme,
+            actions,
+            Modifier.size(300.dp, 200.dp).testTag("editor"),
+            breakpoints = if (shown) listOf(logpoint) else emptyList(),
+            logpointBoxes = if (shown) setOf(key) else emptySet(),
+            embeddedEditors = mapOf("kernel:7" to document),
+          )
+        }
+      },
+    ) {
+      waitForIdle()
+      assertEquals(listOf(key), opened)
+      document = document.copy(text = "a + 12")
+      mainClock.advanceTimeBy(600)
+      waitForIdle()
+      assertEquals(Triple(key, "a + 12", "kernel:7"), saved.last())
+      shown = false
+      waitForIdle()
+      assertEquals(listOf("kernel:7"), closed)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/444
+   *
+   * A new box takes focus before its document arrives; the document's editor then keeps it, and Esc
+   * still removes the logpoint (the swap is not a focus loss).
+   */
+  @Test
+  fun theDocumentArrivingKeepsTheNewBoxsFocus() {
+    val key = logpoint.id.toString()
+    val focusedEditors = mutableListOf<String?>()
+    val clicks = mutableListOf<BreakpointClick>()
+    var show: ((String) -> Unit)? = null
+    val actions =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = { _, _ -> },
+        undo = {},
+        redo = {},
+        breakpointClick = { clicks += it },
+        openLogpointEditor = { _, onShown -> show = onShown },
+        focusEmbedded = { focusedEditors += it },
+      )
+    var added by mutableStateOf<AddedLogpointBox?>(null)
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file,
+            scheme,
+            actions,
+            Modifier.size(300.dp, 200.dp).testTag("editor"),
+            breakpoints = listOf(logpoint),
+            logpointBoxes = setOf(key),
+            addedLogpointBox = added,
+            embeddedEditors =
+              mapOf("kernel:7" to file.copy(path = "kernel:7", text = "", caret = 0)),
+          )
+        }
+      },
+    ) {
+      waitForIdle()
+      added = AddedLogpointBox(key, 1)
+      waitForIdle()
+      onNodeWithTag("logpointField").assertIsFocused()
+      requireNotNull(show)("kernel:7")
+      waitForIdle()
+      assertEquals("kernel:7", focusedEditors.lastOrNull())
+      onRoot().performKeyInput { pressKey(Key.Escape) }
+      waitForIdle()
+      assertEquals(listOf<BreakpointClick>(BreakpointClick.Remove(logpoint)), clicks)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/444
+   *
+   * The document's text starts where the client's does: padding 12 plus `EditorComponent`'s 2, not
+   * 12 plus the embedded editor's own 4.
+   */
+  @Test
+  fun theDocumentsTextStartsAsTheClients() {
+    val embeddedInset =
+      gutterRight(0f, 0, false, false, isConsole = false, isEmbedded = true, 0f, 1f).gutterWidth
+    assertEquals(
+      (LogpointBoxLayout.PADDING_LEFT + LogpointBoxLayout.TEXT_INSET).toFloat(),
+      LogpointBoxLayout.editorPaddingLeft(embeddedInset.toInt()) + embeddedInset,
+    )
   }
 }

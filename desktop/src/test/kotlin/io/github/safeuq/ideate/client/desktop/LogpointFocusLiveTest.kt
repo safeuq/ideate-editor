@@ -7,8 +7,8 @@ import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
@@ -41,7 +41,8 @@ class LogpointFocusLiveTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/472
    *
    * A logpoint added between lines 2 and 3 opens its box with focus, so Esc right away removes it
-   * (`shouldRemoveLogpointOnEscape`).
+   * (`shouldRemoveLogpointOnEscape`). Issue 444: typed text goes to the box's backend document and
+   * becomes the breakpoint's log expression.
    */
   @Test
   fun aNewLogpointsBoxTakesFocusAndEscRemovesIt() {
@@ -85,12 +86,27 @@ class LogpointFocusLiveTest {
           .apply { mkdirs() }
           .resolve("logpointFocus.png")
           .writeBytes(Image.makeFromBitmap(shot).encodeToData()!!.bytes)
-        poll(10_000) {
-          runCatching { onNodeWithTag("logpointField").assertIsFocused() }.isSuccess
-        }
+        // The field is the backend document's embedded editor (issue 444): focus is inside it.
+        poll(10_000) { session.state.value.focusedEmbedded != null }
         println("[added] ${session.state.value.addedLogpointBox}")
         onNodeWithTag("logpointField").performKeyInput { pressKey(Key.Escape) }
         poll(20_000) { session.state.value.breakpoints.isEmpty() }
+        // Issue 444: typing goes to the box's backend document, and the breakpoint keeps its text.
+        session.breakpointClick(BreakpointClick.Install(3, interLine = true))
+        poll(20_000) { session.state.value.focusedEmbedded != null }
+        "1 + 2".forEach(session::type)
+        poll(20_000) {
+          session.state.value.breakpoints.values.any { "1 + 2" in it.toString() }
+        }
+        Thread.sleep(500)
+        waitForIdle()
+        File(System.getenv("DRIVER_OUT") ?: "build/driver")
+          .resolve("logpointTyped.png")
+          .writeBytes(
+            Image.makeFromBitmap(onAllNodes(isRoot())[0].captureToImage().asSkiaBitmap())
+              .encodeToData()!!
+              .bytes,
+          )
       }
     } finally {
       File(System.getenv("DRIVER_OUT") ?: "build/driver")

@@ -281,3 +281,35 @@ expression, or `null` if it has none:
 | Log box, empty, condition `{"id":"Groovy"}` | `{"id":"Groovy"}` |
 | Log box, empty, no condition | `null` (the client sends `{"id":"JAVA"}`) |
 | Any field with text | that expression's own language, unchanged |
+
+## Addendum 2026-12-16 15:21 IST: the Log box on the backend document
+
+The Log box's field is now the breakpoint's backend document, shown as an embedded editor (`EditorKind.EMBEDDED`, as the commit box).
+
+- **Open and close.** `EditorView` opens the document when a box shows (`openLogpointEditor` → `ClientSession.openExpressionEditor(key, LOG, …)`). It closes it when the box goes, as `XLogpointEditor` creates its `XLogpointExpressionEditor` with the box and disposes it with it. A document that arrives after its box went is closed at once.
+- **Save.** The box saves with the document's editor key (`saveLogpointExpression(key, text, editorKey)`), so step 5's expressionFlow value is used.
+- **No document yet.** Until the document arrives, or when `createDocument` gives none, the plain text field stays.
+- **Focus when the document arrives.** A new box (issue 472) takes focus at once, in the plain field. When the document replaces that field, the focus moves into the document's editor. The swap doesn't count as "focus lost since open", so Esc still removes a new logpoint (`shouldRemoveLogpointOnEscape`). The live run caught this: the first version lost the focus at the swap.
+- **Keys.** The embedded editor reports its focus through `ClientSession.focusEmbedded`, so typing, keys and caret moves go to the document's edit session.
+
+### Layout (Islands Dark, JetBrains Mono 13, line 22; measured from `LogpointFocusLiveTest` screenshots, px from the box's fill)
+
+| | Client | Ideate before (plain field) | Ideate now |
+|---|---|---|---|
+| Text start | 12 padding + 2 (`EditorComponent` inset) = 14 | 12 | 14: padding 10 + the embedded editor's own 4 (`LogpointBoxLayout.editorPaddingLeft`) |
+| Line top | 8 (padding top) | 8 | 8 (fill top 147, line top 155) |
+| Digit tops in the line | as the main editor | as the main editor | 6 below the line top, the same as the main editor's line 3 |
+| Box | 500 × 48 | unchanged | unchanged (498 × 46 between the borders) |
+
+### Live check (be472, Main.java)
+
+1. Add a logpoint between lines 3 and 4. Its box opens with the focus in the document's editor (`focusedEmbedded` set).
+2. Esc removes it.
+3. Add it again and type `1 + 2`. The backend's breakpoint now has `"logExpression":{"expression":"1 + 2",…,"mode":"EXPRESSION"}`.
+
+### Left
+
+- Step 4: highlighting and completion in the field. The digits aren't in the number colour yet.
+- The balloon's Condition and "Evaluate and log" fields.
+- Seen in the live check: the main editor's bulb shows over the tab row while the Log box has the focus (issue 479).
+- Text typed into the plain field in the moment before the document arrives is dropped: the document shows the backend's text. If that turns out to matter, copy the plain field's text into the document when it arrives.

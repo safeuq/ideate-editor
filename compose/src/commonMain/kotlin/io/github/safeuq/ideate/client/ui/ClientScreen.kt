@@ -95,6 +95,7 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientAction
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.ErrorStripe
+import io.github.safeuq.ideate.client.session.ExpressionField
 import io.github.safeuq.ideate.client.session.FRONTEND_ONLY_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.FocusedPane
 import io.github.safeuq.ideate.client.session.HeaderActions
@@ -1640,6 +1641,11 @@ private fun EditorIsland(
             breakpointEnabled = session::setBreakpointEnabled,
             closeBreakpointEditor = session::closeBreakpointEditor,
             saveLogpointExpression = session::saveLogpointExpression,
+            openLogpointEditor = { key, onShown ->
+              session.openExpressionEditor(key, ExpressionField.LOG, onShown)
+            },
+            closeLogpointEditor = session::closeExpressionEditor,
+            focusEmbedded = session::focusEmbedded,
           )
         }
       Box(
@@ -1697,6 +1703,7 @@ private fun EditorIsland(
           breakpointEditor = state.breakpointEditor,
           logpointBoxes = state.logpointBoxes,
           addedLogpointBox = state.addedLogpointBox,
+          embeddedEditors = state.embeddedEditors,
           openPaths = remember(state.editors) { state.editors.map { it.path }.toSet() },
           topEndOverlay = {
             InspectionsWidget(

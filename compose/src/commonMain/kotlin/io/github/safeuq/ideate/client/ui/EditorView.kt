@@ -276,6 +276,9 @@ internal fun editorPointerIcon(hand: Boolean, overGutter: Boolean): PointerIcon 
   }
 
 /** The gutter's icon and total width: the icons column's width in dp and the gutter's own. */
+/** An embedded editor's gutter (EditorTextField's editor): no columns, a 4 dp inset. */
+internal const val EMBEDDED_EDITOR_INSET = 4
+
 internal data class GutterRight(val iconsAreaWidthDp: Int, val gutterWidth: Float)
 
 /**
@@ -304,7 +307,7 @@ internal fun gutterRight(
   // EditorTextField's editor (the commit message box): no gutter, a small inset.
   val gutterWidth =
     if (isConsole) 11f * pixelsPerDp
-    else if (isEmbedded) 4f * pixelsPerDp
+    else if (isEmbedded) EMBEDDED_EDITOR_INSET * pixelsPerDp
     else
       iconAreaLeft +
         iconsAreaWidth +
@@ -443,7 +446,17 @@ class EditorActions(
   /** Closes the balloon, saving these fields (null: nothing to save). */
   val closeBreakpointEditor: (BreakpointSettings?) -> Unit = {},
   /** The logpoint box's typed text for a breakpoint (its key), saved every 500 ms. */
-  val saveLogpointExpression: (key: String, text: String) -> Unit = { _, _ -> },
+  val saveLogpointExpression: (key: String, text: String, editorKey: String?) -> Unit = { _, _, _ ->
+  },
+  /**
+   * Opens breakpoint [key]'s Log box document (ClientSession.openExpressionEditor); onShown gets
+   * its embedded editor key, e.g. `kernel:12`.
+   */
+  val openLogpointEditor: (key: String, onShown: (String) -> Unit) -> Unit = { _, _ -> },
+  /** Closes a Log box document [openLogpointEditor] showed, by its embedded editor key. */
+  val closeLogpointEditor: (editorKey: String) -> Unit = {},
+  /** An embedded editor took (its key) or lost (null) the focus (ClientSession.focusEmbedded). */
+  val focusEmbedded: (editorKey: String?) -> Unit = {},
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -509,6 +522,10 @@ fun EditorView(
   addedLogpointBox: AddedLogpointBox? = null,
   /** The paths of the open tabs, when this view shows them in turn: find bars of others go. */
   openPaths: Set<String>? = null,
+  /** The untabbed documents' editors by embedded editor key (the Log boxes' documents). */
+  embeddedEditors: Map<String, EditorFile> = emptyMap(),
+  /** The text area's background instead of the scheme's, e.g. a Log box field's. */
+  background: Long? = null,
 ) {
   val isConsole = kind == EditorKind.CONSOLE
   // Breakpoints only in the main editor (IntelliJ: not in diff or console editors).
@@ -2105,8 +2122,9 @@ fun EditorView(
 
   // IntelliJ's console color key; schemes without it use the editor's background.
   val background =
-    if (isConsole) scheme.color("CONSOLE_BACKGROUND_KEY") ?: scheme.background
-    else scheme.background
+    background
+      ?: if (isConsole) scheme.color("CONSOLE_BACKGROUND_KEY") ?: scheme.background
+      else scheme.background
 
   // Search again 100 ms after the query or a toggle changes (selecting the first match from where
   // the search started) and after the document changes (keeping the selection).
@@ -2621,6 +2639,8 @@ fun EditorView(
                 showGutter,
               ) { availableWidth ->
                 val boxX = metrics.gutterWidth + indent * metrics.charWidth
+                val logEditorKey = logpointDocument(logpoint.id.toString(), actions)
+                val logDocument = logEditorKey?.let(embeddedEditors::get)
                 with(density) {
                   LogpointBox(
                     expression = Breakpoints.settingsOf(logpoint).logExpression,
@@ -2628,8 +2648,42 @@ fun EditorView(
                     fieldHeight = metrics.lineHeight.toDp(),
                     editorBackground = Color(background),
                     onSave = { text ->
-                      actions.saveLogpointExpression(logpoint.id.toString(), text)
+                      actions.saveLogpointExpression(logpoint.id.toString(), text, logEditorKey)
                     },
+                    editor =
+                      if (logEditorKey == null || logDocument == null) null
+                      else
+                        LogpointBoxEditor(
+                          logDocument.text,
+                          logDocument.selectionStart,
+                          logDocument.selectionEnd,
+                          moveCaret = { offset ->
+                            // The caret move goes to the focused embedded editor's session.
+                            actions.focusEmbedded(logEditorKey)
+                            actions.moveCaret(offset, offset)
+                          },
+                        ) { fieldModifier ->
+                          EditorView(
+                            logDocument,
+                            scheme,
+                            EditorActions(
+                              type = actions.type,
+                              key = actions.key,
+                              moveCaret = actions.moveCaret,
+                              undo = actions.undo,
+                              redo = actions.redo,
+                              paste = actions.paste,
+                              pasteSimple = actions.pasteSimple,
+                              copied = actions.copied,
+                            ),
+                            fieldModifier.onFocusChanged { focus ->
+                              actions.focusEmbedded(if (focus.hasFocus) logEditorKey else null)
+                            },
+                            kind = EditorKind.EMBEDDED,
+                            hint = IdeateBundle.message("logpoint.placeholder"),
+                            background = logpointFieldBackground(LafManager.currentTheme.isDark),
+                          )
+                        },
                     onEscape = { remove ->
                       focusRequester.requestFocus()
                       if (remove) actions.breakpointClick(BreakpointClick.Remove(logpoint))
@@ -4083,3 +4137,31 @@ private data class BreakpointGhost(val line: Int, val at: Offset, val type: Brea
 
 /** What the ghost was last asked for: the [spot] and the modifiers that pick its type. */
 private data class GhostAsk(val spot: BreakpointSpot, val shift: Boolean, val alt: Boolean)
+
+/**
+ * Opens breakpoint [key]'s Log box document while the box shows and closes it when the box goes
+ * (`XLogpointEditor` creates its `XLogpointExpressionEditor` with the box and disposes it with it);
+ * the document's embedded editor key once shown, else null. A document shown after the box went is
+ * closed at once.
+ */
+@Composable
+private fun logpointDocument(key: String, actions: EditorActions): String? {
+  var editorKey by remember(key) { mutableStateOf<String?>(null) }
+  DisposableEffect(key) {
+    val lock = Any()
+    var shownKey: String? = null
+    var gone = false
+    actions.openLogpointEditor(key) { shown ->
+      val keep = synchronized(lock) { (!gone).also { if (it) shownKey = shown } }
+      if (keep) editorKey = shown else actions.closeLogpointEditor(shown)
+    }
+    onDispose {
+      synchronized(lock) {
+          gone = true
+          shownKey
+        }
+        ?.let(actions.closeLogpointEditor)
+    }
+  }
+  return editorKey
+}
