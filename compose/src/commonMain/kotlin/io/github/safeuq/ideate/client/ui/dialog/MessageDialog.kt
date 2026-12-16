@@ -72,7 +72,8 @@ fun MessageDialog(
         .padding(20.dp), // createContentPaneBorder: 20 all round
       horizontalArrangement = Arrangement.spacedBy(12.dp), // the icon panel's hgap
     ) {
-      icons.painter(kind.iconPath)?.let { Image(it, null, Modifier.size(32.dp)) }
+      // The icon at its own size: expui/general/informationDialog.svg and the others are 28 × 28.
+      icons.painter(kind.iconPath)?.let { Image(it, null, Modifier.size(28.dp)) }
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         BasicText(title, style = fonts.h4())
         BasicText(message, style = fonts.uiWrappedText())

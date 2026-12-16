@@ -58,3 +58,7 @@ intellij-head asked for the density behind the first table. Both measurements:
 | `jbc301`, made fresh for this, nothing imported | default | 370 × 133 | 20 / 20 / 17 / 17 | 28 × 28 | x 40, 293 wide | 18 / 17 at y 26 / 45 at y 51, top inset 11 |
 
 The two match, so the first table holds at the default density. The icon is 28, and Ideate's `MessageDialog` draws it at 32 dp, which is issue 459.
+
+## Addendum 2026-12-16, 11:03 IST: the message dialog icon is 28 (issue 459)
+
+The measurements above give AlertDialog's icon as 28 × 28, with the text at x 40 inside the 20 inset. That is 28 + 12, so `MessageDialog` drew its icon at 32 and put the text 4 too far right. The icon files are 28 × 28 themselves (`expui/general/informationDialog.svg` in `intellij.platform.icons.jar`), and AlertDialog shows them in a plain `JLabel` at their own size. `MessageDialog` now draws the icon at 28. All the dialogs go through this one composable: `DialogWrapper`, `ConnectController`'s join-failed and `MessageDialogOk` dialogs, `SshPage`, `ConnectScreen` and the desktop `ComponentGallery`. `MessageDialogIconTest` checks that the title starts 60 in from the dialog's edge (20 + 28 + 12). Before the fix it was 64.
