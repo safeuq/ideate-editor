@@ -161,3 +161,19 @@ The trace didn't print the model's children, so which property holds the icon id
   the list.
 - For live checks: the agent MCP's `press` goes to window 0 unless `window` names the popup, and popup window
   numbers change as popups open and close, so find each by its bounds in `list_windows` each time.
+
+## Addendum (2026-12-16, 16:25 IST): the bulb on line 1 and in an editor without focus (#479)
+
+Source: `IntentionHintComponent.getPositionMultiLine` and `IntentionsUIImpl.update` (intellij-community 263.7307.200,
+platform/lang-impl).
+
+| Case | IntelliJ | Ideate before | Ideate now (`bulbTop`, `EditorView.kt`) |
+|---|---|---|---|
+| Text starts right of the 28 px panel | centred in the caret line | same | same |
+| No room left, panel fits above the visible top (`lineY - panelHeight >= visibleArea.y`) | on the line above | on the line above | on the line above |
+| No room left, line 1 (does not fit) | under the line (`y = lineY + lineHeight`) | above, over the tab row | under the line |
+| Editor without the focus (the focus is in its Log box) | `update` returns: no bulb is shown (`editor.getContentComponent().hasFocus()`) | asked and shown | not asked; asked again when the editor gets the focus |
+
+Not copied: the inlay-height term (`getBlockElementsForVisualLine`) for block inlays above the caret line, and
+`SHOW_INTENTION_BULB_ON_ANOTHER_LINE`. Live (6010, a scratch `Bulb1.java` with no package line, caret at 1:1): the red
+bulb moved from the tab row to under line 1. Tests: `EditorBulbTest`.

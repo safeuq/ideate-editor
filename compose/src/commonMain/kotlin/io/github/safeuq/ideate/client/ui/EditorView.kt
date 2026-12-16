@@ -944,14 +944,18 @@ fun EditorView(
   // IntelliJ's light bulb (IntentionHintComponent). JetBrains Client asks for it about 280 ms
   // after each caret stop; it is asked again when the text or the problems change.
   var bulb by remember(file.path) { mutableStateOf<String?>(null) }
+  var focused by remember { mutableStateOf(false) }
+  // Focus in a child (the logpoint box's field): its keys are not the editor's.
+  var focusInChild by remember { mutableStateOf(false) }
+  // IntentionsUIImpl.update: only the editor that has the focus (not a Log box in it) shows one.
+  val ownsFocus = focused && !focusInChild
   LaunchedEffect(caret) { bulb = null }
-  LaunchedEffect(caret, file.text, file.highlights) {
-    if (readOnly) return@LaunchedEffect
+  LaunchedEffect(caret, file.text, file.highlights, ownsFocus) {
+    if (readOnly || !ownsFocus) return@LaunchedEffect
     delay(BULB_DELAY_MILLIS)
     actions.bulbAt(caret) { bulb = it }
   }
   var dragAnchor by remember(file.path) { mutableIntStateOf(0) }
-  var focused by remember { mutableStateOf(false) }
   // The lines with a logpoint box above them, and the box an arrow key moves the caret into.
   val logpointBoxLines =
     remember(breakpointsByLine, logpointBoxes) {
@@ -967,8 +971,6 @@ fun EditorView(
     val line = breakpoints.firstOrNull { it.id.toString() == addedLogpointBox?.key }?.line
     if (line != null) logpointFocus = LogpointArrows.IntoBox(line, 0)
   }
-  // Focus in a child (the logpoint box's field): its keys are not the editor's.
-  var focusInChild by remember { mutableStateOf(false) }
   var caretOn by remember { mutableStateOf(true) }
   val focusRequester = remember { FocusRequester() }
   // Each file keeps its own scroll position, as each of IntelliJ's tabs does.
@@ -3113,10 +3115,8 @@ fun EditorView(
             content()
           }
         }
-        // LightBulbUtil.getPositionMultiLine: at the text area's left, 6 dp in (the panel's
-        // border).
-        // Centred in the caret line when the line's text starts right of the 28 dp panel, else on
-        // the line above.
+        // IntentionHintComponent.getPositionMultiLine: at the text area's left, 6 dp in (the
+        // panel's border); the line's top and height give the icon's top ([bulbTop]).
         bulb?.let { path ->
           val item =
             listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow } ?: return@let
@@ -3126,8 +3126,7 @@ fun EditorView(
           val border = with(density) { 6.dp.toPx() }
           val icon = with(density) { 16.dp.toPx() }
           val roomLeft = indent * metrics.charWidth - scroll.x > icon + 2 * border
-          val y =
-            if (roomLeft) item.offset + (item.size - icon) / 2 else item.offset - icon - border
+          val y = bulbTop(item.offset.toFloat(), item.size.toFloat(), roomLeft, icon, border)
           AppPopup(
             PopupPlacement(
               IntOffset((metrics.gutterWidth + border).roundToInt(), y.roundToInt()),
@@ -3875,8 +3874,30 @@ private fun bucketByLine(highlights: List<Highlight>, lines: Lines): Map<Int, Li
 /** How long a caret outside the Parameter Info range waits for the backend's wider range. */
 private const val PARAMETER_INFO_CLOSE_DELAY_MILLIS = 300L
 
+/**
+ * The bulb icon's top, in the editor's visible area, as
+ * `IntentionHintComponent.getPositionMultiLine` places its panel ([border], [icon], [border] high):
+ * centred in the caret line when the line's text starts right of the panel ([roomLeft]); else on
+ * the line above when the panel fits under the visible top, else under the line (on line 1 it would
+ * otherwise go over the tabs).
+ */
+internal fun bulbTop(
+  lineTop: Float,
+  lineHeight: Float,
+  roomLeft: Boolean,
+  icon: Float,
+  border: Float,
+): Float {
+  val panel = icon + 2 * border
+  return when {
+    roomLeft -> lineTop + (lineHeight - icon) / 2
+    lineTop - panel >= 0 -> lineTop - panel + border
+    else -> lineTop + lineHeight + border
+  }
+}
+
 /** JetBrains Client's wait after a caret stop before it asks for the bulb (traced: 280 ms). */
-private const val BULB_DELAY_MILLIS = 280L
+internal const val BULB_DELAY_MILLIS = 280L
 
 /** How long the problem popup stays after the pointer leaves the problem (into the popup). */
 private const val HOVER_HIDE_DELAY_MS = 300L
