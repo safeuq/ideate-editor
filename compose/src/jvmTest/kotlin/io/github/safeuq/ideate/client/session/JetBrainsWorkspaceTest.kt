@@ -1086,4 +1086,134 @@ class JetBrainsWorkspaceTest {
     )
     assertEquals(setOf(300), workspace.readProblemsOptions(projectId)!!.hiddenSeverities)
   }
+
+  /**
+   * A workspace.xml in the format IntelliJ writes (issue 363): ` />` empties, source attribute
+   * order, `&quot;`/`&#10;`/`&#9;` in values, a CDATA `<tab>`, no final newline.
+   */
+  private fun formatSample() =
+    """
+    |<project version="4">
+    |  <component name="VcsManagerConfiguration">
+    |    <option name="MESSAGE" value="say &quot;hi&quot;&#10;again" />
+    |    <option name="MAX_LINE" value="120&#9;t" />
+    |    <option name="LAST_COMMIT_MESSAGE">x &lt; &gt; y</option>
+    |  </component>
+    |  <component name="FileEditorManager">
+    |    <leaf SIDE_TABS_SIZE_LIMIT_KEY="300">
+    |      <file pinned="true" current-in-tab="true">
+    |        <entry file="cwm:///data/home/smoke/src/Main.java" file-id="48451" managing-fs="1794673134749" protocol="file">
+    |          <provider editor-type-id="text-editor" selected="true">
+    |            <state relative-caret-position="273">
+    |              <caret line="13" column="31" selection-start-line="13" selection-start-column="31" selection-end-line="13" selection-end-column="31" />
+    |            </state>
+    |          </provider>
+    |        </entry>
+    |        <tab><![CDATA[{"tabTitle":"Main.java","foregroundColor":-3025959,"textAttributes":{"name":"a"},"icon":[]}]]></tab>
+    |      </file>
+    |      <file>
+    |        <entry file="cwm:///data/home/smoke/src/Notes.md" file-id="48452" managing-fs="1794673134749" protocol="file">
+    |          <provider editor-type-id="split-provider[text-editor;markdown-preview-editor]" selected="true">
+    |            <state split_layout="SHOW_PREVIEW" is_vertical_split="false">
+    |              <first_editor />
+    |              <second_editor />
+    |            </state>
+    |          </provider>
+    |        </entry>
+    |        <tab><![CDATA[{"tabTitle":"Notes.md","foregroundColor":-3025959,"textAttributes":{"name":"a"},"icon":[]}]]></tab>
+    |      </file>
+    |    </leaf>
+    |  </component>
+    |</project>
+    """
+      .trimMargin()
+
+  private fun layoutSample() =
+    """
+    |<project version="4">
+    |  <component name="ToolWindowManager">
+    |    <layoutV2>
+    |      <window_info anchor="bottom" id="Run" order="5" visible="true" weight="0.3" />
+    |      <window_info anchor="right" id="Notifications" order="0" visible="true" weight="0.25" />
+    |      <unified_weights bottom="0.3" right="0.25" />
+    |    </layoutV2>
+    |    <recentWindows>
+    |      <value>Run</value>
+    |    </recentWindows>
+    |  </component>
+    |</project>
+    """
+      .trimMargin()
+
+  private fun rootWithFormatSample(text: String): File {
+    val root = newRoot()
+    File(root, "$projectFolder/.idea").mkdirs()
+    File(root, "$projectFolder/.idea/workspace.xml")
+      .writeText(
+        """<project version="4"><component name="ProjectId" id="3M6vsZ6tIYOZU24M22V6piMwnxX" /></project>""",
+      )
+    File(root, "workspace").mkdirs()
+    File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml").writeText(text)
+    return root
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/363
+   *
+   * A file IntelliJ wrote comes back byte for byte when nothing changed, entity-split text
+   * included.
+   */
+  @Test
+  fun aFileInIntelliJsFormatIsWrittenBackByteForByte() {
+    val original = formatSample()
+    val root = rootWithFormatSample(original)
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    val tabs = checkNotNull(workspace.read(projectId))
+    workspace.save(projectId, tabs)
+    val written = File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml").readText()
+    assertEquals(original, written)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/363
+   *
+   * With one tab's caret moved, only that tab's caret line differs.
+   */
+  @Test
+  fun onlyTheChangedTabLinesDiffer() {
+    val original = formatSample()
+    val root = rootWithFormatSample(original)
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    val tabs = checkNotNull(workspace.read(projectId))
+    val moved = WorkspaceCaret(TextPosition(14, 2), TextPosition(14, 2), TextPosition(14, 2))
+    workspace.save(
+      projectId,
+      tabs.mapIndexed { index, tab -> if (index == 0) tab.copy(caret = moved) else tab },
+    )
+    val before = original.lines()
+    val after = File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml").readText().lines()
+    assertEquals(before.size, after.size)
+    val differing = before.indices.filter { before[it] != after[it] }
+    assertEquals(
+      listOf(before.indexOfFirst { it.contains("<caret ") }),
+      differing,
+      "Only the moved tab's caret line may differ",
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/363
+   *
+   * An unchanged layout is written back byte for byte too.
+   */
+  @Test
+  fun saveLayoutKeepsTheFormat() {
+    val original = layoutSample()
+    val root = rootWithFormatSample(original)
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    val layout = checkNotNull(workspace.readLayout(projectId))
+    workspace.saveLayout(projectId, layout)
+    val written = File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml").readText()
+    assertEquals(original, written)
+  }
 }

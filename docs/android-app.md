@@ -253,3 +253,21 @@ This replaces the first bullet of "Build", which said the Android SDK requiremen
 platform 37 itself": the app now compiles against API 37.1 and the SDK must hold `platforms;android-37.1`,
 installed with sdkmanager on a Java 17 or newer JDK. That bullet's other statements and the rest of "Build"
 stand.
+
+## Addendum (2026-12-16, 08:58 IST): workspace files keep IntelliJ's exact format (issue 363)
+
+The line "attributes may be in another order than IntelliJ wrote them" in the 2026-11-23 addendum no longer holds. Ideate now writes JetBrains Client's workspace files byte for byte the way IntelliJ's `JbXmlOutputter` does (`session/IntelliJXml.kt`, `writeXml`), so a file read and saved with no change comes back identical, and a changed tab changes only its own lines.
+
+| | IntelliJ, and Ideate now | Ideate before (JDK Transformer) |
+| --- | --- | --- |
+| empty element | `<option name="a" />` | `<option name="a"/>` |
+| attribute order | as written, e.g. `<file pinned="true" current-in-tab="true">` | alphabetical: `current-in-tab` before `pinned` |
+| last byte | `>` | `\n` |
+| text and CDATA | inline, trimmed: `<value>Run</value>`, `<tab><![CDATA[{...}]]></tab>` | same |
+
+- **Attribute order.** The JDK's DOM always lists an element's attributes alphabetically, so the parse is a SAX parse that records each element's attribute names in file order (user data `ATTRIBUTE_ORDER`). The writer follows that list; an attribute Ideate adds goes after the recorded ones.
+- **CDATA and comments** reach the DOM only through a `LexicalHandler`, and the SAX parser calls it only when the `http://xml.org/sax/properties/lexical-handler` property is set.
+- **Text arrives in pieces.** The JDK parser splits one text at entity references: `x &lt; &gt; y` comes as `x `, `<`, ` `, `>`, ` y`. The pieces are joined into one node; dropping the blank piece wrote `x &lt;&gt; y`. Only a whole blank run between two tags is dropped.
+- **Escapes**, as `JDOMUtil.escapeText`: attribute values get `&amp; &lt; &gt; &quot;` plus `&#10;`, `&#13;`, `&#9;`; text gets the first four only.
+
+Tests: `JetBrainsWorkspaceTest.aFileInIntelliJsFormatIsWrittenBackByteForByte`, `onlyTheChangedTabLinesDiffer`, `saveLayoutKeepsTheFormat`.

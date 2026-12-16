@@ -8,15 +8,17 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.xml.parsers.DocumentBuilderFactory
-import javax.xml.transform.OutputKeys
-import javax.xml.transform.TransformerFactory
-import javax.xml.transform.dom.DOMSource
-import javax.xml.transform.stream.StreamResult
+import javax.xml.parsers.SAXParserFactory
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.w3c.dom.CDATASection
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.Node
+import org.w3c.dom.Text
+import org.xml.sax.Attributes
+import org.xml.sax.ext.LexicalHandler
+import org.xml.sax.helpers.DefaultHandler
 
 /** A place in a document, both counted from 0: offset 4 of `"ab\ncd\nef"` is line 1, column 1. */
 data class TextPosition(val line: Int, val column: Int)
@@ -807,20 +809,105 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   private fun firstLeaf(component: Element) =
     component.getElementsByTagName("leaf").item(0) as? Element
 
-  private fun parse(file: File): Document =
-    DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).also {
-      // The indenting output would double the old line breaks.
-      withoutBlankText(it.documentElement)
+  /**
+   * Parses a workspace file into a DOM that still knows its attributes' source order (issue 363). A
+   * SAX parse feeds the elements in the file's order, which [DomBuilder] copies into each element's
+   * [ATTRIBUTE_ORDER] user data for [writeXml] to follow. The JDK's DOM builder feeds them the same
+   * way, but its `NamedNodeMap` then iterates them alphabetically, so everything written from the
+   * DOM came out with sorted attributes. Whitespace-only text between elements is dropped, and
+   * CDATA sections are kept through the `LexicalHandler`.
+   */
+  private fun parse(file: File): Document {
+    val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument()
+    val handler = DomBuilder(document)
+    // The parser only calls the LexicalHandler methods when it is told to (CDATA, comments).
+    SAXParserFactory.newInstance()
+      .newSAXParser()
+      .apply { setProperty("http://xml.org/sax/properties/lexical-handler", handler) }
+      .parse(file, handler)
+    return document
+  }
+
+  /** Builds the DOM from the file's SAX events, in the file's order; see [parse]. */
+  private class DomBuilder(private val document: Document) : DefaultHandler(), LexicalHandler {
+    private val open = mutableListOf<Element>()
+    private var cdata: CDATASection? = null
+
+    override fun startElement(
+      uri: String,
+      localName: String,
+      qName: String,
+      attributes: Attributes,
+    ) {
+      dropBlankText()
+      val element = document.createElement(qName)
+      val names = mutableListOf<String>()
+      for (index in 0 until attributes.length) {
+        val name = attributes.getQName(index)
+        element.setAttribute(name, attributes.getValue(index))
+        names += name
+      }
+      element.setUserData(ATTRIBUTE_ORDER, names, null)
+      val parent: Node = open.lastOrNull() ?: document
+      parent.appendChild(element)
+      open += element
     }
 
-  private fun withoutBlankText(element: Element) {
-    for (child in element.childNodes.let { nodes -> List(nodes.length) { nodes.item(it) } }) {
+    override fun endElement(uri: String, localName: String, qName: String) {
+      dropBlankText()
+      open.removeAt(open.lastIndex)
+    }
+
+    /**
+     * The parser hands one text over in pieces, split at entity references (`x &lt; &gt; y` comes
+     * as `x `, `<`, ` `, `>`, ` y`) and at its buffer's end, so the pieces are joined into one
+     * node; a blank piece on its own is real text then, and only a whole blank run is dropped
+     * ([dropBlankText]).
+     */
+    override fun characters(ch: CharArray, start: Int, length: Int) {
+      // A document node takes no text: whitespace around the root element is not content.
+      val parent = open.lastOrNull() ?: return
+      val text = String(ch, start, length)
+      val section = cdata
+      val last = parent.lastChild
       when {
-        child is Element -> withoutBlankText(child)
-        child.nodeType == Node.TEXT_NODE && child.textContent.isBlank() ->
-          element.removeChild(child)
+        section != null -> section.appendData(text)
+        last is Text && last !is CDATASection -> last.appendData(text)
+        else -> parent.appendChild(document.createTextNode(text))
       }
     }
+
+    override fun startCDATA() {
+      cdata = document.createCDATASection("").also { current().appendChild(it) }
+    }
+
+    override fun endCDATA() {
+      cdata = null
+    }
+
+    /**
+     * Removes the whitespace-only text that stood between two tags, e.g. the line break and indent.
+     */
+    private fun dropBlankText() {
+      val last = current().lastChild
+      if (last is Text && last !is CDATASection && last.data.isBlank()) current().removeChild(last)
+    }
+
+    override fun comment(ch: CharArray, start: Int, length: Int) {
+      dropBlankText()
+      current().appendChild(document.createComment(String(ch, start, length)))
+    }
+
+    // A document type, entity declarations and ignorable whitespace never stand in these files.
+    override fun startDTD(name: String, publicId: String, systemId: String) = Unit
+
+    override fun endDTD() = Unit
+
+    override fun startEntity(name: String) = Unit
+
+    override fun endEntity(name: String) = Unit
+
+    private fun current(): Node = open.lastOrNull() ?: document
   }
 
   private fun newDocument(): Document =
@@ -830,19 +917,16 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       }
     }
 
-  /** Writes a temporary file beside [file] and moves it over, so a reader never sees half of it. */
+  /**
+   * Writes a temporary file beside [file] and moves it over, so a reader never sees half of it. The
+   * formatting is IntelliJ's (issue 363): [writeXml], not the JDK transformer whose output sorted
+   * the attributes and ended the file with a newline.
+   */
   private fun write(file: File, document: Document) {
     file.parentFile.mkdirs()
     val temporary = File(file.parentFile, "${file.name}.tmp")
-    temporary.outputStream().use { output ->
-      TransformerFactory.newInstance()
-        .newTransformer()
-        .apply {
-          setOutputProperty(OutputKeys.INDENT, "yes")
-          setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "yes")
-          setOutputProperty("{http://xml.apache.org/xslt}indent-amount", "2")
-        }
-        .transform(DOMSource(document), StreamResult(output))
+    temporary.outputStream().bufferedWriter(Charsets.UTF_8).use { writer ->
+      writeXml(document.documentElement, writer, 0)
     }
     Files.move(
       temporary.toPath(),
