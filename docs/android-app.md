@@ -288,3 +288,17 @@ Android starts a new instance on top only when the intent differs from the task'
 Checked on the S24+ (10:06–10:09 IST): Home and a launcher start with the editor open keep `EditorActivity` RESUMED over one `MainActivity`, with no new connection. A link sent to a launcher-started task reached the live controller, which tried to connect it. That second connection to the same backend was refused (`DECLINED`) and closed the session, which is a separate issue.
 
 Tests: `AndroidWindowsTest.mainActivityIsNotSingleTask`, `secondConnectionsWindowHandsOverAndFinishes`.
+
+## Addendum (2026-12-16, 11:56 IST): the resumed connection lost the saved tabs (issue 451)
+
+After a force-stop, a plain start (`restoreSaved`) reconnected with no tabs. The tabs a link start brought back were fine. Reproduced on the Pixel_3a_API_34 emulator through `adb reverse`, with logcat and the app's `files/jetbrains/workspace/<id>.xml`:
+
+| Moment | `FileEditorManager` leaf | Log |
+|---|---|---|
+| Main.java open, Home (saved screen written) | Main.java, current | |
+| Plain start, session connected (11:51) | `<leaf />` | "Project … added", no "Reopening" |
+| Same steps with the fix (11:55) | Main.java | "Reopening 1 editors: …/Main.java", the tab is back |
+
+Cause: between "Project … added" (the project id is known) and `isLoaded` (where `reopenEditors` reads the saved tabs), a few seconds pass. During that time the hand-over still shows the saved screen's Main.java, and its view reports the caret line to the new session (`caretFromTop`). The save that follows a second later wrote the session's tab list, still empty, over the saved one. Desktop never shows a saved screen while a project loads, which is why the desktop live tests (`briefs/451-ResumedTabsLiveTest.kt`, and a run killed with `kill -9` like `am force-stop`) brought the tab back.
+
+Fix: `ClientSession.saveEditors` saves nothing until the project has loaded and its saved tabs were read (`solutionLoaded`). This is the way `FileEditorManagerImpl` loads its state before it ever writes it. Test: `ResumedTabsTest.aSaveBeforeTheProjectLoadsKeepsTheSavedTabs`, which fails without the guard with `[]`.

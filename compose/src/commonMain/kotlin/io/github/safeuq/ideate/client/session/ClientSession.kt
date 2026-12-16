@@ -4090,11 +4090,15 @@ class ClientSession(
   /**
    * Keeps the open tabs and the selected one for the next connection: the tabs on screen in their
    * order, which include the ones the backend opened itself once [nameDocument] has named them.
+   * Nothing before [reopenEditors] has read the saved ones, as `FileEditorManagerImpl` loads its
+   * state before it ever writes it: Android's resumed connection still shows the saved screen's
+   * editor while the project loads, its view reported the caret line, and the save that followed
+   * wrote no tabs over the saved ones (issue 451).
    */
   private fun saveEditors() {
     val slot = savedEditors ?: return
     val id = projectId?.value ?: return
-    if (reopening.isNotEmpty()) return
+    if (!solutionLoaded || reopening.isNotEmpty()) return
     val selected = mutableState.value.selectedEditor
     val tabs =
       tabOrder
