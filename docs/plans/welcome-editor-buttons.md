@@ -149,3 +149,7 @@ With every tab closed, the editor island showed a 1 dp line at its top. `EditorT
 | First content | empty-text hint / welcome tab, centred | at y = 1 dp | at y = 0 |
 
 The JetBrains Client column comes from the 263.7307.200 sources (`JBEditorTabsBorder` is the tabs component's border), not a live comparison. Fix: `underTabsBorderShown(hasTabs, stickyShown)` in ClientScreen.kt. Test: `UnderTabsBorderTest`, which fails under the old rule. Not checked live; no phone looked at.
+
+## Addendum (2026-12-16, 09:08 IST): issue 361 checked live
+
+Desktop app on main (`:desktop:hotRunAgentAsync`, scratch `-PjetbrainsConfig`, so no tab was open) against the live backend on 6010, project `project`, at 2× scale. The editor island shows only "Double-tap a file in the Project tool window to open it". Pixels down the island's top edge at x = 1000 and x = 1600: the frame colour (`#36302E` / `#26282C`), one soft edge pixel from the rounded corner (`#272525` / `#1F2124`), then the editor background `#191A1C` all the way down. No `underTabsBorder` (`#393B40`) row. That matches JetBrains Client's empty editor, which has no tab row and so no line. Not checked on a phone.
