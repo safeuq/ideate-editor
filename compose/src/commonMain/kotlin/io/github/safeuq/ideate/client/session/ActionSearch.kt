@@ -176,6 +176,10 @@ internal class ActionSearch {
    * [groupPresentations] (the backend's state at `GoToAction`; the registered one where missing),
    * named with that state's texts. None when no path is visible, e.g. Push… under a hidden `Git`
    * group. A group action named like its location has none.
+   *
+   * Deviation D17 (docs/deviations.md): the paths come from the backend's tree, which also has
+   * groups from modules JetBrains Client leaves out in frontend mode (`Git.MainMenu`), so Push…
+   * shows `Git`.
    */
   fun location(
     action: ActionBaseModel,
