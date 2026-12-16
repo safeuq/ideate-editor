@@ -868,3 +868,30 @@ No test: the only seam is a `ClientSession` built without a backend, which never
 
 Tests: `:compose:jvmTest` 593 total, 589 passed, 4 skipped, 0 failed; `:desktop:test` 64 total, 49 passed,
 15 skipped, 0 failed. `spotlessCheck` (compose, desktop, android) and `:android:compileDebugKotlin` pass.
+
+## Addendum (2026-12-16 11:32 IST): issue 268 checked again on main 5c684ced, with D1 in place
+
+Own backend (IntelliJ IDEA 263.7307.200 on 6021, its own scratch config, system, log and plugins folders, a git
+project with one changed file). One Ideate desktop session per start at 1728 × 1084, held for 20 s, then
+`remote-dev-server.sh stop <project>` while it is still connected (the way ShellHost.stop ends a session). The
+driver is a scratch `ToolWindowLayoutLiveTest` (not committed; copy in JBR/briefs/268-ToolWindowLayoutLiveTest.kt).
+The user's IntelliJIdea2026.3 folder was not opened. Weights are (px + 0.5) / total.
+
+| Start | Layout before | What the session did | Left (Commit, `unified left`) | Bottom (Version Control) |
+|---|---|---|---|---|
+| 1 | none (fresh) | clicked Commit and Git | 0.250498 = 251.5 / 1004 | 0.33035713 = 240.5 / 728 |
+| 2 | from 1 | nothing | 0.250498 | 0.33035713 |
+| 3 | from 2 | nothing | 0.250498 | 0.33035713 |
+| 4 | from 3 | nothing | 0.250498 | 0.33035713 |
+| 5 | 4, weights set to IntelliJ's own values from the report (0.2092014 left, 0.39160517 bottom) | nothing | 0.20966136 = 210.5 / 1004 | 0.3921703 = 285.5 / 728 |
+| 6 | from 5 | nothing | 0.20966136 | 0.3921703 |
+
+The backend's frame stays 1004 × 728 (`options/window.state.xml` and `recentProjects.xml` both say so), and every
+share survives the restarts, changed only by rounding to whole pixels. IntelliJ on a 1728 wide screen would open
+the left pane at about 0.21 × 1728 = 362 px, not at its smallest. So with D1 (9f953a3) the shrink of the report does
+not come back. The 30 px case was the per-restart shrink while a frame size was sent (addenda of 2026-12-03 13:27
+to 13:36), which D1 removed.
+
+Seen again, not a width problem: the left top place keeps the window the session showed last (here Commit), so
+`Project` is saved without `visible="true"` and IntelliJ opens with Commit in that place. IntelliJ does the same
+when Commit is the last window shown there.
