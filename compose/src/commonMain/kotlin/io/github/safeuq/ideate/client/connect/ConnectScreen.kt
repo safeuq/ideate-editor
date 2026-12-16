@@ -572,7 +572,7 @@ private fun LinkPage(state: ConnectScreenState, actions: ConnectActions, styles:
         IdeateBundle.message("connect.link.join.link"),
         style = styles.secondary,
       )
-      TextField(state.link, actions.linkChanged)
+      JoinLinkField(state.link, actions.linkChanged)
       BasicText(IdeateBundle.message("connect.link.file.to.open"), style = styles.secondary)
       TextField(state.file, actions.fileChanged)
       OutlinedButton(IdeateBundle.message("connect.link.connect"), onClick = actions.connectLink)

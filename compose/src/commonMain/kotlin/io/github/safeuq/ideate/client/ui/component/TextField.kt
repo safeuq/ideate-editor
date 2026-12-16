@@ -69,6 +69,8 @@ fun TextField(
   selectAllAtStart: Boolean = false,
   /** A red border, as `SearchReplaceComponent.setNotFoundBackground` (a bad pattern). */
   error: Boolean = false,
+  /** Replaces [secret]'s dots, e.g. the join link's token only (`JoinLinkMask`). */
+  visualTransformation: VisualTransformation? = null,
 ) {
   val fonts = LocalClientFonts.current
   val interaction = remember { MutableInteractionSource() }
@@ -97,7 +99,8 @@ fun TextField(
     singleLine = singleLine,
     textStyle = fonts.label(if (enabled) Islands.text else Islands.textDisabled),
     visualTransformation =
-      if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+      visualTransformation
+        ?: if (secret) PasswordVisualTransformation() else VisualTransformation.None,
     keyboardOptions = keyboardOptions,
     keyboardActions = keyboardActions,
     interactionSource = interaction,
