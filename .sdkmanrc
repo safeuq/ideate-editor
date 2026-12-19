@@ -1,0 +1,3 @@
+# JetBrains Runtime 25: hot reload needs a JBR 25+ as JAVA_HOME (desktop/build.gradle.kts).
+# `sdk env install` once, then `sdk env` in this folder (or sdkman_auto_env=true).
+java=25.0.5.1+635117-jbr
