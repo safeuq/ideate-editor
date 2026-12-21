@@ -107,6 +107,7 @@ private constructor(
     val ijentDeploy: DebuggerJsonApi,
     val terminalProjectOptions: DebuggerJsonApi,
     val terminalExecOptions: DebuggerJsonApi,
+    val terminalTabsStorage: DebuggerJsonApi,
   )
 
   /** The popup's session, created with its first search and deleted when the popup closes. */
@@ -543,6 +544,17 @@ private constructor(
   }
 
   /**
+   * `TerminalTabsStorageRemoteApi.getStoredTabs` for this project: the terminal tabs an older
+   * backend stored, as `TerminalSessionPersistedTabDto` JSON. Waits for the connection.
+   */
+  suspend fun terminalStoredTabs(): JsonElement {
+    val connected = ready.await()
+    return withContext(connected.context) {
+      connected.terminalTabsStorage.call("getStoredTabs", projectId()) as JsonElement
+    }
+  }
+
+  /**
    * `TerminalProjectOptionsRemoteApi.getProjectOptions` for this project: the terminal options
    * saved on the backend, as `TerminalProjectOptionsDto` JSON. Waits for the connection.
    */
@@ -777,6 +789,11 @@ private constructor(
                       TerminalExecOptionsCustomizationApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(TerminalExecOptionsCustomizationApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      TerminalTabsStorageApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(TerminalTabsStorageApiDescriptor.getApiFqn()),
                     ),
                   ),
                 )

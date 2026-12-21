@@ -1277,4 +1277,109 @@ class JetBrainsWorkspaceTest {
     )
     assertEquals(tabs, workspace.read(projectId))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Reads the terminal tabs JetBrains Client stored (its `TerminalTabsStorage` as written on
+   * 2026-12-21, plus a renamed tab with a command and env), and writes them back the same way.
+   */
+  @Test
+  fun readsAndWritesTheTerminalTabsJetBrainsClientStored() {
+    val root = rootWithSample()
+    val file = File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml")
+    val folder = "/\$tcp.ij/rd-23888a6f-a97e-4246-b9a9-20a835ed6667-posix/home/me/app"
+    file.writeText(
+      file
+        .readText()
+        .replace(
+          "</project>",
+          """<component name="TerminalTabsStorage">
+            |<option name="tabs">
+            |<TerminalSessionPersistedTab name="Remote" workingDirectory="$folder" processType="SHELL">
+            |<option name="envVariables"><map /></option>
+            |</TerminalSessionPersistedTab>
+            |<TerminalSessionPersistedTab name="Build" isUserDefinedName="true" processType="SHELL">
+            |<option name="shellCommand"><option value="/bin/zsh" /><option value="-l" /></option>
+            |<option name="envVariables"><map><entry key="A" value="1" /></map></option>
+            |</TerminalSessionPersistedTab>
+            |</option>
+            |</component></project>"""
+            .trimMargin(),
+        ),
+    )
+    val stored =
+      listOf(
+        TerminalSessionPersistedTab(
+          "Remote",
+          workingDirectory = folder,
+          envVariables = emptyMap(),
+          processType = "SHELL",
+        ),
+        TerminalSessionPersistedTab(
+          "Build",
+          isUserDefinedName = true,
+          shellCommand = listOf("/bin/zsh", "-l"),
+          envVariables = mapOf("A" to "1"),
+          processType = "SHELL",
+        ),
+      )
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    assertEquals(stored, workspace.readTerminalTabs(projectId))
+    val before = workspace.read(projectId)
+    workspace.saveTerminalTabs(projectId, stored.reversed())
+    assertEquals(stored.reversed(), workspace.readTerminalTabs(projectId))
+    // The serializer leaves the defaults out.
+    assertFalse(xml(file).all("TerminalSessionPersistedTab")[1].hasAttribute("isUserDefinedName"))
+    // The editor tabs in the same file stay.
+    assertEquals(before, workspace.read(projectId))
+    workspace.saveTerminalTabs(projectId, emptyList())
+    assertTrue(xml(file).all("component").none { it.getAttribute("name") == "TerminalTabsStorage" })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A `PropertiesComponent` value is set in the project's `.idea/workspace.xml` JSON as JetBrains
+   * Client keeps it; its other keys stay, and an older file's `<property>` is read.
+   */
+  @Test
+  fun aProjectPropertyKeepsTheOtherKeys() {
+    val root = rootWithSample()
+    val file = File(root, "$projectFolder/.idea/workspace.xml")
+    file.writeText(
+      file
+        .readText()
+        .replace(
+          "</project>",
+          """
+          |<component name="PropertiesComponent"><![CDATA[{
+          |  "keyToString": {
+          |    "RunOnceActivity.ShowReadmeOnStart": "true"
+          |  }
+          |}]]></component></project>
+          """
+            .trimMargin(),
+        ),
+    )
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    val key = "terminal.tabs.storage.migrated.from.backend.2026.2"
+    assertEquals(null, workspace.readProjectProperty(projectId, key))
+    workspace.saveProjectProperty(projectId, key, "true")
+    assertEquals("true", workspace.readProjectProperty(projectId, key))
+    assertEquals(
+      "true",
+      workspace.readProjectProperty(projectId, "RunOnceActivity.ShowReadmeOnStart"),
+    )
+    assertTrue(file.readText().contains("<![CDATA[{"))
+    val older = rootWithSample()
+    File(older, "$projectFolder/.idea/workspace.xml")
+      .writeText(
+        """<project version="4"><component name="ProjectId" id="3M6vsZ6tIYOZU24M22V6piMwnxX" />
+          |<component name="PropertiesComponent"><property name="$key" value="true" /></component>
+          |</project>"""
+          .trimMargin(),
+      )
+    assertEquals("true", JetBrainsWorkspace(emptyList(), older).readProjectProperty(projectId, key))
+  }
 }

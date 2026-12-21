@@ -31,3 +31,18 @@ internal val TerminalExecOptionsCustomizationApiDescriptor: RemoteApiDescriptor<
     "org.jetbrains.plugins.terminal.startup.TerminalExecOptionsCustomizationRemoteApi",
     mapOf(signature("customizeExecOptions", debuggerJson, "request" to debuggerJson)),
   )
+
+/**
+ * IntelliJ's `TerminalTabsStorageRemoteApi`
+ * (plugins/terminal/src/.../settings/impl/TerminalTabsStorageRemoteApi.kt):
+ * `getStoredTabs(projectId)` answers the tabs an older backend stored as
+ * `TerminalSessionPersistedTabDto`s, e.g. `[{name: "Local", isUserDefinedName: false, shellCommand:
+ * null, workingDirectory: "/home/me/app", envVariables: {}, processType: "SHELL"}]` (the folder is
+ * a path on the backend's machine). JetBrains Client calls it once per project, in
+ * `TerminalTabsStorageMigration`.
+ */
+internal val TerminalTabsStorageApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
+  DebuggerApiDescriptor(
+    "org.jetbrains.plugins.terminal.settings.impl.TerminalTabsStorageRemoteApi",
+    mapOf(signature("getStoredTabs", debuggerJson, "projectId" to debuggerJson)),
+  )

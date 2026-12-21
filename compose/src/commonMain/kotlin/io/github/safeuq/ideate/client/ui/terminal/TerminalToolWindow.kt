@@ -107,6 +107,32 @@ fun TerminalHeaderTabs(
 }
 
 /**
+ * Which terminal tab is selected. A tab that opens is selected. Restored tabs keep the selection,
+ * as `restoreTabs` does, unless there was none: then the first of them is. When the selected tab
+ * goes, the one [TerminalTabsState.selected] shows instead is. [onSelected] gets each selection, so
+ * a restored tab starts when it is first selected (`installPendingTabsBuilding`). It is keyed on
+ * the selection settled here, not on the frame's fallback, which can show another tab for one frame
+ * and would start it too.
+ */
+@Composable
+internal fun TerminalTabSelection(
+  tabs: List<TerminalTabState>,
+  tabsState: TerminalTabsState,
+  onSelected: (String) -> Unit,
+) {
+  LaunchedEffect(tabs.map { it.id }) {
+    val ids = tabs.map { it.id }
+    val new = tabs.filter { it.id !in tabsState.knownIds }
+    val opened = new.lastOrNull { !it.restored }
+    if (opened != null) tabsState.selectedId = opened.id
+    else if (ids.none { it == tabsState.selectedId })
+      tabsState.selectedId = new.firstOrNull()?.id ?: tabsState.selected(tabs)?.id
+    tabsState.knownIds = ids.toSet()
+  }
+  LaunchedEffect(tabsState.selectedId) { tabsState.selectedId?.let(onSelected) }
+}
+
+/**
  * The Terminal tool window's content (spec 2.2): the selected terminal. The tabs are in the header
  * ([TerminalHeaderTabs]). A window with no tab opens one. [focus] tells the keyboard bar which
  * terminal has the keyboard.
@@ -121,15 +147,11 @@ fun TerminalToolWindow(
   modifier: Modifier = Modifier,
 ) {
   val tabs = state.terminals
-  // A tab that opens is shown.
-  LaunchedEffect(tabs.map { it.id }) {
-    val ids = tabs.map { it.id }
-    ids.lastOrNull { it !in tabsState.knownIds }?.let { tabsState.selectedId = it }
-    tabsState.knownIds = ids.toSet()
-  }
-  // The bar button is there before the project is bound; the first tab opens once it is.
+  TerminalTabSelection(tabs, tabsState, session::selectTerminal)
+  // The bar button is there before the project is bound; once it is, each show restores the
+  // stored tabs the first time and opens a tab when there is none (`onToolWindowShown`).
   LaunchedEffect(state.terminalsReady) {
-    if (state.terminalsReady && state.terminals.isEmpty()) session.openTerminal()
+    if (state.terminalsReady) session.terminalToolWindowShown()
   }
 
   val selected = tabsState.selected(tabs)

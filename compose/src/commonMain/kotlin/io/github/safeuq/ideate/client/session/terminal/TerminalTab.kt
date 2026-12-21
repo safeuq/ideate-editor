@@ -59,6 +59,8 @@ data class TerminalTabState(
   val screen: TerminalScreen,
   @Transient val links: List<TerminalHyperlink> = emptyList(),
   @Transient val bells: Int = 0,
+  /** A stored tab the restore brought back that hasn't been selected yet (a pending tab). */
+  @Transient val restored: Boolean = false,
 )
 
 /**
@@ -98,8 +100,10 @@ internal class TerminalTab(
    * when the backend's `title` property names it (see [bindRdSession]).
    */
   private val defaultTitle: String? = null,
+  /** A name the user gave the tab, kept over the program's title (`userDefinedTitle`). */
+  private val userDefinedTitle: String? = null,
 ) {
-  @Volatile private var title = terminalTabTitle(null, null, defaultTitle)
+  @Volatile private var title = terminalTabTitle(userDefinedTitle, null, defaultTitle)
   // An IJent tab's title parts, as JetBrains Client's `TerminalTitle`: the program's title (OSC 0
   // or 2) shows only while a command runs (`isCommandRunning`, the WHEN_COMMAND_RUNNING default).
   @Volatile private var applicationTitle: String? = null
@@ -143,6 +147,11 @@ internal class TerminalTab(
   // is awaited for up to INITIAL_DIRECTORY_WAIT_MS, so the first output resolves relative paths.
   private val shellIntegrationController = TerminalShellIntegrationController(log)
   @Volatile private var currentDirectory: String? = null
+
+  /** The shell's folder from OSC 1341 on the backend's machine; null before the first prompt. */
+  val workingDirectory: String?
+    get() = currentDirectory
+
   /** The folder last sent; changed under the links document's lock. */
   private var sentDirectory: String? = null
   private val startedNanos = System.nanoTime()
@@ -283,7 +292,9 @@ internal class TerminalTab(
   /** An IJent tab's title from its parts (`TerminalTitleUpdating.getTitleText`). */
   private fun updateClientTitle() {
     if (defaultTitle == null) return
-    setTitle(terminalTabTitle(null, applicationTitle?.takeIf { commandRunning }, defaultTitle))
+    setTitle(
+      terminalTabTitle(userDefinedTitle, applicationTitle?.takeIf { commandRunning }, defaultTitle),
+    )
   }
 
   /** The text the tab shows now, e.g. `Remote (2)`. */

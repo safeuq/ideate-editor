@@ -120,6 +120,17 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
       override fun saveStructureTab(projectId: String, tab: String) =
         workspace.saveStructureTab(projectId, tab)
 
+      override fun readTerminalTabs(projectId: String) = workspace.readTerminalTabs(projectId)
+
+      override fun saveTerminalTabs(projectId: String, tabs: List<TerminalSessionPersistedTab>) =
+        workspace.saveTerminalTabs(projectId, tabs)
+
+      override fun readProjectProperty(projectId: String, key: String) =
+        workspace.readProjectProperty(projectId, key)
+
+      override fun saveProjectProperty(projectId: String, key: String, value: String) =
+        workspace.saveProjectProperty(projectId, key, value)
+
       override fun readSavedEditors(projectId: String): SavedEditors? =
         this@OpenEditors.read(PROJECT_PREFIX + projectId)
 
@@ -184,6 +195,16 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
     fun readStructureTab(projectId: String): String? = null
 
     fun saveStructureTab(projectId: String, tab: String) {}
+
+    /** The project's stored terminal tabs ([JetBrainsWorkspace.readTerminalTabs]). */
+    fun readTerminalTabs(projectId: String): List<TerminalSessionPersistedTab> = emptyList()
+
+    fun saveTerminalTabs(projectId: String, tabs: List<TerminalSessionPersistedTab>) {}
+
+    /** A `PropertiesComponent` value ([JetBrainsWorkspace.readProjectProperty]). */
+    fun readProjectProperty(projectId: String, key: String): String? = null
+
+    fun saveProjectProperty(projectId: String, key: String, value: String) {}
 
     /** What an older version saved, for a project with no tabs saved yet. */
     fun readSavedEditors(projectId: String): SavedEditors?

@@ -80,6 +80,7 @@ import com.jetbrains.rd.ide.model.GutterMarkHighlighterModel
 import com.jetbrains.rd.ide.model.GutterMarkHoverModel
 import com.jetbrains.rd.ide.model.HeavyProcessTypeModel
 import com.jetbrains.rd.ide.model.HighlighterElement
+import com.jetbrains.rd.ide.model.HostInfoModel
 import com.jetbrains.rd.ide.model.HoverEventType
 import com.jetbrains.rd.ide.model.HyperlinkHighlightingArgs
 import com.jetbrains.rd.ide.model.HyperlinkHighlightingResult
@@ -164,6 +165,7 @@ import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.ide.model.findUsagesHost
 import com.jetbrains.rd.ide.model.fleetRpcModel
 import com.jetbrains.rd.ide.model.gatewayCustomizationModel
+import com.jetbrains.rd.ide.model.hostInfoModel
 import com.jetbrains.rd.ide.model.hyperlinkHighlightingModel
 import com.jetbrains.rd.ide.model.ideFrameSynchronizerModel
 import com.jetbrains.rd.ide.model.luxModel
@@ -199,6 +201,8 @@ import io.github.safeuq.ideate.client.session.changes.ChangesViewClient
 import io.github.safeuq.ideate.client.session.console.ConsoleDocuments
 import io.github.safeuq.ideate.client.session.terminal.TerminalSessions
 import io.github.safeuq.ideate.client.session.terminal.TerminalStartupBackend
+import io.github.safeuq.ideate.client.session.terminal.TerminalTabsStorage
+import io.github.safeuq.ideate.client.session.terminal.TerminalTabsStorageMigration
 import io.github.safeuq.ideate.client.ui.FloatingToolbar
 import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.IconJar
@@ -355,6 +359,16 @@ class ClientSession(
   private var pane: RdProjectViewAsyncPane? = null
   /** For the Lux components that panes and popups name by id. */
   private var luxProtocol: IProtocol? = null
+  /** The backend's `HostIdeInfo` (its `rdMachineId` names stored terminal folders). */
+  @Volatile private var hostInfo: HostInfoModel? = null
+
+  /**
+   * The backend machine's id: stored terminal folders on it are `/$tcp.ij/rd-<id>-posix<path>`.
+   * Null until the backend sent it.
+   */
+  internal val rdMachineId: String?
+    get() = hostInfo?.hostIdeInfo?.valueOrNull?.rdMachineId
+
   private val projectViews =
     ProjectViewPanes(
       { icon -> iconPaths(icon).firstOrNull() },
@@ -545,6 +559,53 @@ class ClientSession(
 
   /** Opens a terminal tab (a shell on the backend); it shows up in [SessionState.terminals]. */
   fun openTerminal() = onRd { checkNotNull(terminalSessions) { "No project yet" }.open() }
+
+  /**
+   * The Terminal window was shown: the first show restores the stored tabs, then a tab opens if
+   * there is none ([TerminalSessions.toolWindowShown]). Off the rd thread: the first show can wait
+   * up to 2 s for the backend's stored tabs.
+   */
+  fun terminalToolWindowShown() {
+    val terminals = terminalSessions ?: return
+    thread(name = "Terminal tabs restore", isDaemon = true) { terminals.toolWindowShown() }
+  }
+
+  /** Terminal tab [id] became selected; a restored tab starts then. */
+  fun selectTerminal(id: String) = onRd { terminalSessions?.select(id) }
+
+  /**
+   * [projectId]'s stored terminal tabs in the workspace file JetBrains Client shares, with the
+   * one-time move of the backend's tabs; null without a workspace file or project id.
+   */
+  private fun terminalTabsStorage(projectId: String?, rdMachineId: () -> String?) =
+    projectId?.let { id ->
+      savedEditors?.let { slot ->
+        TerminalTabsStorage(
+          read = { slot.readTerminalTabs(id) },
+          write = { tabs -> slot.saveTerminalTabs(id, tabs) },
+          migration =
+            TerminalTabsStorageMigration(
+              attempted = {
+                slot.readProjectProperty(
+                  id,
+                  TerminalTabsStorageMigration.MIGRATION_ATTEMPTED_KEY,
+                ) == "true"
+              },
+              markAttempted = {
+                slot.saveProjectProperty(
+                  id,
+                  TerminalTabsStorageMigration.MIGRATION_ATTEMPTED_KEY,
+                  "true",
+                )
+              },
+              isConnected = { findKernel != null },
+              backendTabs = { checkNotNull(findKernel) { "No kernel" }.terminalStoredTabs() },
+              rdMachineId = rdMachineId,
+              log = ::log,
+            ),
+        )
+      }
+    }
 
   /**
    * `WelcomeScreenFeatureApi.onClick`: runs a welcome feature, e.g. "Open.File", on the backend, as
@@ -3196,6 +3257,10 @@ class ClientSession(
 
   private fun createModels(protocol: IProtocol) {
     luxProtocol = protocol
+    // An rd extension: it exists from its first access, and the backend fills it after that. Made
+    // here, as `FrontendRdEelInitializer` reads it on connect; a first read when a tab starts
+    // found it empty.
+    hostInfo = protocol.hostInfoModel
     luxDialogs =
       LuxDialogs(lifetime, protocol, ::log, ::onRd) { dialogs ->
           mutableState.update { it.copy(luxDialogs = dialogs) }
@@ -3839,6 +3904,8 @@ class ClientSession(
             findKernel?.terminalHyperlinks(input, clicks, onOutput, onSession)
           },
           ijentMachine = { connection.eelMachine.outcome },
+          tabsStorage = terminalTabsStorage(newSolution.projectId.value) { rdMachineId },
+          rdMachineId = { rdMachineId },
           startupBackend =
             TerminalStartupBackend(
               projectOptions = { findKernel?.let { runBlocking { it.terminalProjectOptions() } } },

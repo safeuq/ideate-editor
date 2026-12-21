@@ -9,13 +9,17 @@ import com.jetbrains.codeWithMe.model.terminalModel
 import com.jetbrains.rd.ide.model.Solution
 import com.jetbrains.rd.util.lifetime.Lifetime
 import com.jetbrains.rd.util.lifetime.LifetimeDefinition
+import com.jetbrains.rd.util.lifetime.isAlive
 import com.jetbrains.rd.util.lifetime.onTermination
 import com.jetbrains.rd.util.reactive.IScheduler
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.TerminalSessionPersistedTab
 import io.grpc.ManagedChannel
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
@@ -41,6 +45,10 @@ internal class TerminalSessions(
   /** The backend calls a shell's start makes (project options, customization, folder). */
   private val startupBackend: TerminalStartupBackend =
     TerminalStartupBackend({ null }, { null }, { null }),
+  /** The project's stored tabs; null stores none. */
+  private val tabsStorage: TerminalTabsStorage? = null,
+  /** The backend's `HostIdeInfo.rdMachineId`, which stored folders name; null before it came. */
+  private val rdMachineId: () -> String? = { null },
 ) {
   private var model: com.jetbrains.codeWithMe.model.TerminalModel? = null
   private val tabs = ConcurrentHashMap<String, TerminalTab>()
@@ -53,6 +61,21 @@ internal class TerminalSessions(
     ConcurrentHashMap<String, Pair<LifetimeDefinition, LocalTerminalTtyConnector>>()
   /** Tabs [open] shows while they wait for IJent: id to title. */
   private val pending = ConcurrentHashMap<String, String>()
+  /**
+   * Each IJent tab's requested options as they are stored (`TerminalToolWindowTab.processOptions`
+   * and name), waiting ones too, in tab order; under `tabs`' lock.
+   */
+  private val requested = LinkedHashMap<String, TerminalSessionPersistedTab>()
+  /** Restored tabs not selected yet, JetBrains Client's pending tabs (`getPendingTerminalTab`). */
+  private val notStarted = ConcurrentHashMap.newKeySet<String>()
+  @Volatile private var isTabsRestorePending = true
+  /** Saving starts after the restore, so the empty window can't write over the stored tabs. */
+  @Volatile private var persisting = false
+  /**
+   * The project's lifetime from [toolWindowShown]: restored tabs start in it, saves stop with it.
+   */
+  @Volatile private var tabsLifetime: Lifetime? = null
+  private val saveScheduled = AtomicBoolean()
 
   /** Makes this run's ids differ from every earlier run's: see [sessionId]. */
   private val run = java.lang.Long.toString(System.currentTimeMillis(), 36)
@@ -118,18 +141,24 @@ internal class TerminalSessions(
     size: TermSize,
     shellIntegration: Boolean = false,
     defaultTitle: String? = null,
+    userDefinedTitle: String? = null,
   ) =
     TerminalTab(
       id,
       connector,
       lifetime,
       ticker,
-      publish = { state -> change { tabs -> replace(tabs, state) } },
+      publish = { state ->
+        change { tabs -> replace(tabs, state) }
+        // The title and the folder change with the output: TerminalTabsPersistence's listeners.
+        requestSave()
+      },
       initialSize = size,
       linksSession = linksSession,
       shellIntegration = shellIntegration,
       log = log,
       defaultTitle = defaultTitle,
+      userDefinedTitle = userDefinedTitle,
     )
 
   /**
@@ -145,14 +174,132 @@ internal class TerminalSessions(
 
   /** [open] with the tab's parent lifetime; returns the tab's id. */
   internal fun open(lifetime: Lifetime): String {
+    val (id, title) = addTab()
+    startWhenIjentEnds(id, title, lifetime)
+    requestSave()
+    return id
+  }
+
+  /** A new tab, waiting with an empty screen: its id and title. */
+  private fun addTab(): Pair<String, String> {
     val id = ijentSessionId(run, ijentCounter.incrementAndGet())
-    val title = synchronized(tabs) { nextRemoteTitle().also { pending[id] = it } }
+    val title =
+      synchronized(tabs) {
+        nextRemoteTitle().also {
+          pending[id] = it
+          // A new tab's requested options: no command, folder or env of its own.
+          requested[id] =
+            TerminalSessionPersistedTab(it, envVariables = emptyMap(), processType = SHELL)
+        }
+      }
     change { current -> current + TerminalTabState(id, title, TerminalScreen.EMPTY) }
+    return id to title
+  }
+
+  private fun startWhenIjentEnds(id: String, title: String, lifetime: Lifetime) {
     ijentMachine().whenComplete { machine, _ ->
       // The start's calls block; neither the rd thread nor IJent's connect may wait for them.
       thread(name = "IJent terminal", isDaemon = true) { start(id, title, machine, lifetime) }
     }
-    return id
+  }
+
+  /**
+   * JetBrains Client's `onToolWindowShown`: on the first show the stored tabs come back
+   * ([restoreTabs]) and saving starts (`installTabsPersistence`); then a tab opens if there is
+   * none. The first show can wait up to 2 s for the backend's stored tabs
+   * ([TerminalTabsStorageMigration]): call it off the rd thread.
+   */
+  fun toolWindowShown() {
+    toolWindowShown(
+      checkNotNull(solutionLifetime) { "Terminal sessions aren't bound to a project yet" },
+    )
+  }
+
+  /** [toolWindowShown] with the project's lifetime. */
+  internal fun toolWindowShown(lifetime: Lifetime) {
+    tabsLifetime = lifetime
+    if (isTabsRestorePending) {
+      isTabsRestorePending = false
+      // D21: the restore waits off the rd thread, not behind JetBrains Client's modal progress; an
+      // empty window shows a waiting tab meanwhile, which stays as the new tab when none come back.
+      val waiting = if (tabs.isEmpty() && pending.isEmpty()) addTab() else null
+      val restored = restoreTabs(replacing = waiting?.first)
+      persisting = true
+      if (waiting != null && !restored) {
+        startWhenIjentEnds(waiting.first, waiting.second, lifetime)
+      }
+      requestSave()
+    }
+    if (tabs.isEmpty() && pending.isEmpty()) open(lifetime)
+  }
+
+  /**
+   * `restoreTabs`: each stored tab comes back as a pending tab before the open ones, with its
+   * stored name; it starts when it is first selected ([select]). They take the place of the waiting
+   * tab [replacing] in the same change, so the window selects the first of them.
+   */
+  private fun restoreTabs(replacing: String? = null): Boolean {
+    val stored = tabsStorage?.getStoredTabs().orEmpty()
+    if (stored.isEmpty()) return false
+    val states =
+      synchronized(tabs) {
+        val restored = stored.associateBy { ijentSessionId(run, ijentCounter.incrementAndGet()) }
+        replacing?.let {
+          pending.remove(it)
+          requested.remove(it)
+        }
+        val open = requested.toMap()
+        requested.clear()
+        requested.putAll(restored)
+        requested.putAll(open)
+        restored.map { (id, tab) ->
+          val title = tab.name ?: nextRemoteTitle()
+          pending[id] = title
+          notStarted += id
+          TerminalTabState(id, title, TerminalScreen.EMPTY, restored = true)
+        }
+      }
+    log("Terminal: ${states.size} stored tabs restored")
+    change { current -> states + current.filterNot { it.id == replacing } }
+    return true
+  }
+
+  /** Tab [id] became selected: a restored tab starts now (`buildPendingTerminalTab`). */
+  fun select(id: String) {
+    if (!notStarted.remove(id)) return
+    val title = pending[id] ?: return
+    startWhenIjentEnds(id, title, checkNotNull(tabsLifetime))
+  }
+
+  /** `TerminalTabsPersistence`: the tabs are stored at most every 300 ms (`sample`). */
+  private fun requestSave() {
+    if (!persisting || tabsStorage == null || tabsLifetime?.isAlive != true) return
+    if (saveScheduled.compareAndSet(false, true))
+      ticker.schedule(
+        {
+          saveScheduled.set(false)
+          persistTabs()
+        },
+        SAVE_DELAY_MS,
+        TimeUnit.MILLISECONDS,
+      )
+  }
+
+  /** `persistTerminalTabs` with `computePersistedTab`: each IJent tab, its shell's folder first. */
+  private fun persistTabs() {
+    val storage = tabsStorage ?: return
+    // The project closing ends every tab; that mustn't write over the stored ones.
+    if (tabsLifetime?.isAlive != true) return
+    val machineId = rdMachineId()
+    val stored =
+      synchronized(tabs) {
+        requested.map { (id, tab) ->
+          val directory =
+            tabs[id]?.workingDirectory?.let { path -> machineId?.let { rdEelPath(it, path) } }
+          if (directory == null) tab else tab.copy(workingDirectory = directory)
+        }
+      }
+    storage.updateStoredTabs(stored)
   }
 
   private fun start(id: String, title: String, machine: IjentMachine?, lifetime: Lifetime) {
@@ -162,10 +309,18 @@ internal class TerminalSessions(
       return openClassicInstead(id)
     }
     try {
+      val stored = synchronized(tabs) { requested[id] }
       val options =
         ReworkedLocalTerminalRunner(machine, startupBackend, log)
-          .configureStartupOptions(newTabOptions())
-      openIjent(machine.channel, lifetime, options, id, title)
+          .configureStartupOptions(newTabOptions(stored))
+      openIjent(
+        machine.channel,
+        lifetime,
+        options,
+        id,
+        title,
+        stored?.takeIf { it.isUserDefinedName }?.name,
+      )
     } catch (failure: Exception) {
       log("IJent: the shell didn't start, the terminal opens a classic session: $failure")
       openClassicInstead(id)
@@ -175,6 +330,9 @@ internal class TerminalSessions(
   /** The pending tab [id] goes, and a classic session opens in its place. */
   private fun openClassicInstead(id: String) {
     pending.remove(id)
+    // The backend restores its classic sessions itself: not stored.
+    synchronized(tabs) { requested.remove(id) }
+    requestSave()
     change { current -> current.filterNot { it.id == id } }
     scheduler.queue { openClassic() }
   }
@@ -198,14 +356,22 @@ internal class TerminalSessions(
     )
 
   /**
-   * A new tab's options before `configureStartupOptions`, as JetBrains Client's
-   * `startTerminalProcess` builds them: no command, folder or env of its own, at the view's size.
+   * A tab's options before `configureStartupOptions`, as JetBrains Client's `startTerminalProcess`
+   * builds them: a new tab has no command, folder or env of its own; a restored one has [stored]'s
+   * (`applyPersistedTab`), its folder only on this backend's machine. At the view's size. shortcut:
+   * `processType` NON_SHELL is not used (Ideate makes no such tab), honour it when a stored
+   * non-shell tab needs to start without the shell integration.
    */
-  private fun newTabOptions() =
+  private fun newTabOptions(stored: TerminalSessionPersistedTab?) =
     ShellStartupOptions(
-      shellCommand = emptyList(),
-      workingDirectory = null,
-      envVariables = emptyMap(),
+      shellCommand = stored?.shellCommand.orEmpty(),
+      workingDirectory =
+        stored?.workingDirectory?.let { path ->
+          val local = rdMachineId()?.let { rdEelLocalPath(it, path) }
+          if (local == null) log("Terminal: the stored folder isn't on this backend's machine")
+          local
+        },
+      envVariables = stored?.envVariables.orEmpty(),
       initialTermSize = lastSize ?: TermSize(80, 24),
     )
 
@@ -220,6 +386,7 @@ internal class TerminalSessions(
     options: ShellStartupOptions,
     id: String = ijentSessionId(run, ijentCounter.incrementAndGet()),
     pendingTitle: String? = null,
+    userDefinedTitle: String? = null,
   ): String {
     val process =
       IjentChildPtyProcessAdapter.start(
@@ -250,6 +417,7 @@ internal class TerminalSessions(
             options.initialTermSize,
             options.shellIntegration,
             pendingTitle ?: nextRemoteTitle(),
+            userDefinedTitle,
           )
           .also { tabs[id] = it }
       }
@@ -257,7 +425,11 @@ internal class TerminalSessions(
     change { current -> replace(current, tab.snapshot()) }
     tabLifetime.onTermination {
       connector.close()
-      tabs.remove(id)
+      synchronized(tabs) {
+        tabs.remove(id)
+        requested.remove(id)
+      }
+      requestSave()
       ijentTabs.remove(id)
       change { current -> current.filterNot { it.id == id } }
       log("Terminal $id removed")
@@ -276,7 +448,10 @@ internal class TerminalSessions(
    */
   fun close(id: String) {
     if (pending.remove(id) != null) {
+      notStarted.remove(id)
+      synchronized(tabs) { requested.remove(id) }
       change { current -> current.filterNot { it.id == id } }
+      requestSave()
       return
     }
     ijentTabs[id]?.let { (tabLifetime, _) ->
@@ -302,6 +477,9 @@ internal class TerminalSessions(
      */
     @Deprecated(CLASSIC_TERMINAL_DEPRECATION)
     internal fun sessionId(run: String, number: Int) = "SessionId#$run-$number"
+
+    private const val SHELL = "SHELL"
+    private const val SAVE_DELAY_MS = 300L
 
     /** An IJent tab's id, e.g. `IjentSession#mhxk2v1c-1`; never in the rd sessions map. */
     internal fun ijentSessionId(run: String, number: Int) = "IjentSession#$run-$number"

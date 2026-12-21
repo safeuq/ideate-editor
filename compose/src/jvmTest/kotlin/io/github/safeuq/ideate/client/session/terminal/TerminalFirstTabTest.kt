@@ -1,8 +1,6 @@
 package io.github.safeuq.ideate.client.session.terminal
 
 import com.jetbrains.rd.util.lifetime.LifetimeDefinition
-import com.jetbrains.rd.util.reactive.ExecutionOrder
-import com.jetbrains.rd.util.reactive.IScheduler
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -29,19 +27,7 @@ class TerminalFirstTabTest {
   private val outcome = CompletableFuture<IjentMachine?>()
   private val sessions =
     TerminalSessions(
-      object : IScheduler {
-        override fun queue(action: () -> Unit) {
-          queued += action
-        }
-
-        override val isActive: Boolean
-          get() = true
-
-        override fun flush() {}
-
-        override val executionOrder: ExecutionOrder
-          get() = ExecutionOrder.Sequential
-      },
+      QueueingScheduler(queued),
       { edit -> tabs.updateAndGet(edit) },
       { line -> logLines += line },
       measured = null,

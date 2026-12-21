@@ -9,7 +9,13 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.parsers.SAXParserFactory
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.w3c.dom.CDATASection
 import org.w3c.dom.Document
@@ -103,6 +109,23 @@ data class IdeateLayout(
   val portraitPage: Side? = null,
   val compactWidth: Float? = null,
   val compactPage: Side? = null,
+)
+
+/**
+ * One stored terminal tab, JetBrains Client's `TerminalSessionPersistedTab`
+ * (plugins/terminal/src/.../settings/impl/TerminalSessionPersistedTab.kt), e.g. `name = "Remote
+ * (2)"`, `workingDirectory = "/$tcp.ij/rd-23888a6f-a97e-4246-b9a9-20a835ed6667-posix/home/me/app"`,
+ * `envVariables = {}`, `processType = "SHELL"`. [workingDirectory] is the folder as a path on the
+ * client, which names the backend's machine (see `rdEelPath`); [processType] is the
+ * `TerminalProcessType` name (`SHELL`, `NON_SHELL`).
+ */
+data class TerminalSessionPersistedTab(
+  val name: String?,
+  val isUserDefinedName: Boolean = false,
+  val shellCommand: List<String>? = null,
+  val workingDirectory: String? = null,
+  val envVariables: Map<String, String>? = null,
+  val processType: String? = null,
 )
 
 /**
@@ -270,6 +293,152 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     }
     write(workspaceFile, document)
   }
+
+  /**
+   * [projectId]'s stored terminal tabs: JetBrains Client's `TerminalTabsStorage` component, in the
+   * workspace file the editor tabs are in, so Ideate and JetBrains Client restore each other's
+   * tabs, e.g. `<option name="tabs"><TerminalSessionPersistedTab name="Remote"
+   * workingDirectory="/$tcp.ij/rd-…-posix/home/me/app" processType="SHELL"><option
+   * name="envVariables"><map /></option></TerminalSessionPersistedTab></option>`. Empty when none
+   * were saved (`noStateLoaded` loads the empty `State`).
+   */
+  fun readTerminalTabs(projectId: String): List<TerminalSessionPersistedTab> {
+    val root = rootFor(projectId)
+    val workspaceFile =
+      workspaceFile(root, workspaceId(root, projectId, create = false) ?: return emptyList())
+    if (!workspaceFile.isFile) return emptyList()
+    val component =
+      parse(workspaceFile).documentElement.component(TERMINAL_TABS) ?: return emptyList()
+    return component.options(TABS)?.children(PERSISTED_TAB).orEmpty().map { tab ->
+      fun attribute(name: String) = tab.getAttributeNode(name)?.value
+      TerminalSessionPersistedTab(
+        name = attribute("name"),
+        isUserDefinedName = attribute("isUserDefinedName") == "true",
+        shellCommand =
+          tab.options("shellCommand")?.children("option")?.map {
+            it.getAttribute("value")
+          },
+        workingDirectory = attribute("workingDirectory"),
+        envVariables =
+          tab
+            .options("envVariables")
+            ?.children("map")
+            ?.firstOrNull()
+            ?.children("entry")
+            ?.associate {
+              it.getAttribute("key") to it.getAttribute("value")
+            },
+        processType = attribute("processType"),
+      )
+    }
+  }
+
+  /**
+   * Writes [tabs] as `TerminalTabsStorage`, the way the XML serializer writes the state: defaults
+   * (a null field, `isUserDefinedName` false) left out, lists as `@XCollection` v1 (`<option
+   * name="shellCommand"><option value="/bin/zsh" /></option>`), and no component without tabs.
+   */
+  @Synchronized
+  fun saveTerminalTabs(projectId: String, tabs: List<TerminalSessionPersistedTab>) {
+    val root = rootFor(projectId)
+    val workspaceFile =
+      workspaceFile(root, checkNotNull(workspaceId(root, projectId, create = true)))
+    val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
+    val existing = document.documentElement.component(TERMINAL_TABS)
+    if (tabs.isEmpty()) {
+      existing?.let(document.documentElement::removeChild)
+      return write(workspaceFile, document)
+    }
+    val component =
+      existing
+        ?: document.documentElement.append(document.createElement("component")).apply {
+          setAttribute("name", TERMINAL_TABS)
+        }
+    while (component.hasChildNodes()) component.removeChild(component.firstChild)
+    val list =
+      component.append(document.createElement("option")).apply { setAttribute("name", TABS) }
+    for (tab in tabs) {
+      val element = list.append(document.createElement(PERSISTED_TAB))
+      fun option(name: String) =
+        element.append(document.createElement("option")).apply { setAttribute("name", name) }
+      tab.name?.let { element.setAttribute("name", it) }
+      if (tab.isUserDefinedName) element.setAttribute("isUserDefinedName", "true")
+      tab.shellCommand?.let { command ->
+        val option = option("shellCommand")
+        for (part in command) option
+          .append(document.createElement("option"))
+          .setAttribute("value", part)
+      }
+      tab.workingDirectory?.let { element.setAttribute("workingDirectory", it) }
+      tab.envVariables?.let { env ->
+        val map = option("envVariables").append(document.createElement("map"))
+        for ((key, value) in env) map.append(document.createElement("entry")).apply {
+          setAttribute("key", key)
+          setAttribute("value", value)
+        }
+      }
+      tab.processType?.let { element.setAttribute("processType", it) }
+    }
+    write(workspaceFile, document)
+  }
+
+  /**
+   * [key] in [projectId]'s `PropertiesComponent`, which JetBrains Client keeps in the project's
+   * `.idea/workspace.xml` as JSON, e.g. `<component name="PropertiesComponent"><![CDATA[{
+   * "keyToString": { "terminal.tabs.storage.migrated.from.backend.2026.2": "true" } }]]>`; an older
+   * file's `<property name="…" value="…" />` is read too. Null when it isn't set.
+   */
+  fun readProjectProperty(projectId: String, key: String): String? {
+    val file = projectFile(projectId)
+    if (!file.isFile) return null
+    return parse(file).documentElement.component(PROPERTIES)?.properties()?.get(key)
+  }
+
+  /** Sets [key] in [projectId]'s `PropertiesComponent`; its other keys stay. */
+  @Synchronized
+  fun saveProjectProperty(projectId: String, key: String, value: String) {
+    // Writes the file with its ProjectId when there is none yet.
+    workspaceId(rootFor(projectId), projectId, create = true)
+    val file = projectFile(projectId)
+    val document = parse(file)
+    val component =
+      document.documentElement.component(PROPERTIES)
+        ?: document.documentElement.append(document.createElement("component")).apply {
+          setAttribute("name", PROPERTIES)
+        }
+    val json = component.propertiesJson()
+    val keyToString = component.properties() + (key to value)
+    while (component.hasChildNodes()) component.removeChild(component.firstChild)
+    component.append(
+      document.createCDATASection(
+        propertiesFormat.encodeToString(
+          JsonObject.serializer(),
+          JsonObject(
+            json + (KEY_TO_STRING to JsonObject(keyToString.mapValues { JsonPrimitive(it.value) })),
+          ),
+        ),
+      ),
+    )
+    write(file, document)
+  }
+
+  private fun projectFile(projectId: String) =
+    File(rootFor(projectId), "projects/${sha1(projectId)}/.idea/workspace.xml")
+
+  private fun Element.propertiesJson(): JsonObject =
+    textContent.trim().takeIf { it.startsWith("{") }?.let { Json.parseToJsonElement(it).jsonObject }
+      ?: JsonObject(emptyMap())
+
+  private fun Element.properties(): Map<String, String> =
+    children("property").associate { it.getAttribute("name") to it.getAttribute("value") } +
+      propertiesJson()[KEY_TO_STRING]
+        ?.jsonObject
+        ?.mapValues { it.value.jsonPrimitive.content }
+        .orEmpty()
+
+  /** The `<option name="[name]">` child holding a collection. */
+  private fun Element.options(name: String) =
+    children("option").firstOrNull { it.getAttribute("name") == name }
 
   /** [projectId]'s tool window layout; null when its file has no `ToolWindowManager` yet. */
   fun readLayout(projectId: String): SavedLayout? {
@@ -1022,6 +1191,18 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     const val GROUP_BY_TOOL_ID = "groupByToolId"
     const val SHOW_PREVIEW = "showPreview"
     const val PROJECT_ID = "ProjectId"
+    const val TERMINAL_TABS = "TerminalTabsStorage"
+    const val TABS = "tabs"
+    const val PERSISTED_TAB = "TerminalSessionPersistedTab"
+    const val PROPERTIES = "PropertiesComponent"
+    const val KEY_TO_STRING = "keyToString"
+
+    /** As `PropertiesComponentImpl` writes its JSON: two-space indents. */
+    @OptIn(ExperimentalSerializationApi::class)
+    val propertiesFormat = Json {
+      prettyPrint = true
+      prettyPrintIndent = "  "
+    }
     const val WINDOW_MANAGER = "ToolWindowManager"
     const val LAYOUT = "layoutV2"
     const val RECENT = "recentWindows"

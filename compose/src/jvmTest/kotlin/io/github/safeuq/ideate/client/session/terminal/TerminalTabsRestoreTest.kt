@@ -1,0 +1,226 @@
+package io.github.safeuq.ideate.client.session.terminal
+
+import com.jetbrains.rd.util.lifetime.LifetimeDefinition
+import io.github.safeuq.ideate.client.session.TerminalSessionPersistedTab
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonArray
+
+/**
+ * The stored terminal tabs: the first show of the Terminal window brings them back as pending tabs
+ * that start when first selected, and the tabs are saved from then on, as JetBrains Client's
+ * `TerminalToolWindowTabsManagerImpl.restoreTabs` and `TerminalTabsPersistence` do
+ * (docs/plans/ijent.md, step 7).
+ *
+ * Bug: https://github.com/safeuq/ideate-editor/issues/492
+ */
+class TerminalTabsRestoreTest {
+  private val lifetime = LifetimeDefinition()
+  private val logLines = LinkedBlockingQueue<String>()
+  private val tabs = AtomicReference<List<TerminalTabState>>(emptyList())
+  private val queued = LinkedBlockingQueue<() -> Unit>()
+  private val outcome = CompletableFuture<IjentMachine?>()
+  private val writes = LinkedBlockingQueue<List<TerminalSessionPersistedTab>>()
+  private val machineId = "23888a6f-a97e-4246-b9a9-20a835ed6667"
+  private val remote =
+    TerminalSessionPersistedTab(
+      "Remote",
+      workingDirectory = "/\$tcp.ij/rd-$machineId-posix/home/me/app",
+      envVariables = emptyMap(),
+      processType = "SHELL",
+    )
+  private val build =
+    TerminalSessionPersistedTab(
+      "Build",
+      isUserDefinedName = true,
+      envVariables = emptyMap(),
+      processType = "SHELL",
+    )
+
+  /** Sessions whose storage reads [read]; the move was attempted already. */
+  private fun sessions(read: () -> List<TerminalSessionPersistedTab>) =
+    TerminalSessions(
+      QueueingScheduler(queued),
+      { edit -> tabs.updateAndGet(edit) },
+      { line -> logLines += line },
+      measured = null,
+      ijentMachine = { outcome },
+      tabsStorage =
+        TerminalTabsStorage(
+          read,
+          { stored -> writes += stored },
+          TerminalTabsStorageMigration(
+            attempted = { true },
+            markAttempted = {},
+            isConnected = { true },
+            backendTabs = { JsonArray(emptyList()) },
+            rdMachineId = { machineId },
+            log = {},
+          ),
+        ),
+      rdMachineId = { machineId },
+    )
+
+  @AfterTest
+  fun stop() {
+    lifetime.terminate()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * The stored tabs come back with their names and nothing starts; selecting one starts that one
+   * alone.
+   */
+  @Test
+  fun theStoredTabsComeBackAndStartWhenFirstSelected() {
+    val sessions = sessions { listOf(remote, build) }
+    sessions.toolWindowShown(lifetime)
+    assertEquals(listOf("Remote", "Build"), tabs.get().map { it.title })
+    assertTrue(tabs.get().all { it.restored })
+    Thread.sleep(200)
+    assertTrue(queued.isEmpty())
+    sessions.select(tabs.get()[1].id)
+    outcome.complete(null)
+    assertNotNull(queued.poll(5, TimeUnit.SECONDS))
+    Thread.sleep(200)
+    assertTrue(queued.isEmpty())
+    assertEquals(listOf("Remote"), tabs.get().map { it.title })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Tabs open before the first show stay after the restored ones, and no new tab opens.
+   */
+  @Test
+  fun theRestoredTabsGoBeforeTheOpenOnes() {
+    val sessions = sessions { listOf(build) }
+    sessions.open(lifetime)
+    sessions.toolWindowShown(lifetime)
+    assertEquals(listOf("Build", "Remote"), tabs.get().map { it.title })
+    assertEquals(listOf(true, false), tabs.get().map { it.restored })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * D21: while the stored tabs load, the empty window shows a waiting tab; the restored tabs take
+   * its place in one change.
+   */
+  @Test
+  fun aWaitingTabShowsWhileTheStoredTabsLoad() {
+    val loaded = CountDownLatch(1)
+    val sessions = sessions {
+      loaded.await()
+      listOf(remote, build)
+    }
+    val restore = thread { sessions.toolWindowShown(lifetime) }
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+    while (tabs.get().isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
+    assertEquals(listOf("Remote"), tabs.get().map { it.title })
+    assertEquals(listOf(false), tabs.get().map { it.restored })
+    loaded.countDown()
+    restore.join(5000)
+    assertEquals(listOf(true, true), tabs.get().map { it.restored })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A tab opened while the stored tabs load isn't saved before they are read, so it can't write
+   * over them; the first save has both.
+   */
+  @Test
+  fun aTabOpenedDuringTheRestoreKeepsTheStoredTabs() {
+    val loaded = CountDownLatch(1)
+    val sessions = sessions {
+      loaded.await()
+      listOf(remote, build)
+    }
+    val restore = thread { sessions.toolWindowShown(lifetime) }
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+    while (tabs.get().isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
+    sessions.open(lifetime)
+    Thread.sleep(500)
+    assertTrue(writes.isEmpty())
+    loaded.countDown()
+    restore.join(5000)
+    assertEquals(
+      listOf("Remote", "Build", "Remote (2)"),
+      writes.poll(5, TimeUnit.SECONDS)?.map { it.name },
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * With no stored tabs, the waiting tab is the new tab: it starts, and no second tab opens.
+   */
+  @Test
+  fun withNoStoredTabsTheWaitingTabIsTheNewTab() {
+    val sessions = sessions { emptyList() }
+    sessions.toolWindowShown(lifetime)
+    assertEquals(listOf("Remote"), tabs.get().map { it.title })
+    outcome.complete(null)
+    assertNotNull(queued.poll(5, TimeUnit.SECONDS))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Nothing is saved before the first show, so an empty window can't write over the stored tabs;
+   * after it, a new tab is saved as JetBrains Client saves it.
+   */
+  @Test
+  fun theTabsAreSavedOnlyAfterTheRestore() {
+    val sessions = sessions { emptyList() }
+    sessions.open(lifetime)
+    Thread.sleep(500)
+    assertTrue(writes.isEmpty())
+    sessions.toolWindowShown(lifetime)
+    assertEquals(
+      listOf(
+        TerminalSessionPersistedTab("Remote", envVariables = emptyMap(), processType = "SHELL"),
+      ),
+      writes.poll(5, TimeUnit.SECONDS),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A closed tab leaves the stored tabs; the others stay as they were stored.
+   */
+  @Test
+  fun aClosedTabLeavesTheStoredTabs() {
+    val sessions = sessions { listOf(remote, build) }
+    sessions.toolWindowShown(lifetime)
+    sessions.close(tabs.get()[0].id)
+    assertEquals(listOf(build), writes.poll(5, TimeUnit.SECONDS))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Once the project closes, tabs going don't write over the stored ones.
+   */
+  @Test
+  fun theProjectClosingKeepsTheStoredTabs() {
+    val sessions = sessions { listOf(remote, build) }
+    sessions.toolWindowShown(lifetime)
+    lifetime.terminate()
+    sessions.close(tabs.get()[0].id)
+    Thread.sleep(500)
+    assertTrue(writes.isEmpty())
+  }
+}
