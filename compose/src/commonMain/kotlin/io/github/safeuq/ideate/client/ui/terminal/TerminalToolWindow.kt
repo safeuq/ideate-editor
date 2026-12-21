@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -58,6 +59,8 @@ fun TerminalHeaderTabs(
   session: ClientSession,
   tabsState: TerminalTabsState,
   isActive: Boolean,
+  /** The header buttons' alpha: + fades with them, as IntelliJ's `tabToolbar` does. */
+  buttonsAlpha: Float,
   windowGroup: List<MenuEntry>,
   onHide: () -> Unit,
 ) {
@@ -97,7 +100,7 @@ fun TerminalHeaderTabs(
       "expui/general/add.svg",
       IdeateBundle.message("terminal.new.tab"),
       onClick = { if (state.terminalsReady) session.openTerminal() },
-      modifier = Modifier.padding(horizontal = 4.dp),
+      modifier = Modifier.padding(horizontal = 4.dp).alpha(buttonsAlpha),
       size = Islands.tabHeight,
     )
   }

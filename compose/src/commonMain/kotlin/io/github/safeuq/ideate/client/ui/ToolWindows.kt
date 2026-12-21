@@ -1,5 +1,9 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -33,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -52,6 +58,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Constraints
@@ -76,6 +83,7 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.toolWindowTitle
+import kotlin.math.roundToInt
 
 /** A side of the window, as IntelliJ's `ToolWindowAnchor` (top isn't used by the new UI). */
 enum class Side {
@@ -698,9 +706,10 @@ fun ToolWindowPanel(
   /**
    * Content in the header after the title, taking the room up to the buttons: the Terminal's tabs.
    * It gets whether the window has the focus, IntelliJ's `window.isActive()` that header tabs are
-   * painted by.
+   * painted by, and the header buttons' alpha ([headerButtonsAlpha]) for its own buttons (the
+   * Terminal's +, IntelliJ's `tabToolbar`).
    */
-  headerContent: (@Composable (isActive: Boolean) -> Unit)? = null,
+  headerContent: (@Composable (isActive: Boolean, buttonsAlpha: Float) -> Unit)? = null,
   /** The header's buttons, left to right, before Hide. */
   actions: List<HeaderAction> = emptyList(),
   /**
@@ -728,7 +737,20 @@ fun ToolWindowPanel(
   val scrolled = remember { mutableStateOf(false) }
   // The focus is somewhere in this window: IntelliJ's ToolWindow.isActive().
   var isActive by remember { mutableStateOf(false) }
-  Column(modifier.onFocusChanged { isActive = it.hasFocus }) {
+  val hover = remember { MutableInteractionSource() }
+  val windowHovered by hover.collectIsHoveredAsState()
+  var narrow by remember { mutableStateOf(false) }
+  var optionsShown by remember { mutableStateOf(false) }
+  val density = LocalDensity.current
+  // InternalDecoratorImpl.updateActiveAndHoverState: the header's buttons show while the window is
+  // narrow, hovered, active or has its ⋮ menu open, and fade out otherwise.
+  val buttonsAlpha = headerButtonsAlpha(narrow || windowHovered || optionsShown || isActive)
+  Column(
+    modifier
+      .onFocusChanged { isActive = it.hasFocus }
+      .hoverable(hover)
+      .onSizeChanged { narrow = it.width < with(density) { NARROW_WINDOW.toPx() } },
+  ) {
     Row(
       Modifier.fillMaxWidth()
         .height(Islands.headerHeight)
@@ -768,32 +790,33 @@ fun ToolWindowPanel(
       }
       if (titleButtons.isNotEmpty()) {
         Spacer(Modifier.width(4.dp))
-        HeaderEntryButtons(titleButtons)
+        Box(Modifier.alpha(buttonsAlpha)) { HeaderEntryButtons(titleButtons) }
       }
       if (headerContent != null) {
         Spacer(Modifier.width(Islands.headerTitleEndInset))
-        Box(Modifier.weight(1f)) { headerContent(isActive) }
+        Box(Modifier.weight(1f)) { headerContent(isActive, buttonsAlpha) }
       } else Spacer(Modifier.weight(1f))
-      HeaderEntryButtons(toolbarButtons)
-      actions.forEach { action ->
-        IconButton(action.iconPath, action.name, action.onClick, Modifier.padding(end = 2.dp))
-      }
-      if (options.isNotEmpty()) {
-        var optionsShown by remember { mutableStateOf(false) }
-        Box {
-          IconButton(
-            "expui/general/moreVertical.svg",
-            IdeateBundle.message("toolwindow.options"),
-            { optionsShown = true },
-            Modifier.padding(end = 2.dp),
-            selected = optionsShown,
-          )
-          if (optionsShown)
-            DropDownMenu(options, beside = false, onDismiss = { optionsShown = false })
+      Row(Modifier.alpha(buttonsAlpha), verticalAlignment = Alignment.CenterVertically) {
+        HeaderEntryButtons(toolbarButtons)
+        actions.forEach { action ->
+          IconButton(action.iconPath, action.name, action.onClick, Modifier.padding(end = 2.dp))
         }
-      }
-      onHide?.let {
-        IconButton("expui/general/hide.svg", "Hide", it, Modifier.padding(end = 2.dp))
+        if (options.isNotEmpty()) {
+          Box {
+            IconButton(
+              "expui/general/moreVertical.svg",
+              IdeateBundle.message("toolwindow.options"),
+              { optionsShown = true },
+              Modifier.padding(end = 2.dp),
+              selected = optionsShown,
+            )
+            if (optionsShown)
+              DropDownMenu(options, beside = false, onDismiss = { optionsShown = false })
+          }
+        }
+        onHide?.let {
+          IconButton("expui/general/hide.svg", "Hide", it, Modifier.padding(end = 2.dp))
+        }
       }
       Spacer(Modifier.width(6.dp))
     }
@@ -1264,3 +1287,32 @@ val viewModeMenu: SubMenu =
       ),
     ),
   )
+
+/** Below this width a window's header buttons always show (InternalDecoratorImpl's `narrow`). */
+private val NARROW_WINDOW = 120.dp
+
+/**
+ * The header buttons' alpha, fading to [visible] as IntelliJ's `AlphaAnimationContext` does with
+ * its `ShowHideAnimator` ([headerFade]).
+ */
+@Composable
+private fun headerButtonsAlpha(visible: Boolean): Float {
+  val alpha = remember { Animatable(if (visible) 1f else 0f) }
+  LaunchedEffect(visible) {
+    alpha.animateTo(if (visible) 1f else 0f, headerFade(visible, alpha.value))
+  }
+  return alpha.value
+}
+
+/**
+ * `ShowHideAnimator`'s timing from alpha [from], linear, with the registry defaults: showing takes
+ * 130 ms (`ide.animation.showing.duration`, no delay); hiding waits 140 ms
+ * (`ide.animation.hiding.delay`), then takes 150 ms (`ide.animation.hiding.duration`). A fade that
+ * starts part way takes only the part left, without the delay.
+ */
+internal fun headerFade(visible: Boolean, from: Float): TweenSpec<Float> =
+  when {
+    visible -> tween(((1 - from) * 130).roundToInt(), easing = LinearEasing)
+    from < 1f -> tween((from * 150).roundToInt(), easing = LinearEasing)
+    else -> tween(150, delayMillis = 140, easing = LinearEasing)
+  }

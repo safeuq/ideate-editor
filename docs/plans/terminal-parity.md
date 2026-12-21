@@ -433,3 +433,27 @@ Send `TerminalProjectOptionsDto.startingDirectory` (the backend started the shel
 - OSC 8 links have no menu, as in IntelliJ: their ids aren't known to the backend session.
 
 **Live check pending:** what a file link's and a URL's items are.
+
+## Addendum (2026-12-21, 17:28 IST): row 6, header buttons that show on hover
+
+**From the 263 sources:** this is the new UI's rule for every tool window, not only the Terminal. `InternalDecoratorImpl.updateActiveAndHoverState` shows the header's buttons when any of these is true, and fades them out otherwise:
+
+| Condition | Source |
+|---|---|
+| the window is narrower than 120 px | `narrow` |
+| the pointer is anywhere over the window, not only its header | `HOVER_STATE_LISTENER` → `isWindowHovered` |
+| a header popup (⋮) is open | `header.isPopupShowing` |
+| the window has the focus | `toolWindow.isActive` |
+
+- It is switched off by the advanced setting `ide.always.show.tool.window.header.icons` and by the client property `DONT_HIDE_TOOLBAR_IN_HEADER`. Nothing in the community sources sets that property. Ideate has neither setting.
+- What fades: the header toolbar (title actions, the header toolbar, ⋮, Hide) and the tab toolbar (the Terminal's + and ▾). The tab labels stay.
+- The fade is `ShowHideAnimator`, linear: showing takes 130 ms with no delay. Hiding waits 140 ms, then takes 150 ms. A fade that starts part way takes only the part left (from alpha 0.5: showing 65 ms, hiding 75 ms, no wait).
+- The buttons only change alpha, so a click still reaches them while they are hidden.
+
+**Built:** `ToolWindow` in `ToolWindows.kt` computes the alpha (`headerButtonsAlpha`, `headerFade`) and applies it to the title buttons, the header toolbar, ⋮ and Hide. It hands the alpha to `headerContent` so that `TerminalHeaderTabs` fades its +.
+
+**Not built:** the ▾ shells button is row 7. The open state of a header button's own drop-down menu (`HeaderEntryButtons`) does not keep the buttons shown; only ⋮ does.
+
+**Touch:** a phone has no hover, so the buttons show only while the window has the focus. A tap on the header focuses the window first (`onHeaderPress`), so the buttons appear on the first tap. As in IntelliJ, a tap on a hidden button still works.
+
+**Live check pending.**

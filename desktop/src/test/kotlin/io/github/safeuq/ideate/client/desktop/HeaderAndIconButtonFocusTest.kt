@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runDesktopComposeUiTest
@@ -56,7 +57,7 @@ class HeaderAndIconButtonFocusTest {
               ToolWindow.PROJECT,
               headerLine = false,
               title = "Project",
-              headerContent = { isActive -> BasicText(if (isActive) "active" else "inactive") },
+              headerContent = { isActive, _ -> BasicText(if (isActive) "active" else "inactive") },
               actions = listOf(HeaderAction("expui/general/locate.svg", "Locate", {})),
               onHeaderPress = { content.requestFocus() },
             ) {
@@ -76,6 +77,44 @@ class HeaderAndIconButtonFocusTest {
       onNodeWithContentDescription("Locate").performClick()
       waitForIdle()
       onNodeWithText("active").assertExists()
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * The header's buttons show only while the pointer is over the window or the window is active, as
+   * IntelliJ's `InternalDecoratorImpl.updateActiveAndHoverState`.
+   */
+  @Test
+  fun `header buttons show on hover and focus only`() =
+    runDesktopComposeUiTest(width = 400, height = 300) {
+      setContent {
+        CompositionLocalProvider(LocalIcons provides icons) {
+          Column {
+            Box(Modifier.size(20.dp).focusable().testTag("elsewhere"))
+            ToolWindowPanel(
+              ToolWindow.PROJECT,
+              headerLine = false,
+              title = "Project",
+              modifier = Modifier.testTag("window"),
+              headerContent = { _, alpha -> BasicText("alpha $alpha") },
+              onHide = {},
+            ) {
+              Box(Modifier.size(100.dp).focusable().testTag("content"))
+            }
+          }
+        }
+      }
+      onNodeWithText("alpha 0.0").assertExists()
+      onNodeWithTag("window").performMouseInput { moveTo(center) }
+      waitForIdle()
+      onNodeWithText("alpha 1.0").assertExists()
+      onNodeWithTag("window").performMouseInput { exit() }
+      waitForIdle()
+      onNodeWithText("alpha 0.0").assertExists()
+      onNodeWithTag("content").performSemanticsAction(SemanticsActions.RequestFocus)
+      waitForIdle()
+      onNodeWithText("alpha 1.0").assertExists()
     }
 
   /**

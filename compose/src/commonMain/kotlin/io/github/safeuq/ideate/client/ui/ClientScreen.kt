@@ -863,8 +863,15 @@ fun ClientScreen(
           },
         headerContent =
           if (window == ToolWindow.TERMINAL) {
-            { isActive ->
-              TerminalHeaderTabs(state, session, terminalTabs, isActive, windowGroup) {
+            { isActive, buttonsAlpha ->
+              TerminalHeaderTabs(
+                state,
+                session,
+                terminalTabs,
+                isActive,
+                buttonsAlpha,
+                windowGroup,
+              ) {
                 barClick(window)
               }
             }
@@ -873,7 +880,7 @@ fun ClientScreen(
               !structureIsLux(state.toolWindows) &&
               state.structurePhysical != null
           ) {
-            { isActive ->
+            { isActive, _ ->
               Row {
                 for (tab in listOf(StructureViews.LOGICAL, StructureViews.PHYSICAL)) {
                   HeaderTab(
@@ -887,7 +894,7 @@ fun ClientScreen(
               }
             }
           } else if (window == ToolWindow.PROBLEMS) {
-            { isActive ->
+            { isActive, _ ->
               Row {
                 for (tab in ProblemsTab.entries) {
                   HeaderTab(
@@ -904,7 +911,7 @@ fun ClientScreen(
             state.backendViews[window.id]
               ?.takeIf { it.panel != null && it.hasTabLabels() }
               ?.let { view ->
-                { isActive ->
+                { isActive, _ ->
                   BackendHeaderTabs(
                     view,
                     isActive,
