@@ -362,7 +362,7 @@ internal class TerminalSessions(
    * `processType` NON_SHELL is not used (Ideate makes no such tab), honour it when a stored
    * non-shell tab needs to start without the shell integration.
    */
-  private fun newTabOptions(stored: TerminalSessionPersistedTab?) =
+  internal fun newTabOptions(stored: TerminalSessionPersistedTab?) =
     ShellStartupOptions(
       shellCommand = stored?.shellCommand.orEmpty(),
       workingDirectory =
@@ -498,9 +498,10 @@ internal class TerminalSessions(
   }
 
   fun resize(id: String, columns: Int, rows: Int) {
-    val tab = tabs[id] ?: return
+    // Kept for a tab that hasn't started yet too (restored or waiting): the view sends its size
+    // once, and the tab's shell starts with it (`newTabOptions`).
     lastSize = TermSize(columns, rows)
-    tab.resize(columns, rows)
+    tabs[id]?.resize(columns, rows)
   }
 
   private fun replace(

@@ -552,3 +552,11 @@ Not checked: JetBrains Client reading a store Ideate wrote. That needs a scratch
 ## Addendum (2026-12-21, 21:56 IST): `HostMachineIdTest` does fail without its fix
 
 The part 2 addendum says `HostMachineIdTest` does not fail without the `hostInfoModel` fix. That was wrong: the break-check was incomplete. It changed only `ClientSession.rdMachineId` to read `luxProtocol?.hostInfoModel` at the time of the read, and left `hostInfo = protocol.hostInfoModel` in `createModels`, so the client still created the model early. With that line also removed, the model exists only from the late read, and `theMachineIdIsThereAtTheFirstRead` fails with `expected: <23888a6f-a97e-4246-b9a9-20a835ed6667> but was: <null>`. That is the live failure. The fake backend sends the id only once the client's model exists (`connected`), and that takes a round trip through the backend's scheduler, so the read that creates the model finds it empty. No change to `FakeBackend` is needed.
+
+## Addendum (2026-12-21, 23:34 IST): a restored tab's shell started at 80 × 24
+
+Seen live: in a restored "Remote" tab, `stty size` printed `24 80` in a view about 150 columns wide, so every line wrapped at column 80 and the right half of the terminal stayed empty.
+
+Cause: the terminal view sends its size once (`LaunchedEffect(tab.id, actions, columns, rows)` in `TerminalView`), and for a restored or waiting tab that happens before the tab has started. `TerminalSessions.resize` looked the tab up first and returned when it wasn't there, so `lastSize` was never saved. When the tab was then selected, `newTabOptions` used the `TermSize(80, 24)` default.
+
+Fix: `resize` saves `lastSize` before looking up the tab. Test: `IjentTerminalTest.aSizeSentBeforeTheTabStartsIsTheStartSize` fails without the fix (it gets `columns=80, rows=24`) and passes with it. `newTabOptions` is now `internal` so the test can read the start size.

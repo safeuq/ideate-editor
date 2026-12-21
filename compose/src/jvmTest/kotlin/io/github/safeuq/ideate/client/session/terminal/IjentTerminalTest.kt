@@ -123,6 +123,19 @@ class IjentTerminalTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
+   * The view sends its size once, while a restored or waiting tab hasn't started yet; that size is
+   * what the tab's shell starts with, not 80 × 24 (seen live: lines wrapped at column 80 in a
+   * 150-column view).
+   */
+  @Test
+  fun aSizeSentBeforeTheTabStartsIsTheStartSize() {
+    sessions.resize("not-started-yet", 150, 40)
+    assertEquals(TermSize(150, 40), sessions.newTabOptions(null).initialTermSize)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
    * A new grid size goes to IJent as `ResizePty` for the shell's pid.
    */
   @Test
