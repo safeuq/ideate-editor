@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
 import com.intellij.platform.split.protocol.DefaultSplitMarshallersProvider
+import com.jetbrains.codeWithMe.model.portForwardingModel
 import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeModel
 import com.jetbrains.ide.model.highlighterRegistration.DefaultRegistryModel
 import com.jetbrains.ide.model.highlighterRegistration.HighlightSeverityModel
@@ -109,6 +110,12 @@ class BackendConnection(
         created.colorsScheme.advise(lifetime) { scheme -> schemes[scheme.name] = scheme }
         created.severities.advise(lifetime) { severities = it }
       }
+
+  /** The ports the backend forwards to this machine, for the connection. */
+  internal val portForwarding = ThinClientPortForwardingManager(log)
+
+  /** IJent on the backend's machine, deployed once per connection. */
+  internal val eelMachine = RdProtocolEelMachine(log)
 
   private var fleet: FleetRpc? = null
 
@@ -225,7 +232,12 @@ class BackendConnection(
     started()
     scheduler = rdScheduler
     this.protocol = protocol
-    rdScheduler.queue { onReady(protocol) }
+    rdScheduler.queue {
+      // As FrontendPortForwardingListener: bound when the connection is, before anything asks the
+      // backend to forward a port (docs/plans/ijent.md, step 1).
+      portForwarding.bindModel(lifetime, protocol.portForwardingModel)
+      onReady(protocol)
+    }
   }
 
   /**

@@ -3607,6 +3607,7 @@ class ClientSession(
             ::log,
           )
         findKernel = kernel
+        connection.eelMachine.deploy(kernel)
         startBreakpoints(kernel)
         if (connection.remoteTopicsOwner == null) takeRemoteTopics(kernel, solutionLifetime)
         findProjectPath = hostPath

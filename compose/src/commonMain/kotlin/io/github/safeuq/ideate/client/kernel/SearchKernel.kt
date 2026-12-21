@@ -104,6 +104,7 @@ private constructor(
     val remoteTopics: RemoteTopicApi,
     val terminalHyperlinks: DebuggerJsonApi,
     val terminalHyperlinksSession: DebuggerJsonApi,
+    val ijentDeploy: DebuggerJsonApi,
   )
 
   /** The popup's session, created with its first search and deleted when the popup closes. */
@@ -516,6 +517,29 @@ private constructor(
       }
     }
 
+  /**
+   * `IjentDeployRemoteApi.deployIjent`, as JetBrains Client's `RdIjentDeployingStrategy.deploy`:
+   * the backend starts IJent for [tlsServerBootstrap] and forwards its port; then [onResult] with
+   * where it is, or [onFailure] with why not.
+   */
+  internal fun deployIjent(
+    tlsServerBootstrap: IjentTlsServerBootstrap,
+    onFailure: (Exception) -> Unit,
+    onResult: (IjentConnectionResult) -> Unit,
+  ): Job = scope.launch {
+    val connected = ready.await()
+    val result =
+      try {
+        withContext(connected.context) {
+          connected.ijentDeploy.call("deployIjent", tlsServerBootstrap) as IjentConnectionResult
+        }
+      } catch (failure: Exception) {
+        if (failure is kotlinx.coroutines.CancellationException) throw failure
+        return@launch onFailure(failure)
+      }
+    onResult(result)
+  }
+
   /** `navigateToElement` on model [id]: the backend moves the caret to the element [elementId]. */
   fun navigateToStructureElement(id: Int, elementId: Int): Job =
     inKernel("Structure") {
@@ -712,6 +736,11 @@ private constructor(
                       TerminalHyperlinksSessionApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(TerminalHyperlinksSessionApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      IjentDeployRemoteApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(IjentDeployRemoteApiDescriptor.getApiFqn()),
                     ),
                   ),
                 )
