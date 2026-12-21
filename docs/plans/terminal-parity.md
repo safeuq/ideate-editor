@@ -412,3 +412,24 @@ Send `TerminalProjectOptionsDto.startingDirectory` (the backend started the shel
 - `file:` targets, which `UrlFilter` opens in the editor.
 - URLs a program split with hard line breaks (`Osc8HyperlinkUtil.mergeSplitUrls`).
 - Cmd pressed or released without moving the pointer: IntelliJ's key listener updates the hover; here, the next pointer event does.
+
+## Addendum (2026-12-21, 17:23 IST): row 5c, Terminal.HyperlinkContextMenu
+
+**From the 263 sources:**
+- `Terminal.HyperlinkContextMenu` is the last entry of `Terminal.ReworkedTerminalContextMenu`, after a separator (`intellij.terminal.frontend.xml`).
+- Its class, `HyperlinkContextMenuActionGroup`, runs only on the backend (`BackendOnly`). Its children are the hovered link's `HyperlinkWithPopupMenuInfo.getPopupMenuGroup` items. It finds the link through two data keys, which JetBrains Client's `TerminalViewImpl.uiDataSnapshot` fills from the hovered link:
+
+| Key | JSON (example) |
+|---|---|
+| `TerminalHyperlinksSessionId` | `{"id": 3}` |
+| `TerminalHyperlinkId` | `{"value": 12}` |
+
+- The place is `EditorPopup`, because the output editor's menu comes from `ContextMenuPopupHandler`.
+
+**Built:**
+- `SearchKernel.terminalHyperlinks` hands the session id from `createNewSession` to the tab (`TerminalTab.linksSessionId`).
+- A right click (or long press) on a backend link asks `ActionMenus.expand` for the group, with a `CustomDataTimestampModel` holding both keys (`ClientSession.terminalLinkContext`), as the Project and Commit windows already send theirs.
+- `withLinkMenu` shows a spinner until the answer arrives, then the terminal's own items, a separator and the link's items. Off a link, or when the link has no items, the menu is the terminal's own.
+- OSC 8 links have no menu, as in IntelliJ: their ids aren't known to the backend session.
+
+**Live check pending:** what a file link's and a URL's items are.

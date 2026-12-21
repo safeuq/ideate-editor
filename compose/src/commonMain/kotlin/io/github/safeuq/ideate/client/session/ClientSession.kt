@@ -585,6 +585,25 @@ class ClientSession(
   /** Follows the link [linkId] the backend found in terminal [id]'s output. */
   fun followTerminalLink(id: String, linkId: Long) = terminalSessions?.tab(id)?.followLink(linkId)
 
+  /**
+   * The backend's `Terminal.HyperlinkContextMenu` items for link [linkId] of terminal tab [id],
+   * given to [result] (empty without a links session). As JetBrains Client's terminal menu asks for
+   * them: at `EditorPopup` (`ContextMenuPopupHandler`), the links session and the link in the
+   * context (`TerminalViewImpl.uiDataSnapshot`), e.g. `{"id": 3}` and `{"value": 12}`.
+   */
+  fun terminalLinkMenu(id: String, linkId: Long, result: (List<MenuEntry>) -> Unit) = onRd {
+    val sessionId = terminalSessions?.tab(id)?.linksSessionId
+    val project = solution?.projectId
+    val menus = actionMenus
+    if (sessionId == null || project == null || menus == null) return@onRd result(emptyList())
+    menus.expand(
+      "Terminal.HyperlinkContextMenu",
+      "EditorPopup",
+      terminalLinkContext(project, sessionId, linkId),
+      result = result,
+    )
+  }
+
   /** Search Everywhere, once a project with a kernel id is open. */
   @Volatile
   var searchEverywhere: SearchEverywhere? = null
@@ -3802,8 +3821,8 @@ class ClientSession(
           { edit -> mutableState.update { it.copy(terminals = edit(it.terminals)) } },
           ::log,
           terminalSize,
-          linksSession = { input, clicks, onOutput ->
-            findKernel?.terminalHyperlinks(input, clicks, onOutput)
+          linksSession = { input, clicks, onOutput, onSession ->
+            findKernel?.terminalHyperlinks(input, clicks, onOutput, onSession)
           },
         )
       terminals.bind(solutionLifetime, newSolution)
@@ -5324,6 +5343,20 @@ class ClientSession(
           }
         else -> null
       }
+
+    /** The context of [terminalLinkMenu]: the project, the links session and the link. */
+    fun terminalLinkContext(project: RdProjectId, sessionId: JsonElement, linkId: Long) =
+      ActionTimestampSetModel(
+        listOf(
+          ProjectTimestampModel(project),
+          CustomDataTimestampModel(
+            listOf(
+              CustomDataSerialized("TerminalHyperlinksSessionId", sessionId.toString()),
+              CustomDataSerialized("TerminalHyperlinkId", """{"value":$linkId}"""),
+            ),
+          ),
+        ),
+      )
 
     val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
 

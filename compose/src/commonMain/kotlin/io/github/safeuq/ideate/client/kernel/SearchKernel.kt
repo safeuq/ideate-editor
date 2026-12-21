@@ -479,6 +479,7 @@ private constructor(
     input: ReceiveChannel<JsonElement>,
     clicks: ReceiveChannel<Long>,
     onOutput: (JsonElement) -> Unit,
+    onSession: (JsonElement) -> Unit,
   ): Job =
     inKernel("Terminal links") {
       val sessionId =
@@ -486,6 +487,7 @@ private constructor(
           "createNewSession",
           buildJsonObject { put("projectId", projectId()) },
         ) as JsonElement
+      onSession(sessionId)
       try {
         @Suppress("UNCHECKED_CAST")
         val sink =

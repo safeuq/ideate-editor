@@ -78,4 +78,23 @@ class TerminalContextMenuTest {
     assertEquals(10, terminalPageLines(205f, 20f))
     assertEquals(1, terminalPageLines(5f, 20f))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * On a backend link the menu waits for `Terminal.HyperlinkContextMenu`'s items and shows them
+   * last, after a separator; off a link, or when the backend has none, it is the terminal's own.
+   */
+  @Test
+  fun aBackendLinksItemsComeLastAfterASeparator() {
+    val local = listOf(MenuItem("Find"))
+    val link = listOf(MenuItem("Open in Browser"))
+    assertEquals(local, withLinkMenu(local, onLink = false, linkEntries = null))
+    assertEquals(null, withLinkMenu(local, onLink = true, linkEntries = null))
+    assertEquals(local, withLinkMenu(local, onLink = true, linkEntries = emptyList()))
+    assertEquals(
+      listOf("Find", "-", "Open in Browser"),
+      shown(withLinkMenu(local, onLink = true, linkEntries = link)!!),
+    )
+  }
 }

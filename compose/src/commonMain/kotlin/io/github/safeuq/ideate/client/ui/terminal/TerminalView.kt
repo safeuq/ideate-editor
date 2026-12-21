@@ -125,6 +125,8 @@ class TerminalActions(
   val closeTab: () -> Unit,
   /** Follow the link with this id (`handleHyperlinkClick`). */
   val followLink: (Long) -> Unit,
+  /** The backend's menu items for the link with this id (`Terminal.HyperlinkContextMenu`). */
+  val linkMenu: (Long, (List<MenuEntry>) -> Unit) -> Unit = { _, result -> result(emptyList()) },
 )
 
 /** A cell: [row] counts from the first history line, [column] from the left. */
@@ -246,6 +248,9 @@ fun TerminalView(
   // Cmd on macOS, else Ctrl, held at the last pointer event: `EditorMouseEvent.isCtrlPressed`.
   var ctrlHeld by remember { mutableStateOf(false) }
   val uriHandler = LocalUriHandler.current
+  // The backend link a context menu was opened on, and its items once the backend sent them.
+  var menuLinkId by remember(tab.id) { mutableStateOf<Long?>(null) }
+  var linkMenuEntries by remember(tab.id) { mutableStateOf<List<MenuEntry>?>(null) }
 
   fun linkAt(position: Offset): TerminalHyperlink? {
     val row = floor((position.y + top() - topInset()) / metrics.lineHeight).toInt()
@@ -504,7 +509,14 @@ fun TerminalView(
   Box(modifier.fillMaxSize()) {
     ContextMenuArea(
       entries = {
-        terminalContextMenu(selection != null, screen.alternate) { performTerminalAction(it) }
+        val local =
+          terminalContextMenu(selection != null, screen.alternate) { performTerminalAction(it) }
+        withLinkMenu(local, onLink = menuLinkId != null, linkMenuEntries)
+      },
+      onOpen = { position ->
+        linkMenuEntries = null
+        menuLinkId = linkAt(position)?.takeIf { it.uri == null }?.id
+        menuLinkId?.let { link -> actions.linkMenu(link) { linkMenuEntries = it } }
       },
       modifier = Modifier.fillMaxSize().background(fieldBackground).onSizeChanged { viewport = it },
     ) {
@@ -619,7 +631,8 @@ fun TerminalView(
  * IntelliJ's `Terminal.ReworkedTerminalContextMenu` (`intellij.terminal.frontend.xml`), each item
  * running [perform] with its action id. Copy is off without a selection and the four scrolling
  * items in the alternate screen, as their `update` methods say. shortcut: Paste from History (row
- * 15) and `Terminal.HyperlinkContextMenu` (row 5) come with their rows in terminal-parity.md.
+ * 15) comes with its row in terminal-parity.md; `Terminal.HyperlinkContextMenu` is added by the
+ *     view on a backend link.
  */
 internal fun terminalContextMenu(
   hasSelection: Boolean,
@@ -645,6 +658,23 @@ internal fun terminalContextMenu(
     item("Terminal.LineDown", IdeateBundle.message("terminal.menu.line.down"), !alternate),
   )
 }
+
+/**
+ * [local] with `Terminal.HyperlinkContextMenu` last, after a separator, as
+ * `intellij.terminal.frontend.xml` has it: on a backend link ([onLink]) its [linkEntries], null
+ * (the spinner) until the backend sent them; off a link, or with none, [local] alone.
+ */
+internal fun withLinkMenu(
+  local: List<MenuEntry>,
+  onLink: Boolean,
+  linkEntries: List<MenuEntry>?,
+): List<MenuEntry>? =
+  when {
+    !onLink -> local
+    linkEntries == null -> null
+    linkEntries.isEmpty() -> local
+    else -> local + MenuSeparator + linkEntries
+  }
 
 /**
  * The terminal's line height and baseline from a line's top, in whole px: IntelliJ's editor line at

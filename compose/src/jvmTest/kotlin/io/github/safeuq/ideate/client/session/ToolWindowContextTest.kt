@@ -4,6 +4,7 @@ import com.jetbrains.rd.ide.model.RdProjectId
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertNull
+import kotlinx.serialization.json.Json
 
 /**
  * Row 146: a shortcut pressed in the Commit window's changes list or the Project tree runs in that
@@ -49,5 +50,22 @@ class ToolWindowContextTest {
     assertNull(ClientSession.toolWindowContext(project, null, 7, selection))
     // No changes list yet: the project's context, as before.
     assertNull(ClientSession.toolWindowContext(project, "Commit", 7, null))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A terminal link's menu sends the links session and the link under the data keys
+   * `HyperlinkContextMenuActionGroup` reads (`TerminalHyperlinkDataKeys`), in their JSON forms.
+   */
+  @Test
+  fun aTerminalLinksMenuSendsTheSessionAndTheLink() {
+    val context =
+      ClientSession.terminalLinkContext(project, Json.parseToJsonElement("""{"id":3}"""), 12)
+        .toString()
+    assertContains(context, "TerminalHyperlinksSessionId")
+    assertContains(context, """{"id":3}""")
+    assertContains(context, "TerminalHyperlinkId")
+    assertContains(context, """{"value":12}""")
   }
 }

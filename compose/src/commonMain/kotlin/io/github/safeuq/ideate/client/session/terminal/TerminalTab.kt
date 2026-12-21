@@ -55,11 +55,16 @@ data class TerminalTabState(
 
 /**
  * Opens a tab's links session on the backend (`SearchKernel.terminalHyperlinks`): events to send,
- * link ids clicked, and where the backend's events go. Cancel the job to close it; null when there
- * is no kernel.
+ * link ids clicked, where the backend's events go, and what gets the session's id once it is open.
+ * Cancel the job to close it; null when there is no kernel.
  */
 internal typealias TerminalLinksSession =
-  (ReceiveChannel<JsonElement>, ReceiveChannel<Long>, (JsonElement) -> Unit) -> Job?
+  (
+    ReceiveChannel<JsonElement>,
+    ReceiveChannel<Long>,
+    (JsonElement) -> Unit,
+    (JsonElement) -> Unit,
+  ) -> Job?
 
 /**
  * One terminal: the backend's shell over [session], emulated by JediTerm here (spec 3.3, 4). A
@@ -97,8 +102,13 @@ internal class TerminalTab(
   // session. The document is changed under its own lock, from the ticker and the kernel's thread.
   private val linkInput = Channel<JsonElement>(Channel.UNLIMITED)
   private val linkClicks = Channel<Long>(Channel.UNLIMITED)
+  /** The backend's `TerminalHyperlinksSessionId` (`{"id": 3}`) once the links session is open. */
+  @Volatile
+  var linksSessionId: JsonElement? = null
+    private set
+
   private val linksJob =
-    linksSession?.invoke(linkInput, linkClicks) { event -> onLinksOutput(event) }
+    linksSession?.invoke(linkInput, linkClicks, ::onLinksOutput) { linksSessionId = it }
   private val links = linksJob?.let { TerminalHyperlinksDocument() }
 
   private val display =
