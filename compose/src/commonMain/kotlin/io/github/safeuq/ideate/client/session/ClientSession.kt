@@ -4248,21 +4248,12 @@ class ClientSession(
   }
 
   /**
-   * The terminal's copy on selection ([JetBrainsWorkspace.terminalCopyOnSelection]); off while no
+   * The terminal's options ([JetBrainsWorkspace.terminalOptions]); IntelliJ's defaults while no
    * project is shown.
    */
-  fun terminalCopyOnSelection(): Boolean {
-    val id = projectId?.value ?: return false
-    return savedEditors?.terminalCopyOnSelection(id) ?: false
-  }
-
-  /**
-   * The terminal's mouse reporting ([JetBrainsWorkspace.terminalMouseReporting]); on while no
-   * project is shown.
-   */
-  fun terminalMouseReporting(): Boolean {
-    val id = projectId?.value ?: return true
-    return savedEditors?.terminalMouseReporting(id) ?: true
+  fun terminalOptions(): TerminalOptions {
+    val id = projectId?.value ?: return TerminalOptions()
+    return savedEditors?.terminalOptions(id) ?: TerminalOptions()
   }
 
   /**

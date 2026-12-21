@@ -131,9 +131,8 @@ import io.github.safeuq.ideate.client.ui.theme.editorShown
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.ligatures
 import io.github.safeuq.ideate.client.ui.theme.lineNumberFontSizeDelta
-import io.github.safeuq.ideate.client.ui.theme.terminalCopyOnSelection
 import io.github.safeuq.ideate.client.ui.theme.terminalFont
-import io.github.safeuq.ideate.client.ui.theme.terminalMouseReporting
+import io.github.safeuq.ideate.client.ui.theme.terminalOptions
 import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlinx.coroutines.Dispatchers
@@ -306,8 +305,7 @@ fun ClientScreen(
     caretBlinking = withContext(Dispatchers.IO) { session.caretBlinking() }
     editorShown = withContext(Dispatchers.IO) { session.editorShown() }
     terminalFont = withContext(Dispatchers.IO) { session.terminalFont() }
-    terminalCopyOnSelection = withContext(Dispatchers.IO) { session.terminalCopyOnSelection() }
-    terminalMouseReporting = withContext(Dispatchers.IO) { session.terminalMouseReporting() }
+    terminalOptions = withContext(Dispatchers.IO) { session.terminalOptions() }
   }
   BoxWithConstraints(
     Modifier.fillMaxSize()

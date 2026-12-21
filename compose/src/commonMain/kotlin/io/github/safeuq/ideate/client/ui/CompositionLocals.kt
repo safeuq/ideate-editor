@@ -36,6 +36,13 @@ val LocalBackHandler =
     { _, _ -> }
   }
 
+/**
+ * The platform's beep, for the terminal's audible bell (`Toolkit.getDefaultToolkit().beep()` in
+ * IntelliJ's `TerminalSessionController`). Desktop: the same AWT beep. Android: nothing.
+ */
+// shortcut: Android plays no sound for the bell, add a ToneGenerator beep if someone asks for it.
+val LocalBeep = staticCompositionLocalOf<() -> Unit> { {} }
+
 val LocalEditorTextInput = staticCompositionLocalOf<(EditorTextTarget) -> Modifier> { { Modifier } }
 
 /**

@@ -13,6 +13,7 @@ import io.github.safeuq.ideate.client.session.CaretBlinking
 import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.EditorShown
 import io.github.safeuq.ideate.client.session.Ligatures
+import io.github.safeuq.ideate.client.session.TerminalOptions
 import io.github.safeuq.ideate.client.ui.UiLineBox
 
 /**
@@ -66,16 +67,10 @@ var caretBlinking by mutableStateOf(CaretBlinking())
 var editorShown by mutableStateOf(EditorShown())
 
 /**
- * IntelliJ's terminal "Copy to clipboard on selection", as read for the shown project
- * (`ClientScreen`); off until then.
+ * IntelliJ's terminal options, as read for the shown project (`ClientScreen`); IntelliJ's defaults
+ * until then.
  */
-var terminalCopyOnSelection by mutableStateOf(false)
-
-/**
- * IntelliJ's terminal "Mouse reporting", as read for the shown project (`ClientScreen`); on until
- * then, IntelliJ's default.
- */
-var terminalMouseReporting by mutableStateOf(true)
+var terminalOptions by mutableStateOf(TerminalOptions())
 
 /**
  * The terminal's font size and line spacing, as read for the shown project (`ClientScreen`);

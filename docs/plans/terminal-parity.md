@@ -537,3 +537,13 @@ Example: `日本ab` reads as runs `日` at column 0, `本` at 2, `ab` at 4 (`Ter
 | 13 Blink | Reworked `TerminalCursorPainter.paintBlinkingCursor` waits `editor.settings.caretBlinkPeriod` | fixed 500 ms | now the editor's "Caret blinking (ms)" (`caretBlinking.periodMillis`, read from `editor.xml`); `TerminalBlinkTest` at 1000 ms |
 
 Left open from row 13: with no cursor shape from the program, IntelliJ's default is `TerminalOptionsProvider.cursorShape` (block, underline or bar), blinking only when the editor's caret blinks (`TerminalCursorPainter.getDefaultCursorShape`). Ideate always starts with a blinking block (`TerminalTab.cursorShape`).
+
+## Addendum (2026-12-21, 18:40 IST): row 14, beep
+
+| Step | IntelliJ (Reworked) | Ideate |
+|---|---|---|
+| Program prints BEL | JediTerm display `beep()` → `TerminalBeepEvent` | `TerminalTab` display `beep()` adds 1 to `TerminalTabState.bells` (not saved) |
+| Sound | `TerminalSessionController`: `if (settings.audibleBell()) Toolkit.getDefaultToolkit().beep()` | `TerminalView` calls `LocalBeep` for each new bell when `terminalOptions.audibleBell`; desktop provides the same AWT beep, Android nothing (shortcut) |
+| Setting | `TerminalOptionsProvider.audibleBell` = `mySoundBell`, default true, in `options/terminal.xml` | `JetBrainsWorkspace.terminalOptions` |
+
+Copy on select, mouse reporting and the bell now come from one read, `TerminalOptions(copyOnSelection = false, mouseReporting = true, audibleBell = true)` by default, in place of one function per option. Example: `<option name="mySoundBell" value="false" />` gives `audibleBell = false`.

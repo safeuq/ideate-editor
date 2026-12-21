@@ -512,22 +512,20 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * or unparsable value means the default.
    */
   /**
-   * IntelliJ's terminal "Copy to clipboard on selection"
-   * (`TerminalOptionsProvider.copyOnSelection`, default false), read from `options/terminal.xml`:
-   * `<component name="TerminalOptionsProvider"> <option name="myCopyOnSelection" value="true" />`.
-   * A client-side setting in JetBrains Client (`TerminalOptionsConfigurable` is in the frontend
-   * module). A missing file or option is off.
+   * IntelliJ's terminal options Ideate follows, from `options/terminal.xml`: `<component
+   * name="TerminalOptionsProvider"> <option name="myCopyOnSelection" value="true" />`. Client-side
+   * settings in JetBrains Client (`TerminalOptionsConfigurable` is in the frontend module). A
+   * missing file or option is IntelliJ's default ([TerminalOptions]).
    */
-  fun terminalCopyOnSelection(projectId: String): Boolean =
-    optionIsTrue(projectId, "terminal.xml", "TerminalOptionsProvider", "myCopyOnSelection")
-
-  /**
-   * IntelliJ's terminal "Mouse reporting" (`TerminalOptionsProvider.mouseReporting`, default true),
-   * from the same `options/terminal.xml`: `<option name="myReportMouse" value="false" />` turns it
-   * off. A missing file or option is on.
-   */
-  fun terminalMouseReporting(projectId: String): Boolean =
-    optionValue(projectId, "terminal.xml", "TerminalOptionsProvider", "myReportMouse") != "false"
+  fun terminalOptions(projectId: String): TerminalOptions {
+    fun option(name: String) =
+      optionValue(projectId, "terminal.xml", "TerminalOptionsProvider", name)
+    return TerminalOptions(
+      copyOnSelection = option("myCopyOnSelection") == "true",
+      mouseReporting = option("myReportMouse") != "false",
+      audibleBell = option("mySoundBell") != "false",
+    )
+  }
 
   fun caretBlinking(projectId: String): CaretBlinking {
     val blinking =
@@ -1086,6 +1084,17 @@ data class EditorFont(
  * IntelliJ's (`EditorSettingsExternalizable.java`:80-81, `BLINKING_RANGE` at :47).
  */
 data class CaretBlinking(val blinking: Boolean = true, val periodMillis: Long = 500)
+
+/**
+ * IntelliJ's terminal options Ideate follows, with `TerminalOptionsProvider.State`'s defaults:
+ * "Copy to clipboard on selection" (`myCopyOnSelection`), "Mouse reporting" (`myReportMouse`) and
+ * "Audible bell" (`mySoundBell`).
+ */
+data class TerminalOptions(
+  val copyOnSelection: Boolean = false,
+  val mouseReporting: Boolean = true,
+  val audibleBell: Boolean = true,
+)
 
 /**
  * What editors show: line numbers, indent guides, sticky lines, the folding outline and the gutter

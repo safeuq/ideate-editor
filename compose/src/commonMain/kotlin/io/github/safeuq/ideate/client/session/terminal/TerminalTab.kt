@@ -36,6 +36,7 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
@@ -46,7 +47,9 @@ import kotlinx.serialization.json.jsonObject
 
 /**
  * What the UI gets of one terminal tab: [title] is the tab's text (see [terminalTabTitle]); [links]
- * are the backend's links in the output (see [TerminalHyperlinksDocument]), not saved.
+ * are the backend's links in the output (see [TerminalHyperlinksDocument]), not saved; [bells]
+ * counts the program's BEL characters since the tab opened (IntelliJ's `TerminalBeepEvent`), not
+ * saved, so a restored tab doesn't ring.
  */
 @Serializable
 data class TerminalTabState(
@@ -54,6 +57,7 @@ data class TerminalTabState(
   val title: String,
   val screen: TerminalScreen,
   @Transient val links: List<TerminalHyperlink> = emptyList(),
+  @Transient val bells: Int = 0,
 )
 
 /**
@@ -87,6 +91,7 @@ internal class TerminalTab(
 ) {
   @Volatile private var title = terminalTabTitle(null, null, null)
   @Volatile private var bracketedPaste = false
+  private val bells = AtomicInteger()
   // The mouse reports the program asked for (DECSET 1000 to 1003, 1006 …), as JediTerm's display
   // keeps them for JediTerminalSession.processMouseEvent.
   @Volatile private var mouseMode = MouseMode.MOUSE_REPORTING_NONE
@@ -147,7 +152,10 @@ internal class TerminalTab(
 
       override fun setWindowTitle(windowTitle: String) = Unit
 
-      override fun beep() = Unit
+      override fun beep() {
+        bells.incrementAndGet()
+        queuePublish()
+      }
 
       override fun getSelection(): TerminalSelection? = null
 
@@ -321,7 +329,7 @@ internal class TerminalTab(
         document.links
       }
     }
-    return TerminalTabState(id, title, screen, shownLinks.orEmpty())
+    return TerminalTabState(id, title, screen, shownLinks.orEmpty(), bells.get())
   }
 
   /** `handleHyperlinkClick` for the link [linkId]. */

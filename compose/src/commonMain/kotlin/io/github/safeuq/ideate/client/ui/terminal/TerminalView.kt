@@ -97,6 +97,7 @@ import io.github.safeuq.ideate.client.ui.FindBar
 import io.github.safeuq.ideate.client.ui.FindBarState
 import io.github.safeuq.ideate.client.ui.FindResult
 import io.github.safeuq.ideate.client.ui.IS_MAC
+import io.github.safeuq.ideate.client.ui.LocalBeep
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
@@ -115,9 +116,8 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.caretBlinking
 import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
 import io.github.safeuq.ideate.client.ui.theme.ligatures
-import io.github.safeuq.ideate.client.ui.theme.terminalCopyOnSelection
 import io.github.safeuq.ideate.client.ui.theme.terminalFont
-import io.github.safeuq.ideate.client.ui.theme.terminalMouseReporting
+import io.github.safeuq.ideate.client.ui.theme.terminalOptions
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sign
@@ -312,7 +312,16 @@ fun TerminalView(
 
   // CopyOnSelectionHandler: each new selection is copied while the terminal has the focus.
   // shortcut: no X primary selection (IntelliJ's copyOnSelect() is always on where it exists).
-  LaunchedEffect(selection) { if (terminalCopyOnSelection && focused) copy() }
+  LaunchedEffect(selection) { if (terminalOptions.copyOnSelection && focused) copy() }
+
+  // TerminalSessionController: each BEL beeps when "Audible bell" is on. A tab opened or shown
+  // again starts from its count, so old bells don't ring.
+  val beep = LocalBeep.current
+  var bellsHeard by remember(tab.id) { mutableStateOf(tab.bells) }
+  LaunchedEffect(tab.bells) {
+    if (tab.bells > bellsHeard && terminalOptions.audibleBell) beep()
+    bellsHeard = tab.bells
+  }
 
   fun paste() {
     clipboard.getText()?.text?.takeIf { it.isNotEmpty() }?.let(actions.paste)
@@ -593,7 +602,9 @@ fun TerminalView(
                 val now = tab.screen
                 val cell = cellAt(change.position)
                 val row = (cell.row - (now.lines.size - now.rows)).coerceAtLeast(0)
-                if (actions.mouseReport(mouseEvent, cell.column, row, terminalMouseReporting)) {
+                if (
+                  actions.mouseReport(mouseEvent, cell.column, row, terminalOptions.mouseReporting)
+                ) {
                   event.changes.forEach { it.consume() }
                   // The selection can be there only with Shift; the program has the event now.
                   if (event.type != PointerEventType.Move) selection = null

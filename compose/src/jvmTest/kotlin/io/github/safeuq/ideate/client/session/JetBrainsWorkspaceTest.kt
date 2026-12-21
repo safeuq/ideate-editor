@@ -706,24 +706,30 @@ class JetBrainsWorkspaceTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
-   * The terminal's "Copy to clipboard on selection": off without the file, on only for "true" in
-   * `TerminalOptionsProvider`'s `myCopyOnSelection`.
+   * The terminal's options from `TerminalOptionsProvider`: IntelliJ's defaults without the file
+   * (copy on selection off, mouse reporting and the audible bell on); `myCopyOnSelection` turns on
+   * only for "true", `myReportMouse` and `mySoundBell` turn off only for "false".
    */
   @Test
-  fun readsTerminalCopyOnSelection() {
+  fun readsTerminalOptions() {
     val root = newRoot()
     val workspace = JetBrainsWorkspace(emptyList(), root)
     File(root, "options").mkdirs()
-    fun terminal(value: String) =
+    fun terminal(options: String) =
       File(root, "options/terminal.xml")
         .writeText(
-          """<application><component name="TerminalOptionsProvider"><option name="myCopyOnSelection" value="$value" /></component></application>""",
+          """<application><component name="TerminalOptionsProvider">$options</component></application>""",
         )
-    assertEquals(false, workspace.terminalCopyOnSelection(projectId))
-    terminal("true")
-    assertEquals(true, workspace.terminalCopyOnSelection(projectId))
-    terminal("false")
-    assertEquals(false, workspace.terminalCopyOnSelection(projectId))
+    assertEquals(TerminalOptions(), workspace.terminalOptions(projectId))
+    terminal(
+      """<option name="myCopyOnSelection" value="true" /><option name="myReportMouse" value="false" /><option name="mySoundBell" value="false" />""",
+    )
+    assertEquals(
+      TerminalOptions(copyOnSelection = true, mouseReporting = false, audibleBell = false),
+      workspace.terminalOptions(projectId),
+    )
+    terminal("""<option name="myCopyOnSelection" value="false" />""")
+    assertEquals(TerminalOptions(), workspace.terminalOptions(projectId))
   }
 
   /**
