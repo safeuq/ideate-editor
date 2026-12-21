@@ -217,17 +217,9 @@ internal class TerminalTab(
     sendText(if (bracketedPaste) "\u001b[200~$lines\u001b[201~" else lines)
   }
 
-  /**
-   * IntelliJ's Clear Buffer. ponytail: drops the history only; IntelliJ also clears the screen
-   * above the prompt.
-   */
+  /** IntelliJ's Clear Buffer: see [clearTerminalBuffer]. */
   fun clearBuffer() {
-    buffer.lock()
-    try {
-      buffer.clearHistory()
-    } finally {
-      buffer.unlock()
-    }
+    clearTerminalBuffer(buffer, terminal)
     queuePublish()
   }
 
@@ -329,3 +321,24 @@ private fun textStyle(style: BeTerminalEntryStyle): TextStyle {
 /** A palette index (0 to 255), or an RGB color when the index is negative. */
 private fun terminalColor(color: BeTerminalColor): TerminalColor =
   if (color.index >= 0) TerminalColor(color.index) else TerminalColor(color.r, color.g, color.b)
+
+/**
+ * IntelliJ's Clear Buffer (`TerminalClearAction` → `TerminalClearBufferEvent`, handled in the
+ * frontend's `TerminalSessionInput`): drops the history and the screen, and keeps only the cursor's
+ * line, moved to the top. The cursor is 1-based and the lines 0-based, so a cursor row of 0 means
+ * the cursor isn't valid yet and the screen is left alone.
+ */
+internal fun clearTerminalBuffer(buffer: TerminalTextBuffer, terminal: JediTerminal) {
+  buffer.lock()
+  try {
+    buffer.clearHistory()
+    if (terminal.cursorY > 0) {
+      val lastLine = buffer.getLine(terminal.cursorY - 1)
+      buffer.clearScreenBuffer()
+      buffer.addLine(lastLine)
+      terminal.linePositionAbsolute(1)
+    }
+  } finally {
+    buffer.unlock()
+  }
+}

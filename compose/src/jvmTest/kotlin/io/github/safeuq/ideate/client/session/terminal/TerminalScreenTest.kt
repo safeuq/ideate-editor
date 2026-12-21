@@ -105,4 +105,19 @@ class TerminalScreenTest {
     feed("\u001b[?1h") // the program turns on application cursor keys
     assertContentEquals("\u001bOA".toByteArray(), terminal.getCodeForKey(KeyEvent.VK_UP, 0))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Clear Buffer drops the history and the screen and keeps only the prompt's line, at the top, as
+   * IntelliJ's `TerminalSessionInput` does for `TerminalClearBufferEvent`.
+   */
+  @Test
+  fun clearBufferKeepsOnlyThePromptLineAtTheTop() {
+    feed("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n$ ")
+    clearTerminalBuffer(buffer, terminal)
+    assertEquals(0, buffer.historyLinesCount)
+    assertEquals(listOf("$", "", "", ""), screen().lines.map { it.text.trimEnd() })
+    assertEquals(1, terminal.cursorY)
+  }
 }

@@ -78,3 +78,34 @@ Before each row that draws something new, measure it in JetBrains Client first a
 ## Addendum (2026-12-21, 15:51 IST): row 1's class corrected
 
 Row 1 named `TerminalClearBufferAction` and a screen-clear sequence, which were guesses. The source says otherwise. `Terminal.ClearBuffer` is `action/TerminalClearAction` (`intellij.terminal.frontend.xml:136`, ⌘K on the Mac keymaps). In the output editor, it calls `TerminalInput.sendClearBuffer()`, which sends a `TerminalClearBufferEvent` to the session, so the session clears both the history and the screen. The action is hidden on Windows (`update`). Before building row 1, find out whether Ideate's split-mode path (`RdTtyConnector`) can send that event, or whether the client clears both itself.
+
+## Addendum (2026-12-21, 15:53 IST): build order from head, and row 1 built
+
+Head changed the order so that what people use every day comes first:
+1. Clear Buffer
+2. Find (reuse `FindBar`)
+3. Terminal right-click menu
+4. Tab right-click menu
+5. Links (`HyperlinkNavigateModel`)
+6. Hover-only header buttons, and ⋮ Engine/Settings
+7. ▾ shells
+8. Copy on select
+9. Mouse reports
+10. Wide characters
+11. Font settings (check the 13/18 measurement against today's editor-font numbers)
+12. Title cut
+13. Blink period
+14. Beep
+15. Paste from History
+16. Splits
+17. Tabs after a restart
+
+For the rows that came from the source only (the menus, Engine, links, mouse), the live check is retried when each is built, so the plan records the measured version.
+
+Row 1: in split mode, `TerminalClearBufferEvent` is handled on the client, in the frontend's `session/jediterm/TerminalSessionInput`, on the client's own JediTerm buffer. That is the same place Ideate keeps its buffer. So Ideate copies that handler as `clearTerminalBuffer` in `TerminalTab.kt`:
+1. `clearHistory()`.
+2. If the cursor row is above 0, keep the cursor's line.
+3. `clearScreenBuffer()`, then `addLine` that line.
+4. `linePositionAbsolute(1)`.
+
+Nothing goes to the backend. The test is `TerminalScreenTest.clearBufferKeepsOnlyThePromptLineAtTheTop`.
