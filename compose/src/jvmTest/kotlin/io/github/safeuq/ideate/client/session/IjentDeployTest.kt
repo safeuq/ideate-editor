@@ -8,6 +8,7 @@ import com.intellij.platform.ijent.impl.proto.ParentProcessToWatch
 import com.intellij.platform.ijent.impl.proto.Pid
 import io.github.safeuq.ideate.client.kernel.IjentConnectionResult
 import io.github.safeuq.ideate.client.kernel.IjentTlsServerBootstrap
+import io.github.safeuq.ideate.client.session.MutualTlsCertificatesFactory.KeyType
 import io.grpc.Server
 import io.grpc.StatusRuntimeException
 import io.grpc.TlsChannelCredentials
@@ -35,8 +36,29 @@ class IjentDeployTest {
    */
   @Test
   fun theChannelHandshakesOverMutualTls() {
-    val certificates = MutualTlsCertificatesFactory.generateCertificates()
+    // A desktop JVM reads Ed25519 keys, so it gets JetBrains Client's key type.
+    assertEquals(KeyType.ED25519, KeyType.forPlatform())
+    handshakeOverMutualTls(KeyType.ED25519)
+  }
+
+  /**
+   * The same handshake with P-256 certificates, the key type Android gets (deviation D18): its
+   * signatures, keys and certificate checks work on both ends.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   */
+  @Test
+  fun theChannelHandshakesOverMutualTlsWithP256() {
+    handshakeOverMutualTls(KeyType.P256)
+  }
+
+  private fun handshakeOverMutualTls(keyType: KeyType) {
+    val certificates = MutualTlsCertificatesFactory.generateCertificates(keyType)
     assertEquals("localhost", certificates.authority)
+    assertEquals(
+      keyType.keyAlgorithm.replace("Ed25519", "EdDSA"),
+      certificateFromPem(certificates.clientCertificatePem).publicKey.algorithm,
+    )
     val watched = LinkedBlockingQueue<Long>()
     val server = fakeIjent(certificates, IJENT_PROTOCOL_HASH, watched)
     try {

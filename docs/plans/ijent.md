@@ -265,3 +265,18 @@ Head's decision: on Android only, all three certificates use ECDSA P-256 with SH
 2. The Android build, then `IjentTlsTest` un-ignored and run on the emulator.
 
 The test stays `@Ignore` until then.
+
+## Addendum (2026-12-21, 19:40 IST): P-256 on Android (deviation D18), checked on desktop and on the emulator
+
+- `MutualTlsCertificatesFactory.KeyType.forPlatform()` picks Ed25519 where the platform has an Ed25519 `KeyFactory` (desktop JVMs, as JetBrains Client does). Elsewhere it picks ECDSA P-256 signed with SHA256withECDSA (Android 14). `keyManagers()` reads the key with the algorithm of its certificate's public key. Deviation D18 in docs/deviations.md.
+- IJent accepts P-256. In a desktop live run against the scratch backend on 6010, with P-256 forced by a local edit that was not committed:
+
+  ```
+  IJent: deployed on darwin/arm64, reachable at 127.0.0.1:50864
+  IJent: connected, pid 42968, aarch64, protocol be00bfab7e33
+  ```
+
+  IJent exited within about 6 s of the backend stopping.
+- On Pixel_3a_API_34 (Android 14), `IjentTlsTest` is no longer ignored and passes 1/1. With Ed25519 forced it fails with `NoSuchAlgorithmException: 1.3.101.112 KeyFactory not available`.
+- `IjentDeployTest.theChannelHandshakesOverMutualTlsWithP256` runs the same handshake with P-256 on the JDK.
+- Not checked: the phone itself, where Termux's IJent is the server. That is the same rustls code as on desktop.

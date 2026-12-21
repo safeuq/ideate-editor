@@ -18,10 +18,12 @@ import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.KeyStore
+import java.security.NoSuchAlgorithmException
 import java.security.PrivateKey
 import java.security.SecureRandom
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import java.security.spec.ECGenParameterSpec
 import java.security.spec.PKCS8EncodedKeySpec
 import java.time.Duration
 import java.time.Instant
@@ -182,16 +184,18 @@ fun trustManagers(caPem: String): Array<TrustManager> {
 }
 
 /**
- * Key managers for the certificate [certificatePem] and its PKCS#8 Ed25519 key [privateKeyPem],
- * read with the platform's own `KeyFactory` (JDK or Conscrypt), which its TLS can sign with.
+ * Key managers for the certificate [certificatePem] and its PKCS#8 key [privateKeyPem] (Ed25519 or
+ * P-256, as the certificate's key is), read with the platform's own `KeyFactory` (JDK or
+ * Conscrypt), which its TLS can sign with.
  */
 fun keyManagers(certificatePem: String, privateKeyPem: String): Array<KeyManager> {
+  val certificate = certificateFromPem(certificatePem)
   val body = privateKeyPem.lines().filterNot { it.startsWith("-----") }.joinToString("")
   val key =
-    KeyFactory.getInstance("Ed25519")
+    KeyFactory.getInstance(certificate.publicKey.algorithm)
       .generatePrivate(PKCS8EncodedKeySpec(Base64.getDecoder().decode(body)))
   val keys = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null) }
-  keys.setKeyEntry("key", key, CharArray(0), arrayOf(certificateFromPem(certificatePem)))
+  keys.setKeyEntry("key", key, CharArray(0), arrayOf(certificate))
   return KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
     .apply { init(keys, CharArray(0)) }
     .keyManagers
@@ -222,20 +226,40 @@ class MutualTlsCertificates(
 /**
  * JetBrains Client's `MutualTlsCertificatesFactory` (intellij.platform.ijent.impl,
  * com.intellij.platform.ijent.impl.base.tcp): a CA `CN=ijent-ca-<uuid>`, a server certificate for
- * `localhost`, 127.0.0.1 and ::1, and a client certificate `CN=ijent-client-<uuid>`, all Ed25519,
- * valid from a day ago for 90 days. Keys and signatures come from BouncyCastle's provider, which
- * has Ed25519 on Android too.
+ * `localhost`, 127.0.0.1 and ::1, and a client certificate `CN=ijent-client-<uuid>`, all of
+ * [keyType], valid from a day ago for 90 days. Keys and signatures come from BouncyCastle's
+ * provider.
  */
 object MutualTlsCertificatesFactory {
   private val bouncyCastle = BouncyCastleProvider()
   private val random = SecureRandom()
 
-  fun generateCertificates(): MutualTlsCertificates {
+  /**
+   * The certificates' key type. Ed25519 as in JetBrains Client, where the platform can read Ed25519
+   * keys for its TLS; P-256 where it can't, as on Android 14. Deviation D18 (docs/deviations.md).
+   */
+  enum class KeyType(val keyAlgorithm: String, val signatureAlgorithm: String) {
+    ED25519("Ed25519", "Ed25519"),
+    P256("EC", "SHA256withECDSA");
+
+    companion object {
+      fun forPlatform(): KeyType =
+        try {
+          KeyFactory.getInstance("Ed25519")
+          ED25519
+        } catch (_: NoSuchAlgorithmException) {
+          P256
+        }
+    }
+  }
+
+  fun generateCertificates(keyType: KeyType = KeyType.forPlatform()): MutualTlsCertificates {
     val authority = "localhost"
     val validityBackdate = Duration.ofDays(1)
-    val (caCertificate, caKey) = generateCertificateAuthority(validityBackdate)
+    val (caCertificate, caKey) = generateCertificateAuthority(keyType, validityBackdate)
     val (serverCertificate, serverKey) =
       generateLeafCertificate(
+        keyType,
         X500NameBuilder().addRDN(RFC4519Style.cn, authority).build(),
         caCertificate,
         caKey,
@@ -249,6 +273,7 @@ object MutualTlsCertificatesFactory {
       )
     val (clientCertificate, clientKey) =
       generateLeafCertificate(
+        keyType,
         X500NameBuilder().addRDN(RFC4519Style.cn, "ijent-client-${UUID.randomUUID()}").build(),
         caCertificate,
         caKey,
@@ -267,10 +292,11 @@ object MutualTlsCertificatesFactory {
   }
 
   private fun generateCertificateAuthority(
+    keyType: KeyType,
     validityBackdate: Duration,
   ): Pair<X509Certificate, PrivateKey> {
     val subjectName = X500Name("CN=ijent-ca-${UUID.randomUUID()}")
-    val keyPair = generateKeyPair()
+    val keyPair = generateKeyPair(keyType)
     val extensions = JcaX509ExtensionUtils()
     val builder =
       JcaX509v3CertificateBuilder(
@@ -294,11 +320,12 @@ object MutualTlsCertificatesFactory {
       )
       addExtension(Extension.basicConstraints, true, BasicConstraints(true))
       addExtension(Extension.keyUsage, true, KeyUsage(KeyUsage.keyCertSign or KeyUsage.cRLSign))
-      buildCertificate(keyPair.private) to keyPair.private
+      buildCertificate(keyType, keyPair.private) to keyPair.private
     }
   }
 
   private fun generateLeafCertificate(
+    keyType: KeyType,
     subjectName: X500Name,
     issuerCertificate: X509Certificate,
     issuerPrivateKey: PrivateKey,
@@ -306,7 +333,7 @@ object MutualTlsCertificatesFactory {
     validityBackdate: Duration,
     subjectAlternativeNames: List<GeneralName>,
   ): Pair<X509Certificate, PrivateKey> {
-    val keyPair = generateKeyPair()
+    val keyPair = generateKeyPair(keyType)
     val extensions = JcaX509ExtensionUtils()
     val builder =
       JcaX509v3CertificateBuilder(
@@ -337,20 +364,27 @@ object MutualTlsCertificatesFactory {
           false,
           GeneralNames(subjectAlternativeNames.toTypedArray()),
         )
-      buildCertificate(issuerPrivateKey) to keyPair.private
+      buildCertificate(keyType, issuerPrivateKey) to keyPair.private
     }
   }
 
-  private fun generateKeyPair(): KeyPair =
-    KeyPairGenerator.getInstance("Ed25519", bouncyCastle).genKeyPair()
+  private fun generateKeyPair(keyType: KeyType): KeyPair =
+    KeyPairGenerator.getInstance(keyType.keyAlgorithm, bouncyCastle)
+      .apply { if (keyType == KeyType.P256) initialize(ECGenParameterSpec("secp256r1"), random) }
+      .genKeyPair()
 
   private fun JcaX509v3CertificateBuilder.buildCertificate(
+    keyType: KeyType,
     signingKey: PrivateKey,
   ): X509Certificate =
     JcaX509CertificateConverter()
       .setProvider(bouncyCastle)
       .getCertificate(
-        build(JcaContentSignerBuilder("Ed25519").setProvider(bouncyCastle).build(signingKey)),
+        build(
+          JcaContentSignerBuilder(keyType.signatureAlgorithm)
+            .setProvider(bouncyCastle)
+            .build(signingKey),
+        ),
       )
 
   private fun nextSerialNumber() = BigInteger(128, random)

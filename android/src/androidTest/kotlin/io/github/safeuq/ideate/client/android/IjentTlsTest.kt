@@ -19,23 +19,22 @@ import io.grpc.stub.StreamObserver
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * IJent's channel on Android's own TLS (Conscrypt), with JetBrains Client's Ed25519 certificates:
- * the device reads the Ed25519 keys and signs and checks the mutual TLS handshake with them. The
- * JVM twin is IjentDeployTest.theChannelHandshakesOverMutualTls; this one runs on an emulator
+ * IJent's channel on Android's own TLS (Conscrypt), with the certificates the device gets
+ * (`KeyType.forPlatform`): the device reads their keys and signs and checks the mutual TLS
+ * handshake with them. Android 14 has no Ed25519 `KeyFactory`, so it gets P-256 (deviation D18).
+ * The JVM twins are IjentDeployTest's handshake tests; this one runs on an emulator
  * (connectedDebugAndroidTest), since the desktop JVM never touches Conscrypt.
  *
  * Bug: https://github.com/safeuq/ideate-editor/issues/492
  */
 @RunWith(AndroidJUnit4::class)
 class IjentTlsTest {
-  @Ignore("No Ed25519 KeyFactory on Android 14; P-256 there is next (#492)")
   @Test
-  fun theChannelHandshakesOverMutualTlsWithEd25519() {
+  fun theChannelHandshakesOverMutualTls() {
     val certificates = MutualTlsCertificatesFactory.generateCertificates()
     val watched = LinkedBlockingQueue<Long>()
     val credentials =
