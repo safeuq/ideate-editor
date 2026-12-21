@@ -162,3 +162,9 @@ Nothing goes to the backend. The test is `TerminalScreenTest.clearBufferKeepsOnl
   - Show List of Tabs.
 - **Not copied:** the tool window's own group after the tab items (`createPopupGroup`: View Mode, Move to, Resize, Remove from Sidebar). It belongs to every tool window, not the terminal.
 - **Live check pending:** compare against JetBrains Client once the MCPs are back.
+
+## Addendum (2026-12-21, 16:09 IST): row 4, the window's group in the tab menu
+
+- **Change:** a tab's right-click menu now ends with the window's own group (View Mode, Move To, Resize), as `ToolWindowContentUi.showContextMenu` adds `toolWindowGroup` after `initContentActionGroup`.
+- **Reuse:** the group is built once in `ClientScreen`'s `Window` (`windowGroup`) and used by both the ⋮ menu and `TerminalHeaderTabs`. Nothing is copied.
+- **Greyed-out items:** the items greyed out in row 4 stay where JetBrains Client has them (head, 2026-12-21). They are open rows on #492, not deviations.

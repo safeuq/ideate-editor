@@ -48,8 +48,9 @@ class TerminalTabsState {
 /**
  * The tabs of the Terminal window as IntelliJ's new UI puts them: in the tool window's header,
  * after the title: a tab per shell with its close button, then New Tab (+). Closing the last tab
- * hides the window, as IntelliJ does ([onHide]). ponytail: no ⌄ (the list of predefined shells)
- * after +; the backend sends no shell list yet.
+ * hides the window, as IntelliJ does ([onHide]). A tab's right-click menu ends with [windowGroup],
+ * the window's own items, as `ToolWindowContentUi.showContextMenu` adds them. ponytail: no ⌄ (the
+ * list of predefined shells) after +; the backend sends no shell list yet.
  */
 @Composable
 fun TerminalHeaderTabs(
@@ -57,6 +58,7 @@ fun TerminalHeaderTabs(
   session: ClientSession,
   tabsState: TerminalTabsState,
   isActive: Boolean,
+  windowGroup: List<MenuEntry>,
   onHide: () -> Unit,
 ) {
   val tabs = state.terminals
@@ -76,7 +78,9 @@ fun TerminalHeaderTabs(
       for (tab in tabs) {
         ContextMenuArea(
           entries = {
-            terminalTabMenu(ids, tab.id, selected?.id, ::close) { tabsState.selectedId = it }
+            terminalTabMenu(ids, tab.id, selected?.id, ::close) { tabsState.selectedId = it } +
+              MenuSeparator +
+              windowGroup
           },
         ) {
           HeaderTab(

@@ -809,6 +809,19 @@ fun ClientScreen(
           if (activeWindow == window.id) activeWindow = null
         }
       }
+      // IntelliJ's group for every window (`createPopupGroup`): ends the gear menu and a tab's
+      // menu.
+      val windowGroup =
+        listOf(
+          viewModeMenu,
+          moveToMenu(window.place) { place -> moveWindow(window, place) },
+          resizeMenu(
+            window.place.side,
+            maximized?.first == window.id,
+            onStretch = { grow -> stretch(window, grow) },
+            onMaximize = { toggleMaximized(window) },
+          ),
+        )
       ToolWindowPanel(
         window,
         headerLine =
@@ -851,7 +864,9 @@ fun ClientScreen(
         headerContent =
           if (window == ToolWindow.TERMINAL) {
             { isActive ->
-              TerminalHeaderTabs(state, session, terminalTabs, isActive) { barClick(window) }
+              TerminalHeaderTabs(state, session, terminalTabs, isActive, windowGroup) {
+                barClick(window)
+              }
             }
           } else if (
             window == ToolWindow.STRUCTURE &&
@@ -907,15 +922,7 @@ fun ClientScreen(
             ?.get(HeaderActions.GEAR)
             ?.takeIf { it.isNotEmpty() }
             ?.plus(MenuSeparator)
-            .orEmpty() +
-            viewModeMenu +
-            moveToMenu(window.place) { place -> moveWindow(window, place) } +
-            resizeMenu(
-              window.place.side,
-              maximized?.first == window.id,
-              onStretch = { grow -> stretch(window, grow) },
-              onMaximize = { toggleMaximized(window) },
-            ),
+            .orEmpty() + windowGroup,
         titleButtons = state.backendViews[window.id]?.header?.get(HeaderActions.TITLE).orEmpty(),
         toolbarButtons =
           state.backendViews[window.id]?.header?.get(HeaderActions.TOOLBAR).orEmpty(),
