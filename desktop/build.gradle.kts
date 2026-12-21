@@ -18,8 +18,9 @@ val jetbrainsClientLib: String by rootProject.extra
 val protocolJars: List<String> by rootProject.extra
 val fleetJars: List<String> by rootProject.extra
 
-// Agent and test runs keep their own data and JetBrains config folders under build/, never the
-// user's ~/.ideate or ~/Library/Application Support/JetBrains (row 111). -PideateData and
+// Every app run (run, hotRun, hotRunAgent and their Async forms) and the tests keep their own data
+// and JetBrains config folders under build/, never the user's ~/.ideate or ~/Library/Application
+// Support/JetBrains (rows 111, 498). -PideateData and
 // -PjetbrainsConfig override them. The test task gets them too, so DataFolderTest checks them.
 fun <T> T.useScratchFolders() where T : Task, T : JavaForkOptions {
   val ideateData =
@@ -28,11 +29,17 @@ fun <T> T.useScratchFolders() where T : Task, T : JavaForkOptions {
   val jetbrainsConfig =
     providers.gradleProperty("jetbrainsConfig").orNull
       ?: layout.buildDirectory.dir("agent-jetbrains-config").get().asFile.path
-  jvmArgs("-Dideate.data=$ideateData", "-Dideate.jetbrains.config=$jetbrainsConfig")
   val overridden =
     providers.gradleProperty("ideateData").isPresent ||
       providers.gradleProperty("jetbrainsConfig").isPresent
-  jvmArgs("-Dideate.test.folderOverride=$overridden")
+  // A provider, not jvmArgs: the Compose plugin replaces `run`'s jvmArgs after this file runs.
+  jvmArgumentProviders.add {
+    listOf(
+      "-Dideate.data=$ideateData",
+      "-Dideate.jetbrains.config=$jetbrainsConfig",
+      "-Dideate.test.folderOverride=$overridden",
+    )
+  }
   doFirst {
     file(ideateData).mkdirs()
     file(jetbrainsConfig).mkdirs()
@@ -176,11 +183,21 @@ tasks {
     .configureEach {
       val joinLink = providers.gradleProperty("joinLink").orNull
       if (joinLink != null) doFirst { if (args.isNullOrEmpty()) args(joinLink) }
+      useScratchFolders()
     }
 
   test {
     useJUnitPlatform()
     useScratchFolders()
+    // Each app run task with the data folder it starts with (RunTasksTest, row 498).
+    val runTasks = this@tasks.matching { it.name == "run" || it is ComposeHotRun }
+    jvmArgumentProviders.add {
+      val folders = runTasks.map { task ->
+        val data = (task as JavaExec).allJvmArgs.firstOrNull { it.startsWith("-Dideate.data=") }
+        "${task.name}=${data?.removePrefix("-Dideate.data=") ?: "none"}"
+      }
+      listOf("-Dideate.test.runTaskDataFolders=${folders.joinToString(",")}")
+    }
     // Fonts and icons, as the app reads them (DesktopDriverTest).
     systemProperty("jetbrains.client.lib", jetbrainsClientLib)
   }
@@ -191,6 +208,7 @@ tasks {
   // is not a JBR 25 or newer.
   withType<ComposeHotRun>().configureEach {
     mainClass = compose.desktop.application.mainClass
+    useScratchFolders()
     jvmArgs("-Djetbrains.client.lib=$jetbrainsClientLib")
     // hotRun has no --args: -PjoinLink='tcp://…' connects at once, as the app's first argument
     // does.
@@ -218,7 +236,6 @@ tasks {
     )
     dependsOn("testClasses")
     providers.gradleProperty("agentMcpPort").orNull?.let { jvmArgs("-Dcompose.control.port=$it") }
-    useScratchFolders()
     // -PagentCursor=false turns off the agent cursor overlay (compose-control).
     providers.gradleProperty("agentCursor").orNull?.let { jvmArgs("-Dcompose.control.cursor=$it") }
     jvmArgs("-Dcompose.control.portFile=${agentMcpPortFile.get().asFile.absolutePath}")

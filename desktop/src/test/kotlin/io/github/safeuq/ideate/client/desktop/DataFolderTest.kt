@@ -62,4 +62,23 @@ class DataFolderTest {
     assertEquals(listOf("projects"), product.list().orEmpty().toList())
     assertEquals(emptyList(), product.resolve("projects").list().orEmpty().toList())
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/498
+   *
+   * Every task that starts the app (`run`, `hotRun`, `hotRunAgent`, …) gets the scratch data
+   * folder, as the tests do; `:desktop:run -PideateData=…` once ignored it and wrote into
+   * ~/.ideate.
+   */
+  @Test
+  fun everyRunTaskGetsTheScratchDataFolder() {
+    val folders =
+      System.getProperty("ideate.test.runTaskDataFolders").split(",").associate {
+        it.substringBefore("=") to it.substringAfter("=")
+      }
+    assertTrue(folders.keys.containsAll(listOf("run", "hotRun", "hotRunAgent")), "$folders")
+    folders.forEach { (task, folder) ->
+      assertEquals(System.getProperty("ideate.data"), folder, "data folder of $task")
+    }
+  }
 }
