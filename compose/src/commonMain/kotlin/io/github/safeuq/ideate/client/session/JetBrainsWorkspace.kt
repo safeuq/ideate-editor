@@ -521,6 +521,14 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   fun terminalCopyOnSelection(projectId: String): Boolean =
     optionIsTrue(projectId, "terminal.xml", "TerminalOptionsProvider", "myCopyOnSelection")
 
+  /**
+   * IntelliJ's terminal "Mouse reporting" (`TerminalOptionsProvider.mouseReporting`, default true),
+   * from the same `options/terminal.xml`: `<option name="myReportMouse" value="false" />` turns it
+   * off. A missing file or option is on.
+   */
+  fun terminalMouseReporting(projectId: String): Boolean =
+    optionValue(projectId, "terminal.xml", "TerminalOptionsProvider", "myReportMouse") != "false"
+
   fun caretBlinking(projectId: String): CaretBlinking {
     val blinking =
       optionValue(projectId, "editor.xml", "EditorSettings", "IS_CARET_BLINKING") != "false"

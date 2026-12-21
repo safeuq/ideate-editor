@@ -72,6 +72,12 @@ var editorShown by mutableStateOf(EditorShown())
 var terminalCopyOnSelection by mutableStateOf(false)
 
 /**
+ * IntelliJ's terminal "Mouse reporting", as read for the shown project (`ClientScreen`); on until
+ * then, IntelliJ's default.
+ */
+var terminalMouseReporting by mutableStateOf(true)
+
+/**
  * The terminal's font size and line spacing, as read for the shown project (`ClientScreen`);
  * IntelliJ's defaults until then.
  */

@@ -107,6 +107,9 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
       override fun terminalCopyOnSelection(projectId: String) =
         workspace.terminalCopyOnSelection(projectId)
 
+      override fun terminalMouseReporting(projectId: String) =
+        workspace.terminalMouseReporting(projectId)
+
       override fun editorShown(projectId: String) = workspace.editorShown(projectId)
 
       override fun terminalFont(projectId: String) = workspace.terminalFont(projectId)
@@ -167,6 +170,9 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
 
     /** The terminal's copy on selection ([JetBrainsWorkspace.terminalCopyOnSelection]). */
     fun terminalCopyOnSelection(projectId: String): Boolean = false
+
+    /** The terminal's mouse reporting ([JetBrainsWorkspace.terminalMouseReporting]). */
+    fun terminalMouseReporting(projectId: String): Boolean = true
 
     /** What editors show ([JetBrainsWorkspace.editorShown]). */
     fun editorShown(projectId: String): EditorShown = EditorShown()

@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session.terminal
 
+import com.jediterm.core.input.MouseEvent
 import com.jediterm.core.util.TermSize
 import com.jediterm.terminal.CursorShape
 import com.jediterm.terminal.RequestOrigin
@@ -9,8 +10,10 @@ import com.jediterm.terminal.TerminalExecutorServiceManager
 import com.jediterm.terminal.TerminalStarter
 import com.jediterm.terminal.TextStyle
 import com.jediterm.terminal.TtyBasedArrayDataStream
+import com.jediterm.terminal.emulator.mouse.MouseEventProcessingSettings
 import com.jediterm.terminal.emulator.mouse.MouseFormat
 import com.jediterm.terminal.emulator.mouse.MouseMode
+import com.jediterm.terminal.emulator.mouse.TerminalMouseEventEncoder
 import com.jediterm.terminal.model.CharBuffer
 import com.jediterm.terminal.model.JediTerminal
 import com.jediterm.terminal.model.StyleState
@@ -84,6 +87,11 @@ internal class TerminalTab(
 ) {
   @Volatile private var title = terminalTabTitle(null, null, null)
   @Volatile private var bracketedPaste = false
+  // The mouse reports the program asked for (DECSET 1000 to 1003, 1006 …), as JediTerm's display
+  // keeps them for JediTerminalSession.processMouseEvent.
+  @Volatile private var mouseMode = MouseMode.MOUSE_REPORTING_NONE
+  @Volatile private var mouseFormat = MouseFormat.MOUSE_FORMAT_XTERM
+  private val mouseEncoder = TerminalMouseEventEncoder()
   @Volatile private var cursorVisible = true
   @Volatile private var cursorShape = CursorShape.BLINK_BLOCK
   private val publishQueued = AtomicBoolean()
@@ -143,11 +151,13 @@ internal class TerminalTab(
 
       override fun getSelection(): TerminalSelection? = null
 
-      // ponytail: mouse reports to programs (vim's mouse, htop) aren't sent yet; the view selects
-      // text with the mouse always.
-      override fun terminalMouseModeSet(mouseMode: MouseMode) = Unit
+      override fun terminalMouseModeSet(mouseMode: MouseMode) {
+        this@TerminalTab.mouseMode = mouseMode
+      }
 
-      override fun setMouseFormat(mouseFormat: MouseFormat) = Unit
+      override fun setMouseFormat(mouseFormat: MouseFormat) {
+        this@TerminalTab.mouseFormat = mouseFormat
+      }
 
       override fun ambiguousCharsAreDoubleWidth() = false
     }
@@ -259,6 +269,28 @@ internal class TerminalTab(
   }
 
   fun sendText(text: String) = starter.sendString(text, false)
+
+  /**
+   * A mouse [event] at screen cell [column], [row] (0-based, the visible screen's first row is 0)
+   * sent to the program as `JediTerminalSession.processMouseEvent` encodes it: a report in the mode
+   * and format the program set, or arrow keys for the wheel in the alternate screen. False when
+   * nothing was sent (no report asked for, Shift held, [reporting] off), so the view handles the
+   * event itself.
+   */
+  fun mouseReport(event: MouseEvent, column: Int, row: Int, reporting: Boolean): Boolean {
+    val settings =
+      MouseEventProcessingSettings(
+        reporting,
+        buffer.isUsingAlternateBuffer,
+        // JediTerm's default; IntelliJ doesn't change it.
+        true,
+      )
+    val bytes =
+      mouseEncoder.encode(event, column, row, mouseMode, mouseFormat, terminal, settings)
+        ?: return false
+    starter.sendBytes(bytes, false)
+    return true
+  }
 
   /** Line breaks go as Enter (`\r`); wrapped in `\e[200~` … `\e[201~` when the program asked. */
   fun paste(text: String) {

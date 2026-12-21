@@ -46,10 +46,15 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.areAnyPressed
 import androidx.compose.ui.input.pointer.isCtrlPressed as isPointerCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed as isPointerMetaPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -68,6 +73,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jediterm.core.input.InputEvent
 import com.jediterm.core.input.KeyEvent as TerminalKey
+import com.jediterm.core.input.MouseEvent
+import com.jediterm.core.input.MouseWheelEvent
 import com.jetbrains.rd.ide.model.KeyStrokeModel
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
@@ -109,8 +116,10 @@ import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
 import io.github.safeuq.ideate.client.ui.theme.ligatures
 import io.github.safeuq.ideate.client.ui.theme.terminalCopyOnSelection
 import io.github.safeuq.ideate.client.ui.theme.terminalFont
+import io.github.safeuq.ideate.client.ui.theme.terminalMouseReporting
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlin.math.sign
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -126,6 +135,14 @@ class TerminalActions(
   val closeTab: () -> Unit,
   /** Follow the link with this id (`handleHyperlinkClick`). */
   val followLink: (Long) -> Unit,
+  /**
+   * Send a mouse event at a screen cell (column, row, both 0-based) to the program as a report
+   * (`TerminalTab.mouseReport`), given IntelliJ's "Mouse reporting" setting; true when sent.
+   */
+  val mouseReport: (event: MouseEvent, column: Int, row: Int, reporting: Boolean) -> Boolean =
+    { _, _, _, _ ->
+      false
+    },
   /** The backend's menu items for the link with this id (`Terminal.HyperlinkContextMenu`). */
   val linkMenu: (Long, (List<MenuEntry>) -> Unit) -> Unit = { _, result -> result(emptyList()) },
 )
@@ -545,6 +562,45 @@ fun TerminalView(
               overGutter = false,
             ),
           )
+          .pointerInput(tab.id) {
+            // TerminalMouseEventsHandlerImpl: a mouse event goes to the program first when it
+            // asked for reports; then the view doesn't select or scroll with it. The Initial pass
+            // runs before the selection, tap and scroll handlers.
+            // shortcut: a link click is reported too (IntelliJ lets the link consume it), #492.
+            awaitPointerEventScope {
+              // The button pressed last, kept for its drags and its release as AWT reports them.
+              var pressedButton = -1
+              while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.first()
+                if (change.type != PointerType.Mouse) continue
+                if (event.type == PointerEventType.Press)
+                  pressedButton =
+                    if (event.buttons.isPrimaryPressed) 0
+                    else if (event.buttons.isTertiaryPressed) 1 else -1
+                val modifiers = event.keyboardModifiers
+                val mouseEvent =
+                  terminalMouseEvent(
+                    event.type,
+                    button = pressedButton,
+                    pressed = event.buttons.areAnyPressed,
+                    modifiers =
+                      (if (modifiers.isPointerCtrlPressed) MOUSE_CTRL else 0) or
+                        (if (modifiers.isShiftPressed) MOUSE_SHIFT else 0) or
+                        (if (modifiers.isPointerMetaPressed) MOUSE_META else 0),
+                    scrollY = change.scrollDelta.y,
+                  ) ?: continue
+                val now = tab.screen
+                val cell = cellAt(change.position)
+                val row = (cell.row - (now.lines.size - now.rows)).coerceAtLeast(0)
+                if (actions.mouseReport(mouseEvent, cell.column, row, terminalMouseReporting)) {
+                  event.changes.forEach { it.consume() }
+                  // The selection can be there only with Shift; the program has the event now.
+                  if (event.type != PointerEventType.Move) selection = null
+                }
+              }
+            }
+          }
           .pointerInput(tab.id) {
             detectTapGestures { position ->
               focusRequester.requestFocus()
@@ -1155,5 +1211,41 @@ private fun terminalKeyCode(key: Key): Int? =
     Key.F10 -> TerminalKey.VK_F10
     Key.F11 -> TerminalKey.VK_F11
     Key.F12 -> TerminalKey.VK_F12
+    else -> null
+  }
+
+// JediTerm's MouseButtonModifierFlags, as AwtMouseEvent sets them.
+private const val MOUSE_SHIFT = 4
+private const val MOUSE_META = 8
+private const val MOUSE_CTRL = 16
+
+/**
+ * A Compose mouse event as JediTerm's `AwtMouseEvent` and `AwtMouseWheelEvent` turn an AWT one into
+ * its own: [button] 0 left, 1 middle, -1 any other (the right button is never reported, so the
+ * context menu still opens); a move is DRAGGED while a button is [pressed], else MOVED; the wheel
+ * is button 5 down and 4 up. Null for an event JediTerm has no type for (enter, exit). shortcut:
+ * the wheel's units are the Compose delta rounded (at least one), where AWT gives
+ * `getUnitsToScroll`; the encoder uses them only for the arrow keys it sends in the alternate
+ * screen.
+ */
+internal fun terminalMouseEvent(
+  type: PointerEventType,
+  button: Int,
+  pressed: Boolean,
+  modifiers: Int,
+  scrollY: Float,
+): MouseEvent? =
+  when (type) {
+    PointerEventType.Press -> MouseEvent(MouseEvent.Type.PRESSED, button, modifiers)
+    PointerEventType.Release -> MouseEvent(MouseEvent.Type.RELEASED, button, modifiers)
+    PointerEventType.Move ->
+      if (pressed) MouseEvent(MouseEvent.Type.DRAGGED, button, modifiers)
+      else MouseEvent(MouseEvent.Type.MOVED, -1, modifiers)
+    PointerEventType.Scroll ->
+      if (scrollY == 0f) null
+      else {
+        val units = scrollY.roundToInt().let { if (it == 0) sign(scrollY).toInt() else it }
+        MouseWheelEvent(if (scrollY > 0) 5 else 4, modifiers, units)
+      }
     else -> null
   }

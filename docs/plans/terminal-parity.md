@@ -499,3 +499,19 @@ Send `TerminalProjectOptionsDto.startingDirectory` (the backend started the shel
 - **Built:** `JetBrainsWorkspace.terminalCopyOnSelection` reads it, the same way as ligatures and caret blinking. It is read once per project into `terminalCopyOnSelection` (`Typography.kt`). In `TerminalView`, `LaunchedEffect(selection)` copies when the setting is on and the terminal has the focus.
 - **Not built:** the X primary selection on a Linux desktop, which Compose has no API for.
 - **Live check pending.** Running it needs `myCopyOnSelection` set in the scratch config's `terminal.xml`, never in the user's.
+
+## Addendum (2026-12-21, 17:44 IST): row 9, mouse reports built
+
+IntelliJ's path, copied:
+
+| IntelliJ | Ideate |
+|---|---|
+| `JediTerminalSession` display keeps `terminalMouseModeSet` / `setMouseFormat` | `TerminalTab` display stores `mouseMode` / `mouseFormat` |
+| `JediTerminalSession.processMouseEvent` → `TerminalMouseEventEncoder.encode(…, MouseEventProcessingSettings(enableMouseReporting(), alternateBuffer, simulateScroll = true))` | `TerminalTab.mouseReport(event, column, row, reporting)`, same encoder and settings |
+| `TerminalMouseEventsHandlerImpl.onMouseEvent`: encoded bytes → send, clear the selection on press and wheel, consume; null → editor handles it | `TerminalView` pointer handler on `PointerEventPass.Initial`: same; null leaves selection, tap and scroll handlers as they were |
+| `AwtMouseEvent`: left 0, middle 1, others -1; modifiers shift 4, meta 8, ctrl 16; wheel 5 down / 4 up | `terminalMouseEvent(...)` in `TerminalView.kt`, same numbers |
+| `TerminalOptionsProvider.mouseReporting` (`myReportMouse`, default true) | `JetBrainsWorkspace.terminalMouseReporting`, read like copy on select |
+
+Examples (button motion mode, SGR format, cell column 2 row 3, 0-based): left press `ESC[<0;3;4M`, release `ESC[<0;3;4m`, drag `ESC[<32;3;4M`, wheel down `ESC[<65;3;4M`; right button and Shift give nothing, so the context menu and Shift-select still work.
+
+Left open: a click on a link while a program asks for reports is sent as a report; IntelliJ lets the link handler consume it first. The wheel's units are the Compose delta rounded (AWT gives `getUnitsToScroll`); only the alternate-screen arrow keys use them.

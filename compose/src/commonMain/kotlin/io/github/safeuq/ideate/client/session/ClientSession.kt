@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
+import com.jediterm.core.input.MouseEvent
 import com.jediterm.core.util.TermSize
 import com.jetbrains.codeWithMe.model.CwmRunConfigurationExecuteArgs
 import com.jetbrains.codeWithMe.model.RdEditorAreaFocusLocation
@@ -575,6 +576,15 @@ class ClientSession(
 
   fun terminalKey(id: String, keyCode: Int, modifiers: Int) =
     terminalSessions?.tab(id)?.sendKey(keyCode, modifiers)
+
+  /** A mouse event for terminal [id]'s program ([TerminalTab.mouseReport]); true when sent. */
+  fun terminalMouseReport(
+    id: String,
+    event: MouseEvent,
+    column: Int,
+    row: Int,
+    reporting: Boolean,
+  ): Boolean = terminalSessions?.tab(id)?.mouseReport(event, column, row, reporting) ?: false
 
   fun terminalText(id: String, text: String) = terminalSessions?.tab(id)?.sendText(text)
 
@@ -4244,6 +4254,15 @@ class ClientSession(
   fun terminalCopyOnSelection(): Boolean {
     val id = projectId?.value ?: return false
     return savedEditors?.terminalCopyOnSelection(id) ?: false
+  }
+
+  /**
+   * The terminal's mouse reporting ([JetBrainsWorkspace.terminalMouseReporting]); on while no
+   * project is shown.
+   */
+  fun terminalMouseReporting(): Boolean {
+    val id = projectId?.value ?: return true
+    return savedEditors?.terminalMouseReporting(id) ?: true
   }
 
   /**
