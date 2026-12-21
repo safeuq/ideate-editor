@@ -14,12 +14,12 @@ import com.intellij.platform.ijent.impl.proto.StartProcessRequest
 import com.jediterm.core.util.TermSize
 import com.jetbrains.rd.util.lifetime.LifetimeDefinition
 import com.jetbrains.rd.util.threading.SynchronousScheduler
+import io.github.safeuq.ideate.client.session.loopbackServerBuilder
 import io.grpc.InsecureChannelCredentials
 import io.grpc.InsecureServerCredentials
 import io.grpc.ManagedChannel
 import io.grpc.Server
 import io.grpc.okhttp.OkHttpChannelBuilder
-import io.grpc.okhttp.OkHttpServerBuilder
 import io.grpc.stub.StreamObserver
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -47,10 +47,7 @@ import kotlinx.serialization.json.jsonPrimitive
 class IjentTerminalTest {
   private val ijent = FakeIjent()
   private val server: Server =
-    OkHttpServerBuilder.forPort(0, InsecureServerCredentials.create())
-      .addService(ijent)
-      .build()
-      .start()
+    loopbackServerBuilder(InsecureServerCredentials.create()).addService(ijent).build().start()
   private val channel: ManagedChannel =
     OkHttpChannelBuilder.forAddress("127.0.0.1", server.port, InsecureChannelCredentials.create())
       .build()

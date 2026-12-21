@@ -20,12 +20,12 @@ import com.intellij.platform.ijent.impl.proto.StatResult
 import com.intellij.platform.ijent.impl.proto.WriteRequest
 import com.intellij.platform.ijent.impl.proto.WriteResponse
 import com.jediterm.core.util.TermSize
+import io.github.safeuq.ideate.client.session.loopbackServerBuilder
 import io.grpc.InsecureChannelCredentials
 import io.grpc.InsecureServerCredentials
 import io.grpc.ManagedChannel
 import io.grpc.Server
 import io.grpc.okhttp.OkHttpChannelBuilder
-import io.grpc.okhttp.OkHttpServerBuilder
 import io.grpc.stub.StreamObserver
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -52,10 +52,7 @@ import kotlinx.serialization.json.jsonObject
 class ReworkedLocalTerminalRunnerTest {
   private val ijent = FakeIjentMachine()
   private val server: Server =
-    OkHttpServerBuilder.forPort(0, InsecureServerCredentials.create())
-      .addService(ijent)
-      .build()
-      .start()
+    loopbackServerBuilder(InsecureServerCredentials.create()).addService(ijent).build().start()
   private val channel: ManagedChannel =
     OkHttpChannelBuilder.forAddress("127.0.0.1", server.port, InsecureChannelCredentials.create())
       .build()

@@ -588,3 +588,23 @@ Live check (compose-control): `echo Main.java:1 x $PWD/Main.java:1` in a Remote 
 As in JetBrains Client, the hover style is worked out on a mouse move (`EditorHyperlinkInteraction.linkHovered` is called from the mouse-motion listener). So a link that arrives for a still pointer shows its style on the next move.
 
 The live check also showed that the view gets events from two pointers (the agent's and the real cursor resting over the window), which clear each other's hover. That is a property of the test setup, not of the app. Still separate: the "Open ⌘Click" hint (row 59) and links on the alternate screen.
+
+## Addendum (2026-12-21, 23:54 IST): #499, the test gRPC servers could lose their clients to another program
+
+`IjentTerminalTest` and `ReworkedLocalTerminalRunnerTest` sometimes failed on the first gRPC call of a test, only in a full suite run. The terminal tests alone passed 15 runs of 15. The full suite failed on its first run, with a second form of the same failure:
+
+| Run | Test | Failure |
+|---|---|---|
+| #499 report | `IjentTerminalTest.theExitStatusReachesTheTabAndClosesIt` | `INTERNAL: error in frame handler`, an `IOException` from grpc-okhttp's HTTP/2 frame reader (`Http2.java:599`) |
+| full suite, 2026-12-21 | `ReworkedLocalTerminalRunnerTest.aSpacedShellPathOnTheBackendStaysOneArgument` | `UNAVAILABLE`, caused by `ConnectException: Operation timed out` after 7.8 s, connecting to `127.0.0.1:<the test server's port>` |
+
+Cause: the fixtures started their servers with `OkHttpServerBuilder.forPort(0, …)`, which is `new InetSocketAddress(0)`: the wildcard address, a dual-stack `[::]` socket. The clients connect to `127.0.0.1`. On macOS another program can still bind `127.0.0.1` on that same port (Java sets `SO_REUSEADDR`), and the kernel then gives it the IPv4 connections. Checked with two sockets (Python, this Mac):
+
+| Server bound to | Second bind of `127.0.0.1:<same port>` (`SO_REUSEADDR`) | Who accepts a connection to `127.0.0.1:<port>` |
+|---|---|---|
+| `[::]:50328` | succeeds | the second socket |
+| `127.0.0.1:<port>` | `[Errno 48] Address already in use` | the server |
+
+The kernel's free-port picker never hands out such a port by itself (0 hits in 3,000 binds in either order), so the other program must ask for the port by number. This Mac has many programs that do that on loopback: 13 `idea` and 12 `java` listeners during the check, and IntelliJ's built-in server, for example, tries 63342, 63343, … inside the free-port range. Whatever answers then either speaks something other than gRPC (the frame error) or doesn't accept (the connect time-out). The app itself is not affected: `ServerSocketWrapper.createListeningSocket` (port forwarding) binds `127.0.0.1`.
+
+Fix: `loopbackServerBuilder` (jvmTest, `session/LoopbackGrpcServer.kt`) starts the test servers on `127.0.0.1`, port 0. `IjentTerminalTest`, `ReworkedLocalTerminalRunnerTest` and `IjentDeployTest` use it. Test: `LoopbackGrpcServerTest.anotherLoopbackListenerCannotTakeTheServersPort` binds a second `127.0.0.1` listener on the server's port with `reuseAddress`. It fails with the old `forPort(0, …)` (the bind succeeds) and passes with the fix.

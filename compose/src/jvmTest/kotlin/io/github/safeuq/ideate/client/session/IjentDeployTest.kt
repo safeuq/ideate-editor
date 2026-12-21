@@ -15,7 +15,6 @@ import io.grpc.StatusRuntimeException
 import io.grpc.TlsChannelCredentials
 import io.grpc.TlsServerCredentials
 import io.grpc.okhttp.OkHttpChannelBuilder
-import io.grpc.okhttp.OkHttpServerBuilder
 import io.grpc.stub.StreamObserver
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -225,6 +224,6 @@ class IjentDeployTest {
           response.onCompleted()
         }
       }
-    return OkHttpServerBuilder.forPort(0, credentials).addService(service).build().start()
+    return loopbackServerBuilder(credentials).addService(service).build().start()
   }
 }
