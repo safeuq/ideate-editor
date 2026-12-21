@@ -1,0 +1,76 @@
+# Terminal parity with IntelliJ (#492)
+
+Research pass written 2026-12-21, 15:51 IST. It checks each row of issue 492 against a live JetBrains Client 263.7307.200, which was a scratch client with its own config paths and the intellij-inspector plugin, connected to a scratch backend serving a demo project. The client ran the reworked terminal engine (`TerminalViewImpl`). The UI density was the default. The inspector reports sizes in logical pixels at scale 2.0.
+
+IntelliJ classes are under `plugins/terminal/frontend/src/com/intellij/terminal/frontend` unless another path is named. Ideate's terminal is `ui/terminal/` (`TerminalView`, `TerminalToolWindow`) and `session/terminal/` (`TerminalTab`, `TerminalKeyInput`, `TerminalTitle`, `TerminalScreen`).
+
+Done already: the Alt bug (part 1), 83b88b8f, `TerminalKeyInput.typedText` (IntelliJ's `TerminalEmulatorKeyEventEncoder.isPrintable`).
+
+## Measured in JetBrains Client
+
+| What | JetBrains Client | Source of the value |
+|---|---|---|
+| Header | `Terminal` title label 83 wide, then one `ContentTabLabel` per tab (`Remote`, 90×41), then a 52×24 toolbar: New Tab (26×24) and New Predefined Session ▾ (26×24) | `component_tree` |
+| Header buttons | the New Tab and ▾ buttons, and the ⋮ and Hide on the right, show only while the pointer is over the header or the window is active | live: `click` refused them as not showing until a `mouse_move` over the tab |
+| Title badge (`TerminalEmulatorBadgeAction`) | not in the header: the window has no title actions | `component_tree` |
+| ⋮ (Options), one tab | Terminal Engine ▸, Settings │ Close All, View Mode ▸, Move to ▸, Resize ▸ │ Remove from Sidebar │ Hide | live menu, rows 193×26 |
+| ⋮ (Options), two tabs | the same with **Group Tabs** after Close All (#482, plan `group-tabs.md`) | live menu |
+| ▾ (New Predefined Session) | a list popup of the shells the backend found: `bash (/bin/bash)`, `bash (/opt/homebrew/bin/bash)`, `zsh`, separator, ⚙ Settings | live popup, 248×121 |
+| Tab right-click menu | Rename Session, Open as Editor Tab │ Close Tab, Close All Tabs, Close Other Tabs │ Split Right, Split and Move Right, Split Down, Split and Move Down │ Select Next Tab, Select Previous Tab, Show List of Tabs | live menu, rows 245×26 |
+| Output editor font | JetBrains Mono 13, line height 18 (ascent 14, descent 4), line spacing 1.0, space width 8, no ligatures | `editor_metrics`; the scratch config's editor font, which Terminal settings follow by default |
+| First line's top | y = 6 (`TerminalUi.blockTopInset`) | `editor_metrics` `lineY` |
+| Gutter | `EditorGutterComponentImpl` 13 wide, left of the text | `component_tree` |
+| Vertical scroll bar | 14 wide, starts 18 below the top | `component_tree` |
+| Find (`Terminal.Find`) | a floating `SearchReplaceComponent` in the top-right corner of the output (`SearchReplaceWrapper` 500×50 at x = width − 500; the component 482×34 at 9,11). The field holds Search History, then **Match Case** and **Regex** only (no Words). Then `0/0`, ↑ Previous Occurrence, ↓ Next Occurrence, ✕ Close (26×24 each) | `component_tree`, screenshot |
+| Port forwarding | a `PortForwardingWidget` panel under the output ("Your application is listening on ports:"), 0 high while no port is open | `component_tree` |
+
+Not reached live (the inspector could not open them, so they come from the sources): the terminal right-click menu (the Air placeholder's editor is found first by `click under`, and `ShowPopupMenu` needs the window focused), the Terminal Engine submenu, copy on select, the beep, links, mouse reports, wide characters and tabs after a restart.
+
+## The rows, confirmed
+
+| # | Row | Status in JetBrains Client | IntelliJ class to copy | What Ideate reuses |
+|---|---|---|---|---|
+| 1 | Clear Buffer clears the screen too | source: two steps | `TerminalClearBufferAction` → `TerminalSessionController` (clear history, then `\\e[2J` style screen clear) | `TerminalTab.clearBuffer` (`TerminalTab.kt:221`) |
+| 2 | Tab title cut | source | `StringUtil.trimMiddle(text, 30)` in `platform/execution-impl/.../TerminalTitle.kt` `buildTitle` | `TerminalTitle.kt:27` |
+| 3 | Caret blink period | source | `TerminalCursorPainter`, `editorSettings.caretBlinkPeriod` | the editor's blink setting, as `EditorView` reads it |
+| 4 | Wide (CJK) characters | source | `TerminalOutputModel` / JediTerm `CharUtils.isDoubleWidthCharacter` | `TerminalTab.kt:293`, `TerminalScreen` |
+| 5 | Find | **live**: floating bar, Match Case + Regex | `TerminalSearchSession`, `TerminalSearchController` | `FindBar` / `FindBarState` (`ui/FindBar.kt`, `EditorSearch.kt`): hide the W toggle and the replace row, float it top-right |
+| 6 | Tab right-click menu | **live** (new row, not in the issue) | `TerminalToolWindowTabsManager` actions: `Terminal.RenameSession`, `Terminal.MoveToEditor` ("Open as Editor Tab"), `Terminal.CloseTab`, close all/others, `TW.SplitRight`…, select next/previous, `ShowContent` | `ContextMenuArea` + `MenuItem` as `TerminalView` uses them; `HeaderTab` |
+| 7 | Terminal right-click menu | source (`Terminal.ReworkedTerminalContextMenu`): Find, New Tab, Close Tab │ Copy, Paste, Paste from History, Select All │ Clear Buffer, Page Up, Page Down │ Line Up, Line Down │ hyperlink group | `intellij.terminal.frontend.xml` group | Ideate's four entries in `TerminalView.kt:364` |
+| 8 | ⋮: Terminal Engine ▸, Settings | **live** | `Terminal.ToolWindowActions` (`TerminalToolwindowActionGroup` file) | the ⋮ builder in `ClientScreen.kt` (`options =`) |
+| 9 | ▾ predefined shells | **live**: shells listed by the backend, plus Settings | `TerminalNewPredefinedSessionAction` | `DropDownMenu`; where the shell list comes from over the wire is the first build step |
+| 10 | Links (OSC 8, file paths) | source | `TerminalOutputModel` hyperlinks, `Terminal.HyperlinkContextMenu` | the console link path (`HyperlinkNavigateModel` in `session/MarkupExtensions.kt`) |
+| 11 | Copy on select | source, off by default | `view/impl/CopyOnSelectionHandler` | Ideate's copy |
+| 12 | Mouse reports | source | `view/impl/TerminalMouseEventsHandlerImpl` | `TerminalTab.kt:105`, `TerminalView.kt:116` |
+| 13 | Terminal font and spacing settings | source | `JBTerminalSystemSettingsProviderBase` | Settings ▸ Tools ▸ Terminal values over the wire |
+| 14 | Beep | source | `TerminalOutputEvent.Beep` → `Toolkit.beep` | `TerminalTab.kt:101` |
+| 15 | Split right / down | **live** (in the tab menu) | `TerminalToolWindowSplitContentProvider` | Ideate's tool window splits, if any |
+| 16 | Paste from History | source | `Terminal.PasteFromHistory` | the editor's Paste from History, if Ideate has it |
+| 17 | Tabs kept across restarts | source | `TerminalToolWindowTabsManagerImpl` | the reconnect restore |
+| — | Title badge | **dropped**: not shown in JetBrains Client 263 | `TerminalEmulatorBadgeAction` | — |
+| — | Group Tabs | covered by #482 | | |
+| — | Port forwarding widget | **new**, not in the issue; it belongs with remote ports, not the terminal | `PortForwardingWidget` | to be filed separately |
+
+## Order
+
+Small bug fixes first, then what users hit most, then the rest. One push per row, each with a test that fails without it.
+
+1. Row 1, Clear Buffer.
+2. Row 2, title cut.
+3. Row 4, wide characters.
+4. Row 3, blink period.
+5. Row 5, Find (reuse `FindBar`).
+6. Row 7, terminal right-click menu (its Find and Close Tab entries need rows 5 and 6).
+7. Row 6, tab right-click menu (without the split entries until row 15).
+8. Row 8, ⋮ Terminal Engine and Settings.
+9. Row 9, ▾ predefined shells.
+10. Row 10, links.
+11. Row 11, copy on select.
+12. Row 12, mouse reports.
+13. Row 13, font settings.
+14. Row 14, beep.
+15. Row 16, Paste from History.
+16. Row 15, splits.
+17. Row 17, tabs after a restart.
+
+Before each row that draws something new, measure it in JetBrains Client first and add the client-vs-Ideate table to this plan as an addendum.
