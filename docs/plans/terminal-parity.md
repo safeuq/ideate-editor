@@ -143,3 +143,22 @@ Nothing goes to the backend. The test is `TerminalScreenTest.clearBufferKeepsOnl
   - Close Tab: CloseContent's shortcut (`BOUND_ACTIONS`).
 - **Left for later:** Paste from History (row 15) and the hyperlink group (row 5) join this menu with their rows. The VSCode keymap's New Tab shortcut isn't copied.
 - **Live check pending:** the menu itself, measured in JetBrains Client through ShowPopupMenu, still has to be compared once the MCPs are back.
+
+## Addendum (2026-12-21, 16:07 IST): row 4, the tab right-click menu, built
+
+- **Source:** `ToolWindowContentUi.initContentActionGroup`. The terminal adds `Terminal.RenameSession` (anchor first) and `Terminal.MoveToEditor` (anchor last) to `ToolWindowTabContextMenu`.
+- **The menu (`terminalTabMenu` in `TerminalToolWindow.kt`):**
+  - Rename Session, Open as Editor Tab │
+  - Close Tab, Close All Tabs, Close Other Tabs │
+  - Split Right, Split and Move Right, Split Down, Split and Move Down │
+  - Select Next Tab, Select Previous Tab, Show List of Tabs.
+- **Working now:**
+  - the three Close items (closing every tab hides the window, as the ✕ does);
+  - Select Next and Previous, which move from the selected tab and wrap (`NextTab`).
+- **Greyed out until built:**
+  - Rename Session (sets `userDefinedTitle`; needs an input popup);
+  - Open as Editor Tab;
+  - the splits (row 16);
+  - Show List of Tabs.
+- **Not copied:** the tool window's own group after the tab items (`createPopupGroup`: View Mode, Move to, Resize, Remove from Sidebar). It belongs to every tool window, not the terminal.
+- **Live check pending:** compare against JetBrains Client once the MCPs are back.

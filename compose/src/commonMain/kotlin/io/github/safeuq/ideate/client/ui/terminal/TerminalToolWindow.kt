@@ -18,11 +18,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.terminal.TerminalKeyInput
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
+import io.github.safeuq.ideate.client.ui.ContextMenuArea
 import io.github.safeuq.ideate.client.ui.HeaderTab
+import io.github.safeuq.ideate.client.ui.MenuEntry
+import io.github.safeuq.ideate.client.ui.MenuItem
+import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -62,17 +67,26 @@ fun TerminalHeaderTabs(
       Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
       verticalAlignment = Alignment.CenterVertically,
     ) {
+      // Closing every tab hides the window, as IntelliJ does.
+      fun close(ids: List<String>) {
+        ids.forEach(session::closeTerminal)
+        if (tabs.all { it.id in ids }) onHide()
+      }
+      val ids = tabs.map { it.id }
       for (tab in tabs) {
-        HeaderTab(
-          tab.title,
-          isSelected = tab.id == selected?.id,
-          isActive = isActive,
-          onSelect = { tabsState.selectedId = tab.id },
-          onClose = {
-            session.closeTerminal(tab.id)
-            if (tabs.size == 1) onHide()
+        ContextMenuArea(
+          entries = {
+            terminalTabMenu(ids, tab.id, selected?.id, ::close) { tabsState.selectedId = it }
           },
-        )
+        ) {
+          HeaderTab(
+            tab.title,
+            isSelected = tab.id == selected?.id,
+            isActive = isActive,
+            onSelect = { tabsState.selectedId = tab.id },
+            onClose = { close(listOf(tab.id)) },
+          )
+        }
       }
     }
     IconButton(
@@ -144,4 +158,63 @@ fun TerminalToolWindow(
         TerminalView(selected, scheme, input, actions, focus, Modifier.fillMaxSize())
       }
   }
+}
+
+/**
+ * A terminal tab's right-click menu: IntelliJ's `ToolWindowContentUi.initContentActionGroup`, with
+ * the terminal's `ToolWindowTabContextMenu` items (Rename Session, Open as Editor Tab) first.
+ * [tabId] is the tab clicked; Select Next and Previous move from [selectedId], wrapping
+ * (`NextTab`). shortcut: Rename Session, Open as Editor Tab, the splits and Show List of Tabs are
+ * greyed out until their rows in terminal-parity.md are built.
+ */
+internal fun terminalTabMenu(
+  tabIds: List<String>,
+  tabId: String,
+  selectedId: String?,
+  close: (List<String>) -> Unit,
+  select: (String) -> Unit,
+): List<MenuEntry> {
+  fun later(label: String) = MenuItem(label, enabled = false)
+  fun step(forward: Boolean) {
+    val from = tabIds.indexOf(selectedId ?: tabId).coerceAtLeast(0)
+    select(tabIds[(from + if (forward) 1 else -1).mod(tabIds.size)])
+  }
+  return listOf(
+    later(IdeateBundle.message("terminal.tab.menu.rename")),
+    later(IdeateBundle.message("terminal.tab.menu.open.in.editor")),
+    MenuSeparator,
+    MenuItem(
+      IdeateBundle.message("terminal.menu.close.tab"),
+      ActionMenus.shortcutText("CloseActiveTab"),
+      onClick = { close(listOf(tabId)) },
+    ),
+    MenuItem(
+      IdeateBundle.message("terminal.tab.menu.close.all"),
+      ActionMenus.shortcutText("TW.CloseAllTabs"),
+      onClick = { close(tabIds) },
+    ),
+    MenuItem(
+      IdeateBundle.message("editor.tabs.close.others"),
+      ActionMenus.shortcutText("TW.CloseOtherTabs"),
+      enabled = tabIds.size > 1,
+      onClick = { close(tabIds - tabId) },
+    ),
+    MenuSeparator,
+    later(IdeateBundle.message("terminal.tab.menu.split.right")),
+    later(IdeateBundle.message("terminal.tab.menu.split.move.right")),
+    later(IdeateBundle.message("terminal.tab.menu.split.down")),
+    later(IdeateBundle.message("terminal.tab.menu.split.move.down")),
+    MenuSeparator,
+    MenuItem(
+      IdeateBundle.message("terminal.tab.menu.next"),
+      ActionMenus.shortcutText("NextTab"),
+      onClick = { step(true) },
+    ),
+    MenuItem(
+      IdeateBundle.message("terminal.tab.menu.previous"),
+      ActionMenus.shortcutText("PreviousTab"),
+      onClick = { step(false) },
+    ),
+    later(IdeateBundle.message("terminal.tab.menu.list")),
+  )
 }
