@@ -1,16 +1,21 @@
 package io.github.safeuq.ideate.client.session.terminal
 
 import com.jediterm.core.util.TermSize
+import com.jediterm.terminal.TtyConnector
 import com.jetbrains.codeWithMe.model.RdTerminalSession
 import com.jetbrains.codeWithMe.model.RdTerminalSessionOrigin
 import com.jetbrains.codeWithMe.model.RdTerminalSize
 import com.jetbrains.codeWithMe.model.terminalModel
 import com.jetbrains.rd.ide.model.Solution
 import com.jetbrains.rd.util.lifetime.Lifetime
+import com.jetbrains.rd.util.lifetime.LifetimeDefinition
 import com.jetbrains.rd.util.lifetime.onTermination
 import com.jetbrains.rd.util.reactive.IScheduler
+import io.grpc.ManagedChannel
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 /**
  * The terminal tabs of one project, over `solution.terminalModel.sessions` (spec 3.2), as JetBrains
@@ -27,11 +32,18 @@ internal class TerminalSessions(
   measured: TermSize?,
   /** Each tab's links session; null without a project kernel. */
   private val linksSession: TerminalLinksSession? = null,
+  /** IJent's channel once it is connected (`RdProtocolEelMachine.channel`), else null. */
+  private val ijentChannel: () -> ManagedChannel? = { null },
 ) {
   private var model: com.jetbrains.codeWithMe.model.TerminalModel? = null
   private val tabs = ConcurrentHashMap<String, TerminalTab>()
   private val sessions = ConcurrentHashMap<String, RdTerminalSession>()
   private var counter = 0
+  private var solutionLifetime: Lifetime? = null
+  private val ijentCounter = AtomicInteger()
+  /** IJent tabs by id: each one's lifetime and connector. */
+  private val ijentTabs =
+    ConcurrentHashMap<String, Pair<LifetimeDefinition, LocalTerminalTtyConnector>>()
 
   /** Makes this run's ids differ from every earlier run's: see [sessionId]. */
   private val run = java.lang.Long.toString(System.currentTimeMillis(), 36)
@@ -51,25 +63,26 @@ internal class TerminalSessions(
   fun bind(solutionLifetime: Lifetime, solution: Solution) {
     val terminalModel = solution.terminalModel
     model = terminalModel
+    this.solutionLifetime = solutionLifetime
     solutionLifetime.onTermination { ticker.shutdown() }
     terminalModel.sessions.view(solutionLifetime) { sessionLifetime, id, session ->
       log("Terminal $id added (${session.origin})")
-      val tab =
-        TerminalTab(
-          id,
-          session,
-          sessionLifetime,
-          scheduler,
-          ticker,
-          publish = { state -> change { tabs -> replace(tabs, state) } },
-          // A session from before a reconnect has the size its screen was laid out at: start there,
-          // so the restored screen doesn't reflow.
-          initialSize =
-            session.size.valueOrNull?.let { TermSize(it.width, it.height) }
-              ?: lastSize
-              ?: TermSize(80, 24),
-          linksSession = linksSession,
+      val connector =
+        RdTtyConnector(
+          sendInput = { bytes -> session.input.fire(bytes.toList()) },
+          // The size property belongs to the rd thread; the emulator calls from its own.
+          sendSize = { size ->
+            scheduler.queue { session.size.set(RdTerminalSize(size.columns, size.rows)) }
+          },
         )
+      // A session from before a reconnect has the size its screen was laid out at: start there,
+      // so the restored screen doesn't reflow.
+      val initialSize =
+        session.size.valueOrNull?.let { TermSize(it.width, it.height) }
+          ?: lastSize
+          ?: TermSize(80, 24)
+      val tab = newTab(id, connector, sessionLifetime, initialSize)
+      bindRdSession(tab, connector, session, sessionLifetime, scheduler, initialSize)
       tabs[id] = tab
       // Then to the view's grid, which reflows that screen as a resize does (null before the view
       // measured anything).
@@ -89,11 +102,103 @@ internal class TerminalSessions(
     }
   }
 
-  /** Opens a tab and returns its id. */
-  fun open(): String {
+  private fun newTab(id: String, connector: TtyConnector, lifetime: Lifetime, size: TermSize) =
+    TerminalTab(
+      id,
+      connector,
+      lifetime,
+      ticker,
+      publish = { state -> change { tabs -> replace(tabs, state) } },
+      initialSize = size,
+      linksSession = linksSession,
+    )
+
+  /**
+   * Opens a tab: a shell IJent runs when IJent is connected (docs/plans/ijent.md step 4), else the
+   * backend's rd session (the classic terminal), which the log says.
+   */
+  fun open() {
     val terminalModel = checkNotNull(model) { "Terminal sessions aren't bound to a project yet" }
-    val id = sessionId(run, ++counter)
-    terminalModel.sessions[id] = newClientSession(lastSize ?: TermSize(80, 24))
+    val lifetime = checkNotNull(solutionLifetime)
+    val channel = ijentChannel()
+    if (channel != null) {
+      // The start's calls block; the rd thread must not wait for them.
+      thread(name = "IJent terminal", isDaemon = true) {
+        try {
+          openIjent(channel, lifetime, defaultStartupOptions(channel))
+        } catch (failure: Exception) {
+          log("IJent: the shell didn't start, the terminal opens a classic session: $failure")
+          scheduler.queue { openClassic(terminalModel) }
+        }
+      }
+    } else {
+      log("IJent: not connected, the terminal opens a classic session")
+      openClassic(terminalModel)
+    }
+  }
+
+  private fun openClassic(terminalModel: com.jetbrains.codeWithMe.model.TerminalModel) {
+    terminalModel.sessions[sessionId(run, ++counter)] =
+      newClientSession(lastSize ?: TermSize(80, 24))
+  }
+
+  /**
+   * JetBrains Client's `startTerminalProcess` with step 4's options: the backend user's login shell
+   * with `TERM`, at the view's size. shortcut: no project folder or integration scripts yet, step 5
+   * (`configureStartupOptions`) replaces this.
+   */
+  private fun defaultStartupOptions(channel: ManagedChannel) =
+    ShellStartupOptions(
+      shellCommand = listOf(IjentChildPtyProcessAdapter.userLoginShell(channel)),
+      workingDirectory = null,
+      envVariables = mapOf("TERM" to "xterm-256color"),
+      initialTermSize = lastSize ?: TermSize(80, 24),
+    )
+
+  /**
+   * Starts [options]' shell through IJent and opens its tab; returns the tab's id. The tab closes
+   * when the shell exits (the log has the exit code) or with [parent]. Blocks until IJent answers;
+   * a failed start throws.
+   */
+  internal fun openIjent(
+    channel: ManagedChannel,
+    parent: Lifetime,
+    options: ShellStartupOptions,
+  ): String {
+    val process =
+      IjentChildPtyProcessAdapter.start(
+        channel,
+        options.shellCommand,
+        options.workingDirectory,
+        options.envVariables,
+        options.initialTermSize,
+      )
+    val connector =
+      LocalTerminalTtyConnector(
+        process,
+        startHelper = { command ->
+          IjentChildPtyProcessAdapter.start(channel, command, null, emptyMap(), ptySize = null)
+        },
+        log,
+      )
+    val id = ijentSessionId(run, ijentCounter.incrementAndGet())
+    val tabLifetime = parent.createNested()
+    log("Terminal $id started: ${options.shellCommand} through IJent, pid ${process.remotePid}")
+    val tab = newTab(id, connector, tabLifetime, options.initialTermSize)
+    tabs[id] = tab
+    ijentTabs[id] = tabLifetime to connector
+    change { current -> replace(current, tab.snapshot()) }
+    tabLifetime.onTermination {
+      connector.close()
+      tabs.remove(id)
+      ijentTabs.remove(id)
+      change { current -> current.filterNot { it.id == id } }
+      log("Terminal $id removed")
+    }
+    process.exitCode.whenComplete { exit, _ ->
+      log("Terminal $id: the shell exited with ${exit ?: "no exit code"}")
+      tabLifetime.terminate()
+    }
     return id
   }
 
@@ -102,6 +207,10 @@ internal class TerminalSessions(
    * does when its widget goes away. docs: what the backend's shell does is spec 3.4.
    */
   fun close(id: String) {
+    ijentTabs[id]?.let { (tabLifetime, _) ->
+      tabLifetime.terminate()
+      return
+    }
     val terminalModel = checkNotNull(model) { "Terminal sessions aren't bound to a project yet" }
     val session = checkNotNull(sessions[id]) { "No terminal session $id" }
     session.closed.set(true)
@@ -120,6 +229,9 @@ internal class TerminalSessions(
      * Client does the same with `<its client id><n>` (`ThinClientTerminalHost.getOrCreate`).
      */
     internal fun sessionId(run: String, number: Int) = "SessionId#$run-$number"
+
+    /** An IJent tab's id, e.g. `IjentSession#mhxk2v1c-1`; never in the rd sessions map. */
+    internal fun ijentSessionId(run: String, number: Int) = "IjentSession#$run-$number"
 
     /**
      * A session the client starts (spec 3.4): the size and `outputConnected` are set before the

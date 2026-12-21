@@ -3835,6 +3835,7 @@ class ClientSession(
           linksSession = { input, clicks, onOutput, onSession ->
             findKernel?.terminalHyperlinks(input, clicks, onOutput, onSession)
           },
+          ijentChannel = { connection.eelMachine.channel },
         )
       terminals.bind(solutionLifetime, newSolution)
       terminalSessions = terminals

@@ -10,6 +10,7 @@ import com.jediterm.terminal.TerminalExecutorServiceManager
 import com.jediterm.terminal.TerminalStarter
 import com.jediterm.terminal.TextStyle
 import com.jediterm.terminal.TtyBasedArrayDataStream
+import com.jediterm.terminal.TtyConnector
 import com.jediterm.terminal.emulator.mouse.MouseEventProcessingSettings
 import com.jediterm.terminal.emulator.mouse.MouseFormat
 import com.jediterm.terminal.emulator.mouse.MouseMode
@@ -74,16 +75,17 @@ internal typealias TerminalLinksSession =
   ) -> Job?
 
 /**
- * One terminal: the backend's shell over [session], emulated by JediTerm here (spec 3.3, 4). A
- * thread of its own runs the read-and-emulate loop; every change to the screen publishes a new
- * [TerminalTabState] through [publish], at most every [PUBLISH_DELAY_MS] ms, from the [ticker]
- * thread. Keys, text and pastes can be sent from any thread.
+ * One terminal: a shell's output from [connector], emulated by JediTerm here (spec 3.3, 4). The
+ * connector is the backend's rd session ([RdTtyConnector], see [bindRdSession]) or a shell IJent
+ * runs ([LocalTerminalTtyConnector], docs/plans/ijent.md step 4). A thread of its own runs the
+ * read-and-emulate loop; every change to the screen publishes a new [TerminalTabState] through
+ * [publish], at most every [PUBLISH_DELAY_MS] ms, from the [ticker] thread. Keys, text and pastes
+ * can be sent from any thread.
  */
 internal class TerminalTab(
   val id: String,
-  session: RdTerminalSession,
+  private val connector: TtyConnector,
   sessionLifetime: Lifetime,
-  scheduler: IScheduler,
   private val ticker: ScheduledExecutorService,
   private val publish: (TerminalTabState) -> Unit,
   initialSize: TermSize,
@@ -174,14 +176,6 @@ internal class TerminalTab(
     JediTerminal(display, buffer, styleState).apply {
       setUrlHyperlinkFilter(TerminalOsc8HyperlinkFilter())
     }
-  private val connector =
-    RdTtyConnector(
-      sendInput = { bytes -> session.input.fire(bytes.toList()) },
-      // The size property belongs to the rd thread; the emulator calls from its own.
-      sendSize = { size ->
-        scheduler.queue { session.size.set(RdTerminalSize(size.columns, size.rows)) }
-      },
-    )
   private val executors = TerminalExecutors()
   // No type-ahead manager (JetBrains Client passes none either): the predicted-typing feature
   // needs the shell's prompt text. JediTerm's parameter is annotated non-null, hence the
@@ -197,31 +191,6 @@ internal class TerminalTab(
     )
 
   init {
-    // A session the client opened has both set already, before it went into the map (spec 3.4,
-    // TerminalSessions.newClientSession). Only a session the backend opened (`origin = Host`) gets
-    // them here.
-    if (session.size.valueOrNull == null)
-      session.size.set(RdTerminalSize(initialSize.columns, initialSize.rows))
-    if (session.outputConnected.valueOrNull != true) session.outputConnected.set(true)
-    // A session that was open before this connection (a reconnect, or the app started again) comes
-    // with the screen so far; the client takes it and clears it, as JetBrains Client's
-    // `setInitialState` does. Advised before the output, which continues from that screen.
-    session.initialState.adviseNotNull(sessionLifetime) { state ->
-      restore(state)
-      session.initialState.set(null)
-    }
-    session.output.adviseOn(sessionLifetime, scheduler) { bytes ->
-      connector.onOutput(bytes.toByteArray())
-    }
-    session.title.advise(sessionLifetime) { backendTitle ->
-      title =
-        terminalTabTitle(
-          backendTitle?.userDefinedTitle,
-          backendTitle?.applicationTitle,
-          backendTitle?.defaultTitle,
-        )
-      queuePublish()
-    }
     buffer.addModelListener { queuePublish() }
     sessionLifetime.onTermination {
       linksJob?.cancel()
@@ -241,7 +210,7 @@ internal class TerminalTab(
    * so each wraps at this grid's width here; the cursor moves down by the rows the lines above it
    * gained, and rows beyond the screen's height go to the history.
    */
-  private fun restore(state: BeTerminalScreenState) {
+  fun restore(state: BeTerminalScreenState) {
     val columns = terminal.size.columns
     val history = state.historyLines.orEmpty().flatMap { line -> terminalLines(line, columns) }
     var cursorY = state.cursorY
@@ -261,6 +230,11 @@ internal class TerminalTab(
       buffer.unlock()
     }
     terminal.cursorPosition(state.cursorX, cursorY - overflow)
+    queuePublish()
+  }
+
+  fun setTitle(tabTitle: String) {
+    title = tabTitle
     queuePublish()
   }
 
@@ -450,5 +424,44 @@ internal fun clearTerminalBuffer(buffer: TerminalTextBuffer, terminal: JediTermi
     }
   } finally {
     buffer.unlock()
+  }
+}
+
+/**
+ * Joins [tab] to the backend's rd [session] through its [RdTtyConnector] (spec 3.3): the output,
+ * the screen from before a reconnect and the title come from the session.
+ */
+internal fun bindRdSession(
+  tab: TerminalTab,
+  connector: RdTtyConnector,
+  session: RdTerminalSession,
+  sessionLifetime: Lifetime,
+  scheduler: IScheduler,
+  initialSize: TermSize,
+) {
+  // A session the client opened has both set already, before it went into the map (spec 3.4,
+  // TerminalSessions.newClientSession). Only a session the backend opened (`origin = Host`) gets
+  // them here.
+  if (session.size.valueOrNull == null)
+    session.size.set(RdTerminalSize(initialSize.columns, initialSize.rows))
+  if (session.outputConnected.valueOrNull != true) session.outputConnected.set(true)
+  // A session that was open before this connection (a reconnect, or the app started again) comes
+  // with the screen so far; the client takes it and clears it, as JetBrains Client's
+  // `setInitialState` does. Advised before the output, which continues from that screen.
+  session.initialState.adviseNotNull(sessionLifetime) { state ->
+    tab.restore(state)
+    session.initialState.set(null)
+  }
+  session.output.adviseOn(sessionLifetime, scheduler) { bytes ->
+    connector.onOutput(bytes.toByteArray())
+  }
+  session.title.advise(sessionLifetime) { backendTitle ->
+    tab.setTitle(
+      terminalTabTitle(
+        backendTitle?.userDefinedTitle,
+        backendTitle?.applicationTitle,
+        backendTitle?.defaultTitle,
+      ),
+    )
   }
 }

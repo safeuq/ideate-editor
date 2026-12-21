@@ -280,3 +280,43 @@ The test stays `@Ignore` until then.
 - On Pixel_3a_API_34 (Android 14), `IjentTlsTest` is no longer ignored and passes 1/1. With Ed25519 forced it fails with `NoSuchAlgorithmException: 1.3.101.112 KeyFactory not available`.
 - `IjentDeployTest.theChannelHandshakesOverMutualTlsWithP256` runs the same handshake with P-256 on the JDK.
 - Not checked: the phone itself, where Termux's IJent is the server. That is the same rustls code as on desktop.
+
+## Addendum (2026-12-21, 19:56 IST): step 4 built and checked live
+
+What was built:
+- `IjentChildPtyProcessAdapter` (compose, `session/terminal`) is JetBrains Client's `IjentChildPtyProcessAdapter` as a `java.lang.Process`. JetBrains Client spreads it over three classes, one per Eel layer (`IjentChildPtyProcessAdapter`, `IjentChildProcessAdapterDelegate`, `GrpcIjentChildProcessDelegate`). Ideate has no Eel layer, so the gRPC calls sit in the one class.
+  - Start: the `StartProcess` stream's first message, answered by `start_success`. A `start_failure` throws with its errno and message.
+  - Output: `AttachProcessStdout(pid)` read as an `InputStream`. Input: `stdin` messages on the start stream.
+  - Resize: `ResizePty`; anything but `ok` throws, as JetBrains Client's does.
+  - Exit: `exit_status`, read as JetBrains Client reads it: a code as it is, a signal as 128 + its Linux number (`SIGKILL` → 137), anything else -1.
+  - `destroy` sends SIGTERM (`EelPosixProcess.terminate`); `destroyForcibly` is `KillProcess`.
+  - Android's `java.lang.Process` has only the Java 8 methods, so the class overrides none of the Java 9 ones (`onExit`, `pid`, `supportsNormalTermination`): the first suite run failed in `compileAndroidMain` on them. Callers wait on its `exitCode` future; `pid()` keeps the JDK default, which throws, as JetBrains Client's does for a remote process.
+- `LocalTerminalTtyConnector` is JetBrains Client's class of that name over JediTerm's `ProcessTtyConnector`. Closing a tab runs `kill -HUP <pid>` through IJent and waits 5 s, then `KillProcess`, as `terminateRemotePosixProcess` does.
+- `TerminalTab` now takes any `TtyConnector`; the rd session's wiring moved to `bindRdSession`.
+- `TerminalSessions.open` starts the shell through IJent when `RdProtocolEelMachine.channel` is set. Otherwise it opens the classic rd session and logs "IJent: not connected, the terminal opens a classic session". A start that fails also falls back, with "IJent: the shell didn't start, …" in the log.
+- Step 4's start options are the backend user's login shell (`GetUserLoginShell`), `TERM=xterm-256color`, no folder, at the view's size. Step 5 replaces them with `configureStartupOptions`.
+
+Tests (`IjentTerminalTest`, 4, against a local gRPC server that answers as IJent):
+
+| Test | Checks | Fails without |
+|---|---|---|
+| `theShellStartsWithItsOptionsAndItsOutputReachesTheTab` | argv, folder, env, PTY 120×30 sent; output on the tab's screen; keys on stdin | the PTY rows (break-checked) |
+| `aResizeSendsResizePty` | `ResizePty {pid 4711, 100, 40}` | the connector's resize (break-checked) |
+| `theExitStatusReachesTheTabAndClosesIt` | `SIGKILL` → "the shell exited with 137", tab gone | the 128 offset (break-checked) |
+| `closingTheTabSendsSighup` | `kill -HUP 4711` started, no PTY | the `kill` call (break-checked) |
+
+Live check against the scratch backend on 6010, through `hotRunAgent` with scratch folders:
+
+| Action | Result |
+|---|---|
+| Open the Terminal tool window after "IJent: connected" | "Terminal IjentSession#… started: [/bin/zsh] through IJent, pid 65617"; the user's zsh prompt shows |
+| `echo ijent-ok $((6*7)); stty size` | `ijent-ok 42`, `10 141` (the view's grid) |
+| Drag the tool window taller, `stty size` | `19 141`: the resize reached the PTY |
+| Second tab, then its × | "removed", then "the shell exited with 1"; pid 66731 gone (SIGHUP) |
+| `exit 3` in the first tab | "the shell exited with 3", the tab closed, pid 65617 gone |
+| Same run with the channel forced to null (an uncommitted edit, since restored) | "IJent: not connected, the terminal opens a classic session", then the classic tab works (`classic-ok 42`) |
+
+Seen in the live check, left for later steps:
+- The IJent shell starts in IJent's own folder (the backend's working folder, here `~/Files/XFlow/Claude`), not the project. Step 5 passes `startingDirectory`.
+- An IJent tab is titled "Local", where the classic tab shows the folder (`..ve492/project`). The title is step 7's.
+- The first tab opens when the project binds. When IJent isn't connected by then, that first tab is a classic one. Step 7 decides whether to wait, as JetBrains Client does.
