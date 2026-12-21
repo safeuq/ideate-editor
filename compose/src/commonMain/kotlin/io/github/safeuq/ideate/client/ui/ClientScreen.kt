@@ -940,6 +940,7 @@ fun ClientScreen(
             onStructureCollapsedChange = { structureCollapsed = it },
             terminalFocus = terminalFocus,
             terminalTabs = terminalTabs,
+            onHideTerminal = { barClick(ToolWindow.TERMINAL) },
             problemsTab = problemsTab,
             structureTab = state.structureTab,
             portrait = layout == ScreenLayout.PORTRAIT && phoneWidth,
@@ -1427,6 +1428,7 @@ private fun ToolWindowContent(
   onStructureCollapsedChange: (Set<String>) -> Unit,
   terminalFocus: TerminalFocus,
   terminalTabs: TerminalTabsState,
+  onHideTerminal: () -> Unit,
   problemsTab: ProblemsTab,
   structureTab: String,
   portrait: Boolean,
@@ -1492,7 +1494,8 @@ private fun ToolWindowContent(
         structureCollapsed,
         onStructureCollapsedChange,
       )
-    window == ToolWindow.TERMINAL -> TerminalToolWindow(state, session, terminalFocus, terminalTabs)
+    window == ToolWindow.TERMINAL ->
+      TerminalToolWindow(state, session, terminalFocus, terminalTabs, onHideTerminal)
     window == ToolWindow.PROBLEMS ->
       ProblemsToolWindow(state, session, problemsTab, onNavigated, Modifier.fillMaxSize(), scroll)
     else -> BackendToolWindowContent(window, state, session, scroll, portrait)

@@ -227,4 +227,21 @@ class KeymapShortcutsTest {
     assertTrue("Terminal.Find" in ids(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP, "meta F"))
     assertTrue("Terminal.Find" in ids(Keymap.DEFAULT_IDEA_KEYMAP, "control F"))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * The terminal menu's shortcuts from the plugin's XML: ⌘T (Ctrl+Shift+T elsewhere) New Tab,
+   * Shift+Page Up, Ctrl+↑, and Close Tab with CloseContent's.
+   */
+  @Test
+  fun `terminal menu actions have the plugin's shortcuts`() {
+    val mac = Keymap.MAC_OS_X_10_5_PLUS_KEYMAP
+    assertTrue("Terminal.NewTab" in ids(mac, "meta T"))
+    assertTrue("Terminal.NewTab" !in ids(mac, "meta shift T"))
+    assertTrue("Terminal.NewTab" in ids(Keymap.DEFAULT_IDEA_KEYMAP, "control shift T"))
+    assertTrue("Terminal.PageUp" in ids(Keymap.DEFAULT_IDEA_KEYMAP, "shift PAGE_UP"))
+    assertTrue("Terminal.LineUp" in ids(Keymap.DEFAULT_IDEA_KEYMAP, "control UP"))
+    assertTrue("Terminal.CloseTab" in ids(mac, "meta W"))
+  }
 }

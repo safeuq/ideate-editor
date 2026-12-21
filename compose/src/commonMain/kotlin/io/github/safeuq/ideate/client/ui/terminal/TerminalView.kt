@@ -79,6 +79,7 @@ import io.github.safeuq.ideate.client.ui.FindBarState
 import io.github.safeuq.ideate.client.ui.FindResult
 import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
+import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.findAll
@@ -104,6 +105,8 @@ class TerminalActions(
   /** Paste this text, wrapped as the program asked for (bracketed paste, spec 2.6). */
   val paste: (String) -> Unit,
   val clearBuffer: () -> Unit,
+  val newTab: () -> Unit,
+  val closeTab: () -> Unit,
 )
 
 /** A cell: [row] counts from the first history line, [column] from the left. */
@@ -127,8 +130,8 @@ private data class Cell(val row: Int, val column: Int) : Comparable<Cell> {
  * Find (⌘F, Terminal.Find): the editor's [FindBar] in the top-right corner, as
  * `TerminalSearchSession` (see [terminalMatches]).
  *
- * Mouse: a drag selects text; a right click or a long press opens Copy, Paste, Select All and Clear
- * Buffer. ponytail: programs can't ask for mouse reports (vim's mouse, htop) yet.
+ * Mouse: a drag selects text; a right click or a long press opens [terminalContextMenu]. ponytail:
+ * programs can't ask for mouse reports (vim's mouse, htop) yet.
  */
 @Composable
 fun TerminalView(
@@ -358,6 +361,13 @@ fun TerminalView(
       override fun selectedText() = selectedTextNow()
     }
 
+  fun pageLines() = terminalPageLines(viewport.height.toFloat(), metrics.lineHeight)
+
+  fun scrollByLines(lines: Int) {
+    val newTop = terminalTopAfterLines(top(), lines, topInset(), metrics.lineHeight, maxTop())
+    distanceFromBottom = maxTop() - newTop
+  }
+
   /**
    * The terminal's own actions for a key the keymap gives them; false for an id it doesn't run
    * here. Copy without a selection is off, as `TerminalCopyTextAction` is, so Ctrl+C stays the
@@ -367,8 +377,16 @@ fun TerminalView(
     when (actionId) {
       "Terminal.CopySelectedText" -> if (selection == null) return false else copy()
       "Terminal.Paste" -> typed(::paste)
+      "Terminal.SelectAll" -> selectAll()
       "Terminal.ClearBuffer" -> actions.clearBuffer()
       "Terminal.Find" -> openFind()
+      "Terminal.NewTab" -> actions.newTab()
+      "Terminal.CloseTab" -> actions.closeTab()
+      // Off in the alternate screen (`isOutputModelEditor`): the key then goes to the program.
+      "Terminal.LineUp" -> if (screen.alternate) return false else scrollByLines(-1)
+      "Terminal.LineDown" -> if (screen.alternate) return false else scrollByLines(1)
+      "Terminal.PageUp" -> if (screen.alternate) return false else scrollByLines(-pageLines())
+      "Terminal.PageDown" -> if (screen.alternate) return false else scrollByLines(pageLines())
       else -> return false
     }
     return true
@@ -442,25 +460,7 @@ fun TerminalView(
   Box(modifier.fillMaxSize()) {
     ContextMenuArea(
       entries = {
-        listOf(
-          MenuItem(
-            IdeateBundle.message("editor.menu.copy"),
-            ActionMenus.shortcutText("Terminal.CopySelectedText"),
-            enabled = selection != null,
-            onClick = ::copy,
-          ),
-          MenuItem(
-            IdeateBundle.message("editor.menu.paste"),
-            ActionMenus.shortcutText("Terminal.Paste"),
-            onClick = ::paste,
-          ),
-          MenuItem(IdeateBundle.message("terminal.menu.select.all"), onClick = ::selectAll),
-          MenuSeparator,
-          MenuItem(
-            IdeateBundle.message("terminal.menu.clear.buffer"),
-            onClick = actions.clearBuffer,
-          ),
-        )
+        terminalContextMenu(selection != null, screen.alternate) { performTerminalAction(it) }
       },
       modifier = Modifier.fillMaxSize().background(fieldBackground).onSizeChanged { viewport = it },
     ) {
@@ -533,6 +533,37 @@ fun TerminalView(
         withWords = false,
       )
   }
+}
+
+/**
+ * IntelliJ's `Terminal.ReworkedTerminalContextMenu` (`intellij.terminal.frontend.xml`), each item
+ * running [perform] with its action id. Copy is off without a selection and the four scrolling
+ * items in the alternate screen, as their `update` methods say. shortcut: Paste from History (row
+ * 15) and `Terminal.HyperlinkContextMenu` (row 5) come with their rows in terminal-parity.md.
+ */
+internal fun terminalContextMenu(
+  hasSelection: Boolean,
+  alternate: Boolean,
+  perform: (String) -> Unit,
+): List<MenuEntry> {
+  fun item(actionId: String, label: String, enabled: Boolean = true) =
+    MenuItem(label, ActionMenus.shortcutText(actionId), enabled, onClick = { perform(actionId) })
+  return listOf(
+    item("Terminal.Find", IdeateBundle.message("terminal.menu.find")),
+    item("Terminal.NewTab", IdeateBundle.message("terminal.new.tab")),
+    item("Terminal.CloseTab", IdeateBundle.message("terminal.menu.close.tab")),
+    MenuSeparator,
+    item("Terminal.CopySelectedText", IdeateBundle.message("editor.menu.copy"), hasSelection),
+    item("Terminal.Paste", IdeateBundle.message("editor.menu.paste")),
+    item("Terminal.SelectAll", IdeateBundle.message("terminal.menu.select.all")),
+    MenuSeparator,
+    item("Terminal.ClearBuffer", IdeateBundle.message("terminal.menu.clear.buffer")),
+    item("Terminal.PageUp", IdeateBundle.message("terminal.menu.page.up"), !alternate),
+    item("Terminal.PageDown", IdeateBundle.message("terminal.menu.page.down"), !alternate),
+    MenuSeparator,
+    item("Terminal.LineUp", IdeateBundle.message("terminal.menu.line.up"), !alternate),
+    item("Terminal.LineDown", IdeateBundle.message("terminal.menu.line.down"), !alternate),
+  )
 }
 
 /**
@@ -767,7 +798,19 @@ private val CONTROL_LETTER_KEYS =
 
 /** The actions [performTerminalAction] runs. */
 private val TERMINAL_OWN_ACTION_IDS =
-  setOf("Terminal.CopySelectedText", "Terminal.Paste", "Terminal.ClearBuffer", "Terminal.Find")
+  setOf(
+    "Terminal.CopySelectedText",
+    "Terminal.Paste",
+    "Terminal.SelectAll",
+    "Terminal.ClearBuffer",
+    "Terminal.Find",
+    "Terminal.NewTab",
+    "Terminal.CloseTab",
+    "Terminal.LineUp",
+    "Terminal.LineDown",
+    "Terminal.PageUp",
+    "Terminal.PageDown",
+  )
 
 /**
  * `TerminalEventDispatcher.ALLOWED_ACTION_IDS` with `getAllowedActionIds`' platform changes: on a

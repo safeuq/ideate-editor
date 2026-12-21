@@ -96,6 +96,7 @@ fun TerminalToolWindow(
   session: ClientSession,
   focus: TerminalFocus,
   tabsState: TerminalTabsState,
+  onHide: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val tabs = state.terminals
@@ -132,6 +133,12 @@ fun TerminalToolWindow(
               resize = { columns, rows -> session.resizeTerminal(selected.id, columns, rows) },
               paste = { text -> session.pasteToTerminal(selected.id, text) },
               clearBuffer = { session.clearTerminalBuffer(selected.id) },
+              newTab = { if (state.terminalsReady) session.openTerminal() },
+              // As the header's ✕: closing the last tab hides the window.
+              closeTab = {
+                session.closeTerminal(selected.id)
+                if (tabs.size == 1) onHide()
+              },
             )
           }
         TerminalView(selected, scheme, input, actions, focus, Modifier.fillMaxSize())

@@ -298,6 +298,11 @@ object KeymapShortcuts {
           "Terminal.CopySelectedText" to listOf("control C", "control INSERT"),
           "Terminal.Paste" to listOf("control V", "shift INSERT"),
           "AddLogpoint" to listOf("control alt F8"),
+          "Terminal.NewTab" to listOf("control shift T"),
+          "Terminal.LineUp" to listOf("control UP"),
+          "Terminal.LineDown" to listOf("control DOWN"),
+          "Terminal.PageUp" to listOf("shift PAGE_UP"),
+          "Terminal.PageDown" to listOf("shift PAGE_DOWN"),
         ),
       "Default for XWin" to
         mapOf(
@@ -307,8 +312,19 @@ object KeymapShortcuts {
           // this entry hides the parent's.
           "AddLogpoint" to listOf("control alt 8"),
         ),
-      "Mac OS X" to mapOf("Terminal.ClearBuffer" to listOf("meta K")),
-      "Mac OS X 10.5+" to mapOf("Terminal.ClearBuffer" to listOf("meta K")),
+      // Terminal.NewTab's ⌘T replaces the ⌘⇧T the swap would give (`replace-all="true"`).
+      "Mac OS X" to
+        mapOf(
+          "Terminal.ClearBuffer" to listOf("meta K"),
+          "Terminal.NewTab" to listOf("meta T"),
+          "Terminal.SelectAll" to listOf("meta A"),
+        ),
+      "Mac OS X 10.5+" to
+        mapOf(
+          "Terminal.ClearBuffer" to listOf("meta K"),
+          "Terminal.NewTab" to listOf("meta T"),
+          "Terminal.SelectAll" to listOf("meta A"),
+        ),
     )
 
   /**
@@ -316,7 +332,8 @@ object KeymapShortcuts {
    * action's shortcuts in every keymap. `intellij.terminal.frontend.xml`'s Terminal.Find uses
    * Find's.
    */
-  private val BOUND_ACTIONS = mapOf("Terminal.Find" to "Find")
+  private val BOUND_ACTIONS =
+    mapOf("Terminal.Find" to "Find", "Terminal.CloseTab" to "CloseContent")
 
   /** The `<action>` elements of a keymap file, in file order. */
   private fun parseKeymap(text: String, path: String): MutableMap<String, Entry> {

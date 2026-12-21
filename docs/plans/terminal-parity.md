@@ -123,3 +123,23 @@ Nothing goes to the backend. The test is `TerminalScreenTest.clearBufferKeepsOnl
   - A match across a line break is drawn on its first line only.
   - The Islands wrapper (the rounded island and its left and bottom border) isn't copied.
   - The live comparison is pending: the compose-control and intellij-inspector MCPs are disconnected.
+
+## Addendum (2026-12-21, 16:03 IST): row 3, the terminal right-click menu, built
+
+- **The menu:** `terminalContextMenu` in `TerminalView.kt` copies `Terminal.ReworkedTerminalContextMenu`:
+  - Find, New Tab, Close Tab │
+  - Copy, Paste, Select All │
+  - Clear Terminal, Page Up, Page Down │
+  - Line Up, Line Down.
+- **Labels:** TerminalBundle's. "Clear Buffer" is now "Clear Terminal", IntelliJ's text.
+- **Off states:** Copy is off without a selection. The four scrolling items are off in the alternate screen (`isOutputModelEditor`), and their keys then go to the program.
+- **Scrolling:** Line Up and Line Down copy `TerminalOutputScrollingModelImpl.scrollByLines` (`TerminalOutputScrollingModel.kt`). Page Up and Page Down move by the whole lines that fit in the view.
+- **Close Tab:** as the header's ✕. Closing the last tab hides the window (`TerminalToolWindow` now takes `onHide`).
+- **Shortcuts, from the plugin's XML** (`PLUGIN_SHORTCUTS`):
+  - New Tab: Ctrl+Shift+T, and ⌘T on the Mac keymaps (`replace-all`).
+  - Line Up and Line Down: Ctrl+↑ and Ctrl+↓.
+  - Page Up and Page Down: Shift+PgUp and Shift+PgDn.
+  - Select All: ⌘A on the Mac.
+  - Close Tab: CloseContent's shortcut (`BOUND_ACTIONS`).
+- **Left for later:** Paste from History (row 15) and the hyperlink group (row 5) join this menu with their rows. The VSCode keymap's New Tab shortcut isn't copied.
+- **Live check pending:** the menu itself, measured in JetBrains Client through ShowPopupMenu, still has to be compared once the MCPs are back.
