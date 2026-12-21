@@ -547,3 +547,7 @@ Left open from row 13: with no cursor shape from the program, IntelliJ's default
 | Setting | `TerminalOptionsProvider.audibleBell` = `mySoundBell`, default true, in `options/terminal.xml` | `JetBrainsWorkspace.terminalOptions` |
 
 Copy on select, mouse reporting and the bell now come from one read, `TerminalOptions(copyOnSelection = false, mouseReporting = true, audibleBell = true)` by default, in place of one function per option. Example: `<option name="mySoundBell" value="false" />` gives `audibleBell = false`.
+
+## Addendum (2026-12-21, 18:56 IST): IJent traced
+
+Item 1 above (the IJent client) is traced in [`ijent.md`](ijent.md): the deploy RPC, the RD port forward, the gRPC process API, the answers for Termux, Mac and APK size, and a plan of about 8× row 5a. The starting-folder option below is dropped by the user's decision.

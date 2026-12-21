@@ -1,0 +1,144 @@
+# IJent: how JetBrains Client reaches the backend machine, and what moving Ideate's terminal onto it takes
+
+Issue 492, the cwd row. The user's decision (2026-12-21): research IJent now, with no starting-folder stopgap. This file follows [`terminal-parity.md`](terminal-parity.md), section "What moving Ideate to that path would take". That section left item 1, the IJent client, as the big unknown. It is traced here.
+
+Sources:
+- JetBrains Client 263.7307.200 jars, read with `javap`. The protobuf descriptors were printed from the jar's own classes, with the client's JBR.
+- One logged scratch client (own config, system, log and plugins paths) joined to the scratch backend on 127.0.0.1:6010 (`-Didea.log.trace.categories=protocol.SEND,protocol.RECV`). Nothing was typed into a shell.
+- That log holds the TLS keys, so it was read only through a masking filter and deleted afterwards. No key or certificate appears here.
+
+## 1. Who does what
+
+| Step | Side | Class (263) | What happens |
+|---|---|---|---|
+| 1 | client | `RdProtocolEelMachine` (`intellij.rd.eel.frontend.jar`) | `MutualTlsCertificatesFactory.generateCertificates()` (BouncyCastle) makes a CA, a server certificate and key, and a client certificate and key: `MutualTlsCertificates(authority, certificateAuthorityPem, serverCertificatePem, serverPrivateKeyPem, clientCertificatePem, clientPrivateKeyPem)` |
+| 2 | client | `RdIjentDeployingStrategy.deploy` | Fleet RPC `com.intellij.rd.eel.rpc.IjentDeployRemoteApi.deployIjent(IjentTlsServerBootstrap(pem))`. `pem` = `serverBootstrapPem()` = server certificate + server key + CA certificate. The client keeps its own key. |
+| 3 | backend | `IjentDeployRemoteApiImpl.doDeploy` (`intellij.rd.eel.backend.jar`) | `IjentExecFileProvider.getIjentBinary(platform)`, started with `IjentProcessUtil.getIjentGrpcArgv(…, TcpDeployInfo.localRandom())`: `grpc-server --use-tls` on a random 127.0.0.1 port. How the PEM reaches the process (stdin or a file) was not checked; the log shows only the masked RPC argument. |
+| 4 | backend | `forwardIjentPort`, `awaitPortForwardedToClientWithTimeout` | `GlobalPortForwardingManager.tryForwardPort(port, NON_USER_TCP, DIRECT)`, then waits until the client reports a listening port |
+| 5 | both | RD `PortForwardingModel` (root ext `ThinClient.PortForwardingModel`, `intellij.platform.split.protocol.jar`) | the port forward, below |
+| 6 | backend → client | RPC result | `IjentConnectionResult(forwardedPort, osFamily, arch, parentPidToWatch)` |
+| 7 | client | `TcpDeployInfo.localFixedPort(forwardedPort)` → `IjentConnectionStrategy.Tcp` → `GrpcIjentApiPosix` | gRPC over mutual TLS to `127.0.0.1:<forwardedPort>`, service `ijent_grpc.IjentGrpc` |
+
+The live run's timeline. Times are from client start.
+
+| Time | Event |
+|---|---|
+| 2.4 s | RECV `PortForwardingModel.enabled = true` |
+| 2.8 s | SEND Fleet call `IjentDeployRemoteApi.deployIjent {tlsServerBootstrap: {pem: <masked>}}`. This happens on connect, before any terminal opens. |
+| 3.4 s | RECV `connectionEvents` `RdPortDestinationAttached(key = {portId = {hostPortNumber = 64019, uuid = aaf9fd5d-…}, connectionId = ""})` |
+| 3.4 s | RECV `ports` Add `RdForwardedPortDescriptor(type = NON_USER_TCP, directionType = DIRECT, portNumber = 64019, portStrategy = REASSIGN_WHEN_BUSY, desiredSocketAddress = 127.0.0.1:64019)` |
+| 3.4 s | client opens a local server socket; SEND `frontendPortStates` Add `RdPortStateListening(socketAddress = 127.0.0.1:64023)`. The log says "Started port forwarding session: LISTENING - 127.0.0.1:64023 -> 64019". |
+| 3.5 s | RECV deploy result `{forwardedPort: 64023, osFamily: "darwin", arch: "arm64", parentPidToWatch: 52257}`. 52257 is the backend JVM. |
+| 3.8 s | client connects to its own 64023; SEND `connectionEvents` `RdConnectionOpened(clientInitiatedPortNumber = 64029, key = {portId, connectionId = "711741c5-…"})` |
+| 3.8 s | RECV `RdConnectionReady(key)` |
+| from 17 s | `trafficToDestination` (client → IJent) and `trafficToListener` (IJent → client): `RdConnectionTraffic(key, counter, bytes)`, TLS records, so the gRPC calls inside can't be read in the log |
+
+On the backend machine, the child of the backend JVM was `…/IntelliJ IDEA.app/Contents/lib/ijent/ijent-aarch64-apple-darwin-release` (13 MB resident).
+
+## 2. The wire protocol (`ijent_grpc`, files `IjentGrpcService.proto`, `Processes.proto`, `Primitives.proto`)
+
+The process calls a terminal needs:
+
+```
+rpc StartProcess(stream MessageToProcess) returns (stream MessageFromProcess)
+rpc AttachProcessStdout(Pid) returns (stream MessageFromProcessStream)
+rpc AttachProcessStderr(Pid) returns (stream MessageFromProcessStream)
+rpc ResizePty(ResizePtyRequest) returns (ResizePtyResponse)
+rpc KillProcess(Pid) returns (Nothing)
+rpc InterruptProcess(Pid) returns (Nothing)
+rpc SendUnixSignal(UnixSignalRequest) returns (Nothing)
+rpc GetUserLoginShell(Nothing) returns (Path)
+rpc GetEnvVariables(GetEnvVariablesRequest) returns (GetEnvVariablesResponse)
+
+message MessageToProcess   { oneof message { StartProcessRequest start_process = 1; bytes stdin = 2; Nothing stdin_eof = 3; } }
+message MessageFromProcess { oneof message { Pid start_success = 1; ErrnoMessage start_failure = 2; ExitStatus exit_status = 3; } }
+message StartProcessRequest {
+  repeated string argv = 1;
+  repeated EnvEntry env = 2;            // EnvEntry { string key = 1; string value = 2; }
+  Path working_directory = 3;
+  oneof pty_or_stderr_redirection { Pty pty = 4; bool redirect_stderr = 5; }
+}
+message Pty { uint32 columns = 1; uint32 rows = 2; bool echo = 3; }
+message Pid { int64 pid = 1; }
+message MessageFromProcessStream { oneof message { bytes data = 1; Nothing eof = 2; } }
+message ResizePtyRequest  { Pid pid = 1; uint32 columns = 2; uint32 rows = 3; }
+message ResizePtyResponse { oneof response { bool ok = 1; bool unknown_pid = 2; bool no_pty = 3; ErrnoMessage errno = 4; } }
+message ExitStatus { oneof status { int32 code = 1; string signal = 2; Nothing other = 3; } }
+message ErrnoMessage { int32 errno = 1; string message = 2; FsErrorKind kind = 3; }
+```
+
+A terminal session over this API looks like this. The values are an example.
+
+| Step | Call | Example |
+|---|---|---|
+| start | `StartProcess` stream, first message `start_process` | `argv = ["/bin/zsh", "-l"]`, `env = [{TERM, xterm-256color}, {INTELLIJ_TERMINAL_COMMAND_BLOCKS_REWORKED, 1}, …]`, `working_directory = /Users/me/project`, `pty = {columns: 120, rows: 30, echo: false}` |
+| started | first reply | `start_success {pid: 4711}` |
+| output | `AttachProcessStdout(4711)` | `data` chunks, then `eof`. With a PTY, stderr is on the same stream. |
+| input | further `StartProcess` messages | `stdin = "ls\r"` bytes; `stdin_eof` on close |
+| resize | `ResizePty` | `{pid: 4711, columns: 100, rows: 40}` → `ok: true` |
+| exit | last `StartProcess` reply | `exit_status {code: 0}` or `{signal: "SIGKILL"}` |
+| close tab | `KillProcess(4711)` | |
+
+The JBC classes to follow: `GrpcIjentApiPosix`, `GrpcIjentChildPosixProcess` and `ChannelBuilderResult` (`com.intellij.platform.ijent.impl.base`).
+
+## 3. Head's three questions
+
+**(1) Termux backend.** The IntelliJ Linux aarch64 distribution ships `lib/ijent/ijent-aarch64-unknown-linux-musl-release` (13.3 MB), which `file` reports as "ELF 64-bit LSB executable, ARM aarch64, statically linked". Static means no glibc and no loader, so the Bionic library swap doesn't matter to it.
+- Not yet known: whether it starts under Termux on the phone (Android's exec rules for app folders, seccomp) and whether the Android install keeps `lib/ijent`. The intellij-backend-android repo never mentions it.
+- How to check without typing into a shell: after step 2 below, connect Ideate to the phone's backend and read the backend's idea.log for the deploy result or its error. That is a run on the phone, so it's intellij-android's or the user's call.
+- If it fails, nothing else in this plan works on the phone. Ideate would keep the current `RdTerminalSession` path there.
+
+**(2) Size of Ideate's Android app** (current debug APK: 59.6 MB). JetBrains Client stores its jars uncompressed. The "deflated" column below is each jar re-zipped at `-9`, which is close to what an APK holds before R8.
+
+| Jar (JBC 263 lib) | As shipped | Deflated | Needed for |
+|---|---|---|---|
+| `intellij.libraries.grpc.jar` | 9.9 MB | 3.8 MB | gRPC core, plus 6 MB of Google API protos Ideate doesn't need |
+| `intellij.libraries.grpc.netty.shaded.jar` | 23.8 MB | 9.9 MB | the transport JBC uses |
+| `intellij.libraries.protobuf.jar` | 5.1 MB | 1.8 MB | messages |
+| `intellij.libraries.guava.jar` | 6.6 MB | 3.0 MB | needed by grpc-api (`Preconditions`) |
+| `intellij.libraries.bouncy.castle.provider.jar` | 16.0 MB | 8.6 MB | certificate generation; only `cert`, `asn1` and `operator` (2.6 MB as shipped) are used |
+| `intellij.platform.ijent.impl.jar` | 10.4 MB | 3.9 MB | the generated messages and stubs (7.6 MB of `proto/` classes as shipped) |
+| all six | 71.8 MB | 31.0 MB | |
+
+- Taking whole jars would add about 31 MB to the APK. That is too much.
+- A slice like `sliceUtilJars` (in Ideate's root `build.gradle.kts`) would take only `Processes`, `Primitives` and the `IjentGrpc` stub classes from the ijent jar, and only BouncyCastle's `cert`, `asn1` and `operator` packages.
+- On Android, the transport could be `grpc-okhttp` instead of netty. That would add a new dependency in place of a JBC jar, so it's head's call.
+- A rough figure for that path is 4–6 MB. It has to be measured after the slice is built, the same way.
+- The desktop app links the JBC lib folder already (`fleetJars`), so the JBC jars can be added to that list without copying anything.
+
+**(3) macOS backends.** `lib/ijent` also has `ijent-aarch64-apple-darwin-release` (Mach-O arm64, 12.5 MB). The live run against the Mac backend deployed it and returned `osFamily = "darwin", arch = "arm64"`. The user's main backend is covered.
+
+## 4. What Ideate already has, and what is new
+
+| Piece | Ideate today | New work |
+|---|---|---|
+| Fleet RPC calls | yes (`FleetRpc`, `FindInFilesKernel`, `StructureTreeApi`) | one more `RemoteApi`: `IjentDeployRemoteApi` (`deployIjent`, `backendPid`) |
+| RD models | binds `ThinClient` exts from `intellij.platform.split.protocol.jar` (already linked) | bind `PortForwardingModel` (root ext) and run its frontend side |
+| JediTerm screen, reader, view, Find, links | yes | unchanged: only where the bytes come from changes |
+| gRPC, protobuf, BouncyCastle | no | added, on desktop from the JBC lib folder, on Android as a slice (above) |
+| OSC 1341 shell integration | no | `TerminalShellIntegrationController`'s events, for the working directory |
+
+## 5. The plan, in order
+
+Sizes are relative to row 5a (the hyperlinks RPC).
+
+| # | Step | Copy from (JBC 263) | Size | Test that fails without it |
+|---|---|---|---|---|
+| 1 | Port forward, frontend side. On `ports` Add with `DIRECT`: listen on 127.0.0.1 (`REASSIGN_WHEN_BUSY`: next free port if taken), `frontendPortStates` = `RdPortStateListening`. Per accepted socket: `RdConnectionOpened(clientInitiatedPortNumber, key{portId, new uuid})`, wait for `RdConnectionReady`, then pump `RdConnectionTraffic(key, counter, bytes)` both ways; the shutdown and `RdConnectionClosed` events end it. | `ThinClientPortForwardingManager`, `FrontendPortForwardingListener`, `PerClientPortListener` | 1.5× 5a | replay of the recorded event order against a fake backend: bytes written to the local socket come out as `trafficToDestination` in order |
+| 2 | Deploy: certificates, `deployIjent`, read `IjentConnectionResult` | `RdProtocolEelMachine`, `RdIjentDeployingStrategy`, `MutualTlsCertificatesFactory` | 1× 5a | a generated `serverBootstrapPem` parses as certificate + key + CA; the fake backend gets one `deployIjent` |
+| 3 | gRPC channel over mutual TLS to `127.0.0.1:forwardedPort`, authority from `MutualTlsCertificates.authority` | `ChannelBuilderResult`, `IjentConnectionStrategy.Tcp` | 1× 5a | a local test gRPC server with the generated certificates accepts the client and rejects one without the client certificate |
+| 4 | PTY process: `StartProcess`, `AttachProcessStdout`, stdin, `ResizePty`, exit, `KillProcess`, behind the `TtyConnector` `TerminalTab` already uses | `GrpcIjentChildPosixProcess`, `ReworkedLocalTerminalRunner.createTtyConnector` | 1.5× 5a | against the local test server: start sends argv, env, folder and PTY size; resize sends `ResizePty`; exit status reaches the tab |
+| 5 | Startup options as `ReworkedLocalTerminalRunner` builds them: `getProjectOptions`, `customizeExecOptions`, integration scripts from the backend's plugin folder, `INTELLIJ_TERMINAL_COMMAND_BLOCKS_REWORKED=1` | `ReworkedLocalTerminalRunner.configureStartupOptions`, `LocalShellIntegrationInjector` | 1× 5a | the built argv and env match a recorded JBC `StartProcessRequest` (from the protocol, not the encrypted log) |
+| 6 | OSC 1341 → working directory → links | `TerminalShellIntegrationController`, `addWorkingDirectoryListener` | 0.5× 5a | `initialized` / `command_finished` with a cwd set the links document's directory |
+| 7 | Tabs in Ideate, `getStoredTabs` on restart; drop `TerminalSessions.bind` for IJent sessions; keep the classic path when the deploy fails (Termux, or an old backend) | `TerminalToolWindowTabsManager` | 1× 5a | deploy failure falls back to `RdTerminalSession`; stored tabs come back with name, command and folder |
+| 8 | Android packaging: the slices, then measure the APK again | Ideate's `sliceUtilJars` | 0.5× 5a | build check: the APK grows by less than an agreed limit |
+
+Total: about 8× row 5a.
+- Steps 1–3 are the risky part and can be checked live before any terminal code changes. Ideate deploys IJent, and its log shows the gRPC `IjentInfo` answer.
+- Rows 7 (▾ shells) and 17 (tabs after restart) of #492 get easier after step 5, and the cwd row is settled by step 6.
+
+## 6. Open questions for head and the user
+
+1. Termux: who runs the phone check after step 2 (section 3, question 1)?
+2. Android transport: reuse JBC's `grpc.netty.shaded`, which costs about 10 MB deflated, or add `grpc-okhttp` as a new dependency?
+3. Keep the classic `RdTerminalSession` as the fallback for the rest of the app's life, or only until Termux is known to work?
