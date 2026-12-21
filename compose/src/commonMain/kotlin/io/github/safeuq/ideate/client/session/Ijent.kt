@@ -125,15 +125,14 @@ internal class RdProtocolEelMachine(
  * proto jar (`GrpcIjentSessionProviderKt.checkProtocolHash`); an IJent of another build answers
  * with another hash and is refused, as JetBrains Client refuses it.
  */
-internal const val IJENT_PROTOCOL_HASH =
-  "be00bfab7e33f5bf0cf4014e7f83afd0668964914e86f95d292de1fa027835e7"
+const val IJENT_PROTOCOL_HASH = "be00bfab7e33f5bf0cf4014e7f83afd0668964914e86f95d292de1fa027835e7"
 
 /**
  * JetBrains Client's handshake on a new channel (`GrpcIjentSessionProviderKt.createLegacyImpl`):
  * `IjentInfo`, the protocol hash checked, then `SetParentProcessToWatch`, so IJent ends with the
  * backend (without it, IJent kept running after the backend stopped). Each call waits at most 30 s.
  */
-internal fun handshake(channel: ManagedChannel, parentPidToWatch: Long): IjentInfoResponse {
+fun handshake(channel: ManagedChannel, parentPidToWatch: Long): IjentInfoResponse {
   val stub = IjentGrpcGrpc.newBlockingStub(channel)
   val info =
     stub.withDeadlineAfter(30, TimeUnit.SECONDS).ijentInfo(ProtoNothing.getDefaultInstance())
@@ -153,7 +152,7 @@ internal fun handshake(channel: ManagedChannel, parentPidToWatch: Long): IjentIn
  * [MutualTlsCertificates.authority], keep-alive every 10 s with a 5 s timeout. On grpc-okhttp,
  * where JetBrains Client uses netty (head's call, docs/plans/ijent.md).
  */
-internal fun legacyTcpChannelBuilder(
+fun legacyTcpChannelBuilder(
   port: Int,
   tlsData: MutualTlsCertificates,
 ): ManagedChannelBuilder<*> =
@@ -167,14 +166,14 @@ internal fun legacyTcpChannelBuilder(
  * JetBrains Client's `createClientTlsContext`: the CA is the only trusted root, the client
  * certificate and key are this end's identity.
  */
-internal fun createClientTlsContext(security: MutualTlsCertificates): ChannelCredentials =
+fun createClientTlsContext(security: MutualTlsCertificates): ChannelCredentials =
   TlsChannelCredentials.newBuilder()
     .trustManager(*trustManagers(security.certificateAuthorityPem))
     .keyManager(*keyManagers(security.clientCertificatePem, security.clientPrivateKeyPem))
     .build()
 
 /** Trust managers that trust only the CA certificate [caPem]. */
-internal fun trustManagers(caPem: String): Array<TrustManager> {
+fun trustManagers(caPem: String): Array<TrustManager> {
   val trusted = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null) }
   trusted.setCertificateEntry("ca", certificateFromPem(caPem))
   return TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
@@ -186,7 +185,7 @@ internal fun trustManagers(caPem: String): Array<TrustManager> {
  * Key managers for the certificate [certificatePem] and its PKCS#8 Ed25519 key [privateKeyPem],
  * read with the platform's own `KeyFactory` (JDK or Conscrypt), which its TLS can sign with.
  */
-internal fun keyManagers(certificatePem: String, privateKeyPem: String): Array<KeyManager> {
+fun keyManagers(certificatePem: String, privateKeyPem: String): Array<KeyManager> {
   val body = privateKeyPem.lines().filterNot { it.startsWith("-----") }.joinToString("")
   val key =
     KeyFactory.getInstance("Ed25519")
@@ -198,7 +197,7 @@ internal fun keyManagers(certificatePem: String, privateKeyPem: String): Array<K
     .keyManagers
 }
 
-internal fun certificateFromPem(pem: String): X509Certificate =
+fun certificateFromPem(pem: String): X509Certificate =
   CertificateFactory.getInstance("X.509").generateCertificate(pem.byteInputStream())
     as X509Certificate
 
@@ -207,7 +206,7 @@ internal fun certificateFromPem(pem: String): X509Certificate =
  * .tcp), all PEM. [authority] is the host name the server certificate is for, `localhost`. Not a
  * data class: its `toString` must not print the keys.
  */
-internal class MutualTlsCertificates(
+class MutualTlsCertificates(
   val authority: String,
   val certificateAuthorityPem: String,
   val serverCertificatePem: String,
@@ -227,7 +226,7 @@ internal class MutualTlsCertificates(
  * valid from a day ago for 90 days. Keys and signatures come from BouncyCastle's provider, which
  * has Ed25519 on Android too.
  */
-internal object MutualTlsCertificatesFactory {
+object MutualTlsCertificatesFactory {
   private val bouncyCastle = BouncyCastleProvider()
   private val random = SecureRandom()
 

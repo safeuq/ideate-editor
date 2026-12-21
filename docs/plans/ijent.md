@@ -246,3 +246,22 @@ IJent: connected, pid 12503, aarch64, protocol be00bfab7e33
 - That is above the 4–6 MB estimate in section 3. Ways to cut it, none done yet (head's call):
   1. R8 shrinking for the release APK. Ideate runs none today; it would remove most of guava and the unused messages, but needs keep rules for rd's and Fleet's reflection.
   2. A smaller proto slice: only the messages the terminal calls reach, with hand-written `MethodDescriptor`s in place of `IjentGrpcGrpc`. Hard, because the generated file descriptors refer to every message.
+
+## Addendum (2026-12-21, 19:36 IST): Ed25519 is not available on Android 14
+
+`IjentTlsTest` (android/src/androidTest, run with `connectedDebugAndroidTest`) runs step 3's handshake on the device against a local `OkHttpServerBuilder`. On Pixel_3a_API_34 (Android 14, API 34) it fails before any TLS starts:
+
+```
+java.security.NoSuchAlgorithmException: Ed25519 KeyFactory not available
+```
+
+- `keyManagers()` can't read the client key, because the platform has no Ed25519 `KeyFactory`.
+- In the app this lands in the existing fallback: "IJent: connection failed, the terminal keeps its classic session: …", and the classic terminal is used.
+- JetBrains Client uses Ed25519 for all three certificates, but it runs only on desktop JVMs, which have Ed25519.
+- Loading the key through BouncyCastle doesn't help: Conscrypt would still have to sign the TLS handshake with it.
+
+Head's decision: on Android only, all three certificates use ECDSA P-256 with SHA256withECDSA. Desktop keeps Ed25519, as JetBrains Client does. This becomes a numbered entry in docs/deviations.md. The order is:
+1. A desktop live run with P-256 forced, to check that IJent (rustls) accepts it.
+2. The Android build, then `IjentTlsTest` un-ignored and run on the emulator.
+
+The test stays `@Ignore` until then.

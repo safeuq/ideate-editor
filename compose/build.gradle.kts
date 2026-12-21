@@ -44,9 +44,9 @@ kotlin {
       // on the OkHttp transport (head's call: Android can't take JBC's 24 MB netty jar). The
       // common protos are left out: ProtoUtils, all the IJent stubs use, doesn't need them.
       compileOnly(files(ijentProtoJarFile))
-      implementation("io.grpc:grpc-okhttp:1.73.0")
-      implementation("io.grpc:grpc-stub:1.73.0")
-      implementation("io.grpc:grpc-protobuf:1.73.0") {
+      api("io.grpc:grpc-okhttp:1.73.0")
+      api("io.grpc:grpc-stub:1.73.0")
+      api("io.grpc:grpc-protobuf:1.73.0") {
         exclude(group = "com.google.api.grpc", module = "proto-google-common-protos")
       }
       // SSH connections (docs/ssh-connections.md): the library JetBrains Gateway uses.
