@@ -74,3 +74,7 @@ Small bug fixes first, then what users hit most, then the rest. One push per row
 17. Row 17, tabs after a restart.
 
 Before each row that draws something new, measure it in JetBrains Client first and add the client-vs-Ideate table to this plan as an addendum.
+
+## Addendum (2026-12-21, 15:51 IST): row 1's class corrected
+
+Row 1 named `TerminalClearBufferAction` and a screen-clear sequence, which were guesses. The source says otherwise. `Terminal.ClearBuffer` is `action/TerminalClearAction` (`intellij.terminal.frontend.xml:136`, ⌘K on the Mac keymaps). In the output editor, it calls `TerminalInput.sendClearBuffer()`, which sends a `TerminalClearBufferEvent` to the session, so the session clears both the history and the screen. The action is hidden on Windows (`update`). Before building row 1, find out whether Ideate's split-mode path (`RdTtyConnector`) can send that event, or whether the client clears both itself.
