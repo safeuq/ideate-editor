@@ -216,3 +216,42 @@ modificationStamp grows with each change
 3. **5a, `TerminalView`:** draws the link style, and the hovered style under the pointer. A click calls `handleHyperlinkClick`. The hand cursor shows on a link.
 4. **5b:** OSC 8 links on the client: JediTerm's `HyperlinkStyle`; a click opens the URL.
 5. **5c:** `Terminal.HyperlinkContextMenu` in the right-click menu (Open Link, Copy Link Address). Invisible (hover) links are left for later.
+
+## Addendum (2026-12-21, 16:19 IST): row 5, the trace of JetBrains Client 263.7307.200
+
+**How it was taken:** a scratch JetBrains Client (own config, system, log and plugins folders) against the scratch backend on 127.0.0.1:6010, with `-Didea.log.trace.categories=protocol.SEND,protocol.RECV`. It ran about 2 minutes, read only. The terminal tab came back on its own. Nothing was typed: the only output is what the shell printed at start (a logo), so no link was found.
+
+**Calls, in order:** these are the FleetRpcModel envelopes, with requestId and the vector clock left out.
+
+```
+→ call  TerminalHyperlinksRemoteApi.createNewSession
+        args {"request":{"projectId":{"id":"i9vi05a610562q2ikmjm"}}}
+→ call  TerminalHyperlinksSessionRemoteApi.getInputEventsSink
+        args {"projectId":{"id":"i9vi05a610562q2ikmjm"},"sessionId":{"id":0}}
+← call_result  "vs889ca2vf1eb1i3rbom"          (a stream id; stream_init both ways)
+→ call  TerminalHyperlinksSessionRemoteApi.getHyperlinkUpdatesChannel   (same args)
+← call_result  "63ur59gpmqdshnd53app"
+→ stream_data  {"type":"org.jetbrains.plugins.terminal.hyperlinks.session.TerminalHyperlinksInputEvent.WorkingDirectoryChanged",
+                "workingDirectory":"/$tcp.ij/rd-<uuid>-posix/private/tmp/…/live492/project"}
+← stream_data  {"type":"…TerminalHyperlinksOutputEvent.FiltersUpdated"}
+→ stream_data  {"type":"…TerminalHyperlinksInputEvent.ContentUpdated",
+                "update":{"text":"","startLine":0,"endLine":0,"startOffset":0,
+                          "trimStartLine":0,"trimStartOffset":0,"modificationStamp":63}}
+← stream_data  {"type":"…TerminalHyperlinksOutputEvent.TaskFinished","documentModificationStamp":63}
+→ stream_data  ContentUpdated {"text":"skorupi\n …logo lines… \n\n<a line of spaces as wide as the screen>",
+                               "startLine":0,"endLine":13,"startOffset":0,"trimStartLine":0,
+                               "trimStartOffset":0,"modificationStamp":68}
+→ stream_data  WorkingDirectoryChanged {"workingDirectory":"/private/tmp/…/live492/project"}
+← stream_data  HyperlinksUpdated {"documentModificationStamp":68,"coveredStartOffset":0,
+                                  "coveredEndOffset":451,"hyperlinks":[]}
+← stream_data  TaskFinished {"documentModificationStamp":68}
+```
+
+**What this settles:**
+- JetBrains Client in split mode does use these two APIs for a terminal tab. The session id is a small counter per backend project (0 for the first tab).
+- `getInputEventsSink` and `getHyperlinkUpdatesChannel` each return a stream id; the events then go as `stream_data` with the full class name in `type`.
+- The client sends `WorkingDirectoryChanged` twice: first an eel path (`/$tcp.ij/rd-…-posix/…`), then the plain path once the shell reports its folder.
+- The text has the lines from `startLine` through the end, the screen's empty rows included. Trailing spaces are kept, and lines are joined by `\n` with no `\n` at the end.
+- `coveredEndOffset` 451 is the length of that text.
+
+**Not seen:** a `HyperlinksUpdated` with a link in it, a `handleHyperlinkClick`, and a trim. Those need output with a path or URL in it, which needs a command typed in the shell; that is the user's call (head, 2026-12-21). The result format comes from the sources (`TerminalHyperlinkInfoDto`) until then.
