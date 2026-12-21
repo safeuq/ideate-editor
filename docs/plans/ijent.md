@@ -169,3 +169,26 @@ Found for step 3:
 - **IJent outlives the backend.** After the backend was stopped, the `ijent-aarch64-apple-darwin-release grpc-server` process was re-parented to launchd and kept running. JBC's client tells IJent what to watch over gRPC (`IjentGrpc.SetParentProcessToWatch(ParentProcessToWatch)`, with `IjentConnectionResult.parentPidToWatch`). Step 3 has to make that call right after the channel opens.
 - JBC's generated stubs (`com.intellij.platform.ijent.impl.proto.IjentGrpcGrpc`, 1,372 classes under `proto/`) use plain `io.grpc` and full `com.google.protobuf`, so they can run on `grpc-okhttp` without being regenerated.
 - Ed25519 in TLS on Android (Conscrypt) is not checked yet. Step 3's test runs on the JVM only, so the phone run is the check.
+
+## Addendum (2026-12-21 19:24 IST): step 2 checked on the phone (S24, Termux)
+
+Setup: `intellij-backend start ~/scratch/ijent-check` on the S24 (SM-S926B, Termux, JBR 25 for bionic), an SSH tunnel from the Mac's 127.0.0.1:6040 to the phone's 127.0.0.1:5990, and desktop Ideate at cda5c456 (`:desktop:hotRunAgent` with scratch `-PideateData` / `-PjetbrainsConfig`).
+
+Ideate's log, after Trust Project:
+
+```
+Port Forwarding. Received new direct forwarding request for address: <RdSocketAddress(networkInterface=127.0.0.1, port=37597)>
+Started port forwarding session: LISTENING - 127.0.0.1:37597 -> 37597
+IJent: deployed on linux/arm64, reachable at 127.0.0.1:37597
+```
+
+- The backend started the bundled static binary on the phone: `…/idea-IU-263.7307.200/lib/ijent/ijent-aarch64-unknown-linux-musl-release grpc-server --address=127.0.0.1 --use-tls --no-shutdown-on-disconnect`. It runs on Android without changes.
+- On the Mac, 37597 was free, so the forward kept the phone's port number.
+- `openssl s_client -connect 127.0.0.1:37597` on the Mac (no client certificate) got IJent's TLS certificate (`CN=localhost`). So bytes cross both hops: SSH tunnel → RD port forward → IJent on the phone.
+- The backend's `idea.log` (`~/.cache/JetBrains/IntelliJIdea2026.3/log/idea.log`) has no line about the deploy at INFO level.
+- **Unlike the Mac run, IJent did not outlive the backend here.** After `intellij-backend stop`, no `lib/ijent/` process was left: the script ends the launcher's process group, and IJent is in it. Step 3's `SetParentProcessToWatch` is still needed for backends stopped another way.
+- Not checked yet: Ed25519 TLS on Android (Conscrypt). This run's client was the desktop JVM, so that check waits for the Android app (step 3 onwards).
+
+Run notes:
+- The backend asks "Trust and Open Project" for a folder it hasn't seen before. The agent MCP's `click` answered it.
+- `:desktop:run` and plain `:desktop:hotRun` ignore `-PideateData` and `-PjetbrainsConfig`; only `hotRunAgent` and the tests get the scratch folders (`useScratchFolders`). Use `hotRunAgent` for agent runs.
