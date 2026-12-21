@@ -346,18 +346,10 @@ fun TerminalView(
         return true
       }
     }
-    val codePoint = event.utf16CodePoint
-    if (codePoint == 0) return false
-    val character = String(Character.toChars(codePoint))
-    when {
-      event.isCtrlPressed ->
-        TerminalKeyInput.controlCharacter(character[0])?.let { typed { input.text(it.toString()) } }
-          ?: return false
-      // Alt+b sends Esc then b (readline's "back a word").
-      event.isAltPressed -> typed { input.text("\u001b$character") }
-      codePoint >= ' '.code && codePoint != 127 -> typed { input.text(character) }
-      else -> return false
-    }
+    val text =
+      TerminalKeyInput.typedText(event.utf16CodePoint, event.isCtrlPressed, event.isAltPressed)
+        ?: return false
+    typed { input.text(text) }
     return true
   }
 

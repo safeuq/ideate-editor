@@ -125,4 +125,19 @@ class TerminalKeyInputTest {
     assertEquals(emptyList(), sent)
     assertFalse(input.meta)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Holding Alt on its own repeats a key with no character (0xFFFF); it sends nothing, while Alt+b
+   * still sends Esc then b.
+   */
+  @Test
+  fun aHeldAltOnItsOwnSendsNothing() {
+    assertEquals(null, TerminalKeyInput.typedText(0xFFFF, ctrl = false, alt = true))
+    assertEquals(null, TerminalKeyInput.typedText(0xFFFF, ctrl = false, alt = false))
+    assertEquals("\u001bb", TerminalKeyInput.typedText('b'.code, ctrl = false, alt = true))
+    assertEquals("\u0003", TerminalKeyInput.typedText('c'.code, ctrl = true, alt = false))
+    assertEquals("a", TerminalKeyInput.typedText('a'.code, ctrl = false, alt = false))
+  }
 }

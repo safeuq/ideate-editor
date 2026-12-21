@@ -95,6 +95,23 @@ class TerminalKeyInput(
 
   companion object {
     /**
+     * What a typed character sends, or null when it sends nothing: Ctrl+`c` is 0x03, Alt+`b` is Esc
+     * then `b` (readline's "back a word"), a printable character is itself. No character (0) and
+     * `KeyEvent.CHAR_UNDEFINED` (0xFFFF, what a held Alt on its own repeats) send nothing, as
+     * IntelliJ's `TerminalEmulatorKeyEventEncoder.isPrintable`.
+     */
+    fun typedText(codePoint: Int, ctrl: Boolean, alt: Boolean): String? {
+      if (codePoint == 0 || codePoint == 0xFFFF) return null
+      val character = String(Character.toChars(codePoint))
+      return when {
+        ctrl -> controlCharacter(character[0])?.toString()
+        alt -> "\u001b$character"
+        codePoint >= ' '.code && codePoint != 127 -> character
+        else -> null
+      }
+    }
+
+    /**
      * What a terminal sends for Ctrl+[character]: the letter's number minus 64 or 96, so `a` and
      * `A` are 0x01, `c` is 0x03, `z` is 0x1A, `[` is 0x1B (Esc); null for characters Ctrl does
      * nothing to, like `1`.
