@@ -527,3 +527,13 @@ What each side does with a wide (CJK) character such as `日`:
 | Restoring the backend's saved lines | backend `TerminalWidgetConverterKt.normalize` strips the filler; client `TerminalWidgetControlKt.fromModel` doesn't add it back, so the line shifts one cell left per wide character | same | same (shortcut comment on `terminalLines`; better than JBC only if head asks) |
 
 Example: `日本ab` reads as runs `日` at column 0, `本` at 2, `ab` at 4 (`TerminalScreenTest.eachWideCharacterIsARunOnTwoCells`). Link colours and the block cursor's character, which skip runs where text length and cells differ, now work next to CJK text.
+
+## Addendum (2026-12-21, 17:59 IST): rows 11 to 13
+
+| Row | IntelliJ | Ideate | Result |
+|---|---|---|---|
+| 11 Font | `options/terminal-font.xml`, `TerminalFontOptions`: `FONT_FAMILY`, `FONT_SIZE_2D`, `LINE_SPACING` (default 1.0), `COLUMN_SPACING` (default 1.0); with no file, the console font (`noStateLoaded`) | `JetBrainsWorkspace.terminalFont` already reads size and both spacings (row 169: cadffdf6, e4ee9579); `terminalLine(13f, 1f, 2f)` = 36 × 28 px, so 18 dp line and 14 dp baseline, matching the live table | done; font family is never read for the editor or the terminal: #497 |
+| 12 Title cut | `TerminalTitle.shortenApplicationTitle` = `StringUtil.trimMiddle(title, 30)`: suffix `30 >> 1` = 15, prefix 30 − 15 − 1 = 14 | already 14 + … + 15 (`TerminalTitleTest`: `user@host:~/a/…/project/folder`) | comment fixed, 8dffad98 |
+| 13 Blink | Reworked `TerminalCursorPainter.paintBlinkingCursor` waits `editor.settings.caretBlinkPeriod` | fixed 500 ms | now the editor's "Caret blinking (ms)" (`caretBlinking.periodMillis`, read from `editor.xml`); `TerminalBlinkTest` at 1000 ms |
+
+Left open from row 13: with no cursor shape from the program, IntelliJ's default is `TerminalOptionsProvider.cursorShape` (block, underline or bar), blinking only when the editor's caret blinks (`TerminalCursorPainter.getDefaultCursorShape`). Ideate always starts with a blinking block (`TerminalTab.cursorShape`).

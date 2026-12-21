@@ -112,6 +112,7 @@ import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.textTop
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.caretBlinking
 import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
 import io.github.safeuq.ideate.client.ui.theme.ligatures
 import io.github.safeuq.ideate.client.ui.theme.terminalCopyOnSelection
@@ -160,10 +161,9 @@ internal data class Cell(val row: Int, val column: Int) : Comparable<Cell> {
  * size` then prints them).
  *
  * The cursor (spec 2.5): focused, a filled cell with the character under it in the background
- * color; not focused, an outline; underline and bar are 2 dp. It blinks, every 500 ms, while
- * focused and the program asked for a blinking one. ponytail: 500 ms is IntelliJ's default
- * `caretBlinkPeriod`; the editor setting isn't read yet. The same goes for the terminal font and
- * line spacing (settings under Tools | Terminal): the editor font at line spacing 1.0.
+ * color; not focused, an outline; underline and bar are 2 dp. It blinks while focused and the
+ * program asked for a blinking one, at the editor's "Caret blinking (ms)" ([caretBlinking]), as
+ * Reworked's `TerminalCursorPainter` uses `caretBlinkPeriod`.
  *
  * Find (⌘F, Terminal.Find): the editor's [FindBar] in the top-right corner, as
  * `TerminalSearchSession` (see [terminalMatches]).
@@ -248,10 +248,10 @@ fun TerminalView(
   }
 
   LaunchedEffect(tab.id) { focusRequester.requestFocus() }
-  LaunchedEffect(focused, screen.cursor) {
+  LaunchedEffect(focused, screen.cursor, caretBlinking.periodMillis) {
     blinkOn = true
     while (focused && screen.cursor.blinking) {
-      delay(BLINK_PERIOD_MS)
+      delay(caretBlinking.periodMillis)
       blinkOn = !blinkOn
     }
   }
@@ -853,7 +853,6 @@ internal fun terminalSelectedText(screen: TerminalScreen, first: Cell, second: C
   }
 }
 
-private const val BLINK_PERIOD_MS = 500L
 private const val DEFAULT_SELECTION = 0xFF214283L
 
 private fun DrawScope.drawScreen(
