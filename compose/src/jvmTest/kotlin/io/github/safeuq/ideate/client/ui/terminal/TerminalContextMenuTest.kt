@@ -97,4 +97,19 @@ class TerminalContextMenuTest {
       shown(withLinkMenu(local, onLink = true, linkEntries = link)!!),
     )
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * The Terminal's ⋮ menu starts with `Terminal.ToolWindowActions`' Settings, then a separator
+   * before IntelliJ's items for every window; Settings opens the Terminal settings page.
+   */
+  @Test
+  fun theGearMenuStartsWithTheTerminalSettings() {
+    var opened = 0
+    val menu = terminalGearMenu { opened++ }
+    assertEquals(listOf("Settings", "-"), shown(menu))
+    (menu.first() as MenuItem).onClick()
+    assertEquals(1, opened)
+  }
 }

@@ -121,6 +121,7 @@ import io.github.safeuq.ideate.client.ui.terminal.TerminalHeaderTabs
 import io.github.safeuq.ideate.client.ui.terminal.TerminalKeyBar
 import io.github.safeuq.ideate.client.ui.terminal.TerminalTabsState
 import io.github.safeuq.ideate.client.ui.terminal.TerminalToolWindow
+import io.github.safeuq.ideate.client.ui.terminal.terminalGearMenu
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.caretBlinking
@@ -924,12 +925,19 @@ fun ClientScreen(
         onHeaderPress = { focusRequest = window.id },
         // ToolWindowImpl's gear group: the window's own actions, then IntelliJ's for every window.
         options =
-          state.backendViews[window.id]
-            ?.header
-            ?.get(HeaderActions.GEAR)
-            ?.takeIf { it.isNotEmpty() }
-            ?.plus(MenuSeparator)
-            .orEmpty() + windowGroup,
+          (if (window == ToolWindow.TERMINAL)
+            terminalGearMenu {
+              // TerminalUtil.TERMINAL_CONFIGURABLE_ID
+              session.openSettingsWindow(SettingsOpen("terminal"))
+            }
+          else emptyList()) +
+            state.backendViews[window.id]
+              ?.header
+              ?.get(HeaderActions.GEAR)
+              ?.takeIf { it.isNotEmpty() }
+              ?.plus(MenuSeparator)
+              .orEmpty() +
+            windowGroup,
         titleButtons = state.backendViews[window.id]?.header?.get(HeaderActions.TITLE).orEmpty(),
         toolbarButtons =
           state.backendViews[window.id]?.header?.get(HeaderActions.TOOLBAR).orEmpty(),

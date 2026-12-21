@@ -170,6 +170,22 @@ fun TerminalToolWindow(
 }
 
 /**
+ * The Terminal's own items at the top of its ⋮ menu: `Terminal.ToolWindowActions`, which
+ * `TerminalToolWindowTabsManagerImpl` installs as the gear actions. Settings opens Settings at the
+ * Terminal page ([openSettings]), as `TerminalSettingsAction`. shortcut: Terminal Engine ▸ is left
+ * out; Ideate has one engine, so it has nothing to switch (#492).
+ */
+internal fun terminalGearMenu(openSettings: () -> Unit): List<MenuEntry> =
+  listOf(
+    MenuItem(
+      IdeateBundle.message("terminal.menu.settings"),
+      iconPath = "expui/general/settings.svg",
+      onClick = openSettings,
+    ),
+    MenuSeparator,
+  )
+
+/**
  * A terminal tab's right-click menu: IntelliJ's `ToolWindowContentUi.initContentActionGroup`, with
  * the terminal's `ToolWindowTabContextMenu` items (Rename Session, Open as Editor Tab) first.
  * [tabId] is the tab clicked; Select Next and Previous move from [selectedId], wrapping

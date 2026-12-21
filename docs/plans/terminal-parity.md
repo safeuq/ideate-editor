@@ -457,3 +457,10 @@ Send `TerminalProjectOptionsDto.startingDirectory` (the backend started the shel
 **Touch:** a phone has no hover, so the buttons show only while the window has the focus. A tap on the header focuses the window first (`onHeaderPress`), so the buttons appear on the first tap. As in IntelliJ, a tap on a hidden button still works.
 
 **Live check pending.**
+
+## Addendum (2026-12-21, 17:32 IST): row 6, the Terminal's ⋮ items
+
+- **Source:** `TerminalToolWindowTabsManagerImpl` installs `Terminal.ToolWindowActions` as the window's gear actions. That group holds Terminal Engine ▸ (Reworked, Classic, New Terminal) and Settings. IntelliJ puts gear actions first in ⋮, before its own items for every window.
+- **Settings** (`TerminalSettingsAction`) opens Settings at the page `terminal` (`TerminalUtil.TERMINAL_CONFIGURABLE_ID`). Built: `terminalGearMenu`, then a separator, then Ideate's window items. It opens through `openSettingsWindow(SettingsOpen("terminal"))`, the same path a backend `ShowSettingsRequest` takes.
+- **Terminal Engine ▸** (`TerminalChangeEngineAction`) sets the client's own `TerminalOptionsProvider.terminalEngine` and opens a new tab with that engine. Ideate has one engine, its JediTerm view on the classic session, so there is nothing to switch. It is left out until head decides (a deviation entry, or a submenu with only Classic).
+- **Still missing from ⋮ compared with the live table:** Close All and Remove from Sidebar. These are IntelliJ's items for every window, not Terminal rows.
