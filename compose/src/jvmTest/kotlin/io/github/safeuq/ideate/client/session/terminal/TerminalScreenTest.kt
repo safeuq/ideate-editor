@@ -63,6 +63,21 @@ class TerminalScreenTest {
       .read(TerminalCursor(0, 0, true, TerminalCursorShape.BLOCK, true), alternate = false)
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Each wide character is a run of its own on two cells, so the text after it stays on its cells:
+   * `日本ab` reads as `日` at 0, `本` at 2 and `ab` at 4.
+   */
+  @Test
+  fun eachWideCharacterIsARunOnTwoCells() {
+    feed("日本ab\r\n")
+    assertEquals(
+      listOf(TerminalRun(0, 2, "日"), TerminalRun(2, 2, "本"), TerminalRun(4, 2, "ab")),
+      screen().lines.first().runs.filter { it.text.isNotBlank() }.map { it.copy(bold = false) },
+    )
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/261
    *
    * A red word and a plain word are two runs.

@@ -381,8 +381,11 @@ private class TerminalExecutors : TerminalExecutorServiceManager {
  * One backend line as rows of [columns] cells, all but the last marked wrapped as JediTerm marks a
  * line the shell's output ran past the edge of.
  */
-// ponytail: counts characters, not cells; a wide (CJK) character takes two cells and would run one
-// past the edge. Count cells with JediTerm's CharUtils if that shows up.
+// shortcut: the backend strips the wide-character filler (`TerminalWidgetConverterKt.normalize`)
+// and
+// JetBrains Client's `TerminalWidgetControlKt.fromModel` doesn't add it back, so a restored line
+// with wide (CJK) characters sits one cell left per wide character, as in JetBrains Client; add
+// the fillers back (`CharUtils.isDoubleWidthCharacter`) if head wants it better than JBC (#492).
 internal fun terminalLines(line: BeTerminalLine, columns: Int): List<TerminalLine> {
   val rows = mutableListOf(TerminalLine())
   var column = 0

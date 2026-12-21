@@ -945,22 +945,25 @@ private fun DrawScope.drawScreen(
       // an earlier color (color doesn't change the layout), e.g. a letter last measured under the
       // cursor in the background color, which then stays invisible.
       // The run is drawn on the widened cells: each glyph starts extra/2 into its cell, as
-      // IntelliJ centres them (`ComplexTextFragment.java`:78-110). Wide characters (CJK, two
-      // cells) are not handled specially: their glyphs simply start a bit left of centre.
+      // IntelliJ centres them (`ComplexTextFragment.java`:78-110). A wide character (CJK, two
+      // cells) is a run of its own, centred on its cells as `TerminalPanel.drawChars` does.
+      val wide = run.text.length != run.cells
       val extra = metrics.cellWidth - metrics.glyphWidth
       val layout =
-        if (extra > 0)
+        if (extra > 0 && !wide)
           measurer.measure(
             run.text,
             style.copy(letterSpacing = extra.toSp()),
           )
         else measurer.measure(run.text, style)
+      val indent =
+        if (wide) (run.cells * metrics.cellWidth - layout.size.width) / 2f else extra / 2f
       drawText(
         layout,
         color = style.color,
         topLeft =
           Offset(
-            leftInset + run.column * metrics.cellWidth + (extra / 2f).coerceAtLeast(0f),
+            leftInset + run.column * metrics.cellWidth + indent.coerceAtLeast(0f),
             textTop(y + metrics.baseline, layout.firstBaseline),
           ),
       )
@@ -1009,8 +1012,10 @@ private fun DrawScope.drawScreen(
     else -> {
       drawRect(cursorColor, Offset(x, y), Size(metrics.cellWidth, metrics.lineHeight))
       // The character under a filled block is drawn in the background color.
-      if (under != null && under.text.length == under.cells) {
-        val character = under.text[cursor.column - under.column].toString()
+      if (under != null) {
+        val character =
+          if (under.text.length == under.cells) under.text[cursor.column - under.column].toString()
+          else under.text
         if (character.isNotBlank())
           measurer
             .measure(

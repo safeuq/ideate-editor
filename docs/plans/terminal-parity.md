@@ -515,3 +515,15 @@ IntelliJ's path, copied:
 Examples (button motion mode, SGR format, cell column 2 row 3, 0-based): left press `ESC[<0;3;4M`, release `ESC[<0;3;4m`, drag `ESC[<32;3;4M`, wheel down `ESC[<65;3;4M`; right button and Shift give nothing, so the context menu and Shift-select still work.
 
 Left open: a click on a link while a program asks for reports is sent as a report; IntelliJ lets the link handler consume it first. The wheel's units are the Compose delta rounded (AWT gives `getUnitsToScroll`); only the alternate-screen arrow keys use them.
+
+## Addendum (2026-12-21, 17:52 IST): row 10, wide characters
+
+What each side does with a wide (CJK) character such as `日`:
+
+| Step | IntelliJ / JetBrains Client | Ideate before | Ideate now |
+|---|---|---|---|
+| Live output into the buffer | `JediTerminal.newCharBuf` puts a filler (`CharUtils.DWC`, U+E000) after it: `日\uE000` | same (same JediTerm) | same |
+| Drawing | `TerminalPanel.drawChars` draws one grapheme at a time, centred on its cells | one text layout per run, so text after `日` drifts (glyph about 1 em, two cells about 1.2 em) | `TerminalScreenReader.convert` gives each wide character its own run (`cells = 2`), drawn centred on its two cells |
+| Restoring the backend's saved lines | backend `TerminalWidgetConverterKt.normalize` strips the filler; client `TerminalWidgetControlKt.fromModel` doesn't add it back, so the line shifts one cell left per wide character | same | same (shortcut comment on `terminalLines`; better than JBC only if head asks) |
+
+Example: `日本ab` reads as runs `日` at column 0, `本` at 2, `ab` at 4 (`TerminalScreenTest.eachWideCharacterIsARunOnTwoCells`). Link colours and the block cursor's character, which skip runs where text length and cells differ, now work next to CJK text.

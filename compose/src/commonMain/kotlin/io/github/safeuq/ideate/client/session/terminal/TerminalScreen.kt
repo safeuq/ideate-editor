@@ -190,23 +190,42 @@ internal class TerminalScreenReader(private val buffer: TerminalTextBuffer) {
     line.forEachEntry { entry ->
       val raw = entry.text.toString()
       val style = entry.style
-      // An empty cell is NUL; a wide character is followed by a filler. Both take a column.
-      val text = raw.replace(CharUtils.NUL_CHAR, ' ').replace(CharUtils.DWC.toString(), "")
-      if (text.isNotEmpty())
-        runs +=
-          TerminalRun(
-            column = column,
-            cells = raw.length,
-            text = text,
-            foreground = style.foreground.toPaint(),
-            background = style.background.toPaint(),
-            bold = style.hasOption(Option.BOLD),
-            italic = style.hasOption(Option.ITALIC),
-            underline = style.hasOption(Option.UNDERLINED),
-            inverse = style.hasOption(Option.INVERSE),
-            linkUri = ((style as? HyperlinkStyle)?.linkInfo as? TerminalOsc8LinkInfo)?.uri,
-          )
-      column += raw.length
+      fun add(chars: String, cells: Int) {
+        val text = chars.replace(CharUtils.NUL_CHAR, ' ').replace(CharUtils.DWC.toString(), "")
+        if (text.isNotEmpty())
+          runs +=
+            TerminalRun(
+              column = column,
+              cells = cells,
+              text = text,
+              foreground = style.foreground.toPaint(),
+              background = style.background.toPaint(),
+              bold = style.hasOption(Option.BOLD),
+              italic = style.hasOption(Option.ITALIC),
+              underline = style.hasOption(Option.UNDERLINED),
+              inverse = style.hasOption(Option.INVERSE),
+              linkUri = ((style as? HyperlinkStyle)?.linkInfo as? TerminalOsc8LinkInfo)?.uri,
+            )
+        column += cells
+      }
+      // An empty cell is NUL. A wide character is followed by a filler (DWC) and gets a run of its
+      // own, so the view draws it on its two cells as `TerminalPanel.drawChars` draws one grapheme
+      // at a time: text after it in the line can't drift off its cells.
+      var narrow = StringBuilder()
+      var index = 0
+      while (index < raw.length) {
+        val end = raw.offsetByCodePoints(index, 1)
+        if (end < raw.length && raw[end] == CharUtils.DWC) {
+          add(narrow.toString(), narrow.length)
+          narrow = StringBuilder()
+          add(raw.substring(index, end), 2)
+          index = end + 1
+        } else {
+          narrow.append(raw, index, end)
+          index = end
+        }
+      }
+      add(narrow.toString(), narrow.length)
     }
     return TerminalScreenLine(runs, line.isWrapped)
   }
