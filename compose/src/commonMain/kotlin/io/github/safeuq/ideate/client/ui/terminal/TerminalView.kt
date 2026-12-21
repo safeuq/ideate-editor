@@ -48,11 +48,14 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isCtrlPressed as isPointerCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed as isPointerMetaPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -69,6 +72,7 @@ import com.jetbrains.rd.ide.model.KeyStrokeModel
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.TextEffect
 import io.github.safeuq.ideate.client.session.TextStyle as SchemeTextStyle
 import io.github.safeuq.ideate.client.session.terminal.TerminalCursorShape
 import io.github.safeuq.ideate.client.session.terminal.TerminalHyperlink
@@ -78,6 +82,7 @@ import io.github.safeuq.ideate.client.session.terminal.TerminalRun
 import io.github.safeuq.ideate.client.session.terminal.TerminalScreen
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
 import io.github.safeuq.ideate.client.session.terminal.terminalLinkSpans
+import io.github.safeuq.ideate.client.session.terminal.terminalOsc8Spans
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
 import io.github.safeuq.ideate.client.ui.EditorLineMetrics
 import io.github.safeuq.ideate.client.ui.EditorTextTarget
@@ -98,6 +103,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.textTop
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
 import io.github.safeuq.ideate.client.ui.theme.ligatures
@@ -232,18 +238,31 @@ fun TerminalView(
 
   // Links: where they are on the rows, the one under the pointer and the one followed last.
   val linkSpans =
-    remember(screen, tab.links) { terminalLinkSpans(screen, tab.links).groupBy { it.row } }
+    remember(screen, tab.links) {
+      (terminalLinkSpans(screen, tab.links) + terminalOsc8Spans(screen)).groupBy { it.row }
+    }
   var hoveredLink by remember(tab.id) { mutableStateOf<Long?>(null) }
   var followedLink by remember(tab.id) { mutableStateOf<Long?>(null) }
+  // Cmd on macOS, else Ctrl, held at the last pointer event: `EditorMouseEvent.isCtrlPressed`.
+  var ctrlHeld by remember { mutableStateOf(false) }
+  val uriHandler = LocalUriHandler.current
 
-  fun linkAt(position: Offset): Long? {
+  fun linkAt(position: Offset): TerminalHyperlink? {
     val row = floor((position.y + top() - topInset()) / metrics.lineHeight).toInt()
     val column = floor((position.x - leftInset) / metrics.cellWidth).toInt()
-    return linkSpans[row]?.firstOrNull { column in it.start until it.end }?.link?.id
+    return linkSpans[row]?.firstOrNull { column in it.start until it.end }?.link
   }
 
   fun linkStyle(link: TerminalHyperlink): SchemeTextStyle =
     when {
+      // An OSC 8 link is invisible (`EditorHyperlinkInteraction.calcHoveredLinkAttrs`): plain
+      // until hovered, then `getDefaultHoveredLinkAttrs`, or the link style while Cmd is held.
+      link.uri != null ->
+        when {
+          link.id != hoveredLink -> SchemeTextStyle()
+          ctrlHeld -> scheme.style(listOf(listOf("HYPERLINK_ATTRIBUTES")))
+          else -> invisibleLinkHoverStyle(palette.foreground, dark = LafManager.currentTheme.isDark)
+        }
       link.id == followedLink ->
         scheme.style(listOfNotNull(link.followedStyle, listOf("FOLLOWED_HYPERLINK_ATTRIBUTES")))
       link.id == hoveredLink && link.hoveredStyle != null -> scheme.style(listOf(link.hoveredStyle))
@@ -502,14 +521,27 @@ fun TerminalView(
           .then(LocalEditorTextInput.current(keyboardTarget))
           .focusable()
           .onPreviewKeyEvent(::onKey)
-          .pointerHoverIcon(editorPointerIcon(hand = hoveredLink != null, overGutter = false))
+          // An invisible link shows the hand only while Cmd is held (`linkHovered`).
+          .pointerHoverIcon(
+            editorPointerIcon(
+              hand = hoveredLink?.let { it >= 0 || ctrlHeld } == true,
+              overGutter = false,
+            ),
+          )
           .pointerInput(tab.id) {
             detectTapGestures { position ->
               focusRequester.requestFocus()
               selection = null
-              linkAt(position)?.let { link ->
-                followedLink = link
-                actions.followLink(link)
+              val link = linkAt(position)
+              when {
+                link == null -> Unit
+                // ponytail: a plain click on an invisible link does nothing yet; IntelliJ
+                // shows the "Open ⌘Click" hint (`InvisibleHyperlinkHintManager`), #492.
+                link.uri != null -> if (ctrlHeld) uriHandler.openUri(link.uri)
+                else -> {
+                  followedLink = link.id
+                  actions.followLink(link.id)
+                }
               }
             }
           }
@@ -518,9 +550,13 @@ fun TerminalView(
               while (true) {
                 val event = awaitPointerEvent()
                 val change = event.changes.first()
+                ctrlHeld =
+                  event.keyboardModifiers.let {
+                    if (IS_MAC) it.isPointerMetaPressed else it.isPointerCtrlPressed
+                  }
                 hoveredLink =
                   if (event.type == PointerEventType.Exit || change.type != PointerType.Mouse) null
-                  else linkAt(change.position)
+                  else linkAt(change.position)?.id
               }
             }
           }
@@ -661,6 +697,19 @@ internal fun terminalColumns(width: Float, leftInset: Float, cellWidth: Float) =
 internal fun cellMetricsWidths(glyphWidth: Float, columnSpacing: Float): Pair<Float, Float> {
   val cellWidth = glyphWidth * columnSpacing
   return cellWidth to cellWidth - glyphWidth
+}
+
+/**
+ * `EditorHyperlinkInteraction.getDefaultHoveredLinkAttrs`: an underline in the terminal's default
+ * [foreground] at 40% alpha in a light theme, 50% in a dark one.
+ */
+internal fun invisibleLinkHoverStyle(foreground: Long, dark: Boolean): SchemeTextStyle {
+  // `ColorUtil.withAlpha` truncates: 0.4 → 102, 0.5 → 127.
+  val alpha = (255 * if (dark) 0.5 else 0.4).toLong()
+  return SchemeTextStyle(
+    effect = TextEffect.LINE_UNDERSCORE,
+    effectColor = (foreground and 0xFFFFFF) or (alpha shl 24),
+  )
 }
 
 /**

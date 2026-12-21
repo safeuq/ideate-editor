@@ -142,7 +142,10 @@ internal class TerminalTab(
       override fun ambiguousCharsAreDoubleWidth() = false
     }
 
-  private val terminal = JediTerminal(display, buffer, styleState)
+  private val terminal =
+    JediTerminal(display, buffer, styleState).apply {
+      setUrlHyperlinkFilter(TerminalOsc8HyperlinkFilter())
+    }
   private val connector =
     RdTtyConnector(
       sendInput = { bytes -> session.input.fire(bytes.toList()) },

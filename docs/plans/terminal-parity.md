@@ -395,3 +395,20 @@ Send `TerminalProjectOptionsDto.startingDirectory` (the backend started the shel
 - Relative links then resolve from the start folder.
 - They are wrong after a `cd`.
 - This is head's call, and if chosen it gets a D entry.
+
+## Addendum (2026-12-21, 17:14 IST): row 5b, OSC 8 links
+
+**Built, copied from the 263 sources:**
+- `TerminalOsc8HyperlinkFilter` and `TerminalOsc8LinkInfo` are `JediTermOsc8HyperlinkFilter` and `JediTermOsc8LinkInfo`, installed with `setUrlHyperlinkFilter` as `JediTerminalSessionFactory` does. While an OSC 8 link is open, JediTerm writes the text with a `HyperlinkStyle` carrying the target. `TerminalScreenReader` keeps it as `TerminalRun.linkUri`.
+- `terminalOsc8Spans` is `Osc8HyperlinksRenderer.reconcile`: a target is a link only if `UrlFilter`'s `URL_PATTERN_OPTIMIZED` matches it over its whole length. For example, `https://example.com/a` is a link, while `notes.txt` and `see https://example.com` are not. Runs of one target next to each other, also over a wrapped row's end, are one link with a negative id.
+- Drawn as an invisible link (`EditorHyperlinkInteraction`):
+  - Not hovered: plain text.
+  - Hovered: `getDefaultHoveredLinkAttrs`, an underline in the terminal's default foreground at alpha 102 (light) or 127 (dark).
+  - Hovered with Cmd (Ctrl off macOS) held: `HYPERLINK_ATTRIBUTES`, with the hand cursor.
+  - Cmd-click opens the target through `LocalUriHandler`, as `OpenUrlHyperlinkInfo` calls `BrowserUtil.browse`. There's no followed style, as in IntelliJ.
+
+**Not built yet (open rows on #492):**
+- The URI tooltip on hover and the "Open ⌘Click" hint a plain click shows (`InvisibleHyperlinkHintManager`). Both need inspector measurements first. On touch, that hint is the only way to open a link.
+- `file:` targets, which `UrlFilter` opens in the editor.
+- URLs a program split with hard line breaks (`Osc8HyperlinkUtil.mergeSplitUrls`).
+- Cmd pressed or released without moving the pointer: IntelliJ's key listener updates the hover; here, the next pointer event does.

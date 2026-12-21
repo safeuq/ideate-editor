@@ -16,40 +16,42 @@ import io.github.safeuq.ideate.client.ui.terminal.terminalSelectedText
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class TerminalScreenTest {
   private val styleState = StyleState()
   private val buffer = TerminalTextBuffer(20, 4, styleState, TERMINAL_HISTORY_LINES)
   private val terminal =
     JediTerminal(
-      object : TerminalDisplay {
-        override fun setCursor(x: Int, y: Int) = Unit
+        object : TerminalDisplay {
+          override fun setCursor(x: Int, y: Int) = Unit
 
-        override fun setCursorShape(shape: CursorShape?) = Unit
+          override fun setCursorShape(shape: CursorShape?) = Unit
 
-        override fun beep() = Unit
+          override fun beep() = Unit
 
-        override fun scrollArea(top: Int, height: Int, dy: Int) = Unit
+          override fun scrollArea(top: Int, height: Int, dy: Int) = Unit
 
-        override fun setCursorVisible(visible: Boolean) = Unit
+          override fun setCursorVisible(visible: Boolean) = Unit
 
-        override fun useAlternateScreenBuffer(enabled: Boolean) = Unit
+          override fun useAlternateScreenBuffer(enabled: Boolean) = Unit
 
-        override fun getWindowTitle() = ""
+          override fun getWindowTitle() = ""
 
-        override fun setWindowTitle(windowTitle: String) = Unit
+          override fun setWindowTitle(windowTitle: String) = Unit
 
-        override fun getSelection(): TerminalSelection? = null
+          override fun getSelection(): TerminalSelection? = null
 
-        override fun terminalMouseModeSet(mouseMode: MouseMode) = Unit
+          override fun terminalMouseModeSet(mouseMode: MouseMode) = Unit
 
-        override fun setMouseFormat(mouseFormat: MouseFormat) = Unit
+          override fun setMouseFormat(mouseFormat: MouseFormat) = Unit
 
-        override fun ambiguousCharsAreDoubleWidth() = false
-      },
-      buffer,
-      styleState,
-    )
+          override fun ambiguousCharsAreDoubleWidth() = false
+        },
+        buffer,
+        styleState,
+      )
+      .apply { setUrlHyperlinkFilter(TerminalOsc8HyperlinkFilter()) }
 
   private fun feed(text: String) {
     val emulator = JediEmulator(ArrayTerminalDataStream(text.toCharArray()), terminal)
@@ -175,5 +177,49 @@ class TerminalScreenTest {
       "0123456789012345678 x\n$",
       terminalSelectedText(screen(), Cell(0, 0), Cell(2, 0)),
     )
+  }
+
+  private fun osc8(uri: String, text: String) = "\u001b]8;;$uri\u0007$text\u001b]8;;\u0007"
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * An OSC 8 link's text carries its target, and a web URL target is a link over that text only.
+   */
+  @Test
+  fun anOsc8LinkIsFoundOverItsText() {
+    feed("see ${osc8("https://example.com/a", "docs")} now")
+    val spans = terminalOsc8Spans(screen())
+    assertEquals(listOf(Triple(0, 4, 8)), spans.map { Triple(it.row, it.start, it.end) })
+    assertEquals("https://example.com/a", spans.single().link.uri)
+    assertTrue(spans.single().link.id < 0)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A target `UrlFilter` doesn't match over its whole length is no link, as in
+   * `Osc8HyperlinksRenderer.resolve`.
+   */
+  @Test
+  fun anOsc8TargetThatIsNoUrlIsNoLink() {
+    feed("${osc8("notes.txt", "notes")} ${osc8("see https://example.com", "x")}")
+    assertEquals(emptyList(), terminalOsc8Spans(screen()))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A link that wraps at the edge is one link on both rows, so hovering either part hovers all.
+   */
+  @Test
+  fun aWrappedOsc8LinkIsOneLink() {
+    feed("0123456789012345${osc8("https://e.com", "abcdefgh")}")
+    val spans = terminalOsc8Spans(screen())
+    assertEquals(
+      listOf(Triple(0, 16, 20), Triple(1, 0, 4)),
+      spans.map { Triple(it.row, it.start, it.end) },
+    )
+    assertEquals(1, spans.map { it.link.id }.distinct().size)
   }
 }

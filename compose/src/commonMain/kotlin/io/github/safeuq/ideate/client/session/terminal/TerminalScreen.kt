@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.session.terminal
 
 import com.jediterm.terminal.CursorShape
+import com.jediterm.terminal.HyperlinkStyle
 import com.jediterm.terminal.TextStyle.Option
 import com.jediterm.terminal.model.TerminalLine
 import com.jediterm.terminal.model.TerminalTextBuffer
@@ -40,6 +41,10 @@ data class TerminalRun(
   val italic: Boolean = false,
   val underline: Boolean = false,
   val inverse: Boolean = false,
+  /**
+   * The OSC 8 target the run's text links to ([TerminalOsc8LinkInfo]), null outside OSC 8 links.
+   */
+  val linkUri: String? = null,
 )
 
 /**
@@ -199,6 +204,7 @@ internal class TerminalScreenReader(private val buffer: TerminalTextBuffer) {
             italic = style.hasOption(Option.ITALIC),
             underline = style.hasOption(Option.UNDERLINED),
             inverse = style.hasOption(Option.INVERSE),
+            linkUri = ((style as? HyperlinkStyle)?.linkInfo as? TerminalOsc8LinkInfo)?.uri,
           )
       column += raw.length
     }

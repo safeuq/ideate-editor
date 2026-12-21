@@ -1,5 +1,9 @@
 package io.github.safeuq.ideate.client.session.terminal
 
+import com.jediterm.terminal.model.hyperlinks.HyperlinkFilter
+import com.jediterm.terminal.model.hyperlinks.LinkInfo
+import com.jediterm.terminal.model.hyperlinks.LinkResult
+import com.jediterm.terminal.model.hyperlinks.LinkResultItem
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -17,6 +21,10 @@ import kotlinx.serialization.json.putJsonObject
  * until [end] are absolute offsets in the [TerminalHyperlinksDocument]. Each style is a text
  * attributes key followed by its fallbacks (`attributesKey.externalName`, `fallback…`), null when
  * the backend sent none.
+ *
+ * An OSC 8 link ([terminalOsc8Spans]) has its target in [uri], a negative [id] (as
+ * `Osc8HyperlinksRenderer`'s, apart from the backend's) and no offsets or styles: it is drawn as an
+ * invisible link.
  */
 data class TerminalHyperlink(
   val id: Long,
@@ -25,6 +33,7 @@ data class TerminalHyperlink(
   val style: List<String>?,
   val hoveredStyle: List<String>?,
   val followedStyle: List<String>?,
+  val uri: String? = null,
 )
 
 /**
@@ -61,6 +70,82 @@ internal data class TerminalLinkSpan(
   val end: Int,
   val link: TerminalHyperlink,
 )
+
+/**
+ * IntelliJ's `JediTermOsc8HyperlinkFilter`: JediTerm turns every OSC 8 target into a
+ * `HyperlinkStyle` with a [TerminalOsc8LinkInfo]; whether it is a link is decided later
+ * ([terminalOsc8Spans]). Runs under the text buffer's lock, so it only allocates.
+ */
+internal class TerminalOsc8HyperlinkFilter : HyperlinkFilter {
+  override fun apply(line: String): LinkResult? =
+    if (line.isEmpty()) null
+    else LinkResult(LinkResultItem(0, line.length, TerminalOsc8LinkInfo(line)))
+}
+
+/**
+ * IntelliJ's `JediTermOsc8LinkInfo`: carries the OSC 8 target [uri]; JediTerm's navigate does
+ * nothing.
+ */
+internal data class TerminalOsc8LinkInfo(val uri: String) : LinkInfo({})
+
+/**
+ * `URLUtil.URL_PATTERN_OPTIMIZED`, which `UrlFilter` matches web links with. ponytail: `UrlFilter`
+ * also takes `file:` URLs and opens them in the editor; those aren't links here yet (#492).
+ */
+private val URL_PATTERN =
+  Regex(
+    """\b(?:mailto:|(?:news|(?:ht|f)tps?)://|(?<![\p{L}0-9_.])www\.)[-A-Za-z0-9+$&@#/%?=~_|!:,.;]*[-A-Za-z0-9+$&@#/%=~_|]""",
+  )
+
+/**
+ * The OSC 8 links on [screen]'s rows, as `Osc8HyperlinksRenderer.reconcile`: a target is a link
+ * only if `UrlFilter` matches it over its whole length. Runs of one target next to each other, also
+ * over a wrapped row's end, are one link. ponytail: a URL a program split with hard line breaks
+ * (`Osc8HyperlinkUtil.mergeSplitUrls`) stays one link per row.
+ */
+internal fun terminalOsc8Spans(screen: TerminalScreen): List<TerminalLinkSpan> {
+  val spans = mutableListOf<TerminalLinkSpan>()
+  // The last link span, while the text right after it can continue it.
+  var open: TerminalLinkSpan? = null
+  screen.lines.forEachIndexed { row, line ->
+    val last = open
+    // A link goes on to the next row only from the end of a wrapped row.
+    val continues =
+      last != null &&
+        last.row == row - 1 &&
+        last.end == screen.columns &&
+        screen.lines[row - 1].wrapped
+    if (!continues) open = null
+    for (run in line.runs) {
+      val uri = run.linkUri?.takeIf(URL_PATTERN::matches)
+      val previous = open?.takeIf {
+        it.link.uri == uri &&
+          (it.row == row && it.end == run.column || it.row == row - 1 && run.column == 0)
+      }
+      open =
+        when {
+          uri == null -> null
+          previous != null && previous.row == row ->
+            previous.copy(end = run.column + run.cells).also { spans[spans.lastIndex] = it }
+          else -> {
+            val link =
+              previous?.link
+                ?: TerminalHyperlink(
+                  id = -1L - row.toLong() * screen.columns - run.column,
+                  start = 0,
+                  end = 0,
+                  style = null,
+                  hoveredStyle = null,
+                  followedStyle = null,
+                  uri = uri,
+                )
+            TerminalLinkSpan(row, run.column, run.column + run.cells, link).also { spans += it }
+          }
+        }
+    }
+  }
+  return spans
+}
 
 /** Where each of [links] is on [screen]'s rows; a link over a wrapped line gets a span per row. */
 internal fun terminalLinkSpans(
