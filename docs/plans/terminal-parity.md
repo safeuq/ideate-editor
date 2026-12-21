@@ -343,3 +343,55 @@ A wrapped row is kept at full width, so offset 25 maps to row 1, column 5.
 - **How to answer it:** a logging-only run against the scratch backend. Add a JediTerm custom-command listener in `TerminalTab` that logs the first field of each OSC 1341 command (`initialized`, `command_finished`, …), not the values. Open one terminal tab and type nothing; `initialized` is sent at the first prompt.
 - **If it is there:** parse `initialized` and `command_finished` as `TerminalShellIntegrationController` does, keep the directory on the tab, and send `WorkingDirectoryChanged` before the first `ContentUpdated`. Wait up to 5 s first, as JetBrains Client does.
 - **If it is not there:** there is no source without a backend change. That would be a deviation to raise with head.
+
+## Addendum (2026-12-21, 17:08 IST): the logging run, and what moving to JetBrains Client's terminal path would take
+
+### The logging run (answers the open question above)
+- **Setup:** scratch backend on 6010, with Ideate on scratch data folders through `hotRunAgentAsync`. One tab was opened with Alt+F12 through the app's own agent MCP, and nothing was typed. The temporary listener was removed before any push.
+- **Result:** the shell reached its first prompt in `<scratch>/live492/project`, and JediTerm got **no OSC 1341 command at all**. That emulator does pass OSC 1341 to `processCustomCommand` (`JediEmulator` bytecode), so the bytes really weren't there.
+- **Why:** the backend's log line `Started com.pty4j.unix.UnixPtyProcess … from [/bin/zsh, --login, -i]` lists these added variables (names only): `JETBRAINS_INTELLIJ_ZSH_DIR`, `LC_CTYPE`, `TERM_SESSION_ID`, `TERMINAL_EMULATOR` and `ZDOTDIR`.
+  - So the classic session's shell **does** load IntelliJ's zsh integration.
+  - But it doesn't get `INTELLIJ_TERMINAL_COMMAND_BLOCKS_REWORKED`. The backend's `LocalTerminalDirectRunner.isGenTwoTerminalEnabled()` is hard-coded to `false`; only the client-side `ReworkedLocalTerminalRunner` returns `true`.
+  - Without that variable, the reworked script never sends `initialized` or `command_finished`.
+- **Conclusion:** on the classic `RdTerminalSession` there is no source for the working directory. The client can set only `shellCommand`, not environment variables, and the session has no directory field.
+
+### How JetBrains Client 263 runs a terminal (correcting "the reworked session RPC")
+There is **no terminal session RPC in 263**. The backend's terminal RPCs (`TerminalRemoteApiProvider`) are:
+
+| RPC | Call | What it gives |
+|---|---|---|
+| `TerminalExecOptionsCustomizationRemoteApi` | `customizeExecOptions({projectId, shellCommand, workingDirectory, envVariables, shellIntegrationAvailable})` | the backend's customizers' command and environment |
+| `TerminalProjectOptionsRemoteApi` | `getProjectOptions(projectId)` | `startingDirectory`, `shellPath`, `envData{envs, isPassParentEnvs}` |
+| `TerminalTabsStorageRemoteApi` | `getStoredTabs(projectId)` | per tab `name`, `isUserDefinedName`, `shellCommand`, `workingDirectory`, `envVariables`, `processType` |
+| `TerminalHyperlinksRemoteApi`, `TerminalHyperlinksSessionRemoteApi` | (row 5a) | links |
+
+**The client starts the shell itself:**
+- `startTerminalProcess` → `ReworkedLocalTerminalRunner(project).configureStartupOptions` / `createTtyConnector`, with Gen2 shell integration on.
+- The process runs on the backend machine through the project's EEL, which is IntelliJ's remote-execution layer. In remote dev that is `TcpEelMachine` → `IjentSession`: the IJent agent on the backend machine, reached over TCP. Its paths look like `/$tcp.ij/rd-<uuid>-posix/<path>`, the first `WorkingDirectoryChanged` value in the trace.
+- The client's own JediTerm (`frontend/session/jediterm/TerminalSessionOutput.kt`) reads the output, including OSC 1341. `TerminalShellIntegrationController` and `addWorkingDirectoryListener` turn it into `terminalState.currentDirectory`.
+
+### What moving Ideate to that path would take
+1. **An IJent client:** connect to the backend machine's IJent and spawn a PTY process, with I/O, resize and exit. Its wire protocol and the way JetBrains Client finds and connects to it are **not in the community sources** (`platform/ijent` has only the API and the deploying interfaces). Both would have to be traced in JBC and read from its jars, like the RPC trace before row 5a. This is the big unknown.
+2. **Startup options as `ReworkedLocalTerminalRunner` builds them:**
+   - `getProjectOptions` for the shell, starting folder and environment.
+   - The integration scripts: `LocalShellIntegrationInjector` copies them to the remote side (`transferAndGetRemotePath`). Over IJent, Ideate could point at the backend's own copies, since the same plugin is on the backend.
+   - `INTELLIJ_TERMINAL_COMMAND_BLOCKS_REWORKED=1`, `ZDOTDIR`, then `customizeExecOptions`.
+3. **Parse OSC 1341** as `TerminalShellIntegrationController` does: `initialized`, `command_started`, `command_finished`, `prompt_shown`, `aliases_received`, … This gives the working directory and command boundaries.
+4. **What stays:** Ideate's JediTerm screen, the reader, the view, Find, copy, the links document and everything drawn. JetBrains Client also runs JediTerm on its side, so only where the bytes come from changes, not what draws them: `RdTerminalSession.output/input` becomes an IJent PTY.
+5. **What goes:** the classic `RdTerminalSession` put into `ThinClientTerminalHost`, which is `TerminalSessions.bind` and the backend-side tab list. Tabs would then live in Ideate, restored with `getStoredTabs`.
+
+**Effect on #492's rows:**
+
+| Settled by the move | Usable without the move | Unaffected (drawing or input only) |
+|---|---|---|
+| Links' working directory. Anything built on shell integration (command blocks, prompt marks), which isn't a #492 row yet. | ▾ shells (row 7): `getProjectOptions` and `RdTerminalSession.shellCommand`. Tabs after restart (row 17): `getStoredTabs` gives name and command, but the classic session can't take a folder. | Header buttons, copy on select, mouse reports, wide characters, font, title cut, blink, beep, Paste from History, splits, 5b OSC 8 (JediTerm already calls `setLinkUriStarted`), 5c the hyperlink menu. |
+
+**Rough size:** the largest item on #492 by far, and it can't be sized properly until item 1 is traced.
+- Items 2 to 5 are about the size of row 5a each, or less.
+- Item 1 is a new protocol plus an unknown connection step. Judging by the fleet RPC work, it is several times row 5a, with a real chance it needs something on the backend that Ideate can't do.
+
+### A cheaper option, which would be a deviation
+Send `TerminalProjectOptionsDto.startingDirectory` (the backend started the shell in `<scratch>/live492/project`) as the only `WorkingDirectoryChanged`, before the first content.
+- Relative links then resolve from the start folder.
+- They are wrong after a `cd`.
+- This is head's call, and if chosen it gets a D entry.
