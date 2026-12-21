@@ -62,6 +62,9 @@ internal fun FindBar(
   currentMatch: Int,
   onStep: (forward: Boolean) -> Unit,
   onClose: () -> Unit,
+  modifier: Modifier = Modifier,
+  /** The W toggle; the terminal's bar has Cc and .* only (`TerminalSearchSession`). */
+  withWords: Boolean = true,
 ) {
   val options = state.options
   val badPattern = state.result as? FindResult.BadPattern
@@ -69,7 +72,8 @@ internal fun FindBar(
   LaunchedEffect(state.focusRequests) { focusRequester.requestFocus() }
   val border = Islands.separator
   Row(
-    Modifier.fillMaxWidth()
+    modifier
+      .fillMaxWidth()
       .background(
         Islands.color("Editor.SearchField.background"),
       )
@@ -117,12 +121,13 @@ internal fun FindBar(
             options.matchCase,
             options.copy(matchCase = !options.matchCase),
           )
-          Toggle(
-            "exactWords",
-            "search.everywhere.words",
-            options.wholeWords,
-            options.copy(wholeWords = !options.wholeWords),
-          )
+          if (withWords)
+            Toggle(
+              "exactWords",
+              "search.everywhere.words",
+              options.wholeWords,
+              options.copy(wholeWords = !options.wholeWords),
+            )
           Toggle(
             "regex",
             "search.everywhere.regex",

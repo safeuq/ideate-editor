@@ -235,6 +235,8 @@ object KeymapShortcuts {
         shortcuts[actionId] = sent.shortcuts.filterIsInstance<KeyboardShortcutModel>()
       }
     }
+    for ((actionId, boundTo) in BOUND_ACTIONS) if (shortcuts[actionId].isNullOrEmpty())
+      shortcuts[boundTo]?.let { shortcuts[actionId] = it }
     val kept = LinkedHashMap<String, List<KeyboardShortcutModel>>()
     shortcuts.forEach { (actionId, list) -> kept[actionId] = list.filterNot(::isUpperLetter) }
     val gestures = LinkedHashMap<String, MutableList<String>>()
@@ -308,6 +310,13 @@ object KeymapShortcuts {
       "Mac OS X" to mapOf("Terminal.ClearBuffer" to listOf("meta K")),
       "Mac OS X 10.5+" to mapOf("Terminal.ClearBuffer" to listOf("meta K")),
     )
+
+  /**
+   * Actions declared with `use-shortcut-of` (`KeymapManagerEx.bindShortcuts`): they have the other
+   * action's shortcuts in every keymap. `intellij.terminal.frontend.xml`'s Terminal.Find uses
+   * Find's.
+   */
+  private val BOUND_ACTIONS = mapOf("Terminal.Find" to "Find")
 
   /** The `<action>` elements of a keymap file, in file order. */
   private fun parseKeymap(text: String, path: String): MutableMap<String, Entry> {

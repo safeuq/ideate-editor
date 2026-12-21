@@ -216,4 +216,15 @@ class KeymapShortcutsTest {
     assertTrue(id in ids("\$default", "alt 6"))
     assertTrue("ActivateProjectToolWindow" in ids("Mac OS X 10.5+", "meta 1"))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Terminal.Find has Find's shortcuts (`use-shortcut-of="Find"`), so ⌘F finds in the terminal.
+   */
+  @Test
+  fun `Terminal Find uses the shortcuts of Find`() {
+    assertTrue("Terminal.Find" in ids(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP, "meta F"))
+    assertTrue("Terminal.Find" in ids(Keymap.DEFAULT_IDEA_KEYMAP, "control F"))
+  }
 }

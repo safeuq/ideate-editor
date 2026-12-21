@@ -10,15 +10,20 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
@@ -69,10 +74,15 @@ import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
 import io.github.safeuq.ideate.client.ui.EditorLineMetrics
 import io.github.safeuq.ideate.client.ui.EditorTextTarget
+import io.github.safeuq.ideate.client.ui.FindBar
+import io.github.safeuq.ideate.client.ui.FindBarState
+import io.github.safeuq.ideate.client.ui.FindResult
 import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
+import io.github.safeuq.ideate.client.ui.findAll
+import io.github.safeuq.ideate.client.ui.findBarOpenQuery
 import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
@@ -83,7 +93,9 @@ import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
 import io.github.safeuq.ideate.client.ui.theme.ligatures
 import io.github.safeuq.ideate.client.ui.theme.terminalFont
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** What a terminal view asks of the session. */
 class TerminalActions(
@@ -111,6 +123,9 @@ private data class Cell(val row: Int, val column: Int) : Comparable<Cell> {
  * focused and the program asked for a blinking one. ponytail: 500 ms is IntelliJ's default
  * `caretBlinkPeriod`; the editor setting isn't read yet. The same goes for the terminal font and
  * line spacing (settings under Tools | Terminal): the editor font at line spacing 1.0.
+ *
+ * Find (⌘F, Terminal.Find): the editor's [FindBar] in the top-right corner, as
+ * `TerminalSearchSession` (see [terminalMatches]).
  *
  * Mouse: a drag selects text; a right click or a long press opens Copy, Paste, Select All and Clear
  * Buffer. ponytail: programs can't ask for mouse reports (vim's mouse, htop) yet.
@@ -235,6 +250,56 @@ fun TerminalView(
         Cell((screen.lines.size - 1).coerceAtLeast(0), (screen.columns - 1).coerceAtLeast(0))
   }
 
+  // Find (TerminalSearchSession): its own query per tab, the matches of the last search.
+  val find = remember(tab.id) { FindBarState() }
+  var matches by remember(tab.id) { mutableStateOf(emptyList<TerminalMatch>()) }
+  var currentMatch by remember(tab.id) { mutableIntStateOf(-1) }
+  var refocusAfterFind by remember { mutableIntStateOf(0) }
+  LaunchedEffect(refocusAfterFind) { if (refocusAfterFind > 0) focusRequester.requestFocus() }
+
+  fun showMatch(index: Int) {
+    val match = matches.getOrNull(index) ?: return
+    currentMatch = index
+    val lineTop = topInset() + match.row * metrics.lineHeight
+    val newTop =
+      terminalTopToShow(top(), lineTop, metrics.lineHeight, viewport.height.toFloat(), maxTop())
+    if (!screen.alternate) distanceFromBottom = maxTop() - newTop
+  }
+
+  fun findStep(forward: Boolean) {
+    if (matches.isEmpty()) return
+    val size = matches.size
+    showMatch(if (forward) (currentMatch + 1).mod(size) else (currentMatch - 1).mod(size))
+  }
+
+  // Opens with the one-line selection, else this tab's last query (FindUtil.configureFindModel).
+  fun openFind() {
+    find.options = find.options.copy(query = findBarOpenQuery(selectedText(), find.options.query))
+    find.searched = null
+    find.open = true
+    find.focusRequests++
+  }
+
+  // Search again 100 ms after the query, a toggle or the screen changes; a new query shows its
+  // first match (firstTerminalMatch), new output keeps the one shown.
+  LaunchedEffect(find, find.open, find.options, screen.lines) {
+    if (!find.open) return@LaunchedEffect
+    delay(100)
+    val options = find.options
+    val lines = screen.lines.map { it.text }
+    val result = withContext(Dispatchers.Default) { findAll(lines.joinToString("\n"), options) }
+    find.result = result
+    matches = terminalMatches(lines, (result as? FindResult.Matches)?.ranges.orEmpty())
+    if (find.searched == options) {
+      currentMatch = currentMatch.coerceAtMost(matches.lastIndex)
+      return@LaunchedEffect
+    }
+    find.searched = options
+    val topRow = ((top() - topInset()) / metrics.lineHeight).toInt()
+    currentMatch = -1
+    showMatch(firstTerminalMatch(matches, topRow))
+  }
+
   // Typing brings the view back to the end (spec 2.6).
   fun typed(send: () -> Unit) {
     distanceFromBottom = 0f
@@ -303,6 +368,7 @@ fun TerminalView(
       "Terminal.CopySelectedText" -> if (selection == null) return false else copy()
       "Terminal.Paste" -> typed(::paste)
       "Terminal.ClearBuffer" -> actions.clearBuffer()
+      "Terminal.Find" -> openFind()
       else -> return false
     }
     return true
@@ -355,81 +421,117 @@ fun TerminalView(
 
   val fieldBackground = Color(palette.background)
   val selectionColor = Color(scheme.color("SELECTION_BACKGROUND") ?: DEFAULT_SELECTION)
+  // TerminalSearchPresentation: BlockTerminalColors' search entries, the editor's when missing.
+  val (matchColor, currentMatchColor) =
+    remember(scheme) {
+      fun background(vararg keys: String) =
+        scheme.style(listOf(keys.toList())).background?.let(::Color) ?: selectionColor
+      background("BLOCK_TERMINAL_SEARCH_ENTRY", "TEXT_SEARCH_RESULT_ATTRIBUTES") to
+        background("BLOCK_TERMINAL_CURRENT_SEARCH_ENTRY", "SEARCH_RESULT_ATTRIBUTES")
+    }
+  val shownMatches =
+    remember(find.open, matches) {
+      if (find.open) matches.withIndex().groupBy { it.value.row } else emptyMap()
+    }
   val scrollState = rememberScrollableState { delta ->
     val before = distanceFromBottom
     distanceFromBottom = (distanceFromBottom + delta).coerceIn(0f, maxTop())
     distanceFromBottom - before
   }
 
-  ContextMenuArea(
-    entries = {
-      listOf(
-        MenuItem(
-          IdeateBundle.message("editor.menu.copy"),
-          ActionMenus.shortcutText("Terminal.CopySelectedText"),
-          enabled = selection != null,
-          onClick = ::copy,
-        ),
-        MenuItem(
-          IdeateBundle.message("editor.menu.paste"),
-          ActionMenus.shortcutText("Terminal.Paste"),
-          onClick = ::paste,
-        ),
-        MenuItem(IdeateBundle.message("terminal.menu.select.all"), onClick = ::selectAll),
-        MenuSeparator,
-        MenuItem(IdeateBundle.message("terminal.menu.clear.buffer"), onClick = actions.clearBuffer),
-      )
-    },
-    modifier = modifier.fillMaxSize().background(fieldBackground).onSizeChanged { viewport = it },
-  ) {
-    Canvas(
-      Modifier.fillMaxSize()
-        .clipToBounds()
-        .scrollable(scrollState, Orientation.Vertical, enabled = !screen.alternate)
-        .focusRequester(focusRequester)
-        .onFocusChanged {
-          focused = it.hasFocus
-          if (focused) focus.focused = input else if (focus.focused === input) focus.focused = null
-        }
-        .then(LocalEditorTextInput.current(keyboardTarget))
-        .focusable()
-        .onPreviewKeyEvent(::onKey)
-        .pointerInput(tab.id) {
-          detectTapGestures {
-            focusRequester.requestFocus()
-            selection = null
+  Box(modifier.fillMaxSize()) {
+    ContextMenuArea(
+      entries = {
+        listOf(
+          MenuItem(
+            IdeateBundle.message("editor.menu.copy"),
+            ActionMenus.shortcutText("Terminal.CopySelectedText"),
+            enabled = selection != null,
+            onClick = ::copy,
+          ),
+          MenuItem(
+            IdeateBundle.message("editor.menu.paste"),
+            ActionMenus.shortcutText("Terminal.Paste"),
+            onClick = ::paste,
+          ),
+          MenuItem(IdeateBundle.message("terminal.menu.select.all"), onClick = ::selectAll),
+          MenuSeparator,
+          MenuItem(
+            IdeateBundle.message("terminal.menu.clear.buffer"),
+            onClick = actions.clearBuffer,
+          ),
+        )
+      },
+      modifier = Modifier.fillMaxSize().background(fieldBackground).onSizeChanged { viewport = it },
+    ) {
+      Canvas(
+        Modifier.fillMaxSize()
+          .clipToBounds()
+          .scrollable(scrollState, Orientation.Vertical, enabled = !screen.alternate)
+          .focusRequester(focusRequester)
+          .onFocusChanged {
+            focused = it.hasFocus
+            if (focused) focus.focused = input
+            else if (focus.focused === input) focus.focused = null
           }
-        }
-        .pointerInput(tab.id) {
-          // Drag to select with a mouse only: on touch a drag scrolls.
-          awaitEachGesture {
-            val down = awaitFirstDown()
-            if (down.type != PointerType.Mouse) return@awaitEachGesture
-            val anchor = cellAt(down.position)
-            drag(down.id) { change ->
-              change.consume()
-              selection = anchor to cellAt(change.position)
+          .then(LocalEditorTextInput.current(keyboardTarget))
+          .focusable()
+          .onPreviewKeyEvent(::onKey)
+          .pointerInput(tab.id) {
+            detectTapGestures {
+              focusRequester.requestFocus()
+              selection = null
             }
           }
-        },
-    ) {
-      drawScreen(
-        screen,
-        palette,
-        metrics,
-        measurer,
-        baseStyle,
-        top = top(),
-        topInset = topInset(),
-        leftInset = leftInset,
-        fieldBackground = fieldBackground,
-        selection = selection,
-        selectionColor = selectionColor,
-        cursorShown = !focused || !screen.cursor.blinking || blinkOn,
-        focused = focused,
-        density = density.density,
-      )
+          .pointerInput(tab.id) {
+            // Drag to select with a mouse only: on touch a drag scrolls.
+            awaitEachGesture {
+              val down = awaitFirstDown()
+              if (down.type != PointerType.Mouse) return@awaitEachGesture
+              val anchor = cellAt(down.position)
+              drag(down.id) { change ->
+                change.consume()
+                selection = anchor to cellAt(change.position)
+              }
+            }
+          },
+      ) {
+        drawScreen(
+          screen,
+          palette,
+          metrics,
+          measurer,
+          baseStyle,
+          top = top(),
+          topInset = topInset(),
+          leftInset = leftInset,
+          fieldBackground = fieldBackground,
+          selection = selection,
+          selectionColor = selectionColor,
+          matches = shownMatches,
+          currentMatch = currentMatch,
+          matchColor = matchColor,
+          currentMatchColor = currentMatchColor,
+          cursorShown = !focused || !screen.cursor.blinking || blinkOn,
+          focused = focused,
+          density = density.density,
+        )
+      }
     }
+    // JetBrains Client: 482 wide, 11 below the top and 9 from the right (terminal-parity.md).
+    if (find.open)
+      FindBar(
+        find,
+        matchCount = matches.size,
+        currentMatch = currentMatch,
+        onStep = ::findStep,
+        onClose = {
+          find.open = false
+          refocusAfterFind++
+        },
+        modifier = Modifier.align(Alignment.TopEnd).padding(top = 11.dp, end = 9.dp).width(482.dp),
+        withWords = false,
+      )
   }
 }
 
@@ -501,6 +603,10 @@ private fun DrawScope.drawScreen(
   fieldBackground: Color,
   selection: Pair<Cell, Cell>?,
   selectionColor: Color,
+  matches: Map<Int, List<IndexedValue<TerminalMatch>>>,
+  currentMatch: Int,
+  matchColor: Color,
+  currentMatchColor: Color,
   cursorShown: Boolean,
   focused: Boolean,
   density: Float,
@@ -538,6 +644,13 @@ private fun DrawScope.drawScreen(
         selectionColor,
         Offset(leftInset + from * metrics.cellWidth, y),
         Size((to - from) * metrics.cellWidth, metrics.lineHeight),
+      )
+    }
+    matches[row]?.forEach { (index, match) ->
+      drawRect(
+        if (index == currentMatch) currentMatchColor else matchColor,
+        Offset(leftInset + match.start * metrics.cellWidth, y),
+        Size((match.end - match.start) * metrics.cellWidth, metrics.lineHeight),
       )
     }
     for (run in line.runs) {
@@ -654,7 +767,7 @@ private val CONTROL_LETTER_KEYS =
 
 /** The actions [performTerminalAction] runs. */
 private val TERMINAL_OWN_ACTION_IDS =
-  setOf("Terminal.CopySelectedText", "Terminal.Paste", "Terminal.ClearBuffer")
+  setOf("Terminal.CopySelectedText", "Terminal.Paste", "Terminal.ClearBuffer", "Terminal.Find")
 
 /**
  * `TerminalEventDispatcher.ALLOWED_ACTION_IDS` with `getAllowedActionIds`' platform changes: on a

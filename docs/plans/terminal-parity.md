@@ -109,3 +109,17 @@ Row 1: in split mode, `TerminalClearBufferEvent` is handled on the client, in th
 4. `linePositionAbsolute(1)`.
 
 Nothing goes to the backend. The test is `TerminalScreenTest.clearBufferKeepsOnlyThePromptLineAtTheTop`.
+
+## Addendum (2026-12-21, 16:00 IST): row 2, Find, built
+
+- **The search:** `ui/terminal/TerminalSearchSession.kt` copies IntelliJ's `TerminalSearchSession`. The lines are joined by line breaks and searched with the editor's `findAll`. Each match becomes a `TerminalMatch` (row, start, end).
+- **The first match shown:** `firstTerminalMatch` copies `TerminalSearchResults.firstOccurrenceAtOrAfterCaret`. That is the first match at or below the row three lines under the view's top. When that is the very first match (IntelliJ checks `index > 0`), or no match is that low, it shows the last match instead.
+- **Scrolling:** a match outside the view is scrolled to the middle (`terminalTopToShow`, which follows `SelectionManager`'s `ScrollType.CENTER`).
+- **The bar:** the editor's `FindBar` with `withWords = false` (Match Case and Regex only), 482 wide, 11 below the top and 9 from the right.
+- **Colours:** `BLOCK_TERMINAL_SEARCH_ENTRY` and `BLOCK_TERMINAL_CURRENT_SEARCH_ENTRY`. When the scheme lacks them, the editor's `TEXT_SEARCH_RESULT_ATTRIBUTES` and `SEARCH_RESULT_ATTRIBUTES`.
+- **The shortcut:** ⌘F reaches the terminal because `KeymapShortcuts.BOUND_ACTIONS` gives Terminal.Find the shortcuts of Find (`use-shortcut-of`).
+- **Not done:**
+  - The bar doesn't close when a program switches to the alternate screen.
+  - A match across a line break is drawn on its first line only.
+  - The Islands wrapper (the rounded island and its left and bottom border) isn't copied.
+  - The live comparison is pending: the compose-control and intellij-inspector MCPs are disconnected.
