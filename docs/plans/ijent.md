@@ -548,3 +548,7 @@ Head's answers to the two deviations (2026-12-21): writing on change is approved
 3. Backend and app restarted, 21:51 (with the fixes): "2 stored tabs restored", one start only, "Remote" in `…/project/src`; selecting "Remote (2)" started it at 21:51:32.98 in `…/project`. No folder message.
 
 Not checked: JetBrains Client reading a store Ideate wrote. That needs a scratch JetBrains Client run, cleared with the other sessions first.
+
+## Addendum (2026-12-21, 21:56 IST): `HostMachineIdTest` does fail without its fix
+
+The part 2 addendum says `HostMachineIdTest` does not fail without the `hostInfoModel` fix. That was wrong: the break-check was incomplete. It changed only `ClientSession.rdMachineId` to read `luxProtocol?.hostInfoModel` at the time of the read, and left `hostInfo = protocol.hostInfoModel` in `createModels`, so the client still created the model early. With that line also removed, the model exists only from the late read, and `theMachineIdIsThereAtTheFirstRead` fails with `expected: <23888a6f-a97e-4246-b9a9-20a835ed6667> but was: <null>`. That is the live failure. The fake backend sends the id only once the client's model exists (`connected`), and that takes a round trip through the backend's scheduler, so the read that creates the model finds it empty. No change to `FakeBackend` is needed.
