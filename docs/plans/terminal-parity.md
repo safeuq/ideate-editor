@@ -168,3 +168,51 @@ Nothing goes to the backend. The test is `TerminalScreenTest.clearBufferKeepsOnl
 - **Change:** a tab's right-click menu now ends with the window's own group (View Mode, Move To, Resize), as `ToolWindowContentUi.showContextMenu` adds `toolWindowGroup` after `initContentActionGroup`.
 - **Reuse:** the group is built once in `ClientScreen`'s `Window` (`windowGroup`) and used by both the ⋮ menu and `TerminalHeaderTabs`. Nothing is copied.
 - **Greyed-out items:** the items greyed out in row 4 stay where JetBrains Client has them (head, 2026-12-21). They are open rows on #492, not deviations.
+
+## Addendum (2026-12-21, 16:15 IST): row 5, links: how IntelliJ finds them, and the plan
+
+**Correction to the table:** `HyperlinkNavigateModel` is the console's link path, not the terminal's. The terminal's links come from their own RPC.
+
+**What the session carries:** `RdTerminalSession` (the classic `TerminalModel` path Ideate uses) has no link data. Its members are `title`, `size`, `scroll`, `closed`, `outputConnected`, `portForwardingSession`, `initialState`, `input` and `output` (`javap`, intellij.platform.split.protocol.jar).
+
+**How the reworked terminal gets links:** two fleet RPC APIs in plugins/terminal/src/.../hyperlinks/rpc, which do not depend on the terminal session:
+
+| API | call | what it does |
+|---|---|---|
+| `TerminalHyperlinksRemoteApi` | `createNewSession(TerminalCreateHyperlinksSessionRequest(projectId))` → `TerminalHyperlinksSessionId(id: Int)` | the backend starts a `BackendTerminalHyperlinkFacade` with the project's console filters (`CompositeFilterWrapper`) |
+| `TerminalHyperlinksRemoteApi` | `closeSession(projectId, sessionId)` | cancels it |
+| `TerminalHyperlinksSessionRemoteApi` | `getInputEventsSink(projectId, sessionId)` → `SendChannel<TerminalHyperlinksInputEvent>` | the client sends `ContentUpdated(TerminalOutputContentUpdateDto)` and `WorkingDirectoryChanged(path)` |
+| `TerminalHyperlinksSessionRemoteApi` | `getHyperlinkUpdatesChannel(projectId, sessionId)` → `ReceiveChannel<TerminalHyperlinksOutputEvent>` | the backend sends `HyperlinksUpdated(stamp, coveredStart, coveredEnd, hyperlinks)`, `TaskFinished(stamp)`, `FiltersUpdated` (send everything again) |
+| `TerminalHyperlinksSessionRemoteApi` | `handleHyperlinkClick(projectId, sessionId, TerminalHyperlinkClickedEvent(hyperlinkId))` | the backend follows the link (opens the file, the URL) |
+| `TerminalHyperlinksSessionRemoteApi` | `findInvisibleHyperlinks(projectId, sessionId, TerminalHoverLineRequest)` | links found only on hover |
+
+**A content update** (`TerminalOutputContentUpdateDto`) looks like this:
+
+```
+text              "lines startLine..endLine joined by \n"
+startLine         absolute line index (lines trimmed off the top still count)
+endLine           inclusive
+startOffset       absolute offset of text[0]
+trimStartLine     first line still kept
+trimStartOffset   its absolute offset
+modificationStamp grows with each change
+```
+
+"The update always extends to the current end of the document" (`BackendTerminalHyperlinkHighlighter.mergeContentUpdate`). So the client sends everything from the first changed line to the end, as `TerminalOutputModelChangesTracker.getFirstChangedLineAndReset` does.
+
+**A result** (`TerminalHyperlinkInfoDto`) has:
+- `id: TerminalHyperlinkId(value: Long)`;
+- `absoluteStartOffset` and `absoluteEndOffset`;
+- `style`, `followedStyle` and `hoveredStyle`, each a `TerminalTextAttributesDto(attributesKey: {externalName, fallback})`, coloured from the client's scheme;
+- `isInvisibleLink` and `layer`.
+
+`TerminalHighlightingInfoDto` (colour only) and `TerminalInlayInfoDto` come over the same channel.
+
+**OSC 8 links** are found on the frontend (`FrontendOsc8HyperlinksProcessing`, `JediTermOsc8HyperlinkFilter`) and never reach the backend.
+
+**Plan for row 5, three pushes:**
+1. **5a, `kernel/TerminalHyperlinksKernel.kt`:** the two API descriptors, in the `StructureTreeApi` style (JSON arguments; `RemoteKind.SendChannel` and `ReceiveChannel` exist in fleet.rpc.jar).
+2. **5a, `session/terminal/TerminalHyperlinks.kt`:** per tab, one links session. It holds the document (history + screen lines, absolute line and offset bases, counting the lines JediTerm drops off the history top) and sends from the first changed line to the end. It also keeps the results by absolute offset.
+3. **5a, `TerminalView`:** draws the link style, and the hovered style under the pointer. A click calls `handleHyperlinkClick`. The hand cursor shows on a link.
+4. **5b:** OSC 8 links on the client: JediTerm's `HyperlinkStyle`; a click opens the URL.
+5. **5c:** `Terminal.HyperlinkContextMenu` in the right-click menu (Open Link, Copy Link Address). Invisible (hover) links are left for later.
