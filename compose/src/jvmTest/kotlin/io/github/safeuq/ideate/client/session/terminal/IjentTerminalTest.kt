@@ -136,6 +136,25 @@ class IjentTerminalTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
+   * A size the view sends while the shell is starting (after its options were made, before its tab
+   * exists) reaches the shell once the tab is there (seen live: `stty size` said 24 80 in a
+   * 150-column view).
+   */
+  @Test
+  fun aSizeSentWhileTheShellStartsReachesIt() {
+    sessions.resize("starting", 150, 40)
+    val id = sessions.openIjent(channel, lifetime, options)
+    ijent.starts.poll(10, TimeUnit.SECONDS)!!
+
+    val resize = ijent.resizes.poll(10, TimeUnit.SECONDS)!!
+    assertEquals(150, resize.columns)
+    assertEquals(40, resize.rows)
+    assertEquals(150, sessions.tab(id)!!.snapshot().screen.columns)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
    * A new grid size goes to IJent as `ResizePty` for the shell's pid.
    */
   @Test

@@ -421,6 +421,9 @@ internal class TerminalSessions(
           )
           .also { tabs[id] = it }
       }
+    // The view's size may have changed while the shell started (as `bind` does for a backend
+    // session); the start used the size from when its options were made.
+    lastSize?.let { size -> tab.resize(size.columns, size.rows) }
     ijentTabs[id] = tabLifetime to connector
     change { current -> replace(current, tab.snapshot()) }
     tabLifetime.onTermination {

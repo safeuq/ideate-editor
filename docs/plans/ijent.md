@@ -560,3 +560,9 @@ Seen live: in a restored "Remote" tab, `stty size` printed `24 80` in a view abo
 Cause: the terminal view sends its size once (`LaunchedEffect(tab.id, actions, columns, rows)` in `TerminalView`), and for a restored or waiting tab that happens before the tab has started. `TerminalSessions.resize` looked the tab up first and returned when it wasn't there, so `lastSize` was never saved. When the tab was then selected, `newTabOptions` used the `TermSize(80, 24)` default.
 
 Fix: `resize` saves `lastSize` before looking up the tab. Test: `IjentTerminalTest.aSizeSentBeforeTheTabStartsIsTheStartSize` fails without the fix (it gets `columns=80, rows=24`) and passes with it. `newTabOptions` is now `internal` so the test can read the start size.
+
+## Addendum (2026-12-21, 23:40 IST): the 80 × 24 start had a second cause
+
+With 0c2f49fd in place, the live run still showed `stty size` = `24 80` in the selected restored tab. The tab starts at once when the tool window opens: `start` makes the start options with `lastSize` as it is then (often still unset), and the shell integration upload plus `StartProcess` take about half a second. A size the view sends during that time saves `lastSize` but finds no tab, and nothing sends it on later.
+
+Fix: `openIjent` applies `lastSize` once the tab is in `tabs`, as `bind` already does for a backend session. `TerminalTab.resize` does nothing when the size is unchanged, so a start that already had the right size sends no `ResizePty`. Test: `IjentTerminalTest.aSizeSentWhileTheShellStartsReachesIt` fails without the fix (no `ResizePty` arrives) and passes with it.
