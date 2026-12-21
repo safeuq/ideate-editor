@@ -309,6 +309,9 @@ internal class TerminalHyperlinksDocument {
     const val CONTENT_UPDATED =
       "org.jetbrains.plugins.terminal.hyperlinks.session.TerminalHyperlinksInputEvent.ContentUpdated"
 
+    const val WORKING_DIRECTORY_CHANGED =
+      "org.jetbrains.plugins.terminal.hyperlinks.session.TerminalHyperlinksInputEvent.WorkingDirectoryChanged"
+
     /** How many sent updates are remembered to tell which results went stale. */
     private const val KEPT_CHANGES = 100
 
@@ -340,6 +343,12 @@ internal class TerminalHyperlinksDocument {
     }
 
     /** `handleHyperlinkClick`'s `TerminalHyperlinkClickedEvent`. */
+    /** `TerminalHyperlinksInputEvent.WorkingDirectoryChanged`: relative paths resolve from it. */
+    fun workingDirectoryChanged(directory: String) = buildJsonObject {
+      put("type", WORKING_DIRECTORY_CHANGED)
+      put("workingDirectory", directory)
+    }
+
     fun clickedEvent(id: Long) = buildJsonObject {
       putJsonObject("hyperlinkId") { put("value", JsonPrimitive(id)) }
     }

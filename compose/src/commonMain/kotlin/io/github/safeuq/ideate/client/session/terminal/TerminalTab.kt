@@ -90,6 +90,9 @@ internal class TerminalTab(
   private val publish: (TerminalTabState) -> Unit,
   initialSize: TermSize,
   linksSession: TerminalLinksSession?,
+  /** Whether the shell was started with the integration scripts, so its folder is awaited. */
+  private val shellIntegration: Boolean,
+  log: (String) -> Unit,
 ) {
   @Volatile private var title = terminalTabTitle(null, null, null)
   @Volatile private var bracketedPaste = false
@@ -125,6 +128,15 @@ internal class TerminalTab(
   private val linksJob =
     linksSession?.invoke(linkInput, linkClicks, ::onLinksOutput) { linksSessionId = it }
   private val links = linksJob?.let { TerminalHyperlinksDocument() }
+
+  // The shell's folder from OSC 1341 (docs/plans/ijent.md step 6), sent to the links session as
+  // `WorkingDirectoryChanged` before the output, as `trackOutputModelChanges` does: the first one
+  // is awaited for up to INITIAL_DIRECTORY_WAIT_MS, so the first output resolves relative paths.
+  private val shellIntegrationController = TerminalShellIntegrationController(log)
+  @Volatile private var currentDirectory: String? = null
+  /** The folder last sent; changed under the links document's lock. */
+  private var sentDirectory: String? = null
+  private val startedNanos = System.nanoTime()
 
   private val display =
     object : TerminalDisplay {
@@ -175,6 +187,7 @@ internal class TerminalTab(
   private val terminal =
     JediTerminal(display, buffer, styleState).apply {
       setUrlHyperlinkFilter(TerminalOsc8HyperlinkFilter())
+      addCustomCommandListener(shellIntegrationController::processCustomCommand)
     }
   private val executors = TerminalExecutors()
   // No type-ahead manager (JetBrains Client passes none either): the predicted-typing feature
@@ -192,6 +205,14 @@ internal class TerminalTab(
 
   init {
     buffer.addModelListener { queuePublish() }
+    addWorkingDirectoryListener(shellIntegrationController) { directory ->
+      currentDirectory = directory
+      queuePublish()
+    }
+    if (links != null && shellIntegration) {
+      // Sends the output held back while the folder was awaited, if it never came.
+      ticker.schedule(::queuePublish, INITIAL_DIRECTORY_WAIT_MS, TimeUnit.MILLISECONDS)
+    }
     sessionLifetime.onTermination {
       linksJob?.cancel()
       linkInput.close()
@@ -299,12 +320,26 @@ internal class TerminalTab(
     val screen = reader.read(cursor, alternate)
     val shownLinks = links?.let { document ->
       synchronized(document) {
-        document.update(screen)?.let(linkInput::trySend)
+        if (!awaitsInitialDirectory()) {
+          currentDirectory
+            ?.takeIf { it != sentDirectory }
+            ?.let { directory ->
+              sentDirectory = directory
+              linkInput.trySend(TerminalHyperlinksDocument.workingDirectoryChanged(directory))
+            }
+          document.update(screen)?.let(linkInput::trySend)
+        }
         document.links
       }
     }
     return TerminalTabState(id, title, screen, shownLinks.orEmpty(), bells.get())
   }
+
+  private fun awaitsInitialDirectory() =
+    shellIntegration &&
+      sentDirectory == null &&
+      currentDirectory == null &&
+      System.nanoTime() - startedNanos < TimeUnit.MILLISECONDS.toNanos(INITIAL_DIRECTORY_WAIT_MS)
 
   /** `handleHyperlinkClick` for the link [linkId]. */
   fun followLink(linkId: Long) {
@@ -336,6 +371,9 @@ internal class TerminalTab(
   private companion object {
     /** About 30 screens a second while a program floods the output. */
     const val PUBLISH_DELAY_MS = 33L
+
+    /** How long the links wait for the shell's first folder: `trackOutputModelChanges`'s 5 s. */
+    const val INITIAL_DIRECTORY_WAIT_MS = 5_000L
   }
 }
 

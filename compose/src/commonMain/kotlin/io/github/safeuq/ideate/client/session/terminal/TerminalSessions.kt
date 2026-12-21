@@ -105,7 +105,13 @@ internal class TerminalSessions(
     }
   }
 
-  private fun newTab(id: String, connector: TtyConnector, lifetime: Lifetime, size: TermSize) =
+  private fun newTab(
+    id: String,
+    connector: TtyConnector,
+    lifetime: Lifetime,
+    size: TermSize,
+    shellIntegration: Boolean = false,
+  ) =
     TerminalTab(
       id,
       connector,
@@ -114,6 +120,8 @@ internal class TerminalSessions(
       publish = { state -> change { tabs -> replace(tabs, state) } },
       initialSize = size,
       linksSession = linksSession,
+      shellIntegration = shellIntegration,
+      log = log,
     )
 
   /**
@@ -190,7 +198,7 @@ internal class TerminalSessions(
     val id = ijentSessionId(run, ijentCounter.incrementAndGet())
     val tabLifetime = parent.createNested()
     log("Terminal $id started: ${options.shellCommand} through IJent, pid ${process.remotePid}")
-    val tab = newTab(id, connector, tabLifetime, options.initialTermSize)
+    val tab = newTab(id, connector, tabLifetime, options.initialTermSize, options.shellIntegration)
     tabs[id] = tab
     ijentTabs[id] = tabLifetime to connector
     change { current -> replace(current, tab.snapshot()) }

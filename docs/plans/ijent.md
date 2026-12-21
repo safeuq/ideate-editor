@@ -401,3 +401,48 @@ Tests: `ReworkedLocalTerminalRunnerTest` has 11 tests. They run against a local 
   - `whence -w __jetbrains_intellij_command_preexec` printed `function`, so the integration loaded.
   - The user's own zsh setup ran too: their prompt and startup output showed.
 - `INTELLIJ_TERMINAL_COMMAND_BLOCKS_REWORKED`, `ZDOTDIR` and `JETBRAINS_INTELLIJ_ZSH_DIR` read empty inside the shell. That is expected: the scripts unset them once they have loaded (`command-block-support-reworked.zsh` line 4, `zsh-integration.zsh` line 66, and `ZDOTDIR` is put back to the user's own in `source-original.zsh`).
+
+## Addendum (2026-12-21, 20:36 IST): step 6 built and checked live
+
+What was built (compose, `session/terminal`), named after the JetBrains Client classes:
+- `TerminalShellIntegrationController` (`TerminalShellIntegrationController.kt`) is JetBrains Client's class of that name. It parses the OSC 1341 commands of the integration scripts, which JediTerm hands over split at `;`. For example, `ESC ] 1341 ; command_finished ; exit_code=0 ; current_directory=2f70726f6a656374 BEL` gives `commandFinished(…, 0, "/project")`. Values are hex of UTF-8 bytes, decoded with `java.util.HexFormat` as there (Android has it from API 34, Ideate's `minSdk`).
+  - The events are passed to a `TerminalShellIntegrationEventsListener`, JetBrains Client's interface of that name.
+  - As there, a `command_finished` with no `command_started` before it is dropped.
+  - An unknown or broken event is logged ("Terminal: unknown shell integration event …"), not thrown into JediTerm's thread.
+- `addWorkingDirectoryListener` is the shell-integration half of JetBrains Client's (`TerminalWorkingDirectoryTracker.kt`): the folder from `initialized` and `command_finished`. The other half asks the OS for the process's folder, and JetBrains Client's `ProcessInfoUtil.doGetCwd` returns null for an `IjentChildPtyProcessAdapter` ("Use shell integration instead"), so an IJent shell has only this source there too.
+- `TerminalTab` installs the controller with JediTerm's `addCustomCommandListener`, as `createJediTerminalSession` does. It sends `TerminalHyperlinksInputEvent.WorkingDirectoryChanged{workingDirectory}` to the links session before the output, as `trackOutputModelChanges` does:
+  - The first folder is awaited for up to 5 s before any `ContentUpdated` is sent. After 5 s without one, the output goes anyway.
+  - After that, each change is sent once, before the next content update. The same folder again is not sent.
+  - Only a shell started with the integration (`ShellStartupOptions.shellIntegration`) waits. A shell without it (a failed upload, or a classic session) would never send a folder, so its output isn't held back.
+
+Tests:
+- `TerminalShellIntegrationControllerTest` (2): the folder from `initialized` and `command_finished`, including a non-ASCII one, and a `command_finished` with no command; unknown and broken events are logged.
+- `IjentTerminalTest` (3 new, 7 in all, against the fake IJent with a fake links session):
+  - `theShellsFolderReachesTheLinksBeforeTheOutput`: output printed before `initialized` waits; the first event is `WorkingDirectoryChanged`.
+  - `aCommandThatChangesTheFolderSendsItAgain`: `ls` with the same folder sends no folder; `cd sub` sends `/project/sub`.
+  - `withoutTheIntegrationTheOutputIsNotHeldBack`.
+- Break-checks: each change below made the named test fail, and each change was then undone.
+
+| Change | Test that failed |
+|---|---|
+| no wait for the first folder | `theShellsFolderReachesTheLinksBeforeTheOutput` |
+| no `addCustomCommandListener` | `theShellsFolderReachesTheLinksBeforeTheOutput`, `aCommandThatChangesTheFolderSendsItAgain` |
+| the same folder sent again | `aCommandThatChangesTheFolderSendsItAgain` |
+| wait even without the integration | `withoutTheIntegrationTheOutputIsNotHeldBack` |
+| `command_finished` without a command kept | `theFolderComesFromInitializedAndCommandFinished` |
+
+**Live check (desktop, my backend on port 6010), with a temporary log line that was removed before the commit:**
+
+| Time | Typed | Sent to the links session |
+|---|---|---|
+| 20:35:41.582 (1.1 s after the start) | nothing, first prompt | `WorkingDirectoryChanged <scratch>/live492/project` |
+| 20:35:48.635 | `cd src` | `WorkingDirectoryChanged <scratch>/live492/project/src` |
+| (none) | `ls` | nothing |
+| 20:35:52.766 | `cd ..` | `WorkingDirectoryChanged <scratch>/live492/project` |
+
+The backend logged no `Failed to parse path` (`TerminalHyperlinkFilterContextImpl`).
+
+**Finding: in 263, file paths are invisible links, so none show yet.**
+- Typed live: `echo $PWD/Main.java:1 https://example.com Main.java:1` in `src`. Only the URL showed as a link.
+- Why: in 263 the backend's file-path filter is `TerminalGenericFileFilter`. It makes **invisible** links (`createInvisibleLink`), and with `terminal.hyperlinks.on.hover` (default true) only for the line under the mouse (`TerminalHoverHyperlinkFilterProvider`, `FrontendInvisibleHyperlinksProcessing`). That is true for absolute paths too.
+- Relative paths are resolved from `TerminalHyperlinkFilterContext.currentWorkingDirectory`, which `WorkingDirectoryChanged` sets. So step 6 gives the folder those links need, but they appear only once invisible, hover-found links are built (#492, the invisible-links row).

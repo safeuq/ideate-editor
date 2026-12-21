@@ -26,10 +26,17 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * A shell IJent runs, behind the terminal tab (docs/plans/ijent.md step 4), against a local gRPC
@@ -56,6 +63,21 @@ class IjentTerminalTest {
       { edit -> tabs.updateAndGet(edit) },
       { line -> logLines += line },
       measured = null,
+    )
+  /** The events each tab sends to its links session, in order. */
+  private val linkEvents = LinkedBlockingQueue<JsonObject>()
+  private val sessionsWithLinks =
+    TerminalSessions(
+      SynchronousScheduler,
+      { edit -> tabs.updateAndGet(edit) },
+      { line -> logLines += line },
+      measured = null,
+      linksSession = { input, _, _, _ ->
+        thread(isDaemon = true) {
+          runBlocking { for (event in input) linkEvents += event.jsonObject }
+        }
+        Job()
+      },
     )
   private val options =
     ShellStartupOptions(
@@ -153,6 +175,112 @@ class IjentTerminalTest {
     assertTrue(kill.redirectStderr)
     awaitTrue { tabs.get().none { it.id == id } }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * The links session gets the shell's folder from OSC 1341 `initialized` before any output, as
+   * JetBrains Client's `trackOutputModelChanges` sends it: output printed before the folder waits
+   * for it, so `src/Main.java:12` in the first output resolves from the project.
+   */
+  @Test
+  fun theShellsFolderReachesTheLinksBeforeTheOutput() {
+    sessionsWithLinks.openIjent(channel, lifetime, options.copy(shellIntegration = true))
+    ijent.starts.poll(10, TimeUnit.SECONDS)!!
+
+    ijent.output("src/Main.java:12\r\n")
+    assertNull(linkEvents.poll(500, TimeUnit.MILLISECONDS), "output sent before the folder")
+    ijent.output(
+      osc1341("initialized", "current_directory=${hex("/Users/me/проект")}", "history_path="),
+    )
+
+    val first = linkEvents.poll(10, TimeUnit.SECONDS)!!
+    assertEquals(TerminalHyperlinksDocument.WORKING_DIRECTORY_CHANGED, first.type())
+    assertEquals("/Users/me/проект", first.getValue("workingDirectory").jsonPrimitive.content)
+    assertEquals(
+      TerminalHyperlinksDocument.CONTENT_UPDATED,
+      linkEvents.poll(10, TimeUnit.SECONDS)!!.type(),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * `cd sub` then `command_finished` with the new folder sends `WorkingDirectoryChanged` again; a
+   * `command_finished` with the same folder sends nothing.
+   */
+  @Test
+  fun aCommandThatChangesTheFolderSendsItAgain() {
+    sessionsWithLinks.openIjent(channel, lifetime, options.copy(shellIntegration = true))
+    ijent.starts.poll(10, TimeUnit.SECONDS)!!
+    ijent.output(
+      osc1341("initialized", "current_directory=${hex("/project")}", "history_path=") + "% ",
+    )
+    awaitDirectory("/project")
+
+    ijent.output(osc1341("command_started", "command=${hex("ls")}") + "ls\r\n")
+    ijent.output(
+      osc1341("command_finished", "exit_code=0", "current_directory=${hex("/project")}") + "% ",
+    )
+    awaitContentWithoutFolder("ls")
+    ijent.output(osc1341("command_started", "command=${hex("cd sub")}") + "cd sub\r\n")
+    ijent.output(
+      osc1341("command_finished", "exit_code=0", "current_directory=${hex("/project/sub")}") + "% ",
+    )
+
+    awaitDirectory("/project/sub")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A shell started without the integration (the scripts failed to upload) doesn't hold the output
+   * back.
+   */
+  @Test
+  fun withoutTheIntegrationTheOutputIsNotHeldBack() {
+    sessionsWithLinks.openIjent(channel, lifetime, options)
+    ijent.starts.poll(10, TimeUnit.SECONDS)!!
+
+    ijent.output("% ")
+
+    assertEquals(
+      TerminalHyperlinksDocument.CONTENT_UPDATED,
+      linkEvents.poll(2, TimeUnit.SECONDS)?.type(),
+    )
+  }
+
+  /** Skips content updates until a `WorkingDirectoryChanged`; fails on any other folder first. */
+  private fun awaitDirectory(directory: String) {
+    while (true) {
+      val event =
+        checkNotNull(linkEvents.poll(10, TimeUnit.SECONDS)) {
+          "No folder $directory; log: $logLines"
+        }
+      if (event.type() != TerminalHyperlinksDocument.WORKING_DIRECTORY_CHANGED) continue
+      assertEquals(directory, event.getValue("workingDirectory").jsonPrimitive.content)
+      return
+    }
+  }
+
+  /** Waits for a content update holding [text]; fails on a `WorkingDirectoryChanged` before it. */
+  private fun awaitContentWithoutFolder(text: String) {
+    while (true) {
+      val event =
+        checkNotNull(linkEvents.poll(10, TimeUnit.SECONDS)) { "No \"$text\"; log: $logLines" }
+      check(event.type() != TerminalHyperlinksDocument.WORKING_DIRECTORY_CHANGED) {
+        "Folder sent again: $event"
+      }
+      if (event.getValue("update").jsonObject.getValue("text").jsonPrimitive.content.contains(text))
+        return
+    }
+  }
+
+  private fun JsonObject.type() = getValue("type").jsonPrimitive.content
+
+  private fun osc1341(vararg parts: String) = "\u001b]1341;" + parts.joinToString(";") + "\u0007"
+
+  private fun hex(text: String) = java.util.HexFormat.of().formatHex(text.toByteArray())
 
   private fun awaitTrue(condition: () -> Boolean) {
     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
