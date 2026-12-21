@@ -44,6 +44,7 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
 /**
@@ -65,13 +66,15 @@ data class TerminalTabState(
 
 /**
  * Opens a tab's links session on the backend (`SearchKernel.terminalHyperlinks`): events to send,
- * link ids clicked, where the backend's events go, and what gets the session's id once it is open.
- * Cancel the job to close it; null when there is no kernel.
+ * link ids clicked, hovered lines to find invisible links in, where the backend's events go, and
+ * what gets the session's id once it is open. Cancel the job to close it; null when there is no
+ * kernel.
  */
 internal typealias TerminalLinksSession =
   (
     ReceiveChannel<JsonElement>,
     ReceiveChannel<Long>,
+    ReceiveChannel<JsonObject>,
     (JsonElement) -> Unit,
     (JsonElement) -> Unit,
   ) -> Job?
@@ -133,13 +136,14 @@ internal class TerminalTab(
   // session. The document is changed under its own lock, from the ticker and the kernel's thread.
   private val linkInput = Channel<JsonElement>(Channel.UNLIMITED)
   private val linkClicks = Channel<Long>(Channel.UNLIMITED)
+  private val linkHovers = Channel<JsonObject>(Channel.UNLIMITED)
   /** The backend's `TerminalHyperlinksSessionId` (`{"id": 3}`) once the links session is open. */
   @Volatile
   var linksSessionId: JsonElement? = null
     private set
 
   private val linksJob =
-    linksSession?.invoke(linkInput, linkClicks, ::onLinksOutput) { linksSessionId = it }
+    linksSession?.invoke(linkInput, linkClicks, linkHovers, ::onLinksOutput) { linksSessionId = it }
   private val links = linksJob?.let { TerminalHyperlinksDocument() }
 
   // The shell's folder from OSC 1341 (docs/plans/ijent.md step 6), sent to the links session as
@@ -374,9 +378,12 @@ internal class TerminalTab(
               sentDirectory = directory
               linkInput.trySend(TerminalHyperlinksDocument.workingDirectoryChanged(directory))
             }
-          document.update(screen)?.let(linkInput::trySend)
+          document.update(screen)?.let {
+            linkInput.trySend(it)
+            document.hoverRequest()?.let(linkHovers::trySend)
+          }
         }
-        document.links
+        document.links + document.invisibleLinks
       }
     }
     return TerminalTabState(id, title, screen, shownLinks.orEmpty(), bells.get())
@@ -391,6 +398,12 @@ internal class TerminalTab(
   /** `handleHyperlinkClick` for the link [linkId]. */
   fun followLink(linkId: Long) {
     linkClicks.trySend(linkId)
+  }
+
+  /** The mouse is over the logical line [line] (absolute), or over no text when null. */
+  fun hoverLine(line: Long?) {
+    val document = links ?: return
+    synchronized(document) { document.hover(line) }?.let(linkHovers::trySend)
   }
 
   private fun onLinksOutput(event: JsonElement) {

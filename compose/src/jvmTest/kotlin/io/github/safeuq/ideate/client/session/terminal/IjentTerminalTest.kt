@@ -72,7 +72,7 @@ class IjentTerminalTest {
       { edit -> tabs.updateAndGet(edit) },
       { line -> logLines += line },
       measured = null,
-      linksSession = { input, _, _, _ ->
+      linksSession = { input, _, _, _, _ ->
         thread(isDaemon = true) {
           runBlocking { for (event in input) linkEvents += event.jsonObject }
         }

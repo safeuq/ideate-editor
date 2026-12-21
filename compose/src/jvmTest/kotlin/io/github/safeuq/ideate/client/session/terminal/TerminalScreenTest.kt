@@ -213,6 +213,23 @@ class TerminalScreenTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
+   * A link found for the hovered line is left out where an OSC 8 link overlaps it
+   * (`isOverlappedBy`); a shown link of the backend stays.
+   */
+  @Test
+  fun anOsc8LinkHidesAnInvisibleLinkUnderIt() {
+    feed("see ${osc8("https://example.com/a", "docs")} now")
+    val invisible = TerminalHyperlink(1, 5, 7, null, null, null, invisible = true)
+    val apart = TerminalHyperlink(2, 9, 12, null, null, null, invisible = true)
+    val shown = TerminalHyperlink(3, 4, 8, null, null, null)
+    val spans = terminalShownLinkSpans(screen(), listOf(invisible, apart, shown)).getValue(0)
+    assertEquals(listOf(2L, 3L), spans.map { it.link.id }.filter { it > 0 }.sorted())
+    assertEquals(1, spans.count { it.link.id < 0 })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
    * A target `UrlFilter` doesn't match over its whole length is no link, as in
    * `Osc8HyperlinksRenderer.resolve`.
    */

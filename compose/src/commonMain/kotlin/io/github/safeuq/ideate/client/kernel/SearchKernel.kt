@@ -38,6 +38,7 @@ import fleet.util.UID
 import fleet.util.WithoutCausalityContextElement
 import io.github.safeuq.ideate.client.session.terminal.TerminalHyperlinksDocument
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +53,8 @@ import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -477,11 +480,15 @@ private constructor(
    * A terminal tab's links session, as JetBrains Client's `createHyperlinksSession`:
    * `createNewSession`, then every event of [input] into `getInputEventsSink`, every event of
    * `getHyperlinkUpdatesChannel` to [onOutput] and every link id of [clicks] to
-   * `handleHyperlinkClick`. Cancel the job to close the session (`closeSession`).
+   * `handleHyperlinkClick`. Every request of [hovers] goes to `findInvisibleHyperlinks`, a newer
+   * one cancelling the one before (`collectLatest`, as `installInvisibleHyperlinksOnHover`); its
+   * reply goes to [onOutput] as [TerminalHyperlinksDocument.INVISIBLE_HYPERLINKS_FOUND]. Cancel the
+   * job to close the session (`closeSession`).
    */
   fun terminalHyperlinks(
     input: ReceiveChannel<JsonElement>,
     clicks: ReceiveChannel<Long>,
+    hovers: ReceiveChannel<JsonObject>,
     onOutput: (JsonElement) -> Unit,
     onSession: (JsonElement) -> Unit,
   ): Job =
@@ -510,6 +517,30 @@ private constructor(
               sessionId,
               TerminalHyperlinksDocument.clickedEvent(id),
             )
+          }
+          launch {
+            hovers.consumeAsFlow().collectLatest { request ->
+              val found =
+                try {
+                  it.terminalHyperlinksSession.call(
+                    "findInvisibleHyperlinks",
+                    projectId(),
+                    sessionId,
+                    request,
+                  ) as JsonElement
+                } catch (failure: Exception) {
+                  if (failure is CancellationException) throw failure
+                  log("Terminal links: findInvisibleHyperlinks failed: $failure")
+                  return@collectLatest
+                }
+              onOutput(
+                buildJsonObject {
+                  put("type", TerminalHyperlinksDocument.INVISIBLE_HYPERLINKS_FOUND)
+                  put("requestId", request.getValue("id"))
+                  put("hyperlinks", found)
+                },
+              )
+            }
           }
           for (event in updates) onOutput(event)
         }

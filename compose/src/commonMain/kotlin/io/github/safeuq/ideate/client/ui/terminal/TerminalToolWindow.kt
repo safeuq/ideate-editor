@@ -177,6 +177,7 @@ fun TerminalToolWindow(
               paste = { text -> session.pasteToTerminal(selected.id, text) },
               clearBuffer = { session.clearTerminalBuffer(selected.id) },
               followLink = { link -> session.followTerminalLink(selected.id, link) },
+              hoverLine = { line -> session.hoverTerminalLine(selected.id, line) },
               mouseReport = { event, column, row, reporting ->
                 session.terminalMouseReport(selected.id, event, column, row, reporting)
               },

@@ -566,3 +566,25 @@ Fix: `resize` saves `lastSize` before looking up the tab. Test: `IjentTerminalTe
 With 0c2f49fd in place, the live run still showed `stty size` = `24 80` in the selected restored tab. The tab starts at once when the tool window opens: `start` makes the start options with `lastSize` as it is then (often still unset), and the shell integration upload plus `StartProcess` take about half a second. A size the view sends during that time saves `lastSize` but finds no tab, and nothing sends it on later.
 
 Fix: `openIjent` applies `lastSize` once the tab is in `tabs`, as `bind` already does for a backend session. `TerminalTab.resize` does nothing when the size is unchanged, so a start that already had the right size sends no `ResizePty`. Test: `IjentTerminalTest.aSizeSentWhileTheShellStartsReachesIt` fails without the fix (no `ResizePty` arrives) and passes with it.
+
+## Addendum (2026-12-21, 23:46 IST): invisible file links on the hovered line (#492 row 62)
+
+JetBrains Client finds file-path links only for the line under the mouse (`terminal.hyperlinks.on.hover` = true in 263). Ideate now does the same, copying `FrontendInvisibleHyperlinksProcessing.kt` (`InvisibleHyperlinksOnHover`):
+
+| JetBrains Client | Ideate |
+|---|---|
+| `hoverState` = (hovered line, `modCount`), `collectLatest` | `TerminalHyperlinksDocument.hover` / `hoverRequest`; the kernel side uses `collectLatest` (`SearchKernel.terminalHyperlinks`) |
+| `TerminalHoverLineRequest(text, startOffset, id, retainedIds)` | the same JSON, `startOffset` absolute (`discardedChars` + offset in the document) |
+| `TerminalHyperlinksSessionRemoteApi.findInvisibleHyperlinks` | the same rpc call; the reply goes back as `ideate.InvisibleHyperlinksFound` |
+| lines of the last `HOVER_CACHED_LINES` = 50 hovers kept, all dropped on a text change | `cachedLines`, cleared when `update` sees changed text |
+| a reply for an older `modCount` dropped | the same, and a reply whose id isn't the pending request's |
+| results overlapped by an OSC 8 link dropped (`isOverlappedBy`) | `terminalShownLinkSpans` drops them by id |
+| invisible: plain until hovered, `getDefaultHoveredLinkAttrs` on hover, link style while Cmd is held; Cmd-click follows | `TerminalHyperlink.invisible`; the same styles; a plain click does nothing, Cmd-click calls `handleHyperlinkClick` |
+
+Tests (each fails with its check removed; break-checks L1–L8): `TerminalHyperlinksTest.hoveringALineAsksForItsInvisibleLinks`, `hoveredLinesAreKeptUpToTheLimit`, `aStaleReplyIsDropped`, `TerminalScreenTest.anOsc8LinkHidesAnInvisibleLinkUnderIt`.
+
+Live check (compose-control): `echo Main.java:1 x $PWD/Main.java:1` in a Remote tab with its folder at `src`. Hovering the output line sent one request; the backend answered with two invisible links, one for each path. The hovered absolute path is underlined. A plain click opened nothing. Cmd-click opened `Main.java` at `1:1` (an editor tab named `Main.java` in the semantic tree).
+
+As in JetBrains Client, the hover style is worked out on a mouse move (`EditorHyperlinkInteraction.linkHovered` is called from the mouse-motion listener). So a link that arrives for a still pointer shows its style on the next move.
+
+The live check also showed that the view gets events from two pointers (the agent's and the real cursor resting over the window), which clear each other's hover. That is a property of the test setup, not of the app. Still separate: the "Open ⌘Click" hint (row 59) and links on the alternate screen.

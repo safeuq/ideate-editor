@@ -28,7 +28,8 @@ internal val TerminalHyperlinksApiDescriptor: RemoteApiDescriptor<DebuggerJsonAp
 /**
  * IntelliJ's `TerminalHyperlinksSessionRemoteApi`: `getInputEventsSink` (the output text goes in as
  * `TerminalHyperlinksInputEvent`s), `getHyperlinkUpdatesChannel` (the links come back as
- * `TerminalHyperlinksOutputEvent`s) and `handleHyperlinkClick`.
+ * `TerminalHyperlinksOutputEvent`s), `handleHyperlinkClick`, and `findInvisibleHyperlinks` (a
+ * `TerminalHoverLineRequest` in, the hovered line's `TerminalFilterResultInfoDto`s out).
  */
 internal val TerminalHyperlinksSessionApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
   DebuggerApiDescriptor(
@@ -52,6 +53,13 @@ internal val TerminalHyperlinksSessionApiDescriptor: RemoteApiDescriptor<Debugge
         "projectId" to debuggerJson,
         "sessionId" to debuggerJson,
         "event" to debuggerJson,
+      ),
+      signature(
+        "findInvisibleHyperlinks",
+        debuggerJson,
+        "projectId" to debuggerJson,
+        "sessionId" to debuggerJson,
+        "request" to debuggerJson,
       ),
     ),
   )

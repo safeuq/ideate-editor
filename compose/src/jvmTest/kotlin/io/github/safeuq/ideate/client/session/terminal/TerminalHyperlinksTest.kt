@@ -165,4 +165,96 @@ class TerminalHyperlinksTest {
       parts,
     )
   }
+
+  private fun found(requestId: Long, vararg links: String) =
+    Json.parseToJsonElement(
+        """{"type": "${TerminalHyperlinksDocument.INVISIBLE_HYPERLINKS_FOUND}",
+        "requestId": $requestId, "hyperlinks": [${links.joinToString()}]}""",
+      )
+      .jsonObject
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * File paths are invisible links the backend finds only for the hovered line
+   * (`FrontendInvisibleHyperlinksProcessing`): hovering asks for that line's text at its absolute
+   * offset, and the reply's invisible links are shown; links it marks visible are not taken here.
+   */
+  @Test
+  fun hoveringALineAsksForItsInvisibleLinks() {
+    val document = TerminalHyperlinksDocument()
+    document.update(screen("see /a.txt", "and src/b.txt", discardedLines = 3, discardedChars = 40))
+    val request = document.hover(4)!!
+    assertEquals(
+      Json.parseToJsonElement(
+        """{"text": "and src/b.txt", "startOffset": 51, "id": 1, "retainedIds": []}""",
+      ),
+      request,
+    )
+    document.onOutput(found(1, link(7, 55, 64, invisible = true), link(8, 51, 54)))
+    assertEquals(
+      listOf(
+        TerminalHyperlink(
+          7,
+          55,
+          64,
+          listOf("TERMINAL_LINK", "HYPERLINK_ATTRIBUTES"),
+          null,
+          null,
+          invisible = true,
+        ),
+      ),
+      document.invisibleLinks,
+    )
+    assertEquals(emptyList(), document.links)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A hovered line's links are kept, so hovering it again asks nothing, and each request names the
+   * kept ones (`retainedIds`). Only the last [TerminalHyperlinksDocument.HOVER_CACHED_LINES] lines
+   * are kept.
+   */
+  @Test
+  fun hoveredLinesAreKeptUpToTheLimit() {
+    val document = TerminalHyperlinksDocument()
+    val count = TerminalHyperlinksDocument.HOVER_CACHED_LINES + 1
+    document.update(screen(*Array(count) { "line $it" }))
+    for (line in 0 until count) {
+      val request = document.hover(line.toLong())!!
+      if (line == 1) assertEquals("[1]", request.getValue("retainedIds").toString())
+      document.onOutput(found(line + 1L, link(100L + line, line * 7L, line * 7L + 4, true)))
+      assertNull(document.hover(line.toLong()))
+    }
+    assertEquals((101L..100L + count - 1).toList(), document.invisibleLinks.map { it.id })
+    assertEquals(count + 1L, document.hover(0)!!.getValue("id").jsonPrimitive.long)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A reply to an earlier request, or to one sent before the text changed, is dropped. A text
+   * change drops the kept lines and asks for the hovered line again.
+   */
+  @Test
+  fun aStaleReplyIsDropped() {
+    val document = TerminalHyperlinksDocument()
+    document.update(screen("see /a.txt", "and /b.txt"))
+    document.hover(0)!!
+    document.hover(1)!!
+    document.onOutput(found(1, link(1, 4, 10, invisible = true)))
+    assertEquals(emptyList(), document.invisibleLinks)
+    document.onOutput(found(2, link(2, 15, 21, invisible = true)))
+    assertEquals(listOf(2L), document.invisibleLinks.map { it.id })
+
+    document.hover(0)!!
+    document.update(screen("see /a.txt!", "and /b.txt"))
+    assertEquals(emptyList(), document.invisibleLinks)
+    document.onOutput(found(3, link(3, 4, 10, invisible = true)))
+    assertEquals(emptyList(), document.invisibleLinks)
+    assertEquals(4L, document.hoverRequest()!!.getValue("id").jsonPrimitive.long)
+    document.onOutput(found(4, link(4, 4, 10, invisible = true)))
+    assertEquals(listOf(4L), document.invisibleLinks.map { it.id })
+  }
 }

@@ -659,6 +659,11 @@ class ClientSession(
   fun followTerminalLink(id: String, linkId: Long) = terminalSessions?.tab(id)?.followLink(linkId)
 
   /**
+   * The mouse is over logical line [line] of terminal [id] (absolute), or over no text when null.
+   */
+  fun hoverTerminalLine(id: String, line: Long?) = terminalSessions?.tab(id)?.hoverLine(line)
+
+  /**
    * The backend's `Terminal.HyperlinkContextMenu` items for link [linkId] of terminal tab [id],
    * given to [result] (empty without a links session). As JetBrains Client's terminal menu asks for
    * them: at `EditorPopup` (`ContextMenuPopupHandler`), the links session and the link in the
@@ -3900,8 +3905,8 @@ class ClientSession(
           { edit -> mutableState.update { it.copy(terminals = edit(it.terminals)) } },
           ::log,
           terminalSize,
-          linksSession = { input, clicks, onOutput, onSession ->
-            findKernel?.terminalHyperlinks(input, clicks, onOutput, onSession)
+          linksSession = { input, clicks, hovers, onOutput, onSession ->
+            findKernel?.terminalHyperlinks(input, clicks, hovers, onOutput, onSession)
           },
           ijentMachine = { connection.eelMachine.outcome },
           tabsStorage = terminalTabsStorage(newSolution.projectId.value) { rdMachineId },

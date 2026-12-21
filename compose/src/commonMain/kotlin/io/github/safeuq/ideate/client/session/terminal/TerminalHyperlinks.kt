@@ -7,6 +7,7 @@ import com.jediterm.terminal.model.hyperlinks.LinkResultItem
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -14,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 /**
@@ -24,7 +26,8 @@ import kotlinx.serialization.json.putJsonObject
  *
  * An OSC 8 link ([terminalOsc8Spans]) has its target in [uri], a negative [id] (as
  * `Osc8HyperlinksRenderer`'s, apart from the backend's) and no offsets or styles: it is drawn as an
- * invisible link.
+ * invisible link. So is a link the backend found only for the hovered line
+ * ([TerminalHyperlinksDocument.hover]): [invisible], followed with ⌘ (Ctrl) held.
  */
 data class TerminalHyperlink(
   val id: Long,
@@ -34,6 +37,7 @@ data class TerminalHyperlink(
   val hoveredStyle: List<String>?,
   val followedStyle: List<String>?,
   val uri: String? = null,
+  val invisible: Boolean = uri != null,
 )
 
 /**
@@ -62,6 +66,22 @@ internal fun terminalLogicalLines(screen: TerminalScreen): List<Pair<String, Int
   }
   return lines
 }
+
+/**
+ * The absolute number of the logical line [row] is part of, as the links document counts it; null
+ * on the alternate screen or past the last row.
+ */
+internal fun terminalLogicalLineAt(screen: TerminalScreen, row: Int): Long? {
+  if (screen.alternate || row !in screen.lines.indices) return null
+  val index = terminalLogicalLines(screen).indexOfLast { it.second <= row }
+  return screen.discardedLines + index
+}
+
+/** A hover request sent: its id, the absolute line and the text's modification count then. */
+private data class HoverRequest(val id: Long, val line: Long, val modCount: Long)
+
+/** A hovered line's invisible links and the id of the request that found them. */
+private class CachedLine(val links: List<TerminalHyperlink>, val requestId: Long)
 
 /** A link's part on one row: columns [start] until [end]. */
 internal data class TerminalLinkSpan(
@@ -186,6 +206,27 @@ internal fun terminalLinkSpans(
 }
 
 /**
+ * The links shown on [screen]'s rows, by row: the backend's [links] and the OSC 8 links. A link
+ * found for the hovered line is left out where an OSC 8 link overlaps it, as `requestDecorations`
+ * drops it (`isOverlappedBy`).
+ */
+internal fun terminalShownLinkSpans(
+  screen: TerminalScreen,
+  links: List<TerminalHyperlink>,
+): Map<Int, List<TerminalLinkSpan>> {
+  val osc8 = terminalOsc8Spans(screen)
+  val backend = terminalLinkSpans(screen, links)
+  val overlapped =
+    backend
+      .filter { span ->
+        span.link.invisible &&
+          osc8.any { it.row == span.row && it.start < span.end && span.start < it.end }
+      }
+      .mapTo(HashSet()) { it.link.id }
+  return (backend.filterNot { it.link.id in overlapped } + osc8).groupBy { it.row }
+}
+
+/**
  * The output as one document for the backend's link filters, as JetBrains Client's
  * `FrontendTerminalHyperlinksProcessing` keeps it: the logical lines of the history and the screen,
  * joined by line breaks. Offsets and line numbers are absolute: they count the lines JediTerm
@@ -196,8 +237,13 @@ internal fun terminalLinkSpans(
  * `getContentUpdate`; [onOutput] takes the backend's events, as `processHyperlinksOutputEvent`.
  * Results computed for text that changed since are dropped, as there.
  *
+ * Invisible links come only for the line under the mouse, as
+ * `FrontendInvisibleHyperlinksProcessing` finds them: [hover] asks `findInvisibleHyperlinks` for
+ * it, and [onOutput] takes the reply. The links of the last [HOVER_CACHED_LINES] hovered lines are
+ * kept until the text changes.
+ *
  * shortcut: the alternate screen (vim, less) gets no links; IntelliJ runs a second document for it.
- * Invisible links (shown on hover with ⌘) and highlightings are left out too.
+ * Highlightings are left out too.
  */
 internal class TerminalHyperlinksDocument {
   private var lines = emptyList<String>()
@@ -211,6 +257,19 @@ internal class TerminalHyperlinksDocument {
 
   var links = emptyList<TerminalHyperlink>()
     private set
+
+  // The hovered line and its invisible links, as `InvisibleHyperlinksOnHover`. [modCount] grows on
+  // every text change, which drops the kept lines and a reply to a request sent before it.
+  private var modCount = 0L
+  private var hoveredLine: Long? = null
+  private var lastRequestId = 0L
+  private var pending: HoverRequest? = null
+  /** The links of recently hovered lines, the earliest hovered first. */
+  private val cachedLines = LinkedHashMap<Long, CachedLine>()
+
+  /** The invisible links of the recently hovered lines. */
+  val invisibleLinks: List<TerminalHyperlink>
+    get() = cachedLines.values.flatMap { it.links }
 
   /** The `ContentUpdated` event for [screen], or null when its text is what was sent last. */
   fun update(screen: TerminalScreen): JsonObject? {
@@ -231,6 +290,8 @@ internal class TerminalHyperlinksDocument {
     firstLine = newFirst
     startOffset = screen.discardedChars
     stamp++
+    cachedLines.clear()
+    modCount++
     val changedOffset = offsetOf(changed)
     changes.addLast(stamp to changedOffset)
     if (changes.size > KEPT_CHANGES) {
@@ -252,8 +313,47 @@ internal class TerminalHyperlinksDocument {
     when {
       type.endsWith(".HyperlinksUpdated") -> hyperlinksUpdated(event)
       type.endsWith(".FiltersUpdated") -> return fullUpdate()
+      type == INVISIBLE_HYPERLINKS_FOUND -> invisibleHyperlinksFound(event)
     }
     return null
+  }
+
+  /**
+   * The mouse is over absolute line [line], or over no text when null. Returns the
+   * `TerminalHoverLineRequest` to send to `findInvisibleHyperlinks`, or null when the line's links
+   * are kept already or the line isn't in the document.
+   */
+  fun hover(line: Long?): JsonObject? {
+    hoveredLine = line
+    return hoverRequest()
+  }
+
+  /** The request for the hovered line again, after its text changed ([update]); null as [hover]. */
+  fun hoverRequest(): JsonObject? {
+    val line = hoveredLine ?: return null
+    if (line in cachedLines || line < firstLine || line >= firstLine + lines.size) return null
+    if (pending?.let { it.line == line && it.modCount == modCount } == true) return null
+    val request = HoverRequest(++lastRequestId, line, modCount)
+    pending = request
+    return buildJsonObject {
+      put("text", lines[(line - firstLine).toInt()])
+      put("startOffset", offsetOf(line))
+      put("id", request.id)
+      putJsonArray("retainedIds") { cachedLines.values.forEach { add(it.requestId) } }
+    }
+  }
+
+  /** `requestDecorations`' reply: kept unless the text changed or a newer request was sent. */
+  private fun invisibleHyperlinksFound(event: JsonObject) {
+    val request = pending?.takeIf { it.id == event.long("requestId") } ?: return
+    pending = null
+    if (request.modCount != modCount) return
+    val found =
+      event["hyperlinks"]?.jsonArray.orEmpty().mapNotNull {
+        parseHyperlink(it.jsonObject, invisible = true)
+      }
+    cachedLines[request.line] = CachedLine(found, request.id)
+    while (cachedLines.size > HOVER_CACHED_LINES) cachedLines.remove(cachedLines.keys.first())
   }
 
   private fun hyperlinksUpdated(event: JsonObject) {
@@ -312,16 +412,27 @@ internal class TerminalHyperlinksDocument {
     const val WORKING_DIRECTORY_CHANGED =
       "org.jetbrains.plugins.terminal.hyperlinks.session.TerminalHyperlinksInputEvent.WorkingDirectoryChanged"
 
+    /**
+     * Ideate's own event: the reply of `findInvisibleHyperlinks` to the hover request `requestId`,
+     * its `TerminalFilterResultInfoDto`s in `hyperlinks` (`SearchKernel.terminalHyperlinks`).
+     */
+    const val INVISIBLE_HYPERLINKS_FOUND = "ideate.InvisibleHyperlinksFound"
+
+    /** `HOVER_CACHED_LINES`: how many hovered lines keep their invisible links. */
+    const val HOVER_CACHED_LINES = 50
+
     /** How many sent updates are remembered to tell which results went stale. */
     private const val KEPT_CHANGES = 100
 
     private fun JsonObject.long(key: String) = getValue(key).jsonPrimitive.long
 
-    /** A `TerminalHyperlinkInfoDto` that is shown (not invisible); null for anything else. */
-    internal fun parseHyperlink(dto: JsonObject): TerminalHyperlink? {
+    /**
+     * A `TerminalHyperlinkInfoDto` that is [invisible] or not, as asked; null for anything else.
+     */
+    internal fun parseHyperlink(dto: JsonObject, invisible: Boolean = false): TerminalHyperlink? {
       val type = dto["type"]?.jsonPrimitive?.content.orEmpty()
       if (!type.endsWith("TerminalHyperlinkInfoDto")) return null
-      if (dto["isInvisibleLink"]?.jsonPrimitive?.boolean == true) return null
+      if ((dto["isInvisibleLink"]?.jsonPrimitive?.boolean == true) != invisible) return null
       return TerminalHyperlink(
         id = dto.getValue("id").jsonObject.long("value"),
         start = dto.long("absoluteStartOffset"),
@@ -329,6 +440,7 @@ internal class TerminalHyperlinksDocument {
         style = keyChain(dto["style"]),
         hoveredStyle = keyChain(dto["hoveredStyle"]),
         followedStyle = keyChain(dto["followedStyle"]),
+        invisible = invisible,
       )
     }
 

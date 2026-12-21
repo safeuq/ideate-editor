@@ -88,8 +88,8 @@ import io.github.safeuq.ideate.client.session.terminal.TerminalLinkSpan
 import io.github.safeuq.ideate.client.session.terminal.TerminalRun
 import io.github.safeuq.ideate.client.session.terminal.TerminalScreen
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
-import io.github.safeuq.ideate.client.session.terminal.terminalLinkSpans
-import io.github.safeuq.ideate.client.session.terminal.terminalOsc8Spans
+import io.github.safeuq.ideate.client.session.terminal.terminalLogicalLineAt
+import io.github.safeuq.ideate.client.session.terminal.terminalShownLinkSpans
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
 import io.github.safeuq.ideate.client.ui.EditorLineMetrics
 import io.github.safeuq.ideate.client.ui.EditorTextTarget
@@ -136,6 +136,11 @@ class TerminalActions(
   val closeTab: () -> Unit,
   /** Follow the link with this id (`handleHyperlinkClick`). */
   val followLink: (Long) -> Unit,
+  /**
+   * The mouse is over this logical line (absolute, see `terminalLogicalLineAt`), or over no text;
+   * its invisible links are asked for (`FrontendInvisibleHyperlinksProcessing`).
+   */
+  val hoverLine: (Long?) -> Unit = {},
   /**
    * Send a mouse event at a screen cell (column, row, both 0-based) to the program as a report
    * (`TerminalTab.mouseReport`), given IntelliJ's "Mouse reporting" setting; true when sent.
@@ -257,11 +262,9 @@ fun TerminalView(
   }
 
   // Links: where they are on the rows, the one under the pointer and the one followed last.
-  val linkSpans =
-    remember(screen, tab.links) {
-      (terminalLinkSpans(screen, tab.links) + terminalOsc8Spans(screen)).groupBy { it.row }
-    }
-  var hoveredLink by remember(tab.id) { mutableStateOf<Long?>(null) }
+  val linkSpans = remember(screen, tab.links) { terminalShownLinkSpans(screen, tab.links) }
+  var hoveredLink by remember(tab.id) { mutableStateOf<TerminalHyperlink?>(null) }
+  var hoveredLine by remember(tab.id) { mutableStateOf<Long?>(null) }
   var followedLink by remember(tab.id) { mutableStateOf<Long?>(null) }
   // Cmd on macOS, else Ctrl, held at the last pointer event: `EditorMouseEvent.isCtrlPressed`.
   var ctrlHeld by remember { mutableStateOf(false) }
@@ -278,17 +281,19 @@ fun TerminalView(
 
   fun linkStyle(link: TerminalHyperlink): SchemeTextStyle =
     when {
-      // An OSC 8 link is invisible (`EditorHyperlinkInteraction.calcHoveredLinkAttrs`): plain
-      // until hovered, then `getDefaultHoveredLinkAttrs`, or the link style while Cmd is held.
-      link.uri != null ->
+      // An OSC 8 link, or one found for the hovered line, is invisible
+      // (`EditorHyperlinkInteraction.calcHoveredLinkAttrs`): plain until hovered, then
+      // `getDefaultHoveredLinkAttrs`, or the link style while Cmd is held.
+      link.invisible ->
         when {
-          link.id != hoveredLink -> SchemeTextStyle()
+          link.id != hoveredLink?.id -> SchemeTextStyle()
           ctrlHeld -> scheme.style(listOf(listOf("HYPERLINK_ATTRIBUTES")))
           else -> invisibleLinkHoverStyle(palette.foreground, dark = LafManager.currentTheme.isDark)
         }
       link.id == followedLink ->
         scheme.style(listOfNotNull(link.followedStyle, listOf("FOLLOWED_HYPERLINK_ATTRIBUTES")))
-      link.id == hoveredLink && link.hoveredStyle != null -> scheme.style(listOf(link.hoveredStyle))
+      link.id == hoveredLink?.id && link.hoveredStyle != null ->
+        scheme.style(listOf(link.hoveredStyle))
       else -> scheme.style(listOfNotNull(link.style, listOf("HYPERLINK_ATTRIBUTES")))
     }
 
@@ -567,7 +572,7 @@ fun TerminalView(
           // An invisible link shows the hand only while Cmd is held (`linkHovered`).
           .pointerHoverIcon(
             editorPointerIcon(
-              hand = hoveredLink?.let { it >= 0 || ctrlHeld } == true,
+              hand = hoveredLink?.let { !it.invisible || ctrlHeld } == true,
               overGutter = false,
             ),
           )
@@ -622,6 +627,7 @@ fun TerminalView(
                 // ponytail: a plain click on an invisible link does nothing yet; IntelliJ
                 // shows the "Open ⌘Click" hint (`InvisibleHyperlinkHintManager`), #492.
                 link.uri != null -> if (ctrlHeld) uriHandler.openUri(link.uri)
+                link.invisible -> if (ctrlHeld) actions.followLink(link.id)
                 else -> {
                   followedLink = link.id
                   actions.followLink(link.id)
@@ -638,9 +644,20 @@ fun TerminalView(
                   event.keyboardModifiers.let {
                     if (IS_MAC) it.isPointerMetaPressed else it.isPointerCtrlPressed
                   }
-                hoveredLink =
-                  if (event.type == PointerEventType.Exit || change.type != PointerType.Mouse) null
-                  else linkAt(change.position)?.id
+                val outside =
+                  event.type == PointerEventType.Exit || change.type != PointerType.Mouse
+                hoveredLink = if (outside) null else linkAt(change.position)
+                val line =
+                  if (outside) null
+                  else
+                    terminalLogicalLineAt(
+                      tab.screen,
+                      floor((change.position.y + top() - topInset()) / metrics.lineHeight).toInt(),
+                    )
+                if (line != hoveredLine) {
+                  hoveredLine = line
+                  actions.hoverLine(line)
+                }
               }
             }
           }
