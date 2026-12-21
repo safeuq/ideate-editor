@@ -292,3 +292,23 @@ A wrapped row is kept at full width, so offset 25 maps to row 1, column 5.
 **Checks:**
 - **Tests:** `TerminalHyperlinksTest` (5 tests) and two in `TerminalScreenTest`. The wrapped-line test fails when the join reads the flag of the next row (6 tests, 1 failed).
 - **Live check:** not done. The compose MCPs are disconnected, so it is waiting on the list. It also needs output with a path in it, and printing that means typing a command in the shell, which is the user's call.
+
+## Addendum (2026-12-21, 16:55 IST): #495, copy reads the wrapped flag of its own row
+
+**JediTerm's meaning:** `TerminalLine.isWrapped` is set on the row the cursor leaves when output runs past the edge, so it means "this row continues on the next one". `SelectionUtil.getSelectionText` reads it on the same row and adds no `"\n"` after such a row (bytecode, offset 261).
+
+**Example on a 20-column terminal:**
+
+| Output | Rows (`isWrapped`) | Copy before | Copy now |
+|---|---|---|---|
+| `0123456789012345678 x` | `0123456789012345678 ` (true), `x` (false) | `0123456789012345678\nx` | `0123456789012345678 x` |
+
+**Every reader of `wrapped`:**
+- **Copy:** `terminalSelectedText`, now top level in `TerminalView.kt`. Fixed. A wrapped row also keeps the space at its edge.
+- **Links document:** `terminalLogicalLines`. It already read the flag the right way (row 5a).
+- **Title cut:** does not read the flag.
+- **Find:** does not read the flag. It joins rows with `"\n"`, so a match across a wrap is not found. That needs matches spanning two rows, and is #496.
+- **Reflow on resize:** `TerminalTab.resize` calls JediTerm's `postResize`; Ideate has no reflow code of its own.
+- **Writer:** `terminalLines` (`TerminalTab.kt`) builds rows from the backend's saved lines and sets the flag on each row but the last, JediTerm's meaning (`TerminalLineTest`).
+
+**Test:** `TerminalScreenTest.aWrappedLongLineCopiesBackAsOneLine`. It fails with the old code (7 tests, 1 failed).

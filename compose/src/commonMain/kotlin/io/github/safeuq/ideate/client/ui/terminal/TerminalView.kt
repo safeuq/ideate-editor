@@ -122,7 +122,7 @@ class TerminalActions(
 )
 
 /** A cell: [row] counts from the first history line, [column] from the left. */
-private data class Cell(val row: Int, val column: Int) : Comparable<Cell> {
+internal data class Cell(val row: Int, val column: Int) : Comparable<Cell> {
   override fun compareTo(other: Cell) = compareValuesBy(this, other, { it.row }, { it.column })
 }
 
@@ -261,19 +261,7 @@ fun TerminalView(
 
   fun selectedText(): String {
     val (first, second) = selection ?: return ""
-    val (start, end) = if (first <= second) first to second else second to first
-    return buildString {
-      for (row in start.row..end.row) {
-        val text = screen.lines.getOrNull(row)?.text.orEmpty().padEnd(screen.columns)
-        val from = if (row == start.row) start.column else 0
-        val to = if (row == end.row) end.column + 1 else screen.columns
-        append(
-          text.substring(from.coerceAtMost(text.length), to.coerceAtMost(text.length)).trimEnd(),
-        )
-        // A line the terminal cut because it was too long continues in the next one.
-        if (row < end.row && screen.lines.getOrNull(row + 1)?.wrapped != true) append('\n')
-      }
-    }
+    return terminalSelectedText(screen, first, second)
   }
 
   fun copy() {
@@ -701,6 +689,28 @@ internal fun terminalLinkParts(
   }
   part(runEnd, null)
   return parts
+}
+
+/**
+ * The text from cell [first] to cell [second] (either order). Line breaks as JediTerm's
+ * `SelectionUtil.getSelectionText`: none after a row whose own `isWrapped` is set (it continues on
+ * the next row), so a wrapped long line copies back as one line. Ideate also cuts trailing spaces
+ * of rows that end a line.
+ */
+internal fun terminalSelectedText(screen: TerminalScreen, first: Cell, second: Cell): String {
+  val (start, end) = if (first <= second) first to second else second to first
+  return buildString {
+    for (row in start.row..end.row) {
+      val line = screen.lines.getOrNull(row)
+      val text = line?.text.orEmpty().padEnd(screen.columns)
+      val from = if (row == start.row) start.column else 0
+      val to = if (row == end.row) end.column + 1 else screen.columns
+      val part = text.substring(from.coerceAtMost(text.length), to.coerceAtMost(text.length))
+      val continues = row < end.row && line?.wrapped == true
+      append(if (continues) part else part.trimEnd())
+      if (row < end.row && !continues) append('\n')
+    }
+  }
 }
 
 private const val BLINK_PERIOD_MS = 500L

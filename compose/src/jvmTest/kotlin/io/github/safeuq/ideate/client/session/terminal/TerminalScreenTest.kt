@@ -11,6 +11,8 @@ import com.jediterm.terminal.model.JediTerminal
 import com.jediterm.terminal.model.StyleState
 import com.jediterm.terminal.model.TerminalSelection
 import com.jediterm.terminal.model.TerminalTextBuffer
+import io.github.safeuq.ideate.client.ui.terminal.Cell
+import io.github.safeuq.ideate.client.ui.terminal.terminalSelectedText
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -157,5 +159,21 @@ class TerminalScreenTest {
     assertEquals(4L, screen.discardedLines)
     assertEquals(4L * 6, screen.discardedChars)
     assertEquals("line5", screen.lines.first().text)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/495
+   *
+   * A line JediTerm wrapped at the edge copies back as one line, with the space that fell at the
+   * edge kept: the wrapped flag is on the row that continues, as JediTerm's `getSelectionText`
+   * reads it.
+   */
+  @Test
+  fun aWrappedLongLineCopiesBackAsOneLine() {
+    feed("0123456789012345678 x\r\n$ ")
+    assertEquals(
+      "0123456789012345678 x\n$",
+      terminalSelectedText(screen(), Cell(0, 0), Cell(2, 0)),
+    )
   }
 }

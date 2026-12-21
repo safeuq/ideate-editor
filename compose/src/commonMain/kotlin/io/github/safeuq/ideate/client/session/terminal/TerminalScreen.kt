@@ -43,9 +43,8 @@ data class TerminalRun(
 )
 
 /**
- * [wrapped]: JediTerm's `isWrapped` (a long line the terminal cut). Read as "continues the one
- * before it" by copy, which #495 corrects; the links document reads it as JediTerm means it,
- * "continues on the next row".
+ * [wrapped]: JediTerm's `isWrapped`, true on a row whose line ran past the edge and continues on
+ * the next row (`writeCharacters` sets it on the row the cursor leaves).
  */
 @Serializable
 data class TerminalScreenLine(val runs: List<TerminalRun>, val wrapped: Boolean) {
