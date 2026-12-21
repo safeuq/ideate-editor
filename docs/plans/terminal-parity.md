@@ -464,3 +464,18 @@ Send `TerminalProjectOptionsDto.startingDirectory` (the backend started the shel
 - **Settings** (`TerminalSettingsAction`) opens Settings at the page `terminal` (`TerminalUtil.TERMINAL_CONFIGURABLE_ID`). Built: `terminalGearMenu`, then a separator, then Ideate's window items. It opens through `openSettingsWindow(SettingsOpen("terminal"))`, the same path a backend `ShowSettingsRequest` takes.
 - **Terminal Engine ▸** (`TerminalChangeEngineAction`) sets the client's own `TerminalOptionsProvider.terminalEngine` and opens a new tab with that engine. Ideate has one engine, its JediTerm view on the classic session, so there is nothing to switch. It is left out until head decides (a deviation entry, or a submenu with only Classic).
 - **Still missing from ⋮ compared with the live table:** Close All and Remove from Sidebar. These are IntelliJ's items for every window, not Terminal rows.
+
+## Addendum (2026-12-21, 17:34 IST): row 7, where the ▾ shells list comes from
+
+- **JetBrains Client** (`TerminalNewPredefinedSessionAction`) asks `TerminalShellsDetectionService`. On a client that detector is `RemoteProjectShellsDetector`. It checks every path in `UNIX_BINARIES_DIRECTORIES` × `UNIX_SHELL_NAMES` with `eelApi.fs.isRegularFile`, which runs through IJent on the backend machine:
+
+| Folders | Names | Example entry shown |
+|---|---|---|
+| `/bin`, `/usr/bin`, `/usr/local/bin`, `/opt/homebrew/bin` | `bash`, `zsh`, `fish`, `pwsh` | `zsh` (name only), or `bash (/opt/homebrew/bin/bash)` when one name is found twice |
+
+- The popup is the shells, `OpenPredefinedTerminalActionProvider` items, a separator, then `Terminal.Settings`. A chosen shell opens a tab with that `shellCommand`.
+- **The backend has no shell-detection RPC.** The terminal's `RemoteApi`s are tabs storage, project options, exec-options customization, hyperlinks, activity tracker and port forwarding. Ideate has no IJent.
+- **What Ideate can do:** opening a chosen shell is possible, because the classic `RdTerminalSession` carries `shellCommand`. The list is the problem. The options, for head:
+  1. Only the configured shell from `getProjectOptions().shellPath` (e.g. `/bin/zsh`), then Settings. That is a shorter list than JetBrains Client's, recorded as a deviation.
+  2. Check the 16 paths over the connection Ideate started the backend with (SSH or Termux, as `FolderChooser` lists folders). That works only when Ideate started the backend, and it is a second channel next to the session.
+  3. Wait for the IJent move.
