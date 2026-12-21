@@ -3570,6 +3570,7 @@ class ClientSession(
       val kernelProjectId = description?.kernelProjectId
       if (kernelProjectId == null) {
         log("Project has no kernel id; no completion")
+        connection.eelMachine.unavailable("the project has no kernel id")
       } else {
         completion =
           Completion(
@@ -3837,7 +3838,7 @@ class ClientSession(
           linksSession = { input, clicks, onOutput, onSession ->
             findKernel?.terminalHyperlinks(input, clicks, onOutput, onSession)
           },
-          ijentMachine = { connection.eelMachine.machine },
+          ijentMachine = { connection.eelMachine.outcome },
           startupBackend =
             TerminalStartupBackend(
               projectOptions = { findKernel?.let { runBlocking { it.terminalProjectOptions() } } },

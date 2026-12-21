@@ -32,3 +32,12 @@ private fun trimMiddle(title: String): String {
   val keep = MAX_APPLICATION_TITLE - 1
   return title.take(keep / 2) + "…" + title.takeLast(keep - keep / 2)
 }
+
+/**
+ * `TerminalTitleUtils.createDefaultTabName`'s `UniqueNameGenerator.generateUniqueName(name, "", "",
+ * " (", ")", …)`: [name] when no tab has it, else the first of `name (2)`, `name (3)`, … that no
+ * tab in [taken] has. With `Remote` and `Remote (2)` open, the next is `Remote (3)`.
+ */
+internal fun uniqueTabName(name: String, taken: Collection<String>): String =
+  if (name !in taken) name
+  else generateSequence(2) { it + 1 }.map { "$name ($it)" }.first { it !in taken }

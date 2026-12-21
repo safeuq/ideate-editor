@@ -93,8 +93,17 @@ internal class TerminalTab(
   /** Whether the shell was started with the integration scripts, so its folder is awaited. */
   private val shellIntegration: Boolean,
   log: (String) -> Unit,
+  /**
+   * The tab's default name when the client names it (an IJent tab: "Remote", "Remote (2)", …); null
+   * when the backend's `title` property names it (see [bindRdSession]).
+   */
+  private val defaultTitle: String? = null,
 ) {
-  @Volatile private var title = terminalTabTitle(null, null, null)
+  @Volatile private var title = terminalTabTitle(null, null, defaultTitle)
+  // An IJent tab's title parts, as JetBrains Client's `TerminalTitle`: the program's title (OSC 0
+  // or 2) shows only while a command runs (`isCommandRunning`, the WHEN_COMMAND_RUNNING default).
+  @Volatile private var applicationTitle: String? = null
+  @Volatile private var commandRunning = false
   @Volatile private var bracketedPaste = false
   private val bells = AtomicInteger()
   // The mouse reports the program asked for (DECSET 1000 to 1003, 1006 …), as JediTerm's display
@@ -164,7 +173,11 @@ internal class TerminalTab(
       // itself.
       override fun getWindowTitle(): String = title
 
-      override fun setWindowTitle(windowTitle: String) = Unit
+      override fun setWindowTitle(windowTitle: String) {
+        if (defaultTitle == null) return
+        applicationTitle = windowTitle
+        updateClientTitle()
+      }
 
       override fun beep() {
         bells.incrementAndGet()
@@ -205,6 +218,19 @@ internal class TerminalTab(
 
   init {
     buffer.addModelListener { queuePublish() }
+    shellIntegrationController.addListener(
+      object : TerminalShellIntegrationEventsListener {
+        override fun commandStarted(command: String) {
+          commandRunning = true
+          updateClientTitle()
+        }
+
+        override fun commandFinished(command: String, exitCode: Int, currentDirectory: String?) {
+          commandRunning = false
+          updateClientTitle()
+        }
+      },
+    )
     addWorkingDirectoryListener(shellIntegrationController) { directory ->
       currentDirectory = directory
       queuePublish()
@@ -253,6 +279,16 @@ internal class TerminalTab(
     terminal.cursorPosition(state.cursorX, cursorY - overflow)
     queuePublish()
   }
+
+  /** An IJent tab's title from its parts (`TerminalTitleUpdating.getTitleText`). */
+  private fun updateClientTitle() {
+    if (defaultTitle == null) return
+    setTitle(terminalTabTitle(null, applicationTitle?.takeIf { commandRunning }, defaultTitle))
+  }
+
+  /** The text the tab shows now, e.g. `Remote (2)`. */
+  val currentTitle: String
+    get() = title
 
   fun setTitle(tabTitle: String) {
     title = tabTitle

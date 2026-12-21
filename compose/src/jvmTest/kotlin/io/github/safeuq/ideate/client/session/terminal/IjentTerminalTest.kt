@@ -278,6 +278,58 @@ class IjentTerminalTest {
 
   private fun JsonObject.type() = getValue("type").jsonPrimitive.content
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * IJent tabs are named as JetBrains Client names them in split mode: "Remote", then "Remote (2)".
+   */
+  @Test
+  fun theTabsAreNamedRemoteThenRemoteTwo() {
+    // The fake IJent ends every shell after the first at once, so each tab's first title is kept.
+    val firstTitles = java.util.concurrent.ConcurrentHashMap<String, String>()
+    val naming =
+      TerminalSessions(
+        SynchronousScheduler,
+        { edit ->
+          tabs.updateAndGet(edit).forEach { firstTitles.putIfAbsent(it.id, it.title) }
+        },
+        { line -> logLines += line },
+        measured = null,
+      )
+
+    val first = naming.openIjent(channel, lifetime, options)
+    val second = naming.openIjent(channel, lifetime, options)
+
+    assertEquals("Remote", firstTitles[first])
+    assertEquals("Remote (2)", firstTitles[second])
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * The program's title (OSC 0) shows only between `command_started` and `command_finished`, as
+   * JetBrains Client's WHEN_COMMAND_RUNNING default shows it; at the prompt the tab is "Remote".
+   */
+  @Test
+  fun theProgramsTitleShowsOnlyWhileACommandRuns() {
+    val id = sessions.openIjent(channel, lifetime, options)
+    ijent.starts.poll(10, TimeUnit.SECONDS)!!
+    fun title() = tabs.get().singleOrNull { it.id == id }?.title
+
+    ijent.output("\u001b]0;me@mac:~/project\u0007% ")
+    awaitTrue { title() == "Remote" && logLines.isEmpty().not() }
+    Thread.sleep(300)
+    assertEquals("Remote", title())
+
+    ijent.output(osc1341("command_started", "command=${hex("vim a")}") + "\u001b]0;vim a\u0007")
+    awaitTrue { title() == "vim a" }
+
+    ijent.output(
+      osc1341("command_finished", "exit_code=0", "current_directory=${hex("/project")}") + "% ",
+    )
+    awaitTrue { title() == "Remote" }
+  }
+
   private fun osc1341(vararg parts: String) = "\u001b]1341;" + parts.joinToString(";") + "\u0007"
 
   private fun hex(text: String) = java.util.HexFormat.of().formatHex(text.toByteArray())

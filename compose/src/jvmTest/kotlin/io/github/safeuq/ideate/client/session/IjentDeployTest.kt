@@ -6,6 +6,7 @@ import com.intellij.platform.ijent.impl.proto.IjentInfoResponse
 import com.intellij.platform.ijent.impl.proto.Nothing as ProtoNothing
 import com.intellij.platform.ijent.impl.proto.ParentProcessToWatch
 import com.intellij.platform.ijent.impl.proto.Pid
+import com.jetbrains.rd.util.lifetime.LifetimeDefinition
 import io.github.safeuq.ideate.client.kernel.IjentConnectionResult
 import io.github.safeuq.ideate.client.kernel.IjentTlsServerBootstrap
 import io.github.safeuq.ideate.client.session.MutualTlsCertificatesFactory.KeyType
@@ -22,6 +23,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -141,6 +143,53 @@ class IjentDeployTest {
    * IJent's two handshake calls on 127.0.0.1, with the bootstrap half of [certificates] (as the
    * backend starts IJent with it), requiring a client certificate signed by their CA.
    */
+  /**
+   * A new tab waits for [RdProtocolEelMachine.outcome] with no timer, as JetBrains Client waits for
+   * its machine, so each way the deploy ends must end the wait: connected gives the machine;
+   * another IJent (a failed handshake), no kernel, and the session closing give null.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   */
+  @Test
+  fun eachWayTheDeployEndsEndsTheWait() {
+    val lifetime = LifetimeDefinition()
+    val log = LinkedBlockingQueue<String>()
+    try {
+      val connected = RdProtocolEelMachine(lifetime, log::add)
+      val server = fakeIjent(connected.tlsCertificates, IJENT_PROTOCOL_HASH, LinkedBlockingQueue())
+      try {
+        connected.connect(IjentConnectionResult(server.port, "darwin", "arm64", 52257))
+        assertEquals("darwin", connected.outcome.get(10, TimeUnit.SECONDS)?.osFamily)
+      } finally {
+        server.shutdownNow()
+      }
+
+      val refused = RdProtocolEelMachine(lifetime, log::add)
+      val other = fakeIjent(refused.tlsCertificates, "another build", LinkedBlockingQueue())
+      try {
+        refused.connect(IjentConnectionResult(other.port, "darwin", "arm64", 52257))
+        assertNull(refused.outcome.get(10, TimeUnit.SECONDS))
+      } finally {
+        other.shutdownNow()
+      }
+
+      val noKernel = RdProtocolEelMachine(lifetime, log::add)
+      noKernel.unavailable("the project has no kernel id")
+      assertNull(noKernel.outcome.get(1, TimeUnit.SECONDS))
+      assertTrue(
+        "IJent: the project has no kernel id, the terminal keeps its classic session" in log,
+      )
+
+      val closing = RdProtocolEelMachine(lifetime, log::add)
+      assertFalse(closing.outcome.isDone)
+      lifetime.terminate()
+      assertNull(closing.outcome.get(1, TimeUnit.SECONDS))
+      assertNull(RdProtocolEelMachine(lifetime, log::add).outcome.get(1, TimeUnit.SECONDS))
+    } finally {
+      lifetime.terminate()
+    }
+  }
+
   private fun fakeIjent(
     certificates: MutualTlsCertificates,
     protocolHash: String,

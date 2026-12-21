@@ -446,3 +446,76 @@ The backend logged no `Failed to parse path` (`TerminalHyperlinkFilterContextImp
 - Typed live: `echo $PWD/Main.java:1 https://example.com Main.java:1` in `src`. Only the URL showed as a link.
 - Why: in 263 the backend's file-path filter is `TerminalGenericFileFilter`. It makes **invisible** links (`createInvisibleLink`), and with `terminal.hyperlinks.on.hover` (default true) only for the line under the mouse (`TerminalHoverHyperlinkFilterProvider`, `FrontendInvisibleHyperlinksProcessing`). That is true for absolute paths too.
 - Relative paths are resolved from `TerminalHyperlinkFilterContext.currentWorkingDirectory`, which `WorkingDirectoryChanged` sets. So step 6 gives the folder those links need, but they appear only once invisible, hover-found links are built (#492, the invisible-links row).
+
+## Addendum (2026-12-21, 20:43 IST): step 7 research, what JetBrains Client does with tabs
+
+All from intellij-community 263.7307.200 (`plugins/terminal/frontend`), the JetBrains Client 263.7307.200 jars (read only), and the workspace file of the scratch JetBrains Client run of 15:44 (`jbc492/config/workspace/<project id>.xml`).
+
+**Where the tabs are kept.** In 263 the tab list is kept on the client, not the backend: `TerminalTabsStorage` is a project service stored in `PRODUCT_WORKSPACE_FILE`, the same workspace file whose editor tabs Ideate already reads and writes (`JetBrainsWorkspace`). The scratch run wrote:
+
+```
+<component name="TerminalTabsStorage">
+  <option name="tabs">
+    <TerminalSessionPersistedTab name="Remote" workingDirectory="/$tcp.ij/rd-<uuid>-posix<scratch>/live492/project" processType="SHELL">
+      <option name="envVariables"><map /></option>
+    </TerminalSessionPersistedTab>
+    <TerminalSessionPersistedTab name="Remote (2)" workingDirectory="…same…" processType="SHELL">…</TerminalSessionPersistedTab>
+  </option>
+</component>
+```
+
+- Fields (`TerminalSessionPersistedTab`): `name`, `isUserDefinedName` (left out when false), `shellCommand`, `workingDirectory`, `envVariables`, `processType`.
+- `workingDirectory` is the shell's current folder (from OSC 1341, step 6) when known, else the folder it was started in (`computePersistedTab`). It is kept as the eel path: `/$tcp.ij/` (`TcpEelConstants.TCP_PATH_PREFIX`), then the machine's name `rd-<uuid>-posix` (`RdEelConsts.internalName(rdMachineId)`, `RdProtocolEelMachineHolder.getOrCreate`), then the backend's path. `rdMachineId` is sent by the backend: the protocol root extension `HostInfoModel.hostIdeInfo.rdMachineId` (`intellij.platform.split.protocol.jar`, read by `FrontendRdEelInitializer`). It is stable: a temporary log printed `23888a6f-a97e-4246-b9a9-20a835ed6667` at 20:51, the same id JetBrains Client stored at 15:44, with several backend restarts in between. It is also the first part of the backend's project id (`23888a6f-…:3MDuM4gn…`, see `OpenEditors`). JetBrains Client accepts a stored path only when its machine id equals the current one (`RdEelMachineResolver.isExpectedMachineId`, `RdEelTransportRegistry.checkHost`); Ideate does the same, so a tab stored against another backend machine is not restored with that folder.
+- The list is saved again 300 ms after any tab is added or removed, or a title or folder changes (`installTerminalTabsPersistence`, `sample(300.milliseconds)`).
+
+**`getStoredTabs` is a one-time move, not the restore.** `TerminalTabsStorageRemoteApi.getStoredTabs(projectId)` returns the tabs an older backend kept. `TerminalTabsStorageMigration.getBackendTabsOnce` calls it once per project. It skips a new project and a missing backend connection, waits at most 2 s, and then sets the project property `terminal.tabs.storage.migrated.from.backend.2026.2` so it never asks again. Backend folders are turned into the eel path form above.
+
+**Restore.** On the first show of the Terminal tool window (`onToolWindowShown`), the stored tabs are added as pending tabs before any open tab. A pending tab shows its name only, and its shell starts when it is first selected (`installPendingTabsBuilding`). Only the selected one starts right away. If the window is still empty after that, one new tab opens. Ideate already opens its first tab at that point (`TerminalToolWindow`'s `LaunchedEffect(state.terminalsReady)`).
+
+**Title.** `TerminalTitle.buildTitle` gives the user's name for the tab, else the program's title (OSC 0/2, cut to 30) while a command runs, else the default name. The defaults are `showApplicationTitle = true` and `WHEN_COMMAND_RUNNING`. "Command runs" means the shell integration is between `command_started` and `command_finished` (`isCommandRunning`, `titleStateFlow`). The default name is `TerminalOptionsProvider.tabName`: "Remote" in split mode ("Local" only in a monolith), made unique as "Remote (2)", "Remote (3)", … (`createDefaultTabName`, `UniqueNameGenerator`).
+- Ideate's IJent tab is titled "Local" and ignores the program's title (`setWindowTitle` does nothing). Both differ from JetBrains Client.
+
+**The rd sessions map stays bound.** JetBrains Client 263 still binds `ThinClientTerminalHost` to `solution.terminalModel` on every project (`ThinClientTerminalSessionListener.projectSessionInitialized` → `bindWithModel`). It opens a tab for each session that doesn't start with its own client id, which is the backend's sessions (`origin = Host`). IJent tabs were never in that map. So the plan's "drop `TerminalSessions.bind` for IJent sessions" means nothing to drop: `bind` stays for the backend's sessions, as in JetBrains Client.
+
+**The first tab and IJent.** In JetBrains Client the reworked terminal's start waits for the backend's eel machine, with no time limit and no classic fallback. Ideate opens a classic tab when IJent isn't connected yet at the first tab. Step 7 makes the first tab wait until IJent either connects or fails. Each failure already logs "IJent: … failed, the terminal keeps its classic session", and only after a failure does the classic tab open (the fallback the user asked to keep).
+
+**Step 7 work list, in order:**
+1. IJent tab title: default "Remote", "Remote (2)", … plus the program's title while a command runs. `TerminalTitle.kt` keeps `terminalTabTitle`.
+2. The first tab waits for IJent's outcome (`RdProtocolEelMachine` gets an outcome future completed on connect and on every failure).
+3. `TerminalTabsStorage` in `JetBrainsWorkspace` (read and save, the XML above). Saved 300 ms after changes.
+4. Restore on the first show as pending tabs, started when first selected. The one-time `getStoredTabs` move is guarded by the same property.
+5. Tests for each, break-checked; a live check with a restart.
+
+## Addendum (2026-12-21, 21:00 IST): step 7, part 1 built (title and the first tab's wait)
+
+Head's answers to the step-7 questions:
+1. Keep the tabs as JetBrains Client does, in `TerminalTabsStorage` in the workspace file `JetBrainsWorkspace` already shares, so the two restore each other's tabs. The machine id is stable (see the research addendum), so the stored `/$tcp.ij/rd-<uuid>-posix…` paths match.
+2. No timer on the wait, as JetBrains Client. Each step under it must end on its own, and the tab shows JetBrains Client's waiting state meanwhile.
+3. The one-time `getStoredTabs` move is copied as is, with the same property in the workspace file's `PropertiesComponent`.
+
+**Title (work list item 1).** An IJent tab's default name is "Remote", then the first free "Remote (2)", "Remote (3)", … among the open and waiting tabs (`uniqueTabName` in `TerminalTitle.kt`, as `TerminalTitleUtils.createDefaultTabName`). The program's title (OSC 0/2) shows only between `command_started` and `command_finished` (`TerminalTab.updateClientTitle`). A classic tab keeps the backend's `title` property.
+
+**How each step under the wait ends (work list item 2).** `RdProtocolEelMachine.outcome` is a `CompletableFuture<IjentMachine?>`:
+
+| Step | Ends with | Outcome |
+|---|---|---|
+| `deployIjent` call | the backend's answer, or a failure (the call throws) | connect, or null |
+| `deployIjent` job cancelled (the kernel's scope ends with the project, before the connection) | `invokeOnCompletion` with a cause | null |
+| the port forward | made by the backend inside the deploy call (`Started port forwarding session` comes before the answer) | part of the call |
+| the handshake (`IjentInfo`, `SetParentProcessToWatch`) | each call has a 30 s deadline | the machine, or null |
+| no kernel id for the project (no deploy) | `unavailable("the project has no kernel id")` | null |
+| the connection closes | `lifetime.onTerminationIfAlive` | null |
+
+So no step can wait forever, and none needed its own limit.
+
+**The waiting state.** JetBrains Client shows no message or spinner: `createTerminalView` puts the tab with its empty output editor in place at once, and the session's start blocks in `eelDescriptor.toEelApi()` (`terminalStartup.kt`) until the machine is there. Ideate does the same: `TerminalSessions.open` adds a pending tab (`TerminalTabState(id, "Remote", TerminalScreen.EMPTY)`) at once, then waits for `outcome` on its own thread. With a machine, the shell starts in that tab (same id); with null, the pending tab goes and a classic session opens, which the log says. Closing a pending tab removes it, and nothing starts when the deploy ends. The view measures the empty screen meanwhile, so the shell starts at the view's size, as JetBrains Client's `calculateSizeFromComponent`.
+
+**Tests**, each break-checked (the mutation made the named test fail):
+- `IjentDeployTest.eachWayTheDeployEndsEndsTheWait`: connected, another IJent, no kernel, the session closing, and a lifetime already ended.
+- `TerminalFirstTabTest`: the pending tab shows, a second one is "Remote (2)", null opens a classic session, closing while waiting starts nothing.
+- `TerminalTitleTest.aNewTabTakesTheFirstFreeName`, `IjentTerminalTest.theTabsAreNamedRemoteThenRemoteTwo` and `theProgramsTitleShowsOnlyWhileACommandRuns`.
+- The deploy's own `onFailure` line has no test: it needs a `SearchKernel`; the job-cancelled path next to it is the same one-line completion.
+
+**Live check** (backend on 6010, desktop app): IJent deployed at 20:59:18.859, connected at 19.211, and the first tab started through IJent at 19.580, titled "Remote". No "IJent: not connected" line; before this change the first tab at startup opened classic.
+
+Still to build in step 7: the tab storage, the restore as pending tabs, and the one-time move (work list items 3 and 4).

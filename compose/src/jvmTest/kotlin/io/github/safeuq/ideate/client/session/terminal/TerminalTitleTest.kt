@@ -32,4 +32,17 @@ class TerminalTitleTest {
     assertEquals("user@host:~/a/…/project/folder", title)
     assertEquals(30, title.length)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A new IJent tab's name is the first free one, as `createDefaultTabName` picks it.
+   */
+  @Test
+  fun aNewTabTakesTheFirstFreeName() {
+    assertEquals("Remote", uniqueTabName("Remote", listOf("Local")))
+    assertEquals("Remote (2)", uniqueTabName("Remote", listOf("Remote")))
+    assertEquals("Remote (3)", uniqueTabName("Remote", listOf("Remote", "Remote (2)")))
+    assertEquals("Remote (2)", uniqueTabName("Remote", listOf("Remote", "Remote (3)")))
+  }
 }

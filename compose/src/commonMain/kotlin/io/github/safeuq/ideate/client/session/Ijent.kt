@@ -31,6 +31,7 @@ import java.time.Instant
 import java.util.Base64
 import java.util.Date
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.KeyManager
@@ -58,9 +59,9 @@ import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
  * JetBrains Client's `RdProtocolEelMachine` (intellij.rd.eel.frontend): the backend's machine as
  * IJent sees it, one per connection. On connect it makes the mutual TLS certificates, deploys IJent
  * (`RdIjentDeployingStrategy.deploy`, docs/plans/ijent.md, step 2) and opens the gRPC channel to it
- * (step 3). [channel] is null until all of that has worked, and stays null when any of it fails:
- * the terminal then keeps its classic session, and the log says why. The channel closes with
- * [lifetime].
+ * (step 3). [outcome] ends with the machine once all of that has worked, or with null when any of
+ * it fails: the terminal then keeps its classic session, and the log says why. The channel closes
+ * with [lifetime].
  */
 internal class RdProtocolEelMachine(
   private val lifetime: Lifetime,
@@ -73,41 +74,52 @@ internal class RdProtocolEelMachine(
     MutualTlsCertificatesFactory.generateCertificates()
   }
 
-  @Volatile
-  var result: IjentConnectionResult? = null
-    private set
+  /**
+   * The backend's machine once IJent is connected; null when the deploy or the connection failed,
+   * the project has no kernel ([unavailable]), or [lifetime] ended first. A new tab waits for it
+   * with no timer, as JetBrains Client's `eelDescriptor.toEelApi()` does: each step ends on its own
+   * (the deploy call answers or fails, or the session closes; each handshake call has a 30 s
+   * deadline; docs/plans/ijent.md, step 7).
+   */
+  val outcome = CompletableFuture<IjentMachine?>()
 
-  /** IJent's gRPC channel, open and past the handshake. */
-  @Volatile
-  var channel: ManagedChannel? = null
-    private set
+  init {
+    // The kernel's scope is cancelled with the session, and then the deploy calls back neither way.
+    if (!lifetime.onTerminationIfAlive { outcome.complete(null) }) outcome.complete(null)
+  }
 
-  /** The backend's machine as a terminal's start uses it, once [channel] is open. */
-  val machine: IjentMachine?
-    get() = channel?.let { IjentMachine(it, checkNotNull(result).osFamily) }
+  /** IJent won't be deployed on this connection: [reason] goes to the log. */
+  fun unavailable(reason: String) {
+    if (outcome.isDone) return
+    log("IJent: $reason, the terminal keeps its classic session")
+    outcome.complete(null)
+  }
 
   /**
    * Deploys IJent through [kernel] and connects, once per connection: a second call does nothing.
    */
   fun deploy(kernel: SearchKernel) {
     if (!started.compareAndSet(false, true)) return
-    kernel.deployIjent(
-      IjentTlsServerBootstrap(tlsCertificates.serverBootstrapPem()),
-      onFailure = { failure ->
-        log("IJent: deploy failed, the terminal keeps its classic session: $failure")
-      },
-    ) { deployed ->
-      result = deployed
-      log(
-        "IJent: deployed on ${deployed.osFamily}/${deployed.arch}, " +
-          "reachable at 127.0.0.1:${deployed.forwardedPort}",
-      )
-      // The handshake's calls block; the kernel's dispatcher must not wait for them.
-      thread(name = "IJent connect", isDaemon = true) { connect(deployed) }
-    }
+    kernel
+      .deployIjent(
+        IjentTlsServerBootstrap(tlsCertificates.serverBootstrapPem()),
+        onFailure = { failure ->
+          log("IJent: deploy failed, the terminal keeps its classic session: $failure")
+          outcome.complete(null)
+        },
+      ) { deployed ->
+        log(
+          "IJent: deployed on ${deployed.osFamily}/${deployed.arch}, " +
+            "reachable at 127.0.0.1:${deployed.forwardedPort}",
+        )
+        // The handshake's calls block; the kernel's dispatcher must not wait for them.
+        thread(name = "IJent connect", isDaemon = true) { connect(deployed) }
+      }
+      // The kernel lives with the project, which can close before the connection does.
+      .invokeOnCompletion { cancelled -> if (cancelled != null) outcome.complete(null) }
   }
 
-  private fun connect(deployed: IjentConnectionResult) {
+  internal fun connect(deployed: IjentConnectionResult) {
     val opened = legacyTcpChannelBuilder(deployed.forwardedPort, tlsCertificates).build()
     if (!lifetime.onTerminationIfAlive { opened.shutdownNow() }) {
       opened.shutdownNow()
@@ -115,7 +127,7 @@ internal class RdProtocolEelMachine(
     }
     try {
       val info = handshake(opened, deployed.parentPidToWatch)
-      channel = opened
+      outcome.complete(IjentMachine(opened, deployed.osFamily))
       log(
         "IJent: connected, pid ${info.pid.pid}, ${info.architecture}, " +
           "protocol ${info.buildInfo.protocolHash.take(12)}",
@@ -123,6 +135,7 @@ internal class RdProtocolEelMachine(
     } catch (failure: Exception) {
       opened.shutdownNow()
       log("IJent: connection failed, the terminal keeps its classic session: $failure")
+      outcome.complete(null)
     }
   }
 }

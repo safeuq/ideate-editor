@@ -11,7 +11,9 @@ import com.jetbrains.rd.util.lifetime.Lifetime
 import com.jetbrains.rd.util.lifetime.LifetimeDefinition
 import com.jetbrains.rd.util.lifetime.onTermination
 import com.jetbrains.rd.util.reactive.IScheduler
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.grpc.ManagedChannel
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -32,8 +34,10 @@ internal class TerminalSessions(
   measured: TermSize?,
   /** Each tab's links session; null without a project kernel. */
   private val linksSession: TerminalLinksSession? = null,
-  /** IJent's machine once it is connected (`RdProtocolEelMachine.machine`), else null. */
-  private val ijentMachine: () -> IjentMachine? = { null },
+  /** How IJent's deploy ends (`RdProtocolEelMachine.outcome`): its machine, or null. */
+  private val ijentMachine: () -> CompletableFuture<IjentMachine?> = {
+    CompletableFuture.completedFuture(null)
+  },
   /** The backend calls a shell's start makes (project options, customization, folder). */
   private val startupBackend: TerminalStartupBackend =
     TerminalStartupBackend({ null }, { null }, { null }),
@@ -47,6 +51,8 @@ internal class TerminalSessions(
   /** IJent tabs by id: each one's lifetime and connector. */
   private val ijentTabs =
     ConcurrentHashMap<String, Pair<LifetimeDefinition, LocalTerminalTtyConnector>>()
+  /** Tabs [open] shows while they wait for IJent: id to title. */
+  private val pending = ConcurrentHashMap<String, String>()
 
   /** Makes this run's ids differ from every earlier run's: see [sessionId]. */
   private val run = java.lang.Long.toString(System.currentTimeMillis(), 36)
@@ -111,6 +117,7 @@ internal class TerminalSessions(
     lifetime: Lifetime,
     size: TermSize,
     shellIntegration: Boolean = false,
+    defaultTitle: String? = null,
   ) =
     TerminalTab(
       id,
@@ -122,40 +129,73 @@ internal class TerminalSessions(
       linksSession = linksSession,
       shellIntegration = shellIntegration,
       log = log,
+      defaultTitle = defaultTitle,
     )
 
   /**
    * Opens a tab: a shell IJent runs when IJent is connected (docs/plans/ijent.md step 4), else the
-   * backend's rd session (the classic terminal), which the log says.
+   * backend's rd session (the classic terminal), which the log says. As JetBrains Client's
+   * `createTerminalView`, the tab shows at once with an empty screen, and its shell starts once
+   * IJent's deploy has ended ([ijentMachine]; step 7). The view measures the empty screen
+   * meanwhile, so the shell starts at the view's size.
    */
   fun open() {
-    val terminalModel = checkNotNull(model) { "Terminal sessions aren't bound to a project yet" }
-    val lifetime = checkNotNull(solutionLifetime)
-    val machine = ijentMachine()
-    if (machine != null) {
-      // The start's calls block; the rd thread must not wait for them.
-      thread(name = "IJent terminal", isDaemon = true) {
-        try {
-          val options =
-            ReworkedLocalTerminalRunner(machine, startupBackend, log)
-              .configureStartupOptions(newTabOptions())
-          openIjent(machine.channel, lifetime, options)
-        } catch (failure: Exception) {
-          log("IJent: the shell didn't start, the terminal opens a classic session: $failure")
-          scheduler.queue { openClassic(terminalModel) }
-        }
-      }
-    } else {
+    open(checkNotNull(solutionLifetime) { "Terminal sessions aren't bound to a project yet" })
+  }
+
+  /** [open] with the tab's parent lifetime; returns the tab's id. */
+  internal fun open(lifetime: Lifetime): String {
+    val id = ijentSessionId(run, ijentCounter.incrementAndGet())
+    val title = synchronized(tabs) { nextRemoteTitle().also { pending[id] = it } }
+    change { current -> current + TerminalTabState(id, title, TerminalScreen.EMPTY) }
+    ijentMachine().whenComplete { machine, _ ->
+      // The start's calls block; neither the rd thread nor IJent's connect may wait for them.
+      thread(name = "IJent terminal", isDaemon = true) { start(id, title, machine, lifetime) }
+    }
+    return id
+  }
+
+  private fun start(id: String, title: String, machine: IjentMachine?, lifetime: Lifetime) {
+    if (!pending.containsKey(id)) return // closed while it waited
+    if (machine == null) {
       log("IJent: not connected, the terminal opens a classic session")
-      openClassic(terminalModel)
+      return openClassicInstead(id)
+    }
+    try {
+      val options =
+        ReworkedLocalTerminalRunner(machine, startupBackend, log)
+          .configureStartupOptions(newTabOptions())
+      openIjent(machine.channel, lifetime, options, id, title)
+    } catch (failure: Exception) {
+      log("IJent: the shell didn't start, the terminal opens a classic session: $failure")
+      openClassicInstead(id)
     }
   }
 
+  /** The pending tab [id] goes, and a classic session opens in its place. */
+  private fun openClassicInstead(id: String) {
+    pending.remove(id)
+    change { current -> current.filterNot { it.id == id } }
+    scheduler.queue { openClassic() }
+  }
+
   @Deprecated(CLASSIC_TERMINAL_DEPRECATION)
-  private fun openClassic(terminalModel: com.jetbrains.codeWithMe.model.TerminalModel) {
+  private fun openClassic() {
+    val terminalModel = checkNotNull(model) { "Terminal sessions aren't bound to a project yet" }
     terminalModel.sessions[sessionId(run, ++counter)] =
       newClientSession(lastSize ?: TermSize(80, 24))
   }
+
+  /**
+   * A new IJent tab's name, as JetBrains Client names it in split mode
+   * (`TerminalOptionsProvider.tabName`): "Remote", then the first free "Remote (2)", "Remote (3)",
+   * … among the open and waiting tabs. Call it holding `tabs`' lock.
+   */
+  private fun nextRemoteTitle() =
+    uniqueTabName(
+      IdeateBundle.message("terminal.tab.remote"),
+      tabs.values.map { it.currentTitle } + pending.values,
+    )
 
   /**
    * A new tab's options before `configureStartupOptions`, as JetBrains Client's
@@ -172,12 +212,14 @@ internal class TerminalSessions(
   /**
    * Starts [options]' shell through IJent and opens its tab; returns the tab's id. The tab closes
    * when the shell exits (the log has the exit code) or with [parent]. Blocks until IJent answers;
-   * a failed start throws.
+   * a failed start throws. [pendingTitle] is the title [open] gave tab [id] while it waited.
    */
   internal fun openIjent(
     channel: ManagedChannel,
     parent: Lifetime,
     options: ShellStartupOptions,
+    id: String = ijentSessionId(run, ijentCounter.incrementAndGet()),
+    pendingTitle: String? = null,
   ): String {
     val process =
       IjentChildPtyProcessAdapter.start(
@@ -195,11 +237,22 @@ internal class TerminalSessions(
         },
         log,
       )
-    val id = ijentSessionId(run, ijentCounter.incrementAndGet())
     val tabLifetime = parent.createNested()
     log("Terminal $id started: ${options.shellCommand} through IJent, pid ${process.remotePid}")
-    val tab = newTab(id, connector, tabLifetime, options.initialTermSize, options.shellIntegration)
-    tabs[id] = tab
+    var closedWhileStarting = false
+    val tab =
+      synchronized(tabs) {
+        closedWhileStarting = pendingTitle != null && pending.remove(id) == null
+        newTab(
+            id,
+            connector,
+            tabLifetime,
+            options.initialTermSize,
+            options.shellIntegration,
+            pendingTitle ?: nextRemoteTitle(),
+          )
+          .also { tabs[id] = it }
+      }
     ijentTabs[id] = tabLifetime to connector
     change { current -> replace(current, tab.snapshot()) }
     tabLifetime.onTermination {
@@ -213,6 +266,7 @@ internal class TerminalSessions(
       log("Terminal $id: the shell exited with ${exit ?: "no exit code"}")
       tabLifetime.terminate()
     }
+    if (closedWhileStarting) tabLifetime.terminate()
     return id
   }
 
@@ -221,6 +275,10 @@ internal class TerminalSessions(
    * does when its widget goes away. docs: what the backend's shell does is spec 3.4.
    */
   fun close(id: String) {
+    if (pending.remove(id) != null) {
+      change { current -> current.filterNot { it.id == id } }
+      return
+    }
     ijentTabs[id]?.let { (tabLifetime, _) ->
       tabLifetime.terminate()
       return
