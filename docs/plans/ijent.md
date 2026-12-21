@@ -142,3 +142,30 @@ Total: about 8× row 5a.
 1. Termux: who runs the phone check after step 2 (section 3, question 1)?
 2. Android transport: reuse JBC's `grpc.netty.shaded`, which costs about 10 MB deflated, or add `grpc-okhttp` as a new dependency?
 3. Keep the classic `RdTerminalSession` as the fallback for the rest of the app's life, or only until Termux is known to work?
+
+## Addendum (2026-12-21, 19:12 IST): steps 1 and 2 built and checked live
+
+Built after JetBrains Client, with its names:
+
+| Step | Ideate class | JBC class it follows | Test |
+|---|---|---|---|
+| 1 | `ThinClientPortForwardingManager`, `ServerSocketWrapper` (`session/PortForwarding.kt`), bound in `BackendConnection.openOn` | `ThinClientPortForwardingManager`, `ServerSocketWrapper` | `PortForwardingTest`: a busy port is reassigned, bytes go both ways, EOF arrives |
+| 2 | `RdProtocolEelMachine`, `MutualTlsCertificatesFactory`, `MutualTlsCertificates` (`session/Ijent.kt`); `IjentDeployRemoteApiDescriptor` (`kernel/IjentDeployRemoteApi.kt`), called through `SearchKernel.deployIjent` | `RdProtocolEelMachine`, `RdIjentDeployingStrategy`, `MutualTlsCertificatesFactory`, `IjentDeployRemoteApi` | `IjentDeployTest`: the certificates finish a mutual TLS 1.3 handshake to `localhost`; a client without a certificate is refused; wire JSON as traced |
+
+The certificates are as JBC makes them: Ed25519 keys, a CA `CN=ijent-ca-<uuid>`, a server certificate `CN=localhost` with SANs `localhost`, `127.0.0.1`, `::1` (server auth), and a client certificate `CN=ijent-client-<uuid>` (client auth), valid from one day ago for 90 days. `deployIjent` gets `{pem: server certificate + server key + CA}`. Neither class prints a key in `toString`.
+
+Live run against the scratch backend on 127.0.0.1:6010 (Mac, the backend and IJent on the same machine):
+
+```
+Port Forwarding. Received new direct forwarding request for address: <RdSocketAddress(networkInterface=127.0.0.1, port=65005)>
+Started port forwarding session: LISTENING - 127.0.0.1:65006 -> 65005
+IJent: deployed on darwin/arm64, reachable at 127.0.0.1:65006
+```
+
+- 65005 was busy because IJent itself listens there on the same Mac, so Ideate took 65006 (`REASSIGN_WHEN_BUSY`), as JBC did (64019 → 64023 in the trace). The backend answered with Ideate's port.
+- `openssl s_client -connect 127.0.0.1:65006` (no client certificate) got a TLS 1.3 handshake from IJent through the forward, so bytes cross both ways.
+
+Found for step 3:
+- **IJent outlives the backend.** After the backend was stopped, the `ijent-aarch64-apple-darwin-release grpc-server` process was re-parented to launchd and kept running. JBC's client tells IJent what to watch over gRPC (`IjentGrpc.SetParentProcessToWatch(ParentProcessToWatch)`, with `IjentConnectionResult.parentPidToWatch`). Step 3 has to make that call right after the channel opens.
+- JBC's generated stubs (`com.intellij.platform.ijent.impl.proto.IjentGrpcGrpc`, 1,372 classes under `proto/`) use plain `io.grpc` and full `com.google.protobuf`, so they can run on `grpc-okhttp` without being regenerated.
+- Ed25519 in TLS on Android (Conscrypt) is not checked yet. Step 3's test runs on the JVM only, so the phone run is the check.
