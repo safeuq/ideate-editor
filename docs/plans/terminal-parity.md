@@ -255,3 +255,40 @@ modificationStamp grows with each change
 - `coveredEndOffset` 451 is the length of that text.
 
 **Not seen:** a `HyperlinksUpdated` with a link in it, a `handleHyperlinkClick`, and a trim. Those need output with a path or URL in it, which needs a command typed in the shell; that is the user's call (head, 2026-12-21). The result format comes from the sources (`TerminalHyperlinkInfoDto`) until then.
+
+## Addendum (2026-12-21, 16:52 IST): row 5a built, links through the backend's filters
+
+**What was built, and the IntelliJ class each part copies:**
+
+| Part | Ideate | IntelliJ |
+|---|---|---|
+| RPC | `kernel/TerminalHyperlinksApi.kt`, `SearchKernel.terminalHyperlinks` | `TerminalHyperlinksRemoteApi`, `TerminalHyperlinksSessionRemoteApi`, `createHyperlinksSession` |
+| Document and diff | `TerminalHyperlinksDocument.update` | `getContentUpdate` (first changed line to the end) |
+| Trimmed lines | `TerminalScreen.discardedLines/discardedChars`, counted in `TerminalScreenReader` | `TerminalDiscardedHistoryTracker` |
+| Results | `TerminalHyperlinksDocument.onOutput` | `processHyperlinksUpdatedEvent`, `TerminalHyperlinksModel.removeHyperlinks` |
+| Drawing, hover, click | `TerminalView` (`terminalLinkSpans`, `terminalLinkParts`, `drawTextEffect`, `editorPointerIcon`) | `EditorTextDecorationApplier`, `EditorHyperlinkInteraction` |
+
+**Rules taken from IntelliJ:**
+- Base style: the link's `style` key chain, else `HYPERLINK_ATTRIBUTES`.
+- Hover: the link's `hoveredStyle` (no change when it has none), with a hand pointer.
+- Click: a plain left click (no drag) follows the link; that link then takes `followedStyle`, else `FOLLOWED_HYPERLINK_ATTRIBUTES`.
+- A result is applied only up to the first offset changed since its stamp. Links whose end is in the covered range go, and so do links trimmed off the top.
+
+**Document text, for example a 20-column grid:**
+
+| Rows (JediTerm `isWrapped`) | Document |
+|---|---|
+| `see /tmp/abcdefghijk` (wrapped), `lmnopq.txt`, `$` | `see /tmp/abcdefghijklmnopq.txt\n$` |
+
+A wrapped row is kept at full width, so offset 25 maps to row 1, column 5.
+
+**Left for later:**
+- **Alternate screen:** no links there.
+- **Invisible links and highlightings:** not built.
+- **Working directory:** `WorkingDirectoryChanged` is not sent, because the classic `RdTerminalSession` doesn't carry the shell's folder. The backend resolves relative paths without it.
+- **Wide characters:** a run with them is not cut (row 10).
+- **5b and 5c:** OSC 8 and the hyperlink menu.
+
+**Checks:**
+- **Tests:** `TerminalHyperlinksTest` (5 tests) and two in `TerminalScreenTest`. The wrapped-line test fails when the join reads the flag of the next row (6 tests, 1 failed).
+- **Live check:** not done. The compose MCPs are disconnected, so it is waiting on the list. It also needs output with a path in it, and printing that means typing a command in the shell, which is the user's call.

@@ -151,6 +151,7 @@ fun TerminalToolWindow(
               resize = { columns, rows -> session.resizeTerminal(selected.id, columns, rows) },
               paste = { text -> session.pasteToTerminal(selected.id, text) },
               clearBuffer = { session.clearTerminalBuffer(selected.id) },
+              followLink = { link -> session.followTerminalLink(selected.id, link) },
               newTab = { if (state.terminalsReady) session.openTerminal() },
               // As the header's ✕: closing the last tab hides the window.
               closeTab = {

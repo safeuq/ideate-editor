@@ -582,6 +582,9 @@ class ClientSession(
 
   fun clearTerminalBuffer(id: String) = terminalSessions?.tab(id)?.clearBuffer()
 
+  /** Follows the link [linkId] the backend found in terminal [id]'s output. */
+  fun followTerminalLink(id: String, linkId: Long) = terminalSessions?.tab(id)?.followLink(linkId)
+
   /** Search Everywhere, once a project with a kernel id is open. */
   @Volatile
   var searchEverywhere: SearchEverywhere? = null
@@ -3799,6 +3802,9 @@ class ClientSession(
           { edit -> mutableState.update { it.copy(terminals = edit(it.terminals)) } },
           ::log,
           terminalSize,
+          linksSession = { input, clicks, onOutput ->
+            findKernel?.terminalHyperlinks(input, clicks, onOutput)
+          },
         )
       terminals.bind(solutionLifetime, newSolution)
       terminalSessions = terminals

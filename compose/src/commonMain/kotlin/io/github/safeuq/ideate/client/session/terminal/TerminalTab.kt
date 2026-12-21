@@ -33,11 +33,33 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.jsonObject
 
-/** What the UI gets of one terminal tab: [title] is the tab's text (see [terminalTabTitle]). */
+/**
+ * What the UI gets of one terminal tab: [title] is the tab's text (see [terminalTabTitle]); [links]
+ * are the backend's links in the output (see [TerminalHyperlinksDocument]), not saved.
+ */
 @Serializable
-data class TerminalTabState(val id: String, val title: String, val screen: TerminalScreen)
+data class TerminalTabState(
+  val id: String,
+  val title: String,
+  val screen: TerminalScreen,
+  @Transient val links: List<TerminalHyperlink> = emptyList(),
+)
+
+/**
+ * Opens a tab's links session on the backend (`SearchKernel.terminalHyperlinks`): events to send,
+ * link ids clicked, and where the backend's events go. Cancel the job to close it; null when there
+ * is no kernel.
+ */
+internal typealias TerminalLinksSession =
+  (ReceiveChannel<JsonElement>, ReceiveChannel<Long>, (JsonElement) -> Unit) -> Job?
 
 /**
  * One terminal: the backend's shell over [session], emulated by JediTerm here (spec 3.3, 4). A
@@ -53,6 +75,7 @@ internal class TerminalTab(
   private val ticker: ScheduledExecutorService,
   private val publish: (TerminalTabState) -> Unit,
   initialSize: TermSize,
+  linksSession: TerminalLinksSession?,
 ) {
   @Volatile private var title = terminalTabTitle(null, null, null)
   @Volatile private var bracketedPaste = false
@@ -69,6 +92,14 @@ internal class TerminalTab(
       TERMINAL_HISTORY_LINES,
     )
   private val reader = TerminalScreenReader(buffer)
+
+  // The links document, its events to the backend and the links clicked; no document without a
+  // session. The document is changed under its own lock, from the ticker and the kernel's thread.
+  private val linkInput = Channel<JsonElement>(Channel.UNLIMITED)
+  private val linkClicks = Channel<Long>(Channel.UNLIMITED)
+  private val linksJob =
+    linksSession?.invoke(linkInput, linkClicks) { event -> onLinksOutput(event) }
+  private val links = linksJob?.let { TerminalHyperlinksDocument() }
 
   private val display =
     object : TerminalDisplay {
@@ -161,6 +192,11 @@ internal class TerminalTab(
       queuePublish()
     }
     buffer.addModelListener { queuePublish() }
+    sessionLifetime.onTermination {
+      linksJob?.cancel()
+      linkInput.close()
+      linkClicks.close()
+    }
     Thread(starter::start, "terminal-$id").apply { isDaemon = true }.start()
     sessionLifetime.onTermination {
       starter.requestEmulatorStop()
@@ -233,7 +269,25 @@ internal class TerminalTab(
         shape = cursorShape.toShape(),
         blinking = cursorShape.isBlinking,
       )
-    return TerminalTabState(id, title, reader.read(cursor, alternate))
+    val screen = reader.read(cursor, alternate)
+    val shownLinks = links?.let { document ->
+      synchronized(document) {
+        document.update(screen)?.let(linkInput::trySend)
+        document.links
+      }
+    }
+    return TerminalTabState(id, title, screen, shownLinks.orEmpty())
+  }
+
+  /** `handleHyperlinkClick` for the link [linkId]. */
+  fun followLink(linkId: Long) {
+    linkClicks.trySend(linkId)
+  }
+
+  private fun onLinksOutput(event: JsonElement) {
+    val document = links ?: return
+    synchronized(document) { document.onOutput(event.jsonObject)?.let(linkInput::trySend) }
+    queuePublish()
   }
 
   private fun queuePublish() {

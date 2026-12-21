@@ -61,7 +61,7 @@ class TerminalTextColorTest {
           shown,
           scheme,
           TerminalKeyInput({}, { _, _ -> }),
-          TerminalActions({ _, _ -> }, {}, {}, {}, {}),
+          TerminalActions({ _, _ -> }, {}, {}, {}, {}, {}),
           TerminalFocus(),
         )
       },

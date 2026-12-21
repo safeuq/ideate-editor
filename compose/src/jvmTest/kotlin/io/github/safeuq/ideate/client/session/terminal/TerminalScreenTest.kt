@@ -120,4 +120,42 @@ class TerminalScreenTest {
     assertEquals(listOf("$", "", "", ""), screen().lines.map { it.text.trimEnd() })
     assertEquals(1, terminal.cursorY)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A line longer than the width wraps; JediTerm marks the row that continues on the next one, so
+   * the links document has one logical line, and a link over it is drawn on both rows.
+   */
+  @Test
+  fun aWrappedLineIsOneLineForLinks() {
+    feed("see /tmp/abcdefghijklmnopq.txt\r\n$ ")
+    val screen = screen()
+    assertEquals(
+      listOf("see /tmp/abcdefghijklmnopq.txt" to 0, "$" to 2, "" to 3),
+      terminalLogicalLines(screen),
+    )
+    val link = TerminalHyperlink(7, 4, 30, null, null, null)
+    assertEquals(
+      listOf(TerminalLinkSpan(0, 4, 20, link), TerminalLinkSpan(1, 0, 10, link)),
+      terminalLinkSpans(screen, listOf(link)),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Lines JediTerm drops off the top of a full history are counted, so the links document's offsets
+   * stay where the backend has them: 3 lines of "lineN" (5 characters and a line break).
+   */
+  @Test
+  fun linesDroppedOffTheHistoryAreCounted() {
+    val reader = TerminalScreenReader(buffer)
+    feed((1..TERMINAL_HISTORY_LINES + 7).joinToString("") { "line$it\r\n" })
+    val screen =
+      reader.read(TerminalCursor(0, 0, true, TerminalCursorShape.BLOCK, true), alternate = false)
+    assertEquals(4L, screen.discardedLines)
+    assertEquals(4L * 6, screen.discardedChars)
+    assertEquals("line5", screen.lines.first().text)
+  }
 }

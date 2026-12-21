@@ -34,6 +34,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -45,7 +46,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -66,11 +69,15 @@ import com.jetbrains.rd.ide.model.KeyStrokeModel
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.TextStyle as SchemeTextStyle
 import io.github.safeuq.ideate.client.session.terminal.TerminalCursorShape
+import io.github.safeuq.ideate.client.session.terminal.TerminalHyperlink
 import io.github.safeuq.ideate.client.session.terminal.TerminalKeyInput
+import io.github.safeuq.ideate.client.session.terminal.TerminalLinkSpan
 import io.github.safeuq.ideate.client.session.terminal.TerminalRun
 import io.github.safeuq.ideate.client.session.terminal.TerminalScreen
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
+import io.github.safeuq.ideate.client.session.terminal.terminalLinkSpans
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
 import io.github.safeuq.ideate.client.ui.EditorLineMetrics
 import io.github.safeuq.ideate.client.ui.EditorTextTarget
@@ -82,6 +89,8 @@ import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
+import io.github.safeuq.ideate.client.ui.drawTextEffect
+import io.github.safeuq.ideate.client.ui.editorPointerIcon
 import io.github.safeuq.ideate.client.ui.findAll
 import io.github.safeuq.ideate.client.ui.findBarOpenQuery
 import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
@@ -93,6 +102,7 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
 import io.github.safeuq.ideate.client.ui.theme.ligatures
 import io.github.safeuq.ideate.client.ui.theme.terminalFont
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -107,6 +117,8 @@ class TerminalActions(
   val clearBuffer: () -> Unit,
   val newTab: () -> Unit,
   val closeTab: () -> Unit,
+  /** Follow the link with this id (`handleHyperlinkClick`). */
+  val followLink: (Long) -> Unit,
 )
 
 /** A cell: [row] counts from the first history line, [column] from the left. */
@@ -129,6 +141,11 @@ private data class Cell(val row: Int, val column: Int) : Comparable<Cell> {
  *
  * Find (⌘F, Terminal.Find): the editor's [FindBar] in the top-right corner, as
  * `TerminalSearchSession` (see [terminalMatches]).
+ *
+ * Links ([TerminalTabState.links]) are drawn and followed as `EditorTextDecorationApplier` does for
+ * visible links: the link's style or `HYPERLINK_ATTRIBUTES`, its hovered style under the pointer
+ * with a hand, and a click follows it; the last one followed takes its followed style or
+ * `FOLLOWED_HYPERLINK_ATTRIBUTES`.
  *
  * Mouse: a drag selects text; a right click or a long press opens [terminalContextMenu]. ponytail:
  * programs can't ask for mouse reports (vim's mouse, htop) yet.
@@ -212,6 +229,26 @@ fun TerminalView(
       blinkOn = !blinkOn
     }
   }
+
+  // Links: where they are on the rows, the one under the pointer and the one followed last.
+  val linkSpans =
+    remember(screen, tab.links) { terminalLinkSpans(screen, tab.links).groupBy { it.row } }
+  var hoveredLink by remember(tab.id) { mutableStateOf<Long?>(null) }
+  var followedLink by remember(tab.id) { mutableStateOf<Long?>(null) }
+
+  fun linkAt(position: Offset): Long? {
+    val row = floor((position.y + top() - topInset()) / metrics.lineHeight).toInt()
+    val column = floor((position.x - leftInset) / metrics.cellWidth).toInt()
+    return linkSpans[row]?.firstOrNull { column in it.start until it.end }?.link?.id
+  }
+
+  fun linkStyle(link: TerminalHyperlink): SchemeTextStyle =
+    when {
+      link.id == followedLink ->
+        scheme.style(listOfNotNull(link.followedStyle, listOf("FOLLOWED_HYPERLINK_ATTRIBUTES")))
+      link.id == hoveredLink && link.hoveredStyle != null -> scheme.style(listOf(link.hoveredStyle))
+      else -> scheme.style(listOfNotNull(link.style, listOf("HYPERLINK_ATTRIBUTES")))
+    }
 
   fun cellAt(position: Offset): Cell {
     val row = ((position.y + top() - topInset()) / metrics.lineHeight).toInt()
@@ -477,10 +514,26 @@ fun TerminalView(
           .then(LocalEditorTextInput.current(keyboardTarget))
           .focusable()
           .onPreviewKeyEvent(::onKey)
+          .pointerHoverIcon(editorPointerIcon(hand = hoveredLink != null, overGutter = false))
           .pointerInput(tab.id) {
-            detectTapGestures {
+            detectTapGestures { position ->
               focusRequester.requestFocus()
               selection = null
+              linkAt(position)?.let { link ->
+                followedLink = link
+                actions.followLink(link)
+              }
+            }
+          }
+          .pointerInput(tab.id) {
+            awaitPointerEventScope {
+              while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.first()
+                hoveredLink =
+                  if (event.type == PointerEventType.Exit || change.type != PointerType.Mouse) null
+                  else linkAt(change.position)
+              }
             }
           }
           .pointerInput(tab.id) {
@@ -512,9 +565,12 @@ fun TerminalView(
           currentMatch = currentMatch,
           matchColor = matchColor,
           currentMatchColor = currentMatchColor,
+          linkSpans = linkSpans,
+          linkStyle = ::linkStyle,
           cursorShown = !focused || !screen.cursor.blinking || blinkOn,
           focused = focused,
           density = density.density,
+          fontSize = terminalFont.size,
         )
       }
     }
@@ -619,6 +675,34 @@ internal fun cellMetricsWidths(glyphWidth: Float, columnSpacing: Float): Pair<Fl
   return cellWidth to cellWidth - glyphWidth
 }
 
+/**
+ * [run] cut where [links] (spans on its row, with their text color) start and end, each part with
+ * its link's color, null outside links. A run with wide characters isn't cut (its text and columns
+ * don't line up).
+ */
+internal fun terminalLinkParts(
+  run: TerminalRun,
+  links: List<Pair<TerminalLinkSpan, Color>>,
+): List<Pair<TerminalRun, Color?>> {
+  val runEnd = run.column + run.cells
+  val inRun = links.filter { (span, _) -> span.start < runEnd && span.end > run.column }
+  if (inRun.isEmpty() || run.text.length != run.cells) return listOf(run to null)
+  val parts = mutableListOf<Pair<TerminalRun, Color?>>()
+  var at = run.column
+  fun part(until: Int, color: Color?) {
+    if (until <= at) return
+    val text = run.text.substring(at - run.column, until - run.column)
+    parts += run.copy(column = at, cells = until - at, text = text) to color
+    at = until
+  }
+  for ((span, color) in inRun.sortedBy { it.first.start }) {
+    part(maxOf(span.start, at), null)
+    part(minOf(span.end, runEnd), color)
+  }
+  part(runEnd, null)
+  return parts
+}
+
 private const val BLINK_PERIOD_MS = 500L
 private const val DEFAULT_SELECTION = 0xFF214283L
 
@@ -638,9 +722,12 @@ private fun DrawScope.drawScreen(
   currentMatch: Int,
   matchColor: Color,
   currentMatchColor: Color,
+  linkSpans: Map<Int, List<TerminalLinkSpan>>,
+  linkStyle: (TerminalHyperlink) -> SchemeTextStyle,
   cursorShown: Boolean,
   focused: Boolean,
   density: Float,
+  fontSize: Float,
 ) {
   val first = ((top - topInset) / metrics.lineHeight).toInt().coerceAtLeast(0)
   val last =
@@ -661,11 +748,19 @@ private fun DrawScope.drawScreen(
   for (row in first..last) {
     val y = lineTop(row)
     val line = screen.lines[row]
+    val rowLinks = linkSpans[row].orEmpty().map { it to linkStyle(it.link) }
     for (run in line.runs) colors(run).second?.let { color ->
       drawRect(
         color,
         Offset(leftInset + run.column * metrics.cellWidth, y),
         Size(run.cells * metrics.cellWidth, metrics.lineHeight),
+      )
+    }
+    for ((span, style) in rowLinks) style.background?.let { color ->
+      drawRect(
+        Color(color),
+        Offset(leftInset + span.start * metrics.cellWidth, y),
+        Size((span.end - span.start) * metrics.cellWidth, metrics.lineHeight),
       )
     }
     if (selected != null && row in selected.first.row..selected.second.row) {
@@ -684,11 +779,14 @@ private fun DrawScope.drawScreen(
         Size((match.end - match.start) * metrics.cellWidth, metrics.lineHeight),
       )
     }
-    for (run in line.runs) {
+    val linkColors = rowLinks.mapNotNull { (span, style) ->
+      style.foreground?.let { span to Color(it) }
+    }
+    for ((run, linkColor) in line.runs.flatMap { terminalLinkParts(it, linkColors) }) {
       if (run.text.isBlank() && !run.underline) continue
       val style =
         baseStyle.copy(
-          color = colors(run).first,
+          color = linkColor ?: colors(run).first,
           fontWeight = if (run.bold) FontWeight.Bold else null,
           fontStyle = if (run.italic) FontStyle.Italic else null,
           textDecoration = if (run.underline) TextDecoration.Underline else null,
@@ -715,6 +813,22 @@ private fun DrawScope.drawScreen(
             leftInset + run.column * metrics.cellWidth + (extra / 2f).coerceAtLeast(0f),
             textTop(y + metrics.baseline, layout.firstBaseline),
           ),
+      )
+    }
+  }
+
+  for (row in first..last) for ((span, style) in
+    linkSpans[row].orEmpty().map { it to linkStyle(it.link) }) {
+    val effect = style.effect ?: continue
+    translate(top = lineTop(row)) {
+      drawTextEffect(
+        effect,
+        Color(style.effectColor ?: style.foreground ?: palette.foreground),
+        leftInset + span.start * metrics.cellWidth,
+        leftInset + span.end * metrics.cellWidth,
+        metrics.baseline,
+        metrics.lineHeight,
+        fontSize,
       )
     }
   }

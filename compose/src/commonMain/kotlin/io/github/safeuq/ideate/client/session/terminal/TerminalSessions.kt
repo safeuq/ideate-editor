@@ -25,6 +25,8 @@ internal class TerminalSessions(
   private val change: ((List<TerminalTabState>) -> List<TerminalTabState>) -> Unit,
   private val log: (String) -> Unit,
   measured: TermSize?,
+  /** Each tab's links session; null without a project kernel. */
+  private val linksSession: TerminalLinksSession? = null,
 ) {
   private var model: com.jetbrains.codeWithMe.model.TerminalModel? = null
   private val tabs = ConcurrentHashMap<String, TerminalTab>()
@@ -66,6 +68,7 @@ internal class TerminalSessions(
             session.size.valueOrNull?.let { TermSize(it.width, it.height) }
               ?: lastSize
               ?: TermSize(80, 24),
+          linksSession = linksSession,
         )
       tabs[id] = tab
       // Then to the view's grid, which reflows that screen as a resize does (null before the view

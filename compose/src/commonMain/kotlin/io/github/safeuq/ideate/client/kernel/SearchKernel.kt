@@ -36,6 +36,7 @@ import fleet.rpc.core.TransportMessage
 import fleet.util.CompressedVectorClock
 import fleet.util.UID
 import fleet.util.WithoutCausalityContextElement
+import io.github.safeuq.ideate.client.session.terminal.TerminalHyperlinksDocument
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -47,6 +48,8 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.channels.SendChannel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -99,6 +102,8 @@ private constructor(
     val breakpointApi: DebuggerJsonApi,
     val structureTree: DebuggerJsonApi,
     val remoteTopics: RemoteTopicApi,
+    val terminalHyperlinks: DebuggerJsonApi,
+    val terminalHyperlinksSession: DebuggerJsonApi,
   )
 
   /** The popup's session, created with its first search and deleted when the popup closes. */
@@ -464,6 +469,51 @@ private constructor(
       }
     }
 
+  /**
+   * A terminal tab's links session, as JetBrains Client's `createHyperlinksSession`:
+   * `createNewSession`, then every event of [input] into `getInputEventsSink`, every event of
+   * `getHyperlinkUpdatesChannel` to [onOutput] and every link id of [clicks] to
+   * `handleHyperlinkClick`. Cancel the job to close the session (`closeSession`).
+   */
+  fun terminalHyperlinks(
+    input: ReceiveChannel<JsonElement>,
+    clicks: ReceiveChannel<Long>,
+    onOutput: (JsonElement) -> Unit,
+  ): Job =
+    inKernel("Terminal links") {
+      val sessionId =
+        it.terminalHyperlinks.call(
+          "createNewSession",
+          buildJsonObject { put("projectId", projectId()) },
+        ) as JsonElement
+      try {
+        @Suppress("UNCHECKED_CAST")
+        val sink =
+          it.terminalHyperlinksSession.call("getInputEventsSink", projectId(), sessionId)
+            as SendChannel<JsonElement>
+        @Suppress("UNCHECKED_CAST")
+        val updates =
+          it.terminalHyperlinksSession.call("getHyperlinkUpdatesChannel", projectId(), sessionId)
+            as ReceiveChannel<JsonElement>
+        coroutineScope {
+          launch { for (event in input) sink.send(event) }
+          launch {
+            for (id in clicks) it.terminalHyperlinksSession.call(
+              "handleHyperlinkClick",
+              projectId(),
+              sessionId,
+              TerminalHyperlinksDocument.clickedEvent(id),
+            )
+          }
+          for (event in updates) onOutput(event)
+        }
+      } finally {
+        withContext(NonCancellable) {
+          it.terminalHyperlinks.call("closeSession", projectId(), sessionId)
+        }
+      }
+    }
+
   /** `navigateToElement` on model [id]: the backend moves the caret to the element [elementId]. */
   fun navigateToStructureElement(id: Int, elementId: Int): Job =
     inKernel("Structure") {
@@ -650,6 +700,16 @@ private constructor(
                       RemoteTopicApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(RemoteTopicApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      TerminalHyperlinksApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(TerminalHyperlinksApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      TerminalHyperlinksSessionApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(TerminalHyperlinksSessionApiDescriptor.getApiFqn()),
                     ),
                   ),
                 )

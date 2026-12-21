@@ -4,6 +4,7 @@ import com.jediterm.terminal.CursorShape
 import com.jediterm.terminal.TextStyle.Option
 import com.jediterm.terminal.model.TerminalLine
 import com.jediterm.terminal.model.TerminalTextBuffer
+import com.jediterm.terminal.model.TextBufferChangesListener
 import com.jediterm.terminal.util.CharUtils
 import kotlinx.serialization.Serializable
 
@@ -42,8 +43,9 @@ data class TerminalRun(
 )
 
 /**
- * [wrapped]: this line continues the one before it (a long line the terminal cut), so copying joins
- * them.
+ * [wrapped]: JediTerm's `isWrapped` (a long line the terminal cut). Read as "continues the one
+ * before it" by copy, which #495 corrects; the links document reads it as JediTerm means it,
+ * "continues on the next row".
  */
 @Serializable
 data class TerminalScreenLine(val runs: List<TerminalRun>, val wrapped: Boolean) {
@@ -84,6 +86,13 @@ data class TerminalScreen(
   val rows: Int,
   val cursor: TerminalCursor,
   val alternate: Boolean,
+  /**
+   * The logical lines and characters JediTerm dropped off the top of a full history since the tab
+   * opened, as `TerminalDiscardedHistoryTracker` counts them; the links document's offsets start
+   * there.
+   */
+  val discardedLines: Long = 0,
+  val discardedChars: Long = 0,
 ) {
   /** Where the screen starts in [lines]; the cursor's row is counted from here. */
   val screenTop: Int
@@ -113,6 +122,28 @@ internal const val TERMINAL_HISTORY_LINES = 5000
 internal class TerminalScreenReader(private val buffer: TerminalTextBuffer) {
   private var history = emptyList<TerminalScreenLine>()
   private var historyWidth = 0
+  // Changed and read under the buffer's lock.
+  private var discardedLines = 0L
+  private var discardedChars = 0L
+
+  init {
+    // As `TerminalDiscardedHistoryTracker`. A cleared history isn't counted: the links document
+    // then sees its lines change, which it sends as an update from the top.
+    buffer.addChangesListener(
+      object : TextBufferChangesListener {
+        override fun linesDiscardedFromHistory(lines: List<TerminalLine>) {
+          if (buffer.isUsingAlternateBuffer) return
+          for (line in lines) {
+            discardedChars += convert(line).documentText(buffer.width).length
+            if (!line.isWrapped) {
+              discardedLines++
+              discardedChars++
+            }
+          }
+        }
+      },
+    )
+  }
 
   /** Call from any thread; it takes the buffer's lock. */
   fun read(cursor: TerminalCursor, alternate: Boolean): TerminalScreen {
@@ -135,7 +166,15 @@ internal class TerminalScreenReader(private val buffer: TerminalTextBuffer) {
               history + (history.size until count).map { convert(buffer.getLine(it - count)) }
           history
         }
-      return TerminalScreen(historyLines + screen, buffer.width, rows, cursor, alternate)
+      return TerminalScreen(
+        historyLines + screen,
+        buffer.width,
+        rows,
+        cursor,
+        alternate,
+        discardedLines,
+        discardedChars,
+      )
     } finally {
       buffer.unlock()
     }
