@@ -56,8 +56,8 @@ dependencies {
   // IntelliJ ships; it calls into the runtime and reports "not supported" on other Java runtimes.
   implementation(files("$jetbrainsClientLib/intellij.libraries.jbr.jar"))
   implementation(files(fleetJars.map { "$jetbrainsClientLib/$it" }))
-  // IJent's gRPC messages and stubs (root ijentProtoJar).
-  implementation(files(rootProject.extra["ijentProtoJarFile"]!!))
+  // IJent's gRPC messages and stubs (root sliceIjentProtoJar).
+  implementation(files(rootProject.extra["ijentProtoSliceFile"]!!))
   implementation(compose.desktop.currentOs)
   // Dispatchers.Main on the desktop (ConnectController); Compose Desktop doesn't bring it. It also
   // sets coroutines-core: 1.11, which JetBrains' Fleet jars are built against (1.9 lacks

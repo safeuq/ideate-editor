@@ -608,3 +608,30 @@ Cause: the fixtures started their servers with `OkHttpServerBuilder.forPort(0, �
 The kernel's free-port picker never hands out such a port by itself (0 hits in 3,000 binds in either order), so the other program must ask for the port by number. This Mac has many programs that do that on loopback: 13 `idea` and 12 `java` listeners during the check, and IntelliJ's built-in server, for example, tries 63342, 63343, … inside the free-port range. Whatever answers then either speaks something other than gRPC (the frame error) or doesn't accept (the connect time-out). The app itself is not affected: `ServerSocketWrapper.createListeningSocket` (port forwarding) binds `127.0.0.1`.
 
 Fix: `loopbackServerBuilder` (jvmTest, `session/LoopbackGrpcServer.kt`) starts the test servers on `127.0.0.1`, port 0. `IjentTerminalTest`, `ReworkedLocalTerminalRunnerTest` and `IjentDeployTest` use it. Test: `LoopbackGrpcServerTest.anotherLoopbackListenerCannotTakeTheServersPort` binds a second `127.0.0.1` listener on the server's port with `reuseAddress`. It fails with the old `forPort(0, …)` (the bind succeeds) and passes with the fix.
+
+## Addendum (2026-12-22, 00:02 IST): step 8, the IJent messages cut down to what Ideate reaches
+
+The root `sliceUtilJars` task (`SliceUtilJars` in `build.gradle.kts`) now takes two inputs, `followedPrefix` and `classLimit`, and a second task, `sliceIjentProtoJar`, uses it on `ijent-proto.jar`. It starts from compose's compiled JVM classes and keeps every class under `com/intellij/platform/ijent/impl/proto/` they reach, following references inside that package. Desktop and Android now take the slice (`ijentProtoSliceFile`); the compose module still compiles and tests against the full jar.
+
+| | Full `ijent-proto.jar` | Slice |
+|---|---|---|
+| Classes | 1,372 | 674 |
+| Class bytes | 7.9 MB | 5.6 MB |
+| Jar on disk | — | 1.85 MB |
+
+The stub class `IjentGrpcGrpc` is reached, and its method descriptors name every service message, so the cut is about half and not more. That is the limit noted in item 2 of the 9.2 MB addendum.
+
+Debug APK, packaged cleanly both times (`assembleDebug`, then `packageDebug --rerun`):
+
+| | Before (origin/main f10062f2) | After |
+|---|---|---|
+| APK | 70,452,916 bytes | 69,650,220 bytes |
+| dex, stored | 64,074,908 bytes | 63,258,652 bytes |
+| Saving | | 802,696 bytes (dex −816,256) |
+
+- Build check: the plan's "the APK grows by less than an agreed limit" has no agreed number. In its place the slice task fails when it keeps more than `classLimit = 720` classes, the same check as `SLICE_LIMIT` for the util slice. The agreed APK limit stays open (#492 row added).
+- Reflection check: protobuf finds message classes by their dotted names. The dotted form `com.intellij.platform.ijent.impl.proto.` appears in the jar only inside `IjentGrpcGrpcKt$IjentGrpcCoroutineStub`, which Ideate does not use.
+- `:android:compileDebugAndroidTestKotlin` and `:desktop:compileKotlin` pass against the slice; the Android test `IjentTlsTest` uses only the handshake messages.
+- Live, desktop (app built from this change, scratch backend): "IJent: connected", and a new terminal tab started zsh through IJent and ran commands.
+- IJent still adds about 8.4 MB to the APK (guava, protobuf-java, grpc). R8 or other cuts stay head's call, as before.
+- In the same run, hover file links showed no underline and Cmd-click on `Main.java:3` left the caret at 1:1. That is not caused by the slice (links go through the Fleet kernel, not IJent); it is #500.

@@ -84,11 +84,16 @@ val protocolJars by
  * no jar has, or past [SLICE_LIMIT] kept classes, so a new IntelliJ build can't pull half of util-8
  * in unseen. With 263.7307.200 it keeps 175 classes of util-8.jar and util_rt.jar (126 for the
  * matcher alone; the root jars' own classes come on top, unchanged).
+ *
+ * [followedPrefix] and [classLimit] make the same cut for other jars: sliceIjentProtoJar keeps the
+ * IJent messages Ideate's own classes reach ([rootJars] may also be class folders).
  */
 abstract class SliceUtilJars : DefaultTask() {
   @get:InputFiles abstract val rootJars: ConfigurableFileCollection
   @get:InputFiles abstract val slicedJars: ConfigurableFileCollection
   @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+  @get:Input abstract val followedPrefix: Property<String>
+  @get:Input abstract val classLimit: Property<Int>
 
   @TaskAction
   fun slice() {
@@ -104,14 +109,14 @@ abstract class SliceUtilJars : DefaultTask() {
     val pending = ArrayDeque(rootClasses.values.toList())
     while (pending.isNotEmpty()) {
       for (name in referencedClasses(pending.removeFirst())) {
-        if (!name.startsWith("com/intellij/") || name in rootClasses || name in kept) continue
+        if (!name.startsWith(followedPrefix.get()) || name in rootClasses || name in kept) continue
         val data =
           checkNotNull(available[name]) {
-            "$name, reached from $SLICE_ROOT_JARS, is in none of $SLICED_JARS"
+            "$name, reached from ${rootJars.files}, is in none of ${slicedJars.files}"
           }
         kept += name
-        check(kept.size <= SLICE_LIMIT) {
-          "More than $SLICE_LIMIT classes of $SLICED_JARS reached from $SLICE_ROOT_JARS (last: $name)"
+        check(kept.size <= classLimit.get()) {
+          "More than ${classLimit.get()} classes of ${slicedJars.files} reached (last: $name)"
         }
         pending += data
       }
@@ -126,19 +131,27 @@ abstract class SliceUtilJars : DefaultTask() {
         }
       }
     }
-    logger.lifecycle("$SLICED_JARS: kept ${kept.size} classes reached from $SLICE_ROOT_JARS")
+    logger.lifecycle("${slicedJars.files.map { it.name }}: kept ${kept.size} classes")
   }
 
   private fun classesOf(jar: File): Map<String, ByteArray> =
-    ZipFile(jar).use { zip ->
-      zip
-        .entries()
-        .asSequence()
-        .filter { it.name.endsWith(".class") && !it.name.startsWith("META-INF/") }
-        .associate { entry ->
-          entry.name.removeSuffix(".class") to zip.getInputStream(entry).use { it.readBytes() }
+    if (jar.isDirectory)
+      jar
+        .walk()
+        .filter { it.isFile && it.name.endsWith(".class") }
+        .associate {
+          it.relativeTo(jar).invariantSeparatorsPath.removeSuffix(".class") to it.readBytes()
         }
-    }
+    else
+      ZipFile(jar).use { zip ->
+        zip
+          .entries()
+          .asSequence()
+          .filter { it.name.endsWith(".class") && !it.name.startsWith("META-INF/") }
+          .associate { entry ->
+            entry.name.removeSuffix(".class") to zip.getInputStream(entry).use { it.readBytes() }
+          }
+      }
 
   /** Every class name [data] mentions: its own, supertypes, fields, methods and code. */
   private fun referencedClasses(data: ByteArray): Set<String> {
@@ -175,6 +188,8 @@ val sliceUtilJars by
     rootJars.from(SliceUtilJars.SLICE_ROOT_JARS.map { "$jetbrainsClientLib/$it" })
     slicedJars.from(SliceUtilJars.SLICED_JARS.map { "$jetbrainsClientLib/$it" })
     outputDirectory = layout.buildDirectory.dir("util-slice")
+    followedPrefix = "com/intellij/"
+    classLimit = SliceUtilJars.SLICE_LIMIT
   }
 
 /**
@@ -203,8 +218,29 @@ val ijentProtoJar by
     destinationDirectory = layout.buildDirectory.dir("ijent-proto")
   }
 
-/** [ijentProtoJar]'s file, for every module. */
+/** [ijentProtoJar]'s file, for the compose module (compiling and tests). */
 val ijentProtoJarFile by extra(ijentProtoJar.flatMap { it.archiveFile })
+
+/**
+ * [ijentProtoJar] cut down to the messages Ideate reaches, through the `IjentGrpcGrpc` stub
+ * (docs/plans/ijent.md, step 8). With 263.7307.200: 674 of 1,372 classes, 5.6 of 7.9 MB. The roots
+ * are the compose module's JVM classes; its Android classes use the same common code.
+ */
+val sliceIjentProtoJar by
+  tasks.registering(SliceUtilJars::class) {
+    rootJars.from(
+      files("compose/build/classes/kotlin/jvm/main").builtBy(":compose:compileKotlinJvm"),
+    )
+    slicedJars.from(ijentProtoJar)
+    outputDirectory = layout.buildDirectory.dir("ijent-proto-slice")
+    followedPrefix = "com/intellij/platform/ijent/impl/proto/"
+    // shortcut: a fixed class count, as SLICE_LIMIT; raise it when a new IJent call needs more.
+    classLimit = 720
+  }
+
+/** [sliceIjentProtoJar]'s jar, for the apps. */
+val ijentProtoSliceFile by
+  extra(sliceIjentProtoJar.flatMap { it.outputDirectory.file("ijent-proto.jar") })
 
 /**
  * JetBrains' Fleet RPC client and Rhizome database (the kernel spike, docs/feature-parity-plan.md

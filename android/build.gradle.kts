@@ -325,8 +325,9 @@ dependencies {
       },
     ),
   )
-  // IJent's gRPC messages and stubs (root ijentProtoJar); plain protobuf code, no ART patching.
-  implementation(files(rootProject.extra["ijentProtoJarFile"]!!))
+  // IJent's gRPC messages and stubs (root sliceIjentProtoJar); plain protobuf code, no ART
+  // patching.
+  implementation(files(rootProject.extra["ijentProtoSliceFile"]!!))
   implementation(platform("androidx.compose:compose-bom:2026.09.00"))
   implementation("androidx.compose.foundation:foundation")
   implementation("androidx.activity:activity-compose:1.13.0")
