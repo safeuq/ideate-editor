@@ -511,6 +511,16 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * clamped to 10..1500 (`BLINKING_RANGE`, line 47, `UINumericRange.fit`). A missing file, option
    * or unparsable value means the default.
    */
+  /**
+   * IntelliJ's terminal "Copy to clipboard on selection"
+   * (`TerminalOptionsProvider.copyOnSelection`, default false), read from `options/terminal.xml`:
+   * `<component name="TerminalOptionsProvider"> <option name="myCopyOnSelection" value="true" />`.
+   * A client-side setting in JetBrains Client (`TerminalOptionsConfigurable` is in the frontend
+   * module). A missing file or option is off.
+   */
+  fun terminalCopyOnSelection(projectId: String): Boolean =
+    optionIsTrue(projectId, "terminal.xml", "TerminalOptionsProvider", "myCopyOnSelection")
+
   fun caretBlinking(projectId: String): CaretBlinking {
     val blinking =
       optionValue(projectId, "editor.xml", "EditorSettings", "IS_CARET_BLINKING") != "false"

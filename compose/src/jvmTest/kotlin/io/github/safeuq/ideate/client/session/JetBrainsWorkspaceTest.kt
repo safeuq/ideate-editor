@@ -704,6 +704,29 @@ class JetBrainsWorkspaceTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * The terminal's "Copy to clipboard on selection": off without the file, on only for "true" in
+   * `TerminalOptionsProvider`'s `myCopyOnSelection`.
+   */
+  @Test
+  fun readsTerminalCopyOnSelection() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    File(root, "options").mkdirs()
+    fun terminal(value: String) =
+      File(root, "options/terminal.xml")
+        .writeText(
+          """<application><component name="TerminalOptionsProvider"><option name="myCopyOnSelection" value="$value" /></component></application>""",
+        )
+    assertEquals(false, workspace.terminalCopyOnSelection(projectId))
+    terminal("true")
+    assertEquals(true, workspace.terminalCopyOnSelection(projectId))
+    terminal("false")
+    assertEquals(false, workspace.terminalCopyOnSelection(projectId))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/437
    *
    * Caret blinking (ms): the defaults, "false" turning the blinking off, the period clamped.

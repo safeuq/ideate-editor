@@ -66,6 +66,12 @@ var caretBlinking by mutableStateOf(CaretBlinking())
 var editorShown by mutableStateOf(EditorShown())
 
 /**
+ * IntelliJ's terminal "Copy to clipboard on selection", as read for the shown project
+ * (`ClientScreen`); off until then.
+ */
+var terminalCopyOnSelection by mutableStateOf(false)
+
+/**
  * The terminal's font size and line spacing, as read for the shown project (`ClientScreen`);
  * IntelliJ's defaults until then.
  */

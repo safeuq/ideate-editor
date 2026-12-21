@@ -479,3 +479,23 @@ Send `TerminalProjectOptionsDto.startingDirectory` (the backend started the shel
   1. Only the configured shell from `getProjectOptions().shellPath` (e.g. `/bin/zsh`), then Settings. That is a shorter list than JetBrains Client's, recorded as a deviation.
   2. Check the 16 paths over the connection Ideate started the backend with (SSH or Termux, as `FolderChooser` lists folders). That works only when Ideate started the backend, and it is a second channel next to the session.
   3. Wait for the IJent move.
+
+## Addendum (2026-12-21, 17:37 IST): row 8, copy on select
+
+- **Source:** `CopyOnSelectionHandler` copies the selected text on every selection change while the terminal has the focus. `JBTerminalSystemSettingsProvider.copyOnSelect()` turns it on in either of two cases:
+  - always, where the system has an X primary selection (Linux), and it copies there;
+  - elsewhere (macOS, Windows), only with "Copy to clipboard on selection", which copies to the regular clipboard.
+
+  Both also need the registry key `editor.caret.update.primary.selection` (default true).
+- **The setting** is `TerminalOptionsProvider.copyOnSelection` (default false). It is stored in `options/terminal.xml`:
+
+  ```xml
+  <component name="TerminalOptionsProvider">
+    <option name="myCopyOnSelection" value="true" />
+  </component>
+  ```
+
+  Its settings page (`TerminalOptionsConfigurable`) is in the frontend module, so in JetBrains Client this is the client's own file.
+- **Built:** `JetBrainsWorkspace.terminalCopyOnSelection` reads it, the same way as ligatures and caret blinking. It is read once per project into `terminalCopyOnSelection` (`Typography.kt`). In `TerminalView`, `LaunchedEffect(selection)` copies when the setting is on and the terminal has the focus.
+- **Not built:** the X primary selection on a Linux desktop, which Compose has no API for.
+- **Live check pending.** Running it needs `myCopyOnSelection` set in the scratch config's `terminal.xml`, never in the user's.

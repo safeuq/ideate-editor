@@ -107,6 +107,7 @@ import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
 import io.github.safeuq.ideate.client.ui.theme.ligatures
+import io.github.safeuq.ideate.client.ui.theme.terminalCopyOnSelection
 import io.github.safeuq.ideate.client.ui.theme.terminalFont
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -291,6 +292,10 @@ fun TerminalView(
   fun copy() {
     selectedText().takeIf { it.isNotEmpty() }?.let { clipboard.setText(AnnotatedString(it)) }
   }
+
+  // CopyOnSelectionHandler: each new selection is copied while the terminal has the focus.
+  // shortcut: no X primary selection (IntelliJ's copyOnSelect() is always on where it exists).
+  LaunchedEffect(selection) { if (terminalCopyOnSelection && focused) copy() }
 
   fun paste() {
     clipboard.getText()?.text?.takeIf { it.isNotEmpty() }?.let(actions.paste)

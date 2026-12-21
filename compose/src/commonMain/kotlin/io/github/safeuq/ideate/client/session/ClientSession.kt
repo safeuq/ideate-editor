@@ -4238,6 +4238,15 @@ class ClientSession(
   }
 
   /**
+   * The terminal's copy on selection ([JetBrainsWorkspace.terminalCopyOnSelection]); off while no
+   * project is shown.
+   */
+  fun terminalCopyOnSelection(): Boolean {
+    val id = projectId?.value ?: return false
+    return savedEditors?.terminalCopyOnSelection(id) ?: false
+  }
+
+  /**
    * The caret's blinking ([JetBrainsWorkspace.caretBlinking]); IntelliJ's defaults while no project
    * is shown.
    */

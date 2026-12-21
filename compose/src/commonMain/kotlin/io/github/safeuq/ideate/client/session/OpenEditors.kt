@@ -104,6 +104,9 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
 
       override fun caretBlinking(projectId: String) = workspace.caretBlinking(projectId)
 
+      override fun terminalCopyOnSelection(projectId: String) =
+        workspace.terminalCopyOnSelection(projectId)
+
       override fun editorShown(projectId: String) = workspace.editorShown(projectId)
 
       override fun terminalFont(projectId: String) = workspace.terminalFont(projectId)
@@ -161,6 +164,9 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
 
     /** The caret's blinking ([JetBrainsWorkspace.caretBlinking]). */
     fun caretBlinking(projectId: String): CaretBlinking = CaretBlinking()
+
+    /** The terminal's copy on selection ([JetBrainsWorkspace.terminalCopyOnSelection]). */
+    fun terminalCopyOnSelection(projectId: String): Boolean = false
 
     /** What editors show ([JetBrainsWorkspace.editorShown]). */
     fun editorShown(projectId: String): EditorShown = EditorShown()

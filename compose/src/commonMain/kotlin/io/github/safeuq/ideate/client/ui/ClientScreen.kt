@@ -131,6 +131,7 @@ import io.github.safeuq.ideate.client.ui.theme.editorShown
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.ligatures
 import io.github.safeuq.ideate.client.ui.theme.lineNumberFontSizeDelta
+import io.github.safeuq.ideate.client.ui.theme.terminalCopyOnSelection
 import io.github.safeuq.ideate.client.ui.theme.terminalFont
 import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
@@ -304,6 +305,7 @@ fun ClientScreen(
     caretBlinking = withContext(Dispatchers.IO) { session.caretBlinking() }
     editorShown = withContext(Dispatchers.IO) { session.editorShown() }
     terminalFont = withContext(Dispatchers.IO) { session.terminalFont() }
+    terminalCopyOnSelection = withContext(Dispatchers.IO) { session.terminalCopyOnSelection() }
   }
   BoxWithConstraints(
     Modifier.fillMaxSize()
