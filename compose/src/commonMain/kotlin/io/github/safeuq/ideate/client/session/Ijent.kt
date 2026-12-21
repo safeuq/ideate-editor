@@ -8,6 +8,7 @@ import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.kernel.IjentConnectionResult
 import io.github.safeuq.ideate.client.kernel.IjentTlsServerBootstrap
 import io.github.safeuq.ideate.client.kernel.SearchKernel
+import io.github.safeuq.ideate.client.session.terminal.IjentMachine
 import io.grpc.ChannelCredentials
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
@@ -80,6 +81,10 @@ internal class RdProtocolEelMachine(
   @Volatile
   var channel: ManagedChannel? = null
     private set
+
+  /** The backend's machine as a terminal's start uses it, once [channel] is open. */
+  val machine: IjentMachine?
+    get() = channel?.let { IjentMachine(it, checkNotNull(result).osFamily) }
 
   /**
    * Deploys IJent through [kernel] and connects, once per connection: a second call does nothing.

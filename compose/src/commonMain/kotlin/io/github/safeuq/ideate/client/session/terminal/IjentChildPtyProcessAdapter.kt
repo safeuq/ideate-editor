@@ -29,13 +29,15 @@ import java.util.concurrent.TimeoutException
 
 /**
  * JetBrains Client's `ShellStartupOptions`, the fields a start uses: `[/bin/zsh, -l]` in
- * `/Users/me/project` with `TERM=xterm-256color` at 120×30.
+ * `/Users/me/project` with `TERM=xterm-256color` at 120×30. [shellIntegration] is whether
+ * `LocalShellIntegrationInjector` set one up (JetBrains Client's `shellIntegration != null`).
  */
 internal data class ShellStartupOptions(
   val shellCommand: List<String>,
   val workingDirectory: String?,
   val envVariables: Map<String, String>,
   val initialTermSize: TermSize,
+  val shellIntegration: Boolean = false,
 )
 
 /**
@@ -199,13 +201,6 @@ private constructor(
       exitCode.whenComplete { _, _ -> synchronized(requests) { requests.onCompleted() } }
       return IjentChildPtyProcessAdapter(channel, pid, requests, exitCode)
     }
-
-    /** `GetUserLoginShell`: the backend user's login shell, e.g. `/bin/zsh`. */
-    fun userLoginShell(channel: ManagedChannel): String =
-      IjentGrpcGrpc.newBlockingStub(channel)
-        .withDeadlineAfter(30, TimeUnit.SECONDS)
-        .getUserLoginShell(ProtoNothing.getDefaultInstance())
-        .path
 
     internal fun exitCodeOf(status: ExitStatus): Int =
       when (status.statusCase) {

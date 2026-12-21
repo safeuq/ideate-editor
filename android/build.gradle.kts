@@ -301,6 +301,9 @@ android {
         "entityTypes.txt",
         "__index__",
       )
+    // AGP drops hidden files by default; the zsh integration's zdotdir/.zshenv, .zshrc,
+    // .zprofile and .zlogin must reach the shell (docs/plans/ijent.md, step 5).
+    resources.excludes -= setOf("**/.*", "**/.*/**")
   }
 }
 

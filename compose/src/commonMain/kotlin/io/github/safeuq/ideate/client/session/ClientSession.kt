@@ -198,6 +198,7 @@ import io.github.safeuq.ideate.client.session.buildtree.BuildTrees
 import io.github.safeuq.ideate.client.session.changes.ChangesViewClient
 import io.github.safeuq.ideate.client.session.console.ConsoleDocuments
 import io.github.safeuq.ideate.client.session.terminal.TerminalSessions
+import io.github.safeuq.ideate.client.session.terminal.TerminalStartupBackend
 import io.github.safeuq.ideate.client.ui.FloatingToolbar
 import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.IconJar
@@ -224,6 +225,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -3835,7 +3837,19 @@ class ClientSession(
           linksSession = { input, clicks, onOutput, onSession ->
             findKernel?.terminalHyperlinks(input, clicks, onOutput, onSession)
           },
-          ijentChannel = { connection.eelMachine.channel },
+          ijentMachine = { connection.eelMachine.machine },
+          startupBackend =
+            TerminalStartupBackend(
+              projectOptions = { findKernel?.let { runBlocking { it.terminalProjectOptions() } } },
+              customizeExecOptions = { request ->
+                findKernel?.let { runBlocking { it.customizeTerminalExecOptions(request) } }
+              },
+              projectBasePath = {
+                ((newSolution.solutionOpenStrategy as? RdOpenSolution)?.description
+                    as? RdCodeWithMeProject)
+                  ?.hostProjectBasePath
+              },
+            ),
         )
       terminals.bind(solutionLifetime, newSolution)
       terminalSessions = terminals

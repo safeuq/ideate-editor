@@ -326,3 +326,78 @@ Seen in the live check, left for later steps:
 By the user's request, the classic-terminal code (`RdTerminalSession` over `solution.terminalModel`, JetBrains Client's `ThinClientTerminalHost` path) is marked `@Deprecated` at the default WARNING level: `RdTtyConnector`, `bindRdSession`, `TerminalSessions.openClassic`, `sessionId` and `newClientSession`. They share one message, `CLASSIC_TERMINAL_DEPRECATION` in `RdTtyConnector.kt`.
 - It is kept, not removed, because it is the only terminal when IJent can't deploy or connect: a backend without `IjentDeployRemoteApi`, a machine IJent doesn't run on (Termux isn't checked), or a failed shell start (section 6, question 3). Sessions the backend opens itself (`origin = Host`, e.g. Open in Terminal) also still arrive this way until step 7.
 - The build doesn't treat warnings as errors, so the call sites carry no `@Suppress`; `compileKotlinJvm` shows 7 warnings for them.
+
+## Addendum (2026-12-21, 20:21 IST): step 5 built and checked live
+
+**Source of the integration scripts.** The scripts are copied into `compose/src/commonMain/resources/shell-integrations/`. They come from intellij-community 263.7307.200, `plugins/terminal/resources/shell-integrations` (local copy: `/Users/safeuq/Files/Libraries/intellij-community-263.7307.200`). `diff -r` against JetBrains Client 263.7307.200's shipped `plugins/terminal/shell-integrations` shows no difference. Desktop and Android read the same copy as classpath resources.
+
+The classpath can't list a folder, so `shell-integrations/index.txt` lists the 20 files. When the version changes, copy the folder again from the new sources and run this inside the folder to rebuild the list:
+
+```
+find . -type f ! -name index.txt | sed 's|^\./||' | LC_ALL=C sort > index.txt
+```
+
+**What JetBrains Client does on a start.** These come from a scratch JetBrains Client run against my backend (own config paths, terminal debug log; env values masked, the log deleted after reading). A new tab started:
+- command `[/bin/zsh, --login, -i]`, in the project's folder on the backend;
+- after uploading the `zsh` folder to an IJent temp folder (`/var/folders/…/T/6uel9N`), which took 205 ms;
+- with these env keys: `PATH`, `SHELL=/bin/zsh`, `JETBRAINS_INTELLIJ_ZSH_DIR=<tmp>`, `ZDOTDIR=<tmp>/zdotdir`, `INTELLIJ_TERMINAL_COMMAND_BLOCKS_REWORKED=1`, `FIG_TERM=1`, `PROCESS_LAUNCHED_BY_CW=1`, `PROCESS_LAUNCHED_BY_Q=1`, `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERMINAL_EMULATOR=JetBrains-JediTerm`, `TERM_SESSION_ID=<uuid>`, `LC_CTYPE=UTF-8`, `SSH_AUTH_SOCK`.
+
+IJent's minimal env was only `{PATH, SHELL}`. `SSH_AUTH_SOCK` is not in the community sources, so the backend's `customizeExecOptions` adds it.
+
+IJent's `GetEnvVariables` answers each variable as the bytes `KEY=VALUE`. They are split at the first `=`, and a line with no `=` is skipped with a warning. This is from `GrpcIjentExecApiDelegate.makeEnvironmentVariablesDeferred` in the 263.7307.200 `intellij.platform.ijent.impl.jar`.
+
+What was built (compose, `session/terminal`), named after the JetBrains Client classes:
+- `ReworkedLocalTerminalRunner.configureStartupOptions` runs `LocalTerminalDirectRunner`'s steps in order:
+  1. `LocalOptionsConfigurer`.
+  2. `LocalShellIntegrationInjector`. The "Shell integration" option defaults to on, and Ideate has no settings page for it.
+  3. `applyExecOptionsCustomizers`.
+  - `TerminalPSReadLineUpdateUtil` does nothing for another machine, so it is left out.
+  - A new tab's base options are empty, as in `startTerminalProcess`.
+- `LocalOptionsConfigurer` picks the folder, the command and the env:
+  - The folder: the requested folder if it is a folder there (or a file's folder). Otherwise the saved starting folder, then the project's folder (`RdCodeWithMeProject.hostProjectBasePath`), then the user's home. Ideate has no `TerminalWorkingDirectoryCustomizer`s.
+  - The command: the shell path, or `findDefaultShellPath`, which takes the first regular file among the minimal env's `SHELL`, `/bin/zsh` on a Mac and `/bin/bash`, else `/bin/sh`. `LocalTerminalStartCommandBuilder.convertShellPathToCommand` then adds `--login -i` for bash, zsh and fish.
+  - The env, as `getTerminalEnvironment` builds it, in this order:
+    1. the minimal env, with `EnvironmentRestorer` putting back each `INTELLIJ_ORIGINAL_ENV_<NAME>`;
+    2. the terminal's own variables;
+    3. `LC_CTYPE=UTF-8` on a Mac. The `terminal.character.encoding` advanced setting has no page in Ideate, so its default is used, with a `shortcut:` comment;
+    4. the user's env.
+- `LocalShellIntegrationInjector` uploads the shell's folder (`bash/`, `zsh/`, `fish/` or `powershell/`) once per IJent channel:
+  - The calls are `CreateTemporaryEntry` (a folder, deleted on exit), then `OpenFile` with `createParents`, `Write` (repeated until every byte is written) and `CloseFile`.
+  - On a later start, the cached folder is checked with `stat`. If its file is gone, for example after a temp cleanup, the folder is uploaded again, as `incrementalWalkingTransfer` would do.
+  - It then changes the command and env, as in JetBrains Client:
+    - bash: `--rcfile <tmp>/bash-integration.bash` instead of `--login`, plus `LOGIN_SHELL=1`;
+    - zsh: `ZDOTDIR` and `JETBRAINS_INTELLIJ_ZSH_DIR`;
+    - fish: `--init-command=source …`, with no command blocks;
+    - PowerShell: `-NoExit -ExecutionPolicy Bypass -File …`.
+  - A failed upload logs "Terminal: unable to upload shell integration …" and the shell starts without the integration, as in JetBrains Client.
+- Two kernel calls were added, both with the project's id:
+  - `TerminalProjectOptionsRemoteApi.getProjectOptions` (`SearchKernel.terminalProjectOptions`);
+  - `TerminalExecOptionsCustomizationRemoteApi.customizeExecOptions` (`SearchKernel.customizeTerminalExecOptions`).
+  - Without a project kernel, the options stay as they are, as in JetBrains Client when the service isn't there.
+- The project options are read at every start. JetBrains Client copies them once (`TerminalProjectOptionsMigration`) into its own settings, which Ideate doesn't have. This is not a deviation: the shell gets the same path, folder and env (head, 2026-12-21).
+- D19 (decided by head): paths in the shell command are checked and expanded on the backend's machine, not on the client's disk. The shell path is checked with IJent `stat`, and `~` in a user's `--rcfile` is expanded with IJent `getUserHome`. Example values are in `docs/deviations.md`.
+- `IjentChildPtyProcessAdapter.userLoginShell`, step 4's shortcut, is removed.
+- Android: AGP leaves hidden files out of the APK by default (`**/.*` and `**/.*/**` in its default packaging excludes, AGP 9.3.0 `PackagingOptionsUtilsKt`). So `zsh/zdotdir/.zshenv`, `.zshrc`, `.zprofile` and `.zlogin` were missing, and `:android:checkApkResources` failed on them. `android/build.gradle.kts` now removes those two patterns. The APK gains only those four files (395 bytes): before and after builds of the same commit compared entry by entry.
+
+Tests: `ReworkedLocalTerminalRunnerTest` has 11 tests. They run against a local gRPC server that answers IJent's `stat`, `getUserHome`, `getEnvVariables` and file calls for a Mac backend. Its `Write` takes at most 1,000 bytes per call, so the writer has to loop.
+- A new tab matches the recorded JetBrains Client start: the same argv, folder and env keys, `ZDOTDIR` inside the uploaded folder, and `.zshenv` byte for byte the bundled file.
+- The others cover: one upload per IJent; bash `--rcfile`; fish with no command blocks; the spaced shell path (D19); `~` expanded with the backend's home (D19); the project's options; `EnvironmentRestorer`; a failed upload; the backend's customization; and command splitting and quoting.
+- Break-checks: each change below made the named test fail, and each change was then undone.
+
+| Change | Test that failed |
+|---|---|
+| Shell path checked on the client's disk | `aSpacedShellPathOnTheBackendStaysOneArgument` |
+| `~` expanded with the client's home | `aUsersRcfileExpandsWithTheBackendsHome` |
+| `restoreOverriddenVars` not called | `aNewTabStartsAsJetBrainsClientDid` |
+| a single `Write` per file | `aNewTabStartsAsJetBrainsClientDid` |
+| no cache | `theScriptsUploadOncePerIjent` |
+| command blocks set for fish | `fishGetsAnInitCommandWithoutCommandBlocks` |
+
+**Live check (desktop, my backend on port 6010).**
+- The log showed "Terminal: shell integration zsh uploaded in 161ms", then "started: [/bin/zsh, --login, -i] through IJent".
+- In the tab:
+  - `pwd` printed the project's folder.
+  - `TERMINAL_EMULATOR=JetBrains-JediTerm`, `LC_CTYPE=UTF-8`, and `SSH_AUTH_SOCK` was set (from the backend's customization).
+  - `whence -w __jetbrains_intellij_command_preexec` printed `function`, so the integration loaded.
+  - The user's own zsh setup ran too: their prompt and startup output showed.
+- `INTELLIJ_TERMINAL_COMMAND_BLOCKS_REWORKED`, `ZDOTDIR` and `JETBRAINS_INTELLIJ_ZSH_DIR` read empty inside the shell. That is expected: the scripts unset them once they have loaded (`command-block-support-reworked.zsh` line 4, `zsh-integration.zsh` line 66, and `ZDOTDIR` is put back to the user's own in `source-original.zsh`).

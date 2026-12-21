@@ -105,6 +105,8 @@ private constructor(
     val terminalHyperlinks: DebuggerJsonApi,
     val terminalHyperlinksSession: DebuggerJsonApi,
     val ijentDeploy: DebuggerJsonApi,
+    val terminalProjectOptions: DebuggerJsonApi,
+    val terminalExecOptions: DebuggerJsonApi,
   )
 
   /** The popup's session, created with its first search and deleted when the popup closes. */
@@ -540,6 +542,30 @@ private constructor(
     onResult(result)
   }
 
+  /**
+   * `TerminalProjectOptionsRemoteApi.getProjectOptions` for this project: the terminal options
+   * saved on the backend, as `TerminalProjectOptionsDto` JSON. Waits for the connection.
+   */
+  suspend fun terminalProjectOptions(): JsonElement {
+    val connected = ready.await()
+    return withContext(connected.context) {
+      connected.terminalProjectOptions.call("getProjectOptions", projectId()) as JsonElement
+    }
+  }
+
+  /**
+   * `TerminalExecOptionsCustomizationRemoteApi.customizeExecOptions` with [request], a
+   * `TerminalExecOptionsCustomizationRequest` without its project id, which this adds; answers
+   * `{shellCommand, envVariables}`. Waits for the connection.
+   */
+  suspend fun customizeTerminalExecOptions(request: JsonObject): JsonElement {
+    val connected = ready.await()
+    val withProject = JsonObject(mapOf("projectId" to projectId()) + request)
+    return withContext(connected.context) {
+      connected.terminalExecOptions.call("customizeExecOptions", withProject) as JsonElement
+    }
+  }
+
   /** `navigateToElement` on model [id]: the backend moves the caret to the element [elementId]. */
   fun navigateToStructureElement(id: Int, elementId: Int): Job =
     inKernel("Structure") {
@@ -741,6 +767,16 @@ private constructor(
                       IjentDeployRemoteApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(IjentDeployRemoteApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      TerminalProjectOptionsApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(TerminalProjectOptionsApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      TerminalExecOptionsCustomizationApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(TerminalExecOptionsCustomizationApiDescriptor.getApiFqn()),
                     ),
                   ),
                 )

@@ -32,8 +32,11 @@ internal class TerminalSessions(
   measured: TermSize?,
   /** Each tab's links session; null without a project kernel. */
   private val linksSession: TerminalLinksSession? = null,
-  /** IJent's channel once it is connected (`RdProtocolEelMachine.channel`), else null. */
-  private val ijentChannel: () -> ManagedChannel? = { null },
+  /** IJent's machine once it is connected (`RdProtocolEelMachine.machine`), else null. */
+  private val ijentMachine: () -> IjentMachine? = { null },
+  /** The backend calls a shell's start makes (project options, customization, folder). */
+  private val startupBackend: TerminalStartupBackend =
+    TerminalStartupBackend({ null }, { null }, { null }),
 ) {
   private var model: com.jetbrains.codeWithMe.model.TerminalModel? = null
   private val tabs = ConcurrentHashMap<String, TerminalTab>()
@@ -120,12 +123,15 @@ internal class TerminalSessions(
   fun open() {
     val terminalModel = checkNotNull(model) { "Terminal sessions aren't bound to a project yet" }
     val lifetime = checkNotNull(solutionLifetime)
-    val channel = ijentChannel()
-    if (channel != null) {
+    val machine = ijentMachine()
+    if (machine != null) {
       // The start's calls block; the rd thread must not wait for them.
       thread(name = "IJent terminal", isDaemon = true) {
         try {
-          openIjent(channel, lifetime, defaultStartupOptions(channel))
+          val options =
+            ReworkedLocalTerminalRunner(machine, startupBackend, log)
+              .configureStartupOptions(newTabOptions())
+          openIjent(machine.channel, lifetime, options)
         } catch (failure: Exception) {
           log("IJent: the shell didn't start, the terminal opens a classic session: $failure")
           scheduler.queue { openClassic(terminalModel) }
@@ -144,15 +150,14 @@ internal class TerminalSessions(
   }
 
   /**
-   * JetBrains Client's `startTerminalProcess` with step 4's options: the backend user's login shell
-   * with `TERM`, at the view's size. shortcut: no project folder or integration scripts yet, step 5
-   * (`configureStartupOptions`) replaces this.
+   * A new tab's options before `configureStartupOptions`, as JetBrains Client's
+   * `startTerminalProcess` builds them: no command, folder or env of its own, at the view's size.
    */
-  private fun defaultStartupOptions(channel: ManagedChannel) =
+  private fun newTabOptions() =
     ShellStartupOptions(
-      shellCommand = listOf(IjentChildPtyProcessAdapter.userLoginShell(channel)),
+      shellCommand = emptyList(),
       workingDirectory = null,
-      envVariables = mapOf("TERM" to "xterm-256color"),
+      envVariables = emptyMap(),
       initialTermSize = lastSize ?: TermSize(80, 24),
     )
 
