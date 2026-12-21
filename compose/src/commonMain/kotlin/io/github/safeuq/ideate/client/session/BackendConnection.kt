@@ -115,7 +115,7 @@ class BackendConnection(
   internal val portForwarding = ThinClientPortForwardingManager(log)
 
   /** IJent on the backend's machine, deployed once per connection. */
-  internal val eelMachine = RdProtocolEelMachine(log)
+  internal val eelMachine = RdProtocolEelMachine(lifetime, log)
 
   private var fleet: FleetRpc? = null
 

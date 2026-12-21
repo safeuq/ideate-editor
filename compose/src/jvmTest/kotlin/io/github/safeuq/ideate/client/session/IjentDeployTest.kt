@@ -1,85 +1,94 @@
 package io.github.safeuq.ideate.client.session
 
+import com.intellij.platform.ijent.impl.proto.IjentBuildInfo
+import com.intellij.platform.ijent.impl.proto.IjentGrpcGrpc
+import com.intellij.platform.ijent.impl.proto.IjentInfoResponse
+import com.intellij.platform.ijent.impl.proto.Nothing as ProtoNothing
+import com.intellij.platform.ijent.impl.proto.ParentProcessToWatch
+import com.intellij.platform.ijent.impl.proto.Pid
 import io.github.safeuq.ideate.client.kernel.IjentConnectionResult
 import io.github.safeuq.ideate.client.kernel.IjentTlsServerBootstrap
-import java.io.ByteArrayInputStream
-import java.net.InetAddress
-import java.security.KeyFactory
-import java.security.KeyStore
-import java.security.cert.CertificateFactory
-import java.security.cert.X509Certificate
-import java.security.spec.PKCS8EncodedKeySpec
-import java.util.Base64
-import java.util.concurrent.Executors
+import io.grpc.Server
+import io.grpc.StatusRuntimeException
+import io.grpc.TlsChannelCredentials
+import io.grpc.TlsServerCredentials
+import io.grpc.okhttp.OkHttpChannelBuilder
+import io.grpc.okhttp.OkHttpServerBuilder
+import io.grpc.stub.StreamObserver
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.KeyManagerFactory
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLServerSocket
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.TrustManagerFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
 class IjentDeployTest {
   /**
-   * The certificates JetBrains Client's `MutualTlsCertificatesFactory` makes for IJent: a server
-   * with the bootstrap half and a client with the client half finish a mutual TLS handshake to
-   * `localhost`, and a client without a certificate is refused.
+   * The channel to IJent as JetBrains Client opens it (`legacyTcpChannelBuilder`): against a local
+   * gRPC server holding the server half of the certificates and requiring a client certificate, the
+   * handshake gets `IjentInfo` and sends `SetParentProcessToWatch` with the backend's pid.
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    */
   @Test
-  fun theCertificatesAuthenticateBothEnds() {
+  fun theChannelHandshakesOverMutualTls() {
     val certificates = MutualTlsCertificatesFactory.generateCertificates()
     assertEquals("localhost", certificates.authority)
-    val ca = certificate(certificates.certificateAuthorityPem)
-    val server =
-      context(
-        certificate(certificates.serverCertificatePem),
-        certificates.serverPrivateKeyPem,
-        ca,
-      )
-    val client =
-      context(
-        certificate(certificates.clientCertificatePem),
-        certificates.clientPrivateKeyPem,
-        ca,
-      )
-    val loopback = InetAddress.getLoopbackAddress()
-    (server.serverSocketFactory.createServerSocket(0, 1, loopback) as SSLServerSocket).use {
-      listener ->
-      listener.needClientAuth = true
-      val executor = Executors.newSingleThreadExecutor()
+    val watched = LinkedBlockingQueue<Long>()
+    val server = fakeIjent(certificates, IJENT_PROTOCOL_HASH, watched)
+    try {
+      val channel = legacyTcpChannelBuilder(server.port, certificates).build()
       try {
-        val accepted =
-          executor.submit<Int> {
-            (listener.accept() as SSLSocket).use { it.inputStream.read() }
-          }
-        (client.socketFactory.createSocket(loopback, listener.localPort) as SSLSocket).use {
-          it.sslParameters = it.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
-          it.outputStream.write(7)
-          it.outputStream.flush()
-        }
-        assertEquals(7, accepted.get(10, TimeUnit.SECONDS))
-
-        val refused =
-          executor.submit<Unit> { (listener.accept() as SSLSocket).use { it.inputStream.read() } }
-        val anonymous = context(null, null, ca)
-        assertFailsWith<Exception> {
-          (anonymous.socketFactory.createSocket(loopback, listener.localPort) as SSLSocket).use {
-            it.outputStream.write(7)
-            it.outputStream.flush()
-            it.inputStream.read()
-          }
-          refused.get(10, TimeUnit.SECONDS)
-        }
+        val info = handshake(channel, parentPidToWatch = 52257)
+        assertEquals(4711, info.pid.pid)
+        assertEquals(52257, watched.poll(10, TimeUnit.SECONDS))
       } finally {
-        executor.shutdownNow()
+        channel.shutdownNow()
       }
+    } finally {
+      server.shutdownNow()
+    }
+  }
+
+  /**
+   * IJent refuses a client without the client certificate, and Ideate refuses an IJent of another
+   * build (another protocol hash) before telling it what to watch.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   */
+  @Test
+  fun aClientWithoutTheCertificateOrAnotherIjentIsRefused() {
+    val certificates = MutualTlsCertificatesFactory.generateCertificates()
+    val watched = LinkedBlockingQueue<Long>()
+    val server = fakeIjent(certificates, IJENT_PROTOCOL_HASH, watched)
+    val anonymous =
+      OkHttpChannelBuilder.forAddress(
+          "127.0.0.1",
+          server.port,
+          TlsChannelCredentials.newBuilder()
+            .trustManager(*trustManagers(certificates.certificateAuthorityPem))
+            .build(),
+        )
+        .overrideAuthority(certificates.authority)
+        .build()
+    try {
+      assertFailsWith<StatusRuntimeException> { handshake(anonymous, parentPidToWatch = 1) }
+    } finally {
+      anonymous.shutdownNow()
+      server.shutdownNow()
+    }
+
+    val other = fakeIjent(certificates, "0".repeat(64), watched)
+    val channel = legacyTcpChannelBuilder(other.port, certificates).build()
+    try {
+      assertFailsWith<IllegalStateException> { handshake(channel, parentPidToWatch = 1) }
+      assertTrue(watched.isEmpty())
+    } finally {
+      channel.shutdownNow()
+      other.shutdownNow()
     }
   }
 
@@ -106,34 +115,45 @@ class IjentDeployTest {
     assertFalse("PRIVATE KEY" in certificates.toString())
   }
 
-  private fun certificate(pem: String) =
-    CertificateFactory.getInstance("X.509")
-      .generateCertificate(ByteArrayInputStream(pem.toByteArray())) as X509Certificate
+  /**
+   * IJent's two handshake calls on 127.0.0.1, with the bootstrap half of [certificates] (as the
+   * backend starts IJent with it), requiring a client certificate signed by their CA.
+   */
+  private fun fakeIjent(
+    certificates: MutualTlsCertificates,
+    protocolHash: String,
+    watched: LinkedBlockingQueue<Long>,
+  ): Server {
+    val credentials =
+      TlsServerCredentials.newBuilder()
+        .keyManager(
+          *keyManagers(certificates.serverCertificatePem, certificates.serverPrivateKeyPem),
+        )
+        .trustManager(*trustManagers(certificates.certificateAuthorityPem))
+        .clientAuth(TlsServerCredentials.ClientAuth.REQUIRE)
+        .build()
+    val service =
+      object : IjentGrpcGrpc.IjentGrpcImplBase() {
+        override fun ijentInfo(request: ProtoNothing, response: StreamObserver<IjentInfoResponse>) {
+          response.onNext(
+            IjentInfoResponse.newBuilder()
+              .setPid(Pid.newBuilder().setPid(4711))
+              .setArchitecture("aarch64")
+              .setBuildInfo(IjentBuildInfo.newBuilder().setProtocolHash(protocolHash))
+              .build(),
+          )
+          response.onCompleted()
+        }
 
-  private fun context(
-    certificate: X509Certificate?,
-    keyPem: String?,
-    ca: X509Certificate,
-  ): SSLContext {
-    val keys = KeyStore.getInstance("PKCS12").apply { load(null) }
-    if (certificate != null && keyPem != null) {
-      val body = keyPem.lines().filterNot { it.startsWith("-----") }.joinToString("")
-      val key =
-        KeyFactory.getInstance("Ed25519")
-          .generatePrivate(PKCS8EncodedKeySpec(Base64.getDecoder().decode(body)))
-      keys.setKeyEntry("key", key, CharArray(0), arrayOf(certificate, ca))
-    }
-    val trust =
-      KeyStore.getInstance("PKCS12").apply {
-        load(null)
-        setCertificateEntry("ca", ca)
+        override fun setParentProcessToWatch(
+          request: ParentProcessToWatch,
+          response: StreamObserver<ProtoNothing>,
+        ) {
+          watched += request.pid
+          response.onNext(ProtoNothing.getDefaultInstance())
+          response.onCompleted()
+        }
       }
-    return SSLContext.getInstance("TLSv1.3").apply {
-      init(
-        KeyManagerFactory.getInstance("PKIX").apply { init(keys, CharArray(0)) }.keyManagers,
-        TrustManagerFactory.getInstance("PKIX").apply { init(trust) }.trustManagers,
-        null,
-      )
-    }
+    return OkHttpServerBuilder.forPort(0, credentials).addService(service).build().start()
   }
 }

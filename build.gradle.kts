@@ -190,6 +190,23 @@ val protocolJarFiles by
   )
 
 /**
+ * JetBrains Client's IJent gRPC messages and stubs (`IjentGrpcGrpc`, docs/plans/ijent.md, step 3):
+ * only the generated `proto` package of intellij.platform.ijent.impl.jar, 1,372 classes, not the
+ * rest of the jar. They run on io.grpc and protobuf-java 3.25 (the compose module's dependencies).
+ */
+val ijentProtoJar by
+  tasks.registering(Jar::class) {
+    from(zipTree("$jetbrainsClientLib/intellij.platform.ijent.impl.jar")) {
+      include("com/intellij/platform/ijent/impl/proto/**")
+    }
+    archiveFileName = "ijent-proto.jar"
+    destinationDirectory = layout.buildDirectory.dir("ijent-proto")
+  }
+
+/** [ijentProtoJar]'s file, for every module. */
+val ijentProtoJarFile by extra(ijentProtoJar.flatMap { it.archiveFile })
+
+/**
  * JetBrains' Fleet RPC client and Rhizome database (the kernel spike, docs/feature-parity-plan.md
  * section 5), file names in [jetbrainsClientLib], used like [protocolJars].
  */

@@ -192,3 +192,57 @@ IJent: deployed on linux/arm64, reachable at 127.0.0.1:37597
 Run notes:
 - The backend asks "Trust and Open Project" for a folder it hasn't seen before. The agent MCP's `click` answered it.
 - `:desktop:run` and plain `:desktop:hotRun` ignore `-PideateData` and `-PjetbrainsConfig`; only `hotRunAgent` and the tests get the scratch folders (`useScratchFolders`). Use `hotRunAgent` for agent runs.
+
+## Addendum (2026-12-21, 19:21 IST): step 3 built and checked live, with the APK size
+
+Built after JetBrains Client (`GrpcIjentSessionProviderKt`), in `session/Ijent.kt`:
+
+| Ideate | JBC | What it does |
+|---|---|---|
+| `legacyTcpChannelBuilder` | `legacyTcpChannelBuilder` + `withIjentKeepAlive` | `127.0.0.1:<forwardedPort>`, mutual TLS, `overrideAuthority("localhost")`, keep-alive 10 s, timeout 5 s. On `OkHttpChannelBuilder` where JBC uses netty (head's call). |
+| `createClientTlsContext` | `createClientTlsContext` | trusts only the CA; the client certificate and key are this end's identity. The PEMs are read with the platform's own `KeyFactory("Ed25519")` and handed to gRPC as `KeyManager`/`TrustManager`s, so gRPC never parses an Ed25519 key itself. |
+| `handshake` | `createLegacyImpl$handshake` (not decompilable; order from the calls around it) | `IjentInfo`, then the protocol hash checked against `IJENT_PROTOCOL_HASH` (JBC's `checkProtocolHash` constant, `be00bfab…35e7`), then `SetParentProcessToWatch(parentPidToWatch)`. 30 s deadline per call. |
+| `RdProtocolEelMachine.connect` | `RdIjentDeployingStrategy` → session | runs on its own thread after the deploy; the channel closes with the connection's lifetime. A failure logs "IJent: connection failed, the terminal keeps its classic session: …". |
+
+The messages and the stub are JBC's own generated classes: the root task `ijentProtoJar` copies only `com/intellij/platform/ijent/impl/proto/**` (1,372 classes) out of `intellij.platform.ijent.impl.jar`. Ideate uses the plain `IjentGrpcGrpc` stubs. JBC's coroutine stubs (`IjentGrpcGrpcKt`) would need grpc-kotlin, which Ideate doesn't have.
+
+Tests (`IjentDeployTest`): a local gRPC server on `OkHttpServerBuilder` with the server half of the certificates and `ClientAuth.REQUIRE`:
+- the handshake gets `IjentInfo` and the server receives the parent pid;
+- a client without the client certificate is refused;
+- an IJent with another protocol hash is refused before it's told what to watch.
+
+Each was break-checked: dropping `SetParentProcessToWatch` fails the first test, and dropping the hash check fails the second.
+
+Live run against the scratch backend on 127.0.0.1:6010:
+
+```
+Started port forwarding session: LISTENING - 127.0.0.1:49439 -> 49438
+IJent: deployed on darwin/arm64, reachable at 127.0.0.1:49439
+IJent: connected, pid 12503, aarch64, protocol be00bfab7e33
+```
+
+- The handshake took 250 ms after the deploy answered.
+- After the backend was stopped, IJent (pid 12503) exited within about 4 s. Before step 3 it kept running under launchd, so `SetParentProcessToWatch` is what ends it.
+
+### APK size (`unzip -v`, debug APK, both packaged from scratch)
+
+| APK | File size | Entries (compressed) | dex files |
+|---|---|---|---|
+| origin/main cda5c456 (steps 1–2) | 60,985,596 bytes | 60,912,483 bytes, 225 files | 19, 54,710,996 bytes |
+| with step 3 | 70,199,387 bytes | 70,128,885 bytes, 241 files | 20, 63,890,856 bytes |
+| change | **+9.2 MB (+15 %)** | +16 files: `classes20.dex`, 11 `google/protobuf/*.proto`, 4 `META-INF/services/io.grpc.*` | +9.2 MB, all dex (debug dex is stored, not compressed) |
+
+- An APK rebuilt over an older one is larger than its entries: AGP's incremental packaging left 6.7 MB of free space in it (76,849,829 bytes before `packageDebug --rerun`). Measure only clean packages.
+- What the 9.2 MB is made of, as class bytes before dexing:
+
+| Jar | Classes | Note |
+|---|---|---|
+| `ijent-proto.jar` (JBC's `proto/` package) | 7.9 MB | every IJent message: file system, processes, ports, watch… |
+| `guava-33.3.1-android` | 6.4 MB | needed by grpc-api, new to the APK |
+| `protobuf-java-3.25.5` | 5.3 MB | full runtime: JBC's messages are full, not lite |
+| `grpc-core`, `-api`, `-okhttp`, `-stub`, `-util`, `-protobuf(-lite)` 1.73.0 | 2.9 MB | |
+| `okio-jvm-3.4.0` | 0.8 MB | grpc-okhttp |
+
+- That is above the 4–6 MB estimate in section 3. Ways to cut it, none done yet (head's call):
+  1. R8 shrinking for the release APK. Ideate runs none today; it would remove most of guava and the unused messages, but needs keep rules for rd's and Fleet's reflection.
+  2. A smaller proto slice: only the messages the terminal calls reach, with hand-written `MethodDescriptor`s in place of `IjentGrpcGrpc`. Hard, because the generated file descriptors refer to every message.

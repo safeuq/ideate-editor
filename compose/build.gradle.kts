@@ -10,6 +10,7 @@ plugins {
 val jetbrainsClientLib: String by rootProject.extra
 val protocolJars: List<String> by rootProject.extra
 val fleetJars: List<String> by rootProject.extra
+val ijentProtoJarFile: Any by rootProject.extra
 
 // util-8.jar and util_rt.jar come cut down from the root's sliceUtilJars (a provider).
 @Suppress("UNCHECKED_CAST")
@@ -39,6 +40,15 @@ kotlin {
       compileOnly(files(fleetJars.map { "$jetbrainsClientLib/$it" }))
       // 1.84: the version SSHJ 0.41.2 is built against (it brings bcprov 1.84 itself).
       implementation("org.bouncycastle:bcpkix-jdk18on:1.84")
+      // IJent's gRPC channel (docs/plans/ijent.md, step 3): the version JetBrains Client 263 ships,
+      // on the OkHttp transport (head's call: Android can't take JBC's 24 MB netty jar). The
+      // common protos are left out: ProtoUtils, all the IJent stubs use, doesn't need them.
+      compileOnly(files(ijentProtoJarFile))
+      implementation("io.grpc:grpc-okhttp:1.73.0")
+      implementation("io.grpc:grpc-stub:1.73.0")
+      implementation("io.grpc:grpc-protobuf:1.73.0") {
+        exclude(group = "com.google.api.grpc", module = "proto-google-common-protos")
+      }
       // SSH connections (docs/ssh-connections.md): the library JetBrains Gateway uses.
       implementation("com.hierynomus:sshj:0.41.2")
       implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
@@ -57,6 +67,7 @@ kotlin {
       // FakeBackendTest runs the whole createModels, which reaches the Fleet RPC classes the app
       // has at run time (docs/plans/protocol-replay-tests.md, "Found while building").
       implementation(files(fleetJars.map { "$jetbrainsClientLib/$it" }))
+      implementation(files(ijentProtoJarFile))
       implementation(kotlin("test"))
       // Compose UI tests of internal composables (issue 365): ui-test plus Skia for this machine,
       // as the desktop module's compose.desktop.currentOs.
