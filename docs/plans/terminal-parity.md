@@ -312,3 +312,34 @@ A wrapped row is kept at full width, so offset 25 maps to row 1, column 5.
 - **Writer:** `terminalLines` (`TerminalTab.kt`) builds rows from the backend's saved lines and sets the flag on each row but the last, JediTerm's meaning (`TerminalLineTest`).
 
 **Test:** `TerminalScreenTest.aWrappedLongLineCopiesBackAsOneLine`. It fails with the old code (7 tests, 1 failed).
+
+## Addendum (2026-12-21, 16:59 IST): links row, the working directory (research, no code yet)
+
+**Why it matters:** the backend's filters resolve a relative path like `src/Main.java:12` against the directory sent with `TerminalHyperlinksInputEvent.WorkingDirectoryChanged`. Ideate sends none, so most links in build output are missed.
+
+**What JetBrains Client sent in the trace (masked):**
+
+| Event | `workingDirectory` |
+|---|---|
+| 1st | `/$tcp.ij/rd-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx-posix/<scratch>/live492/project` |
+| 2nd | `<scratch>/live492/project` |
+
+**Where JetBrains Client gets it:**
+- `FrontendTerminalHyperlinksProcessing.trackOutputModelChanges` waits up to 5 s for `sessionModel.terminalState.currentDirectory`, sends it before any content, then sends each change.
+- `currentDirectory` comes from `addWorkingDirectoryListener` (`TerminalWorkingDirectoryTracker.kt`), which has two sources:
+  1. **Shell integration**: `TerminalShellIntegrationController` parses OSC 1341 in the output. These are `initialized;current_directory=…;history_path=…` at the first prompt and `command_finished;exit_code=…;current_directory=…` after each command. Once `initialized` arrives, the heuristic stops.
+  2. **Heuristic**: after Enter (debounced 500 ms), `ProcessInfoUtil.getCurrentWorkingDirectory` on the local shell process. Ideate has no local process, so this source can't be copied.
+- In 263 the client starts the shell itself (the trace has no terminal session RPC, only `TerminalExecOptionsCustomizationRemoteApi`), so its own JediTerm sees the OSC 1341 bytes.
+
+**When the scripts send OSC 1341 with the directory:**
+- Only the `command-block-support-reworked.{bash,zsh}` scripts do. They are on when `INTELLIJ_TERMINAL_COMMAND_BLOCKS_REWORKED=1`.
+- `LocalShellIntegrationInjector.injectShellIntegration` sets that only for the Gen2 terminal with command blocks on, and only when the Shell integration option is on (`LocalTerminalDirectRunner`, line 87).
+
+**Ideate's side:**
+- The classic `RdTerminalSession` (`intellij.platform.split.protocol.jar`) has no directory field. Its fields are `origin`, `shellCommand`, `title`, `size`, `scroll`, `closed`, `outputConnected`, `portForwardingSession`, `initialState`, `input` and `output` (raw bytes).
+- So the only source is OSC 1341 in `output`, which Ideate's JediTerm drops today.
+
+**Open question:** does the backend run the reworked scripts for a classic session that the client opened, so that the output carries `1341;initialized;current_directory=…`?
+- **How to answer it:** a logging-only run against the scratch backend. Add a JediTerm custom-command listener in `TerminalTab` that logs the first field of each OSC 1341 command (`initialized`, `command_finished`, …), not the values. Open one terminal tab and type nothing; `initialized` is sent at the first prompt.
+- **If it is there:** parse `initialized` and `command_finished` as `TerminalShellIntegrationController` does, keep the directory on the tab, and send `WorkingDirectoryChanged` before the first `ContentUpdated`. Wait up to 5 s first, as JetBrains Client does.
+- **If it is not there:** there is no source without a backend change. That would be a deviation to raise with head.
