@@ -23,8 +23,9 @@ internal fun terminalTabTitle(userDefined: String?, application: String?, defaul
 private const val MAX_APPLICATION_TITLE = 30
 
 /**
- * Like `StringUtil.trimMiddle`: the start, `…`, the end, [MAX_APPLICATION_TITLE] characters in all.
- * ponytail: the exact split (14 + … + 15) is a guess; only the length is from the spec.
+ * `TerminalTitle.shortenApplicationTitle`'s `StringUtil.trimMiddle(title, 30)`: the end keeps
+ * `30 >> 1` = 15 characters, the start the 14 left after `…`
+ * (`StringUtil.shortenTextWithEllipsis`).
  */
 private fun trimMiddle(title: String): String {
   if (title.length <= MAX_APPLICATION_TITLE) return title
