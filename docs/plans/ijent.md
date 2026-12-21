@@ -635,3 +635,21 @@ Debug APK, packaged cleanly both times (`assembleDebug`, then `packageDebug --re
 - Live, desktop (app built from this change, scratch backend): "IJent: connected", and a new terminal tab started zsh through IJent and ran commands.
 - IJent still adds about 8.4 MB to the APK (guava, protobuf-java, grpc). R8 or other cuts stay head's call, as before.
 - In the same run, hover file links showed no underline and Cmd-click on `Main.java:3` left the caret at 1:1. That is not caused by the slice (links go through the Fleet kernel, not IJent); it is #500.
+
+## Addendum (2026-12-22, 00:12 IST): #500, hover links and Cmd-click saw the tab as it was when the pointer first moved
+
+Cause: `TerminalView`'s pointer handlers are `pointerInput(tab.id)` blocks. Compose starts such a block at its first pointer event and keeps it running until the key changes; a new composition with the same key and the same lambda class does not restart it (Compose 1.13, `SuspendingPointerInputModifierNodeImpl.update`). The blocks read `tab.screen`, `linkSpans` and `metrics` (through `linkAt`, `cellAt` and `top`) as plain values, so they kept the ones from the composition in which the pointer first moved over the tab.
+
+| What the handler read | Effect |
+|---|---|
+| `linkSpans` from before the hovered line's links arrived | no underline on hover; Cmd-click found no link, the caret stayed at 1:1 |
+| `tab.screen` from before new output | the hovered row past the old last row counted as "no text", so no hover request |
+| `screen` in `cellAt` | a drag selection was clamped to the old screen's rows |
+
+The 2026-12-21 check worked because that run's pointer first moved over the tab after the output was there, so the handlers started with it; the debug lines did not change this.
+
+Fix: `screen`, `metrics` and `linkSpans` are read through `rememberUpdatedState`, so the running handlers see the current values; the two `tab.screen` reads in the handlers use `screen`.
+
+Tests (`TerminalPointerStateTest`, the pointer moved once before the state changes, as in the app): `aLinkThatArrivesLaterIsFollowed` and `aRowAddedLaterIsAHoveredLine`. Both fail without the fix (`expected: <[7]> but was: <[]>`; `hovered lines: [0]`) and pass with it.
+
+Live, normal build, through compose-control (scratch backend, IJent tab, pointer over the terminal before the output): `echo $PWD/Main.java:3` after `clear`, hovering the path underlines it; Cmd-click opens `Main.java` with the caret at 3:1.

@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -205,20 +206,25 @@ fun TerminalView(
         fontFeatureSettings = ligatureFeatures(useLigatures),
       )
     }
+  // The pointer handlers below keep running across compositions (`pointerInput(tab.id)` restarts
+  // only for another tab), so what changes while a tab is shown is read through
+  // `rememberUpdatedState`: the metrics, the screen and the links (#500).
   // IntelliJ's terminal output is an editor at the terminal's line spacing (rows 166, 169).
-  val metrics =
-    remember(baseStyle, density, terminalFont) {
-      val sample = measurer.measure("0".repeat(100), baseStyle)
-      val glyphWidth = sample.size.width / 100f
-      val (cellWidth, _) = cellMetricsWidths(glyphWidth, terminalFont.columnSpacing)
-      val (lineHeight, baseline) =
-        terminalLine(terminalFont.size, terminalFont.lineSpacing, density.density)
-      CellMetrics(glyphWidth, cellWidth, lineHeight, baseline)
-    }
+  val metrics by
+    rememberUpdatedState(
+      remember(baseStyle, density, terminalFont) {
+        val sample = measurer.measure("0".repeat(100), baseStyle)
+        val glyphWidth = sample.size.width / 100f
+        val (cellWidth, _) = cellMetricsWidths(glyphWidth, terminalFont.columnSpacing)
+        val (lineHeight, baseline) =
+          terminalLine(terminalFont.size, terminalFont.lineSpacing, density.density)
+        CellMetrics(glyphWidth, cellWidth, lineHeight, baseline)
+      },
+    )
   val inset = with(density) { VERTICAL_INSET.toPx() }
   val leftInset = with(density) { LEFT_INSET.toPx() }
 
-  val screen = tab.screen
+  val screen by rememberUpdatedState(tab.screen)
   var viewport by remember { mutableStateOf(IntSize.Zero) }
   var focused by remember { mutableStateOf(false) }
   var blinkOn by remember { mutableStateOf(true) }
@@ -262,7 +268,8 @@ fun TerminalView(
   }
 
   // Links: where they are on the rows, the one under the pointer and the one followed last.
-  val linkSpans = remember(screen, tab.links) { terminalShownLinkSpans(screen, tab.links) }
+  val linkSpans by
+    rememberUpdatedState(remember(screen, tab.links) { terminalShownLinkSpans(screen, tab.links) })
   var hoveredLink by remember(tab.id) { mutableStateOf<TerminalHyperlink?>(null) }
   var hoveredLine by remember(tab.id) { mutableStateOf<Long?>(null) }
   var followedLink by remember(tab.id) { mutableStateOf<Long?>(null) }
@@ -604,7 +611,7 @@ fun TerminalView(
                         (if (modifiers.isPointerMetaPressed) MOUSE_META else 0),
                     scrollY = change.scrollDelta.y,
                   ) ?: continue
-                val now = tab.screen
+                val now = screen
                 val cell = cellAt(change.position)
                 val row = (cell.row - (now.lines.size - now.rows)).coerceAtLeast(0)
                 if (
@@ -651,7 +658,7 @@ fun TerminalView(
                   if (outside) null
                   else
                     terminalLogicalLineAt(
-                      tab.screen,
+                      screen,
                       floor((change.position.y + top() - topInset()) / metrics.lineHeight).toInt(),
                     )
                 if (line != hoveredLine) {
