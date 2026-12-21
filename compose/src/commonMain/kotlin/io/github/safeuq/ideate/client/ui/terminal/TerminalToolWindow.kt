@@ -78,9 +78,9 @@ fun TerminalHeaderTabs(
       for (tab in tabs) {
         ContextMenuArea(
           entries = {
-            terminalTabMenu(ids, tab.id, selected?.id, ::close) { tabsState.selectedId = it } +
-              MenuSeparator +
-              windowGroup
+            terminalTabMenu(ids, tab.id, selected?.id, windowGroup, ::close) {
+              tabsState.selectedId = it
+            }
           },
         ) {
           HeaderTab(
@@ -175,6 +175,7 @@ internal fun terminalTabMenu(
   tabIds: List<String>,
   tabId: String,
   selectedId: String?,
+  windowGroup: List<MenuEntry>,
   close: (List<String>) -> Unit,
   select: (String) -> Unit,
 ): List<MenuEntry> {
@@ -220,5 +221,6 @@ internal fun terminalTabMenu(
       onClick = { step(false) },
     ),
     later(IdeateBundle.message("terminal.tab.menu.list")),
-  )
+    MenuSeparator,
+  ) + windowGroup
 }

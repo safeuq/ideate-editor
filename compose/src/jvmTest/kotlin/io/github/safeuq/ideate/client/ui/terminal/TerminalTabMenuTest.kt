@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.ui.terminal
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
+import io.github.safeuq.ideate.client.ui.SubMenu
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -13,7 +14,10 @@ class TerminalTabMenuTest {
   private val selected = mutableListOf<String>()
 
   private fun menu(tabId: String = "b", selectedId: String? = "c") =
-    terminalTabMenu(ids, tabId, selectedId, { closed += it }) { selected += it }
+    terminalTabMenu(ids, tabId, selectedId, windowGroup, { closed += it }) { selected += it }
+
+  private val windowGroup =
+    listOf(SubMenu("View Mode", emptyList()), SubMenu("Move To", emptyList()))
 
   private fun List<MenuEntry>.click(label: String) =
     filterIsInstance<MenuItem>().single { it.label == label }.onClick()
@@ -21,13 +25,15 @@ class TerminalTabMenuTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
-   * The items in JetBrains Client's order; the ones not built yet are greyed out.
+   * The items in JetBrains Client's order; the ones not built yet are greyed out. The window's own
+   * group (View Mode, Move To, Resize) ends the menu after a separator.
    */
   @Test
   fun theItemsAreJetBrainsClients() {
     val shown =
       menu().map {
         if (it == MenuSeparator) "-"
+        else if (it is SubMenu) it.label
         else (it as MenuItem).let { item -> item.label + if (item.enabled) "" else " (off)" }
       }
     assertEquals(
@@ -47,6 +53,9 @@ class TerminalTabMenuTest {
         "Select Next Tab",
         "Select Previous Tab",
         "Show List of Tabs (off)",
+        "-",
+        "View Mode",
+        "Move To",
       ),
       shown,
     )
