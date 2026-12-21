@@ -137,6 +137,7 @@ internal class TerminalSessions(
     }
   }
 
+  @Deprecated(CLASSIC_TERMINAL_DEPRECATION)
   private fun openClassic(terminalModel: com.jetbrains.codeWithMe.model.TerminalModel) {
     terminalModel.sessions[sessionId(run, ++counter)] =
       newClientSession(lastSize ?: TermSize(80, 24))
@@ -228,6 +229,7 @@ internal class TerminalSessions(
      * 1), then when a tab took the id of a restored session that `exit` had closed. JetBrains
      * Client does the same with `<its client id><n>` (`ThinClientTerminalHost.getOrCreate`).
      */
+    @Deprecated(CLASSIC_TERMINAL_DEPRECATION)
     internal fun sessionId(run: String, number: Int) = "SessionId#$run-$number"
 
     /** An IJent tab's id, e.g. `IjentSession#mhxk2v1c-1`; never in the rd sessions map. */
@@ -238,6 +240,7 @@ internal class TerminalSessions(
      * session goes into the map, so the backend starts its shell at that size. `shellCommand` null:
      * the backend's login shell, in the project folder.
      */
+    @Deprecated(CLASSIC_TERMINAL_DEPRECATION)
     internal fun newClientSession(size: TermSize) =
       RdTerminalSession(RdTerminalSessionOrigin.Client, null).also { session ->
         session.size.set(RdTerminalSize(size.columns, size.rows))

@@ -8,12 +8,25 @@ import java.nio.charset.CodingErrorAction
 import java.util.concurrent.LinkedBlockingQueue
 
 /**
+ * Why the classic terminal (`RdTerminalSession` over `solution.terminalModel`, JetBrains Client's
+ * `ThinClientTerminalHost` path) is deprecated. It is kept, not removed, because it is the only
+ * terminal when IJent can't deploy or connect: a backend without `IjentDeployRemoteApi`, a machine
+ * IJent doesn't run on (Termux isn't checked yet), or a failed shell start (docs/plans/ijent.md,
+ * section 6 question 3). Sessions the backend opens itself (`origin = Host`, e.g. Open in Terminal)
+ * also still come this way until step 7.
+ */
+internal const val CLASSIC_TERMINAL_DEPRECATION =
+  "Superseded by the IJent terminal (TerminalSessions.openIjent over IjentChildPtyProcessAdapter); " +
+    "kept only as the fallback when IJent can't deploy or connect (docs/plans/ijent.md)"
+
+/**
  * JediTerm's [TtyConnector] over one rd terminal session (the shape of JetBrains Client's
  * `ThinClientTtyConnector`). The backend's PTY output comes in through [onOutput] as byte chunks
  * (up to 1,024 bytes each, cut anywhere); [read] hands JediTerm the text, blocking until there is
  * some. What the user types goes out through [sendInput] as bytes, and a new grid size through
  * [sendSize].
  */
+@Deprecated(CLASSIC_TERMINAL_DEPRECATION)
 internal class RdTtyConnector(
   private val sendInput: (ByteArray) -> Unit,
   private val sendSize: (TermSize) -> Unit,

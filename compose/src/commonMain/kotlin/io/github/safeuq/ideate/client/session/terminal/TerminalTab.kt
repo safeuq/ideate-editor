@@ -431,6 +431,7 @@ internal fun clearTerminalBuffer(buffer: TerminalTextBuffer, terminal: JediTermi
  * Joins [tab] to the backend's rd [session] through its [RdTtyConnector] (spec 3.3): the output,
  * the screen from before a reconnect and the title come from the session.
  */
+@Deprecated(CLASSIC_TERMINAL_DEPRECATION)
 internal fun bindRdSession(
   tab: TerminalTab,
   connector: RdTtyConnector,

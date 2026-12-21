@@ -320,3 +320,9 @@ Seen in the live check, left for later steps:
 - The IJent shell starts in IJent's own folder (the backend's working folder, here `~/Files/XFlow/Claude`), not the project. Step 5 passes `startingDirectory`.
 - An IJent tab is titled "Local", where the classic tab shows the folder (`..ve492/project`). The title is step 7's.
 - The first tab opens when the project binds. When IJent isn't connected by then, that first tab is a classic one. Step 7 decides whether to wait, as JetBrains Client does.
+
+## Addendum (2026-12-21, 20:01 IST): the classic terminal is deprecated, kept as the fallback
+
+By the user's request, the classic-terminal code (`RdTerminalSession` over `solution.terminalModel`, JetBrains Client's `ThinClientTerminalHost` path) is marked `@Deprecated` at the default WARNING level: `RdTtyConnector`, `bindRdSession`, `TerminalSessions.openClassic`, `sessionId` and `newClientSession`. They share one message, `CLASSIC_TERMINAL_DEPRECATION` in `RdTtyConnector.kt`.
+- It is kept, not removed, because it is the only terminal when IJent can't deploy or connect: a backend without `IjentDeployRemoteApi`, a machine IJent doesn't run on (Termux isn't checked), or a failed shell start (section 6, question 3). Sessions the backend opens itself (`origin = Host`, e.g. Open in Terminal) also still arrive this way until step 7.
+- The build doesn't treat warnings as errors, so the call sites carry no `@Suppress`; `compileKotlinJvm` shows 7 warnings for them.
