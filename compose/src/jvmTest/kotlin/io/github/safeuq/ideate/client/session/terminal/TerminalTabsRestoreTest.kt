@@ -199,6 +199,24 @@ class TerminalTabsRestoreTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
+   * A renamed tab is stored under its new name as a user-defined one, so it comes back with it; a
+   * tab that hasn't started yet shows the name too.
+   */
+  @Test
+  fun aRenamedTabIsStoredWithItsName() {
+    val sessions = sessions { listOf(remote, build) }
+    sessions.toolWindowShown(lifetime)
+    sessions.renameTab(tabs.get()[0].id, "Logs")
+    assertEquals(
+      listOf(remote.copy(name = "Logs", isUserDefinedName = true), build),
+      writes.poll(5, TimeUnit.SECONDS),
+    )
+    assertEquals(listOf("Logs", "Build"), tabs.get().map { it.title })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
    * A closed tab leaves the stored tabs; the others stay as they were stored.
    */
   @Test

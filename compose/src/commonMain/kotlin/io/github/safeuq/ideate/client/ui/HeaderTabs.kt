@@ -19,13 +19,19 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.BackendToolWindowView
@@ -52,6 +58,8 @@ fun HeaderTab(
   onSelect: () -> Unit,
   onClose: (() -> Unit)?,
   labelHeight: Dp = Islands.headerHeight,
+  /** A left double-click on the tab (`ContentTabLabel`'s `doubleClickActions`). */
+  onDoubleClick: (() -> Unit)? = null,
 ) {
   val pill = RoundedCornerShape(Islands.headerTabRadius)
   val interaction = remember { MutableInteractionSource() }
@@ -85,6 +93,7 @@ fun HeaderTab(
       .then(underline)
       .hoverable(interaction)
       .clickable(interaction, indication = null, onClick = onSelect)
+      .then(onDoubleClick?.let { Modifier.onSecondPress(it) } ?: Modifier)
       .padding(horizontal = Islands.headerTabHOffset),
     contentAlignment = Alignment.Center,
   ) {
@@ -195,6 +204,30 @@ fun BackendHeaderTabs(
         onSelect = { onSelect(index) },
         onClose = if (view.closeable.getOrNull(index) == true) ({ onClose(index) }) else null,
       )
+    }
+  }
+}
+
+/**
+ * Calls [action] on a second left press within the double-tap time. It only watches, so the first
+ * click still selects the tab at once, as `ContentTabLabel` selects on the press and runs its
+ * double-click actions on `getClickCount() == 2`.
+ */
+private fun Modifier.onSecondPress(action: () -> Unit) = composed {
+  val current by rememberUpdatedState(action)
+  pointerInput(Unit) {
+    var lastPress: Long? = null
+    awaitPointerEventScope {
+      while (true) {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        if (event.type != PointerEventType.Press || !event.buttons.isPrimaryPressed) continue
+        val time = event.changes.first().uptimeMillis
+        val previous = lastPress
+        if (previous != null && time - previous <= viewConfiguration.doubleTapTimeoutMillis) {
+          lastPress = null
+          current()
+        } else lastPress = time
+      }
     }
   }
 }

@@ -17,10 +17,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -71,18 +67,13 @@ fun BreakpointEditorBalloon(
   Column(
     modifier
       .width(BREAKPOINT_BALLOON_WIDTH)
-      .drawBehind {
-        val shape = balloonShape(POINTER_LENGTH.toPx(), POINTER_WIDTH.toPx(), ARC.toPx())
-        drawPath(shape, fill)
-        drawPath(shape, border, style = Stroke(1.dp.toPx()))
-      }
       .onPreviewKeyEvent { event ->
         val closes = event.key == Key.Escape || event.key == Key.Enter
         if (closes && event.type == KeyEventType.KeyDown) onDone(settings)
         closes
       }
       // The pointer, then the panel's insets (8, 21, 8, 5 with the pointer inside the 21).
-      .padding(start = 8.dp, top = POINTER_LENGTH + 5.dp, end = 8.dp, bottom = 5.dp),
+      .dialogBalloon(fill, border),
     verticalArrangement = Arrangement.spacedBy(ROW_GAP),
   ) {
     Box(Modifier.height(21.dp).padding(start = 4.dp), contentAlignment = Alignment.CenterStart) {
@@ -188,38 +179,8 @@ val BREAKPOINT_BALLOON_WIDTH = 416.dp
 
 private val ROW_GAP = 5.dp
 
-/** `BalloonImpl.DIALOG_TOPBOTTOM_POINTER_LENGTH` and `_WIDTH`, and `DIALOG_ARC`. */
-private val POINTER_LENGTH = 16.dp
-private val POINTER_WIDTH = 24.dp
-private val ARC = 6.dp
-
 /** Done's left edge: its button at x 102 with the 3 focus inset. */
 private val DONE_LEFT = 105.dp
-
-/**
- * The dialog balloon's outline (`BalloonImpl.Below.getPointingShape`): the pointer's tip at the top
- * centre, the body under it with quadratic corners of [arc].
- */
-private fun DrawScope.balloonShape(pointerLength: Float, pointerWidth: Float, arc: Float) =
-  Path().apply {
-    val top = pointerLength
-    val right = size.width
-    val bottom = size.height
-    val centre = right / 2
-    moveTo(arc, top)
-    lineTo(centre - pointerWidth / 2, top)
-    lineTo(centre, 0f)
-    lineTo(centre + pointerWidth / 2, top)
-    lineTo(right - arc, top)
-    quadraticTo(right, top, right, top + arc)
-    lineTo(right, bottom - arc)
-    quadraticTo(right, bottom, right - arc, bottom)
-    lineTo(arc, bottom)
-    quadraticTo(0f, bottom, 0f, bottom - arc)
-    lineTo(0f, top + arc)
-    quadraticTo(0f, top, arc, top)
-    close()
-  }
 
 /**
  * A condition or log expression: a checkbox once the breakpoint has an expression, else a plain

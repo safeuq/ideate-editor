@@ -106,8 +106,9 @@ internal class TerminalTab(
    */
   private val defaultTitle: String? = null,
   /** A name the user gave the tab, kept over the program's title (`userDefinedTitle`). */
-  private val userDefinedTitle: String? = null,
+  userDefinedTitle: String? = null,
 ) {
+  @Volatile private var userDefinedTitle = userDefinedTitle
   @Volatile private var title = terminalTabTitle(userDefinedTitle, null, defaultTitle)
   // An IJent tab's title parts, as JetBrains Client's `TerminalTitle`: the program's title (OSC 0
   // or 2) shows only while a command runs (`isCommandRunning`, the WHEN_COMMAND_RUNNING default).
@@ -329,6 +330,12 @@ internal class TerminalTab(
     setTitle(
       terminalTabTitle(userDefinedTitle, applicationTitle?.takeIf { commandRunning }, defaultTitle),
     )
+  }
+
+  /** Rename Session on an IJent tab: `title.change { userDefinedTitle = newName }`. */
+  fun rename(name: String) {
+    userDefinedTitle = name
+    updateClientTitle()
   }
 
   /** The text the tab shows now, e.g. `Remote (2)`. */

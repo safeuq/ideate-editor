@@ -660,3 +660,70 @@ Live check (app16): `printf 'alt https://example.com/alt\n' | less` drew the lin
 Correction to the 07:27 addendum: the underlined path seen at the prompt there was zsh's own syntax highlighting, not a backend link. The stock backend links URLs in output; it didn't link the plain `/etc/hosts` line. The item-4 drawing check still holds for the colours and plain text.
 
 Tests: `TerminalHyperlinksTest.theAlternateScreenIsADocumentToo` and `IjentTerminalTest.theAlternateScreenGetsALinksSessionOfItsOwn`. Both failed before the change.
+
+## Addendum (2026-12-22, 07:36 IST): Tabs, rename a tab (`Terminal.RenameSession`), research and plan
+
+**How JetBrains Client does it (sources, 263.7307.200).**
+
+| Step | Where | What |
+|---|---|---|
+| Ways in | `intellij.terminal.frontend.xml` (`ToolWindowTabContextMenu`, first); `TerminalToolWindowTabsManagerImpl` line 375 `setTabDoubleClickActions(listOf(TerminalRenameTabAction()))`; `ContentTabLabel` line 71 | "Rename Session" first in a tab's right-click menu, and a left double-click on a tab label. No default shortcut. |
+| Action | `TerminalRenameTabAction` extends `ToolWindowTabRenameActionBase` | The tab label clicked (`CONTEXT_COMPONENT`) or else the selected one (`SELECTED_CONTENT_TAB_LABEL`). |
+| Initial text | `getTerminalContentDisplayNameToEdit` → `TerminalView.getFullTitleText()` | The tab's full title, e.g. `Remote (2)`. |
+| Apply | `applyTerminalContentDisplayName` | `title.change { userDefinedTitle = newName }`; the stored tab keeps it (`TerminalSessionPersistedTab.name` from `userDefinedTitle`). |
+| Popup | `RenamePopup.show` (platform-impl/.../ide/actions/RenamePopup.kt) | `createDialogBalloonBuilder`, callout on, no close button, no animation, hides on a key or click outside, takes focus, `Balloon.Position.above` with the pointer at the label's top centre. Content: `JBLabel(labelText)` in the bold label font, a 2 px gap, `JTextField(initialValue)` with all text selected. |
+| Keys | same | Enter with text: apply and close. Enter with an empty field: the field gets the error outline (`JComponent.outline = error`), which goes away on the next edit. Escape or a click outside: close, no change. On close the focus goes back to the tab's terminal. |
+| Label text | TerminalBundle `action.RenameSession.newSessionName.label` | `Session name:` |
+| Balloon look | `PopupFactoryImpl.fillDialogBalloonBuilder`, `BalloonImpl`, `BalloonPopupBuilderImpl` | fill `Panel.background`; border `JBColor.DARK_GRAY` at alpha 75; `DIALOG_ARC` 6; top/bottom pointer 24 wide, 16 long; content insets 2; shadow on. |
+
+**Ideate plan.**
+
+1. Session side: `TerminalSessions.renameTab(id, name)` sets the tab's `userDefinedTitle` (a `TerminalTab.rename` that re-runs `updateClientTitle`) and the requested tab's `userDefinedTitle`, then `requestSave()`. This is for IJent tabs only. A classic (rd) tab's title comes from the backend's `title` property; the item stays disabled for those tabs (`shortcut:`).
+2. UI: the dialog-balloon outline and constants move out of `BreakpointEditorBalloon.kt` into a shared `DialogBalloon.kt` with a `Below` / `Above` pointer, so both balloons use one shape. A `TerminalRenamePopup` (KDoc: `RenamePopup`) shows it above the tab label. Its label and field come from the house components (`fonts.label()` bold, `TextField`), with the error outline on an empty Enter.
+3. Ways in: the tab menu's disabled "Rename Session" becomes live, and a double-click on a tab label opens it too.
+4. Sizes: the panel's insets, the field's height and width, and the balloon's offset from the label are **to be measured** in a scratch JetBrains Client with the inspector before the UI is built. Until then the session side and the tests go first.
+
+**Tests first.** `IjentTerminalTest`: a rename shows on the tab at once and stays over the program's title while a command runs; the stored tab gets the name. A Compose test: Enter on an empty field keeps the popup open with the error outline; Enter with text calls the rename and closes it; Escape closes without a rename.
+
+## Addendum (2026-12-22, 07:39 IST): rename balloon, measured
+
+I measured this in a scratch JetBrains Client 263.7307.200 with the inspector. I opened the balloon with a double-click on the "Remote" tab label. Values are in px at scale 1.
+
+| Part | Value | Source |
+|---|---|---|
+| `BalloonImpl$MyComponent` | 155 × 127; empty border 24 on each side (the shadow) | measured |
+| Content panel | 107 × 79; insets top 5, left 8, bottom 21, right 8 (21 = the 16 pointer + 5) | measured |
+| Label | `JBLabel` "Session name:", Inter 13 bold, 91 × 17 | measured |
+| Gap | `Box.Filler` 2 | measured |
+| Field | `JTextField` 91 × 34 (as wide as the label; its preferred width is 69), `DarculaTextBorderNew` insets 3, text selected | measured |
+| Fill | `Panel.background` #191A1C (Islands Dark) | measured (ui_color) |
+| Focus ring | `Component.focusColor` #3871E1 | measured (ui_color), seen in the shot |
+| Error ring | `Component.errorFocusColor` #C54E58 | measured (ui_color); the error state is from `RenamePopup`, not tried live, because I can't send keys |
+| Pointer | at the bottom, its tip at the tab label's top centre (`Point(width/2, 0)`, `Position.above`) | source, and the shot |
+
+This is the same padding as `BreakpointEditorBalloon` (8, 21, 8, 5) with the pointer at the bottom. So the shared shape needs an `above` flag. The body is as wide as the larger of the label and the field's preferred width.
+
+## Addendum (2026-12-22, 07:49 IST): rename a tab, built and checked live
+
+**Built.**
+- `TerminalSessions.renameTab` / `canRename`: IJent tabs and tabs still waiting to start.
+- `TerminalTab.rename`.
+- `ClientSession.renameTerminal` / `canRenameTerminal`.
+- `TerminalRenameBalloon` (`RenamePopup`), placed by `AboveAnchorCentre` over the tab.
+- The dialog-balloon outline moved from `BreakpointEditorBalloon.kt` into `DialogBalloon.kt`, with the pointer at the top or the bottom.
+- `HeaderTab(onDoubleClick)`.
+- The tab menu's Rename Session is live for tabs that can be renamed.
+
+Classic (rd) tabs keep the item greyed out (`shortcut:` in `renameTab`).
+
+**Live (Ideate app18/app19, backend on 6010).**
+- Rename Session in the tab menu opened a 108 × 78 balloon (JetBrains Client: 107 × 79), centred over the tab, with "Remote" selected.
+- Typing "Build" and pressing Enter renamed the tab.
+- Enter on an empty field kept the balloon open with the red outline.
+- Escape closed it with no change.
+- After an app restart the tab came back as "Build": the user-defined name was stored.
+- A double-click on the tab opens the balloon.
+
+The first live try found a bug that the tests then reproduced (`HeaderTabDoubleClickTest`). The first press already counted as a double-click, because `time - Long.MIN_VALUE` overflows. So the balloon opened on the first press and the second press closed it.
+
+**Not done here.** There is no balloon shadow (`setShadow(true)`); `BreakpointEditorBalloon` has none either.

@@ -469,6 +469,30 @@ internal class TerminalSessions(
 
   fun tab(id: String): TerminalTab? = tabs[id]
 
+  /**
+   * Rename Session (`TerminalRenameTabAction.applyTerminalContentDisplayName`): the tab shows
+   * [name] over the program's title and is stored with it as a user-defined name. A tab that hasn't
+   * started yet keeps the name for its start.
+   *
+   * shortcut: IJent tabs only; a classic (rd) tab's title is the backend's `title` property, which
+   * Ideate doesn't write yet. Add it when classic tabs need renaming.
+   */
+  fun canRename(id: String) = pending.containsKey(id) || ijentTabs.containsKey(id)
+
+  fun renameTab(id: String, name: String) {
+    require(name.isNotEmpty()) { "A tab's name can't be empty" }
+    check(canRename(id)) { "Only IJent tabs can be renamed: $id" }
+    val waiting =
+      synchronized(tabs) {
+        requested.computeIfPresent(id) { _, tab -> tab.copy(name = name, isUserDefinedName = true) }
+        pending.replace(id, name) != null
+      }
+    if (waiting)
+      change { current -> current.map { if (it.id == id) it.copy(title = name) else it } }
+    else tabs[id]?.rename(name)
+    requestSave()
+  }
+
   companion object {
     /**
      * `SessionId#<run>-<n>`, e.g. `SessionId#mhxk2v1c-1`: [run] is the app run's start time, so an

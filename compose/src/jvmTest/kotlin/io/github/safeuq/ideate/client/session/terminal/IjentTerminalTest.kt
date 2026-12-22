@@ -413,6 +413,26 @@ class IjentTerminalTest {
     awaitTrue { title() == "Remote" }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Rename Session (`TerminalRenameTabAction`) shows the new name at once, and the name stays over
+   * the program's title while a command runs (`userDefinedTitle` wins in `getTitleText`).
+   */
+  @Test
+  fun aRenamedTabKeepsItsNameOverTheProgramsTitle() {
+    val id = sessions.openIjent(channel, lifetime, options)
+    ijent.starts.poll(10, TimeUnit.SECONDS)!!
+    fun title() = tabs.get().singleOrNull { it.id == id }?.title
+
+    sessions.renameTab(id, "Build")
+    awaitTrue { title() == "Build" }
+
+    ijent.output(osc1341("command_started", "command=${hex("vim a")}") + "\u001b]0;vim a\u0007")
+    Thread.sleep(300)
+    assertEquals("Build", title())
+  }
+
   private fun osc1341(vararg parts: String) = "\u001b]1341;" + parts.joinToString(";") + "\u0007"
 
   private fun hex(text: String) = java.util.HexFormat.of().formatHex(text.toByteArray())

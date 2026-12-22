@@ -86,4 +86,21 @@ class TerminalTabMenuTest {
     menu(selectedId = "a").click("Select Next Tab")
     assertEquals(listOf("a", "c", "b"), selected)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Rename Session is live for a tab that can be renamed and opens the rename on the tab clicked.
+   */
+  @Test
+  fun renameSessionRenamesTheTabClicked() {
+    val renamed = mutableListOf<String>()
+    val entries =
+      terminalTabMenu(ids, "b", "c", windowGroup, { closed += it }, { renamed += it }) {
+        selected += it
+      }
+    assertEquals(true, (entries.first() as MenuItem).enabled)
+    entries.click("Rename Session")
+    assertEquals(listOf("b"), renamed)
+  }
 }

@@ -29,6 +29,7 @@ import io.github.safeuq.ideate.client.ui.HeaderTab
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
+import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -67,6 +68,8 @@ fun TerminalHeaderTabs(
   val tabs = state.terminals
   val selected = tabsState.selected(tabs)
   val fonts = LocalClientFonts.current
+  // The tab whose Rename Session balloon is open.
+  var renaming by remember { mutableStateOf<String?>(null) }
   Row(verticalAlignment = Alignment.CenterVertically) {
     Row(
       Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
@@ -79,20 +82,34 @@ fun TerminalHeaderTabs(
       }
       val ids = tabs.map { it.id }
       for (tab in tabs) {
+        val rename = { _: String -> renaming = tab.id }.takeIf { session.canRenameTerminal(tab.id) }
         ContextMenuArea(
           entries = {
-            terminalTabMenu(ids, tab.id, selected?.id, windowGroup, ::close) {
+            terminalTabMenu(ids, tab.id, selected?.id, windowGroup, ::close, rename) {
               tabsState.selectedId = it
             }
           },
         ) {
-          HeaderTab(
-            tab.title,
-            isSelected = tab.id == selected?.id,
-            isActive = isActive,
-            onSelect = { tabsState.selectedId = tab.id },
-            onClose = { close(listOf(tab.id)) },
-          )
+          Box {
+            HeaderTab(
+              tab.title,
+              isSelected = tab.id == selected?.id,
+              isActive = isActive,
+              onSelect = { tabsState.selectedId = tab.id },
+              onClose = { close(listOf(tab.id)) },
+              onDoubleClick = rename?.let { { it(tab.id) } },
+            )
+            if (renaming == tab.id) {
+              val close = { renaming = null }
+              AppPopup(AboveAnchorCentre, onDismissRequest = close) {
+                TerminalRenameBalloon(
+                  tab.title,
+                  onRename = { session.renameTerminal(tab.id, it) },
+                  onClose = close,
+                )
+              }
+            }
+          }
         }
       }
     }
@@ -216,8 +233,9 @@ internal fun terminalGearMenu(openSettings: () -> Unit): List<MenuEntry> =
  * A terminal tab's right-click menu: IntelliJ's `ToolWindowContentUi.initContentActionGroup`, with
  * the terminal's `ToolWindowTabContextMenu` items (Rename Session, Open as Editor Tab) first.
  * [tabId] is the tab clicked; Select Next and Previous move from [selectedId], wrapping
- * (`NextTab`). shortcut: Rename Session, Open as Editor Tab, the splits and Show List of Tabs are
- * greyed out until their rows in terminal-parity.md are built.
+ * (`NextTab`). [rename] opens Rename Session on the tab; null greys it out (a classic tab).
+ * shortcut: Open as Editor Tab, the splits and Show List of Tabs are greyed out until their rows in
+ * terminal-parity.md are built.
  */
 internal fun terminalTabMenu(
   tabIds: List<String>,
@@ -225,6 +243,7 @@ internal fun terminalTabMenu(
   selectedId: String?,
   windowGroup: List<MenuEntry>,
   close: (List<String>) -> Unit,
+  rename: ((String) -> Unit)? = null,
   select: (String) -> Unit,
 ): List<MenuEntry> {
   fun later(label: String) = MenuItem(label, enabled = false)
@@ -233,7 +252,11 @@ internal fun terminalTabMenu(
     select(tabIds[(from + if (forward) 1 else -1).mod(tabIds.size)])
   }
   return listOf(
-    later(IdeateBundle.message("terminal.tab.menu.rename")),
+    MenuItem(
+      IdeateBundle.message("terminal.tab.menu.rename"),
+      enabled = rename != null,
+      onClick = { rename?.invoke(tabId) },
+    ),
     later(IdeateBundle.message("terminal.tab.menu.open.in.editor")),
     MenuSeparator,
     MenuItem(

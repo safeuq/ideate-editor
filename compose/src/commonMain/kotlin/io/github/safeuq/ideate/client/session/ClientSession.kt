@@ -632,6 +632,13 @@ class ClientSession(
 
   fun closeTerminal(id: String) = onRd { checkNotNull(terminalSessions).close(id) }
 
+  /** Whether Rename Session works on tab [id] (IJent tabs; see [TerminalSessions.renameTab]). */
+  fun canRenameTerminal(id: String) = terminalSessions?.canRename(id) == true
+
+  fun renameTerminal(id: String, name: String) = onRd {
+    checkNotNull(terminalSessions).renameTab(id, name)
+  }
+
   /** The terminal's grid is now [columns] × [rows] cells; keys and text can go from any thread. */
   fun resizeTerminal(id: String, columns: Int, rows: Int) {
     terminalSize = TermSize(columns, rows)
