@@ -199,6 +199,7 @@ import io.github.safeuq.ideate.client.session.EditorScheme.Companion.toStyle
 import io.github.safeuq.ideate.client.session.buildtree.BuildTrees
 import io.github.safeuq.ideate.client.session.changes.ChangesViewClient
 import io.github.safeuq.ideate.client.session.console.ConsoleDocuments
+import io.github.safeuq.ideate.client.session.terminal.OpenShellAction
 import io.github.safeuq.ideate.client.session.terminal.TerminalFileUrl
 import io.github.safeuq.ideate.client.session.terminal.TerminalSessions
 import io.github.safeuq.ideate.client.session.terminal.TerminalStartupBackend
@@ -558,8 +559,30 @@ class ClientSession(
   private val parameterInfo =
     ParameterInfo({ shown -> mutableState.update { it.copy(parameterInfo = shown) } }, ::log)
 
-  /** Opens a terminal tab (a shell on the backend); it shows up in [SessionState.terminals]. */
-  fun openTerminal() = onRd { checkNotNull(terminalSessions) { "No project yet" }.open() }
+  /**
+   * Opens a terminal tab (a shell on the backend); it shows up in [SessionState.terminals]. A row
+   * of New Predefined Session ▾ gives its [shellCommand] and [tabName].
+   */
+  fun openTerminal(shellCommand: List<String>? = null, tabName: String? = null) = onRd {
+    checkNotNull(terminalSessions) { "No project yet" }.open(shellCommand, tabName)
+  }
+
+  /**
+   * New Predefined Session ▾'s rows: the shells on the backend's machine, none without IJent; null
+   * when a stat failed. Soft path, as JetBrains Client's coroutine logs its failure and shows no
+   * list: the log says why.
+   */
+  internal suspend fun detectTerminalShells(): List<OpenShellAction>? {
+    val sessions = checkNotNull(terminalSessions) { "No project yet" }
+    return try {
+      sessions.detectShells()
+    } catch (closed: kotlinx.coroutines.CancellationException) {
+      throw closed
+    } catch (failure: Exception) {
+      log("Terminal: the shells weren't found: $failure")
+      null
+    }
+  }
 
   /**
    * The Terminal window was shown: the first show restores the stored tabs, then a tab opens if

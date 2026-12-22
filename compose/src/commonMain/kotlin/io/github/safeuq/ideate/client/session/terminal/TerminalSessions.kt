@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlinx.coroutines.future.await
 
 /**
  * The terminal tabs of one project, over `solution.terminalModel.sessions` (spec 3.2), as JetBrains
@@ -168,32 +169,62 @@ internal class TerminalSessions(
    * IJent's deploy has ended ([ijentMachine]; step 7). The view measures the empty screen
    * meanwhile, so the shell starts at the view's size.
    */
-  fun open() {
-    open(checkNotNull(solutionLifetime) { "Terminal sessions aren't bound to a project yet" })
+  fun open(shellCommand: List<String>? = null, tabName: String? = null) {
+    open(
+      checkNotNull(solutionLifetime) { "Terminal sessions aren't bound to a project yet" },
+      shellCommand,
+      tabName,
+    )
   }
 
-  /** [open] with the tab's parent lifetime; returns the tab's id. */
-  internal fun open(lifetime: Lifetime): String {
-    val (id, title) = addTab()
+  /**
+   * [open] with the tab's parent lifetime; returns the tab's id. [shellCommand] and [tabName] are
+   * New Predefined Session ▾'s row (`createTerminalTab(shellCommand, tabName)`), e.g. `[/bin/zsh,
+   * --login, -i]` and `zsh`; without them the tab starts the project's shell as "Remote".
+   */
+  internal fun open(
+    lifetime: Lifetime,
+    shellCommand: List<String>? = null,
+    tabName: String? = null,
+  ): String {
+    val (id, title) = addTab(shellCommand, tabName)
     startWhenIjentEnds(id, title, lifetime)
     requestSave()
     return id
   }
 
   /** A new tab, waiting with an empty screen: its id and title. */
-  private fun addTab(): Pair<String, String> {
+  private fun addTab(
+    shellCommand: List<String>? = null,
+    tabName: String? = null,
+  ): Pair<String, String> {
     val id = ijentSessionId(run, ijentCounter.incrementAndGet())
     val title =
       synchronized(tabs) {
-        nextRemoteTitle().also {
+        (tabName ?: nextRemoteTitle()).also {
           pending[id] = it
-          // A new tab's requested options: no command, folder or env of its own.
+          // A new tab's requested options: no folder or env of its own, and only a chosen command.
           requested[id] =
-            TerminalSessionPersistedTab(it, envVariables = emptyMap(), processType = SHELL)
+            TerminalSessionPersistedTab(
+              it,
+              shellCommand = shellCommand,
+              envVariables = emptyMap(),
+              processType = SHELL,
+            )
         }
       }
     change { current -> current + TerminalTabState(id, title, TerminalScreen.EMPTY) }
     return id to title
+  }
+
+  /**
+   * New Predefined Session ▾'s rows (`TerminalNewPredefinedSessionAction.detectShells`): the shells
+   * on the backend's machine once IJent's deploy has ended. None without IJent, as JetBrains
+   * Client's `RemoteProjectShellsDetector` finds none without its machine.
+   */
+  suspend fun detectShells(): List<OpenShellAction> {
+    val machine = ijentMachine().await() ?: return emptyList()
+    return createOpenShellActions(TerminalShellsDetectionUtil.detectUnixShells(machine))
   }
 
   private fun startWhenIjentEnds(id: String, title: String, lifetime: Lifetime) {

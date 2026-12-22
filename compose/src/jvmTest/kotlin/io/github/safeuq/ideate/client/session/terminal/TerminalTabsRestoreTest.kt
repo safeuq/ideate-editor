@@ -178,6 +178,31 @@ class TerminalTabsRestoreTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
+   * A tab from New Predefined Session ▾ is named after its row, not "Remote", and stores its
+   * command, as JetBrains Client's `createTerminalTab(shellCommand, tabName)` makes it.
+   */
+  @Test
+  fun aPredefinedShellsTabIsNamedAfterItsRowAndStoresItsCommand() {
+    val sessions = sessions { emptyList() }
+    sessions.toolWindowShown(lifetime)
+    writes.poll(5, TimeUnit.SECONDS)
+    val command = listOf("/opt/homebrew/bin/bash", "--login", "-i")
+    sessions.open(lifetime, command, "bash (/opt/homebrew/bin/bash)")
+    assertEquals(listOf("Remote", "bash (/opt/homebrew/bin/bash)"), tabs.get().map { it.title })
+    assertEquals(
+      TerminalSessionPersistedTab(
+        "bash (/opt/homebrew/bin/bash)",
+        shellCommand = command,
+        envVariables = emptyMap(),
+        processType = "SHELL",
+      ),
+      writes.poll(5, TimeUnit.SECONDS)?.last(),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
    * Nothing is saved before the first show, so an empty window can't write over the stored tabs;
    * after it, a new tab is saved as JetBrains Client saves it.
    */

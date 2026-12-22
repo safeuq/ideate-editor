@@ -366,7 +366,7 @@ class ReworkedLocalTerminalRunnerTest {
  * [HOME], the minimal env is `SHELL=/bin/zsh` and `PATH` as the backend's launcher overrides it.
  * Written files land in [files].
  */
-private class FakeIjentMachine : IjentGrpcGrpc.IjentGrpcImplBase() {
+internal class FakeIjentMachine : IjentGrpcGrpc.IjentGrpcImplBase() {
   val regularFiles =
     ConcurrentHashMap.newKeySet<String>().apply {
       addAll(listOf("/bin/zsh", "/bin/bash", "/bin/sh"))

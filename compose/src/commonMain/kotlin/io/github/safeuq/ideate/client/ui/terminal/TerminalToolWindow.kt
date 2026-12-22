@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -25,6 +26,8 @@ import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.session.SettingsOpen
+import io.github.safeuq.ideate.client.session.terminal.OpenShellAction
 import io.github.safeuq.ideate.client.session.terminal.TerminalKeyInput
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
@@ -38,6 +41,7 @@ import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import kotlinx.coroutines.launch
 
 /**
  * Which terminal tab shows. It lives above the window so the tabs in the header and the terminal in
@@ -59,8 +63,8 @@ class TerminalTabsState {
  * The tabs of the Terminal window as IntelliJ's new UI puts them: in the tool window's header,
  * after the title: a tab per shell with its close button, then New Tab (+). Closing the last tab
  * hides the window, as IntelliJ does ([onHide]). A tab's right-click menu ends with [windowGroup],
- * the window's own items, as `ToolWindowContentUi.showContextMenu` adds them. ponytail: no ⌄ (the
- * list of predefined shells) after +; the backend sends no shell list yet.
+ * the window's own items, as `ToolWindowContentUi.showContextMenu` adds them. After + comes New
+ * Predefined Session ▾, the shells on the backend's machine.
  */
 @Composable
 fun TerminalHeaderTabs(
@@ -78,6 +82,9 @@ fun TerminalHeaderTabs(
   val fonts = LocalClientFonts.current
   // The tab whose Rename Session balloon is open.
   var renaming by remember { mutableStateOf<String?>(null) }
+  // New Predefined Session ▾'s rows once found; null while its list is closed.
+  var shells by remember { mutableStateOf<List<OpenShellAction>?>(null) }
+  val scope = rememberCoroutineScope()
   Row(verticalAlignment = Alignment.CenterVertically) {
     Row(
       Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
@@ -145,10 +152,74 @@ fun TerminalHeaderTabs(
       "expui/general/add.svg",
       IdeateBundle.message("terminal.new.tab"),
       onClick = { if (state.terminalsReady) session.openTerminal() },
-      modifier = Modifier.padding(horizontal = 4.dp).alpha(buttonsAlpha),
+      modifier = Modifier.padding(start = 4.dp).alpha(buttonsAlpha),
       size = Islands.tabHeight,
     )
+    // JetBrains Client's toolbar buttons are 26 wide: the two centres are 26 apart.
+    Box(Modifier.padding(start = 2.dp, end = 4.dp)) {
+      IconButton(
+        "expui/general/chevronDownLarge.svg",
+        IdeateBundle.message("terminal.new.predefined.session"),
+        onClick = {
+          // `actionPerformed`: the list shows once the shells are found.
+          if (state.terminalsReady && shells == null)
+            scope.launch { shells = session.detectTerminalShells() }
+        },
+        modifier = Modifier.alpha(buttonsAlpha),
+        size = Islands.tabHeight,
+      )
+      shells?.let { found ->
+        val close = { shells = null }
+        AppPopup(DropDownPosition(beside = false), onDismissRequest = close) {
+          TerminalPredefinedSessionList(
+            found,
+            onOpen = { session.openTerminal(it.shellCommand, it.presentableName) },
+            // TerminalUtil.TERMINAL_CONFIGURABLE_ID
+            onSettings = { session.openSettingsWindow(SettingsOpen("terminal")) },
+            onClose = close,
+          )
+        }
+      }
+    }
   }
+}
+
+/**
+ * New Predefined Session ▾ (`TerminalNewPredefinedSessionAction.createPopup`):
+ * `createActionGroupPopup` of the [shells], then a separator when there are any, then
+ * `Terminal.Settings`. A shell's row calls [onOpen]; Settings calls [onSettings]; either then calls
+ * [onClose].
+ */
+@Composable
+internal fun TerminalPredefinedSessionList(
+  shells: List<OpenShellAction>,
+  onOpen: (OpenShellAction) -> Unit,
+  onSettings: () -> Unit,
+  onClose: () -> Unit,
+) {
+  val list =
+    remember(shells) {
+      val settings =
+        PopupRow(
+          "expui/general/settings.svg",
+          IdeateBundle.message("terminal.menu.settings"),
+          header = "".takeIf { shells.isNotEmpty() },
+        )
+      PopupList(
+          shells.map { PopupRow(null, it.presentableName) } + settings,
+          listPopup = true,
+          searchEnabled = true,
+        )
+        .also { it.selected = 0 }
+    }
+  ClientListPopupView(
+    list,
+    onChoose = { row ->
+      shells.getOrNull(list.rows.indexOf(row))?.let(onOpen) ?: onSettings()
+      onClose()
+    },
+    onCancel = onClose,
+  )
 }
 
 /**

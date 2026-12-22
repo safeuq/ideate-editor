@@ -787,3 +787,52 @@ The first build was 1 dp off JetBrains Client in each direction. Both causes wer
 - So Ideate gets 107, which is live in app22 (107 × 88).
 - Head decided to keep this, with no D entry, because it is a measuring gap to close under issue 501.
 - Tests: TerminalTabListTest.aShortListIsAsWideAsItsEmptyText (40 dp before the fix), and StringWidthTest.aListPopupIsAtLeastItsEmptyTextWide (107 at densities 1 and 2).
+
+## Addendum (2026-12-22, 08:22 IST): New Predefined Session ▾, the shells list through IJent
+
+This replaces the three options in the 2026-12-21 17:34 addendum. Ideate has IJent now, so it finds the shells the way JetBrains Client does, and no D entry is needed.
+
+**What JetBrains Client does** (`TerminalNewPredefinedSessionAction`, frontend):
+- On a click, `detectShells` asks `TerminalShellsDetectionService`. On a client, `RemoteProjectShellsDetector` sends a POSIX backend to `TerminalShellsDetectionUtil.detectUnixShells`.
+- `detectUnixShells` builds 16 paths, folder first: `/bin`, `/usr/bin`, `/usr/local/bin`, `/opt/homebrew/bin`, each with `bash`, `zsh`, `fish` and `pwsh`. It checks them in parallel ("checking sequentially can be slow for remote environments") with `stat(path).resolveAndFollow()`, and keeps those whose type is a regular file. So a link to a file counts.
+- `createShellInfo` adds the options `convertShellPathToCommand` would add. For example, `/bin/zsh` gets `--login -i`.
+- `createOpenShellActions` groups the shells by name, in the order they were found. A name found once is one row with just the name. A name found more than once gets one row per path, as `name (path)`.
+- The popup is `createActionGroupPopup`: the shell rows, then a separator if there are any, then `Terminal.Settings` ("Settings", with the settings icon). No `OpenPredefinedTerminalActionProvider` is registered in IntelliJ Community, so there are no other rows.
+- A chosen row calls `createTerminalTab(shellCommand = [path] + options, tabName = the row's text)`. The name is the tab's default title, not a user-defined one.
+- The button is `AllIcons.Toolbar.Expand` (new UI: `expui/general/chevronDownLarge.svg`). Its text is "New Predefined Session". It sits right after New Tab in the same toolbar.
+
+**Example:** a Mac with Homebrew bash and fish:
+
+| Found | Row text | Command |
+|---|---|---|
+| `/bin/bash` | `bash (/bin/bash)` | `/bin/bash --login -i` |
+| `/opt/homebrew/bin/bash` | `bash (/opt/homebrew/bin/bash)` | `/opt/homebrew/bin/bash --login -i` |
+| `/bin/zsh` | `zsh` | `/bin/zsh --login -i` |
+| `/opt/homebrew/bin/fish` | `fish` | `/opt/homebrew/bin/fish --login -i` |
+| — | separator, then ⚙ `Settings` | opens Settings › Tools › Terminal |
+
+**Layout** (from the live JetBrains Client table at the top of this doc):
+
+| What | JetBrains Client | Ideate |
+|---|---|---|
+| Toolbar | 52×24: New Tab and ▾, each 26 wide | + and ▾ are Ideate's 24 dp `IconButton`, with their centres 26 dp apart |
+| Popup, 3 shells | 248×121 = 8 + 4 rows × 24 + a 9-high separator + 8 | the client list popup (`ClientListPopupView`): rows 24, the separator is `GroupHeaderSeparator` with no caption (4 + 1 + 4), insets 8 |
+| Icon column | kept for every row, because Settings has an icon | `PopupListView`'s `iconSlot` does the same |
+
+**Build:**
+- `session/terminal/TerminalShellsDetection.kt`:
+  - `DetectedShellInfo(name, path, options)`.
+  - `TerminalShellsDetectionUtil.detectUnixShells(machine)` uses `IjentMachine.isRegularFile` (a `RESOLVE_AND_FOLLOW` stat), with one `async(Dispatchers.IO)` per path.
+  - `createOpenShellActions(shells)` returns `OpenShellAction(presentableName, shellCommand)`.
+- `TerminalSessions.detectShells()` waits for the IJent machine. With no IJent the list is empty, as `RemoteProjectShellsDetector` has no environment then.
+- `TerminalSessions.open(lifetime, shellCommand, tabName)` uses the same pending-tab path as New Tab. The tab is named `tabName` and stores the command, so the command is what starts and what is saved.
+- `TerminalHeaderTabs` gets the ▾ `IconButton` after +. On a click it detects the shells, then shows `AppPopup(DropDownPosition(beside = false))` with the rows and Settings.
+
+**Tests:**
+- `TerminalShellsDetectionTest`: the order the shells are found in, the options, a folder at a candidate path is skipped, and the row names (`name` vs `name (path)`).
+- `TerminalTabsRestoreTest`: a predefined tab is named after its row and stores its command.
+
+**Live (app23, Mac backend):**
+- ▾ listed `bash (/bin/bash)`, `bash (/opt/homebrew/bin/bash)`, `zsh`, a separator, then ⚙ Settings. That is the Mac's three shells, in JetBrains Client's order.
+- The popup window was 250×121. JetBrains Client's is 248×121, so the height matches. The 2 is the widest row's text, which is the Skia vs Swing measuring gap of issue 501.
+- Enter on the first row opened a tab named `bash (/bin/bash)` running bash as a login shell. DOWN, DOWN, ENTER opened `zsh`, which ran the user's zsh startup.
