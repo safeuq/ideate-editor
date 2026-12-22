@@ -199,6 +199,7 @@ import io.github.safeuq.ideate.client.session.EditorScheme.Companion.toStyle
 import io.github.safeuq.ideate.client.session.buildtree.BuildTrees
 import io.github.safeuq.ideate.client.session.changes.ChangesViewClient
 import io.github.safeuq.ideate.client.session.console.ConsoleDocuments
+import io.github.safeuq.ideate.client.session.terminal.TerminalFileUrl
 import io.github.safeuq.ideate.client.session.terminal.TerminalSessions
 import io.github.safeuq.ideate.client.session.terminal.TerminalStartupBackend
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabsStorage
@@ -997,7 +998,33 @@ class ClientSession(
   fun openSelected(path: String, offset: Int, length: Int) =
     openAt(path) { offset + length to offset }
 
-  private fun openAt(path: String, caretAndAnchor: (String) -> Pair<Int, Int>) = onRd {
+  /**
+   * Opens the backend's file a terminal's `file:` link names, at its line and column if it has
+   * them, as `UrlFilter.FileUrlHyperlinkInfo.navigate`; a file the backend doesn't have is
+   * [SessionState.cannotFindFile]. The path is the backend's (docs/deviations.md D22).
+   */
+  fun open(target: TerminalFileUrl) {
+    val onMissing = { mutableState.update { it.copy(cannotFindFile = target.url) } }
+    if (target.line < 0) {
+      onRd {
+        if (mutableState.value.editors.any { it.path == target.path }) showEditor(target.path)
+        else openFile(target.path, onMissing = onMissing)
+      }
+    } else {
+      openAt(target.path, onMissing) { text ->
+        ProblemsView.offsetAt(text, target.line, maxOf(target.column, 0)).let { it to it }
+      }
+    }
+  }
+
+  /** The "Cannot find file" dialog is closed. */
+  fun closeCannotFindFile() = mutableState.update { it.copy(cannotFindFile = null) }
+
+  private fun openAt(
+    path: String,
+    onMissing: () -> Unit = {},
+    caretAndAnchor: (String) -> Pair<Int, Int>,
+  ) = onRd {
     caretsToRestore[path] = caretAndAnchor
     scrollsToRestore.remove(path)
     if (mutableState.value.editors.any { it.path == path }) {
@@ -1009,7 +1036,7 @@ class ClientSession(
           restoreCaret(path, it)
         }
     } else {
-      openFile(path)
+      openFile(path, onMissing = onMissing)
     }
   }
 
@@ -4551,8 +4578,11 @@ class ClientSession(
     if (solutionLoaded && reopening.isEmpty()) mutableState.update { it.copy(loaded = true) }
   }
 
-  /** Opens [path] in a tab; [select] makes it the selected tab. */
-  private fun openFile(path: String, select: Boolean = true) {
+  /**
+   * Opens [path] in a tab; [select] makes it the selected tab. [onMissing] runs when the backend
+   * has no such file.
+   */
+  private fun openFile(path: String, select: Boolean = true, onMissing: () -> Unit = {}) {
     val currentSolution = solution ?: return log("No project yet; cannot open $path")
     val fileSystem = vfs ?: return
     if (path !in tabOrder) insertAfterSelected(path)
@@ -4562,6 +4592,8 @@ class ClientSession(
       val snapshot = found.unwrap()
       if (snapshot == null) {
         log("Backend has no file $path")
+        caretsToRestore.remove(path)
+        onMissing()
         tabOrder -= path
         return@advise finishedOpening(path)
       }

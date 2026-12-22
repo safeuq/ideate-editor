@@ -108,20 +108,78 @@ internal class TerminalOsc8HyperlinkFilter : HyperlinkFilter {
  */
 internal data class TerminalOsc8LinkInfo(val uri: String) : LinkInfo({})
 
-/**
- * `URLUtil.URL_PATTERN_OPTIMIZED`, which `UrlFilter` matches web links with. ponytail: `UrlFilter`
- * also takes `file:` URLs and opens them in the editor; those aren't links here yet (#492).
- */
+/** `URLUtil.URL_PATTERN_OPTIMIZED`, which `UrlFilter` matches web links with. */
 private val URL_PATTERN =
   Regex(
     """\b(?:mailto:|(?:news|(?:ht|f)tps?)://|(?<![\p{L}0-9_.])www\.)[-A-Za-z0-9+$&@#/%?=~_|!:,.;]*[-A-Za-z0-9+$&@#/%=~_|]""",
   )
 
+/** `URLUtil.FILE_URL_PATTERN_OPTIMIZED`, which `UrlFilter` matches `file:` links with. */
+private val FILE_URL_PATTERN = Regex("""\bfile:(?:/|[A-Za-z]:)[^\s()\[\]]*[^\s()\[\]:;?!,.]""")
+
+/**
+ * The file a `file:` link names: [path] on the backend, with [line] and [column] from 0, -1 where
+ * [url] gives none. E.g. `file:///p/Main.java:5:3` is `/p/Main.java`, line 4, column 2.
+ */
+data class TerminalFileUrl(val url: String, val path: String, val line: Int, val column: Int)
+
+/**
+ * `UrlFilter.buildFileHyperlinkInfo`: the file [url] names, or null for a URL that names none
+ * (`file://host/…`, `https:`…), which the browser opens. An `.html` file is a file too, and the
+ * path is the backend's (docs/deviations.md D22): the shell runs on the backend's machine.
+ */
+fun terminalFileUrl(url: String): TerminalFileUrl? {
+  val prefix =
+    when {
+      url.startsWith("file:///") -> "file://"
+      url.startsWith("file:") && !url.startsWith("file://") -> "file:"
+      else -> return null
+    }
+  var line = -1
+  var column = -1
+  var pathEnd = url.length
+  val lastColon = url.lastIndexOf(':')
+  if (lastColon > prefix.length && lastColon < url.length - 1) {
+    url.substring(lastColon + 1).toIntOrNull()?.let { lastValue ->
+      line = lastValue - 1
+      pathEnd = lastColon
+      val preLastColon = url.lastIndexOf(':', lastColon - 1)
+      if (preLastColon > prefix.length) {
+        url.substring(preLastColon + 1, lastColon).toIntOrNull()?.let { preLastValue ->
+          line = preLastValue - 1
+          column = lastValue - 1
+          pathEnd = preLastColon
+        }
+      }
+    }
+  }
+  val encoded = url.substring(prefix.length, pathEnd)
+  // `UrlFilter.decode`: a malformed escape keeps the text as it is.
+  val decoded =
+    try {
+      java.net.URLDecoder.decode(encoded, Charsets.UTF_8)
+    } catch (_: IllegalArgumentException) {
+      encoded
+    }
+  // `UrlFilter.toWindowsPath`: `/C:/x` is `C:/x`.
+  val path =
+    if (
+      decoded.length >= 4 &&
+        decoded[0] == '/' &&
+        decoded[1].isLetter() &&
+        decoded[2] == ':' &&
+        (decoded[3] == '/' || decoded[3] == '\\')
+    )
+      decoded.substring(1)
+    else decoded
+  return TerminalFileUrl(url, path, line, column)
+}
+
 /**
  * The OSC 8 links on [screen]'s rows, as `Osc8HyperlinksRenderer.reconcile`: a target is a link
  * only if `UrlFilter` matches it over its whole length. Runs of one target next to each other, also
- * over a wrapped row's end, are one link. ponytail: a URL a program split with hard line breaks
- * (`Osc8HyperlinkUtil.mergeSplitUrls`) stays one link per row.
+ * over a wrapped row's end, are one link, and so are the parts of a URL a program split with hard
+ * line breaks ([mergeSplitUrls]).
  */
 internal fun terminalOsc8Spans(screen: TerminalScreen): List<TerminalLinkSpan> {
   val spans = mutableListOf<TerminalLinkSpan>()
@@ -137,7 +195,7 @@ internal fun terminalOsc8Spans(screen: TerminalScreen): List<TerminalLinkSpan> {
         screen.lines[row - 1].wrapped
     if (!continues) open = null
     for (run in line.runs) {
-      val uri = run.linkUri?.takeIf(URL_PATTERN::matches)
+      val uri = run.linkUri?.takeIf { URL_PATTERN.matches(it) || FILE_URL_PATTERN.matches(it) }
       val previous = open?.takeIf {
         it.link.uri == uri &&
           (it.row == row && it.end == run.column || it.row == row - 1 && run.column == 0)
@@ -164,8 +222,74 @@ internal fun terminalOsc8Spans(screen: TerminalScreen): List<TerminalLinkSpan> {
         }
     }
   }
-  return spans
+  return mergeSplitUrls(screen, spans)
 }
+
+/**
+ * `Osc8HyperlinkUtil.mergeSplitUrls`: neighbouring links are the parts of one URL, and get the
+ * first part's link, when they have the same URI, only whitespace with exactly one line break is
+ * between each two, and their texts joined are the URI. A part is a link's spans (more than one
+ * when it wraps); [spans] are in screen order.
+ */
+private fun mergeSplitUrls(
+  screen: TerminalScreen,
+  spans: List<TerminalLinkSpan>,
+): List<TerminalLinkSpan> {
+  val parts = spans.groupBy { it.link.id }.values.toList()
+  if (parts.size < 2) return spans
+  val merged = spans.toMutableList()
+  var index = 0
+  while (index < parts.size) {
+    val count = countPartsOfSplitUrl(screen, parts, index)
+    val first = parts[index].first().link
+    for (part in index + 1 until index + count) {
+      for (span in parts[part]) merged[spans.indexOf(span)] = span.copy(link = first)
+    }
+    index += count
+  }
+  return merged
+}
+
+/** The parts of the split URL starting at [start], or 1 if none starts there. */
+private fun countPartsOfSplitUrl(
+  screen: TerminalScreen,
+  parts: List<List<TerminalLinkSpan>>,
+  start: Int,
+): Int {
+  val uri = parts[start].first().link.uri ?: return 1
+  var joined = ""
+  var count = 0
+  while (joined.length < uri.length && start + count < parts.size) {
+    val part = parts[start + count]
+    if (part.first().link.uri != uri) return 1
+    if (count > 0 && !isLineBreakGap(screen, parts[start + count - 1].last(), part.first()))
+      return 1
+    joined += part.joinToString("") { screen.lines[it.row].textIn(it.start, it.end) }
+    count++
+  }
+  return if (count > 1 && joined == uri) count else 1
+}
+
+/**
+ * `isLineBreakGap`: only whitespace, with exactly one line break, from [before]'s end to [after].
+ */
+private fun isLineBreakGap(
+  screen: TerminalScreen,
+  before: TerminalLinkSpan,
+  after: TerminalLinkSpan,
+): Boolean {
+  if (after.row <= before.row) return false
+  val breaks = (before.row until after.row).count { !screen.lines[it].wrapped }
+  val text =
+    screen.lines[before.row].textIn(before.end, Int.MAX_VALUE) +
+      (before.row + 1 until after.row).joinToString("") { screen.lines[it].text } +
+      screen.lines[after.row].textIn(0, after.start)
+  return breaks == 1 && text.isBlank()
+}
+
+/** The text of the runs between columns [from] and [to]. */
+private fun TerminalScreenLine.textIn(from: Int, to: Int): String =
+  runs.filter { it.column >= from && it.column + it.cells <= to }.joinToString("") { it.text }
 
 /** Where each of [links] is on [screen]'s rows; a link over a wrapped line gets a span per row. */
 internal fun terminalLinkSpans(

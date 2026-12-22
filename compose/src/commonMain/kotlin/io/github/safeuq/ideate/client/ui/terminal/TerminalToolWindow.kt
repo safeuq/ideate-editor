@@ -182,6 +182,7 @@ fun TerminalToolWindow(
                 session.terminalMouseReport(selected.id, event, column, row, reporting)
               },
               linkMenu = { link, result -> session.terminalLinkMenu(selected.id, link, result) },
+              openFile = session::open,
               newTab = { if (state.terminalsReady) session.openTerminal() },
               // As the header's ✕: closing the last tab hides the window.
               closeTab = {

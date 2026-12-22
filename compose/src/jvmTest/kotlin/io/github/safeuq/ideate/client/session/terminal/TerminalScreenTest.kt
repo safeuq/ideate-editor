@@ -254,4 +254,75 @@ class TerminalScreenTest {
     )
     assertEquals(1, spans.map { it.link.id }.distinct().size)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A `file:` target is a link (`UrlFilter`'s `FILE_URL_PATTERN_OPTIMIZED`), and it names a file
+   * with a line and column from 0, as `UrlFilter.buildFileHyperlinkInfo` reads `:5:3`.
+   */
+  @Test
+  fun anOsc8FileTargetIsALinkToTheFileAtItsLineAndColumn() {
+    feed(osc8("file:///p/Main.java:5:3", "Main"))
+    val link = terminalOsc8Spans(screen()).single().link
+    assertEquals(
+      TerminalFileUrl("file:///p/Main.java:5:3", "/p/Main.java", 4, 2),
+      terminalFileUrl(link.uri!!),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * The forms `buildFileHyperlinkInfo` takes: a line only, none, `file:/` with one slash, an
+   * escaped space. An `.html` file opens in the editor too (deviations D22); a URL with a host is
+   * no file.
+   */
+  @Test
+  fun fileUrlsAreReadAsUrlFilterReadsThem() {
+    assertEquals(
+      TerminalFileUrl("file:///p/A.kt:7", "/p/A.kt", 6, -1),
+      terminalFileUrl("file:///p/A.kt:7"),
+    )
+    assertEquals(
+      TerminalFileUrl("file:///p/A.kt", "/p/A.kt", -1, -1),
+      terminalFileUrl("file:///p/A.kt"),
+    )
+    assertEquals("/p/A.kt", terminalFileUrl("file:/p/A.kt")?.path)
+    assertEquals("/p/my file.kt", terminalFileUrl("file:///p/my%20file.kt")?.path)
+    assertEquals("/p/index.html", terminalFileUrl("file:///p/index.html")?.path)
+    assertEquals(null, terminalFileUrl("file://host/p/A.kt"))
+    assertEquals(null, terminalFileUrl("https://example.com/A.kt"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A URL a program split with a hard line break, each part its own OSC 8 link with the whole URL
+   * as target, is one link (`Osc8HyperlinkUtil.mergeSplitUrls`).
+   */
+  @Test
+  fun aUrlSplitOverTwoLinesIsOneLink() {
+    val uri = "https://e.com/abcdefghij"
+    feed("${osc8(uri, "https://e.com/ab")}\r\n${osc8(uri, "cdefghij")}")
+    val spans = terminalOsc8Spans(screen())
+    assertEquals(
+      listOf(Triple(0, 0, 16), Triple(1, 0, 8)),
+      spans.map { Triple(it.row, it.start, it.end) },
+    )
+    assertEquals(1, spans.map { it.link.id }.distinct().size)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Parts whose text doesn't join into the URL, or with text between them, stay separate links.
+   */
+  @Test
+  fun partsThatDontFormTheUrlStaySeparate() {
+    val uri = "https://e.com/abcdefghij"
+    feed("${osc8(uri, "https://e.com/ab")}\r\nx${osc8(uri, "cdefghij")}\r\n")
+    feed("${osc8(uri, "https://e.com/ab")}\r\n${osc8(uri, "XXXXXXXX")}")
+    assertEquals(4, terminalOsc8Spans(screen()).map { it.link.id }.distinct().size)
+  }
 }

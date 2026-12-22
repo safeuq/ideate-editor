@@ -354,6 +354,9 @@ fun ClientScreen(
       .then(insets),
   ) {
     state.exitQuestion?.let { question -> key(question) { ExitQuestionDialog(question, session) } }
+    state.cannotFindFile?.let { url ->
+      key(url) { CannotFindFileDialog(url, session::closeCannotFindFile) }
+    }
     // The Settings window (row 157): the client's own dialog, never the backend's action.
     state.settings?.let { open ->
       key(open) { SettingsWindow(state, session, open, onClose = session::settingsWindowClosed) }

@@ -83,12 +83,14 @@ import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.TextEffect
 import io.github.safeuq.ideate.client.session.TextStyle as SchemeTextStyle
 import io.github.safeuq.ideate.client.session.terminal.TerminalCursorShape
+import io.github.safeuq.ideate.client.session.terminal.TerminalFileUrl
 import io.github.safeuq.ideate.client.session.terminal.TerminalHyperlink
 import io.github.safeuq.ideate.client.session.terminal.TerminalKeyInput
 import io.github.safeuq.ideate.client.session.terminal.TerminalLinkSpan
 import io.github.safeuq.ideate.client.session.terminal.TerminalRun
 import io.github.safeuq.ideate.client.session.terminal.TerminalScreen
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
+import io.github.safeuq.ideate.client.session.terminal.terminalFileUrl
 import io.github.safeuq.ideate.client.session.terminal.terminalLogicalLineAt
 import io.github.safeuq.ideate.client.session.terminal.terminalShownLinkSpans
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
@@ -152,6 +154,8 @@ class TerminalActions(
     },
   /** The backend's menu items for the link with this id (`Terminal.HyperlinkContextMenu`). */
   val linkMenu: (Long, (List<MenuEntry>) -> Unit) -> Unit = { _, result -> result(emptyList()) },
+  /** Open the backend's file an OSC 8 `file:` link names (`UrlFilter.FileUrlHyperlinkInfo`). */
+  val openFile: (TerminalFileUrl) -> Unit = {},
 )
 
 /** A cell: [row] counts from the first history line, [column] from the left. */
@@ -661,7 +665,9 @@ fun TerminalView(
                 link == null -> Unit
                 // ponytail: a plain click on an invisible link does nothing yet; IntelliJ
                 // shows the "Open ⌘Click" hint (`InvisibleHyperlinkHintManager`), #492.
-                link.uri != null -> if (ctrlHeld) uriHandler.openUri(link.uri)
+                link.uri != null ->
+                  if (ctrlHeld)
+                    terminalFileUrl(link.uri)?.let(actions.openFile) ?: uriHandler.openUri(link.uri)
                 link.invisible -> if (ctrlHeld) actions.followLink(link.id)
                 else -> {
                   followedLink = link.id

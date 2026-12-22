@@ -573,3 +573,23 @@ Ideate now (`TerminalView` report handler):
 - The invisible-link hint is still the open row "Links 5b".
 
 Tests: `TerminalLinkReportingTest` (three cases from the table). Live check, mouse reporting on through `printf '\e[?1000h'` in zsh: a Cmd-click on `…/Main.java:5` opened Main.java at 5:1 and nothing appeared at the prompt; a plain click followed the link and typed the press/release report (`D!#D!`) at the prompt.
+
+## Addendum (2026-12-22, 06:58 IST): OSC 8 `file:` targets and split URLs
+
+JetBrains Client reads an OSC 8 target with `UrlFilter` (`Osc8HyperlinksRenderer`, FrontendOsc8HyperlinksProcessing.kt) and joins one URL printed over two lines with `Osc8HyperlinkUtil.mergeSplitUrls`. Ideate now does both, in `TerminalHyperlinks.kt`.
+
+| Target printed by the program | JetBrains Client | Ideate |
+|---|---|---|
+| `file:///home/demo/Main.java:5:3` | `FileUrlHyperlinkInfo`, opens Main.java at line 5, column 3 | `terminalFileUrl` gives path `/home/demo/Main.java`, line 4, column 2 (0-based); `ClientSession.open` opens it at 5:3 |
+| `file:///p/my%20file.kt`, `file:/p/A.kt` | paths `/p/my file.kt` and `/p/A.kt` (URLDecoder, `file:` prefix rules) | the same |
+| `file://host/p/A.kt` | not a file link | not a file link |
+| `file:///home/demo/index.html` | not a file link (`.html` is left to the browser) | opens in the editor, D22 |
+| `file:///home/demo/Gone.java` (missing) | "Cannot Open File" / "Cannot find file file:///home/demo/Gone.java" (`Messages.showErrorDialog`) | the same dialog (`CannotFindFileDialog`) plus the log line "Backend has no file …", D22 |
+| `https://example.com/a/very/long/pa` + `th` on the next line, same URI | one link (`mergeSplitUrls`) | one link |
+| two parts with the same URI whose texts don't join into the URI | two links | two links |
+
+Why D22: the shell runs on the backend's machine (IJent), so a `file:` path names a file there. Ideate opens it through the backend, not the desktop's browser.
+
+Live check (app13, backend on port 6010): `osc8.sh` printed "Main" → `file://…/src/Main.java:2:10` and "Gone" → `file://…/src/Gone.java`. Cmd-click on Main moved the caret to 2:10 in the open Main.java. Cmd-click on Gone showed "Cannot Open File / Cannot find file file:///…/src/Gone.java", and the status bar showed "Backend has no file …". OK closed the dialog.
+
+Tests: `TerminalScreenTest` (`anOsc8FileTargetIsALinkToTheFileAtItsLineAndColumn`, `fileUrlsAreReadAsUrlFilterReadsThem`, `aUrlSplitOverTwoLinesIsOneLink`, `partsThatDontFormTheUrlStaySeparate`) and `TerminalFileLinkTest` (`aMissingFileIsCannotFindFile`, `aFoundFileOpensInATab`). The file-link, split-URL and missing-file tests failed before the change.

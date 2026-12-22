@@ -542,6 +542,11 @@ data class SessionState(
   val notice: Notice? = null,
   /** The backend's question before leaving the last project; answered by `answerExit`. */
   val exitQuestion: ExitQuestion? = null,
+  /**
+   * A terminal `file:` link whose file the backend doesn't have, shown as "Cannot find file …"
+   * until closed (`FileUrlHyperlinkInfo.navigate`).
+   */
+  val cannotFindFile: String? = null,
   /** The last project was closed and the session is over: the screen goes back to connect. */
   val exited: Boolean = false,
   /** The run widget's buttons after the selector, as the backend says they are now. */
