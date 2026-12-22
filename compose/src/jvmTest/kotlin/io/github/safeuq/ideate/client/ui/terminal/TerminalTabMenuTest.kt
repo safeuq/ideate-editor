@@ -13,8 +13,19 @@ class TerminalTabMenuTest {
   private val closed = mutableListOf<List<String>>()
   private val selected = mutableListOf<String>()
 
-  private fun menu(tabId: String = "b", selectedId: String? = "c") =
-    terminalTabMenu(ids, tabId, selectedId, windowGroup, { closed += it }) { selected += it }
+  private var listsShown = 0
+
+  private fun menu(tabId: String = "b", selectedId: String? = "c", tabIds: List<String> = ids) =
+    terminalTabMenu(
+      tabIds,
+      tabId,
+      selectedId,
+      windowGroup,
+      { closed += it },
+      showList = { listsShown++ },
+    ) {
+      selected += it
+    }
 
   private val windowGroup =
     listOf(SubMenu("View Mode", emptyList()), SubMenu("Move To", emptyList()))
@@ -52,7 +63,7 @@ class TerminalTabMenuTest {
         "-",
         "Select Next Tab",
         "Select Previous Tab",
-        "Show List of Tabs (off)",
+        "Show List of Tabs",
         "-",
         "View Mode",
         "Move To",
@@ -102,5 +113,22 @@ class TerminalTabMenuTest {
     assertEquals(true, (entries.first() as MenuItem).enabled)
     entries.click("Rename Session")
     assertEquals(listOf("b"), renamed)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Show List of Tabs opens the list; with one tab it isn't in the menu at all
+   * (`ShowContentAction.update`: `setEnabledAndVisible(getContentCount() > 1)`).
+   */
+  @Test
+  fun showListOfTabsOpensTheListAndHidesWithOneTab() {
+    menu().click("Show List of Tabs")
+    assertEquals(1, listsShown)
+    val alone = menu(tabId = "a", selectedId = "a", tabIds = listOf("a"))
+    assertEquals(
+      emptyList(),
+      alone.filterIsInstance<MenuItem>().filter { it.label == "Show List of Tabs" },
+    )
   }
 }

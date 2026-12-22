@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,16 +22,20 @@ import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.PopupList
+import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.terminal.TerminalKeyInput
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
+import io.github.safeuq.ideate.client.ui.DropDownPosition
 import io.github.safeuq.ideate.client.ui.HeaderTab
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.IconButton
+import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 
@@ -40,6 +45,9 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
  */
 class TerminalTabsState {
   var selectedId by mutableStateOf<String?>(null)
+
+  /** Show List of Tabs is open, under the selected tab; the tab menu and the shortcut open it. */
+  var listOpen by mutableStateOf(false)
   internal var knownIds = emptySet<String>()
 
   /** The selected tab; the newest one when none is (or the selected one closed). */
@@ -85,7 +93,15 @@ fun TerminalHeaderTabs(
         val rename = { _: String -> renaming = tab.id }.takeIf { session.canRenameTerminal(tab.id) }
         ContextMenuArea(
           entries = {
-            terminalTabMenu(ids, tab.id, selected?.id, windowGroup, ::close, rename) {
+            terminalTabMenu(
+              ids,
+              tab.id,
+              selected?.id,
+              windowGroup,
+              ::close,
+              rename,
+              showList = { tabsState.listOpen = true },
+            ) {
               tabsState.selectedId = it
             }
           },
@@ -109,6 +125,18 @@ fun TerminalHeaderTabs(
                 )
               }
             }
+            // `TabContentLayout.showContentPopup`: `showUnderneathOf` the selected tab.
+            if (tabsState.listOpen && tab.id == selected?.id) {
+              val close = { tabsState.listOpen = false }
+              AppPopup(DropDownPosition(beside = false), onDismissRequest = close) {
+                TerminalTabList(
+                  tabs.map { it.title },
+                  tabs.indexOf(tab),
+                  onSelect = { tabsState.selectedId = tabs[it].id },
+                  onClose = close,
+                )
+              }
+            }
           }
         }
       }
@@ -121,6 +149,34 @@ fun TerminalHeaderTabs(
       size = Islands.tabHeight,
     )
   }
+}
+
+/**
+ * Show List of Tabs (`ShowContentAction`): `SelectContentStep`'s list popup of the tabs' [titles],
+ * with speed search and the [selected] tab chosen at the start (`setDefaultOptionIndex`). A row
+ * calls [onSelect] with its tab's index, then [onClose]. Terminal tabs have no icon.
+ */
+@Composable
+internal fun TerminalTabList(
+  titles: List<String>,
+  selected: Int,
+  onSelect: (Int) -> Unit,
+  onClose: () -> Unit,
+) {
+  val list =
+    remember(titles) {
+      PopupList(titles.map { PopupRow(null, it) }, listPopup = true, searchEnabled = true).also {
+        it.selected = selected
+      }
+    }
+  ClientListPopupView(
+    list,
+    onChoose = { row ->
+      onSelect(list.rows.indexOf(row))
+      onClose()
+    },
+    onCancel = onClose,
+  )
 }
 
 /**
@@ -187,6 +243,7 @@ fun TerminalToolWindow(
               },
             )
           }
+        val tabCount by rememberUpdatedState(tabs.size)
         val actions =
           remember(session, selected.id) {
             TerminalActions(
@@ -201,6 +258,7 @@ fun TerminalToolWindow(
               linkMenu = { link, result -> session.terminalLinkMenu(selected.id, link, result) },
               openFile = session::open,
               newTab = { if (state.terminalsReady) session.openTerminal() },
+              showTabList = { (tabCount > 1).also { if (it) tabsState.listOpen = true } },
               // As the header's ✕: closing the last tab hides the window.
               closeTab = {
                 session.closeTerminal(selected.id)
@@ -234,8 +292,9 @@ internal fun terminalGearMenu(openSettings: () -> Unit): List<MenuEntry> =
  * the terminal's `ToolWindowTabContextMenu` items (Rename Session, Open as Editor Tab) first.
  * [tabId] is the tab clicked; Select Next and Previous move from [selectedId], wrapping
  * (`NextTab`). [rename] opens Rename Session on the tab; null greys it out (a classic tab).
- * shortcut: Open as Editor Tab, the splits and Show List of Tabs are greyed out until their rows in
- * terminal-parity.md are built.
+ * [showList] opens Show List of Tabs, which is only in the menu with two tabs or more. shortcut:
+ * Open as Editor Tab and the splits are greyed out until their rows in terminal-parity.md are
+ * built.
  */
 internal fun terminalTabMenu(
   tabIds: List<String>,
@@ -244,6 +303,7 @@ internal fun terminalTabMenu(
   windowGroup: List<MenuEntry>,
   close: (List<String>) -> Unit,
   rename: ((String) -> Unit)? = null,
+  showList: () -> Unit = {},
   select: (String) -> Unit,
 ): List<MenuEntry> {
   fun later(label: String) = MenuItem(label, enabled = false)
@@ -251,7 +311,7 @@ internal fun terminalTabMenu(
     val from = tabIds.indexOf(selectedId ?: tabId).coerceAtLeast(0)
     select(tabIds[(from + if (forward) 1 else -1).mod(tabIds.size)])
   }
-  return listOf(
+  return listOfNotNull(
     MenuItem(
       IdeateBundle.message("terminal.tab.menu.rename"),
       enabled = rename != null,
@@ -291,7 +351,12 @@ internal fun terminalTabMenu(
       ActionMenus.shortcutText("PreviousTab"),
       onClick = { step(false) },
     ),
-    later(IdeateBundle.message("terminal.tab.menu.list")),
+    MenuItem(
+        IdeateBundle.message("terminal.tab.menu.list"),
+        ActionMenus.shortcutText("ShowContent"),
+        onClick = showList,
+      )
+      .takeIf { tabIds.size > 1 },
     MenuSeparator,
   ) + windowGroup
 }

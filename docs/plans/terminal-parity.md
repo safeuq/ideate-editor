@@ -745,3 +745,27 @@ The first build was 1 dp off JetBrains Client in each direction. Both causes wer
 **Live (app20).** The balloon is 107 × 79 with "Session name:" on one line.
 
 **Open.** `fillDialogBalloonBuilder` sets `setShadow(true)`. Neither this balloon nor the breakpoint balloon draws the shadow yet; this is one open row in #492 for both.
+
+## Addendum (2026-12-22, 08:06 IST): Show List of Tabs (`ShowContent`), built and checked live
+
+**JetBrains Client (sources).**
+- `ShowContentAction` is in the tab menu after Select Previous Tab (`ToolWindowContentUi.initContentActionGroup`). Its shortcut is `ShowContent`: ⌃⇧↓ on the Mac keymap, Alt+↓ in the default one.
+- `update` calls `setEnabledAndVisible(contentCount > 1)`, so with one tab the item is not in the menu at all.
+- `toggleContentPopup` builds a `SelectContentStep` list popup with speed search. Each row is the content's icon and display name; terminal tabs have no icon. `setDefaultOptionIndex` picks the selected tab at the start.
+- `TabContentLayout.showContentPopup` shows the popup with `showUnderneathOf` on the selected tab's label. Choosing a row selects that tab (`setSelectedContentCB`).
+
+**Built.**
+- `TerminalTabList` reuses the client list popup used by the welcome screen's Theme ▾: `PopupList`, `ClientListPopupView`, and `AppPopup(DropDownPosition(beside = false))` in the selected tab's box.
+- `TerminalTabsState.listOpen` holds whether the list is open. The tab menu's item sets it; the item is left out with one tab.
+- `ShowContent` is now one of the terminal's own actions (`TerminalActions.showTabList`). With one tab it returns false, so the key goes on.
+
+**Tests.**
+- `TerminalTabListTest`: a click selects that tab, rows with the same title stay apart, and the list starts on the selected tab.
+- `TerminalTabMenuTest`: the item opens the list, and is not in the menu with one tab.
+
+**Live (app21, three restored tabs).**
+- The menu item, with ⌃⇧↓ shown, opened the list under the selected tab. Its left edge is at the tab's left (245 against 245.5), and Build is highlighted.
+- Down + Enter selected Remote (2).
+- In the terminal, ⌃⇧↓ opened the list on Remote (2). Typing "3" filtered it to Remote (3), and Enter selected it.
+
+**Not compared.** The popup's size (101 × 88 for three rows) was not measured against JetBrains Client. It is the shared list popup, not new code.

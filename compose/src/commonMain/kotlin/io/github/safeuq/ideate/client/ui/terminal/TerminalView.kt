@@ -172,6 +172,8 @@ class TerminalActions(
   val linkMenu: (Long, (List<MenuEntry>) -> Unit) -> Unit = { _, result -> result(emptyList()) },
   /** Open the backend's file an OSC 8 `file:` link names (`UrlFilter.FileUrlHyperlinkInfo`). */
   val openFile: (TerminalFileUrl) -> Unit = {},
+  /** Show List of Tabs (`ShowContent`); false when it is off (one tab), so the key goes on. */
+  val showTabList: () -> Boolean = { false },
 )
 
 /** A cell: [row] counts from the first history line, [column] from the left. */
@@ -526,6 +528,7 @@ fun TerminalView(
       "Terminal.Find" -> openFind()
       "Terminal.NewTab" -> actions.newTab()
       "Terminal.CloseTab" -> actions.closeTab()
+      "ShowContent" -> if (!actions.showTabList()) return false
       // Off in the alternate screen (`isOutputModelEditor`): the key then goes to the program.
       "Terminal.LineUp" -> if (screen.alternate) return false else scrollByLines(-1)
       "Terminal.LineDown" -> if (screen.alternate) return false else scrollByLines(1)
@@ -1323,6 +1326,7 @@ private val TERMINAL_OWN_ACTION_IDS =
     "Terminal.Find",
     "Terminal.NewTab",
     "Terminal.CloseTab",
+    "ShowContent",
     "Terminal.LineUp",
     "Terminal.LineDown",
     "Terminal.PageUp",
