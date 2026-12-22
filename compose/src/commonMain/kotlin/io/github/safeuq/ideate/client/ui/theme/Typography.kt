@@ -146,9 +146,12 @@ fun ClientFonts.editor(color: Color = Islands.text) =
  * and 183 px (91.5 dp) at density 2, where JetBrains Client's label is 91 (exactly 91.42).
  */
 fun TextMeasurer.stringWidth(text: String, style: TextStyle): Int =
-  (measure(text, style, density = EXACT_DENSITY).multiParagraph.maxIntrinsicWidth /
-      EXACT_DENSITY.density)
-    .roundToInt()
+  textAdvance(text, style).roundToInt()
+
+/** The text's exact advance in dp, as `TextLayout.getAdvance` with fractional metrics. */
+fun TextMeasurer.textAdvance(text: String, style: TextStyle): Float =
+  measure(text, style, density = EXACT_DENSITY).multiParagraph.maxIntrinsicWidth /
+    EXACT_DENSITY.density
 
 /** A density high enough that each glyph's rounding to a pixel is below 0.01 dp. */
 private val EXACT_DENSITY = Density(64f)

@@ -769,3 +769,21 @@ The first build was 1 dp off JetBrains Client in each direction. Both causes wer
 - In the terminal, ⌃⇧↓ opened the list on Remote (2). Typing "3" filtered it to Remote (3), and Enter selected it.
 
 **Not compared.** The popup's size (101 × 88 for three rows) was not measured against JetBrains Client. It is the shared list popup, not new code.
+
+## Addendum (2026-12-22, 08:17 IST): a list popup's least width is JBList's empty text
+
+**Measured.** JetBrains Client's Show List of Tabs, with the three tabs "Remote", "Remote (2)" and "Remote (3)", was 108 × 88, measured with intellij-inspector in the scratch client.
+- The height matches Ideate: 3 rows × 24 + 8 + 8 (plans/theme-numbers.md, row 51 (c)).
+- The widest row was 101 (`SelectablePanel` 16 + text 77 + 8), and the list's BasicListUI minimum and maximum width were 101. Ideate's popup was 101 too.
+
+**Why 108.** `JBList.getPreferredSize` takes the wider of the rows and its empty text, "Nothing to show" (`StatusText`, UIBundle `message.nothingToShow`), even when the list has rows.
+- That text is a `SimpleColoredComponent`, so its width is ceil(advance + ipad 2 + 2 + border 1 + 1).
+- Swing's TextLayout advance is 101.157, so the width is ceil(107.157) = 108.
+- So every JetBrains Client list popup in Inter 13 is at least 108 wide.
+
+**Built.** The shared `PopupListView` now has a least width, `listPopupMinimumWidth` (BackendPopupView.kt), minus the two 8 dp list insets its callers add. It applies to Ideate's own list popups and to backend list popups.
+
+**Left: 107, not 108.** Skia measures "Nothing to show" at exactly 101.0 at every density from 1 to 64. Swing's TextLayout gives 101.157 on the same Inter-Regular.otf; kerning is not the cause.
+- So Ideate gets 107, which is live in app22 (107 × 88).
+- Head decided to keep this, with no D entry, because it is a measuring gap to close under issue 501.
+- Tests: TerminalTabListTest.aShortListIsAsWideAsItsEmptyText (40 dp before the fix), and StringWidthTest.aListPopupIsAtLeastItsEmptyTextWide (107 at densities 1 and 2).

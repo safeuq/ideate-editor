@@ -1,16 +1,25 @@
 package io.github.safeuq.ideate.client.ui.terminal
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.popup.listPopupMinimumWidth
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.label
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -24,18 +33,26 @@ class TerminalTabListTest {
   private val chosen = mutableListOf<Int>()
   private var closes = 0
 
-  private fun list(check: androidx.compose.ui.test.ComposeUiTest.() -> Unit) =
+  private var minimumWidth = 0
+
+  private fun list(
+    titles: List<String> = listOf("Local", "Build", "Local"),
+    check: androidx.compose.ui.test.ComposeUiTest.() -> Unit,
+  ) =
     showUi(
       300,
       200,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          TerminalTabList(
-            listOf("Local", "Build", "Local"),
-            selected = 1,
-            onSelect = { chosen += it },
-            onClose = { closes++ },
-          )
+          minimumWidth = rememberTextMeasurer().listPopupMinimumWidth(testFonts.label())
+          Box(Modifier.testTag("list")) {
+            TerminalTabList(
+              titles,
+              selected = 1,
+              onSelect = { chosen += it },
+              onClose = { closes++ },
+            )
+          }
         }
       },
       check,
@@ -69,4 +86,16 @@ class TerminalTabListTest {
     waitForIdle()
     assertEquals(listOf(2), chosen)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Short titles still give a list as wide as JBList's empty text "Nothing to show"
+   * (`JBList.getPreferredSize`); JetBrains Client's measured 108 is in the desktop StringWidthTest.
+   */
+  @Test
+  fun aShortListIsAsWideAsItsEmptyText() =
+    list(listOf("a", "b")) {
+      onNodeWithTag("list").assertWidthIsEqualTo(minimumWidth.dp)
+    }
 }

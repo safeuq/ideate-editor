@@ -55,7 +55,10 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -84,7 +87,9 @@ import io.github.safeuq.ideate.client.ui.lux.LuxPainter
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.textAdvance
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
@@ -284,6 +289,16 @@ internal fun ClientListPopupView(
   }
 }
 
+/**
+ * A list popup's least width: `JBList.getPreferredSize` takes the wider of the rows and its empty
+ * text, "Nothing to show" (`StatusText`), a `SimpleColoredComponent` whose width is `ceil(advance +
+ * ipad 2 + 2 + border 1 + 1)`. JetBrains Client's Show List of Tabs was 108 wide with 101-wide
+ * rows. shortcut: this gives 107, as Skia's advance (101.0) is below Swing's (101.157); fix with
+ * issue 501's text widths.
+ */
+fun TextMeasurer.listPopupMinimumWidth(style: TextStyle): Int =
+  ceil(textAdvance(IdeateBundle.message("popup.list.empty.text"), style) + 6).toInt()
+
 /** IntelliJ's New ▸ File popup (`NewItemSimplePopupPanel`), in dp. */
 private object Look {
   val width = 300.dp
@@ -346,7 +361,10 @@ internal fun PopupListView(
   // As PopupFactoryImpl's ActionItem: once any row has an icon, a row without one gets an empty
   // icon of the same size, e.g. More Actions' Edit… lines up with "Run 'Forever'" above it.
   val iconSlot = list.rows.any { it.iconPath != null || it.avatar != null }
-  Column {
+  val measurer = rememberTextMeasurer()
+  val minimumWidth = remember(measurer, text) { measurer.listPopupMinimumWidth(text) }
+  // Both callers pad the list by Look.listInset; JBList's width is the popup's.
+  Column(Modifier.widthIn(min = minimumWidth.dp - Look.listInset * 2)) {
     // The typed text, where IntelliJ's AbstractPopup puts its speed search field: above the rows.
     if (list.filter.isNotEmpty())
       Row(
