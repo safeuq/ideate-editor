@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,14 +64,22 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.sp
 import com.jediterm.core.input.InputEvent
 import com.jediterm.core.input.KeyEvent as TerminalKey
@@ -105,6 +114,9 @@ import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
+import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.PopupPlacement
+import io.github.safeuq.ideate.client.ui.component.TooltipPanel
 import io.github.safeuq.ideate.client.ui.drawTextEffect
 import io.github.safeuq.ideate.client.ui.editorPointerIcon
 import io.github.safeuq.ideate.client.ui.findAll
@@ -114,6 +126,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.textTop
+import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.caretBlinking
@@ -125,7 +138,9 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** What a terminal view asks of the session. */
@@ -283,6 +298,34 @@ fun TerminalView(
   // The backend link a context menu was opened on, and its items once the backend sent them.
   var menuLinkId by remember(tab.id) { mutableStateOf<Long?>(null) }
   var linkMenuEntries by remember(tab.id) { mutableStateOf<List<MenuEntry>?>(null) }
+  // The "Open ⌘Click" hint of a plain click on an invisible link (`InvisibleHyperlinkHintManager`):
+  // the link and the clicked character's top left, and the wait before it shows.
+  var linkHint by remember(tab.id) { mutableStateOf<Pair<TerminalHyperlink, Offset>?>(null) }
+  var linkHintWait by remember(tab.id) { mutableStateOf<Job?>(null) }
+  // An OSC 8 link's URI tooltip (`installOsc8HyperlinksProcessing`): where the pointer rested.
+  var uriTooltipAt by remember(tab.id) { mutableStateOf<Offset?>(null) }
+  var pointerAt by remember(tab.id) { mutableStateOf(Offset.Zero) }
+  val scope = rememberCoroutineScope()
+
+  fun closeLinkHint() {
+    linkHintWait?.cancel()
+    linkHint = null
+  }
+
+  // A Cmd-click on an invisible link, or "Open" in its hint: an OSC 8 target opens here, a
+  // backend link is followed by the backend.
+  fun openInvisibleLink(link: TerminalHyperlink) {
+    val uri = link.uri
+    if (uri == null) actions.followLink(link.id)
+    else terminalFileUrl(uri)?.let(actions.openFile) ?: uriHandler.openUri(uri)
+  }
+
+  LaunchedEffect(hoveredLink) {
+    uriTooltipAt = null
+    if (hoveredLink?.uri == null) return@LaunchedEffect
+    delay(URI_TOOLTIP_DELAY_MS)
+    uriTooltipAt = pointerAt
+  }
 
   fun linkAt(position: Offset): TerminalHyperlink? {
     val row = floor((position.y + top() - topInset()) / metrics.lineHeight).toInt()
@@ -491,6 +534,9 @@ fun TerminalView(
   fun onKey(event: KeyEvent): Boolean {
     if (event.type != KeyEventType.KeyDown) return false
     val key = event.key
+    // HIDE_BY_ANY_KEY: IntelliJ closes the hint when a key runs an action or moves the caret, which
+    // a modifier alone (the Cmd of a Cmd-click) doesn't.
+    if (key !in MODIFIER_KEYS) closeLinkHint()
     // Select All stays ⌘A on the Mac and Ctrl+Shift+A elsewhere, as before keymaps.
     val selectAllKey =
       if (IS_MAC) event.isMetaPressed else event.isCtrlPressed && event.isShiftPressed
@@ -548,6 +594,8 @@ fun TerminalView(
       if (find.open) matches.withIndex().groupBy { it.value.row } else emptyMap()
     }
   val scrollState = rememberScrollableState { delta ->
+    // HintManager.HIDE_BY_SCROLLING.
+    closeLinkHint()
     val before = distanceFromBottom
     distanceFromBottom = (distanceFromBottom + delta).coerceIn(0f, maxTop())
     distanceFromBottom - before
@@ -659,19 +707,33 @@ fun TerminalView(
           .pointerInput(tab.id) {
             detectTapGestures { position ->
               focusRequester.requestFocus()
+              val hadSelection = selection != null
               selection = null
               val link = linkAt(position)
               when {
                 link == null -> Unit
-                // ponytail: a plain click on an invisible link does nothing yet; IntelliJ
-                // shows the "Open ⌘Click" hint (`InvisibleHyperlinkHintManager`), #492.
-                link.uri != null ->
-                  if (ctrlHeld)
-                    terminalFileUrl(link.uri)?.let(actions.openFile) ?: uriHandler.openUri(link.uri)
-                link.invisible -> if (ctrlHeld) actions.followLink(link.id)
-                else -> {
+                !link.invisible && link.uri == null -> {
                   followedLink = link.id
                   actions.followLink(link.id)
+                }
+                ctrlHeld -> openInvisibleLink(link)
+                // `InvisibleHyperlinkHintManager.showHint`: after a text selection a click only
+                // clears it; else the hint waits out a double click. On touch it is the only way
+                // to open the link.
+                !hadSelection -> {
+                  val row = floor((position.y + top() - topInset()) / metrics.lineHeight)
+                  val column = floor((position.x - leftInset) / metrics.cellWidth)
+                  val at =
+                    Offset(
+                      leftInset + column * metrics.cellWidth,
+                      row * metrics.lineHeight - top() + topInset(),
+                    )
+                  val wait =
+                    LINK_HINT_DELAY_MS.coerceAtMost(viewConfiguration.doubleTapTimeoutMillis)
+                  linkHintWait = scope.launch {
+                    delay(wait)
+                    linkHint = link to at
+                  }
                 }
               }
             }
@@ -687,7 +749,19 @@ fun TerminalView(
                   }
                 val outside =
                   event.type == PointerEventType.Exit || change.type != PointerType.Mouse
-                hoveredLink = if (outside) null else linkAt(change.position)
+                val linkUnder = if (outside) null else linkAt(change.position)
+                // A press closes both (`LocalHintManager`'s mousePressed, Swing's tooltip).
+                if (event.type == PointerEventType.Press) {
+                  closeLinkHint()
+                  uriTooltipAt = null
+                }
+                // shortcut: the hint closes when another link is hovered; IntelliJ also closes
+                // it when the pointer leaves the link, the hint and the space between them
+                // (`isInsideHintOrBetweenHintAndLink`), add that when the hint's bounds are known.
+                val hinted = linkHint?.first?.id
+                if (hinted != null && linkUnder != null && linkUnder.id != hinted) closeLinkHint()
+                pointerAt = change.position
+                hoveredLink = linkUnder
                 val line =
                   if (outside) null
                   else
@@ -754,7 +828,59 @@ fun TerminalView(
         modifier = Modifier.align(Alignment.TopEnd).padding(top = 11.dp, end = 9.dp).width(482.dp),
         withWords = false,
       )
+    // HintManager.ABOVE the clicked character, under its line with no room above.
+    linkHint?.let { (link, at) ->
+      AppPopup(
+        PopupPlacement(at.round(), metrics.lineHeight.roundToInt(), above = true),
+        focusable = false,
+      ) {
+        InvisibleLinkHint(
+          onOpen = {
+            closeLinkHint()
+            openInvisibleLink(link)
+          },
+        )
+      }
+    }
+    // IdeTooltip's preferred position: above the point the pointer rested on; with no room above,
+    // below the cursor as Swing's ToolTipManager (20 px). Never over the pointer: that would leave
+    // the link and hide the tooltip again.
+    val uri = hoveredLink?.uri
+    val tooltipAt = uriTooltipAt
+    if (uri != null && tooltipAt != null) {
+      val gap = with(density) { URI_TOOLTIP_GAP.roundToPx() }
+      val below = with(density) { URI_TOOLTIP_BELOW_CURSOR.roundToPx() }
+      val at = tooltipAt.round()
+      AppPopup(
+        PopupPlacement(IntOffset(at.x, at.y - gap), gap + below, above = true),
+        focusable = false,
+      ) {
+        TooltipPanel(AnnotatedString(uri))
+      }
+    }
   }
+}
+
+/**
+ * `InvisibleHyperlinkHintManager.createHintLabel`: "Open" as a link, then the click's mouse
+ * shortcut, in the information hint's bold font and the tooltip's shortcut colour, in the tooltip's
+ * box (new UI: `HintHint.Status.Info` is the tooltip's colours).
+ */
+@Composable
+private fun InvisibleLinkHint(onOpen: () -> Unit) {
+  val text = buildAnnotatedString {
+    withStyle(SpanStyle(color = Islands.tooltipShortcut, fontWeight = FontWeight.Bold)) {
+      // Swing's HTML underlines `a`; the colour is `JBUI.CurrentTheme.Link.Foreground.ENABLED`.
+      val linkStyle =
+        TextLinkStyles(SpanStyle(color = Islands.link, textDecoration = TextDecoration.Underline))
+      withLink(LinkAnnotation.Clickable("open", linkStyle) { onOpen() }) {
+        append(IdeateBundle.message("editor.invisible.link.popup.open"))
+      }
+      append('\u00A0')
+      append(IdeateBundle.message("mouse.click.shortcut.text", if (IS_MAC) "⌘" else "Ctrl+"))
+    }
+  }
+  TooltipPanel(text)
 }
 
 /**
@@ -923,6 +1049,30 @@ internal fun terminalSelectedText(screen: TerminalScreen, first: Cell, second: C
 }
 
 private const val DEFAULT_SELECTION = 0xFF214283L
+
+/** Registry `editor.invisible.hyperlink.popup.delay.ms`: the wait for a double click. */
+private const val LINK_HINT_DELAY_MS = 180L
+
+/** Registry `ide.tooltip.initialDelay`: the pointer's rest before a tooltip. */
+private const val URI_TOOLTIP_DELAY_MS = 1_200L
+
+/** shortcut: the URI tooltip's gap above the pointer; measure IdeTooltip's callout live (#492). */
+private val URI_TOOLTIP_GAP = 4.dp
+
+/** `ToolTipManager`: a tooltip under the pointer goes 20 px below it, past the cursor. */
+private val URI_TOOLTIP_BELOW_CURSOR = 20.dp
+
+private val MODIFIER_KEYS =
+  setOf(
+    Key.ShiftLeft,
+    Key.ShiftRight,
+    Key.CtrlLeft,
+    Key.CtrlRight,
+    Key.AltLeft,
+    Key.AltRight,
+    Key.MetaLeft,
+    Key.MetaRight,
+  )
 
 private fun DrawScope.drawScreen(
   screen: TerminalScreen,

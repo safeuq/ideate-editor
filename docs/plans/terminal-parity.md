@@ -593,3 +593,36 @@ Why D22: the shell runs on the backend's machine (IJent), so a `file:` path name
 Live check (app13, backend on port 6010): `osc8.sh` printed "Main" → `file://…/src/Main.java:2:10` and "Gone" → `file://…/src/Gone.java`. Cmd-click on Main moved the caret to 2:10 in the open Main.java. Cmd-click on Gone showed "Cannot Open File / Cannot find file file:///…/src/Gone.java", and the status bar showed "Backend has no file …". OK closed the dialog.
 
 Tests: `TerminalScreenTest` (`anOsc8FileTargetIsALinkToTheFileAtItsLineAndColumn`, `fileUrlsAreReadAsUrlFilterReadsThem`, `aUrlSplitOverTwoLinesIsOneLink`, `partsThatDontFormTheUrlStaySeparate`) and `TerminalFileLinkTest` (`aMissingFileIsCannotFindFile`, `aFoundFileOpensInATab`). The file-link, split-URL and missing-file tests failed before the change.
+
+## Addendum (2026-12-22, 07:20 IST): the "Open ⌘Click" hint and the URI tooltip
+
+JetBrains Client shows two popups for terminal links:
+
+- **The hint.** A plain click on a link that only Cmd-click opens (`invisible`: OSC 8 links and backend filter links in the new terminal) shows "Open ⌘Click" (`InvisibleHyperlinkHintManager`, platform-impl/…/execution/impl/InvisibleHyperlinkHintManager.kt). On touch, where there is no Cmd, its "Open" link is the only way to open the target.
+- **The URI tooltip.** Hovering an OSC 8 link shows its target as the editor's tooltip (`installOsc8HyperlinksProcessing` sets the content component's tooltip text; `IdeTooltipManager` shows it).
+
+Ideate does both in `TerminalView.kt` (`linkHint`, `uriTooltipAt`, `InvisibleLinkHint`). The popup box reuses `TooltipPanel`; placement reuses `PopupPlacement(above = true)`.
+
+Head agreed (2026-12-22) to build from the sources, since the scratch JetBrains Client's window could not be made active and the inspector can't hover a text offset, so neither popup could be shown there. Each value below says where it comes from:
+
+| Value | JetBrains Client | Ideate | Source |
+|---|---|---|---|
+| Hint background, border | `#33353B` | `Islands.tooltipBackground` (`TooltipPanel`) | measured live (`ToolTip.background`, `ToolTip.borderColor`, ui_color) |
+| Hint text colour | `#9FA2A8` | `Islands.tooltipShortcut` | measured live (`ToolTip.shortcutForeground`); set by `createHintLabel`, InvisibleHyperlinkHintManager.kt:195–206 |
+| "Open" colour | `#71A1FE`, underlined | `Islands.link`, underlined | measured live (`Link.activeForeground`); `IdeTooltipManager.getLinkForeground`, IdeTooltipManager.kt:735; Swing's default.css underlines `a` |
+| Hint font | bold label font | bold | from source: `HintUtil.getInformationHint`, HintUtil.java:119–126 |
+| Hint text | `Open` + nbsp + `⌘Click` (`Ctrl+Click` off the Mac) | the same, `IdeateBundle` keys `editor.invisible.link.popup.open`, `mouse.click.shortcut.text` | from source: InvisibleHyperlinkHintManager.kt:195–206 |
+| Hint delay | 180 ms after the press, at most the double-click interval | `LINK_HINT_DELAY_MS` = 180, capped at `doubleTapTimeoutMillis` | from source: registry `editor.invisible.hyperlink.popup.delay.ms` |
+| Hint shown only when | one click, no text selection before the press | the same (`hadSelection`) | from source: InvisibleHyperlinkHintManager `mousePressed` |
+| Hint position | `HintManager.ABOVE` the clicked character; under its line when there is no room above | `PopupPlacement(at, lineHeight, above = true)` | from source: HintManagerImpl.java:486–560 |
+| Hint closes on | a key that types or runs an action, a press in the editor, scrolling, another hovered link | the same, except: it closes when another link is hovered, not when the pointer leaves the link-and-hint area (`shortcut:` comment) | from source: `HIDE_BY_ANY_KEY \| HIDE_BY_SCROLLING`, InvisibleHyperlinkHintManager.kt:232; `isInsideHintOrBetweenHintAndLink` |
+| Hint padding | the tooltip's | `TooltipPanel`'s 12/8/12/9 dp | from source (not measured) |
+| Tooltip delay | 1200 ms | `URI_TOOLTIP_DELAY_MS` = 1200 | from source: registry.properties:347 `ide.tooltip.initialDelay` |
+| Tooltip position | above the pointer (`IdeTooltip` preferred position) | 4 dp above the pointer; 20 dp below it with no room above | from source: IdeTooltipManager.kt:494, IdeTooltip.java:76. The 4 dp gap is a `shortcut:` value |
+| Tooltip text | the URI | the URI, in `TooltipPanel` | from source |
+
+Open row: measure the source-only values (position, offsets, padding, delays) live in JetBrains Client once a way exists to make its window active or hover a text offset.
+
+Live check (app14, backend on port 6010): `osc8-links.sh` printed "Main", "Gone" and "Docs" (→ `https://example.com/docs/a/long/path`). A plain click on Main opened a 106×34 dp popup just above the row reading "Open ⌘Click" (bold, "Open" blue and underlined, "⌘Click" grey). Clicking "Open" closed it and opened Main.java. Resting on Docs opened a 261×34 dp popup with the URI, its bottom 4 dp above the pointer.
+
+Tests: `TerminalLinkHintTest` (`aPlainClickOnAnInvisibleLinkShowsTheOpenHint`, `aTypedKeyClosesTheOpenHint`, `hoveringAnOsc8LinkShowsItsUri`, `theHintOpensAnOsc8FileTarget`). All four failed before the change. `TerminalLinkReportingTest` still passes: a plain click on an invisible link sends nothing to the link.
