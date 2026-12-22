@@ -33,10 +33,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 
 /**
  * A shell IJent runs, behind the terminal tab (docs/plans/ijent.md step 4), against a local gRPC
@@ -277,6 +280,57 @@ class IjentTerminalTest {
       TerminalHyperlinksDocument.CONTENT_UPDATED,
       linkEvents.poll(2, TimeUnit.SECONDS)?.type(),
     )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * The alternate screen gets a links session of its own on the first switch, as JetBrains Client's
+   * `getOrCreateAlternateBufferEditor` installs one for its editor; a link clicked there goes to
+   * that session, and one clicked after the switch back goes to the first.
+   */
+  @Test
+  fun theAlternateScreenGetsALinksSessionOfItsOwn() {
+    val opened = LinkedBlockingQueue<Pair<LinkedBlockingQueue<JsonObject>, ReceiveChannel<Long>>>()
+    val perSession =
+      TerminalSessions(
+        SynchronousScheduler,
+        { edit -> tabs.updateAndGet(edit) },
+        { line -> logLines += line },
+        measured = null,
+        linksSession = { input, clicks, _, _, _ ->
+          val events = LinkedBlockingQueue<JsonObject>()
+          opened += events to clicks
+          thread(isDaemon = true) {
+            runBlocking { for (event in input) events += event.jsonObject }
+          }
+          Job()
+        },
+      )
+    val id = perSession.openIjent(channel, lifetime, options)
+    ijent.starts.poll(10, TimeUnit.SECONDS)!!
+    val (main, mainClicks) = opened.poll(10, TimeUnit.SECONDS)!!
+    ijent.output("% ")
+    assertEquals(
+      TerminalHyperlinksDocument.CONTENT_UPDATED,
+      main.poll(10, TimeUnit.SECONDS)?.type(),
+    )
+
+    ijent.output("\u001b[?1049h\u001b[Hsee /a.txt")
+
+    val (alternate, alternateClicks) =
+      checkNotNull(opened.poll(10, TimeUnit.SECONDS)) { "No second links session" }
+    val update = alternate.poll(10, TimeUnit.SECONDS)!!.getValue("update").jsonObject
+    assertTrue(update.getValue("text").jsonPrimitive.content.startsWith("see /a.txt"))
+    assertEquals(0L, update.getValue("startOffset").jsonPrimitive.long)
+    val tab = perSession.tab(id)!!
+    tab.followLink(7)
+    assertEquals(7L, runBlocking { withTimeout(10_000) { alternateClicks.receive() } })
+
+    ijent.output("\u001b[?1049l")
+    awaitTrue { tabs.get().single { it.id == id }.screen.alternate.not() }
+    tab.followLink(8)
+    assertEquals(8L, runBlocking { withTimeout(10_000) { mainClicks.receive() } })
   }
 
   /** Skips content updates until a `WorkingDirectoryChanged`; fails on any other folder first. */

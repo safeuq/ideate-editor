@@ -134,19 +134,50 @@ internal class TerminalTab(
     )
   private val reader = TerminalScreenReader(buffer)
 
-  // The links document, its events to the backend and the links clicked; no document without a
-  // session. The document is changed under its own lock, from the ticker and the kernel's thread.
-  private val linkInput = Channel<JsonElement>(Channel.UNLIMITED)
-  private val linkClicks = Channel<Long>(Channel.UNLIMITED)
-  private val linkHovers = Channel<JsonObject>(Channel.UNLIMITED)
-  /** The backend's `TerminalHyperlinksSessionId` (`{"id": 3}`) once the links session is open. */
-  @Volatile
-  var linksSessionId: JsonElement? = null
-    private set
+  /**
+   * One buffer's links: the document, its events to the backend, the links clicked and the hovered
+   * lines, as JetBrains Client's `TerminalViewImpl.installBufferEditorFeatures` installs
+   * `installHyperlinksProcessing` for each buffer's editor. The document is changed under its own
+   * lock, from the ticker and the kernel's thread.
+   */
+  private inner class BufferLinks(open: TerminalLinksSession) {
+    val input = Channel<JsonElement>(Channel.UNLIMITED)
+    val clicks = Channel<Long>(Channel.UNLIMITED)
+    val hovers = Channel<JsonObject>(Channel.UNLIMITED)
+    val document = TerminalHyperlinksDocument()
 
-  private val linksJob =
-    linksSession?.invoke(linkInput, linkClicks, linkHovers, ::onLinksOutput) { linksSessionId = it }
-  private val links = linksJob?.let { TerminalHyperlinksDocument() }
+    /** The backend's `TerminalHyperlinksSessionId` (`{"id": 3}`) once the links session is open. */
+    @Volatile var sessionId: JsonElement? = null
+
+    /** The folder last sent; changed under the document's lock. */
+    var sentDirectory: String? = null
+    val job = open(input, clicks, hovers, ::onOutput) { sessionId = it }
+
+    private fun onOutput(event: JsonElement) {
+      synchronized(document) { document.onOutput(event.jsonObject)?.let(input::trySend) }
+      queuePublish()
+    }
+
+    fun close() {
+      job?.cancel()
+      input.close()
+      clicks.close()
+    }
+  }
+
+  private val linksSession = linksSession
+  // No document without a session (no kernel).
+  private val mainLinks = linksSession?.let { BufferLinks(it) }?.takeIf { it.job != null }
+  /**
+   * The alternate screen's links, made on the first switch (`getOrCreateAlternateBufferEditor`).
+   */
+  @Volatile private var alternateLinks: BufferLinks? = null
+  /** The links of the buffer last published, where clicks and hovers go. */
+  @Volatile private var shownLinks: BufferLinks? = mainLinks
+
+  /** The shown buffer's `TerminalHyperlinksSessionId` once its links session is open. */
+  val linksSessionId: JsonElement?
+    get() = shownLinks?.sessionId
 
   // The shell's folder from OSC 1341 (docs/plans/ijent.md step 6), sent to the links session as
   // `WorkingDirectoryChanged` before the output, as `trackOutputModelChanges` does: the first one
@@ -158,8 +189,6 @@ internal class TerminalTab(
   val workingDirectory: String?
     get() = currentDirectory
 
-  /** The folder last sent; changed under the links document's lock. */
-  private var sentDirectory: String? = null
   private val startedNanos = System.nanoTime()
 
   private val display =
@@ -250,14 +279,13 @@ internal class TerminalTab(
       currentDirectory = directory
       queuePublish()
     }
-    if (links != null && shellIntegration) {
+    if (mainLinks != null && shellIntegration) {
       // Sends the output held back while the folder was awaited, if it never came.
       ticker.schedule(::queuePublish, INITIAL_DIRECTORY_WAIT_MS, TimeUnit.MILLISECONDS)
     }
     sessionLifetime.onTermination {
-      linksJob?.cancel()
-      linkInput.close()
-      linkClicks.close()
+      mainLinks?.close()
+      alternateLinks?.close()
     }
     Thread(starter::start, "terminal-$id").apply { isDaemon = true }.start()
     sessionLifetime.onTermination {
@@ -371,34 +399,42 @@ internal class TerminalTab(
         blinking = cursorShape.isBlinking,
       )
     val screen = reader.read(cursor, alternate)
-    val shownLinks = links?.let { document ->
-      synchronized(document) {
-        if (!awaitsInitialDirectory()) {
-          currentDirectory
-            ?.takeIf { it != sentDirectory }
-            ?.let { directory ->
-              sentDirectory = directory
-              linkInput.trySend(TerminalHyperlinksDocument.workingDirectoryChanged(directory))
-            }
-          document.update(screen)?.let {
-            linkInput.trySend(it)
-            document.hoverRequest()?.let(linkHovers::trySend)
-          }
-        }
-        document.links + document.invisibleLinks
-      }
-    }
-    return TerminalTabState(
-      id,
-      title,
-      screen,
-      shownLinks.orEmpty(),
-      links?.highlightings.orEmpty(),
-      bells.get(),
-    )
+    val links = if (alternate) alternateLinks() else mainLinks
+    shownLinks = links
+    val (shown, highlightings) =
+      links?.let { synchronized(it.document) { it.update(screen) } }
+        ?: (emptyList<TerminalHyperlink>() to emptyList())
+    return TerminalTabState(id, title, screen, shown, highlightings, bells.get())
   }
 
-  private fun awaitsInitialDirectory() =
+  /** Sends the folder and the text if changed; returns the links and the highlightings. */
+  private fun BufferLinks.update(
+    screen: TerminalScreen,
+  ): Pair<List<TerminalHyperlink>, List<TerminalHyperlink>> {
+    if (!awaitsInitialDirectory()) {
+      currentDirectory
+        ?.takeIf { it != sentDirectory }
+        ?.let { directory ->
+          sentDirectory = directory
+          input.trySend(TerminalHyperlinksDocument.workingDirectoryChanged(directory))
+        }
+      document.update(screen)?.let {
+        input.trySend(it)
+        document.hoverRequest()?.let(hovers::trySend)
+      }
+    }
+    return (document.links + document.invisibleLinks) to document.highlightings
+  }
+
+  @Synchronized
+  private fun alternateLinks(): BufferLinks? =
+    alternateLinks
+      ?: linksSession
+        ?.let { BufferLinks(it) }
+        ?.takeIf { it.job != null }
+        ?.also { alternateLinks = it }
+
+  private fun BufferLinks.awaitsInitialDirectory() =
     shellIntegration &&
       sentDirectory == null &&
       currentDirectory == null &&
@@ -406,19 +442,13 @@ internal class TerminalTab(
 
   /** `handleHyperlinkClick` for the link [linkId]. */
   fun followLink(linkId: Long) {
-    linkClicks.trySend(linkId)
+    shownLinks?.clicks?.trySend(linkId)
   }
 
   /** The mouse is over the logical line [line] (absolute), or over no text when null. */
   fun hoverLine(line: Long?) {
-    val document = links ?: return
-    synchronized(document) { document.hover(line) }?.let(linkHovers::trySend)
-  }
-
-  private fun onLinksOutput(event: JsonElement) {
-    val document = links ?: return
-    synchronized(document) { document.onOutput(event.jsonObject)?.let(linkInput::trySend) }
-    queuePublish()
+    val links = shownLinks ?: return
+    synchronized(links.document) { links.document.hover(line) }?.let(links.hovers::trySend)
   }
 
   private fun queuePublish() {

@@ -176,8 +176,9 @@ internal class TerminalScreenReader(private val buffer: TerminalTextBuffer) {
         rows,
         cursor,
         alternate,
-        discardedLines,
-        discardedChars,
+        // The alternate screen is a document of its own with nothing dropped.
+        if (alternate) 0 else discardedLines,
+        if (alternate) 0 else discardedChars,
       )
     } finally {
       buffer.unlock()

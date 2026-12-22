@@ -17,13 +17,18 @@ import kotlinx.serialization.json.long
  * trace in docs/plans/terminal-parity.md).
  */
 class TerminalHyperlinksTest {
-  private fun screen(vararg rows: String, discardedLines: Long = 0, discardedChars: Long = 0) =
+  private fun screen(
+    vararg rows: String,
+    discardedLines: Long = 0,
+    discardedChars: Long = 0,
+    alternate: Boolean = false,
+  ) =
     TerminalScreen(
       rows.map { TerminalScreenLine(listOf(TerminalRun(0, it.length, it)), wrapped = false) },
       columns = 20,
       rows = rows.size,
       cursor = TerminalCursor(0, 0, true, TerminalCursorShape.BLOCK, true),
-      alternate = false,
+      alternate = alternate,
       discardedLines = discardedLines,
       discardedChars = discardedChars,
     )
@@ -165,6 +170,30 @@ class TerminalHyperlinksTest {
       ),
       parts,
     )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * The alternate screen (vim, less) is a document of its own, as JetBrains Client's
+   * `alternateBufferOutputModel`: its text goes to the backend from offset 0 and its links are
+   * shown.
+   */
+  @Test
+  fun theAlternateScreenIsADocumentToo() {
+    val alternate = screen("vim", "see /a.txt", alternate = true)
+    val document = TerminalHyperlinksDocument()
+
+    val update = document.update(alternate)!!
+
+    assertEquals("vim\nsee /a.txt", update.field("text").content)
+    assertEquals(0L, update.field("startOffset").long)
+    val link = TerminalHyperlink(1, 8, 14, listOf("TERMINAL_LINK"), null, null)
+    assertEquals(
+      listOf(TerminalLinkSpan(1, 4, 10, link)),
+      terminalLinkSpans(alternate, listOf(link)),
+    )
+    assertEquals(1L, terminalLogicalLineAt(alternate, 1))
   }
 
   private fun highlighting(id: Long, start: Long, end: Long, key: String?) =

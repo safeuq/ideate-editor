@@ -69,10 +69,10 @@ internal fun terminalLogicalLines(screen: TerminalScreen): List<Pair<String, Int
 
 /**
  * The absolute number of the logical line [row] is part of, as the links document counts it; null
- * on the alternate screen or past the last row.
+ * past the last row.
  */
 internal fun terminalLogicalLineAt(screen: TerminalScreen, row: Int): Long? {
-  if (screen.alternate || row !in screen.lines.indices) return null
+  if (row !in screen.lines.indices) return null
   val index = terminalLogicalLines(screen).indexOfLast { it.second <= row }
   return screen.discardedLines + index
 }
@@ -296,7 +296,7 @@ internal fun terminalLinkSpans(
   screen: TerminalScreen,
   links: List<TerminalHyperlink>,
 ): List<TerminalLinkSpan> {
-  if (links.isEmpty() || screen.alternate || screen.columns <= 0) return emptyList()
+  if (links.isEmpty() || screen.columns <= 0) return emptyList()
   val lines = terminalLogicalLines(screen)
   val starts = LongArray(lines.size)
   var offset = screen.discardedChars
@@ -369,7 +369,8 @@ internal fun terminalShownLinkSpans(
  * Colour-only results go to [highlightings]; inlays are left out (no filter in a terminal sends one
  * across the wire: `TerminalInlayInfoDto.inlayProvider` is `@Transient`).
  *
- * shortcut: the alternate screen (vim, less) gets no links; IntelliJ runs a second document for it.
+ * The alternate screen (vim, less) has a document of its own, as JetBrains Client's
+ * `alternateBufferOutputModel`; its offsets start at 0 ([TerminalScreen.read]).
  */
 internal class TerminalHyperlinksDocument {
   private var lines = emptyList<String>()
@@ -406,7 +407,6 @@ internal class TerminalHyperlinksDocument {
 
   /** The `ContentUpdated` event for [screen], or null when its text is what was sent last. */
   fun update(screen: TerminalScreen): JsonObject? {
-    if (screen.alternate) return null
     val newLines = terminalLogicalLines(screen).map { it.first }
     if (newLines.isEmpty()) return null
     val newFirst = screen.discardedLines

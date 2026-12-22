@@ -643,3 +643,20 @@ A console filter result with colours and no link reaches JetBrains Client as a `
 Live check (app15): no filter in the scratch backend sends a colour-only result (in the platform sources only DevKit's `IntelliJPlatformGradleFilter` and the console's `InputFilter` do, and neither runs in a terminal). The check covered the changed drawing path: ANSI colours, plain text and the shell's path link drew as before.
 
 Tests: `TerminalHyperlinksTest.colourOnlyHighlightingsAreKeptBesideTheLinks` and `aLinkIsDrawnOverAHighlighting`. Both failed before the change.
+
+## Addendum (2026-12-22, 07:34 IST): links in the alternate screen
+
+JetBrains Client gives each buffer its own editor, output model and links session: `TerminalViewImpl` makes `alternateBufferOutputModel` (`maxOutputLength = 0`, so no history) at start, and `getOrCreateAlternateBufferEditor` runs `installBufferEditorFeatures` → `installHyperlinksProcessing` → `createNewSession` on the first switch to the alternate buffer. That session stays open until the tab closes.
+
+| Step | JetBrains Client | Ideate |
+|---|---|---|
+| Alternate links session | made on the first switch, kept until the tab closes | `TerminalTab.alternateLinks()` makes a second `BufferLinks` (document + channels + session) on the first alternate snapshot; both close with the tab |
+| Alternate document offsets | its own model, from 0 | `TerminalScreenReader.read` gives `discardedLines/Chars = 0` on the alternate screen; the `screen.alternate` early returns in `TerminalHyperlinksDocument.update`, `terminalLinkSpans` and `terminalLogicalLineAt` are gone |
+| Clicks, hovers, context menu | go to the shown editor's session | go to `shownLinks`, the buffer of the last published snapshot (the one whose link ids the view has) |
+| Folder | `WorkingDirectoryChanged` first, per session | per `BufferLinks.sentDirectory` |
+
+Live check (app16): `printf 'alt https://example.com/alt\n' | less` drew the link inside less; after `q` the main screen's `https://example.com/main` link was drawn again.
+
+Correction to the 07:27 addendum: the underlined path seen at the prompt there was zsh's own syntax highlighting, not a backend link. The stock backend links URLs in output; it didn't link the plain `/etc/hosts` line. The item-4 drawing check still holds for the colours and plain text.
+
+Tests: `TerminalHyperlinksTest.theAlternateScreenIsADocumentToo` and `IjentTerminalTest.theAlternateScreenGetsALinksSessionOfItsOwn`. Both failed before the change.
