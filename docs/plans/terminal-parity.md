@@ -551,3 +551,25 @@ Copy on select, mouse reporting and the bell now come from one read, `TerminalOp
 ## Addendum (2026-12-21, 18:56 IST): IJent traced
 
 Item 1 above (the IJent client) is traced in [`ijent.md`](ijent.md): the deploy RPC, the RD port forward, the gRPC process API, the answers for Termux, Mac and APK size, and a plan of about 8× row 5a. The starting-folder option below is dropped by the user's decision.
+
+## Addendum (2026-12-22, 06:44 IST): a link click while the program asks for mouse reports
+
+IntelliJ registers two editor mouse listeners, and the order matters. `TerminalViewImpl.createOutputModelEditor` creates the link handler first (`createEditorTextDecorationApplier { consumeOnlyOnCtrlClick = true }`, with the comment "To make mouse events first handled by hyperlinks logic and only then reported to the process"). Then `setupMouseEventsHandling` adds `TerminalMouseEventsHandlerImpl`, which returns early when the event is already consumed.
+
+What the link handler (`EditorTextDecorationApplierImpl.MyMouseListener`) does with `consumeOnlyOnCtrlClick = true`:
+
+| Click on a link | Link followed | Sent to the program |
+|---|---|---|
+| Cmd-click (Ctrl elsewhere), visible or invisible | yes | no: press, drag and release are consumed (`consumeIfCtrlClickGuaranteesFollow`) |
+| Plain click, visible link | yes (on release near the press) | yes: `followLink` does not consume it |
+| Plain click, invisible link | no, the "Open ⌘Click" hint shows | yes |
+| Move with no button, Cmd held | no | yes (all-motion mode only) |
+
+Ideate before this change: the report handler ran first at `PointerEventPass.Initial` and consumed the event, so the tap handler never saw a reported click, and no link was followed.
+
+Ideate now (`TerminalView` report handler):
+- With Cmd/Ctrl held over a link, press, drag and release are skipped by the report handler, so the tap handler follows the link.
+- A reported release near its press (within touch slop, as `EditorImpl.dragSensitivity`) follows a visible link under it.
+- The invisible-link hint is still the open row "Links 5b".
+
+Tests: `TerminalLinkReportingTest` (three cases from the table). Live check, mouse reporting on through `printf '\e[?1000h'` in zsh: a Cmd-click on `…/Main.java:5` opened Main.java at 5:1 and nothing appeared at the prompt; a plain click followed the link and typed the press/release report (`D!#D!`) at the prompt.

@@ -586,15 +586,30 @@ fun TerminalView(
           .pointerInput(tab.id) {
             // TerminalMouseEventsHandlerImpl: a mouse event goes to the program first when it
             // asked for reports; then the view doesn't select or scroll with it. The Initial pass
-            // runs before the selection, tap and scroll handlers.
-            // shortcut: a link click is reported too (IntelliJ lets the link consume it), #492.
+            // runs before the selection, tap and scroll handlers. As there, the link handler
+            // (`EditorTextDecorationApplierImpl`, `consumeOnlyOnCtrlClick`) goes first: with Cmd
+            // (Ctrl) held over a link, press, drag and release are the link's; a plain click on a
+            // visible link follows it and is reported too.
             awaitPointerEventScope {
               // The button pressed last, kept for its drags and its release as AWT reports them.
               var pressedButton = -1
+              var pressedAt: Offset? = null
               while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val change = event.changes.first()
                 if (change.type != PointerType.Mouse) continue
+                val cmdHeld =
+                  event.keyboardModifiers.let {
+                    if (IS_MAC) it.isPointerMetaPressed else it.isPointerCtrlPressed
+                  }
+                val link = linkAt(change.position)
+                // `consumeIfCtrlClickGuaranteesFollow`: a move with no button is still reported.
+                if (
+                  cmdHeld &&
+                    link != null &&
+                    (event.type != PointerEventType.Move || event.buttons.areAnyPressed)
+                )
+                  continue
                 if (event.type == PointerEventType.Press)
                   pressedButton =
                     if (event.buttons.isPrimaryPressed) 0
@@ -618,6 +633,19 @@ fun TerminalView(
                   actions.mouseReport(mouseEvent, cell.column, row, terminalOptions.mouseReporting)
                 ) {
                   event.changes.forEach { it.consume() }
+                  // The tap handler doesn't see a reported click; follow the link here, as
+                  // `followLink` does on a release near its press.
+                  if (event.type == PointerEventType.Press) pressedAt = change.position
+                  if (event.type == PointerEventType.Release) {
+                    val near = pressedAt?.let {
+                      (it - change.position).getDistance() < viewConfiguration.touchSlop
+                    }
+                    if (near == true && link != null && !link.invisible) {
+                      followedLink = link.id
+                      actions.followLink(link.id)
+                    }
+                    pressedAt = null
+                  }
                   // The selection can be there only with Shift; the program has the event now.
                   if (event.type != PointerEventType.Move) selection = null
                 }
