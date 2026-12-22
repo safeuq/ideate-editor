@@ -21,9 +21,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -37,6 +37,8 @@ import io.github.safeuq.ideate.client.ui.dialogBalloon
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.stringWidth
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 
 /**
  * Rename Session's balloon (`RenamePopup`, opened by `ToolWindowTabRenameActionBase`): the bold
@@ -52,7 +54,8 @@ internal fun TerminalRenameBalloon(
   onClose: () -> Unit,
 ) {
   val fonts = LocalClientFonts.current
-  val labelStyle = fonts.label().copy(fontWeight = FontWeight.Bold)
+  // Swing's line box (Inter 13: 17 high, as JBLabel measured), not Compose's 16.
+  val labelStyle = fonts.uiWrappedText(weight = FontWeight.Bold)
   val labelText = IdeateBundle.message("terminal.rename.session.label")
   var name by remember { mutableStateOf(initialName) }
   var error by remember { mutableStateOf(false) }
@@ -61,12 +64,10 @@ internal fun TerminalRenameBalloon(
   // (the text and its 3 + 9 insets on each side); typing doesn't resize it, as in Swing.
   val measurer = rememberTextMeasurer()
   val width =
-    with(LocalDensity.current) {
-      maxOf(
-        measurer.measure(labelText, labelStyle).size.width.toDp(),
-        measurer.measure(initialName, fonts.label()).size.width.toDp() + FIELD_INSETS * 2,
-      )
-    }
+    maxOf(
+      measurer.stringWidth(labelText, labelStyle).dp,
+      measurer.stringWidth(initialName, fonts.label()).dp + FIELD_INSETS * 2,
+    )
   Column(
     Modifier.dialogBalloon(Islands.color("Panel.background"), BORDER, pointerAtBottom = true)
       .width(width)
@@ -86,7 +87,8 @@ internal fun TerminalRenameBalloon(
       },
     verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {
-    BasicText(labelText, style = labelStyle, maxLines = 1)
+    // Compose lays the label out up to half a dp wider than the Swing width the column has.
+    BasicText(labelText, style = labelStyle, softWrap = false, overflow = TextOverflow.Visible)
     // DarculaTextBorderNew's 3 insets around the visible field.
     Box(Modifier.padding(3.dp)) {
       TextField(

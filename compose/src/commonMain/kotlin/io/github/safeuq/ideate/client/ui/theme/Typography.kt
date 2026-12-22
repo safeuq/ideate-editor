@@ -5,9 +5,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.session.CaretBlinking
 import io.github.safeuq.ideate.client.session.EditorFont
@@ -15,6 +17,7 @@ import io.github.safeuq.ideate.client.session.EditorShown
 import io.github.safeuq.ideate.client.session.Ligatures
 import io.github.safeuq.ideate.client.session.TerminalOptions
 import io.github.safeuq.ideate.client.ui.UiLineBox
+import kotlin.math.roundToInt
 
 /**
  * Fonts the screens use; the platform supplies them (desktop: files in the JetBrains Client's JBR).
@@ -136,3 +139,16 @@ fun ClientFonts.h3(color: Color = Islands.text) = label(color).copy(fontSize = (
 /** The editor font at the user's size, for code, paths and the code popups. */
 fun ClientFonts.editor(color: Color = Islands.text) =
   TextStyle(color = color, fontFamily = editor, fontSize = editorFont.size.sp)
+
+/**
+ * `FontMetrics.stringWidth` in dp: the text's exact advance, rounded. Compose's own width rounds
+ * each glyph to a device pixel first, e.g. Inter 13 SemiBold "Session name:" is 92 dp at density 1
+ * and 183 px (91.5 dp) at density 2, where JetBrains Client's label is 91 (exactly 91.42).
+ */
+fun TextMeasurer.stringWidth(text: String, style: TextStyle): Int =
+  (measure(text, style, density = EXACT_DENSITY).multiParagraph.maxIntrinsicWidth /
+      EXACT_DENSITY.density)
+    .roundToInt()
+
+/** A density high enough that each glyph's rounding to a pixel is below 0.01 dp. */
+private val EXACT_DENSITY = Density(64f)

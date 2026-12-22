@@ -727,3 +727,21 @@ Classic (rd) tabs keep the item greyed out (`shortcut:` in `renameTab`).
 The first live try found a bug that the tests then reproduced (`HeaderTabDoubleClickTest`). The first press already counted as a double-click, because `time - Long.MIN_VALUE` overflows. So the balloon opened on the first press and the second press closed it.
 
 **Not done here.** There is no balloon shadow (`setShadow(true)`); `BreakpointEditorBalloon` has none either.
+
+## Addendum (2026-12-22, 07:59 IST): rename balloon, 108 × 78 → 107 × 79
+
+The first build was 1 dp off JetBrains Client in each direction. Both causes were in the label.
+
+**Width: 92 against 91.**
+- Compose rounds each glyph to a whole device pixel before adding them up. Bold "Session name:" in Inter 13 comes out 92 dp at density 1, and 183 px (91.5 dp) at density 2.
+- Swing's `FontMetrics.stringWidth` rounds the exact advance once. Measured with AWT on the same JBR file, it is 91.41, so 91 at scale 1 and 2, with fractional metrics on or off.
+- The new `TextMeasurer.stringWidth` (Typography.kt) measures at density 64 and rounds once, which gives 91.42 → 91. The desktop `StringWidthTest` checks it with the real Inter files at densities 1, 2 and 2.625.
+- The label is drawn with `softWrap = false` and `TextOverflow.Visible`. Compose still lays it out 91.5 wide inside the 91 column; with wrapping on, the label showed only "Session".
+
+**Height: 16 against 17.** The label now uses `uiWrappedText(weight = Bold)`, which is Swing's line box (17, as `JBLabel` measured). Before, it used `label()`, which is Compose's 16. `TerminalRenameBalloonTest.theBalloonIsJetBrainsClientsHeight` checks 79 at normal density; with the old style it gets 77 under the test fonts.
+
+**Bold.** The JBR has no Inter Bold file, only Regular and SemiBold. Compose's widths for weight 700 and 600 are the same (92 / 183 px), so the weight was not the cause.
+
+**Live (app20).** The balloon is 107 × 79 with "Session name:" on one line.
+
+**Open.** `fillDialogBalloonBuilder` sets `setShadow(true)`. Neither this balloon nor the breakpoint balloon draws the shadow yet; this is one open row in #492 for both.

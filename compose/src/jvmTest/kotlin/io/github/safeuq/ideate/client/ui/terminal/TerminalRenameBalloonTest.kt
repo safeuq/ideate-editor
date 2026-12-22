@@ -1,21 +1,29 @@
 package io.github.safeuq.ideate.client.ui.terminal
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.UiDensity
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -85,4 +93,36 @@ class TerminalRenameBalloonTest {
     assertEquals(emptyList(), renamed)
     assertEquals(1, closes)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * The balloon is 79 high, as in JetBrains Client: 5 top inset, the label's 17 line box (Swing's,
+   * not Compose's 16), the 2 gap, the 34 field (28 at normal density, as measured, and the 3 border
+   * insets) and the 21 bottom inset that holds the pointer.
+   */
+  @Test
+  fun theBalloonIsJetBrainsClientsHeight() {
+    val density = Islands.density
+    Islands.density = UiDensity.NORMAL
+    try {
+      balloonHeight()
+    } finally {
+      Islands.density = density
+    }
+  }
+
+  private fun balloonHeight() =
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          Box(Modifier.testTag("balloon")) { TerminalRenameBalloon("Remote", {}, {}) }
+        }
+      },
+    ) {
+      val bounds = onNodeWithTag("balloon").getBoundsInRoot()
+      assertEquals(79.dp, bounds.bottom - bounds.top)
+    }
 }
