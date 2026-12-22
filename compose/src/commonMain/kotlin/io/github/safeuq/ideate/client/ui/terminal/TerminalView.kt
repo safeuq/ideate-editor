@@ -100,6 +100,7 @@ import io.github.safeuq.ideate.client.session.terminal.TerminalRun
 import io.github.safeuq.ideate.client.session.terminal.TerminalScreen
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
 import io.github.safeuq.ideate.client.session.terminal.terminalFileUrl
+import io.github.safeuq.ideate.client.session.terminal.terminalLinkSpans
 import io.github.safeuq.ideate.client.session.terminal.terminalLogicalLineAt
 import io.github.safeuq.ideate.client.session.terminal.terminalShownLinkSpans
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
@@ -289,6 +290,10 @@ fun TerminalView(
   // Links: where they are on the rows, the one under the pointer and the one followed last.
   val linkSpans by
     rememberUpdatedState(remember(screen, tab.links) { terminalShownLinkSpans(screen, tab.links) })
+  val highlightingSpans =
+    remember(screen, tab.highlightings) {
+      terminalLinkSpans(screen, tab.highlightings).groupBy { it.row }
+    }
   var hoveredLink by remember(tab.id) { mutableStateOf<TerminalHyperlink?>(null) }
   var hoveredLine by remember(tab.id) { mutableStateOf<Long?>(null) }
   var followedLink by remember(tab.id) { mutableStateOf<Long?>(null) }
@@ -807,6 +812,8 @@ fun TerminalView(
           currentMatchColor = currentMatchColor,
           linkSpans = linkSpans,
           linkStyle = ::linkStyle,
+          highlightingSpans = highlightingSpans,
+          highlightingStyle = { scheme.style(listOfNotNull(it.style)) },
           cursorShown = !focused || !screen.cursor.blinking || blinkOn,
           focused = focused,
           density = density.density,
@@ -1003,6 +1010,22 @@ internal fun invisibleLinkHoverStyle(foreground: Long, dark: Boolean): SchemeTex
  * its link's color, null outside links. A run with wide characters isn't cut (its text and columns
  * don't line up).
  */
+/**
+ * [run] cut at the highlightings' and links' ends, each part with its foreground: a link's over a
+ * highlighting's (`HighlighterLayer.HYPERLINK` over `CONSOLE_FILTER`), null for the run's own.
+ *
+ * shortcut: the backend's `layer` is not read; every filter in the platform keeps
+ * `Filter.ResultItem`'s default layers. Read it when a filter sends its own.
+ */
+internal fun terminalStyledParts(
+  run: TerminalRun,
+  highlightings: List<Pair<TerminalLinkSpan, Color>>,
+  links: List<Pair<TerminalLinkSpan, Color>>,
+): List<Pair<TerminalRun, Color?>> =
+  terminalLinkParts(run, highlightings).flatMap { (part, under) ->
+    terminalLinkParts(part, links).map { (piece, over) -> piece to (over ?: under) }
+  }
+
 internal fun terminalLinkParts(
   run: TerminalRun,
   links: List<Pair<TerminalLinkSpan, Color>>,
@@ -1092,6 +1115,8 @@ private fun DrawScope.drawScreen(
   currentMatchColor: Color,
   linkSpans: Map<Int, List<TerminalLinkSpan>>,
   linkStyle: (TerminalHyperlink) -> SchemeTextStyle,
+  highlightingSpans: Map<Int, List<TerminalLinkSpan>>,
+  highlightingStyle: (TerminalHyperlink) -> SchemeTextStyle,
   cursorShown: Boolean,
   focused: Boolean,
   density: Float,
@@ -1116,6 +1141,7 @@ private fun DrawScope.drawScreen(
   for (row in first..last) {
     val y = lineTop(row)
     val line = screen.lines[row]
+    val rowHighlightings = highlightingSpans[row].orEmpty().map { it to highlightingStyle(it.link) }
     val rowLinks = linkSpans[row].orEmpty().map { it to linkStyle(it.link) }
     for (run in line.runs) colors(run).second?.let { color ->
       drawRect(
@@ -1124,7 +1150,7 @@ private fun DrawScope.drawScreen(
         Size(run.cells * metrics.cellWidth, metrics.lineHeight),
       )
     }
-    for ((span, style) in rowLinks) style.background?.let { color ->
+    for ((span, style) in rowHighlightings + rowLinks) style.background?.let { color ->
       drawRect(
         Color(color),
         Offset(leftInset + span.start * metrics.cellWidth, y),
@@ -1147,10 +1173,13 @@ private fun DrawScope.drawScreen(
         Size((match.end - match.start) * metrics.cellWidth, metrics.lineHeight),
       )
     }
-    val linkColors = rowLinks.mapNotNull { (span, style) ->
+    fun List<Pair<TerminalLinkSpan, SchemeTextStyle>>.foregrounds() = mapNotNull { (span, style) ->
       style.foreground?.let { span to Color(it) }
     }
-    for ((run, linkColor) in line.runs.flatMap { terminalLinkParts(it, linkColors) }) {
+    val highlightingColors = rowHighlightings.foregrounds()
+    val linkColors = rowLinks.foregrounds()
+    for ((run, linkColor) in
+      line.runs.flatMap { terminalStyledParts(it, highlightingColors, linkColors) }) {
       if (run.text.isBlank() && !run.underline) continue
       val style =
         baseStyle.copy(
@@ -1189,7 +1218,8 @@ private fun DrawScope.drawScreen(
   }
 
   for (row in first..last) for ((span, style) in
-    linkSpans[row].orEmpty().map { it to linkStyle(it.link) }) {
+    highlightingSpans[row].orEmpty().map { it to highlightingStyle(it.link) } +
+      linkSpans[row].orEmpty().map { it to linkStyle(it.link) }) {
     val effect = style.effect ?: continue
     translate(top = lineTop(row)) {
       drawTextEffect(

@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.session.terminal
 
 import androidx.compose.ui.graphics.Color
 import io.github.safeuq.ideate.client.ui.terminal.terminalLinkParts
+import io.github.safeuq.ideate.client.ui.terminal.terminalStyledParts
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -161,6 +162,69 @@ class TerminalHyperlinksTest {
         TerminalRun(2, 4, "see ") to null,
         TerminalRun(6, 6, "/a.txt") to blue,
         TerminalRun(12, 2, " !") to null,
+      ),
+      parts,
+    )
+  }
+
+  private fun highlighting(id: Long, start: Long, end: Long, key: String?) =
+    """{"type": "org.jetbrains.plugins.terminal.hyperlinks.session.TerminalHighlightingInfoDto",
+    "id": {"value": $id}, "absoluteStartOffset": $start, "absoluteEndOffset": $end,
+    "style": ${key?.let { """{"attributesKey": {"externalName": "$it", "fallback": null}}""" } ?: "null"},
+    "layer": 5800}"""
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A filter result with colours and no link (`TerminalHighlightingInfoDto`) is kept apart from the
+   * links, as `toEditorDecoration` makes it a highlighting; one whose style didn't survive the trip
+   * (no key) is dropped, as there. A later result for the same range replaces it.
+   */
+  @Test
+  fun colourOnlyHighlightingsAreKeptBesideTheLinks() {
+    val document = TerminalHyperlinksDocument()
+    document.update(screen("ERROR boom", "see /a.txt"))
+    document.onOutput(
+      hyperlinksUpdated(
+        1,
+        0,
+        21,
+        highlighting(1, 0, 5, "LOG_ERROR_OUTPUT"),
+        highlighting(2, 6, 10, null),
+        link(3, 15, 21),
+      ),
+    )
+    assertEquals(listOf(3L), document.links.map { it.id })
+    assertEquals(
+      listOf(TerminalHyperlink(1, 0, 5, listOf("LOG_ERROR_OUTPUT"), null, null)),
+      document.highlightings,
+    )
+    document.onOutput(hyperlinksUpdated(1, 0, 21, link(4, 15, 21)))
+    assertEquals(emptyList(), document.highlightings)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A link is drawn over a highlighting (`HighlighterLayer.HYPERLINK` 5900 over `CONSOLE_FILTER`
+   * 5800): the link's characters get the link's colour, the rest the highlighting's.
+   */
+  @Test
+  fun aLinkIsDrawnOverAHighlighting() {
+    val gray = Color.Gray
+    val blue = Color.Blue
+    val any = TerminalHyperlink(1, 0, 0, null, null, null)
+    val parts =
+      terminalStyledParts(
+        TerminalRun(2, 12, "see /a.txt !"),
+        highlightings = listOf(TerminalLinkSpan(0, 2, 14, any) to gray),
+        links = listOf(TerminalLinkSpan(0, 6, 12, any) to blue),
+      )
+    assertEquals(
+      listOf(
+        TerminalRun(2, 4, "see ") to gray,
+        TerminalRun(6, 6, "/a.txt") to blue,
+        TerminalRun(12, 2, " !") to gray,
       ),
       parts,
     )

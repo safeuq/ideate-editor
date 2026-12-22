@@ -59,6 +59,8 @@ data class TerminalTabState(
   val title: String,
   val screen: TerminalScreen,
   @Transient val links: List<TerminalHyperlink> = emptyList(),
+  /** The backend filters' colour-only results ([TerminalHyperlinksDocument.highlightings]). */
+  @Transient val highlightings: List<TerminalHyperlink> = emptyList(),
   @Transient val bells: Int = 0,
   /** A stored tab the restore brought back that hasn't been selected yet (a pending tab). */
   @Transient val restored: Boolean = false,
@@ -386,7 +388,14 @@ internal class TerminalTab(
         document.links + document.invisibleLinks
       }
     }
-    return TerminalTabState(id, title, screen, shownLinks.orEmpty(), bells.get())
+    return TerminalTabState(
+      id,
+      title,
+      screen,
+      shownLinks.orEmpty(),
+      links?.highlightings.orEmpty(),
+      bells.get(),
+    )
   }
 
   private fun awaitsInitialDirectory() =

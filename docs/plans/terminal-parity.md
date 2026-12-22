@@ -626,3 +626,20 @@ Open row: measure the source-only values (position, offsets, padding, delays) li
 Live check (app14, backend on port 6010): `osc8-links.sh` printed "Main", "Gone" and "Docs" (→ `https://example.com/docs/a/long/path`). A plain click on Main opened a 106×34 dp popup just above the row reading "Open ⌘Click" (bold, "Open" blue and underlined, "⌘Click" grey). Clicking "Open" closed it and opened Main.java. Resting on Docs opened a 261×34 dp popup with the URI, its bottom 4 dp above the pointer.
 
 Tests: `TerminalLinkHintTest` (`aPlainClickOnAnInvisibleLinkShowsTheOpenHint`, `aTypedKeyClosesTheOpenHint`, `hoveringAnOsc8LinkShowsItsUri`, `theHintOpensAnOsc8FileTarget`). All four failed before the change. `TerminalLinkReportingTest` still passes: a plain click on an invisible link sends nothing to the link.
+
+## Addendum (2026-12-22, 07:27 IST): colour-only highlightings from the backend's filters
+
+A console filter result with colours and no link reaches JetBrains Client as a `TerminalHighlightingInfoDto` in the same `HyperlinksUpdated` list as the links (`Filter.ResultItem.toFilterResultDtos`, HyperlinkFilterResults.kt:23–58). `toEditorDecoration` (FrontendTerminalHyperlinksProcessing.kt:442) makes it an editor highlighting; an OSC 8 link over it doesn't drop it (`isOverlappedBy` is for links only).
+
+| Step | JetBrains Client | Ideate |
+|---|---|---|
+| What crosses the wire | `style.attributesKey` only; `TextAttributes` are `@Transient`. The key is recovered from the attributes by `tryRecoverConsoleTextAttributesKey` (ConsoleTextAttributesSerializationHack.kt), so only these keys arrive: HYPERLINK, FOLLOWED_HYPERLINK, LOG_DEBUG/VERBOSE/INFO/WARNING/ERROR_OUTPUT, LOG_EXPIRED_ENTRY, NORMAL/ERROR/USER_INPUT/SYSTEM_OUTPUT | `parseHighlighting` reads the key chain into `TerminalHyperlinksDocument.highlightings` |
+| No key | `style == null`, no highlighting | dropped |
+| Stale results, covered range | as links (`removeHyperlinks` over the covered range) | the same code as links (`hyperlinksUpdated`) |
+| Drawing order | layer `CONSOLE_FILTER` 5800 under `HYPERLINK` 5900 (`Filter.ResultItem.getHighlighterLayer` defaults) | highlightings drawn under links: background, foreground (`terminalStyledParts`), effect |
+| `layer` value | read | not read (`shortcut:` comment); every platform filter keeps the defaults |
+| Inlays | `TerminalInlayInfoDto`, provider `@Transient` | left out: nothing usable crosses the wire |
+
+Live check (app15): no filter in the scratch backend sends a colour-only result (in the platform sources only DevKit's `IntelliJPlatformGradleFilter` and the console's `InputFilter` do, and neither runs in a terminal). The check covered the changed drawing path: ANSI colours, plain text and the shell's path link drew as before.
+
+Tests: `TerminalHyperlinksTest.colourOnlyHighlightingsAreKeptBesideTheLinks` and `aLinkIsDrawnOverAHighlighting`. Both failed before the change.

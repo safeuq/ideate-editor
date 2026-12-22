@@ -366,8 +366,10 @@ internal fun terminalShownLinkSpans(
  * it, and [onOutput] takes the reply. The links of the last [HOVER_CACHED_LINES] hovered lines are
  * kept until the text changes.
  *
+ * Colour-only results go to [highlightings]; inlays are left out (no filter in a terminal sends one
+ * across the wire: `TerminalInlayInfoDto.inlayProvider` is `@Transient`).
+ *
  * shortcut: the alternate screen (vim, less) gets no links; IntelliJ runs a second document for it.
- * Highlightings are left out too.
  */
 internal class TerminalHyperlinksDocument {
   private var lines = emptyList<String>()
@@ -380,6 +382,13 @@ internal class TerminalHyperlinksDocument {
   private var changesDropped = false
 
   var links = emptyList<TerminalHyperlink>()
+    private set
+
+  /**
+   * The colour-only results (`TerminalHighlightingInfoDto`), in the same shape as a link but with
+   * only [TerminalHyperlink.style]; nothing follows them.
+   */
+  var highlightings = emptyList<TerminalHyperlink>()
     private set
 
   // The hovered line and its invisible links, as `InvisibleHyperlinksOnHover`. [modCount] grows on
@@ -490,14 +499,15 @@ internal class TerminalHyperlinksDocument {
     val documentEnd = offsetOf(firstLine + lines.size) - 1
     val removeUpTo =
       if (firstChanged >= coveredEnd && coveredEnd >= documentEnd) Long.MAX_VALUE else applyUpTo
-    val kept = links.filter { it.end > startOffset && it.end !in coveredStart..removeUpTo }
-    val added =
-      event["hyperlinks"]?.jsonArray.orEmpty().mapNotNull { element ->
-        parseHyperlink(element.jsonObject)?.takeIf {
-          it.start >= startOffset && it.end <= applyUpTo
-        }
-      }
-    links = (kept + added).sortedBy { it.end }
+    val results = event["hyperlinks"]?.jsonArray.orEmpty().map { it.jsonObject }
+    fun List<TerminalHyperlink>.updated(parse: (JsonObject) -> TerminalHyperlink?) =
+      (filter { it.end > startOffset && it.end !in coveredStart..removeUpTo } +
+          results.mapNotNull { dto ->
+            parse(dto)?.takeIf { it.start >= startOffset && it.end <= applyUpTo }
+          })
+        .sortedBy { it.end }
+    links = links.updated { parseHyperlink(it) }
+    highlightings = highlightings.updated(::parseHighlighting)
   }
 
   /** As `getFirstChangedOffsetSinceStamp`: null when the kept changes don't reach back that far. */
@@ -565,6 +575,23 @@ internal class TerminalHyperlinksDocument {
         hoveredStyle = keyChain(dto["hoveredStyle"]),
         followedStyle = keyChain(dto["followedStyle"]),
         invisible = invisible,
+      )
+    }
+
+    /**
+     * A `TerminalHighlightingInfoDto`; null for anything else, and when its style has no key (its
+     * `TextAttributes` don't cross the wire), as `toEditorDecoration` skips a null style.
+     */
+    internal fun parseHighlighting(dto: JsonObject): TerminalHyperlink? {
+      val type = dto["type"]?.jsonPrimitive?.content.orEmpty()
+      if (!type.endsWith("TerminalHighlightingInfoDto")) return null
+      return TerminalHyperlink(
+        id = dto.getValue("id").jsonObject.long("value"),
+        start = dto.long("absoluteStartOffset"),
+        end = dto.long("absoluteEndOffset"),
+        style = keyChain(dto["style"]) ?: return null,
+        hoveredStyle = null,
+        followedStyle = null,
       )
     }
 
