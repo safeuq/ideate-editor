@@ -4,6 +4,7 @@ import com.jetbrains.rd.ide.model.CreationSide
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
 import com.jetbrains.rd.ide.model.MarkupTextControlExtension
 import com.jetbrains.rd.ide.model.RdDocumentId
+import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.documentsOperationModel
@@ -12,6 +13,9 @@ import com.jetbrains.rd.util.reactive.IViewableMap
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addExpressionDocument
 import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.answerFileOpen
+import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.testing.resetDocument
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -155,5 +159,50 @@ class ExpressionEditorsTest {
       editors.close(key)
       assertNull(editors.expression(key))
     }
+  }
+
+  /**
+   * After a restart the logpoint's field showed on the saved text, before the backend had sent the
+   * file's: looking for its line in the empty text threw.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/528
+   */
+  @Test fun aFieldOpensWhenItsFilesTextIsThere() = fieldWaitsForText(namedBeforeText = true)
+
+  /**
+   * The file's path can come after its text: a field waiting under the path must open then.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/528
+   */
+  @Test fun aFieldOpensWhenItsFilesPathIsThere() = fieldWaitsForText(namedBeforeText = false)
+
+  private fun fieldWaitsForText(namedBeforeText: Boolean) {
+    val path = "/home/demo/Main.java"
+    lateinit var projectId: RdProjectId
+    lateinit var documentId: RdDocumentId
+    fakeBackend.backend {
+      projectId = it.addSolution(1, "/home/demo").projectId
+      it.answerFileOpen(projectId, path, 7, 1)
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    val texts = mutableListOf<String>()
+    fakeBackend.backend {
+      documentId = it.openDocument(projectId, path, text = null, fileId = RdFileIdNew(7, 7, 0))
+    }
+    fakeBackend.settle()
+    val name = { session.open(path) }
+    val sendText = { fakeBackend.backend { it.resetDocument(documentId, "class A {}") } }
+    val (first, second) = if (namedBeforeText) name to sendText else sendText to name
+    first()
+    fakeBackend.settle()
+    fakeBackend.client { session.whenTextIsThere(path, texts::add) }
+    assertEquals(emptyList(), texts)
+    second()
+    fakeBackend.settle()
+    assertEquals(listOf("class A {}"), texts)
+    fakeBackend.client { session.whenTextIsThere(path, texts::add) }
+    assertEquals(2, texts.size)
   }
 }

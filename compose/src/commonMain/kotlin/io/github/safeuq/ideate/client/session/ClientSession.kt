@@ -3240,14 +3240,39 @@ class ClientSession(
    * document ([ExpressionEditors]). [onShown] gets the editor's `embeddedEditors` key.
    */
   fun openExpressionEditor(key: String, field: ExpressionField, onShown: (String) -> Unit) = onRd {
-    val breakpoint = mutableState.value.breakpoints[key] ?: return@onRd log("No breakpoint $key")
-    val kernel = findKernel ?: return@onRd log("No project kernel; no expression editor")
+    val path = mutableState.value.breakpoints[key]?.path ?: return@onRd log("No breakpoint $key")
+    whenTextIsThere(path) { text -> openExpressionEditor(key, field, text, onShown) }
+  }
+
+  /** Actions for a file whose text the backend hasn't sent yet, by its path. */
+  private val waitingForText = mutableMapOf<String, MutableList<(String) -> Unit>>()
+
+  /**
+   * Runs [action] with the backend's text of the file at [path]: at once, or when it comes. A
+   * reopened file shows its saved text before that (issue 528).
+   */
+  internal fun whenTextIsThere(path: String, action: (String) -> Unit) {
+    waitingForText.getOrPut(path, ::mutableListOf) += action
+    textMayBeThere(path)
+  }
+
+  private fun textMayBeThere(path: String) {
+    val session =
+      editSessions.entries.firstOrNull { it.value.isReady && pathOf(it.key) == path } ?: return
+    waitingForText.remove(path)?.forEach { it(session.value.text) }
+  }
+
+  private fun openExpressionEditor(
+    key: String,
+    field: ExpressionField,
+    text: String,
+    onShown: (String) -> Unit,
+  ) {
+    val breakpoint = mutableState.value.breakpoints[key] ?: return log("No breakpoint $key")
+    val kernel = findKernel ?: return log("No project kernel; no expression editor")
     val fileId =
       compositeIds[breakpoint.path]?.fileId as? RdFileIdNew
-        ?: return@onRd log("No backend file id for ${breakpoint.path}; no expression editor")
-    val text =
-      editSessions.entries.firstOrNull { pathOf(it.key) == breakpoint.path }?.value?.text
-        ?: return@onRd log("${breakpoint.path} isn't open; no expression editor")
+        ?: return log("No backend file id for ${breakpoint.path}; no expression editor")
     val frontendDocumentId = FleetRpc.newUid()
     val args =
       ExpressionDocuments.createDocumentArgs(
@@ -5479,6 +5504,7 @@ class ClientSession(
           }
           publishDocument(documentId)
           editSessions[documentId]?.let { restoreCaret(pathOf(documentId), it) }
+          textMayBeThere(pathOf(documentId))
           saveEditorsSoon()
         },
         outOfStep = { reason ->
@@ -5909,6 +5935,7 @@ class ClientSession(
     }
     // After the rename: the restored caret is published under the path, onto the renamed editor.
     restoreCaretOnceNamed(backendId, path)
+    textMayBeThere(path)
     pendingBackendSelection?.let(::followBackendSelection)
   }
 

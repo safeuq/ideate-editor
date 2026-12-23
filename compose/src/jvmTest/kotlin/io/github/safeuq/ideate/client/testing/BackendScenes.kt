@@ -190,12 +190,13 @@ internal fun IProtocol.addSolution(key: Int, hostPath: String, welcome: Boolean 
  * as the real backend's first patch does, after which the client may move the caret (a saved caret
  * is put back then). [controlName] names the control (its `kernelEditorId`, e.g. "diff-left" for
  * one diff side; the client keys a diff side by it), and [withMarkup] gives the control the markup
- * extension a diff side's change colours come through ([addDiffMark]).
+ * extension a diff side's change colours come through ([addDiffMark]). A null [text] comes later,
+ * with [resetDocument].
  */
 internal fun IProtocol.openDocument(
   projectId: RdProjectId,
   path: String,
-  text: String,
+  text: String?,
   kind: TextControlLocation = TextControlLocation.EditorTab,
   fileId: RdFileId = RdFileIdOld("file", path.substringAfterLast('/')),
   withCaret: Boolean = false,
@@ -217,6 +218,7 @@ internal fun IProtocol.openDocument(
   document.textControls[control] =
     textControlModel(if (withMarkup) arrayOf(MarkupTextControlExtension()) else emptyArray())
   documentsOperationModel.documents[documentId] = document
+  if (text == null) return documentId
   val version = RdDocumentVersion(0, VersionHashes.reset(text))
   documentsOperationModel.requestResponseModel.backendPatches.fire(
     RdPatchWithMetadata(
@@ -255,6 +257,12 @@ internal fun IProtocol.addExpressionDocument(
       false,
       documentId.toString(),
     )
+  resetDocument(documentId, text)
+  return documentId
+}
+
+/** The backend sends the whole [text] of [documentId], as it does once when a document opens. */
+internal fun IProtocol.resetDocument(documentId: RdDocumentId, text: String) {
   val version = RdDocumentVersion(0, VersionHashes.reset(text))
   documentsOperationModel.requestResponseModel.backendPatches.fire(
     RdPatchWithMetadata(
@@ -269,7 +277,6 @@ internal fun IProtocol.addExpressionDocument(
       0,
     ),
   )
-  return documentId
 }
 
 /** The caret snapshot of [control]'s editor: the caret at 0 of [version], no selection. */
