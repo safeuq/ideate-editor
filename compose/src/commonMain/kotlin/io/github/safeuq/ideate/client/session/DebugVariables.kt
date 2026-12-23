@@ -59,11 +59,14 @@ data class DebugValue(
   /** What Copy Value copies: the value without quotes and escapes; null until it is there. */
   val raw: String? = null,
   val fullValue: FullValue? = null,
+  /** The watch whose row this is. */
+  val watch: DebugWatch? = null,
 ) {
   /** The order among the rows of one parent (`XValueContainerNode.getChildren`). */
   enum class Place {
     /** What the Evaluate field's expression gave. */
     RESULT,
+    WATCH,
     MESSAGE,
     TOP,
     VALUE,
@@ -105,8 +108,12 @@ data class DebugVariables(
   /** The names from the top down to [row]. */
   private fun path(row: DebugValue): List<String> =
     row.parent?.let(rows::get)?.let(::path).orEmpty() +
-      // Not the path of a variable called "result".
-      if (row.place == DebugValue.Place.RESULT) "= ${row.name}" else row.name
+      // Not the path of a variable called "result", or of the variable that is watched.
+      when (row.place) {
+        DebugValue.Place.RESULT -> "= ${row.name}"
+        DebugValue.Place.WATCH -> "= watch ${row.name}"
+        else -> row.name
+      }
 
   private fun adding(added: List<DebugValue>) =
     copy(
@@ -150,34 +157,97 @@ data class DebugVariables(
     return before.copy(rows = before.rows + (row.id to row), nextId = row.id + 1).selecting(row.id)
   }
 
-  /** The result is the value [id] (`XValueId`); its text comes with [presented]. */
-  fun evaluated(id: JsonElement) = changingResult {
-    it.copy(container = containerId("XValueId", id))
+  /** The rows of [watches]: a new one is added, one that is gone goes, the others stay. */
+  fun watching(watches: List<DebugWatch>): DebugVariables {
+    val left = rows.filterValues { it.watch == null || it.watch in watches }
+    val known = left.values.mapNotNull { it.watch }.toSet()
+    return copy(rows = left)
+      .adding(
+        (watches - known).map { watch ->
+          val name = watch.expression.text
+          val text =
+            if (watch.paused)
+              nameText(name, false) +
+                ValueText(
+                  " ${IdeateBundle.message("debug.watch.paused")}",
+                  ValueStyle.COMMENT,
+                )
+            else collecting(name)
+          DebugValue(
+            0,
+            null,
+            DebugValue.Place.WATCH,
+            name,
+            text,
+            iconPath = if (watch.paused) "expui/run/pause.svg" else WATCH_ICON,
+            waiting = !watch.paused,
+            watch = watch,
+          )
+        },
+      )
   }
+
+  fun selecting(watch: DebugWatch?) =
+    rows.values.firstOrNull { watch != null && it.watch === watch }?.let { selecting(it.id) }
+      ?: copy(selected = null)
+
+  /**
+   * The result, or [watch]'s value, is the value [id] (`XValueId`); its text comes with
+   * [presented].
+   */
+  fun evaluated(watch: DebugWatch?, id: JsonElement) =
+    changing(watch) {
+      it.copy(container = containerId("XValueId", id))
+    }
+
+  /** `WatchNodeImpl.GrayedPresentation`: all of the row is grey, its name too. */
+  fun invalidWatch(watch: DebugWatch, error: String) =
+    changing(watch) {
+      it.copy(
+        text =
+          (nameText(it.name, false) +
+              ValueText(" = ", ValueStyle.PLAIN) +
+              ValueText(error, ValueStyle.PLAIN))
+            .map { piece -> piece.copy(style = ValueStyle.COMMENT) },
+        waiting = false,
+        raw = error,
+      )
+    }
 
   /** The expression can't be evaluated: the backend's words for why. */
-  fun evaluationFailed(error: String) = changingResult {
-    it.copy(
-      text =
-        nameText(it.name, false) +
-          ValueText(" = ", ValueStyle.PLAIN) +
-          ValueText(error, ValueStyle.ERROR),
-      iconPath = "expui/status/error.svg",
-      waiting = false,
-      raw = error,
-    )
-  }
+  fun evaluationFailed(watch: DebugWatch?, error: String) =
+    changing(watch) {
+      it.copy(
+        text =
+          nameText(it.name, false) +
+            ValueText(" = ", ValueStyle.PLAIN) +
+            ValueText(error, ValueStyle.ERROR),
+        iconPath = "expui/status/error.svg",
+        waiting = false,
+        raw = error,
+      )
+    }
 
-  private fun changingResult(change: (DebugValue) -> DebugValue): DebugVariables {
-    val row = rows.values.firstOrNull { it.place == DebugValue.Place.RESULT } ?: return this
+  /** With [watch]'s row changed, or without one the result's. */
+  private fun changing(
+    watch: DebugWatch?,
+    change: (DebugValue) -> DebugValue,
+  ): DebugVariables {
+    val row =
+      rows.values.firstOrNull {
+        if (watch == null) it.place == DebugValue.Place.RESULT else it.watch === watch
+      } ?: return this
     return copy(rows = rows + (row.id to change(row)))
   }
 
-  /** The result's `XValuePresentationDataDto.presentation`: as a child's event, without its id. */
+  /**
+   * An evaluated value's `XValuePresentationDataDto.presentation`: as a child's event, without its
+   * id.
+   */
   fun presented(id: JsonElement, presentation: JsonElement) =
     withPresentation(JsonObject(mapOf("xValueId" to id, "presentation" to presentation)))
 
-  /** The result's `XValuePresentationDataDto.fullValueEvaluator`. */
+  /** An evaluated value's `XValuePresentationDataDto.fullValueEvaluator`. */
   fun withFullValue(id: JsonElement, evaluator: JsonElement) =
     withFullValue(JsonObject(mapOf("xValueId" to id, "fullValueEvaluator" to evaluator)))
 
@@ -382,8 +452,11 @@ data class DebugVariables(
             listOfNotNull(type?.let { ValueText("{$it} ", ValueStyle.TYPE) }) +
             value,
         iconPath =
-          if (row.place == DebugValue.Place.RESULT) "expui/run/evaluateExpression.svg"
-          else iconPath(shown["icon"]),
+          when (row.place) {
+            DebugValue.Place.RESULT -> "expui/run/evaluateExpression.svg"
+            DebugValue.Place.WATCH -> WATCH_ICON
+            else -> iconPath(shown["icon"])
+          },
         hasChildren = shown.getValue("hasChildren").jsonPrimitive.boolean,
         waiting = false,
         raw = rawText(shown),
@@ -413,6 +486,9 @@ data class DebugVariables(
 /** An `XContainerId`: it is sealed, so the backend reads the type first. */
 internal fun containerId(type: String, id: JsonElement) =
   JsonObject(mapOf("type" to JsonPrimitive("$DEBUGGER_RPC_PACKAGE.$type")) + id.jsonObject)
+
+/** `AllIcons.Debugger.Db_watch`. */
+private const val WATCH_ICON = "expui/debugger/watch.svg"
 
 /** `XValueNodeImpl.MAX_NAME_LENGTH`. */
 private const val MAX_NAME_LENGTH = 100

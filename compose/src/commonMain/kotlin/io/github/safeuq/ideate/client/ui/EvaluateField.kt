@@ -22,6 +22,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -30,6 +38,9 @@ import io.github.safeuq.ideate.client.session.DebugTab
 import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.ui.component.HelpTooltip
+import io.github.safeuq.ideate.client.ui.component.IconButton
+import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.editorFont
 
@@ -60,7 +71,13 @@ internal fun EvaluateField(tab: DebugTab, state: SessionState, session: ClientSe
         focusEmbedded = session::focusEmbedded,
       )
     }
-  EvaluateField(state, actions, session::recentEvaluations, session::replaceExpression)
+  EvaluateField(
+    state,
+    actions,
+    session::recentEvaluations,
+    session::replaceExpression,
+    onAddWatch = { session.addToWatches(tab.id) },
+  )
 }
 
 @Composable
@@ -69,6 +86,7 @@ internal fun EvaluateField(
   actions: EditorActions,
   recentExpressions: () -> List<String>,
   replaceExpression: (key: String, text: String) -> Unit,
+  onAddWatch: () -> Unit,
 ) {
   val background = Islands.color("Debugger.EvaluateExpression.background")
   val key = state.evaluateEditor
@@ -93,7 +111,12 @@ internal fun EvaluateField(
           actions,
           state.lookup,
           modifier,
-          hint = IdeateBundle.message("debug.evaluate.hint", if (IS_MAC) "⏎" else "Enter"),
+          hint =
+            IdeateBundle.message(
+              "debug.evaluate.hint",
+              if (IS_MAC) "⏎" else "Enter",
+              if (IS_MAC) "⇧⌘⏎" else "Ctrl+Shift+Enter",
+            ),
           background = fieldBackground,
         )
       }
@@ -103,7 +126,14 @@ internal fun EvaluateField(
     val focusedBefore = remember(key) { focused }
     LaunchedEffect(key) { if (focusedBefore) focus.requestFocus() }
     var recent by remember { mutableStateOf<PopupList?>(null) }
-    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+    // XDebuggerEvaluationDialog.getAddWatchKeystroke.
+    val addsWatch = Modifier.onPreviewKeyEvent {
+      val main = if (IS_MAC) it.isMetaPressed else it.isCtrlPressed
+      val adds = it.key == Key.Enter && it.isShiftPressed && main
+      if (adds && it.type == KeyEventType.KeyDown) onAddWatch()
+      adds
+    }
+    Row(Modifier.fillMaxSize().then(addsWatch), verticalAlignment = Alignment.CenterVertically) {
       Box(Modifier.weight(1f).padding(start = (11 - EMBEDDED_EDITOR_INSET).dp)) {
         // Made anew for each document: only an editor that gets the focus tells the session so.
         key(key) {
@@ -117,6 +147,17 @@ internal fun EvaluateField(
             false,
           )
         }
+      }
+      val add = IdeateBundle.message("debug.watch.add")
+      HelpTooltip(add, TooltipAlignment.BOTTOM) {
+        IconButton(
+          "expui/debugger/addToWatch.svg",
+          add,
+          onAddWatch,
+          size = 24.dp,
+          width = 26.dp,
+          enabled = document.text.isNotBlank(),
+        )
       }
       RecentExpressionsArrow(editor, 30.dp) {
         focus.requestFocus()

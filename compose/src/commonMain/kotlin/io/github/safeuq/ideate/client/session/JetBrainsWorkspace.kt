@@ -160,6 +160,17 @@ data class RecentExpression(
 )
 
 /**
+ * A watch of the Debug window (`WatchState`). Not a data class: two watches of the same expression
+ * are two watches.
+ */
+class DebugWatch(
+  val expression: RecentExpression,
+  /** Shown without its value, as JetBrains Client's Pause Watch leaves it. */
+  val paused: Boolean = false,
+  val canBePaused: Boolean = true,
+)
+
+/**
  * The editor tabs in JetBrains Client's own files, so Ideate and an installed JetBrains Client
  * share them for the same backend project. A project's folder is `<root>/projects/<sha1 of the
  * project id>` (`ThinClientProjectUtil.createProjectDir`), e.g. `projects/90838c85…ba48`; its
@@ -389,6 +400,85 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     tag("language-id", trimmed.languageId)
     tag("custom-info", trimmed.customInfo)
     tag("evaluation-mode", trimmed.mode)
+    write(workspaceFile, document)
+  }
+
+  /**
+   * The project's watches by configuration name, e.g. `Application` (`WatchesManagerState`, saved
+   * by JetBrains Client's `XDebuggerManagerImpl`): `<watches-manager><configuration
+   * name="Application"><watch expression="total" language="JAVA"
+   * /></configuration></watches-manager>`.
+   */
+  fun readWatches(projectId: String): Map<String, List<DebugWatch>> {
+    val root = rootFor(projectId)
+    val workspaceFile =
+      workspaceFile(root, workspaceId(root, projectId, create = false) ?: return emptyMap())
+    if (!workspaceFile.isFile) return emptyMap()
+    return parse(workspaceFile)
+      .documentElement
+      .component(DEBUGGER_MANAGER)
+      ?.children(WATCHES)
+      ?.firstOrNull()
+      ?.children(CONFIGURATION)
+      .orEmpty()
+      .associate { it.getAttribute("name") to it.children(WATCH).mapNotNull(::readWatch) }
+  }
+
+  private fun readWatch(watch: Element): DebugWatch? {
+    fun attribute(name: String) = watch.getAttributeNode(name)?.value
+    return DebugWatch(
+      RecentExpression(
+        attribute(EXPRESSION)?.takeIf { it.isNotBlank() } ?: return null,
+        attribute("language"),
+        attribute("custom"),
+        attribute("mode") ?: "EXPRESSION",
+      ),
+      attribute("paused") == "true",
+      attribute("canBePaused") != "false",
+    )
+  }
+
+  /**
+   * Saves [configuration]'s [watches]; the other configurations, the inline watches and the
+   * breakpoints beside them stay. A watch with a character XML can't hold isn't kept.
+   */
+  @Synchronized
+  fun saveWatches(projectId: String, configuration: String, watches: List<DebugWatch>) {
+    val root = rootFor(projectId)
+    val workspaceFile =
+      workspaceFile(root, checkNotNull(workspaceId(root, projectId, create = true)))
+    val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
+    val component =
+      document.documentElement.component(DEBUGGER_MANAGER)
+        ?: document.documentElement.append(document.createElement("component")).apply {
+          setAttribute("name", DEBUGGER_MANAGER)
+        }
+    val manager =
+      component.children(WATCHES).firstOrNull() ?: component.append(document.createElement(WATCHES))
+    val old =
+      manager.children(CONFIGURATION).firstOrNull {
+        it.getAttribute("name") == configuration
+      }
+    val kept = watches.filter {
+      it.expression.text.length <= MAX_EXPRESSION_LENGTH &&
+        !NOT_IN_XML.containsMatchIn(it.expression.text)
+    }
+    if (kept.isEmpty()) old?.let(manager::removeChild)
+    else {
+      val element = document.createElement(CONFIGURATION)
+      element.setAttribute("name", configuration)
+      if (old != null) manager.replaceChild(element, old)
+      else manager.insertBefore(element, manager.children(INLINE_WATCH).firstOrNull())
+      kept.forEach { watch ->
+        val saved = element.append(document.createElement(WATCH))
+        if (!watch.canBePaused) saved.setAttribute("canBePaused", "false")
+        if (watch.paused) saved.setAttribute("paused", "true")
+        saved.setAttribute(EXPRESSION, watch.expression.text)
+        watch.expression.languageId?.let { saved.setAttribute("language", it) }
+        watch.expression.customInfo?.let { saved.setAttribute("custom", it) }
+        if (watch.expression.mode != "EXPRESSION") saved.setAttribute("mode", watch.expression.mode)
+      }
+    }
     write(workspaceFile, document)
   }
 
@@ -1454,6 +1544,11 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     const val DEBUGGER_HISTORY = "debuggerHistoryManager"
     const val EXPRESSIONS = "expressions"
     const val EXPRESSION = "expression"
+    const val DEBUGGER_MANAGER = "XDebuggerManager"
+    const val WATCHES = "watches-manager"
+    const val CONFIGURATION = "configuration"
+    const val WATCH = "watch"
+    const val INLINE_WATCH = "inline-watch"
 
     /** The advanced setting `debugger.max.recent.expressions`' default. */
     const val MAX_RECENT_EXPRESSIONS = 50

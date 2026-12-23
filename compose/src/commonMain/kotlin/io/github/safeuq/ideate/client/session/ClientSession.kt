@@ -850,6 +850,8 @@ class ClientSession(
           { showToolWindow(DEBUG_WINDOW) },
           ::log,
           savedEditors?.showLibraryFrames(projectId) == true,
+          savedEditors?.readWatches(projectId).orEmpty(),
+          { name, watches -> savedEditors?.saveWatches(projectId, name, watches) },
         )
       debugSessions = sessions
       connection.debugSessions[projectId] = sessions
@@ -1093,6 +1095,19 @@ class ClientSession(
     saveRecentExpression(EVALUATE_HISTORY, text, expression)
     debugSessions?.evaluate(id, expression)
   }
+
+  /** Add to Watches: the Evaluate field's expression, which stays in the field. */
+  fun addToWatches(id: String) = onRd {
+    val expression = evaluateExpression() ?: return@onRd
+    val text = expression.getValue("expression").jsonPrimitive.content
+    if (text.isBlank()) return@onRd
+    saveRecentExpression(EVALUATE_HISTORY, text, expression)
+    debugSessions?.addWatch(id, recentExpression(text, expression))
+  }
+
+  fun removeWatch(id: String, row: Int) = onRd { debugSessions?.removeWatch(id, row) }
+
+  fun removeAllWatches(id: String) = onRd { debugSessions?.removeAllWatches(id) }
 
   /** The expressions evaluated before, newest first. */
   fun recentEvaluations() = recentExpressions(EVALUATE_HISTORY)
@@ -3658,16 +3673,16 @@ class ClientSession(
   /** The panels' saveTextInHistory, on every close; [document] is the text's own expression. */
   private fun saveRecentExpression(historyId: String, text: String, document: JsonObject?) {
     val project = projectId?.value ?: return
+    savedEditors?.addRecentExpression(project, historyId, recentExpression(text, document))
+  }
+
+  private fun recentExpression(text: String, document: JsonObject?): RecentExpression {
     val latest = document?.takeIf { it["expression"]?.jsonPrimitive?.contentOrNull == text }
-    savedEditors?.addRecentExpression(
-      project,
-      historyId,
-      RecentExpression(
-        text,
-        (latest?.get("language") as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull,
-        latest?.get("customInfo")?.jsonPrimitive?.contentOrNull,
-        latest?.get("mode")?.jsonPrimitive?.contentOrNull ?: "EXPRESSION",
-      ),
+    return RecentExpression(
+      text,
+      (latest?.get("language") as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull,
+      latest?.get("customInfo")?.jsonPrimitive?.contentOrNull,
+      latest?.get("mode")?.jsonPrimitive?.contentOrNull ?: "EXPRESSION",
     )
   }
 

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorScheme
@@ -68,9 +69,12 @@ class EvaluateFieldTest {
       300,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          EvaluateField(state, actions, { listOf("index + 1") }) { key, text ->
-            replaced += key to text
-          }
+          EvaluateField(
+            state,
+            actions,
+            { listOf("index + 1") },
+            { key, text -> replaced += key to text },
+          ) {}
         }
       },
     ) {
@@ -114,7 +118,7 @@ class EvaluateFieldTest {
       300,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          EvaluateField(at("first"), actions, { listOf("index + 1") }) { _, _ -> }
+          EvaluateField(at("first"), actions, { listOf("index + 1") }, { _, _ -> }) {}
         }
       },
     ) {
@@ -122,6 +126,39 @@ class EvaluateFieldTest {
       onNodeWithText("index + 1").performMouseInput { click() }
       waitForIdle()
       assertEquals("first", focused.lastOrNull())
+    }
+  }
+
+  /**
+   * There was no way to add a watch: the field's button and Cmd+Shift+Enter (Ctrl+Shift+Enter) do.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun theButtonAndTheShortcutAddAWatch() {
+    var added = 0
+    val keys = mutableListOf<EditorKey>()
+    val actions =
+      EditorActions(type = {}, key = { keys += it }, moveCaret = { _, _ -> }, undo = {}, redo = {})
+    showUi(
+      600,
+      300,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EvaluateField(at("first"), actions, { emptyList() }, { _, _ -> }) { added++ }
+        }
+      },
+    ) {
+      onNodeWithContentDescription("Add to Watches").performMouseInput { click() }
+      assertEquals(1, added)
+      onNodeWithTag("evaluateField").performMouseInput { click() }
+      onNodeWithTag("evaluateField").performKeyInput {
+        withKeyDown(if (IS_MAC) Key.MetaLeft else Key.CtrlLeft) {
+          withKeyDown(Key.ShiftLeft) { pressKey(Key.Enter) }
+        }
+      }
+      assertEquals(2, added)
+      assertEquals(emptyList(), keys)
     }
   }
 }

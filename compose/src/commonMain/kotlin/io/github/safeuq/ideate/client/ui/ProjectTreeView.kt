@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -222,13 +223,14 @@ fun ProjectTreeView(
   }
 
   LaunchedEffect(tree.selected) {
+    // Until the next frame the layout is the one without a row that has just come.
+    withFrameNanos {}
     val index = rows.indexOfFirst { it.first.id == tree.selected }
-    val visible = listState.layoutInfo.visibleItemsInfo
-    if (
-      index >= 0 &&
-        visible.isNotEmpty() &&
-        (index < visible.first().index || index > visible.last().index)
-    )
+    val layout = listState.layoutInfo
+    // A row that is only in the insets above and below the rows counts as visible for the list.
+    val end = layout.viewportEndOffset - layout.afterContentPadding
+    val visible = layout.visibleItemsInfo.filter { it.offset + it.size > 0 && it.offset < end }
+    if (index >= 0 && visible.isNotEmpty() && visible.none { it.index == index })
       listState.animateScrollToItem(index)
   }
 

@@ -116,6 +116,17 @@ internal fun expressionJson(text: String, language: JsonElement = JsonNull) = bu
   put("mode", "EXPRESSION")
 }
 
+/** An `XExpressionDto` of a saved expression. */
+internal fun expressionJson(expression: RecentExpression) = buildJsonObject {
+  put("expression", expression.text)
+  put(
+    "language",
+    expression.languageId?.let { buildJsonObject { put("id", it) } } ?: JsonNull,
+  )
+  put("customInfo", expression.customInfo)
+  put("mode", expression.mode)
+}
+
 private val EXPRESSION_TEXT = Regex("\"(expression|tooltipDescription)\":\"(?:[^\"\\\\]|\\\\.)*\"")
 
 /** [json] for the log, its expressions' texts left out: they can hold private text. */

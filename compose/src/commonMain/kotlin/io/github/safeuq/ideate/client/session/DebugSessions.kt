@@ -140,6 +140,8 @@ data class DebugTab(
   val message: String? = null,
   /** The opened rows of the variables, by [DebugFrame.sameAs]. */
   val memories: Map<JsonElement, VariablesMemory> = emptyMap(),
+  /** Whose watches it shows: the run configuration's type, e.g. `Application`. */
+  val configurationName: String = name,
 )
 
 /** The Debug window: no tabs, no window. */
@@ -192,8 +194,13 @@ internal class DebugSessions(
   private val showWindow: () -> Unit,
   private val log: (String) -> Unit,
   libraryFrames: Boolean = false,
+  /** By [DebugTab.configurationName] (`XDebuggerWatchesManagerImpl.watches`). */
+  watches: Map<String, List<DebugWatch>> = emptyMap(),
+  private val saveWatches: (configurationName: String, List<DebugWatch>) -> Unit = { _, _ -> },
 ) {
   val state = MutableStateFlow(DebugState(libraryFrames = libraryFrames))
+
+  private val watches = MutableStateFlow(watches)
 
   private class Handles(
     val sessionId: JsonElement,
@@ -333,6 +340,13 @@ internal class DebugSessions(
           session.getValue("sessionName").jsonPrimitive.content,
           consoleId = (console as? JsonPrimitive)?.int,
           libraryFilter = session["isLibraryFrameFilterSupported"]?.jsonPrimitive?.boolean == true,
+          configurationName =
+            session
+              .getValue("sessionDataDto")
+              .jsonObject
+              .getValue("configurationName")
+              .jsonPrimitive
+              .content,
         )
         .let(complete)
         .with(session.getValue("initialSessionState").jsonObject)
@@ -510,7 +524,8 @@ internal class DebugSessions(
     // Undispatched: an expression sent as soon as the variables show has to find its collector.
     launch(start = CoroutineStart.UNDISPATCHED) {
       evaluations.collectLatest { expression ->
-        evaluate(id, pause, frame, expression) { evaluated.update { it + 1 } }
+        changeVariables(id, pause, frame) { it.evaluating() }
+        evaluate(id, pause, frame, null, expression) { evaluated.update { it + 1 } }
       }
     }
     evaluated.collectLatest { times -> loadRows(id, pause, frame, isFirst = times == 0) }
@@ -537,6 +552,7 @@ internal class DebugSessions(
         )
       }
     }
+    launch { loadWatches(id, pause, frame) }
     launch { loadChildren(id, pause, frame, null, containerId("XStackFrameId", frame)) }
     // A closed row's children stay, as in IntelliJ: opening it again asks for nothing.
     val asked = mutableSetOf<Int>()
@@ -552,45 +568,95 @@ internal class DebugSessions(
       }
   }
 
+  /** The watches' rows; a watch is evaluated when its row is new. */
+  private suspend fun loadWatches(id: String, pause: DebugPause, frame: JsonElement) =
+    coroutineScope {
+      val evaluating = mutableMapOf<DebugWatch, Job>()
+      watches
+        .map { it[configurationNameOf(id)].orEmpty() }
+        .distinctUntilChanged()
+        .collect { shown ->
+          changeVariables(id, pause, frame) { it.watching(shown) }
+          (evaluating.keys - shown.toSet()).forEach { evaluating.remove(it)?.cancel() }
+          for (watch in shown) {
+            if (watch.paused || watch in evaluating) continue
+            evaluating[watch] = launch {
+              evaluate(id, pause, frame, watch, expressionJson(watch.expression)) {}
+            }
+          }
+        }
+    }
+
+  private fun configurationNameOf(id: String) =
+    state.value.tabs.firstOrNull { it.id == id }?.configurationName
+
+  private fun changeWatches(id: String, change: (List<DebugWatch>) -> List<DebugWatch>) {
+    val name = configurationNameOf(id) ?: return
+    val now = change(watches.value[name].orEmpty())
+    watches.update { it + (name to now) }
+    saveWatches(name, now)
+    onVariables(id) { it.watching(now) }
+  }
+
+  /** `XWatchesViewImpl.addWatchExpression`: below the other watches, and selected. */
+  fun addWatch(id: String, expression: RecentExpression) {
+    val watch = DebugWatch(expression)
+    changeWatches(id) { it + watch }
+    onVariables(id) { it.selecting(watch) }
+  }
+
+  /** Remove Watch; the watch that takes its place is selected, else the last one. */
+  fun removeWatch(id: String, row: Int) {
+    val watch = pauseOf(id)?.variables?.rows?.get(row)?.watch ?: return
+    var next: DebugWatch? = null
+    changeWatches(id) { before ->
+      (before - watch).also { next = it.getOrNull(before.indexOf(watch)) ?: it.lastOrNull() }
+    }
+    onVariables(id) { it.selecting(next) }
+  }
+
+  fun removeAllWatches(id: String) = changeWatches(id) { emptyList() }
+
   /** Evaluates [expression] (`XExpressionDto`) in the current frame (`addExpressionResultNode`). */
   fun evaluate(id: String, expression: JsonObject) {
     if (state.value.selected == id) evaluations.tryEmit(expression)
   }
 
-  /** The result's row; [onEvaluated]: the expression may have changed the variables. */
+  /**
+   * The value of [watch]'s row, or without one of the result's; [onEvaluated]: the expression may
+   * have changed the variables.
+   */
   private suspend fun evaluate(
     id: String,
     pause: DebugPause,
     frame: JsonElement,
+    watch: DebugWatch?,
     expression: JsonObject,
     onEvaluated: () -> Unit,
   ) = coroutineScope {
     fun change(change: (DebugVariables) -> DebugVariables) =
       changeVariables(id, pause, frame, change)
-    change { it.evaluating() }
     val position = pauseOf(id)?.position?.let(::sourcePositionJson) ?: JsonNull
     val answer =
       try {
-        val origin = JsonPrimitive("INLINE")
+        val origin = JsonPrimitive(if (watch == null) "INLINE" else "WATCH")
         (apis.evaluator.call("evaluateXExpression", frame, expression, position, origin)
             as Deferred<*>)
           .await() as JsonWithFlows
       } catch (failure: Exception) {
         ensureActive()
         log("Debug: an evaluation failed with ${failure::class.simpleName}")
-        change { it.evaluationFailed(IdeateBundle.message("debug.evaluation.failed")) }
+        change { it.evaluationFailed(watch, IdeateBundle.message("debug.evaluation.failed")) }
         return@coroutineScope
       }
     val result = answer.json.jsonObject
-    fun failed(key: String) = change {
-      it.evaluationFailed(result.getValue(key).jsonPrimitive.content)
-    }
+    fun error(key: String) = result.getValue(key).jsonPrimitive.content
     when (val type = typeOf(result)) {
       "Evaluated" -> {
         val value = result.getValue("xValue").jsonObject
         val valueId = value.getValue("value").jsonObject.getValue("id")
         val shown = value.getValue("presentationData").jsonObject
-        change { it.evaluated(valueId) }
+        change { it.evaluated(watch, valueId) }
         onEvaluated()
         launch {
           answer.flow(shown["fullValueEvaluator"])?.collect { full ->
@@ -601,11 +667,15 @@ internal class DebugSessions(
           change { it.presented(valueId, presentation.json) }
         }
       }
-      "EvaluationError" -> failed("errorMessage")
-      "InvalidExpression" -> failed("error")
+      "EvaluationError" -> change { it.evaluationFailed(watch, error("errorMessage")) }
+      "InvalidExpression" ->
+        change {
+          if (watch == null) it.evaluationFailed(null, error("error"))
+          else it.invalidWatch(watch, error("error"))
+        }
       else -> {
         unknown("evaluation", type)
-        change { it.evaluationFailed(IdeateBundle.message("debug.evaluation.failed")) }
+        change { it.evaluationFailed(watch, IdeateBundle.message("debug.evaluation.failed")) }
       }
     }
   }

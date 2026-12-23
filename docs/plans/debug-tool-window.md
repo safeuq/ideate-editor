@@ -556,3 +556,20 @@ and read, other content kept.
 - The hint is "Evaluate expression (⏎)" until there are watches (5b); then also the button and its shortcut.
 - After a step the caret is at the start of the text; not compared with JetBrains Client.
 - `BackendXDebugSessionApi`'s `SettingsChanged` doesn't rebuild the rows yet.
+
+## Addendum 2026-12-23 14:59 IST: watches, first half of part 5b
+
+- **JetBrains Client keeps its watches, so Ideate does too, and that is no deviation.** The note above that
+  `XDebuggerManagerImpl` belongs to the backend was wrong: it is in `intellij.platform.debugger.impl.jar`, which the
+  client loads, and the client's log has `Saving Project(…) XDebuggerManager took 20 ms`. Its files had no such
+  component because the project had no watches. A file with a watch from the client itself was not seen yet.
+- The name of the configuration is the run configuration's type, e.g. `Application`, not `Main`
+  (`XDebugSessionImpl.computeConfigurationName`): all applications share their watches.
+  `<configuration name="Application"><watch expression="total + 100" /></configuration>`. Ours has no `language`
+  yet: the Evaluate field's expression has none. The backend evaluates it all the same.
+- Built: Add to Watches (button and shortcut), the rows, Remove Watch, Remove All Watches, Delete, and saving. A paused
+  watch from the file shows "The watch is paused" and isn't evaluated.
+- `DebugWatch` is not a data class: two watches of the same expression are two watches.
+- A row that comes in above the first one stayed out of sight, as the list keeps the row at its top. `ProjectTreeView`
+  now looks at the layout after the next frame, and doesn't count a row that is only in the inset as visible.
+- Left for the second half: New Watch…, Edit… and the double click, with the editor in the row.

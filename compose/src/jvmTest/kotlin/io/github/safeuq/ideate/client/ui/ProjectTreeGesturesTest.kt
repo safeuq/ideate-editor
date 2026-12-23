@@ -1,8 +1,12 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.longClick
@@ -163,6 +167,39 @@ class ProjectTreeGesturesTest {
       onNodeWithText("File2.kt").performTouchInput { longClick() }
       waitForIdle()
       assertEquals(listOf("select 2", "menu 2"), events)
+    }
+  }
+
+  /**
+   * A new watch went above the variables' first row and stayed out of sight: the list keeps the row
+   * it had at the top.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun aNewSelectedRowAboveTheOthersIsScrolledTo() {
+    fun row(id: Int, sortKey: Int) =
+      TreeNode(
+        id,
+        null,
+        listOf(TextFragment("row $id", 0, null)),
+        emptyList(),
+        hasChildren = false,
+        isDirectory = false,
+        path = null,
+        sortKey = sortKey,
+      )
+    val variables = (1..9).associateWith { row(it, 1) }
+    var tree by mutableStateOf(ProjectTree(variables))
+    showUi(
+      240,
+      120,
+      { ProjectTreeView(tree, {}, {}, {}, modifier = Modifier.fillMaxSize()) },
+    ) {
+      waitForIdle()
+      tree = ProjectTree(variables + (10 to row(10, 0)), selected = 10)
+      waitForIdle()
+      onNodeWithText("row 10").assertIsDisplayed()
     }
   }
 }

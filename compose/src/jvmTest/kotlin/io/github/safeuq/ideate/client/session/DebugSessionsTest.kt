@@ -39,6 +39,8 @@ class DebugSessionsTest {
   private val calls = mutableListOf<String>()
   private val log = mutableListOf<String>()
   private var shown = 0
+  /** The watches as they were saved, each time. */
+  private val saved = mutableListOf<Pair<String, List<String>>>()
   private val managerEvents = Channel<JsonWithFlows>(Channel.UNLIMITED)
   private val sessionEvents = mutableMapOf<Int, Channel<JsonWithFlows>>()
   private val paused = Channel<JsonWithFlows>(Channel.UNLIMITED)
@@ -126,6 +128,7 @@ class DebugSessionsTest {
       scope,
       { shown++ },
       log::add,
+      saveWatches = { name, watches -> saved += name to watches.map { it.expression.text } },
     )
 
   private fun state(paused: Boolean = false, stopped: Boolean = false) =
@@ -136,7 +139,7 @@ class DebugSessionsTest {
     sessionEvents[id] = Channel(Channel.UNLIMITED)
     return """{"id":{"uid":$id},"runContentDescriptorId":{"uid":${id + 100}},
       "initialSessionState":$state,"sessionName":"$name","isLibraryFrameFilterSupported":true,"sessionEvents":"session$id",
-      "sessionDataDto":{"id":{"uid":10},"initialBreakpointsMuted":false,"breakpointsMutedFlow":"muted"},
+      "sessionDataDto":{"id":{"uid":10},"configurationName":"Application","initialBreakpointsMuted":false,"breakpointsMutedFlow":"muted"},
       "consoleViewData":{"remoteData":{"consoleId":$id}},
       "processHandlerDto":{"processHandlerId":{"uid":17},"killableProcessInfo":{"canKillProcess":true}}}"""
   }
@@ -555,6 +558,7 @@ class DebugSessionsTest {
         rerunIconPath = "expui/run/restartDebug.svg",
         libraryFilter = true,
         consoleId = 9,
+        configurationName = "Application",
       ),
       debug.state.value.selectedTab,
     )
@@ -758,7 +762,7 @@ class DebugSessionsTest {
   private val presentations = Channel<JsonWithFlows>(Channel.UNLIMITED)
 
   /** An `XEvaluationResult.Evaluated` with the value [id]. */
-  private fun evaluated(id: Int) =
+  private fun evaluated(id: Int, presentations: Channel<JsonWithFlows> = this.presentations) =
     message(
       """{"type":"$RPC.XEvaluationResult.Evaluated","xValue":{"value":{"id":{"uid":$id},"name":"total"},
         "presentationData":{"presentation":"shown","fullValueEvaluator":"full","additionalLink":"link"}}}""",
@@ -890,6 +894,82 @@ class DebugSessionsTest {
       replies++
     }
     assertEquals(2, replies)
+  }
+
+  private fun watch(text: String) = debug.addWatch(tab().id, RecentExpression(text, "JAVA"))
+
+  /**
+   * The Debug window had no watches. They are between the result and the variables, a new one is
+   * selected, and each pause evaluates them again.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun watchesAreEvaluatedAtEachPause() {
+    pausedWithTotal()
+    watch("secret * 2")
+    assertEquals(listOf("secret * 2 = Collecting data…", "total = 3"), variables())
+    assertEquals(row("secret * 2").id, pause().variables?.selected)
+    val expression =
+      """{"expression":"secret * 2","language":{"id":"JAVA"},"customInfo":null,"mode":"EXPRESSION"}"""
+    assertEquals(
+      """evaluator.evaluateXExpression {"uid":20} $expression """ +
+        """${Json.parseToJsonElement(position(4))} "WATCH"""",
+      calls.last(),
+    )
+    answers.single().complete(evaluated(41))
+    presentResult(part("NumericValue", "6"))
+    assertEquals("expui/debugger/watch.svg", row("secret * 2").iconPath)
+    watch("total")
+    assertEquals(2, answers.size, "the older watch was evaluated again")
+    answers[1].complete(
+      message("""{"type":"$RPC.XEvaluationResult.EvaluationError","errorMessage":"gone"}"""),
+    )
+    assertEquals(listOf("secret * 2 = 6", "total = gone", "total = 3"), variables())
+    debug.evaluate(tab().id, expressionJson("1"))
+    assertEquals("result = Collecting data…", variables().first())
+    assertEquals("Application" to listOf("secret * 2", "total"), saved.last())
+
+    pauseAt(9, 19)
+    assertEquals(5, answers.size)
+    assertEquals(
+      listOf("secret * 2 = Collecting data…", "total = Collecting data…", "Collecting data…"),
+      variables(),
+    )
+    // What can't be evaluated here is grey, the name too.
+    answers[3].complete(
+      message("""{"type":"$RPC.XEvaluationResult.InvalidExpression","error":"Unknown"}"""),
+    )
+    assertEquals(setOf(ValueStyle.COMMENT), row("secret * 2").text.map { it.style }.toSet())
+    assertTrue(log.none { "secret" in it }, "an expression is in the log: $log")
+  }
+
+  /**
+   * Remove Watch selects the watch that takes its place, else the last one. Two watches of the same
+   * expression are two watches, and no watch is evaluated while the view is hidden.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun aRemovedWatchGoesAloneAndIsNotEvaluatedAgain() {
+    pausedWithTotal()
+    listOf("a", "a", "b").forEach(::watch)
+    val rows = pause().variables!!.rows.values.filter { it.watch != null }.map { it.id }
+    debug.removeWatch(tab().id, rows[0])
+    assertEquals(rows[1], pause().variables?.selected)
+    assertEquals("Application" to listOf("a", "b"), saved.last())
+    debug.removeWatch(tab().id, rows[2])
+    assertEquals(rows[1], pause().variables?.selected)
+    assertEquals(listOf("a = Collecting data…", "total = 3"), variables())
+    assertEquals(3, answers.size)
+    debug.watch(false)
+    watch("hidden")
+    assertEquals(3, answers.size)
+    debug.watch(true)
+    assertEquals(5, answers.size)
+    debug.removeAllWatches(tab().id)
+    assertEquals("Application" to emptyList(), saved.last())
+    assertEquals(listOf("Collecting data…"), variables())
   }
 
   private fun List<String>.framesCall() = last { "computeStackFrames" in it }

@@ -303,11 +303,26 @@ private fun VariablesView(
       onToggle = { session.toggleDebugValue(tab.id, it.id) },
       onSelect = { session.selectDebugValue(tab.id, it.id) },
       onOpen = { session.moreDebugValues(tab.id, it.id) },
-      Modifier.fillMaxSize(),
+      Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+        val row = shown?.selected?.takeIf { shown.rows[it]?.watch != null }
+        val removes = event.isDelete() && row != null
+        if (removes && event.type == KeyEventType.KeyDown) session.removeWatch(tab.id, row)
+        removes
+      },
       scroll,
       onMenu = { menuRow = it.id },
       menuEntries = {
-        listOf(
+        val watches = shown?.rows?.values?.any { it.watch != null } == true
+        listOfNotNull(
+          // XDebugger.Watches.Tree.Popup.
+          MenuItem(IdeateBundle.message("debug.watch.remove")) {
+              session.removeWatch(tab.id, menuRow)
+            }
+            .takeIf { shown?.rows?.get(menuRow)?.watch != null },
+          MenuItem(IdeateBundle.message("debug.watch.remove.all"), enabled = watches) {
+            session.removeAllWatches(tab.id)
+          },
+          MenuSeparator,
           MenuItem(
             IdeateBundle.message("debug.copy.value"),
             enabled = shown?.rows?.get(menuRow)?.raw != null,
@@ -455,12 +470,7 @@ internal fun FrameList(
       .onFocusChanged { focused = it.hasFocus }
       .focusable()
       .onPreviewKeyEvent { event ->
-        // CommonShortcuts.getDelete(); a Mac's Delete key is Backspace.
-        if (
-          event.type == KeyEventType.KeyDown &&
-            !event.hasModifiers() &&
-            (event.key == Key.Delete || IS_MAC && event.key == Key.Backspace)
-        ) {
+        if (event.type == KeyEventType.KeyDown && event.isDelete()) {
           pause.frames.getOrNull(selected)?.takeIf { it.canDrop == true }?.let(onDrop)
           return@onPreviewKeyEvent true
         }
@@ -504,6 +514,10 @@ internal fun FrameList(
     pause.framesError?.let { item { ListText(it, fonts.label(Islands.textError)) } }
   }
 }
+
+/** `CommonShortcuts.getDelete()`; a Mac's Delete key is Backspace. */
+private fun KeyEvent.isDelete() =
+  !hasModifiers() && (key == Key.Delete || IS_MAC && key == Key.Backspace)
 
 private fun KeyEvent.hasModifiers() =
   isAltPressed || isCtrlPressed || isMetaPressed || isShiftPressed

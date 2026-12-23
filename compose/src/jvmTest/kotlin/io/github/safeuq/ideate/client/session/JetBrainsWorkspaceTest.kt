@@ -1567,6 +1567,61 @@ class JetBrainsWorkspaceTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   *
+   * Watches are kept in IntelliJ's `XDebuggerManager`, whose breakpoints, inline watches and other
+   * configurations stay as they were, character for character.
+   */
+  @Test
+  fun watchesLeaveTheRestOfTheDebuggersStateAlone() {
+    val root = rootWithSample()
+    val file = File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml")
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    assertEquals(emptyMap(), workspace.readWatches(projectId))
+    // One save first, so the file is in the writer's own layout.
+    workspace.saveStructureTab(projectId, "Physical")
+    fun debugger(application: String) =
+      """
+      |  <component name="XDebuggerManager">
+      |    <breakpoint-manager>
+      |      <option name="defaultGroup" value="mine" />
+      |    </breakpoint-manager>
+      |    <watches-manager>
+      |      <configuration name="JUnit">
+      |        <watch expression="a &lt; b" language="JAVA" paused="true" />
+      |      </configuration>
+      |$application      <inline-watch line="3" fileUrl="file:///Main.java">
+      |        <watch expression="i" language="JAVA" />
+      |      </inline-watch>
+      |    </watches-manager>
+      |  </component>
+      |</project>"""
+        .trimMargin()
+    val without = file.readText().replace("</project>", debugger(""))
+    file.writeText(without)
+
+    val read = workspace.readWatches(projectId)
+    assertEquals(setOf("JUnit"), read.keys)
+    assertTrue(read.getValue("JUnit").single().paused)
+    assertEquals(RecentExpression("a < b", "JAVA"), read.getValue("JUnit").single().expression)
+
+    val watches = listOf("total", "\u0001", "x").map { DebugWatch(RecentExpression(it, "JAVA")) }
+    workspace.saveWatches(projectId, "Application", watches)
+    val added =
+      """
+      |      <configuration name="Application">
+      |        <watch expression="total" language="JAVA" />
+      |        <watch expression="x" language="JAVA" />
+      |      </configuration>
+      |"""
+        .trimMargin()
+    assertEquals(without.replace(debugger(""), debugger(added)), file.readText())
+    workspace.saveWatches(projectId, "JUnit", read.getValue("JUnit"))
+    workspace.saveWatches(projectId, "Application", emptyList())
+    assertEquals(without, file.readText())
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/503
    *
    * `XDebuggerHistoryManager.addRecentExpression`'s rules: newest first, no duplicates, at most 50,

@@ -158,6 +158,14 @@ class OpenEditors(
         expression: RecentExpression,
       ) = workspace.addRecentExpression(projectId, id, expression)
 
+      override fun readWatches(projectId: String) = workspace.readWatches(projectId)
+
+      override fun saveWatches(
+        projectId: String,
+        configuration: String,
+        watches: List<DebugWatch>,
+      ) = workspace.saveWatches(projectId, configuration, watches)
+
       override fun readProjectProperty(projectId: String, key: String) =
         workspace.readProjectProperty(projectId, key)
 
@@ -251,6 +259,11 @@ class OpenEditors(
     fun readRecentExpressions(projectId: String, id: String): List<String> = emptyList()
 
     fun addRecentExpression(projectId: String, id: String, expression: RecentExpression) {}
+
+    /** The Debug window's watches ([JetBrainsWorkspace.readWatches]). */
+    fun readWatches(projectId: String): Map<String, List<DebugWatch>> = emptyMap()
+
+    fun saveWatches(projectId: String, configuration: String, watches: List<DebugWatch>) {}
 
     /** A `PropertiesComponent` value ([JetBrainsWorkspace.readProjectProperty]). */
     fun readProjectProperty(projectId: String, key: String): String? = null
