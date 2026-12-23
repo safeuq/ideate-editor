@@ -240,6 +240,13 @@ class SshController(
   /** The open-project run the progress popup's Cancel stops. */
   @Volatile private var openRun = 0
 
+  /**
+   * Opens the last connected project again with the link its backend has now, as [openProject] did:
+   * the backend was restarted (e.g. by Save and restart), so the old link is of no use.
+   */
+  var openAgain: () -> Unit = {}
+    private set
+
   val actions =
     SshActions(
       poll = { includeUnreachable -> if (includeUnreachable) refresh() else refreshReachable() },
@@ -839,7 +846,10 @@ class SshController(
         result.fold(
           // null: the user kept the other client's session.
           onSuccess = { local ->
-            local?.let { (link, tunnel) -> connect(link, projectPath, hostName, tunnel) }
+            local?.let { (link, tunnel) ->
+              openAgain = { openProject(entry, idePath, projectPath) }
+              connect(link, projectPath, hostName, tunnel)
+            }
           },
           onFailure = { failure ->
             println("$hostName: $failure")

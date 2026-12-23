@@ -6,15 +6,27 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.jetbrains.ide.model.uiautomation.BeButton
+import com.jetbrains.ide.model.uiautomation.BeButtonStyle
+import com.jetbrains.ide.model.uiautomation.BeEmptyAction
+import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeProgressColor
+import com.jetbrains.ide.model.uiautomation.BeTextBox
+import com.jetbrains.ide.model.uiautomation.BeTextBoxSettings
+import com.jetbrains.ide.model.uiautomation.UpdateSourceTrigger
 import io.github.safeuq.ideate.client.session.ConnectionDetails
 import io.github.safeuq.ideate.client.session.ConnectionWidgetLook
+import io.github.safeuq.ideate.client.session.PanelButton
 import io.github.safeuq.ideate.client.session.PanelButtonRoom
 import io.github.safeuq.ideate.client.session.PanelCell
 import io.github.safeuq.ideate.client.session.PanelGrid
@@ -23,6 +35,8 @@ import io.github.safeuq.ideate.client.session.PanelMeter
 import io.github.safeuq.ideate.client.session.PanelNode
 import io.github.safeuq.ideate.client.session.PanelTab
 import io.github.safeuq.ideate.client.session.PanelText
+import io.github.safeuq.ideate.client.session.PanelTextField
+import io.github.safeuq.ideate.client.session.PopupTextField
 import io.github.safeuq.ideate.client.testing.boundsOfText
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
@@ -96,10 +110,39 @@ class ConnectionDetailsPopupTest {
       ),
     )
 
+  private val heapSize =
+    PopupTextField("", BeTextBox(BeTextBoxSettings(UpdateSourceTrigger.TextChanged)))
+
+  private fun button(text: String) =
+    PanelButton(text, BeButton(BeEmptyAction(), BeLabel(false), BeButtonStyle.DEFAULT))
+
+  private val settings =
+    PanelMargin(
+      25,
+      25,
+      25,
+      25,
+      column(
+        PanelText("", "Heap ".repeat(40), wraps = true),
+        PanelMargin(
+          0,
+          20,
+          0,
+          10,
+          row(PanelText("", "Size:"), PanelTextField(heapSize), PanelText("", "MiB")),
+        ),
+        PanelText("", "Tip", secondary = true, small = true),
+        row(button("Save"), button("Save and restart")),
+      ),
+    )
+
   private fun popup(
     width: Int = 1000,
     disconnected: Boolean = false,
     fontScale: Float = 1f,
+    details: ConnectionDetails = this.details,
+    onSelect: (PanelTab) -> Unit = {},
+    onClick: (PanelButton) -> Unit = {},
     check: ComposeUiTest.() -> Unit,
   ) =
     showUi(
@@ -117,7 +160,16 @@ class ConnectionDetailsPopupTest {
             disconnected = disconnected,
             connection = ConnectionWidgetLook(null, "mac.local"),
             connectionDetails = {
-              ConnectionDetailsPopup(details, disconnected, narrow = width < 600) { 8L }
+              ConnectionDetailsPopup(
+                details,
+                disconnected,
+                narrow = width < 600,
+                onSelect = onSelect,
+                onType = { field, text -> field.text = text },
+                onClick = onClick,
+              ) {
+                8L
+              }
             },
           )
         }
@@ -200,6 +252,96 @@ class ConnectionDetailsPopupTest {
       val between = boundsOfText("Total latency:").top - boundsOfText("user@host").bottom
       assertEquals(true, between in 77.dp..79.dp, "$between between them")
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/567
+   *
+   * The places of the Settings tab's rows, as measured in JetBrains Client: the field is 226 × 34
+   * with the 3 around it, the buttons 34 high.
+   */
+  @Test
+  fun theSettingsAreWhereTheyAreInJetBrainsClient() {
+    val clicked = mutableListOf<String>()
+    popup(
+      details = ConnectionDetails(null, listOf(PanelTab("Settings", settings))),
+      onClick = { clicked += it.text },
+    ) {
+      onNode(hasSetTextAction()).performTextInput("3000")
+      assertEquals("3000", heapSize.text)
+      val text = boundsOfText("Heap ".repeat(40))
+      val field = onNode(hasSetTextAction()).getBoundsInRoot()
+      val label = boundsOfText("Size:")
+      val tip = boundsOfText("Tip")
+      val save = onNodeWithText("Save").getBoundsInRoot()
+      val restart = onNodeWithText("Save and restart").getBoundsInRoot()
+      assertEquals(true, text.bottom - text.top > 30.dp, "The text is on one line")
+      // 5 between the rows and the margin's 20; the label is in the middle of the row's 34.
+      val middle = (label.top + label.bottom) / 2 - text.bottom
+      assertEquals(true, middle in 41.5.dp..42.5.dp, "The field's row is $middle below")
+      assertEquals(text.left + 3.dp, tip.left)
+      assertEquals(text.left + 3.dp, save.left)
+      assertEquals(28.dp, save.bottom - save.top)
+      // 34 of the row, its margin 10, 5, the tip's 20, 5 and the button's 3.
+      assertEquals(
+        5.dp + 20.dp + 34.dp + 10.dp + 5.dp + 20.dp + 5.dp + 3.dp,
+        save.top - text.bottom,
+      )
+      assertEquals(11.dp, restart.left - save.right)
+      assertEquals(true, field.left > label.right)
+      onNodeWithText("Save and restart").performClick()
+      assertEquals(listOf("Save and restart"), clicked)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/567
+   *
+   * The backend fills a tab once it hears that it is selected, the first one too.
+   */
+  @Test
+  fun theBackendHearsWhichTabShows() {
+    val shown = mutableListOf<Int>()
+    val empty = PanelGrid(vertical = true, emptyList())
+    popup(
+      details =
+        ConnectionDetails(null, listOf(PanelTab("One", empty, 0), PanelTab("Two", empty, 3))),
+      onSelect = { shown += it.index },
+    ) {
+      onNodeWithText("Two").performClick()
+      waitForIdle()
+      assertEquals(listOf(0, 3), shown)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/567
+   *
+   * On a phone the field gives way, so the unit after it stays in the popup. Without a connection
+   * nothing can be saved.
+   */
+  @Test
+  fun aPhoneShowsTheWholeSettingsRow() {
+    val long =
+      row(PanelText("", "Maximum heap size:"), PanelTextField(heapSize), PanelText("", "MiB -Xmx"))
+    val details =
+      ConnectionDetails(null, listOf(PanelTab("Settings", PanelMargin(25, 0, 25, 0, long))))
+    var unitWidth = 0.dp
+    popup(details = details) {
+      unitWidth = boundsOfText("MiB -Xmx").let { it.right - it.left }
+    }
+    popup(width = 392, details = details) {
+      val unit = boundsOfText("MiB -Xmx")
+      assertEquals(unitWidth, unit.right - unit.left, "The unit is cut off")
+      assertEquals(true, unit.right <= (392 - 41).dp)
+      assertEquals(boundsOfText("Maximum heap size:").top, unit.top)
+    }
+    popup(
+      disconnected = true,
+      details = ConnectionDetails(null, listOf(PanelTab("Settings", settings))),
+    ) {
+      onNodeWithText("Save").assertIsNotEnabled()
+    }
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/518

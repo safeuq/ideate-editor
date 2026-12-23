@@ -51,7 +51,10 @@ internal val idleConnectState =
   )
 
 /** A controller with empty stores, a workspace in a new temporary folder and no Termux. */
-internal fun testConnectController(storedLostEdits: StoredText? = null) =
+internal fun testConnectController(
+  storedLostEdits: StoredText? = null,
+  ssh: SshSetup? = null,
+) =
   ConnectController(
     ConnectionHistory(MemoryText()),
     MemoryText(),
@@ -62,6 +65,7 @@ internal fun testConnectController(storedLostEdits: StoredText? = null) =
     ),
     termux = null,
     storedLostEdits = storedLostEdits,
+    ssh = ssh,
   )
 
 /** SSH page actions that do nothing. */

@@ -139,3 +139,43 @@ under the project widget once that had been clicked.
 
 Measured in JetBrains Client: the run selector closes on the second click; the project widget's popup does not
 (deviations.md, D46).
+
+## Addendum (2026-12-23, 17:14 IST): the Settings tab (issue 567)
+
+The addendum of 14:20 says Settings is hidden. Now it shows, with the backend's text, the heap size field, the
+tip and the two buttons. Sizes measured in JetBrains Client (263.7307.200, inspector):
+
+| Part | Size |
+|---|---|
+| Panel | 25 from the tab's edges, 5 between its parts |
+| Text | wraps, 17 a line: two lines at 519 wide (JetBrains Client's popup as a window), three at the popup's 450 |
+| Row | 20 above, 10 below; label 125, 5, field 226 × 34 (3 of it is room for the focus ring), 5, "MiB -Xmx" |
+| Tip | 11 pt, grey, 3 further in, 20 high |
+| Buttons | 34 high (28 visible), 78 and 136 wide, 5 between |
+
+**The tabs are filled when selected.** `backendControlCenterUi.tabs` is a `BeTabbedControl`. The backend sends each
+tab's title, but only the first tab's content. The rest is an empty `BeGrid` until the client sets `selectedIndex`
+(0 Performance, 1 Ports, 2 Output, 3 Settings). A tab has no id, only its title. So Ideate shows an empty tab only when
+its title is "Settings", and sets `selectedIndex` when a tab is shown. With a backend in another language, Settings
+therefore stays hidden until Ports and Output can be drawn too (issues 568, 569).
+
+**Values.** Each key typed goes to the `BeTextBox`, a click to the `BeButton`'s `action.click`. The backend ignores a
+value it can't use, without a message, as in JetBrains Client.
+
+**Where Save writes.** The backend's `VMOptions` file, e.g. `-Xmx1600m`. With the native launcher (as the
+macOS app starts from `remote-dev-server.sh`) that is the property `jb.vmOptionsFile`: by default the user's own
+`idea.vmoptions` in the IDE's normal configuration folder, even when `idea.config.path` names another one and even when
+the backend runs from a copy of the app. For a test backend set `IDEA_VM_OPTIONS=<scratch>/idea.vmoptions` before the
+start, and check the property with `jcmd <pid> VM.system_properties` before pressing Save.
+
+**Save and restart.** `remote-dev-server.sh` starts the backend again on the same port. In a run on the Mac it listened
+again after 14 s, with a new certificate, so the old link is refused:
+
+| Connection | What Ideate does then | Checked |
+|---|---|---|
+| Link | "The backend was restarted; connect to it again with its new link." The new link is known only on the host | live |
+| SSH, This device | opens the project again by itself, as a click on it in the list does | test (`ReturnAfterRestartTest`) |
+| Termux | asks Termux for the current link and connects | not checked |
+
+**The phone's ⋮ menu (issue 592).** When the backend's own menu is empty it sends the row "Nothing here". Ideate drops
+that row when it adds "Backend Status Details" to the menu.

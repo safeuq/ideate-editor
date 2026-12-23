@@ -78,24 +78,24 @@ class ConnectionWidgetTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/518
    *
-   * Ports is empty until it is selected and Settings has a text field: neither can be drawn yet.
+   * Ports is empty until it is selected and Config has a check box: neither can be drawn yet.
    */
   @Test
   fun onlyTheTabsIdeateCanDrawAreThere() {
-    assertEquals(listOf("Performance"), open().details().tabs.map { it.title })
+    assertEquals(listOf("Performance", "Settings"), open().details().tabs.map { it.title })
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/518 */
   @Test
   fun performanceFollowsTheBackendsValues() {
     val session = open()
-    fun meters() = session.details().tabs.single().content.all().filterIsInstance<PanelMeter>()
+    fun meters() = session.details().tabs.first().content.all().filterIsInstance<PanelMeter>()
     assertEquals(listOf(PanelMeter(81.117, BeProgressColor.Yellow)), meters())
     assertTrue(
       session
         .details()
         .tabs
-        .single()
+        .first()
         .content
         .texts()
         .single { it.text.endsWith("24.00GB") }
@@ -105,6 +105,39 @@ class ConnectionWidgetTest {
     fakeBackend.backend { panel.memory.fraction.set(40.0) }
     fakeBackend.settle()
     assertEquals(listOf(PanelMeter(40.0, BeProgressColor.Yellow)), meters())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/567
+   *
+   * The backend's Save reads its own copy of the text, so what is typed must be there first. A
+   * change elsewhere in the panel keeps the typed text.
+   */
+  @Test
+  fun theHeapSizeGoesToTheBackend() {
+    val session = open()
+    fun nodes() = session.details().tabs.last().content.all()
+    fun field() = nodes().filterIsInstance<PanelTextField>().single().field
+    // Empty until it is selected, and there all the same.
+    assertEquals(emptyList(), nodes().filterIsInstance<PanelTextField>())
+    session.selectPanelTab(session.details().tabs.last())
+    fakeBackend.settle()
+    assertEquals("2048", field().text)
+    val texts = nodes().filterIsInstance<PanelText>()
+    assertEquals("The maximum heap size of the backend" to true, texts[0].text to texts[0].wraps)
+    assertTrue(texts.last().small)
+
+    session.popupType(field(), "3000")
+    for (button in nodes().filterIsInstance<PanelButton>()) session.clickPanelButton(button)
+    fakeBackend.backend { panel.memory.fraction.set(40.0) }
+    fakeBackend.settle()
+    fakeBackend.backend { assertEquals("3000", panel.heapSize.text.value) }
+    assertEquals(listOf("Save", "Save and restart"), panel.clicked)
+    assertEquals("3000", field().text)
+
+    fakeBackend.backend { panel.heapSize.text.set("4096") }
+    fakeBackend.settle()
+    assertEquals("4096", field().text)
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/518 */

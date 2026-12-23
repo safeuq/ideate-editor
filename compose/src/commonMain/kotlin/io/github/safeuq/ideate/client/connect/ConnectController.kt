@@ -1105,8 +1105,12 @@ class ConnectController(
           watching.cancel()
           reconnecting = null
           endSession()
-          if (lost.kind == ConnectionKind.TERMUX) termuxStatus(lost.project, resumeTried = true)
-          else warn(IdeateBundle.message("connect.backend.restarted"))
+          when (lost.kind) {
+            ConnectionKind.TERMUX -> termuxStatus(lost.project, resumeTried = true)
+            ConnectionKind.SSH -> sshController?.openAgain?.invoke()
+            // Nothing to ask for the new link.
+            ConnectionKind.LINK -> warn(IdeateBundle.message("connect.backend.restarted"))
+          }
           return@launch
         }
         delay(pause)

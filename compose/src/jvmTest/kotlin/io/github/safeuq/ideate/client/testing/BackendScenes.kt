@@ -33,8 +33,11 @@ import com.jetbrains.ide.model.uiautomation.BeButtonStyle
 import com.jetbrains.ide.model.uiautomation.BeCheckbox
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeControlSizeCustom
+import com.jetbrains.ide.model.uiautomation.BeControlSizeFixed
+import com.jetbrains.ide.model.uiautomation.BeControlSizeType
 import com.jetbrains.ide.model.uiautomation.BeDock
 import com.jetbrains.ide.model.uiautomation.BeEmptyAction
+import com.jetbrains.ide.model.uiautomation.BeFontSize
 import com.jetbrains.ide.model.uiautomation.BeGrid
 import com.jetbrains.ide.model.uiautomation.BeGridElement
 import com.jetbrains.ide.model.uiautomation.BeHeader
@@ -47,14 +50,19 @@ import com.jetbrains.ide.model.uiautomation.BePosition
 import com.jetbrains.ide.model.uiautomation.BeProgress
 import com.jetbrains.ide.model.uiautomation.BeProgressColor
 import com.jetbrains.ide.model.uiautomation.BeRichText
+import com.jetbrains.ide.model.uiautomation.BeScrollablePanel
+import com.jetbrains.ide.model.uiautomation.BeScrollbarPolicy
 import com.jetbrains.ide.model.uiautomation.BeSizingType
 import com.jetbrains.ide.model.uiautomation.BeSpacer
 import com.jetbrains.ide.model.uiautomation.BeStyleControl
 import com.jetbrains.ide.model.uiautomation.BeTab
 import com.jetbrains.ide.model.uiautomation.BeTabbedControl
 import com.jetbrains.ide.model.uiautomation.BeTabbedStyle
+import com.jetbrains.ide.model.uiautomation.BeTextBox
+import com.jetbrains.ide.model.uiautomation.BeTextBoxSettings
 import com.jetbrains.ide.model.uiautomation.BeToolWindow
 import com.jetbrains.ide.model.uiautomation.BeUnitSize
+import com.jetbrains.ide.model.uiautomation.BeUserAction
 import com.jetbrains.ide.model.uiautomation.BeneluxView
 import com.jetbrains.ide.model.uiautomation.ControlVisibility
 import com.jetbrains.ide.model.uiautomation.DefiniteProgress
@@ -62,6 +70,7 @@ import com.jetbrains.ide.model.uiautomation.DialogLayoutPersistenceMode
 import com.jetbrains.ide.model.uiautomation.DialogModality
 import com.jetbrains.ide.model.uiautomation.GridOrientation
 import com.jetbrains.ide.model.uiautomation.HeaderStyle
+import com.jetbrains.ide.model.uiautomation.UpdateSourceTrigger
 import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
 import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.ide.model.ActionBehaviourSpecificationModel
@@ -1047,13 +1056,20 @@ internal fun IProtocol.stopOrKeepRunningQuestion(
 }
 
 /** The parts of [connectionPanel] a test changes while the popup shows. */
-internal class ConnectionPanel(val memory: DefiniteProgress, val panel: BackendControlCenterPanel)
+internal class ConnectionPanel(
+  val memory: DefiniteProgress,
+  val panel: BackendControlCenterPanel,
+  /** The maximum heap size in Settings. */
+  val heapSize: BeTextBox,
+  /** The buttons clicked in Settings. */
+  val clicked: List<String>,
+)
 
 /**
  * The connection widget and its popup as IntelliJ IDEA 263 sends them, cut down: the button
  * (`clientBranding`), the header with the IDE's name and the user, and the tabs Performance (the
- * latency, the load and the memory), Ports (empty until it is selected) and Settings (a control
- * Ideate has no drawing for).
+ * latency, the load and the memory), Ports (always empty here), Settings (the maximum heap size,
+ * once it is selected) and one with a control Ideate has no drawing for.
  */
 internal fun IProtocol.connectionPanel(
   solution: Solution,
@@ -1075,7 +1091,7 @@ internal fun IProtocol.connectionPanel(
       text.set(value)
       controlId.set(id)
     }
-  fun grey(value: String, id: String) =
+  fun grey(value: String, id: String = "") =
     BeRichText(false).apply {
       controlId.set(id)
       text.set(
@@ -1156,13 +1172,67 @@ internal fun IProtocol.connectionPanel(
         bar,
       ),
     )
+  // SettingsGatewayTab.getControl.
+  val clicked = CopyOnWriteArrayList<String>()
+  fun button(name: String) =
+    BeButton(
+      BeUserAction().also { action -> action.click.advise(Lifetime.Eternal) { clicked += name } },
+      text(name),
+      BeButtonStyle.DEFAULT,
+    )
+  val heapSize =
+    BeTextBox(BeTextBoxSettings(UpdateSourceTrigger.TextChanged)).apply { text.set("2048") }
+  val explanation =
+    BeLabel(true).apply {
+      text.set("<html><body> The maximum <b>heap</b> size of the backend</body></html>")
+    }
+  val settings =
+    margin(
+      25,
+      25,
+      25,
+      25,
+      grid(
+        GridOrientation.Vertical,
+        BeScrollablePanel(
+          BeScrollbarPolicy.NONE,
+          BeControlSizeFixed(BeControlSizeType.FIT_TO_CONTENT, BeControlSizeType.FIT_TO_CONTENT),
+          explanation,
+        ),
+        margin(
+          0,
+          20,
+          0,
+          10,
+          grid(
+            GridOrientation.Horizontal,
+            text("Maximum heap size:"),
+            heapSize,
+            text("MiB -Xmx"),
+          ),
+        ),
+        grey("More than 60% is not recommended").apply {
+          settings.fontSize.set(BeFontSize.SMALLER)
+        },
+        grid(GridOrientation.Horizontal, button("Save"), button("Save and restart")),
+      ),
+    )
+  // As every tab but the first, empty until the client selects it.
+  val settingsTab = grid(GridOrientation.Vertical)
   val tabs = BeTabbedControl(BeDock.TOP, BeTabbedStyle.HORIZONTAL)
+  tabs.selectedIndex.advise(Lifetime.Eternal) { index ->
+    if (index == 2 && settingsTab.items.valueOrNull.isNullOrEmpty())
+      settingsTab.items.set(
+        listOf(BeGridElement(settings, BeUnitSize(BeSizingType.Fit, 1), BeAlignment.Left)),
+      )
+  }
   listOf(
       BeTab(text("Performance"), performance, false),
       BeTab(text("Ports"), grid(GridOrientation.Vertical), false),
-      BeTab(text("Settings"), grid(GridOrientation.Vertical, BeCheckbox(text("Save"))), false),
+      BeTab(text("Settings"), settingsTab, false),
+      BeTab(text("Config"), grid(GridOrientation.Vertical, BeCheckbox(text("On"))), false),
     )
     .forEach { tabs.tabs.add(it) }
   model.backendControlCenterUi.tabs.set(tabs)
-  return ConnectionPanel(memory, model.backendControlCenterUi)
+  return ConnectionPanel(memory, model.backendControlCenterUi, heapSize, clicked)
 }

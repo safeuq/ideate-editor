@@ -3355,6 +3355,12 @@ class ClientSession(
     onRd { backendPopups?.type(field, text) }
   }
 
+  /** [tab] shows in the connection widget's popup: the backend fills it now, if it was empty. */
+  fun selectPanelTab(tab: PanelTab) = onRd { tab.control?.selectedIndex?.set(tab.index) }
+
+  /** A click on [button] in the connection widget's popup, e.g. Save. */
+  fun clickPanelButton(button: PanelButton) = onRd { button.button.action.click.fire(Unit) }
+
   /** A tap on [row] of [list] in a backend popup. */
   fun popupSelect(list: PopupList, row: PopupRow) {
     val onChoose = row.onChoose ?: return onRd { backendPopups?.select(list, row) }

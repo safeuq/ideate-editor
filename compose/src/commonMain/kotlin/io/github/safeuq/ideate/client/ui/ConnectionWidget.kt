@@ -38,21 +38,28 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ConnectionDetails
 import io.github.safeuq.ideate.client.session.ConnectionWidget
 import io.github.safeuq.ideate.client.session.ConnectionWidgetLook
+import io.github.safeuq.ideate.client.session.PanelButton
 import io.github.safeuq.ideate.client.session.PanelButtonRoom
 import io.github.safeuq.ideate.client.session.PanelCell
 import io.github.safeuq.ideate.client.session.PanelGrid
 import io.github.safeuq.ideate.client.session.PanelMargin
 import io.github.safeuq.ideate.client.session.PanelMeter
 import io.github.safeuq.ideate.client.session.PanelNode
+import io.github.safeuq.ideate.client.session.PanelTab
 import io.github.safeuq.ideate.client.session.PanelText
+import io.github.safeuq.ideate.client.session.PanelTextField
+import io.github.safeuq.ideate.client.session.PopupTextField
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.DeterminateHorizontalProgressBar
+import io.github.safeuq.ideate.client.ui.component.OutlinedButton
+import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.ThemeKeys
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.small
 import io.github.safeuq.ideate.client.ui.theme.withLargerText
 import kotlinx.coroutines.delay
 
@@ -133,6 +140,9 @@ internal fun ConnectionDetailsPopup(
   details: ConnectionDetails,
   disconnected: Boolean,
   narrow: Boolean,
+  onSelect: (PanelTab) -> Unit = {},
+  onType: (PopupTextField, String) -> Unit = { _, _ -> },
+  onClick: (PanelButton) -> Unit = {},
   ping: suspend () -> Long,
 ) {
   var latency by remember { mutableStateOf<Long?>(null) }
@@ -142,7 +152,7 @@ internal fun ConnectionDetailsPopup(
       delay(PING_INTERVAL_MILLIS)
     }
   }
-  val client = ClientValues(latency, disconnected)
+  val client = ClientValues(latency, disconnected, onType, onClick)
   val fonts = LocalClientFonts.current
   val radius = 8.dp
   Column(
@@ -169,6 +179,7 @@ internal fun ConnectionDetailsPopup(
     details.header?.let { Panel(it, client) }
     var selected by remember { mutableStateOf(0) }
     val tab = details.tabs.getOrNull(selected) ?: details.tabs.firstOrNull() ?: return@Column
+    LaunchedEffect(tab.index) { onSelect(tab) }
     Row(Modifier.padding(start = 10.dp, top = DetailsLook.gap)) {
       details.tabs.forEachIndexed { index, each ->
         HeaderTab(
@@ -189,8 +200,13 @@ internal fun ConnectionDetailsPopup(
   }
 }
 
-/** What the client itself puts into the backend's panel. */
-private class ClientValues(val latency: Long?, val disconnected: Boolean) {
+/** What the client itself puts into the backend's panel, and where typing and clicks go. */
+private class ClientValues(
+  val latency: Long?,
+  val disconnected: Boolean,
+  val onType: (PopupTextField, String) -> Unit,
+  val onClick: (PanelButton) -> Unit,
+) {
   /**
    * [text] as `PopupCustomValuesKt.insertCustomValuesFromClient` leaves it, null when hidden: the
    * measured latency in `PingLabel`, `NoConnectionLabel` only while the connection is down, and no
@@ -238,7 +254,15 @@ private fun Panel(node: PanelNode, client: ClientValues) {
               horizontalArrangement = Arrangement.spacedBy(DetailsLook.gap),
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              group.forEach { cell -> Box { cell.content?.let { Panel(it, client) } } }
+              group.forEach { cell ->
+                // A field gives way where a phone has no room for it.
+                Box(
+                  if (cell.content is PanelTextField) Modifier.weight(1f, fill = false)
+                  else Modifier,
+                ) {
+                  cell.content?.let { Panel(it, client) }
+                }
+              }
             }
           }
         }
@@ -260,6 +284,21 @@ private fun Panel(node: PanelNode, client: ClientValues) {
         node.content?.let { Panel(it, client) }
       }
     is PanelText -> client.of(node)?.let { PanelLabel(it) }
+    is PanelTextField ->
+      TextField(
+        node.field.text,
+        { client.onType(node.field, it) },
+        Modifier.padding(DetailsLook.inset).widthIn(max = DetailsLook.fieldWidth).fillMaxWidth(),
+        enabled = !client.disconnected,
+      )
+    is PanelButton ->
+      OutlinedButton(
+        node.text,
+        Modifier.padding(DetailsLook.inset),
+        enabled = !client.disconnected,
+      ) {
+        client.onClick(node)
+      }
     is PanelButtonRoom -> Spacer(Modifier.size(24.dp))
     is PanelMeter ->
       DeterminateHorizontalProgressBar(
@@ -287,19 +326,24 @@ private fun groups(cells: List<PanelCell>): List<List<PanelCell>> =
 private fun PanelLabel(text: PanelText) {
   Row(
     // A coloured text is a SimpleColoredComponent, 2 taller on both sides.
-    if (text.secondary) Modifier.heightIn(min = 21.dp) else Modifier,
+    when {
+      text.small -> Modifier.padding(start = 3.dp).heightIn(min = 20.dp)
+      text.secondary -> Modifier.heightIn(min = 21.dp)
+      else -> Modifier
+    },
     verticalAlignment = Alignment.CenterVertically,
   ) {
     text.iconPath?.let(LocalIcons.current::painter)?.let {
       Image(it, null, Modifier.size(16.dp))
       if (text.text.isNotEmpty()) Spacer(Modifier.size(4.dp))
     }
-    val style =
-      LocalClientFonts.current.label(if (text.secondary) Islands.textSecondary else Islands.text)
+    val color = if (text.secondary) Islands.textSecondary else Islands.text
+    val fonts = LocalClientFonts.current
+    val style = if (text.small) fonts.small(color) else fonts.label(color)
     BasicText(
       text.text,
       style = if (text.bold) style.copy(fontWeight = FontWeight.Bold) else style,
-      maxLines = 1,
+      maxLines = if (text.wraps) Int.MAX_VALUE else 1,
       overflow = TextOverflow.Ellipsis,
     )
   }
@@ -328,4 +372,6 @@ private object DetailsLook {
   val titleHeight = 39.dp
   val tabHeight = 29.dp
   val gap = 5.dp
+  val inset = 3.dp // a Swing field's and button's room for the focus ring
+  val fieldWidth = 220.dp
 }
