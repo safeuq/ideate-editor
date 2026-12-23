@@ -5684,7 +5684,7 @@ class ClientSession(
       var start = highlight.start
       var end = highlight.end
       for (edit in edits) {
-        val newStart = edit.shiftedStart(start)
+        val newStart = edit.shiftedStart(start, end)
         end = edit.shiftedEnd(start, end, newStart)
         start = newStart
       }

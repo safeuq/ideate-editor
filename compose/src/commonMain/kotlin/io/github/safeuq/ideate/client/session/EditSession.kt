@@ -196,23 +196,36 @@ class EditSession(
   private val outOfStep: (String) -> Unit = {},
   private val log: (String) -> Unit = {},
 ) {
-  data class TextEdit(val offset: Int, val removedLength: Int, val insertedLength: Int) {
+  /**
+   * [cutFrom]: an insertion can be what is left of a replacement whose unchanged part was cut off,
+   * e.g. "\n " → "\n " sent as two spaces inserted after "\n ". `RightSide` says that text before
+   * the insertion was replaced too, `LeftSide` text after it.
+   */
+  data class TextEdit(
+    val offset: Int,
+    val removedLength: Int,
+    val insertedLength: Int,
+    val cutFrom: RdTextModificationKind = RdTextModificationKind.NotSpecified,
+  ) {
     /**
      * Where the range [start]..[end] is after this edit, the way IntelliJ moves a non-greedy range
      * marker (what the backend's highlighters are): text inserted exactly at the end stays outside
      * the range, text inserted exactly at the start pushes the whole range right. Example: `;` at
-     * 209..210, Enter typed at 210 → `;` stays 209..210.
+     * 209..210, Enter typed at 210 → `;` stays 209..210. When the insertion was cut from a
+     * replacement that reached into the range ([cutFrom]), the range takes the text in
+     * (`RangeMarkerImpl.applyChange`, `VersionsExKt.applyDocumentChange`).
      */
     fun shift(start: Int, end: Int): Pair<Int, Int> {
-      val newStart = shiftedStart(start)
+      val newStart = shiftedStart(start, end)
       return newStart to shiftedEnd(start, end, newStart)
     }
 
-    /** [shift]'s start. */
-    fun shiftedStart(start: Int): Int =
+    /** [shift]'s start; an empty range is not extended. */
+    fun shiftedStart(start: Int, end: Int): Int =
       when {
+        cutFrom == RdTextModificationKind.LeftSide && start == offset && start < end -> start
         start >= offset + removedLength -> start + insertedLength - removedLength
-        start > offset -> offset
+        start > offset -> offset + insertedLength
         else -> start
       }
 
@@ -222,6 +235,7 @@ class EditSession(
       val newEnd =
         when {
           end == start -> newStart
+          cutFrom == RdTextModificationKind.RightSide && end == offset -> end + insertedLength
           end > editEnd || (end == editEnd && removedLength > 0) ->
             end + insertedLength - removedLength
           end > offset -> offset
@@ -1277,7 +1291,14 @@ class EditSession(
           val end = (item.offset + item.oldText.length).coerceAtMost(text.length)
           text = text.replaceRange(item.offset, end, item.newText)
           documentVersion = item.newVersion
-          return TextEdit(item.offset, item.oldText.length, item.newText.length)
+          return TextEdit(
+            item.offset,
+            item.oldText.length,
+            item.newText.length,
+            // Only an insertion has a side, and a whole text has none (`applyDocumentChange`).
+            if (item.oldText.isEmpty() && item.isWholeTextReplaced != true) item.modificationKind
+            else RdTextModificationKind.NotSpecified,
+          )
         }
       is RdSelectionChangeBase ->
         if (item.editorId == identity.editorId) {

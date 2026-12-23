@@ -47,6 +47,8 @@ class EditRetryTest {
     )
   private val sent = mutableListOf<Pair<Long, RdRequest>>()
   private val outOfStep = mutableListOf<String>()
+  /** What the session told [ClientSession] about the text. */
+  private val edits = mutableListOf<EditSession.TextEdit>()
   private val session =
     EditSession(
       EditorIdentity(
@@ -59,7 +61,7 @@ class EditRetryTest {
       ),
       CommandChain(),
       { request -> (sent.size + 1L).also { sent += it to request } },
-      changed = {},
+      changed = { edits += it },
       outOfStep = { outOfStep += it },
     )
 
@@ -99,7 +101,13 @@ class EditRetryTest {
   }
 
   /** The backend inserts [inserted] at [offset] and leaves the caret at [caretAfter]. */
-  private fun insert(offset: Int, inserted: String, caretBefore: Int, caretAfter: Int): RdPatch {
+  private fun insert(
+    offset: Int,
+    inserted: String,
+    caretBefore: Int,
+    caretAfter: Int,
+    kind: RdTextModificationKind = RdTextModificationKind.NotSpecified,
+  ): RdPatch {
     val documentBefore = document
     val editorBefore = editor
     val documentAfter =
@@ -113,7 +121,7 @@ class EditRetryTest {
         offset,
         inserted,
         "",
-        RdTextModificationKind.NotSpecified,
+        kind,
         text.length,
         null,
         false,
@@ -404,5 +412,18 @@ class EditRetryTest {
     session.dropPending()
     session.recovered(editorState("abc", 2))
     assertEquals(1, session.backendCaretMoves)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/521
+   *
+   * The side the backend cut an insertion from reaches the highlights.
+   */
+  @Test
+  fun theSideAnInsertionWasCutFromIsPassedOn() {
+    edits.clear()
+    session.backendPatch(insert(0, "  ", 0, 2, RdTextModificationKind.RightSide))
+    assertEquals(listOf(EditSession.TextEdit(0, 0, 2, RdTextModificationKind.RightSide)), edits)
+    assertEquals(emptyList(), outOfStep)
   }
 }

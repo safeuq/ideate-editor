@@ -474,3 +474,13 @@ Times are from the key to the new text in `SessionState` (`BigPatchLiveTest`), o
 
 Checked in the app with 1500 fields and two methods: caret, breakpoint, text and undo are right after
 the reformat. A folded method is expanded by it; that was so before this change too (issue 521).
+
+## Addendum (2026-12-23, 12:58 IST): `modificationKind` moves ranges (issue 521)
+
+The backend sends most of a Reformat Code as insertions. "\n    " → "\n        " arrives as four spaces inserted after "\n    ", with `oldText = ""` and `modificationKind = RightSide`. A fold that ended there (`Second.java`: " { " at 57..64) grows to 57..68 on the backend, which sends no highlighter update for it, so the client has to do the same.
+
+- `VersionsExKt.applyDocumentChange` (JetBrains Client): for an insertion with `RightSide` it replaces the character before the offset as well, for `LeftSide` the one after it. `RangeMarkerImpl.applyChange` then extends a range that ends (`RightSide`) or starts (`LeftSide`) at the offset. A change with `isWholeTextReplaced` ignores the kind.
+- Ideate: `EditSession.TextEdit.cutFrom`, used by `shiftedStart` and `shiftedEnd`. The text itself doesn't depend on it.
+- Also taken over from `applyChange`: when a replacement covers only the first part of a range, the range starts after the new text. Ideate had it start before it.
+
+Folded regions after a very large reformat: seen with 1,500 fields, the backend sends one change for nearly the whole text, then a new region with a new id and `collapsedByDefault = false`. A folded method is then shown unfolded, in JetBrains Client 263.7307.200 as well as in Ideate. With a small file both keep it folded.
