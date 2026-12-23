@@ -720,3 +720,19 @@ What happens to the content on a phone 807 dp high with about 480 left:
 The backend is told the panel's scrolled place, so its popups open next to their fields.
 
 Seen on a Redmi (Android 15, Gboard): Code Editing's "Autoreparse delay" and the "Working directory" of a new run configuration. Not checked: a sideways phone with the keyboard open.
+
+## Addendum (2026-12-23, 14:00 IST): letter gaps on Android (issue 561)
+
+The painter measures text at the backend's size (13 px) and the canvas enlarges it. On Android a text style has
+`TextMotion.Static` unless it says otherwise: letters sit on whole pixels, here pixels of the small size, so the enlarging
+makes the gaps uneven. `LuxPainter.textStyle` now asks for `TextMotion.Animated` (positions between pixels, no hinting).
+
+Measured on an emulator (density 2.75, font size setting 1), Settings > Code Editing, gaps between the letters of
+"Matched" and "brace" in pixels:
+
+| | Matched | brace |
+|---|---|---|
+| Before | 7, 3, 4, 4, 6, 5 | 5, 4, 4, 3 |
+| Now | 5, 4, 4, 5, 5, 4 | 5, 2, 5, 4 |
+
+The desktop has no such setting: the pixels of a text at scales 1, 1.5 and 2 are the same with both.

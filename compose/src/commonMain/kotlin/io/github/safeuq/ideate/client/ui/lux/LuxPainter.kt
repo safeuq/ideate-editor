@@ -29,6 +29,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -219,7 +220,7 @@ class LuxPainter(
     canvas.restore()
   }
 
-  private fun textStyle(font: LxFont?): TextStyle {
+  internal fun textStyle(font: LxFont?): TextStyle {
     val (name, style, size) =
       when (font) {
         is LxPlainFont -> Triple(font.name, font.style, font.size)
@@ -243,6 +244,9 @@ class LuxPainter(
         fontWeight = weight,
         fontFeatureSettings = NO_KERNING,
         fontStyle = if (style and 2 != 0) FontStyle.Italic else FontStyle.Normal,
+        // Android's default rounds each letter to whole pixels, here at the backend's small size,
+        // and the canvas then enlarges the uneven gaps (issue 561).
+        textMotion = TextMotion.Animated,
       )
     return when (val brush = brush()) {
       is SolidColor -> base.copy(color = brush.value.copy(alpha = brush.value.alpha * state.alpha))
