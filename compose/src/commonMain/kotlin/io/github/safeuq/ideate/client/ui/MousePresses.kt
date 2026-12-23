@@ -1,0 +1,139 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isAltPressed
+import androidx.compose.ui.input.pointer.isBackPressed
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isForwardPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.ViewConfiguration
+import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
+import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
+import io.github.safeuq.ideate.client.ui.keymap.MouseStroke
+
+/** Counts a mouse's clicks, as AWT does for `MouseEvent.getClickCount`. */
+internal class MousePresses {
+  /** The last press with its modifiers; null when it wasn't a mouse's. */
+  var stroke: MouseStroke? = null
+    private set
+
+  private var position = Offset.Zero
+  private var time = 0L
+
+  /** Let go at [released]: a click, not the end of a drag. */
+  fun isClick(released: Offset, viewConfiguration: ViewConfiguration): Boolean =
+    (released - position).getDistance() <= viewConfiguration.touchSlop
+
+  /** [event] is a press; its stroke, or null for a finger. */
+  fun pressed(event: PointerEvent, viewConfiguration: ViewConfiguration): MouseStroke? {
+    val change = event.changes.first()
+    val buttons = event.buttons
+    val button =
+      when {
+        change.type != PointerType.Mouse -> null
+        buttons.isForwardPressed -> 5
+        buttons.isBackPressed -> 4
+        buttons.isTertiaryPressed -> 2
+        buttons.isSecondaryPressed -> 3
+        buttons.isPrimaryPressed -> 1
+        else -> null
+      }
+    val before = stroke
+    val again =
+      before != null &&
+        before.button == button &&
+        // Side buttons have no double click (`patchClickCount`).
+        before.button <= 3 &&
+        change.uptimeMillis - time <= viewConfiguration.doubleTapTimeoutMillis &&
+        (change.position - position).getDistance() <= viewConfiguration.touchSlop
+    position = change.position
+    time = change.uptimeMillis
+    stroke = button?.let {
+      MouseStroke(
+        it,
+        modifiersOf(event.keyboardModifiers),
+        if (again) checkNotNull(before).clicks + 1 else 1,
+      )
+    }
+    return stroke
+  }
+}
+
+/** The wheel turned; in an editor only with a modifier held, else it scrolls. */
+internal fun wheelStrokeOf(event: PointerEvent, plain: Boolean = false): MouseStroke? {
+  val change = event.changes.first()
+  val modifiers = modifiersOf(event.keyboardModifiers)
+  if (change.type != PointerType.Mouse || modifiers == 0 && !plain || change.scrollDelta.y == 0f)
+    return null
+  val button = if (change.scrollDelta.y > 0) MouseStroke.WHEEL_DOWN else MouseStroke.WHEEL_UP
+  return MouseStroke(button, modifiers, 1)
+}
+
+/**
+ * `MouseShortcutPanel`: [onStroke] gets each click when it is let go, up to a double one, and each
+ * turn of the wheel at once. Nothing for a finger, whose taps no keymap has.
+ */
+internal fun Modifier.recordsMouseStrokes(
+  doubleClick: Boolean,
+  onStroke: (MouseStroke) -> Unit,
+): Modifier = composed {
+  val currentOnStroke by rememberUpdatedState(onStroke)
+  pointerInput(doubleClick) {
+    val presses = MousePresses()
+    awaitPointerEventScope {
+      while (true) {
+        val event = awaitPointerEvent()
+        when (event.type) {
+          PointerEventType.Press -> presses.pressed(event, viewConfiguration)
+          PointerEventType.Release ->
+            presses.stroke?.takeIf { it.clicks <= if (doubleClick) 2 else 1 }?.let(currentOnStroke)
+          PointerEventType.Scroll -> wheelStrokeOf(event, plain = true)?.let(currentOnStroke)
+          else -> continue
+        }
+        event.changes.forEach { it.consume() }
+      }
+    }
+  }
+}
+
+/** `CtrlMouseHandler.getCtrlMouseAction`: a click with [modifiers] held would go somewhere. */
+internal fun showsLink(modifiers: Int): Boolean =
+  modifiers != 0 &&
+    KeymapShortcuts.mouseActionIds(MouseStroke(1, modifiers, 1)).count {
+      it == "GotoDeclaration" || it == "GotoTypeDeclaration" || it == "GotoImplementation"
+    } == 1
+
+internal fun modifiersOf(event: KeyEvent): Int =
+  modifiersOf(event.isShiftPressed, event.isCtrlPressed, event.isMetaPressed, event.isAltPressed)
+
+internal fun modifiersOf(modifiers: PointerKeyboardModifiers): Int =
+  modifiersOf(
+    modifiers.isShiftPressed,
+    modifiers.isCtrlPressed,
+    modifiers.isMetaPressed,
+    modifiers.isAltPressed,
+  )
+
+private fun modifiersOf(shift: Boolean, control: Boolean, meta: Boolean, alt: Boolean): Int =
+  (if (shift) KeyStrokeText.SHIFT else 0) or
+    (if (control) KeyStrokeText.CONTROL else 0) or
+    (if (meta) KeyStrokeText.META else 0) or
+    (if (alt) KeyStrokeText.ALT else 0)

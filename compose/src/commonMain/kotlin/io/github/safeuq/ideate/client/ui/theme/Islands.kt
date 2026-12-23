@@ -451,6 +451,10 @@ object Islands {
   val shortcutBorder
     get() = color("Shortcut.borderColor") { Color.Transparent }
 
+  // The pad of the mouse shortcut dialog and of Find Shortcut (MouseShortcutPanel).
+  val mouseShortcutBackground
+    get() = color("Panel.mouseShortcutBackground", 0xFFF5F5F5, 0xFF4B4F52)
+
   // JBColor drops the alpha of IntelliJ's default.
   val abbreviationForeground
     get() = color("Abbreviation.foreground", 0xFF5D6B2E, 0xFFB8BF40)

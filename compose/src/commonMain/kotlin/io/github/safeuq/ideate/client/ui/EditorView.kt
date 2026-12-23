@@ -789,6 +789,7 @@ fun EditorView(
   // The last press was a middle click or Alt+left click (invokeGutterAction's middle action).
   var middlePress by remember { mutableStateOf(false) }
   var fingerPress by remember { mutableStateOf(false) }
+  val mousePresses = remember { MousePresses() }
   // A click on this icon ran its action or opened its menu: no tooltip until the pointer leaves it.
   var tooltipHiddenFor by remember(file.path) { mutableStateOf<Long?>(null) }
   // The line whose number the pointer is over when it takes a breakpoint, and the tooltip's place:
@@ -1929,6 +1930,18 @@ fun EditorView(
     return true
   }
 
+  val keyContext =
+    object : KeyContext {
+      override val editableText = file.editable && !readOnly
+
+      override fun perform(actionId: String) = performEditorAction(actionId)
+
+      // The console has no backend editor to run actions in.
+      override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
+        if (readOnly) answered(false) else actions.runAction(actionId, answered)
+      }
+    }
+
   fun onKey(event: KeyEvent): Boolean {
     val key = event.key
     // The change popup is a hint: Escape in the editor closes it.
@@ -1973,19 +1986,10 @@ fun EditorView(
         }
       }
     }
-    val keyContext =
-      object : KeyContext {
-        override val editableText = file.editable && !readOnly
-
-        override fun perform(actionId: String) = performEditorAction(actionId)
-
-        // The console has no backend editor to run actions in.
-        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
-          if (readOnly) answered(false) else actions.runAction(actionId, answered)
-        }
-      }
     return KeymapDispatcher.dispatch(event, keyContext) || typeCharacter(event)
   }
+  // The mouse handlers outlive a composition.
+  val mouseContext by rememberUpdatedState(keyContext)
 
   /** Whether [position] is on a line's characters, not in the empty space after or below them. */
   fun overText(position: Offset): Boolean {
@@ -2193,6 +2197,19 @@ fun EditorView(
         "[edit] pointer $position -> line ${line + 1} column $column offset $offset (first visible item offset ${visible.firstOrNull()?.offset})",
       )
     return offset
+  }
+
+  /**
+   * `IdeMouseEventDispatcher`: moves the caret to [position] and runs the active keymap's action
+   * for the click just made there. False without an enabled one, and the click goes on as usual.
+   */
+  fun runMouseShortcut(position: Offset): Boolean {
+    val stroke = mousePresses.stroke ?: return false
+    if (position.x < metrics.gutterWidth || KeymapDispatcher.mouseActionIds(stroke).isEmpty())
+      return false
+    focusRequester.requestFocus()
+    moveTo(offsetAt(position), extend = false)
+    return KeymapDispatcher.dispatch(stroke, mouseContext)
   }
 
   /**
@@ -2607,10 +2624,7 @@ fun EditorView(
               .onPreviewKeyEvent { event ->
                 if (focusInChild) return@onPreviewKeyEvent false
                 // Letting go of ⌘ (Ctrl) drops the underline, as in IntelliJ.
-                if (
-                  event.type == KeyEventType.KeyUp &&
-                    !(if (IS_MAC) event.isMetaPressed else event.isCtrlPressed)
-                ) {
+                if (event.type == KeyEventType.KeyUp && !showsLink(modifiersOf(event))) {
                   link = null
                 }
                 event.type == KeyEventType.KeyDown && onKey(event)
@@ -2664,7 +2678,25 @@ fun EditorView(
                     ) {
                       hoveredGutterIcon = iconUnder
                     }
+                    if (event.type == PointerEventType.Scroll) {
+                      wheelStrokeOf(event)?.let { KeymapDispatcher.dispatch(it, mouseContext) }
+                    }
+                    // detectTapGestures below has the left button only.
+                    if (
+                      event.type == PointerEventType.Release &&
+                        (mousePresses.stroke?.button ?: 1) in 2..3 &&
+                        mousePresses.isClick(change.position, viewConfiguration)
+                    ) {
+                      runMouseShortcut(change.position)
+                    }
                     if (event.type == PointerEventType.Press) {
+                      val stroke = mousePresses.pressed(event, viewConfiguration)
+                      // A side button runs its action when pressed, the others when let go.
+                      if (stroke != null && stroke.button > 3) {
+                        change.consume()
+                        KeymapDispatcher.dispatch(stroke, mouseContext)
+                        continue
+                      }
                       fingerPress = change.type == PointerType.Touch
                       middlePress =
                         event.buttons.isTertiaryPressed ||
@@ -2765,7 +2797,7 @@ fun EditorView(
                         ProblemsView.problemsAt(currentFile.highlights, offsetAt(change.position))
                           .takeIf { it.isNotEmpty() }
                           ?.let { it to change.position }
-                    val held = if (IS_MAC) modifiers.isMetaPressed else modifiers.isCtrlPressed
+                    val held = showsLink(modifiersOf(modifiers))
                     if (
                       !held ||
                         change.type != PointerType.Mouse ||
@@ -2797,6 +2829,7 @@ fun EditorView(
                     // A click on a change marker shows its popup under the clicked line
                     // (LineStatusMarkerPopupService.showPopupAt); any other click closes it.
                     changePopup = null
+                    if (runMouseShortcut(position)) return@detectTapGestures
                     // A text annotation: the provider's action (Git blame: the commit), as
                     // EditorGutterComponentImpl's click on the ANNOTATIONS_AREA (doAction).
                     val annotation = annotationHit(position)?.first
@@ -2893,20 +2926,8 @@ fun EditorView(
                 awaitEachGesture {
                   val down = awaitFirstDown()
                   if (down.type != PointerType.Mouse) return@awaitEachGesture
-                  // ⌘-click (Ctrl-click off the Mac): IntelliJ's Declaration or Usages at the
-                  // click.
-                  // Consumed here so the tap handler doesn't move the caret back after the jump.
                   val modifiers = currentEvent.keyboardModifiers
                   val primaryButton = currentEvent.buttons.isPrimaryPressed
-                  if (
-                    !readOnly && (if (IS_MAC) modifiers.isMetaPressed else modifiers.isCtrlPressed)
-                  ) {
-                    down.consume()
-                    focusRequester.requestFocus()
-                    moveTo(offsetAt(down.position), extend = false)
-                    actions.runAction("GotoDeclaration") { true }
-                    return@awaitEachGesture
-                  }
                   if (overLineNumbers(down.position)) {
                     // A click on a line number selects the line, a drag line by line, ⇧-click
                     // from the selection's anchor line (EditorImpl, LINE_NUMBERS_AREA).

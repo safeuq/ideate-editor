@@ -121,14 +121,23 @@ fun Keymap.withAssigned(
  * actions take only mouse shortcuts, and Expand Live Template by Tab can't be changed.
  */
 fun allowsKeyboardShortcut(actionId: String): Boolean =
-  actionId !in
-    setOf(
-      "EditorAddOrRemoveCaret",
-      "EditorCreateRectangularSelection",
-      "EditorAddRectangularSelectionOnMouseDrag",
-      "EditorCreateRectangularSelectionOnMouseDrag",
-      "ExpandLiveTemplateByTab",
-    )
+  actionId !in EDITOR_MOUSE_ACTIONS && actionId != "ExpandLiveTemplateByTab"
+
+/** What the client's editor does itself with the mouse; Ideate's doesn't yet (issue 585). */
+internal val EDITOR_MOUSE_ACTIONS =
+  setOf(
+    "EditorAddOrRemoveCaret",
+    "EditorCreateRectangularSelection",
+    "EditorAddRectangularSelectionOnMouseDrag",
+    "EditorCreateRectangularSelectionOnMouseDrag",
+  )
+
+/** `allowMouseShortcut`: not for the text fields' own actions. */
+fun allowsMouseShortcut(actionId: String): Boolean =
+  actionId != "ExpandLiveTemplateByTab" && !actionId.startsWith("Swing-")
+
+/** `allowMouseDoubleClick`: the editor's mouse actions take single clicks only. */
+fun allowsMouseDoubleClick(actionId: String): Boolean = actionId !in EDITOR_MOUSE_ACTIONS
 
 /** `allowAbbreviation`: not for the text fields' own actions either. */
 fun allowsAbbreviation(actionId: String): Boolean =

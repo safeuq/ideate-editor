@@ -112,10 +112,12 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapSchemes
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcut
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
+import io.github.safeuq.ideate.client.ui.keymap.MouseStroke
 import io.github.safeuq.ideate.client.ui.keymap.SystemShortcut
 import io.github.safeuq.ideate.client.ui.keymap.SystemShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.allowsAbbreviation
 import io.github.safeuq.ideate.client.ui.keymap.allowsKeyboardShortcut
+import io.github.safeuq.ideate.client.ui.keymap.allowsMouseShortcut
 import io.github.safeuq.ideate.client.ui.keymap.gestureKeyEventOf
 import io.github.safeuq.ideate.client.ui.keymap.isCustomized
 import io.github.safeuq.ideate.client.ui.keymap.isIn
@@ -284,14 +286,16 @@ internal class KeymapTreeNodes(
 }
 
 /**
- * `KeymapPanel.createEditActionGroup`: Add Keyboard Shortcut ([onAdd]), Add Abbreviation
- * ([onAddAbbreviation]), Remove "⌥⌘L" for each shortcut, Remove Abbreviation for each of those,
- * Remove All Shortcuts and Reset Shortcuts. The right-click menu and Edit Shortcuts.
+ * `KeymapPanel.createEditActionGroup`: Add Keyboard Shortcut ([onAdd]), Add Mouse Shortcut
+ * ([onAddMouse]), Add Abbreviation ([onAddAbbreviation]), Remove "⌥⌘L" for each shortcut, Remove
+ * Abbreviation for each of those, Remove All Shortcuts and Reset Shortcuts. The right-click menu
+ * and Edit Shortcuts.
  */
 internal fun keymapRowMenu(
   keymaps: KeymapSchemes,
   actionId: String,
   onAdd: () -> Unit,
+  onAddMouse: () -> Unit,
   onAddAbbreviation: () -> Unit,
 ): List<MenuEntry> {
   val shortcuts = KeymapShortcuts.allShortcuts(keymaps.selected)[actionId].orEmpty()
@@ -302,6 +306,14 @@ internal fun keymapRowMenu(
         MenuItem(
           IdeateBundle.message("action.Anonymous.text.add.keyboard.shortcut"),
           onClick = onAdd,
+        ),
+      )
+    }
+    if (allowsMouseShortcut(actionId)) {
+      add(
+        MenuItem(
+          IdeateBundle.message("action.Anonymous.text.add.mouse.shortcut"),
+          onClick = onAddMouse,
         ),
       )
     }
@@ -747,11 +759,21 @@ private fun KeymapTree(
   var editing by remember { mutableStateOf<EditShortcuts?>(null) }
   // The action the shortcut dialog is open for.
   var adding by remember { mutableStateOf<String?>(null) }
+  var addingMouse by remember { mutableStateOf(false) }
   // The shortcut it starts with, from the warning's link.
   var conflicting by remember { mutableStateOf<KeymapShortcut?>(null) }
   var abbreviating by remember { mutableStateOf<String?>(null) }
   fun menuOf(actionId: String) =
-    keymapRowMenu(keymaps, actionId, { adding = actionId }, { abbreviating = actionId })
+    keymapRowMenu(
+      keymaps,
+      actionId,
+      onAdd = { adding = actionId },
+      onAddMouse = {
+        addingMouse = true
+        adding = actionId
+      },
+      onAddAbbreviation = { abbreviating = actionId },
+    )
   // Not states: read only when a popup opens.
   val places = remember { PopupPlaces() }
   Box(
@@ -905,9 +927,11 @@ private fun KeymapTree(
         }
       },
       withSystemShortcuts = true,
+      mouse = addingMouse,
       initial = conflicting,
       onClose = {
         adding = null
+        addingMouse = false
         conflicting = null
       },
     )
@@ -1134,8 +1158,7 @@ private const val FILTER_DELAY_MS = 400L
 
 /**
  * `ShortcutFilteringPanel`: every change is a new filter at once. All keys are strokes here, so
- * Escape closes it only when pressed twice. Its field for a mouse button comes with Add Mouse
- * Shortcut.
+ * Escape closes it only when pressed twice.
  */
 @Composable
 private fun FindShortcutPopup(
@@ -1184,13 +1207,17 @@ private fun FindShortcutPopup(
       )
       Column(
         Modifier.padding(horizontal = 1.dp)
-          .padding(bottom = 1.dp)
+          .padding(bottom = if (input.secondEnabled) 1.dp else 0.dp)
           .background(Islands.color("Panel.background"))
-          .padding(horizontal = 3.dp, vertical = 4.dp),
+          .padding(horizontal = 3.dp, vertical = 4.dp)
+          // The gap above the mouse area.
+          .padding(bottom = if (input.secondEnabled) 0.dp else 3.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
       ) {
         ShortcutTextField(
-          input.gesture?.let(::gestureText) ?: input.first?.let(::textOf).orEmpty(),
+          input.mouse?.text()
+            ?: input.gesture?.let(::gestureText)
+            ?: input.first?.let(::textOf).orEmpty(),
           hasStroke = input.first != null,
           onStroke = {
             input.firstPressed(it)
@@ -1218,6 +1245,33 @@ private fun FindShortcutPopup(
             searchIcon = true,
           )
       }
+      if (!input.secondEnabled) MouseArea(input::mousePressed)
+    }
+  }
+}
+
+/** `ShortcutFilteringPanel`'s `MouseShortcutPanel`: a click or a turn of the wheel to look for. */
+@Composable
+private fun MouseArea(onStroke: (MouseStroke) -> Unit) {
+  Column(
+    Modifier.padding(start = 1.dp, end = 1.dp, bottom = 1.dp)
+      .fillMaxWidth()
+      .background(Islands.mouseShortcutBackground)
+      .recordsMouseStrokes(doubleClick = true, onStroke),
+  ) {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.separator))
+    Row(
+      Modifier.height(44.dp).padding(horizontal = 3.dp),
+      Arrangement.spacedBy(4.dp),
+      Alignment.CenterVertically,
+    ) {
+      LocalIcons.current.painter("general/mouse.svg")?.let {
+        Image(it, null, Modifier.size(16.dp))
+      }
+      BasicText(
+        IdeateBundle.message("filter.mouse.pad.label"),
+        style = LocalClientFonts.current.label().copy(color = Islands.textSecondary),
+      )
     }
   }
 }

@@ -264,7 +264,8 @@ Client) was skipped: the backend's answers settled the open items.
 - **Library classes.** ⌘B on `String.length` made the backend open JetBrains' decompiler licence dialog
   (a Lux dialog). Ideate drew it 555 × 158 with its buttons cut off. The licence was not accepted, so what
   a decompiled class looks like is still open, and so is the dialog's height.
-- Not yet: ⇧⌘-click (type declaration), ⌥⌘-click (implementation), Show Usages' "more usages" and scope
+- Since issue `#579` clicks go through the keymap, so ⇧⌘-click (type declaration) works too.
+- Not yet: Show Usages' "more usages" and scope
   change, a file icon per row.
 
 ---

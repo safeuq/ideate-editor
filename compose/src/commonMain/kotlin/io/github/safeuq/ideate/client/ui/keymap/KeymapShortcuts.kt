@@ -245,6 +245,14 @@ object KeymapShortcuts {
           .map { actionId to checkNotNull(it.secondKeyStroke) }
     }
 
+  /** The actions of a click or a turn of the wheel, in keymap order. */
+  fun mouseActionIds(stroke: MouseStroke): List<String> {
+    // A third quick click is no double click.
+    if (stroke.clicks > 2) return emptyList()
+    val shortcut = KeymapShortcut.Mouse(stroke.toText())
+    return current().all.filterValues { shortcut in it }.keys.toList()
+  }
+
   /** Actions by `dblClick` gesture, e.g. `shift SHIFT` → `SearchEverywhere`. */
   fun gestureActionIds(): Map<String, List<String>> = current().gestures
 
@@ -432,7 +440,7 @@ object KeymapShortcuts {
     when (shortcut) {
       is KeymapShortcut.Keyboard -> KeymapShortcut.Keyboard(swapControlAndMeta(shortcut.model))
       is KeymapShortcut.Mouse ->
-        KeymapShortcut.Mouse(
+        KeymapShortcut.mouse(
           shortcut.keystroke.split(' ').joinToString(" ") { word ->
             when (word) {
               "control",

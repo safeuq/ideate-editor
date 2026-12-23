@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui.dialog
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,9 +27,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionPlace
 import io.github.safeuq.ideate.client.ui.IS_MAC
@@ -45,10 +48,12 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcut
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.MODIFIER_KEYS
 import io.github.safeuq.ideate.client.ui.keymap.SystemShortcuts
+import io.github.safeuq.ideate.client.ui.keymap.allowsMouseDoubleClick
 import io.github.safeuq.ideate.client.ui.keymap.allowsSecondStroke
 import io.github.safeuq.ideate.client.ui.keymap.assignShortcut
 import io.github.safeuq.ideate.client.ui.keymap.conflicts
 import io.github.safeuq.ideate.client.ui.keymap.gestureKeyEventOf
+import io.github.safeuq.ideate.client.ui.recordsMouseStrokes
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -75,6 +80,8 @@ internal fun AssignShortcut(
    * The Keymap page only: also names what macOS uses the keys for, and asks about the action's own.
    */
   withSystemShortcuts: Boolean = false,
+  /** `KeymapPanel.addMouseShortcut`: a click or the wheel instead of keys. */
+  mouse: Boolean = false,
   /** The shortcut the dialog starts with; null for the action's first. */
   initial: KeymapShortcut? = null,
   onClose: () -> Unit,
@@ -149,12 +156,22 @@ internal fun AssignShortcut(
         onKeep = { askAboutTaken(shortcut, removeConflicts = false) },
         onCancel = onClose,
       )
-    else ->
-      KeyboardShortcutDialog(actionId, keymap, placeOf, onClose, withSystemShortcuts, initial) {
-        chosen,
-        hasConflicts ->
+    else -> {
+      val onChosen = { chosen: KeymapShortcut, hasConflicts: Boolean ->
         if (hasConflicts) asked = chosen else askAboutTaken(chosen, removeConflicts = false)
       }
+      if (mouse) MouseShortcutDialog(actionId, keymap, placeOf, onClose, onChosen)
+      else
+        KeyboardShortcutDialog(
+          actionId,
+          keymap,
+          placeOf,
+          onClose,
+          withSystemShortcuts,
+          initial,
+          onChosen,
+        )
+    }
   }
 }
 
@@ -233,17 +250,146 @@ internal fun KeyboardShortcutDialog(
   val secondFocus = remember { FocusRequester() }
   var focusSecond by remember { mutableStateOf(false) }
   val shortcut = input.shortcut
-  // ShortcutDialog.setShortcut: an action without a place isn't listed and doesn't count.
+  ShortcutDialog(
+    IdeateBundle.message("keyboard.shortcut.dialog.title"),
+    actionId,
+    keymap,
+    shortcut,
+    placeOf,
+    shortcut?.takeIf { withSystemShortcuts }?.let(SystemShortcuts::nameOf),
+    onCancel,
+    onChosen,
+  ) {
+    // In the dialog's own composition, which starts after this one, and after a field was enabled.
+    LaunchedEffect(focusSecond, input.secondEnabled) {
+      (if (focusSecond && input.secondEnabled) secondFocus else firstFocus).requestFocus()
+    }
+    ShortcutTextField(
+      input.gesture?.let(::gestureText) ?: input.first?.let(::textOf).orEmpty(),
+      hasStroke = input.first != null,
+      onStroke = {
+        input.firstPressed(it)
+        focusSecond = input.secondEnabled && input.second == null
+      },
+      firstFocus,
+      Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 3.dp),
+      onKeyEvent = { event -> gestureKeyEventOf(event)?.let(input::modifierEvent) },
+    )
+    if (allowsSecondStroke(actionId))
+      Row(
+        Modifier.padding(start = 10.dp, top = 5.dp, end = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        CheckboxRow(
+          IdeateBundle.message("dialog.enable.second.stroke.checkbox"),
+          input.secondEnabled,
+        ) { enabled ->
+          input.enableSecond(enabled)
+          focusSecond = enabled && input.first != null
+        }
+        ShortcutTextField(
+          input.second?.let(::textOf).orEmpty(),
+          hasStroke = input.second != null,
+          onStroke = input::secondPressed,
+          secondFocus,
+          Modifier.weight(1f).padding(start = 6.dp, top = 3.dp, bottom = 3.dp),
+          enabled = input.secondEnabled,
+        )
+      }
+  }
+}
+
+/**
+ * IntelliJ's `MouseShortcutDialog`: a pad that takes a click or a turn of the wheel, with the
+ * modifiers held.
+ */
+@Composable
+private fun MouseShortcutDialog(
+  actionId: String,
+  keymap: Keymap,
+  placeOf: (String) -> ActionPlace?,
+  onCancel: () -> Unit,
+  onChosen: (KeymapShortcut, hasConflicts: Boolean) -> Unit,
+) {
+  var shortcut by remember {
+    mutableStateOf(
+      KeymapShortcuts.allShortcuts(keymap)[actionId].orEmpty()
+        .filterIsInstance<KeymapShortcut.Mouse>()
+        .firstOrNull(),
+    )
+  }
+  ShortcutDialog(
+    IdeateBundle.message("mouse.shortcut.dialog.title"),
+    actionId,
+    keymap,
+    shortcut,
+    placeOf,
+    null,
+    onCancel,
+    onChosen,
+  ) {
+    Column(
+      Modifier.fillMaxWidth().background(Islands.mouseShortcutBackground).recordsMouseStrokes(
+        allowsMouseDoubleClick(actionId),
+      ) {
+        shortcut = KeymapShortcut.Mouse(it.toText())
+      },
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.separator))
+      Column(
+        Modifier.padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        LocalIcons.current.painter("general/mouse.svg")?.let {
+          Image(it, null, Modifier.size(16.dp))
+        }
+        // Three lines of 17; a shortcut is in the middle one, so the pad keeps its size.
+        Box(Modifier.height(51.dp), Alignment.Center) {
+          BasicText(
+            shortcut?.text() ?: IdeateBundle.message("dialog.mouse.pad.default.text"),
+            style =
+              LocalClientFonts.current
+                .label()
+                .copy(
+                  color = if (shortcut == null) Islands.textSecondary else Islands.text,
+                  textAlign = TextAlign.Center,
+                  lineHeight = 17.sp,
+                ),
+          )
+        }
+      }
+      Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.separator))
+    }
+  }
+}
+
+/** `ShortcutDialog`: the action, a panel for the [shortcut], and the other actions that have it. */
+@Composable
+private fun ShortcutDialog(
+  title: String,
+  actionId: String,
+  keymap: Keymap,
+  shortcut: KeymapShortcut?,
+  placeOf: (String) -> ActionPlace?,
+  /** What macOS uses [shortcut] for. */
+  systemName: String?,
+  onCancel: () -> Unit,
+  onChosen: (KeymapShortcut, hasConflicts: Boolean) -> Unit,
+  panel: @Composable () -> Unit,
+) {
+  // setShortcut: an action without a place isn't listed and doesn't count.
   val conflicts =
-    remember(shortcut) {
-      val ofMac = shortcut?.takeIf { withSystemShortcuts }?.let(SystemShortcuts::nameOf)
+    remember(shortcut, systemName) {
       shortcut?.let { keymap.conflicts(actionId, it).keys.mapNotNull(placeOf) }.orEmpty() +
         listOfNotNull(
-          ofMac?.let { ActionPlace(it, IdeateBundle.message("action.group.macos.shortcuts.text")) },
+          systemName?.let {
+            ActionPlace(it, IdeateBundle.message("action.group.macos.shortcuts.text"))
+          },
         )
     }
   DialogWrapper(
-    IdeateBundle.message("keyboard.shortcut.dialog.title"),
+    title,
     listOf(
       DialogAction(IdeateBundle.message("dialog.ok"), enabled = shortcut != null) {
         shortcut?.let { onChosen(it, conflicts.isNotEmpty()) }
@@ -256,48 +402,13 @@ internal fun KeyboardShortcutDialog(
     scrollable = false,
     style = DialogStyle.NO_STYLE,
   ) {
-    // In the dialog's own composition, which starts after this one, and after a field was enabled.
-    LaunchedEffect(focusSecond, input.secondEnabled) {
-      (if (focusSecond && input.secondEnabled) secondFocus else firstFocus).requestFocus()
-    }
     Column {
       ActionPlaceText(
         placeOf(actionId),
         actionId,
         Modifier.padding(start = 10.dp, top = 10.dp, end = 10.dp, bottom = 5.dp),
       )
-      ShortcutTextField(
-        input.gesture?.let(::gestureText) ?: input.first?.let(::textOf).orEmpty(),
-        hasStroke = input.first != null,
-        onStroke = {
-          input.firstPressed(it)
-          focusSecond = input.secondEnabled && input.second == null
-        },
-        firstFocus,
-        Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 3.dp),
-        onKeyEvent = { event -> gestureKeyEventOf(event)?.let(input::modifierEvent) },
-      )
-      if (allowsSecondStroke(actionId))
-        Row(
-          Modifier.padding(start = 10.dp, top = 5.dp, end = 13.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          CheckboxRow(
-            IdeateBundle.message("dialog.enable.second.stroke.checkbox"),
-            input.secondEnabled,
-          ) { enabled ->
-            input.enableSecond(enabled)
-            focusSecond = enabled && input.first != null
-          }
-          ShortcutTextField(
-            input.second?.let(::textOf).orEmpty(),
-            hasStroke = input.second != null,
-            onStroke = input::secondPressed,
-            secondFocus,
-            Modifier.weight(1f).padding(start = 6.dp, top = 3.dp, bottom = 3.dp),
-            enabled = input.secondEnabled,
-          )
-        }
+      panel()
       // Its room stays when there are none: the dialog doesn't change its size.
       Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 10.dp, top = 10.dp, end = 10.dp)) {
         if (conflicts.isEmpty()) return@Row

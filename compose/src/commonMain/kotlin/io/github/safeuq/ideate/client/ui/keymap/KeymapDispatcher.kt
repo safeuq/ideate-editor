@@ -123,6 +123,19 @@ object KeymapDispatcher {
     return dispatch(stroke, context, System.currentTimeMillis(), allowed)
   }
 
+  /** What [stroke] can run: `IdeMouseEventDispatcher.fillActionsList`. */
+  internal fun mouseActionIds(stroke: MouseStroke): List<String> =
+    KeymapShortcuts.mouseActionIds(stroke) - EDITOR_MOUSE_ACTIONS
+
+  /**
+   * `IdeMouseEventDispatcher.processEvent`: runs the first enabled action of [stroke]. False when
+   * there is none, and the click does what it does without a shortcut.
+   */
+  fun dispatch(stroke: MouseStroke, context: KeyContext): Boolean {
+    val ids = mouseActionIds(stroke)
+    return ids.isNotEmpty() && run(stroke.toText(), ids, context)
+  }
+
   internal fun dispatch(
     stroke: KeyStrokeModel,
     context: KeyContext,

@@ -458,3 +458,32 @@ so the dialog, Find Shortcut's mouse area and the dispatcher come together.
 
 - Select Column's link opens the dialog with ⌘Space. ⌃⌥⇧F9 and Remove: ⌘Space is gone from the action, and the action from the warning.
 - The filter shows the client's rows. The client also has Minimize and the Active Tool Window's tabs under Main Menu | Window, a menu that only the client has.
+
+## Addendum (2026-12-23, 16:12 IST): mouse shortcuts (C5, issue `#579`)
+
+### Measured in JetBrains Client 263.7307.200 (`MouseShortcutDialog`, `MouseShortcutPanel`)
+
+| What | Value |
+|---|---|
+| Dialog | 300 wide; the action's text with insets 10/10/5/10, then the pad |
+| Pad | 109 high: a line, 20, the mouse icon 16, the text 51 (three lines of 17), 20, a line. The same height with a shortcut, whose text is on the middle line |
+| Pad's colours | `Panel.mouseShortcutBackground`, else #F5F5F5 / #4B4F52; the help text in the context help colour |
+| Find Shortcut | 234 × 156; the mouse area is 46 high with a line on top, 2 below the keyboard part; icon at 4, text at 24 |
+| An action that only takes the mouse (Add or Remove Caret) | its menu has Add Mouse Shortcut and Remove only; no double clicks |
+
+### How it works
+
+- `KeymapDispatcher.dispatch(MouseStroke, …)` follows `IdeMouseEventDispatcher`: buttons 1 to 3 run when they are let go without a drag, the side buttons when they are pressed, the wheel only with a modifier held. A double click runs the first click's action, then its own. A third click has none.
+- ⌘-click is no longer built into the editor. It runs what the active keymap has for it, and a keymap without an entry leaves a plain click. The underline under the pointer follows the keymap too, as in `CtrlMouseHandler`.
+- New with the default macOS keymap: ⇧⌘-click (type declaration), ⌥⌘-click where the keymap has it, middle click (declaration), ⌃ middle click (quick documentation), side buttons (Back, Forward).
+- The caret goes to the clicked place first, then the action runs there. If none of the actions is enabled, the click goes on as usual.
+- The four mouse actions that the client's editor handles itself (Add or Remove Caret and the three rectangular ones) come with issue `#585`. Until then their clicks are plain clicks.
+- A finger's tap never runs a mouse shortcut, and the pads don't take it.
+- The dialog keeps its size: the room for "Already assigned to:" is always there, as in the keyboard dialog.
+- Not yet: clicks outside the editor's text, and force touch (issue `#593`).
+
+### Seen in Ideate, on a scratch backend
+
+- Middle click on `println` opens `PrintStream` at the method; ⌘-click on `writeln` there goes to it.
+- Add Mouse Shortcut for Reformat Code, ⌘-click on the pad: "⌘Click", already assigned to Go to Declaration or Usages.
+- Find Shortcut with a middle click finds Go to Declaration or Usages, Paste from X Clipboard and the rectangular selection.

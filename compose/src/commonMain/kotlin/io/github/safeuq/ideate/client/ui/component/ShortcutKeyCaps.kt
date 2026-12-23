@@ -23,6 +23,7 @@ import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.dialog.gestureText
 import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcut
+import io.github.safeuq.ideate.client.ui.keymap.MouseStroke
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -156,7 +157,11 @@ private fun KeymapShortcut.Mouse.mouseParts(mac: Boolean): Pair<List<String>, St
       else -> IdeateBundle.message("mouse.button.other", button)
     }
   val click =
-    if (double) IdeateBundle.message("mouse.double.click.shortcut.text", name)
+    if (button == MouseStroke.WHEEL_UP)
+      IdeateBundle.message("mouse.wheel.rotate.up.shortcut.text", "")
+    else if (button == MouseStroke.WHEEL_DOWN)
+      IdeateBundle.message("mouse.wheel.rotate.down.shortcut.text", "")
+    else if (double) IdeateBundle.message("mouse.double.click.shortcut.text", name)
     else IdeateBundle.message("mouse.click.shortcut.text", name)
   return modifiers to click
 }

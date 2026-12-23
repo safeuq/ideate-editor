@@ -24,6 +24,10 @@ internal class KeyboardShortcutInput(initial: KeymapShortcut?) {
   var gesture: KeymapShortcut.Gesture? by mutableStateOf(null)
     private set
 
+  /** Find Shortcut's mouse area only. */
+  var mouse: KeymapShortcut.Mouse? by mutableStateOf(null)
+    private set
+
   private val doubleClick = ModifierDoubleClickShortcutDetector()
 
   init {
@@ -34,7 +38,7 @@ internal class KeyboardShortcutInput(initial: KeymapShortcut?) {
         secondEnabled = second != null
       }
       is KeymapShortcut.Gesture -> gesture = initial
-      is KeymapShortcut.Mouse,
+      is KeymapShortcut.Mouse -> mouse = initial
       null -> Unit
     }
   }
@@ -42,6 +46,9 @@ internal class KeyboardShortcutInput(initial: KeymapShortcut?) {
   /** `newShortcut`: null until there is a first stroke or a double press. */
   val shortcut: KeymapShortcut?
     get() {
+      mouse?.let {
+        return it
+      }
       gesture?.let {
         return it
       }
@@ -51,6 +58,7 @@ internal class KeyboardShortcutInput(initial: KeymapShortcut?) {
 
   fun firstPressed(stroke: KeyStrokeModel) {
     gesture = null
+    mouse = null
     first = stroke
   }
 
@@ -60,13 +68,24 @@ internal class KeyboardShortcutInput(initial: KeymapShortcut?) {
 
   fun enableSecond(enabled: Boolean) {
     secondEnabled = enabled
-    if (enabled) gesture = null
+    if (enabled) {
+      gesture = null
+      mouse = null
+    }
+  }
+
+  fun mousePressed(pressed: MouseStroke) {
+    mouse = KeymapShortcut.Mouse(pressed.toText())
+    gesture = null
+    first = null
+    second = null
   }
 
   /** The first field's keys, for a double press (`applyModifierGestureShortcut`). */
   fun modifierEvent(event: GestureKeyEvent) {
     val pressed = doubleClick.detect(event) ?: return
     gesture = pressed
+    mouse = null
     first = null
     second = null
     secondEnabled = false

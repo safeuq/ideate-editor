@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.MouseButton
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -609,6 +610,41 @@ class KeymapPageTest {
           .fetchSemanticsNodes()
           .isNotEmpty()
       }
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/579
+   *
+   * Add Mouse Shortcut takes the click made on its pad. Find Shortcut's mouse area finds the action
+   * by the same click.
+   */
+  @Test
+  fun `a mouse shortcut is added and found`() {
+    val keymaps = KeymapSchemes()
+    showPage(keymaps) {
+      onNodeWithText("No Keys").performMouseInput { rightClick() }
+      waitUntil { shown("Add Mouse Shortcut") }
+      onNodeWithText("Add Mouse Shortcut").performClick()
+      waitUntil { shown("Mouse Shortcut") }
+      val pad = onNodeWithText("Enter a shortcut here", substring = true)
+      fun cancelTop() =
+        onAllNodesWithText("Cancel").fetchSemanticsNodes().maxOf { it.boundsInRoot.top }
+      val cancelTop = cancelTop()
+      pad.performMouseInput { doubleClick(button = MouseButton.Tertiary) }
+      waitForIdle()
+      onNodeWithText("Double Middle-Click").assertExists()
+      assertEquals(cancelTop, cancelTop(), "the dialog keeps its size")
+      onNode(hasText("OK") and hasClickAction()).performClick()
+      waitUntil { shown("Double Middle-Click") && !shown("Mouse Shortcut") }
+
+      onNodeWithContentDescription("Find Actions by Shortcut").performClick()
+      waitUntil { shown("Mouse shortcut") }
+      onNodeWithText("Mouse shortcut").performMouseInput {
+        doubleClick(button = MouseButton.Tertiary)
+      }
+      waitUntil { !shown("Reformat Code") }
+      assertTrue(shown("No Keys"))
     }
   }
 }

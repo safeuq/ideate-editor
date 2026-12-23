@@ -11,10 +11,13 @@ sealed interface KeymapShortcut {
   /** `KeyboardModifierGestureShortcut`: `shift shift` ([KeyStrokeText.toText]), `dblClick`. */
   data class Gesture(val keystroke: String, val modifier: String) : KeymapShortcut
 
-  /** `MouseShortcut` or `PressureShortcut`, as the file has it: `control alt button1`. */
+  /** `MouseShortcut` or `PressureShortcut`. Made with [mouse], so equal shortcuts are equal. */
   data class Mouse(val keystroke: String) : KeymapShortcut
 
   companion object {
+    /** [text] as the client writes it: `ctrl button1` is `control button1`. */
+    fun mouse(text: String): Mouse = Mouse(MouseStroke.parse(text)?.toText() ?: text)
+
     /**
      * [model] with AWT's old modifier bits and key characters left out, which the backend sends.
      */
@@ -104,7 +107,7 @@ internal object KeymapXml {
                 ),
                 checkNotNull(attributes["modifier"]) { "$name without modifier in $path" },
               )
-        "mouse-shortcut" -> if (closing.isEmpty()) shortcuts += KeymapShortcut.Mouse(keystroke())
+        "mouse-shortcut" -> if (closing.isEmpty()) shortcuts += KeymapShortcut.mouse(keystroke())
       }
     }
     return result
