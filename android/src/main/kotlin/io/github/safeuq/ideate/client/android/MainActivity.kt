@@ -21,6 +21,7 @@ import io.github.safeuq.ideate.client.connect.ConnectApp
 import io.github.safeuq.ideate.client.connect.ConnectController
 import io.github.safeuq.ideate.client.connect.ConnectionHistory
 import io.github.safeuq.ideate.client.connect.SshSetup
+import io.github.safeuq.ideate.client.connect.StoredFolder
 import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
@@ -94,6 +95,8 @@ class MainActivity : ComponentActivity() {
     if (KeymapManager.storage == null) {
       val keymapText = preferenceText("ideate", "keymap.xml")
       KeymapManager.storage = keymapText
+      KeymapManager.folder = StoredFolder(filesDir.resolve("keymaps"))
+      KeymapManager.loadUserKeymaps()
       KeymapManager.loadState(keymapText.read())
     }
     // IntelliJ's ActionHistoryManager: the Actions tab's recent actions.

@@ -81,6 +81,20 @@ object KeyStrokeText {
     put("context_menu", 0x020D)
   }
 
+  private val KEY_NAMES: Map<Int, String> =
+    KEY_CODES.entries.associate { (name, keyCode) -> keyCode to name }
+
+  /** `KeyStrokeAdapter.toString`: `shift ctrl meta alt l`; `#` and hex for a key with no name. */
+  fun toText(stroke: KeyStrokeModel): String = buildString {
+    val modifiers = modifiersOf(stroke.modifiers)
+    if (modifiers and SHIFT != 0) append("shift ")
+    if (modifiers and CONTROL != 0) append("ctrl ")
+    if (modifiers and META != 0) append("meta ")
+    if (modifiers and ALT != 0) append("alt ")
+    if (modifiers and ALT_GRAPH != 0) append("altGraph ")
+    append(KEY_NAMES[stroke.keyCode] ?: "#${stroke.keyCode.toString(16)}")
+  }
+
   /** The stroke for [text]; null when a word is neither a modifier nor a key name. */
   fun parse(text: String): KeyStrokeModel? {
     val words = text.trim().split(' ').filter { it.isNotEmpty() }
@@ -89,7 +103,9 @@ object KeyStrokeText {
     for (word in words.dropLast(1)) {
       modifiers = modifiers or (MODIFIERS[word.lowercase()] ?: return null)
     }
-    val keyCode = KEY_CODES[words.last().lowercase()] ?: return null
+    val key = words.last().lowercase()
+    val keyCode =
+      (if (key.startsWith('#')) key.drop(1).toIntOrNull(16) else KEY_CODES[key]) ?: return null
     return KeyStrokeModel(UNDEFINED_CHAR, keyCode, modifiers, false)
   }
 
@@ -129,16 +145,29 @@ object KeyStrokeText {
  * The table is built again when the active keymap changes or new backend registrations come in.
  */
 object KeymapShortcuts {
-  /** One action's shortcuts: keyboard ones and `dblClick` gesture key strokes (`shift SHIFT`). */
-  private class Entry(val keyboard: List<KeyboardShortcutModel>, val gestures: List<String>)
-
   internal class Table(
-    val keymapName: String,
+    val keymap: Keymap,
     val backend: Map<String, List<KeymapShortcutsModel>>,
     /** In keymap file order: the keymap's own actions, then its parent's. */
-    val shortcuts: Map<String, List<KeyboardShortcutModel>>,
-    val gestures: Map<String, List<String>>,
-  )
+    val all: Map<String, List<KeymapShortcut>>,
+  ) {
+    /** The keyboard shortcuts of [all]. */
+    val shortcuts: Map<String, List<KeyboardShortcutModel>> = all.mapValues { (_, shortcuts) ->
+      keyboardOf(shortcuts)
+    }
+
+    /** Actions by `dblClick` gesture key stroke (`shift SHIFT`). */
+    val gestures: Map<String, List<String>> =
+      buildMap<String, MutableList<String>> {
+        for ((actionId, shortcuts) in all) for (shortcut in shortcuts) if (
+          shortcut is KeymapShortcut.Gesture && shortcut.modifier.equals("dblClick", true)
+        )
+          getOrPut(shortcut.keystroke) { mutableListOf() } += actionId
+      }
+  }
+
+  private fun keyboardOf(shortcuts: List<KeymapShortcut>): List<KeyboardShortcutModel> =
+    shortcuts.filterIsInstance<KeymapShortcut.Keyboard>().map { it.model }
 
   /**
    * `actionId → keymapShortcutsList` from `AsyncActionsModel.registerActions`, the latest per id.
@@ -150,8 +179,8 @@ object KeymapShortcuts {
 
   @Volatile private var table: Table? = null
 
-  /** Each keymap file read once: its `parent="…"` and its own actions. */
-  private val parsed = mutableMapOf<String, Pair<String?, Map<String, Entry>>>()
+  /** Each bundled keymap file's own actions, read once. */
+  private val parsed = mutableMapOf<String, Map<String, List<KeymapShortcut>>>()
 
   /** The backend's actions (`registerActions`); only ids and shortcuts are kept. */
   fun backendRegistered(actions: List<ActionRegistrationModel>) {
@@ -168,6 +197,13 @@ object KeymapShortcuts {
 
   fun shortcutsOf(actionId: String): List<KeyboardShortcutModel> =
     current().shortcuts[actionId].orEmpty()
+
+  /** Every shortcut [keymap] gives, its parents' and the backend's included. */
+  internal fun allShortcuts(keymap: Keymap): Map<String, List<KeymapShortcut>> =
+    tableFor(keymap, backend).all
+
+  /** The action [actionId] takes its shortcuts from (`ActionManagerEx.getActionBinding`). */
+  internal fun boundTo(actionId: String): String? = BOUND_ACTIONS[actionId]
 
   /** The actions whose shortcut is [first], or [first] then [second], in keymap order. */
   fun actionIdsFor(first: KeyStrokeModel, second: KeyStrokeModel? = null): List<String> =
@@ -212,75 +248,88 @@ object KeymapShortcuts {
       .toList()
 
   private fun current(): Table {
-    val keymapName = KeymapManager.activeKeymap.name
+    val keymap = KeymapManager.activeKeymap
     val backendNow = backend
     table
-      ?.takeIf { it.keymapName == keymapName && it.backend === backendNow }
+      ?.takeIf { it.keymap === keymap && it.backend === backendNow }
       ?.let {
         return it
       }
-    return tableFor(keymapName, backendNow).also { table = it }
+    return tableFor(keymap, backendNow).also { table = it }
   }
 
   internal fun tableFor(
-    keymapName: String,
+    keymap: Keymap,
     backendNow: Map<String, List<KeymapShortcutsModel>> = emptyMap(),
   ): Table {
-    val entries = resolve(keymapName)
-    val shortcuts = LinkedHashMap<String, List<KeyboardShortcutModel>>()
-    entries.forEach { (actionId, entry) -> shortcuts[actionId] = entry.keyboard }
-    for ((actionId, keymaps) in backendNow) {
-      if (shortcuts[actionId].isNullOrEmpty()) {
-        val sent = keymaps.firstOrNull { it.keymapName == keymapName } ?: continue
-        shortcuts[actionId] = sent.shortcuts.filterIsInstance<KeyboardShortcutModel>()
-      }
-    }
-    for ((actionId, boundTo) in BOUND_ACTIONS) if (shortcuts[actionId].isNullOrEmpty())
+    val shortcuts = resolve(keymap)
+    fillFromBackend(shortcuts, keymap, backendNow)
+    for ((actionId, boundTo) in BOUND_ACTIONS) if (
+      shortcuts[actionId].isNullOrEmpty() && keymap.own?.containsKey(actionId) != true
+    )
       shortcuts[boundTo]?.let { shortcuts[actionId] = it }
-    val kept = LinkedHashMap<String, List<KeyboardShortcutModel>>()
-    shortcuts.forEach { (actionId, list) -> kept[actionId] = list.filterNot(::isUpperLetter) }
-    val gestures = LinkedHashMap<String, MutableList<String>>()
-    entries.forEach { (actionId, entry) ->
-      entry.gestures.forEach { gesture ->
-        gestures.getOrPut(gesture) { mutableListOf() } += actionId
-      }
-    }
-    return Table(keymapName, backendNow, kept, gestures)
+    return Table(
+      keymap,
+      backendNow,
+      shortcuts.mapValues { (_, list) ->
+        list.filterNot { it is KeymapShortcut.Keyboard && isUpperLetter(it.model) }
+      },
+    )
   }
 
-  /** `getShortcutList` for every action [keymapName] or its parents list. */
-  private fun resolve(keymapName: String): Map<String, Entry> {
-    val (parentName, own) = parse(keymapName)
-    if (parentName == null) return own
-    val swap = keymapName.startsWith(Keymap.MAC_OS_X_KEYMAP)
+  /**
+   * `registerShortcuts`: an action [keymap] gives no keyboard shortcut takes the ones the backend
+   * sent for the keymap of that name. One the user took every shortcut from stays without.
+   */
+  private fun fillFromBackend(
+    shortcuts: MutableMap<String, List<KeymapShortcut>>,
+    keymap: Keymap,
+    backendNow: Map<String, List<KeymapShortcutsModel>>,
+  ) {
+    for ((actionId, keymaps) in backendNow) {
+      if (keymap.own?.containsKey(actionId) == true) continue
+      val listed = shortcuts[actionId].orEmpty()
+      if (listed.any { it is KeymapShortcut.Keyboard }) continue
+      val sent = keymaps.firstOrNull { it.keymapName == keymap.name } ?: continue
+      shortcuts[actionId] =
+        listed +
+          sent.shortcuts.filterIsInstance<KeyboardShortcutModel>().map(KeymapShortcut::keyboard)
+    }
+  }
+
+  /** `getShortcutList` for every action [keymap] or its parents list. */
+  private fun resolve(keymap: Keymap): MutableMap<String, List<KeymapShortcut>> {
+    val own = keymap.own ?: parse(keymap)
     val result = LinkedHashMap(own)
-    for ((actionId, entry) in resolve(parentName)) {
+    val parentName = keymap.parentName ?: return result
+    val parent = KeymapManager.findKeymap(parentName) ?: KeymapManager.loadBundledKeymap(parentName)
+    val swap = !keymap.canModify && keymap.name.startsWith(Keymap.MAC_OS_X_KEYMAP)
+    for ((actionId, shortcuts) in resolve(parent)) {
       if (actionId in own) continue
-      result[actionId] =
-        if (!swap) entry else Entry(entry.keyboard.map(::swapControlAndMeta), entry.gestures)
+      result[actionId] = if (swap) shortcuts.map(::swapControlAndMeta) else shortcuts
     }
     return result
   }
 
-  private fun parse(keymapName: String): Pair<String?, Map<String, Entry>> =
+  private fun parse(keymap: Keymap): Map<String, List<KeymapShortcut>> =
     synchronized(parsed) {
-      parsed.getOrPut(keymapName) {
-        val path = "keymaps/$keymapName.xml"
+      parsed.getOrPut(keymap.name) {
+        val path = checkNotNull(keymap.resourcePath) { "${keymap.name} has no file" }
         val text =
           checkNotNull(KeymapShortcuts::class.java.classLoader.getResourceAsStream(path)) {
               "Missing keymap resource $path"
             }
             .use { it.readBytes().decodeToString() }
-        val own = parseKeymap(text, path)
-        PLUGIN_SHORTCUTS[keymapName]?.forEach { (actionId, strokes) ->
+        val own = LinkedHashMap(KeymapXml.read(text, path).actions)
+        PLUGIN_SHORTCUTS[keymap.name]?.forEach { (actionId, strokes) ->
           val added = strokes.map {
-            KeyboardShortcutModel(checkNotNull(KeyStrokeText.parse(it)), null)
+            KeymapShortcut.Keyboard(
+              KeyboardShortcutModel(checkNotNull(KeyStrokeText.parse(it)), null),
+            )
           }
-          val listed = own[actionId]
-          own[actionId] =
-            Entry((listed?.keyboard.orEmpty() + added).distinct(), listed?.gestures.orEmpty())
+          own[actionId] = (own[actionId].orEmpty() + added).distinct()
         }
-        PARENT.find(text)?.groupValues?.get(1) to own
+        own
       }
     }
 
@@ -345,49 +394,23 @@ object KeymapShortcuts {
       "TW.MoveToPreviousSplitter" to "PrevSplitter",
     )
 
-  /** The `<action>` elements of a keymap file, in file order. */
-  private fun parseKeymap(text: String, path: String): MutableMap<String, Entry> {
-    val result = LinkedHashMap<String, Entry>()
-    var actionId: String? = null
-    val keyboard = mutableListOf<KeyboardShortcutModel>()
-    val gestures = mutableListOf<String>()
-    fun stroke(attributes: Map<String, String>, name: String): KeyStrokeModel? =
-      attributes[name]?.let { text ->
-        checkNotNull(KeyStrokeText.parse(text)) { "Unreadable key stroke \"$text\" in $path" }
-      }
-    for (tag in TAG.findAll(text.replace(COMMENT, ""))) {
-      val (closing, name, attributeText, selfClosing) = tag.destructured
-      val attributes =
-        ATTRIBUTE.findAll(attributeText).associate { it.groupValues[1] to it.groupValues[2] }
-      when (name) {
-        "action" ->
-          if (closing.isNotEmpty()) {
-            val id = checkNotNull(actionId) { "</action> without <action> in $path" }
-            result[id] = Entry(keyboard.toList(), gestures.toList())
-            actionId = null
-          } else {
-            val id = checkNotNull(attributes["id"]) { "<action> without id in $path" }
-            if (selfClosing.isNotEmpty()) result[id] = Entry(emptyList(), emptyList())
-            else {
-              actionId = id
-              keyboard.clear()
-              gestures.clear()
+  /** `MacOSDefaultKeymap.convertShortcutFromParent`. */
+  private fun swapControlAndMeta(shortcut: KeymapShortcut): KeymapShortcut =
+    when (shortcut) {
+      is KeymapShortcut.Keyboard -> KeymapShortcut.Keyboard(swapControlAndMeta(shortcut.model))
+      is KeymapShortcut.Mouse ->
+        KeymapShortcut.Mouse(
+          shortcut.keystroke.split(' ').joinToString(" ") { word ->
+            when (word) {
+              "control",
+              "ctrl" -> "meta"
+              "meta" -> "control"
+              else -> word
             }
-          }
-        "keyboard-shortcut" ->
-          keyboard +=
-            KeyboardShortcutModel(
-              checkNotNull(stroke(attributes, "first-keystroke")) {
-                "keyboard-shortcut without first-keystroke in $path"
-              },
-              stroke(attributes, "second-keystroke"),
-            )
-        "keyboard-gesture-shortcut" ->
-          if (attributes["modifier"] == "dblClick") attributes["keystroke"]?.let { gestures += it }
-      }
+          },
+        )
+      is KeymapShortcut.Gesture -> shortcut
     }
-    return result
-  }
 
   /** `MacOSDefaultKeymap.mapModifiers`: Ctrl becomes ⌘ and ⌘ becomes Ctrl. */
   private fun swapControlAndMeta(shortcut: KeyboardShortcutModel): KeyboardShortcutModel {
@@ -414,12 +437,4 @@ object KeymapShortcuts {
 
   /** `ShortcutsKt.COMMON_SYMBOLS`: = - . , / \ ; ' ` */
   private val COMMON_SYMBOLS = setOf(0x3D, 0x2D, 0x2E, 0x2C, 0x2F, 0x5C, 0x3B, 0xDE, 0xC0)
-
-  private val PARENT = Regex("""<keymap\s[^>]*\bparent="([^"]*)"""")
-  private val COMMENT = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL)
-  private val TAG =
-    Regex(
-      """<(/?)(action|keyboard-shortcut|keyboard-gesture-shortcut|mouse-shortcut)\b([^>]*?)(/?)>""",
-    )
-  private val ATTRIBUTE = Regex("""([\w-]+)\s*=\s*"([^"]*)"""")
 }

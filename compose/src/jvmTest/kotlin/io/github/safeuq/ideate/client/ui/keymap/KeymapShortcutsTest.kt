@@ -12,9 +12,14 @@ import kotlin.test.assertTrue
 class KeymapShortcutsTest {
   private fun stroke(text: String) = checkNotNull(KeyStrokeText.parse(text)) { "No stroke $text" }
 
+  private fun table(
+    keymapName: String,
+    backend: Map<String, List<KeymapShortcutsModel>> = emptyMap(),
+  ) = KeymapShortcuts.tableFor(KeymapManager.loadBundledKeymap(keymapName), backend)
+
   private fun ids(keymapName: String, first: String, second: String? = null) =
     KeymapShortcuts.actionIdsFor(
-      KeymapShortcuts.tableFor(keymapName),
+      table(keymapName),
       stroke(first),
       second?.let(::stroke),
     )
@@ -41,7 +46,7 @@ class KeymapShortcutsTest {
         assertEquals(awt.modifiers and ALL_DOWN_MASKS, parsed.modifiers, "${file.name}: $text")
       }
       // Reading the whole file (and its parents) fails on any stroke it can't read.
-      KeymapShortcuts.tableFor(file.name.removeSuffix(".xml"))
+      table(file.name.removeSuffix(".xml"))
     }
   }
 
@@ -90,8 +95,7 @@ class KeymapShortcutsTest {
     // Mac OS X 10.5+: <action id="MainMenuButton.ShowMenu" />.
     assertEquals(
       emptyList(),
-      KeymapShortcuts.tableFor(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP)
-        .shortcuts["MainMenuButton.ShowMenu"],
+      table(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP).shortcuts["MainMenuButton.ShowMenu"],
     )
   }
 
@@ -156,7 +160,7 @@ class KeymapShortcutsTest {
         // Listed by the keymap: the backend's entry is not used.
         "\$Copy" to listOf(KeymapShortcutsModel("\$default", listOf(shortcut("alt C")))),
       )
-    val table = KeymapShortcuts.tableFor(Keymap.DEFAULT_IDEA_KEYMAP, backend)
+    val table = table(Keymap.DEFAULT_IDEA_KEYMAP, backend)
     assertEquals(
       listOf(stroke("control C")),
       table.shortcuts.getValue("Terminal.SmartCommandExecution.Run").map { it.firstKeyStroke },
@@ -176,7 +180,7 @@ class KeymapShortcutsTest {
   fun `the double Shift gesture is SearchEverywhere`() {
     assertEquals(
       listOf("SearchEverywhere"),
-      KeymapShortcuts.tableFor(Keymap.DEFAULT_IDEA_KEYMAP).gestures["shift SHIFT"],
+      table(Keymap.DEFAULT_IDEA_KEYMAP).gestures["shift SHIFT"],
     )
   }
 

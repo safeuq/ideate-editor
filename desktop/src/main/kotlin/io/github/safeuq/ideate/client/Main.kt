@@ -16,6 +16,7 @@ import io.github.safeuq.ideate.client.connect.ConnectScreen
 import io.github.safeuq.ideate.client.connect.ConnectionHistory
 import io.github.safeuq.ideate.client.connect.EditorApp
 import io.github.safeuq.ideate.client.connect.SshSetup
+import io.github.safeuq.ideate.client.connect.StoredFolder
 import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.desktop.ComponentGallery
 import io.github.safeuq.ideate.client.desktop.DesktopOpenSshFiles
@@ -115,9 +116,11 @@ fun main(arguments: Array<String>) {
   val lafText = FileText(dataFolder.resolve("laf.xml"))
   LafManager.storage = lafText
   LafManager.loadState(lafText.read())
-  // IntelliJ's keymap.xml (KeymapManager).
+  // IntelliJ's keymaps folder and keymap.xml (KeymapManager).
   val keymapText = FileText(dataFolder.resolve("keymap.xml"))
   KeymapManager.storage = keymapText
+  KeymapManager.folder = StoredFolder(dataFolder.resolve("keymaps"))
+  KeymapManager.loadUserKeymaps()
   KeymapManager.loadState(keymapText.read())
   // IntelliJ's ActionHistoryManager: the Actions tab's recent actions.
   val actionHistoryText = FileText(dataFolder.resolve("action-history.xml"))

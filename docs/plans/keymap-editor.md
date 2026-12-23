@@ -142,3 +142,26 @@ After B, as its own plan addendum: the tree, search, find by shortcut, the schem
 
 - Everything about the backend is from bytecode, not from a run. Step B's live check covers it.
 - Whether the phone's backend takes a user keymap. It is the same handler, but it wasn't tried.
+
+## Addendum (2026-12-23, 09:29 IST): decisions, and step A
+
+intellij-head, 2026-12-23: yes to all three questions. The copy is named as in JetBrains Client, Android gets only what the client has, and A and B come before C. Added to the plan:
+
+- **The way back.** Until C there is no Reset or Remove. Choosing the parent in Keymap ▾ gives its shortcuts back, and the copy stays in the list, also after a restart.
+- **Files.** Written to a temporary file and then renamed. The file name is the scheme manager's (`CURRENT_NAME_CONVERTER`, `FileUtil.sanitizeFileName(name, false)`), and a taken name gets a number from 2:
+
+| Keymap | File |
+|---|---|
+| `macOS copy` | `macOS copy.xml` |
+| `Mac OS X 10.5+ copy` | `Mac OS X 10_5_ copy.xml` |
+| `../../a/b:c` | `______a_b_c.xml` |
+
+- **An active keymap that can't be read.** Its parent is used when the file still names it, else the default, with one log line. The file is left alone, and a new copy doesn't take its name.
+- **Android** uses the same files, in the app's own folder, not preferences as planned.
+
+Two corrections to the plan above:
+
+- For an id that starts with `$`, the client also adds the shortcut to a second action. Its name comes from the text `Editor {0}`, so for `$Copy` it is "Editor Copy", with a space. No such action exists, so this has no effect. Ideate leaves it out.
+- The parent of `Mac OS X 10.5+` is `$default`, not `Mac OS X`.
+
+Built in `ui/keymap/Keymap.kt` (`KeymapManager.loadUserKeymaps`, `mutableKeymap`, `applyChange`), `KeymapXml.kt`, `KeymapEdits.kt` and `connect/StoredFolder.kt`; tested in `UserKeymapTest`.
