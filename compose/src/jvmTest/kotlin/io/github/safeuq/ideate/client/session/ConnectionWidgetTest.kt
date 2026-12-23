@@ -78,11 +78,12 @@ class ConnectionWidgetTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/518
    *
-   * Ports is empty until it is selected and Config has a check box: neither can be drawn yet.
+   * Ports and Settings are empty until they are selected. Config has a check box, which can't be
+   * drawn yet.
    */
   @Test
   fun onlyTheTabsIdeateCanDrawAreThere() {
-    assertEquals(listOf("Performance", "Settings"), open().details().tabs.map { it.title })
+    assertEquals(listOf("Performance", "Ports", "Settings"), open().details().tabs.map { it.title })
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/518 */

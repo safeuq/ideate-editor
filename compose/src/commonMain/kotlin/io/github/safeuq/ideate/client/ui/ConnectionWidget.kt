@@ -2,17 +2,22 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,13 +27,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,21 +50,33 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ConnectionDetails
 import io.github.safeuq.ideate.client.session.ConnectionWidget
 import io.github.safeuq.ideate.client.session.ConnectionWidgetLook
+import io.github.safeuq.ideate.client.session.EditorScheme.Companion.toArgb
 import io.github.safeuq.ideate.client.session.PanelButton
 import io.github.safeuq.ideate.client.session.PanelButtonRoom
 import io.github.safeuq.ideate.client.session.PanelCell
 import io.github.safeuq.ideate.client.session.PanelGrid
+import io.github.safeuq.ideate.client.session.PanelIcon
+import io.github.safeuq.ideate.client.session.PanelLink
 import io.github.safeuq.ideate.client.session.PanelMargin
 import io.github.safeuq.ideate.client.session.PanelMeter
 import io.github.safeuq.ideate.client.session.PanelNode
 import io.github.safeuq.ideate.client.session.PanelTab
+import io.github.safeuq.ideate.client.session.PanelTable
+import io.github.safeuq.ideate.client.session.PanelTableRow
 import io.github.safeuq.ideate.client.session.PanelText
 import io.github.safeuq.ideate.client.session.PanelTextField
+import io.github.safeuq.ideate.client.session.PanelToolbar
+import io.github.safeuq.ideate.client.session.PanelToolbarButton
 import io.github.safeuq.ideate.client.session.PopupTextField
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.DeterminateHorizontalProgressBar
+import io.github.safeuq.ideate.client.ui.component.HelpTooltip
+import io.github.safeuq.ideate.client.ui.component.IconButton
+import io.github.safeuq.ideate.client.ui.component.Link
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
 import io.github.safeuq.ideate.client.ui.component.TextField
+import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
+import io.github.safeuq.ideate.client.ui.component.TooltipPanel
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
@@ -143,6 +167,9 @@ internal fun ConnectionDetailsPopup(
   onSelect: (PanelTab) -> Unit = {},
   onType: (PopupTextField, String) -> Unit = { _, _ -> },
   onClick: (PanelButton) -> Unit = {},
+  onLink: (PanelLink) -> Unit = {},
+  onSelectRow: (PanelTable, PanelTableRow) -> Unit = { _, _ -> },
+  onToolbarButton: (PanelToolbarButton, (List<MenuEntry>) -> Unit) -> Unit = { _, _ -> },
   ping: suspend () -> Long,
 ) {
   var latency by remember { mutableStateOf<Long?>(null) }
@@ -152,7 +179,16 @@ internal fun ConnectionDetailsPopup(
       delay(PING_INTERVAL_MILLIS)
     }
   }
-  val client = ClientValues(latency, disconnected, onType, onClick)
+  val client =
+    ClientValues(
+      latency,
+      disconnected,
+      onType,
+      onClick,
+      onLink,
+      onSelectRow,
+      onToolbarButton,
+    )
   val fonts = LocalClientFonts.current
   val radius = 8.dp
   Column(
@@ -194,9 +230,13 @@ internal fun ConnectionDetailsPopup(
       }
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
-    Box(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-      Panel(tab.content, client)
-    }
+    // A table takes the room there is and scrolls by itself; everything else scrolls as a whole.
+    if (hasTable(tab.content))
+      Box(Modifier.fillMaxWidth().weight(1f)) { Panel(tab.content, client) }
+    else
+      Box(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+        Panel(tab.content, client)
+      }
   }
 }
 
@@ -206,6 +246,9 @@ private class ClientValues(
   val disconnected: Boolean,
   val onType: (PopupTextField, String) -> Unit,
   val onClick: (PanelButton) -> Unit,
+  val onLink: (PanelLink) -> Unit,
+  val onSelectRow: (PanelTable, PanelTableRow) -> Unit,
+  val onToolbarButton: (PanelToolbarButton, (List<MenuEntry>) -> Unit) -> Unit,
 ) {
   /**
    * [text] as `PopupCustomValuesKt.insertCustomValuesFromClient` leaves it, null when hidden: the
@@ -239,7 +282,9 @@ private fun Panel(node: PanelNode, client: ClientValues) {
       if (node.vertical)
         Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(DetailsLook.gap)) {
           node.cells.forEach { cell ->
-            Box { cell.content?.let { Panel(it, client) } }
+            Box(if (hasTable(cell.content)) Modifier.weight(1f) else Modifier) {
+              cell.content?.let { Panel(it, client) }
+            }
           }
         }
       else if (node.cells.none { it.fill })
@@ -295,10 +340,18 @@ private fun Panel(node: PanelNode, client: ClientValues) {
       OutlinedButton(
         node.text,
         Modifier.padding(DetailsLook.inset),
-        enabled = !client.disconnected,
+        enabled = node.enabled && !client.disconnected,
       ) {
         client.onClick(node)
       }
+    is PanelLink -> Link(node.text, { client.onLink(node) }, enabled = !client.disconnected)
+    is PanelIcon -> PanelStateIcon(node)
+    is PanelToolbar ->
+      Column(Modifier.fillMaxSize()) {
+        PanelToolbarRow(node, client)
+        Box(Modifier.fillMaxWidth().weight(1f)) { node.content?.let { Panel(it, client) } }
+      }
+    is PanelTable -> PanelTableView(node, client)
     is PanelButtonRoom -> Spacer(Modifier.size(24.dp))
     is PanelMeter ->
       DeterminateHorizontalProgressBar(
@@ -337,7 +390,9 @@ private fun PanelLabel(text: PanelText) {
       Image(it, null, Modifier.size(16.dp))
       if (text.text.isNotEmpty()) Spacer(Modifier.size(4.dp))
     }
-    val color = if (text.secondary) Islands.textSecondary else Islands.text
+    val color =
+      text.color?.toArgb(LafManager.currentTheme.isDark)?.let(::Color)
+        ?: if (text.secondary) Islands.textSecondary else Islands.text
     val fonts = LocalClientFonts.current
     val style = if (text.small) fonts.small(color) else fonts.label(color)
     BasicText(
@@ -346,6 +401,171 @@ private fun PanelLabel(text: PanelText) {
       maxLines = if (text.wraps) Int.MAX_VALUE else 1,
       overflow = TextOverflow.Ellipsis,
     )
+  }
+}
+
+/** Whether [node] is or holds a table, which fills the height instead of having its own. */
+private fun hasTable(node: PanelNode?): Boolean =
+  when (node) {
+    is PanelTable -> true
+    is PanelToolbar -> hasTable(node.content)
+    is PanelMargin -> hasTable(node.content)
+    is PanelGrid -> node.cells.any { hasTable(it.content) }
+    else -> false
+  }
+
+/** `ToolbarViewControl`'s row: a button, or one that opens its group's menu under it. */
+@Composable
+private fun PanelToolbarRow(toolbar: PanelToolbar, client: ClientValues) {
+  Row(
+    Modifier.height(DetailsLook.toolbarHeight).padding(start = 7.dp, top = DetailsLook.gap),
+  ) {
+    toolbar.buttons.forEach { button ->
+      var menu by remember { mutableStateOf<List<MenuEntry>?>(null) }
+      Box(contentAlignment = Alignment.Center) {
+        val enabled = button.enabled && !client.disconnected
+        button.iconPath?.let {
+          IconButton(
+            it,
+            button.text,
+            { client.onToolbarButton(button) { entries -> menu = entries } },
+            size = 24.dp,
+            width = 26.dp,
+            enabled = enabled,
+            selected = menu != null,
+          )
+        }
+        if (button.groupId != null)
+          LocalIcons.current.painter("expui/general/dropdown.svg")?.let {
+            Image(it, null, Modifier.size(16.dp))
+          }
+        menu?.let { entries -> DropDownMenu(entries, beside = false) { menu = null } }
+      }
+    }
+  }
+}
+
+/**
+ * `BeTreeTable` without a header: 24 high rows, one selected cell. A column is as wide as its
+ * widest cell, the filling ones share the rest (`BeTreeGridSizeAdjuster`).
+ */
+@Composable
+private fun PanelTableView(table: PanelTable, client: ClientValues) {
+  // The cell clicked last; a new row starts in its first field (`autoStartEditing`).
+  var selectedColumn by remember { mutableStateOf<Int?>(null) }
+  Box(
+    Modifier.fillMaxSize()
+      .border(1.dp, Islands.borders)
+      .background(Islands.color("Tree.background"))
+      .padding(1.dp),
+  ) {
+    if (table.rows.isEmpty())
+      BasicText(
+        table.emptyText,
+        // StatusText: a third of the way down.
+        Modifier.align(BiasAlignment(0f, -1 / 3f)),
+        style = LocalClientFonts.current.label(Islands.textSecondary),
+      )
+    Row(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+      table.columns.forEachIndexed { index, column ->
+        Column(if (column.fill) Modifier.weight(1f) else Modifier.width(IntrinsicSize.Max)) {
+          table.rows.forEach { row ->
+            val cell = row.cells.getOrNull(index)
+            val isText = fieldOf(cell) != null
+            val firstField = row.cells.indexOfFirst { fieldOf(it) != null }
+            val isSelected = row.selected && index == (selectedColumn ?: firstField)
+            fun select() {
+              selectedColumn = index
+              if (!row.selected && !client.disconnected) client.onSelectRow(table, row)
+            }
+            key(row.line) {
+              Box(
+                Modifier.fillMaxWidth()
+                  .height(DetailsLook.rowHeight.withLargerText())
+                  .background(if (isSelected) Islands.selectionBackground else Color.Transparent)
+                  .then(
+                    if (isText || cell is PanelLink) Modifier
+                    else Modifier.pointerInput(row) { detectTapGestures { select() } },
+                  )
+                  .padding(horizontal = if (isText) 0.dp else 2.dp),
+                contentAlignment = if (column.right) Alignment.CenterEnd else Alignment.CenterStart,
+              ) {
+                val field = fieldOf(cell)
+                if (field == null) cell?.let { Panel(it, client) }
+                else
+                  PanelCellField(
+                    field,
+                    client,
+                    startsHere = row.selected && index == firstField,
+                    onFocus = ::select,
+                  )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** The text field in a table's cell; the backend puts Forwarded To's into a grid of its own. */
+private fun fieldOf(cell: PanelNode?): PopupTextField? =
+  when (cell) {
+    is PanelTextField -> cell.field
+    is PanelGrid -> fieldOf(cell.cells.singleOrNull()?.content)
+    else -> null
+  }
+
+/**
+ * `BeTextBoxRenderer`: a text that is a field over the whole cell while it has the focus. A bad
+ * value is red, with the reason as a tooltip. [startsHere]: an empty field takes the focus.
+ */
+@Composable
+private fun PanelCellField(
+  field: PopupTextField,
+  client: ClientValues,
+  startsHere: Boolean,
+  onFocus: () -> Unit,
+) {
+  val requester = remember { FocusRequester() }
+  var focused by remember { mutableStateOf(false) }
+  val enabled = field.enabled && !client.disconnected
+  // The backend selects a new row just after it added it.
+  LaunchedEffect(field, startsHere) {
+    if (startsHere && enabled && field.text.isEmpty()) requester.requestFocus()
+  }
+  val outline = if (field.isError) Islands.textError else Islands.focusBorder
+  Box(Modifier.fillMaxSize()) {
+    TextField(
+      field.text,
+      { client.onType(field, it) },
+      Modifier.fillMaxSize()
+        .focusRequester(requester)
+        .onFocusChanged {
+          if (it.isFocused && !focused) onFocus()
+          focused = it.isFocused
+        }
+        .background(if (focused) Islands.color("TextField.background") else Color.Transparent)
+        .then(if (focused || field.isError) Modifier.border(1.dp, outline) else Modifier)
+        .padding(horizontal = 4.dp),
+      enabled = enabled,
+      undecorated = true,
+    )
+    field.problem?.let { problem ->
+      if (focused)
+        AppPopup(DropDownPosition(beside = false), focusable = false) {
+          TooltipPanel(AnnotatedString(problem))
+        }
+    }
+  }
+}
+
+/** A port's state, e.g. blue "i": the backend's text is the icon's tooltip and description. */
+@Composable
+private fun PanelStateIcon(icon: PanelIcon) {
+  val painter = icon.iconPath?.let(LocalIcons.current::painter) ?: return
+  HelpTooltip(icon.tooltip, TooltipAlignment.BOTTOM, Modifier.padding(end = 7.dp)) {
+    Image(painter, icon.tooltip, Modifier.size(16.dp))
   }
 }
 
@@ -371,6 +591,8 @@ private object DetailsLook {
   val height = 430.dp
   val titleHeight = 39.dp
   val tabHeight = 29.dp
+  val toolbarHeight = 34.dp
+  val rowHeight = 24.dp
   val gap = 5.dp
   val inset = 3.dp // a Swing field's and button's room for the focus ring
   val fieldWidth = 220.dp

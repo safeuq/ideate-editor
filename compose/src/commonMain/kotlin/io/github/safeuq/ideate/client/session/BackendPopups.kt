@@ -233,6 +233,20 @@ class PopupTextField(val placeholder: String, internal val box: BeTextBox) : Pop
   var text by mutableStateOf(box.text.value)
   var problem by mutableStateOf<String?>(null)
   var isError by mutableStateOf(false)
+  var enabled by mutableStateOf(box.enabled.value)
+
+  /** Follows the text, the check's result and `enabled` as the backend sets them. */
+  internal fun bind(lifetime: Lifetime) {
+    box.text.advise(lifetime) { new -> if (new != text) text = new }
+    box.enabled.advise(lifetime) { enabled = it }
+    box.validationResult.advise(lifetime) { result ->
+      problem =
+        result.resultMessage.takeIf {
+          result.state != ValidationStates.validationPassed && it.isNotBlank()
+        }
+      isError = result.state == ValidationStates.validationError
+    }
+  }
 }
 
 /**
@@ -502,16 +516,7 @@ internal class BackendPopups(
   ) {
     when (control) {
       is BeTextBox -> {
-        val field = PopupTextField(control.placeholder.value, control)
-        control.text.advise(popupLifetime) { text -> if (text != field.text) field.text = text }
-        control.validationResult.advise(popupLifetime) { result ->
-          field.problem =
-            result.resultMessage.takeIf {
-              result.state != ValidationStates.validationPassed && it.isNotBlank()
-            }
-          field.isError = result.state == ValidationStates.validationError
-        }
-        items += field
+        items += PopupTextField(control.placeholder.value, control).also { it.bind(popupLifetime) }
       }
       is BeLabel ->
         items +=

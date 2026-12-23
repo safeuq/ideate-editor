@@ -43,6 +43,7 @@ import com.jetbrains.rd.framework.SerializationCtx
 import com.jetbrains.rd.framework.UnsafeBuffer
 import com.jetbrains.rd.ide.model.ActionModelWithId
 import com.jetbrains.rd.ide.model.ActionRegistrationModel
+import com.jetbrains.rd.ide.model.ActionRegistrationUpdate
 import com.jetbrains.rd.ide.model.ActionTimestampSetModel
 import com.jetbrains.rd.ide.model.AvatarIconModel
 import com.jetbrains.rd.ide.model.BackendDaemonStateEnum
@@ -3408,6 +3409,37 @@ class ClientSession(
   /** A click on [button] in the connection widget's popup, e.g. Save. */
   fun clickPanelButton(button: PanelButton) = onRd { button.button.action.click.fire(Unit) }
 
+  /** A click on [link] there: the backend sends the address to open. */
+  fun clickPanelLink(link: PanelLink) = onRd { link.link.action.click.fire(Unit) }
+
+  /** [row] of [table] there becomes the only selected one, as Delete needs it. */
+  fun selectPanelRow(table: PanelTable, row: PanelTableRow) = onRd {
+    table.rows.forEach { if (it !== row) it.line.isSelected.set(false) }
+    row.line.isSelected.set(true)
+  }
+
+  /**
+   * A click on a toolbar's [button] there: a button of its own gets the click; for a group, [show]
+   * gets its items, e.g. Add's "Forward Remote → Local".
+   */
+  fun panelMenu(button: PanelToolbarButton, show: (List<MenuEntry>) -> Unit) = onRd {
+    button.button?.let {
+      return@onRd it.action.click.fire(Unit)
+    }
+    val groupId = button.groupId ?: return@onRd
+    val project = projectId ?: return@onRd log("No project yet; no menu")
+    val context = ActionTimestampSetModel(listOf(ProjectTimestampModel(project)))
+    actionMenus?.expand(groupId, CONNECTION_POPUP_PLACE, context) { entries ->
+      show(
+        entries.map {
+          // shortcut: forwarding from this device's ports is not built; goes away with 607.
+          if (it is MenuItem && "actionReverseForward" in it.id.orEmpty()) it.copy(enabled = false)
+          else it
+        },
+      )
+    }
+  }
+
   /** A tap on [row] of [list] in a backend popup. */
   fun popupSelect(list: PopupList, row: PopupRow) {
     val onChoose = row.onChoose ?: return onRd { backendPopups?.select(list, row) }
@@ -5277,6 +5309,14 @@ class ClientSession(
           { icon -> iconPaths(icon).firstOrNull() },
           { look -> mutableState.update { it.copy(connectionWidget = look) } },
           { mutableConnectionDetails.value = it },
+          keepAction = { lifetime, actionId ->
+            val registered = protocol.asyncActionsModel.syncRegisteredActions
+            registered.fire(ActionRegistrationUpdate(listOf(actionId), emptyList()))
+            lifetime.onTermination {
+              if (solutionLifetime.isAlive)
+                registered.fire(ActionRegistrationUpdate(emptyList(), listOf(actionId)))
+            }
+          },
         )
         .bind(solutionLifetime, newSolution.gatewayCustomizationModel)
       breadcrumbs.bind(solutionLifetime, newSolution.navigationBarModel, ::refreshBreadcrumbs)
@@ -7023,6 +7063,9 @@ class ClientSession(
     const val CHANGES_POPUP_GROUP = "ChangesViewPopupMenuShared"
     /** `ActionPlaces.CHANGES_VIEW_POPUP`. */
     const val CHANGES_POPUP_PLACE = "ChangesViewPopup"
+
+    /** Ideate's own name for the connection widget's popup; the actions there don't read it. */
+    const val CONNECTION_POPUP_PLACE = "BackendControlCenter"
     /** The Show Diff action the changes list's double click runs. */
     const val SHOW_DIFF_ACTION = "Diff.ShowDiff"
     /** `VcsTransferableDataKeys.CHANGES_VIEW_SELECTION`'s name, the custom data key. */

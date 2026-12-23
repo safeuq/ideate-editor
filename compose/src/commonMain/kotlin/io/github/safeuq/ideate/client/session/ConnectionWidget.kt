@@ -1,12 +1,18 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.ide.model.uiautomation.BeAlignment
+import com.jetbrains.ide.model.uiautomation.BeBackendIdeAction
 import com.jetbrains.ide.model.uiautomation.BeButton
+import com.jetbrains.ide.model.uiautomation.BeCommonBehavior
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeFontSize
 import com.jetbrains.ide.model.uiautomation.BeGrid
 import com.jetbrains.ide.model.uiautomation.BeHeader
+import com.jetbrains.ide.model.uiautomation.BeIcon
 import com.jetbrains.ide.model.uiautomation.BeLabel
+import com.jetbrains.ide.model.uiautomation.BeLink
 import com.jetbrains.ide.model.uiautomation.BeMarginModifier
+import com.jetbrains.ide.model.uiautomation.BePredefinedBehaviorButton
 import com.jetbrains.ide.model.uiautomation.BeProgress
 import com.jetbrains.ide.model.uiautomation.BeProgressColor
 import com.jetbrains.ide.model.uiautomation.BeRichText
@@ -17,9 +23,14 @@ import com.jetbrains.ide.model.uiautomation.BeStyleControl
 import com.jetbrains.ide.model.uiautomation.BeTab
 import com.jetbrains.ide.model.uiautomation.BeTabbedControl
 import com.jetbrains.ide.model.uiautomation.BeTextBox
+import com.jetbrains.ide.model.uiautomation.BeToolbar
+import com.jetbrains.ide.model.uiautomation.BeTreeGrid
+import com.jetbrains.ide.model.uiautomation.BeTreeGridLine
 import com.jetbrains.ide.model.uiautomation.ControlVisibility
 import com.jetbrains.ide.model.uiautomation.DefiniteProgress
 import com.jetbrains.ide.model.uiautomation.GridOrientation
+import com.jetbrains.rd.ide.model.AbstractColor
+import com.jetbrains.rd.ide.model.ActionBaseModel
 import com.jetbrains.rd.ide.model.GatewayCustomizationModel
 import com.jetbrains.rd.ide.model.GatewayHostnameDisplayKind
 import com.jetbrains.rd.ide.model.IconModel
@@ -31,8 +42,8 @@ import com.jetbrains.rd.util.lifetime.SequentialLifetimes
 data class ConnectionWidgetLook(val iconPath: String?, val name: String)
 
 /**
- * What the connection widget's popup shows: the [header] and the [tabs] Ideate can draw. Ports and
- * Output need controls it has no drawing for yet, so they are missing here
+ * What the connection widget's popup shows: the [header] and the [tabs] Ideate can draw. Output
+ * needs a control it has no drawing for yet, so it is missing here
  * (docs/plans/connection-widget.md).
  */
 data class ConnectionDetails(val header: PanelNode?, val tabs: List<PanelTab>)
@@ -83,13 +94,57 @@ data class PanelText(
   val wraps: Boolean = false,
   /** `JBFont.small()` (`BeFontSize.SMALLER`). */
   val small: Boolean = false,
+  /** The backend's own colour, e.g. `JBColor.GRAY` for "Remote" in the Ports tab. */
+  internal val color: AbstractColor? = null,
 ) : PanelNode
 
 /** A text field, e.g. the maximum heap size; [ClientSession.popupType] sends what is typed. */
 data class PanelTextField(val field: PopupTextField) : PanelNode
 
 /** A button with a text, e.g. Save; [ClientSession.clickPanelButton] sends the click. */
-data class PanelButton(val text: String, internal val button: BeButton) : PanelNode
+data class PanelButton(
+  val text: String,
+  internal val button: BeButton,
+  val enabled: Boolean = true,
+) : PanelNode
+
+/** A link, e.g. `http://localhost:8080`; [ClientSession.clickPanelLink] sends the click. */
+data class PanelLink(val text: String, internal val link: BeLink) : PanelNode
+
+/** An icon with a tooltip, e.g. a port's state. */
+data class PanelIcon(val iconPath: String?, val tooltip: String) : PanelNode
+
+/** A `BeToolbar`: its [buttons] above the [content]. */
+data class PanelToolbar(val buttons: List<PanelToolbarButton>, val content: PanelNode?) : PanelNode
+
+/**
+ * A toolbar's button: [button] takes the click, e.g. Delete, or it opens the menu of the backend's
+ * action group [groupId], e.g. Add ([ClientSession.panelMenu]).
+ */
+data class PanelToolbarButton(
+  val text: String,
+  val iconPath: String?,
+  val enabled: Boolean,
+  internal val button: BeButton? = null,
+  internal val groupId: String? = null,
+)
+
+/** A `BeTreeGrid` shown as a list without a header, e.g. the forwarded ports. */
+data class PanelTable(
+  val columns: List<PanelColumn>,
+  val rows: List<PanelTableRow>,
+  val emptyText: String,
+) : PanelNode
+
+/** [fill]: shares the width the other columns leave. [right]: its cells are at the right. */
+data class PanelColumn(val fill: Boolean, val right: Boolean)
+
+/** [ClientSession.selectPanelRow] selects it. */
+data class PanelTableRow(
+  val cells: List<PanelNode?>,
+  val selected: Boolean,
+  internal val line: BeTreeGridLine,
+)
 
 /** Empty room, 24×24: the header's ⋮ button, which Ideate leaves out (deviations.md, D40). */
 data object PanelButtonRoom : PanelNode
@@ -110,6 +165,12 @@ internal class ConnectionWidget(
   private val iconPath: (IconModel) -> String?,
   private val publishLook: (ConnectionWidgetLook) -> Unit,
   private val publishDetails: (ConnectionDetails) -> Unit,
+  /**
+   * Tells the backend that the action with this id is in use for the lifetime. It forgets an id it
+   * made up itself (`d@:252:DefaultActionGroup:…`) after 30 s without that
+   * (`DynamicActionsIdHolder`), and a menu asked for by it is empty then.
+   */
+  private val keepAction: (Lifetime, String) -> Unit,
 ) {
   private var binding = false
 
@@ -198,7 +259,32 @@ internal class ConnectionWidget(
         val field = PopupTextField(control.placeholder.value, control)
         fields[control] = field
         lifetime.onTermination { fields.remove(control) }
-        control.text.advise(lifetime) { text -> if (text != field.text) field.text = text }
+        field.bind(lifetime)
+      }
+      is BeButton -> control.enabled.advise(lifetime) { changed() }
+      is BeBackendIdeAction ->
+        (control.presentation as? ActionBaseModel)?.let { keepAction(lifetime, it.actionId) }
+      is BeIcon -> {
+        control.icon.advise(lifetime) { changed() }
+        control.tooltip.advise(lifetime) { changed() }
+      }
+      is BeToolbar -> {
+        control.leftItems.view(lifetime) { itemLifetime, item ->
+          follow { watch(itemLifetime, item.second, follow, changed) }
+          itemLifetime.onTermination { changed() }
+        }
+        watch(lifetime, control.content, follow, changed)
+      }
+      is BeTreeGrid -> {
+        control.emptyText.advise(lifetime) { changed() }
+        control.fakeRoot.children.view(lifetime) { lineLifetime, item ->
+          val line = item.second
+          follow {
+            line.isSelected.advise(lineLifetime) { changed() }
+            line.columnElements.forEach { watch(lineLifetime, it, follow, changed) }
+          }
+          lineLifetime.onTermination { changed() }
+        }
       }
       is BeHeader -> control.text.advise(lifetime) { changed() }
       is BeLabel -> {
@@ -219,11 +305,11 @@ internal class ConnectionWidget(
     }
   }
 
-  /** Whether [read] knows every control in [control] and there is one (Ports' grid is empty). */
   /** Not selected yet: the backend has sent the tab's title only. */
   private fun isEmpty(control: BeControl) =
     control is BeGrid && control.items.valueOrNull.isNullOrEmpty()
 
+  /** Whether [read] knows every control in [control], a table's cells aside, and there is one. */
   private fun canDraw(control: BeControl): Boolean =
     when (control) {
       is BeGrid ->
@@ -232,8 +318,12 @@ internal class ConnectionWidget(
         }
       is BeStyleControl -> canDraw(control.content)
       is BeScrollablePanel -> canDraw(control.content)
+      is BeToolbar -> canDraw(control.content)
       else ->
         control is BeLabel ||
+          control is BeTreeGrid ||
+          control is BeIcon ||
+          control is BeLink ||
           control is BeRichText ||
           control is BeHeader ||
           control is BeProgress ||
@@ -288,6 +378,7 @@ internal class ConnectionWidget(
           secondary =
             parts.any { (it.foregroundColor as? NamedColor)?.name == "Component.infoForeground" },
           small = control.settings.fontSize.valueOrNull == BeFontSize.SMALLER,
+          color = parts.firstNotNullOfOrNull { it.foregroundColor }?.takeIf { it !is NamedColor },
         )
       }
       is BeProgress ->
@@ -299,13 +390,55 @@ internal class ConnectionWidget(
       is BeScrollablePanel -> read(control.content)
       is BeTextBox -> fields[control]?.let(::PanelTextField)
       is BeButton -> {
-        val text = (control.content as? BeLabel)?.text?.value.orEmpty()
-        if (text.isEmpty()) PanelButtonRoom else PanelButton(text, control)
+        val text = textOf(control)
+        if (text.isEmpty()) PanelButtonRoom else PanelButton(text, control, control.enabled.value)
       }
-      // A spacer, and the header's toolbar, which has no actions here.
+      is BeLink -> PanelLink(control.content, control)
+      is BeIcon ->
+        PanelIcon(control.icon.valueOrNull?.let(iconPath), control.tooltip.value.orEmpty())
+      is BeToolbar ->
+        PanelToolbar(control.leftItems.mapNotNull(::toolbarButton), read(control.content))
+      is BeTreeGrid ->
+        PanelTable(
+          control.configuration.columnDefinitions.map {
+            PanelColumn(it.size.unit == BeSizingType.Fill, it.alignment == BeAlignment.Right)
+          },
+          control.fakeRoot.children.map { line ->
+            PanelTableRow(line.columnElements.map(::read), line.isSelected.value, line)
+          },
+          control.emptyText.value?.text?.parts.orEmpty().joinToString("") { it.text },
+        )
+      // A spacer.
       else -> null
     }
   }
+
+  private fun textOf(button: BeButton) = (button.content as? BeLabel)?.text?.value.orEmpty()
+
+  private fun toolbarButton(control: BeControl): PanelToolbarButton? =
+    when (control) {
+      is BeBackendIdeAction ->
+        (control.presentation as? ActionBaseModel)?.let { action ->
+          PanelToolbarButton(
+            action.presentation.text.orEmpty(),
+            action.presentation.icon?.icon?.let(iconPath),
+            control.enabled.value,
+            groupId = action.actionId,
+          )
+        }
+      is BePredefinedBehaviorButton ->
+        PanelToolbarButton(
+          textOf(control),
+          // AllIcons.General.Remove; the backend sends no icon for a predefined button.
+          "expui/general/remove.svg"
+            .takeIf {
+              control.predefinedBehavior == BeCommonBehavior.TABLE_DELETE
+            },
+          control.enabled.value,
+          button = control,
+        )
+      else -> null
+    }
 
   companion object {
     const val NO_CONNECTION_LABEL = "NoConnectionLabel"
@@ -314,8 +447,8 @@ internal class ConnectionWidget(
      * The tabs Ideate can draw that are empty until they are selected. Until then nothing but the
      * title says which tab it is.
      *
-     * shortcut: the English title; goes away when Ports and Output can be drawn (568, 569).
+     * shortcut: the English titles; goes away when Output can be drawn (569).
      */
-    val DRAWN_WHEN_FILLED = setOf("Settings")
+    val DRAWN_WHEN_FILLED = setOf("Ports", "Settings")
   }
 }

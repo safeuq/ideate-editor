@@ -1081,12 +1081,13 @@ internal class ConnectionPanel(
 /**
  * The connection widget and its popup as IntelliJ IDEA 263 sends them, cut down: the button
  * (`clientBranding`), the header with the IDE's name and the user, and the tabs Performance (the
- * latency, the load and the memory), Ports (always empty here), Settings (the maximum heap size,
+ * latency, the load and the memory), Ports (with [ports] in it), Settings (the maximum heap size,
  * once it is selected) and one with a control Ideate has no drawing for.
  */
 internal fun IProtocol.connectionPanel(
   solution: Solution,
   hostname: String = "#GTW_CLIENT_HOSTNAME#",
+  ports: BeControl? = null,
 ): ConnectionPanel {
   val model = solution.gatewayCustomizationModel
   val branding =
@@ -1241,7 +1242,11 @@ internal fun IProtocol.connectionPanel(
   }
   listOf(
       BeTab(text("Performance"), performance, false),
-      BeTab(text("Ports"), grid(GridOrientation.Vertical), false),
+      BeTab(
+        text("Ports"),
+        grid(GridOrientation.Vertical, *listOfNotNull(ports).toTypedArray()),
+        false,
+      ),
       BeTab(text("Settings"), settingsTab, false),
       BeTab(text("Config"), grid(GridOrientation.Vertical, BeCheckbox(text("On"))), false),
     )

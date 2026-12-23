@@ -179,3 +179,62 @@ again after 14 s, with a new certificate, so the old link is refused:
 
 **The phone's ⋮ menu (issue 592).** When the backend's own menu is empty it sends the row "Nothing here". Ideate drops
 that row when it adds "Backend Status Details" to the menu.
+
+## Addendum (2026-12-23, 17:20 IST): the Ports tab, what the backend builds (issue 568)
+
+Read from `PortForwardingGatewayTab` and `ForwardedPortUiData` (intellij.platform.remoteController.backend, 263.7307.200) and
+`SplitBackendBundle`; the live model is still to be dumped.
+
+| Part | What it is |
+|---|---|
+| Tab | "Ports", there when `GlobalPortForwardingManager.isPortForwardingEnabled` |
+| + | an action group "Add": "Forward Remote → Local", "Forward Local → Remote" |
+| − | removes the selected row |
+| Table | a `BeTreeGrid`, empty text "No ports forwarded"; columns Status, a prefix, Forwarded Port, an arrow, a prefix, Forwarded To, Name |
+| A row | an icon for the state, "remote" or "local" before a text box with the port, the same for the other side, for a forwarded port a link to the local address |
+| State | "Not assigned", "Couldn't forward port", "Port is readonly", "Forwarded"; before Apply "Port is not forwarded yet. Click “Apply” to forward." |
+| Checks | "Invalid port", "Local port is already forwarded", "Remote port is already forwarded" |
+| Buttons | Cancel, Apply (`BePredefinedBehaviorButton`), each with `enabled` |
+
+The forwarding itself exists in Ideate for remote → local (`session/PortForwarding.kt`). Local → remote does not.
+
+## Addendum (2026-12-23, 18:07 IST): the Ports tab (issue 568)
+
+Ports shows between Performance and Settings, with the backend's table and buttons. Sizes measured in JetBrains Client
+(263.7307.200, inspector):
+
+| Part | Size |
+|---|---|
+| Panel | 10 from the sides, 5 from the bottom, 5 between the table and the buttons |
+| Toolbar | 34 high; + and − are 26 × 24, 7 from the left and 5 from the top |
+| Table | a 1 px border, rows 24 high, one selected cell; "No ports forwarded" a third of the way down |
+| Columns | the state's icon 27, "Remote" and "local" with 20 on both sides, the arrow 22; the two ports and the name share the rest |
+| Buttons | Cancel and Apply 78 × 34 (72 × 28 visible), 5 between |
+
+The cell while it is edited is not measured: the client's editor closes when its window has no focus.
+
+**A row.** An icon for the state with the backend's text as its tooltip, "Remote", the port, "→", "local", the local port,
+the name. For example, after typing 18123 the backend sets the local port to 18123 too. Nothing listens until Apply:
+
+| State | Icon | Remote port | Local port |
+|---|---|---|---|
+| before Apply | blue "i" | a field | a field |
+| forwarded | green tick | grey, fixed | a link, e.g. `18124` |
+| failed | red | as the backend sets it | the reason as a text |
+
+**Where it listens.** The backend asks for `127.0.0.1:18124`; the tab takes port numbers only, so nobody can type a wider
+address. The client listens on the address the backend asks for (`ServerSocketWrapper`), as JetBrains Client does. When the
+port is taken, the backend's request allows another one (`REASSIGN_WHEN_BUSY`): 18123 was taken, the client got 51326
+and the row then shows 51326. A port that may not be opened (below 1024 on Android) goes the same way; not tried on a phone.
+− ends the forward and closes the port; so does the end of the connection.
+
+**The backend forgets the + group after 30 s.** Its id is made up by the backend (`d@:252:DefaultActionGroup:…`), and
+`DynamicActionsIdHolder` drops such an id 30 s later unless the client fires `AsyncActionsModel.syncRegisteredActions` with
+it. Then + opened an empty menu. Ideate now fires it when the tab is filled, and again as `removed` when the tab goes. Other
+places that keep such ids are issue 615.
+
+**Not there yet.** "Forward Local → Remote" is greyed out until issue 607. Output is still hidden (issue 569).
+JetBrains Client greys out Apply while a new row's port is empty, Ideate doesn't (issue 617).
+
+Checked live against a scratch backend with a small web server on 18123: the page came back through 18124; a taken port; −;
++ after 55 s. Not checked: a click on the link (it opens the browser), a failed row, a phone.

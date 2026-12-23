@@ -1291,6 +1291,9 @@ fun ClientScreen(
               onSelect = session::selectPanelTab,
               onType = session::popupType,
               onClick = session::clickPanelButton,
+              onLink = session::clickPanelLink,
+              onSelectRow = session::selectPanelRow,
+              onToolbarButton = session::panelMenu,
             )
           }
         },
