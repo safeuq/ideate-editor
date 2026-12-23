@@ -329,6 +329,7 @@ fun ClientScreen(
     terminalFont = withContext(Dispatchers.IO) { session.terminalFont() }
     terminalOptions = withContext(Dispatchers.IO) { session.terminalOptions() }
   }
+  val drag = remember { ToolWindowDrag() }
   BoxWithConstraints(
     Modifier.fillMaxSize()
       // On Android, while the editor or the terminal takes text, a key goes to the keyboard app
@@ -338,6 +339,10 @@ fun ClientScreen(
         onGestureKey(event, true)
       }
       .onPreviewKeyEvent { event ->
+        if (drag.window != null && event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+          drag.cancel()
+          return@onPreviewKeyEvent true
+        }
         if (onGestureKey(event, false)) return@onPreviewKeyEvent true
         // The root sees a key before the focused view: it takes only its own actions here (Go to
         // Class, File, Symbol, the main menu), whichever keys the keymap gives them.
@@ -717,11 +722,27 @@ fun ClientScreen(
     // Move To: the window's button and the window go to [place]; open, it stays open there (in
     // place of a window open at that place, as IntelliJ shows one window per place). Saved as the
     // window's anchor and side_tool, as JetBrains Client's setSideToolAndAnchor stores it.
-    fun moveWindow(window: ToolWindow, place: Place, before: ToolWindow? = null) {
-      val wasOpen = windows.isOpen(window)
+    // A drop also shows a closed window ([show], AbstractDroppableStripe.finishDrop).
+    fun moveWindow(
+      window: ToolWindow,
+      place: Place,
+      before: ToolWindow? = null,
+      show: Boolean = false,
+    ) {
+      val wasOpen = show || windows.isOpen(window)
       windows.close(window)
       buttonsLayout = buttonsLayout.moved(latestButtons.value, window, place, before)
       if (wasOpen) windows.open(ToolWindow(window.id, window.title, window.icon, place))
+    }
+
+    SideEffect {
+      drag.buttons = buttons
+      drag.open = windows.open.toMap()
+      drag.onDrop = { window, drop ->
+        moveWindow(window, drop.place, drop.before, show = true)
+        touched(window)
+      }
+      if (layout != ScreenLayout.WIDE) drag.panes = null
     }
 
     // Every shown window keeps its bar button from then on, however it was opened (⋯, a key, the
@@ -1092,8 +1113,12 @@ fun ClientScreen(
           }
         }
       }
+      val screenDensity = LocalDensity.current
       val windowModifier =
         modifier
+          .onGloballyPositioned {
+            drag.windowBounds[window.id] = it.boundsInRoot().toDp(screenDensity)
+          }
           .onFocusChanged {
             if (it.hasFocus) activeWindow = window.id
             else if (activeWindow == window.id) activeWindow = null
@@ -1303,6 +1328,7 @@ fun ClientScreen(
               Modifier.fillMaxWidth(),
               active = activeWindow,
               live = DEBUG_WINDOW.takeIf { state.debug.running },
+              drag = drag,
             )
           }
         }
@@ -1319,6 +1345,7 @@ fun ClientScreen(
               foot = listOf(Place.BOTTOM_LEFT),
               active = activeWindow,
               live = DEBUG_WINDOW.takeIf { state.debug.running },
+              drag = drag,
             )
             PanelLine(vertical = true)
             // Left pane | editor | right pane, with the bottom area under all three, as IntelliJ's
@@ -1354,7 +1381,11 @@ fun ClientScreen(
                   second = { EditorAndRight(Modifier.fillMaxSize()) },
                 )
             }
-            val main = Modifier.weight(1f).fillMaxHeight().padding(vertical = Islands.islandInset)
+            val main =
+              Modifier.weight(1f)
+                .fillMaxHeight()
+                .padding(vertical = Islands.islandInset)
+                .onGloballyPositioned { drag.panes = it.boundsInRoot().toDp(density) }
             if (windows.openOn(Side.BOTTOM).isEmpty()) Panes(main)
             else
               SplitPane(
@@ -1378,6 +1409,7 @@ fun ClientScreen(
               mirrored = true,
               active = activeWindow,
               live = DEBUG_WINDOW.takeIf { state.debug.running },
+              drag = drag,
             )
           }
         ScreenLayout.COMPACT ->
@@ -1393,6 +1425,7 @@ fun ClientScreen(
               Modifier.fillMaxHeight(),
               active = activeWindow,
               live = DEBUG_WINDOW.takeIf { state.debug.running },
+              drag = drag,
             )
             PanelLine(vertical = true)
             val main =
@@ -1458,6 +1491,7 @@ fun ClientScreen(
           windowFocused = windowInfo.isWindowFocused,
         )
     }
+    ToolWindowDragOverlay(drag)
     // A backend popup opened from the editor (a status bar widget's list) takes the keys; when the
     // last one closes they go back to the editor, as AWT gives the frame's focus back to the
     // component that had it before IntelliJ's popup window took it (row 124).

@@ -17,11 +17,11 @@ class ToolWindowDropTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/536
    *
-   * `recomputeBounds`: the gap opens in front of the first button whose middle the pointer has not
-   * passed; the separator divides the halves.
+   * `recomputeBounds`: the gap opens in front of the first button whose middle the dragged one's
+   * start has not passed; the separator divides the halves.
    */
   @Test
-  fun theGapFollowsThePointerAlongTheBar() {
+  fun theGapFollowsTheButtonAlongTheBar() {
     val section =
       BarSection(
         listOf(Place.LEFT_TOP to listOf(project, commit), Place.LEFT_BOTTOM to listOf(structure)),

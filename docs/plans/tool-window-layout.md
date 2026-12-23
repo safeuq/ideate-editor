@@ -1046,3 +1046,33 @@ Not measured: a drag itself. The inspector cannot drag, so its picture and gaps 
   its button then opened it a second time. Compose had kept the menu's click handler with the first
   `ToolWindow` copy (left top), because two copies are equal by id. `ToolWindowState` now goes by id,
   and the actions look up the window's current place (`current` in `ClientScreen`).
+
+## Addendum 2026-12-23 12:52 IST: dragging a button with the mouse (issue 536, part 1)
+
+`ToolWindowDrop.kt` is the arithmetic, `ToolWindowDrag.kt` the mouse handling and the picture. A drop
+calls the same `moveWindow` as Move To, and then shows the window (`finishDrop`).
+
+Taken from the source of 263.7307.200, because the inspector cannot drag:
+
+| What | Value | Where |
+|---|---|---|
+| Distance before a drag starts | 7 | `MouseDragHelper.DRAG_START_DEADZONE` |
+| Picture | the button without its icon padding, opacity .85 | `ToolWindowDragHelper.THUMB_OPACITY`, `createStripeButtonDragImage` |
+| "Move To Left Top" | 10 beside the picture, right of it for the left places, else left | `ToolWindowDragHelper`, `getDropTooltipTitle` |
+| A button gives way | while the dragged button starts before its middle | `AbstractDroppableStripe.recomputeBounds` |
+| Separator | 11 high, a line 24 wide; blue while a half is empty | `StripeButtonSeparator` |
+| An empty half | a dashed 30 × 30 box, dashes 4 and 4 | `AbstractDroppableStripe.paintComponent` |
+| Side area with nothing open | 350 wide, its upper and lower half | `StripeV2.getFirstVisibleToolWindowSize` |
+| Bottom area with nothing open | a quarter of the panes, at least 200 high, its left and right half | `getToolWindowDropAreaBounds` |
+| Over the bar | upper half: the side; below: the bottom group, up to its buttons + 40 or 350 | `StripeV2.containsPoint` |
+| Areas that overlap | the window's own side first, then left, bottom, right | `ToolWindowPaneNewButtonManager.getStripeFor` |
+
+- The foot is drawn from the bottom up, so the button above the gap is the next one in the order.
+  Example: Terminal dropped between Problems and Version Control is saved as Version Control 0,
+  Problems 1, Terminal 2.
+- Outside every target, and with Escape, the button goes back and nothing is saved (D35).
+- The phone layouts have only their bars as targets.
+- Checked live on a Mac: Terminal within the foot, Structure from the left bar to the lower right
+  pane, Project let go over the editor. The saved file was right each time. Not checked live: the
+  phone layouts, and the look during the drag, which a stored test picture shows.
+- Not in this part: the drag by a window's header, ⋯ (part 2) and touch (part 3).

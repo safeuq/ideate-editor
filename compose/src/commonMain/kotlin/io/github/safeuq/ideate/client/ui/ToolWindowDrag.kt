@@ -1,0 +1,323 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.ui.component.TooltipPanel
+import io.github.safeuq.ideate.client.ui.theme.Islands
+import kotlin.math.roundToInt
+
+/** A bar on screen: its rectangle and where its first button starts, both in dp from the root. */
+data class DropBar(
+  val bounds: Rect,
+  val start: Float,
+  val vertical: Boolean,
+  val top: List<Place>,
+  val foot: List<Place>,
+)
+
+/**
+ * Dragging a tool window's button with the mouse, as IntelliJ's `ToolWindowDragHelper`: the bars
+ * and panes tell where they are, [move] finds the target, and the release calls [onDrop] with it.
+ * Released outside every target nothing changes (IntelliJ would make the window float, which Ideate
+ * doesn't have; docs/deviations.md D35). All positions are in dp from the root.
+ */
+class ToolWindowDrag {
+  /** The dragged window; null: no drag. */
+  var window by mutableStateOf<ToolWindow?>(null)
+    private set
+
+  var pointer by mutableStateOf(Offset.Zero)
+    private set
+
+  /** Where the dragged window would land; null: nowhere, it goes back. */
+  var drop by mutableStateOf<ToolWindowDrop?>(null)
+    private set
+
+  /** Where the pointer holds the button, from the button's top left. */
+  var grab = Offset.Zero
+    private set
+
+  /** The picture's top left in the button: it is drawn without the icon padding. */
+  var inset = Offset.Zero
+    private set
+
+  var onDrop: (ToolWindow, ToolWindowDrop) -> Unit = { _, _ -> }
+  var buttons = ToolWindowButtons(emptyMap(), emptyList())
+  /** The open windows; their rectangles are in [windowBounds]. */
+  var open: Map<Place, ToolWindow> = emptyMap()
+  /** The panes between the bars; null where the bars are the only target (the phone layouts). */
+  var panes: Rect? = null
+  val windowBounds = mutableMapOf<String, Rect>()
+  val buttonBounds = mutableMapOf<String, Rect>()
+  val bars = mutableMapOf<Any, DropBar>()
+
+  fun windowAt(position: Offset): ToolWindow? =
+    buttons.byPlace.values.flatten().firstOrNull { buttonBounds[it.id]?.contains(position) == true }
+
+  fun start(window: ToolWindow, grab: Offset, inset: Offset) {
+    this.window = window
+    this.grab = grab
+    this.inset = inset
+  }
+
+  fun move(position: Offset) {
+    val window = window ?: return
+    pointer = position
+    drop = target(window, position)
+  }
+
+  /** Lets go: the drop, if there is one. */
+  fun finish() {
+    val dragged = window
+    val target = drop
+    cancel()
+    if (dragged != null && target != null) onDrop(dragged, target)
+  }
+
+  /** Escape, or the drag's bar left the screen: the button goes back. */
+  fun cancel() {
+    window = null
+    drop = null
+  }
+
+  /** The panes as drop areas, or null while they aren't one. */
+  fun paneAreas(): PaneAreas? = panes?.let { panes ->
+    PaneAreas(
+      panes,
+      open.mapNotNull { (place, window) -> windowBounds[window.id]?.let { place to it } }.toMap(),
+    )
+  }
+
+  private fun target(window: ToolWindow, position: Offset): ToolWindowDrop? {
+    val bar = bars.values.firstOrNull { it.bounds.contains(position) }
+    if (bar != null) return barTarget(bar, window, position)
+    val own = buttons.byPlace.entries.firstOrNull { window in it.value }?.key ?: window.place
+    return paneAreas()?.placeAt(position, own.side)?.let { ToolWindowDrop(it, null) }
+  }
+
+  // StripeV2.containsPoint: a side bar's upper half is its top buttons', the foot takes
+  // DROP_SIDE_WIDTH (the default size of a window) from below, or its buttons and a bit more. In
+  // between, on a high window, is no target.
+  private fun barTarget(bar: DropBar, window: ToolWindow, position: Offset): ToolWindowDrop? {
+    val length = Islands.stripeButtonLength.value
+    // The dragged button's own start, not the pointer: the gap then opens under the button.
+    val along = if (bar.vertical) position.y - grab.y else position.x - grab.x
+    if (bar.foot.isEmpty() || position.y < bar.bounds.center.y)
+      return buttons.section(bar.top, window).dropAt(along - bar.start, length)
+    val section = buttons.section(bar.foot, window, fromTheFoot = true)
+    val height = section.groups.sumOf { it.second.size } * length
+    val zone = maxOf(DROP_SIDE_WIDTH, height + DROP_FOOT_EXTRA)
+    if (position.y < bar.bounds.bottom - zone) return null
+    // The foot already has the gap: it starts one button higher.
+    return section.dropAt(along - (bar.bounds.bottom - height - length), length)
+  }
+}
+
+/**
+ * The buttons a bar draws for [places] while [dragged] is off it. A side's two halves are both
+ * there, also an empty one; the phone's bar with all six places leaves empty ones out.
+ */
+fun ToolWindowButtons.section(
+  places: List<Place>,
+  dragged: ToolWindow,
+  fromTheFoot: Boolean = false,
+): BarSection {
+  val groups = places.map { place ->
+    val others = byPlace[place].orEmpty() - dragged
+    place to if (fromTheFoot) others.asReversed() else others
+  }
+  val filled = groups.filter { it.second.isNotEmpty() }
+  return BarSection(if (places.size > 2 && filled.isNotEmpty()) filled else groups, fromTheFoot)
+}
+
+internal fun Rect.toDp(density: Density) =
+  Rect(
+    left / density.density,
+    top / density.density,
+    right / density.density,
+    bottom / density.density,
+  )
+
+/**
+ * Tells [drag] about this bar and starts drags of its buttons, before the buttons see the mouse.
+ */
+internal fun Modifier.dragsButtons(
+  drag: ToolWindowDrag,
+  vertical: Boolean,
+  mirrored: Boolean,
+  top: List<Place>,
+  foot: List<Place>,
+  scrolled: () -> Int,
+): Modifier = composed {
+  val key = remember { Any() }
+  val density = LocalDensity.current
+  DisposableEffect(drag) {
+    onDispose { drag.bars.remove(key) }
+  }
+  onGloballyPositioned { coordinates ->
+      val bounds = coordinates.boundsInRoot().toDp(density)
+      val inset = if (vertical) bounds.top + Islands.stripeTopInset.value else bounds.left
+      drag.bars[key] = DropBar(bounds, inset - scrolled() / density.density, vertical, top, foot)
+    }
+    .pointerInput(drag, vertical, mirrored) {
+      awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        // Touch is another gesture (part 3 of issue 536).
+        if (down.type != PointerType.Mouse || !currentEvent.buttons.isPrimaryPressed)
+          return@awaitEachGesture
+        val bar = drag.bars[key]?.bounds?.topLeft ?: return@awaitEachGesture
+        fun inRoot(position: Offset) = bar + position / density.density
+        val window = drag.windowAt(inRoot(down.position)) ?: return@awaitEachGesture
+        val button = drag.buttonBounds.getValue(window.id)
+        var started = false
+        try {
+          while (true) {
+            val change =
+              awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                ?: break
+            val position = inRoot(change.position)
+            // MouseDragHelper.DRAG_START_DEADZONE
+            if (!started && (position - inRoot(down.position)).getDistance() >= DRAG_DEAD_ZONE) {
+              started = true
+              drag.start(
+                window,
+                inRoot(down.position) - button.topLeft,
+                pictureInset(vertical, mirrored),
+              )
+            }
+            if (started) {
+              change.consume()
+              drag.move(position)
+            }
+            if (!change.pressed) {
+              if (started) drag.finish()
+              break
+            }
+          }
+        } finally {
+          if (started) drag.cancel()
+        }
+      }
+    }
+}
+
+private const val DRAG_DEAD_ZONE = 7f
+
+/** The highlight's place in the button: the picture is the button without its icon padding. */
+private fun pictureInset(vertical: Boolean, mirrored: Boolean): Offset {
+  val along = Islands.stripeHighlightTop.value
+  val edge = Islands.stripeHighlightStart.value
+  val inner = Islands.stripeHighlightEnd.value
+  return if (vertical) Offset(if (mirrored) inner else edge, along) else Offset(along, inner)
+}
+
+/**
+ * Over the screen while a button is dragged: the target's area, the button's picture under the
+ * pointer (`createStripeButtonDragImage`, `THUMB_OPACITY`) and "Move To Left Top" beside it.
+ */
+@Composable
+internal fun ToolWindowDragOverlay(drag: ToolWindowDrag) {
+  val window = drag.window ?: return
+  val density = LocalDensity.current
+  var origin by remember { mutableStateOf(Offset.Zero) }
+  fun px(position: Offset) =
+    with(density) {
+      IntOffset(
+        ((position.x - origin.x) * this.density).roundToInt(),
+        ((position.y - origin.y) * this.density).roundToInt(),
+      )
+    }
+  Box(
+    Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() / density.density },
+  ) {
+    val place = drag.drop?.place
+    place
+      ?.let { drag.paneAreas()?.target(it) }
+      ?.let { area ->
+        Box(
+          Modifier.offset { px(area.topLeft) }
+            .size(area.width.dp, area.height.dp)
+            .background(Islands.color("ToolWindow.DragAndDrop.areaBackground")),
+        )
+      }
+    val picture = Islands.stripeButtonLength - Islands.stripeHighlightTop * 2
+    val at = drag.pointer - drag.grab + drag.inset
+    Box(
+      Modifier.offset { px(at) }
+        .size(picture)
+        .alpha(PICTURE_OPACITY)
+        .background(Islands.color("ToolWindow.Button.DragAndDrop.buttonFloatingBackground")),
+      contentAlignment = Alignment.Center,
+    ) {
+      window.icon
+        ?.let { LocalIcons.current.painter(stripeIconPath(it, tint = null)) }
+        ?.let { Image(it, contentDescription = null, Modifier.size(Islands.stripeIcon)) }
+    }
+    if (place != null) {
+      // Beside the picture, on the side of the screen's middle.
+      val onRight = "LEFT" in place.name
+      Layout({ TooltipPanel(AnnotatedString(moveToTitle(place))) }) { measurables, constraints ->
+        val tooltip = measurables.single().measure(Constraints())
+        val left = px(at)
+        val gap = TOOLTIP_GAP.dp.roundToPx()
+        val side = picture.roundToPx()
+        layout(constraints.maxWidth, constraints.maxHeight) {
+          tooltip.place(
+            if (onRight) left.x + side + gap else left.x - gap - tooltip.width,
+            left.y + (side - tooltip.height) / 2,
+          )
+        }
+      }
+    }
+  }
+}
+
+private const val PICTURE_OPACITY = .85f
+private const val TOOLTIP_GAP = 10
+
+/** `getDropTooltipTitle`: the menu's name and the place's, e.g. "Move To Left Top". */
+private fun moveToTitle(place: Place): String {
+  val name =
+    when (place) {
+      Place.LEFT_TOP -> IdeateBundle.message("toolwindow.move.to.left.top")
+      Place.LEFT_BOTTOM -> IdeateBundle.message("toolwindow.move.to.left.bottom")
+      Place.BOTTOM_LEFT -> IdeateBundle.message("toolwindow.move.to.bottom.left")
+      Place.BOTTOM_RIGHT -> IdeateBundle.message("toolwindow.move.to.bottom.right")
+      Place.RIGHT_TOP -> IdeateBundle.message("toolwindow.move.to.right.top")
+      Place.RIGHT_BOTTOM -> IdeateBundle.message("toolwindow.move.to.right.bottom")
+    }
+  return IdeateBundle.message("toolwindow.move.to") + " " + name
+}

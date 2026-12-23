@@ -51,13 +51,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -500,9 +508,10 @@ fun ToolWindowBar(
   active: String? = null,
   /** The id of the window whose program runs: its icon has the green dot. */
   live: String? = null,
+  drag: ToolWindowDrag = remember { ToolWindowDrag() },
 ) {
   @Composable
-  fun Separator() {
+  fun Separator(color: Color = Islands.toolbarSeparator) {
     // Measured against Gateway (2026-11-17): a 1 dp line as long as the highlight and lined up
     // with it, 5 dp from the buttons on either side.
     val length =
@@ -514,47 +523,106 @@ fun ToolWindowBar(
         else
           Modifier.padding(start = 5.dp, end = 5.dp, bottom = Islands.stripeHighlightStart)
             .size(1.dp, length))
-        .background(Islands.toolbarSeparator),
+        .background(color),
     )
   }
 
-  val morePlace = buttons.morePlace()
+  // One button's length, open for the dragged button ([target]); an empty half shows
+  // AbstractDroppableStripe's dashed 30 × 30 box in it.
+  @Composable
+  fun Gap(target: Boolean, empty: Boolean) {
+    val fill = Islands.color("ToolWindow.Button.DragAndDrop.buttonDropBackground")
+    val border = Islands.color("ToolWindow.Button.DragAndDrop.buttonDropBorderColor")
+    val across = Islands.stripeButtonWidth
+    val along = Islands.stripeButtonLength
+    Box(
+      (if (vertical) Modifier.size(across, along) else Modifier.size(along, across)).drawBehind {
+        val start = Islands.stripeHighlightStart.toPx()
+        val end = Islands.stripeHighlightEnd.toPx()
+        val inset = Islands.stripeHighlightTop.toPx()
+        val topLeft =
+          if (vertical) Offset(if (mirrored) end else start, inset) else Offset(inset, end)
+        val area =
+          if (vertical) Size(size.width - start - end, size.height - inset * 2)
+          else Size(size.width - inset * 2, size.height - start - end)
+        val radius = CornerRadius(Islands.stripeHighlightRadius.toPx())
+        if (target) drawRoundRect(fill, topLeft, area, radius)
+        if (empty) {
+          val box = 30.dp.toPx()
+          val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+          drawRect(
+            border,
+            Offset((size.width - box) / 2, (size.height - box) / 2),
+            Size(box, box),
+            style = Stroke(1.dp.toPx(), pathEffect = dash),
+          )
+        }
+      },
+    )
+  }
+
+  val density = LocalDensity.current
+  val dragged = drag.window
+  val drop = drag.drop?.takeIf { it.index != null }
+  val morePlace =
+    if (dragged == null) buttons.morePlace()
+    else buttons.copy(byPlace = buttons.byPlace.mapValues { it.value - dragged }).morePlace()
 
   @Composable
   fun Groups(places: List<Place>, fromTheFoot: Boolean = false) {
     var first = true
+    // Over these groups both halves show, also an empty one.
+    val over = drop != null && drop.place in places
+    val drawn = dragged?.let { buttons.section(places, it, fromTheFoot).groups.toMap() }
     for (place in places) {
       val inOrder = buttons.byPlace[place].orEmpty()
-      val group = if (fromTheFoot) inOrder.asReversed() else inOrder
+      val group =
+        if (drawn != null) drawn[place].orEmpty()
+        else if (fromTheFoot) inOrder.asReversed() else inOrder
       val withMore = place == morePlace && buttons.more.isNotEmpty()
-      if (group.isEmpty() && !withMore) continue
-      if (!first) Separator()
+      val empty = over && drawn?.get(place)?.isEmpty() == true && places.size == 2
+      if (group.isEmpty() && !withMore && !empty && drop?.place != place) continue
+      if (!first)
+        if (over && places.size == 2 && drawn?.values?.any { it.isEmpty() } == true)
+          Separator(Islands.color("ToolWindow.Stripe.DragAndDrop.separatorColor"))
+        else Separator()
       first = false
-      group.forEach { window ->
-        StripeButton(
-          window.icon,
-          window.title,
-          window in open,
-          window.id == active,
-          vertical,
-          mirrored,
-          live = window.id == live,
+      val gapAt = drop?.index?.takeIf { drop.place == place }
+      group.forEachIndexed { index, window ->
+        if (gapAt == index) Gap(target = true, empty = false)
+        Box(
+          Modifier.onGloballyPositioned {
+            drag.buttonBounds[window.id] = it.boundsInRoot().toDp(density)
+          },
         ) {
-          onClick(window)
+          StripeButton(
+            window.icon,
+            window.title,
+            window in open,
+            window.id == active,
+            vertical,
+            mirrored,
+            live = window.id == live,
+          ) {
+            onClick(window)
+          }
         }
       }
+      if (gapAt == group.size || empty) Gap(target = gapAt == group.size, empty)
       if (withMore) MoreButton(buttons.more, onClick, vertical)
     }
   }
 
+  val scroll = rememberScrollState()
   if (vertical) {
     BoxWithConstraints(
       modifier
         .width(Islands.stripeThickness)
-        .alpha(if (Islands.isIslands && !windowFocused) Islands.inactiveAlpha else 1f),
+        .alpha(if (Islands.isIslands && !windowFocused) Islands.inactiveAlpha else 1f)
+        .dragsButtons(drag, vertical, mirrored, top, foot) { scroll.value },
     ) {
       Column(
-        Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(scroll),
         verticalArrangement = Arrangement.SpaceBetween,
         // Buttons against the window edge; the bar's extra 3 dp face the islands.
         horizontalAlignment = if (mirrored) Alignment.End else Alignment.Start,
@@ -574,7 +642,8 @@ fun ToolWindowBar(
     Row(
       modifier
         .height(Islands.stripeThickness)
-        .horizontalScroll(rememberScrollState())
+        .dragsButtons(drag, vertical, mirrored, top + foot, emptyList()) { scroll.value }
+        .horizontalScroll(scroll)
         .alpha(if (Islands.isIslands && !windowFocused) Islands.inactiveAlpha else 1f),
       verticalAlignment = Alignment.Bottom,
     ) {

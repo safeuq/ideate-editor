@@ -1,0 +1,154 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.performMouseInput
+import io.github.safeuq.ideate.client.testing.assertScreenshot
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.UiDensity
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+@OptIn(ExperimentalTestApi::class)
+class ToolWindowDragTest {
+  private val density = Islands.density
+
+  @BeforeTest
+  fun normalSize() {
+    Islands.density = UiDensity.NORMAL
+  }
+
+  @AfterTest
+  fun sizeBack() {
+    Islands.density = density
+  }
+
+  private fun window(title: String, place: Place) =
+    ToolWindow(title, title, "expui/toolwindows/commit.svg", place)
+
+  private val project = window("Project", Place.LEFT_TOP)
+  private val commit = window("Commit", Place.LEFT_TOP)
+  private val versionControl = window("Version Control", Place.BOTTOM_LEFT)
+  private val terminal = window("Terminal", Place.BOTTOM_LEFT)
+
+  private val clicks = mutableListOf<ToolWindow>()
+  private val drops = mutableListOf<Pair<ToolWindow, ToolWindowDrop>>()
+
+  /** A 400 high left bar: Project 1..41, Commit 41..81; Terminal 320..360, Version Control 360. */
+  private fun bar(check: ComposeUiTest.(ToolWindowDrag) -> Unit) {
+    val buttons =
+      ToolWindowButtons(
+        mapOf(
+          Place.LEFT_TOP to listOf(project, commit),
+          Place.BOTTOM_LEFT to listOf(versionControl, terminal),
+        ),
+        emptyList(),
+      )
+    val drag = ToolWindowDrag()
+    drag.buttons = buttons
+    drag.onDrop = { window, drop -> drops += window to drop }
+    showUi(
+      600,
+      400,
+      {
+        ToolWindowBar(
+          buttons,
+          open = emptySet(),
+          onClick = { clicks += it },
+          vertical = true,
+          windowFocused = true,
+          top = listOf(Place.LEFT_TOP, Place.LEFT_BOTTOM),
+          foot = listOf(Place.BOTTOM_LEFT),
+          drag = drag,
+        )
+        ToolWindowDragOverlay(drag)
+      },
+    ) {
+      check(drag)
+    }
+  }
+
+  /** The window itself; a button's tooltip is a second root. */
+  private fun ComposeUiTest.screen() = onAllNodes(isRoot())[0]
+
+  private fun ComposeUiTest.dragTo(from: Offset, to: Offset, release: Boolean = true) {
+    screen().performMouseInput {
+      moveTo(from)
+      press()
+      moveTo(from + Offset(0f, 10f))
+      moveTo(to)
+      if (release) release()
+    }
+    waitForIdle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/536
+   *
+   * A button dragged with the mouse lands where it is let go, and that is no click. The foot is
+   * drawn reversed: between Terminal and Version Control is in front of Terminal in the order.
+   */
+  @Test
+  fun aDraggedButtonLandsWhereItIsLetGo() = bar {
+    dragTo(Offset(20f, 20f), Offset(20f, 355f))
+    assertEquals(listOf(project to ToolWindowDrop(Place.BOTTOM_LEFT, terminal, 1)), drops.toList())
+    dragTo(Offset(20f, 380f), Offset(20f, 10f))
+    assertEquals(versionControl to ToolWindowDrop(Place.LEFT_TOP, project, 0), drops.last())
+    assertEquals(emptyList(), clicks.toList())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/536
+   *
+   * Let go outside every target the button goes back, and so it does when the drag is cancelled
+   * (Escape). A press that hardly moves stays a click.
+   */
+  @Test
+  fun aButtonGoesBackWithoutATarget() = bar { drag ->
+    dragTo(Offset(20f, 20f), Offset(400f, 200f), release = false)
+    assertEquals(project, drag.window)
+    onAllNodesWithContentDescription("Project").fetchSemanticsNodes().let {
+      assertEquals(0, it.size, "the dragged button is off the bar")
+    }
+    screen().performMouseInput { release() }
+    waitForIdle()
+    assertEquals(null, drag.window)
+
+    dragTo(Offset(20f, 20f), Offset(20f, 355f), release = false)
+    runOnIdle { drag.cancel() }
+    screen().performMouseInput { release() }
+    waitForIdle()
+    assertEquals(emptyList(), drops.toList())
+    assertEquals(emptyList(), clicks.toList())
+
+    screen().performMouseInput {
+      moveTo(Offset(20f, 20f))
+      press()
+      moveTo(Offset(22f, 23f))
+      release()
+    }
+    waitForIdle()
+    assertEquals(listOf(project), clicks.toList())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/536
+   *
+   * During the drag: the gap, the dashed box of the empty lower half, the target's area, the
+   * button's picture and "Move To Left Bottom".
+   */
+  @Test
+  fun theDragShowsWhereTheButtonLands() = bar { drag ->
+    drag.panes = Rect(41f, 0f, 600f, 400f)
+    dragTo(Offset(20f, 20f), Offset(30f, 75f), release = false)
+    assertScreenshot("tool-window-drag", screen())
+    screen().performMouseInput { release() }
+  }
+}

@@ -38,10 +38,10 @@ data class BarSection(
 data class ToolWindowDrop(val place: Place, val before: ToolWindow?, val index: Int? = null)
 
 /**
- * The drop for a pointer [along] a bar's section, measured from the section's start. A button gives
- * way once the pointer is before its middle, as does the separator; an empty group keeps one
- * button's length open. Example, buttons 40 long: `[Project, Commit] | [Structure]`, along 30 is
- * between Project and Commit, 84 the end of the first group, 90 in front of Structure.
+ * The drop for a dragged button starting at [along], measured from the section's start. A button
+ * gives way while the dragged one starts before its middle, as does the separator; an empty group
+ * keeps one button's length open. Example, buttons 40 long: `[Project, Commit] | [Structure]`, 30
+ * is between Project and Commit, 84 the end of the first group, 90 in front of Structure.
  */
 fun BarSection.dropAt(along: Float, button: Float): ToolWindowDrop {
   fun drop(group: Pair<Place, List<ToolWindow>>, index: Int): ToolWindowDrop {
@@ -95,7 +95,9 @@ data class PaneAreas(val panes: Rect, val open: Map<Place, Rect>) {
     else above.copy(left = above.right - DROP_SIDE_WIDTH)
   }
 
-  /** The rectangle [place] would take: its half of the side's area, by the divider if it has one. */
+  /**
+   * The rectangle [place] would take: its half of the side's area, by the divider if it has one.
+   */
   fun target(place: Place): Rect {
     val area = area(place.side)
     val halves = Place.entries.filter { it.side == place.side }

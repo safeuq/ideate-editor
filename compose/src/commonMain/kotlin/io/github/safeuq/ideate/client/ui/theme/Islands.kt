@@ -186,6 +186,22 @@ object Islands {
       "IconBadge.successBackground" to { lightOrDark(0xFF55A76A, 0xFF5FAD65) },
       // paintIslandAreaRaw: JBColor.namedColor("Island.borderColor", getMainBackgroundColor())
       "Island.borderColor" to { color("MainWindow.background") },
+      // JBUI.CurrentTheme.ToolWindow.DragAndDrop and stripeSeparatorColor(dnd = true)
+      "ToolWindow.Button.DragAndDrop.buttonDropBackground" to
+        {
+          color("DragAndDrop.areaBackground")
+        },
+      "DragAndDrop.areaBackground" to { lightOrDark(0xFF3D7DCC, 0xFF404A57) },
+      "ToolWindow.Button.DragAndDrop.buttonFloatingBackground" to
+        {
+          color("ActionButton.pressedBackground")
+        },
+      "ToolWindow.Button.DragAndDrop.buttonDropBorderColor" to
+        {
+          lightOrDark(0xFF407BF2, 0xFF548AF7)
+        },
+      "ToolWindow.DragAndDrop.areaBackground" to { lightOrDark(0xFFA0BDF8, 0xFF366ACF) },
+      "ToolWindow.Stripe.DragAndDrop.separatorColor" to { lightOrDark(0xFF407BF2, 0xFF548AF7) },
     )
 
   /** [key] in the current theme, or [fallback] when the theme doesn't set it. */
