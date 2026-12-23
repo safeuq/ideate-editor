@@ -8,6 +8,7 @@ import io.github.safeuq.ideate.client.ssh.SshPortForwarder
 import io.github.safeuq.ideate.client.ssh.SshSession
 import java.io.Closeable
 import java.io.File
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.file.attribute.PosixFilePermissions
@@ -25,7 +26,9 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
  */
 internal class LocalSshServer : Closeable {
   private val folder = createTempDirectory("ideate-sshd").toFile()
-  private val port = ServerSocket(0).use { it.localPort }
+  // On 127.0.0.1, where the tests connect: macOS lets another program take the same port there when
+  // this socket listens on all addresses (issue 545).
+  private val port = loopbackSocket().use { it.localPort }
   private val login = SshKeys.generateEd25519("Ideate test")
   private val knownHosts = KnownHosts(MemoryText())
   private var server: Process? = null
@@ -33,7 +36,7 @@ internal class LocalSshServer : Closeable {
   private var session: SshSession? = null
 
   /** The backend's stand-in. */
-  private val echo = ServerSocket(0)
+  private val echo = loopbackSocket()
 
   init {
     assumeTrue(File(SSHD).canExecute(), "No $SSHD")
@@ -173,4 +176,6 @@ internal class LocalSshServer : Closeable {
   private companion object {
     const val SSHD = "/usr/sbin/sshd"
   }
+
+  private fun loopbackSocket() = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
 }
