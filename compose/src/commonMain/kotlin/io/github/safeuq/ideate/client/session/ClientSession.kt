@@ -2980,6 +2980,7 @@ class ClientSession(
         selectedEditSession()
           ?: return@onRdOr disabled().also { log("No editor; $actionId not run") }
       val menus = actionMenus ?: return@onRdOr disabled()
+      session.leavePrimaryCaret()
       log("$actionId at offset ${session.caret}")
       menus.runAction(
         actionId,
@@ -3487,6 +3488,7 @@ class ClientSession(
       // `CodeMenu` (Comment with Line Comment, Reformat Code) to try actions that edit the
       // document.
       val group = System.getenv("CLIENT_EDITOR_MENU_GROUP") ?: "EditorPopupMenu"
+      session.leavePrimaryCaret()
       actionMenus?.show(serial, group, "EditorPopup", session.actionTimestamps())
     }
   }

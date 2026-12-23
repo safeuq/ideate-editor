@@ -34,8 +34,8 @@ object VersionHashes {
     mix(mix(mix(mix(mix(previous, offset), moveOffset), oldDocumentLength), oldText), newText)
 
   /**
-   * `RdEditorVersion.hash` of the primary caret: collapsed at [offset], or the selection
-   * [selectionStart]..[selectionEnd].
+   * `RdEditorVersion.hash` of the first caret in the text, number [caretNumber]: collapsed at
+   * [offset], or the selection [selectionStart]..[selectionEnd].
    */
   fun caret(caretNumber: Long, offset: Int, selectionStart: Int, selectionEnd: Int): Long {
     val initial = 127L * 31 + caretNumber

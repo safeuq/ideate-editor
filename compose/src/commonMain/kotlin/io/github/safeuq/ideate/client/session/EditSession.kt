@@ -280,23 +280,37 @@ class EditSession(
   private data class Snapshot(
     val text: String,
     val version: RdDocumentVersion,
-    val caret: Int,
-    val selectionStart: Int,
-    val selectionEnd: Int,
+    val carets: List<EditorCaret>,
+    val primaryCaret: RdCaretId,
     val editorVersion: RdEditorVersion,
   )
 
   var text = ""
     private set
 
-  var caret = 0
+  /**
+   * The carets by their place in the text, as `CaretModelImpl.getAllCarets` sorts them; never
+   * empty.
+   */
+  var carets = listOf(EditorCaret())
     private set
 
-  var selectionStart = 0
-    private set
+  /** The newest caret, which the view follows (`CaretModel.getPrimaryCaret`). */
+  private var primaryCaret = FIRST_CARET
 
-  var selectionEnd = 0
-    private set
+  private val primary
+    get() = carets.firstOrNull { it.id == primaryCaret } ?: carets.first()
+
+  /** The primary caret's offset. */
+  val caret
+    get() = primary.offset
+
+  /** The primary caret's selection; both are [caret] when nothing is selected. */
+  val selectionStart
+    get() = primary.selectionStart
+
+  val selectionEnd
+    get() = primary.selectionEnd
 
   private var documentVersion = RdDocumentVersion(-1, 0)
   private var uniqueId = ""
@@ -663,12 +677,20 @@ class EditSession(
     val from = minOf(anchor.coerceIn(0, text.length), target)
     val to = maxOf(anchor.coerceIn(0, text.length), target)
     if (target == caret && from == selectionStart && to == selectionEnd) return@perform
+    sendCaretChange(listOf(EditorCaret(primary.id, target, from, to)))
+  }
+
+  /**
+   * Only the primary caret stays, before an action runs on the backend: it would act at every
+   * caret, also at those Ideate doesn't show yet.
+   */
+  fun leavePrimaryCaret() = perform {}
+
+  private fun sendCaretChange(after: List<EditorCaret>) {
     val before = snapshot()
     val oldState = caretState()
     val editorBefore = editorVersion
-    caret = target
-    selectionStart = from
-    selectionEnd = to
+    carets = after
     val newState = caretState()
     editorVersion =
       RdEditorVersion(editorBefore.caretModelVersion + 1, documentVersion.hash, caretHash())
@@ -938,6 +960,19 @@ class EditSession(
       return
     }
     if (!canEdit()) return
+    if (carets.size > 1) act(::keepPrimaryCaret)
+    act(body)
+  }
+
+  /**
+   * Leaves only the primary caret. Ideate shows no other one yet, and the user's text must not go
+   * in at a place they can't see (docs/plans/several-cursors.md): the backend is told before their
+   * own action goes to it.
+   */
+  private fun keepPrimaryCaret() = sendCaretChange(listOf(primary))
+
+  /** Runs [body] as one action, sent now and replayed as a whole. */
+  private fun act(body: () -> Unit) {
     currentAction = Action(body)
     try {
       body()
@@ -1140,9 +1175,7 @@ class EditSession(
       change
     }
     val newVersion = documentVersion
-    caret = caretAfter
-    selectionStart = caretAfter
-    selectionEnd = caretAfter
+    carets = listOf(EditorCaret(primary.id, caretAfter))
     editorVersion =
       RdEditorVersion(editorBefore.caretModelVersion + 2, newVersion.hash, caretHash())
     val commandId = commands.next()
@@ -1297,12 +1330,16 @@ class EditSession(
         is RdDocumentChange ->
           "change(${item.offset}, -'${item.oldText.replace("\n", "\\n")}', +'${item.newText.replace("\n", "\\n")}', len ${item.oldDocumentLength}, v${item.oldVersion.value}->${item.newVersion.value}, whole=${item.isWholeTextReplaced})"
         is RdResetDocumentChange -> "reset(${item.text.length} chars, v${item.newVersion.value})"
-        is RdCaretStateSnapshot ->
-          "caret(${item.state.carets.firstOrNull()?.let { "${it.offset.offset} ${it.selection.start.offset}..${it.selection.end.offset}" }})"
-        is RdCaretStateChange ->
-          "caretChange(${item.newState.carets.firstOrNull()?.let { "${it.offset.offset} ${it.selection.start.offset}..${it.selection.end.offset}" }})"
+        is RdCaretStateSnapshot -> "caret(${describe(item.state)})"
+        is RdCaretStateChange -> "caretChange(${describe(item.newState)})"
         else -> null
       }
+    }
+
+  /** Example: two carets, the second with a selection, `10 10..10, 50 50..53`. */
+  private fun describe(state: RdCaretState) =
+    state.carets.joinToString { caret ->
+      "${caret.offset.offset} ${caret.selection.start.offset}..${caret.selection.end.offset}"
     }
 
   private inline fun debug(message: () -> String) {
@@ -1391,10 +1428,9 @@ class EditSession(
               is RdCaretStateChange -> item.newState
               else -> null
             }
-          state?.carets?.firstOrNull()?.let { primary ->
-            caret = primary.offset.offset
-            selectionStart = primary.selection.start.offset
-            selectionEnd = primary.selection.end.offset
+          if (state != null && state.carets.isNotEmpty()) {
+            carets = state.carets.map(::EditorCaret)
+            primaryCaret = state.primaryCaretId
           }
           // One step per caret item, as both sides count (docs/edit-protocol-backend.md 4.2).
           if (state != null)
@@ -1438,7 +1474,7 @@ class EditSession(
     }
   }
 
-  /** Same document changes and same final caret: the backend did exactly what we did locally. */
+  /** Same document changes and same final carets: the backend did exactly what we did locally. */
   private fun sameEdit(speculative: RdPatch, answer: RdPatch): Boolean {
     fun edits(patch: RdPatch) =
       patch.changes.filterIsInstance<RdDocumentChange>().map {
@@ -1452,36 +1488,40 @@ class EditSession(
           (item as? RdCaretStateSnapshot)?.state ?: (item as? RdCaretStateChange)?.newState
         }
         ?.carets
-        ?.firstOrNull()
-        ?.let { Triple(it.offset.offset, it.selection.start.offset, it.selection.end.offset) }
+        ?.map { Triple(it.offset.offset, it.selection.start.offset, it.selection.end.offset) }
     return edits(speculative) == edits(answer) && lastCaret(speculative) == lastCaret(answer)
   }
 
-  private fun snapshot() =
-    Snapshot(text, documentVersion, caret, selectionStart, selectionEnd, editorVersion)
+  private fun snapshot() = Snapshot(text, documentVersion, carets, primaryCaret, editorVersion)
 
   private fun restore(snapshot: Snapshot) {
     text = snapshot.text
     documentVersion = snapshot.version
-    caret = snapshot.caret
-    selectionStart = snapshot.selectionStart
-    selectionEnd = snapshot.selectionEnd
+    carets = snapshot.carets
+    primaryCaret = snapshot.primaryCaret
     editorVersion = snapshot.editorVersion
   }
 
   private fun caretState(): RdCaretState {
-    val id = RdCaretId(true, 1)
     fun position(offset: Int) = DocOffsetAndVirtualModel(offset, 0, false)
     return RdCaretState(
-      id,
-      listOf(
-        RdCaret(id, position(caret), RdSelection(position(selectionStart), position(selectionEnd))),
-      ),
+      primary.id,
+      carets.map {
+        RdCaret(
+          it.id,
+          position(it.offset),
+          RdSelection(position(it.selectionStart), position(it.selectionEnd)),
+        )
+      },
       documentVersion,
     )
   }
 
-  private fun caretHash() = VersionHashes.caret(1, caret, selectionStart, selectionEnd)
+  /** `EditorVersionsKt.computeHash`: only the first caret in the text counts. */
+  private fun caretHash() =
+    carets.first().let {
+      VersionHashes.caret(it.id.number, it.offset, it.selectionStart, it.selectionEnd)
+    }
 
   private fun commandVersion() = RdCmdItemVersion(RdCmdVersion(commands.lastFinished), RdCmdId())
 
@@ -1529,12 +1569,16 @@ class EditSession(
       listOf(
         com.jetbrains.rd.ide.model.EditorTimestampModel(
           identity.editorId,
-          listOf(
+          carets.map {
             CaretTimestampModel(
-              RangeMarkerTimestampModel(RdTextRange(selectionStart, selectionEnd), true, document),
-              OffsetTimestampModel(caret, false, document),
-            ),
-          ),
+              RangeMarkerTimestampModel(
+                RdTextRange(it.selectionStart, it.selectionEnd),
+                true,
+                document,
+              ),
+              OffsetTimestampModel(it.offset, false, document),
+            )
+          },
         ),
         *listOfNotNull(identity.fileEditorId?.let(::FileEditorTimestampModel)).toTypedArray(),
         ProjectTimestampModel(identity.projectId),
@@ -1598,3 +1642,26 @@ enum class UndoPath {
 internal fun undoPath(identity: EditorIdentity) =
   if (identity.fileEditorKnown && identity.fileEditorId != null) UndoPath.UNDO_REDO_REQUEST
   else UndoPath.BACKEND_ACTION
+
+/**
+ * One caret of an editor: its [offset] and its selection, both ends equal to [offset] without one.
+ * [id] is the protocol's: its number grows with every caret an editor gets and is never used again,
+ * so the smallest one is the oldest caret (`PatchEngineEditorSynchronizer.createNextId`).
+ */
+data class EditorCaret(
+  val id: RdCaretId = FIRST_CARET,
+  val offset: Int = 0,
+  val selectionStart: Int = offset,
+  val selectionEnd: Int = offset,
+) {
+  internal constructor(
+    caret: RdCaret,
+  ) : this(
+    caret.id,
+    caret.offset.offset,
+    caret.selection.start.offset,
+    caret.selection.end.offset,
+  )
+}
+
+private val FIRST_CARET = RdCaretId(true, 1)
