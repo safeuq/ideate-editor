@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.desktop
 
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.platform.registerSkikoComposeImplementation
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -24,7 +26,13 @@ import kotlin.test.assertEquals
  * Client. Single-line text (label()) keeps Compose's own box. Measured with the real Inter files
  * from the JBR (Skiko renders here; :compose:jvmTest has no Skiko native library).
  */
+@OptIn(InternalComposeUiApi::class)
 class UiLineBoxTest {
+  init {
+    // The app and runComposeUiTest do this themselves; without it these tests fail when run alone.
+    registerSkikoComposeImplementation()
+  }
+
   private val fonts =
     DesktopResources.fonts(File(requireNotNull(System.getProperty("jetbrains.client.lib"))))
 

@@ -1,10 +1,12 @@
 package io.github.safeuq.ideate.client.desktop
 
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.registerSkikoComposeImplementation
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
@@ -44,7 +46,13 @@ import org.jetbrains.skia.Image
 import org.jetbrains.skia.Surface
 
 /** Hand-made Lux batches drawn onto a bitmap; values like those of a real Rename dialog. */
+@OptIn(InternalComposeUiApi::class)
 class LuxPainterTest {
+  init {
+    // The app and runComposeUiTest do this themselves; without it these tests fail when run alone.
+    registerSkikoComposeImplementation()
+  }
+
   private val skiaPng = PngDecoder { bytes -> Image.makeFromEncoded(bytes).toComposeImageBitmap() }
   private val images = LuxImages(skiaPng)
   private val painter =
