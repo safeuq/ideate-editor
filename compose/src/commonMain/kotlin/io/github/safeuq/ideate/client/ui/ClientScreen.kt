@@ -360,6 +360,9 @@ fun ClientScreen(
       .then(insets),
   ) {
     state.exitQuestion?.let { question -> key(question) { ExitQuestionDialog(question, session) } }
+    state.terminateQuestions.firstOrNull()?.let { question ->
+      key(question) { TerminateProcessDialog(question) { session.answerTerminate(question, it) } }
+    }
     state.cannotFindFile?.let { url ->
       key(url) { CannotFindFileDialog(url, session::closeCannotFindFile) }
     }
@@ -897,9 +900,7 @@ fun ClientScreen(
                 isActive,
                 buttonsAlpha,
                 windowGroup,
-              ) {
-                barClick(window)
-              }
+              )
             }
           } else if (
             window == ToolWindow.STRUCTURE &&
@@ -1875,7 +1876,7 @@ private fun EditorTabs(
   fun tabMenu(path: String, name: String): List<MenuEntry> {
     val paths = state.editors.map { it.path }
     val index = paths.indexOf(path)
-    fun close(targets: List<String>) = targets.forEach(session::closeEditor)
+    fun close(targets: List<String>) = session.closeEditors(targets)
     val closeGroup =
       listOf(
         MenuItem(IdeateBundle.message("editor.tabs.close"), shortcut("⌘W", "Ctrl+F4")) {

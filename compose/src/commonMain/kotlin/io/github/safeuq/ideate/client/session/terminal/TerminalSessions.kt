@@ -579,6 +579,19 @@ internal class TerminalSessions(
   fun tab(id: String): TerminalTab? = tabs[id]
 
   /**
+   * `TerminalTabCloseListenerImpl.shouldConfirmClosing`: whether tab [id] has a command running, by
+   * the shell integration, else by the shell's child processes (blocks, see
+   * [LocalTerminalTtyConnector.hasRunningCommands]). A tab that hasn't started has none.
+   *
+   * shortcut: a classic (rd) tab closes without the question; the backend's shell isn't asked. Add
+   * it if classic tabs stay in use.
+   */
+  fun shouldConfirmClosing(id: String): Boolean {
+    val (_, connector) = ijentTabs[id] ?: return false
+    return tabs[id]?.isCommandRunning ?: connector.hasRunningCommands()
+  }
+
+  /**
    * Rename Session (`TerminalRenameTabAction.applyTerminalContentDisplayName`): the tab shows
    * [name] over the program's title and is stored with it as a user-defined name. A tab that hasn't
    * started yet keeps the name for its start.

@@ -30,6 +30,7 @@ import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Job
@@ -448,6 +449,44 @@ class IjentTerminalTest {
     assertEquals("Build", title())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Closing asks while a command runs, by the shell integration, and not at the prompt.
+   */
+  @Test
+  fun closingAsksWhileACommandRuns() {
+    val id = sessions.openIjent(channel, lifetime, options)
+    ijent.starts.poll(10, TimeUnit.SECONDS)!!
+    ijent.output(osc1341("initialized") + osc1341("command_started", "command=${hex("vim a")}"))
+    awaitTrue { sessions.tab(id)?.isCommandRunning == true }
+    assertTrue(sessions.shouldConfirmClosing(id))
+
+    ijent.output(osc1341("command_finished", "exit_code=0", "current_directory=${hex("/p")}"))
+    awaitTrue { sessions.tab(id)?.isCommandRunning == false }
+    assertFalse(sessions.shouldConfirmClosing(id))
+    assertTrue(ijent.starts.isEmpty(), "ps isn't needed")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Without the integration (`sh`) the shell's child processes decide, from `ps` on its machine.
+   */
+  @Test
+  fun withoutTheIntegrationClosingAsksPs() {
+    val id = sessions.openIjent(channel, lifetime, options)
+    ijent.starts.poll(10, TimeUnit.SECONDS)!!
+    ijent.helperOutput = " PPID   PID\n    1  4711\n"
+    assertFalse(sessions.shouldConfirmClosing(id))
+    assertEquals(
+      listOf("ps", "-e", "-o", "ppid,pid"),
+      ijent.starts.poll(10, TimeUnit.SECONDS)!!.argvList,
+    )
+    ijent.helperOutput = " PPID   PID\n 4711  4720\n"
+    assertTrue(sessions.shouldConfirmClosing(id))
+  }
+
   private fun osc1341(vararg parts: String) = "\u001b]1341;" + parts.joinToString(";") + "\u0007"
 
   private fun hex(text: String) = java.util.HexFormat.of().formatHex(text.toByteArray())
@@ -472,6 +511,7 @@ private class FakeIjent : IjentGrpcGrpc.IjentGrpcImplBase() {
   private val shell = AtomicReference<StreamObserver<MessageFromProcess>>()
   private val outputs = CopyOnWriteArrayList<StreamObserver<MessageFromProcessStream>>()
   private val attached = CountDownLatch(1)
+  @Volatile var helperOutput = ""
 
   override fun startProcess(
     response: StreamObserver<MessageFromProcess>,
@@ -506,6 +546,17 @@ private class FakeIjent : IjentGrpcGrpc.IjentGrpcImplBase() {
     request: Pid,
     response: StreamObserver<MessageFromProcessStream>,
   ) {
+    if (request.pid != SHELL_PID) {
+      response.onNext(
+        MessageFromProcessStream.newBuilder()
+          .setData(ByteString.copyFromUtf8(helperOutput))
+          .build(),
+      )
+      response.onNext(
+        MessageFromProcessStream.newBuilder().setEof(ProtoNothing.getDefaultInstance()).build(),
+      )
+      return response.onCompleted()
+    }
     outputs += response
     attached.countDown()
   }

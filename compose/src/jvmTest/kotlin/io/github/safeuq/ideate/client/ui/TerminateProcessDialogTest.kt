@@ -1,0 +1,83 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.ui.terminal.HideWithLastTab
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/**
+ * Closing terminals: the question about running processes, and the window that hides with its last
+ * tab.
+ *
+ * Bug: https://github.com/safeuq/ideate-editor/issues/492
+ */
+class TerminateProcessDialogTest {
+  private fun question(vararg titles: String) =
+    TerminateQuestion(titles.toList(), emptyList(), emptyList())
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * One process is named in the title and the text (`TerminateRemoteProcessDialog`).
+   */
+  @Test
+  fun oneProcessIsNamed() {
+    val answers = mutableListOf<Boolean>()
+    showUi(800, 400, { TerminateProcessDialog(question("vim a")) { answers += it } }) {
+      onNodeWithText("Process 'vim a' Is Running").assertExists()
+      onNodeWithText("Do you want to terminate the process 'vim a'?").assertExists()
+      onNodeWithText("Terminate").performClick()
+      onNodeWithText("Cancel").performClick()
+      waitForIdle()
+      assertEquals(listOf(true, false), answers)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Several processes share one question.
+   */
+  @Test
+  fun severalProcessesAreListed() {
+    showUi(800, 400, { TerminateProcessDialog(question("vim a", "Build")) {} }) {
+      onNodeWithText("Processes Are Running").assertExists()
+      onNodeWithText("Do you want to terminate the processes: 'vim a', 'Build'?").assertExists()
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * `exit` in the last tab hides the window; before, only its close buttons did, and an empty
+   * window stayed. A window still waiting for its first tab stays, and so does one whose project
+   * closes.
+   */
+  @Test
+  fun theWindowHidesWithItsLastTab() {
+    var hidden = 0
+    var hasTabs by mutableStateOf(false)
+    var ready by mutableStateOf(true)
+    showUi(100, 100, { HideWithLastTab(hasTabs, ready) { hidden++ } }) {
+      waitForIdle()
+      assertEquals(0, hidden)
+      hasTabs = true
+      waitForIdle()
+      hasTabs = false
+      waitForIdle()
+      assertEquals(1, hidden)
+      hasTabs = true
+      waitForIdle()
+      ready = false
+      hasTabs = false
+      waitForIdle()
+      assertEquals(1, hidden)
+    }
+  }
+}

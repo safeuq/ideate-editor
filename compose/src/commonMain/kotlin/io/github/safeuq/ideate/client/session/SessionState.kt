@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.session
 import androidx.compose.ui.unit.DpOffset
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
+import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.SubMenu
@@ -545,6 +546,8 @@ data class SessionState(
   val notice: Notice? = null,
   /** The backend's question before leaving the last project; answered by `answerExit`. */
   val exitQuestion: ExitQuestion? = null,
+  /** The questions before closing running terminals, shown one after another. */
+  val terminateQuestions: List<TerminateQuestion> = emptyList(),
   /**
    * A terminal `file:` link whose file the backend doesn't have, shown as "Cannot find file …"
    * until closed (`FileUrlHyperlinkInfo.navigate`).

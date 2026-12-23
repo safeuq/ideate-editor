@@ -208,8 +208,10 @@ import io.github.safeuq.ideate.client.session.terminal.TerminalStartupBackend
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabsStorage
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabsStorageMigration
+import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
 import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
+import io.github.safeuq.ideate.client.session.terminal.terminateQuestion
 import io.github.safeuq.ideate.client.session.terminal.withTerminals
 import io.github.safeuq.ideate.client.ui.FloatingToolbar
 import io.github.safeuq.ideate.client.ui.IS_MAC
@@ -665,7 +667,35 @@ class ClientSession(
     it.copy(showRequest = ShowRequest(windowId, (it.showRequest?.serial ?: 0) + 1))
   }
 
-  fun closeTerminal(id: String) = onRd { checkNotNull(terminalSessions).close(id) }
+  /**
+   * Closes the Terminal window's tabs [ids]. Each one whose process still runs asks first, on its
+   * own (`TerminalTabCloseListener.closeQuery`).
+   */
+  fun closeTerminals(ids: List<String>) {
+    val sessions = checkNotNull(terminalSessions) { "No project yet" }
+    thread(name = "Terminal close check", isDaemon = true) {
+      for (id in ids) {
+        val path = terminalEditorPath(id)
+        val title = sessions.tab(id)?.currentTitle.takeIf { sessions.shouldConfirmClosing(id) }
+        askOrClose(listOf(path), if (title == null) emptyMap() else mapOf(path to title))
+      }
+    }
+  }
+
+  private fun askOrClose(paths: List<String>, running: Map<String, String>) {
+    val question = terminateQuestion(paths, running) ?: return onRd { paths.forEach(::closeNow) }
+    // Asked to close again while the question waits: still one question.
+    mutableState.update {
+      if (question in it.terminateQuestions) it
+      else it.copy(terminateQuestions = it.terminateQuestions + question)
+    }
+  }
+
+  /** The answer to [question]: Terminate closes the running tabs too. */
+  fun answerTerminate(question: TerminateQuestion, terminate: Boolean) = onRd {
+    mutableState.update { it.copy(terminateQuestions = it.terminateQuestions - question) }
+    (if (terminate) question.onTerminate else question.onCancel).forEach(::closeNow)
+  }
 
   /**
    * Open as Editor Tab (`ToolWindowEditorTabTransferController.moveContentToEditor`): terminal [id]
@@ -1144,14 +1174,35 @@ class ClientSession(
    * closes the file and drops its document. The tab goes at once; when it was the selected one, the
    * tab chosen by [tabToSelectAfterClose] becomes selected on both sides.
    */
-  fun closeEditor(path: String) = onRd {
-    val before = mutableState.value
-    if (before.editors.none { it.path == path }) return@onRd
-    // `ToolWindowEditorTabManager`: closing a terminal's editor tab ends the terminal, and the tab
-    // goes with it ([withTerminals]).
-    terminalIdOf(path)?.let {
-      return@onRd checkNotNull(terminalSessions).close(it)
+  fun closeEditor(path: String) = closeEditors(listOf(path))
+
+  /**
+   * Closes the editor tabs [paths] together. Terminals among them whose processes still run are
+   * asked about in one question (`ToolWindowEditorTabPreCloseCheck.filterFilesToClose`).
+   */
+  fun closeEditors(paths: List<String>) {
+    val terminals = paths.mapNotNull { path -> terminalIdOf(path)?.let { path to it } }
+    if (terminals.isEmpty()) return onRd { paths.forEach(::closeNow) }
+    val sessions = checkNotNull(terminalSessions) { "No project yet" }
+    thread(name = "Terminal close check", isDaemon = true) {
+      val running =
+        terminals
+          .filter { (_, id) -> sessions.shouldConfirmClosing(id) }
+          .mapNotNull { (path, id) -> sessions.tab(id)?.let { path to it.fullTitle } }
+      askOrClose(paths, running.toMap())
     }
+  }
+
+  /** Closes a file's tab, or a terminal in the window or the editor. On the rd thread. */
+  private fun closeNow(path: String) {
+    val before = mutableState.value
+    // `ToolWindowEditorTabManager`: closing a terminal's editor tab ends the terminal, and the tab
+    // goes with it ([withTerminals]). Its shell may have ended while the question was open.
+    terminalIdOf(path)?.let { id ->
+      if (before.terminals.any { it.id == id }) checkNotNull(terminalSessions).close(id)
+      return
+    }
+    if (before.editors.none { it.path == path }) return
     val next = mutableState.updateAndGet { it.withoutEditor(path) }.selectedEditor
     tabOrder -= path
     val compositeId = compositeIds.remove(path)

@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.session.terminal
 
 import com.jediterm.core.util.TermSize
 import com.jediterm.terminal.ProcessTtyConnector
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
@@ -13,7 +14,7 @@ import kotlin.concurrent.thread
  */
 internal class LocalTerminalTtyConnector(
   private val process: IjentChildPtyProcessAdapter,
-  /** Starts a helper process on the backend's machine (no PTY): `kill -HUP` on close. */
+  /** Starts a helper process on the backend's machine (no PTY): `kill -HUP` on close, `ps`. */
   private val startHelper: (List<String>) -> IjentChildPtyProcessAdapter,
   private val log: (String) -> Unit,
 ) : ProcessTtyConnector(process, Charsets.UTF_8) {
@@ -24,6 +25,23 @@ internal class LocalTerminalTtyConnector(
   }
 
   override fun getName() = "Local"
+
+  /**
+   * `TerminalUtil.hasRunningCommands`: whether the shell has child processes, by `ps` on the
+   * backend's machine. Blocks for up to [PS_COMMAND_TIMEOUT_SECONDS]. No answer counts as none, as
+   * `hasRunningCommandsCatching` has it.
+   */
+  fun hasRunningCommands(): Boolean =
+    try {
+      val ps = startHelper(listOf("ps", "-e", "-o", "ppid,pid"))
+      val output =
+        CompletableFuture.supplyAsync { ps.inputStream.bufferedReader().readText() }
+          .get(PS_COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+      hasChildProcesses(process.remotePid, output)
+    } catch (failure: Exception) {
+      log("Cannot determine running commands, assuming none ($process): $failure")
+      false
+    }
 
   /**
    * `closeSafely`'s `terminateRemotePosixProcess`, off the caller's thread: `kill -HUP <pid>` run
@@ -45,3 +63,5 @@ internal class LocalTerminalTtyConnector(
     }
   }
 }
+
+private const val PS_COMMAND_TIMEOUT_SECONDS = 10L

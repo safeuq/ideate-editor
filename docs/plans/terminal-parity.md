@@ -916,3 +916,26 @@ This replaces the three options in the 2026-12-21 17:34 addendum. Ideate has IJe
 **Tests:** `JetBrainsWorkspaceTest.aTerminalsEditorTabRoundTrip`, `TerminalTabsRestoreTest.aTabInTheEditorIsNotStoredWithTheWindows`, `TerminalEditorTabTest` (`aStoredEditorTabComesBackInTheEditor`, `aMovedTabIsStoredWithTheEditorTabs`, `theStoredPathIsJetBrainsClients`). The first three fail when the line each one covers is broken.
 
 **Live (app26 and app27, Mac backend):** Build and Remote (3) moved to the editor, Build's folder changed to `.idea`, app and backend restarted. The order was Main.java, Build, Remote (3), with Remote (3) selected and started and only `tests` in the window. Build started on its first click, in `.idea`. Closing Remote (3) removed it from the file.
+
+## Addendum (2026-12-23, 08:06 IST): the question before closing a terminal with a running process
+
+**JetBrains Client 263.7307.200, from its sources** (`TerminalTabCloseListenerImpl`, `TerminalToolWindowEditorTabSupport.filterTabsToClose`, `TerminateRemoteProcessDialog`, `terminalEelProcesses.kt`):
+- A tab asks when its shell integration says a command runs. Without the integration it asks when the shell has child processes (`ps -e -o ppid,pid` on the backend's machine, 10 s limit; no answer counts as none).
+- Tabs of the Terminal window ask one by one. Editor tabs closed together share one question.
+- Title and text for one tab: `Process 'tests' Is Running`, `Do you want to terminate the process 'tests'?`. For several: `Processes Are Running`, `Do you want to terminate the processes: 'vim a', 'Build'?`. Buttons Terminate (default) and Cancel.
+- Cancel keeps the running tabs. Editor tabs with nothing running still close.
+- A tool window hides when its last tab goes, however it went.
+
+**Build:** `TerminalCloseConfirmation.kt` (`TerminateQuestion`), `TerminalSessions.shouldConfirmClosing`, `LocalTerminalTtyConnector.hasRunningCommands`, `ClientSession.closeTerminals`, `closeEditors` and `answerTerminate`, `TerminateProcessDialog` over the existing `MessageDialog`.
+
+**Bug fixed on the way:** `exit` in the last tab left an empty Terminal window, because only the close buttons hid it. `HideWithLastTab` now does it for every way a tab can go.
+
+**Open:**
+- "Don't ask again": JetBrains Client keeps it as `GeneralSettings.processCloseConfirmation` in `options/ide.general.xml`. Where Ideate keeps it is not decided, so the box is left out for now and the stored setting is not read.
+- The dialog is not yet measured next to JetBrains Client.
+- The question when the project or the app closes (`TerminalProcessesClosingNotifier`) is not built.
+- A classic (rd) tab closes without the question (`shortcut:` in `shouldConfirmClosing`).
+
+**Tests:** `TerminalCloseConfirmationTest`, `TerminateProcessDialogTest`, `IjentTerminalTest.closingAsksWhileACommandRuns` and `withoutTheIntegrationClosingAsksPs`.
+
+**Live (app28, Mac backend, `sleep 300` running):** the window's tab asked; Escape kept it, Enter ended it and the window hid. An editor tab asked on Cmd+W and closed without a question at the prompt. `exit` in the last tab hid the window. Close All with Main.java and a running terminal closed nothing while asking; Cancel closed only Main.java. The `ps` way is covered by tests only.

@@ -344,6 +344,14 @@ internal class TerminalTab(
   val currentTitle: String
     get() = title
 
+  /** [currentTitle] with a long program title whole (`TerminalView.getFullTitleText`). */
+  val fullTitle: String
+    get() = userDefinedTitle ?: applicationTitle?.takeIf { commandRunning } ?: defaultTitle ?: title
+
+  /** Whether a command runs, by the shell integration; null when the shell has none (yet). */
+  val isCommandRunning: Boolean?
+    get() = commandRunning.takeIf { shellIntegrationController.isShellIntegrationEnabled }
+
   fun setTitle(tabTitle: String) {
     title = tabTitle
     queuePublish()

@@ -72,10 +72,9 @@ class TerminalTabsState {
 
 /**
  * The tabs of the Terminal window as IntelliJ's new UI puts them: in the tool window's header,
- * after the title: a tab per shell with its close button, then New Tab (+). Closing the last tab
- * hides the window, as IntelliJ does ([onHide]). A tab's right-click menu ends with [windowGroup],
- * the window's own items, as `ToolWindowContentUi.showContextMenu` adds them. After + comes New
- * Predefined Session ▾, the shells on the backend's machine.
+ * after the title: a tab per shell with its close button, then New Tab (+). A tab's right-click
+ * menu ends with [windowGroup], the window's own items, as `ToolWindowContentUi.showContextMenu`
+ * adds them. After + comes New Predefined Session ▾, the shells on the backend's machine.
  */
 @Composable
 fun TerminalHeaderTabs(
@@ -86,7 +85,6 @@ fun TerminalHeaderTabs(
   /** The header buttons' alpha: + fades with them, as IntelliJ's `tabToolbar` does. */
   buttonsAlpha: Float,
   windowGroup: List<MenuEntry>,
-  onHide: () -> Unit,
 ) {
   val tabs = state.terminalWindowTabs
   val selected = tabsState.selected(tabs)
@@ -101,15 +99,6 @@ fun TerminalHeaderTabs(
       Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      // Closing every tab hides the window, as IntelliJ does.
-      fun close(ids: List<String>) {
-        ids.forEach(session::closeTerminal)
-        if (tabs.all { it.id in ids }) onHide()
-      }
-      fun openInEditor(id: String) {
-        session.moveTerminalToEditor(id)
-        if (tabs.all { it.id == id }) onHide()
-      }
       val ids = tabs.map { it.id }
       for (tab in tabs) {
         val rename = { _: String -> renaming = tab.id }.takeIf { session.canRenameTerminal(tab.id) }
@@ -120,10 +109,10 @@ fun TerminalHeaderTabs(
               tab.id,
               selected?.id,
               windowGroup,
-              ::close,
+              session::closeTerminals,
               rename,
               showList = { tabsState.listOpen = true },
-              openInEditor = ::openInEditor,
+              openInEditor = { session.moveTerminalToEditor(it) },
             ) {
               tabsState.selectedId = it
             }
@@ -135,7 +124,7 @@ fun TerminalHeaderTabs(
               isSelected = tab.id == selected?.id,
               isActive = isActive,
               onSelect = { tabsState.selectedId = tab.id },
-              onClose = { close(listOf(tab.id)) },
+              onClose = { session.closeTerminals(listOf(tab.id)) },
               onDoubleClick = rename?.let { { it(tab.id) } },
             )
             if (renaming == tab.id) {
@@ -297,6 +286,19 @@ internal fun TerminalTabSelection(
 }
 
 /**
+ * The window hides when its last tab goes: closed, moved to the editor, or its shell ended. Not
+ * before the first tab opens, nor when the project closes ([ready] goes false before the tabs go).
+ */
+@Composable
+internal fun HideWithLastTab(hasTabs: Boolean, ready: Boolean, onHide: () -> Unit) {
+  var hadTabs by remember { mutableStateOf(false) }
+  LaunchedEffect(hasTabs, ready) {
+    if (hadTabs && !hasTabs && ready) onHide()
+    hadTabs = hasTabs
+  }
+}
+
+/**
  * The Terminal tool window's content (spec 2.2): the selected terminal. The tabs are in the header
  * ([TerminalHeaderTabs]). A window with no tab opens one. [focus] tells the keyboard bar which
  * terminal has the keyboard.
@@ -318,28 +320,20 @@ fun TerminalToolWindow(
     if (state.terminalsReady) session.terminalToolWindowShown()
   }
 
+  HideWithLastTab(tabs.isNotEmpty(), state.terminalsReady, onHide)
+
   val selected = tabsState.selected(tabs) ?: return
   val currentTabs by rememberUpdatedState(tabs)
-  // Closing or moving the last tab hides the window, as from the header.
-  fun leaves(id: String) {
-    if (currentTabs.all { it.id == id }) onHide()
-  }
   TerminalTabContent(
     selected,
     state,
     session,
     focus,
     modifier,
-    closeTab = { id ->
-      session.closeTerminal(id)
-      leaves(id)
-    },
+    closeTab = { id -> session.closeTerminals(listOf(id)) },
     newTab = { session.openTerminal() },
     showTabList = { (currentTabs.size > 1).also { if (it) tabsState.listOpen = true } },
-    openInEditor = { id ->
-      session.moveTerminalToEditor(id)
-      leaves(id)
-    },
+    openInEditor = { id -> session.moveTerminalToEditor(id) },
   )
 }
 
