@@ -404,6 +404,18 @@ private constructor(
       onSet(it.debugger.call("getBreakpoints", projectId()) as JsonWithFlows)
     }
 
+  /**
+   * `XDebuggerManagerApi.sessions` (FrontendXDebuggerManager): the sessions that run now to
+   * [onSessions], then every `XDebuggerManagerSessionEvent` to [onEvent].
+   */
+  fun debugSessions(onSessions: (JsonElement) -> Unit, onEvent: (JsonElement) -> Unit): Job =
+    inKernel("Debug sessions") {
+      val sessions = it.debugger.call("sessions", projectId()) as JsonWithFlows
+      onSessions(sessions.json)
+      sessions.flow(sessions.json.jsonObject["eventFlow"])?.collect { event -> onEvent(event.json) }
+        ?: error("no event stream")
+    }
+
   /** Collects a flow of the debugger API (a breakpoint's `state`, the events) until it ends. */
   fun <T> collect(flow: Flow<T>, onElement: (T) -> Unit): Job =
     inKernel("Breakpoints") { flow.collect(onElement) }

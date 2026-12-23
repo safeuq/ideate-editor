@@ -174,3 +174,29 @@ Cursor, Set Value, the Layout Settings menu, additional tabs (`FrontendXDebugger
 | Whether `Resume` in the main toolbar arrives from the backend by itself (`compositeResumeGroup`) | part 1 |
 | Whether the backend opens the file at a pause, or the client must ask for it | part 2 |
 | The shape of `evaluateXExpression`'s answer | part 5 |
+
+## Addendum 2026-12-23 09:10 IST: part 0 is built; changes from the review
+
+Part 0: the status bar says "Debugging Main. Ideate can't show debug sessions yet" when a session starts
+(`ClientSession`, `debugSessionNotice`). `runConfiguration` lost its executor parameter, since only `Run`
+is accepted there.
+
+Changes to the parts:
+
+- **Stepping moves to part 2.** Step Over, Into and Out come with the current line. Part 4 keeps Mute, View
+  Breakpoints and More.
+- **Closing (part 1).** Trace what JetBrains Client does when a session's tab, the project or the app is
+  closed while the program runs or is paused: the question, stop or detach, and `sessionTabClosed`. Reuse
+  Ideate's existing terminate question.
+- **Reconnect (part 1).** The live test drops the connection while paused. The session, its state and its
+  console text come back from `list`, and the old flows are cancelled.
+- **Phone (part 1).** Say how the window looks in the compact layout, as the other tool windows do it.
+  Anything new there needs an entry in `docs/deviations.md`, asked for first.
+- **Traffic.** Threads, frames and children are asked for only while that part shows. Their flows are
+  cancelled on resume, on stop, and when the window is hidden.
+- **Privacy.** Values, evaluated expressions and console text never go into the log. Recorded JSON in tests
+  comes only from our own test program.
+- **Unknown types.** An event or presentation type Ideate doesn't know is skipped with one log line that
+  names the type only. It does not end the session's flow.
+- **Library frames (part 2).** Test a frame in a class with no project file (a breakpoint in a lambda the JDK
+  calls), and show what JetBrains Client shows.

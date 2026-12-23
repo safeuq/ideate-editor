@@ -989,15 +989,16 @@ class ClientSession(
   /**
    * Runs a run configuration like the run widget's play button, e.g.
    * `runConfiguration("Application.Main")` (the key in
-   * `codeWithMeRunConfigurationsModel.runConfigurations`); [executorId] is `Run` or `Debug`.
+   * `codeWithMeRunConfigurationsModel.runConfigurations`). Only Run: the backend refuses any other
+   * executor here ("Must be DefaultRunExecutor.EXECUTOR_ID"); Debug starts with its own action.
    */
-  fun runConfiguration(id: String, executorId: String = "Run") = onRd {
+  fun runConfiguration(id: String) = onRd {
     val model =
       requireNotNull(solution) { "No project is open; cannot run $id" }
         .codeWithMeRunConfigurationsModel
     // The backend lists its run configurations a few seconds after the project opens.
     startWhenListed(lifetime, model.runConfigurations, id) { configuration ->
-      configuration.execute.start(lifetime, CwmRunConfigurationExecuteArgs(executorId))
+      configuration.execute.start(lifetime, CwmRunConfigurationExecuteArgs("Run"))
     }
   }
 
@@ -2929,6 +2930,16 @@ class ClientSession(
       // Known only now whether each type may sit between lines: start every observer again.
       refreshLogpointBoxes(kernel, mutableState.value.breakpoints.keys)
     }
+    // shortcut: only says that a session started, until the Debug window is built (#508).
+    fun say(session: JsonElement) {
+      val text = debugSessionNotice(session)
+      log(text)
+      mutableState.update { it.copy(notice = Notice(text, (it.notice?.serial ?: 0) + 1)) }
+    }
+    kernel.debugSessions(
+      onSessions = { it.jsonObject.getValue("list").jsonArray.forEach(::say) },
+      onEvent = { event -> startedDebugSession(event)?.let(::say) },
+    )
     kernel.breakpoints { set ->
       val initial = set.json.jsonObject.getValue("initialBreakpoints").jsonArray
       log("Breakpoints: ${initial.size} at start ${withoutExpressions(set.json)}")
