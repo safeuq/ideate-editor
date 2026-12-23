@@ -187,4 +187,33 @@ class EditorMouseShortcutTest {
       waitForIdle()
       assertEquals(listOf("Turn"), ran)
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/611
+   *
+   * Shift+click moved the caret and selected nothing. The selection's other end stays where it was:
+   * the caret here, at 0. With another modifier too, it is a plain click.
+   */
+  @Test
+  fun `Shift+click and Shift+drag extend the selection`() = showEditor {
+    click(listOf(Key.ShiftLeft))
+    click(listOf(Key.ShiftLeft, Key.MetaLeft))
+    val (extended, plain) = carets
+    assertEquals(0, extended.second)
+    assertEquals(plain.first, plain.second)
+    assertEquals(plain.first, extended.first)
+    carets.clear()
+    onNodeWithTag("editor").performMultiModalInput {
+      key { keyDown(Key.ShiftLeft) }
+      mouse {
+        moveTo(Offset(100.dp.toPx(), 32.dp.toPx()))
+        press()
+        moveTo(Offset(160.dp.toPx(), 12.dp.toPx()))
+        release()
+      }
+      key { keyUp(Key.ShiftLeft) }
+    }
+    waitForIdle()
+    assertEquals(setOf<Int?>(0), carets.map { it.second }.toSet())
+  }
 }

@@ -796,6 +796,7 @@ fun EditorView(
   // The last press was a middle click or Alt+left click (invokeGutterAction's middle action).
   var middlePress by remember { mutableStateOf(false) }
   var fingerPress by remember { mutableStateOf(false) }
+  var shiftPress by remember { mutableStateOf(false) }
   val mousePresses = remember { MousePresses() }
   // A click on this icon ran its action or opened its menu: no tooltip until the pointer leaves it.
   var tooltipHiddenFor by remember(file.path) { mutableStateOf<Long?>(null) }
@@ -1386,13 +1387,18 @@ fun EditorView(
     actions.setFoldsExpanded(changes)
   }
 
-  fun moveTo(offset: Int, extend: Boolean, keepColumn: Boolean = false) {
+  /**
+   * The end of the selection that stays when it is extended; the caret when nothing is selected.
+   */
+  fun selectionAnchor(): Int {
     val now = currentFile
-    val target = offset.coerceIn(0, now.text.length)
-    val currentAnchor =
-      if (now.selectionStart == now.selectionEnd) null
-      else if (now.selectionStart == now.caret) now.selectionEnd else now.selectionStart
-    actions.moveCaret(target, if (extend) (currentAnchor ?: now.caret) else target)
+    return if (now.selectionStart == now.selectionEnd) now.caret
+    else if (now.selectionStart == now.caret) now.selectionEnd else now.selectionStart
+  }
+
+  fun moveTo(offset: Int, extend: Boolean, keepColumn: Boolean = false) {
+    val target = offset.coerceIn(0, currentFile.text.length)
+    actions.moveCaret(target, if (extend) selectionAnchor() else target)
     if (!keepColumn)
       preferredColumn = currentVisual.columnOf(currentVisual.visualRowOf(target), target)
   }
@@ -2246,11 +2252,7 @@ fun EditorView(
     val textTop = item.offset + (currentLogpointGaps[item.index] ?: 0)
     val below = rowAt(position.y + metrics.lineHeight)
     val shift = modifiers?.isShiftPressed == true
-    val onlyShift =
-      shift &&
-        modifiers?.isCtrlPressed != true &&
-        modifiers?.isAltPressed != true &&
-        modifiers?.isMetaPressed != true
+    val onlyShift = modifiers?.isOnlyShift == true
     return Breakpoints.spotAt(
       y = position.y - textTop,
       line = line,
@@ -2784,6 +2786,7 @@ fun EditorView(
                         continue
                       }
                       fingerPress = change.type == PointerType.Touch
+                      shiftPress = event.keyboardModifiers.isOnlyShift
                       middlePress =
                         event.buttons.isTertiaryPressed ||
                           (event.buttons.isPrimaryPressed && event.keyboardModifiers.isAltPressed)
@@ -3000,7 +3003,8 @@ fun EditorView(
                       }
                       return@detectTapGestures
                     }
-                    moveTo(offsetAt(position), extend = false)
+                    // Shift alone extends the selection (EditorImpl.processMousePressed).
+                    moveTo(offsetAt(position), extend = shiftPress)
                     textLinkAt(position)?.let { actions.followLink?.invoke(it.id) }
                   },
                 )
@@ -3058,7 +3062,8 @@ fun EditorView(
                     }
                     return@awaitEachGesture
                   }
-                  dragAnchor = offsetAt(down.position)
+                  dragAnchor =
+                    if (modifiers.isOnlyShift) selectionAnchor() else offsetAt(down.position)
                   drag(down.id) { change ->
                     change.consume()
                     actions.moveCaret(offsetAt(change.position), dragAnchor)
@@ -4858,3 +4863,7 @@ internal fun expressionDocument(
   }
   return editorKey
 }
+
+/** Shift is held and no other modifier, as IntelliJ asks before it extends a selection. */
+private val PointerKeyboardModifiers.isOnlyShift
+  get() = isShiftPressed && !isCtrlPressed && !isAltPressed && !isMetaPressed
