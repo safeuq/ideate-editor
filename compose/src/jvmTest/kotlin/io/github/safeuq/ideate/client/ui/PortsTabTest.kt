@@ -61,6 +61,7 @@ import com.jetbrains.ide.model.uiautomation.UpdateSourceTrigger
 import com.jetbrains.ide.model.uiautomation.ValidationResult
 import com.jetbrains.ide.model.uiautomation.ValidationStates
 import com.jetbrains.rd.ide.model.ActionBehaviourSpecificationModel
+import com.jetbrains.rd.ide.model.ActionRegistrationUpdate
 import com.jetbrains.rd.ide.model.EffectStyle
 import com.jetbrains.rd.ide.model.FontStyle
 import com.jetbrains.rd.ide.model.GroupModel
@@ -71,7 +72,6 @@ import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
 import com.jetbrains.rd.ide.model.RichStringModel
 import com.jetbrains.rd.ide.model.RichTextModel
-import com.jetbrains.rd.ide.model.asyncActionsModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -100,8 +100,6 @@ class PortsTabTest {
   private val density = Islands.density
   private val fakeBackend = FakeBackend()
   private val clicked = CopyOnWriteArrayList<String>()
-  private val registered = CopyOnWriteArrayList<String>()
-  private val toolbars = CopyOnWriteArrayList<BeToolbar>()
   private val root = BeTreeGridLine(emptyList())
   private val cancel = predefined(BeCommonBehavior.DIALOG_CANCEL_BUTTON, "Cancel")
   private val save = predefined(BeCommonBehavior.DIALOG_ACCEPT_BUTTON, "Apply")
@@ -221,7 +219,7 @@ class PortsTabTest {
         false,
         ADD,
       )
-    val toolbar = BeToolbar(table, BeDock.TOP, ToolbarStyle.DEFAULT).also { toolbars += it }
+    val toolbar = BeToolbar(table, BeDock.TOP, ToolbarStyle.DEFAULT)
     toolbar.leftItems.add(BeBackendIdeAction(add, false))
     toolbar.leftItems.add(predefined(BeCommonBehavior.TABLE_DELETE, "Delete"))
     cancel.enabled.set(false)
@@ -245,10 +243,6 @@ class PortsTabTest {
     check: ComposeUiTest.(ClientSession) -> Unit,
   ) {
     fakeBackend.backend { protocol ->
-      protocol.asyncActionsModel.syncRegisteredActions.advise(Lifetime.Eternal) { update ->
-        registered += update.added
-        registered -= update.removed.toSet()
-      }
       protocol.answerToolbarGroups(mapOf(ADD to listOf(DIRECT, REVERSE)))
       protocol.connectionPanel(protocol.addSolution(1, "/work/alpha"), ports = tab())
       rows.forEach { root.children.add(it.line) }
@@ -343,10 +337,11 @@ class PortsTabTest {
    */
   @Test
   fun theBackendHearsThatAddIsInUse() = ports {
-    assertEquals(listOf(ADD), registered)
-    fakeBackend.backend { toolbars.single().leftItems.removeAt(0) }
-    settle()
-    assertEquals(emptyList(), registered)
+    var update: ActionRegistrationUpdate? = null
+    fakeBackend.client {
+      update = fakeBackend.connection.actionRegistrar.drainDynamicActionUpdates()
+    }
+    assertEquals(listOf(ADD), update?.added)
   }
 
   /**

@@ -17,6 +17,7 @@ import com.jetbrains.rd.framework.Serializers
 import com.jetbrains.rd.framework.base.WireBase
 import com.jetbrains.rd.ide.model.BasicIdeRootMarshallersProvider
 import com.jetbrains.rd.ide.model.RdRetryTimestamp
+import com.jetbrains.rd.ide.model.asyncActionsModel
 import com.jetbrains.rd.ide.model.fleetRpcModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import com.jetbrains.rd.util.lifetime.LifetimeDefinition
@@ -31,6 +32,7 @@ import io.github.safeuq.ideate.client.session.terminal.RunningShells
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
+import kotlin.concurrent.timer
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
@@ -137,6 +139,9 @@ class BackendConnection(
         created.colorsScheme.advise(lifetime) { scheme -> schemes[scheme.name] = scheme }
         created.severities.advise(lifetime) { severities = it }
       }
+
+  /** The backend's dynamic action ids in use, by all projects shown here. */
+  internal val actionRegistrar = FrontendRegistrar()
 
   /** The ports the backend forwards to this machine, for the connection. */
   internal val portForwarding = ThinClientPortForwardingManager(log)
@@ -281,8 +286,20 @@ class BackendConnection(
       // As FrontendPortForwardingListener: bound when the connection is, before anything asks the
       // backend to forward a port (docs/plans/ijent.md, step 1).
       portForwarding.bindModel(lifetime, protocol.portForwardingModel)
+      sendActionUpdates(protocol, rdScheduler)
       onReady(protocol)
     }
+  }
+
+  private fun sendActionUpdates(protocol: IProtocol, rdScheduler: IScheduler) {
+    val registered = protocol.asyncActionsModel.syncRegisteredActions
+    val timer =
+      timer("dynamic actions", daemon = true, period = FrontendRegistrar.UPDATE_MILLIS) {
+        rdScheduler.queueUnlessStopped(log) {
+          actionRegistrar.drainDynamicActionUpdates()?.let(registered::fire)
+        }
+      }
+    lifetime.onTermination { timer.cancel() }
   }
 
   private fun unconfirmedFiles() = unconfirmedEdits.flatMap { it() }.distinct()

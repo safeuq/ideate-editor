@@ -102,6 +102,8 @@ internal fun tabNames(tabs: List<BeTab>) = tabs.map { it.tabName.text.value }
  */
 internal class BackendToolWindowViews(
   private val iconPath: (IconModel) -> String?,
+  /** Keeps the backend's made-up ids alive ([FrontendRegistrar.registerActions]). */
+  private val registerActions: (List<ActionRegistrationModel>) -> Unit,
   /**
    * Asks the backend for a toolbar's actions, as for a menu; the answer comes to [toolbarLoaded].
    */
@@ -165,6 +167,8 @@ internal class BackendToolWindowViews(
       models[id] = model.toolWindow
       fun advise(kind: HeaderActions, list: IOptProperty<List<BeBackendIdeAction>>) =
         list.advise(windowLifetime) { actions ->
+          // Now, not when the window first shows: that can be long after the ids came.
+          registerActions(actions.mapNotNull { it.presentation })
           headerActions[id] =
             headerActions[id].orEmpty() +
               (kind to actions.mapNotNull { it.presentation }.filter(::shownOnClient))
@@ -402,6 +406,7 @@ internal class BackendToolWindowViews(
     when (control) {
       is BeIdeToolbar -> {
         window.toolbar = control
+        registerActions(listOfNotNull(control.group.presentation))
         refreshToolbar(id)
       }
       is BeTreeGrid -> {

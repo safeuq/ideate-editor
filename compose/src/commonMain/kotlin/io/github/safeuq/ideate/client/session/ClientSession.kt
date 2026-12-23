@@ -43,7 +43,6 @@ import com.jetbrains.rd.framework.SerializationCtx
 import com.jetbrains.rd.framework.UnsafeBuffer
 import com.jetbrains.rd.ide.model.ActionModelWithId
 import com.jetbrains.rd.ide.model.ActionRegistrationModel
-import com.jetbrains.rd.ide.model.ActionRegistrationUpdate
 import com.jetbrains.rd.ide.model.ActionTimestampSetModel
 import com.jetbrains.rd.ide.model.AvatarIconModel
 import com.jetbrains.rd.ide.model.BackendDaemonStateEnum
@@ -440,6 +439,7 @@ class ClientSession(
   private val backendViews: BackendToolWindowViews =
     BackendToolWindowViews(
       { icon -> iconPaths(icon).firstOrNull() },
+      { actions -> connection.actionRegistrar.registerActions(actions) },
       loadToolbar = { windowId, groupId, place, timestamps ->
         val serial = menuSerials.incrementAndGet()
         toolbarSerials[serial] = windowId
@@ -4751,6 +4751,7 @@ class ClientSession(
         ::sendRequest,
         ::onRd,
         { icon -> iconPaths(icon).firstOrNull() },
+        connection.actionRegistrar::registerActions,
         ::log,
         publish = publish@{ serial, entries ->
             if (serial == changesToolbarSerial) {
@@ -5287,6 +5288,7 @@ class ClientSession(
       runToolbar =
         RunToolbar(
             protocol.asyncActionsModel,
+            connection.actionRegistrar::registerActions,
             { icon -> iconPaths(icon).firstOrNull() },
             ::actionContext,
             { buttons -> mutableState.update { it.copy(runButtons = buttons) } },
@@ -5324,14 +5326,7 @@ class ClientSession(
           { icon -> iconPaths(icon).firstOrNull() },
           { look -> mutableState.update { it.copy(connectionWidget = look) } },
           { mutableConnectionDetails.value = it },
-          keepAction = { lifetime, actionId ->
-            val registered = protocol.asyncActionsModel.syncRegisteredActions
-            registered.fire(ActionRegistrationUpdate(listOf(actionId), emptyList()))
-            lifetime.onTermination {
-              if (solutionLifetime.isAlive)
-                registered.fire(ActionRegistrationUpdate(emptyList(), listOf(actionId)))
-            }
-          },
+          connection.actionRegistrar::registerActions,
         )
         .bind(solutionLifetime, newSolution.gatewayCustomizationModel)
       breadcrumbs.bind(solutionLifetime, newSolution.navigationBarModel, ::refreshBreadcrumbs)

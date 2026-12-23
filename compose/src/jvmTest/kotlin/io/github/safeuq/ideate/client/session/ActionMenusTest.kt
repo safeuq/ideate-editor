@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.session
 import com.jetbrains.rd.ide.model.ActionBehaviourSpecificationModel
 import com.jetbrains.rd.ide.model.ActionIdAndPresentationModel
 import com.jetbrains.rd.ide.model.ActionModel
+import com.jetbrains.rd.ide.model.ActionRegistrationModel
 import com.jetbrains.rd.ide.model.ActionTimestampSetModel
 import com.jetbrains.rd.ide.model.AsyncActionGroupExpandResponse
 import com.jetbrains.rd.ide.model.AsyncActionsModel
@@ -130,6 +131,7 @@ class ActionMenusTest {
         .newInstance()
     val requests = mutableListOf<Any>()
     val published = mutableListOf<Pair<Int, List<MenuEntry>>>()
+    val registered = mutableListOf<ActionRegistrationModel>()
     val menus =
       ActionMenus(
         Lifetime.Eternal,
@@ -140,6 +142,7 @@ class ActionMenusTest {
         },
         { it() },
         { null },
+        { registered += it },
         {},
         publish = { serial, entries -> published += serial to entries },
         applyPatch = {},
@@ -158,6 +161,8 @@ class ActionMenusTest {
     assertEquals(listOf(7), published.map { it.first })
     assertEquals(listOf("Save All"), published.single().second.map { (it as MenuItem).label })
     assertEquals(emptyList(), requests)
+    // Its rows' ids are kept alive while the menu is open (issue 615).
+    assertEquals<List<ActionRegistrationModel>>(listOf(saveAll), registered)
   }
 
   /**

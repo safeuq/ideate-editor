@@ -519,3 +519,33 @@ runs, and each of the 32 presses ran exactly once.
 
 Open: issue 525 (a patch with 1500 changes blocks the session for 6 to 11 s, so a key pressed then is
 given up) and issue 526 (a letter typed right after the shortcut can go in before a repeated action).
+
+## Addendum (2026-12-23, 19:10 IST): ids the backend makes up (issue 615)
+
+An action without a fixed id gets one from the backend, e.g. `d@:252:DefaultActionGroup:90b47085-…`
+(`ActionProvider.makeDynamicId`). The backend forgets it 30 s later (`DynamicActionsIdHolder`, checked every 10 s)
+unless the client confirms it with `AsyncActionsModel.syncRegisteredActions`:
+
+| Client sends | Backend does |
+|---|---|
+| `added = [d@:252:…]` | keeps the action until the id is given back or the connection ends |
+| `removed = [d@:252:…]` | forgets it |
+| nothing | forgets it after 30 s; a group asked for by it is then empty |
+
+**JetBrains Client.** `FrontendRegistrar` (intellij.rd.client) holds its action objects weakly. A new dynamic id is
+`added`; when its action object is collected, the id is `removed`. `FrontendActionsRegistrationHost` sends what changed
+every 10 s.
+
+**Ideate.** The same, in `session/FrontendRegistrar.kt`, one for a connection, because two projects can hold the same id.
+Ideate has no action objects; its buttons, menu rows and the backend's controls hold the id string that came in the
+model, so the registrar holds that string weakly (`java.lang.ref.WeakReference`, on desktop and Android). Code that
+copies such an id must keep the original string as well, or the id is given back too early.
+
+Ids are registered where they come in: every answer for a menu or toolbar (`ActionMenus`), the run widget, a tool
+window's header lists (when the project opens, not when the window first shows), its content's toolbar, and the
+connection popup's Ports tab.
+
+Live, 2026-12-23: the Ports tab's + menu left open for 65 s, then a row chosen: it ran. Database's Refresh and Open
+Console: the backend still answered for them 96 s after their ids came. Unused ids went back 10 s after the first answer.
+Not checked: a phone. Not registered: the actions the backend announces by itself (`registerActions`), which Ideate
+keeps for Search Everywhere and the keymap; none with a dynamic id has been seen there, but nobody looked for one.

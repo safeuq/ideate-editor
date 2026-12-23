@@ -31,6 +31,7 @@ import com.jetbrains.ide.model.uiautomation.DefiniteProgress
 import com.jetbrains.ide.model.uiautomation.GridOrientation
 import com.jetbrains.rd.ide.model.AbstractColor
 import com.jetbrains.rd.ide.model.ActionBaseModel
+import com.jetbrains.rd.ide.model.ActionRegistrationModel
 import com.jetbrains.rd.ide.model.GatewayCustomizationModel
 import com.jetbrains.rd.ide.model.GatewayHostnameDisplayKind
 import com.jetbrains.rd.ide.model.IconModel
@@ -165,12 +166,8 @@ internal class ConnectionWidget(
   private val iconPath: (IconModel) -> String?,
   private val publishLook: (ConnectionWidgetLook) -> Unit,
   private val publishDetails: (ConnectionDetails) -> Unit,
-  /**
-   * Tells the backend that the action with this id is in use for the lifetime. It forgets an id it
-   * made up itself (`d@:252:DefaultActionGroup:…`) after 30 s without that
-   * (`DynamicActionsIdHolder`), and a menu asked for by it is empty then.
-   */
-  private val keepAction: (Lifetime, String) -> Unit,
+  /** Keeps the backend's made-up ids alive ([FrontendRegistrar.registerActions]). */
+  private val registerActions: (List<ActionRegistrationModel>) -> Unit,
 ) {
   private var binding = false
 
@@ -262,8 +259,7 @@ internal class ConnectionWidget(
         field.bind(lifetime)
       }
       is BeButton -> control.enabled.advise(lifetime) { changed() }
-      is BeBackendIdeAction ->
-        (control.presentation as? ActionBaseModel)?.let { keepAction(lifetime, it.actionId) }
+      is BeBackendIdeAction -> registerActions(listOfNotNull(control.presentation))
       is BeIcon -> {
         control.icon.advise(lifetime) { changed() }
         control.tooltip.advise(lifetime) { changed() }

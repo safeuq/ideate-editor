@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.codeWithMe.model.CodeWithMeRunConfigurationsModel
 import com.jetbrains.rd.ide.model.ActionBaseModel
+import com.jetbrains.rd.ide.model.ActionRegistrationModel
 import com.jetbrains.rd.ide.model.ActionTimestampSetModel
 import com.jetbrains.rd.ide.model.AsyncActionGroupExpandResponse
 import com.jetbrains.rd.ide.model.AsyncActionUpdateRequest
@@ -59,6 +60,8 @@ private const val EXECUTOR_ACTION_STATUS = "EXECUTOR_ACTION_STATUS"
  */
 internal class RunToolbar(
   private val model: AsyncActionsModel,
+  /** Keeps the backend's made-up ids alive ([FrontendRegistrar.registerActions]). */
+  private val registerActions: (List<ActionRegistrationModel>) -> Unit,
   private val iconPath: (IconModel) -> String?,
   /** The selected editor's action context with the project; null while no project is open. */
   private val timestamps: () -> ActionTimestampSetModel?,
@@ -109,6 +112,7 @@ internal class RunToolbar(
         .onSuccess { response ->
           if (response == null) log("Run toolbar: the backend sent no answer")
           else {
+            registerActions(response.children.flatMap { it.children })
             val buttons = buttonsOf(response, iconPath)
             publishButtons(buttons)
             // IntelliJ's toolbar updates on a timer while its window is active, and JetBrains

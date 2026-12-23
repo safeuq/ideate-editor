@@ -52,6 +52,8 @@ internal class ActionMenus(
   private val sendRequest: (RdRequest) -> Long,
   private val onRd: (() -> Unit) -> Unit,
   private val iconPath: (IconModel) -> String?,
+  /** Keeps the backend's made-up ids alive ([FrontendRegistrar.registerActions]). */
+  private val registerActions: (List<ActionRegistrationModel>) -> Unit,
   private val log: (String) -> Unit,
   /** The finished menu, for the menu opened as number [serial]. */
   private val publish: (serial: Int, entries: List<MenuEntry>) -> Unit,
@@ -124,6 +126,7 @@ internal class ActionMenus(
     }
     lateinit var expand: (String) -> Unit
     fun received(response: AsyncActionGroupExpandResponse) {
+      registerActions(response.children.flatMap { it.children })
       menu.add(response)
       val submenus =
         response.children
@@ -249,6 +252,7 @@ internal class ActionMenus(
     if (queue.isEmpty()) return done(answers)
     fun received(groupId: String, children: List<ActionRegistrationModel>) {
       answers[groupId] = children
+      registerActions(children)
       for (child in children) {
         val childId = (child as? ActionModelWithId)?.actionId ?: continue
         if (isGroup(child) && requested.add(childId)) queue += childId
