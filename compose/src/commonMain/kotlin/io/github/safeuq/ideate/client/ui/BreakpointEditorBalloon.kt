@@ -307,12 +307,17 @@ private fun ExpressionRow(
  * in the combo's frame (391 wide in the client, with its border's 3 on each side).
  */
 @Composable
-private fun ExpressionComboBox(
+internal fun ExpressionComboBox(
   editor: BreakpointFieldEditor,
   focused: Boolean,
   focus: FocusRequester,
   editorModifier: Modifier,
   onDone: () -> Unit,
+  width: Dp = COMBO_WIDTH,
+  /** The expand icon and Shift+Enter; a tree's row editor has none. */
+  expands: Boolean = true,
+  /** Told before the list of recent expressions takes the focus, and once it is back. */
+  onRecentShown: (Boolean) -> Unit = {},
 ) {
   var expanded by remember { mutableStateOf(false) }
   var recent by remember { mutableStateOf<PopupList?>(null) }
@@ -320,15 +325,19 @@ private fun ExpressionComboBox(
   val popupShown = expanded || recent != null
   var popupWasShown by remember { mutableStateOf(false) }
   LaunchedEffect(popupShown) {
-    if (popupWasShown && !popupShown) focus.requestFocus()
+    if (popupWasShown && !popupShown) {
+      focus.requestFocus()
+      onRecentShown(false)
+    }
     popupWasShown = popupShown
   }
   val height = maxOf(FieldLook.height, editor.lineHeight)
   Box(
-    Modifier.width(COMBO_WIDTH).height(height).fieldFrame(focused).onPreviewKeyEvent { event ->
-      val expands = event.key == Key.Enter && event.isShiftPressed && !editor.lookupShown
-      if (expands && event.type == KeyEventType.KeyDown) expanded = true
-      expands
+    Modifier.width(width).height(height).fieldFrame(focused).onPreviewKeyEvent { event ->
+      val expandKey =
+        expands && event.key == Key.Enter && event.isShiftPressed && !editor.lookupShown
+      if (expandKey && event.type == KeyEventType.KeyDown) expanded = true
+      expandKey
     },
   ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(height)) {
@@ -344,12 +353,17 @@ private fun ExpressionComboBox(
             false,
           )
       }
-      ExpandIcon("expand", IdeateBundle.message("expression.expand")) { expanded = true }
-      Spacer(Modifier.width(6.dp))
+      if (expands) {
+        ExpandIcon("expand", IdeateBundle.message("expression.expand")) { expanded = true }
+        Spacer(Modifier.width(6.dp))
+      }
       Box(Modifier.width(1.dp).fillMaxHeight().background(Islands.controlBorder))
-      RecentExpressionsArrow(editor, ARROW_WIDTH) { recent = it }
+      RecentExpressionsArrow(editor, ARROW_WIDTH) {
+        onRecentShown(true)
+        recent = it
+      }
     }
-    recent?.let { RecentExpressions(it, editor, COMBO_WIDTH) { recent = null } }
+    recent?.let { RecentExpressions(it, editor, width) { recent = null } }
     if (expanded)
       AppPopup(ExpandedPosition, onDismissRequest = { expanded = false }) {
         ExpandedExpression(editor, { expanded = false }, onDone)

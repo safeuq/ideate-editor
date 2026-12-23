@@ -61,6 +61,8 @@ data class DebugValue(
   val fullValue: FullValue? = null,
   /** The watch whose row this is. */
   val watch: DebugWatch? = null,
+  /** The order among the watches: even, so that a new one fits between two. */
+  val order: Int = 0,
 ) {
   /** The order among the rows of one parent (`XValueContainerNode.getChildren`). */
   enum class Place {
@@ -97,6 +99,8 @@ data class DebugVariables(
   val rows: Map<Int, DebugValue> = emptyMap(),
   val expanded: Set<Int> = emptySet(),
   val selected: Int? = null,
+  /** The row whose watch is being edited; a row without a watch is a new one's. */
+  val editing: Int? = null,
   /** [memory] as it was at the pause before: what a value has changed from. */
   private val before: VariablesMemory? = null,
   private val nextId: Int = 0,
@@ -159,7 +163,11 @@ data class DebugVariables(
 
   /** The rows of [watches]: a new one is added, one that is gone goes, the others stay. */
   fun watching(watches: List<DebugWatch>): DebugVariables {
-    val left = rows.filterValues { it.watch == null || it.watch in watches }
+    fun orderOf(watch: DebugWatch) = 2 * watches.indexOf(watch)
+    val left =
+      rows
+        .filterValues { it.watch == null || it.watch in watches }
+        .mapValues { (_, row) -> row.watch?.let { row.copy(order = orderOf(it)) } ?: row }
     val known = left.values.mapNotNull { it.watch }.toSet()
     return copy(rows = left)
       .adding(
@@ -182,9 +190,47 @@ data class DebugVariables(
             iconPath = if (watch.paused) "expui/run/pause.svg" else WATCH_ICON,
             waiting = !watch.paused,
             watch = watch,
+            order = orderOf(watch),
           )
         },
       )
+  }
+
+  /**
+   * `WatchesRootNode.editWatch(null)`: an empty row below the selected watch, else below them all,
+   * for the new one's expression.
+   */
+  fun addingWatch(): DebugVariables {
+    val now = notEditing()
+    val above = now.selected?.let(now.rows::get)?.takeIf { it.watch != null }
+    val last = now.rows.values.filter { it.watch != null }.maxOfOrNull { it.order } ?: 0
+    val row =
+      DebugValue(
+        now.nextId,
+        null,
+        DebugValue.Place.WATCH,
+        "",
+        emptyList(),
+        iconPath = WATCH_ICON,
+        order = (above?.order ?: last) + 1,
+      )
+    return now.copy(
+      rows = now.rows + (row.id to row),
+      selected = null,
+      editing = row.id,
+      nextId = row.id + 1,
+    )
+  }
+
+  fun editingWatch(id: Int) =
+    if (rows[id]?.watch == null) this else notEditing().selecting(id).copy(editing = id)
+
+  fun notEditing(): DebugVariables {
+    val row = editing?.let(rows::get)
+    return copy(
+      rows = if (row != null && row.watch == null) rows - row.id else rows,
+      editing = null,
+    )
   }
 
   fun selecting(watch: DebugWatch?) =

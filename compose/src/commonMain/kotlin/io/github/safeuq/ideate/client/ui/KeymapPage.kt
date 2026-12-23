@@ -764,7 +764,7 @@ private fun KeymapTree(
           onLink = { node ->
             rows.actionIds[node.id]?.let(KeymapShortcuts::boundTo)?.let(::select)
           },
-          onSelectedPlaced = { row, rendererX ->
+          onRowPlaced = { row, rendererX ->
             // PopupFactoryImpl.guessBestPopupLocation for a tree.
             with(density) {
               val corner = Offset((rendererX + 2.dp).toPx(), row.size.height - 1.dp.toPx())

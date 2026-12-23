@@ -170,8 +170,10 @@ fun ProjectTreeView(
    * (`getEvenIcon`), and icon and text are each 1 further in than in the Project tree (measured).
    */
   evenIcons: Boolean = false,
-  /** Where the selected row is and how far in its renderer starts, for a popup under it. */
-  onSelectedPlaced: ((row: LayoutCoordinates, rendererX: Dp) -> Unit)? = null,
+  /** The row that [onRowPlaced] is about, and that is scrolled to when it changes. */
+  placedRow: Int? = tree.selected,
+  /** Where [placedRow] is and how far in its renderer starts, for a popup under it. */
+  onRowPlaced: ((row: LayoutCoordinates, rendererX: Dp) -> Unit)? = null,
   /** A click on a row's [TreeNode.trailingLink], and the link's place in the window. */
   onTrailingLink: (TreeNode, Rect) -> Unit = { _, _ -> },
 ) {
@@ -222,10 +224,10 @@ fun ProjectTreeView(
     return true
   }
 
-  LaunchedEffect(tree.selected) {
+  LaunchedEffect(placedRow) {
     // Until the next frame the layout is the one without a row that has just come.
     withFrameNanos {}
-    val index = rows.indexOfFirst { it.first.id == tree.selected }
+    val index = rows.indexOfFirst { it.first.id == placedRow }
     val layout = listState.layoutInfo
     // A row that is only in the insets above and below the rows counts as visible for the list.
     val end = layout.viewportEndOffset - layout.afterContentPadding
@@ -297,7 +299,7 @@ fun ProjectTreeView(
               }
             },
           evenIcons = evenIcons,
-          onPlaced = onSelectedPlaced?.takeIf { node.id == tree.selected },
+          onPlaced = onRowPlaced?.takeIf { node.id == placedRow },
           onTrailingLink = { place -> onTrailingLink(node, place) },
         )
       }
@@ -365,7 +367,7 @@ private fun TreeRow(
   /** [ProjectTreeView]'s `rowEnd`, given where the renderer starts. */
   end: (@Composable (rendererX: Dp) -> Unit)?,
   evenIcons: Boolean,
-  /** [ProjectTreeView]'s `onSelectedPlaced`, for the selected row. */
+  /** [ProjectTreeView]'s `onRowPlaced`, for its `placedRow`. */
   onPlaced: ((row: LayoutCoordinates, rendererX: Dp) -> Unit)?,
   onTrailingLink: (Rect) -> Unit,
 ) {

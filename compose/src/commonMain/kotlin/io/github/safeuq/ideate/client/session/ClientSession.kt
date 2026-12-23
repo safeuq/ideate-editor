@@ -1050,10 +1050,11 @@ class ClientSession(
     evaluatedTexts[id] = evaluateExpression() ?: return
   }
 
-  /** The Evaluate field's expression, with the text as it is now; null without a field. */
-  private fun evaluateExpression(): JsonObject? {
-    val key = mutableState.value.evaluateEditor ?: return null
-    val text = mutableState.value.embeddedEditors[key]?.text ?: return null
+  private fun evaluateExpression() = fieldExpression(mutableState.value.evaluateEditor)
+
+  /** The expression in the field of [key], with the text as it is now; null without a field. */
+  private fun fieldExpression(key: String?): JsonObject? {
+    val text = mutableState.value.embeddedEditors[key ?: return null]?.text ?: return null
     val latest = expressionEditors.expression(key) ?: return expressionJson(text)
     return JsonObject(latest + ("expression" to JsonPrimitive(text)))
   }
@@ -1061,31 +1062,80 @@ class ClientSession(
   private fun openEvaluateEditor() {
     val at = evaluatedAt ?: return
     val (id, position) = at
+    openDebugField("Evaluate", id, position, evaluatedTexts[id] ?: expressionJson("")) { shown ->
+      if (evaluatedAt !== at) closeExpressionEditor(shown)
+      else {
+        mutableState.value.evaluateEditor?.let(::closeExpressionEditor)
+        mutableState.update { it.copy(evaluateEditor = shown) }
+      }
+    }
+  }
+
+  /** A field with [expression] in it, for the program of session [id] at [position]. */
+  private fun openDebugField(
+    name: String,
+    id: String,
+    position: DebugPosition,
+    expression: JsonObject,
+    onShown: (key: String) -> Unit,
+  ) {
     val sessions = debugSessions ?: return
     val fileId = fileIdOf(position.fileId)
     val frontendDocumentId = FleetRpc.newUid()
     showExpressionEditor(
-      "Evaluate",
+      name,
       frontendDocumentId,
       // Asked at each colouring: the file may open after the field.
       { fileId?.let { documentPaths[it.backendId] } },
-      { shown ->
-        if (evaluatedAt !== at) closeExpressionEditor(shown)
-        else {
-          mutableState.value.evaluateEditor?.let(::closeExpressionEditor)
-          mutableState.update { it.copy(evaluateEditor = shown) }
-        }
-      },
+      onShown,
     ) { onReply ->
-      sessions.createDocument(
-        id,
-        frontendDocumentId,
-        evaluatedTexts[id] ?: expressionJson(""),
-        position,
-        onReply,
-      )
+      sessions.createDocument(id, frontendDocumentId, expression, position, onReply)
     }
   }
+
+  /** The session and the row of the watch whose field shows; rd thread only. */
+  private var watchEditedAt: Pair<String, Int>? = null
+
+  /** The field in [row], the one that [DebugVariables.editing] names. */
+  fun showWatchField(id: String, row: Int) = onRd {
+    val pause = mutableState.value.debug.tabs.firstOrNull { it.id == id }?.pause ?: return@onRd
+    val position = pause.position ?: return@onRd
+    val at = id to row
+    watchEditedAt = at
+    val expression = pause.variables?.rows?.get(row)?.watch?.expression?.let(::expressionJson)
+    openDebugField("a watch", id, position, expression ?: expressionJson("")) { shown ->
+      if (watchEditedAt !== at) closeExpressionEditor(shown)
+      else mutableState.update { it.copy(watchEditor = shown) }
+    }
+  }
+
+  fun hideWatchField() = onRd {
+    watchEditedAt = null
+    mutableState.value.watchEditor?.let(::closeExpressionEditor)
+    mutableState.update { it.copy(watchEditor = null) }
+  }
+
+  fun newWatch(id: String) = onRd { debugSessions?.newWatch(id) }
+
+  fun editWatch(id: String, row: Int) = onRd { debugSessions?.editWatch(id, row) }
+
+  fun cancelWatch(id: String) = onRd { debugSessions?.cancelWatch(id) }
+
+  /** Keeps what is in the field of [row]'s watch; an empty field leaves no watch. */
+  fun finishWatch(id: String, row: Int) = onRd {
+    if (watchEditedAt != id to row) return@onRd
+    val expression = fieldExpression(mutableState.value.watchEditor) ?: return@onRd
+    val text = expression.getValue("expression").jsonPrimitive.content
+    if (text.isNotBlank()) saveRecentExpression(WATCH_HISTORY, text, expression)
+    debugSessions?.finishWatch(
+      id,
+      row,
+      recentExpression(text, expression).takeIf { text.isNotBlank() },
+    )
+  }
+
+  /** The expressions watched before, newest first. */
+  fun recentWatches() = recentExpressions(WATCH_HISTORY)
 
   /** Enter in the Evaluate field; an empty one does nothing. */
   fun evaluate(id: String) = onRd {
@@ -7068,3 +7118,6 @@ internal fun projectAfterShownClosed(
 
 /** The Evaluate field's history (`XWatchesViewImpl`). */
 private const val EVALUATE_HISTORY = "evaluateExpression"
+
+/** The history of the field in a watch's row (`WatchInplaceEditor`). */
+private const val WATCH_HISTORY = "watch"

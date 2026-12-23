@@ -972,5 +972,68 @@ class DebugSessionsTest {
     assertEquals(listOf("Collecting data…"), variables())
   }
 
+  /**
+   * New Watch and Edit had no place for the expression. A new watch goes below the selected one,
+   * and an edited one keeps its place; a cancelled or empty one leaves the others alone.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun aWatchIsWrittenInItsRow() {
+    fun editing() = pause().variables!!.editing
+    fun watches() =
+      pause()
+        .variables!!
+        .asTree(null)
+        .visibleRows()
+        .map { (row, _) -> row }
+        .mapNotNull { row ->
+          pause().variables!!.rows.getValue(row.id).watch?.expression?.text
+        }
+    fun finish(row: Int, text: String?) =
+      debug.finishWatch(tab().id, row, text?.let { RecentExpression(it, "JAVA") })
+    pausedWithTotal()
+    listOf("a", "c").forEach(::watch)
+    debug.selectValue(tab().id, row("a").id)
+    debug.newWatch(tab().id)
+    val row = checkNotNull(editing())
+    assertEquals(
+      listOf("a", "", "c"),
+      pause().variables!!.asTree(null).visibleRows().take(3).map { (node, _) ->
+        pause().variables!!.rows.getValue(node.id).name
+      },
+    )
+    finish(row, "b")
+    assertEquals("Application" to listOf("a", "b", "c"), saved.last())
+    assertEquals(listOf("a", "b", "c"), watches())
+    assertEquals(row("b").id, pause().variables?.selected)
+    assertEquals(null, editing())
+
+    debug.editWatch(tab().id, row("b").id)
+    val edited = checkNotNull(editing())
+    finish(edited, "b2")
+    // A second end, e.g. of the focus that goes with the field, changes nothing.
+    finish(edited, "b3")
+    assertEquals("Application" to listOf("a", "b2", "c"), saved.last())
+    assertEquals(listOf("a", "b2", "c"), watches())
+
+    val before = saved.size
+    debug.newWatch(tab().id)
+    debug.cancelWatch(tab().id)
+    debug.newWatch(tab().id)
+    finish(checkNotNull(editing()), null)
+    debug.editWatch(tab().id, row("total").id)
+    assertEquals(null, editing())
+    assertEquals(before, saved.size)
+    assertEquals(listOf("a", "b2", "c"), watches())
+
+    debug.editWatch(tab().id, row("a").id)
+    val total = row("total").id
+    debug.selectValue(tab().id, total)
+    finish(row("a").id, null)
+    assertEquals(total, pause().variables?.selected)
+    assertEquals("Application" to listOf("b2", "c"), saved.last())
+  }
+
   private fun List<String>.framesCall() = last { "computeStackFrames" in it }
 }

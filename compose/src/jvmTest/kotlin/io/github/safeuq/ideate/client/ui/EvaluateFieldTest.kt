@@ -1,9 +1,17 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
@@ -14,6 +22,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorScheme
@@ -24,6 +33,8 @@ import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
 
 @OptIn(ExperimentalTestApi::class)
 class EvaluateFieldTest {
@@ -160,5 +171,100 @@ class EvaluateFieldTest {
       assertEquals(2, added)
       assertEquals(emptyList(), keys)
     }
+  }
+
+  /**
+   * The field in a watch's row takes the keys at once. Escape cancels it, a pick from the list of
+   * recent expressions ends it like Enter, and the focus that goes elsewhere keeps what was typed.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun aWatchsFieldEndsWithTheFocusOrEscape() {
+    val focused = mutableListOf<String?>()
+    val ends = mutableListOf<String>()
+    val elsewhere = FocusRequester()
+    var state by mutableStateOf(at("first").copy(evaluateEditor = null, watchEditor = "first"))
+    val actions =
+      EditorActions(
+        type = {},
+        key = { ends += it.name },
+        moveCaret = { _, _ -> },
+        undo = {},
+        redo = {},
+        focusEmbedded = { focused += it },
+      )
+    showUi(
+      600,
+      300,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          Box(Modifier.fillMaxSize())
+          Box(Modifier.size(9.dp).focusRequester(elsewhere).focusable())
+          WatchField(
+            state,
+            actions,
+            { listOf("index + 1") },
+            { _, text -> ends += text },
+            400.dp,
+            Modifier.offset(20.dp, 40.dp),
+            onLeave = { ends += "left" },
+            onCancel = { ends += "cancelled" },
+            onGone = { ends += "gone" },
+          )
+        }
+      },
+    ) {
+      waitForIdle()
+      assertEquals("first", focused.last())
+      onNodeWithTag("watchField").performKeyInput { pressKey(Key.Enter) }
+      assertEquals(listOf("ENTER"), ends)
+      onNodeWithContentDescription("Recent expressions").performMouseInput { click() }
+      onNodeWithText("index + 1").performMouseInput { click() }
+      waitForIdle()
+      assertEquals(listOf("ENTER", "index + 1", "ENTER"), ends)
+      onNodeWithTag("watchField").performKeyInput { pressKey(Key.Escape) }
+      assertEquals("cancelled", ends.last())
+      elsewhere.requestFocus()
+      waitForIdle()
+      assertEquals("left", ends.last())
+      assertEquals(5, ends.size)
+
+      // A step takes the field away: nothing is kept, and the tree gets the keys.
+      onNodeWithTag("watchField").performMouseInput { click() }
+      waitForIdle()
+      ends.clear()
+      state = state.copy(watchEditor = null)
+      waitForIdle()
+      assertEquals(listOf("gone"), ends)
+    }
+  }
+
+  /**
+   * A click on the watch that was selected before edits it; a double click and the click that
+   * brought the focus don't.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun onlyASingleLaterClickEditsAWatch() = runTest {
+    val edited = mutableListOf<Int>()
+    val clicks = WatchClicks(this) { edited += it }
+    clicks.interval = 300
+    clicks.quiet()
+    clicks.click(1)
+    delay(400)
+    clicks.click(2)
+    delay(100)
+    clicks.click(2)
+    delay(400)
+    clicks.click(3)
+    delay(100)
+    clicks.cancel()
+    delay(400)
+    assertEquals(emptyList(), edited)
+    clicks.click(4)
+    delay(400)
+    assertEquals(listOf(4), edited)
   }
 }

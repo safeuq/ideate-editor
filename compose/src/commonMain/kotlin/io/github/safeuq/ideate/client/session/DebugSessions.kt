@@ -615,6 +615,35 @@ internal class DebugSessions(
     onVariables(id) { it.selecting(next) }
   }
 
+  /** New Watch: a row for its expression, which [finishWatch] puts there. */
+  fun newWatch(id: String) = onVariables(id) { it.addingWatch() }
+
+  fun editWatch(id: String, row: Int) = onVariables(id) { it.editingWatch(row) }
+
+  /** `WatchInplaceEditor.cancelEditing`. */
+  fun cancelWatch(id: String) = onVariables(id) { it.notEditing() }
+
+  /**
+   * `WatchInplaceEditor.doOKAction`: a new watch of [expression] in place of the one edited in
+   * [row]; null leaves none. Nothing when [row] isn't being edited any more.
+   */
+  fun finishWatch(id: String, row: Int, expression: RecentExpression?) {
+    val variables = pauseOf(id)?.variables?.takeIf { it.editing == row } ?: return
+    val edited = variables.rows.getValue(row)
+    val index = variables.rows.values.count { it.watch != null && it.order < edited.order }
+    val watch = expression?.let(::DebugWatch)
+    cancelWatch(id)
+    if (watch == null && edited.watch == null) return
+    changeWatches(id) { before ->
+      val others = before - listOfNotNull(edited.watch).toSet()
+      others.take(index) + listOfNotNull(watch) + others.drop(index)
+    }
+    // A click on another row ended it: that row stays selected.
+    onVariables(id) { now ->
+      if (now.selected == null || now.selected == row) now.selecting(watch) else now
+    }
+  }
+
   fun removeAllWatches(id: String) = changeWatches(id) { emptyList() }
 
   /** Evaluates [expression] (`XExpressionDto`) in the current frame (`addExpressionResultNode`). */
@@ -681,8 +710,9 @@ internal class DebugSessions(
   }
 
   /**
-   * `XDebugSessionApi.createDocument` for the Evaluate field, with [expression] (`XExpressionDto`)
-   * in it; [onReply] gets the `XExpressionDocumentDto`, or null when there is none.
+   * `XDebugSessionApi.createDocument` for an expression's field, with [expression]
+   * (`XExpressionDto`) in it; [onReply] gets the `XExpressionDocumentDto`, or null when there is
+   * none.
    */
   fun createDocument(
     id: String,
@@ -705,7 +735,7 @@ internal class DebugSessions(
           ) as JsonWithFlows?
         } catch (failure: Exception) {
           ensureActive()
-          log("Debug: no document for Evaluate, ${failure::class.simpleName}")
+          log("Debug: no document for an expression, ${failure::class.simpleName}")
           null
         },
       )

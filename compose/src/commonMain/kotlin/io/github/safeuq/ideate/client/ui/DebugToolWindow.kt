@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -61,6 +63,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -102,6 +106,8 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -264,7 +270,7 @@ private fun ThreadsView(
         Spacer(Modifier.fillMaxWidth().height(1.dp).background(Islands.toolbarSeparator))
         VariablesView(
           tab,
-          state.scheme,
+          state,
           session,
           scroll,
           Modifier.fillMaxWidth().weight(1f),
@@ -278,11 +284,12 @@ private fun ThreadsView(
 @Composable
 private fun VariablesView(
   tab: DebugTab,
-  scheme: EditorScheme?,
+  state: SessionState,
   session: ClientSession,
   scroll: SidewaysScroll,
   modifier: Modifier,
 ) {
+  val scheme = state.scheme
   val variables = tab.pause?.variables
   val shown = heldBack(variables, ready = variables?.settled == true)
   val message = tab.message?.takeIf { tab.pause == null }
@@ -292,36 +299,72 @@ private fun VariablesView(
   var menuRow by remember { mutableStateOf(0) }
   var reading by remember { mutableStateOf<Pair<Flow<FullText>, Offset>?>(null) }
   var origin by remember { mutableStateOf(Offset.Zero) }
+  val editing = variables?.editing?.takeIf { shown?.editing == it }
+  /** The edited row's middle, and where its field starts, in this view. */
+  var editedAt by remember(editing) { mutableStateOf<Offset?>(null) }
+  val treeFocus = remember { FocusRequester() }
+  val clicks = remember(session, tab.id) { WatchClicks(scope) { session.editWatch(tab.id, it) } }
+  clicks.interval = LocalViewConfiguration.current.doubleTapTimeoutMillis
+  LaunchedEffect(shown?.selected) { clicks.quiet() }
+  val density = LocalDensity.current
   val tree =
     remember(shown, message, scheme, theme) {
       shown?.asTree(scheme) ?: message?.let(::messageTree) ?: ProjectTree()
     }
   // The tree stays while it is empty: the focus in it would go with it, and the keys with that.
-  Box(modifier.onGloballyPositioned { origin = it.positionInWindow() }) {
+  BoxWithConstraints(modifier.onGloballyPositioned { origin = it.positionInWindow() }) {
     ProjectTreeView(
       tree,
       onToggle = { session.toggleDebugValue(tab.id, it.id) },
       onSelect = { session.selectDebugValue(tab.id, it.id) },
       onOpen = { session.moreDebugValues(tab.id, it.id) },
-      Modifier.fillMaxSize().onPreviewKeyEvent { event ->
-        val row = shown?.selected?.takeIf { shown.rows[it]?.watch != null }
-        val removes = event.isDelete() && row != null
-        if (removes && event.type == KeyEventType.KeyDown) session.removeWatch(tab.id, row)
-        removes
-      },
+      Modifier.fillMaxSize()
+        .focusRequester(treeFocus)
+        .onFocusChanged { if (it.hasFocus) clicks.quiet() else clicks.cancel() }
+        // The rows take their own clicks: this is the space below them.
+        .pointerInput(session, tab.id) {
+          detectTapGestures(onDoubleTap = { session.newWatch(tab.id) })
+        }
+        .onPreviewKeyEvent { event ->
+          val row = shown?.selected?.takeIf { shown.rows[it]?.watch != null }
+          val action: (() -> Unit)? =
+            when {
+              event.key == Key.Insert && !event.hasModifiers() -> {
+                { session.newWatch(tab.id) }
+              }
+              row == null -> null
+              event.isDelete() -> {
+                { session.removeWatch(tab.id, row) }
+              }
+              event.key == Key.F2 && !event.hasModifiers() -> {
+                { session.editWatch(tab.id, row) }
+              }
+              else -> null
+            }
+          if (event.type == KeyEventType.KeyDown) action?.invoke()
+          action != null
+        },
       scroll,
       onMenu = { menuRow = it.id },
       menuEntries = {
         val watches = shown?.rows?.values?.any { it.watch != null } == true
+        val onWatch = shown?.rows?.get(menuRow)?.watch != null
         listOfNotNull(
           // XDebugger.Watches.Tree.Popup.
+          MenuItem(IdeateBundle.message("debug.watch.new"), enabled = shown != null) {
+            session.newWatch(tab.id)
+          },
           MenuItem(IdeateBundle.message("debug.watch.remove")) {
               session.removeWatch(tab.id, menuRow)
             }
-            .takeIf { shown?.rows?.get(menuRow)?.watch != null },
+            .takeIf { onWatch },
           MenuItem(IdeateBundle.message("debug.watch.remove.all"), enabled = watches) {
             session.removeAllWatches(tab.id)
           },
+          MenuItem(IdeateBundle.message("debug.watch.edit")) {
+              session.editWatch(tab.id, menuRow)
+            }
+            .takeIf { onWatch },
           MenuSeparator,
           MenuItem(
             IdeateBundle.message("debug.copy.value"),
@@ -340,10 +383,66 @@ private fun VariablesView(
           else scope.launch { session.fullDebugValue(value).collect {} }
         }
       },
+      onClick = {
+        // [shown] is still from before the click: its selection is the one the click found.
+        if (shown?.selected == it.id && shown.rows[it.id]?.watch != null) clicks.click(it.id)
+      },
+      placedRow = editing ?: tree.selected,
+      onRowPlaced =
+        editing?.let {
+          { row, rendererX ->
+            val top = row.positionInWindow() - origin
+            editedAt = Offset(with(density) { rendererX.toPx() }, top.y + row.size.height / 2)
+          }
+        },
     )
+    editedAt?.let { at ->
+      if (editing == null) return@let
+      // WatchInplaceEditor.getEditorBounds: after the icon, to the right edge; 34 high with the
+      // combo's border of 3 around its frame.
+      val start = with(density) { at.x.toDp() } + 23.dp
+      WatchField(
+        tab,
+        editing,
+        state,
+        session,
+        maxWidth - start - 3.dp,
+        Modifier.offset(start, with(density) { at.y.toDp() } - 14.dp),
+        onClosed = { treeFocus.requestFocus() },
+      )
+    }
     reading?.let { (text, at) -> FullValuePopup(text, at, scheme) { reading = null } }
     if (tree.nodes.isEmpty())
       EmptyText(IdeateBundle.message("debug.variables.not.available"), Modifier.fillMaxSize())
+  }
+}
+
+/**
+ * `XWatchesViewImpl`'s mouse listener: a click on the watch that was already selected edits it,
+ * once it can't be a double click any more, and not right after the tree got the focus.
+ */
+internal class WatchClicks(private val scope: CoroutineScope, private val edit: (Int) -> Unit) {
+  var interval = 0L
+  private var quiet: Job? = null
+  private var waiting: Job? = null
+
+  fun quiet() {
+    quiet?.cancel()
+    quiet = scope.launch { delay(interval) }
+  }
+
+  fun cancel() {
+    waiting?.cancel()
+  }
+
+  fun click(row: Int) {
+    val isSecond = waiting?.isActive == true
+    cancel()
+    if (isSecond || quiet?.isActive == true) return
+    waiting = scope.launch {
+      delay(interval)
+      edit(row)
+    }
   }
 }
 
@@ -387,6 +486,11 @@ internal fun DebugVariables.asTree(scheme: EditorScheme?): ProjectTree {
         ValueStyle.COMMENT -> null
       }
     }
+  val order =
+    rows.values
+      .sortedWith(compareBy({ it.place }, { it.order }, { it.id }))
+      .withIndex()
+      .associate { (index, row) -> row.id to index }
   return ProjectTree(
     rows.mapValues { (id, row) ->
       TreeNode(
@@ -399,7 +503,7 @@ internal fun DebugVariables.asTree(scheme: EditorScheme?): ProjectTree {
         row.hasChildren,
         isDirectory = false,
         path = null,
-        sortKey = row.place.ordinal,
+        sortKey = order.getValue(id),
         trailingLink = row.fullValue?.link,
       )
     },

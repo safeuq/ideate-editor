@@ -503,6 +503,8 @@ data class SessionState(
   val embeddedEditors: Map<String, EditorFile> = emptyMap(),
   /** The Debug window's Evaluate field, by its key in [embeddedEditors]; null until it is there. */
   val evaluateEditor: String? = null,
+  /** The same for the editor in a watch's row ([DebugVariables.editing]). */
+  val watchEditor: String? = null,
   /** Diff tabs by their [EditorFile.path] in [editors], e.g. `diff:2:RdFileIdInMem(…)`. */
   val diffs: Map<String, DiffTab> = emptyMap(),
   /**

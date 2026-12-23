@@ -573,3 +573,28 @@ and read, other content kept.
 - A row that comes in above the first one stayed out of sight, as the list keeps the row at its top. `ProjectTreeView`
   now looks at the layout after the next frame, and doesn't count a row that is only in the inset as visible.
 - Left for the second half: New Watch…, Edit… and the double click, with the editor in the row.
+
+## Addendum 2026-12-23 15:19 IST: New Watch and Edit in the row, second half of part 5b
+
+Measured in JetBrains Client (`WatchInplaceEditor`, a `XDebuggerExpressionComboBox` over the tree):
+
+| Part | IntelliJ | Ideate |
+|---|---|---|
+| Combo box | 34 high with its 3 border, frame 28 | frame 28, 14 above and below the middle of the 24 row |
+| Start | 20 after the row's icon starts, frame at 23 | the same |
+| End | the visible right edge, frame 3 before it | the same |
+| Buttons | only the arrow of the recent expressions | the same |
+
+- Ways in: New Watch… and Insert, a double click on empty space, Edit… and F2, and a click on a watch that was already
+  selected, once it can no longer become a double click. A new watch comes below the selected one, else at the end.
+- Ways out: Enter keeps the text, and so does a click on something that takes the focus; an empty field leaves no watch.
+  Escape, a step, a resume and another frame drop it. A pick from the recent list ends the edit at once
+  (`doPopupOKAction`). Only a kept text goes into the history, whose id is `watch`.
+- **A field that is removed loses the focus first**, which looks like a click elsewhere: Escape and a step put the
+  dropped text into the history. The field now waits a frame: only one that is still there was left. After a step the
+  tree has the keys again.
+- After a click on another row that row is selected, not the watch.
+- `ProjectTreeView` tells where any row is (`placedRow`), not only the selected one: New Watch clears the selection.
+- Differences left: IntelliJ keeps the text on any press in the window, Ideate when the focus moves. New Watch does
+  nothing while no variables are shown. Copy, paste and move of watches, and Pause Watch, aren't built.
+- Not checked: a phone's layout, and Escape from a real keyboard while the recent list is open.

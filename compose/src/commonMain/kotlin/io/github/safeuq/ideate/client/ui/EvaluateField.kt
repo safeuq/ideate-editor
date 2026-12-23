@@ -15,7 +15,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -31,6 +33,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientSession
@@ -55,22 +58,7 @@ internal fun EvaluateField(tab: DebugTab, state: SessionState, session: ClientSe
   val position = tab.pause?.position
   LaunchedEffect(session, position) { position?.let { session.showEvaluateField(tab.id, it) } }
   val actions =
-    remember(session, tab.id) {
-      EditorActions(
-        type = session::type,
-        key = { if (it == EditorKey.ENTER) session.evaluate(tab.id) else session.key(it) },
-        moveCaret = session::moveCaret,
-        undo = session::undo,
-        redo = session::redo,
-        complete = session::complete,
-        lookupKey = session::lookupKey,
-        chooseLookupItem = session::chooseLookupItem,
-        paste = session::paste,
-        pasteSimple = session::pasteSimple,
-        copied = session::copied,
-        focusEmbedded = session::focusEmbedded,
-      )
-    }
+    remember(session, tab.id) { expressionActions(session) { session.evaluate(tab.id) } }
   EvaluateField(
     state,
     actions,
@@ -78,6 +66,155 @@ internal fun EvaluateField(tab: DebugTab, state: SessionState, session: ClientSe
     session::replaceExpression,
     onAddWatch = { session.addToWatches(tab.id) },
   )
+}
+
+private fun expressionActions(session: ClientSession, onEnter: () -> Unit) =
+  EditorActions(
+    type = session::type,
+    key = { if (it == EditorKey.ENTER) onEnter() else session.key(it) },
+    moveCaret = session::moveCaret,
+    undo = session::undo,
+    redo = session::redo,
+    complete = session::complete,
+    lookupKey = session::lookupKey,
+    chooseLookupItem = session::chooseLookupItem,
+    paste = session::paste,
+    pasteSimple = session::pasteSimple,
+    copied = session::copied,
+    focusEmbedded = session::focusEmbedded,
+  )
+
+/** The one-line editor of the document [key]; null until the document is there. */
+@Composable
+private fun expressionField(
+  key: String?,
+  state: SessionState,
+  actions: EditorActions,
+  recentExpressions: () -> List<String>,
+  replaceExpression: (key: String, text: String) -> Unit,
+  hint: String? = null,
+): BreakpointFieldEditor? {
+  val document = key?.let(state.embeddedEditors::get) ?: return null
+  val scheme = state.scheme ?: return null
+  return BreakpointFieldEditor(
+    key,
+    document.text,
+    lookupShown = state.lookup?.path == key,
+    lineHeight = EditorLineMetrics.of(editorFont.size, editorFont.lineSpacing).lineHeight.dp,
+    recentExpressions = recentExpressions,
+    replaceText = { replaceExpression(key, it) },
+  ) { modifier, background, _ ->
+    ExpressionEditor(
+      key,
+      document.copy(foldRegions = foldNewLines(document.text)),
+      remember(scheme) { scheme.withPlainFolds() },
+      actions,
+      state.lookup,
+      modifier,
+      hint = hint,
+      background = background,
+    )
+  }
+}
+
+/** The editor in the [row] of a watch while it shows (`WatchInplaceEditor`). */
+@Composable
+internal fun WatchField(
+  tab: DebugTab,
+  row: Int,
+  state: SessionState,
+  session: ClientSession,
+  width: Dp,
+  modifier: Modifier,
+  /** Enter, Escape or a step closed it: the keys go back to the tree. */
+  onClosed: () -> Unit,
+) {
+  DisposableEffect(session, tab.id, row) {
+    session.showWatchField(tab.id, row)
+    onDispose { session.hideWatchField() }
+  }
+  val finish = { session.finishWatch(tab.id, row) }
+  val currentClosed by rememberUpdatedState(onClosed)
+  val actions =
+    remember(session, tab.id, row) {
+      expressionActions(session) {
+        finish()
+        currentClosed()
+      }
+    }
+  WatchField(
+    state,
+    actions,
+    session::recentWatches,
+    session::replaceExpression,
+    width,
+    modifier,
+    onLeave = finish,
+    onCancel = {
+      session.cancelWatch(tab.id)
+      onClosed()
+    },
+    onGone = onClosed,
+  )
+}
+
+@Composable
+internal fun WatchField(
+  state: SessionState,
+  actions: EditorActions,
+  recentExpressions: () -> List<String>,
+  replaceExpression: (key: String, text: String) -> Unit,
+  width: Dp,
+  modifier: Modifier,
+  /** The focus went elsewhere, e.g. with a click on another row: what is typed is kept. */
+  onLeave: () -> Unit,
+  onCancel: () -> Unit,
+  /** It went with the focus in it, e.g. at a step. */
+  onGone: () -> Unit,
+) {
+  // A picked expression ends the edit (`XDebuggerTreeInplaceEditor.doPopupOKAction`).
+  val pick = { key: String, text: String ->
+    replaceExpression(key, text)
+    actions.key(EditorKey.ENTER)
+  }
+  val editor = expressionField(state.watchEditor, state, actions, recentExpressions, pick) ?: return
+  val focus = remember { FocusRequester() }
+  var focused by remember { mutableStateOf(false) }
+  LaunchedEffect(editor.key) { focus.requestFocus() }
+  val currentGone by rememberUpdatedState(onGone)
+  // A field that goes loses the focus first: only one that is still there afterwards was left.
+  var losing by remember { mutableStateOf(false) }
+  LaunchedEffect(losing) {
+    if (!losing) return@LaunchedEffect
+    withFrameNanos {}
+    losing = false
+    onLeave()
+  }
+  DisposableEffect(editor.key) { onDispose { if (focused || losing) currentGone() } }
+  var recentShown by remember { mutableStateOf(false) }
+  Box(
+    modifier.onPreviewKeyEvent {
+      val cancels = it.key == Key.Escape && !editor.lookupShown
+      if (cancels && it.type == KeyEventType.KeyDown) onCancel()
+      cancels
+    },
+  ) {
+    key(editor.key) {
+      ExpressionComboBox(
+        editor,
+        focused,
+        focus,
+        Modifier.testTag("watchField").focusRequester(focus).onFocusChanged {
+          if (focused && !it.hasFocus && !recentShown) losing = true
+          focused = it.hasFocus
+        },
+        onDone = {},
+        width = width,
+        expands = false,
+        onRecentShown = { shown -> recentShown = shown },
+      )
+    }
+  }
 }
 
 @Composable
@@ -89,37 +226,21 @@ internal fun EvaluateField(
   onAddWatch: () -> Unit,
 ) {
   val background = Islands.color("Debugger.EvaluateExpression.background")
-  val key = state.evaluateEditor
-  val document = key?.let(state.embeddedEditors::get)
-  val scheme = state.scheme
   BoxWithConstraints(Modifier.fillMaxWidth().height(32.dp).background(background)) {
-    if (document == null || scheme == null) return@BoxWithConstraints
-    val lineHeight = EditorLineMetrics.of(editorFont.size, editorFont.lineSpacing).lineHeight.dp
     val editor =
-      BreakpointFieldEditor(
-        key,
-        document.text,
-        lookupShown = state.lookup?.path == key,
-        lineHeight = lineHeight,
-        recentExpressions = recentExpressions,
-        replaceText = { replaceExpression(key, it) },
-      ) { modifier, fieldBackground, _ ->
-        ExpressionEditor(
-          key,
-          document.copy(foldRegions = foldNewLines(document.text)),
-          remember(scheme) { scheme.withPlainFolds() },
-          actions,
-          state.lookup,
-          modifier,
-          hint =
-            IdeateBundle.message(
-              "debug.evaluate.hint",
-              if (IS_MAC) "⏎" else "Enter",
-              if (IS_MAC) "⇧⌘⏎" else "Ctrl+Shift+Enter",
-            ),
-          background = fieldBackground,
-        )
-      }
+      expressionField(
+        state.evaluateEditor,
+        state,
+        actions,
+        recentExpressions,
+        replaceExpression,
+        IdeateBundle.message(
+          "debug.evaluate.hint",
+          if (IS_MAC) "⏎" else "Enter",
+          if (IS_MAC) "⇧⌘⏎" else "Ctrl+Shift+Enter",
+        ),
+      ) ?: return@BoxWithConstraints
+    val key = editor.key
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     // A step brings a new document: the keys stay with the field.
@@ -139,7 +260,7 @@ internal fun EvaluateField(
         key(key) {
           editor.content(
             Modifier.fillMaxWidth()
-              .height(lineHeight)
+              .height(editor.lineHeight)
               .testTag("evaluateField")
               .focusRequester(focus)
               .onFocusChanged { focused = it.hasFocus },
@@ -156,7 +277,7 @@ internal fun EvaluateField(
           onAddWatch,
           size = 24.dp,
           width = 26.dp,
-          enabled = document.text.isNotBlank(),
+          enabled = editor.text.isNotBlank(),
         )
       }
       RecentExpressionsArrow(editor, 30.dp) {
