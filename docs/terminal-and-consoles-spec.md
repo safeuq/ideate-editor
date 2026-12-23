@@ -1047,3 +1047,12 @@ For a stack trace's `Main.java:9` the backend sends two links with the same rang
 ## Addendum 2026-12-23 08:53 IST: the followed colour, checked live (#506)
 
 `ConsoleLinksLiveTest` now waits until the clicked `Main.java:9` is drawn in the followed colour. It passed three times in a row with the fix of 885e5a53, and never got there on the commit before it. The backend sends two links with the same range and layer there (for example ids 28 and 32, both 396..407, layer 5900) and the click follows the first. The colour arrives in its own message after the editor has opened, so a screenshot taken at once can still be blue.
+
+## Addendum 2026-12-23 09:15 IST: Debug in split mode (issue 508)
+
+Section 8.2 holds for Run only. For Debug the backend sends no tool window over rd. It sends a session
+(`XDebuggerManagerSessionEvent.ProcessStarted`) over Fleet RPC, and the program's output as a text control of
+kind `Console`; `solution.debuggerConsoleInfoModel.consoleInfoIdsMapping` ties the two by the session's
+`consoleId` (e.g. `1`). In section 8.3, `CwmRunConfigurationExecuteArgs("Debug")` fails with `Must be
+DefaultRunExecutor.EXECUTOR_ID`; the `Debug` action works. Details:
+[`plans/debug-tool-window.md`](plans/debug-tool-window.md).

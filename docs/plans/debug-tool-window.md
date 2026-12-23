@@ -1,0 +1,176 @@
+# Plan: the Debug tool window (issue 508)
+
+Drafted 2026-12-23. Nothing here is built yet. This is phase 6 of
+[`terminal-and-consoles-plan.md`](../terminal-and-consoles-plan.md): Debug starts the program on the
+backend today, but Ideate shows no session, no current line and no message.
+
+Build: IntelliJ 263.7307.200. "**Seen**" means it arrived in a probe of Ideate on a backend of our own
+(2026-12-23, `Main` with a breakpoint on line 5). "**Source**" means it is read from
+`intellij-community-263.7307.200/platform/xdebugger-impl`, not seen on the wire. The classes under
+"Console" are closed source; their calls are read from the client's bytecode.
+
+## 1. What the probe settled
+
+| Question | Answer |
+|---|---|
+| Which protocol carries the session? | Fleet RPC, package `com.intellij.platform.debugger.impl.rpc`. Ideate already calls it for breakpoints (`kernel/DebuggerKernel.kt`, `DebuggerJsonApi`) |
+| Does the backend send a "Debug" tool window over rd, as it does for Run? | No. No Debug window was logged and no stripe button appeared. **The client makes the window itself** (`XDebugSessionTab.create`) |
+| Where does the console come from? | rd: a text control of kind `Console`, the same as a Run console. `state.consoles` already had its text while the program was paused |
+| How is that console tied to the session? | The session has `consoleViewData.remoteData.consoleId = 1`; `solution.debuggerConsoleInfoModel.consoleInfoIdsMapping[1]` is a `ConsoleInfo(executionConsoleKind, consoleTextControlId, beModel)` (bytecode; not read by Ideate yet) |
+| Does the current line come over rd? | No. While paused the editor showed only the breakpoint. The client draws it |
+| How does Debug start? | Only with the toolbar's backend action `Debug`. `CwmRunConfiguration.execute("Debug")` fails with `Must be DefaultRunExecutor.EXECUTOR_ID`. The KDoc of `ClientSession.runConfiguration` says `Debug` works, and the failure is not shown; both are fixed in part 0 |
+
+## 2. Messages and who handles them
+
+### 2.1 In order, for one run
+
+| # | Message | Example (seen) | JetBrains Client's class |
+|---|---|---|---|
+| 1 | `XDebuggerManagerApi.sessions(projectId)` | `{"list":[],"currentSessionId":null,"eventFlow":"e5cg…"}`; after a reconnect `list` holds the running sessions (source) | `FrontendXDebuggerManager` |
+| 2 | event `ProcessStarted(sessionDto)` | `id {"uid":9}`, `sessionName "Main"`, `sessionDataDto.id {"uid":10}`, `processHandlerDto.processHandlerId {"uid":17}`, `consoleViewData…consoleId 1` | `FrontendXDebuggerManager` makes a `FrontendXDebuggerSession` |
+| 3 | `sessionDto.currentStateMessageFlow` | `"Connected to the target VM, address: '127.0.0.1:60168', transport: 'socket'"`, `"Paused"`, `"The application is running"`, `"Debug stopped"` | `FrontendXDebuggerSession` |
+| 4 | `XDebugSessionTabApi.sessionTabInfo(sessionDataId)` | one `XDebuggerSessionTabInfo`: `iconId`, `forceNewDebuggerUi false`, `withFramesCustomization false`, `showTab` (Deferred), `tabLayouterDto` (Deferred); the flow stays open | `FrontendXDebuggerSession` → `XDebugSessionTab.create`, waits for `showTab`, then `tab.showTab` |
+| 5 | event `CurrentSessionChanged(previousSession, currentSession)` | `null` → `{"uid":9}`; at the end `{"uid":9}` → `null` | `FrontendXDebuggerManager` |
+| 6 | `sessionDto.sessionEvents`: `SessionPaused` | `state.isPaused true`, `suspendContextDto.id {"uid":18}`, `executionStack.displayName "\"main\"@1 in group \"main\": RUNNING"`, `stackFrame.stackFrameId {"uid":20}`, `topSourcePositionDto {"line":4,"offset":128,"fileId":…}` | `FrontendXDebuggerSession` (state, suspend context, frame) |
+| 7 | `pausedInfo` flow of message 4 | `{"pausedByUser":true,"topFrameIsAbsent":false}` | `FrontendXDebuggerSession` → `tab.onPause` |
+| 8 | `BeforeSessionResume`, then `SessionResumed` | `state.isPaused false` | `FrontendXDebuggerSession` |
+| 9 | `ProcessStopped(sessionId)`, then `SessionStopped` | `state.isStopped true`. **`isPaused` can still be `true`** when the program was stopped while paused, so check `isStopped` first | `FrontendXDebuggerManager`, `FrontendXDebuggerSession` |
+
+`line` counts from 0: `"line":4` is line 5 in the editor.
+
+### 2.2 Asked for while paused
+
+| Call | Answer (seen) | JetBrains Client's class |
+|---|---|---|
+| `XDebugSessionApi.computeExecutionStacks(suspendContextId)` | `NewExecutionStacksEvent`: first `"main"@1 …`, then `"Common-Cleaner"@943 in group "InnocuousThreadGroup": WAIT`; then the flow ends | `FrontendXSuspendContext` |
+| `XExecutionStackApi.computeStackFrames(stackId, 0, null)` | `XNewStackFrames(frames, last)`: text `"at Main.main(Main.java:5)"`; then `NewPresentation` twice for the same frame: `"Computing frame…"`, then `"main:5, Main"` | `FrontendXExecutionStack`, `FrontendXStackFrame` |
+| `XValueApi.computeChildren(id)` | `AddChildren(names ["args","total","index"], children, isLast)`, then one `XValuePresentationEvent` per value; the flow stays open and must be cancelled on resume | `FrontendXValueContainer`, `FrontendXValue` |
+
+Traps the probe hit:
+
+- `computeChildren` takes a polymorphic id. `{"uid":20}` fails with "Class discriminator was missing"; send
+  `{"type":"com.intellij.platform.debugger.impl.rpc.XStackFrameId","uid":20}`, and `…XValueId` for a value.
+- Every value's presentation came as `ExtendedPresentation(presentation, isModified)` around an advanced one:
+  `separator " = "`, `presentationType "String[0]@937"`, `parts [{"type":"…Value","text":"[]"}]`,
+  `hasChildren`. Draw `args` + ` = ` + `{String[0]@937} ` + `[]`.
+- A frame's text changes after it arrives, so a row must follow `NewPresentation`.
+- `Deferred` fields (`showTab`, `topFrame`, `descriptor`) come as a stream id such as `"8oj34ubh…"`.
+  `JsonWithFlows` reads flows only; part 1 needs the one-value case for `showTab`.
+- Icons are serialized as for breakpoints (`serializedValue`).
+
+### 2.3 Sent by the client
+
+| Control | Call | State |
+|---|---|---|
+| Resume, Pause, Step Over, Into, Out | `XDebugSessionApi.resume(id)`, `pause(id)`, `stepOver(id, ignoreBreakpoints)`, `stepInto(id)`, `stepOut(id)` | resume and stepOver seen, the others source |
+| Stop | `com.intellij.execution.rpc.ProcessHandlerApi.destroyProcess(processHandlerId)`; it answers with a Deferred | seen: the session ended 26 ms later |
+| Mute Breakpoints | `XDebugSessionApi.muteBreakpoints(sessionDataId, muted)`; the state comes back in `breakpointsMutedFlow` | source |
+| Click on a frame | `setCurrentStackFrame(sessionId, suspendContextId, executionStackId, frameId, isTopFrame)` | source |
+| Select or close a session tab | `XDebuggerManagerApi.sessionTabSelected(projectId, sessionId)`, `sessionTabClosed(descriptorId)` | source |
+| Evaluate, watches | `XDebuggerEvaluatorApi.evaluateXExpression(frameId, expression, position, origin)`; `origin` is an `XEvaluationOrigin` name, e.g. `DIALOG`, `WATCH` | source; `evaluate` was only seen refusing a wrong `origin` |
+
+### 2.4 The current line
+
+`ExecutionPointManagerChangeListener` draws it from the session's own events (paused, resumed, stopped,
+frame changed, active session changed); `UpdateExecutionPositionRemoteTopicListener` redraws it on a
+backend topic. The position is `topSourcePositionDto` for the top frame, else the chosen frame's
+`sourcePosition`.
+
+### 2.5 Console
+
+`FrontendXDebuggerConsoleViewConverter` takes `consoleId`, waits in `FrontendConsoleViewHost.getConsoleInfo`
+for the entry of `consoleInfoIdsMapping`, and gives the `ConsoleInfo` to `ThinClientDebugConsoleFactory`.
+Without a project or an entry it logs a warning and shows no console.
+
+## 3. Layout
+
+Measured with intellij-inspector in JetBrains Client 263.7307.200, window 1400 × 1000, dark islands theme,
+Inter 13. Positions are inside the content, below the tool window header (x, y, width × height).
+
+| Part | Place | Details |
+|---|---|---|
+| Header | the usual one | title "Debug"; tab "Main" with the configuration's icon, a green dot while it runs, and ×; ⋮ and hide on the right. The stripe button has a green dot |
+| Toolbar | 3, 0, 293 × 34 | insets left 7, right 12; buttons 26 × 24 at y 5 |
+| Toolbar buttons (x) | Rerun 10, Stop 36, line 62, Resume 69, Pause 95, Step Over 121, Step Into 147, Step Out 173, line 199, View Breakpoints 206, Mute Breakpoints 232, More 258 | each line is 7 wide |
+| Tab "Threads & Variables" | 296, 0, 150 × 35 | insets 5, 8, 5, 8; pill 134 × 25; text 4 in |
+| Tab "Console" | 445, 0, 77 × 35 | pill 61 × 25 |
+| Layout Settings | 1293, 6, 22 × 22 | 3 from the right |
+| Border under the row | y 34, 1 high | `#26282C` |
+| Frames, line, Variables | y 35; 263, 1 and 1054 wide | |
+| Thread box | 263 × 32, then 1 border | filter button 26 × 24 at x 200; arrow 30 × 32 at x 233 |
+| Frame list | from y 68 | 4 above and below; rows 24; "main:8, Main" |
+| Hint under the frames | 22 high | text at x 8; close button 16 × 16 |
+| Evaluate field | 1054 × 32, then 1 border | text x 11, y 7, line 18; "Evaluate expression (⏎) or add a watch (⇧⌘⏎)"; Add to Watches 26 × 24; arrow 30 × 32 |
+| Variables tree | insets 4, 12, 4, 12 | rows 24; the first level starts at x 31 |
+
+| Colour | Value |
+|---|---|
+| Value name (`Debugger.Variables.valueForeground`) | `#F0AC81` |
+| Type, "Collecting data…", "Evaluating…" | `#6F737A` |
+| Error | `#F57E84` |
+| Changed value | `#548AF7` |
+| Evaluate field, tool window | `#191A1C` |
+| Selection, without focus | `#2A4371`, `#33353B` |
+| Text | `#D1D3D9` |
+
+Main toolbar during a session: Resume, a green Rerun, a red Stop. In the editor the current line is a band
+over the full width, drawn over the breakpoint's red one; the breakpoint's icon gets a check mark; the caret
+moves to the line; inline values are grey italics after the code (`total: 10`).
+
+Not measured: the Console tab (part 1 draws the same `ConsoleEditor` as Run) and the current line's exact
+colour. The colour must be read from the scheme key (`EXECUTIONPOINT_ATTRIBUTES`) in part 2.
+
+## 4. Structure
+
+| New | What it does |
+|---|---|
+| `kernel/DebugSessionKernel.kt` | the API descriptors of section 2 (`XDebugSessionApi`, `XDebugSessionTabApi`, `XExecutionStackApi`, `XValueApi`, `ProcessHandlerApi`), in the way `DebuggerKernel.kt` does it |
+| `session/DebugSessions.kt` | the session list and each session's state from the events; like `FrontendXDebuggerManager` and `FrontendXDebuggerSession`. No Compose, so it is tested with recorded JSON |
+| `SessionState.debug: DebugState` | `sessions: List<DebugSession>`, `current: id?`. A session has name, icon, message, `paused`, `stopped`, `muted`, `consoleEditorId`, and later threads, frames and values |
+| `ui/DebugToolWindow.kt` | the content of section 3 |
+
+Reused: `DebuggerJsonApi` and `JsonWithFlowsSerializer`; `ConsoleEditor`; the header's tab chips
+(`HeaderTabList`); the tool window's stripe button and place for `Debug` (`ToolWindows.kt`);
+`ExpressionEditor` for the evaluate field; the breakpoints' mapping between `fileId` and an open editor.
+
+The window is Ideate's own: it is listed while `debug.sessions` is not empty, not when the backend lists it.
+`Debug` stays in `RUN_WINDOWS` for its tab chips.
+
+## 5. Build steps
+
+Each part is one push, with tests from the probe's messages, one live test on our own backend, and a
+Before/After entry.
+
+| Part | What you can do after it | Work |
+|---|---|---|
+| 0. Say so | Debug tells you that Ideate can't show the session yet, instead of nothing | listen to `sessions`; on `ProcessStarted` show a notice; correct `runConfiguration`'s KDoc and show a failed `execute`. The notice goes away with part 1 |
+| 1. Session and console | see the program's output, its state, and use Resume, Pause and Stop | `DebugSessionKernel`, `DebugSessions`, the window with tabs and toolbar, the console through `consoleInfoIdsMapping`; opens at `showTab`; after a reconnect the sessions come from `list` |
+| 2. Frames and the current line | see where the program stopped and go through its callers | threads box, frame list with `NewPresentation`, `setCurrentStackFrame`; the line band; the editor opens at the position |
+| 3. Variables | read values | the tree with `computeChildren` per opened row, presentations, "Collecting data…", errors, `TooManyChildren`; flows cancelled on resume |
+| 4. Stepping | step, mute breakpoints | Step Over, Into, Out with IntelliJ's shortcuts, Mute, View Breakpoints, More |
+| 5. Evaluate and watches | evaluate an expression, keep watches | the field, results as the first rows, watches |
+
+Buttons of a later part are left out until that part, so no button does nothing.
+
+Later, not in this plan: inline values in the editor (`XValueApi.computeInlineData`), smart step into, Run to
+Cursor, Set Value, the Layout Settings menu, additional tabs (`FrontendXDebuggerSessionAdditionalTabs`), and
+`tabLayouterEvents`.
+
+### Tests
+
+- `DebugSessionsTest` (recorded JSON): started → paused → resumed → stopped; **stopped while paused**, where
+  `isPaused` stays `true`; two sessions and `CurrentSessionChanged`; a reconnect with a running session in
+  `list`; a frame whose text changes from "Computing frame…" to "main:5, Main".
+- A layout test for the sizes in section 3.
+- `DebugLiveTest`: breakpoint, press Debug, wait for the console and "Paused", Resume, Stop. It presses the
+  toolbar button, because `execute` refuses `Debug`.
+
+## 6. Open
+
+| Question | Settled in |
+|---|---|
+| What `showTab` and `tabLayouterDto` hold | part 1 |
+| Which `ConsoleInfo.beModel` a Java program gets, and whether tests use another one | part 1 |
+| Whether `Resume` in the main toolbar arrives from the backend by itself (`compositeResumeGroup`) | part 1 |
+| Whether the backend opens the file at a pause, or the client must ask for it | part 2 |
+| The shape of `evaluateXExpression`'s answer | part 5 |
