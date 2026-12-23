@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.session.terminal.TerminalScreen
+import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -174,5 +176,26 @@ class HandOverTest {
     val withColors =
       SessionState(editors = listOf(editor("/a", true, "new").copy(highlights = colors)))
     assertEquals("new", handOver(colored, withColors, emptySet()).shown.editors.single().text)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * After a reconnect the restored terminals show at once, though blank: they start when they are
+   * selected. Before, the old session's dead ones stayed instead. A restored terminal in the editor
+   * doesn't empty the Terminal window.
+   */
+  @Test
+  fun restoredTerminalsReplaceTheOldOnes() {
+    fun tab(id: String, restored: Boolean, inEditor: Boolean = false) =
+      TerminalTabState(id, id, TerminalScreen.EMPTY, restored = restored, inEditor = inEditor)
+    val old = previous.copy(terminals = listOf(tab("old", restored = false)))
+    fun shown(vararg tabs: TerminalTabState) =
+      handOver(old, SessionState(terminals = tabs.toList()), emptySet()).shown.terminals.map {
+        it.id
+      }
+    assertEquals(listOf("old"), shown(tab("waiting", restored = false)))
+    assertEquals(listOf("old"), shown(tab("editor", restored = true, inEditor = true)))
+    assertEquals(listOf("new"), shown(tab("new", restored = true)))
   }
 }

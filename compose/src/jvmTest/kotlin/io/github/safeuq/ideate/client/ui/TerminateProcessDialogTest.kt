@@ -10,11 +10,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.ui.terminal.HideWithLastTab
+import io.github.safeuq.ideate.client.ui.terminal.TerminalWindowShown
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Closing terminals: the question about running processes, and the window that hides with its last
@@ -93,6 +96,30 @@ class TerminateProcessDialogTest {
       hasTabs = false
       waitForIdle()
       assertEquals(1, hidden)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A reconnect gives the open window another session, whose stored tabs are to come back too.
+   * Before, nothing told the new session that the window shows, and it closed after a while.
+   */
+  @Test
+  fun aNewSessionIsToldThatTheWindowShows() {
+    var shown = 0
+    val first = MutableStateFlow(SessionState(terminalsReady = true))
+    val second = MutableStateFlow(SessionState())
+    var states by mutableStateOf(first)
+    showUi(100, 100, { TerminalWindowShown(states) { shown++ } }) {
+      waitForIdle()
+      assertEquals(1, shown)
+      states = second
+      waitForIdle()
+      assertEquals(1, shown)
+      second.value = SessionState(terminalsReady = true)
+      waitForIdle()
+      assertEquals(2, shown)
     }
   }
 

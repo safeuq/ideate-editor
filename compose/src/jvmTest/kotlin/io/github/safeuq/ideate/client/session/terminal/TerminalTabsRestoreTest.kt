@@ -273,6 +273,19 @@ class TerminalTabsRestoreTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
+   * The tabs are stored in the window's order, cell by cell, not in the order they were opened.
+   */
+  @Test
+  fun theTabsAreStoredInTheWindowsOrder() {
+    val sessions = sessions { listOf(remote, build) }
+    sessions.toolWindowShown(lifetime)
+    sessions.order(tabs.get().map { it.id }.reversed())
+    assertEquals(listOf(build, remote), writes.poll(5, TimeUnit.SECONDS))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
    * Once the project closes, tabs going don't write over the stored ones.
    */
   @Test

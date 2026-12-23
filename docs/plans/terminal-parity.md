@@ -1016,3 +1016,23 @@ The focus on Cancel on a Mac was seen live and stays.
 **Seen live in Ideate:** Split Right, Split Down in a cell, ⌥⇥, Unsplit, Split and Move Right, a cell going with its last tab, dragging the divider, and hiding and showing the split window. **From the source only:** in JetBrains Client, Split and Move, the splitter keys, and what a cell selects after a tab leaves it.
 
 **Left:** the restored tabs come back in the order they were opened, not in the cells' order. Dragging a tab into another cell isn't built.
+
+## Addendum (2026-12-23, 09:06 IST): item 12, tabs kept across restarts
+
+Compared with `TerminalToolWindowTabsManagerImpl` and `TerminalTabsPersistence` (from the source):
+
+| JetBrains Client | Ideate |
+|---|---|
+| Stored tabs come back when the window is first shown, before the open ones | same |
+| A restored tab's shell starts when the tab is first selected; the first tab is selected | same |
+| Saving starts after the restore; name, command, folder and env are stored | same |
+| `contentsRecursively`: the tabs of all cells in one list, so they come back in one cell | same since this change (`TerminalSessions.order`); before, in the order they were opened |
+| A tab opened with `restoreOnProjectReopen(false)` isn't stored | Ideate opens no such tab |
+| An untrusted project restores nothing | not built: Ideate doesn't check whether the project is trusted |
+
+**Bug found: a reconnect lost the terminals.** The old session's tabs stayed on the screen although their shells had ended, and about 20 s later the Terminal window closed by itself. Two causes:
+
+- The new session was never told that the window shows. The effect watched the `terminalsReady` on the screen, and that stays true during the hand-over. `TerminalWindowShown` now watches the session's own value.
+- The hand-over waited for a new terminal with text. A restored one is blank until it is selected, and it couldn't be selected while the old ones were shown. A restored tab now counts (`HandOver.kt`).
+
+**Live (Mac):** connection cut through a local proxy, with a terminal in `/tmp`. Within 9 s its tab was back with a new shell in `/private/tmp`, and it took input. What the old shell had printed is gone, as after a restart. How JetBrains Client behaves on a reconnect wasn't measured.

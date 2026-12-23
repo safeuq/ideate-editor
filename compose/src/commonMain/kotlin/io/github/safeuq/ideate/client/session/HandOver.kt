@@ -67,10 +67,14 @@ private val panelFields =
     PanelField("tasks", { new, _ -> new.tasks.isNotEmpty() }) { old, new ->
       new.copy(tasks = old.tasks)
     },
-    // A new tab starts blank until the backend's screen arrives (`initialState`).
+    // A new tab starts blank until the backend's screen arrives (`initialState`). A restored one
+    // stays blank until it is selected, which it can only be once it shows.
     PanelField(
       "terminals",
-      { new, _ -> new.terminals.any { tab -> tab.screen.lines.any { it.text.isNotEmpty() } } },
+      { new, old ->
+        val tabs = if (old.terminalWindowTabs.isEmpty()) new.terminals else new.terminalWindowTabs
+        tabs.any { tab -> tab.restored || tab.screen.lines.any { it.text.isNotEmpty() } }
+      },
     ) { old, new ->
       new.copy(terminals = old.terminals)
     },

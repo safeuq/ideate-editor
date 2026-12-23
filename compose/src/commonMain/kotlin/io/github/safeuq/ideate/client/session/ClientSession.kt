@@ -614,6 +614,11 @@ class ClientSession(
     thread(name = "Terminal tabs restore", isDaemon = true) { terminals.toolWindowShown() }
   }
 
+  /** The Terminal window's tabs are now in the order of [ids]. */
+  fun orderTerminals(ids: List<String>) {
+    terminalSessions?.order(ids)
+  }
+
   /** Terminal tab [id] became selected; a restored tab starts then. */
   fun selectTerminal(id: String) = onRd { terminalSessions?.select(id) }
 

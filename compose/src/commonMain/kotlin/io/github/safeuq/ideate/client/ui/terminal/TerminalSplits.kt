@@ -52,9 +52,8 @@ class TerminalSplit(val stacked: Boolean, first: TerminalDecorator, second: Term
 
 /**
  * How the Terminal window is split, from `InternalDecoratorImpl`: one cell at first. It lives above
- * the window, so it stays while the window is hidden. shortcut: a restart brings the tabs back in
- * one cell, as JetBrains Client does, but in the order they were opened, not the cells' order;
- * store them by cell when that is missed.
+ * the window, so it stays while the window is hidden. A restart brings the tabs back in one cell,
+ * cell by cell, as in JetBrains Client.
  */
 class TerminalSplits {
   var root: TerminalDecorator by mutableStateOf(TerminalCell())

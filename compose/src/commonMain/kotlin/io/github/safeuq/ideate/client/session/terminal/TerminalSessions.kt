@@ -349,6 +349,19 @@ internal class TerminalSessions(
   }
 
   /**
+   * The Terminal window's tabs are in the order of [ids], cell by cell, and are stored so
+   * (`contentsRecursively`).
+   */
+  fun order(ids: List<String>) {
+    synchronized(tabs) {
+      val ordered = requested.entries.map { it.toPair() }.sortedBy { ids.indexOf(it.first) }
+      requested.clear()
+      requested.putAll(ordered)
+    }
+    requestSave()
+  }
+
+  /**
    * `restoreTabs`: each stored tab comes back as a pending tab before the open ones, with its
    * stored name; it starts when it is first selected ([select]). They take the place of the waiting
    * tab [replacing] in the same change, so the window selects the first of them.

@@ -45,6 +45,9 @@ import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -324,6 +327,23 @@ internal fun HideWithLastTab(hasTabs: Boolean, ready: Boolean, onHide: () -> Uni
 }
 
 /**
+ * The bar button is there before the project is bound; once it is, each show restores the stored
+ * tabs the first time and opens a tab when there is none (`onToolWindowShown`, [onShown]). It reads
+ * the session's own [states]: after a reconnect the screen still shows the old session's ones.
+ */
+@Composable
+internal fun TerminalWindowShown(states: StateFlow<SessionState>, onShown: () -> Unit) {
+  LaunchedEffect(states) {
+    states
+      .map { it.terminalsReady }
+      .distinctUntilChanged()
+      .collect { ready ->
+        if (ready) onShown()
+      }
+  }
+}
+
+/**
  * What the Terminal window does as a whole while it shows, whatever its cells: its [splits] follow
  * the open tabs, the focus goes to the cell that is to have it, a window with no tab opens one, and
  * it hides with its last one.
@@ -337,15 +357,12 @@ fun TerminalWindowEffects(
 ) {
   val tabs = state.terminalWindowTabs
   LaunchedEffect(tabs.map { it.id }) { splits.settle(tabs) }
+  val ordered = splits.cells.flatMap { it.ids }
+  LaunchedEffect(ordered) { session.orderTerminals(ordered) }
   LaunchedEffect(splits.focusRequests) {
     if (splits.focusRequests > 0) splits.active.focus.requestFocus()
   }
-  // The bar button is there before the project is bound; once it is, each show restores the
-  // stored tabs the first time and opens a tab when there is none (`onToolWindowShown`).
-  LaunchedEffect(state.terminalsReady) {
-    if (state.terminalsReady) session.terminalToolWindowShown()
-  }
-
+  TerminalWindowShown(session.state, session::terminalToolWindowShown)
   HideWithLastTab(tabs.isNotEmpty(), state.terminalsReady, onHide)
 }
 
