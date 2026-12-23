@@ -1,0 +1,232 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.editorFont
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** An editor whose long lines are broken into rows: a Markdown file, by the default masks. */
+class SoftWrappedEditorTest {
+  private val scheme =
+    EditorScheme(
+      "Test",
+      listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFFFFFFF, background = 0xFF000000))),
+      listOf(
+        mapOf(
+          "CARET_COLOR" to 0xFFFF0000,
+          "LINE_NUMBERS_COLOR" to 0xFFFFFF00,
+          "LINE_NUMBER_ON_CARET_ROW_COLOR" to 0xFFFFFF00,
+          "SOFT_WRAP_SIGN_COLOR" to 0xFF00FFFF,
+        ),
+      ),
+      emptyMap(),
+    )
+  private var file by mutableStateOf(EditorFile("/notes.md", "", emptyList(), emptyList()))
+  private var width by mutableStateOf(WIDTH)
+
+  private fun showEditor(
+    text: String,
+    path: String = "/notes.md",
+    check: ComposeUiTest.() -> Unit,
+  ) {
+    file = EditorFile(path, text, emptyList(), emptyList(), editable = true)
+    val actions =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = { offset, anchor ->
+          file =
+            file.copy(
+              caret = offset,
+              selectionStart = minOf(offset, anchor),
+              selectionEnd = maxOf(offset, anchor),
+            )
+        },
+        undo = {},
+        redo = {},
+      )
+    showUi(
+      WIDTH,
+      HEIGHT,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(file, scheme, actions, Modifier.size(width.dp, HEIGHT.dp).testTag("editor"))
+        }
+      },
+    ) {
+      waitForIdle()
+      check()
+    }
+  }
+
+  private val rowHeight =
+    EditorLineMetrics.of(editorFont.size, editorFont.lineSpacing, false).lineHeight
+
+  /** Clicks in [row] of the view, at its right or left end; gives the caret's offset. */
+  private fun ComposeUiTest.clickRow(row: Int, atEnd: Boolean): Int {
+    val x = if (atEnd) width - 25 else 60
+    onNodeWithTag("editor").performMouseInput {
+      click(Offset(x.dp.toPx(), (row * rowHeight + rowHeight / 2).dp.toPx()))
+    }
+    waitForIdle()
+    return file.caret
+  }
+
+  private fun ComposeUiTest.press(key: Key) {
+    onNodeWithTag("editor").performKeyInput { pressKey(key) }
+    waitForIdle()
+  }
+
+  /** Text's edges are smoothed, so few of its pixels have the full colour. */
+  private fun Color.isShadeOf(color: Color) =
+    listOf(red to color.red, green to color.green, blue to color.blue).all { (own, full) ->
+      if (full == 0f) own < 0.1f else own > 0.4f
+    }
+
+  /** The rows of the view with [color] in them. */
+  private fun ComposeUiTest.rowsWith(color: Color): List<Int> {
+    val pixels = onNodeWithTag("editor").captureToImage().toPixelMap()
+    val height = pixels.height / HEIGHT * rowHeight
+    return (0 until pixels.height / height).filter { row ->
+      (row * height until (row + 1) * height).any { y ->
+        (0 until pixels.width).any { x -> pixels[x, y].isShadeOf(color) }
+      }
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602 — a long line fills several rows, and a
+   * click in the second finds the character drawn there.
+   */
+  @Test
+  fun aLongLineFillsRowsThatClicksFind() =
+    showEditor("word ".repeat(30) + "\nnext") {
+      val firstRowEnd = clickRow(0, atEnd = true)
+      assertTrue(firstRowEnd in 10..60, "the first row ends at $firstRowEnd")
+      assertEquals(firstRowEnd + 1, clickRow(1, atEnd = false))
+      assertTrue(clickRow(1, atEnd = true) > firstRowEnd + 10)
+      assertEquals(listOf(0), rowsWith(Color.Yellow).take(1))
+      assertTrue(1 !in rowsWith(Color.Yellow), "a second row has no line number")
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602 — signs only while the caret is there.
+   */
+  @Test
+  fun theCaretsLineShowsTheSigns() =
+    showEditor("next\n" + "word ".repeat(12)) {
+      clickRow(0, atEnd = true)
+      assertEquals(emptyList(), rowsWith(Color.Cyan))
+      clickRow(1, atEnd = false)
+      assertTrue(rowsWith(Color.Cyan).containsAll(listOf(1, 2)), "${rowsWith(Color.Cyan)}")
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602 — Down and Up go from row to row of a
+   * wrapped line and never stand still.
+   */
+  @Test
+  fun upAndDownGoThroughTheRows() =
+    showEditor("word ".repeat(30) + "\n" + "x".repeat(200)) {
+      val places = mutableListOf(clickRow(0, atEnd = true))
+      while (places.last() < file.text.length && places.size < 40) {
+        press(Key.DirectionDown)
+        places += file.caret
+      }
+      assertEquals(places.sorted().distinct(), places)
+      assertEquals(file.text.length, places.last())
+      var before = file.text.length + 1
+      while (file.caret > 0) {
+        assertTrue(file.caret < before, "Up stands still at ${file.caret}")
+        before = file.caret
+        press(Key.DirectionUp)
+      }
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602 — "Soft-Wrap" switched or another width
+   * keeps the text at the top of the view.
+   */
+  @Test
+  fun theTopLineStaysWhenTheRowsChange() {
+    val text = (0 until 200).joinToString("\n") { "$it " + "word ".repeat(20) }
+    /** The line at the top after a scroll and then [change]; the caret is far above or in view. */
+    fun topAfter(isCaretShown: Boolean, change: ComposeUiTest.() -> Unit): Int {
+      var line = 0
+      showEditor(text, "/A.java") {
+        clickRow(0, atEnd = false)
+        onNodeWithTag("editor").performMouseInput { scroll(40f) }
+        waitForIdle()
+        if (isCaretShown) clickRow(0, atEnd = false)
+        change()
+        waitForIdle()
+        line = file.text.take(clickRow(0, atEnd = false)).count { it == '\n' }
+        file = file.copy(softWrap = null)
+        width = WIDTH
+      }
+      return line
+    }
+    for (isCaretShown in listOf(true, false)) {
+      val top = topAfter(isCaretShown) {}
+      assertTrue(top in 10..150, "top line $top")
+      assertEquals(top, topAfter(isCaretShown) { file = file.copy(softWrap = true) })
+      assertEquals(
+        top,
+        topAfter(isCaretShown) {
+          file = file.copy(softWrap = true)
+          waitForIdle()
+          width = WIDTH - 60
+          waitForIdle()
+          file = file.copy(softWrap = false)
+        },
+      )
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602 — a line that just fits, or just
+   * doesn't, has the same rows on every pass: the width doesn't depend on what the wraps change.
+   */
+  @Test
+  fun aLineAtTheLimitKeepsItsRows() {
+    var fits = 0
+    for (length in 10..45) {
+      showEditor(("x".repeat(length) + "\n").repeat(12)) {
+        val rows = List(3) { clickRow(1, atEnd = true).also { mainClock.advanceTimeBy(100) } }
+        assertEquals(1, rows.distinct().size, "$length: $rows")
+        if (rows[0] == 2 * length + 1) fits = length
+      }
+    }
+    assertTrue(fits in 11..44, "the longest line that fits has $fits characters")
+  }
+
+  private companion object {
+    const val WIDTH = 300
+    const val HEIGHT = 200
+  }
+}

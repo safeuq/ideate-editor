@@ -148,7 +148,8 @@ class SoftWrapsTest {
     val random = Random(6022)
     fun words(count: Int) =
       (0 until count).joinToString("") { listOf("ab ", "c", ", ", "\n", "(d)").random(random) }
-    var text = words(150)
+    // Long enough for the blocks the texts are compared in.
+    var text = words(6000)
     var hints = emptyMap<Int, Float>()
     var folds = emptyList<FoldRegion>()
     var previous: SoftWraps? = null

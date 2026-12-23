@@ -252,7 +252,20 @@ class VisualLines(
 
   fun columnOf(row: Int, offset: Int) = rows[row].columnOf(offset)
 
-  fun offsetAt(row: Int, column: Int) = rows[row].offsetAt(column)
+  fun offsetAt(row: Int, column: Int) = minOf(rows[row].offsetAt(column), lastOffset(row))
+
+  /**
+   * The last place of a caret in [row]: its end, or before a soft wrap the start of its last
+   * character or fold, since the wrap's own offset is in the next row.
+   */
+  fun lastOffset(row: Int): Int {
+    val last = rows[row].pieces.last()
+    return when {
+      !rows[row].endsWithWrap -> last.end
+      last.region != null -> last.start
+      else -> maxOf(last.start, last.end - 1)
+    }
+  }
 
   fun placeholderAt(row: Int, column: Int) = rows[row].placeholderAt(column)
 }

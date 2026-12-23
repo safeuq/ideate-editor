@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -153,6 +155,7 @@ import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupKey
 import io.github.safeuq.ideate.client.session.ParameterInfoState
 import io.github.safeuq.ideate.client.session.ProblemsView
+import io.github.safeuq.ideate.client.session.SoftWraps
 import io.github.safeuq.ideate.client.session.TextAnnotations
 import io.github.safeuq.ideate.client.session.TextEffect
 import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
@@ -612,7 +615,9 @@ fun EditorView(
   val folds =
     if (kind == EditorKind.MAIN_EDITOR || kind == EditorKind.EMBEDDED) file.foldRegions
     else emptyList()
-  val visual = remember(lines, folds) { VisualLines(lines.starts, file.text.length, folds) }
+  // The rows without soft wraps; an editor that isn't wrapped has only these.
+  val unwrapped =
+    remember(lines, folds) { lazy { VisualLines(lines.starts, file.text.length, folds) } }
   // "Show code folding outline" off (EditorSettingsExternalizable.java:88): no anchors, so no
   // fold icons are drawn and clicks on the folding column find nothing (EditorGutterComponentImpl
   // :784-786, :2209). Regions stay folded.
@@ -636,35 +641,6 @@ fun EditorView(
       TextStyle(fontFamily = fonts.editor, fontSize = lineNumberFontSize(font).sp)
     }
 
-  // Every icon of a visual row, in GutterIcons.ordered's order (ClientSession sorts them); an
-  // icon on a line hidden in a fold goes to the fold's row, as IntelliJ's gutter.
-  val gutterIconsByLine =
-    remember(file.gutterIcons, lines, visual, editorShown.gutterIcons) {
-      gutterIconsShown(editorShown.gutterIcons, file.gutterIcons) { visual.visualRowOf(it) }
-    }
-  // Read by the pointer handlers, which restart only on a new file or new metrics.
-  val currentGutterIcons by rememberUpdatedState(gutterIconsByLine)
-  // VCS change markers (modified, added, deleted lines), only in a file's own editor.
-  val changeRanges =
-    remember(file.changeMarkers, lines, visual, kind) {
-      if (kind != EditorKind.MAIN_EDITOR) emptyList()
-      else
-        file.changeMarkers
-          .map { visual.rowRange(ChangeMarkers.lines(it, lines::lineOf)) }
-          .sortedBy { it.line1 }
-    }
-  val currentChangeRanges by rememberUpdatedState(changeRanges)
-  val changeRangesByLine =
-    remember(changeRanges) {
-      buildMap<Int, MutableList<ChangeLines>> {
-        changeRanges.forEach { range ->
-          ChangeMarkers.paintedLines(range).forEach { getOrPut(it) { mutableListOf() }.add(range) }
-        }
-      }
-    }
-  // The marker under the mouse pointer (hand, drawn wider) and the change popup.
-  var hoveredChange by remember(file.path) { mutableStateOf<Long?>(null) }
-  var changePopup by remember(file.path) { mutableStateOf<ChangePopupState?>(null) }
   // Text annotations (row 155 group E): one column per provider, in provider order; a row shows
   // its first line's annotation, as paintAnnotations (getDisplayedLogicalLine).
   val annotationProviders =
@@ -691,12 +667,15 @@ fun EditorView(
           .maxOfOrNull { measurer.measure(it.text, annotationStyle).size.width.toFloat() } ?: 0f
       }
     }
+  // By the rows without soft wraps: the gutter's width decides where lines are wrapped.
   val maxGutterIcons =
-    remember(gutterIconsByLine) {
+    remember(file.gutterIcons, unwrapped, editorShown.gutterIcons) {
       // LINE_NUMBERS icons sit in the numbers column (isMergedWithLineNumbers) and take no room.
-      gutterIconsByLine.values.maxOfOrNull { icons ->
-        icons.count { it.alignment != GutterIcons.LINE_NUMBERS }
-      } ?: 0
+      gutterIconsShown(editorShown.gutterIcons, file.gutterIcons) {
+          unwrapped.value.visualRowOf(it)
+        }
+        .values
+        .maxOfOrNull { icons -> icons.count { it.alignment != GutterIcons.LINE_NUMBERS } } ?: 0
     }
   val metrics =
     remember(
@@ -792,6 +771,150 @@ fun EditorView(
           annotationColumns = annotationColumns,
         )
       }
+    }
+  val longestLine =
+    remember(lines) { (0 until lines.count).maxOfOrNull { lines.end(it) - lines.starts[it] } ?: 0 }
+  // Measured texts by hint, kept while the fonts stay: a file has hundreds, and typing sends new
+  // lists.
+  val hintTexts =
+    remember(textStyle, fonts, scheme, measurer) {
+      HashMap<Pair<InlineHint, Long?>, TextLayoutResult>()
+    }
+  val sentHints = remember(file.highlights) { file.highlights.filter { it.hint != null } }
+  fun placedHint(column: Int, highlight: Highlight, hint: InlineHint): PlacedHint {
+    val fontSize = if (hint.small) maxOf(1f, font.size - 1f) else font.size.toFloat()
+    val text =
+      hintTexts.getOrPut(hint to highlight.style.foreground) {
+        measurer.measure(
+          hint.text,
+          TextStyle(
+            fontFamily = fonts.ui,
+            fontSize = fontSize.sp,
+            color = Color(highlight.style.foreground ?: scheme.foreground),
+          ),
+          softWrap = false,
+          maxLines = 1,
+        )
+      }
+    fun dp(pixels: Float) = (pixels / density.density).roundToInt()
+    val size =
+      HintSize.of(
+        hint,
+        textWidth = dp(text.size.width.toFloat()),
+        fontSize = fontSize,
+        lineHeight = dp(metrics.lineHeight),
+        lineBaseline = dp(metrics.baseline),
+        spaceWidth = maxOf(1, dp(metrics.charWidth)),
+      )
+    return PlacedHint(
+      column,
+      hint,
+      size.width * density.density,
+      size,
+      text,
+      highlight.style.background,
+    )
+  }
+
+  // Soft wraps (docs/plans/soft-wraps.md). An editor without them does none of the work below.
+  val isWrapped =
+    kind == EditorKind.MAIN_EDITOR &&
+      remember(file.path, file.softWrap, editorShown.softWraps, longestLine) {
+        editorShown.softWraps.isWrapped(
+          file.path.substringAfterLast('/'),
+          file.softWrap,
+          longestLine,
+        )
+      }
+  var viewport by remember { mutableStateOf(IntSize.Zero) }
+  // The scroll bar's room is left out, shown or not: a width that depended on what wrapping
+  // changes would wrap the text again and again. 0: not wrapped, or not laid out yet.
+  val wrapWidth =
+    if (!isWrapped) 0f
+    else
+      maxOf(
+        0f,
+        viewport.width - metrics.gutterWidth - ErrorStripe.THICKNESS * density.density,
+      )
+  // SoftWrapModelImpl counts whole px: 7 at size 13, where a character is 7.8 wide.
+  val wrapSignWidth =
+    remember(textStyle, density) {
+      floor(measurer.measure(SIGN_BEFORE_WRAP, textStyle).size.width / density.density) *
+        density.density
+    }
+  val hintWidths =
+    if (!isWrapped) emptyMap()
+    else
+      remember(sentHints, metrics, hintTexts) {
+        buildMap {
+          for (highlight in sentHints) {
+            val hint = highlight.hint
+            if (hint == null || hint.atLineEnd) continue
+            val width = placedHint(0, highlight, hint).width
+            put(highlight.start, (get(highlight.start) ?: 0f) + width)
+          }
+        }
+      }
+  val lastWraps = remember(file.path) { arrayOfNulls<SoftWraps>(1) }
+  val visual =
+    remember(
+      unwrapped,
+      wrapWidth,
+      metrics.charWidth,
+      wrapSignWidth,
+      editorShown.softWraps.indent,
+      hintWidths,
+    ) {
+      if (wrapWidth == 0f) {
+        lastWraps[0] = null
+        unwrapped.value
+      } else {
+        val wraps =
+          SoftWraps(
+            file.text,
+            wrapWidth,
+            metrics.charWidth,
+            wrapSignWidth,
+            editorShown.softWraps.indent,
+            hintWidths,
+            lastWraps[0],
+          )
+        lastWraps[0] = wraps
+        wraps.rows(lines.starts, folds)
+      }
+    }
+  // Every icon of a visual row, in GutterIcons.ordered's order (ClientSession sorts them); an
+  // icon on a line hidden in a fold goes to the fold's row, as IntelliJ's gutter.
+  val gutterIconsByLine =
+    remember(file.gutterIcons, lines, visual, editorShown.gutterIcons) {
+      gutterIconsShown(editorShown.gutterIcons, file.gutterIcons) { visual.visualRowOf(it) }
+    }
+  // Read by the pointer handlers, which restart only on a new file or new metrics.
+  val currentGutterIcons by rememberUpdatedState(gutterIconsByLine)
+  // VCS change markers (modified, added, deleted lines), only in a file's own editor.
+  val changeRanges =
+    remember(file.changeMarkers, lines, visual, kind) {
+      if (kind != EditorKind.MAIN_EDITOR) emptyList()
+      else
+        file.changeMarkers
+          .map { visual.rowRange(ChangeMarkers.lines(it, lines::lineOf)) }
+          .sortedBy { it.line1 }
+    }
+  val currentChangeRanges by rememberUpdatedState(changeRanges)
+  val changeRangesByLine =
+    remember(changeRanges) {
+      buildMap<Int, MutableList<ChangeLines>> {
+        changeRanges.forEach { range ->
+          ChangeMarkers.paintedLines(range).forEach { getOrPut(it) { mutableListOf() }.add(range) }
+        }
+      }
+    }
+  // The marker under the mouse pointer (hand, drawn wider) and the change popup.
+  var hoveredChange by remember(file.path) { mutableStateOf<Long?>(null) }
+  var changePopup by remember(file.path) { mutableStateOf<ChangePopupState?>(null) }
+  val hintsByRow =
+    remember(sentHints, visual, metrics, hintTexts) {
+      RowHints.byRow(sentHints, visual, ::placedHint)
     }
   // The symbol under the pointer while ⌘ (Ctrl) is held, drawn as IntelliJ's CTRL_CLICKABLE.
   var link by remember(file.path, file.text) { mutableStateOf<IntRange?>(null) }
@@ -998,59 +1121,18 @@ fun EditorView(
           previousBuckets.putAll(it)
         }
     }
-  // Measured texts by hint, kept while the fonts stay: a file has hundreds, and typing sends new
-  // lists.
-  val hintTexts =
-    remember(textStyle, fonts, scheme, measurer) {
-      HashMap<Pair<InlineHint, Long?>, TextLayoutResult>()
-    }
-  val sentHints = remember(file.highlights) { file.highlights.filter { it.hint != null } }
-  val hintsByRow =
-    remember(sentHints, visual, metrics, hintTexts) {
-      RowHints.byRow(sentHints, visual) { column, highlight, hint ->
-        val fontSize = if (hint.small) maxOf(1f, font.size - 1f) else font.size.toFloat()
-        val text =
-          hintTexts.getOrPut(hint to highlight.style.foreground) {
-            measurer.measure(
-              hint.text,
-              TextStyle(
-                fontFamily = fonts.ui,
-                fontSize = fontSize.sp,
-                color = Color(highlight.style.foreground ?: scheme.foreground),
-              ),
-              softWrap = false,
-              maxLines = 1,
-            )
-          }
-        fun dp(pixels: Float) = (pixels / density.density).roundToInt()
-        val size =
-          HintSize.of(
-            hint,
-            textWidth = dp(text.size.width.toFloat()),
-            fontSize = fontSize,
-            lineHeight = dp(metrics.lineHeight),
-            lineBaseline = dp(metrics.baseline),
-            spaceWidth = maxOf(1, dp(metrics.charWidth)),
-          )
-        PlacedHint(
-          column,
-          hint,
-          size.width * density.density,
-          size,
-          text,
-          highlight.style.background,
-        )
-      }
-    }
   // The mouse handlers outlive a composition.
   val currentHints by rememberUpdatedState(hintsByRow)
+  val currentVisual by rememberUpdatedState(visual)
+  /** How far (px) [row] is moved right as the part of a line after a soft wrap. */
+  fun wrapIndent(row: Int): Float = currentVisual.rows.getOrNull(row)?.wrap?.indent ?: 0f
   /** The x (px, from the text's left edge) of a caret at [column] of [row]. */
   fun caretX(row: Int, column: Int): Float =
-    column * metrics.charWidth + (currentHints[row]?.caretShift(column) ?: 0f)
+    wrapIndent(row) + column * metrics.charWidth + (currentHints[row]?.caretShift(column) ?: 0f)
   /** The column of [row] at [x] px in the editor, with its fraction. */
   fun columnAt(row: Int, x: Float): Float =
     (currentHints[row] ?: RowHints.NONE).columnAt(
-      x - metrics.gutterWidth + scroll.x,
+      x - metrics.gutterWidth + scroll.x - wrapIndent(row),
       metrics.charWidth,
     )
   // IndentGuideRenderer: a guide is drawn on the lines after its start line and before its end
@@ -1068,8 +1150,6 @@ fun EditorView(
         result
       }
     }
-  val longestLine =
-    remember(lines) { (0 until lines.count).maxOfOrNull { lines.end(it) - lines.starts[it] } ?: 0 }
 
   // Caret and selection belong to the session (they are synced with the backend); only the column
   // to keep when
@@ -1131,7 +1211,6 @@ fun EditorView(
   // The pointer handlers below live across recompositions; they must read the current text, not the
   // first one.
   val currentLines by rememberUpdatedState(lines)
-  val currentVisual by rememberUpdatedState(visual)
   // Every line ↔ y goes through it (IntelliJ's EditorCoordinateMapper, issue 460).
   // Logpoints' block inlays (XLogpointEditor) above their rows; none on a line inside a fold.
   val logpointGaps =
@@ -1207,18 +1286,44 @@ fun EditorView(
     }
   }
 
+  // The view stays where it is when the rows change because of soft wraps (a new width, "Soft-Wrap"
+  // switched): the caret's row if it is in the view, else the top one
+  // (EditorScrollingPositionKeeper).
+  val rowsBefore = remember(listState) { arrayOf(Triple(lines, visual, isWrapped)) }
+  SideEffect {
+    val (linesBefore, before, wasWrapped) = rowsBefore[0]
+    rowsBefore[0] = Triple(lines, visual, isWrapped)
+    if (before === visual || linesBefore !== lines || !(isWrapped || wasWrapped)) return@SideEffect
+    val top = listState.firstVisibleItemIndex
+    if (top >= before.rowCount) return@SideEffect
+    val caretBefore = before.visualRowOf(caret)
+    val isCaretShown = listState.layoutInfo.visibleItemsInfo.any { it.index == caretBefore }
+    val kept = if (isCaretShown) caretBefore else top
+    val offset = if (isCaretShown) caret else before.row(top).start
+    val target = visual.visualRowOf(offset) - (kept - top)
+    if (target != top)
+      listState.requestScrollToItem(
+        maxOf(0, target),
+        if (target < 0) 0 else listState.firstVisibleItemScrollOffset,
+      )
+  }
+
   // The caret was put back (a reopened file) or the backend moved it (navigation, e.g. a symbol
   // chosen in Search Everywhere): centre its line, as IntelliJ's navigation does. The backend sends
   // no scroll message for it. A reopened file with a saved scroll position puts the caret line
   // back that far below the top instead.
+  val areRowsKnown by rememberUpdatedState(!isWrapped || wrapWidth > 0f)
   LaunchedEffect(file.path, file.caretToShow) {
     if (file.caretToShow == 0) return@LaunchedEffect
     // A file opened by the navigation itself has no layout yet.
-    val height = snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
+    val height = snapshotFlow {
+      if (areRowsKnown) listState.layoutInfo.viewportSize.height else 0
+    }
+      .first { it > 0 }
     val lineHeight = mapper.lineHeight
     val fromTop = file.caretFromTop
     if (file.caretMakeVisible) {
-      val row = visual.visualRowOf(caret)
+      val row = currentVisual.visualRowOf(caret)
       val layout = listState.layoutInfo
       val shown = layout.visibleItemsInfo.firstOrNull { it.index == row }
       if (
@@ -1229,10 +1334,10 @@ fun EditorView(
         return@LaunchedEffect
     }
     if (fromTop == null) {
-      listState.scrollToItem(maxOf(0, visual.visualRowOf(caret) - height / lineHeight / 2))
+      listState.scrollToItem(maxOf(0, currentVisual.visualRowOf(caret) - height / lineHeight / 2))
     } else {
       val (row, offset) =
-        restoredScroll(visual.visualRowOf(caret), fromTop * density.density, lineHeight)
+        restoredScroll(currentVisual.visualRowOf(caret), fromTop * density.density, lineHeight)
       listState.scrollToItem(row, offset)
     }
   }
@@ -1271,14 +1376,17 @@ fun EditorView(
         carets.fold(emptyMap()) { all, each -> all + Folding.toExpandForCaret(folds, each.offset) },
       )
   }
-  var viewport by remember { mutableStateOf(IntSize.Zero) }
+  // By the rows without soft wraps: a caret out of view isn't followed when only the wraps change.
+  val followedRow = if (isWrapped) unwrapped.value.visualRowOf(caret) else caretRow
   val viewportHeight = viewport.height
   // The primary caret after the find bar's Select All Occurrences, which doesn't scroll to it.
   var caretLeftOutOfView by remember(file.path) { mutableIntStateOf(-1) }
-  LaunchedEffect(caretRow, viewportHeight, focused) {
+  LaunchedEffect(followedRow, caret, viewportHeight, focused) {
     if (readOnly || !focused || viewportHeight == 0) return@LaunchedEffect
     if (caret == caretLeftOutOfView) return@LaunchedEffect
     caretLeftOutOfView = -1
+    // The rows of a new width are laid out first.
+    if (isWrapped) withFrameNanos {}
     val layout = listState.layoutInfo
     val item = layout.visibleItemsInfo.firstOrNull { it.index == caretRow }
     val lineHeight = mapper.lineHeight
@@ -1315,24 +1423,31 @@ fun EditorView(
 
   // In characters, as [longestLine].
   val longestWithValues =
-    remember(longestLine, inlineValues, lines) {
+    remember(longestLine, inlineValues, lines, if (isWrapped) visual else null) {
       val withValues =
         inlineValues
           .filterKeys { it < lines.count }
           .maxOfOrNull { (line, values) ->
             val texts = values.sumOf { inlineText(it).length + INLINE_VALUE_GAP }
-            lines.end(line) - lines.starts[line] + texts
+            if (!isWrapped) lines.end(line) - lines.starts[line] + texts
+            else {
+              val row = visual.row(visual.lastRowOfLine(line))
+              ceil((row.wrap?.indent ?: 0f) / metrics.charWidth).toInt() + row.length + texts
+            }
           }
-      maxOf(longestLine, withValues ?: 0)
+      // A wrapped line fits; only what stands after it can reach further.
+      maxOf(if (isWrapped) 0 else longestLine, withValues ?: 0)
     }
   // In px, what the hints add to the longest line. 0 or less: a longer line without hints
   // decides.
   val widestHints =
     remember(hintsByRow, visual, longestWithValues, metrics) {
-      hintsByRow.maxOfOrNull { (row, hints) ->
-        val end = visual.columnOf(row, visual.row(row).end)
-        hints.textShift(end) - (longestWithValues - end) * metrics.charWidth
-      } ?: 0f
+      if (isWrapped) 0f
+      else
+        hintsByRow.maxOfOrNull { (row, hints) ->
+          val end = visual.columnOf(row, visual.row(row).end)
+          hints.textShift(end) - (longestWithValues - end) * metrics.charWidth
+        } ?: 0f
     }
   LaunchedEffect(longestWithValues, widestHints, viewport.width, metrics) {
     // Room for the widest line plus two columns, like IntelliJ's scrolling past the longest line.
@@ -1892,7 +2007,7 @@ fun EditorView(
     // LineEndWithSelectionAction.java:30.
     fun lineEnd(extend: Boolean) =
       moveEach(extend) {
-        val rowEnd = visual.row(visual.visualRowOf(it.offset)).end
+        val rowEnd = visual.lastOffset(visual.visualRowOf(it.offset))
         CaretMove(endOffset(file.text, rowEnd, lines.starts[lines.lineOf(rowEnd)], it.offset))
       }
     // IntelliJ's Left/Right (MoveCaretLeftOrRightHandler): with the caret inside the selection, the
@@ -2170,7 +2285,9 @@ fun EditorView(
     val left = metrics.gutterWidth - FOLDING_AREA_FROM_RIGHT * density.density
     if (position.x < left || position.x >= left + FOLDING_AREA_WIDTH * density.density) return null
     val row = rowAt(position) ?: return null
-    return currentFoldAnchors[currentVisual.lineOfRow(row)]
+    return currentFoldAnchors[currentVisual.lineOfRow(row)]?.takeIf {
+      currentVisual.visualRowOf(it.start) == row
+    }
   }
 
   /** The collapsed region whose placeholder is under [position]. */
@@ -3114,11 +3231,14 @@ fun EditorView(
                   .filter {
                     it.selectionStart < it.selectionEnd &&
                       it.selectionStart <= visualRow.end &&
-                      it.selectionEnd >= lines.starts[line]
+                      it.selectionEnd >= visualRow.start
                   }
                   .ifEmpty { emptyList() }
               }
             val lineGuides = guidesByLine[line].orEmpty()
+            // What belongs to the line, not to its text, is drawn once: on the first row of a
+            // wrapped line, or behind the last.
+            val startsLine = visualRow.wrap == null
             // A logpoint's block inlay sits in its line's item, above the line (issue 460).
             val logpointGap = logpointGaps[row] ?: 0
             val logpoint = breakpointsByLine[line]?.takeIf { logpointGap > 0 }
@@ -3209,7 +3329,7 @@ fun EditorView(
               selectedGuideLevel = caretGuide?.takeIf { it in lineGuides }?.indentLevel ?: -1,
               gutterIcons = gutterIconsByLine[row].orEmpty(),
               changeMarkers = changeRangesByLine[row].orEmpty(),
-              annotations = annotationsByLine[line].orEmpty(),
+              annotations = if (startsLine) annotationsByLine[line].orEmpty() else emptyList(),
               annotationStyle = annotationStyle,
               row = row,
               hoveredChange = hoveredChange,
@@ -3222,7 +3342,14 @@ fun EditorView(
               unifiedLineNumbers = unifiedLineNumbers,
               blockCaret = editorShown.blockCaret,
               displayedNumber =
-                displayedLineNumber(editorShown.lineNumeration, row, caretRow, line),
+                if (!isWrapped) displayedLineNumber(editorShown.lineNumeration, row, caretRow, line)
+                else
+                  displayedLineNumber(
+                    editorShown.lineNumeration,
+                    unwrapped.value.rowOfLine(line),
+                    followedRow,
+                    line,
+                  ),
               // The sticky-line call site below keeps the default (absolute): a sticky line's
               // gutter number is the line's own, as IntelliJ's strategy sees only the editor's
               // own settings there.
@@ -3231,7 +3358,7 @@ fun EditorView(
               // own settings.
               whitespaces = editorShown.whitespaces,
               caretRowShown = caretRowShown,
-              isCaretRow = caretInRows && caretRow == row,
+              isCaretLine = caretInRows && caretLine in visualRow.firstLine..visualRow.lastLine,
               caretColumns =
                 if (!readOnly && focused && !focusInChild && caretOn)
                   caretsByRow[row]?.map { visualRow.columnOf(it.offset) }.orEmpty()
@@ -3240,14 +3367,17 @@ fun EditorView(
               showLineNumbers = showLineNumbers,
               selections = selections,
               scroll = scroll,
-              folded = visualRow.takeIf { it.isFolded },
-              foldAnchor = foldAnchors[line],
+              rowPart = visualRow.takeIf { it.isFolded || it.wrap != null || it.endsWithWrap },
+              foldAnchor = foldAnchors[line]?.takeIf { visual.visualRowOf(it.start) == row },
               foldAnchorShown = foldIconsShown(overGutter, editorShown.foldingOutlineOnlyOnHover),
               hints = hintsByRow[row] ?: RowHints.NONE,
-              inlineValues = inlineValues[visualRow.lastLine].orEmpty(),
+              inlineValues =
+                if (visualRow.endsWithWrap) emptyList()
+                else inlineValues[visualRow.lastLine].orEmpty(),
               isExecutionLine = executionPoint?.line == visualRow.lastLine,
-              breakpoint = breakpointsByLine[line],
-              breakpointGhost = breakpointGhost?.takeIf { it.line == line }?.type,
+              breakpoint = breakpointsByLine[line].takeIf { startsLine },
+              breakpointGhost = breakpointGhost?.takeIf { startsLine && it.line == line }?.type,
+              wrapSignWidth = wrapSignWidth,
               logpointGap = logpointGap,
               gutterShift = {
                 interLineRowBelow?.let {
@@ -3352,7 +3482,8 @@ fun EditorView(
                     textStyle = textStyle,
                     lineNumberStyle = lineNumberStyle,
                     unifiedLineNumbers = unifiedLineNumbers,
-                    isCaretRow = false,
+                    isCaretLine = false,
+                    rowPart = visual.row(line).takeIf { it.endsWithWrap },
                     caretColumns = emptyList(),
                     showGutter = showGutter,
                     showLineNumbers = showLineNumbers,
@@ -3400,15 +3531,13 @@ fun EditorView(
         // like
         // IntelliJ's hint; under the line when there is no room above.
         parameterInfo?.let { current ->
-          val line = lines.lineOf(current.from)
+          val parameterRow = visual.visualRowOf(current.from)
           val item =
-            listState.layoutInfo.visibleItemsInfo.firstOrNull {
-              it.index == visual.visualRowOf(current.from)
-            } ?: return@let
+            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == parameterRow }
+              ?: return@let
           val x =
             (metrics.gutterWidth +
-                caretX(visual.visualRowOf(current.from), current.from - lines.starts[line]) -
-                scroll.x)
+                caretX(parameterRow, visual.columnOf(parameterRow, current.from)) - scroll.x)
               .roundToInt()
               .coerceAtLeast(0)
           AppPopup(
@@ -3892,8 +4021,8 @@ private fun EditorLine(
   textStyle: TextStyle,
   lineNumberStyle: TextStyle,
   unifiedLineNumbers: UnifiedLineNumbers?,
-  /** The primary caret is in this row. */
-  isCaretRow: Boolean,
+  /** The primary caret is in the line this row is of, or a part of. */
+  isCaretLine: Boolean,
   /** The columns of the carets drawn in this row, of every caret the editor has. */
   caretColumns: List<Int>,
   /**
@@ -3916,8 +4045,10 @@ private fun EditorLine(
   /** The carets whose selection reaches into this row. */
   selections: List<EditorCaret>,
   scroll: SidewaysScroll,
-  /** The row this line heads when it holds collapsed regions; null for a plain line. */
-  folded: VisualLines.Row? = null,
+  /** What the row shows when that isn't one whole line: rowPart lines, a part of a wrapped one. */
+  rowPart: VisualLines.Row? = null,
+  /** The room (px) of the sign before a wrapped row. */
+  wrapSignWidth: Float = 0f,
   /** The fold region whose gutter anchor is on this line, if any. */
   foldAnchor: FoldRegion? = null,
   /** The pointer is over the gutter: expanded regions' anchors show (new UI, on hover only). */
@@ -3953,20 +4084,20 @@ private fun EditorLine(
   gutterShift: () -> Float = { 0f },
 ) {
   val density = LocalDensity.current
-  val lineStart = lines.starts[line]
-  val lineText = remember(lines, line, folded) { folded?.text(lines.text) ?: lines.text(line) }
+  val lineStart = rowPart?.start ?: lines.starts[line]
+  val lineText = remember(lines, line, rowPart) { rowPart?.text(lines.text) ?: lines.text(line) }
   // The drawn column of a document offset, clamped to the row.
   fun column(offset: Int) =
-    folded?.columnOf(offset)?.coerceIn(0, lineText.length)
+    rowPart?.columnOf(offset)?.coerceIn(0, lineText.length)
       ?: (offset - lineStart).coerceIn(0, lineText.length)
-  val rowEnd = folded?.end ?: (lineStart + lineText.length)
+  val rowEnd = rowPart?.end ?: (lineStart + lineText.length)
   val foldedStyle = remember(scheme) { scheme.style(listOf(listOf("FOLDED_TEXT_ATTRIBUTES"))) }
   val annotated =
-    remember(lineText, highlights, folded, foldedStyle) {
-      if (folded == null) styledLine(lineText, lineStart, highlights)
+    remember(lineText, highlights, rowPart, foldedStyle) {
+      if (rowPart == null) styledLine(lineText, lineStart, highlights)
       else
         buildAnnotatedString {
-          folded.pieces.forEach { piece ->
+          rowPart.pieces.forEach { piece ->
             val region = piece.region
             if (region == null)
               append(
@@ -3997,13 +4128,26 @@ private fun EditorLine(
         )
       }
     }
+  val signBefore =
+    if (isCaretLine && rowPart?.endsWithWrap == true) measurer.measure(SIGN_BEFORE_WRAP, textStyle)
+    else null
+  val signAfter =
+    if (isCaretLine && rowPart?.wrap != null) measurer.measure(SIGN_AFTER_WRAP, textStyle) else null
   fun measureNumber(number: Int?) =
+    // A wrapped line has its number on its first row.
     // "Show line numbers" off: neither the left nor the right column is measured, so the
     // drawing loop below skips both.
-    if (!showLineNumbers) null
+    if (!showLineNumbers || rowPart?.wrap != null) null
     else number?.let { measurer.measure(AnnotatedString(it.toString()), lineNumberStyle) }
   val lineNumber =
-    remember(line, lineNumberStyle, unifiedLineNumbers, displayedNumber, showLineNumbers) {
+    remember(
+      line,
+      lineNumberStyle,
+      unifiedLineNumbers,
+      displayedNumber,
+      showLineNumbers,
+      rowPart?.wrap,
+    ) {
       measureNumber(
         when {
           unifiedLineNumbers != null -> unifiedLineNumbers.left(line)
@@ -4069,8 +4213,9 @@ private fun EditorLine(
     }
 
   Canvas(Modifier.fillMaxWidth().height(height)) {
-    val isCaretLine = caretRowShown && isCaretRow
-    val textLeft = metrics.gutterWidth
+    val isLineMarked = caretRowShown && isCaretLine
+    val wrapIndent = rowPart?.wrap?.indent ?: 0f
+    val textLeft = metrics.gutterWidth + wrapIndent
     // Read here, in drawing: scrolling sideways redraws the visible lines without recomposing them.
     val scrollX = scroll.x
     fun plainX(column: Int) =
@@ -4103,7 +4248,7 @@ private fun EditorLine(
       }
     }
 
-    clipRect(left = textLeft) {
+    clipRect(left = metrics.gutterWidth) {
       translate(left = -scrollX) {
         fun drawBackgrounds(layers: IntRange) {
           for (highlight in highlights) {
@@ -4129,7 +4274,13 @@ private fun EditorLine(
           val to =
             if (caret.selectionEnd > rowEnd) size.width + scrollX
             else caretX(column(caret.selectionEnd))
-          val left = caretX(column(maxOf(caret.selectionStart, lineStart)))
+          // One that comes over a soft wrap covers the wrapped row's indent too.
+          val left =
+            if (
+              wrapIndent > 0f && caret.selectionStart < lineStart && caret.selectionEnd > lineStart
+            )
+              metrics.gutterWidth + scrollX
+            else caretX(column(maxOf(caret.selectionStart, lineStart)))
           scheme.color("SELECTION_BACKGROUND")?.let {
             drawRect(Color(it), Offset(left, 0f), Size(to - left, size.height))
           }
@@ -4140,11 +4291,14 @@ private fun EditorLine(
         // EditorPainter.getIndentGuideShift = -round(5 × fontSize / 13) / 2, which is 2 px at size
         // 12.
         for (guide in guides) {
-          val key =
-            if (guide.indentLevel == selectedGuideLevel) "SELECTED_INDENT_GUIDE" else "INDENT_GUIDE"
+          val isSelected = guide.indentLevel == selectedGuideLevel
+          // IndentGuideRenderer: beside a wrapped row's text, never through it.
+          val guideLeft = guide.indentLevel * metrics.charWidth
+          if (rowPart?.wrap != null && !isSelected && wrapIndent < guideLeft) continue
+          val key = if (isSelected) "SELECTED_INDENT_GUIDE" else "INDENT_GUIDE"
           val guideColor = scheme.color(key) ?: continue
           val shift = (Math.round(5 * font.size / 13f) / 2).dp.toPx()
-          val guideX = textLeft + guide.indentLevel * metrics.charWidth - shift
+          val guideX = metrics.gutterWidth + guideLeft - shift
           drawLine(
             Color(guideColor),
             Offset(guideX, 0f),
@@ -4155,7 +4309,7 @@ private fun EditorLine(
 
         // Placeholders (EditorPainter): FOLDED_TEXT_ATTRIBUTES' background, and in the new UI a
         // rounded box in its effect colour, else FOLDED_TEXT_BORDER_COLOR.
-        folded?.placeholderColumns()?.forEach { columns ->
+        rowPart?.placeholderColumns()?.forEach { columns ->
           val left = x(columns.first)
           val width = endX(columns.last + 1) - left
           val radius = CornerRadius(3.dp.toPx())
@@ -4183,6 +4337,16 @@ private fun EditorLine(
         for (hint in hints.hints) {
           drawHint(hint, plainX(hint.column) + hintX)
           hintX += hint.width
+        }
+        // The signs of the soft wraps, on the caret's line only (isAllSoftWrapsShown is off).
+        if (isCaretLine && rowPart != null) {
+          // The dark schemes have no such colour; the client's signs are as bright as text there.
+          val signColor = Color(scheme.color("SOFT_WRAP_SIGN_COLOR") ?: scheme.foreground)
+          // TextBasedSoftWrapPainter: at the bottom of the row, not on the text's baseline.
+          fun drawSign(sign: TextLayoutResult, left: Float) =
+            drawText(sign, signColor, Offset(left, size.height - sign.size.height))
+          signBefore?.let { drawSign(it, x(lineText.length)) }
+          signAfter?.let { drawSign(it, textLeft - wrapSignWidth) }
         }
         // InlineDebugRendererBase.paint: a plain space (EditorPainter), then the inlay's own space
         // and twice its margin of a quarter; two spaces and the arrow's place follow the text.
@@ -4310,7 +4474,7 @@ private fun EditorLine(
       // Gutter: line number right-aligned on the editor's baseline, brighter on the caret line.
       val numberColor =
         scheme
-          .color(if (isCaretLine) "LINE_NUMBER_ON_CARET_ROW_COLOR" else "LINE_NUMBERS_COLOR")
+          .color(if (isLineMarked) "LINE_NUMBER_ON_CARET_ROW_COLOR" else "LINE_NUMBERS_COLOR")
           ?.let { Color(it) } ?: Color.Gray
       for ((number, right) in
         listOf(
@@ -4506,6 +4670,10 @@ internal fun styledLine(
 
 /** `HighlighterLayer.SELECTION` */
 private const val SELECTION_LAYER = 6000
+
+/** The signs at the end of a row before a soft wrap and at the start of the next one. */
+private const val SIGN_BEFORE_WRAP = "⤦"
+private const val SIGN_AFTER_WRAP = "⤥"
 
 /** `DebuggerColors.EXECUTION_LINE_HIGHLIGHTERLAYER` (`HighlighterLayer.SELECTION - 2`). */
 private const val EXECUTION_LINE_LAYER = 5998

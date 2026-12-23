@@ -138,7 +138,11 @@ internal data class RowHints(val hints: List<PlacedHint>) {
           highlight.hint != null &&
             visual.collapsed.none { highlight.start > it.start && highlight.start < it.end }
         }
-        .groupBy { visual.visualRowOf(it.start) }
+        .groupBy {
+          val row = visual.visualRowOf(it.start)
+          // After the line, so behind the last row of a wrapped one.
+          if (it.hint?.atLineEnd == true) visual.lastRowOfLine(visual.lineOfRow(row)) else row
+        }
         .mapValues { (row, onRow) ->
           RowHints(
             onRow

@@ -23,6 +23,7 @@ import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.InlineHint
+import io.github.safeuq.ideate.client.session.SoftWraps
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.session.VisualLines
 import io.github.safeuq.ideate.client.testing.showUi
@@ -59,6 +60,30 @@ class EditorInlineHintsTest {
       HintSize(58, boxLeft = 0, boxTop = 1, boxWidth = 58, boxHeight = 20, 7, baseline = 15),
       HintSize.of(type, 44, 13f, lineHeight = 22, lineBaseline = 16, spaceWidth = 8),
     )
+  }
+
+  /**
+   * In a wrapped line a hint after the line stands behind the last row, and one inside the text is
+   * on the row of its character only.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602
+   */
+  @Test
+  fun aHintAfterAWrappedLineStandsBehindItsLastRow() {
+    val visual = SoftWraps("x".repeat(30), 14f, 1f, 1f).rows(intArrayOf(0), emptyList())
+    val measured = TextMeasurer(createFontFamilyResolver(), Density(1f), LayoutDirection.Ltr)
+    val rows =
+      RowHints.byRow(
+        listOf(highlight(15, plain("e1:")), highlight(3, plain("behind").copy(atLineEnd = true))),
+        visual,
+      ) { column, _, hint ->
+        PlacedHint(column, hint, 24f, HintSize(24, 0, 0, 0, 0, 0, 0), measured.measure(""), null)
+      }
+    assertEquals(
+      mapOf(visual.visualRowOf(15) to listOf("e1:"), visual.rowCount - 1 to listOf("behind")),
+      rows.mapValues { (_, hints) -> hints.hints.map { it.hint.text } },
+    )
+    assertEquals(listOf(1, 3), listOf(visual.visualRowOf(15), visual.rowCount))
   }
 
   /**

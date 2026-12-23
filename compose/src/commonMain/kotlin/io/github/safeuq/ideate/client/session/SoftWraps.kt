@@ -105,18 +105,33 @@ class SoftWraps(
     private val before: Int
     private val after: Int
 
-    // Loops, not firstOrNull over a range: that makes an object for every character.
     init {
-      var same = 0
-      while (same < shorter && text[same] == old.text[same]) same++
-      before = same
-      same = 0
-      while (
-        same < shorter - before &&
-          text[text.length - 1 - same] == old.text[old.text.length - 1 - same]
-      ) same++
-      after = same
+      before = sameCharacters(shorter) { it }
+      after = sameCharacters(shorter - before) { -1 - it }
     }
+
+    /**
+     * How many characters, up to [most], both texts share from their start or, with a negative
+     * [place], from their end. Whole blocks first: the platform compares two strings many times
+     * faster than a loop does, most of all on Android.
+     */
+    private inline fun sameCharacters(most: Int, place: (Int) -> Int): Int {
+      var same = 0
+      while (same + BLOCK <= most) {
+        val first = minOf(place(same), place(same + BLOCK - 1))
+        if (block(text, first) != block(old.text, first)) break
+        same += BLOCK
+      }
+      while (same < most && at(text, place(same)) == at(old.text, place(same))) same++
+      return same
+    }
+
+    private fun block(text: String, first: Int): String {
+      val start = if (first < 0) text.length + first else first
+      return text.substring(start, start + BLOCK)
+    }
+
+    private fun at(text: String, place: Int) = text[if (place < 0) text.length + place else place]
 
     /** The wraps [row] had before the edit; null when it or its folds or hints changed. */
     fun of(row: VisualLines.Row): List<SoftWrap>? {
@@ -325,6 +340,8 @@ class SoftWraps(
   private companion object {
     /** `BASIC_LOOK_BACK_LENGTH`. */
     const val LOOK_BACK = 10
+    /** Characters compared at once ([Unchanged]). */
+    const val BLOCK = 4096
     /** `Rule.DEFAULT_WEIGHT` and `NON_ID_WEIGHT`. */
     const val SIGN_WEIGHT = 10
     const val OTHER_WEIGHT = 4

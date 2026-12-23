@@ -183,3 +183,30 @@ Not measured yet: a phone. It must be done before step 3 is pushed, on the Redmi
 3. `adb push` the result to `/data/local/tmp`, run `CLASSPATH=/data/local/tmp/softwraps.jar app_process / <the object's full name>` in the adb shell, and delete the file.
 
 `app_process` runs the code without the compilation an installed app gets, so the first runs are slower than in the app; the middle of the 60 runs is the number to compare.
+
+## Addendum 2026-12-23 19:22 IST: the phone's times, the default on a phone, and step 3 as built
+
+**Decision (user, 2026-12-23):** long lines are not wrapped by default on a phone. JetBrains Client's default holds everywhere (`*.md; *.txt; *.rst; *.adoc`), and "Soft-Wrap" switches it on for one editor. So nothing here deviates from the client. "Soft-Wrap" must be reachable by touch, in the gutter's menu and in View | Active Editor (step 5).
+
+**Times on the Redmi** (23076RN4BI, Android 15, screen off, `app_process`, 45 columns, the middle of 60 runs):
+
+| Text | Compare the texts, before | now | Key press, before | now | All lines |
+|---|---|---|---|---|---|
+| 20,000 lines of code | not measured alone | 2.6 ms | 21.0 ms | 20.2 ms | 56.5 ms |
+| the same, a hint in every line | not measured alone | 3.8 ms | 30.6 ms | 30.0 ms | 61.2 ms |
+| 5,000 lines of prose | not measured alone | 2.2 ms | 10.2 ms | 9.4 ms | 36.8 ms |
+| the same, a hint in every line | not measured alone | 2.4 ms | 11.9 ms | 10.3 ms | 36.9 ms |
+
+The edit's place is not passed in, as the addendum before this one proposed: undo, the backend's patches and a reset change the text too, and one missed place would give wrong rows. The texts are compared in blocks of 4,096 characters instead (`Unchanged.sameCharacters`): 0.3 ms instead of 2.9 ms on the Mac. On the phone the key press hardly got shorter, because most of its time goes into building the rows. Single runs take up to about 280 ms there; the same happens to a run without any wrapping, so the wrapping is not the cause.
+
+**An editor that isn't wrapped** makes no `SoftWraps` and compares no texts: a key press builds the same `VisualLines` as before (0.3 ms on the Mac, 2.9 ms on the Redmi for 20,000 lines).
+
+**As built, where it differs from "Places that assume one line is one row":**
+
+- An icon in the gutter and a fold's arrow stand on the row of their own offset (`EditorGutterComponentImpl`: `offsetToVisualLine(getStartOffset())`), which is not always the line's first row.
+- The gutter's width comes from the rows without soft wraps, so a wrap can't change the width it was made for.
+- A guide of the indentation is left out beside a wrapped row that starts further left, unless it is the caret's (`IndentGuideRenderer`).
+- The signs are drawn at the bottom of the row, and in the text's colour when the scheme has no `SOFT_WRAP_SIGN_COLOR` (the dark ones), as the client shows them.
+- When the rows change without the text (a new width, "Soft-Wrap"), the caret's row stays where it is on the screen if it was visible, else the top row does.
+- Until step 4 a caret never stands before a wrap: a click past the end of a row, End, Up and Down take the last character's start instead (`VisualLines.lastOffset`).
+- Every character counts as one column wide, as everywhere in Ideate's editor. Chinese, Japanese and Korean characters and emoji are wider, so a row full of them reaches past the right edge.
