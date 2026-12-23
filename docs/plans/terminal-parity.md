@@ -988,3 +988,13 @@ JetBrains Client 263.7307.200, Mac, one Terminal pane of 1358 × 537. Sources: `
 **Menu, after Close Other Tabs:** Split Right (icon), Split and Move Right, Split Down (icon), Split and Move Down, and Unsplit only when split. Rows 26 high.
 
 **Not measured:** Split and Move, Go to Next Splitter, dragging or double-clicking the divider.
+
+## Addendum (2026-12-23, 08:30 IST): correction, the close question does not close by itself
+
+The addendum "the close dialog next to JetBrains Client, and item 13" is wrong on one point. JetBrains Client's question for a terminal does not go away when the process ends. `TerminateRemoteProcessDialog` has a listener for that, but both terminal callers (`TerminalTabCloseListener.runCloseQuery`, `confirmTermination`) give it a `NopProcessHandler`, which never ends. This had been read in the source of the dialog only, not seen live. The change (`TerminateQuestion.isAnswered`, c9db7f18) is taken out again: the question stays until it is answered.
+
+The focus on Cancel on a Mac was seen live and stays.
+
+**The hash in an editor tab's path** is made from the folder the workspace file is saved in: the first JetBrains product folder with the project, e.g. `~/Library/Application Support/JetBrains/IntelliJIdea2026.3`, and Ideate's own data folder only when there is no JetBrains folder. Test: `JetBrainsWorkspaceTest.aTerminalsEditorTabHasTheHashOfJetBrainsClientsFolder`, seen failing with the hash of Ideate's folder.
+
+**Open:** JetBrains Client always asks before closing a tab whose `processType` is `NON_SHELL` (`TerminalTabCloseListenerImpl.shouldConfirmClosing`). Ideate treats it as a shell.

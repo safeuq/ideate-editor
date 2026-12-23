@@ -63,23 +63,4 @@ class TerminalCloseConfirmationTest {
     assertTrue(ExitChoices.terminatesSilently(store))
     assertEquals(ExitAnswer.SECONDARY, ExitChoices.read(store, "stopOrKeep"))
   }
-
-  /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/492
-   *
-   * The question goes away once every shell it asks about has ended, not at the first one.
-   */
-  @Test
-  fun theQuestionClosesWithTheLastProcess() {
-    fun path(id: String) = terminalEditorPath(id)
-    fun tab(id: String) = TerminalTabState(id, id, TerminalScreen.EMPTY)
-    val question =
-      terminateQuestion(
-        listOf(path("vim"), path("idle"), path("top")),
-        mapOf(path("vim") to "vim a", path("top") to "top"),
-      )!!
-    assertFalse(question.isAnswered(listOf(tab("vim"), tab("idle"), tab("top"))))
-    assertFalse(question.isAnswered(listOf(tab("idle"), tab("top"))))
-    assertTrue(question.isAnswered(listOf(tab("idle"))))
-  }
 }

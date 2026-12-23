@@ -736,11 +736,7 @@ class ClientSession(
    */
   private fun editTerminals(edit: (List<TerminalTabState>) -> List<TerminalTabState>) {
     val before = mutableState.value.selectedEditor
-    val after = mutableState.updateAndGet { it.withTerminals(edit(it.terminals)) }
-    after.terminateQuestions
-      .filter { it.isAnswered(after.terminals) }
-      .forEach { answerTerminate(it, terminate = true, doNotAsk = false) }
-    val selected = after.selectedEditor
+    val selected = mutableState.updateAndGet { it.withTerminals(edit(it.terminals)) }.selectedEditor
     if (selected == null || selected == before) return
     if (terminalIdOf(selected) != null || before?.let(::terminalIdOf) != null)
       selectEditor(selected)

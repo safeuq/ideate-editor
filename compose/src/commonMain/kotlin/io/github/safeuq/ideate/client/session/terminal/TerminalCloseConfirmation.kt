@@ -4,22 +4,15 @@ package io.github.safeuq.ideate.client.session.terminal
  * The question before closing tabs whose processes still run (`confirmTermination`,
  * `TerminateRemoteProcessDialog`): [titles] are the running ones'. The tabs are editor paths
  * ([terminalEditorPath] for a terminal, also for one in the Terminal window). Terminate closes
- * [onTerminate]; Cancel closes [onCancel], the tabs asked to close that had nothing running.
+ * [onTerminate]; Cancel closes [onCancel], the tabs asked to close that had nothing running. The
+ * question stays when a process ends meanwhile, as JetBrains Client's does: it gives the dialog
+ * `NopProcessHandler`s, which never end.
  */
 data class TerminateQuestion(
   val titles: List<String>,
   val onTerminate: List<String>,
   val onCancel: List<String>,
-) {
-  /**
-   * Whether every process asked about has ended, so the question closes by itself
-   * (`TerminateRemoteProcessDialog`'s `processWillTerminate`). [terminals] are the ones still open.
-   */
-  fun isAnswered(terminals: List<TerminalTabState>): Boolean {
-    val open = terminals.map { terminalEditorPath(it.id) }.toSet()
-    return (onTerminate - onCancel.toSet()).none { it in open }
-  }
-}
+)
 
 /**
  * `ToolWindowEditorTabSupport.filterTabsToClose`: the one question for closing [paths] together,

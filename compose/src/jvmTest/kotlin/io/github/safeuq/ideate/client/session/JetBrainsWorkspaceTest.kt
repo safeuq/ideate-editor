@@ -1433,6 +1433,32 @@ class JetBrainsWorkspaceTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
+   * The path starts with the hash of the project's folder in JetBrains Client's config folder, not
+   * in Ideate's own: JetBrains Client drops a tab with another hash.
+   */
+  @Test
+  fun aTerminalsEditorTabHasTheHashOfJetBrainsClientsFolder() {
+    val clientRoot = newRoot()
+    File(clientRoot, projectFolder).mkdirs()
+    val path = "tool-window-editor-tab://Terminal/IjentSession#mx-1"
+    val terminal = WorkspaceTerminal("vim", TerminalSessionPersistedTab("Remote"))
+    JetBrainsWorkspace(listOf(clientRoot), newRoot())
+      .save(projectId, listOf(WorkspaceTab(path, current = true, terminal = terminal)))
+    val file = checkNotNull(File(clientRoot, "workspace").listFiles()).single()
+    val url = (xml(file).all("provider").single().parentNode as Element).getAttribute("file")
+    val hash = Integer.toHexString(File(clientRoot, projectFolder).path.hashCode())
+    assertEquals(
+      hash,
+      String(
+        java.util.Base64.getUrlDecoder()
+          .decode(url.removePrefix("tool-window-editor-tab://").substringBefore('/')),
+      ),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
    * "When closing a tool window with a running process" set in JetBrains Client: anything but Ask
    * closes a terminal without the question.
    */
