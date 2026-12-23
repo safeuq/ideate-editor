@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.android
 
 import android.app.Activity
+import android.app.ActivityOptions
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -18,11 +19,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.unit.Density
+import io.github.safeuq.ideate.client.connect.AndroidWindowPlace
 import io.github.safeuq.ideate.client.connect.ConnectController
 import io.github.safeuq.ideate.client.connect.EditorApp
+import io.github.safeuq.ideate.client.connect.OpenedAs
+import io.github.safeuq.ideate.client.connect.WindowBoundsStore
+import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.ui.IconProvider
 import io.github.safeuq.ideate.client.ui.LocalBackHandler
 import io.github.safeuq.ideate.client.ui.LocalDialog
@@ -30,6 +36,7 @@ import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.LocalLandscapeRequest
 import io.github.safeuq.ideate.client.ui.LocalTitleBarArea
+import io.github.safeuq.ideate.client.ui.PaneWeights
 import io.github.safeuq.ideate.client.ui.component.LocalResizePointers
 import io.github.safeuq.ideate.client.ui.component.ResizePointers
 import io.github.safeuq.ideate.client.ui.lux.setLuxScreen
@@ -37,6 +44,8 @@ import io.github.safeuq.ideate.client.ui.theme.ClientFonts
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.SyncThemeWithOs
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * What [MainActivity] and [EditorActivity] share, since the session outlives neither's screen:
@@ -46,6 +55,7 @@ internal object IdeateProcess {
   var controller: ConnectController? = null
   var fonts: ClientFonts? = null
   var icons: IconProvider? = null
+  var windowBounds: WindowBoundsStore? = null
 
   /**
    * The live connections window's intent handler: a join link connects in its controller. Set while
@@ -74,6 +84,14 @@ class EditorActivity : ComponentActivity() {
    */
   private var redirected = false
 
+  /** Where the window is, to open there again (`docs/plans/window-bounds.md`). */
+  private var place: AndroidWindowPlace? = null
+  private var shown: ClientSession? = null
+  private val settled = Runnable {
+    val state = shown?.state?.value
+    place?.settled(desktopWindow(), state?.projectId, state?.shownProject)
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     edgeToEdge()
     super.onCreate(savedInstanceState)
@@ -88,8 +106,16 @@ class EditorActivity : ComponentActivity() {
       finish()
       return
     }
+    place = IdeateProcess.windowBounds?.let { AndroidWindowPlace(it, controller.openedAs()) }
+    // A move without a resize is no configuration change, but the window is laid out again.
+    val view = window.decorView
+    view.viewTreeObserver.addOnGlobalLayoutListener {
+      view.removeCallbacks(settled)
+      view.postDelayed(settled, PaneWeights.SAVE_DELAY_MS)
+    }
     setContent {
       val session = controller.session
+      SideEffect { if (session != null) shown = session }
       LaunchedEffect(session == null) { if (session == null) finish() }
       if (session != null)
         IdeateWindow(fonts, checkNotNull(IdeateProcess.icons)) {
@@ -106,6 +132,7 @@ class EditorActivity : ComponentActivity() {
 
   // Android may end the process while the app is away; the screen is kept for the next start.
   override fun onStop() {
+    settled.run()
     IdeateProcess.controller?.saveScreen()
     IdeateProcess.started(-1)
     super.onStop()
@@ -120,12 +147,26 @@ class EditorActivity : ComponentActivity() {
   }
 
   companion object {
-    /** Opens the editor from [from]: in a window of its own when [from] is in a window. */
-    fun start(from: Activity) {
+    private const val CAPTION_BAR_WAIT_MS = 500L
+
+    /**
+     * Opens the editor from [from]: in a window of its own when [from] is in a window, and on
+     * Android's desktop where that window was left.
+     */
+    suspend fun start(from: Activity, opened: OpenedAs) {
       val intent = Intent(from, EditorActivity::class.java)
       if (from.isInMultiWindowMode)
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-      from.startActivity(intent)
+      // Right after its own start [from]'s window has no caption bar yet.
+      if (from.isInMultiWindowMode)
+        withTimeoutOrNull(CAPTION_BAR_WAIT_MS) { while (from.desktopWindow() == null) delay(20) }
+      val bounds =
+        IdeateProcess.windowBounds?.let {
+          AndroidWindowPlace.launchBounds(it, opened, from.desktopWindow())
+        }
+      // Deviation D56 (docs/deviations.md): the system takes the size, and often another place.
+      val options = bounds?.let { ActivityOptions.makeBasic().setLaunchBounds(it.toRect()) }
+      from.startActivity(intent, options?.toBundle())
     }
   }
 }

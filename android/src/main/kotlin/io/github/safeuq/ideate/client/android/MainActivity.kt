@@ -22,6 +22,7 @@ import io.github.safeuq.ideate.client.connect.ConnectionHistory
 import io.github.safeuq.ideate.client.connect.SshSetup
 import io.github.safeuq.ideate.client.connect.StoredFolder
 import io.github.safeuq.ideate.client.connect.StoredText
+import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
@@ -183,6 +184,7 @@ class MainActivity : ComponentActivity() {
     IdeateProcess.connections = openIntent
     IdeateProcess.fonts = fonts
     IdeateProcess.icons = icons
+    IdeateProcess.windowBounds = WindowBoundsStore(preferenceText("ideate", "window-bounds.json"))
     // The editor window was open when Android ended the process: it opens again at once with its
     // saved screen, and this window shows nothing until it covers it.
     val restored = restoresSavedScreen(intent, controller)
@@ -191,7 +193,9 @@ class MainActivity : ComponentActivity() {
       // A session shows in the editor window (EditorActivity); this one stays the connections
       // window.
       val connected = controller.session != null
-      LaunchedEffect(connected) { if (connected) EditorActivity.start(this@MainActivity) }
+      LaunchedEffect(connected) {
+        if (connected) EditorActivity.start(this@MainActivity, controller.openedAs())
+      }
       IdeateWindow(fonts, icons) {
         if (!(restored && connected && !editorCovers))
           ConnectApp(controller, fonts, Modifier.windowInsetsPadding(appInsets()))

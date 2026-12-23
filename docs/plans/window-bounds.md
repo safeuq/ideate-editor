@@ -1,6 +1,6 @@
 # The windows open where they were left (issue 631)
 
-2026-12-23. The Mac part is built; Android's desktop windows follow (last section).
+2026-12-23. Both parts are built: the Mac, and Android's desktop windows (last section).
 
 ## What IntelliJ does (sources 263.7307.200, `platform-impl`)
 
@@ -60,12 +60,44 @@ The late move sets the AWT window's bounds directly. Through Compose's `WindowSt
 event of the opening set the state back to the first size (900 × 600 instead of 1100 × 750), and a size set after the
 window was maximized took that back.
 
+Closing reads the window's own bounds once more: a move in the same moment has not reached Compose's state yet, and
+was lost before.
+
 Checked live on a Mac with one screen, everything in the background: default place, a resize saved and kept over a
 restart, maximized, a wrong guess to a normal and to a maximized place, a place on a screen that is gone, the
-connections window; the tool windows' saved shares were unchanged after each start. Tests only: full screen (it takes
-over the screen), two screens, another project in the same window, the late and the moved-first cases, and quitting.
+connections window, a resize right before "Close and Stop", and a reconnect (backend paused for 45 s); the tool
+windows' saved shares were unchanged after each start. Tests only: full screen (it takes over the screen), two
+screens, another project in the same window, the late and the moved-first cases, Cmd+Q, and the x right after a move.
 
 ## Android's desktop windows
 
-Open: whether the system follows `ActivityOptions.setLaunchBounds`, whether `WindowMetrics` gives screen coordinates,
-and what it restores by itself. To be found out on the tablet emulator first.
+Measured on Android 16 (API 36, `Tablet_API_36`, 2560 × 1600) with a small app that starts its windows as Ideate does:
+
+| Question | Answer |
+|---|---|
+| Does the system follow `ActivityOptions.setLaunchBounds`? | The size yes (a very small one was made larger: 400 × 300 → 440 × 440). The position in 3 of 18 starts; otherwise the system put the window in a corner or in the middle, it seems by where the other window was |
+| `WindowMetrics` | In screen coordinates. In `onCreate` still the bounds asked for, a moment later the system's |
+| What does the system restore? | Nothing seen: a window moved and closed opened at the default place again |
+| Moving an open window | `AppTask.moveTaskTo`, from API 37 and with `REPOSITION_SELF_WINDOWS`; not used |
+| Window, split screen, full screen | `isInMultiWindowMode` is true for the first two; the caption bar's inset is 80 px in a window and 0 in the others. It comes a moment after the window |
+| Maximized | the display without the status bar and the taskbar, (0, 48) to (2560, 1488), still with a caption bar |
+| A move without a resize | no configuration change, but new insets and a layout |
+
+What Ideate does (`AndroidWindowPlace`, `DesktopWindow.kt`, `EditorActivity`):
+
+- The editor window starts with the place of the project that the address showed last. So its size comes back; the
+  position is asked for, and the system decides: D56 in `docs/deviations.md`.
+- The place it has once it has settled (500 ms without a layout) is the system's, not the user's. Only a change after
+  that is saved, and then what is on screen, 500 ms after the change and in `onStop`.
+- Another project than expected: the window stays. Its place is saved when the user changes it.
+- Maximized: the place before is kept; it isn't opened maximized again.
+- Full screen or split screen: nothing is saved and nothing asked for.
+- The bounds are pixels, so each display has its own: the key is the project id and e.g. `@2560x1600@320` (size and
+  density). A turned tablet and an external screen count as other displays. They are in the app's preferences, under
+  `window-bounds.json`.
+- The connections window is left to the system.
+
+Checked live there: the size came back for two projects on one address and from the history; the system's place did not
+replace the user's; maximize and restore; a move right before the x; the editor moved into a split screen and one
+started from a split screen saved nothing; full screen looks as before. Not checked: DeX, an external screen, a turned
+tablet, other makers' desktops.

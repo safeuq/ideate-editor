@@ -2,7 +2,6 @@ package io.github.safeuq.ideate.client
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
@@ -24,7 +23,6 @@ import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.desktop.ComponentGallery
 import io.github.safeuq.ideate.client.desktop.DesktopOpenSshFiles
 import io.github.safeuq.ideate.client.desktop.DesktopResources
-import io.github.safeuq.ideate.client.desktop.EditorWindowPlace
 import io.github.safeuq.ideate.client.desktop.FileSecretStore
 import io.github.safeuq.ideate.client.desktop.IdeateLocals
 import io.github.safeuq.ideate.client.desktop.KeepsItsPlace
@@ -33,8 +31,10 @@ import io.github.safeuq.ideate.client.desktop.LogFile
 import io.github.safeuq.ideate.client.desktop.MacFullScreenControlsManager
 import io.github.safeuq.ideate.client.desktop.MacSystemShortcuts
 import io.github.safeuq.ideate.client.desktop.PlacedWindow
+import io.github.safeuq.ideate.client.desktop.ShownProject
 import io.github.safeuq.ideate.client.desktop.Snapshots
 import io.github.safeuq.ideate.client.desktop.defaultConnectionsBounds
+import io.github.safeuq.ideate.client.desktop.rememberEditorPlace
 import io.github.safeuq.ideate.client.desktop.screens
 import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
@@ -61,7 +61,6 @@ import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import org.jetbrains.skia.Image
 
@@ -243,23 +242,15 @@ fun main(arguments: Array<String>) {
         ConnectApp(controller, fonts)
       }
     } else {
-      val place = remember { EditorWindowPlace(windowBounds, controller.openedAs()) }
+      val place = rememberEditorPlace(windowBounds, controller::openedAs)
       IdeateWindow(
         place.window.state,
         clientLib,
         fonts,
         onClose = controller::closeEditorWindow,
       ) {
-        KeepsItsPlace(window, place.window, place::save)
-        LaunchedEffect(session) {
-          session.state
-            .map { it.projectId to it.shownProject }
-            .distinctUntilChanged()
-            .collect { (id, path) ->
-              if (id == null) return@collect
-              place.shows(id, path)
-              if (window.isShowing) place.window.applyTo(window)
-            }
+        KeepsItsPlace(window, place, session) { shown ->
+          shown.state.map { ShownProject(it.projectId, it.shownProject) }
         }
         EditorApp(
           controller,

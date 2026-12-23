@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.desktop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.unit.DpSize
@@ -22,7 +23,9 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 
 /** A screen in AWT's points: [all] of it, and the part the menu bar and the Dock leave [free]. */
@@ -133,7 +136,7 @@ internal class PlacedWindow(
     if (becoming == WindowPlacement.Maximized) state.placement = WindowPlacement.Maximized
   }
 
-  private fun setState(bounds: Rectangle) {
+  internal fun setState(bounds: Rectangle) {
     state.position = WindowPosition(bounds.x.dp, bounds.y.dp)
     state.size = DpSize(bounds.width.dp, bounds.height.dp)
   }
@@ -257,8 +260,44 @@ internal fun KeepsItsPlace(window: ComposeWindow, place: PlacedWindow, save: () 
       .debounce(PaneWeights.SAVE_DELAY_MS)
       .collect { save() }
   }
-  DisposableEffect(place) { onDispose(save) }
+  DisposableEffect(place) {
+    onDispose {
+      // The event of a move just before may not have come yet.
+      if (place.state.placement == WindowPlacement.Floating) place.setState(window.bounds)
+      save()
+    }
+  }
 }
+
+/** One place per window: a reconnect gives the window another session, not another place. */
+@Composable
+internal fun rememberEditorPlace(store: WindowBoundsStore, opened: () -> OpenedAs) = remember {
+  EditorWindowPlace(store, opened())
+}
+
+/**
+ * [KeepsItsPlace] for the editor window, which finds its place by the project that [session]
+ * [shows].
+ */
+@Composable
+internal fun <Session> KeepsItsPlace(
+  window: ComposeWindow,
+  place: EditorWindowPlace,
+  session: Session,
+  shows: (Session) -> Flow<ShownProject>,
+) {
+  KeepsItsPlace(window, place.window, place::save)
+  LaunchedEffect(session) {
+    shows(session).distinctUntilChanged().collect { (id, path) ->
+      if (id == null) return@collect
+      place.shows(id, path)
+      if (window.isShowing) place.window.applyTo(window)
+    }
+  }
+}
+
+/** The project's id, null until the backend has named it, and its folder. */
+internal data class ShownProject(val id: String?, val path: String?)
 
 /** `ScreenUtil.moveAndScale`. */
 private fun Rectangle.movedAndScaled(from: Rectangle, to: Rectangle): Rectangle {
