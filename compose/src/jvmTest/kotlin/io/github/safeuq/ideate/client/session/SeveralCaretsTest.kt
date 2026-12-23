@@ -3,11 +3,9 @@ package io.github.safeuq.ideate.client.session
 import com.jetbrains.rd.ide.model.DocOffsetAndVirtualModel
 import com.jetbrains.rd.ide.model.EditorTimestampModel
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
-import com.jetbrains.rd.ide.model.RdApplyPatchRequest
 import com.jetbrains.rd.ide.model.RdCaret
 import com.jetbrains.rd.ide.model.RdCaretId
 import com.jetbrains.rd.ide.model.RdCaretState
-import com.jetbrains.rd.ide.model.RdCaretStateChange
 import com.jetbrains.rd.ide.model.RdCaretStateSnapshot
 import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
 import com.jetbrains.rd.ide.model.RdDocumentVersion
@@ -122,24 +120,20 @@ class SeveralCaretsTest {
   }
 
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/613 — a letter typed while the backend has
-   * a second caret, which Ideate doesn't show, must not go in there too.
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — a letter typed right after the
+   * backend added a caret goes in at both, with the numbers the backend gave them.
    */
   @Test
-  fun typingFirstLeavesOnlyThePrimaryCaret() {
+  fun typingKeepsTheBackendsCarets() {
     session.type('x')
-    val patch = assertIs<RdApplyPatchRequest>(sent[0]).patch
-    val change = patch.changes.filterIsInstance<RdCaretStateChange>().single()
-    assertEquals(state(newer, older), change.oldState)
-    assertEquals(state(newer), change.newState)
-    assertIs<RdTypeKeyRequest>(sent[1])
-    assertEquals("xe two three", session.text)
-    assertEquals(listOf(EditorCaret(newer.id, 1)), session.carets)
+    assertIs<RdTypeKeyRequest>(sent[0])
+    assertEquals("xex two three", session.text)
+    assertEquals(listOf(newer.id, older.id), session.carets.map { it.id })
   }
 
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/613 — the same for a click or an arrow key,
-   * also when the primary caret is there already.
+   * Bug: https://github.com/safeuq/ideate-editor/issues/613 — a click leaves the primary caret
+   * only, also when that one is there already.
    */
   @Test
   fun aMoveLeavesOnlyThePrimaryCaret() {

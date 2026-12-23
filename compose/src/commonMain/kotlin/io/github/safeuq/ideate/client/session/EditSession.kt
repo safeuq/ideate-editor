@@ -615,12 +615,6 @@ class EditSession(
   }
 
   /**
-   * Only the primary caret stays, before an action runs on the backend: it would act at every
-   * caret, also at those Ideate doesn't show yet.
-   */
-  fun leavePrimaryCaret() = perform(atEveryCaret = true) {}
-
-  /**
    * Moves each caret to its place in [moved], found by id, as one command; carets that meet become
    * one.
    */
@@ -672,35 +666,18 @@ class EditSession(
    * +"eting"). The backend runs the item's insert handler (parentheses, imports) itself; its extra
    * edits arrive as a different answer, followed here.
    */
-  fun chooseLookupItem(prefix: String, lookupString: String) = perform {
-    val start = caret - prefix.length
-    val group = RdStringGroupId("Completion${lookupString.hashCode()}")
-    if (lookupString.startsWith(prefix)) {
-      editorAction(
-        "EditorChooseLookupItem",
-        caret,
-        "",
-        lookupString.drop(prefix.length),
-        start + lookupString.length,
-        CHOOSE_LOOKUP_ITEM,
-        CHOOSE_LOOKUP_ITEM,
-        null,
-        group,
-      )
-    } else {
-      editorAction(
-        "EditorChooseLookupItem",
-        start,
-        prefix,
-        lookupString,
-        start + lookupString.length,
-        CHOOSE_LOOKUP_ITEM,
-        CHOOSE_LOOKUP_ITEM,
-        null,
-        group,
-      )
+  fun chooseLookupItem(prefix: String, lookupString: String) =
+    perform(atEveryCaret = true) {
+      val group = RdStringGroupId("Completion${lookupString.hashCode()}")
+      editorAction("EditorChooseLookupItem", CHOOSE_LOOKUP_ITEM, CHOOSE_LOOKUP_ITEM, group) {
+        // LookupImpl.insertLookupString: at every caret, over as much text as the prefix is long.
+        val start = maxOf(0, it.offset - prefix.length)
+        val typed = text.substring(start, it.offset)
+        if (lookupString.startsWith(typed))
+          CaretEdit(it.offset, "", lookupString.drop(typed.length))
+        else CaretEdit(start, typed, lookupString)
+      }
     }
-  }
 
   /**
    * Undo or redo. Nothing changes here; the backend's answer carries the change (JetBrains Client
@@ -909,15 +886,9 @@ class EditSession(
       return
     }
     if (!canEdit()) return
-    if (carets.size > 1 && !(atEveryCaret && caretsShown)) act(::keepPrimaryCaret)
+    if (carets.size > 1 && !atEveryCaret) act(::keepPrimaryCaret)
     act(body)
   }
-
-  /**
-   * Whether the view shows every caret. Until it does, the user's text must not go in at a place
-   * they can't see (docs/plans/several-cursors.md, step 4 takes this away).
-   */
-  internal var caretsShown = false
 
   /**
    * Leaves only the primary caret: the backend is told before the user's own action goes to it.

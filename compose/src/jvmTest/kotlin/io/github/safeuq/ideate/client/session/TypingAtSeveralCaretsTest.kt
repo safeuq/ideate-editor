@@ -48,25 +48,24 @@ class TypingAtSeveralCaretsTest {
   private var refusals = 0
   private val session =
     EditSession(
-        EditorIdentity(
-          documentId,
-          control,
-          EditorIdentity.textEditorId(
-            RdFileEditorCompositeId(documentId.fileId, "client", 1, projectId),
-          ),
-          projectId,
+      EditorIdentity(
+        documentId,
+        control,
+        EditorIdentity.textEditorId(
+          RdFileEditorCompositeId(documentId.fileId, "client", 1, projectId),
         ),
-        CommandChain(),
-        { request ->
-          sent += request
-          sent.size.toLong()
-        },
-        changed = {},
-        outOfStep = { error(it) },
-        isWritable = { writable },
-        refused = { refusals++ },
-      )
-      .apply { caretsShown = true }
+        projectId,
+      ),
+      CommandChain(),
+      { request ->
+        sent += request
+        sent.size.toLong()
+      },
+      changed = {},
+      outOfStep = { error(it) },
+      isWritable = { writable },
+      refused = { refusals++ },
+    )
 
   /** Opens [text] with [carets]; the last one is the primary. */
   private fun open(text: String, vararg carets: EditorCaret) {
@@ -251,15 +250,15 @@ class TypingAtSeveralCaretsTest {
   }
 
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/613 — while only one caret is shown, a move
-   * leaves that one.
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — a completion item goes in at every
+   * caret, over the letters typed there.
    */
   @Test
-  fun aMoveLeavesTheShownCaret() {
-    session.caretsShown = false
-    open("abc\nabc\n", caret(1, 1), caret(2, 5))
-    session.moveCarets(listOf(caret(1, 2), caret(2, 6)))
-    assertEquals(listOf(caret(2, 6)), session.carets)
+  fun aCompletionItemGoesInEverywhere() {
+    open("gr\ngr\n", caret(1, 2), caret(2, 5))
+    session.chooseLookupItem("gr", "greeting")
+    assertEquals("greeting\ngreeting\n", session.text)
+    assertEquals(listOf(caret(1, 8), caret(2, 17)), session.carets)
   }
 
   private companion object {

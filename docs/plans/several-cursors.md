@@ -107,3 +107,13 @@ Not traced: a typed letter, because the scratch client gets no key presses, and 
 - **The kept column** (`KeptColumns`, `CaretImpl.myDesiredX`) is each caret's own and holds only while the caret stands where the last move left it. Before, one column was kept for the editor and typing didn't reset it, so Down went to the old column (issue 619).
 - **Swap Selection Boundaries and Esc** still act on the primary caret only; they come with step 5.
 - **Quick presses** (`SentMoves`, issue 620): a move starts from where the last one sent ends, not from the carets drawn, which follow a moment later. Found in the live check: of five quick Downs one was lost, on main too.
+
+## Addendum (2026-12-23, 19:00 IST): step 4, drawing
+
+- `EditorLine` gets the columns of all carets in its row and the carets whose selection reaches into it. The band of the caret's row and the brighter line number stay with the primary caret, and scrolling follows it.
+- The switch (`EditSession.caretsShown`) and `leavePrimaryCaret` are gone: typing, deleting and backend actions run at every caret.
+- **Edits Ideate has only for one caret** (Duplicate Line, Delete Line, Start New Line, Split Line) go to the backend while there is more than one.
+- **A completion item** goes in at every caret (`LookupImpl.insertLookupString`).
+- **Folds**: a region opens when any caret goes into it, and a collapse moves every caret it would hide.
+- **Add Selection for Next Occurrence, Unselect Occurrence and Select All Occurrences** don't run on the backend: they are the client's own (`ActionRemoteBehaviorSpecification.Frontend`). Tried with ⌃G: nothing changed. Step 5 runs them here.
+- **The selection is over the highlight of the word at the caret**, as `HighlighterLayer` orders them (`SELECTION` 6000, `ELEMENT_UNDER_CARET` 5500); it was under it, so a selected word didn't look selected. Search results and matched braces stay over the selection.

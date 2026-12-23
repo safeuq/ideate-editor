@@ -7,9 +7,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
@@ -20,12 +23,14 @@ import com.jetbrains.rd.ide.model.RdCaretId
 import io.github.safeuq.ideate.client.session.EditorCaret
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** The keys that move carets, in an editor with one caret and with several. */
 class MovingSeveralCaretsTest {
@@ -33,7 +38,13 @@ class MovingSeveralCaretsTest {
     EditorScheme(
       "Test",
       listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFFFFFFF, background = 0xFF000000))),
-      listOf(emptyMap()),
+      listOf(
+        mapOf(
+          "CARET_COLOR" to 0xFFFF0000,
+          "SELECTION_BACKGROUND" to 0xFF00FF00,
+          "CARET_ROW_COLOR" to 0xFF0000FF,
+        ),
+      ),
       emptyMap(),
     )
   private var file by mutableStateOf(EditorFile("/A.java", "", emptyList(), emptyList()))
@@ -169,5 +180,50 @@ class MovingSeveralCaretsTest {
       waitForIdle()
       press(Key.DirectionDown)
       assertEquals(20, waiting.last().single().offset)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — only the primary caret and its
+   * selection were drawn. The band of the caret's row stays the primary's alone.
+   */
+  @Test
+  fun everyCaretIsDrawn() =
+    showEditor("abcdef\nabcdef\nabcdef\nabcdef\n") {
+      place(listOf(caret(1, 3, 1, 3), caret(2, 10, 8, 10), caret(3, 17)))
+      waitForIdle()
+      val pixels = onNodeWithTag("editor").captureToImage().toPixelMap()
+      fun rows(isShown: (Color) -> Boolean) =
+        (0 until pixels.height)
+          .filter { y -> (0 until pixels.width).any { isShown(pixels[it, y]) } }
+          .fold(mutableListOf<IntRange>()) { found, y ->
+            if (found.lastOrNull()?.last == y - 1) found += found.removeLast().first..y
+            else found += y..y
+            found
+          }
+      val drawn = rows { it.red > 0.9f && it.green < 0.1f && it.blue < 0.1f }
+      assertEquals(3, drawn.size, "carets at $drawn")
+      val selected = rows { it.green > 0.9f && it.red < 0.1f && it.blue < 0.1f }.single()
+      val band = rows { it.blue > 0.9f && it.red < 0.1f && it.green < 0.1f }.single()
+      assertTrue(drawn[0].first in selected && drawn[1].first in selected, "$selected")
+      assertTrue(drawn[2].first in band && drawn[1].first !in band, "$band")
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — the highlight of the word at the
+   * caret hid the selection of the same word (`HighlighterLayer`: SELECTION is over
+   * ELEMENT_UNDER_CARET).
+   */
+  @Test
+  fun theSelectionIsOverTheWordsHighlight() =
+    showEditor("abcdef\n") {
+      place(listOf(caret(1, 6, 0, 6)))
+      val word = TextStyle(background = 0xFFFF00FF)
+      file = file.copy(highlights = listOf(Highlight(1, 0, 6, 5500, word)))
+      waitForIdle()
+      val pixels = onNodeWithTag("editor").captureToImage().toPixelMap()
+      val shown =
+        (0 until pixels.width).flatMap { x -> (0 until pixels.height).map { pixels[x, it] } }
+      assertTrue(Color(0xFF00FF00) in shown)
+      assertTrue(Color(0xFFFF00FF) !in shown)
     }
 }

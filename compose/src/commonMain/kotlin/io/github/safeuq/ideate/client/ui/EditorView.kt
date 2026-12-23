@@ -1062,9 +1062,7 @@ fun EditorView(
   // to keep when
   // moving up and down, and the drag start, live here.
   val caret = file.caret
-  val anchor =
-    if (file.selectionStart == file.selectionEnd) null
-    else if (file.selectionStart == caret) file.selectionEnd else file.selectionStart
+  val carets = remember(file) { file.carets }
   val keptColumns = remember(file.path) { KeptColumns() }
   val sentMoves = remember(file.path) { SentMoves() }
   // ParameterInfoController closes the hint when the caret leaves the call's argument range. The
@@ -1192,7 +1190,7 @@ fun EditorView(
   // doesn't take focus, so choosing an item still works.
   LaunchedEffect(focused) { if (!focused && lookup != null) actions.lookupKey(LookupKey.CANCEL) }
 
-  LaunchedEffect(caret, focused, caretBlinking) {
+  LaunchedEffect(carets, focused, caretBlinking) {
     caretOn = true
     // Caret blinking off (IS_CARET_BLINKING): the caret stays on, no loop
     // (EditorSettingsExternalizable.java:80).
@@ -1257,12 +1255,16 @@ fun EditorView(
   // (on Android the soft keyboard takes the lower half of the screen).
   val caretLine = lines.lineOf(caret)
   val caretRow = visual.visualRowOf(caret)
+  val caretsByRow = remember(carets, visual) { carets.groupBy { visual.visualRowOf(it.offset) } }
   // The caret's column in the drawn row: past a placeholder on a folded row it differs from the
   // offset in the line.
   val caretColumn = visual.columnOf(caretRow, caret)
   // IntelliJ expands a collapsed region the caret moves into (FoldingModelImpl's caret listener).
-  LaunchedEffect(caret, folds) {
-    if (!readOnly) actions.setFoldsExpanded(Folding.toExpandForCaret(folds, caret))
+  LaunchedEffect(carets, folds) {
+    if (!readOnly)
+      actions.setFoldsExpanded(
+        carets.fold(emptyMap()) { all, each -> all + Folding.toExpandForCaret(folds, each.offset) },
+      )
   }
   var viewport by remember { mutableStateOf(IntSize.Zero) }
   val viewportHeight = viewport.height
@@ -1380,18 +1382,6 @@ fun EditorView(
     )
 
   /**
-   * Applies fold [changes], first moving a caret that a collapse hides to the region's start
-   * ([Folding.caretAfterCollapse]), so the caret effect does not expand it again.
-   */
-  fun foldKeepingCaret(changes: Map<Long, Boolean>) {
-    val now = currentFile
-    Folding.caretAfterCollapse(now.foldRegions, changes, now.caret)?.let {
-      actions.moveCaret(it, it)
-    }
-    actions.setFoldsExpanded(changes)
-  }
-
-  /**
    * The end of the selection that stays when it is extended; the caret when nothing is selected.
    */
   fun selectionAnchor(): Int = currentFile.primaryCaret.anchor
@@ -1419,6 +1409,19 @@ fun EditorView(
     sentMoves.sent(moved)
     if (moveCarets != null && moved.size > 1) moveCarets(moved)
     else moved.single().let { actions.moveCaret(it.offset, it.anchor) }
+  }
+
+  /**
+   * Applies fold [changes], first moving a caret that a collapse hides to the region's start
+   * ([Folding.caretAfterCollapse]), so the caret effect does not expand it again.
+   */
+  fun foldKeepingCaret(changes: Map<Long, Boolean>) {
+    val now = currentFile
+    fun after(caret: EditorCaret) =
+      Folding.caretAfterCollapse(now.foldRegions, changes, caret.offset)
+    if (now.carets.any { after(it) != null })
+      moveEach(extend = false) { CaretMove(after(it) ?: it.offset) }
+    actions.setFoldsExpanded(changes)
   }
 
   /**
@@ -1938,6 +1941,8 @@ fun EditorView(
       else -> {
         if (readOnly) return false
         val editable = file.editable
+        // Ideate's own versions of these know one caret; the backend's run at every caret.
+        if (file.otherCarets.isNotEmpty() && actionId in ONE_CARET_ACTIONS) return false
         when (actionId) {
           "EditorEnter" -> if (editable) actions.key(EditorKey.ENTER)
           "EditorBackSpace" -> if (editable) actions.key(EditorKey.BACKSPACE)
@@ -3056,12 +3061,16 @@ fun EditorView(
             // Plain values, and only for the lines they concern: lines whose parameters don't
             // change
             // are skipped when the caret blinks, moves or the selection changes.
-            val selectionStart = anchor?.let { minOf(it, caret) } ?: -1
-            val selectionEnd = anchor?.let { maxOf(it, caret) } ?: -1
-            val inSelection =
-              selectionStart >= 0 &&
-                selectionStart <= visualRow.end &&
-                selectionEnd >= lines.starts[line]
+            val selections =
+              remember(carets, visual, lines, row) {
+                carets
+                  .filter {
+                    it.selectionStart < it.selectionEnd &&
+                      it.selectionStart <= visualRow.end &&
+                      it.selectionEnd >= lines.starts[line]
+                  }
+                  .ifEmpty { emptyList() }
+              }
             val lineGuides = guidesByLine[line].orEmpty()
             // A logpoint's block inlay sits in its line's item, above the line (issue 460).
             val logpointGap = logpointGaps[row] ?: 0
@@ -3175,12 +3184,14 @@ fun EditorView(
               // own settings.
               whitespaces = editorShown.whitespaces,
               caretRowShown = caretRowShown,
-              caretColumn = if (caretInRows && caretRow == row) visualRow.columnOf(caret) else null,
-              caretVisible = !readOnly && focused && !focusInChild && caretOn && row == caretRow,
+              isCaretRow = caretInRows && caretRow == row,
+              caretColumns =
+                if (!readOnly && focused && !focusInChild && caretOn)
+                  caretsByRow[row]?.map { visualRow.columnOf(it.offset) }.orEmpty()
+                else emptyList(),
               showGutter = showGutter,
               showLineNumbers = showLineNumbers,
-              selectionStart = if (inSelection) selectionStart else -1,
-              selectionEnd = if (inSelection) selectionEnd else -1,
+              selections = selections,
               scroll = scroll,
               folded = visualRow.takeIf { it.isFolded },
               foldAnchor = foldAnchors[line],
@@ -3294,12 +3305,11 @@ fun EditorView(
                     textStyle = textStyle,
                     lineNumberStyle = lineNumberStyle,
                     unifiedLineNumbers = unifiedLineNumbers,
-                    caretColumn = null,
-                    caretVisible = false,
+                    isCaretRow = false,
+                    caretColumns = emptyList(),
                     showGutter = showGutter,
                     showLineNumbers = showLineNumbers,
-                    selectionStart = -1,
-                    selectionEnd = -1,
+                    selections = emptyList(),
                     scroll = scroll,
                   )
                 }
@@ -3648,6 +3658,10 @@ fun EditorView(
   }
 }
 
+/** The edits [EditSession] has only for one caret. */
+private val ONE_CARET_ACTIONS =
+  setOf("EditorDuplicate", "EditorDeleteLine", "EditorStartNewLine", "EditorSplitLine")
+
 /**
  * The colour of the character over a block caret: white on a dark caret colour, else black, as
  * `EditorCaretPainter.paintCaretText` picks it (`EditorCaretPainter.java`:190, `CARET_LIGHT`
@@ -3806,8 +3820,10 @@ private fun EditorLine(
   textStyle: TextStyle,
   lineNumberStyle: TextStyle,
   unifiedLineNumbers: UnifiedLineNumbers?,
-  caretColumn: Int?,
-  caretVisible: Boolean,
+  /** The primary caret is in this row. */
+  isCaretRow: Boolean,
+  /** The columns of the carets drawn in this row, of every caret the editor has. */
+  caretColumns: List<Int>,
   /**
    * False in an embedded box (the commit message): no caret-row band and no brighter line number,
    * as `EditorTextField` sets `setCaretRowShown(false)`.
@@ -3825,8 +3841,8 @@ private fun EditorLine(
   displayedNumber: Int? = null,
   /** Which whitespace marks this line shows ([editorShown]); off by default. */
   whitespaces: Whitespaces = Whitespaces(),
-  selectionStart: Int,
-  selectionEnd: Int,
+  /** The carets whose selection reaches into this row. */
+  selections: List<EditorCaret>,
   scroll: SidewaysScroll,
   /** The row this line heads when it holds collapsed regions; null for a plain line. */
   folded: VisualLines.Row? = null,
@@ -3962,22 +3978,26 @@ private fun EditorLine(
     }
   // The columns that get a whitespace mark (whitespaceMarks, ui/Whitespaces.kt). The selection
   // arrives as document offsets and becomes columns the way the selection drawing below does
-  // (column(maxOf(selectionStart, lineStart)), column(selectionEnd), :2636-2638); -1, -1 when the
-  // line is not selected.
+  // (column(maxOf(selectionStart, lineStart)), column(selectionEnd), :2636-2638).
   val whitespaceColumns =
-    remember(lineText, whitespaces, selectionStart, selectionEnd) {
-      if (selectionStart < 0) lineWhitespaceColumns(lineText, whitespaces, null, null)
+    remember(lineText, whitespaces, selections) {
+      if (selections.isEmpty()) lineWhitespaceColumns(lineText, whitespaces, null, null)
       else
-        lineWhitespaceColumns(
-          lineText,
-          whitespaces,
-          column(maxOf(selectionStart, lineStart)),
-          column(minOf(selectionEnd, rowEnd)),
-        )
+        selections
+          .flatMap {
+            lineWhitespaceColumns(
+              lineText,
+              whitespaces,
+              column(maxOf(it.selectionStart, lineStart)),
+              column(minOf(it.selectionEnd, rowEnd)),
+            )
+          }
+          .distinct()
+          .sorted()
     }
 
   Canvas(Modifier.fillMaxWidth().height(height)) {
-    val isCaretLine = caretRowShown && caretColumn != null
+    val isCaretLine = caretRowShown && isCaretRow
     val textLeft = metrics.gutterWidth
     // Read here, in drawing: scrolling sideways redraws the visible lines without recomposing them.
     val scrollX = scroll.x
@@ -4013,30 +4033,37 @@ private fun EditorLine(
 
     clipRect(left = textLeft) {
       translate(left = -scrollX) {
+        fun drawBackgrounds(layers: IntRange) {
+          for (highlight in highlights) {
+            if (highlight.wholeLines || highlight.layer !in layers) continue
+            val background = highlight.style.background ?: continue
+            val from = column(highlight.start)
+            val to = column(highlight.end)
+            if (to > from)
+              drawRect(
+                Color(background),
+                Offset(x(from), 0f),
+                Size(endX(to) - x(from), size.height),
+              )
+          }
+        }
+        // Identifier under caret, occurrences, …: under the selection.
+        drawBackgrounds(Int.MIN_VALUE until SELECTION_LAYER)
         // Selection: to the end of the text on the last line, to the right edge on lines it
         // continues
         // past.
-        if (selectionStart in 0 until selectionEnd) {
-          val from = column(maxOf(selectionStart, lineStart))
-          if (selectionStart <= rowEnd && selectionEnd >= lineStart) {
-            // To the caret's place, so a hint between the caret and the selected text is in it.
-            val to =
-              if (selectionEnd > rowEnd) size.width + scrollX else caretX(column(selectionEnd))
-            val left = caretX(from)
-            scheme.color("SELECTION_BACKGROUND")?.let {
-              drawRect(Color(it), Offset(left, 0f), Size(to - left, size.height))
-            }
+        for (caret in selections) {
+          // To the caret's place, so a hint between the caret and the selected text is in it.
+          val to =
+            if (caret.selectionEnd > rowEnd) size.width + scrollX
+            else caretX(column(caret.selectionEnd))
+          val left = caretX(column(maxOf(caret.selectionStart, lineStart)))
+          scheme.color("SELECTION_BACKGROUND")?.let {
+            drawRect(Color(it), Offset(left, 0f), Size(to - left, size.height))
           }
         }
-        // Highlight backgrounds (identifier under caret, search results, matched braces, …).
-        for (highlight in highlights) {
-          if (highlight.wholeLines) continue
-          val background = highlight.style.background ?: continue
-          val from = column(highlight.start)
-          val to = column(highlight.end)
-          if (to > from)
-            drawRect(Color(background), Offset(x(from), 0f), Size(endX(to) - x(from), size.height))
-        }
+        // Search results, matched braces, …: over it.
+        drawBackgrounds(SELECTION_LAYER..Int.MAX_VALUE)
         // Indent guides (IndentGuideRenderer): 1 px at the guide's column, moved left by
         // EditorPainter.getIndentGuideShift = -round(5 × fontSize / 13) / 2, which is 2 px at size
         // 12.
@@ -4142,7 +4169,7 @@ private fun EditorLine(
           }
         }
 
-        if (caretColumn != null && caretVisible) {
+        for (caretColumn in caretColumns) {
           scheme.color("CARET_COLOR")?.let { caretColor ->
             if (blockCaret) {
               // paintCaretBlock (EditorCaretPainter.java:251): a filled rectangle from the
@@ -4404,6 +4431,9 @@ internal fun styledLine(
   }
   return builder.toAnnotatedString()
 }
+
+/** `HighlighterLayer.SELECTION` */
+private const val SELECTION_LAYER = 6000
 
 /** `DebuggerColors.EXECUTION_LINE_HIGHLIGHTERLAYER` (`HighlighterLayer.SELECTION - 2`). */
 private const val EXECUTION_LINE_LAYER = 5998
