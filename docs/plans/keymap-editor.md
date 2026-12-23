@@ -372,3 +372,32 @@ From the sources (`KeymapPanel.editSelection`, `PopupFactoryImpl.guessBestPopupL
 ### Still open
 
 - C4: the gear menu. C5: mouse shortcuts, also in Find Shortcut, and abbreviations.
+
+## Addendum (2026-12-23, 14:39 IST): C4 measured and built
+
+### Measured in JetBrains Client 263.7307.200
+
+| What | Value |
+|---|---|
+| Gear ("Show Scheme Actions") | 26 × 24 at 204, 5 below the row's top, with the small drop-down corner; "Based on …" at 239 |
+| Its menu | 134 × 112 for a user's keymap, right under the button: rows of 24, 8 free above and below, the first row selected |
+| Name field | 200 × 34 with 3 of insets, in the combo box's place; the gear is hidden |
+| Hint and error | at 213, 9 below the row's top; the hint gray, the error plain red (255, 0, 0) and 338 wide |
+
+### How it works
+
+- A bundled keymap has only Duplicate…. A user's keymap also has Rename…, Restore Defaults (off without changes of its own) and Delete….
+- Duplicate… and Rename… edit the name in place. Enter, or the focus going elsewhere, takes it; Escape leaves everything as it was. An empty name or one in use stays in the field with the error beside it. Then the combo box has the focus.
+- OK and Apply count a name that is still being typed: in Swing the click on them takes the focus from the field, in Compose it doesn't.
+- Delete… asks first, then selects the parent. Nothing is written or deleted before Apply.
+- The list popup has disabled rows now (`PopupRow.enabled`): greyed, and passed over by the pointer and the keys.
+
+### Seen in Ideate, on a scratch backend
+
+- Duplicate…, a name in use, Enter, Escape, Apply (the new file is there and active), Delete… and Apply (the file is gone, macOS is active).
+- Rename…, Restore Defaults and leaving the field with a click are covered by tests only. The error's second line on a phone has not been looked at.
+- From C3: after a click on an arrow the keys go to the tree, and ⌘+ opens every group.
+
+### Still open
+
+- C5: mouse shortcuts, also in Find Shortcut, and abbreviations.

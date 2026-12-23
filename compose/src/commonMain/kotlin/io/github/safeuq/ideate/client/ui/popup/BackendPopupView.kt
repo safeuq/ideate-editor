@@ -437,7 +437,8 @@ internal fun PopupListView(
       // selection with the mouse: one highlight for hover, Up and Down.
       val interaction = remember { MutableInteractionSource() }
       val hovered by interaction.collectIsHoveredAsState()
-      if (list.listPopup) LaunchedEffect(hovered) { if (hovered) list.selected = index }
+      if (list.listPopup)
+        LaunchedEffect(hovered) { if (hovered && row.enabled) list.selected = index }
       Row(
         Modifier.fillMaxWidth()
           .then(
@@ -448,7 +449,7 @@ internal fun PopupListView(
             if (index == list.selected) Islands.selectionBackground else Color.Transparent,
             RoundedCornerShape(Look.selectionRadius),
           )
-          .clickable(interaction, indication = null) { onChoose(row) }
+          .clickable(interaction, indication = null, enabled = row.enabled) { onChoose(row) }
           .padding(
             start = (insets.left - inside).coerceAtLeast(0).dp,
             top = insets.top.dp,
@@ -475,7 +476,11 @@ internal fun PopupListView(
           BasicText(
             row.text,
             Modifier.padding(vertical = insets.lineGap.dp),
-            style = if (row.bold) text.copy(fontWeight = FontWeight.SemiBold) else text,
+            style =
+              text.copy(
+                fontWeight = if (row.bold) FontWeight.SemiBold else text.fontWeight,
+                color = if (row.enabled) text.color else Islands.textDisabled,
+              ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )

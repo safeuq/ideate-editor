@@ -143,12 +143,12 @@ class PopupList(
   fun type(text: String) {
     filter = text
     matcher = speedSearchMatcher(text)
-    selected = rows.indexOfFirst(::shows)
+    selected = rows.indexOfFirst { shows(it) && it.enabled }
   }
 
   /** Up ([step] -1) or Down (1) over the rows the filter shows, round at both ends. */
   fun move(step: Int) {
-    val visible = rows.indices.filter { shows(rows[it]) }
+    val visible = rows.indices.filter { shows(rows[it]) && rows[it].enabled }
     if (visible.isEmpty()) return
     val at = visible.indexOf(selected)
     selected = if (at < 0) visible.first() else visible[(at + step).mod(visible.size)]
@@ -192,6 +192,8 @@ class PopupRow(
   val insets: RowInsets = RowInsets(),
   /** [text] in bold, e.g. the bundled keymaps in the Keymap page's combo box. */
   val bold: Boolean = false,
+  /** `ListPopupStep.isSelectable`: a greyed row that the pointer and the keys pass over. */
+  val enabled: Boolean = true,
   /**
    * What a choice does in a row the client adds to a backend's list popup, e.g. "Backend Status
    * Details" in the run widget's More Actions on a phone; null for the backend's own rows.

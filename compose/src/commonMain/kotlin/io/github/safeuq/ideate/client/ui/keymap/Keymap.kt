@@ -255,9 +255,12 @@ object KeymapManager {
   /**
    * `KeymapSchemeManager.getMutableKeymap`: [keymap] itself when the user made it, else a new child
    * of it, "macOS copy" and then "macOS copy 1" (`new.keymap.name`, `new.indexed.keymap.name`).
-   * [others] are the keymaps whose names are taken. Nothing is kept until [applyKeymaps].
+   * [isTaken] tells which names are in use. Nothing is kept until [applyKeymaps].
    */
-  fun mutableKeymap(keymap: Keymap, others: List<Keymap> = allKeymaps()): Keymap {
+  fun mutableKeymap(
+    keymap: Keymap,
+    isTaken: (String) -> Boolean = { isNameTaken(it, allKeymaps()) },
+  ): Keymap {
     if (keymap.canModify) return keymap
     val base = keymap.presentableName()
     val name =
@@ -266,22 +269,32 @@ object KeymapManager {
           if (number == 0) IdeateBundle.message("new.keymap.name", base)
           else IdeateBundle.message("new.indexed.keymap.name", base, number)
         }
-        .first { candidate ->
-          candidate !in unreadable &&
-            others.none { it.name == candidate || it.presentableName() == candidate }
-        }
+        .first { !isTaken(it) }
     return Keymap(name, keymap.name, emptyMap())
   }
+
+  /** `KeymapScheme.contains`, for [keymaps] and the files that couldn't be read. */
+  internal fun isNameTaken(name: String, keymaps: List<Keymap>): Boolean =
+    name in unreadable || keymaps.any { it.name == name || it.presentableName() == name }
 
   /** [applyKeymaps] for one keymap, which becomes active. */
   fun applyChange(changed: Keymap) = applyKeymaps(listOf(changed), changed)
 
   /**
-   * `KeymapSchemeManager.apply`: saves [changed], some of the user's keymaps, and makes [active]
-   * active. The listeners always hear of it, once, also when it was active before: `setKeymaps`
-   * calls `fireActiveKeymapChanged` either way, and that is what sends an edit to the backend.
+   * `KeymapSchemeManager.apply`: saves [changed], some of the user's keymaps, makes [active] active
+   * and then deletes those named in [removed]. The listeners always hear of it, once, also when it
+   * was active before: `setKeymaps` calls `fireActiveKeymapChanged` either way, and that is what
+   * sends an edit to the backend.
    */
-  fun applyKeymaps(changed: List<Keymap>, active: Keymap) {
+  fun applyKeymaps(
+    changed: List<Keymap>,
+    active: Keymap,
+    removed: Collection<String> = emptyList(),
+  ) {
+    check(active.name !in removed) { "${active.name} is to be deleted and can't become active" }
+    for (name in removed) check(userKeymaps.any { it.name == name }) {
+      "$name isn't one of the user's keymaps"
+    }
     for (keymap in changed) check(keymap.canModify) {
       "${keymap.name} came with Ideate and can't be changed"
     }
@@ -293,7 +306,10 @@ object KeymapManager {
       }
       userKeymaps = userKeymaps.filterNot { it.name == keymap.name } + keymap
     }
+    userKeymaps = userKeymaps.filterNot { it.name in removed }
     makeActive(active)
+    // Last: a renamed keymap has its new file by now, and keymap.xml no longer names the old one.
+    for (name in removed) fileNames.remove(name)?.let { folder?.delete(it) }
   }
 
   private fun makeActive(keymap: Keymap) {

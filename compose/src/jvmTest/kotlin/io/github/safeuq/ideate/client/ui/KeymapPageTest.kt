@@ -6,6 +6,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -42,6 +43,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.withShortcut
 import io.github.safeuq.ideate.client.ui.keymap.withoutShortcuts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -49,6 +51,13 @@ import kotlin.test.assertTrue
 /** The Settings window's Keymap page. */
 @OptIn(ExperimentalTestApi::class)
 class KeymapPageTest {
+  /** For tests that apply: the keymaps are the whole process's. */
+  @AfterTest
+  fun forgetKeymaps() {
+    KeymapManager.forgetUserKeymaps()
+    KeymapManager.loadState(null)
+  }
+
   private val action = "ReformatCode"
   private val tree =
     listOf(
@@ -320,6 +329,111 @@ class KeymapPageTest {
       waitForIdle()
       onNode(hasSetTextAction()).assertIsNotFocused()
       onNode(isFocused()).assertExists()
+    }
+  }
+
+  private fun ComposeUiTest.chooseSchemeAction(text: String) {
+    onNodeWithContentDescription("Show Scheme Actions").performClick()
+    waitUntil { shown(text) }
+    onNodeWithText(text).performClick()
+    waitForIdle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * The gear of a bundled keymap offers only Duplicate…. The new name is typed in place of the
+   * combo box: Enter doesn't take one that is in use, and Escape leaves everything as it was.
+   */
+  @Test
+  fun `Duplicate types the new name in place of the combo box`() {
+    val keymaps = KeymapSchemes()
+    val base = keymaps.selected
+    val copy = "${base.presentableName()} copy"
+    showPage(keymaps) {
+      onNodeWithContentDescription("Show Scheme Actions").performClick()
+      waitUntil { shown("Duplicate…") }
+      assertTrue(!shown("Rename…") && !shown("Delete…"))
+      onNodeWithText("Duplicate…").performClick()
+      waitForIdle()
+      assertTrue(shown("Enter to save, Esc to cancel"))
+      onNodeWithContentDescription("Show Scheme Actions").assertDoesNotExist()
+
+      onNodeWithText(copy).performTextReplacement(base.presentableName())
+      focused().performKeyInput { pressKey(Key.Enter) }
+      waitForIdle()
+      assertTrue(shown("Name is already in use. Please change to unique name."))
+      assertEquals(base, keymaps.selected)
+      focused().performKeyInput { pressKey(Key.Escape) }
+      waitForIdle()
+      assertEquals(base, keymaps.selected)
+      assertTrue(!keymaps.isModified)
+
+      chooseSchemeAction("Duplicate…")
+      onNodeWithText(copy).performTextReplacement("Mine")
+      focused().performKeyInput { pressKey(Key.Enter) }
+      waitForIdle()
+      assertEquals("Mine", keymaps.selected.name)
+      waitUntil(timeoutMillis = 3_000) {
+        onAllNodes(isFocused() and hasText("Mine")).fetchSemanticsNodes().isNotEmpty()
+      }
+      assertTrue(shown("Based on ${base.presentableName()} keymap"))
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * A name still being typed counts when the focus goes to the tree, and when Settings is applied
+   * without the focus moving, as a click on OK leaves it in Compose.
+   */
+  @Test
+  fun `a typed name is kept when the focus goes elsewhere`() {
+    val keymaps = KeymapSchemes()
+    keymaps.duplicate("Mine")
+    showPage(keymaps) {
+      chooseSchemeAction("Rename…")
+      onNodeWithText("Mine").performTextReplacement("Yours")
+      onNodeWithText("Reformat Code").performClick()
+      waitForIdle()
+      assertEquals("Yours", keymaps.selected.name)
+      chooseSchemeAction("Rename…")
+      onNodeWithText("Yours").performTextReplacement("Ours")
+      keymaps.apply()
+      assertEquals("Ours", KeymapManager.activeKeymap.name)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Restore Defaults is off for a keymap without changes; Delete asks first.
+   */
+  @Test
+  fun `Restore Defaults and Delete`() {
+    val keymaps = KeymapSchemes()
+    val base = keymaps.selected
+    keymaps.duplicate("Mine")
+    showPage(keymaps) {
+      onNodeWithContentDescription("Show Scheme Actions").performClick()
+      waitUntil { shown("Restore Defaults") }
+      onNode(hasText("Restore Defaults") and hasClickAction()).assertIsNotEnabled()
+      onNodeWithText("Delete…").performClick()
+      waitUntil { shown("Delete Scheme") }
+      assertTrue(shown("Do you want to delete \"Mine\" scheme?"))
+      onNode(hasText("Cancel") and hasClickAction()).performClick()
+      waitForIdle()
+      assertEquals("Mine", keymaps.selected.name)
+
+      keymaps.edit { it.withShortcut(action, shortcut) }
+      chooseSchemeAction("Restore Defaults")
+      assertEquals(shortcutsOf(base), shortcutsOf(keymaps.selected))
+
+      chooseSchemeAction("Delete…")
+      onNode(hasText("Delete") and hasClickAction()).performClick()
+      waitForIdle()
+      assertEquals(base, keymaps.selected)
+      assertTrue(keymaps.keymaps.none { it.canModify })
     }
   }
 }

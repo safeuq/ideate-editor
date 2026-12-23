@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,7 +20,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -32,7 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -46,6 +53,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -73,6 +81,7 @@ import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.ShortcutKeyCaps
 import io.github.safeuq.ideate.client.ui.component.ShortcutTextField
+import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.component.fieldFrame
 import io.github.safeuq.ideate.client.ui.component.keyCap
 import io.github.safeuq.ideate.client.ui.component.keyCapElements
@@ -81,6 +90,9 @@ import io.github.safeuq.ideate.client.ui.component.text
 import io.github.safeuq.ideate.client.ui.component.textOf
 import io.github.safeuq.ideate.client.ui.component.width
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcut
+import io.github.safeuq.ideate.client.ui.dialog.DialogAction
+import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
+import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 import io.github.safeuq.ideate.client.ui.dialog.gestureText
 import io.github.safeuq.ideate.client.ui.keymap.KeyboardShortcutInput
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
@@ -130,8 +142,13 @@ private object KeymapPageLook {
   val findWidth = 234.dp
   val findLeft = 16.dp
   val findBelow = 28.dp
-  /** From the page's left edge to "Based on macOS keymap"; the gear is between (204 to 230). */
-  val basedOnStart = 239.dp
+  /** The gear's box is at 204 to 230, its button 2 further in; "Based on macOS keymap" at 239. */
+  val gearStart = 6.dp
+  val infoStart = 9.dp
+  /** The hint beside the name field, at 213; the gear is hidden then. */
+  val hintStart = 13.dp
+  /** `ERROR_MESSAGE_FOREGROUND`, plain red in every theme. */
+  val errorColor = Color.Red
   /**
    * The combo box's list: SchemesCombo's rows, a user's keymap 10 further in than a bundled one.
    */
@@ -342,20 +359,7 @@ internal fun KeymapPage(
         bottom = KeymapPageLook.padding,
       ),
   ) {
-    Box {
-      KeymapComboBox(keymaps)
-      KeymapManager.parentOf(keymap)
-        ?.takeIf { keymap.canModify }
-        ?.let { parent ->
-          BasicText(
-            IdeateBundle.message("based.on.keymap.label", parent.presentableName()),
-            Modifier.align(Alignment.CenterStart).padding(start = KeymapPageLook.basedOnStart),
-            style = LocalClientFonts.current.label(Islands.textSecondary),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-    }
+    KeymapSelector(keymaps)
     Box(
       Modifier.fillMaxWidth()
         .padding(top = KeymapPageLook.separatorTop)
@@ -370,18 +374,189 @@ internal fun KeymapPage(
   }
 }
 
+/**
+ * `KeymapSelector`: the combo box, the gear and what the keymap is based on. While a name is typed
+ * (`EditableSchemesCombo.startEdit`) its field takes the combo box's place, and a hint or what is
+ * wrong with the name the rest of the row.
+ */
+@Composable
+private fun KeymapSelector(keymaps: KeymapSchemes) {
+  val comboFocus = remember { FocusRequester() }
+  var focusCombo by remember { mutableStateOf(false) }
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    val edit = keymaps.nameEdit
+    if (edit != null) KeymapNameField(keymaps, edit, onClosed = { focusCombo = true })
+    else {
+      KeymapComboBox(keymaps, Modifier.focusRequester(comboFocus))
+      // Runs once the combo box is back.
+      LaunchedEffect(Unit) {
+        if (focusCombo) comboFocus.requestFocus()
+        focusCombo = false
+      }
+      KeymapGear(keymaps)
+    }
+    val parent =
+      keymaps.selected.takeIf { it.canModify }?.let(KeymapManager::parentOf)?.presentableName()
+    val error = edit?.error
+    BasicText(
+      when {
+        error != null -> error
+        edit != null -> IdeateBundle.message("hint.scheme.editing")
+        parent != null -> IdeateBundle.message("based.on.keymap.label", parent)
+        else -> ""
+      },
+      Modifier.padding(
+        start = if (edit == null) KeymapPageLook.infoStart else KeymapPageLook.hintStart,
+      ),
+      style =
+        LocalClientFonts.current.label(
+          if (error != null) KeymapPageLook.errorColor else Islands.textSecondary,
+        ),
+      // The error is 338 wide; on a phone it goes on in a second line.
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
+}
+
+/**
+ * `EditableSchemesCombo`'s name field. Enter, or the focus going elsewhere, takes the name; Escape
+ * leaves everything as it was. With a name that can't be used it stays open.
+ */
+@Composable
+private fun KeymapNameField(
+  keymaps: KeymapSchemes,
+  edit: KeymapSchemes.NameEdit,
+  onClosed: () -> Unit,
+) {
+  val focus = remember { FocusRequester() }
+  var hadFocus by remember { mutableStateOf(false) }
+  val currentOnClosed by rememberUpdatedState(onClosed)
+  LaunchedEffect(Unit) { focus.requestFocus() }
+  // Another Settings page takes the field away, and with it the focus.
+  DisposableEffect(edit) {
+    onDispose {
+      if (keymaps.nameEdit === edit && !keymaps.finishNameEdit()) keymaps.cancelNameEdit()
+    }
+  }
+  fun close(done: Boolean) {
+    if (done) currentOnClosed()
+  }
+  TextField(
+    edit.text,
+    { edit.text = it },
+    Modifier.padding(KeymapPageLook.comboInset)
+      .width(KeymapPageLook.comboWidth)
+      .focusRequester(focus)
+      .onFocusChanged {
+        if (hadFocus && !it.isFocused) keymaps.finishNameEdit()
+        hadFocus = it.isFocused
+      }
+      .onPreviewKeyEvent { event ->
+        val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
+        val escape = event.key == Key.Escape
+        if (event.type == KeyEventType.KeyDown) {
+          if (enter) close(keymaps.finishNameEdit())
+          if (escape) {
+            keymaps.cancelNameEdit()
+            close(true)
+          }
+        }
+        // Taken, so that they aren't the Settings window's OK and Cancel.
+        enter || escape
+      },
+    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+    keyboardActions = KeyboardActions(onDone = { close(keymaps.finishNameEdit()) }),
+  )
+}
+
+/** `ShowSchemesActionsListAction` with `AbstractSchemeActions.getActions`. */
+@Composable
+private fun KeymapGear(keymaps: KeymapSchemes) {
+  var open by remember { mutableStateOf(false) }
+  var deleting by remember { mutableStateOf(false) }
+  Box(
+    Modifier.padding(start = KeymapPageLook.gearStart, end = KeymapPageLook.toolbarButtonInset),
+    contentAlignment = Alignment.Center,
+  ) {
+    IconButton(
+      "expui/general/settings.svg",
+      IdeateBundle.message("show.scheme.actions"),
+      { open = true },
+      size = KeymapPageLook.toolbarButton,
+      selected = open,
+    )
+    LocalIcons.current.painter("expui/general/dropdown.svg")?.let {
+      Image(it, null, Modifier.size(16.dp))
+    }
+    if (open) {
+      val actions = remember {
+        buildList {
+          add(PopupRow(null, IdeateBundle.message("scheme.copy")) to keymaps::startDuplicate)
+          if (keymaps.selected.canModify) {
+            add(PopupRow(null, IdeateBundle.message("scheme.rename")) to keymaps::startRename)
+            val reset = IdeateBundle.message("scheme.reset")
+            add(
+              PopupRow(null, reset, enabled = keymaps.canRestoreDefaults) to
+                keymaps::restoreDefaults,
+            )
+            add(PopupRow(null, IdeateBundle.message("scheme.delete")) to { deleting = true })
+          }
+        }
+      }
+      val list = remember {
+        PopupList(actions.map { it.first }, listPopup = true).also { it.selected = 0 }
+      }
+      AppPopup(DropDownPosition(beside = false), onDismissRequest = { open = false }) {
+        ClientListPopupView(
+          list,
+          onChoose = { row ->
+            open = false
+            actions.first { it.first === row }.second()
+          },
+          onCancel = { open = false },
+        )
+      }
+    }
+  }
+  if (deleting) {
+    val close = { deleting = false }
+    val scheme = IdeateBundle.message("scheme.type.name")
+    MessageDialog(
+      IdeateBundle.message("dialog.title.delete.0", scheme),
+      IdeateBundle.message(
+        "message.do.you.want.to.delete.0.1",
+        keymaps.selected.name,
+        scheme.lowercase(),
+      ),
+      MessageKind.QUESTION,
+      listOf(
+        DialogAction(IdeateBundle.message("button.delete")) {
+          close()
+          keymaps.delete()
+        },
+        DialogAction(IdeateBundle.message("dialog.cancel"), onClick = close),
+      ),
+      onCancel = close,
+    )
+  }
+}
+
 /** `KeymapSelector`'s combo box. */
 @Composable
-private fun KeymapComboBox(keymaps: KeymapSchemes) {
+private fun KeymapComboBox(keymaps: KeymapSchemes, modifier: Modifier) {
   val icons = LocalIcons.current
+  val interaction = remember { MutableInteractionSource() }
+  val focused by interaction.collectIsFocusedAsState()
   var open by remember { mutableStateOf(false) }
   Box(Modifier.padding(KeymapPageLook.comboInset)) {
     Row(
       Modifier.size(KeymapPageLook.comboWidth, KeymapPageLook.comboHeight.withLargerText())
-        .fieldFrame(focused = open)
+        .fieldFrame(focused = open || focused)
         .padding(1.dp)
         .background(Islands.color("ComboBox.nonEditableBackground"), RoundedCornerShape(3.dp))
-        .clickable(remember { MutableInteractionSource() }, indication = null) { open = true }
+        .then(modifier)
+        .clickable(interaction, indication = null) { open = true }
         .padding(start = 8.dp, end = 5.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {

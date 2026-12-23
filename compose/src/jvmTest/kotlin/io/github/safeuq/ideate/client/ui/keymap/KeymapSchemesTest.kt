@@ -208,4 +208,133 @@ class KeymapSchemesTest {
     assertFalse(page.isModified)
     assertEquals(copyName, page.selected.name)
   }
+
+  private fun files() = files.list().orEmpty().sorted()
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Duplicate copies a bundled keymap as a child of it, and the user's own with its parent and
+   * changes. The names it offers are the client's: "macOS copy", then "macOS copy1".
+   */
+  @Test
+  fun `duplicate copies the selected keymap`() {
+    val page = KeymapSchemes()
+    assertEquals(copyName, page.nameForCopy())
+    page.duplicate(copyName)
+    page.edit { it.withShortcut("Unwrap", control) }
+    assertEquals("${copyName}1", page.nameForCopy())
+    page.duplicate("Mine")
+    assertEquals(base.name, page.selected.parentName)
+    assertTrue(control in shortcutsOf(page.selected, "Unwrap"))
+    assertTrue(files().isEmpty(), "nothing is written before Apply")
+    page.apply()
+    assertEquals(listOf("Mine.xml", "$copyName.xml").sorted(), files())
+    assertEquals("Mine", KeymapManager.activeKeymap.name)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * A renamed keymap keeps its shortcuts, and after Apply only its new file is there, also after a
+   * restart. Its old name is taken until then.
+   */
+  @Test
+  fun `rename moves the keymap to its new name on Apply`() {
+    KeymapManager.applyChange(KeymapManager.mutableKeymap(base).withShortcut("Unwrap", control))
+    val page = KeymapSchemes()
+    page.rename("Mine")
+    assertTrue(page.isModified && page.isNameTaken(copyName))
+    assertEquals(listOf("$copyName.xml"), files())
+    page.rename(copyName.uppercase())
+    page.rename("Mine")
+    page.apply()
+    assertFalse(page.isModified || page.isNameTaken(copyName))
+    assertEquals(listOf("Mine.xml"), files())
+    restart()
+    assertEquals("Mine", KeymapManager.activeKeymap.name)
+    assertTrue(control in shortcutsOf(KeymapManager.activeKeymap, "Unwrap"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * A deleted keymap's file goes on Apply, and its parent becomes active; "Revert changes" brings
+   * the keymap back.
+   */
+  @Test
+  fun `delete removes the file on Apply`() {
+    KeymapManager.applyChange(KeymapManager.mutableKeymap(base).withShortcut("Unwrap", control))
+    val page = KeymapSchemes()
+    page.delete()
+    assertSame(base, page.selected)
+    page.reset()
+    assertEquals(copyName, page.selected.name)
+    page.delete()
+    assertEquals(listOf("$copyName.xml"), files())
+    page.apply()
+    assertTrue(files().isEmpty())
+    restart()
+    assertSame(base, KeymapManager.activeKeymap)
+    assertTrue(KeymapManager.allKeymaps().none { it.canModify })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Deleting a keymap that isn't active is a change to apply too.
+   */
+  @Test
+  fun `deleting an inactive keymap is a change`() {
+    KeymapManager.applyChange(KeymapManager.mutableKeymap(base).withShortcut("Unwrap", control))
+    KeymapManager.setActiveKeymap(base)
+    val page = KeymapSchemes()
+    page.select(page.keymaps.single { it.canModify })
+    page.delete()
+    assertTrue(page.isModified)
+    page.apply()
+    assertTrue(files().isEmpty())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Restore Defaults takes the keymap's own shortcuts out; a bundled keymap has none.
+   */
+  @Test
+  fun `restore defaults empties the copy`() {
+    val page = KeymapSchemes()
+    assertFalse(page.canRestoreDefaults)
+    page.edit { it.withShortcut("Unwrap", control) }
+    page.restoreDefaults()
+    assertFalse(page.canRestoreDefaults)
+    assertEquals(copyName, page.selected.name)
+    assertEquals(shortcutsOf(base, "Unwrap"), shortcutsOf(page.selected, "Unwrap"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * A shortcut assigned elsewhere goes into the keymap that the page has renamed, and doesn't bring
+   * back one that it has deleted.
+   */
+  @Test
+  fun `a change elsewhere follows a rename and a delete`() {
+    KeymapManager.applyChange(KeymapManager.mutableKeymap(base).withShortcut("Unwrap", control))
+    val renamed = KeymapSchemes()
+    renamed.rename("Mine")
+    assignShortcut(KeymapManager.activeKeymap, "ReformatCode", other, removeConflicts = false)
+    renamed.savedChanged()
+    assertEquals("Mine", renamed.selected.name)
+    assertEquals(1, renamed.keymaps.count { it.canModify })
+    assertTrue(other in shortcutsOf(renamed.selected, "ReformatCode"))
+
+    val deleted = KeymapSchemes()
+    deleted.delete()
+    assignShortcut(KeymapManager.activeKeymap, "ReformatCode", control, removeConflicts = false)
+    deleted.savedChanged()
+    assertTrue(deleted.keymaps.none { it.canModify })
+    deleted.apply()
+    assertTrue(files().isEmpty())
+  }
 }

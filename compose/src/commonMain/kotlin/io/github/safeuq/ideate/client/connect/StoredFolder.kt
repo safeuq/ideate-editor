@@ -29,6 +29,10 @@ class StoredFolder(private val folder: File) {
     )
   }
 
+  fun delete(name: String) {
+    Files.deleteIfExists(file(name).toPath())
+  }
+
   private fun file(name: String) = File(folder, name + EXTENSION)
 
   companion object {
