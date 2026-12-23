@@ -924,11 +924,11 @@ fun EditorView(
       ?.takeIf { executionStyle?.foreground != null && it.line < lines.count }
       ?.let {
         val style = executionStyle!!.copy(background = null)
-        Highlight(-2, lines.starts[it.line], lines.end(it.line), Int.MAX_VALUE - 1, style)
+        Highlight(-2, lines.starts[it.line], lines.end(it.line), EXECUTION_LINE_LAYER, style)
       }
   val shownHighlights =
     remember(file.highlights, link, linkStyle, searchHighlights, executionText) {
-      val withSearch = file.highlights + searchHighlights + listOfNotNull(executionText)
+      val withSearch = file.highlights + listOfNotNull(executionText) + searchHighlights
       link?.let { withSearch + Highlight(-1, it.first, it.last + 1, Int.MAX_VALUE, linkStyle) }
         ?: withSearch
     }
@@ -937,10 +937,11 @@ fun EditorView(
   // highlighting changed recompose and measure their text again.
   val previousBuckets = remember(lines) { HashMap<Int, List<Highlight>>() }
   val highlightsByLine =
-    remember(shownHighlights, lines) {
+    remember(shownHighlights, lines, executionPoint?.line) {
       bucketByLine(shownHighlights, lines)
         .mapValues { (line, highlights) ->
-          previousBuckets[line]?.takeIf { it == highlights } ?: highlights
+          val shown = if (line == executionPoint?.line) onExecutionLine(highlights) else highlights
+          previousBuckets[line]?.takeIf { it == shown } ?: shown
         }
         .also {
           previousBuckets.clear()
@@ -3990,29 +3991,46 @@ private fun DrawScope.drawEffect(
  * The line's text with colors and font styles of the highlights over it; higher layers paint last
  * and win.
  */
-private fun styledLine(
+internal fun styledLine(
   lineText: String,
   lineStart: Int,
   highlights: List<Highlight>,
 ): AnnotatedString {
-  val builder = AnnotatedString.Builder(lineText)
+  // One style per piece of text: of two that overlap, Compose shows the one that starts later, not
+  // the one added last.
+  val styles = arrayOfNulls<SpanStyle>(lineText.length)
   for (highlight in highlights) {
     val style = highlight.style
     if (style.foreground == null && style.fontType == 0) continue
-    val from = maxOf(highlight.start - lineStart, 0)
-    val to = minOf(highlight.end - lineStart, lineText.length)
-    if (to <= from) continue
-    builder.addStyle(
+    val span =
       SpanStyle(
         color = style.foreground?.let { Color(it) } ?: Color.Unspecified,
         fontWeight = if (style.isBold) FontWeight.Bold else null,
         fontStyle = if (style.isItalic) FontStyle.Italic else null,
-      ),
-      from,
-      to,
-    )
+      )
+    val from = maxOf(highlight.start - lineStart, 0)
+    val to = minOf(highlight.end - lineStart, lineText.length)
+    for (index in from until to) styles[index] = styles[index]?.merge(span) ?: span
+  }
+  val builder = AnnotatedString.Builder(lineText)
+  var from = 0
+  while (from < styles.size) {
+    var to = from + 1
+    while (to < styles.size && styles[to] == styles[from]) to++
+    styles[from]?.let { builder.addStyle(it, from, to) }
+    from = to
   }
   return builder.toAnnotatedString()
+}
+
+/** `DebuggerColors.EXECUTION_LINE_HIGHLIGHTERLAYER` (`HighlighterLayer.SELECTION - 2`). */
+private const val EXECUTION_LINE_LAYER = 5998
+
+/** The debugger's line covers the backgrounds below its layer, e.g. a warning's yellow. */
+internal fun onExecutionLine(highlights: List<Highlight>): List<Highlight> = highlights.map {
+  if (it.layer < EXECUTION_LINE_LAYER && it.style.background != null)
+    it.copy(style = it.style.copy(background = null))
+  else it
 }
 
 /**

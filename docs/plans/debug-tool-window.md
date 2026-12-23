@@ -349,3 +349,38 @@ console stay, and the next step's values arrive. The window's buttons and keys a
 
 **Not checked yet:** side by side with JetBrains Client, the light theme, the window docked at the side, dragging the
 divider in the running app, JUnit 5, and a test run by Gradle.
+
+## Addendum 2026-12-23 11:49 IST: part 3 beside JetBrains Client, and the open checks
+
+Both on the same backend and program, paused at the same line.
+
+| Part | JetBrains Client | Ideate |
+|---|---|---|
+| Rows | 24 high, insets 4 and 12; icon, name, type in grey, value | the same rows (22 in the compact density) |
+| Changed value | name in blue | the same |
+| Width of the frames | 0.2 of the window, kept after a restart | 0.2, forgotten on quit: issue 524 |
+| Thread name when narrow | shortened in the middle: `"main"@1 i…n": RUNNING` | cut at the end: `"main"@1 in group "main"…` |
+| While the values load | "Collecting data…" | the same |
+| Values in the editor behind each line | yes, a changed one in yellow | not yet: issue 534 |
+| Evaluate field above the variables | yes | part 5 |
+| Rerun, View Breakpoints, Mute, More, green dots | yes | part 4 |
+
+**Steps pressed quickly.** A step action is on only while the client's own session state says paused
+(`XDebuggerSuspendedActionHandler`), so a press during the run is dropped there as in Ideate. Read in the source;
+five steps sent one after the other all arrived there.
+
+**Closing.**
+
+| What closes | JetBrains Client | Ideate |
+|---|---|---|
+| One of two projects, with a paused program in it | asks "Process 'Main' Is Running"; Cancel keeps the project, Terminate ends the program and closes it | asks nothing: issue 533 |
+| The tab, with Disconnect right after the first pause | the program stayed suspended in 1 of 2 runs, at the same place as with Ideate | the same: issue 523 isn't Ideate's fault |
+
+**Light theme.** The current line's text is white there. Two faults showed: words with a colour of their own kept it,
+and a warning's yellow background hid the white text. Both fixed (`StyledLineTest`). After a change of the theme the
+frames keep their old colours until the next pause.
+
+**Tests, seen live.** JUnit 5 and a test run by Gradle pause, show their variables, and end with the tree and the
+output, in Debug and in Run.
+
+**The divider** can be dragged with the mouse. **Not checked yet:** the window docked at the side.
