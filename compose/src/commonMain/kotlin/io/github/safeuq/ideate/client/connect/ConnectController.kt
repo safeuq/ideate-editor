@@ -380,11 +380,25 @@ class ConnectController(
    * [exit] is called once the backend was told, on another thread.
    */
   fun quit(exit: () -> Unit) {
-    val connected = session?.takeIf {
-      accepted && it.state.value.connectionLost == null && it.connection.lifetime.isAlive
-    }
-    if (connected == null) closeAndExit(exit)
-    else connected.exitApplication { main.launch { closeAndExit(exit) } }
+    val connected = connectedSession() ?: return closeAndExit(exit)
+    connected.exitApplication { main.launch { closeAndExit(exit) } }
+  }
+
+  /** The editor window's close button: the questions of [quit], then [leave]. */
+  fun closeEditorWindow() {
+    val connected = connectedSession() ?: return leave()
+    connected.exitApplication { main.launch { leave() } }
+  }
+
+  /** Android's Back from the IDE screen: [leave], after the question about running terminals. */
+  internal fun back() {
+    val connected = connectedSession() ?: return leave()
+    connected.leaveByBack { main.launch { leave() } }
+  }
+
+  /** The session shown, when it can still ask the user something. */
+  private fun connectedSession() = session?.takeIf {
+    accepted && it.state.value.connectionLost == null && it.connection.lifetime.isAlive
   }
 
   private fun closeAndExit(exit: () -> Unit) {
@@ -404,10 +418,16 @@ class ConnectController(
   }
 
   /**
-   * Back from the IDE screen: ends this client's session and shows the connect screen. The backend
-   * and its project keep running; the history entry reconnects.
+   * Ends this client's session, without a question, and shows the connect screen. The backend and
+   * its project keep running; the history entry reconnects. While disconnected, edits the backend
+   * hasn't confirmed end with the session: [lostEdits] names their files.
    */
   fun leave() {
+    storingEdits?.cancel()
+    session
+      ?.connection
+      ?.takeIf { it.disconnected.value }
+      ?.askUnconfirmedEdits { files -> main.launch { warnAboutLostEdits(files) } }
     opening = null
     wantedProject = null
     openingWanted = false
@@ -1591,7 +1611,7 @@ fun EditorApp(
     }
     // The backend keeps running; another project or connection can be opened from the
     // connections window.
-    LocalBackHandler.current(true) { controller.leave() }
+    LocalBackHandler.current(true) { controller.back() }
     LaunchedEffect(current.connectionLost) {
       current.connectionLost?.let(controller::connectionLost)
     }

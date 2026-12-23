@@ -14,6 +14,7 @@ import com.intellij.platform.ijent.impl.proto.StartProcessRequest
 import com.jediterm.core.util.TermSize
 import com.jetbrains.rd.util.lifetime.LifetimeDefinition
 import com.jetbrains.rd.util.threading.SynchronousScheduler
+import io.github.safeuq.ideate.client.session.TerminalSessionPersistedTab
 import io.github.safeuq.ideate.client.session.loopbackServerBuilder
 import io.grpc.InsecureChannelCredentials
 import io.grpc.InsecureServerCredentials
@@ -461,6 +462,7 @@ class IjentTerminalTest {
     ijent.output(osc1341("initialized") + osc1341("command_started", "command=${hex("vim a")}"))
     awaitTrue { sessions.tab(id)?.isCommandRunning == true }
     assertTrue(sessions.shouldConfirmClosing(id))
+    assertTrue(sessions.shouldConfirmClosing(id, isConnected = false))
 
     ijent.output(osc1341("command_finished", "exit_code=0", "current_directory=${hex("/p")}"))
     awaitTrue { sessions.tab(id)?.isCommandRunning == false }
@@ -485,6 +487,32 @@ class IjentTerminalTest {
     )
     ijent.helperOutput = " PPID   PID\n 4711  4720\n"
     assertTrue(sessions.shouldConfirmClosing(id))
+    ijent.starts.clear()
+    assertFalse(sessions.shouldConfirmClosing(id, isConnected = false))
+    assertTrue(ijent.starts.isEmpty(), "nobody can run ps without a connection")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A stored tab that runs a program instead of a shell always asks, without `ps`.
+   */
+  @Test
+  fun aTabThatIsNoShellAlwaysAsks() {
+    val stored =
+      TerminalSessionPersistedTab(
+        "Agent",
+        shellCommand = listOf("agent"),
+        workingDirectory = null,
+        envVariables = emptyMap(),
+        processType = "NON_SHELL",
+      )
+    sessions.restoreInEditor("agent", "Agent", stored, lifetime)
+    sessions.openIjent(channel, lifetime, options, "agent", "Agent")
+    ijent.starts.poll(10, TimeUnit.SECONDS)!!
+    assertTrue(sessions.shouldConfirmClosing("agent"))
+    assertTrue(sessions.shouldConfirmClosing("agent", isConnected = false))
+    assertTrue(ijent.starts.isEmpty(), "ps isn't needed")
   }
 
   /**

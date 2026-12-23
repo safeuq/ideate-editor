@@ -12,6 +12,8 @@ data class TerminateQuestion(
   val titles: List<String>,
   val onTerminate: List<String>,
   val onCancel: List<String>,
+  /** Asked because the project or the app closes, not the tabs. */
+  val closesProject: Boolean = false,
 )
 
 /**

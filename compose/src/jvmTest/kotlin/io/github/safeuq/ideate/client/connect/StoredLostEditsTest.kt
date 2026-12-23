@@ -110,4 +110,31 @@ class StoredLostEditsTest {
     assertNotNull(testConnectController(stored).lostEdits)
     controller.close()
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/548
+   *
+   * Leaving the session while disconnected ends the edits it still held: they are named. With the
+   * connection up the backend gets them, and nothing is said.
+   */
+  @Test
+  fun leavingWhileDisconnectedNamesTheFiles() {
+    for (down in listOf(false, true)) {
+      val controller = testConnectController(stored)
+      controller.newSession = { link, _, _, _, _, _, _, onAccepted ->
+        onAccepted(ClientCertificate.create(link, "test"))
+        fakeBackend.session(null)
+      }
+      onMain {
+        controller.connectLink("tcp://127.0.0.1:1#jt=e29d662f&fp=A7FD8A50", openFile = null)
+      }
+      val deadline = System.nanoTime() + 5_000_000_000
+      while (controller.session == null && System.nanoTime() < deadline) Thread.sleep(10)
+      fakeBackend.connectionDown(down)
+      onMain { controller.leave() }
+      if (down) waitForStored("Main.java\nnotes.md") else Thread.sleep(300)
+      onMain { assertEquals(down, controller.lostEdits != null) }
+      controller.close()
+    }
+  }
 }

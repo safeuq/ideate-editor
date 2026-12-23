@@ -253,6 +253,150 @@ class CloseProjectTest {
     assertTrue(session.state.value.exited)
   }
 
+  private fun sessionWithRunningTerminals(vararg titles: String) =
+    fakeBackend.session("/work/alpha").also {
+      it.runningTerminalsForTest = { titles.toList() }
+      fakeBackend.settle()
+    }
+
+  /** The terminals are checked on a thread of their own. */
+  private fun ClientSession.waitForTerminateQuestion() {
+    val deadline = System.nanoTime() + 5_000_000_000
+    while (state.value.terminateQuestions.isEmpty() && System.nanoTime() < deadline) Thread.sleep(
+      10,
+    )
+    fakeBackend.settle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * As `TerminalProcessesClosingNotifier`: closing the project asks once for all terminals with
+   * running processes, before the backend's question; it closed them without a word.
+   */
+  @Test
+  fun runningTerminalsAreAskedAboutBeforeTheProjectCloses() {
+    open("/work/alpha")
+    val session = sessionWithRunningTerminals("Local", "sleep")
+    session.closeProject("/work/alpha")
+    session.waitForTerminateQuestion()
+    val question = session.state.value.terminateQuestions.single()
+    assertEquals(listOf("Local", "sleep"), question.titles)
+    assertNull(session.state.value.exitQuestion)
+    assertEquals(emptyList(), fired)
+
+    session.answerTerminate(question, terminate = true, doNotAsk = false)
+    fakeBackend.settle()
+    assertEquals(emptyList(), session.state.value.terminateQuestions)
+    assertNotNull(session.state.value.exitQuestion)
+
+    // The backend's question is cancelled and the project closed again: the yes still holds.
+    session.answerExit(ExitAnswer.CANCEL, doNotAsk = false)
+    session.closeProject("/work/alpha")
+    fakeBackend.settle()
+    assertEquals(emptyList(), session.state.value.terminateQuestions)
+    assertNotNull(session.state.value.exitQuestion)
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/492 */
+  @Test
+  fun cancelForTheTerminalsKeepsTheApp() {
+    open("/work/alpha")
+    val session = sessionWithRunningTerminals("Local")
+    var quit = false
+    session.exitApplication { quit = true }
+    session.waitForTerminateQuestion()
+    session.answerTerminate(
+      session.state.value.terminateQuestions.single(),
+      terminate = false,
+      doNotAsk = false,
+    )
+    fakeBackend.settle()
+    assertFalse(quit)
+    assertNull(session.state.value.exitQuestion)
+    assertFalse(session.state.value.exited)
+
+    // Closing the project later leaves; it must not quit.
+    session.closeProject("/work/alpha")
+    session.waitForTerminateQuestion()
+    session.answerTerminate(
+      session.state.value.terminateQuestions.single(),
+      terminate = true,
+      doNotAsk = false,
+    )
+    session.answerExit(ExitAnswer.SECONDARY, doNotAsk = false)
+    fakeBackend.settle()
+    assertFalse(quit)
+    assertTrue(session.state.value.exited)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Another project's tab closes: the terminals are the shown project's and stay.
+   */
+  @Test
+  fun anotherProjectClosesWithoutTheQuestion() {
+    open("/work/alpha", "/work/beta")
+    val session = sessionWithRunningTerminals("Local")
+    session.closeProject("/work/beta")
+    fakeBackend.settle()
+    assertEquals(listOf(RdProjectId("p-beta")), closed)
+    assertEquals(emptyList(), session.state.value.terminateQuestions)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Without a connection the terminals are still asked about, the backend's question isn't.
+   */
+  @Test
+  fun runningTerminalsAreAskedAboutWithoutAConnection() {
+    open("/work/alpha")
+    val session = sessionWithRunningTerminals("Local")
+    fakeBackend.connectionDown(true)
+    var quit = false
+    session.exitApplication { quit = true }
+    session.waitForTerminateQuestion()
+    assertFalse(quit)
+    session.answerTerminate(
+      session.state.value.terminateQuestions.single(),
+      terminate = true,
+      doNotAsk = false,
+    )
+    fakeBackend.settle()
+    assertTrue(quit)
+    assertEquals(emptyList(), fired)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Android's Back asks about running terminals only; the backend isn't told of an exit.
+   */
+  @Test
+  fun backAsksOnlyAboutRunningTerminals() {
+    open("/work/alpha")
+    val session = sessionWithRunningTerminals("Local")
+    var left = 0
+    session.leaveByBack { left++ }
+    session.waitForTerminateQuestion()
+    assertEquals(0, left)
+    session.answerTerminate(
+      session.state.value.terminateQuestions.single(),
+      terminate = true,
+      doNotAsk = false,
+    )
+    fakeBackend.settle()
+    assertEquals(1, left)
+    session.runningTerminalsForTest = null
+    session.leaveByBack { left++ }
+    fakeBackend.settle()
+    assertEquals(2, left)
+    assertNull(session.state.value.exitQuestion)
+    assertEquals(emptyList(), fired)
+  }
+
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/539
    *

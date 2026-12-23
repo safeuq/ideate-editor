@@ -723,6 +723,66 @@ class ClientSession(
     }
   }
 
+  /** A test's own [runningTerminals]. */
+  internal var runningTerminalsForTest: (() -> List<String>)? = null
+
+  /**
+   * Finds the full titles of the terminals, in the window and the editor, whose processes still
+   * run; null when there are no terminals.
+   */
+  private fun runningTerminals(): (() -> List<String>)? {
+    runningTerminalsForTest?.let {
+      return it
+    }
+    val terminals =
+      mutableState.value.terminals.ifEmpty {
+        return null
+      }
+    val sessions = terminalSessions ?: return null
+    val connected = !connection.disconnected.value
+    return {
+      // Together, as `collectTabTitlesToConfirm`: each check can take seconds.
+      terminals
+        .parallelStream()
+        .filter { sessions.shouldConfirmClosing(it.id, connected) }
+        .toList()
+        .mapNotNull { sessions.tab(it.id)?.fullTitle }
+    }
+  }
+
+  /** What waits for the answer to [TerminateQuestion.closesProject]'s question. */
+  private var afterTermination: (() -> Unit)? = null
+  private var terminationConfirmedNanos: Long? = null
+
+  /**
+   * `TerminalProcessesClosingNotifier.canClose`: the shown project or the app is to close. One
+   * question names all terminals whose processes still run; [close] runs on the rd thread once the
+   * user agrees, or at once when none does. A yes holds for a minute, e.g. when the backend's
+   * question is cancelled after it.
+   *
+   * shortcut: no "Checking Running Terminal Processes" progress; add it if the check is seen to
+   * take long (`ps` gives up after 10 s).
+   */
+  private fun confirmTermination(close: () -> Unit) {
+    val confirmed = terminationConfirmedNanos
+    if (confirmed != null && System.nanoTime() - confirmed < TERMINATION_CONFIRMED_NANOS)
+      return close()
+    val find = runningTerminals() ?: return close()
+    thread(name = "Terminal close check", isDaemon = true) {
+      val titles = find()
+      onRd {
+        if (titles.isEmpty() || processClose() != ProcessClose.ASK) return@onRd close()
+        afterTermination = close
+        val question = TerminateQuestion(titles, emptyList(), emptyList(), closesProject = true)
+        // Asked to close again while the question waits: still one question.
+        mutableState.update { state ->
+          val others = state.terminateQuestions.filterNot { it.closesProject }
+          state.copy(terminateQuestions = others + question)
+        }
+      }
+    }
+  }
+
   private fun processClose(): ProcessClose =
     ExitChoices.processClose(exitChoices)
       ?: solution?.projectId?.value?.let { savedEditors?.processClose(it) }
@@ -735,6 +795,15 @@ class ClientSession(
   fun answerTerminate(question: TerminateQuestion, terminate: Boolean, doNotAsk: Boolean) = onRd {
     if (terminate && doNotAsk) ExitChoices.writeProcessClose(exitChoices, ProcessClose.TERMINATE)
     mutableState.update { it.copy(terminateQuestions = it.terminateQuestions - question) }
+    if (question.closesProject) {
+      val close = afterTermination
+      afterTermination = null
+      if (terminate) {
+        terminationConfirmedNanos = System.nanoTime()
+        close?.invoke()
+      } else quit = null
+      return@onRd
+    }
     (if (terminate) question.onTerminate else question.onCancel).forEach(::closeNow)
   }
 
@@ -1916,8 +1985,17 @@ class ClientSession(
    */
   fun closeProject(hostPath: String): Unit = onRd {
     val closing = openSolutions[hostPath] ?: return@onRd log("No open project at $hostPath")
-    if (openSolutions.size == 1) return@onRd showWelcomeScreenOrExit(closing)
-    if (mutableState.value.projectClosing != null) return@onRd
+    // The terminals are the shown project's. Asked first: IntelliJ adds the terminal's listener
+    // when
+    // the project starts, before a debug session's.
+    if (hostPath == mutableState.value.shownProject)
+      confirmTermination { closeProjectNow(hostPath, closing) }
+    else closeProjectNow(hostPath, closing)
+  }
+
+  private fun closeProjectNow(hostPath: String, closing: Solution) {
+    if (openSolutions.size == 1) return showWelcomeScreenOrExit(closing)
+    if (mutableState.value.projectClosing != null) return
     val programs = connection.debugSessions[closing.projectId.value]
     val running = programs?.state?.value?.tabs?.firstOrNull { !it.stopped }
     if (running != null) {
@@ -1931,14 +2009,14 @@ class ClientSession(
           val now = mutableState.value.projectClosing
           if (now?.copy(asks = question.asks) != question) return@onRd
           mutableState.update { it.copy(projectClosing = null) }
-          closeProject(hostPath)
+          openSolutions[hostPath]?.let { closeProjectNow(hostPath, it) }
         }
       }
       if (!question.asks) programs.close(running.id, close)
-      return@onRd
+      return
     }
     log("Close project $hostPath")
-    val protocol = luxProtocol ?: return@onRd
+    val protocol = luxProtocol ?: return
     protocol.codeWithMeConnectionExtModel.closeProject.fire(closing.projectId)
   }
 
@@ -2046,17 +2124,24 @@ class ClientSession(
 
   /**
    * The app is to quit, as `UnattendedHostClientApplicationListener.canExitApplication`: the
-   * backend's question first, then [quit] on the rd thread; Cancel keeps the app. The client asks
-   * for each open project until one answer lets it go, so one question for the connection. With no
-   * connection there is nobody to ask, and [quit] runs at once.
+   * question about running terminals ([confirmTermination]), the backend's question, then [quit] on
+   * the rd thread; Cancel keeps the app. The client asks for each open project until one answer
+   * lets it go, so one question for the connection. With no connection there is nobody to ask, and
+   * [quit] runs at once.
    */
   fun exitApplication(quit: () -> Unit) =
     onRdOr(dropped = quit) {
       this.quit = quit
       if (mutableState.value.exitQuestion != null) return@onRdOr
       val asked = solution ?: openSolutions.values.firstOrNull() ?: return@onRdOr exit()
-      askUserAboutClosing(asked)
+      confirmTermination { askUserAboutClosing(asked) }
     }
+
+  /**
+   * Android's Back is to leave the session: [leave] runs on the rd thread, after the question when
+   * a terminal runs something. The backend's question isn't asked (docs/deviations.md D15).
+   */
+  fun leaveByBack(leave: () -> Unit) = onRdOr(dropped = leave) { confirmTermination(leave) }
 
   /**
    * Another project is wanted after the project widget's popup was used: a new session shows it.
@@ -6285,6 +6370,8 @@ class ClientSession(
       return entries.take(at) + item + entries.drop(at)
     }
 
+    /** `TerminalProcessesClosingNotifier.canClose`: a minute. */
+    const val TERMINATION_CONFIRMED_NANOS = 60_000_000_000
     const val FILE_MENU = "FileMenu"
     // The label of MainMenuClientItems' row and of the backend's CloseProject action.
     const val CLOSE_PROJECT_LABEL = "Close Project"

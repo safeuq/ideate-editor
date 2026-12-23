@@ -347,3 +347,15 @@ Seen on the emulator (API 34), with the connection cut before typing:
 
 Not covered: a process that ends while the app is in front (a crash), as the names are stored on the way to the
 background only.
+
+## Addendum (2026-12-23, 13:09 IST): leaving a session
+
+- Back from the IDE screen asks when a terminal still runs something ("Process 'sh' Is Running");
+  Back on the question is Cancel. With nothing running it leaves at once.
+- The app could end itself when a session was left (issue 547): `SearchKernel` handed a message to
+  the rd thread after that had stopped, and the `RejectedExecutionException` had no handler. It is
+  dropped now, by `queueUnlessStopped`.
+- Leaving while disconnected names the files with unconfirmed edits ("Changes Lost", issue 548).
+- Swiping the app away keeps those names: the app goes to the background first, which stores them.
+  Checked on the emulator (API 34): edit while disconnected, Home, swipe, start again, and the
+  message names Main.java once the connection is back.

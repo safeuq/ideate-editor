@@ -1054,3 +1054,36 @@ Find now searches the logical lines (`terminalLogicalLines`, as the links do) in
 **Test:** `TerminalScreenTest.findMatchesAcrossAWrappedRow`.
 
 **Live (Mac, 2026-12-23):** a line ending in `needle`, printed so that `nee` is at the edge and `dle` on the next row, and a second `needle` below. Searching `needle` gave 1/1 before and 2/2 now, with both parts of the wrapped one marked. The Before check needed a restart: after a hot reload the app still ran the new search.
+
+## Addendum (2026-12-23, 13:09 IST): the question when the project or the app closes
+
+`TerminalProcessesClosingNotifier` in JetBrains Client asks once for all terminals, in the tool
+window and in the editor, before the backend's "Stop the IDE Backend or Keep It Running".
+
+| Case | Ideate |
+|---|---|
+| Close Project (the shown project) | asks; Terminate goes on, Cancel keeps the project |
+| Close Project on another project's tab | no question: the terminals are the shown project's |
+| Cmd+Q, the editor window's close button | asks, then the backend's question |
+| Android's Back from the IDE screen | asks; with nothing running it leaves at once (D15) |
+| Another close within a minute of Terminate | not asked again, as in IntelliJ |
+| "Don't ask again" (D24) | no question from then on |
+| A debugged program runs too | the terminals first, then the programs: IntelliJ adds the terminal's listener when the project starts |
+
+One running tab is named in the title ("Process 'sh' Is Running"), more are listed.
+
+What counts as running is `TerminalTabCloseListenerImpl.shouldConfirmClosing`, now with its
+`NON_SHELL` case: a stored tab that runs a program instead of a shell always asks. Without a
+connection only the shell integration's last word counts, as `ps` can't run on the backend then: a
+`zsh` with a command still asks, an `sh` tab doesn't.
+
+macOS's quit, also at logout or shutdown: `MacOSApplicationProvider` cancels it and asks first,
+whatever sent it. Ideate does the same.
+
+### An untrusted project: nothing to build
+
+`TerminalToolWindowTabsManagerImpl` restores tabs only in a trusted project. JetBrains Client sets
+the system property `idea.trust.disabled` to `true` at its start unless it runs in "light" mode
+(`ThinClientInitialConfigurator.execute`, read from the bytecode), and `TrustedProjects` then says
+yes for every project. So the client restores the tabs of an untrusted project too, as Ideate does.
+The table row "An untrusted project restores nothing" above is wrong for a remote session.

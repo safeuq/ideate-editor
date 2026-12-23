@@ -14,6 +14,7 @@ import com.jetbrains.rd.util.lifetime.onTermination
 import com.jetbrains.rd.util.reactive.IScheduler
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.TerminalSessionPersistedTab
+import io.github.safeuq.ideate.client.session.queueUnlessStopped
 import io.grpc.ManagedChannel
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -111,7 +112,9 @@ internal class TerminalSessions(
           sendInput = { bytes -> session.input.fire(bytes.toList()) },
           // The size property belongs to the rd thread; the emulator calls from its own.
           sendSize = { size ->
-            scheduler.queue { session.size.set(RdTerminalSize(size.columns, size.rows)) }
+            scheduler.queueUnlessStopped(log) {
+              session.size.set(RdTerminalSize(size.columns, size.rows))
+            }
           },
         )
       // A session from before a reconnect has the size its screen was laid out at: start there,
@@ -475,7 +478,7 @@ internal class TerminalSessions(
     synchronized(tabs) { requested.remove(id) }
     requestSave()
     change { current -> current.filterNot { it.id == id } }
-    scheduler.queue { openClassic() }
+    scheduler.queueUnlessStopped(log) { openClassic() }
   }
 
   @Deprecated(CLASSIC_TERMINAL_DEPRECATION)
@@ -613,14 +616,17 @@ internal class TerminalSessions(
   /**
    * `TerminalTabCloseListenerImpl.shouldConfirmClosing`: whether tab [id] has a command running, by
    * the shell integration, else by the shell's child processes (blocks, see
-   * [LocalTerminalTtyConnector.hasRunningCommands]). A tab that hasn't started has none.
+   * [LocalTerminalTtyConnector.hasRunningCommands]). A tab that hasn't started has none; a program
+   * that isn't a shell, e.g. a stored agent tab, always counts. With [isConnected] false only what
+   * the shell integration last said counts: the backend can't answer.
    *
    * shortcut: a classic (rd) tab closes without the question; the backend's shell isn't asked. Add
    * it if classic tabs stay in use.
    */
-  fun shouldConfirmClosing(id: String): Boolean {
+  fun shouldConfirmClosing(id: String, isConnected: Boolean = true): Boolean {
     val (_, connector) = ijentTabs[id] ?: return false
-    return tabs[id]?.isCommandRunning ?: connector.hasRunningCommands()
+    if (synchronized(tabs) { requested[id] }?.processType == NON_SHELL) return true
+    return tabs[id]?.isCommandRunning ?: (isConnected && connector.hasRunningCommands())
   }
 
   /**
@@ -660,6 +666,7 @@ internal class TerminalSessions(
     internal fun sessionId(run: String, number: Int) = "SessionId#$run-$number"
 
     private const val SHELL = "SHELL"
+    private const val NON_SHELL = "NON_SHELL"
     private const val SAVE_DELAY_MS = 300L
 
     /** An IJent tab's id, e.g. `IjentSession#mhxk2v1c-1`; never in the rd sessions map. */

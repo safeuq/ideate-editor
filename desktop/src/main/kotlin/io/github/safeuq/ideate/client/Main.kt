@@ -199,7 +199,8 @@ fun main(arguments: Array<String>) {
     }
     // Two windows, one at a time, as IntelliJ's welcome frame and project frame: the connections
     // window (FlatWelcomeFrame's default 800 × 650), and the editor window while a session is
-    // open. Closing the editor window leaves the session; closing the connections window quits.
+    // open. Closing the editor window leaves the session, after the exit question; closing the
+    // connections window quits.
     val session = controller.session
     if (session == null) {
       IdeateWindow(
@@ -215,7 +216,7 @@ fun main(arguments: Array<String>) {
         rememberWindowState(width = 1200.dp, height = 800.dp),
         clientLib,
         fonts,
-        onClose = controller::leave,
+        onClose = controller::closeEditorWindow,
       ) {
         EditorApp(controller, session, fonts)
       }
