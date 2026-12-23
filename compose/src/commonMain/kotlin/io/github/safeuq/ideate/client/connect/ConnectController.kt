@@ -1656,63 +1656,54 @@ fun EditorApp(
       }
     }
     controller.windows = windows
-    if (!phone)
-      ClientScreen(
-        state,
-        session,
-        insets = modifier,
-        windows = windows,
-        windowsRestored = controller.restoredWindows != null,
-      )
-    else {
-      // A phone has no project tabs: the projects are pages that slide, title bar included, as
-      // the island pages do (SlidePager). A drag that starts on the title bar moves them with the
-      // finger; a project chosen in the project popup slides in as well.
-      // ponytail: a tablet turned between upright and sideways changes branch here, which resets
-      // what ClientScreen remembers (its page, the notice); movableContentOf if that matters.
-      val titleBar = remember { ProjectSwipeArea() }
-      SlidePager(
-        current = session,
-        neighbour = { step ->
-          neighbourProject(state.openProjects, controller.projectPath(session), step)
-            ?.let(controller::projectSession)
-        },
-        order = { shownSession ->
-          state.openProjects.indexOfFirst { it.hostPath == controller.projectPath(shownSession) }
-        },
-        onShow = { target -> controller.projectPath(target)?.let(controller::showProject) },
-        canSlide = { down, _ ->
-          state.openProjects.size > 1 && down.y >= titleBar.top && down.y <= titleBar.bottom
-        },
-        // Shows in the gap and behind the rounded corners while the projects slide.
-        modifier = Modifier.fillMaxSize().background(Islands.islandBackground),
-      ) { shownSession, radius ->
-        // The project sliding in or out shows its own state.
-        val shownState =
-          if (shownSession === session) state else shownSession.state.collectAsState().value
-        val shape = RoundedCornerShape(radius)
-        Box(Modifier.fillMaxSize().clip(shape)) {
-          CompositionLocalProvider(LocalProjectSwipeArea provides titleBar) {
-            ClientScreen(
-              shownState,
-              shownSession,
-              insets = modifier,
-              windows = windows,
-              windowsRestored = controller.restoredWindows != null,
-            )
-          }
-          // An outline while the project slides, fading in and out with the corners: the backdrop
-          // alone is nearly the editor's colour, so the gap would not show between two editors.
-          if (radius > 0.dp)
-            Box(
-              Modifier.matchParentSize()
-                .border(
-                  1.dp,
-                  Islands.controlBorder.copy(alpha = radius / Islands.islandRadius),
-                  shape,
-                ),
-            )
+    // A phone has no project tabs: the projects are pages that slide, title bar included, as
+    // the island pages do (SlidePager). A drag that starts on the title bar moves them with the
+    // finger; a project chosen in the project popup slides in as well. The wide layout goes
+    // through the pager too: the screen, with an open Settings window, stays when a tablet is
+    // turned.
+    val titleBar = remember { ProjectSwipeArea() }
+    SlidePager(
+      current = session,
+      neighbour = { step ->
+        neighbourProject(state.openProjects, controller.projectPath(session), step)
+          ?.let(controller::projectSession)
+      },
+      order = { shownSession ->
+        state.openProjects.indexOfFirst { it.hostPath == controller.projectPath(shownSession) }
+      },
+      onShow = { target -> controller.projectPath(target)?.let(controller::showProject) },
+      canSlide = { down, _ ->
+        phone && state.openProjects.size > 1 && down.y >= titleBar.top && down.y <= titleBar.bottom
+      },
+      // Shows in the gap and behind the rounded corners while the projects slide.
+      modifier = Modifier.fillMaxSize().background(Islands.islandBackground),
+      slides = phone,
+    ) { shownSession, radius ->
+      // The project sliding in or out shows its own state.
+      val shownState =
+        if (shownSession === session) state else shownSession.state.collectAsState().value
+      val shape = RoundedCornerShape(radius)
+      Box(Modifier.fillMaxSize().clip(shape)) {
+        CompositionLocalProvider(LocalProjectSwipeArea provides titleBar) {
+          ClientScreen(
+            shownState,
+            shownSession,
+            insets = modifier,
+            windows = windows,
+            windowsRestored = controller.restoredWindows != null,
+          )
         }
+        // An outline while the project slides, fading in and out with the corners: the backdrop
+        // alone is nearly the editor's colour, so the gap would not show between two editors.
+        if (radius > 0.dp)
+          Box(
+            Modifier.matchParentSize()
+              .border(
+                1.dp,
+                Islands.controlBorder.copy(alpha = radius / Islands.islandRadius),
+                shape,
+              ),
+          )
       }
     }
     // The connection's first project failed to start (row 118); the joined ones close themselves.

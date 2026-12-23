@@ -325,3 +325,14 @@ On the S24+ held upright, a tap on the bar button of an open window (Project, St
 | 2nd, after the fix | LEFT | `[Project]` | CLOSE: back to the editor page |
 
 `barClick` now reads `shown` through `rememberUpdatedState`. Header Hide always worked because its lambda is made again with the window. Test: `PhoneScreenTest.tappingAnOpenWindowsButtonClosesIt`, where a finger taps Project twice.
+
+## Addendum (2026-12-23, 15:12 IST): the screen stays when the layout changes (issue #550)
+
+The window of a tablet that is turned, a foldable that is opened or a resized desktop window changes between
+the phone layouts and the wide one. The whole screen was built again then, and an open Settings window went
+away as with Cancel, so changes that weren't applied were lost.
+
+- Both layouts go through `SlidePager` now, the wide one with `slides = false`: only the current project, nothing moves. Each page is a `movableContentOf`, so the page that is there moves over with all it remembers.
+- As before, the wide layout keeps one screen for all projects and over a reconnect; on a phone each project has a page of its own.
+- In Settings, a window that gets narrow shows the page that was beside the tree, with its search and selection; Back shows the tree. A wide window counts as having the page open (`SettingsPanes`).
+- Seen on the desktop, 1200 × 800 → 420 × 800 → 1200 × 800: a shortcut removed on the Keymap page and not applied, the page's search and the selected row all stayed, and the log has one "Settings window opened". Not looked at on a tablet or a foldable.

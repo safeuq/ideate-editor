@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,6 +86,9 @@ internal class PagerSlots<K>(first: K) {
  * rounded corners while they move (the island pages on a phone held upright, the projects on a
  * phone). Past a third of the width, or with a quick flick, the drag moves one page; otherwise the
  * page springs back. A change of [current] made elsewhere (a button, a popup) slides as well.
+ *
+ * With [slides] false only [current] is shown and nothing moves: a new [current] gets the page that
+ * was there, with what it remembers. When [slides] changes the page stays as it is too.
  */
 @Composable
 fun <K : Any> SlidePager(
@@ -108,10 +112,15 @@ fun <K : Any> SlidePager(
   keep: List<K> = emptyList(),
   /** Whether the pages keep the corners at rest too. */
   alwaysRounded: Boolean = false,
+  slides: Boolean = true,
   /** One page; [radius] is its corner radius right now: 0 at rest, the islands' while sliding. */
   page: @Composable (key: K, radius: Dp) -> Unit,
 ) {
   val book = remember { PagerSlots(current) }
+  // Movable, as the pages stand in another place when [slides] changes.
+  val latestPage by rememberUpdatedState(page)
+  val pages = remember { hashMapOf<K, @Composable (K, Dp) -> Unit>() }
+  if (!slides && book.current != current) pages.remove(book.current)?.let { pages[current] = it }
   // Before anything is placed: the slots are plain values the placement below reads.
   if (book.current != current) book.show(current, toTheRight = order(current) > order(book.current))
   // Where the screen is, in slots. Kept in pages, not px, so the gap growing or shrinking doesn't
@@ -212,21 +221,27 @@ fun <K : Any> SlidePager(
     ) {
       // Read so that a change of the slots composes the pages again.
       slotChanges
-      (keep + book.keys).distinct().forEach { pageKey ->
-        key(pageKey) {
-          Box(
-            Modifier.fillMaxSize().offset {
-              val slot = book.slotOf(pageKey)
-              IntOffset(
-                if (slot == null) hidden else ((slot - position.value) * stride).roundToInt(),
-                0,
-              )
-            },
-          ) {
-            page(pageKey, radius)
+      val shown = if (slides) (keep + book.keys).distinct() else listOf(current)
+      pages.keys.retainAll(shown.toSet())
+      fun pageOf(key: K) =
+        pages.getOrPut(key) { movableContentOf { pageKey, radius -> latestPage(pageKey, radius) } }
+      if (!slides) pageOf(current)(current, 0.dp)
+      else
+        shown.forEach { pageKey ->
+          key(pageKey) {
+            Box(
+              Modifier.fillMaxSize().offset {
+                val slot = book.slotOf(pageKey)
+                IntOffset(
+                  if (slot == null) hidden else ((slot - position.value) * stride).roundToInt(),
+                  0,
+                )
+              },
+            ) {
+              pageOf(pageKey)(pageKey, radius)
+            }
           }
         }
-      }
     }
   }
 }

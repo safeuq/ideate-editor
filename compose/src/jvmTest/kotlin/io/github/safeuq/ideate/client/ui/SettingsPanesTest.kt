@@ -5,6 +5,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -38,6 +39,10 @@ class SettingsPanesTest {
   private var staysOnTree = false
   private var opened = 0
 
+  /** Null: by the width. */
+  private var narrow by mutableStateOf<Boolean?>(null)
+  private var pagesMade = 0
+
   /** What Android's Back does now; null: it isn't handled here, so it closes the dialog. */
   private var back: (() -> Unit)? = null
 
@@ -51,9 +56,9 @@ class SettingsPanesTest {
           LocalBackHandler provides { enabled, onBack -> back = onBack.takeIf { enabled } },
         ) {
           SettingsPanes(
-            narrow = width < 600,
+            narrow = narrow ?: (width < 600),
             pageOpen = pageOpen,
-            onBack = { pageOpen = false },
+            onPageOpen = { pageOpen = it },
             proportion = 0.3f,
             onProportion = {},
             treeLeast = 0.dp,
@@ -73,7 +78,11 @@ class SettingsPanesTest {
                 onLeastWidth = {},
               )
             },
-            page = { BasicText("Body of $selected") },
+            page = {
+              val number = remember { ++pagesMade }
+              BasicText("Body of $selected")
+              BasicText("made $number")
+            },
           )
         }
       },
@@ -151,5 +160,25 @@ class SettingsPanesTest {
       waitUntil { shown("Body of id1") }
       assertTrue(shown("Page 1"))
       assertEquals(null, back)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/550
+   *
+   * A window that gets narrow, e.g. a tablet that is turned, shows the page that was there, with
+   * what it remembers (its search); Back shows the tree. It showed the tree.
+   */
+  @Test
+  fun aWindowThatGetsNarrowKeepsThePage() =
+    show(700) {
+      // The page the window opens with: no click on its row.
+      selected = "id1"
+      for (now in listOf(true, false, true)) {
+        narrow = now
+        waitForIdle()
+        assertTrue(shown("Body of id1") && shown("made 1"), "narrow: $now")
+      }
+      checkNotNull(back) { "Back returns to the tree" }()
+      waitUntil { shown("Page 1") }
     }
 }

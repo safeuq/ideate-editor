@@ -29,7 +29,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -262,7 +264,7 @@ fun SettingsWindow(
       SettingsPanes(
         narrow,
         pageOpen,
-        onBack = { pageOpen = false },
+        onPageOpen = { pageOpen = it },
         proportion = proportion,
         onProportion = { proportion = it },
         treeLeast = treeLeast,
@@ -381,14 +383,15 @@ private fun lowRoom(room: Dp, width: Dp, softKeyboardHeight: Int): Boolean {
 /**
  * The window's two parts: the tree and the page side by side, as SettingsEditor's splitter. A
  * [narrow] window shows one of them over the whole width: the tree, or with [pageOpen] the page,
- * from where the banner's arrow and Android's Back ([onBack]) return to the tree at the same scroll
- * place. JetBrains Client has no such form (docs/deviations.md, D36).
+ * from where the banner's arrow and Android's Back return to the tree at the same scroll place. A
+ * window that gets narrow keeps showing the page. JetBrains Client has no such form
+ * (docs/deviations.md, D36).
  */
 @Composable
 internal fun SettingsPanes(
   narrow: Boolean,
   pageOpen: Boolean,
-  onBack: () -> Unit,
+  onPageOpen: (Boolean) -> Unit,
   proportion: Float,
   onProportion: (Float) -> Unit,
   treeLeast: Dp,
@@ -398,10 +401,14 @@ internal fun SettingsPanes(
 ) {
   // Keeps the tree's scroll place while the page covers it.
   val treeState = rememberSaveableStateHolder()
+  // Movable, so the page keeps its state (its search, what is unfolded) when [narrow] changes.
+  val latestPage by rememberUpdatedState(page)
+  val movablePage = remember { movableContentOf { latestPage() } }
+  if (!narrow) SideEffect { if (!pageOpen) onPageOpen(true) }
   if (narrow) {
-    LocalBackHandler.current(pageOpen, onBack)
+    LocalBackHandler.current(pageOpen) { onPageOpen(false) }
     Box(modifier) {
-      if (pageOpen) page() else treeState.SaveableStateProvider("tree") { tree() }
+      if (pageOpen) movablePage() else treeState.SaveableStateProvider("tree") { tree() }
     }
   } else
     SplitPane(
@@ -414,7 +421,7 @@ internal fun SettingsPanes(
       gapColor = Islands.panelLineColor,
       firstLeast = treeLeast,
       first = { treeState.SaveableStateProvider("tree") { tree() } },
-      second = page,
+      second = movablePage,
     )
 }
 
