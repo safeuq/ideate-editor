@@ -92,6 +92,34 @@ class HeaderTabRowTest {
       check,
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/527
+   *
+   * Search Everywhere's tabs, in a row that scrolls sideways: each is as wide as its name.
+   */
+  @Test
+  fun `tabs in a scrolling row show their names`() =
+    showUi(
+      600,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          SearchHeaderRow(
+            Modifier.width(400.dp),
+            tabCount = names.size,
+            selected = 1,
+            tab = { TabbedPaneHeaderTab(names[it], isSelected = it == 1, onSelect = {}) },
+          ) {}
+        }
+      },
+    ) {
+      val widths = names.map { name ->
+        onNodeWithText(name).fetchSemanticsNode().size.width
+      }
+      assertTrue(widths.all { it > 0 }, "$widths")
+      assertTrue(widths[2] > widths[0], "$widths")
+    }
+
   private fun ComposeUiTest.pointer(move: MouseInjectionScope.() -> Unit) {
     onRoot().performMouseInput(move)
     waitForIdle()

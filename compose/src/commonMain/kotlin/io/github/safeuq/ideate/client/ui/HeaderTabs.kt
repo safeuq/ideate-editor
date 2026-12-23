@@ -73,6 +73,11 @@ fun HeaderTab(
   labelHeight: Dp = Islands.headerHeight,
   /** A left double-click on the tab (`ContentTabLabel`'s `doubleClickActions`). */
   onDoubleClick: (() -> Unit)? = null,
+  /**
+   * Whether the title is cut when there is no room for the whole tab. Not in a row that scrolls
+   * sideways: its width has no limit, and Compose gives a weight there no width at all.
+   */
+  cutsTitle: Boolean = true,
 ) {
   val pill = RoundedCornerShape(Islands.headerTabRadius)
   val interaction = remember { MutableInteractionSource() }
@@ -126,8 +131,7 @@ fun HeaderTab(
       val style = LocalClientFonts.current.label()
       BasicText(
         title,
-        // Shorter when the header has no room for the whole tab.
-        Modifier.weight(1f, fill = false).stringWidth(title, style),
+        (if (cutsTitle) Modifier.weight(1f, fill = false) else Modifier).stringWidth(title, style),
         style = style,
         maxLines = 1,
         softWrap = false,
@@ -161,6 +165,7 @@ fun TabbedPaneHeaderTab(title: String, isSelected: Boolean, onSelect: () -> Unit
       onSelect = onSelect,
       onClose = null,
       labelHeight = TABBED_PANE_TAB_HEIGHT,
+      cutsTitle = false,
     )
     return
   }
