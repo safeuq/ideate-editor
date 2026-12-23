@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui.component
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +37,7 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.KeyStrokes
 import io.github.safeuq.ideate.client.ui.DropDownMenu
 import io.github.safeuq.ideate.client.ui.IS_MAC
+import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
@@ -58,6 +61,13 @@ internal fun ShortcutTextField(
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
   onKeyEvent: (KeyEvent) -> Unit = {},
+  /**
+   * `isFocusTraversalKeysEnabled`: Tab, Escape and Enter keep their own use, and a menu offers them
+   * as strokes. False: they are strokes like any other key.
+   */
+  focusKeys: Boolean = true,
+  /** `JTextField.variant` "search". */
+  searchIcon: Boolean = false,
 ) {
   val interaction = remember { MutableInteractionSource() }
   val focused by interaction.collectIsFocusedAsState()
@@ -68,7 +78,7 @@ internal fun ShortcutTextField(
       .fieldFrame(focused, enabled)
       .pointerInput(enabled) { detectTapGestures { if (enabled) focus.requestFocus() } }
       .onKeyEvent { event ->
-        if (goesToDialog(event, hasStroke)) return@onKeyEvent false
+        if (focusKeys && goesToDialog(event, hasStroke)) return@onKeyEvent false
         onKeyEvent(event)
         if (event.type == KeyEventType.KeyDown) keyStrokeOf(event)?.let(onStroke)
         true
@@ -78,37 +88,42 @@ internal fun ShortcutTextField(
       .padding(start = FieldLook.horizontalPadding, end = 3.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
+    if (searchIcon)
+      LocalIcons.current.painter("expui/inline/searchHistory.svg")?.let {
+        Image(it, null, Modifier.padding(end = 2.dp).size(width = 22.dp, height = 16.dp))
+      }
     BasicText(
       text,
       Modifier.weight(1f),
       style = LocalClientFonts.current.label(if (enabled) Islands.text else Islands.textDisabled),
       maxLines = 1,
     )
-    Box {
-      IconButton(
-        "expui/inline/inlineAdd.svg",
-        IdeateBundle.message(
-          "tooltip.text.add.shortcut.with.special.keys",
-          SPECIAL_STROKES.filter { it.modifiers == 0 }.joinToString(transform = ::textOf),
-        ),
-        onClick = { menuOpen = true },
-        size = 20.dp,
-        enabled = enabled,
-        inField = true,
-      )
-      if (menuOpen)
-        DropDownMenu(
-          SPECIAL_STROKES.map { stroke ->
-            MenuItem(IdeateBundle.message("button.set.0", textOf(stroke))) {
-              onStroke(stroke)
-              focus.requestFocus()
-            }
-          },
-          beside = true,
-        ) {
-          menuOpen = false
-        }
-    }
+    if (focusKeys)
+      Box {
+        IconButton(
+          "expui/inline/inlineAdd.svg",
+          IdeateBundle.message(
+            "tooltip.text.add.shortcut.with.special.keys",
+            SPECIAL_STROKES.filter { it.modifiers == 0 }.joinToString(transform = ::textOf),
+          ),
+          onClick = { menuOpen = true },
+          size = 20.dp,
+          enabled = enabled,
+          inField = true,
+        )
+        if (menuOpen)
+          DropDownMenu(
+            SPECIAL_STROKES.map { stroke ->
+              MenuItem(IdeateBundle.message("button.set.0", textOf(stroke))) {
+                onStroke(stroke)
+                focus.requestFocus()
+              }
+            },
+            beside = true,
+          ) {
+            menuOpen = false
+          }
+      }
   }
 }
 

@@ -211,6 +211,10 @@ internal class ActionSearch {
       .also { cachedTree = CachedTree(inputs, it) }
   }
 
+  /** An action's registered description, which the Keymap page's search looks at too. */
+  fun descriptionOf(actionId: String): String? =
+    (clientActions[actionId] ?: actions[actionId])?.presentation?.description
+
   /**
    * Where the keymap's action tree has [actionId] (`Group.getActionQualifiedPath`): the first place
    * in [keymapTree]. Null for an action the tree leaves out, or one nobody registered.

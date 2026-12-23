@@ -24,6 +24,10 @@ data class TextFragment(
    * Drawn in the theme's secondary text colour (`Islands.textSecondary`) when [foreground] is null.
    */
   val secondary: Boolean = false,
+  /** Marked as found by a search (`SimpleTextAttributes.STYLE_SEARCH_MATCH`). */
+  val searchMatch: Boolean = false,
+  /** Underlined, and a click on it goes to the tree's `onLink`. */
+  val link: Boolean = false,
 )
 
 /** One row of the Project view, as `RdProjectViewItem` describes it. */

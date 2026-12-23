@@ -341,3 +341,34 @@ From the sources (`KeymapPanel.editSelection`, `PopupFactoryImpl.guessBestPopupL
 
 - "inherited from Jump to Source" is a link in the client (underlined); in Ideate it is plain gray text. For C3.
 - The client's ⌘+ and ⌘- for Expand All and Collapse All don't work in the tree yet. For C3.
+
+## Addendum (2026-12-23, 14:18 IST): C3 measured and built
+
+### Measured in JetBrains Client 263.7307.200
+
+| What | Value |
+|---|---|
+| Toolbar | two equal halves; the search field starts in the middle: 286 × 34 with 3 free on each side, 28 as drawn |
+| Its buttons | after the field 7, then Find Actions by Shortcut and Clear Filtering, 26 each, then 7. Clear Filtering is an empty place until a shortcut is set |
+| Find Shortcut popup | 234 wide, 16 left of and 28 below its button's top left; title 39 high, bold, in the middle; content on the panel's background |
+| Its fields | 226 × 34 with the search icon, 2 free, "Second stroke" 25 high; ticked, a second field under it |
+| Its mouse area (C5) | 46 high, a line on top, "Mouse shortcut" with a mouse icon; hidden while there is a second stroke |
+| A mark | `SearchMatch.startBackground` (#BA9752 dark), black text, rounded, 20 high in the 24 row; one for each typed part, groups' names too |
+| Nothing found | "Nothing to show", gray, in the middle, at a third of the height; Expand All, Collapse All and Edit are off |
+| After a search | everything unfolded, the first row selected; without the text the folding is as before |
+
+### How it works
+
+- Text: first the actions that have every typed word in their name, description or id; if there are none, those with any (`ActionsTree.reset`). A group stays when its own name matches. The search runs 400 ms after the last key, off the UI thread. The word rules are D39 in `docs/deviations.md`.
+- Shortcut: every stroke narrows the tree at once, Escape, Tab and Enter too. The second Escape in a row closes the popup. A first stroke also finds shortcuts of two strokes that start with it.
+- "inherited from Jump to Source": the name is a link to that action's row.
+- ⌘+ and ⌘- fold and unfold everything while the tree has the focus. An arrow or a link gives it the focus, as any press on a Swing tree does.
+
+### Seen in Ideate, on a scratch backend
+
+- "open f" marks "Open" and "F" in "Open File URI"; ⌥⌘L leaves "Reformat Code" and "Reformat commit message".
+- "source" also lists rows named by a raw id, e.g. `d@:279:LocalDataSourceManagerImpl…` (issue #553). Not compared with the client.
+
+### Still open
+
+- C4: the gear menu. C5: mouse shortcuts, also in Find Shortcut, and abbreviations.

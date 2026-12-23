@@ -5,14 +5,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -21,9 +25,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
@@ -41,11 +49,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionPlace
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.KeymapTextFilter
 import io.github.safeuq.ideate.client.session.KeymapTreeRow
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupRow
@@ -53,22 +63,35 @@ import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.RowInsets
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
+import io.github.safeuq.ideate.client.session.matching
+import io.github.safeuq.ideate.client.session.withShortcut
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
+import io.github.safeuq.ideate.client.ui.component.SearchHistory
+import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.ShortcutKeyCaps
+import io.github.safeuq.ideate.client.ui.component.ShortcutTextField
 import io.github.safeuq.ideate.client.ui.component.fieldFrame
 import io.github.safeuq.ideate.client.ui.component.keyCap
 import io.github.safeuq.ideate.client.ui.component.keyCapElements
+import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.component.text
+import io.github.safeuq.ideate.client.ui.component.textOf
 import io.github.safeuq.ideate.client.ui.component.width
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcut
+import io.github.safeuq.ideate.client.ui.dialog.gestureText
+import io.github.safeuq.ideate.client.ui.keymap.KeyboardShortcutInput
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapSchemes
+import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcut
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.allowsKeyboardShortcut
+import io.github.safeuq.ideate.client.ui.keymap.gestureKeyEventOf
 import io.github.safeuq.ideate.client.ui.keymap.isCustomized
+import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.keymap.withAssigned
 import io.github.safeuq.ideate.client.ui.keymap.withParentShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.withoutShortcut
@@ -80,6 +103,8 @@ import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.medium
 import io.github.safeuq.ideate.client.ui.theme.withLargerText
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.withContext
 
 /** Measured in docs/plans/keymap-editor.md, "Measured: the Keymap page". */
@@ -101,6 +126,10 @@ private object KeymapPageLook {
   /** `NewKeymapsRenderer.TEXT_SHORTCUTS_GAP` and `ActionsTree.SHORTCUTS_RIGHT_GAP`. */
   val nameGap = 6.dp
   val rightGap = 19.dp
+  /** The Find Shortcut popup, and from its button's top left to its own. */
+  val findWidth = 234.dp
+  val findLeft = 16.dp
+  val findBelow = 28.dp
   /** From the page's left edge to "Based on macOS keymap"; the gear is between (204 to 230). */
   val basedOnStart = 239.dp
   /**
@@ -113,8 +142,20 @@ private object KeymapPageLook {
   const val NAME_SHARE = 0.3f
 }
 
+/** What the page's tree is narrowed to. */
+internal sealed interface KeymapFilter {
+  data class Text(val text: KeymapTextFilter) : KeymapFilter
+
+  data class Shortcut(val shortcut: KeymapShortcut) : KeymapFilter
+}
+
 /** [KeymapTreeRow]s as [ProjectTreeView] draws them; a node's id is its index in the lists. */
-internal class KeymapTreeNodes(rows: List<KeymapTreeRow>, iconPath: (String) -> String?) {
+internal class KeymapTreeNodes(
+  rows: List<KeymapTreeRow>,
+  iconPath: (String) -> String?,
+  /** What [rows] were searched for; null shows them all. */
+  val filter: KeymapFilter? = null,
+) {
   val nodes = mutableListOf<TreeNode>()
 
   /** Null for a separator and a group without an id. */
@@ -143,13 +184,16 @@ internal class KeymapTreeNodes(rows: List<KeymapTreeRow>, iconPath: (String) -> 
             ?: FOLDER.takeIf { row is KeymapTreeRow.Group }
         val inherited =
           (row as? KeymapTreeRow.Action)?.inheritedFrom?.let {
-            TextFragment(" ${IdeateBundle.message("uses.shortcut.of")} $it", 0, null, true)
+            listOf(
+              TextFragment(" ${IdeateBundle.message("uses.shortcut.of")} ", 0, null, true),
+              TextFragment(it, 0, null, secondary = true, link = true),
+            )
           }
         nodes +=
           TreeNode(
             id = id,
             parentId = parentId,
-            fragments = listOfNotNull(TextFragment(name, 0, null), inherited),
+            fragments = marked(name) + inherited.orEmpty(),
             iconPaths = listOfNotNull(icon),
             hasChildren = children.isNotEmpty(),
             isDirectory = false,
@@ -164,6 +208,22 @@ internal class KeymapTreeNodes(rows: List<KeymapTreeRow>, iconPath: (String) -> 
     }
     add(rows, null, "")
   }
+
+  /** [name] with what the search found in it marked. */
+  private fun marked(name: String): List<TextFragment> {
+    var end = 0
+    return buildList {
+      for (range in (filter as? KeymapFilter.Text)?.text?.rangesIn(name).orEmpty()) {
+        if (range.first > end) add(TextFragment(name.substring(end, range.first), 0, null))
+        add(TextFragment(name.substring(range), 0, null, searchMatch = true))
+        end = range.last + 1
+      }
+      if (end < name.length || isEmpty()) add(TextFragment(name.substring(end), 0, null))
+    }
+  }
+
+  /** The groups that can unfold, by [keys]. */
+  fun groupKeys(): Set<String> = nodes.filter { it.hasChildren }.mapTo(HashSet()) { keys[it.id] }
 
   /** The actions with other shortcuts than [keymap]'s parent, and the groups around them. */
   fun customized(keymap: Keymap): Set<Int> {
@@ -241,6 +301,7 @@ internal fun KeymapPage(keymaps: KeymapSchemes, session: ClientSession) {
     treeOf = session.actionSearch::keymapTree,
     iconPath = session::actionIconPath,
     placeOf = session.actionSearch::placeOf,
+    descriptionOf = session.actionSearch::descriptionOf,
   )
 }
 
@@ -252,11 +313,25 @@ internal fun KeymapPage(
   treeOf: (Keymap) -> List<KeymapTreeRow.Group>,
   iconPath: (String) -> String?,
   placeOf: (String) -> ActionPlace?,
+  descriptionOf: (String) -> String? = { null },
 ) {
   val keymap = keymaps.selected
   var shown by remember { mutableStateOf<KeymapTreeNodes?>(null) }
-  LaunchedEffect(keymap, loadKey) {
-    shown = withContext(Dispatchers.Default) { KeymapTreeNodes(treeOf(keymap), iconPath) }
+  var filter by remember { mutableStateOf<KeymapFilter?>(null) }
+  LaunchedEffect(keymap, loadKey, filter) {
+    val shortcuts = KeymapShortcuts.allShortcuts(keymap)
+    shown =
+      withContext(Dispatchers.Default) {
+        val all = treeOf(keymap)
+        val rows =
+          when (val current = filter) {
+            null -> all
+            is KeymapFilter.Text -> all.matching(current.text, descriptionOf)
+            is KeymapFilter.Shortcut ->
+              all.withShortcut(current.shortcut) { shortcuts[it].orEmpty() }
+          }
+        KeymapTreeNodes(rows, iconPath, filter)
+      }
   }
   Column(
     Modifier.fillMaxSize()
@@ -289,7 +364,9 @@ internal fun KeymapPage(
     ) {
       Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.separator))
     }
-    shown?.let { KeymapTree(it, keymaps, placeOf, Modifier.fillMaxWidth().weight(1f)) }
+    shown?.let {
+      KeymapTree(it, keymaps, placeOf, filter, { filter = it }, Modifier.fillMaxWidth().weight(1f))
+    }
   }
 }
 
@@ -362,11 +439,16 @@ private fun KeymapTree(
   rows: KeymapTreeNodes,
   keymaps: KeymapSchemes,
   placeOf: (String) -> ActionPlace?,
+  filter: KeymapFilter?,
+  onFilter: (KeymapFilter?) -> Unit,
   modifier: Modifier,
 ) {
   val keymap = keymaps.selected
   // By key, not by id: another keymap can have other rows.
-  var expanded by remember { mutableStateOf(emptySet<String>()) }
+  // `TreeExpansionMonitor`: a search starts unfolded, and after it the folding from before is back.
+  val whole = remember { mutableStateOf(emptySet<String>()) }
+  val found = remember(rows.filter) { mutableStateOf(rows.groupKeys()) }
+  var expanded by if (rows.filter == null) whole else found
   var selected by remember { mutableStateOf(rows.keys.firstOrNull()) }
   val modifiedColor = Islands.treeModifiedItem.toArgb().toLong() and 0xFFFFFFFF
   val nodes =
@@ -374,7 +456,7 @@ private fun KeymapTree(
       val customized = rows.customized(keymap)
       rows.nodes.associate { node ->
         fun coloured() =
-          listOf(node.fragments.first().copy(foreground = modifiedColor)) + node.fragments.drop(1)
+          node.fragments.map { if (it.secondary) it else it.copy(foreground = modifiedColor) }
         node.id to if (node.id in customized) node.copy(fragments = coloured()) else node
       }
     }
@@ -384,7 +466,8 @@ private fun KeymapTree(
         // The selected row has the selection's own text colour.
         nodes.mapValues { (id, node) -> if (rows.keys[id] == selected) rows.nodes[id] else node },
         rows.keys.indices.filterTo(HashSet()) { rows.keys[it] in expanded },
-        rows.keys.indexOf(selected).takeIf { it >= 0 },
+        // A search that left the selected row out selects the first one.
+        rows.keys.indexOf(selected).takeIf { it >= 0 } ?: 0.takeIf { rows.keys.isNotEmpty() },
       )
     }
   val shortcuts = remember(keymap) { KeymapShortcuts.allShortcuts(keymap) }
@@ -398,7 +481,24 @@ private fun KeymapTree(
     val key = rows.keys[node.id]
     expanded = if (key in expanded) expanded - key else expanded + key
   }
+  /** `ActionsTree.selectAction`: where the action is first, with its groups unfolded. */
+  fun select(actionId: String) {
+    val node = rows.nodes.getOrNull(rows.actionIds.indexOf(actionId)) ?: return
+    expanded =
+      expanded + generateSequence(node.parentId) { rows.nodes[it].parentId }.map { rows.keys[it] }
+    selected = rows.keys[node.id]
+  }
   val selectedAction = tree.selected?.let(rows.actionIds::get)
+  fun expandAll() {
+    expanded = rows.groupKeys()
+  }
+  fun collapseAll() {
+    // The selection goes to the group that stays visible, as TreeUtil.collapseAll moves it.
+    var top = tree.selected?.let(rows.nodes::get)
+    while (top?.parentId != null) top = rows.nodes[top.parentId]
+    top?.let { selected = rows.keys[it.id] }
+    expanded = emptySet()
+  }
   var editing by remember { mutableStateOf<EditShortcuts?>(null) }
   // The action the shortcut dialog is open for.
   var adding by remember { mutableStateOf<String?>(null) }
@@ -416,21 +516,23 @@ private fun KeymapTree(
   ) {
     Column {
       KeymapToolbar(
+        hasRows = rows.nodes.isNotEmpty(),
         canEdit = selectedAction != null,
-        onExpandAll = {
-          expanded = rows.nodes.filter { it.hasChildren }.mapTo(HashSet()) { rows.keys[it.id] }
-        },
-        onCollapseAll = {
-          // The selection goes to the group that stays visible, as TreeUtil.collapseAll moves it.
-          var top = tree.selected?.let(rows.nodes::get)
-          while (top?.parentId != null) top = rows.nodes[top.parentId]
-          top?.let { selected = rows.keys[it.id] }
-          expanded = emptySet()
-        },
+        onExpandAll = ::expandAll,
+        onCollapseAll = ::collapseAll,
         onEdit = { selectedAction?.let { editing = EditShortcuts(it, places.pointer) } },
+        filter,
+        onFilter,
       )
       // DarculaScrollPaneBorder's line around the tree.
-      Box(Modifier.fillMaxSize().border(1.dp, Islands.separator).padding(1.dp)) {
+      BoxWithConstraints(Modifier.fillMaxSize().border(1.dp, Islands.separator).padding(1.dp)) {
+        if (rows.nodes.isEmpty() && rows.filter != null)
+          // StatusText: at a third of the height.
+          BasicText(
+            IdeateBundle.message("popup.list.empty.text"),
+            Modifier.align(Alignment.TopCenter).padding(top = maxHeight / 3),
+            style = LocalClientFonts.current.label(Islands.textDisabled),
+          )
         ProjectTreeView(
           tree,
           onToggle = ::toggle,
@@ -441,14 +543,23 @@ private fun KeymapTree(
           modifier =
             Modifier.fillMaxSize().onPreviewKeyEvent { event ->
               val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
-              if (!enter || event.type != KeyEventType.KeyDown || selectedAction == null) false
-              else {
+              if (event.type != KeyEventType.KeyDown) false
+              else if (enter && selectedAction != null) {
                 editing = EditShortcuts(selectedAction, places.underRow)
                 true
+              } else {
+                // The toolbar's two actions have their own keys, e.g. ⌘+ and ⌘-.
+                val actions = keyStrokeOf(event)?.let(KeymapShortcuts::actionIdsFor).orEmpty()
+                if ("ExpandAll" in actions) expandAll()
+                if ("CollapseAll" in actions) collapseAll()
+                "ExpandAll" in actions || "CollapseAll" in actions
               }
             },
           onDoubleClick = { node ->
             rows.actionIds[node.id]?.let { editing = EditShortcuts(it, places.pointer) }
+          },
+          onLink = { node ->
+            rows.actionIds[node.id]?.let(KeymapShortcuts::boundTo)?.let(::select)
           },
           onSelectedPlaced = { row, rendererX ->
             // PopupFactoryImpl.guessBestPopupLocation for a tree.
@@ -526,50 +637,221 @@ private class PopupPlaces {
   var underRow = Offset.Zero
 }
 
-/** Expand All, Collapse All and Edit Shortcut. */
+/** Expand All, Collapse All and Edit Shortcut; from the middle on, the search. */
 @Composable
 private fun KeymapToolbar(
+  hasRows: Boolean,
   canEdit: Boolean,
   onExpandAll: () -> Unit,
   onCollapseAll: () -> Unit,
   onEdit: () -> Unit,
+  filter: KeymapFilter?,
+  onFilter: (KeymapFilter?) -> Unit,
 ) {
   Row(
-    Modifier.fillMaxWidth()
-      .height(KeymapPageLook.toolbarHeight)
-      .padding(horizontal = KeymapPageLook.toolbarInset),
+    Modifier.fillMaxWidth().height(KeymapPageLook.toolbarHeight.withLargerText()),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    @Composable
-    fun Button(icon: String, text: String, enabled: Boolean = true, onClick: () -> Unit) =
+    Row(
+      Modifier.weight(1f).padding(horizontal = KeymapPageLook.toolbarInset),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      @Composable
+      fun Button(icon: String, text: String, enabled: Boolean = true, onClick: () -> Unit) =
+        IconButton(
+          icon,
+          text,
+          onClick,
+          Modifier.padding(horizontal = KeymapPageLook.toolbarButtonInset),
+          size = KeymapPageLook.toolbarButton,
+          enabled = enabled,
+        )
+      Button(
+        "expui/general/expandAll.svg",
+        IdeateBundle.message("tree.expand.all"),
+        hasRows,
+        onClick = onExpandAll,
+      )
+      Button(
+        "expui/general/collapseAll.svg",
+        IdeateBundle.message("tree.collapse.all"),
+        hasRows,
+        onClick = onCollapseAll,
+      )
+      // LayeredIcon.EDIT_WITH_DROPDOWN.
+      Box(contentAlignment = Alignment.Center) {
+        Button(
+          "expui/general/edit.svg",
+          IdeateBundle.message("edit.shortcut.action.text"),
+          canEdit,
+          onEdit,
+        )
+        LocalIcons.current.painter("expui/general/dropdown.svg")?.let {
+          Image(it, null, Modifier.size(16.dp), alpha = if (canEdit) 1f else 0.5f)
+        }
+      }
+      Spacer(Modifier.weight(1f))
+    }
+    KeymapSearch(filter, onFilter, Modifier.weight(1f))
+  }
+}
+
+/** `KeymapPanel`'s `FilterComponent` with Find Actions by Shortcut and Clear Filtering. */
+@Composable
+private fun KeymapSearch(
+  filter: KeymapFilter?,
+  onFilter: (KeymapFilter?) -> Unit,
+  modifier: Modifier,
+) {
+  var typed by remember { mutableStateOf("") }
+  var finding by remember { mutableStateOf(false) }
+  val byShortcut = filter as? KeymapFilter.Shortcut
+  Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.weight(1f).padding(3.dp)) {
+      SearchTextField(
+        typed,
+        { typed = it },
+        Modifier.onPreviewKeyEvent { event ->
+          // Taken, so that it isn't the dialog's OK.
+          (event.key == Key.Enter || event.key == Key.NumPadEnter).also {
+            if (it && event.type == KeyEventType.KeyDown) searches.add(typed)
+          }
+        },
+        history = searches,
+      )
+    }
+    // Typing ends the shortcut's filter.
+    LaunchedEffect(typed) {
+      val text = KeymapTextFilter(typed)
+      if (text.isEmpty && filter !is KeymapFilter.Text) return@LaunchedEffect
+      delay(FILTER_DELAY_MS)
+      onFilter(if (text.isEmpty) null else KeymapFilter.Text(text))
+    }
+    Spacer(Modifier.width(KeymapPageLook.toolbarInset))
+    Box {
       IconButton(
-        icon,
-        text,
-        onClick,
+        "expui/actions/shortcutFilter.svg",
+        IdeateBundle.message("filter.shortcut.action.text"),
+        onClick = {
+          typed = ""
+          if (byShortcut == null) onFilter(null)
+          finding = true
+        },
+        Modifier.padding(horizontal = KeymapPageLook.toolbarButtonInset)
+          .liveBadge(byShortcut != null),
+        size = KeymapPageLook.toolbarButton,
+      )
+      if (finding)
+        FindShortcutPopup(
+          byShortcut?.shortcut,
+          onShortcut = { onFilter(it?.let(KeymapFilter::Shortcut)) },
+          onClose = { finding = false },
+        )
+    }
+    // An empty place while there is nothing to clear.
+    if (byShortcut == null)
+      Spacer(Modifier.width(KeymapPageLook.toolbarButton + KeymapPageLook.toolbarButtonInset * 2))
+    else
+      IconButton(
+        "expui/general/close.svg",
+        IdeateBundle.message("filter.clear.action.text"),
+        onClick = { onFilter(null) },
         Modifier.padding(horizontal = KeymapPageLook.toolbarButtonInset),
         size = KeymapPageLook.toolbarButton,
-        enabled = enabled,
       )
-    Button(
-      "expui/general/expandAll.svg",
-      IdeateBundle.message("tree.expand.all"),
-      onClick = onExpandAll,
-    )
-    Button(
-      "expui/general/collapseAll.svg",
-      IdeateBundle.message("tree.collapse.all"),
-      onClick = onCollapseAll,
-    )
-    // LayeredIcon.EDIT_WITH_DROPDOWN.
-    Box(contentAlignment = Alignment.Center) {
-      Button(
-        "expui/general/edit.svg",
-        IdeateBundle.message("edit.shortcut.action.text"),
-        canEdit,
-        onEdit,
+    Spacer(Modifier.width(KeymapPageLook.toolbarInset))
+  }
+}
+
+/** `FilterComponent("KEYMAP", 5)`'s history. */
+private val searches = SearchHistory()
+
+/** `FilterComponent.onChange` waits 100 ms, `KeymapPanel`'s own filter 300. */
+private const val FILTER_DELAY_MS = 400L
+
+/**
+ * `ShortcutFilteringPanel`: every change is a new filter at once. All keys are strokes here, so
+ * Escape closes it only when pressed twice. Its field for a mouse button comes with Add Mouse
+ * Shortcut.
+ */
+@Composable
+private fun FindShortcutPopup(
+  initial: KeymapShortcut?,
+  onShortcut: (KeymapShortcut?) -> Unit,
+  onClose: () -> Unit,
+) {
+  val input = remember { KeyboardShortcutInput(initial) }
+  val currentShortcut by rememberUpdatedState(onShortcut)
+  LaunchedEffect(Unit) {
+    snapshotFlow { input.shortcut }.drop(1).collect { currentShortcut(it) }
+  }
+  val firstFocus = remember { FocusRequester() }
+  val secondFocus = remember { FocusRequester() }
+  var escapePressed by remember { mutableStateOf(false) }
+  val place =
+    with(LocalDensity.current) {
+      val below = KeymapPageLook.findBelow.roundToPx()
+      PopupPlacement(IntOffset(-KeymapPageLook.findLeft.roundToPx(), below), below)
+    }
+  AppPopup(place, onDismissRequest = onClose) {
+    LaunchedEffect(input.secondEnabled) {
+      (if (input.secondEnabled && input.first != null) secondFocus else firstFocus).requestFocus()
+    }
+    Column(
+      Modifier.width(KeymapPageLook.findWidth)
+        .popupContainer(8.dp)
+        .clip(RoundedCornerShape(8.dp))
+        .onPreviewKeyEvent { event ->
+          if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+          val escape = event.key == Key.Escape
+          (escape && escapePressed).also {
+            escapePressed = escape
+            if (it) onClose()
+          }
+        },
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      BasicText(
+        IdeateBundle.message("filter.settings.popup.title"),
+        Modifier.height(39.dp).padding(top = 12.dp),
+        style = LocalClientFonts.current.label().copy(fontWeight = FontWeight.SemiBold),
+        maxLines = 1,
       )
-      LocalIcons.current.painter("expui/general/dropdown.svg")?.let {
-        Image(it, null, Modifier.size(16.dp), alpha = if (canEdit) 1f else 0.5f)
+      Column(
+        Modifier.padding(horizontal = 1.dp)
+          .padding(bottom = 1.dp)
+          .background(Islands.color("Panel.background"))
+          .padding(horizontal = 3.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
+        ShortcutTextField(
+          input.gesture?.let(::gestureText) ?: input.first?.let(::textOf).orEmpty(),
+          hasStroke = input.first != null,
+          onStroke = {
+            input.firstPressed(it)
+            if (input.secondEnabled) secondFocus.requestFocus()
+          },
+          firstFocus,
+          Modifier.fillMaxWidth().padding(3.dp),
+          onKeyEvent = { event -> gestureKeyEventOf(event)?.let(input::modifierEvent) },
+          focusKeys = false,
+          searchIcon = true,
+        )
+        CheckboxRow(
+          IdeateBundle.message("filter.enable.second.stroke.checkbox"),
+          input.secondEnabled,
+          onCheckedChange = input::enableSecond,
+        )
+        if (input.secondEnabled)
+          ShortcutTextField(
+            input.second?.let(::textOf).orEmpty(),
+            hasStroke = input.second != null,
+            onStroke = input::secondPressed,
+            secondFocus,
+            Modifier.fillMaxWidth().padding(3.dp),
+            focusKeys = false,
+            searchIcon = true,
+          )
       }
     }
   }

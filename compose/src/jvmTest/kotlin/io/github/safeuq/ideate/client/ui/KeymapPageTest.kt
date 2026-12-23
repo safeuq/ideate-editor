@@ -5,11 +5,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -17,6 +21,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.withKeysDown
@@ -243,6 +249,77 @@ class KeymapPageTest {
         KeymapShortcuts.allShortcuts(keymaps.selected)["NoKeys"],
       )
       assertEquals(active, KeymapManager.activeKeymap)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * The search shows the found rows unfolded; without it the groups are folded as before.
+   */
+  @Test
+  fun `the search narrows the tree and gives its folding back`() {
+    showUi(
+      700,
+      600,
+      { CompositionLocalProvider(LocalClientFonts provides testFonts) { Page(KeymapSchemes()) } },
+    ) {
+      waitUntil { shown("Main Menu") }
+      assertTrue(!shown("No Keys"), "the groups start folded")
+      onNode(hasSetTextAction()).performTextInput("no keys")
+      waitUntil(timeoutMillis = 3_000) { shown("No Keys") }
+      assertTrue(!shown("Reformat Code"))
+      onNode(hasSetTextAction()).performTextReplacement("nowhere")
+      waitUntil(timeoutMillis = 3_000) { shown("Nothing to show") }
+      onNode(hasSetTextAction()).performTextReplacement("")
+      waitUntil(timeoutMillis = 3_000) { shown("Main Menu") }
+      assertTrue(!shown("No Keys"), "folded again")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Find Actions by Shortcut narrows the tree at every stroke, also Escape's; the second Escape in
+   * a row closes the popup. Clear Filtering shows all rows again.
+   */
+  @Test
+  fun `a stroke finds its actions`() {
+    val keymaps = KeymapSchemes()
+    keymaps.edit { it.withShortcut(action, shortcut) }
+    showPage(keymaps) {
+      onNodeWithContentDescription("Find Actions by Shortcut").performClick()
+      waitUntil { shown("Find Shortcut") }
+      focused().performKeyInput {
+        withKeysDown(listOf(Key.CtrlLeft, Key.AltLeft)) { pressKey(Key.F12) }
+      }
+      waitUntil(timeoutMillis = 3_000) { !shown("No Keys") }
+      assertTrue(shown("Reformat Code"))
+      focused().performKeyInput { pressKey(Key.Escape) }
+      waitUntil(timeoutMillis = 3_000) { !shown("Reformat Code") }
+      assertTrue(shown("Find Shortcut"), "the first Escape is a stroke")
+      focused().performKeyInput { pressKey(Key.Escape) }
+      waitUntil { !shown("Find Shortcut") }
+      onNodeWithContentDescription("Clear Filtering").performClick()
+      waitUntil(timeoutMillis = 3_000) { shown("No Keys") }
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * A click on a group's arrow gives the tree the focus, so the keys go to it and not to the search
+   * field.
+   */
+  @Test
+  fun `a group's arrow takes the focus from the search field`() {
+    showPage(KeymapSchemes()) {
+      onNode(hasSetTextAction()).performClick()
+      onNode(hasSetTextAction()).assertIsFocused()
+      onAllNodesWithContentDescription("Collapse")[0].performClick()
+      waitForIdle()
+      onNode(hasSetTextAction()).assertIsNotFocused()
+      onNode(isFocused()).assertExists()
     }
   }
 }

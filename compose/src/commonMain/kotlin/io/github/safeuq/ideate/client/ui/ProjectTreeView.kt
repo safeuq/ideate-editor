@@ -43,7 +43,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -58,10 +62,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -124,6 +134,8 @@ fun ProjectTreeView(
   onCheck: (TreeNode) -> Unit = {},
   /** A double click on a row with no children; null: the same as Enter. */
   onDoubleClick: ((TreeNode) -> Unit)? = null,
+  /** A click on a row's [TextFragment.link]. */
+  onLink: (TreeNode) -> Unit = {},
   /** A click or tap on a row, after it is selected; the arrow keys only select. */
   onClick: (TreeNode) -> Unit = {},
   rowHeight: Dp = Islands.treeRowHeight,
@@ -252,7 +264,15 @@ fun ProjectTreeView(
             if (onDoubleClick != null && !node.hasChildren) onDoubleClick(node)
             else openOrToggle(node)
           },
-          onChevron = { onToggle(node) },
+          // BasicTreeUI.mousePressed: any press on the tree gives it the focus.
+          onLink = {
+            focusRequester.requestFocus()
+            onLink(node)
+          },
+          onChevron = {
+            focusRequester.requestFocus()
+            onToggle(node)
+          },
           onCheck = { onCheck(node) },
           scrolling = { listState.isScrollInProgress || scroll.scrollable.isScrollInProgress },
           scroll = scroll,
@@ -271,6 +291,30 @@ fun ProjectTreeView(
         )
       }
     }
+  }
+}
+
+private const val SEARCH_MATCH = "searchMatch"
+
+/**
+ * `UIUtil.drawSearchMatch` behind the found parts of a row's [label]: rounded, 2 from the row's top
+ * and bottom. The themes' two gradient colours are the same.
+ */
+private fun DrawScope.drawSearchMatches(
+  layout: TextLayoutResult,
+  label: AnnotatedString,
+  rowHeight: Dp,
+) {
+  val height = rowHeight.toPx() - 4.dp.toPx()
+  for (match in label.getStringAnnotations(SEARCH_MATCH, 0, label.length)) {
+    val left = layout.getHorizontalPosition(match.start, usePrimaryDirection = true)
+    val right = layout.getHorizontalPosition(match.end, usePrimaryDirection = true)
+    drawRoundRect(
+      Islands.color("SearchMatch.startBackground"),
+      Offset(left, (size.height - height) / 2),
+      Size(right - left, height),
+      CornerRadius(2.5.dp.toPx()),
+    )
   }
 }
 
@@ -297,6 +341,7 @@ private fun TreeRow(
   wideSelection: Boolean,
   onPress: () -> Unit,
   onDoubleClick: () -> Unit,
+  onLink: () -> Unit,
   onChevron: () -> Unit,
   onCheck: () -> Unit,
   /** Whether the tree is moving: a press then only stops it. */
@@ -337,6 +382,7 @@ private fun TreeRow(
   // 359: a kept first-composition handler collapsed a row again instead of expanding it).
   val currentPress by rememberUpdatedState(onPress)
   val currentDoubleClick by rememberUpdatedState(onDoubleClick)
+  val currentLink by rememberUpdatedState(onLink)
   val currentChevron by rememberUpdatedState(onChevron)
   val currentScrolling by rememberUpdatedState(scrolling)
 
@@ -477,13 +523,30 @@ private fun TreeRow(
                       if (fragment.style and 2 != 0) FontStyle.Italic else FontStyle.Normal,
                   ),
                 ) {
-                  append(fragment.text)
+                  if (fragment.searchMatch) {
+                    // SimpleColoredComponent.doPaintText: its own text colour on the mark.
+                    withStyle(SpanStyle(Islands.searchMatchText)) { append(fragment.text) }
+                    addStringAnnotation(SEARCH_MATCH, "", length - fragment.text.length, length)
+                  } else if (fragment.link)
+                    withLink(
+                      LinkAnnotation.Clickable(
+                        "link",
+                        TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)),
+                      ) {
+                        currentLink()
+                      },
+                    ) {
+                      append(fragment.text)
+                    }
+                  else append(fragment.text)
                 }
               }
             }
           }
+        var laidOut by remember { mutableStateOf<TextLayoutResult?>(null) }
         BasicText(
           label,
+          onTextLayout = { laidOut = it },
           style = fonts.label(),
           maxLines = 1,
           softWrap = false,
@@ -494,6 +557,7 @@ private fun TreeRow(
                 else Modifier.align(Alignment.TopStart).paddingFrom(FirstBaseline, textBaseline),
               )
               .wrapContentWidth(Alignment.Start, unbounded = true)
+              .drawBehind { laidOut?.let { drawSearchMatches(it, label, rowHeight) } }
               .onSizeChanged {
                 onRight(it.width + with(density) { (textX + Islands.treeSideInset).toPx() })
               },

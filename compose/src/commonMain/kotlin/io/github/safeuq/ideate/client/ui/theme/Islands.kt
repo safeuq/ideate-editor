@@ -443,6 +443,10 @@ object Islands {
   val shortcutBorder
     get() = color("Shortcut.borderColor") { Color.Transparent }
 
+  // SimpleColoredComponent: JBColor(Gray._50, Gray._0), the text on a search match.
+  val searchMatchText
+    get() = Color(if (LafManager.currentTheme.isDark) 0xFF000000 else 0xFF323232)
+
   // Tree.modifiedItemForeground, else PlatformColors.BLUE: an action whose shortcuts were changed.
   val treeModifiedItem
     get() = color("Tree.modifiedItemForeground", 0xFF0032A0, 0xFF589DF6)
