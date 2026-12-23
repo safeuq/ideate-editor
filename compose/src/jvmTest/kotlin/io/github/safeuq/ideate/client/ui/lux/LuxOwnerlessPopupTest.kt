@@ -60,7 +60,7 @@ class LuxOwnerlessPopupTest {
           val state by session.state.collectAsState()
           Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().testTag("under").clickable { presses.incrementAndGet() })
-            LuxDialogs(state.luxDialogs, session)
+            LuxDialogs(state, session) {}
           }
         }
       },

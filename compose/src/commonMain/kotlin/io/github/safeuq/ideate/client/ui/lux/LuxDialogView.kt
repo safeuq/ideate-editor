@@ -120,18 +120,43 @@ import kotlin.math.roundToInt
 /**
  * The backend's open windows: each dialog in its own window, oldest below, and the popups (a
  * combo's list, …) over the top dialog at the place the backend put them, e.g. Rename's Scope list
- * just under the Scope combo. A popup with no dialog open gets a window of its own.
+ * just under the Scope combo. A popup with no dialog open gets a window of its own, or is drawn by
+ * the open Settings window ([popupsInDialog]). [overlays]: see [BackendOverlays].
  */
 @Composable
-fun LuxDialogs(dialogs: List<LuxDialog>, session: ClientSession) {
+fun LuxDialogs(state: SessionState, session: ClientSession, overlays: @Composable () -> Unit) {
+  val dialogs = state.luxDialogs
   val windows = dialogs.filterNot { it.popup }
   val popups = dialogs.filter { it.popup }
   val top = windows.lastOrNull()
   for (dialog in windows) key(dialog.id) {
-    LuxDialogWindow(dialog, session, if (dialog === top) popups else emptyList())
+    if (dialog === top) LuxDialogWindow(dialog, session, popups, overlays)
+    else LuxDialogWindow(dialog, session, emptyList()) {}
   }
-  if (top == null) for (popup in popups) key(popup.id) { LuxOwnerlessPopup(popup, session) }
+  if (top == null && popupsInDialog(state) == null)
+    for (popup in popups) key(popup.id) { LuxOwnerlessPopup(popup, session) }
 }
+
+/** The dialog window that draws the backend's popups and menus; see [popupsInDialog]. */
+internal enum class PopupOwner {
+  LUX_DIALOG,
+  SETTINGS,
+}
+
+/**
+ * On Android a popup opened from the main window is under every dialog, as a dialog is a window
+ * over the activity's. So while one is open, the topmost draws the backend's popups and menus;
+ * null: the main window does. On the desktop each popup is a window of its own, over all of them
+ * (issue 564).
+ */
+@Composable
+internal fun popupsInDialog(state: SessionState): PopupOwner? =
+  when {
+    LocalPopupHost.current !== WindowLayerPopupHost -> null
+    state.luxDialogs.any { !it.popup } -> PopupOwner.LUX_DIALOG
+    state.settings != null -> PopupOwner.SETTINGS
+    else -> null
+  }
 
 /**
  * A popup with no dialog open (a tooltip over a panel, the Git branches list), in a window of its
@@ -195,7 +220,12 @@ private fun LuxOwnerlessPopup(popup: LuxDialog, session: ClientSession) {
  * down to fit (see [dialogFit]), and input scaled back.
  */
 @Composable
-private fun LuxDialogWindow(dialog: LuxDialog, session: ClientSession, popups: List<LuxDialog>) {
+private fun LuxDialogWindow(
+  dialog: LuxDialog,
+  session: ClientSession,
+  popups: List<LuxDialog>,
+  overlays: @Composable () -> Unit,
+) {
   fun send(event: LxEvent) = session.luxEvent(dialog.id, event)
   // The screen's, read outside the dialog: inside, the soft keyboard takes from the height.
   val screen = LocalWindowInfo.current.containerSize
@@ -240,6 +270,7 @@ private fun LuxDialogWindow(dialog: LuxDialog, session: ClientSession, popups: L
           for (popup in popups) key(popup.id) { LuxPopup(popup, dialog, fit, session) }
         }
       }
+      overlays()
     }
   }
 }
@@ -260,9 +291,10 @@ internal fun clipped(room: Float, dialogWidth: Int): Boolean = dialogWidth * LEA
 internal const val LEAST_FIT = 0.75f
 
 /**
- * [popup] over its [owner] dialog at the backend's offset between the two, scaled as the dialog is.
- * Example: Rename at (282, 242) and its Scope list at (290, 467) put the list 8 dp right of and 225
- * dp below the content's top left. It takes no soft keyboard: the combo keeps the focus.
+ * [popup] over its [owner], a dialog or a Settings page, at the backend's offset between the two,
+ * scaled as the dialog is. Example: Rename at (282, 242) and its Scope list at (290, 467) put the
+ * list 8 dp right of and 225 dp below the content's top left. It takes no soft keyboard: the combo
+ * keeps the focus.
  */
 @Composable
 private fun LuxPopup(popup: LuxDialog, owner: LuxDialog, fit: Float, session: ClientSession) {
@@ -935,6 +967,8 @@ fun LuxPaneView(
   /** The tool window's sideways scroll, for its console ([ConsoleEditor]). */
   scroll: SidewaysScroll = remember { SidewaysScroll() },
   softKeyboardOpen: Boolean = WindowInsets.ime.getBottom(LocalDensity.current) > 0,
+  /** The popups opened from the panel that are drawn in its window; see [popupsInDialog]. */
+  popups: List<LuxDialog> = emptyList(),
 ) {
   val density = luxDensity(LocalDensity.current)
   val factor = density.density / LocalDensity.current.density
@@ -1081,6 +1115,7 @@ fun LuxPaneView(
               scroll,
             )
           }
+          for (popup in popups) key(popup.id) { LuxPopup(popup, panel, 1f, session) }
         }
       }
     }

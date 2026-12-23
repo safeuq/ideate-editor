@@ -78,6 +78,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
@@ -90,6 +91,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -124,8 +126,12 @@ import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcut
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
+import io.github.safeuq.ideate.client.ui.lux.LuxDialogs
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
+import io.github.safeuq.ideate.client.ui.lux.PopupOwner
 import io.github.safeuq.ideate.client.ui.lux.luxFactor
+import io.github.safeuq.ideate.client.ui.lux.popupsInDialog
+import io.github.safeuq.ideate.client.ui.popup.BackendPopups
 import io.github.safeuq.ideate.client.ui.terminal.BelowAnchorCentre
 import io.github.safeuq.ideate.client.ui.terminal.EditorKeyBar
 import io.github.safeuq.ideate.client.ui.terminal.TerminalCell
@@ -153,6 +159,7 @@ import io.github.safeuq.ideate.client.ui.theme.terminalFont
 import io.github.safeuq.ideate.client.ui.theme.terminalOptions
 import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
@@ -1568,20 +1575,13 @@ fun ClientScreen(
     // The backend's dialogs (Rename, New, Delete, …): windows of their own (docs/lux-protocol.md).
     // Here, over the screen, because a focusable popup with no dialog is drawn in the window on
     // Android (issue 453).
-    io.github.safeuq.ideate.client.ui.lux.LuxDialogs(state.luxDialogs, session)
-    // Over everything: the backend's BeControl popups (New ▸ File's name).
-    io.github.safeuq.ideate.client.ui.popup.BackendPopups(
-      state.backendPopups.filterNot { it.atCaret },
-      session,
-    )
-    // The backend's own menu (a right click in the Git log); this Box fills the window.
-    state.contextMenu
-      ?.takeIf { it.sentByBackend }
-      ?.let { menu ->
-        val anchor =
-          menu.anchor?.let { with(LocalDensity.current) { Offset(it.x.toPx(), it.y.toPx()) } }
-        MenuAt(anchor, { state.contextMenu?.entries }, close = session::closeBackendMenu)
-      }
+    // The topmost open dialog draws the popups and menus on Android ([popupsInDialog]).
+    val popupOwner = popupsInDialog(state)
+    LuxDialogs(state, session) {
+      if (popupOwner == PopupOwner.LUX_DIALOG)
+        BackendOverlays(state, session, Modifier.overWindow())
+    }
+    if (popupOwner == null) BackendOverlays(state, session, Modifier.fillMaxSize())
     state.findInFiles?.let { initialQuery ->
       FindInFilesPopup(
         initialQuery,
@@ -1602,6 +1602,39 @@ fun ClientScreen(
         onChosen = ::onNavigated,
         history = searchHistories.getOrPut(state.search.tab) { SearchHistory(size = 50) },
       )
+    }
+  }
+}
+
+/**
+ * Over everything: the backend's BeControl popups (New ▸ File's name) and its own menu (a right
+ * click in the Git log). [modifier] makes the box fill the window, whose top left their places
+ * count from: the screen's, or [overWindow] in a dialog.
+ */
+@Composable
+internal fun BackendOverlays(state: SessionState, session: ClientSession, modifier: Modifier) {
+  val popups = state.backendPopups.filterNot { it.atCaret }
+  val menu = state.contextMenu?.takeIf { it.sentByBackend }
+  if (popups.isEmpty() && menu == null) return
+  Box(modifier) {
+    BackendPopups(popups, session)
+    menu?.let {
+      val anchor =
+        it.anchor?.let { with(LocalDensity.current) { Offset(it.x.toPx(), it.y.toPx()) } }
+      MenuAt(anchor, { state.contextMenu?.entries }, close = session::closeBackendMenu)
+    }
+  }
+}
+
+/** Fills the window from its top left, wherever the parent is in it, and takes no room itself. */
+@Composable
+internal fun Modifier.overWindow(): Modifier {
+  val window = LocalWindowInfo.current.containerSize
+  return layout { measurable, _ ->
+    val placeable = measurable.measure(Constraints.fixed(window.width, window.height))
+    layout(0, 0) {
+      val parent = coordinates?.positionInWindow() ?: Offset.Zero
+      placeable.place(-parent.x.roundToInt(), -parent.y.roundToInt())
     }
   }
 }

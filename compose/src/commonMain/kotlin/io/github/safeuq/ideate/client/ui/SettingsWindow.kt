@@ -86,6 +86,8 @@ import io.github.safeuq.ideate.client.ui.dialog.dialogFrame
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapSchemes
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
+import io.github.safeuq.ideate.client.ui.lux.PopupOwner
+import io.github.safeuq.ideate.client.ui.lux.popupsInDialog
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -308,6 +310,8 @@ fun SettingsWindow(
       Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.southPanelDivider))
       DialogButtons(actions, Modifier.padding(SettingsLook.southPadding))
     }
+    if (popupsInDialog(state) == PopupOwner.SETTINGS)
+      BackendOverlays(state, session, Modifier.overWindow())
   }
 }
 
@@ -613,6 +617,9 @@ private fun PageBody(
         },
         session = session,
         modifier = Modifier.fillMaxSize().clipToBounds(),
+        popups =
+          if (popupsInDialog(state) == PopupOwner.SETTINGS) state.luxDialogs.filter { it.popup }
+          else emptyList(),
       )
     LoadingLayer(loading = page == null || page.content == null)
   }

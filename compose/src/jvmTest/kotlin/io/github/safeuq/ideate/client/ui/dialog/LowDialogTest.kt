@@ -102,7 +102,7 @@ class LowDialogTest {
       }
     }
     fakeBackend.settle()
-    showInRoom({ LuxDialogs(session.state.value.luxDialogs, session) }) {
+    showInRoom({ LuxDialogs(session.state.value, session) {} }) {
       room = 300
       waitForIdle()
       onNode(isRoot()).performMouseInput { click(Offset(100f * density, 290f * density)) }

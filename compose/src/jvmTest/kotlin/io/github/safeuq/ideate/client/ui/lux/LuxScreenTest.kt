@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.ui.lux
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -11,10 +12,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntRect
@@ -33,6 +38,7 @@ import com.jetbrains.rd.ide.model.LxRect
 import com.jetbrains.rd.ide.model.LxSize
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.session.LuxDialog
+import io.github.safeuq.ideate.client.session.SettingsOpen
 import io.github.safeuq.ideate.client.session.pointAnchor
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addLuxPanel
@@ -43,6 +49,7 @@ import io.github.safeuq.ideate.client.testing.showLuxPopup
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.LocalDialog
+import io.github.safeuq.ideate.client.ui.overWindow
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
@@ -92,7 +99,7 @@ class LuxScreenTest {
     )
 
   private fun ComposeUiTest.clickAt(x: Float, y: Float) {
-    onNode(isRoot()).performMouseInput { click(Offset(x, y)) }
+    onAllNodes(isRoot()).onLast().performMouseInput { click(Offset(x, y)) }
     waitForIdle()
     fakeBackend.settle()
   }
@@ -207,7 +214,7 @@ class LuxScreenTest {
     val rows = mutableListOf<Pair<Int, Int>>()
     for (fontScale in listOf(1f, 1.5f)) showAt(
       fontScale,
-      { LuxDialogs(session.state.value.luxDialogs, session) },
+      { LuxDialogs(session.state.value, session) {} },
     ) {
       clickAt(150f, 75f)
       val first = clicks.last()
@@ -237,9 +244,59 @@ class LuxScreenTest {
     fakeBackend.settle()
     showAt(
       1.5f,
-      { Box(Modifier.fillMaxSize()) { LuxDialogs(session.state.value.luxDialogs, session) } },
+      { Box(Modifier.fillMaxSize()) { LuxDialogs(session.state.value, session) {} } },
     ) {
       clickAt(165f, 135f)
+    }
+    assertEquals(listOf(10 to 10), clicks.distinct())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/564
+   *
+   * A combo's list on a Settings page: Android puts the Settings window over all that the main
+   * window draws, so the page draws the list. The page is 10 dp off the place the backend was told
+   * here, and the list moves with it. The backend's other popups fill the window from its top left.
+   */
+  @Test
+  fun aSettingsPageDrawsItsOwnPopups() {
+    val session = session()
+    val clicks = CopyOnWriteArrayList<Pair<Int, Int>>()
+    lateinit var popup: LxAbstractComponent
+    fakeBackend.backend { protocol ->
+      popup = protocol.showLuxPopup(2, LxSize(60, 40)).also { it.logClicks(clicks) }
+    }
+    fakeBackend.settle()
+    fakeBackend.backend { popup.position.set(LxPoint(50.0, 100.0)) }
+    fakeBackend.settle()
+    val page = LuxDialog(1, false, false, true, "", 200, 100)
+    page.x = 30
+    page.y = 40
+    var overWindow: Rect? = null
+    showAt(
+      1f,
+      {
+        val state = session.state.value.copy(settings = SettingsOpen())
+        LuxDialogs(state, session) {}
+        val owner = popupsInDialog(state)
+        Box(Modifier.padding(start = 40.dp, top = 50.dp)) {
+          LuxPaneView(
+            page,
+            state,
+            onResize = { _, _, _, _ -> },
+            onRepaint = {},
+            send = {},
+            session = session,
+            modifier = Modifier.size(200.dp, 100.dp),
+            popups = if (owner == PopupOwner.SETTINGS) state.luxDialogs else emptyList(),
+          )
+          Box(Modifier.overWindow().onGloballyPositioned { overWindow = it.boundsInRoot() })
+        }
+      },
+    ) {
+      clickAt(70f, 120f)
+      waitForIdle()
+      assertEquals(Offset.Zero, overWindow?.topLeft)
     }
     assertEquals(listOf(10 to 10), clicks.distinct())
   }
