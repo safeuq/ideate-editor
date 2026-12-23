@@ -742,18 +742,20 @@ class ClientSession(
   /** Kept here too: after a reconnect the view shows before [debugSessions] is there. */
   @Volatile private var debugThreadsShown = false
 
-  private fun startDebugSessions(kernel: SearchKernel) {
-    kernel.debugSessions { apis, projectId ->
+  private fun startDebugSessions(kernel: SearchKernel, projectId: String, lifetime: Lifetime) {
+    kernel.debugSessions { apis, kernelProjectId ->
       val sessions =
         DebugSessions(
           apis,
-          projectId,
+          kernelProjectId,
           this,
           { showToolWindow(DEBUG_WINDOW) },
           ::log,
-          savedEditors?.showLibraryFrames(solution?.projectId?.value) == true,
+          savedEditors?.showLibraryFrames(projectId) == true,
         )
       debugSessions = sessions
+      connection.debugSessions[projectId] = sessions
+      lifetime.onTermination { connection.debugSessions.remove(projectId, sessions) }
       sessions.watch(debugThreadsShown)
       launch {
         sessions.state.collect { debug ->
@@ -1908,13 +1910,46 @@ class ClientSession(
    * open, the project closes and the backend is told as `DisconnectOnProjectClosingListener` does
    * (`CodeWithMeConnectionExtModel.closeProject`); the backend then removes its solution, which
    * closes the tab. The last project: [showWelcomeScreenOrExit].
+   *
+   * A debugged program that still runs in it is ended or left first, one after another, as
+   * `BaseContentCloseListener.canClose(project)` does ([SessionState.projectClosing]).
    */
-  fun closeProject(hostPath: String) = onRd {
+  fun closeProject(hostPath: String): Unit = onRd {
     val closing = openSolutions[hostPath] ?: return@onRd log("No open project at $hostPath")
     if (openSolutions.size == 1) return@onRd showWelcomeScreenOrExit(closing)
+    if (mutableState.value.projectClosing != null) return@onRd
+    val programs = connection.debugSessions[closing.projectId.value]
+    val running = programs?.state?.value?.tabs?.firstOrNull { !it.stopped }
+    if (running != null) {
+      val close = processClose()
+      val question =
+        ProjectClosing(hostPath, running.id, running.name, asks = close == ProcessClose.ASK)
+      mutableState.update { it.copy(projectClosing = question) }
+      // Also when the program ends by itself while the question shows.
+      programs.whenStopped(running.id) {
+        onRd {
+          val now = mutableState.value.projectClosing
+          if (now?.copy(asks = question.asks) != question) return@onRd
+          mutableState.update { it.copy(projectClosing = null) }
+          closeProject(hostPath)
+        }
+      }
+      if (!question.asks) programs.close(running.id, close)
+      return@onRd
+    }
     log("Close project $hostPath")
     val protocol = luxProtocol ?: return@onRd
     protocol.codeWithMeConnectionExtModel.closeProject.fire(closing.projectId)
+  }
+
+  /** The answer to [question]; null is Cancel and keeps the project. */
+  fun answerProjectClose(question: ProjectClosing, close: ProcessClose?, doNotAsk: Boolean) = onRd {
+    if (mutableState.value.projectClosing != question) return@onRd
+    mutableState.update { it.copy(projectClosing = close?.let { question.copy(asks = false) }) }
+    if (close == null) return@onRd
+    if (doNotAsk) ExitChoices.writeProcessClose(exitChoices, close)
+    val project = openSolutions[question.hostPath]?.projectId?.value ?: return@onRd
+    connection.debugSessions[project]?.close(question.tabId, close)
   }
 
   /**
@@ -4301,7 +4336,7 @@ class ClientSession(
         findKernel = kernel
         connection.eelMachine.deploy(kernel)
         startBreakpoints(kernel)
-        startDebugSessions(kernel)
+        startDebugSessions(kernel, newSolution.projectId.value, solutionLifetime)
         followDebugConsoles(newSolution, solutionLifetime)
         if (connection.remoteTopicsOwner == null) takeRemoteTopics(kernel, solutionLifetime)
         findProjectPath = hostPath

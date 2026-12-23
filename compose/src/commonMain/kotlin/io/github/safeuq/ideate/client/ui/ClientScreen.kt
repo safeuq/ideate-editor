@@ -395,6 +395,22 @@ fun ClientScreen(
           }
         }
       }
+    state.projectClosing
+      ?.takeIf { it.asks }
+      ?.let { closing ->
+        key(closing) {
+          TerminateProcessDialog(
+            TerminateQuestion(listOf(closing.name), emptyList(), emptyList()),
+            onDisconnect = { session.answerProjectClose(closing, ProcessClose.DISCONNECT, it) },
+          ) { terminate, doNotAsk ->
+            session.answerProjectClose(
+              closing,
+              ProcessClose.TERMINATE.takeIf { terminate },
+              doNotAsk,
+            )
+          }
+        }
+      }
     state.cannotFindFile?.let { url ->
       key(url) { CannotFindFileDialog(url, session::closeCannotFindFile) }
     }

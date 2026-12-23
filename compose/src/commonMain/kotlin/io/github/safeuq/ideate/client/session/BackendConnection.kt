@@ -28,6 +28,7 @@ import io.github.safeuq.ideate.client.connection.Connection
 import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.connection.SplitWire
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -104,6 +105,12 @@ class BackendConnection(
    * became the second's (seen 2026-11-24).
    */
   fun nextFactoryId(): Int = ++factoryIds
+
+  /**
+   * The debug sessions of every project shown here, by project id: a project can be closed from
+   * another one's window.
+   */
+  internal val debugSessions = ConcurrentHashMap<String, DebugSessions>()
 
   /** The session whose project kernel holds the connection's `RemoteTopicApi` subscription. */
   var remoteTopicsOwner: ClientSession? = null

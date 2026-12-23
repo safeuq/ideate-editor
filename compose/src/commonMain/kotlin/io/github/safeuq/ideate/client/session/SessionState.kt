@@ -576,6 +576,8 @@ data class SessionState(
   val executionPoint: ExecutionPoint? = null,
   /** The backend's question before leaving the last project; answered by `answerExit`. */
   val exitQuestion: ExitQuestion? = null,
+  /** A project that closes once a program running in it has ended. */
+  val projectClosing: ProjectClosing? = null,
   /** The questions before closing running terminals, shown one after another. */
   val terminateQuestions: List<TerminateQuestion> = emptyList(),
   /**

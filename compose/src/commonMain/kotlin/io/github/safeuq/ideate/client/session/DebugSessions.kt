@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
@@ -149,6 +150,15 @@ data class DebugState(
   val running: Boolean
     get() = tabs.any { !it.stopped }
 }
+
+/** The project at [hostPath] is to close, and its program [name] in tab [tabId] still runs. */
+data class ProjectClosing(
+  val hostPath: String,
+  val tabId: String,
+  val name: String,
+  /** The question shows; false once it is answered and the program is ending. */
+  val asks: Boolean,
+)
 
 /** What to do with a running program whose tab closes (`ProcessCloseConfirmation`). */
 enum class ProcessClose {
@@ -686,9 +696,11 @@ internal class DebugSessions(
 
   fun cancelClose() = state.update { it.copy(closing = null) }
 
-  private fun closeWhenStopped(id: String) = launch {
-    state.firstOrNull { current -> current.tabs.none { it.id == id && !it.stopped } }
-    remove(id)
+  private fun closeWhenStopped(id: String) = whenStopped(id) { remove(id) }
+
+  fun whenStopped(id: String, action: () -> Unit) = launch {
+    state.first { current -> current.tabs.none { it.id == id && !it.stopped } }
+    action()
   }
 
   private fun remove(id: String) {

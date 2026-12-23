@@ -2,6 +2,9 @@ package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.rd.ide.model.RdCallActionRequest
 import com.jetbrains.rd.ide.model.RdProjectId
+import io.github.safeuq.ideate.client.kernel.DebugApis
+import io.github.safeuq.ideate.client.kernel.DebuggerJsonApi
+import io.github.safeuq.ideate.client.kernel.JsonWithFlows
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.MemoryText
 import io.github.safeuq.ideate.client.testing.addSolution
@@ -17,6 +20,13 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 
 /** File | Close Project, a project tab's close button and Search Everywhere's row. */
 class CloseProjectTest {
@@ -308,4 +318,106 @@ class CloseProjectTest {
       listOf(MenuItem("Recent Projects")),
       id = ClientSession.FILE_MENU,
     )
+
+  /** What was asked of a program's process, e.g. `destroyProcess "Main"`. */
+  private val processCalls = CopyOnWriteArrayList<String>()
+
+  /** [names] run in beta, which has no session of its own here. */
+  private fun ClientSession.running(vararg names: String): DebugSessions {
+    val listed = names.joinToString {
+      """{"id":"$it","sessionDataDto":{"id":1},"processHandlerDto":{"processHandlerId":"$it"}}"""
+    }
+    val sessions =
+      JsonWithFlows(
+        Json.parseToJsonElement("""{"list":[$listed],"eventFlow":"events"}"""),
+        mapOf("events" to emptyFlow()),
+      )
+    val none = DebuggerJsonApi { _, _ -> Unit }
+    val scope = CoroutineScope(Dispatchers.Unconfined)
+    val programs =
+      DebugSessions(
+        DebugApis(
+          manager = DebuggerJsonApi { method, _ -> if (method == "sessions") sessions else Unit },
+          session = none,
+          stack = none,
+          value = none,
+          tab = DebuggerJsonApi { _, _ -> emptyFlow<JsonWithFlows>() },
+          process = DebuggerJsonApi { method, args -> processCalls += "$method ${args.last()}" },
+        ),
+        JsonNull,
+        scope,
+        {},
+        {},
+      )
+    scope.launch { programs.follow() }
+    programs.state.value = DebugState(names.map { DebugTab("\"$it\"", it) })
+    connection.debugSessions["p-beta"] = programs
+    return programs
+  }
+
+  private fun DebugSessions.ends(name: String) {
+    state.update { now ->
+      now.copy(tabs = now.tabs.map { if (it.name == name) it.copy(stopped = true) else it })
+    }
+    fakeBackend.settle()
+  }
+
+  /**
+   * A project with a debugged program closed without a word, and the program went on until the
+   * backend stopped. Now each program is asked about, and the project closes after the last one has
+   * ended.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/533
+   */
+  @Test
+  fun aRunningProgramIsAskedAboutBeforeItsProjectCloses() {
+    open("/work/alpha", "/work/beta")
+    val session = fakeBackend.session("/work/alpha").also { fakeBackend.settle() }
+    val programs = session.running("Main", "Server")
+    fun question() = session.state.value.projectClosing
+    fun answer(close: ProcessClose?) {
+      session.answerProjectClose(assertNotNull(question()), close, doNotAsk = false)
+      fakeBackend.settle()
+    }
+
+    session.closeProject("/work/beta")
+    fakeBackend.settle()
+    assertEquals("Main", question()?.name)
+    answer(null)
+    assertNull(question())
+    assertEquals(emptyList(), processCalls)
+
+    session.closeProject("/work/beta")
+    fakeBackend.settle()
+    answer(ProcessClose.TERMINATE)
+    assertEquals(false, question()?.asks)
+    assertEquals(listOf("destroyProcess \"Main\""), processCalls)
+    assertEquals(emptyList(), closed)
+    programs.ends("Main")
+    assertEquals("Server", question()?.name)
+    // It ends by itself: the question goes, and the project closes as asked.
+    programs.ends("Server")
+    assertNull(question())
+    assertEquals(listOf(RdProjectId("p-beta")), closed)
+  }
+
+  /**
+   * "Don't ask again" holds for a closing project too.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/533
+   */
+  @Test
+  fun aKeptAnswerEndsTheProgramAtOnce() {
+    open("/work/alpha", "/work/beta")
+    val choices = MemoryText().apply { text = "processCloseConfirmation=TERMINATE" }
+    val session = fakeBackend.session("/work/alpha", exitChoices = choices)
+    fakeBackend.settle()
+    val programs = session.running("Main")
+    session.closeProject("/work/beta")
+    fakeBackend.settle()
+    assertEquals(false, session.state.value.projectClosing?.asks)
+    assertEquals(listOf("destroyProcess \"Main\""), processCalls)
+    programs.ends("Main")
+    assertEquals(listOf(RdProjectId("p-beta")), closed)
+  }
 }

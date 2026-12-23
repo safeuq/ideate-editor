@@ -426,3 +426,14 @@ whose settings had been used before. The class says 0.35 (`XDebugSessionTab3`, r
 
 **Not checked:** the window docked at the side. Ideate can't move a tool window yet (issue 536); the same stacked form
 shows on a phone and is right there.
+
+## Addendum 2026-12-23 12:57 IST: closing a project (#533)
+
+IntelliJ's `BaseContentCloseListener.canClose(project)` asks about each running program, one after
+another; Cancel keeps the project open. `ClientSession.closeProject` does the same for debug
+sessions (`SessionState.projectClosing`). It finds them in `BackendConnection.debugSessions` by project
+id, because a project's tab can be closed from another project's window. The project closes once the
+last program has ended, and "Don't ask again" applies as for a debug tab.
+
+Leaving the last project still shows the backend's own question. Programs started with Run are not
+asked about: the backend draws that window (#543).
