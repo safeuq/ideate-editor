@@ -5442,8 +5442,8 @@ class ClientSession(
         identity,
         commands,
         ::sendRequest,
-        changed = { edit ->
-          if (!replayingEarlyPatches) edit?.let { shiftHighlights(documentId, it) }
+        changed = { edits ->
+          if (!replayingEarlyPatches && edits.isNotEmpty()) shiftHighlights(documentId, edits)
           publishDocument(documentId)
           editSessions[documentId]?.let { restoreCaret(pathOf(documentId), it) }
           saveEditorsSoon()
@@ -5521,10 +5521,17 @@ class ClientSession(
   }
 
   /** Keeps highlighter ranges in place over local edits until the backend sends fresh ones. */
-  private fun shiftHighlights(documentId: RdDocumentId, edit: EditSession.TextEdit) {
+  private fun shiftHighlights(documentId: RdDocumentId, edits: List<EditSession.TextEdit>) {
     val highlights = documentHighlights[documentId] ?: return
     for ((key, highlight) in highlights.entries.toList()) {
-      val (start, end) = edit.shift(highlight.start, highlight.end)
+      // Every edit for every highlight, e.g. 3000 x 12000: no object per step.
+      var start = highlight.start
+      var end = highlight.end
+      for (edit in edits) {
+        val newStart = edit.shiftedStart(start)
+        end = edit.shiftedEnd(start, end, newStart)
+        start = newStart
+      }
       highlights[key] = highlight.copy(start = start, end = end)
     }
   }
@@ -5668,11 +5675,6 @@ class ClientSession(
     if (documentId in consoles) return publishConsole(documentId)
     if (documentId in untabbedDocuments && documentId !in embeddedKeys) return
     val session = editSessions[documentId]?.takeIf { it.isReady }
-    // The caret may have moved into another class or method.
-    if (session != null && pathOf(documentId) == mutableState.value.selectedEditor) {
-      refreshBreadcrumbsSoon()
-      if (floatingToolbarsAskedFor != pathOf(documentId)) refreshFloatingToolbars()
-    }
     val text = session?.text ?: documentTexts[documentId] ?: return
     documentTexts[documentId] = text
     val scheme = mutableState.value.scheme
@@ -5792,6 +5794,12 @@ class ClientSession(
           state.editors.map { if (it.path == file.path) file else it }
         else (state.editors + file).sortedBy { tabIndex(it.path) }
       state.copy(editors = editors, selectedEditor = state.selectedEditor ?: file.path)
+    }
+    // After the tab, as the first text also selects it. The caret may have moved into another class
+    // or method.
+    if (session != null && pathOf(documentId) == mutableState.value.selectedEditor) {
+      refreshBreadcrumbsSoon()
+      if (floatingToolbarsAskedFor != pathOf(documentId)) refreshFloatingToolbars()
     }
     // A backend selection that came before this file's tab.
     pendingBackendSelection?.let(::followBackendSelection)

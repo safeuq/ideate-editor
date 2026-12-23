@@ -184,10 +184,10 @@ class EditSession(
   /** Sends a request and returns its request id. */
   private val send: (RdRequest) -> Long,
   /**
-   * Called after every change of text or caret, with the change (offset, removed length, inserted
-   * length) if any.
+   * Called after every change of text or caret, with the text's changes, each in the text the one
+   * before left. A backend patch's come together, in one call.
    */
-  private val changed: (TextEdit?) -> Unit,
+  private val changed: (List<TextEdit>) -> Unit,
   /**
    * Called when the versions here no longer match the backend's (a check before or after applying
    * one of its patches failed, or an answer came out of order). The caller then takes the backend's
@@ -204,22 +204,30 @@ class EditSession(
      * 209..210, Enter typed at 210 → `;` stays 209..210.
      */
     fun shift(start: Int, end: Int): Pair<Int, Int> {
-      val delta = insertedLength - removedLength
+      val newStart = shiftedStart(start)
+      return newStart to shiftedEnd(start, end, newStart)
+    }
+
+    /** [shift]'s start. */
+    fun shiftedStart(start: Int): Int =
+      when {
+        start >= offset + removedLength -> start + insertedLength - removedLength
+        start > offset -> offset
+        else -> start
+      }
+
+    /** [shift]'s end; [newStart] is [shiftedStart]. */
+    fun shiftedEnd(start: Int, end: Int, newStart: Int): Int {
       val editEnd = offset + removedLength
-      val newStart =
-        when {
-          start >= editEnd -> start + delta
-          start > offset -> offset
-          else -> start
-        }
       val newEnd =
         when {
           end == start -> newStart
-          end > editEnd || (end == editEnd && removedLength > 0) -> end + delta
+          end > editEnd || (end == editEnd && removedLength > 0) ->
+            end + insertedLength - removedLength
           end > offset -> offset
           else -> end
         }
-      return newStart to maxOf(newStart, newEnd)
+      return maxOf(newStart, newEnd)
     }
   }
 
@@ -654,7 +662,7 @@ class EditSession(
       )
     commands.finished(commandId)
     submit(RdApplyPatchRequest(patch), patch, before, null)
-    changed(null)
+    changed(emptyList())
   }
 
   /**
@@ -843,12 +851,12 @@ class EditSession(
     if (state != null) {
       val caretBefore = caret
       takeVersions(state.expectedItemVersions)
-      for (item in state.changes) applyItem(item)
+      val edits = state.changes.mapNotNull(::applyItem)
       takeVersions(state)
       // The backend's caret move that put us out of step (a diff side's next difference) is
       // only applied here: count it, so the view centres it like any other backend move.
       if (caret != caretBefore) backendCaretMoves++
-      changed(null)
+      changed(edits)
     }
     recovering = false
     applied++
@@ -1092,7 +1100,7 @@ class EditSession(
     commands.finished(commandId)
     val textEdit = TextEdit(offset, oldText.length, newText.length)
     submit(request(patch), patch, before, textEdit)
-    changed(textEdit)
+    changed(listOf(textEdit))
   }
 
   /**
@@ -1205,7 +1213,7 @@ class EditSession(
     val oldest = pending.firstOrNull() ?: return
     // Tell the highlight bookkeeping how the text moves back, newest edit first.
     for (request in pending.reversed()) request.edit?.let {
-      changed(TextEdit(it.offset, it.insertedLength, it.removedLength))
+      changed(listOf(TextEdit(it.offset, it.insertedLength, it.removedLength)))
     }
     restore(oldest.undoState)
   }
@@ -1217,11 +1225,13 @@ class EditSession(
    */
   private fun applyChecked(patch: RdPatch): Boolean {
     if (!versionsMatch(patch.expectedItemVersions, "expected")) return false
-    for (item in patch.changes) applyItem(item)
+    // Reported once for the whole patch, as IntelliJ's bulk update does: each report goes through
+    // all highlights, and Reformat Code can change thousands of lines (issue 525).
+    val edits = patch.changes.mapNotNull(::applyItem)
     // Compared before the listeners hear of it: one of them puts a saved caret back
     // (ClientSession.restoreCaret → moveCaret), which moves our editor version one step on.
     val matches = versionsMatch(patch.updatedItemVersions, "updated")
-    changed(null)
+    changed(edits)
     return matches
   }
 
@@ -1247,7 +1257,8 @@ class EditSession(
     return true
   }
 
-  private fun applyItem(item: RdPatchItem) {
+  /** Applies [item]; the change of the text, if it is one, for [changed]. */
+  private fun applyItem(item: RdPatchItem): TextEdit? {
     when (item) {
       is RdResetDocumentChange ->
         if (item.documentId == identity.documentId) {
@@ -1255,14 +1266,14 @@ class EditSession(
           text = item.text
           documentVersion = item.newVersion
           uniqueId = item.uniqueId
-          changed(TextEdit(0, oldLength, text.length))
+          return TextEdit(0, oldLength, text.length)
         }
       is RdDocumentChange ->
         if (item.documentId == identity.documentId) {
           val end = (item.offset + item.oldText.length).coerceAtMost(text.length)
           text = text.replaceRange(item.offset, end, item.newText)
           documentVersion = item.newVersion
-          changed(TextEdit(item.offset, item.oldText.length, item.newText.length))
+          return TextEdit(item.offset, item.oldText.length, item.newText.length)
         }
       is RdSelectionChangeBase ->
         if (item.editorId == identity.editorId) {
@@ -1299,6 +1310,7 @@ class EditSession(
       }
       else -> Unit
     }
+    return null
   }
 
   /** The backend's versions win over our own computation. */

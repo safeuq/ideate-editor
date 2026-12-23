@@ -450,3 +450,27 @@ No other statement in sections 5-9 was contradicted by the code I read.
 * Arrow-key / caret-only action wire form and the `postponedState` bookkeeping in `PatchEngineEditorSynchronizer.sendCaretState` (decompiler output dropped some branches): partly [Inferred].
 * `DocumentLogRangeShifterKt.shiftOnePoint` rules (how offsets move for inserts at the offset, deletes covering it): not read; needed to reproduce replay exactly. The Ideate client can avoid it by always re-running its own edit against the rebased text.
 * `Old` executor: only the points in section 0 were read.
+
+## Addendum (2026-12-23, 10:42 IST): a patch with many changes (issue 525)
+
+Reformat Code on a Java class whose fields read `int field1  =  1;` (two spaces, 263.7307.200):
+
+| Fields | Changes in the backend's patch | Highlights | Reformat Code shown after: before | now | Undo: before | now |
+|---|---|---|---|---|---|---|
+| 1500 | 3000 `RdDocumentChange`, one per place | 12,008 | 15.2 s | 2.4 s and 3.3 s | 10.2 s | 0.7 s |
+| 10,000 | 2, each a large part of the text | 70,008 | 3.9 s | 2.8 s | 1.1 s | 1.2 s |
+
+Times are from the key to the new text in `SessionState` (`BigPatchLiveTest`), one run each, "now" at
+1500 fields two. At 10,000 fields the difference is within what one run can tell.
+
+- Before, `EditSession.applyItem` reported each change on its own, and `ClientSession` then moved all
+  highlights and published the whole file again: 3000 times for one patch. Now a patch reports its
+  changes once, together, as IntelliJ's bulk update does.
+- What is left at 1500 fields is mostly the backend: "ReformatCode ran" comes first, and the text patch
+  followed 4 s later in a run with the flight recorder on, with Ideate's rd thread idle in between.
+- The first text of a file selects its tab. `ClientSession.publishDocument` asked for the floating
+  toolbars before that, and got them only because the first text was reported twice. It now asks after
+  the tab is there.
+
+Checked in the app with 1500 fields and two methods: caret, breakpoint, text and undo are right after
+the reformat. A folded method is expanded by it; that was so before this change too (issue 521).
