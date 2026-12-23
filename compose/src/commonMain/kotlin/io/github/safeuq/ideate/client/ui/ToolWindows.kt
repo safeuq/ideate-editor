@@ -716,7 +716,8 @@ fun ToolWindowPanel(
    */
   headerLine: Boolean,
   modifier: Modifier = Modifier,
-  title: String = window.title,
+  /** Null: no title, as in the cells of a split window after its first (`HIDE_ID_LABEL`). */
+  title: String? = window.title,
   views: List<MenuEntry>? = null,
   /**
    * Content in the header after the title, taking the room up to the buttons: the Terminal's tabs.
@@ -746,6 +747,8 @@ fun ToolWindowPanel(
    * nothing.
    */
   onHeaderPress: () -> Unit = {},
+  /** The focus is in another cell of a split window: the buttons show, the tabs stay grey. */
+  windowActive: Boolean = false,
   content: @Composable () -> Unit,
 ) {
   val fonts = LocalClientFonts.current
@@ -759,7 +762,8 @@ fun ToolWindowPanel(
   val density = LocalDensity.current
   // InternalDecoratorImpl.updateActiveAndHoverState: the header's buttons show while the window is
   // narrow, hovered, active or has its ⋮ menu open, and fade out otherwise.
-  val buttonsAlpha = headerButtonsAlpha(narrow || windowHovered || optionsShown || isActive)
+  val buttonsAlpha =
+    headerButtonsAlpha(narrow || windowHovered || optionsShown || isActive || windowActive)
   Column(
     modifier
       .onFocusChanged { isActive = it.hasFocus }
@@ -776,39 +780,44 @@ fun ToolWindowPanel(
             onHeaderPress()
           }
         }
-        .padding(start = Islands.headerLeftInset),
+        .padding(start = if (title == null) 0.dp else Islands.headerLeftInset),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       // Bold in the new UI (ComboContentLayout: BaseLabel(ui, ExperimentalUI.isNewUI())). Inter
       // has no Bold file; IntelliJ draws bold UI text with Inter SemiBold.
       var viewsShown by remember { mutableStateOf(false) }
-      Box {
-        Row(
-          if (views == null) Modifier
-          else
-            Modifier.focusProperties { canFocus = false }
-              .clickable { viewsShown = true }
-              .padding(vertical = 4.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          BasicText(
-            title,
-            style = fonts.toolWindowTitle(),
-          )
-          if (views != null)
-            LocalIcons.current.painter("expui/general/chevronDown.svg")?.let {
-              Image(it, null, Modifier.padding(start = 2.dp).size(16.dp))
-            }
+      if (title != null)
+        Box {
+          Row(
+            if (views == null) Modifier
+            else
+              Modifier.focusProperties { canFocus = false }
+                .clickable { viewsShown = true }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            BasicText(
+              title,
+              style = fonts.toolWindowTitle(),
+            )
+            if (views != null)
+              LocalIcons.current.painter("expui/general/chevronDown.svg")?.let {
+                Image(it, null, Modifier.padding(start = 2.dp).size(16.dp))
+              }
+          }
+          if (viewsShown && views != null)
+            DropDownMenu(views, beside = false, onDismiss = { viewsShown = false })
         }
-        if (viewsShown && views != null)
-          DropDownMenu(views, beside = false, onDismiss = { viewsShown = false })
-      }
       if (titleButtons.isNotEmpty()) {
         Spacer(Modifier.width(4.dp))
         Box(Modifier.alpha(buttonsAlpha)) { HeaderEntryButtons(titleButtons) }
       }
       if (headerContent != null) {
-        Spacer(Modifier.width(Islands.headerTitleEndInset))
+        Spacer(
+          Modifier.width(
+            if (title == null) Islands.untitledHeaderTabStart else Islands.headerTitleEndInset,
+          ),
+        )
         Box(Modifier.weight(1f)) { headerContent(isActive, buttonsAlpha) }
       } else Spacer(Modifier.weight(1f))
       Row(Modifier.alpha(buttonsAlpha), verticalAlignment = Alignment.CenterVertically) {

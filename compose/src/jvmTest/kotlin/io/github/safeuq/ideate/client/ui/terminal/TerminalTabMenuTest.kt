@@ -56,10 +56,10 @@ class TerminalTabMenuTest {
         "Close All Tabs",
         "Close Other Tabs",
         "-",
-        "Split Right (off)",
-        "Split and Move Right (off)",
-        "Split Down (off)",
-        "Split and Move Down (off)",
+        "Split Right",
+        "Split and Move Right",
+        "Split Down",
+        "Split and Move Down",
         "-",
         "Select Next Tab",
         "Select Previous Tab",
@@ -69,6 +69,44 @@ class TerminalTabMenuTest {
         "Move To",
       ),
       shown,
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Split and Move is only there with two tabs or more, Unsplit only where it can be done
+   * (`isEnabledAndVisible`); each item runs its own action.
+   */
+  @Test
+  fun splitItemsShowWhereTheyWorkAndRunTheirAction() {
+    val ran = mutableListOf<String>()
+    fun splitItems(tabIds: List<String>, canUnsplit: Boolean) =
+      terminalTabMenu(
+          tabIds,
+          "a",
+          "a",
+          windowGroup,
+          {},
+          canUnsplit = canUnsplit,
+          splitAction = { ran += it },
+        ) {}
+        .filterIsInstance<MenuItem>()
+        .filter { "plit" in it.label }
+    assertEquals(
+      listOf("Split Right", "Split Down"),
+      splitItems(listOf("a"), canUnsplit = false).map { it.label },
+    )
+    splitItems(ids, canUnsplit = true).forEach { it.onClick() }
+    assertEquals(
+      listOf(
+        "TW.SplitRight",
+        "TW.SplitAndMoveRight",
+        "TW.SplitDown",
+        "TW.SplitAndMoveDown",
+        "TW.Unsplit",
+      ),
+      ran,
     )
   }
 

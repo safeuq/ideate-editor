@@ -94,6 +94,21 @@ class TerminalEditorTabTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
+   * A split's tab that returns from the editor doesn't split the window again.
+   */
+  @Test
+  fun aReturnedSplitTabDoesntSplitAgain() {
+    val id = sessions.open(lifetime)
+    val split = sessions.open(lifetime, origin = TerminalTabOrigin(id, TerminalTabPlace.RIGHT))
+    assertEquals(id, state.get().terminals.last().origin?.tabId)
+    sessions.moveToEditor(split)
+    sessions.moveToToolWindow(split)
+    assertEquals(null, state.get().terminals.single { it.id == split }.origin)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
    * A terminal that ends closes its editor tab (`content.whenDisposed`); another selected editor
    * stays selected.
    */

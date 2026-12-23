@@ -119,13 +119,16 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.terminal.BelowAnchorCentre
 import io.github.safeuq.ideate.client.ui.terminal.EditorKeyBar
+import io.github.safeuq.ideate.client.ui.terminal.TerminalCell
+import io.github.safeuq.ideate.client.ui.terminal.TerminalDecoratorView
 import io.github.safeuq.ideate.client.ui.terminal.TerminalFocus
 import io.github.safeuq.ideate.client.ui.terminal.TerminalHeaderTabs
 import io.github.safeuq.ideate.client.ui.terminal.TerminalKeyBar
 import io.github.safeuq.ideate.client.ui.terminal.TerminalRenameBalloon
+import io.github.safeuq.ideate.client.ui.terminal.TerminalSplits
 import io.github.safeuq.ideate.client.ui.terminal.TerminalTabContent
-import io.github.safeuq.ideate.client.ui.terminal.TerminalTabsState
 import io.github.safeuq.ideate.client.ui.terminal.TerminalToolWindow
+import io.github.safeuq.ideate.client.ui.terminal.TerminalWindowEffects
 import io.github.safeuq.ideate.client.ui.terminal.terminalEditorTabMenu
 import io.github.safeuq.ideate.client.ui.terminal.terminalGearMenu
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -822,7 +825,7 @@ fun ClientScreen(
     val terminalFocus = remember { TerminalFocus() }
     // Whether the editor island has the keyboard, for the keyboard bar's Undo and Redo.
     var editorFocused by remember { mutableStateOf(false) }
-    val terminalTabs = remember { TerminalTabsState() }
+    val terminalSplits = remember { TerminalSplits() }
 
     // Structure's folded rows, kept while the window hides and shows.
     var structureCollapsed by remember { mutableStateOf(emptySet<String>()) }
@@ -833,13 +836,14 @@ fun ClientScreen(
     fun Window(window: ToolWindow, modifier: Modifier) {
       // Project's header picks the view: Project, Packages, Project Files, ….
       val views = state.projectViews.takeIf { window == ToolWindow.PROJECT && it.options.size > 1 }
-      val focus = remember(window.id) { FocusRequester() }
-      DisposableEffect(window.id) {
+      val ownFocus = remember(window.id) { FocusRequester() }
+      val focus = if (window == ToolWindow.TERMINAL) terminalSplits.active.focus else ownFocus
+      DisposableEffect(window.id, focus) {
         windowFocus[window.id] = focus
-        onDispose {
-          if (windowFocus[window.id] === focus) windowFocus.remove(window.id)
-          if (activeWindow == window.id) activeWindow = null
-        }
+        onDispose { if (windowFocus[window.id] === focus) windowFocus.remove(window.id) }
+      }
+      DisposableEffect(window.id) {
+        onDispose { if (activeWindow == window.id) activeWindow = null }
       }
       // IntelliJ's group for every window (`createPopupGroup`): ends the gear menu and a tab's
       // menu.
@@ -855,25 +859,158 @@ fun ClientScreen(
             buttonsLayout = buttonsLayout.removedFromSidebar(window)
           },
         )
-      ToolWindowPanel(
-        window,
-        headerLine =
-          headerLineShown(
-            bottom = window.place.side == Side.BOTTOM,
-            tabCount =
-              if (window == ToolWindow.TERMINAL) state.terminalWindowTabs.size
-              else
+      // The window, or one [cell] of a split Terminal window.
+      @Composable
+      fun Panel(cell: TerminalCell?, panelModifier: Modifier) {
+        // `HIDE_COMMON_TOOLWINDOW_BUTTONS`: only in the cell at the window's right end.
+        val hasButtons = cell == null || terminalSplits.isTopRight(cell)
+        ToolWindowPanel(
+          window,
+          headerLine =
+            headerLineShown(
+              bottom = window.place.side == Side.BOTTOM,
+              tabCount =
+                if (cell != null) cell.ids.size
+                else
+                  state.backendViews[window.id]
+                    ?.takeIf { it.panel != null && it.hasTabLabels() }
+                    ?.tabs
+                    ?.size ?: 0,
+              toolbar =
+                state.backendViews[window.id]?.let {
+                  it.panel == null && it.toolbar.isNotEmpty()
+                } == true,
+              portrait = layout == ScreenLayout.PORTRAIT,
+            ),
+          panelModifier.island(LocalIslandRadius.current).onFocusChanged {
+            if (it.hasFocus && cell != null) terminalSplits.focused(cell)
+          },
+          title =
+            if (cell == null || terminalSplits.isTopLeft(cell)) views?.current?.name ?: window.title
+            else null,
+          views =
+            views?.options?.map { option ->
+              MenuItem(
+                option.name,
+                iconPath = option.iconPath,
+                onClick = { session.chooseProjectView(option) },
+              )
+            },
+          headerContent =
+            if (cell != null) {
+              { isActive, buttonsAlpha ->
+                TerminalHeaderTabs(
+                  state,
+                  session,
+                  terminalSplits,
+                  cell,
+                  isActive,
+                  buttonsAlpha,
+                  windowGroup,
+                )
+              }
+            } else if (
+              window == ToolWindow.STRUCTURE &&
+                !structureIsLux(state.toolWindows) &&
+                state.structurePhysical != null
+            ) {
+              { isActive, _ ->
+                Row {
+                  for (tab in listOf(StructureViews.LOGICAL, StructureViews.PHYSICAL)) {
+                    HeaderTab(
+                      tab,
+                      isSelected = tab == state.structureTab,
+                      isActive = isActive,
+                      onSelect = { session.setStructureTab(tab) },
+                      onClose = null,
+                    )
+                  }
+                }
+              }
+            } else if (window == ToolWindow.PROBLEMS) {
+              { isActive, _ ->
+                Row {
+                  for (tab in ProblemsTab.entries) {
+                    HeaderTab(
+                      tab.title,
+                      isSelected = tab == problemsTab,
+                      isActive = isActive,
+                      onSelect = { problemsTab = tab },
+                      onClose = null,
+                    )
+                  }
+                }
+              }
+            } else
+              state.backendViews[window.id]
+                ?.takeIf { it.panel != null && it.hasTabLabels() }
+                ?.let { view ->
+                  { isActive, _ ->
+                    BackendHeaderTabs(
+                      view,
+                      isActive,
+                      onSelect = { session.selectBackendTab(window.id, it) },
+                      onClose = { session.closeBackendTab(window.id, it) },
+                    )
+                  }
+                },
+          actions = headerActions(window, state, session),
+          onHeaderPress = {
+            if (cell == null) focusRequest = window.id else terminalSplits.activate(cell)
+          },
+          windowActive = cell != null && activeWindow == window.id,
+          // ToolWindowImpl's gear group: the window's own actions, then IntelliJ's for every
+          // window.
+          options =
+            if (!hasButtons) emptyList()
+            else
+              (if (window == ToolWindow.TERMINAL)
+                terminalGearMenu {
+                  // TerminalUtil.TERMINAL_CONFIGURABLE_ID
+                  session.openSettingsWindow(SettingsOpen("terminal"))
+                }
+              else emptyList()) +
                 state.backendViews[window.id]
-                  ?.takeIf { it.panel != null && it.hasTabLabels() }
-                  ?.tabs
-                  ?.size ?: 0,
-            toolbar =
-              state.backendViews[window.id]?.let { it.panel == null && it.toolbar.isNotEmpty() } ==
-                true,
-            portrait = layout == ScreenLayout.PORTRAIT,
-          ),
+                  ?.header
+                  ?.get(HeaderActions.GEAR)
+                  ?.takeIf { it.isNotEmpty() }
+                  ?.plus(MenuSeparator)
+                  .orEmpty() +
+                windowGroup,
+          titleButtons = state.backendViews[window.id]?.header?.get(HeaderActions.TITLE).orEmpty(),
+          toolbarButtons =
+            state.backendViews[window.id]?.header?.get(HeaderActions.TOOLBAR).orEmpty(),
+          // The window is on screen, so its stripe button's tap hides it (and on a phone held
+          // upright, the last one of a side page goes back to the editor).
+          onHide = { barClick(window) }.takeIf { hasButtons },
+        ) {
+          val scroll = scrollOf(window)
+          // The focus goes to the content, the tree or the shell, not to the header's buttons.
+          Box(
+            Modifier.fillMaxSize().focusRequester(cell?.focus ?: focus).onGloballyPositioned {
+              scroll.bounds = it.boundsInRoot()
+            },
+          ) {
+            if (cell != null)
+              TerminalToolWindow(state, session, terminalFocus, terminalSplits, cell)
+            else
+              ToolWindowContent(
+                window,
+                state,
+                session,
+                scroll,
+                onNavigated = ::onNavigated,
+                structureCollapsed = structureCollapsed,
+                onStructureCollapsedChange = { structureCollapsed = it },
+                problemsTab = problemsTab,
+                structureTab = state.structureTab,
+                portrait = layout == ScreenLayout.PORTRAIT && phoneWidth,
+              )
+          }
+        }
+      }
+      val windowModifier =
         modifier
-          .island(LocalIslandRadius.current)
           .onFocusChanged {
             if (it.hasFocus) activeWindow = window.id
             else if (activeWindow == window.id) activeWindow = null
@@ -884,121 +1021,13 @@ fun ClientScreen(
               awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
               touched(window)
             }
-          },
-        title = views?.current?.name ?: window.title,
-        views =
-          views?.options?.map { option ->
-            MenuItem(
-              option.name,
-              iconPath = option.iconPath,
-              onClick = { session.chooseProjectView(option) },
-            )
-          },
-        headerContent =
-          if (window == ToolWindow.TERMINAL) {
-            { isActive, buttonsAlpha ->
-              TerminalHeaderTabs(
-                state,
-                session,
-                terminalTabs,
-                isActive,
-                buttonsAlpha,
-                windowGroup,
-              )
-            }
-          } else if (
-            window == ToolWindow.STRUCTURE &&
-              !structureIsLux(state.toolWindows) &&
-              state.structurePhysical != null
-          ) {
-            { isActive, _ ->
-              Row {
-                for (tab in listOf(StructureViews.LOGICAL, StructureViews.PHYSICAL)) {
-                  HeaderTab(
-                    tab,
-                    isSelected = tab == state.structureTab,
-                    isActive = isActive,
-                    onSelect = { session.setStructureTab(tab) },
-                    onClose = null,
-                  )
-                }
-              }
-            }
-          } else if (window == ToolWindow.PROBLEMS) {
-            { isActive, _ ->
-              Row {
-                for (tab in ProblemsTab.entries) {
-                  HeaderTab(
-                    tab.title,
-                    isSelected = tab == problemsTab,
-                    isActive = isActive,
-                    onSelect = { problemsTab = tab },
-                    onClose = null,
-                  )
-                }
-              }
-            }
-          } else
-            state.backendViews[window.id]
-              ?.takeIf { it.panel != null && it.hasTabLabels() }
-              ?.let { view ->
-                { isActive, _ ->
-                  BackendHeaderTabs(
-                    view,
-                    isActive,
-                    onSelect = { session.selectBackendTab(window.id, it) },
-                    onClose = { session.closeBackendTab(window.id, it) },
-                  )
-                }
-              },
-        actions = headerActions(window, state, session),
-        onHeaderPress = { focusRequest = window.id },
-        // ToolWindowImpl's gear group: the window's own actions, then IntelliJ's for every window.
-        options =
-          (if (window == ToolWindow.TERMINAL)
-            terminalGearMenu {
-              // TerminalUtil.TERMINAL_CONFIGURABLE_ID
-              session.openSettingsWindow(SettingsOpen("terminal"))
-            }
-          else emptyList()) +
-            state.backendViews[window.id]
-              ?.header
-              ?.get(HeaderActions.GEAR)
-              ?.takeIf { it.isNotEmpty() }
-              ?.plus(MenuSeparator)
-              .orEmpty() +
-            windowGroup,
-        titleButtons = state.backendViews[window.id]?.header?.get(HeaderActions.TITLE).orEmpty(),
-        toolbarButtons =
-          state.backendViews[window.id]?.header?.get(HeaderActions.TOOLBAR).orEmpty(),
-        // The window is on screen, so its stripe button's tap hides it (and on a phone held
-        // upright, the last one of a side page goes back to the editor).
-        onHide = { barClick(window) },
-      ) {
-        val scroll = scrollOf(window)
-        // The focus goes to the content, the tree or the shell, not to the header's buttons.
-        Box(
-          Modifier.fillMaxSize().focusRequester(focus).onGloballyPositioned {
-            scroll.bounds = it.boundsInRoot()
-          },
-        ) {
-          ToolWindowContent(
-            window,
-            state,
-            session,
-            scroll,
-            onNavigated = ::onNavigated,
-            structureCollapsed = structureCollapsed,
-            onStructureCollapsedChange = { structureCollapsed = it },
-            terminalFocus = terminalFocus,
-            terminalTabs = terminalTabs,
-            onHideTerminal = { barClick(ToolWindow.TERMINAL) },
-            problemsTab = problemsTab,
-            structureTab = state.structureTab,
-            portrait = layout == ScreenLayout.PORTRAIT && phoneWidth,
-          )
+          }
+      if (window == ToolWindow.TERMINAL) {
+        TerminalDecoratorView(terminalSplits.root, windowModifier) { cell, cellModifier ->
+          Panel(cell, cellModifier)
         }
-      }
+        TerminalWindowEffects(state, session, terminalSplits, onHide = { barClick(window) })
+      } else Panel(null, windowModifier)
     }
 
     /**
@@ -1479,9 +1508,6 @@ private fun ToolWindowContent(
   onNavigated: () -> Unit,
   structureCollapsed: Set<String>,
   onStructureCollapsedChange: (Set<String>) -> Unit,
-  terminalFocus: TerminalFocus,
-  terminalTabs: TerminalTabsState,
-  onHideTerminal: () -> Unit,
   problemsTab: ProblemsTab,
   structureTab: String,
   portrait: Boolean,
@@ -1547,8 +1573,6 @@ private fun ToolWindowContent(
         structureCollapsed,
         onStructureCollapsedChange,
       )
-    window == ToolWindow.TERMINAL ->
-      TerminalToolWindow(state, session, terminalFocus, terminalTabs, onHideTerminal)
     window == ToolWindow.PROBLEMS ->
       ProblemsToolWindow(state, session, problemsTab, onNavigated, Modifier.fillMaxSize(), scroll)
     else -> BackendToolWindowContent(window, state, session, scroll, portrait)

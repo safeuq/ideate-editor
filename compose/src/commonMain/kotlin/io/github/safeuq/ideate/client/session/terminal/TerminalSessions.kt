@@ -175,25 +175,33 @@ internal class TerminalSessions(
    * IJent's deploy has ended ([ijentMachine]; step 7). The view measures the empty screen
    * meanwhile, so the shell starts at the view's size.
    */
-  fun open(shellCommand: List<String>? = null, tabName: String? = null) {
+  fun open(
+    shellCommand: List<String>? = null,
+    tabName: String? = null,
+    origin: TerminalTabOrigin? = null,
+  ) {
     open(
       checkNotNull(solutionLifetime) { "Terminal sessions aren't bound to a project yet" },
       shellCommand,
       tabName,
+      origin,
     )
   }
 
   /**
    * [open] with the tab's parent lifetime; returns the tab's id. [shellCommand] and [tabName] are
    * New Predefined Session ▾'s row (`createTerminalTab(shellCommand, tabName)`), e.g. `[/bin/zsh,
-   * --login, -i]` and `zsh`; without them the tab starts the project's shell as "Remote".
+   * --login, -i]` and `zsh`; without them the tab starts the project's shell as "Remote". A split
+   * ([origin]) starts it in the folder of the tab it was opened from
+   * (`TerminalToolWindowSplitContentProvider.createContentCopy`).
    */
   internal fun open(
     lifetime: Lifetime,
     shellCommand: List<String>? = null,
     tabName: String? = null,
+    origin: TerminalTabOrigin? = null,
   ): String {
-    val (id, title) = addTab(shellCommand, tabName)
+    val (id, title) = addTab(shellCommand, tabName, origin)
     startWhenIjentEnds(id, title, lifetime)
     requestSave()
     return id
@@ -203,23 +211,32 @@ internal class TerminalSessions(
   private fun addTab(
     shellCommand: List<String>? = null,
     tabName: String? = null,
+    origin: TerminalTabOrigin? = null,
   ): Pair<String, String> {
     val id = ijentSessionId(run, ijentCounter.incrementAndGet())
+    val directory =
+      origin
+        ?.takeIf { it.place != TerminalTabPlace.BESIDE }
+        ?.let { persistedTabs()[it.tabId]?.workingDirectory }
     val title =
       synchronized(tabs) {
         (tabName ?: nextRemoteTitle()).also {
           pending[id] = it
-          // A new tab's requested options: no folder or env of its own, and only a chosen command.
+          // A new tab's requested options: a folder only for a split, no env, and only a chosen
+          // command.
           requested[id] =
             TerminalSessionPersistedTab(
               it,
               shellCommand = shellCommand,
+              workingDirectory = directory,
               envVariables = emptyMap(),
               processType = SHELL,
             )
         }
       }
-    change { current -> current + TerminalTabState(id, title, TerminalScreen.EMPTY) }
+    change { current ->
+      current + TerminalTabState(id, title, TerminalScreen.EMPTY, origin = origin)
+    }
     return id to title
   }
 
@@ -282,7 +299,9 @@ internal class TerminalSessions(
     check(tabs.containsKey(id) || pending.containsKey(id)) { "No terminal tab $id" }
     inEditor += id
     change { current ->
-      current.map { if (it.id == id) it.copy(inEditor = true, restored = false) else it }
+      current.map {
+        if (it.id == id) it.copy(inEditor = true, restored = false, origin = null) else it
+      }
     }
     requestSave()
   }
@@ -659,7 +678,10 @@ internal class TerminalSessions(
   ): List<TerminalTabState> =
     // A tab's snapshot doesn't know where the tab shows.
     if (tabs.any { it.id == state.id })
-      tabs.map { if (it.id == state.id) state.copy(inEditor = state.id in inEditor) else it }
+      tabs.map {
+        if (it.id == state.id) state.copy(inEditor = state.id in inEditor, origin = it.origin)
+        else it
+      }
     // A late snapshot of a tab that is already gone must not bring it back.
     else if (this.tabs.containsKey(state.id)) tabs + state else tabs
 }

@@ -29,6 +29,8 @@ import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.SettingsOpen
 import io.github.safeuq.ideate.client.session.terminal.OpenShellAction
 import io.github.safeuq.ideate.client.session.terminal.TerminalKeyInput
+import io.github.safeuq.ideate.client.session.terminal.TerminalTabOrigin
+import io.github.safeuq.ideate.client.session.terminal.TerminalTabPlace
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
 import io.github.safeuq.ideate.client.ui.DropDownPosition
@@ -74,20 +76,25 @@ class TerminalTabsState {
  * The tabs of the Terminal window as IntelliJ's new UI puts them: in the tool window's header,
  * after the title: a tab per shell with its close button, then New Tab (+). A tab's right-click
  * menu ends with [windowGroup], the window's own items, as `ToolWindowContentUi.showContextMenu`
- * adds them. After + comes New Predefined Session ▾, the shells on the backend's machine.
+ * adds them. After + comes New Predefined Session ▾, the shells on the backend's machine. A split
+ * window has one header per [cell].
  */
 @Composable
 fun TerminalHeaderTabs(
   state: SessionState,
   session: ClientSession,
-  tabsState: TerminalTabsState,
+  splits: TerminalSplits,
+  cell: TerminalCell,
   isActive: Boolean,
   /** The header buttons' alpha: + fades with them, as IntelliJ's `tabToolbar` does. */
   buttonsAlpha: Float,
   windowGroup: List<MenuEntry>,
 ) {
-  val tabs = state.terminalWindowTabs
+  val tabsState = cell.tabsState
+  val tabs = cell.tabs(state.terminalWindowTabs)
   val selected = tabsState.selected(tabs)
+  // A new tab opens in the cell whose button was used.
+  val origin = selected?.let { TerminalTabOrigin(it.id, TerminalTabPlace.BESIDE) }
   val fonts = LocalClientFonts.current
   // The tab whose Rename Session balloon is open.
   var renaming by remember { mutableStateOf<String?>(null) }
@@ -113,6 +120,10 @@ fun TerminalHeaderTabs(
               rename,
               showList = { tabsState.listOpen = true },
               openInEditor = { session.moveTerminalToEditor(it) },
+              canUnsplit = splits.canUnsplit(cell),
+              splitAction = { actionId ->
+                splits.perform(actionId, tab.id) { session.openTerminal(origin = it) }
+              },
             ) {
               tabsState.selectedId = it
             }
@@ -156,7 +167,7 @@ fun TerminalHeaderTabs(
     IconButton(
       "expui/general/add.svg",
       IdeateBundle.message("terminal.new.tab"),
-      onClick = { if (state.terminalsReady) session.openTerminal() },
+      onClick = { if (state.terminalsReady) session.openTerminal(origin = origin) },
       modifier = Modifier.padding(start = 4.dp).alpha(buttonsAlpha),
       size = Islands.tabHeight,
     )
@@ -178,7 +189,7 @@ fun TerminalHeaderTabs(
         AppPopup(DropDownPosition(beside = false), onDismissRequest = close) {
           TerminalPredefinedSessionList(
             found,
-            onOpen = { session.openTerminal(it.shellCommand, it.presentableName) },
+            onOpen = { session.openTerminal(it.shellCommand, it.presentableName, origin) },
             // TerminalUtil.TERMINAL_CONFIGURABLE_ID
             onSettings = { session.openSettingsWindow(SettingsOpen("terminal")) },
             onClose = close,
@@ -299,21 +310,22 @@ internal fun HideWithLastTab(hasTabs: Boolean, ready: Boolean, onHide: () -> Uni
 }
 
 /**
- * The Terminal tool window's content (spec 2.2): the selected terminal. The tabs are in the header
- * ([TerminalHeaderTabs]). A window with no tab opens one. [focus] tells the keyboard bar which
- * terminal has the keyboard.
+ * What the Terminal window does as a whole while it shows, whatever its cells: its [splits] follow
+ * the open tabs, the focus goes to the cell that is to have it, a window with no tab opens one, and
+ * it hides with its last one.
  */
 @Composable
-fun TerminalToolWindow(
+fun TerminalWindowEffects(
   state: SessionState,
   session: ClientSession,
-  focus: TerminalFocus,
-  tabsState: TerminalTabsState,
+  splits: TerminalSplits,
   onHide: () -> Unit,
-  modifier: Modifier = Modifier,
 ) {
   val tabs = state.terminalWindowTabs
-  TerminalTabSelection(tabs, tabsState, session::selectTerminal)
+  LaunchedEffect(tabs.map { it.id }) { splits.settle(tabs) }
+  LaunchedEffect(splits.focusRequests) {
+    if (splits.focusRequests > 0) splits.active.focus.requestFocus()
+  }
   // The bar button is there before the project is bound; once it is, each show restores the
   // stored tabs the first time and opens a tab when there is none (`onToolWindowShown`).
   LaunchedEffect(state.terminalsReady) {
@@ -321,26 +333,55 @@ fun TerminalToolWindow(
   }
 
   HideWithLastTab(tabs.isNotEmpty(), state.terminalsReady, onHide)
+}
 
-  val selected = tabsState.selected(tabs) ?: return
-  val currentTabs by rememberUpdatedState(tabs)
-  TerminalTabContent(
-    selected,
-    state,
-    session,
-    focus,
-    modifier,
-    closeTab = { id -> session.closeTerminals(listOf(id)) },
-    newTab = { session.openTerminal() },
-    showTabList = { (currentTabs.size > 1).also { if (it) tabsState.listOpen = true } },
-    openInEditor = { id -> session.moveTerminalToEditor(id) },
-  )
+/**
+ * The content of one [cell] of the Terminal tool window (spec 2.2): its selected terminal. The tabs
+ * are in the cell's header ([TerminalHeaderTabs]). [focus] tells the keyboard bar which terminal
+ * has the keyboard.
+ */
+@Composable
+fun TerminalToolWindow(
+  state: SessionState,
+  session: ClientSession,
+  focus: TerminalFocus,
+  splits: TerminalSplits,
+  cell: TerminalCell,
+  modifier: Modifier = Modifier,
+) {
+  val tabs = cell.tabs(state.terminalWindowTabs)
+  TerminalTabSelection(tabs, cell.tabsState, session::selectTerminal)
+  val selected = cell.tabsState.selected(tabs) ?: return
+  val id = selected.id
+  splits.view(id).invoke {
+    // The view moves to other cells, so its actions ask for the tab's cell when they run.
+    TerminalTabContent(
+      selected,
+      state,
+      session,
+      focus,
+      modifier,
+      closeTab = { session.closeTerminals(listOf(it)) },
+      newTab = { session.openTerminal(origin = TerminalTabOrigin(id, TerminalTabPlace.BESIDE)) },
+      showTabList = {
+        val own = splits.cellOf(id)
+        (own != null && own.ids.size > 1).also { if (it) own?.tabsState?.listOpen = true }
+      },
+      openInEditor = { session.moveTerminalToEditor(it) },
+      splitAction = { actionId ->
+        splits.perform(actionId, id) { session.openTerminal(origin = it) }
+      },
+      takesFocus = cell === splits.active,
+    )
+  }
 }
 
 /**
  * One terminal [tab] with its keys and actions: the Terminal window's selected tab, or a terminal
  * in the editor. There [newTab], [showTabList] and [openInEditor] are null: their actions need the
- * tool window (`TerminalNewTabAction.update`), so their keys go on.
+ * tool window (`TerminalNewTabAction.update`), so their keys go on. [splitAction] is off there too.
+ * [takesFocus]: the terminal takes the keyboard focus when it comes on screen; a split window's
+ * other cells don't.
  */
 @Composable
 internal fun TerminalTabContent(
@@ -353,6 +394,8 @@ internal fun TerminalTabContent(
   newTab: (() -> Unit)? = null,
   showTabList: (() -> Boolean)? = null,
   openInEditor: ((String) -> Unit)? = null,
+  splitAction: (String) -> Boolean = { false },
+  takesFocus: Boolean = true,
 ) {
   val scheme = state.scheme ?: return
   val ready by rememberUpdatedState(state.terminalsReady)
@@ -384,9 +427,10 @@ internal fun TerminalTabContent(
             showTabList = showTabList ?: { false },
             closeTab = { closeTab(tab.id) },
             openInEditor = openInEditor?.let { move -> { move(tab.id) } },
+            splitAction = { ready && splitAction(it) },
           )
         }
-      TerminalView(tab, scheme, input, actions, focus, Modifier.fillMaxSize())
+      TerminalView(tab, scheme, input, actions, focus, Modifier.fillMaxSize(), takesFocus)
     }
   }
 }
@@ -413,8 +457,8 @@ internal fun terminalGearMenu(openSettings: () -> Unit): List<MenuEntry> =
  * [tabId] is the tab clicked; Select Next and Previous move from [selectedId], wrapping
  * (`NextTab`). [rename] opens Rename Session on the tab; null greys it out (a classic tab).
  * [showList] opens Show List of Tabs, which is only in the menu with two tabs or more;
- * [openInEditor] moves the tab to the editor. shortcut: the splits are greyed out until their row
- * in terminal-parity.md is built.
+ * [openInEditor] moves the tab to the editor. [splitAction] runs a split item's action
+ * ([TerminalSplits.perform]); Split and Move needs two tabs or more, Unsplit [canUnsplit].
  */
 internal fun terminalTabMenu(
   tabIds: List<String>,
@@ -425,9 +469,17 @@ internal fun terminalTabMenu(
   rename: ((String) -> Unit)? = null,
   showList: () -> Unit = {},
   openInEditor: (String) -> Unit = {},
+  canUnsplit: Boolean = false,
+  splitAction: (String) -> Unit = {},
   select: (String) -> Unit,
 ): List<MenuEntry> {
-  fun later(label: String) = MenuItem(label, enabled = false)
+  fun split(actionId: String, label: String, iconPath: String? = null) =
+    MenuItem(
+      label,
+      ActionMenus.shortcutText(actionId),
+      iconPath = iconPath,
+      onClick = { splitAction(actionId) },
+    )
   fun step(forward: Boolean) {
     val from = tabIds.indexOf(selectedId ?: tabId).coerceAtLeast(0)
     select(tabIds[(from + if (forward) 1 else -1).mod(tabIds.size)])
@@ -462,10 +514,22 @@ internal fun terminalTabMenu(
       onClick = { close(tabIds - tabId) },
     ),
     MenuSeparator,
-    later(IdeateBundle.message("terminal.tab.menu.split.right")),
-    later(IdeateBundle.message("terminal.tab.menu.split.move.right")),
-    later(IdeateBundle.message("terminal.tab.menu.split.down")),
-    later(IdeateBundle.message("terminal.tab.menu.split.move.down")),
+    split(
+      "TW.SplitRight",
+      IdeateBundle.message("terminal.tab.menu.split.right"),
+      "expui/general/splitVertically.svg",
+    ),
+    split("TW.SplitAndMoveRight", IdeateBundle.message("terminal.tab.menu.split.move.right"))
+      .takeIf { tabIds.size > 1 },
+    split(
+      "TW.SplitDown",
+      IdeateBundle.message("terminal.tab.menu.split.down"),
+      "expui/general/splitHorizontally.svg",
+    ),
+    split("TW.SplitAndMoveDown", IdeateBundle.message("terminal.tab.menu.split.move.down")).takeIf {
+      tabIds.size > 1
+    },
+    split("TW.Unsplit", IdeateBundle.message("terminal.tab.menu.unsplit")).takeIf { canUnsplit },
     MenuSeparator,
     MenuItem(
       IdeateBundle.message("terminal.tab.menu.next"),

@@ -333,7 +333,17 @@ object KeymapShortcuts {
    * Find's.
    */
   private val BOUND_ACTIONS =
-    mapOf("Terminal.Find" to "Find", "Terminal.CloseTab" to "CloseContent")
+    mapOf(
+      "Terminal.Find" to "Find",
+      "Terminal.CloseTab" to "CloseContent",
+      "TW.SplitRight" to "SplitVertically",
+      "TW.SplitAndMoveRight" to "MoveTabRight",
+      "TW.SplitDown" to "SplitHorizontally",
+      "TW.SplitAndMoveDown" to "MoveTabDown",
+      "TW.Unsplit" to "Unsplit",
+      "TW.MoveToNextSplitter" to "NextSplitter",
+      "TW.MoveToPreviousSplitter" to "PrevSplitter",
+    )
 
   /** The `<action>` elements of a keymap file, in file order. */
   private fun parseKeymap(text: String, path: String): MutableMap<String, Entry> {

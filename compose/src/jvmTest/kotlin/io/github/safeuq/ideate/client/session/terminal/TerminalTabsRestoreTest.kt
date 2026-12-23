@@ -203,6 +203,24 @@ class TerminalTabsRestoreTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
+   * A split starts in its tab's folder (`createContentCopy`); New Tab in the project's.
+   */
+  @Test
+  fun aSplitStartsInItsTabsFolder() {
+    val sessions = sessions { listOf(remote) }
+    sessions.toolWindowShown(lifetime)
+    val id = tabs.get().single().id
+    sessions.open(lifetime, origin = TerminalTabOrigin(id, TerminalTabPlace.RIGHT))
+    sessions.open(lifetime, origin = TerminalTabOrigin(id, TerminalTabPlace.BESIDE))
+    assertEquals(
+      listOf(remote.workingDirectory, remote.workingDirectory, null),
+      writes.poll(5, TimeUnit.SECONDS)?.map { it.workingDirectory },
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
    * Nothing is saved before the first show, so an empty window can't write over the stored tabs;
    * after it, a new tab is saved as JetBrains Client saves it.
    */

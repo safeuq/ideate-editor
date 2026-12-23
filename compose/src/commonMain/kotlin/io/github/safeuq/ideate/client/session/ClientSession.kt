@@ -205,6 +205,7 @@ import io.github.safeuq.ideate.client.session.terminal.OpenShellAction
 import io.github.safeuq.ideate.client.session.terminal.TerminalFileUrl
 import io.github.safeuq.ideate.client.session.terminal.TerminalSessions
 import io.github.safeuq.ideate.client.session.terminal.TerminalStartupBackend
+import io.github.safeuq.ideate.client.session.terminal.TerminalTabOrigin
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabsStorage
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabsStorageMigration
@@ -575,10 +576,15 @@ class ClientSession(
 
   /**
    * Opens a terminal tab (a shell on the backend); it shows up in [SessionState.terminals]. A row
-   * of New Predefined Session ▾ gives its [shellCommand] and [tabName].
+   * of New Predefined Session ▾ gives its [shellCommand] and [tabName]; [origin] is the tab it was
+   * opened from.
    */
-  fun openTerminal(shellCommand: List<String>? = null, tabName: String? = null) = onRd {
-    checkNotNull(terminalSessions) { "No project yet" }.open(shellCommand, tabName)
+  fun openTerminal(
+    shellCommand: List<String>? = null,
+    tabName: String? = null,
+    origin: TerminalTabOrigin? = null,
+  ) = onRd {
+    checkNotNull(terminalSessions) { "No project yet" }.open(shellCommand, tabName, origin)
   }
 
   /**

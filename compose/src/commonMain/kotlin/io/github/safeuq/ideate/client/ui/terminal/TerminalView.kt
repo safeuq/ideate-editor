@@ -177,6 +177,8 @@ class TerminalActions(
   val showTabList: () -> Boolean = { false },
   /** Open as Editor Tab; null for a terminal in the editor. */
   val openInEditor: (() -> Unit)? = null,
+  /** Runs one of the window's split actions (`TW.*`); false when it is off. */
+  val splitAction: (String) -> Boolean = { false },
 )
 
 /** A cell: [row] counts from the first history line, [column] from the left. */
@@ -215,6 +217,8 @@ fun TerminalView(
   actions: TerminalActions,
   focus: TerminalFocus,
   modifier: Modifier = Modifier,
+  /** Whether the terminal takes the keyboard focus when it comes on screen. */
+  takesFocus: Boolean = true,
 ) {
   val fonts = LocalClientFonts.current
   val density = LocalDensity.current
@@ -283,7 +287,7 @@ fun TerminalView(
     if (columns >= 2 && rows >= 1) actions.resize(columns, rows)
   }
 
-  LaunchedEffect(tab.id) { focusRequester.requestFocus() }
+  LaunchedEffect(tab.id) { if (takesFocus) focusRequester.requestFocus() }
   LaunchedEffect(focused, screen.cursor, caretBlinking.periodMillis) {
     blinkOn = true
     while (focused && screen.cursor.blinking) {
@@ -533,6 +537,7 @@ fun TerminalView(
       "MoveToolWindowTabToEditorAction" -> actions.openInEditor?.invoke() ?: return false
       "Terminal.CloseTab" -> actions.closeTab()
       "ShowContent" -> if (!actions.showTabList()) return false
+      in SPLIT_ACTION_IDS -> if (!actions.splitAction(actionId)) return false
       // Off in the alternate screen (`isOutputModelEditor`): the key then goes to the program.
       "Terminal.LineUp" -> if (screen.alternate) return false else scrollByLines(-1)
       "Terminal.LineDown" -> if (screen.alternate) return false else scrollByLines(1)
@@ -1320,6 +1325,18 @@ private val CONTROL_LETTER_KEYS =
     Key.Z,
   )
 
+/** The Terminal window's split actions ([TerminalSplits.perform]). */
+internal val SPLIT_ACTION_IDS =
+  setOf(
+    "TW.SplitRight",
+    "TW.SplitDown",
+    "TW.SplitAndMoveRight",
+    "TW.SplitAndMoveDown",
+    "TW.Unsplit",
+    "TW.MoveToNextSplitter",
+    "TW.MoveToPreviousSplitter",
+  )
+
 /** The actions [performTerminalAction] runs. */
 private val TERMINAL_OWN_ACTION_IDS =
   setOf(
@@ -1335,7 +1352,7 @@ private val TERMINAL_OWN_ACTION_IDS =
     "Terminal.LineDown",
     "Terminal.PageUp",
     "Terminal.PageDown",
-  )
+  ) + SPLIT_ACTION_IDS
 
 /**
  * `TerminalEventDispatcher.ALLOWED_ACTION_IDS` with `getAllowedActionIds`' platform changes: on a

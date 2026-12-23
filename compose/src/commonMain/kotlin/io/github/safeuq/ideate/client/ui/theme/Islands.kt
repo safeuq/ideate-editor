@@ -640,6 +640,9 @@ object Islands {
   /** BaseLabel's ToolWindow.Header.labelLeftRightInsets (0, 12, 0, 16): title to the first tab. */
   val headerTitleEndInset = 16.dp
 
+  /** The first tab in a header without a title, a split window's other cells (read live). */
+  val untitledHeaderTabStart = 4.dp
+
   // IslandsTabPainter.getColors; a key the theme leaves out (EditorTabs.regularBackground,
   // regularBorderColor, hoverBorderColor in Islands) paints nothing.
   private fun colorOrTransparent(key: String) = color(key) { Color.Transparent }

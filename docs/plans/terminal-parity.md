@@ -998,3 +998,21 @@ The focus on Cancel on a Mac was seen live and stays.
 **The hash in an editor tab's path** is made from the folder the workspace file is saved in: the first JetBrains product folder with the project, e.g. `~/Library/Application Support/JetBrains/IntelliJIdea2026.3`, and Ideate's own data folder only when there is no JetBrains folder. Test: `JetBrainsWorkspaceTest.aTerminalsEditorTabHasTheHashOfJetBrainsClientsFolder`, seen failing with the hash of Ideate's folder.
 
 **Open:** JetBrains Client always asks before closing a tab whose `processType` is `NON_SHELL` (`TerminalTabCloseListenerImpl.shouldConfirmClosing`). Ideate treats it as a shell.
+
+## Addendum (2026-12-23, 08:42 IST): item 11, splits: built
+
+- `TerminalSplits` (`ui/terminal/TerminalSplits.kt`) is `InternalDecoratorImpl`'s tree: a `TerminalCell` or a `TerminalSplit` of two parts. `settle` places new tabs and drops empty cells; `splitAndMove`, `unsplit` and `moveToSplitter` are the actions, and `perform` runs them by their `TW.*` id for the tab menu and the keys.
+- A new tab says where it was opened from (`TerminalTabState.origin`): + and ⌄ put it in their own cell, Split Right and Down in a new one, started in the original tab's folder.
+- Each cell is a `ToolWindowPanel`. The title is in the top-left cell only, ⋮ and Hide in the top-right one only (`InternalDecoratorImpl.reshape`).
+- The `TW.*` ids have the shortcuts of the editor's split actions (`use-shortcut-of`), e.g. Next Splitter ⌥⇥ on the Mac.
+- A terminal's view moves with its tab (`movableContentOf`), so its scroll position and selection stay. `SplitPane` is a plain `Layout` for that: `BoxWithConstraints` composed its panes during layout, after the view had left its old place, and the view was made anew.
+
+| Measured in Ideate | JetBrains Client | Ideate |
+|---|---|---|
+| First tab label in a cell without a title | x 4 | x 4 |
+| Room between two cells' islands | 3 + 1 + 3 | 7 |
+| New tab in Split Right | "Remote (2)", in the original tab's folder | the same |
+
+**Seen live in Ideate:** Split Right, Split Down in a cell, ⌥⇥, Unsplit, Split and Move Right, a cell going with its last tab, dragging the divider, and hiding and showing the split window. **From the source only:** in JetBrains Client, Split and Move, the splitter keys, and what a cell selects after a tab leaves it.
+
+**Left:** the restored tabs come back in the order they were opened, not in the cells' order. Dragging a tab into another cell isn't built.

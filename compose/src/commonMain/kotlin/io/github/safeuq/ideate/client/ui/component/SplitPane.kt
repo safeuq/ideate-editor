@@ -7,14 +7,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,9 +30,11 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -87,46 +84,67 @@ fun SplitPane(
   first: @Composable () -> Unit,
   second: @Composable () -> Unit,
 ) {
-  BoxWithConstraints(modifier) {
-    val room = (if (stacked) maxHeight else maxWidth) - gap
+  // While a finger drags, the gap widens to SplitLook.touchGap so the pill has room around it;
+  // each pane gives half, so the border's centre (and the proportion) stays where it was.
+  var touchDrag by remember { mutableStateOf(false) }
+  val extra by
+    animateDpAsState(
+      if (touchDrag) (SplitLook.touchGap - gap).coerceAtLeast(0.dp) else 0.dp,
+      label = "split gap",
+    )
+  // Set by the measure below, read by a drag.
+  val measured = remember { MeasuredSplit() }
+  val margin = maxOf(SplitLook.grabMargin, (SplitLook.touchGap - gap) / 2)
+  // A plain layout, not BoxWithConstraints: that composes the panes while it is laid out, too late
+  // for movable content that has already left its old place (a terminal's view, on a split).
+  Layout(
+    content = {
+      Box { first() }
+      Box { second() }
+      // Painted on the border, over the panes, so a pane drawing past its edge can't hide it.
+      Border(
+        stacked,
+        line = gapColor,
+        lineThickness = gap + extra,
+        measured,
+        onProportion,
+        pill = touchDrag,
+        onTouchDrag = { touchDrag = it },
+      )
+    },
+    modifier,
+  ) { (firstPane, secondPane, border), constraints ->
+    val width = constraints.maxWidth
+    val height = constraints.maxHeight
+    val length = if (stacked) height else width
+    val room = length.toDp() - gap
     val firstSize =
       (room * shownProportion(proportion, room.value, SplitLook.leastPane.value)).coerceAtLeast(
         minOf(firstLeast, room - SplitLook.leastPane),
       )
-    // While a finger drags, the gap widens to SplitLook.touchGap so the pill has room around it;
-    // each pane gives half, so the border's centre (and the proportion) stays where it was.
-    var touchDrag by remember { mutableStateOf(false) }
-    val extra by
-      animateDpAsState(
-        if (touchDrag) (SplitLook.touchGap - gap).coerceAtLeast(0.dp) else 0.dp,
-        label = "split gap",
+    measured.first = firstSize
+    measured.room = room
+    fun across(size: Int) =
+      if (stacked) Constraints.fixed(width, size.coerceAtLeast(0))
+      else Constraints.fixed(size.coerceAtLeast(0), height)
+    val firstLength = (firstSize - extra / 2).roundToPx()
+    val secondStart = firstLength + (gap + extra).roundToPx()
+    val panes =
+      listOf(
+        firstPane.measure(across(firstLength)) to 0,
+        secondPane.measure(across(length - secondStart)) to secondStart,
+        border.measure(across((gap + margin * 2).roundToPx())) to (firstSize - margin).roundToPx(),
       )
-    if (stacked) {
-      Column {
-        Box(Modifier.fillMaxWidth().height(firstSize - extra / 2)) { first() }
-        Spacer(Modifier.height(gap + extra))
-        Box(Modifier.fillMaxWidth().weight(1f)) { second() }
-      }
-    } else {
-      Row {
-        Box(Modifier.fillMaxHeight().width(firstSize - extra / 2)) { first() }
-        Spacer(Modifier.width(gap + extra))
-        Box(Modifier.fillMaxHeight().weight(1f)) { second() }
-      }
+    layout(width, height) {
+      for ((pane, start) in panes) if (stacked) pane.place(0, start) else pane.place(start, 0)
     }
-    Border(
-      stacked,
-      gap,
-      // Painted on the border, over the panes, so a pane drawing past its edge can't hide it.
-      line = gapColor,
-      lineThickness = gap + extra,
-      firstSize,
-      room,
-      onProportion,
-      pill = touchDrag,
-      onTouchDrag = { touchDrag = it },
-    )
   }
+}
+
+/** A split's last measured sizes: its first pane with the plain gap, and the panes' room. */
+private class MeasuredSplit {
+  var first = 0.dp
+  var room = 0.dp
 }
 
 /** Sizes of a split's border; the colours follow the theme. */
@@ -177,37 +195,29 @@ internal fun draggedProportion(startFirst: Float, delta: Float, room: Float, lea
 private const val DEFAULT_WEIGHT = 0.33f // WindowInfoImpl.DEFAULT_WEIGHT
 
 /**
- * The draggable border over the [gap] after [firstSize] (the first pane's size with the plain gap).
- * [line], when given, paints the gap ([lineThickness], wider while a finger drags). [pill] shows
- * while a finger drags; [onTouchDrag] reports when one starts and ends.
+ * The draggable border over the gap, placed by [SplitPane], whose sizes are in [measured]. [line],
+ * when given, paints the gap ([lineThickness], wider while a finger drags). [pill] shows while a
+ * finger drags; [onTouchDrag] reports when one starts and ends.
  */
 @Composable
 private fun Border(
   stacked: Boolean,
-  gap: Dp,
   line: Color,
   lineThickness: Dp,
-  firstSize: Dp,
-  room: Dp,
+  measured: MeasuredSplit,
   onProportion: (Float) -> Unit,
   pill: Boolean,
   onTouchDrag: (Boolean) -> Unit,
 ) {
   val density = LocalDensity.current
   val pointers = LocalResizePointers.current
-  val margin = maxOf(SplitLook.grabMargin, (SplitLook.touchGap - gap) / 2)
-  val thickness = gap + margin * 2
-  val currentFirst by rememberUpdatedState(firstSize)
-  val currentRoom by rememberUpdatedState(room)
   val report by rememberUpdatedState(onProportion)
   val touchDrag by rememberUpdatedState(onTouchDrag)
   // The border moves with the drag, so pointer positions (relative to it) are added to where it
   // was laid out when the event came: positions along the split.
   var placedAt by remember { mutableFloatStateOf(0f) }
   Box(
-    (if (stacked) Modifier.offset(y = firstSize - margin).fillMaxWidth().height(thickness)
-      else Modifier.offset(x = firstSize - margin).fillMaxHeight().width(thickness))
-      .onPlaced { coordinates ->
+    Modifier.onPlaced { coordinates ->
         val position = coordinates.positionInParent()
         placedAt = if (stacked) position.y else position.x
       }
@@ -218,8 +228,8 @@ private fun Border(
             placedAt + if (stacked) change.position.y else change.position.x
 
           val down = awaitFirstDown()
-          val start = with(density) { currentFirst.toPx() }
-          val roomPx = with(density) { currentRoom.toPx() }
+          val start = with(density) { measured.first.toPx() }
+          val roomPx = with(density) { measured.room.toPx() }
           val least = with(density) { SplitLook.leastPane.toPx() }
           val downAt = along(down)
           // A finger sees the pill (and the wider gap) as soon as it presses the border; it goes

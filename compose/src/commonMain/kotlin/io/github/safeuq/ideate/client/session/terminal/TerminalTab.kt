@@ -66,7 +66,19 @@ data class TerminalTabState(
   @Transient val restored: Boolean = false,
   /** The tab shows in the editor (Open as Editor Tab), not in the Terminal window. */
   val inEditor: Boolean = false,
+  /** Where the tab was opened from; null when not from a tab, e.g. for a restored one. */
+  @Transient val origin: TerminalTabOrigin? = null,
 )
+
+/** A tab opened from tab [tabId]: [place] is where it goes, seen from that tab. */
+data class TerminalTabOrigin(val tabId: String, val place: TerminalTabPlace)
+
+/** The same cell of the Terminal window (New Tab), or a new one (Split Right, Split Down). */
+enum class TerminalTabPlace {
+  BESIDE,
+  RIGHT,
+  DOWN,
+}
 
 /**
  * Opens a tab's links session on the backend (`SearchKernel.terminalHyperlinks`): events to send,
