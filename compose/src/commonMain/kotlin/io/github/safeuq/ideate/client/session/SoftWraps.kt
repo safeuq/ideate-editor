@@ -59,6 +59,8 @@ data class SoftWrapSettings(val masks: String? = DEFAULT_MASKS, val indent: Int?
  * @param customIndent spaces a wrapped row starts further right than its line's text
  *   (`CUSTOM_SOFT_WRAP_INDENT`); null puts it at the left edge (`USE_CUSTOM_SOFT_WRAP_INDENT` off)
  * @param hintWidths the inline hints' widths by the offset they stand before
+ * @param previous the wraps before an edit: lines it did not change keep theirs, so that a key
+ *   press in a large file wraps one line
  */
 class SoftWraps(
   private val text: String,
@@ -66,13 +68,125 @@ class SoftWraps(
   private val charWidth: Float,
   private val signWidth: Float,
   private val customIndent: Int? = 0,
-  private val hintWidths: Map<Int, Float> = emptyMap(),
+  hintWidths: Map<Int, Float> = emptyMap(),
+  previous: SoftWraps? = null,
 ) {
   private val maxWidthAtWrap = visibleWidth - signWidth
+  // Sorted arrays: a lookup in a map for every character takes longer than the wrapping.
+  private val hintOffsets = hintWidths.keys.toIntArray().also { it.sort() }
+  private val hintSizes = FloatArray(hintOffsets.size) { hintWidths.getValue(hintOffsets[it]) }
+  /** By the start of the line. */
+  private val wrapped = HashMap<Int, WrappedLine>()
+
+  private class WrappedLine(val row: VisualLines.Row, val wraps: List<SoftWrap>)
+
+  /** The rows of the whole text. */
+  fun rows(lineStarts: IntArray, regions: List<FoldRegion>): VisualLines {
+    val visual = VisualLines(lineStarts, text.length, regions, ::of)
+    // Not kept longer: each one would keep the one before it.
+    unchanged = null
+    return visual
+  }
+
+  private var unchanged =
+    previous
+      ?.takeIf {
+        it.visibleWidth == visibleWidth &&
+          it.charWidth == charWidth &&
+          it.signWidth == signWidth &&
+          it.customIndent == customIndent
+      }
+      ?.let { Unchanged(it) }
+
+  /** The lines before and after the edit that made [text] out of [old]'s text. */
+  private inner class Unchanged(private val old: SoftWraps) {
+    private val moved = text.length - old.text.length
+    private val shorter = minOf(text.length, old.text.length)
+    private val before: Int
+    private val after: Int
+
+    // Loops, not firstOrNull over a range: that makes an object for every character.
+    init {
+      var same = 0
+      while (same < shorter && text[same] == old.text[same]) same++
+      before = same
+      same = 0
+      while (
+        same < shorter - before &&
+          text[text.length - 1 - same] == old.text[old.text.length - 1 - same]
+      ) same++
+      after = same
+    }
+
+    /** The wraps [row] had before the edit; null when it or its folds or hints changed. */
+    fun of(row: VisualLines.Row): List<SoftWrap>? {
+      val shift =
+        when {
+          row.end <= before -> 0
+          row.start >= text.length - after -> moved
+          else -> return null
+        }
+      val line = old.wrapped[row.start - shift] ?: return null
+      if (!samePieces(row, line.row, shift) || !sameHints(row, line.row, shift)) return null
+      return if (shift == 0) line.wraps else line.wraps.map { it.copy(offset = it.offset + shift) }
+    }
+
+    private fun samePieces(row: VisualLines.Row, oldRow: VisualLines.Row, shift: Int) =
+      row.pieces.size == oldRow.pieces.size &&
+        row.pieces.indices.all { index ->
+          val piece = row.pieces[index]
+          val oldPiece = oldRow.pieces[index]
+          piece.start - shift == oldPiece.start &&
+            piece.end - shift == oldPiece.end &&
+            piece.region?.placeholder == oldPiece.region?.placeholder
+        }
+
+    private fun sameHints(row: VisualLines.Row, oldRow: VisualLines.Row, shift: Int): Boolean {
+      var index = firstHint(row.start)
+      var oldIndex = old.firstHint(oldRow.start)
+      while (index < hintOffsets.size && hintOffsets[index] <= row.end) {
+        if (
+          oldIndex == old.hintOffsets.size ||
+            hintOffsets[index] - shift != old.hintOffsets[oldIndex] ||
+            hintSizes[index] != old.hintSizes[oldIndex]
+        )
+          return false
+        index++
+        oldIndex++
+      }
+      return oldIndex == old.hintOffsets.size || old.hintOffsets[oldIndex] > oldRow.end
+    }
+  }
 
   /** The breaks in [row], a whole document line (or the lines a fold joins). */
-  fun of(row: VisualLines.Row): List<SoftWrap> {
-    if (hintWidths.isEmpty() && row.length * charWidth <= visibleWidth) return emptyList()
+  private fun of(row: VisualLines.Row): List<SoftWrap> {
+    val firstHint = firstHint(row.start)
+    val hasHints = firstHint < hintOffsets.size && hintOffsets[firstHint] <= row.end
+    if (!hasHints && row.length * charWidth <= visibleWidth) return emptyList()
+    val wraps = unchanged?.of(row) ?: wrap(row, firstHint)
+    wrapped[row.start] = WrappedLine(row, wraps)
+    return wraps
+  }
+
+  /** The index of the first hint at or after [offset]. */
+  private fun firstHint(offset: Int): Int {
+    var low = 0
+    var high = hintOffsets.size
+    while (low < high) {
+      val middle = (low + high) / 2
+      if (hintOffsets[middle] < offset) low = middle + 1 else high = middle
+    }
+    return low
+  }
+
+  private fun wrap(row: VisualLines.Row, firstHint: Int): List<SoftWrap> {
+    var hint = firstHint
+    /** The width of the hints at [offset]; the index only moves back after a break. */
+    fun hintWidth(offset: Int): Float {
+      while (hint > 0 && hintOffsets[hint - 1] >= offset) hint--
+      while (hint < hintOffsets.size && hintOffsets[hint] < offset) hint++
+      return if (hint < hintOffsets.size && hintOffsets[hint] == offset) hintSizes[hint] else 0f
+    }
     val wraps = mutableListOf<SoftWrap>()
     val lineEnd = row.end
     var pieceIndex = 0
@@ -124,8 +238,6 @@ class SoftWraps(
     }
     return wraps
   }
-
-  private fun hintWidth(offset: Int) = if (hintWidths.isEmpty()) 0f else hintWidths[offset] ?: 0f
 
   private fun afterCharacter(offset: Int) =
     if (

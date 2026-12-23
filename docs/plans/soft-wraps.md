@@ -160,3 +160,26 @@ The layout is measured in JetBrains Client first and goes into a table here: a `
 - `SoftWraps`: each rule of "Where a line is wrapped" with the numbers IntelliJ gives (the measured lines), a fold at the edge, a hint at the edge, a word longer than the row, a surrogate pair, a width smaller than one character (must end).
 - `VisualLines`: offset → row and column → offset for every offset of a text with folds and wraps, both sides of a wrap; without wraps the results equal today's.
 - the editor: a click in row 2 finds its character; the gutter has one number per line; a new width keeps the top line; a text that just fits without the scroll bar gives the same rows on every pass.
+
+## Addendum 2026-12-23 18:52 IST: a key press wraps only the changed lines
+
+This replaces "All lines are wrapped at once, after each edit" and "there is no cache" above. A width change still wraps all lines. After an edit, `SoftWraps(…, previous = <the wraps before it>)` keeps the breaks of every line whose text, folds and hints are the same, and moves their offsets. `SoftWraps.rows(…)` builds the `VisualLines`; the view keeps the last `SoftWraps` and hands it to the next one.
+
+Measured on the Mac, 45 columns, one character typed in the middle of the text, the middle of 60 runs:
+
+| Text | Key press | All lines |
+|---|---|---|
+| 20,000 lines of code, 1.8 million characters | 4.2 ms | 12.7 ms |
+| the same, a hint in every line | 8.1 ms | 15.8 ms |
+| 5,000 lines of prose, 1.6 million characters | 2.0 ms | 8.7 ms |
+| the same, a hint in every line | 2.7 ms | 10.5 ms |
+
+About 2.9 of the 4.2 ms go into comparing the old and the new text to find the edit (`SoftWraps.Unchanged`). The edit's place is known where the text changes, so step 3 can pass it in and leave most of that out.
+
+Not measured yet: a phone. It must be done before step 3 is pushed, on the Redmi or an emulator, and needs no change to the app:
+
+1. Put the measuring loop (the two texts above, with and without hints, `SoftWraps(…).rows(…)` timed with `System.nanoTime()`) into an object with a `@JvmStatic fun main` in `compose/src/jvmTest`, and compile it with `:compose:compileTestKotlinJvm`.
+2. Put its classes and those of `SoftWraps`, `VisualLines`, `FoldRegion` and `Folding` into a jar, and run `d8 --release --min-api 29` on it together with the jars of `kotlin-stdlib` and `kotlinx-serialization-core-jvm`.
+3. `adb push` the result to `/data/local/tmp`, run `CLASSPATH=/data/local/tmp/softwraps.jar app_process / <the object's full name>` in the adb shell, and delete the file.
+
+`app_process` runs the code without the compilation an installed app gets, so the first runs are slower than in the app; the middle of the 60 runs is the number to compare.

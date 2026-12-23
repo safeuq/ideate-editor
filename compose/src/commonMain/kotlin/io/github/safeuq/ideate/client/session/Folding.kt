@@ -157,6 +157,23 @@ class VisualLines(
 
   private fun split(whole: Row, wraps: List<SoftWrap>): List<Row> {
     val rows = ArrayList<Row>(wraps.size + 1)
+    val only = whole.pieces.singleOrNull()
+    if (only != null && only.region == null) {
+      // Nearly every line; a list that can grow for each row would take most of the time.
+      for (index in 0..wraps.size) {
+        val start = if (index == 0) only.start else wraps[index - 1].offset
+        val end = if (index == wraps.size) only.end else wraps[index].offset
+        rows +=
+          Row(
+            whole.firstLine,
+            whole.lastLine,
+            listOf(Piece(start, end)),
+            wraps.getOrNull(index - 1),
+            endsWithWrap = index < wraps.size,
+          )
+      }
+      return rows
+    }
     var pieces = mutableListOf<Piece>()
     var next = 0
     fun endRow() {

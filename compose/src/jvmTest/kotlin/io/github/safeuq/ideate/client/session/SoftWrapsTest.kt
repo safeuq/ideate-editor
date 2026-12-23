@@ -15,8 +15,7 @@ class SoftWrapsTest {
     customIndent: Int? = 0,
   ): VisualLines {
     val starts = listOf(0) + text.indices.filter { text[it] == '\n' }.map { it + 1 }
-    val wraps = SoftWraps(text, width, 1f, 1f, customIndent, hints)
-    return VisualLines(starts.toIntArray(), text.length, folds, wraps::of)
+    return SoftWraps(text, width, 1f, 1f, customIndent, hints).rows(starts.toIntArray(), folds)
   }
 
   private fun VisualLines.texts(text: String) = rows.map { it.text(text) }
@@ -56,10 +55,8 @@ class SoftWrapsTest {
     val sentence =
       "Soft wraps break a long line of text into several rows on the screen, without changing " +
         "the file (see docs/plans), so nothing has to be scrolled sideways. "
-    fun rows(text: String): List<String> {
-      val wraps = SoftWraps(text, 348f, 7.8f, 7f)
-      return VisualLines(intArrayOf(0), text.length, emptyList(), wraps::of).texts(text)
-    }
+    fun rows(text: String) =
+      SoftWraps(text, 348f, 7.8f, 7f).rows(intArrayOf(0), emptyList()).texts(text)
     assertEquals(
       listOf(
         "Soft wraps break a long line of text into ",
@@ -137,6 +134,52 @@ class SoftWrapsTest {
           assertEquals(offset, row.offsetAt(row.columnOf(offset)))
         }
       }
+    }
+  }
+
+  /**
+   * After any edit, with folds and hints that come, go and change, the rows are those of the new
+   * text wrapped afresh.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602
+   */
+  @Test
+  fun anEditGivesTheRowsOfAFreshWrap() {
+    val random = Random(6022)
+    fun words(count: Int) =
+      (0 until count).joinToString("") { listOf("ab ", "c", ", ", "\n", "(d)").random(random) }
+    var text = words(150)
+    var hints = emptyMap<Int, Float>()
+    var folds = emptyList<FoldRegion>()
+    var previous: SoftWraps? = null
+    repeat(500) { round ->
+      val start = random.nextInt(text.length + 1)
+      val end = minOf(text.length, start + random.nextInt(8))
+      val typed = words(random.nextInt(4))
+      val moved = typed.length - (end - start)
+      text = text.replaceRange(start, end, typed)
+      fun move(offset: Int) = if (offset <= start) offset else maxOf(start, offset + moved)
+      hints = hints.entries.associate { move(it.key) to it.value }
+      if (round % 3 == 0) hints = hints + (random.nextInt(text.length + 1) to 1f + round % 4)
+      if (hints.size > 20) hints = hints - hints.keys.random(random)
+      folds =
+        if (round % 5 == 0 && text.length > 10) {
+          val from = random.nextInt(text.length - 10)
+          listOf(FoldRegion(1, from, from + 2 + random.nextInt(8), "...", expanded = false))
+        } else {
+          folds
+            .map { it.copy(start = move(it.start), end = move(it.end)) }
+            .filter { it.end > it.start }
+        }
+      val starts =
+        (listOf(0) + text.indices.filter { text[it] == '\n' }.map { it + 1 }).toIntArray()
+      val wraps = SoftWraps(text, 14f, 1f, 1f, 0, hints, previous)
+      assertEquals(
+        SoftWraps(text, 14f, 1f, 1f, 0, hints).rows(starts, folds).rows,
+        wraps.rows(starts, folds).rows,
+        "round $round",
+      )
+      previous = wraps
     }
   }
 
