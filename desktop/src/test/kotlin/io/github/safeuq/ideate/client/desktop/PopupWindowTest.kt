@@ -357,9 +357,7 @@ class PopupWindowTest {
     val input = ComposeWindowInput(frame)
     for (popupOpen in listOf(true, false, true)) {
       input.click(20, 15)
-      Thread.sleep(500)
-      assertEquals(popupOpen, open(), "after ${clicks()} clicks")
-      assertEquals(popupOpen, frame.ownedWindows.any { it.isShowing })
+      waitForPopupState(frame, popupOpen, open, clicks)
     }
     assertEquals(2, clicks(), "the press that closed the popup was a click too")
   }
@@ -374,20 +372,28 @@ class PopupWindowTest {
   fun aPressJustAfterThePopupLostTheFocusIsNoClick() = onAButtonWithAPopup { frame, open, clicks ->
     val input = ComposeWindowInput(frame)
     for ((pause, popupOpen) in listOf(0L to false, 600L to true)) {
-      if (!open()) input.click(20, 15)
-      val popup = assertNotNull(waitForWindow(frame), "no popup window opened")
-      Thread.sleep(300)
-      val before = clicks()
-      SwingUtilities.invokeAndWait {
-        val lost = WindowEvent(popup, WindowEvent.WINDOW_LOST_FOCUS, frame)
-        popup.windowFocusListeners.forEach { it.windowLostFocus(lost) }
-      }
-      while (popup.isShowing) Thread.sleep(5)
-      Thread.sleep(pause)
-      input.click(20, 15)
-      Thread.sleep(500)
-      assertEquals(popupOpen, open(), "a press $pause ms after")
-      assertEquals(if (popupOpen) 1 else 0, clicks() - before, "clicks $pause ms after")
+      // On a busy Mac the press can come later than the 200 ms this is about: then once more.
+      var tries = 0
+      do {
+        if (!open()) input.click(20, 15)
+        waitForPopupState(frame, true, open, clicks)
+        val popup = assertNotNull(waitForWindow(frame), "no popup window opened")
+        val before = clicks()
+        val lostAt = System.currentTimeMillis()
+        SwingUtilities.invokeAndWait {
+          val lost = WindowEvent(popup, WindowEvent.WINDOW_LOST_FOCUS, frame)
+          popup.windowFocusListeners.forEach { it.windowLostFocus(lost) }
+        }
+        waitForPopupState(frame, false, open, clicks)
+        Thread.sleep(pause)
+        input.click(20, 15)
+        val inTime = popupOpen || System.currentTimeMillis() - lostAt < 200
+        if (inTime) {
+          waitForPopupState(frame, popupOpen, open, clicks)
+          assertEquals(if (popupOpen) 1 else 0, clicks() - before, "clicks $pause ms after")
+        }
+      } while (!inTime && ++tries < 20)
+      assertTrue(tries < 20, "no press came within 200 ms")
     }
   }
 
@@ -404,11 +410,33 @@ class PopupWindowTest {
       val top = (frame.contentPane.height - 100) / 2
       for (popupOpen in listOf(true, false, true)) {
         input.click(left + 20, top + 15)
-        Thread.sleep(500)
-        assertEquals(popupOpen, open(), "after ${clicks()} clicks")
+        waitForPopupState(frame, popupOpen, open, clicks)
       }
       assertEquals(2, clicks(), "the press that closed the popup was a click too")
     }
+
+  /**
+   * Waits until the popup is open or closed, both the state and the window: the first popup of a
+   * window took 491 ms on a busy Mac.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/594
+   */
+  private fun waitForPopupState(
+    frame: Window,
+    popupOpen: Boolean,
+    open: () -> Boolean,
+    clicks: () -> Int,
+  ) {
+    val deadline = System.nanoTime() + 10_000_000_000
+    fun showing() = frame.ownedWindows.any { it.isShowing }
+    while (open() != popupOpen || showing() != popupOpen) {
+      assertTrue(
+        System.nanoTime() < deadline,
+        "after ${clicks()} clicks: open ${open()}, window ${showing()}, expected $popupOpen",
+      )
+      Thread.sleep(10)
+    }
+  }
 
   /** [check] gets a window with a button at its top left that opens a popup and counts clicks. */
   private fun onAButtonWithAPopup(
