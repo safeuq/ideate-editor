@@ -1358,3 +1358,32 @@ Review note: qwen's version crashed with "Cannot round NaN value" in three deskt
 | Modifiers | other | Ctrl+Alt+Shift+Meta order | Meta+Ctrl+Alt+Shift order, AWT names | `KeymapTextContext.getModifiersText` → `KeyEvent.getKeyModifiersText`, KeymapTextContext.java:219 |
 
 AWT strings were checked with the JetBrains JBR's toolkits: the non-Mac names from `awt.properties` (`KeyEvent.getKeyText`: Backspace, Tab, Enter, Escape, Space, Page Up, Page Down, End, Home, Left, Up, Right, Down, Comma, Minus, Period, Slash, Semicolon, Equals, Delete, Insert, Quote) and `getKeyModifiersText` (`Meta+Ctrl+Alt+Shift`); the Mac punctuation from the LWCToolkit's `awtosx.properties` (`,` `'` `-`). Everything else renders as before.
+
+## Addendum (2026-12-23, 09:22 IST): label widths and kerning (issue 501)
+
+Measured in JetBrains Client 263.7307.200 with the inspector, Inter 13, density NORMAL.
+
+**Kerning.** Swing neither draws nor measures UI text with kerning; Compose kerns by default. UI text now has `fontFeatureSettings = "kern 0"` (`NO_KERNING`, `theme/Typography.kt`). Skiko takes only this form: `"kern" 0`, `-kern` and `kern=0` change nothing. The editor font is not touched.
+
+**Rounding.** A label is a whole number of dp wide, but Swing has two rules:
+
+| Component | Rule | Example |
+|---|---|---|
+| `JLabel`, tabs, buttons, menus (`FontMetrics.stringWidth`) | nearest | "Project" 43 |
+| `SimpleColoredComponent` (SimpleColoredComponent.java:487) | `Math.ceil`, plus 1 on each side | text 101.156 → 102 |
+
+The second rule is why the list popup is 108 wide and not 107: 102 + 6 = 108.
+
+In Ideate, `TextMeasurer.stringWidth` and `Modifier.stringWidth` are the first rule, `TextMeasurer.settingsTreeTextWidth` the second. The width is measured at density 512: at 64, "Project" (43.5 unrounded there) came out as 44.
+
+| Place | Before | Now, as the client |
+|---|---|---|
+| Header tabs Project, Packages, Project Files, Production | up to 2 wider | 67, 84, 99, 91 |
+| Dialog button "Add Keyboard Shortcut" | 183 | 182 |
+| Settings tree | 185 | 187 |
+
+**Not changed:**
+
+- `calcShownText` (`component/TextCut.kt`): it decides whether the drawn text fits, so it needs the drawn width. Swing's rounded one could cut the last letter.
+- The completion popup (`LookupPopup.kt`): it uses the editor font, and it doesn't open in a client window without focus, so its widths weren't measured.
+- Swing makes a menu item's even width odd (+1). Ideate's menus don't.
