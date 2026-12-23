@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -84,81 +85,88 @@ internal fun FindBar(
       .padding(horizontal = 8.dp, vertical = 3.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    SearchTextField(
-      options.query,
-      { state.options = options.copy(query = it) },
-      Modifier.weight(1f, fill = false)
-        .widthIn(max = 400.dp)
-        .focusRequester(focusRequester)
-        .onPreviewKeyEvent { event ->
-          if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-          when (event.key) {
-            Key.Enter,
-            Key.NumPadEnter -> onStep(!event.isShiftPressed)
-            Key.DirectionDown -> onStep(true)
-            Key.DirectionUp -> onStep(false)
-            Key.Escape -> onClose()
-            else -> return@onPreviewKeyEvent false
-          }
-          true
-        },
-      placeholder = "",
-      onSubmit = { onStep(true) },
-      selectAllAtStart = true,
-      error = badPattern != null || (options.query.isNotEmpty() && matchCount == 0),
-      trailing = {
-        @Composable
-        fun Toggle(icon: String, key: String, on: Boolean, toggled: FindOptions) {
-          val name = IdeateBundle.message(key)
-          HelpTooltip(name, TooltipAlignment.BOTTOM) {
-            IconButton("expui/inline/$icon.svg", name, { state.options = toggled }, selected = on)
-          }
-        }
-        Row {
-          Toggle(
-            "matchCase",
-            "search.everywhere.match.case",
-            options.matchCase,
-            options.copy(matchCase = !options.matchCase),
-          )
-          if (withWords)
-            Toggle(
-              "exactWords",
-              "search.everywhere.words",
-              options.wholeWords,
-              options.copy(wholeWords = !options.wholeWords),
-            )
-          Toggle(
-            "regex",
-            "search.everywhere.regex",
-            options.regex,
-            options.copy(regex = !options.regex),
-          )
-        }
-      },
-    )
-    // ApplicationBundle's editorsearch.current.cursor.position and editorsearch.matches.
-    val status =
-      when {
-        badPattern != null -> badPattern.message
-        options.query.isEmpty() -> ""
-        currentMatch >= 0 -> "${currentMatch + 1}/$matchCount"
-        else -> if (matchCount == 1) "1 result" else "$matchCount results"
+    // The field takes what the status and the arrows leave, at most 400. Its box has the weight:
+    // SearchTextField hands its modifier to the text field inside, where a weight does nothing.
+    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+      Box(Modifier.weight(1f, fill = false)) {
+        SearchTextField(
+          options.query,
+          { state.options = options.copy(query = it) },
+          Modifier.widthIn(max = 400.dp).focusRequester(focusRequester).onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (event.key) {
+              Key.Enter,
+              Key.NumPadEnter -> onStep(!event.isShiftPressed)
+              Key.DirectionDown -> onStep(true)
+              Key.DirectionUp -> onStep(false)
+              Key.Escape -> onClose()
+              else -> return@onPreviewKeyEvent false
+            }
+            true
+          },
+          placeholder = "",
+          onSubmit = { onStep(true) },
+          selectAllAtStart = true,
+          error = badPattern != null || (options.query.isNotEmpty() && matchCount == 0),
+          trailing = {
+            @Composable
+            fun Toggle(icon: String, key: String, on: Boolean, toggled: FindOptions) {
+              val name = IdeateBundle.message(key)
+              HelpTooltip(name, TooltipAlignment.BOTTOM) {
+                IconButton(
+                  "expui/inline/$icon.svg",
+                  name,
+                  { state.options = toggled },
+                  selected = on,
+                )
+              }
+            }
+            Row {
+              Toggle(
+                "matchCase",
+                "search.everywhere.match.case",
+                options.matchCase,
+                options.copy(matchCase = !options.matchCase),
+              )
+              if (withWords)
+                Toggle(
+                  "exactWords",
+                  "search.everywhere.words",
+                  options.wholeWords,
+                  options.copy(wholeWords = !options.wholeWords),
+                )
+              Toggle(
+                "regex",
+                "search.everywhere.regex",
+                options.regex,
+                options.copy(regex = !options.regex),
+              )
+            }
+          },
+        )
       }
-    BasicText(
-      status,
-      Modifier.padding(horizontal = 8.dp),
-      style =
-        LocalClientFonts.current.label(
-          if (badPattern != null || (options.query.isNotEmpty() && matchCount == 0))
-            Islands.textError
-          else Islands.text,
-        ),
-      maxLines = 1,
-    )
-    IconButton("expui/general/up.svg", "Previous Occurrence", { onStep(false) })
-    IconButton("expui/general/down.svg", "Next Occurrence", { onStep(true) })
-    Row(Modifier.weight(1f)) {}
+      // ApplicationBundle's editorsearch.current.cursor.position and editorsearch.matches.
+      val status =
+        when {
+          badPattern != null -> badPattern.message
+          options.query.isEmpty() -> ""
+          currentMatch >= 0 -> "${currentMatch + 1}/$matchCount"
+          else -> if (matchCount == 1) "1 result" else "$matchCount results"
+        }
+      BasicText(
+        status,
+        Modifier.padding(horizontal = 8.dp),
+        style =
+          LocalClientFonts.current.label(
+            if (badPattern != null || (options.query.isNotEmpty() && matchCount == 0))
+              Islands.textError
+            else Islands.text,
+          ),
+        maxLines = 1,
+      )
+      IconButton("expui/general/up.svg", "Previous Occurrence", { onStep(false) })
+      IconButton("expui/general/down.svg", "Next Occurrence", { onStep(true) })
+    }
     IconButton("expui/general/closeSmall.svg", "Close", onClose)
   }
 }

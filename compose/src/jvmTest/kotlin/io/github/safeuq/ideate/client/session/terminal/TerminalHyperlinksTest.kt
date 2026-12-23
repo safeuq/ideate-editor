@@ -259,6 +259,35 @@ class TerminalHyperlinksTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/562
+   *
+   * A Find match gives its characters its own text colour (black on yellow), over a link's; a wide
+   * character in it too.
+   */
+  @Test
+  fun aMatchIsDrawnOverALink() {
+    val any = TerminalHyperlink(1, 0, 0, null, null, null)
+    fun parts(run: TerminalRun) =
+      terminalStyledParts(
+        run,
+        highlightings = emptyList(),
+        links = listOf(TerminalLinkSpan(0, 2, 8, any) to Color.Blue),
+        matches = listOf((6 until 12) to Color.Black),
+      )
+    assertEquals(
+      listOf(
+        TerminalRun(2, 4, "http") to Color.Blue,
+        TerminalRun(6, 2, ":/") to Color.Black,
+        TerminalRun(8, 4, "/loc") to Color.Black,
+        TerminalRun(12, 2, "al") to null,
+      ),
+      parts(TerminalRun(2, 12, "http://local")),
+    )
+    val wide = TerminalRun(8, 2, "日")
+    assertEquals(listOf(wide to Color.Black), parts(wide))
+  }
+
   private fun found(requestId: Long, vararg links: String) =
     Json.parseToJsonElement(
         """{"type": "${TerminalHyperlinksDocument.INVISIBLE_HYPERLINKS_FOUND}",

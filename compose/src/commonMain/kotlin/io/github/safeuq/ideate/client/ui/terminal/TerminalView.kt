@@ -600,12 +600,11 @@ fun TerminalView(
   val fieldBackground = Color(palette.background)
   val selectionColor = Color(scheme.color("SELECTION_BACKGROUND") ?: DEFAULT_SELECTION)
   // TerminalSearchPresentation: BlockTerminalColors' search entries, the editor's when missing.
-  val (matchColor, currentMatchColor) =
+  val (matchStyle, currentMatchStyle) =
     remember(scheme) {
-      fun background(vararg keys: String) =
-        scheme.style(listOf(keys.toList())).background?.let(::Color) ?: selectionColor
-      background("BLOCK_TERMINAL_SEARCH_ENTRY", "TEXT_SEARCH_RESULT_ATTRIBUTES") to
-        background("BLOCK_TERMINAL_CURRENT_SEARCH_ENTRY", "SEARCH_RESULT_ATTRIBUTES")
+      fun style(vararg keys: String) = scheme.style(listOf(keys.toList()))
+      style("BLOCK_TERMINAL_SEARCH_ENTRY", "TEXT_SEARCH_RESULT_ATTRIBUTES") to
+        style("BLOCK_TERMINAL_CURRENT_SEARCH_ENTRY", "SEARCH_RESULT_ATTRIBUTES")
     }
   val shownMatches =
     remember(find.open, matches) {
@@ -828,8 +827,8 @@ fun TerminalView(
           selectionColor = selectionColor,
           matches = shownMatches,
           currentMatch = currentMatch,
-          matchColor = matchColor,
-          currentMatchColor = currentMatchColor,
+          matchStyle = matchStyle,
+          currentMatchStyle = currentMatchStyle,
           linkSpans = linkSpans,
           linkStyle = ::linkStyle,
           highlightingSpans = highlightingSpans,
@@ -1026,13 +1025,9 @@ internal fun invisibleLinkHoverStyle(foreground: Long, dark: Boolean): SchemeTex
 }
 
 /**
- * [run] cut where [links] (spans on its row, with their text color) start and end, each part with
- * its link's color, null outside links. A run with wide characters isn't cut (its text and columns
- * don't line up).
- */
-/**
  * [run] cut at the highlightings' and links' ends, each part with its foreground: a link's over a
- * highlighting's (`HighlighterLayer.HYPERLINK` over `CONSOLE_FILTER`), null for the run's own.
+ * highlighting's (`HighlighterLayer.HYPERLINK` over `CONSOLE_FILTER`), a Find match's over both
+ * (`TerminalSearchSession`: `SELECTION + 1`), null for the run's own. [matches]: their columns.
  *
  * shortcut: the backend's `layer` is not read; every filter in the platform keeps
  * `Filter.ResultItem`'s default layers. Read it when a filter sends its own.
@@ -1041,18 +1036,34 @@ internal fun terminalStyledParts(
   run: TerminalRun,
   highlightings: List<Pair<TerminalLinkSpan, Color>>,
   links: List<Pair<TerminalLinkSpan, Color>>,
+  matches: List<Pair<IntRange, Color>> = emptyList(),
 ): List<Pair<TerminalRun, Color?>> =
-  terminalLinkParts(run, highlightings).flatMap { (part, under) ->
-    terminalLinkParts(part, links).map { (piece, over) -> piece to (over ?: under) }
-  }
+  terminalLinkParts(run, highlightings)
+    .flatMap { (part, under) ->
+      terminalLinkParts(part, links).map { (piece, over) -> piece to (over ?: under) }
+    }
+    .flatMap { (part, under) ->
+      cutRun(part, matches).map { (piece, over) -> piece to (over ?: under) }
+    }
 
 internal fun terminalLinkParts(
   run: TerminalRun,
   links: List<Pair<TerminalLinkSpan, Color>>,
+): List<Pair<TerminalRun, Color?>> =
+  cutRun(run, links.map { (span, color) -> (span.start until span.end) to color })
+
+/**
+ * [run] cut where [spans] (columns of its row, with their text color) start and end, each part with
+ * its span's color, null outside them. A wide character is a run of its own and isn't cut.
+ */
+private fun cutRun(
+  run: TerminalRun,
+  spans: List<Pair<IntRange, Color>>,
 ): List<Pair<TerminalRun, Color?>> {
   val runEnd = run.column + run.cells
-  val inRun = links.filter { (span, _) -> span.start < runEnd && span.end > run.column }
-  if (inRun.isEmpty() || run.isWide) return listOf(run to null)
+  val inRun = spans.filter { (span, _) -> span.first < runEnd && span.last >= run.column }
+  if (inRun.isEmpty()) return listOf(run to null)
+  if (run.isWide) return listOf(run to inRun.last().second)
   val parts = mutableListOf<Pair<TerminalRun, Color?>>()
   var at = run.column
   fun part(until: Int, color: Color?) {
@@ -1061,9 +1072,9 @@ internal fun terminalLinkParts(
     parts += run.copy(column = at, cells = until - at, text = text) to color
     at = until
   }
-  for ((span, color) in inRun.sortedBy { it.first.start }) {
-    part(maxOf(span.start, at), null)
-    part(minOf(span.end, runEnd), color)
+  for ((span, color) in inRun.sortedBy { it.first.first }) {
+    part(maxOf(span.first, at), null)
+    part(minOf(span.last + 1, runEnd), color)
   }
   part(runEnd, null)
   return parts
@@ -1130,8 +1141,8 @@ private fun DrawScope.drawScreen(
   selectionColor: Color,
   matches: Map<Int, List<IndexedValue<TerminalMatch>>>,
   currentMatch: Int,
-  matchColor: Color,
-  currentMatchColor: Color,
+  matchStyle: SchemeTextStyle,
+  currentMatchStyle: SchemeTextStyle,
   linkSpans: Map<Int, List<TerminalLinkSpan>>,
   linkStyle: (TerminalHyperlink) -> SchemeTextStyle,
   highlightingSpans: Map<Int, List<TerminalLinkSpan>>,
@@ -1185,9 +1196,13 @@ private fun DrawScope.drawScreen(
         Size((to - from) * metrics.cellWidth, metrics.lineHeight),
       )
     }
-    matches[row]?.forEach { (index, match) ->
+    val rowMatches =
+      matches[row].orEmpty().map { (index, match) ->
+        match to if (index == currentMatch) currentMatchStyle else matchStyle
+      }
+    for ((match, style) in rowMatches) {
       drawRect(
-        if (index == currentMatch) currentMatchColor else matchColor,
+        style.background?.let(::Color) ?: selectionColor,
         Offset(leftInset + match.start * metrics.cellWidth, y),
         Size((match.end - match.start) * metrics.cellWidth, metrics.lineHeight),
       )
@@ -1197,8 +1212,11 @@ private fun DrawScope.drawScreen(
     }
     val highlightingColors = rowHighlightings.foregrounds()
     val linkColors = rowLinks.foregrounds()
+    val matchColors = rowMatches.mapNotNull { (match, style) ->
+      style.foreground?.let { (match.start until match.end) to Color(it) }
+    }
     for ((run, linkColor) in
-      line.runs.flatMap { terminalStyledParts(it, highlightingColors, linkColors) }) {
+      line.runs.flatMap { terminalStyledParts(it, highlightingColors, linkColors, matchColors) }) {
       if (run.text.isBlank() && !run.underline) continue
       val style =
         baseStyle.copy(

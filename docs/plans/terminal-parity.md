@@ -1126,3 +1126,12 @@ The note above ("a mark is drawn too far left") and the issue were wrong: nobody
   space is text in IntelliJ too, so `x日本` isn't found over such an edge in either.
 - Checked live on a Mac: Find `日本` on two rows, before and after links, and the links' lines. Copying is only covered
   by `TerminalScreenTest`.
+
+## Addendum (2026-12-23, 14:45 IST): Find's marks and buttons (issue 562)
+
+- **Marks:** a match's characters get the text colour of its scheme entry too, not only the background. Example:
+  `BLOCK_TERMINAL_SEARCH_ENTRY` is 000000 on FFEA00 and `BLOCK_TERMINAL_CURRENT_SEARCH_ENTRY` 000000 on FF941A in both
+  themes. They go over a link's colour, as IntelliJ's layer `SELECTION + 1` is above `HYPERLINK` (`terminalStyledParts`).
+- **Bar:** the search field took its 400 first, so in the 482 wide bar the Next arrow was squeezed and Close was missing. Now
+  the arrows, the status and Close keep their size and the field takes the rest, at most 400. The editor's bar uses the
+  same component, so a narrow editor (a phone) gains the same.
