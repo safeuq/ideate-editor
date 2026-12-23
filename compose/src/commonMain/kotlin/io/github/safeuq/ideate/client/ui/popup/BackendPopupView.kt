@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -455,7 +456,7 @@ internal fun PopupListView(
           BasicText(
             row.text,
             Modifier.padding(vertical = insets.lineGap.dp),
-            style = text,
+            style = if (row.bold) text.copy(fontWeight = FontWeight.SemiBold) else text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )

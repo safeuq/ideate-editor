@@ -75,13 +75,18 @@ import io.github.safeuq.ideate.client.ui.dialog.DialogButtons
 import io.github.safeuq.ideate.client.ui.dialog.DialogLook
 import io.github.safeuq.ideate.client.ui.dialog.DialogTitleBar
 import io.github.safeuq.ideate.client.ui.dialog.DialogWindow
+import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
+import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 import io.github.safeuq.ideate.client.ui.dialog.dialogFrame
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
+import io.github.safeuq.ideate.client.ui.keymap.KeymapSchemes
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.textAdvance
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
+import java.io.IOException
 import kotlin.math.ceil
 
 /**
@@ -143,17 +148,37 @@ fun SettingsWindow(
       }
     }
   val status = session.settingsStatus
+  // The Keymap page's changes, kept while other pages are shown.
+  val keymaps = remember { KeymapSchemes() }
+  DisposableEffect(keymaps) {
+    val removeListener = KeymapManager.addListener { keymaps.savedChanged() }
+    onDispose { removeListener() }
+  }
+  var saveFailure by remember { mutableStateOf<String?>(null) }
 
   val selected = selectedId?.let { id -> roots?.let { SettingsTree.find(it, id) } }
   DisposableEffect(selected?.id) {
     page = null
-    val shown = selected?.takeIf { it.hasPage }
+    val shown = selected?.takeIf { it.hasPage && !it.isClientPage }
     if (shown != null)
       session.showSettingsPage(shown.id) { opened -> if (selectedId == opened.id) page = opened }
     onDispose { if (shown != null) session.leaveSettingsPage(shown.id) }
   }
 
+  /** False, with [saveFailure] shown, when a keymap's file could not be written. */
+  fun applyKeymaps(): Boolean =
+    try {
+      keymaps.apply()
+      true
+    } catch (writeFailure: IOException) {
+      saveFailure =
+        IdeateBundle.message("keymap.not.saved", writeFailure.message ?: "$writeFailure")
+      false
+    }
+
   fun close(ok: Boolean) {
+    // The window stays open with its changes, as IntelliJ's does on a ConfigurationException.
+    if (ok && !applyKeymaps()) return
     closed[0] = true
     SettingsDialogState.splitterProportion(proportion)
     session.closeSettings(ok)
@@ -164,10 +189,25 @@ fun SettingsWindow(
     listOf(
       DialogAction(IdeateBundle.message("dialog.ok")) { close(ok = true) },
       DialogAction(IdeateBundle.message("dialog.cancel")) { close(ok = false) },
-      DialogAction(IdeateBundle.message("dialog.apply"), enabled = status.applyEnabled) {
+      DialogAction(
+        IdeateBundle.message("dialog.apply"),
+        enabled = status.applyEnabled || keymaps.isModified,
+      ) {
+        applyKeymaps()
         session.applySettingsPages()
       },
     )
+
+  saveFailure?.let { failure ->
+    val dismiss = { saveFailure = null }
+    MessageDialog(
+      IdeateBundle.message("keymap.display.name"),
+      failure,
+      MessageKind.ERROR,
+      listOf(DialogAction(IdeateBundle.message("dialog.ok"), onClick = dismiss)),
+      onCancel = dismiss,
+    )
+  }
 
   // Never larger than Ideate's window: the client's 900 × 700, cut to fit.
   val windowSize = LocalWindowInfo.current.containerSize
@@ -221,13 +261,16 @@ fun SettingsWindow(
           Column(Modifier.fillMaxSize()) {
             Banner(
               selectedId?.let { id -> roots?.let { SettingsTree.path(it, id) } }.orEmpty(),
-              revertEnabled = status.revertEnabled,
-              onRevert = session::revertSettingsPage,
+              revertEnabled =
+                if (selected?.isClientPage == true) keymaps.isModified else status.revertEnabled,
+              onRevert =
+                if (selected?.isClientPage == true) keymaps::reset else session::revertSettingsPage,
             )
             Box(Modifier.weight(1f).fillMaxWidth()) {
               when {
                 selected == null -> Unit
                 !selected.hasPage -> PageLinks(selected, onSelect = ::select)
+                selected.isClientPage -> KeymapPage(keymaps, session)
                 else ->
                   PageBody(page, state, session) { event ->
                     if (rechecksPage(event)) recheck.queue(selected.id)

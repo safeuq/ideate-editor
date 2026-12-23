@@ -261,7 +261,8 @@ class IslandsTest {
         }
         .filter { it != "*" }
         .toSet()
-    val literal = Regex(""""([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)+)"""")
+    // Not a lookup with its own default, `color("…", 0x…` or `color("…") {`: it can't fail.
+    val literal = Regex(""""([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)+)"(?!,\s*0x|\)\s*\{)""")
     val named =
       compose
         .resolve("src/commonMain/kotlin")

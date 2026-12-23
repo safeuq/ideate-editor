@@ -1053,6 +1053,49 @@ class ClientSession(
 
   /** Whether the Actions tab's group walk ([ActionMenus.childrenOf]) has been started. */
   private var groupWalkStarted = false
+
+  /**
+   * The Actions tab's and the Keymap page's groups, once per session on the first need, as
+   * `buildGroupMappings`; queries before the answer go without group names.
+   */
+  private fun readActionGroups(menus: ActionMenus, context: ActionTimestampSetModel) {
+    if (groupWalkStarted) return
+    groupWalkStarted = true
+    val started = System.nanoTime()
+    menus.childrenOf(
+      GROUP_ROOTS.map { it.first } + EDITOR_ACTIONS + BUILD_SYSTEMS_GROUP,
+      ACTION_SEARCH_PLACE,
+      context,
+      actionSearch::isGroup,
+    ) { children ->
+      actionSearch.groupsRead(children)
+      mutableActionGroupsKnown.value = true
+      // The rows already shown went without group names.
+      searchEverywhere?.refreshActions()
+      log(
+        "Action search: ${children.size} groups read in " +
+          "${(System.nanoTime() - started) / 1_000_000} ms, " +
+          "${actionSearch.groupNames?.size} actions named",
+      )
+    }
+  }
+
+  private val mutableActionGroupsKnown = MutableStateFlow(false)
+
+  /** True once [actionSearch] knows the groups; [readActionGroups] asks for them. */
+  internal val actionGroupsKnown: StateFlow<Boolean> = mutableActionGroupsKnown
+
+  /** For the Keymap page, which may open before the first search. */
+  fun readActionGroups() = onRd {
+    val menus = actionMenus ?: return@onRd
+    val context = actionContext() ?: return@onRd log("No project is open; no keymap groups")
+    readActionGroups(menus, context)
+  }
+
+  /** The icon file of [actionId]'s row on the Keymap page, null without one. */
+  internal fun actionIconPath(actionId: String): String? =
+    actionSearch.iconOf(actionId) { icon -> iconPaths(icon).firstOrNull() }
+
   private var luxDialogs: LuxDialogs? = null
   private var backendPopups: BackendPopups? = null
   private var terminalSessions: TerminalSessions? = null
@@ -2273,27 +2316,7 @@ class ClientSession(
     if (!isCurrent()) return@onRd
     val context = actionContext() ?: return@onRd log("No project is open; no action search")
     val menus = actionMenus ?: return@onRd
-    if (!groupWalkStarted) {
-      // Once per session, on the first query, as `buildGroupMappings`; queries before the answer
-      // go without group names.
-      groupWalkStarted = true
-      val started = System.nanoTime()
-      menus.childrenOf(
-        GROUP_ROOTS.map { it.first } + EDITOR_ACTIONS,
-        ACTION_SEARCH_PLACE,
-        context,
-        actionSearch::isGroup,
-      ) { children ->
-        actionSearch.groupsRead(children)
-        // The rows already shown went without group names.
-        searchEverywhere?.refreshActions()
-        log(
-          "Action search: ${children.size} groups read in " +
-            "${(System.nanoTime() - started) / 1_000_000} ms, " +
-            "${actionSearch.groupNames?.size} actions named",
-        )
-      }
-    }
+    readActionGroups(menus, context)
     val candidates = actionSearch.candidates(pattern)
     val backendCandidates = candidates.filterNot(actionSearch::isClientAction)
     // The groups on their paths too, in the same round: a row shows the first path whose groups
@@ -2563,9 +2586,9 @@ class ClientSession(
   val settingsStatus = SettingsStatus()
 
   /**
-   * The Settings window opened: [loaded] gets the backend's page tree, empty when the project has
-   * no ready settings session (the client then shows only its own pages, and Ideate has none yet:
-   * ThinClientRemoteSettingsManager.isRemoteSessionReadyForUse false). Fires `show` once.
+   * The Settings window opened: [loaded] gets the page tree, only the client's own pages when the
+   * project has no ready settings session
+   * (ThinClientRemoteSettingsManager.isRemoteSessionReadyForUse false). Fires `show` once.
    * [navigate] gets the session's `navigate` page ids while the window is open
    * (RemoteSettings.bind). [defaultProject]: the backend's settings session of the default project
    * (key without a project id), as "Settings for New Projects…" asks for.
@@ -2580,7 +2603,7 @@ class ClientSession(
     val solutionLifetime = shownSolutionLifetime
     if (settings == null || solutionLifetime == null || !settings.isReady()) {
       log("Settings window opened: 0 tree nodes (no settings session)")
-      loaded(SettingsTreeResult(emptyList(), emptyList()))
+      loaded(SettingsTreeResult(SettingsTree.CLIENT_PAGES, emptyList()))
       return@onRd
     }
     endSettingsWindow()

@@ -58,6 +58,26 @@ class SettingsTreeTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/323
    *
+   * The backend's Keymap page is replaced by Ideate's own, between its neighbours by weight.
+   */
+  @Test
+  fun ideatesKeymapPageTakesTheBackendsPlace() {
+    val result =
+      SettingsTree.build(
+        listOf(page("preferences.keymap"), page("a", weight = 70), page("b", weight = 60)),
+        emptyList(),
+        emptySet(),
+        emptyList(),
+        SettingsTree.CLIENT_PAGES,
+      )
+    assertEquals(listOf("a", "preferences.keymap", "b"), result.roots.map { it.id })
+    assertEquals(listOf(false, true, false), result.roots.map { it.isClientPage })
+    assertEquals(listOf("preferences.keymap"), result.leftOut)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
    * Weight descending then natural case insensitive name.
    */
   @Test

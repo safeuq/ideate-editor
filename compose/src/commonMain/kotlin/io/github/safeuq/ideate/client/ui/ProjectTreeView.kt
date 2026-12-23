@@ -136,6 +136,17 @@ fun ProjectTreeView(
    * (ALWAYS_PAINT_SELECTION_AS_FOCUSED), whether or not the tree has the focus.
    */
   wideSelection: Boolean = false,
+  /**
+   * What a row shows at its right end, given the width from the renderer's start (after the
+   * chevron) to the row's end, e.g. the Keymap page's key caps. The name is cut before it, and the
+   * tree doesn't scroll sideways.
+   */
+  rowEnd: (@Composable (node: TreeNode, rendererWidth: Dp) -> Unit)? = null,
+  /**
+   * The Keymap page's rows (`KeymapsRenderer`): those without an icon keep its room
+   * (`getEvenIcon`), and icon and text are each 1 further in than in the Project tree (measured).
+   */
+  evenIcons: Boolean = false,
 ) {
   val rows = remember(tree) { tree.visibleRows() }
   val windowFocused = LocalWindowInfo.current.isWindowFocused
@@ -238,9 +249,17 @@ fun ProjectTreeView(
           onCheck = { onCheck(node) },
           scrolling = { listState.isScrollInProgress || scroll.scrollable.isScrollInProgress },
           scroll = scroll,
-          onRight = { right -> rowRights[node.id] = right },
+          onRight = { right -> if (rowEnd == null) rowRights[node.id] = right },
           rowHeight = rowHeight,
           textBaseline = textBaseline,
+          end =
+            rowEnd?.let { content ->
+              { rendererX ->
+                val row = with(LocalDensity.current) { viewportWidth.toDp() }
+                content(node, row - rendererX)
+              }
+            },
+          evenIcons = evenIcons,
         )
       }
     }
@@ -279,6 +298,9 @@ private fun TreeRow(
   onRight: (Float) -> Unit,
   rowHeight: Dp,
   textBaseline: Dp?,
+  /** [ProjectTreeView]'s `rowEnd`, given where the renderer starts. */
+  end: (@Composable (rendererX: Dp) -> Unit)?,
+  evenIcons: Boolean,
 ) {
   val fonts = LocalClientFonts.current
   val density = LocalDensity.current
@@ -288,7 +310,8 @@ private fun TreeRow(
   val highlight = treeRowHighlight(selected, treeFocused, hovered, wideSelection)
   val chevronX = Islands.treeChevronInset + Islands.treeIndent * (depth - 1)
   val rendererX = Islands.treeChevronInset + Islands.treeIndent * depth
-  val checkX = rendererX + Islands.treeIconTextGap
+  val evenIconShift = if (evenIcons) 1.dp else 0.dp
+  val checkX = rendererX + Islands.treeIconTextGap + evenIconShift
   // A check box is IntelliJ's 24 dp laf icon (a 16 box inside, 4 from each edge) at the renderer's
   // left, and the node's icon or text starts 4 after it (ChangesTreeCellRenderer: the box WEST of
   // the text renderer). Measured against JetBrains Client's Commit tree (row 100): box 4 dp right
@@ -297,8 +320,8 @@ private fun TreeRow(
   val iconX = if (node.checked != null) checkboxX + 28.dp else checkX
   // No icon, no icon slot: ColoredTreeCellRenderer starts the text where the icon would be (the
   // Commit tree's "Changes" and "Unversioned Files" groups).
-  val hasIcon = node.iconPaths.isNotEmpty()
-  val textX = if (hasIcon) iconX + 16.dp + Islands.treeTextGap else iconX
+  val hasIcon = evenIcons || node.iconPaths.isNotEmpty()
+  val textX = if (hasIcon) iconX + 16.dp + Islands.treeTextGap + evenIconShift else iconX
   // The gesture detectors below outlive a recomposition (keyed on the id), so they call the
   // current handlers: Structure's toggle reads the collapsed set of the latest composition (issue
   // 359: a kept first-composition handler collapsed a row again instead of expanding it).
@@ -343,6 +366,15 @@ private fun TreeRow(
         },
       )
     }
+    // KeymapsRenderer.doPaint's separator: a line from the renderer's start to the row's end.
+    if (node.separator)
+      Box(
+        Modifier.align(Alignment.CenterStart)
+          .padding(start = rendererX)
+          .fillMaxWidth()
+          .height(1.dp)
+          .background(Islands.color("Popup.separatorColor")),
+      )
     // Everything but the selection band scrolls sideways.
     // A Row, so a right-aligned duration takes its width first and the name is cut before it.
     Row(Modifier.matchParentSize()) {
@@ -454,6 +486,7 @@ private fun TreeRow(
               },
         )
       }
+      end?.let { Box(Modifier.align(Alignment.CenterVertically)) { it(rendererX) } }
       // A Build step's duration, small and gray at the right edge; it doesn't scroll with the name.
       node.trailing?.let { trailing ->
         BasicText(

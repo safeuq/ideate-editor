@@ -206,12 +206,15 @@ object KeymapShortcuts {
   internal fun boundTo(actionId: String): String? = BOUND_ACTIONS[actionId]
 
   /**
-   * Whether [actionId] has another action's shortcuts in the active keymap and none of its own
-   * there or in a parent (`hasAssociatedShortcutsInHierarchy`).
+   * Whether [actionId] has another action's shortcuts in [inKeymap] and none of its own there or in
+   * a parent (`hasAssociatedShortcutsInHierarchy`).
    */
-  internal fun isBorrowed(actionId: String): Boolean =
+  internal fun isBorrowed(
+    actionId: String,
+    inKeymap: Keymap = KeymapManager.activeKeymap,
+  ): Boolean =
     boundTo(actionId) != null &&
-      generateSequence(KeymapManager.activeKeymap) { keymap ->
+      generateSequence(inKeymap) { keymap ->
           keymap.parentName?.let {
             KeymapManager.findKeymap(it) ?: KeymapManager.loadBundledKeymap(it)
           }
@@ -403,7 +406,7 @@ object KeymapShortcuts {
   /**
    * Actions declared with `use-shortcut-of` (`KeymapManagerEx.bindShortcuts`): they have the other
    * action's shortcuts in every keymap. `intellij.terminal.frontend.xml`'s Terminal.Find uses
-   * Find's.
+   * Find's, `ExternalSystemActions.xml` has the last four.
    */
   private val BOUND_ACTIONS =
     mapOf(
@@ -416,6 +419,10 @@ object KeymapShortcuts {
       "TW.Unsplit" to "Unsplit",
       "TW.MoveToNextSplitter" to "NextSplitter",
       "TW.MoveToPreviousSplitter" to "PrevSplitter",
+      "ExternalSystem.DetachProject" to "\$Delete",
+      "ExternalSystem.OpenConfig" to "EditSource",
+      "ExternalSystem.ExpandAll" to "ExpandAll",
+      "ExternalSystem.CollapseAll" to "CollapseAll",
     )
 
   /** `MacOSDefaultKeymap.convertShortcutFromParent`. */

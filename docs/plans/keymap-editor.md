@@ -193,3 +193,120 @@ Checked live against a scratch backend:
 The way back is a detour: Keymap ▾ exists only on the backend's Home project, not on Ideate's own connection screen and not in Settings.
 
 Not checked: ⌘Q from a real keyboard. The keys and the Quit event were sent to the app separately. Which shortcuts such a backend's own tooltips show was not looked at. Android was compiled, not run.
+
+## Addendum (2026-12-23, 10:50 IST): plan for the Keymap page (step C, issue 323)
+
+From the IntelliJ 263.7307.200 sources (`com.intellij.openapi.keymap.impl.ui`) and Ideate's code. Nothing here has been run yet. "Measure first" marks what must be seen in JetBrains Client before it is built.
+
+### Stages
+
+| Stage | Contents | What the user can do after it |
+|---|---|---|
+| C1 | The page in Settings: keymap combo box, tree with shortcuts, right-click menu with Remove, Remove All and Reset Shortcuts, Apply / Cancel / Revert | Take back a shortcut given in Search Everywhere; change the keymap without the Home project |
+| C2 | Add Keyboard Shortcut from the menu, double click, Enter and the toolbar's Edit Shortcut | Change any action's shortcut on the page |
+| C3 | Search field, Find Actions by Shortcut, Clear Filtering | Find an action by name or by its keys |
+| C4 | Gear menu: Duplicate, Rename, Restore Defaults, Delete | Delete the copies |
+| C5 | Add Mouse Shortcut, Add Abbreviation | |
+
+Each stage is one push with its tests, measurements and Before/After pictures.
+
+### C1: the page in the Settings window
+
+Today every page of the window is the backend's. `SettingsTree.build` drops `preferences.keymap`, because it is one of the client's own pages (`ONLY_CLIENT_CONFIGURABLES_IDS`), and Ideate has none.
+
+- `session/RemoteSettings.kt`: `SettingsTree.CLIENT_PAGES`, with one entry: id `preferences.keymap`, name "Keymap" (`keymap.display.name`), weight 65, at the root (intellij.platform.ide.impl.xml:1004). `build` adds it. `SettingsNode` gets `isClientPage`, so the window doesn't ask the backend for it.
+- `ui/settings/ClientSettingsPage.kt`: an interface with `isModified`, `apply()` and `reset()`, as `Configurable` has.
+- `ui/SettingsWindow.kt`: Apply is enabled when the backend's status says so or the client page is modified. Apply and OK apply the client page too. "Revert changes" resets it when it is the page shown. Cancel throws its changes away.
+
+### C1: changes held until Apply
+
+- `ui/keymap/KeymapSchemes.kt`, from `KeymapSchemeManager` and `KeymapScheme`:
+  - `KeymapScheme(original, current)`, both the immutable `Keymap`.
+  - `select(scheme)`, `mutable(keymap)` (a bundled keymap gives a new "macOS copy", which is then selected), `isModified`, `reset()`, `canReset(actionId)`, `resetAction(actionId)`, `apply()`.
+  - `isModified` is true when the selected keymap is not the active one, when a keymap was changed, or when the list differs.
+- `ui/keymap/KeymapEdits.kt`: `withoutAnyShortcut(actionId)` for Remove All, and `withParentsShortcuts(actionId)` for Reset Shortcuts, which drops the action's own entry.
+- `ui/keymap/Keymap.kt`: `KeymapManager.applyKeymaps(keymaps, active)` for `setKeymaps`: saves the changed keymaps, makes `active` active, tells the listeners once.
+  - `mutableKeymap` today looks for a free name only among the saved keymaps. It must also see the names on the page that aren't applied yet.
+
+| In the page | Written on Apply |
+|---|---|
+| macOS selected, "Remove ⌥⌘L" on Reformat Code | `macOS copy.xml` with an empty `ReformatCode` entry; "macOS copy" active |
+| Then Reset Shortcuts on Reformat Code | "macOS copy" without own entries; still there and active, as in the client |
+| "macOS" chosen in the combo box | "macOS" active; the copy stays in the list |
+
+### C1: the tree
+
+`session/KeymapTree.kt` builds it from what `ActionSearch` already reads (`groupsRead`, for `EditorActions`, `MainMenu` and `Other.KeymapGroup`). The order is `ActionTreeGroupUtil.createMainGroup`'s:
+
+| Group | From | In Ideate |
+|---|---|---|
+| Editor Actions | all actions under `EditorActions`, flat, sorted by id | known |
+| Main Menu | `MainMenu`'s groups, nested, with separators | known |
+| Top-level groups from extensions | `KeymapExtension` | **measure first** |
+| Macros, Quick Lists | the client's own | empty in Ideate; **measure first** whether the client shows the empty groups |
+| Intentions | ids that start with the intention prefix (`WRAPPER_PREFIX`) | known if the backend registers them; to check in the registration |
+| Plugins | actions by plugin | **not known**: a registration (`ActionBaseModel`) has no plugin. **Measure first** |
+| Other | `Other.KeymapGroup`, then every action that is in no group above, sorted by text | known |
+
+About Plugins: the client also gets the backend's actions through these registrations. It may therefore show them under Other itself, with only its own plugins' actions under Plugins. If so, Ideate would differ only in not having those plugins.
+
+- Left out, as in the client: actions that borrow another's shortcuts and have none of their own, and actions whose shortcut can't be changed (`wrapFilter`). `ActionSearch.placeOf` already does nearly this. It should take its answer from the new tree, so the shortcut dialog and the page never name different places.
+- `ui/KeymapPage.kt` draws it with `ProjectTreeView`, which gets a parameter for what a row shows at its right end. All groups start folded.
+- `ui/component/ShortcutKeyCaps.kt`, from `ShortcutTextList`: caps 18 high, corners 8, a one-character key 20 wide, others text + 4 on each side, 3 between the keys of a shortcut, "or" between shortcuts, 19 free at the row's right end, 6 after the name. When there is no room, the last shortcuts become "or N more". Colours `Shortcut.foreground`, `.background`, `.borderColor`.
+
+### C1: combo box and menu
+
+- Keymap combo box 200 × 34: `KeymapManager.popupKeymaps()`'s order, a user's keymap indented under its parent, bundled ones bold, "Based on macOS keymap" beside it for a copy. **Measure first**: the open list, and where that text is.
+- Right-click menu through the existing menu code: "Remove ⌥⌘L" per shortcut, Remove All Shortcuts with more than two, Reset Shortcuts when the action has an own entry in the selected keymap. The three Add items come with C2 and C5. With C1 alone, an action without any item gets no menu.
+
+### Tests for C1
+
+- `KeymapSchemesTest`: the table above, row by row; Cancel changes nothing; two edits before Apply go into one copy; the listeners hear one change per Apply.
+- `KeymapTreeTest`: order of the groups, nesting, an action in two menus appears in both, borrowed actions are left out, everything ungrouped is under Other once.
+- `ShortcutKeyCapsTest`: widths, and "or N more".
+- `SettingsWindowTest`: Keymap is in the tree; Apply lights up after Remove and goes out after Apply; the backend is never asked for the page.
+- Live, on a scratch backend: give Reformat Code ⌃⌥R in Search Everywhere, take it back on the page, Apply, and check the key, the file and the keymap the backend received; then a restart.
+
+### Left out
+
+| What | Why |
+|---|---|
+| Link "Get more keymaps in Settings \| Plugins" | Ideate has no plugins of its own, so the link would lead nowhere |
+| Warning about macOS's own shortcuts, and its toolbar button | needs `SystemShortcuts`, which reads the Mac's settings. An issue of its own |
+| F-keys on the Touch Bar, national keyboard check box | settings of the client's own Java runtime |
+
+### To decide
+
+1. **Plugins group.** If the client shows the backend's plugin actions under Other, Ideate does the same and leaves the Plugins group out. Proposed: yes, if the measurement says so. If the client does show them by plugin, I come back with where it gets the names from.
+2. **The link and the macOS warning** left out as above, each with an entry in `docs/deviations.md`. Proposed: yes.
+3. **C1 without the Add items.** The page would only take shortcuts away until C2 follows. Proposed: yes, as Search Everywhere can add them.
+
+## Addendum (2026-12-23, 11:42 IST): C1 measured and built
+
+Decided by intellij-head: all three points of "To decide" as proposed, with one entry for what is left out (`docs/deviations.md`, D34; the macOS warning is issue #535). C2 follows C1 directly.
+
+### Measured in JetBrains Client 263.7307.200
+
+| What | Value |
+|---|---|
+| Top-level groups, in order | Editor Actions, Main Menu, Tool Windows, External Tools, External Build Systems, Macros, Intentions, Quick Lists, Plugins, Other. The empty ones show too, without an arrow |
+| When the page opens | all groups folded, the first row selected |
+| Plugins | only the client's own plugins: Git with "VCS Widget", Java with 16 debugger actions. The backend's plugin actions, e.g. Git's rebase ones, are under Other. So Ideate needs no plugin names |
+| External Build Systems | `ExternalSystemKeymapExtension`: the group `ExternalSystem.Actions`, icon `expui/build/taskGroup.svg`. Only here actions with borrowed shortcuts show, with gray text: "Open External Config inherited from Jump to Source", F4 |
+| Rows | 24 high, 19 further in per level, text baseline at 17. A row without an icon keeps the icon's room |
+| Icon and text | each 1 further right than in the Project tree |
+| Separators | 1 high, from the row's text start (with the icon's room) to the tree's right edge |
+| Key caps | end 19 before the tree's right end |
+| A changed action | its text and its groups' are blue (`Tree.modifiedItemForeground`), a selected row keeps its colour |
+| Combo box | 200 × 34; a bundled keymap's name bold, a user's regular |
+| "Based on macOS keymap" | gray, 239 from the page's left edge; between is the gear (26 × 24, at 204) |
+| Open list | 208 wide, 8 free above and below, rows 24, text at 16, a user's keymap 10 further in; 11 rows, then it scrolls |
+| Gear menu (C4) | Duplicate…, Rename…, Restore Defaults, Delete… |
+
+Separators follow `Group.normalizeSeparators`: none at a group's end and no two in a row, but one at the start stays. It separates a nameless group from the rows before it: in Code, "Code Completion" and "Inspect Code Actions" have a line between them.
+
+### Seen in Ideate, on a scratch backend
+
+- Remove on "Move Line Down" with macOS selected: the combo box changes to "macOS copy 1", no file is written. Apply writes `<action id="MoveLineDown" />`, makes the copy active and sends the keymap to the backend once. It is still so after a restart. Reset Shortcuts and Apply empty the copy again.
+- Opening the page: the tree is built in 11 to 36 ms, off the UI thread. The UI thread was busy for about 40 ms (two samples, 20 ms apart, of a profiler recording). The groups are read from the backend once per connection, 0.4 to 1.1 s; until then the actions are under Other.
+- Found on the way: the number pad's keys had no texts (⌘ with its plus read "add"), and four External System actions weren't known to borrow their shortcuts. Both are fixed in the same commit.

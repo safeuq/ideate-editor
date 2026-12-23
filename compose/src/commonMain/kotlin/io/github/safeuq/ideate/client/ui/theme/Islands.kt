@@ -415,6 +415,20 @@ object Islands {
   val underTabsBorder
     get() = color("EditorTabs.underTabsBorderColor")
 
+  // The key caps of the Keymap page (ShortcutTextList); paneBackground() is Panel.background.
+  val shortcutForeground
+    get() = color("Shortcut.foreground", 0xFF000000, 0xFFDFE1E5)
+
+  val shortcutBackground
+    get() = color("Shortcut.background") { color("Panel.background") }
+
+  val shortcutBorder
+    get() = color("Shortcut.borderColor") { Color.Transparent }
+
+  // Tree.modifiedItemForeground, else PlatformColors.BLUE: an action whose shortcuts were changed.
+  val treeModifiedItem
+    get() = color("Tree.modifiedItemForeground", 0xFF0032A0, 0xFF589DF6)
+
   // Popup.background, PopupMenu.background = popup-bg = gray-30
   val popupBackground
     get() = color("Popup.background")

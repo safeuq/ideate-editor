@@ -47,6 +47,35 @@ class KeyStrokesTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Expand All's first shortcut, ⌘ with the number pad's plus, read "add" on the Keymap page.
+   */
+  @Test
+  fun numberPadKeys() {
+    fun texts(mac: Boolean) =
+      listOf(0x60, 0x69, 0x6A, 0x6B, 0x6D, 0x6F, 0x0208, 0x0209).map {
+        KeyStrokes.text(stroke(it, 0), mac)
+      }
+    // MacKeymapUtil.getKeyText's, and java.awt.event.KeyEvent.getKeyText's off a Mac.
+    assertEquals(listOf("⌨0", "⌨9", "⌨ *", "+", "-", "⌨/", "⌨", "+"), texts(mac = true))
+    assertEquals(
+      listOf(
+        "NumPad-0",
+        "NumPad-9",
+        "NumPad *",
+        "NumPad +",
+        "NumPad -",
+        "NumPad /",
+        "Number Sign",
+        "Plus",
+      ),
+      texts(mac = false),
+    )
+    assertEquals("⌘+", KeyStrokes.text(stroke(0x6B, 0x100), mac = true))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/2
    *
    * A key code IntelliJ has no name for shows no text rather than a crash or a placeholder.

@@ -18,6 +18,8 @@ import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
 import com.jetbrains.rd.ide.model.ToggleActionModel
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.ui.keymap.Keymap
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 
 /**
@@ -155,54 +157,80 @@ internal class ActionSearch {
   /** Each action's paths from [GROUP_ROOTS], first path first; null until [groupsRead]. */
   @Volatile private var groupPaths: Map<String, List<GroupPath>>? = null
 
+  /** What [groupsRead] got, for [keymapTree]. */
+  @Volatile private var groupChildren: Map<String, List<ActionRegistrationModel>>? = null
+
   /** The children of [GROUP_ROOTS] and every group under them, as `childrenOf` read them. */
   fun groupsRead(children: Map<String, List<ActionRegistrationModel>>) {
-    editorActions = descendants(EDITOR_ACTIONS, children)
+    groupChildren = children
     val paths = groupPaths(children, actions)
     groupPaths = paths
     groupNames = paths.mapValues { (_, actionPaths) -> actionPaths.mapNotNull(GroupPath::name) }
   }
 
-  /** The actions under [EDITOR_ACTIONS]. */
-  @Volatile private var editorActions: Set<String> = emptySet()
+  /** [actionId]'s icon as its row in the Actions tab has it; [iconPath] gives the icon's file. */
+  fun iconOf(actionId: String, iconPath: (IconModel) -> String?): String? =
+    clientIcons[actionId] ?: actions[actionId]?.presentation?.icon?.icon?.let(iconPath)
 
-  private fun descendants(
-    groupId: String,
-    children: Map<String, List<ActionRegistrationModel>>,
-  ): Set<String> {
-    val found = LinkedHashSet<String>()
-    fun collect(id: String) {
-      for (child in children[id].orEmpty()) {
-        val childId = (child as? ActionModelWithId)?.actionId ?: continue
-        if (found.add(childId)) collect(childId)
+  /** Whether [groupsRead] has run; before it [keymapTree] has every action under Other. */
+  val groupsKnown: Boolean
+    get() = groupChildren != null
+
+  private class CachedTree(val inputs: List<Any?>, val tree: List<KeymapTreeRow.Group>)
+
+  @Volatile private var cachedTree: CachedTree? = null
+
+  /**
+   * The Keymap page's tree for [keymap], groups only at the top. Without the actions that borrow
+   * another's shortcuts and the one whose shortcut can't be changed (`wrapFilter`), and without
+   * Ideate's rows for actions it can't run, which have no real id.
+   */
+  fun keymapTree(keymap: Keymap): List<KeymapTreeRow.Group> {
+    val children = groupChildren
+    val registered = actions
+    val own = clientActions
+    val inputs = listOf(children, registered, own, keymap)
+    cachedTree
+      ?.takeIf { it.inputs.zip(inputs).all { (before, now) -> before === now } }
+      ?.let {
+        return it.tree
       }
+    val runnable = own.filterKeys { !it.startsWith(FRONTEND_ONLY_ID_PREFIX) }
+    val menuGroups = clientGroups.mapValues { it.value.first() }
+    val inheritedFrom = { id: String ->
+      KeymapShortcuts.boundTo(id).takeIf { KeymapShortcuts.isBorrowed(id, keymap) }
     }
-    collect(groupId)
-    return found
+    return keymapTree(
+        children.orEmpty(),
+        runnable + registered,
+        menuGroups,
+        inheritedFrom,
+      ) { id ->
+        !KeymapShortcuts.isBorrowed(id, keymap) && id != "ExpandLiveTemplateByTab"
+      }
+      .also { cachedTree = CachedTree(inputs, it) }
   }
 
   /**
-   * Where the keymap's action tree has [actionId] (`Group.getActionQualifiedPath` on
-   * `ActionTreeGroupUtil.createMainGroup`): under Editor Actions first, then in the main menu, else
-   * under Other. Null for an action that tree leaves out: one nobody registered, one that borrows
-   * another's shortcuts, or one whose shortcut can't be changed.
-   *
-   * shortcut: the tree's Plugins, Macros and Intentions groups are not known here, so their actions
-   * are under Other; the Keymap page (issue 323) needs them.
+   * Where the keymap's action tree has [actionId] (`Group.getActionQualifiedPath`): the first place
+   * in [keymapTree]. Null for an action the tree leaves out, or one nobody registered.
    */
-  fun placeOf(actionId: String): ActionPlace? {
-    val action = actions[actionId] ?: clientActions[actionId] ?: return null
-    if (KeymapShortcuts.isBorrowed(actionId) || actionId == "ExpandLiveTemplateByTab") return null
-    val name = ActionMenus.label(action.presentation).ifBlank { actionId }
-    if (actionId in editorActions)
-      return ActionPlace(name, IdeateBundle.message("editor.actions.group.title"))
-    val path = groupPaths?.get(actionId)?.first()
-    val inMainMenu = if (path != null) !path.showNonPopupGroups else actionId in clientGroups
-    val root =
-      if (inMainMenu) IdeateBundle.message("main.menu.action.title")
-      else IdeateBundle.message("other.group.title")
-    val groups = path?.keymapGroups() ?: clientGroups[actionId].orEmpty()
-    return ActionPlace(name, (listOf(root) + groups).joinToString(" | "))
+  fun placeOf(actionId: String, keymap: Keymap = KeymapManager.activeKeymap): ActionPlace? {
+    fun find(group: KeymapTreeRow.Group, path: List<String>): ActionPlace? {
+      val here = path + group.name
+      for (row in group.children) {
+        if (row is KeymapTreeRow.Action && row.id == actionId)
+          return ActionPlace(row.name, here.joinToString(" | "))
+        if (row is KeymapTreeRow.Group) {
+          if (row.id == actionId) return ActionPlace(row.name, here.joinToString(" | "))
+          find(row, here)?.let {
+            return it
+          }
+        }
+      }
+      return null
+    }
+    return keymapTree(keymap).firstNotNullOfOrNull { find(it, emptyList()) }
   }
 
   /**
@@ -359,14 +387,6 @@ internal class GroupPath(val groups: List<ActionBaseModel>, val showNonPopupGrou
     if (groups.any { !presentationOf(it).isVisible }) return null
     return name(::presentationOf)
   }
-
-  /** `ActionsTreeUtil.createGroup`: the groups below the root that are popups or have a name. */
-  fun keymapGroups(): List<String> =
-    groups.drop(1).mapNotNull { group ->
-      ActionMenus.label(group.presentation).ifBlank {
-        group.actionId.takeIf { group.presentation.isPopup }
-      }
-    }
 
   /** `appendGroupName`: the popup groups (all, [showNonPopupGroups]) joined with " | ". */
   private fun name(presentationOf: (ActionBaseModel) -> PresentationModel): String? =

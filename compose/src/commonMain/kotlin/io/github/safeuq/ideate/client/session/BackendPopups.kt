@@ -189,6 +189,8 @@ class PopupRow(
   /** [BeRow.deferredIcon]: the icon arrives later and replaces [iconPath] or sets [avatar]. */
   internal val deferredIcon: Long? = null,
   val insets: RowInsets = RowInsets(),
+  /** [text] in bold, e.g. the bundled keymaps in the Keymap page's combo box. */
+  val bold: Boolean = false,
 ) {
   var iconPath by mutableStateOf(iconPath)
 

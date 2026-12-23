@@ -14,6 +14,18 @@ fun Keymap.withoutShortcut(actionId: String, shortcut: KeymapShortcut): Keymap {
   return if (shortcut !in current) this else withOwn(actionId, current - shortcut, inherited)
 }
 
+/** `KeymapImpl.removeAllActionShortcuts`. */
+fun Keymap.withoutShortcuts(actionId: String): Keymap =
+  withOwn(actionId, emptyList(), inheritedShortcuts(actionId))
+
+/** `KeymapImpl.clearOwnActionsId`, for Reset Shortcuts: the parent's shortcuts again. */
+fun Keymap.withParentShortcuts(actionId: String): Keymap =
+  Keymap(name, parentName, ownShortcuts() - actionId)
+
+/** `ActionsTree.isShortcutCustomized`: a keymap of the user's, with other shortcuts here. */
+internal fun Keymap.isCustomized(actionId: String): Boolean =
+  own?.get(actionId)?.let { it != inheritedShortcuts(actionId) } == true
+
 private fun Keymap.ownShortcuts(): Map<String, List<KeymapShortcut>> =
   checkNotNull(own) { "$name came with Ideate and can't be changed" }
 

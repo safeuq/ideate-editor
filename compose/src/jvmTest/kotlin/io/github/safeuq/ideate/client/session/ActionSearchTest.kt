@@ -405,6 +405,8 @@ class ActionSearchTest {
         action("Elsewhere", shown("Elsewhere")),
       ),
     )
+    // Before the groups are read an action still has a place, or its conflicts would not count.
+    assertEquals(ActionPlace("Reformat Code", "Other"), search.placeOf("ReformatCode"))
     search.groupsRead(
       mapOf(
         "MainMenu" to listOf(ActionReferenceModel("CodeMenu")),

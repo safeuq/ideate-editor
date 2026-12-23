@@ -255,9 +255,9 @@ object KeymapManager {
   /**
    * `KeymapSchemeManager.getMutableKeymap`: [keymap] itself when the user made it, else a new child
    * of it, "macOS copy" and then "macOS copy 1" (`new.keymap.name`, `new.indexed.keymap.name`).
-   * Nothing is kept until [applyChange].
+   * [others] are the keymaps whose names are taken. Nothing is kept until [applyKeymaps].
    */
-  fun mutableKeymap(keymap: Keymap): Keymap {
+  fun mutableKeymap(keymap: Keymap, others: List<Keymap> = allKeymaps()): Keymap {
     if (keymap.canModify) return keymap
     val base = keymap.presentableName()
     val name =
@@ -268,25 +268,32 @@ object KeymapManager {
         }
         .first { candidate ->
           candidate !in unreadable &&
-            allKeymaps().none { it.name == candidate || it.presentableName() == candidate }
+            others.none { it.name == candidate || it.presentableName() == candidate }
         }
     return Keymap(name, keymap.name, emptyMap())
   }
 
+  /** [applyKeymaps] for one keymap, which becomes active. */
+  fun applyChange(changed: Keymap) = applyKeymaps(listOf(changed), changed)
+
   /**
-   * `KeymapSchemeManager.apply`: saves [changed], one of the user's keymaps, and makes it active.
-   * The listeners always hear of it, also when it was active before: `setKeymaps` calls
-   * `fireActiveKeymapChanged` either way, and that is what sends an edit to the backend.
+   * `KeymapSchemeManager.apply`: saves [changed], some of the user's keymaps, and makes [active]
+   * active. The listeners always hear of it, once, also when it was active before: `setKeymaps`
+   * calls `fireActiveKeymapChanged` either way, and that is what sends an edit to the backend.
    */
-  fun applyChange(changed: Keymap) {
-    check(changed.canModify) { "${changed.name} came with Ideate and can't be changed" }
-    folder?.let { folder ->
-      val fileName =
-        fileNames.getOrPut(changed.name) { StoredFolder.fileNameFor(changed.name, folder.names()) }
-      folder.write(fileName, changed.xmlText().decodeToString())
+  fun applyKeymaps(changed: List<Keymap>, active: Keymap) {
+    for (keymap in changed) check(keymap.canModify) {
+      "${keymap.name} came with Ideate and can't be changed"
     }
-    userKeymaps = userKeymaps.filterNot { it.name == changed.name } + changed
-    makeActive(changed)
+    for (keymap in changed) {
+      folder?.let { folder ->
+        val fileName =
+          fileNames.getOrPut(keymap.name) { StoredFolder.fileNameFor(keymap.name, folder.names()) }
+        folder.write(fileName, keymap.xmlText().decodeToString())
+      }
+      userKeymaps = userKeymaps.filterNot { it.name == keymap.name } + keymap
+    }
+    makeActive(active)
   }
 
   private fun makeActive(keymap: Keymap) {
@@ -330,14 +337,16 @@ object KeymapManager {
    * starting with `$`, no `$default` on a Mac) sorted by `keymapComparator`: `compareByName` (the
    * default keymap first, then by presentable name), and the user's own right after their parent.
    */
-  fun popupKeymaps(isMac: Boolean = IS_MAC): List<Keymap> {
+  fun popupKeymaps(
+    isMac: Boolean = IS_MAC,
+    all: List<Keymap> = allKeymaps(isMac),
+  ): List<Keymap> {
     val defaultName = defaultKeymapName(isMac)
     val byName =
       compareBy<Keymap> { it.name != defaultName }
         .thenComparator { first, second ->
           naturalCompare(first.presentableName(isMac), second.presentableName(isMac))
         }
-    val all = allKeymaps(isMac)
     fun group(keymap: Keymap) =
       if (keymap.canModify) all.first { it.name == keymap.parentName } else keymap
     return all

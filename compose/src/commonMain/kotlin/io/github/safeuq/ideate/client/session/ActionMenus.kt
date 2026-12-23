@@ -848,6 +848,9 @@ internal object KeyStrokes {
       else -> if (mac) macKeyText(code) ?: macAwtKeyText(code) else awtKeyText(code)
     }
 
+  /** `MacKeymapUtil.NUM_PAD`. */
+  private const val NUMPAD = "\u2328"
+
   /** `MacKeymapUtil.getKeyText` (MacKeymapUtil.java lines 67-106) with symbols enabled. */
   private fun macKeyText(code: Int): String? =
     when (code) {
@@ -867,6 +870,12 @@ internal object KeyStrokes {
       0x6D,
       0x2D -> "-" // VK_SUBTRACT, VK_MINUS
       0x0A -> "\u23CE" // VK_ENTER: RETURN
+      0x0208 -> NUMPAD // VK_NUMBER_SIGN
+      0x6A -> "$NUMPAD *" // VK_MULTIPLY
+      0x6B,
+      0x0209 -> "+" // VK_ADD, VK_PLUS
+      0x6F -> "$NUMPAD/" // VK_DIVIDE
+      in 0x60..0x69 -> "$NUMPAD${code - 0x60}" // VK_NUMPAD0 to VK_NUMPAD9
       else -> null // default: KeyEvent.getKeyText(code)
     }
 
@@ -895,6 +904,13 @@ internal object KeyStrokes {
       0x28 -> "Down" // VK_DOWN
       0x2C -> "Comma" // VK_COMMA: not in getKeyText's switch, so AWT writes it
       0x2D -> "Minus" // VK_MINUS
+      in 0x60..0x69 -> "NumPad-${code - 0x60}" // VK_NUMPAD0 to VK_NUMPAD9
+      0x6A -> "NumPad *" // VK_MULTIPLY
+      0x6B -> "NumPad +" // VK_ADD
+      0x6D -> "NumPad -" // VK_SUBTRACT
+      0x6F -> "NumPad /" // VK_DIVIDE
+      0x0208 -> "Number Sign" // VK_NUMBER_SIGN
+      0x0209 -> "Plus" // VK_PLUS
       0x7F -> "Delete" // VK_DELETE
       0x9B -> "Insert" // VK_INSERT
       0xDE -> "Quote" // VK_QUOTE

@@ -233,6 +233,29 @@ class KeymapShortcutsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * The Keymap page's External Build Systems didn't say "inherited from Jump to Source" and so on.
+   */
+  @Test
+  fun `the External System actions borrow their shortcuts`() {
+    val borrowed =
+      listOf("DetachProject", "OpenConfig", "ExpandAll", "CollapseAll").associateWith {
+        KeymapShortcuts.boundTo("ExternalSystem.$it")
+      }
+    assertEquals(
+      mapOf(
+        "DetachProject" to "\$Delete",
+        "OpenConfig" to "EditSource",
+        "ExpandAll" to "ExpandAll",
+        "CollapseAll" to "CollapseAll",
+      ),
+      borrowed,
+    )
+    assertTrue("ExternalSystem.OpenConfig" in ids(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP, "F4"))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
    * The terminal menu's shortcuts from the plugin's XML: ⌘T (Ctrl+Shift+T elsewhere) New Tab,

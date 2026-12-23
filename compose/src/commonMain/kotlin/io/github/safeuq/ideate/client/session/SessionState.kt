@@ -60,7 +60,11 @@ data class TreeNode(
    * (`ThreeStateCheckBox.State.DONT_CARE`, e.g. a change list with 1 of 3 files ticked).
    */
   val partlyChecked: Boolean = false,
+  /** A line instead of a name, as in the Keymap page's Main Menu. */
+  val separator: Boolean = false,
 )
+
+private val DISPLAY_ORDER = compareBy<TreeNode>({ it.sortKey }, { it.id })
 
 @Serializable
 data class ProjectTree(
@@ -70,7 +74,7 @@ data class ProjectTree(
 ) {
   /** Children in display order. */
   fun children(parentId: Int?): List<TreeNode> =
-    nodes.values.filter { it.parentId == parentId }.sortedWith(compareBy({ it.sortKey }, { it.id }))
+    nodes.values.filter { it.parentId == parentId }.sortedWith(DISPLAY_ORDER)
 
   /**
    * The visible rows, depth-first, with their depth (1 for top-level nodes, like IntelliJ's root
@@ -78,8 +82,9 @@ data class ProjectTree(
    */
   fun visibleRows(): List<Pair<TreeNode, Int>> {
     val rows = mutableListOf<Pair<TreeNode, Int>>()
+    val byParent = nodes.values.groupBy { it.parentId }
     fun add(parentId: Int?, depth: Int) {
-      for (node in children(parentId)) {
+      for (node in byParent[parentId].orEmpty().sortedWith(DISPLAY_ORDER)) {
         rows += node to depth
         if (node.id in expanded) add(node.id, depth + 1)
       }

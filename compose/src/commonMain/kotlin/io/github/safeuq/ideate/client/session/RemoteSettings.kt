@@ -20,6 +20,7 @@ import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import com.jetbrains.rd.util.lifetime.SequentialLifetimes
 import com.jetbrains.rd.util.reactive.adviseOnce
+import io.github.safeuq.ideate.client.IdeateBundle
 
 /**
  * One row of the Settings tree: a backend page, a group, or a client page kept only as a parent.
@@ -34,6 +35,8 @@ data class SettingsNode(
   val children: List<SettingsNode> = emptyList(),
   /** A group's `ConfigurableGroupInfo.description`, shown above its page links; else null. */
   val description: String? = null,
+  /** Ideate's own page ([SettingsTree.CLIENT_PAGES]); the backend is never asked for it. */
+  val isClientPage: Boolean = false,
 )
 
 /**
@@ -144,6 +147,25 @@ object SettingsTree {
   /** The client page's children move under the backend page. */
   val CLIENT_TO_HOST_CHILDREN_IDS = setOf("editor.preferences.smartKeys")
 
+  const val KEYMAP = "preferences.keymap"
+
+  /**
+   * The client's own pages that Ideate has, all at the root: Keymap with its name and weight from
+   * intellij.platform.ide.impl.xml:1004.
+   */
+  val CLIENT_PAGES: List<SettingsNode>
+    get() =
+      listOf(
+        SettingsNode(
+          KEYMAP,
+          IdeateBundle.message("keymap.display.name"),
+          65,
+          isGroup = false,
+          hasPage = true,
+          isClientPage = true,
+        ),
+      )
+
   private const val ROOT = "root"
 
   /**
@@ -174,7 +196,9 @@ object SettingsTree {
     groups: List<ConfigurableGroupInfo>,
     clientIds: Set<String>,
     emptyParents: List<EmptyParent>,
+    clientPages: List<SettingsNode> = emptyList(),
   ): SettingsTreeResult {
+
     // parent key (null = top level) to the nodes under it, children not yet attached.
     val byParent = HashMap<String?, MutableList<SettingsNode>>()
     fun add(parentId: String?, node: SettingsNode) {
@@ -210,13 +234,15 @@ object SettingsTree {
       SettingsNode(parent.id, parent.displayName, parent.weight, isGroup = false, hasPage = false),
     )
 
+    for (page in clientPages) add(null, page)
+
     val placed = HashSet<String>()
     fun level(parentId: String?): List<SettingsNode> =
       byParent[parentId]
         .orEmpty()
         .mapNotNull { node ->
           val children = level(node.id)
-          if (node.hasPage) placed += node.id
+          if (node.hasPage && !node.isClientPage) placed += node.id
           when {
             !node.isGroup -> node.copy(children = children)
             children.isEmpty() -> null
@@ -398,7 +424,7 @@ class RemoteSettings(
   fun pages(): SettingsTreeResult {
     if (!isReady()) {
       session()?.configurablesModels?.clear()
-      return SettingsTreeResult(emptyList(), emptyList())
+      return SettingsTreeResult(SettingsTree.CLIENT_PAGES, emptyList())
     }
     val session = requireSession()
     return SettingsTree.build(
@@ -406,6 +432,7 @@ class RemoteSettings(
       session.groupInfos,
       emptySet(),
       SettingsTree.CLIENT_PARENTS_WITHOUT_BODY,
+      SettingsTree.CLIENT_PAGES,
     )
   }
 
