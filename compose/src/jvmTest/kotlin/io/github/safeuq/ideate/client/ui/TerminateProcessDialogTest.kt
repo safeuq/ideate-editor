@@ -3,8 +3,13 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.ui.terminal.HideWithLastTab
@@ -88,6 +93,29 @@ class TerminateProcessDialogTest {
       hasTabs = false
       waitForIdle()
       assertEquals(1, hidden)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * On a Mac an alert focuses its button that isn't the default (`AlertDialog
+   * .getPreferredFocusedComponent`), and Enter presses the focused button: it must not end the
+   * process. Elsewhere the default, Terminate, has the focus.
+   */
+  @Test
+  fun enterCancelsOnAMac() {
+    val answers = mutableListOf<Boolean>()
+    showUi(
+      800,
+      400,
+      { TerminateProcessDialog(question("vim a")) { terminate, _ -> answers += terminate } },
+    ) {
+      waitForIdle()
+      onNodeWithText(if (IS_MAC) "Cancel" else "Terminate").assertIsFocused()
+      onNode(isFocused()).performKeyInput { pressKey(Key.Enter) }
+      waitForIdle()
+      assertEquals(listOf(!IS_MAC), answers)
     }
   }
 }

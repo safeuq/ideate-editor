@@ -10,7 +10,16 @@ data class TerminateQuestion(
   val titles: List<String>,
   val onTerminate: List<String>,
   val onCancel: List<String>,
-)
+) {
+  /**
+   * Whether every process asked about has ended, so the question closes by itself
+   * (`TerminateRemoteProcessDialog`'s `processWillTerminate`). [terminals] are the ones still open.
+   */
+  fun isAnswered(terminals: List<TerminalTabState>): Boolean {
+    val open = terminals.map { terminalEditorPath(it.id) }.toSet()
+    return (onTerminate - onCancel.toSet()).none { it in open }
+  }
+}
 
 /**
  * `ToolWindowEditorTabSupport.filterTabsToClose`: the one question for closing [paths] together,

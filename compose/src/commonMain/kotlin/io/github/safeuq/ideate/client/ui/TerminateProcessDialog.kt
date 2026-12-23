@@ -13,8 +13,9 @@ import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 
 /**
  * `TerminateRemoteProcessDialog.show` without its Disconnect button, as the terminal calls it:
- * Terminate, the default and focused, and Cancel, and a "Don't ask again" box. [onAnswer] gets
- * whether to terminate and whether the box is ticked.
+ * Terminate, the default, and Cancel, and a "Don't ask again" box. On a Mac Cancel has the focus,
+ * so Enter cancels (`AlertDialog.getPreferredFocusedComponent`: the button that isn't the default).
+ * [onAnswer] gets whether to terminate and whether the box is ticked.
  */
 @Composable
 internal fun TerminateProcessDialog(
@@ -40,7 +41,7 @@ internal fun TerminateProcessDialog(
     kind = MessageKind.WARNING,
     actions = listOf(terminate, cancel),
     onCancel = { onAnswer(false, doNotAsk) },
-    focused = terminate,
+    focused = if (IS_MAC) cancel else terminate,
     doNotAsk = doNotAsk,
     onDoNotAsk = { doNotAsk = it },
   )

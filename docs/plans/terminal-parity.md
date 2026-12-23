@@ -949,3 +949,42 @@ Decided by intellij-head, D24. Ideate reads `processCloseConfirmation` from `opt
 **Tests:** `JetBrainsWorkspaceTest.readsWhetherToAskBeforeTerminating`, `TerminalCloseConfirmationTest.doNotAskAgainIsKeptBesideTheExitAnswers`, `TerminateProcessDialogTest.oneProcessIsNamed`. Not checked live yet.
 
 **Break-check of the tests of 10a, 10b and the close question:** with their key lines broken, all 11 tests of 10a, the two of 10b not seen failing before, and the 9 of the close question fail.
+
+## Addendum (2026-12-23, 08:24 IST): the close dialog next to JetBrains Client, and item 13
+
+**Two differences found in the live JetBrains Client 263.7307.200, both fixed:**
+- On a Mac the dialog starts with the focus on Cancel, so Enter cancels (`AlertDialog.getPreferredFocusedComponent`: the button that isn't the default). Ideate had it on Terminate. Elsewhere the default button has the focus.
+- The dialog closes by itself once every process it asks about has ended (`TerminateRemoteProcessDialog`'s process listener). Ideate's stayed. Now `TerminateQuestion.isAnswered`, checked in `ClientSession.editTerminals`. Limit: it follows the shells, not the command. A command that ends while its shell goes on leaves the question open.
+
+**Size, one process:** JetBrains Client's window is 370 × 170: icon 28, 8 to the text, title 18 high, message 17, check box 25, buttons 28, Cancel 80 and Terminate 103 wide without their 3 insets, 18 between them. Ideate's is also 370 wide, but about 3 lower (measured from a screenshot whose title and message wrapped, two lines taken off). The title line and the check box account for 1 each. Open.
+
+**Live in Ideate (app29, Mac backend, a script that prints lines):** the focus ring was on Cancel and Enter kept the script running. A tick plus Terminate ended it and wrote `processCloseConfirmation=TERMINATE` to `exit-choices.properties`; no `ide.general.xml` was written. The next close with a running script didn't ask. With the line removed the question came back, and it went away when its shell was killed. Not checked live: a tick plus Cancel (keeps nothing, by the code).
+
+**Item 13, JetBrains Client restores the tabs Ideate stored: works.** From a copy of Ideate's workspace file it restored the editor tab "Remote" (selected, in its folder), the window tab "Remote", and a tab whose `shellCommand` runs a script. The editor tab's path holds the config folder's `locationHash`, so it matches only with the same config folder; the check put the scratch client's own hash into the copy.
+
+**Tests:** `TerminateProcessDialogTest.enterCancelsOnAMac` (seen failing before the fix), `TerminalCloseConfirmationTest.theQuestionClosesWithTheLastProcess`.
+
+## Addendum (2026-12-23, 08:24 IST): item 11, splits: measured layout
+
+JetBrains Client 263.7307.200, Mac, one Terminal pane of 1358 × 537. Sources: `InternalDecoratorImpl` (`splitWithContent`, `unsplit`), `ToolWindowSplitActions.kt`, `ToolWindowSplitAndMoveActions.kt`, `TerminalToolWindowSplitContentProvider`.
+
+| What | Value |
+|---|---|
+| Split Right | `OnePixelSplitter` over the whole pane, divider 1 wide at x 679: cells 0–679 and 680–1358 |
+| Split Down in a cell | nests there: top and bottom halves, the other column unchanged |
+| Cell | its own rounded island, 3 insets on every side; header 41 high at (3, 3); content from y 44 |
+| First cell's header | keeps the "Terminal" title; first tab label at x 83 |
+| Other cells' headers | no title; first tab label at x 4, 41 high, 12 left and right |
+| Tab toolbar (+, ⌄) | 52 × 24 right after the last tab, at y 8, in every cell |
+| Right toolbar (Options, Hide) | 72 wide, 12 and 8 insets, 26 × 24 each; not in a cell that has another to its right |
+| Selected tab | blue in the active cell, grey in the others |
+
+**Behaviour:**
+- The new tab takes the next name ("Remote (2)") and opens in the original tab's folder. The other tabs stay in the first cell.
+- Close Other Tabs acts only in its own cell.
+- Unsplit merges only the sibling cell: its tabs go after the first cell's, and the selection stays. An outer split stays.
+- From the source: a cell whose last tab goes is unsplit, and another cell's selected tab gets the focus. Split and Move needs more than one tab in the cell. Next and Previous Splitter wrap around.
+
+**Menu, after Close Other Tabs:** Split Right (icon), Split and Move Right, Split Down (icon), Split and Move Down, and Unsplit only when split. Rows 26 high.
+
+**Not measured:** Split and Move, Go to Next Splitter, dragging or double-clicking the divider.
