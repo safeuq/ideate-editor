@@ -461,6 +461,8 @@ data class SessionState(
   val projectName: String? = null,
   /** The backend's project widget button; null until it is loaded, then [projectName] gives way. */
   val projectWidget: ProjectWidgetLook? = null,
+  /** The main toolbar's connection widget; null until the backend has named it. */
+  val connectionWidget: ConnectionWidgetLook? = null,
   /** Every project open on the backend, in the order the backend listed them. */
   val openProjects: List<OpenProject> = emptyList(),
   /** The [OpenProject.hostPath] of the project this session shows; null until one is bound. */

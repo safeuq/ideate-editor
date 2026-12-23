@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -58,17 +59,21 @@ fun IndeterminateHorizontalProgressBar(modifier: Modifier = Modifier) {
 /**
  * IntelliJ's determinate `JProgressBar` (`DarculaProgressBarUI.paintDeterminate`): the 4 dp rounded
  * track in `ProgressBar.trackColor`, and [fraction] of it (0 to 1) from the left in
- * `ProgressBar.progressColor`. E.g. a background task at 0.4 fills two fifths.
+ * `ProgressBar.progressColor` or [color]. E.g. a background task at 0.4 fills two fifths.
  */
 @Composable
-fun DeterminateHorizontalProgressBar(fraction: Float, modifier: Modifier = Modifier) {
+fun DeterminateHorizontalProgressBar(
+  fraction: Float,
+  modifier: Modifier = Modifier,
+  color: Color? = null,
+) {
   Canvas(modifier.height(ProgressBarLook.height)) {
     val radius = CornerRadius(size.height / 2)
     drawRoundRect(ProgressBarLook.track, cornerRadius = radius)
     val filled = size.width * fraction.coerceIn(0f, 1f)
     if (filled > 0f)
       drawRoundRect(
-        ProgressBarLook.progress,
+        color ?: ProgressBarLook.progress,
         size = androidx.compose.ui.geometry.Size(filled, size.height),
         cornerRadius = radius,
       )

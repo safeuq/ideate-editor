@@ -732,7 +732,9 @@ class ConnectController(
     tunnel: SshPortForwarder? = null,
   ) {
     val joinLink = runCatching {
-      JoinLink.parse(text)
+      val parsed = JoinLink.parse(text)
+      // The link of an SSH connection leads to its tunnel, at 127.0.0.1.
+      if (sshHost == null) parsed else parsed.copy(remoteId = sshHost.substringAfterLast('@'))
     }
       .getOrElse { failure ->
         fail(failure.message ?: failure.toString())

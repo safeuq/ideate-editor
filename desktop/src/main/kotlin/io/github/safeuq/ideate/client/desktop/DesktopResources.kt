@@ -148,7 +148,7 @@ object DesktopResources {
         (jar.svg(path, theme, isDark)
             ?: otherJars[path.removePrefix("/")]?.svg(path, theme, isDark)
             ?: IconJar.extra(path, theme, isDark))
-          ?.let { svg -> loadSvgPainter(svg.byteInputStream(), density) }
+          ?.let { svg -> loadSvgPainter(svg.byteInputStream(), density) } ?: IconJar.image(path)
       }
     }
   }

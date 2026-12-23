@@ -1,10 +1,14 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.ui.geometry.Size
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARCULA
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARK
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_LIGHT
 import io.github.safeuq.ideate.client.ui.theme.LafManager
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.io.File
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -136,4 +140,21 @@ class IconJarTest {
     Regex("""\s$name="([^"]*)"""").find(svgTag)?.groupValues?.get(1)
 
   private fun withoutProlog(svg: String) = svg.replace(Regex("""<\?xml[^>]*\?>"""), "")
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/518
+   *
+   * The IDE's icon in the connection widget's popup comes as a PNG; a broken one shows nothing.
+   */
+  @Test
+  fun `a picture the backend sent is painted from its bytes`() {
+    val png = ByteArrayOutputStream()
+    val picture = BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB)
+    ImageIO.write(picture, "png", png)
+
+    val painter = IconJar.image(IconJar.rememberImage(518_001, png.toByteArray()))
+    assertEquals(Size(32f, 32f), painter?.intrinsicSize)
+    assertEquals(null, IconJar.image(IconJar.rememberImage(518_002, byteArrayOf(1, 2, 3))))
+    assertEquals(null, IconJar.image("expui/nodes/folder.svg"))
+  }
 }

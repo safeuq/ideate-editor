@@ -5,12 +5,13 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.RunToolbarButton
-import io.github.safeuq.ideate.client.testing.boundsOfText
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -26,13 +27,17 @@ class NoConnectionToolbarTest {
       100,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          MainToolbar("demo", null, true, disconnected = disconnected, disconnectedLabel = label)
+          MainToolbar("demo", null, true, disconnected = disconnected, connectionNarrow = !label)
         }
       },
     ) {
       onAllNodesWithContentDescription("No connection").assertCountEquals(icons)
       onAllNodesWithText("No connection").assertCountEquals(labels)
-      if (labels > 0) boundsOfText("No connection").let { assertEquals(15.dp, it.bottom - it.top) }
+      // The label itself, not the widget's button that holds it.
+      if (labels > 0)
+        onNodeWithText("No connection", useUnmergedTree = true).getBoundsInRoot().let {
+          assertEquals(15.dp, it.bottom - it.top)
+        }
     }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/516 */

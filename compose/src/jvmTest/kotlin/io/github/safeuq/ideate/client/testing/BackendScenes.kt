@@ -28,23 +28,40 @@ import com.jetbrains.ide.model.highlighterRegistration.IdeaTextAttributes
 import com.jetbrains.ide.model.highlighterRegistration.IdeaTextAttributesKey
 import com.jetbrains.ide.model.highlighterRegistration.highlighterRegistrationHostModel
 import com.jetbrains.ide.model.uiautomation.BeAlignment
+import com.jetbrains.ide.model.uiautomation.BeButton
+import com.jetbrains.ide.model.uiautomation.BeButtonStyle
+import com.jetbrains.ide.model.uiautomation.BeCheckbox
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeControlSizeCustom
 import com.jetbrains.ide.model.uiautomation.BeDock
+import com.jetbrains.ide.model.uiautomation.BeEmptyAction
 import com.jetbrains.ide.model.uiautomation.BeGrid
 import com.jetbrains.ide.model.uiautomation.BeGridElement
+import com.jetbrains.ide.model.uiautomation.BeHeader
 import com.jetbrains.ide.model.uiautomation.BeLabel
+import com.jetbrains.ide.model.uiautomation.BeMargin
+import com.jetbrains.ide.model.uiautomation.BeMarginItem
+import com.jetbrains.ide.model.uiautomation.BeMarginModifier
 import com.jetbrains.ide.model.uiautomation.BeMarginType
 import com.jetbrains.ide.model.uiautomation.BePosition
+import com.jetbrains.ide.model.uiautomation.BeProgress
+import com.jetbrains.ide.model.uiautomation.BeProgressColor
+import com.jetbrains.ide.model.uiautomation.BeRichText
 import com.jetbrains.ide.model.uiautomation.BeSizingType
+import com.jetbrains.ide.model.uiautomation.BeSpacer
+import com.jetbrains.ide.model.uiautomation.BeStyleControl
+import com.jetbrains.ide.model.uiautomation.BeTab
 import com.jetbrains.ide.model.uiautomation.BeTabbedControl
 import com.jetbrains.ide.model.uiautomation.BeTabbedStyle
 import com.jetbrains.ide.model.uiautomation.BeToolWindow
 import com.jetbrains.ide.model.uiautomation.BeUnitSize
 import com.jetbrains.ide.model.uiautomation.BeneluxView
+import com.jetbrains.ide.model.uiautomation.ControlVisibility
+import com.jetbrains.ide.model.uiautomation.DefiniteProgress
 import com.jetbrains.ide.model.uiautomation.DialogLayoutPersistenceMode
 import com.jetbrains.ide.model.uiautomation.DialogModality
 import com.jetbrains.ide.model.uiautomation.GridOrientation
+import com.jetbrains.ide.model.uiautomation.HeaderStyle
 import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
 import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.ide.model.ActionBehaviourSpecificationModel
@@ -54,6 +71,7 @@ import com.jetbrains.rd.ide.model.ActionReferenceModel
 import com.jetbrains.rd.ide.model.ActionTimestampSetModel
 import com.jetbrains.rd.ide.model.AsyncActionGroupExpandResponse
 import com.jetbrains.rd.ide.model.AsyncActionUpdateRequest
+import com.jetbrains.rd.ide.model.BackendControlCenterPanel
 import com.jetbrains.rd.ide.model.BackgroundType
 import com.jetbrains.rd.ide.model.BeAbstractPopup
 import com.jetbrains.rd.ide.model.BeAbstractPopupSettings
@@ -74,12 +92,17 @@ import com.jetbrains.rd.ide.model.DiffLineMarkHighlighterModel
 import com.jetbrains.rd.ide.model.DiffMarkerType
 import com.jetbrains.rd.ide.model.DiffPaintMode
 import com.jetbrains.rd.ide.model.DocOffsetAndVirtualModel
+import com.jetbrains.rd.ide.model.EffectStyle
+import com.jetbrains.rd.ide.model.EmptyIconModel
 import com.jetbrains.rd.ide.model.FileEditorCompositeModel
 import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorPolicyKind
 import com.jetbrains.rd.ide.model.FileEditorProviderModel
+import com.jetbrains.rd.ide.model.FontStyle
 import com.jetbrains.rd.ide.model.FrontendDocumentIdDocumentExtension
+import com.jetbrains.rd.ide.model.GatewayClientBranding
 import com.jetbrains.rd.ide.model.GatewayExitCustomizationInfo
+import com.jetbrains.rd.ide.model.GatewayHostnameDisplayKind
 import com.jetbrains.rd.ide.model.GroupIdAndChildrenModel
 import com.jetbrains.rd.ide.model.HighlighterElement
 import com.jetbrains.rd.ide.model.HighlighterList
@@ -94,6 +117,7 @@ import com.jetbrains.rd.ide.model.LxPanelInfo
 import com.jetbrains.rd.ide.model.LxSize
 import com.jetbrains.rd.ide.model.LxWindow
 import com.jetbrains.rd.ide.model.MarkupTextControlExtension
+import com.jetbrains.rd.ide.model.NamedColor
 import com.jetbrains.rd.ide.model.OpenModeModel
 import com.jetbrains.rd.ide.model.OpenWithFocusRequest
 import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
@@ -128,6 +152,8 @@ import com.jetbrains.rd.ide.model.RdResetDocumentChange
 import com.jetbrains.rd.ide.model.RdSelection
 import com.jetbrains.rd.ide.model.RdSimpleTextAttributes
 import com.jetbrains.rd.ide.model.RgbColor
+import com.jetbrains.rd.ide.model.RichStringModel
+import com.jetbrains.rd.ide.model.RichTextModel
 import com.jetbrains.rd.ide.model.Solution
 import com.jetbrains.rd.ide.model.StepPopupContent
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
@@ -1017,4 +1043,125 @@ internal fun IProtocol.stopOrKeepRunningQuestion(
   model.exitPrimaryAction.advise(lifetime) { fired += "primary" }
   model.exitSecondaryAction.advise(lifetime) { fired += "secondary" }
   model.exitThirdAction.advise(lifetime) { fired += "third" }
+}
+
+/** The parts of [connectionPanel] a test changes while the popup shows. */
+internal class ConnectionPanel(val memory: DefiniteProgress, val panel: BackendControlCenterPanel)
+
+/**
+ * The connection widget and its popup as IntelliJ IDEA 263 sends them, cut down: the button
+ * (`clientBranding`), the header with the IDE's name and the user, and the tabs Performance (the
+ * latency, the load and the memory), Ports (empty until it is selected) and Settings (a control
+ * Ideate has no drawing for).
+ */
+internal fun IProtocol.connectionPanel(
+  solution: Solution,
+  hostname: String = "#GTW_CLIENT_HOSTNAME#",
+): ConnectionPanel {
+  val model = solution.gatewayCustomizationModel
+  val branding =
+    GatewayClientBranding(
+      "IntelliJ IDEA",
+      EmptyIconModel(16, 16),
+      GatewayHostnameDisplayKind.ShowHostnameOnNavbar,
+    )
+  branding.hostnameShort.set(hostname)
+  branding.hostnameShortMaxLength.set(22)
+  model.clientBranding.set(branding)
+
+  fun text(value: String, id: String = "") =
+    BeLabel(false).apply {
+      text.set(value)
+      controlId.set(id)
+    }
+  fun grey(value: String, id: String) =
+    BeRichText(false).apply {
+      controlId.set(id)
+      text.set(
+        RichTextModel(
+          listOf(
+            RichStringModel(
+              value,
+              NamedColor("Component.infoForeground", null),
+              null,
+              null,
+              EffectStyle.None,
+              FontStyle.Regular,
+            ),
+          ),
+        ),
+      )
+    }
+  fun grid(orientation: GridOrientation, vararg cells: BeControl) =
+    BeGrid(orientation, BeMarginType.DefaultIntercellSpacing).apply {
+      items.set(
+        cells.map {
+          val unit = if (it is BeSpacer) BeSizingType.Fill else BeSizingType.Fit
+          BeGridElement(it, BeUnitSize(unit, 1), BeAlignment.Left)
+        },
+      )
+    }
+  fun margin(left: Int, top: Int, right: Int, bottom: Int, content: BeControl) =
+    BeStyleControl(content).apply {
+      fun item(size: Int) = BeMarginItem(BeMarginType.OnePx, size)
+      margin.set(BeMarginModifier(BeMargin(item(left), item(top), item(right), item(bottom))))
+    }
+
+  val name = BeHeader(HeaderStyle.BOLD).apply { text.set("IntelliJ IDEA 2026.3") }
+  val more =
+    BeButton(BeEmptyAction(), text(""), BeButtonStyle.DEFAULT).apply {
+      controlId.set("ControlCenterMoreButton")
+    }
+  model.backendControlCenterUi.header.set(
+    grid(
+      GridOrientation.Vertical,
+      margin(25, 10, 25, 0, grid(GridOrientation.Horizontal, name, BeSpacer(), more)),
+      margin(25, 5, 25, 10, text("user@#GTW_CLIENT_HOSTNAME#", "UsernameAndHost")),
+    ),
+  )
+
+  val noConnection =
+    text("No connection", "NoConnectionLabel").apply { visible.set(ControlVisibility.Collapsed) }
+  val memory = DefiniteProgress(null, null).apply { fraction.set(81.117) }
+  val bar =
+    BeProgress().apply {
+      execute.set(memory)
+      color.set(BeProgressColor.Yellow)
+    }
+  val performance =
+    margin(
+      25,
+      25,
+      25,
+      25,
+      grid(
+        GridOrientation.Vertical,
+        grid(
+          GridOrientation.Horizontal,
+          noConnection,
+          text("Total latency:"),
+          text("", "PingLabel"),
+          BeSpacer(),
+          text("Load average:"),
+          text("3.21", "LoadAverageMainLabel"),
+        ),
+        grid(
+          GridOrientation.Horizontal,
+          text("Memory"),
+          BeSpacer(),
+          grey("20.31GB / 24.00GB", "MemoryControlProviderValueText"),
+          text("85%", "MemoryControlProviderPercentage"),
+        ),
+        bar,
+      ),
+    )
+  val tabs = BeTabbedControl(BeDock.TOP, BeTabbedStyle.HORIZONTAL)
+  listOf(
+      BeTab(text("Performance"), performance, false),
+      BeTab(text("Ports"), grid(GridOrientation.Vertical), false),
+      BeTab(text("Settings"), grid(GridOrientation.Vertical, BeCheckbox(text("Save"))), false),
+    )
+    .forEach { tabs.tabs.add(it) }
+  model.backendControlCenterUi.tabs.set(tabs)
+  return ConnectionPanel(memory, model.backendControlCenterUi)
 }

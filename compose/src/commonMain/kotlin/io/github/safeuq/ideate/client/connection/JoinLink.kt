@@ -19,6 +19,11 @@ data class JoinLink(
    * The link without its `#…` part, e.g. `tcp://127.0.0.1:5990`; goes into the client certificate.
    */
   val address: String,
+  /**
+   * `remoteId`: what the machine is called when [host] is only the near end of a tunnel, e.g.
+   * `mac.local` for `127.0.0.1`.
+   */
+  val remoteId: String? = null,
 ) {
   companion object {
     fun parse(link: String): JoinLink {
@@ -38,7 +43,14 @@ data class JoinLink(
       val joinToken = requireNotNull(parameters["jt"]) { "Join link has no jt (join token)" }
       val fingerprint =
         requireNotNull(parameters["fp"]) { "Join link has no fp (server fingerprint)" }
-      return JoinLink(host, uri.port, joinToken, fingerprint, link.trim().substringBefore('#'))
+      return JoinLink(
+        host,
+        uri.port,
+        joinToken,
+        fingerprint,
+        link.trim().substringBefore('#'),
+        parameters["remoteId"]?.takeIf { it.isNotEmpty() },
+      )
     }
   }
 }

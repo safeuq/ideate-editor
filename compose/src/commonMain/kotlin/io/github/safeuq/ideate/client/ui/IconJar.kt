@@ -1,5 +1,8 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.ui.graphics.decodeToImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
 import io.github.safeuq.ideate.client.ui.theme.DARCULA
 import io.github.safeuq.ideate.client.ui.theme.DARK
 import io.github.safeuq.ideate.client.ui.theme.HIGH_CONTRAST
@@ -108,6 +111,22 @@ class IconJar(file: File) {
         sources[file]?.let { SENT_ICONS.putIfAbsent(file, it.decodeToString()) }
       }
     }
+
+    /** Icons the backend sent as a picture (`HiDpiScaledIconModel`), by [rememberImage]'s path. */
+    private val SENT_IMAGES = ConcurrentHashMap<String, ByteArray>()
+
+    /** Keeps a PNG the backend sent and gives its path, e.g. 107 → `image/107.png`. */
+    fun rememberImage(identity: Long, png: ByteArray): String {
+      val path = "image/$identity.png"
+      SENT_IMAGES.putIfAbsent(path, png)
+      return path
+    }
+
+    /** The painter of [rememberImage]'s [path]; null for any other path or a broken picture. */
+    fun image(path: String): Painter? =
+      SENT_IMAGES[path]?.let {
+        runCatching { BitmapPainter(it.decodeToImageBitmap()) }.getOrNull()
+      }
 
     /** [path]'s icon from [EXTRA_ICONS] in [theme], or null when it isn't one of them. */
     fun extra(

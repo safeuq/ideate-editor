@@ -17,6 +17,7 @@ import com.jetbrains.codeWithMe.model.RdToolWindowFocusLocation
 import com.jetbrains.codeWithMe.model.SyntaxHighlighterModel
 import com.jetbrains.codeWithMe.model.VfsModel
 import com.jetbrains.codeWithMe.model.codeWithMeConnectionExtModel
+import com.jetbrains.codeWithMe.model.codeWithMeDiagnosticsModel
 import com.jetbrains.codeWithMe.model.codeWithMeExternalSystemNotificationModel
 import com.jetbrains.codeWithMe.model.codeWithMeRunConfigurationsModel
 import com.jetbrains.codeWithMe.model.editorTabsModel
@@ -80,6 +81,7 @@ import com.jetbrains.rd.ide.model.GatewayCustomizationModel
 import com.jetbrains.rd.ide.model.GutterMarkHighlighterModel
 import com.jetbrains.rd.ide.model.GutterMarkHoverModel
 import com.jetbrains.rd.ide.model.HeavyProcessTypeModel
+import com.jetbrains.rd.ide.model.HiDpiScaledIconModel
 import com.jetbrains.rd.ide.model.HighlighterElement
 import com.jetbrains.rd.ide.model.HostInfoModel
 import com.jetbrains.rd.ide.model.HoverEventType
@@ -240,6 +242,7 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -447,6 +450,14 @@ class ClientSession(
   /** The selected problem's quick fixes (`ProblemsViewApi`); rd thread only. */
   private var problemQuickFixes: ProblemQuickFixes? = null
   private var projectWidget: ProjectWidget? = null
+
+  private val mutableConnectionDetails = MutableStateFlow<ConnectionDetails?>(null)
+
+  /**
+   * The connection widget's popup. Apart from [state]: the backend sends its load and memory all
+   * the time, and only the open popup reads them.
+   */
+  val connectionDetails: StateFlow<ConnectionDetails?> = mutableConnectionDetails
   /** Host path to solution of every open project; rd thread only. */
   private val openSolutions = mutableMapOf<String, Solution>()
   private val statusWidgets =
@@ -3985,6 +3996,24 @@ class ClientSession(
   private fun onRd(action: () -> Unit) = onRdOr({}, action)
 
   /**
+   * One round trip to the backend in ms, as `ProtocolPingTracker.doPing` measures `pingDirect`.
+   * While the connection is down it waits for the answer.
+   */
+  suspend fun pingBackend(): Long {
+    val answered = CompletableDeferred<Long>()
+    onRd {
+      val protocol = luxProtocol ?: return@onRd
+      val started = System.nanoTime()
+      protocol.codeWithMeDiagnosticsModel.pingDirect.start(protocol.lifetime, Unit).result.advise(
+        protocol.lifetime,
+      ) {
+        answered.complete(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started))
+      }
+    }
+    return answered.await()
+  }
+
+  /**
    * Runs [action] on the rd thread; [dropped] instead when there is none (not connected, or
    * stopped).
    */
@@ -4653,6 +4682,13 @@ class ClientSession(
             it.bind(solutionLifetime)
           }
       solutionLifetime.onTermination { projectWidget = null }
+      ConnectionWidget(
+          link.remoteId ?: link.host,
+          { icon -> iconPaths(icon).firstOrNull() },
+          { look -> mutableState.update { it.copy(connectionWidget = look) } },
+          { mutableConnectionDetails.value = it },
+        )
+        .bind(solutionLifetime, newSolution.gatewayCustomizationModel)
       breadcrumbs.bind(solutionLifetime, newSolution.navigationBarModel, ::refreshBreadcrumbs)
       // FrontendExternalSystemNotificationAwareHost: the Load Maven/Gradle Changes box.
       newSolution.codeWithMeExternalSystemNotificationModel.isNotificationVisible.advise(
@@ -6579,6 +6615,10 @@ class ClientSession(
             listOf(path)
           } else emptyList()
         }
+        // A picture, e.g. the IDE's own icon in the connection widget's popup: a 32×32 PNG for
+        // 16×16.
+        is HiDpiScaledIconModel ->
+          listOf(IconJar.rememberImage(icon.wrapper.identity, icon.wrapper.body))
         // Shown until the real icon is computed; the backend sends the final one as an item update.
         is DeferredIconModel -> icon.baseIcon?.let(::iconPaths).orEmpty()
         // A blank slot, e.g. the visibility place in a Structure row's icon.

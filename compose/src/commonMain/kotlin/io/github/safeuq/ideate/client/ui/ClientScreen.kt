@@ -40,6 +40,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -1220,8 +1221,20 @@ fun ClientScreen(
         state.projectWidget,
         windowInfo.isWindowFocused,
         disconnected = state.disconnected,
+        connection = state.connectionWidget,
         // Beside the project and the run widget there is no room for the text.
-        disconnectedLabel = layout != ScreenLayout.PORTRAIT,
+        connectionNarrow = layout == ScreenLayout.PORTRAIT,
+        connectionDetails = {
+          val details by session.connectionDetails.collectAsState()
+          details?.let {
+            ConnectionDetailsPopup(
+              it,
+              state.disconnected,
+              narrow = layout == ScreenLayout.PORTRAIT,
+              ping = session::pingBackend,
+            )
+          }
+        },
         // Phone layouts have no project tab bar; a sideways drag that starts on this row slides
         // between the projects (EditorApp's SlidePager), so the row says where it is.
         modifier =

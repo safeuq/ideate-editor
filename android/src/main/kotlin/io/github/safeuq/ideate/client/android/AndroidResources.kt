@@ -68,6 +68,7 @@ object AndroidResources {
       val theme = LafManager.currentTheme
       return cache.computeIfAbsent("${theme.id}:$isDark:$path") {
         (jar.svg(path, theme, isDark) ?: IconJar.extra(path, theme, isDark))?.let(::render)
+          ?: IconJar.image(path)
       }
     }
 

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.ConnectionWidgetLook
 import io.github.safeuq.ideate.client.session.ExecutorStatus
 import io.github.safeuq.ideate.client.session.ProjectWidgetLook
 import io.github.safeuq.ideate.client.session.RunSelector
@@ -107,32 +108,6 @@ internal fun ToolbarDropdown(
 /** `MainToolbar.Dropdown.margin()`'s top and bottom. */
 private val TOOLBAR_DROPDOWN_VERTICAL = 5.dp
 
-/**
- * What JetBrains Client's connection widget (`ConnectionLabelDropdown`) shows while the connection
- * is down: a red icon and `StatusLabel`'s "No connection" on red, 15 high with round ends, its font
- * one smaller than the toolbar's. The widget's host name and popup are not here (issue 518).
- */
-@Composable
-private fun NoConnection(label: Boolean) {
-  val text = IdeateBundle.message("toolbar.no.connection")
-  LocalIcons.current.painter("expui/status/error.svg")?.let {
-    Image(it, text, Modifier.padding(start = 10.dp, end = 5.dp).size(16.dp))
-  }
-  if (label)
-    BasicText(
-      text,
-      Modifier.padding(end = 5.dp)
-        .height(15.dp)
-        .background(Islands.dangerStatusBackground, RoundedCornerShape(50))
-        .padding(horizontal = 7.dp),
-      style =
-        LocalClientFonts.current
-          .label(Islands.dangerStatusForeground)
-          .copy(fontSize = (Islands.toolbarFontSize - 1).sp),
-      maxLines = 1,
-    )
-}
-
 private const val INACTIVE_STOP = "InactiveStopActionPlaceholder"
 
 /**
@@ -147,11 +122,14 @@ fun MainToolbar(
   projectWidget: ProjectWidgetLook?,
   windowFocused: Boolean,
   modifier: Modifier = Modifier,
-  /**
-   * The connection is down: [NoConnection] first in the row, with its text if [disconnectedLabel].
-   */
+  /** The connection is down: the connection widget says so, and the run buttons are off. */
   disconnected: Boolean = false,
-  disconnectedLabel: Boolean = true,
+  /** The connection widget, first in the row; null until the backend has named it. */
+  connection: ConnectionWidgetLook? = null,
+  /** The connection widget shows its icon alone (a phone held upright). */
+  connectionNarrow: Boolean = false,
+  /** What the connection widget's popup shows ([ConnectionDetailsPopup]). */
+  connectionDetails: @Composable () -> Unit = {},
   /** Opens Search Everywhere: the magnifier at the right end, as in IntelliJ's new UI. */
   onSearch: (() -> Unit)? = null,
   /** The project widget's icon centre in the window, in px: where the project gradient peaks. */
@@ -212,7 +190,13 @@ fun MainToolbar(
         MainMenuButton(menus, mainMenuOpen, onMainMenuOpen, control)
         Spacer(Modifier.width(4.dp))
       }
-      if (disconnected) NoConnection(disconnectedLabel)
+      ConnectionWidget(
+        connection,
+        disconnected,
+        connectionNarrow,
+        control,
+        connectionDetails,
+      )
       val name = projectWidget?.text?.takeIf { it.isNotEmpty() } ?: projectName ?: "…"
       // The project widget keeps its width (up to 200 dp); the run configurations give way first.
       var projectBounds by remember { mutableStateOf(IntRect.Zero) }
