@@ -178,7 +178,7 @@ class BackendConnection(
       }
   }
 
-  /** [names] tells which files have unconfirmed edits, for [lostEdits]; on the rd thread. */
+  /** [names] tells which files have unconfirmed edits; called on the rd thread. */
   fun unconfirmedEdits(sessionLifetime: Lifetime, names: () -> List<String>) {
     unconfirmedEdits += names
     sessionLifetime.onTermination { unconfirmedEdits -= names }
@@ -277,6 +277,17 @@ class BackendConnection(
     }
   }
 
+  private fun unconfirmedFiles() = unconfirmedEdits.flatMap { it() }.distinct()
+
+  /**
+   * The names of the files with unconfirmed edits now, to [answer] on the rd thread; none once the
+   * connection has ended.
+   */
+  internal fun askUnconfirmedEdits(answer: (List<String>) -> Unit) {
+    val queued = scheduler?.queueUnlessStopped(log) { answer(unconfirmedFiles()) }
+    if (queued != true) answer(emptyList())
+  }
+
   /** Keeps [lostEdits] and tells every session. */
   internal fun connectionLost(cause: Throwable, onLost: (Throwable) -> Unit) {
     val tell = {
@@ -286,7 +297,7 @@ class BackendConnection(
     // On the rd thread, where the edits are; with that stopped the session ended on purpose.
     val queued =
       scheduler?.queueUnlessStopped(log) {
-        lostEdits = unconfirmedEdits.flatMap { it() }.distinct()
+        lostEdits = unconfirmedFiles()
         tell()
       }
     if (queued != true) tell()

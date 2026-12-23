@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
         termux = termux,
         savedSession = preferenceText("connection", "savedSession"),
         exitChoices = preferenceText("connection", "exitChoices"),
+        storedLostEdits = preferenceText("connection", "lostEdits"),
         ssh =
           SshSetup(
             hosts = preferenceText("ssh", "hosts"),

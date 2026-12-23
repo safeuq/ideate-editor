@@ -330,3 +330,20 @@ An SSH connection no longer gives up after 2 minutes ([`ssh-connections.md`](ssh
 
 Open: issue 529 (a new process's first TLS handshake can be too slow for the backend), issue 530 (unconfirmed edits when
 Android ends the process), issue 531 (ended once for not responding). Not checked on a real phone.
+
+## Addendum (2026-12-23, 12:17 IST): edits lost with the process are named (issue 530)
+
+When the editor window stops, `ConnectController.storeUnconfirmedEdits` stores the names of the files with edits the
+backend hasn't confirmed (preference `connection`/`lostEdits`, one per line, never the text), and again each second until
+there are none. A start that finds names shows "Changes Lost" (D28) until OK.
+
+Seen on the emulator (API 34), with the connection cut before typing:
+
+| Case | Stored | Shown |
+|---|---|---|
+| Home | `Main.java` | |
+| the process ended (`am kill`), then a start | `Main.java` until OK | "Changes Lost", `Main.java`; the word typed is gone |
+| back in the app, the connection back | nothing | no message; the word typed is there |
+
+Not covered: a process that ends while the app is in front (a crash), as the names are stored on the way to the
+background only.

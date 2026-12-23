@@ -51,7 +51,7 @@ internal val idleConnectState =
   )
 
 /** A controller with empty stores, a workspace in a new temporary folder and no Termux. */
-internal fun testConnectController() =
+internal fun testConnectController(storedLostEdits: StoredText? = null) =
   ConnectController(
     ConnectionHistory(MemoryText()),
     MemoryText(),
@@ -61,6 +61,7 @@ internal fun testConnectController() =
       JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile()),
     ),
     termux = null,
+    storedLostEdits = storedLostEdits,
   )
 
 /** SSH page actions that do nothing. */

@@ -28,6 +28,7 @@ import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.connection.WireStatus
 import io.github.safeuq.ideate.client.connection.isBackendRestart
+import io.github.safeuq.ideate.client.session.BackendConnection
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.OpenProject
@@ -63,6 +64,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -95,6 +97,12 @@ class ConnectController(
   private val savedSession: StoredText? = null,
   /** The exit answers kept by "Don't ask again" (ExitChoices); null keeps none. */
   private val exitChoices: StoredText? = null,
+  /**
+   * The names of the files whose last edits may be lost, one per line, until the user has read
+   * [lostEdits]: Android can end the process before the backend confirms them. Null keeps none (the
+   * desktop).
+   */
+  private val storedLostEdits: StoredText? = null,
   ssh: SshSetup? = null,
 ) {
   /** The SSH page; it hands an opened project's forwarded link back to [connect]. */
@@ -430,6 +438,7 @@ class ConnectController(
    * Nothing for an SSH connection (its local forward is gone with the process).
    */
   fun saveScreen() {
+    session?.connection?.let(::storeUnconfirmedEdits)
     val storage = savedSession ?: return
     val current = attempt ?: return
     val identity = current.identity ?: return
@@ -543,16 +552,51 @@ class ConnectController(
   }
 
   /** Edits the backend never confirmed are gone (docs/deviations.md D28); null when none are. */
-  internal var lostEdits by mutableStateOf<ConnectMessage?>(null)
+  internal var lostEdits by
+    mutableStateOf(storedLostEdits?.read()?.takeIf { it.isNotEmpty() }?.let(::lostEditsMessage))
+    private set
+
+  private fun lostEditsMessage(files: String) =
+    ConnectMessage(
+      IdeateBundle.message("connect.lost.edits", files),
+      MessageKind.WARNING,
+      IdeateBundle.message("connect.lost.edits.title"),
+    )
 
   private fun warnAboutLostEdits(files: List<String>) {
     if (files.isEmpty()) return
-    lostEdits =
-      ConnectMessage(
-        IdeateBundle.message("connect.lost.edits", files.joinToString("\n")),
-        MessageKind.WARNING,
-        IdeateBundle.message("connect.lost.edits.title"),
-      )
+    val lines = files.joinToString("\n")
+    storedLostEdits?.write(lines)
+    lostEdits = lostEditsMessage(lines)
+  }
+
+  internal fun lostEditsRead() {
+    storedLostEdits?.write("")
+    lostEdits = null
+  }
+
+  private var storingEdits: Job? = null
+
+  /**
+   * The app goes to the background: stores the names of the files with unconfirmed edits, and again
+   * each second until the backend has confirmed them all. Nothing while [lostEdits] waits to be
+   * read: its names are stored already.
+   */
+  internal fun storeUnconfirmedEdits(connection: BackendConnection) {
+    val storage = storedLostEdits ?: return
+    storingEdits?.cancel()
+    storingEdits = main.launch {
+      while (lostEdits == null) {
+        val answer = CompletableDeferred<List<String>>()
+        connection.askUnconfirmedEdits { answer.complete(it) }
+        // No answer: the connection ended between the question and its turn. The next one is told.
+        val files = withTimeoutOrNull(UNCONFIRMED_EDITS_MILLIS) { answer.await() } ?: continue
+        if (lostEdits != null) return@launch
+        storage.write(files.joinToString("\n"))
+        if (files.isEmpty()) return@launch
+        delay(UNCONFIRMED_EDITS_MILLIS)
+      }
+    }
   }
 
   /**
@@ -1479,7 +1523,7 @@ fun ConnectApp(controller: ConnectController, fonts: ClientFonts, modifier: Modi
 
 @Composable
 private fun LostEditsMessage(controller: ConnectController) {
-  controller.lostEdits?.let { MessageDialogOk(it) { controller.lostEdits = null } }
+  controller.lostEdits?.let { MessageDialogOk(it, controller::lostEditsRead) }
 }
 
 /**
@@ -1487,6 +1531,9 @@ private fun LostEditsMessage(controller: ConnectController) {
  * its (empty) value: the status bar and breadcrumbs arrive a little after the project loads.
  */
 private const val SETTLE_MS = 2_000L
+
+/** How often the files with unconfirmed edits are stored while the app is in the background. */
+private const val UNCONFIRMED_EDITS_MILLIS = 1_000L
 
 /** After that, the project name, tree and terminals show the new value even if none came. */
 private const val FORCE_MS = 15_000L

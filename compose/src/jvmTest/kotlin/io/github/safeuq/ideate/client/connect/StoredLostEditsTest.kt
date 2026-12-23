@@ -1,0 +1,113 @@
+package io.github.safeuq.ideate.client.connect
+
+import io.github.safeuq.ideate.client.connection.ClientCertificate
+import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.MemoryText
+import java.io.IOException
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+
+/** The files with unconfirmed edits outlive the app's process, which Android can end. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class StoredLostEditsTest {
+  private val fakeBackend = FakeBackend()
+  private val stored = MemoryText()
+  @Volatile private var unconfirmed = listOf("Main.java", "notes.md")
+
+  @BeforeTest
+  fun start() {
+    Dispatchers.setMain(Dispatchers.Default.limitedParallelism(1))
+    fakeBackend.connection.unconfirmedEdits(fakeBackend.connection.lifetime) { unconfirmed }
+  }
+
+  @AfterTest
+  fun stop() {
+    fakeBackend.close()
+    Dispatchers.resetMain()
+  }
+
+  private fun onMain(action: () -> Unit) = runBlocking(Dispatchers.Main) { action() }
+
+  private fun waitForStored(text: String) {
+    val deadline = System.nanoTime() + 5_000_000_000
+    while (stored.text != text && System.nanoTime() < deadline) Thread.sleep(10)
+    assertEquals(text, stored.text)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/530
+   *
+   * Android ends the app while the connection is down: the next start names the files, until OK.
+   */
+  @Test
+  fun theNextStartNamesTheFiles() {
+    val before = testConnectController(stored)
+    before.storeUnconfirmedEdits(fakeBackend.connection)
+    waitForStored("Main.java\nnotes.md")
+    // The process ends: nothing else is called.
+
+    val after = testConnectController(stored)
+    val message = assertNotNull(after.lostEdits)
+    assertEquals("Changes Lost", message.title)
+    assertContains(message.text, "Main.java\nnotes.md")
+    after.lostEditsRead()
+    assertNull(testConnectController(stored).lostEdits)
+    before.close()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/530
+   *
+   * The connection comes back and the backend confirms the edits: there is nothing to tell.
+   */
+  @Test
+  fun confirmedEditsAreForgotten() {
+    val controller = testConnectController(stored)
+    controller.storeUnconfirmedEdits(fakeBackend.connection)
+    waitForStored("Main.java\nnotes.md")
+    unconfirmed = listOf("notes.md")
+    waitForStored("notes.md")
+    unconfirmed = emptyList()
+    waitForStored("")
+    assertNull(testConnectController(stored).lostEdits)
+    controller.close()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/530
+   *
+   * The connection is lost for good in the background, and Android ends the app before the message
+   * was read: the next start shows it.
+   */
+  @Test
+  fun aMessageNobodyReadIsShownAgain() {
+    val controller = testConnectController(stored)
+    controller.newSession = { link, _, _, _, _, _, _, onAccepted ->
+      onAccepted(ClientCertificate.create(link, "test"))
+      fakeBackend.session(null)
+    }
+    onMain { controller.connectLink("tcp://127.0.0.1:1#jt=e29d662f&fp=A7FD8A50", openFile = null) }
+    val deadline = System.nanoTime() + 5_000_000_000
+    while (controller.session == null && System.nanoTime() < deadline) Thread.sleep(10)
+    fakeBackend.connection.connectionLost(IOException("gone")) {}
+    fakeBackend.settle()
+    onMain {
+      controller.connectionLost("gone")
+      controller.saveScreen()
+    }
+    Thread.sleep(300)
+    assertEquals("Main.java\nnotes.md", stored.text)
+    assertNotNull(testConnectController(stored).lostEdits)
+    controller.close()
+  }
+}
