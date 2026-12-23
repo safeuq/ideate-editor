@@ -476,6 +476,38 @@ class JetBrainsWorkspaceTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/512
+   *
+   * On a file an older Ideate wrote (order -1, no `content_ui`), Project is a drop-down until Group
+   * Tabs is switched off, which is still off after the next read.
+   */
+  @Test
+  fun groupTabsStaysOffOnAnOldLayoutFile() {
+    val root = rootWithLayoutSample()
+    val file = File(root, "workspace/3M6sfp1V.xml")
+    file.writeText(
+      file
+        .readText()
+        .replace(
+          Regex("""<window_info[^>]*id="Project"[^>]*>"""),
+          """<window_info id="Project" order="-1" visible="true" weight="0.33" />""",
+        ),
+    )
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    val old = workspace.readLayout(projectId)!!
+    assertEquals(null, old.grouped["Project"])
+    workspace.saveLayout(projectId, old)
+    assertFalse(windowInfo(root, "Project").hasAttribute("content_ui"))
+
+    workspace.saveLayout(projectId, old.copy(grouped = old.grouped + ("Project" to false)))
+    assertEquals("tabs", windowInfo(root, "Project").getAttribute("content_ui"))
+    assertEquals(false, workspace.readLayout(projectId)!!.grouped["Project"])
+
+    workspace.saveLayout(projectId, old.copy(grouped = old.grouped + ("Project" to true)))
+    assertEquals(true, workspace.readLayout(projectId)!!.grouped["Project"])
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/171
    *
    * Saving into the sample keeps the rest.

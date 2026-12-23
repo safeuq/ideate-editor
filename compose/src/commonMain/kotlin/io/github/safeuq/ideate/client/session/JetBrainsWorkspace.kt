@@ -515,12 +515,12 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
           .map { it.getAttribute("id") }
           .toSet(),
       // An entry with order -1 was made by Ideate, which wrote no content_ui before issue 505: its
-      // Project would become eight tabs. JetBrains Client writes a real order.
+      // Project would become eight tabs. JetBrains Client writes a real order; Group Tabs switched
+      // off on such an entry is "tabs" (see saveLayout).
       grouped =
         windows
           .filter {
-            it.getAttribute("content_ui") == "combo" ||
-              (it.getAttribute("order").toIntOrNull() ?: -1) >= 0
+            it.hasAttribute("content_ui") || (it.getAttribute("order").toIntOrNull() ?: -1) >= 0
           }
           .associate { it.getAttribute("id") to (it.getAttribute("content_ui") == "combo") },
       recent =
@@ -628,9 +628,13 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       // WindowInfoImpl.isShowStripeButton: written only when it isn't the default, true.
       if (id in layout.hiddenButtons) window.setAttribute("show_stripe_button", "false")
       else window.removeAttribute("show_stripe_button")
-      // WindowInfoImpl.contentUiType: written only when it isn't the default, TABBED.
+      // WindowInfoImpl.contentUiType: written only when it isn't the default, TABBED. An entry with
+      // order -1 needs it in words, as readLayout takes a missing one for unknown.
       layout.grouped[id]?.let {
-        if (it) window.setAttribute("content_ui", "combo") else window.removeAttribute("content_ui")
+        if (it) window.setAttribute("content_ui", "combo")
+        else if ((window.getAttribute("order").toIntOrNull() ?: -1) < 0)
+          window.setAttribute("content_ui", "tabs")
+        else window.removeAttribute("content_ui")
       }
     }
     for (side in Side.entries) {

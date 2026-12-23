@@ -79,3 +79,10 @@ hidden buttons' edge. How JetBrains Client shows Project's tabs at that width wa
 Run, Structure and Android.
 Tests: `GroupedHeaderTabsTest`, `ToolWindowButtonsTest.aWindowWithTabsCanGroupThem`,
 `JetBrainsWorkspaceTest.groupTabsIsSavedAsContentUi`.
+
+## Addendum (2026-12-23 IST, issue 512): switched off on an old file
+
+On an entry with `order="-1"`, Group Tabs switched off is written as `content_ui="tabs"`, so the limit named above is
+gone. `tabs` is `ToolWindowContentUiType.TABBED`'s name: IntelliJ reads it and, as it is the default, leaves it out when
+it saves the file. Entries with a real order lose the attribute as before.
+Test: `JetBrainsWorkspaceTest.groupTabsStaysOffOnAnOldLayoutFile`.
