@@ -818,14 +818,14 @@ fun EditorView(
 
   // Soft wraps (docs/plans/soft-wraps.md). An editor without them does none of the work below.
   val isWrapped =
-    kind == EditorKind.MAIN_EDITOR &&
-      remember(file.path, file.softWrap, editorShown.softWraps, longestLine) {
-        editorShown.softWraps.isWrapped(
-          file.path.substringAfterLast('/'),
-          file.softWrap,
-          longestLine,
-        )
-      }
+    remember(file.path, file.softWrap, editorShown.softWraps, longestLine, kind) {
+      editorShown.softWraps.isWrapped(
+        file.path.substringAfterLast('/'),
+        file.softWrap,
+        longestLine,
+        kind,
+      )
+    }
   var viewport by remember { mutableStateOf(IntSize.Zero) }
   // The scroll bar's room is left out, shown or not: a width that depended on what wrapping
   // changes would wrap the text again and again. 0: not wrapped, or not laid out yet.
@@ -855,6 +855,12 @@ fun EditorView(
           }
         }
       }
+  val wideWidth =
+    remember(textStyle, density) {
+      lazy {
+        "中あ한".maxOf { measurer.measure(it.toString(), textStyle).size.width }.toFloat()
+      }
+    }
   val lastWraps = remember(file.path) { arrayOfNulls<SoftWraps>(1) }
   val visual =
     remember(
@@ -864,6 +870,7 @@ fun EditorView(
       wrapSignWidth,
       editorShown.softWraps.indent,
       hintWidths,
+      wideWidth,
     ) {
       if (wrapWidth == 0f) {
         lastWraps[0] = null
@@ -878,6 +885,7 @@ fun EditorView(
             editorShown.softWraps.indent,
             hintWidths,
             lastWraps[0],
+            wideWidth,
           )
         lastWraps[0] = wraps
         wraps.rows(lines.starts, folds)
@@ -1422,7 +1430,9 @@ fun EditorView(
     // which can run while Compose applies changes ("pending composition has not been applied", seen
     // in the live Build tree test when a step's console appears). This one scrolls at the next
     // layout.
-    LaunchedEffect(lines.count) { if (atEnd) listState.requestScrollToItem(lines.count - 1) }
+    LaunchedEffect(visual.rowCount) {
+      if (atEnd) listState.requestScrollToItem(visual.rowCount - 1)
+    }
   }
 
   // In characters, as [longestLine].
@@ -2806,12 +2816,21 @@ fun EditorView(
         val caretRowShown = kind != EditorKind.EMBEDDED
         // Whether the rows show the caret's row at all.
         val caretInRows = !readOnly || kind == EditorKind.PREVIEW
-        fun rowHighlights(visualRow: VisualLines.Row): List<Highlight> =
-          if (!visualRow.isFolded) highlightsByLine[visualRow.firstLine].orEmpty()
-          else
-            (visualRow.firstLine..visualRow.lastLine)
-              .flatMap { highlightsByLine[it].orEmpty() }
-              .distinct()
+        // By line, for the wrapped lines in the view: one long line can have 20,000 highlights, too
+        // many for each of its rows to go through.
+        val highlightsOfRows =
+          remember(highlightsByLine, visual) { HashMap<Int, List<List<Highlight>>>() }
+        fun rowHighlights(row: Int): List<Highlight> {
+          val visualRow = visual.row(row)
+          val line = visualRow.firstLine
+          fun ofLines() =
+            if (visualRow.lastLine == line) highlightsByLine[line].orEmpty()
+            else (line..visualRow.lastLine).flatMap { highlightsByLine[it].orEmpty() }.distinct()
+          if (visualRow.wrap == null && !visualRow.endsWithWrap) return ofLines()
+          val rows = visual.rowOfLine(line)..visual.lastRowOfLine(line)
+          return highlightsOfRows
+            .getOrPut(line) { splitByRow(ofLines(), visual, rows) }[row - rows.first]
+        }
         LazyColumn(
           state = listState,
           modifier =
@@ -2829,7 +2848,7 @@ fun EditorView(
                       // The line is at the bottom of its item, under a logpoint's gap.
                       top = item.offset + item.size - metrics.lineHeight,
                       height = metrics.lineHeight,
-                      highlights = rowHighlights(visualRow),
+                      highlights = rowHighlights(item.index),
                       caretRowColor =
                         if (caretRowShown && caretInRows && item.index == caretRow)
                           scheme.color("CARET_ROW_COLOR")
@@ -3242,6 +3261,12 @@ fun EditorView(
               },
         ) {
           items(visual.rowCount) { row ->
+            // The width a line is wrapped at isn't known in the first frame. Without this it would
+            // show, and lay out, the whole line once: 200,000 characters of a very long one.
+            if (isWrapped && viewport == IntSize.Zero) {
+              Spacer(Modifier.height(with(density) { metrics.lineHeight.toDp() }))
+              return@items
+            }
             // A row is a document line, or with collapsed regions the lines they join.
             val visualRow = visual.row(row)
             val line = visualRow.firstLine
@@ -3347,7 +3372,7 @@ fun EditorView(
               line = line,
               lines = lines,
               font = font,
-              highlights = rowHighlights(visualRow),
+              highlights = rowHighlights(row),
               guides = lineGuides,
               selectedGuideLevel = caretGuide?.takeIf { it in lineGuides }?.indentLevel ?: -1,
               gutterIcons = gutterIconsByLine[row].orEmpty(),
@@ -4653,6 +4678,24 @@ private fun DrawScope.drawEffect(
     metrics.lineHeight,
     font.size,
   )
+}
+
+/** The [highlights] of a line for each of its [rows], in the same order. */
+internal fun splitByRow(
+  highlights: List<Highlight>,
+  visual: VisualLines,
+  rows: IntRange,
+): List<List<Highlight>> {
+  val result = rows.map { mutableListOf<Highlight>() }
+  for (highlight in highlights) {
+    val first =
+      if (highlight.wholeLines) rows.first else visual.visualRowOf(highlight.start).coerceIn(rows)
+    val last =
+      if (highlight.wholeLines) rows.last
+      else visual.visualRowOf(highlight.end, beforeWrap = true).coerceIn(first, rows.last)
+    for (row in first..last) result[row - rows.first] += highlight
+  }
+  return result
 }
 
 /**

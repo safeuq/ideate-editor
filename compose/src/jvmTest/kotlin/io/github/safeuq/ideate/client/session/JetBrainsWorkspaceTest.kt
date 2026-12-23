@@ -1030,7 +1030,12 @@ class JetBrainsWorkspaceTest {
     assertEquals(5, workspace.editorShown(projectId).stickyLinesLimit)
     // Soft wraps: on for the default masks until the main editor is not among the places.
     editor("""<option name="USE_SOFT_WRAPS" value="CONSOLE;MAIN_EDITOR" />""")
-    assertEquals(EditorShown(), workspace.editorShown(projectId))
+    assertEquals(SoftWrapSettings(consoles = true), workspace.editorShown(projectId).softWraps)
+    editor("""<option name="USE_SOFT_WRAPS" value="PREVIEW" />""")
+    assertEquals(
+      SoftWrapSettings(masks = null, previews = true),
+      workspace.editorShown(projectId).softWraps,
+    )
     editor("""<option name="USE_SOFT_WRAPS" value="" />""")
     assertEquals(SoftWrapSettings(masks = null), workspace.editorShown(projectId).softWraps)
     editor(

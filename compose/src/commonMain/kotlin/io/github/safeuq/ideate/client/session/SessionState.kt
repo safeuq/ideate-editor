@@ -284,7 +284,12 @@ enum class FocusedPane {
 data class ShowRequest(val windowId: String, val serial: Int, val show: Boolean = true)
 
 /** A console's text and its colors, e.g. the Run window's `Main` output. */
-data class ConsoleText(val text: String, val highlights: List<Highlight>)
+data class ConsoleText(
+  val text: String,
+  val highlights: List<Highlight>,
+  /** As [EditorFile.softWrap], from the button in the console's toolbar. */
+  val softWrap: Boolean? = null,
+)
 
 /** What an editor shows, as IntelliJ's `EditorKind`: a file's text, or a console's output. */
 enum class EditorKind {

@@ -153,10 +153,13 @@ class SoftWrapsTest {
     var hints = emptyMap<Int, Float>()
     var folds = emptyList<FoldRegion>()
     var previous: SoftWraps? = null
+    val wide = lazyOf(1.7f)
     repeat(500) { round ->
       val start = random.nextInt(text.length + 1)
       val end = minOf(text.length, start + random.nextInt(8))
-      val typed = words(random.nextInt(4))
+      // The first wide character comes and the last one goes within the run.
+      val typed = words(random.nextInt(4)) + if (round in 100..200) "中" else ""
+      if (round == 300) text = text.replace("中", "")
       val moved = typed.length - (end - start)
       text = text.replaceRange(start, end, typed)
       fun move(offset: Int) = if (offset <= start) offset else maxOf(start, offset + moved)
@@ -174,14 +177,54 @@ class SoftWrapsTest {
         }
       val starts =
         (listOf(0) + text.indices.filter { text[it] == '\n' }.map { it + 1 }).toIntArray()
-      val wraps = SoftWraps(text, 14f, 1f, 1f, 0, hints, previous)
+      val wraps = SoftWraps(text, 14f, 1f, 1f, 0, hints, previous, wide)
       assertEquals(
-        SoftWraps(text, 14f, 1f, 1f, 0, hints).rows(starts, folds).rows,
+        SoftWraps(text, 14f, 1f, 1f, 0, hints, null, wide).rows(starts, folds).rows,
         wraps.rows(starts, folds).rows,
         "round $round",
       )
       previous = wraps
     }
+  }
+
+  /**
+   * Chinese, Japanese and Korean characters are wider than a column, and a row of them went past
+   * the right edge, where nothing can be scrolled to.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/624
+   */
+  @Test
+  fun wideCharactersCountWithTheirOwnWidth() {
+    fun rows(text: String) =
+      SoftWraps(text, 100f, 8f, 7f, wideWidth = lazyOf(13f))
+        .rows(intArrayOf(0), emptyList())
+        .texts(text)
+        .map { it.length }
+    // 91 and the sign's 7 fit into 100. A middle row has a sign on both sides, the last only one.
+    assertEquals(listOf(7, 6, 7), rows("中".repeat(20)))
+    assertEquals(listOf(7, 6, 7), rows("한".repeat(20)))
+    assertEquals(listOf(7), rows("カ".repeat(7)))
+    assertEquals(listOf(12), rows("x".repeat(12)))
+  }
+
+  /**
+   * Consoles and previews have a setting of their own, off by default; the sides of a diff and
+   * embedded fields are never wrapped.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602
+   */
+  @Test
+  fun eachKindOfEditorHasItsOwnSetting() {
+    fun wrapped(settings: SoftWrapSettings, toggled: Boolean? = null, longestLine: Int = 10) =
+      EditorKind.entries.filter { settings.isWrapped("notes.md", toggled, longestLine, it) }
+    assertEquals(listOf(EditorKind.MAIN_EDITOR), wrapped(SoftWrapSettings()))
+    assertEquals(
+      listOf(EditorKind.CONSOLE, EditorKind.PREVIEW),
+      wrapped(SoftWrapSettings(masks = null, consoles = true, previews = true)),
+    )
+    val all = listOf(EditorKind.MAIN_EDITOR, EditorKind.CONSOLE, EditorKind.PREVIEW)
+    assertEquals(all, wrapped(SoftWrapSettings(), toggled = true))
+    assertEquals(all, wrapped(SoftWrapSettings(), toggled = false, longestLine = 100_001))
   }
 
   /**

@@ -10,20 +10,43 @@ data class SoftWrap(val offset: Int, val indent: Float)
  * `EditorSettingsExternalizable`).
  *
  * @property masks the file names, e.g. `*.md; *.txt`; null when soft wraps are off
+ * @property consoles whether consoles are wrapped, until "Soft-Wrap" of their toolbar says
+ *   otherwise
+ * @property previews whether previews are, e.g. Find in Files'
  * @property indent spaces a wrapped row starts further right than its line's text; null puts it at
  *   the left edge
  */
-data class SoftWrapSettings(val masks: String? = DEFAULT_MASKS, val indent: Int? = 0) {
+data class SoftWrapSettings(
+  val masks: String? = DEFAULT_MASKS,
+  val indent: Int? = 0,
+  val consoles: Boolean = false,
+  val previews: Boolean = false,
+) {
   /**
-   * Whether the main editor of [fileName] is wrapped: always with a very long line
-   * (`shouldSoftWrapsBeForced`), else as the user [toggled] it with "Soft-Wrap", else by the masks.
+   * Whether an editor of [kind] with [fileName] is wrapped: always with a very long line
+   * (`shouldSoftWrapsBeForced`), else as the user [toggled] it with "Soft-Wrap", else by the
+   * setting of its kind; in the main editor by the masks. A diff's sides must keep their rows next
+   * to each other, and an embedded field is a few lines high: both are never wrapped.
    */
-  fun isWrapped(fileName: String, toggled: Boolean?, longestLine: Int): Boolean =
-    longestLine > FORCE_LIMIT ||
-      (toggled
-        ?: masks.orEmpty().split(';').any { mask ->
-          mask.isNotBlank() && maskRegex(mask.trim()).matches(fileName)
-        })
+  fun isWrapped(
+    fileName: String,
+    toggled: Boolean?,
+    longestLine: Int,
+    kind: EditorKind = EditorKind.MAIN_EDITOR,
+  ): Boolean {
+    val byDefault =
+      when (kind) {
+        EditorKind.MAIN_EDITOR ->
+          masks.orEmpty().split(';').any { mask ->
+            mask.isNotBlank() && maskRegex(mask.trim()).matches(fileName)
+          }
+        EditorKind.CONSOLE -> consoles
+        EditorKind.PREVIEW -> previews
+        EditorKind.EMBEDDED,
+        EditorKind.DIFF_SIDE -> return false
+      }
+    return longestLine > FORCE_LIMIT || toggled ?: byDefault
+  }
 
   private fun maskRegex(mask: String) =
     Regex(
@@ -61,6 +84,8 @@ data class SoftWrapSettings(val masks: String? = DEFAULT_MASKS, val indent: Int?
  * @param hintWidths the inline hints' widths by the offset they stand before
  * @param previous the wraps before an edit: lines it did not change keep theirs, so that a key
  *   press in a large file wraps one line
+ * @param wideWidth the width of a Chinese, Japanese or Korean character, which comes from another
+ *   font; measured only for a text that has one
  */
 class SoftWraps(
   private val text: String,
@@ -70,6 +95,7 @@ class SoftWraps(
   private val customIndent: Int? = 0,
   hintWidths: Map<Int, Float> = emptyMap(),
   previous: SoftWraps? = null,
+  private val wideWidth: Lazy<Float>? = null,
 ) {
   private val maxWidthAtWrap = visibleWidth - signWidth
   // Sorted arrays: a lookup in a map for every character takes longer than the wrapping.
@@ -94,9 +120,21 @@ class SoftWraps(
         it.visibleWidth == visibleWidth &&
           it.charWidth == charWidth &&
           it.signWidth == signWidth &&
+          it.wideWidth === wideWidth &&
           it.customIndent == customIndent
       }
       ?.let { Unchanged(it) }
+
+  /** Known from the text before when only other characters were typed. */
+  private val hasWide: Boolean =
+    unchanged?.takeIf { !it.hadWide }?.let { hasWide(it.changed) } ?: hasWide(text.indices)
+
+  private fun hasWide(range: IntRange) = range.any { isWide(text[it]) }
+
+  /** The width of the characters in [start, end). */
+  private fun width(start: Int, end: Int): Float =
+    if (hasWide && end - start == 1 && isWide(text[start])) wideWidth?.value ?: charWidth
+    else (end - start) * charWidth
 
   /** The lines before and after the edit that made [text] out of [old]'s text. */
   private inner class Unchanged(private val old: SoftWraps) {
@@ -109,6 +147,12 @@ class SoftWraps(
       before = sameCharacters(shorter) { it }
       after = sameCharacters(shorter - before) { -1 - it }
     }
+
+    val hadWide
+      get() = old.hasWide
+
+    val changed
+      get() = before until text.length - after
 
     /**
      * How many characters, up to [most], both texts share from their start or, with a negative
@@ -177,7 +221,7 @@ class SoftWraps(
   private fun of(row: VisualLines.Row): List<SoftWrap> {
     val firstHint = firstHint(row.start)
     val hasHints = firstHint < hintOffsets.size && hintOffsets[firstHint] <= row.end
-    if (!hasHints && row.length * charWidth <= visibleWidth) return emptyList()
+    if (!hasHints && !hasWide && row.length * charWidth <= visibleWidth) return emptyList()
     val wraps = unchanged?.of(row) ?: wrap(row, firstHint)
     wrapped[row.start] = WrappedLine(row, wraps)
     return wraps
@@ -224,7 +268,7 @@ class SoftWraps(
       }
       x +=
         if (fold != null) fold.placeholder.length * charWidth
-        else (end - offset) * charWidth + hintWidth(offset)
+        else width(offset, end) + hintWidth(offset)
       if (end == lineEnd) x += hintWidth(end)
       if (minWrap < 0 || x <= maxWidthAtWrap && fold != null) {
         minWrap = end
@@ -337,7 +381,32 @@ class SoftWraps(
       character in 'a'..'z' ||
       character in 'A'..'Z'
 
+  /**
+   * Characters two columns wide in Unicode's `EastAsianWidth`, and the emoji of one `Char`. A pair
+   * of surrogates (most emoji) counts as two columns already.
+   *
+   * shortcut: letters of other scripts count as one column; measure each when a row of them is cut
+   * at the right edge.
+   */
+  private fun isWide(character: Char): Boolean =
+    character >= '\u1100' &&
+      when (character) {
+        in '\u1100'..'\u115f',
+        in '\u2e80'..'\ua4cf',
+        in '\ua960'..'\ua97f',
+        in '\uac00'..'\ud7a3',
+        in '\uf900'..'\ufaff',
+        in '\ufe30'..'\ufe6f',
+        in '\uff00'..'\uff60',
+        in '\uffe0'..'\uffe6' -> true
+        else -> character in WIDE_EMOJI
+      }
+
   private companion object {
+    const val WIDE_EMOJI =
+      "\u231a\u231b\u23e9\u23ea\u23eb\u23ec\u23f0\u23f3\u2614\u2615\u26a1\u26bd\u26be\u26c4\u26c5" +
+        "\u26d4\u26ea\u26f2\u26f3\u26f5\u26fa\u26fd\u2705\u270a\u270b\u2728\u274c\u274e\u2753\u2754" +
+        "\u2755\u2757\u2795\u2796\u2797\u27b0\u27bf\u2b1b\u2b1c\u2b50\u2b55"
     /** `BASIC_LOOK_BACK_LENGTH`. */
     const val LOOK_BACK = 10
     /** Characters compared at once ([Unchanged]). */

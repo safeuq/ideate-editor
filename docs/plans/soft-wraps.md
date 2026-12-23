@@ -220,3 +220,14 @@ The edit's place is not passed in, as the addendum before this one proposed: und
 - Up, Down and the Page keys count a wrapped row's indent, so the caret goes straight down.
 - Checked live with the backend answering: the caret stays where the key put it, also at the same offset on the other side.
 - **Wide characters** (issue 624) were tried: rows of Chinese and Japanese are cut at the right edge, rows with emoji fit. Step 5 fixes it.
+
+## Addendum 2026-12-23 19:47 IST: step 5 as built, the desktop part
+
+- **Consoles and previews have their own setting.** `USE_SOFT_WRAPS` in editor.xml lists the places, by default only `MAIN_EDITOR`; `CONSOLE` and `PREVIEW` are read now too. A console also follows the "Soft-Wrap" button of its toolbar, and the backend keeps that for the next run. The sides of a diff and embedded editors are never wrapped.
+- **Wide characters** (issue 624): Chinese, Japanese and Korean characters and emoji count with their own width, measured once per font (`SoftWraps.isWide`). A click inside such a row still lands too far right, with and without wraps (issue 625).
+- **Very long lines:** a line over 100,000 characters is always wrapped. Each row gets only its own highlights (`splitByRow`); before, every row went through all of the line's highlights, about 20,000 in a line of 200,000 characters.
+- **The first frame** of a wrapped editor shows no text, because the width isn't known yet. Before, the unwrapped lines showed for that frame.
+
+Checked live on the desktop: a console with the button on, and in the next run; the preview of Find in Files, not wrapped by default; a JSON file with one line of 207,792 characters, opened, scrolled and typed in; Chinese, Japanese and Korean text and emoji. When only the width changes, the top line stays. When the window changes between the phone and the desktop layout, the editor jumps to its caret (issue 627, older than the wraps).
+
+Not checked: a preview with its setting switched on (only in a test), and everything on a phone: "Soft-Wrap" by touch, the signs in Android's fonts, typing with the keyboard open, a breakpoint by a tap in a second row, and the time of a key press in the app.

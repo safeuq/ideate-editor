@@ -4949,6 +4949,10 @@ class ClientSession(
         if (controlId.kind == TextControlLocation.EditorTab) {
           parameterInfo.attach(controlLifetime, pathOf(documentId), control)
           tabControls[documentId] = control
+          controlLifetime.onTermination { tabControls.remove(documentId, control) }
+          attachTextAnnotations(controlLifetime, documentId, control)
+        }
+        if (controlId.kind == TextControlLocation.EditorTab || documentId in consoles) {
           // Only a change is sent, not the value from the file masks (docs/plans/soft-wraps.md).
           control.editorSettings.properties.view(controlLifetime) { _, name, value ->
             if (name == "myUseSoftWraps") {
@@ -4956,8 +4960,6 @@ class ClientSession(
               publishDocument(documentId)
             }
           }
-          controlLifetime.onTermination { tabControls.remove(documentId, control) }
-          attachTextAnnotations(controlLifetime, documentId, control)
         }
         val markupExtension =
           control.extensions.filterIsInstance<MarkupTextControlExtension>().firstOrNull()
@@ -6842,7 +6844,8 @@ class ClientSession(
           .filter { it.start in 0..it.end && it.end <= text.length }
           .map { it.toHighlight(scheme) }
           .sortedWith(compareBy({ it.layer }, { it.start }))
-    mutableState.update { it.copy(consoles = it.consoles + (id to ConsoleText(text, highlights))) }
+    val console = ConsoleText(text, highlights, softWrapChoices[documentId])
+    mutableState.update { it.copy(consoles = it.consoles + (id to console)) }
   }
 
   /** Where [path]'s tab goes; a file opened some other way goes last. */

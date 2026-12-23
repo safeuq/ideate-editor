@@ -1215,12 +1215,17 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   private fun softWraps(projectId: String): SoftWrapSettings {
     fun option(name: String) = optionValue(projectId, "editor.xml", "EditorSettings", name)
     val places = option("USE_SOFT_WRAPS")
-    val isOn = places == null || places.split(';').any { it.trim() == "MAIN_EDITOR" }
+    fun isOn(place: String) = places.orEmpty().split(';').any { it.trim() == place }
     return SoftWrapSettings(
-      masks = if (isOn) option("SOFT_WRAP_FILE_MASKS") ?: SoftWrapSettings.DEFAULT_MASKS else null,
+      masks =
+        if (places == null || isOn("MAIN_EDITOR"))
+          option("SOFT_WRAP_FILE_MASKS") ?: SoftWrapSettings.DEFAULT_MASKS
+        else null,
       indent =
         if (option("USE_CUSTOM_SOFT_WRAP_INDENT") == "false") null
         else option("CUSTOM_SOFT_WRAP_INDENT")?.toIntOrNull() ?: 0,
+      consoles = isOn("CONSOLE"),
+      previews = isOn("PREVIEW"),
     )
   }
 

@@ -21,6 +21,9 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.FoldRegion
+import io.github.safeuq.ideate.client.session.Highlight
+import io.github.safeuq.ideate.client.session.SoftWraps
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
@@ -193,6 +196,45 @@ class SoftWrappedEditorTest {
       press(Key.MoveEnd)
       assertEquals(rowEnd to listOf(0), file.caret to rowsWith(Color.Red))
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602 — each row gets its own highlights
+   * only, also behind a fold over several lines, where the text is from a later line.
+   */
+  @Test
+  fun eachRowHasItsOwnHighlights() {
+    val text = "ab {\n  body\n} " + "word ".repeat(6)
+    val fold = FoldRegion(1, 3, 13, "{...}", expanded = false)
+    val visual = SoftWraps(text, 14f, 1f, 1f).rows(intArrayOf(0, 5, 12), listOf(fold))
+    assertTrue(visual.rowCount > 3)
+    val wrap = visual.row(1).start
+    fun highlight(id: Long, start: Int, end: Int, wholeLines: Boolean = false) =
+      Highlight(id, start, end, 0, TextStyle(), wholeLines = wholeLines)
+    val highlights =
+      listOf(
+        highlight(1, 0, 2),
+        highlight(2, wrap - 2, wrap),
+        highlight(3, wrap, wrap + 2),
+        highlight(4, wrap - 1, wrap + 1),
+        highlight(5, 1, 2, wholeLines = true),
+      )
+    val rows =
+      splitByRow(highlights, visual, 0 until visual.rowCount).map { row -> row.map { it.id } }
+    assertEquals(listOf(listOf(1L, 2L, 4L, 5L), listOf(3L, 4L, 5L), listOf(5L)), rows.take(3))
+
+    val red = Highlight(1, 15, text.length, 0, TextStyle(foreground = 0xFFFF0000))
+    val code = "ab {\n  body\n} " + "word ".repeat(20)
+    showEditor(code) {
+      file =
+        file.copy(
+          foldRegions = listOf(fold),
+          highlights = listOf(red.copy(end = code.length)),
+          caret = 0,
+        )
+      waitForIdle()
+      assertTrue(rowsWith(Color.Red).containsAll(listOf(0, 1, 2)), "${rowsWith(Color.Red)}")
+    }
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/602 — "Soft-Wrap" switched or another width

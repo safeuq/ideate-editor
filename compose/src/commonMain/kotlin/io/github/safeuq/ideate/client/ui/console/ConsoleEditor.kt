@@ -65,6 +65,7 @@ fun ConsoleEditor(
       caret = selection.first,
       selectionStart = selection.second,
       selectionEnd = selection.first,
+      softWrap = console.softWrap,
     )
   EditorView(
     file,
