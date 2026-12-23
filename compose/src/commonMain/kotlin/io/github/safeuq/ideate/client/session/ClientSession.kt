@@ -1900,6 +1900,12 @@ class ClientSession(
    */
   fun paste(text: String) = paste(text, "EditorPaste")
 
+  /** The find bar's Select All Occurrences ([EditSession.selectRanges]). */
+  fun selectRanges(ranges: List<IntRange>) = onRd {
+    completion?.cancel()
+    selectedEditSession()?.selectRanges(ranges)
+  }
+
   /** Cut at several carets ([EditSession.cut]); the copy came before. */
   fun cut() = onRd {
     completion?.cancel()

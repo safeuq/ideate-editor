@@ -363,6 +363,17 @@ class TypingAtSeveralCaretsTest {
     assertEquals(listOf(0, 6), session.carets.map { it.offset })
   }
 
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/585 — a caret at the end of each match. */
+  @Test
+  fun theFindBarsMatchesGetCarets() {
+    open("ab ab ab", caret(1, 1), caret(2, 4))
+    session.selectRanges(listOf(0..1, 3..4, 6..7))
+    assertEquals(listOf(2, 5, 8), session.carets.map { it.offset })
+    assertEquals(listOf(1L, 2L, 3L), session.carets.map { it.id.number })
+    assertEquals(listOf(0, 3, 6), session.carets.map { it.selectionStart })
+    assertEquals(3, session.primary.id.number)
+  }
+
   private companion object {
     val CURSORS =
       """

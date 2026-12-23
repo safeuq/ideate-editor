@@ -670,10 +670,21 @@ class EditSession(
       val changed = caretActions.run(actionId, offset, text, carets, primary, newestNumber)
       found = !caretActions.notFound
       val kept = changed.find { it.id == primary.id && actionId == "EditorSwapSelectionBoundaries" }
-      val (after, newPrimary) = mergedCarets(changed, (kept ?: changed.maxBy { it.id.number }).id)
-      if (after != carets) sendCaretChange(after, newPrimary)
+      setCarets(changed, kept)
     }
     return found
+  }
+
+  /** The find bar's Select All Occurrences: a caret at the end of each of [ranges], selected. */
+  fun selectRanges(ranges: List<IntRange>) =
+    perform(atEveryCaret = true) {
+      val inText = ranges.filter { it.last < text.length }
+      setCarets(caretActions.selecting(inText, null, carets, newestNumber))
+    }
+
+  private fun setCarets(changed: List<EditorCaret>, newPrimary: EditorCaret? = null) {
+    val (after, kept) = mergedCarets(changed, (newPrimary ?: changed.maxBy { it.id.number }).id)
+    if (after != carets) sendCaretChange(after, kept)
   }
 
   private fun sendCaretChange(after: List<EditorCaret>, newPrimary: RdCaretId = primary.id) {

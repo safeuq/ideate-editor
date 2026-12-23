@@ -500,6 +500,10 @@ class EditorActions(
   val caretAction: ((actionId: String, offset: Int?) -> Unit)? = null,
   /** Deletes what a Cut at several carets just copied (ClientSession.cut). */
   val cutAtCarets: () -> Unit = {},
+  /**
+   * A caret for each range, with it selected (ClientSession.selectRanges); null as [moveCarets].
+   */
+  val selectRanges: ((List<IntRange>) -> Unit)? = null,
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -1269,8 +1273,12 @@ fun EditorView(
   }
   var viewport by remember { mutableStateOf(IntSize.Zero) }
   val viewportHeight = viewport.height
+  // The primary caret after the find bar's Select All Occurrences, which doesn't scroll to it.
+  var caretLeftOutOfView by remember(file.path) { mutableIntStateOf(-1) }
   LaunchedEffect(caretRow, viewportHeight, focused) {
     if (readOnly || !focused || viewportHeight == 0) return@LaunchedEffect
+    if (caret == caretLeftOutOfView) return@LaunchedEffect
+    caretLeftOutOfView = -1
     val layout = listState.layoutInfo
     val item = layout.visibleItemsInfo.firstOrNull { it.index == caretRow }
     val lineHeight = mapper.lineHeight
@@ -1610,6 +1618,29 @@ fun EditorView(
       if (forward) currentIndex(ranges, high)
       else ranges.indexOfLast { it.last + 1 <= low }.takeIf { it >= 0 } ?: ranges.lastIndex
     showMatch(ranges[index])
+  }
+
+  var refocusAfterFind by remember { mutableIntStateOf(0) }
+
+  /**
+   * EditorSearchSession.selectAllOccurrences and `close`: a caret at every match. The view stays,
+   * or shows the next match when typing the query didn't (Scroll to Results During Typing off).
+   */
+  fun selectAllMatches(select: (List<IntRange>) -> Unit) {
+    val now = currentFile
+    val ranges = (findIn(now, find) as? FindResult.Matches)?.ranges.orEmpty()
+    if (ranges.isEmpty()) return
+    sentMoves.clear()
+    caretLeftOutOfView = ranges.last().last + 1
+    select(ranges)
+    val next = ranges.firstOrNull { it.last + 1 >= now.caret }
+    if (!scrollToResults && next != null) {
+      val row = currentVisual.visualRowOf(next.last + 1)
+      val shown = listState.layoutInfo.visibleItemsInfo.size
+      stickyScroll.launch { listState.scrollToItem(maxOf(0, row - shown / 2)) }
+    }
+    find.open = false
+    refocusAfterFind++
   }
 
   /** A replacement template with an error, e.g. "No group 2": Replace Error's message. */
@@ -2533,7 +2564,6 @@ fun EditorView(
 
   // Esc in the find bar: the editor takes the focus back once the bar has left the layout (asked
   // while the focused field is still there, the request is lost).
-  var refocusAfterFind by remember { mutableIntStateOf(0) }
   LaunchedEffect(refocusAfterFind) { if (refocusAfterFind > 0) focusRequester.requestFocus() }
 
   Column(modifier) {
@@ -2552,6 +2582,7 @@ fun EditorView(
             ReplaceActions(::replaceCurrent, ::replaceEvery, ::excludeCurrent)
           else null,
         onToggleInSelection = ::toggleInSelection,
+        onSelectAll = actions.selectRanges?.let { select -> { selectAllMatches(select) } },
         noSelection = find.inSelection && selectionLow == selectionHigh,
       )
     replaceError?.let { message ->

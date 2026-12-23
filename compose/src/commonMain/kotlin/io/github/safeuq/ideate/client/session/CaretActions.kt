@@ -102,21 +102,33 @@ internal class CaretActions {
             }
             .take(MAX_CARETS + 1)
             .toList()
-        if (found.isEmpty() || found.size > MAX_CARETS) return carets
-        // CaretModelImpl.setCaretsAndSelections: the carets there are, oldest first, then new ones.
-        found.mapIndexed { index, it ->
-          new(
-              index - oldestFirst.size + 1,
-              minOf(it.first + selected.shift, it.last + 1),
-              it.first,
-              it.last + 1,
-            )
-            .let { caret ->
-              oldestFirst.getOrNull(index)?.let { old -> caret.copy(id = old.id) } ?: caret
-            }
-        }
+        selecting(found, selected.shift, carets, newest)
       }
       else -> error("Not a caret action: $actionId")
+    }
+  }
+
+  /**
+   * A caret for each of [ranges], with it selected and [shift] into it; null: at its end
+   * (`FindUtil.selectSearchResultsInEditor`). As `CaretModelImpl.setCaretsAndSelections` does it:
+   * first the carets there are, oldest first, then new ones.
+   */
+  fun selecting(
+    ranges: List<IntRange>,
+    shift: Int?,
+    carets: List<EditorCaret>,
+    newest: Long,
+  ): List<EditorCaret> {
+    if (ranges.isEmpty() || ranges.size > MAX_CARETS) return carets
+    val ids = carets.map { it.id }.sortedBy { it.number }
+    return ranges.mapIndexed { index, range ->
+      val end = range.last + 1
+      EditorCaret(
+        ids.getOrNull(index) ?: RdCaretId(true, newest + index - ids.size + 1),
+        if (shift == null) end else minOf(range.first + shift, end),
+        range.first,
+        end,
+      )
     }
   }
 

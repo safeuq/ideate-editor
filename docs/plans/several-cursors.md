@@ -132,3 +132,10 @@ Not traced: a typed letter, because the scratch client gets no key presses, and 
 - **Cut** deletes what was copied, in one command sent as `RdApplyPatchRequest`. Backspace, which Cut uses at one caret, would also delete a letter at carets without a selection.
 - **Paste** always splits at line breaks, also for text copied in Ideate: the protocol's `ClipboardContent` is only text, so the backend can't know the copied parts and splits there too.
 - Tested only; not tried in the running app, because that would use the Mac's own clipboard.
+
+## Addendum (2026-12-23, 19:22 IST): step 7, the find bar
+
+- **Select All Occurrences** in the ⋮ menu, or its shortcut or ⌥Enter in the bar (`SelectAllAction.getShortcut`): a caret at the end of every match, with the match selected, and the bar closes. Grey without a match.
+- The view doesn't scroll to the last match, which is the primary caret; with Scroll to Results During Typing off it shows the next match (`EditorSearchSession.selectAllOccurrences`).
+- **Checked against the backend**: `int` found six times, `long` typed over all of them, the saved file was right, and one Undo took back all six with their selections.
+- Left for later: issue 610 (column selection and rectangles) and issue 622 (the message over 1000 carets, whole-word search after Find Next).

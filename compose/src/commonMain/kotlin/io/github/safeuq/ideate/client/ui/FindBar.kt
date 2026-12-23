@@ -27,6 +27,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
@@ -43,6 +45,8 @@ import io.github.safeuq.ideate.client.ui.component.OutlinedButton
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
+import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
+import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -140,6 +144,8 @@ internal fun FindBar(
   replace: ReplaceActions? = null,
   /** Search In Selection; the editor's bar has it, and with it the filter and ⋮ menus. */
   onToggleInSelection: (() -> Unit)? = null,
+  /** Select All Occurrences; null in an editor with one caret. */
+  onSelectAll: (() -> Unit)? = null,
   /** [FindBarState.inSelection] with nothing selected: the status says so. */
   noSelection: Boolean = false,
 ) {
@@ -167,6 +173,17 @@ internal fun FindBar(
   Row(
     modifier
       .fillMaxWidth()
+      // SelectAllAction.getShortcut: the action's own and ⌥Enter.
+      .onPreviewKeyEvent { event ->
+        val selectsAll =
+          event.type == KeyEventType.KeyDown &&
+            onSelectAll != null &&
+            matchCount > 0 &&
+            ((event.key == Key.Enter && event.isAltPressed) ||
+              keyStrokeOf(event)?.let { SELECT_ALL in KeymapShortcuts.actionIdsFor(it) } == true)
+        if (selectsAll) onSelectAll()
+        selectsAll
+      }
       // From a button too: SearchReplaceComponent's Escape works on the whole component.
       .onKeyEvent { event ->
         (event.type == KeyEventType.KeyDown && event.key == Key.Escape).also { if (it) onClose() }
@@ -234,7 +251,7 @@ internal fun FindBar(
             FindMenu(
               "expui/general/moreVertical.svg",
               IdeateBundle.message("find.more"),
-              moreEntries(),
+              moreEntries(onSelectAll.takeIf { matchCount > 0 }),
             )
           }
         }
@@ -482,16 +499,23 @@ internal fun contextEntries(
 }
 
 /** EditorSearchSession.createMoreGroup; what Ideate can't do yet is grey. */
-private fun moreEntries(): List<MenuEntry> =
+private fun moreEntries(onSelectAll: (() -> Unit)?): List<MenuEntry> =
   listOf(
     MenuItem(IdeateBundle.message("find.open.in.window"), enabled = false),
     MenuHeading(IdeateBundle.message("find.multiple.cursors")),
-    MenuItem(IdeateBundle.message("find.select.all"), enabled = false),
+    MenuItem(
+      IdeateBundle.message("find.select.all"),
+      ActionMenus.shortcutText(SELECT_ALL),
+      enabled = onSelectAll != null,
+      onClick = onSelectAll ?: {},
+    ),
     MenuSeparator,
     MenuItem(IdeateBundle.message("find.scroll.to.results"), checked = scrollToResults) {
       scrollToResults = !scrollToResults
     },
   )
+
+private const val SELECT_ALL = "SelectAllOccurrences"
 
 private object FindBarLook {
   /** Between the find row and the replace row: rows of 34 with fields of 28 (JetBrains Client). */

@@ -14,7 +14,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
@@ -68,6 +70,7 @@ class MovingSeveralCaretsTest {
   /** The moves the session has not shown yet, while [slow]. */
   private val waiting = mutableListOf<List<EditorCaret>>()
   private var slow = false
+  private var selected = emptyList<IntRange>()
 
   private fun moved(carets: List<EditorCaret>) {
     if (slow) waiting += carets else place(carets)
@@ -85,6 +88,7 @@ class MovingSeveralCaretsTest {
         undo = {},
         redo = {},
         moveCarets = { carets -> moved(carets.sortedBy { it.id.number }) },
+        selectRanges = { selected = it },
       )
     showUi(
       300,
@@ -225,5 +229,33 @@ class MovingSeveralCaretsTest {
         (0 until pixels.width).flatMap { x -> (0 until pixels.height).map { pixels[x, it] } }
       assertTrue(Color(0xFF00FF00) in shown)
       assertTrue(Color(0xFFFF00FF) !in shown)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — the find bar's Select All Occurrences
+   * was grey. ⌥Enter in its field does the same, and the bar closes.
+   */
+  @Test
+  fun theFindBarSelectsAllMatches() =
+    showEditor("abc\nab\nxab\n") {
+      place(listOf(caret(1, 2, 0, 2)))
+      waitForIdle()
+      onNodeWithTag("editor").performKeyInput {
+        keyDown(Key.MetaLeft)
+        pressKey(Key.F)
+        keyUp(Key.MetaLeft)
+      }
+      waitForIdle()
+      onNodeWithText("1/3").assertExists()
+      onNode(hasSetTextAction()).performMouseInput { click() }
+      waitForIdle()
+      onNode(hasSetTextAction()).performKeyInput {
+        keyDown(Key.AltLeft)
+        pressKey(Key.Enter)
+        keyUp(Key.AltLeft)
+      }
+      waitForIdle()
+      assertEquals(listOf(0..1, 4..5, 8..9), selected)
+      onNodeWithText("1/3").assertDoesNotExist()
     }
 }
