@@ -127,7 +127,9 @@ internal class RdProtocolEelMachine(
     }
     try {
       val info = handshake(opened, deployed.parentPidToWatch)
-      outcome.complete(IjentMachine(opened, deployed.osFamily))
+      outcome.complete(
+        IjentMachine(opened, deployed.osFamily, info.pid.pid, deployed.parentPidToWatch),
+      )
       log(
         "IJent: connected, pid ${info.pid.pid}, ${info.architecture}, " +
           "protocol ${info.buildInfo.protocolHash.take(12)}",

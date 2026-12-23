@@ -38,8 +38,9 @@ data class SavedConnection(
   val host: String,
   val port: Int,
   /**
-   * The project folder on the backend; only Termux connections know it, e.g.
-   * `/data/data/com.termux/files/home/intellij/smoke`.
+   * The project folder on the backend, e.g. `/data/data/com.termux/files/home/intellij/smoke`. Null
+   * for a link whose backend hasn't named a project yet, and for link entries saved before each
+   * project had its own.
    */
   val project: String?,
   val fingerprint: String,
@@ -49,11 +50,25 @@ data class SavedConnection(
   /** Milliseconds since 1970. */
   val lastConnected: Long,
 ) {
-  /**
-   * One entry per backend address, or per project for Termux (its port can change between starts).
-   */
+  /** One entry per project: of a backend address, or of Termux (its port can change). */
   val key: String
-    get() = if (kind == ConnectionKind.TERMUX) "termux:$project" else "link:$host:$port"
+    get() =
+      if (kind == ConnectionKind.TERMUX) "termux:$project"
+      else "link:$host:$port" + project?.let { ":$it" }.orEmpty()
+
+  /** Both are links to one backend address: they share its join link and accepted identity. */
+  fun sameBackend(other: SavedConnection) =
+    kind == ConnectionKind.LINK &&
+      other.kind == ConnectionKind.LINK &&
+      host == other.host &&
+      port == other.port
+
+  /** This entry has no project path, and [other] is the project it names, or it names none. */
+  fun isReplacedBy(other: SavedConnection) =
+    project == null &&
+      other.project != null &&
+      sameBackend(other) &&
+      (" · " !in name || name == other.name)
 }
 
 /**
@@ -68,7 +83,29 @@ class ConnectionHistory(private val storage: StoredText) {
       element.jsonObject.toSavedConnection()
     }
 
-  fun save(entry: SavedConnection) = write(listOf(entry) + entries().filter { it.key != entry.key })
+  /** Puts [entry] first; the other projects of its backend get its link and identity. */
+  fun save(entry: SavedConnection) =
+    write(
+      listOf(entry) +
+        entries()
+          .filter { it.key != entry.key && !it.isReplacedBy(entry) }
+          .map { if (it.sameBackend(entry)) it.sharing(entry) else it },
+    )
+
+  /** [accepted]'s link and identity on every entry of its backend; false when there is none. */
+  fun renew(accepted: SavedConnection): Boolean {
+    val entries = entries()
+    if (entries.none { it.sameBackend(accepted) }) return false
+    write(entries.map { if (it.sameBackend(accepted)) it.sharing(accepted) else it })
+    return true
+  }
+
+  private fun SavedConnection.sharing(accepted: SavedConnection) =
+    copy(
+      fingerprint = accepted.fingerprint,
+      lastLink = accepted.lastLink,
+      identity = accepted.identity,
+    )
 
   fun remove(entry: SavedConnection) = write(entries().filter { it.key != entry.key })
 

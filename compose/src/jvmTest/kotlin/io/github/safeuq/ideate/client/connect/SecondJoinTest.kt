@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.connect
 
 import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.OpenProject
 import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
@@ -120,6 +121,94 @@ class SecondJoinTest {
 
     assertSame(joins[1].session, controller.session)
     assertTrue(ended.await(5, TimeUnit.SECONDS), "the first connection ended")
+  }
+
+  private val threeProjects = listOf("alpha", "beta", "gamma").map { OpenProject(it, "/work/$it") }
+
+  private fun ConnectController.rows() = screenState().history.map { it.name to it.project }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/490
+   *
+   * A link's backend with three open projects gets three rows, the shown project's first; only the
+   * connection's first project was listed.
+   */
+  @Test
+  fun everyOpenProjectOfALinkHasARow() = acceptingEveryLink { controller, joins ->
+    controller.connectLink("tcp://127.0.0.1:1#jt=e29d662f&fp=A7FD8A50", openFile = null)
+    main.scheduler.advanceUntilIdle()
+    controller.projectsOpen(threeProjects.take(1), "/work/alpha", loaded = true)
+    controller.projectsOpen(threeProjects, "/work/gamma", loaded = true)
+    assertEquals(
+      listOf("gamma", "beta", "alpha").map { "$it · 127.0.0.1:1" to "/work/$it" },
+      controller.rows(),
+    )
+
+    // Another connection to the same backend: every row gets the identity it accepted.
+    controller.leave()
+    controller.connectLink("tcp://127.0.0.1:1#jt=0a1b2c3d&fp=A7FD8A50", openFile = null)
+    main.scheduler.advanceUntilIdle()
+    val saved = controller.screenState().history
+    assertEquals(3, saved.size)
+    assertEquals(setOf(joins[1].accepted.encode()), saved.map { it.identity }.toSet())
+    assertEquals(
+      setOf("tcp://127.0.0.1:1#jt=0a1b2c3d&fp=A7FD8A50"),
+      saved.map { it.lastLink }.toSet(),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/490
+   *
+   * A row shows its own project once the backend lists it. One that isn't open is opened by the
+   * backend first. When that fails, the project that is open stays and a message says so.
+   */
+  @Test
+  fun aRowShowsItsProject() = acceptingEveryLink { controller, joins ->
+    controller.connectLink("tcp://127.0.0.1:1#jt=e29d662f&fp=A7FD8A50", openFile = null)
+    main.scheduler.advanceUntilIdle()
+    controller.projectsOpen(threeProjects, "/work/alpha", loaded = true)
+    val beta = controller.screenState().history.first { it.project == "/work/beta" }
+    controller.leave()
+
+    controller.actions.openSaved(beta)
+    main.scheduler.advanceUntilIdle()
+    controller.projectsOpen(threeProjects.take(1), "/work/alpha", loaded = false)
+    assertSame(joins[1].session, controller.session)
+    controller.projectsOpen(threeProjects, "/work/alpha", loaded = false)
+    assertEquals("/work/beta", controller.projectPath(assertNotNull(controller.session)))
+    assertEquals(emptyList(), controller.closedProjects)
+    controller.leave()
+
+    val asked = mutableListOf<String>()
+    var opens = true
+    controller.openOnBackend = { _, hostPath, onResult ->
+      asked += hostPath
+      onResult(opens)
+    }
+    controller.actions.openSaved(beta)
+    main.scheduler.runCurrent()
+    repeat(2) { controller.projectsOpen(threeProjects.take(1), "/work/alpha", loaded = true) }
+    main.scheduler.runCurrent()
+    assertEquals(listOf("/work/beta"), asked, "asked once")
+    assertEquals(emptyList(), controller.closedProjects)
+    controller.projectsOpen(threeProjects, "/work/alpha", loaded = true)
+    assertEquals("/work/beta", controller.projectPath(assertNotNull(controller.session)))
+    main.scheduler.advanceUntilIdle()
+    assertEquals(emptyList(), controller.closedProjects)
+    controller.leave()
+
+    opens = false
+    controller.actions.openSaved(beta)
+    main.scheduler.advanceUntilIdle()
+    controller.projectsOpen(threeProjects.take(1), "/work/alpha", loaded = true)
+    main.scheduler.advanceUntilIdle()
+    assertSame(joins[3].session, controller.session)
+    assertEquals(
+      "beta couldn't be opened in this IDE Backend.",
+      controller.closedProjects.single().text,
+    )
+    assertTrue(controller.rows().any { it.second == "/work/beta" }, "the row stays")
   }
 
   private class Join(

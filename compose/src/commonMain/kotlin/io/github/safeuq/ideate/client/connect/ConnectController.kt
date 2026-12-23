@@ -29,6 +29,7 @@ import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.connection.isBackendRestart
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.OpenEditors
+import io.github.safeuq.ideate.client.session.OpenProject
 import io.github.safeuq.ideate.client.session.SavedScreen
 import io.github.safeuq.ideate.client.session.SavedSession
 import io.github.safeuq.ideate.client.session.SessionState
@@ -202,6 +203,9 @@ class ConnectController(
   private companion object {
     /** How long a dropped connection is retried before the app shows the connect screen. */
     const val RECONNECT_FOR_MILLIS = 120_000L
+
+    /** How long a project the backend was asked to open may take to be listed, as over SSH. */
+    const val OPEN_PROJECT_MILLIS = 180_000L
 
     /** How long [quit] waits for the connection to end, e.g. when the network is gone. */
     const val QUIT_WAIT_NANOS = 2_000_000_000L
@@ -386,6 +390,8 @@ class ConnectController(
    */
   fun leave() {
     opening = null
+    wantedProject = null
+    openingWanted = false
     attempt = null
     reconnectJob?.cancel()
     reconnecting = null
@@ -519,16 +525,72 @@ class ConnectController(
     else fail(IdeateBundle.message("connect.failed", lost))
   }
 
+  /** The project of the history entry that made this link connection, until it is shown. */
+  private var wantedProject: String? = null
+
+  /** [wantedProject] isn't open and the backend was asked to open it. */
+  private var openingWanted = false
+
+  /** Has the backend open a project ([ClientSession.openOnBackend]); a test passes its own. */
+  internal var openOnBackend: (ClientSession, String, (Boolean) -> Unit) -> Unit =
+    { shownSession, hostPath, onResult ->
+      shownSession.openOnBackend(hostPath, onResult)
+    }
+
+  /** The backend opens [wanted]; [projectsOpen] shows it once it is listed. */
+  private fun openWanted(wanted: String) {
+    val shownSession = session ?: return
+    openingWanted = true
+    openOnBackend(shownSession, wanted) { opened ->
+      main.launch {
+        if (opened) delay(OPEN_PROJECT_MILLIS)
+        if (wantedProject != wanted || !openingWanted) return@launch
+        wantedProject = null
+        openingWanted = false
+        val name = wanted.trimEnd('/').substringAfterLast('/')
+        closedProjects =
+          closedProjects +
+            ConnectMessage(
+              IdeateBundle.message("connect.project.not.open", name),
+              MessageKind.INFORMATION,
+            )
+      }
+    }
+  }
+
   /**
-   * A LINK entry is first saved as `<host>:<port>`; once the backend names its project it becomes
-   * `<project> · <host>:<port>`.
+   * The backend of a link has [open] projects and [shown] is on screen: each gets a history entry
+   * `<project> · <host>:<port>`, the shown one first. An entry's own project is shown once it is
+   * listed; if it isn't by the time the shown one is [loaded], the backend is asked to open it.
    */
-  internal fun projectNamed(projectName: String) {
-    val entry = saved.firstOrNull() ?: return
-    if (accepted && entry.kind == ConnectionKind.LINK && !entry.name.startsWith(projectName)) {
-      history.save(entry.copy(name = "$projectName · ${entry.host}:${entry.port}"))
+  internal fun projectsOpen(open: List<OpenProject>, shown: String?, loaded: Boolean) {
+    val current = attempt ?: return
+    if (!accepted || current.kind != ConnectionKind.LINK || open.isEmpty()) return
+    val address = "${current.link.host}:${current.link.port}"
+    fun save(project: OpenProject) {
+      val entry = entryOf(current, "${project.name} · $address", project.hostPath) ?: return
+      val before = saved.firstOrNull { it.key == entry.key }
+      history.save(entry.copy(openFile = entry.openFile ?: before?.openFile))
       saved = history.entries()
     }
+    open
+      .filter { project ->
+        project.hostPath != shown &&
+          saved.none { it.project == project.hostPath && it.name.endsWith(" · $address") }
+      }
+      .forEach(::save)
+    wantedProject?.let { wanted ->
+      val found = openProjectPath(open.map { it.hostPath }, null, wanted, started = false)
+      if (found == null) {
+        if (!loaded) return
+        if (!openingWanted) openWanted(wanted)
+      } else {
+        wantedProject = null
+        openingWanted = false
+        if (found != shown) return showProject(found)
+      }
+    }
+    open.firstOrNull { it.hostPath == shown }?.let(::save)
   }
 
   internal val isAccepted: Boolean
@@ -588,6 +650,8 @@ class ConnectController(
     // 457).
     // Not for a reconnect, whose session is already lost.
     val kept = session.takeIf { accepted && reconnectJob?.isActive != true }
+    wantedProject = null
+    openingWanted = false
     val keptAttempt = attempt
     attempt = current
     accepted = false
@@ -832,29 +896,33 @@ class ConnectController(
     current.identity = identity
     // The SSH page lists the host's projects itself; a forwarded link is no use after a restart.
     if (current.kind == ConnectionKind.SSH) return
-    val previous = saved.firstOrNull { it.key == keyOf(current) }
-    val name =
-      when (current.kind) {
-        ConnectionKind.TERMUX -> "$THIS_DEVICE · ${current.project?.substringAfterLast('/')}"
-        ConnectionKind.LINK,
-        ConnectionKind.SSH -> previous?.name ?: "${current.link.host}:${current.link.port}"
-      }
-    history.save(
+    if (current.kind == ConnectionKind.TERMUX) {
+      val name = "$THIS_DEVICE · ${current.project?.substringAfterLast('/')}"
+      entryOf(current, name, current.project)?.let(history::save)
+    } else {
+      // The projects get their entries when the backend lists them ([projectsOpen]).
+      val entry = entryOf(current, "${current.link.host}:${current.link.port}", null) ?: return
+      if (!history.renew(entry)) history.save(entry)
+    }
+    saved = history.entries()
+  }
+
+  /** A history entry for [project] on [current], connected now; null before it was accepted. */
+  private fun entryOf(current: Attempt, name: String, project: String?): SavedConnection? =
+    current.identity?.let { identity ->
       SavedConnection(
         kind = current.kind,
         name = name,
         host = current.link.host,
         port = current.link.port,
-        project = current.project,
+        project = project,
         fingerprint = current.link.fingerprint,
         lastLink = current.text,
         identity = identity,
         openFile = current.openFile,
         lastConnected = System.currentTimeMillis(),
-      ),
-    )
-    saved = history.entries()
-  }
+      )
+    }
 
   /**
    * Tries [lost]'s link and identity again, after 1 s, 2 s, 4 s, … (at most 10 s apart) until 2
@@ -996,10 +1064,6 @@ class ConnectController(
   private fun shownBeforeReconnect(): SessionState? =
     lastShown?.takeIf { it.first === session }?.second ?: session?.state?.value
 
-  private fun keyOf(current: Attempt) =
-    if (current.kind == ConnectionKind.TERMUX) "termux:${current.project}"
-    else "link:${current.link.host}:${current.link.port}"
-
   private fun openSaved(entry: SavedConnection) {
     if (busy != null) return
     when (entry.kind) {
@@ -1008,6 +1072,7 @@ class ConnectController(
         // with the new one.
         link = entry.lastLink
         connect(ConnectionKind.LINK, entry.lastLink, project = null, entry.openFile, entry.identity)
+        wantedProject = entry.project
       }
       ConnectionKind.TERMUX -> openTermux(entry.project)
       // Never saved (onAccepted); kept for the exhaustive when.
@@ -1427,8 +1492,17 @@ fun EditorApp(
     }
     // The last project closed: the connect screen is Ideate's welcome (docs/deviations.md D15).
     LaunchedEffect(current.exited) { if (current.exited) controller.leave() }
-    LaunchedEffect(state.projectName, controller.isAccepted) {
-      state.projectName?.let(controller::projectNamed)
+    LaunchedEffect(
+      current.openProjects,
+      current.shownProject,
+      current.loaded,
+      current.welcomeProject,
+      controller.isAccepted,
+    ) {
+      val shown = controller.projectPath(session)
+      // The welcome project (IntelliJ IDEA Home) is no project to come back to.
+      val open = current.openProjects.filterNot { current.welcomeProject && it.hostPath == shown }
+      controller.projectsOpen(open, shown, current.loaded)
     }
     val windows = remember {
       ToolWindowState().also { opened ->

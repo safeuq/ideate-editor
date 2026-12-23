@@ -1588,6 +1588,28 @@ class ClientSession(
     projectWidget?.click(bounds) ?: log("No project yet; no project popup")
   }
 
+  /**
+   * Has the backend open the project folder [hostPath] ([openOnBackend]); it then appears in
+   * [SessionState.openProjects]. [onResult] gets false, on another thread, when that failed.
+   */
+  internal fun openOnBackend(hostPath: String, onResult: (Boolean) -> Unit) {
+    thread(name = "Open project", isDaemon = true) {
+      val opened = runCatching {
+        val machine = checkNotNull(connection.eelMachine.outcome.get()) { "No IJent" }
+        openOnBackend(
+          hostPath,
+          machine.ijentPid,
+          machine.backendPid,
+          machine.isMac,
+          machine::isDirectory,
+          machine::execute,
+        )
+      }
+      opened.onFailure { failure -> log("Open $hostPath on the backend: $failure") }
+      onResult(opened.isSuccess)
+    }
+  }
+
   /** A project tab was chosen: a new session shows [hostPath], as after the widget's popup. */
   fun showProject(hostPath: String) = onRd {
     if (hostPath == mutableState.value.shownProject) return@onRd

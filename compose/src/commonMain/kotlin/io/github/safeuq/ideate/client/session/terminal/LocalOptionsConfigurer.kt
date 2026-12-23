@@ -57,7 +57,13 @@ internal data class TerminalProjectOptions(
  * The backend's machine as the terminal's start sees it: IJent's [channel] and its OS family from
  * the deploy, e.g. `darwin` or `linux` (JetBrains Client's `EelDescriptor` and `EelPlatform`).
  */
-internal class IjentMachine(val channel: ManagedChannel, val osFamily: String) {
+internal class IjentMachine(
+  val channel: ManagedChannel,
+  val osFamily: String,
+  /** IJent's own process and the backend's, on that machine. */
+  val ijentPid: Long = 0,
+  val backendPid: Long = 0,
+) {
   private fun stub() =
     IjentGrpcGrpc.newBlockingStub(channel).withDeadlineAfter(30, TimeUnit.SECONDS)
 

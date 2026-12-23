@@ -723,3 +723,48 @@ before this addendum says `ideate-window`; read it as `compose-control`.
 ## Addendum (2026-12-08, 23:16 IST)
 
 Compose Multiplatform is 1.13.0 since da30697 (row 174). `:compose` now depends on JetBrains Compose foundation 1.13.0, and on Android `org.jetbrains.compose.foundation:foundation:1.13.0` resolves to `androidx.compose.foundation:foundation:1.13.0` (the `foundation-android` 1.13.0 Gradle module file names it). The 1.12.2 and 1.12.1 versions in the module table and the build notes above are from before the bump.
+
+## Addendum (2026-12-23 08:33 IST): one history row per project (issue 490)
+
+The Link page lists every project of a backend, under the backend's address. Example of the entries for three
+projects opened over `127.0.0.1:5990`:
+
+| `name` | `project` | `lastConnected` | `lastLink`, `fingerprint`, `identity` |
+|---|---|---|---|
+| `gamma · 127.0.0.1:5990` | `/work/gamma` | when gamma was last shown | the same on all three |
+| `beta · 127.0.0.1:5990` | `/work/beta` | when beta was last shown | the same on all three |
+| `alpha · 127.0.0.1:5990` | `/work/alpha` | when alpha was first listed, if never shown | the same on all three |
+
+- `ConnectController.projectsOpen` saves the rows when the backend's list of open projects or the shown project
+  changes. The welcome project (IntelliJ IDEA Home) gets none.
+- `ConnectionHistory.save` and `renew` put the newest link and accepted identity on every row of the address, so no row
+  keeps an identity from before another connection.
+- An entry saved before this change has no `project`. It connects as before and shows the project the backend lists
+  first; the row of the project it names (`gamma · …`) replaces it.
+- Remove takes one row. Termux rows are unchanged.
+
+**A row whose project isn't open.** After connecting, Ideate has the backend open it (`OpenOnBackend.kt`), through
+IJent (docs/plans/ijent.md), as Gateway does over SSH:
+
+| Step | Command on the backend's machine | Goes on when |
+|---|---|---|
+| 1 | IJent `stat` of the project path | it is a folder |
+| 2 | `/bin/ps -o comm= -p <IJent's pid>` on a Mac, else `readlink /proc/<IJent's pid>/exe` | the path has `/lib/ijent/`; what comes before it is the IDE's folder |
+| 3 | `<IDE>/bin/remote-dev-server.sh status <project>` | `appPid` is the backend Ideate is connected to; another one would mean other settings, and `run` would start a second backend |
+| 4 | `<IDE>/bin/remote-dev-server.sh run <project>` | exit code 0: the running backend took the project |
+
+Each command is an argument list, so no shell reads the path. When a step fails, or the project isn't listed within
+3 minutes, a message says "beta couldn't be opened in this IDE Backend."; the open project and the row stay.
+
+**Checked** in the desktop app on a Mac with a 263.7307.200 backend: an old one-row file became gamma's row; three
+projects gave three rows, also after a restart of Ideate; beta, not open, was shown 3 seconds after the click on its
+row, in the same backend; alpha with its folder moved away gave the message. Not checked: Linux and Android.
+- After a restart of the backend every row fails until a new link is used, as before: the certificate is new. The new
+  link then renews all rows.
+- After a JetBrains Client had joined the same backend and was killed, a row was refused with USER_DECLINED; a new link
+  worked.
+
+**SSH:** a project opened over SSH stays listed after Cmd+Q, also with Close and Stop. That page keeps no history of
+its own: it reads the host's `RemoteDev/recent` files each time. Checked with a scratch sshd on 127.0.0.1.
+
+Tests: `ConnectionHistoryTest`, `SecondJoinTest`, `OpenOnBackendTest`.
