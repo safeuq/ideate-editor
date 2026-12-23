@@ -2,6 +2,8 @@ package io.github.safeuq.ideate.client.kernel
 
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.ui.SearchContext
+import io.github.safeuq.ideate.client.ui.fileMaskProblem
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -28,6 +30,45 @@ class FindInFilesKernelTest {
         .toFindModel()
         .toString(),
     )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/258
+   *
+   * Another scope than the project says so: `isProjectScope` is true when it is left out.
+   */
+  @Test
+  fun theScopeTheMaskAndTheFilterAreSent() {
+    fun model(scope: FindInFilesScope) =
+      FindInFilesQuery("a", context = SearchContext.IN_COMMENTS, fileMask = "*.kt", scope = scope)
+        .toFindModel()
+        .toString()
+    val start = """{"myStringToFind":"a","isMultipleFiles":true,"isProjectScope":false,"""
+    val end = """"fileFilter":"*.kt","searchContext":"IN_COMMENTS"}"""
+    assertEquals(
+      """$start"moduleName":"app",$end""",
+      model(FindInFilesScope.Module("app")),
+    )
+    assertEquals(
+      """$start"directoryName":"/p/src",$end""",
+      model(FindInFilesScope.Directory("/p/src")),
+    )
+    assertEquals(
+      """$start"directoryName":"/p/src","isWithSubdirectories":false,$end""",
+      model(FindInFilesScope.Directory("/p/src", recursive = false)),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/258
+   *
+   * A mask that can't work is told before the search.
+   */
+  @Test
+  fun aWrongFileMaskIsTold() {
+    assertEquals(null, fileMaskProblem("*.java,!*Test.java"))
+    assertEquals("Empty file mask", fileMaskProblem(""))
+    assertEquals("File masks should be comma-separated", fileMaskProblem("*.java;*.kt"))
   }
 
   /**

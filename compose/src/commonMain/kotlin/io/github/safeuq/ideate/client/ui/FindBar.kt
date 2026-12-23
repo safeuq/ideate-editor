@@ -435,7 +435,12 @@ private fun ReplaceButtons(
 
 /** A button of the bar that opens a menu: [icon] with IntelliJ's live dot when [badge]. */
 @Composable
-private fun FindMenu(icon: String, name: String, entries: List<MenuEntry>, badge: Boolean = false) {
+internal fun FindMenu(
+  icon: String,
+  name: String,
+  entries: List<MenuEntry>,
+  badge: Boolean = false,
+) {
   var open by remember { mutableStateOf(false) }
   Box {
     HelpTooltip(name, TooltipAlignment.BOTTOM) {
@@ -446,18 +451,24 @@ private fun FindMenu(icon: String, name: String, entries: List<MenuEntry>, badge
 }
 
 /** ShowFilterPopupGroup: Search In Selection, then the Search Scope, one of which is on. */
-internal fun filterEntries(state: FindBarState, onToggleInSelection: () -> Unit): List<MenuEntry> {
-  fun scope(label: String, context: SearchContext) =
-    MenuItem(label, checked = state.options.context == context) {
-      state.options = state.options.copy(context = context)
-    }
-  return listOf(
+internal fun filterEntries(state: FindBarState, onToggleInSelection: () -> Unit): List<MenuEntry> =
+  listOf(
     MenuItem(
       IdeateBundle.message("find.in.selection"),
       checked = state.inSelection,
       onClick = onToggleInSelection,
     ),
     MenuHeading(IdeateBundle.message("find.scope")),
+  ) + contextEntries(state.options.context) { state.options = state.options.copy(context = it) }
+
+/** The search contexts with [selected] ticked, also the filter of Find in Files. */
+internal fun contextEntries(
+  selected: SearchContext,
+  onSelect: (SearchContext) -> Unit,
+): List<MenuEntry> {
+  fun scope(label: String, context: SearchContext) =
+    MenuItem(label, checked = selected == context) { onSelect(context) }
+  return listOf(
     scope(IdeateBundle.message("find.scope.anywhere"), SearchContext.ANYWHERE),
     scope(IdeateBundle.message("find.scope.comments"), SearchContext.IN_COMMENTS),
     scope(IdeateBundle.message("find.scope.literals"), SearchContext.IN_STRING_LITERALS),

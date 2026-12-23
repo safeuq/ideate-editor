@@ -923,3 +923,37 @@ Not checked live: the Except scopes and the narrow bar (both have tests), and a 
 Open: several cursors and Select All Occurrences are issue 585; New Line, the replacement preview, the status text
 after Replace All, the menus' shortcuts and saving the scroll setting are issue 586; Open Results in Find Window
 comes with the Find window (issue 258).
+
+## Addendum (2026-12-23, 15:58 IST): Find in Files: file mask, filter, Module and Directory (issue 258)
+
+Step 3 of section 4. Sizes from the inspector (`FindPopupPanel`, JetBrains Client 263.7307.200): title row 42 high,
+the mask's combo box 85 × 34 and the scope's 300 × 34, both with their border's 3 on each side.
+
+**Sent in the `FindModel`**, on top of the 2026-12-02 form:
+
+| Choice | Fields |
+|---|---|
+| In Project | `"isProjectScope":true` |
+| Module `app` | `"isProjectScope":false,"moduleName":"app"` |
+| Directory `/p/src` | `"isProjectScope":false,"directoryName":"/p/src"`, and `"isWithSubdirectories":false` when not recursive |
+| File mask | `"fileFilter":"*.kt"` |
+| Filter | `"searchContext":"IN_COMMENTS"` (the enum's names; left out for Anywhere, which is `ANY`) |
+
+- `isProjectScope` is true by default in `FindModel`, so the other scopes send `false`.
+- **A folder that isn't there must not be searched.** `FindInProjectUtil.getScopeFromModel` then falls through to
+  all files. `SearchKernel.findInFiles` asks `checkDirectoryExists(findModel)` first and the popup says "Directory
+  is not found".
+- The modules are the first event of `ModuleStateApi.getModulesUpdateEvents(projectId)`:
+  `{"type":"…ModulesAddedEvent","moduleNames":["app"]}`. The popup asks each time it opens, so a module added while
+  it is open is missing until the next time.
+- An empty mask, or one with `;`, is told and nothing is searched (`fileMaskProblem`).
+- Directory starts with the selected file's folder. The mask and the filter are kept for the next popup of the run.
+
+Checked live against a 263.7307.200 backend on macOS: each scope, a folder that isn't there, `*.kt` in a project
+without Kotlin files, In Comments (1 of 5 matches). Not checked live: a project with several modules, the recursive
+button, a phone.
+
+Different from JetBrains Client: the masks in the list are fixed (IntelliJ puts the project's languages first and
+adds what was typed), and Directory has no list of recent folders and no browse button.
+
+Left: Scope, the preview, Replace in Files, Open in Find Window, files outside the project.

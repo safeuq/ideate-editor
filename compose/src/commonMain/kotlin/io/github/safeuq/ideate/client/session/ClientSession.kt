@@ -2081,8 +2081,25 @@ class ClientSession(
     maxUsages: Int,
     onRow: (FindInFilesRow) -> Unit,
     onEnd: () -> Unit,
+    onNoDirectory: () -> Unit,
   ): kotlinx.coroutines.Job? =
-    findKernel?.findInFiles(query, maxUsages, { onRow(FindInFilesRow.decode(it)) }, onEnd)
+    findKernel?.findInFiles(
+      query,
+      maxUsages,
+      { onRow(FindInFilesRow.decode(it)) },
+      onEnd,
+      onNoDirectory,
+    )
+
+  /** The names of the project's modules to [onNames], on a background thread. */
+  fun projectModules(onNames: (List<String>) -> Unit): kotlinx.coroutines.Job? =
+    findKernel?.modules(onNames)
+
+  /** The Directory scope's first folder: the selected file's, else the project's. */
+  fun findDirectory(): String {
+    val file = mutableState.value.selectedEditor?.takeIf { it.startsWith("/") }
+    return file?.substringBeforeLast('/')?.ifEmpty { "/" } ?: findProjectPath.orEmpty()
+  }
 
   /**
    * Opens a Find in Files match with its text selected. `presentablePath` is relative to the

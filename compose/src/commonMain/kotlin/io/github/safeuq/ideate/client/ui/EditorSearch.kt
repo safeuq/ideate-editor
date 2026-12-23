@@ -13,14 +13,14 @@ data class FindOptions(
   val context: SearchContext = SearchContext.ANYWHERE,
 )
 
-/** The filter menu's Search Scope (`FindModel.SearchContext`). */
-enum class SearchContext {
-  ANYWHERE,
-  IN_COMMENTS,
-  IN_STRING_LITERALS,
-  EXCEPT_COMMENTS,
-  EXCEPT_STRING_LITERALS,
-  EXCEPT_COMMENTS_AND_STRING_LITERALS,
+/** The filter menu's Search Scope, with its name in `FindModel.SearchContext`. */
+enum class SearchContext(val findModelName: String) {
+  ANYWHERE("ANY"),
+  IN_COMMENTS("IN_COMMENTS"),
+  IN_STRING_LITERALS("IN_STRING_LITERALS"),
+  EXCEPT_COMMENTS("EXCEPT_COMMENTS"),
+  EXCEPT_STRING_LITERALS("EXCEPT_STRING_LITERALS"),
+  EXCEPT_COMMENTS_AND_STRING_LITERALS("EXCEPT_COMMENTS_AND_STRING_LITERALS"),
 }
 
 /**

@@ -5,6 +5,7 @@ import fleet.rpc.RemoteApi
 import fleet.rpc.RemoteApiDescriptor
 import fleet.rpc.RemoteKind
 import fleet.rpc.RpcSignature
+import io.github.safeuq.ideate.client.ui.SearchContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonElement
@@ -23,6 +24,10 @@ data class FindInFilesQuery(
   val matchCase: Boolean = false,
   val wholeWords: Boolean = false,
   val regex: Boolean = false,
+  val context: SearchContext = SearchContext.ANYWHERE,
+  /** The file mask, e.g. `*.java,!*Test.java`; null for all files. */
+  val fileMask: String? = null,
+  val scope: FindInFilesScope = FindInFilesScope.Project,
 ) {
   /**
    * IntelliJ's `FindModel` (platform/indexing-api/src/com/intellij/find/FindModel.kt) as kotlinx
@@ -36,8 +41,28 @@ data class FindInFilesQuery(
     if (wholeWords) put("isWholeWordsOnly", true)
     if (regex) put("isRegularExpressions", true)
     put("isMultipleFiles", true)
-    put("isProjectScope", true)
+    // Always sent: it is true by default, and a wrong scope must not become the whole project.
+    put("isProjectScope", scope == FindInFilesScope.Project)
+    when (scope) {
+      FindInFilesScope.Project -> {}
+      is FindInFilesScope.Module -> put("moduleName", scope.name)
+      is FindInFilesScope.Directory -> {
+        put("directoryName", scope.path)
+        if (!scope.recursive) put("isWithSubdirectories", false)
+      }
+    }
+    fileMask?.let { put("fileFilter", it) }
+    if (context != SearchContext.ANYWHERE) put("searchContext", context.findModelName)
   }
+}
+
+/** The popup's scope row (`FindPopupScopeUI.ScopeType`). */
+sealed interface FindInFilesScope {
+  data object Project : FindInFilesScope
+
+  data class Module(val name: String) : FindInFilesScope
+
+  data class Directory(val path: String, val recursive: Boolean = true) : FindInFilesScope
 }
 
 /** One piece of a result's line; [bold] for the match. */
@@ -86,8 +111,8 @@ data class FindInFilesRow(
 }
 
 /**
- * IntelliJ's `FindInFilesApi` (platform/find/src/FindInFilesApi.kt), `findByModel` only, with
- * arguments and results as JSON like [SearchApi].
+ * IntelliJ's `FindInFilesApi` (platform/find/src/FindInFilesApi.kt), with arguments and results as
+ * JSON like [SearchApi].
  */
 class FindInFilesApi(private val proxy: suspend (String, Array<Any?>) -> Any?) : RemoteApi<Unit> {
   @Suppress("UNCHECKED_CAST")
@@ -99,6 +124,10 @@ class FindInFilesApi(private val proxy: suspend (String, Array<Any?>) -> Any?) :
   ): Flow<JsonElement> =
     proxy("findByModel", arrayOf(findModel, projectId, filesToScanInitially, maxUsagesCount))
       as Flow<JsonElement>
+
+  /** False when the model's directory isn't there; a search would then go through all files. */
+  suspend fun checkDirectoryExists(findModel: JsonElement): Boolean =
+    proxy("checkDirectoryExists", arrayOf(findModel)) as Boolean
 }
 
 internal object FindInFilesApiDescriptor : RemoteApiDescriptor<FindInFilesApi> {
@@ -117,6 +146,12 @@ internal object FindInFilesApiDescriptor : RemoteApiDescriptor<FindInFilesApi> {
           ),
           RemoteKind.Flow(json, nullable = false),
         )
+      "checkDirectoryExists" ->
+        RpcSignature(
+          methodName,
+          arrayOf(ParameterDescriptor("findModel", json)),
+          RemoteKind.Data(Boolean.serializer()),
+        )
       else -> error("FindInFilesApi has no $methodName")
     }
 
@@ -127,3 +162,23 @@ internal object FindInFilesApiDescriptor : RemoteApiDescriptor<FindInFilesApi> {
   override suspend fun call(impl: FindInFilesApi, methodName: String, args: Array<Any?>): Any? =
     error("FindInFilesApi is a client only")
 }
+
+/**
+ * IntelliJ's `ModuleStateApi` (platform/project/shared/src/module/ModuleStateApi.kt); the first
+ * event has all modules: `{"type":"…ModulesAddedEvent","moduleNames":["app","lib"]}`.
+ */
+internal val ModuleStateApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
+  DebuggerApiDescriptor(
+    "com.intellij.platform.project.module.ModuleStateApi",
+    mapOf(
+      signature(
+        "getModulesUpdateEvents",
+        RemoteKind.Flow(debuggerJson, nullable = false),
+        "projectId" to debuggerJson,
+      ),
+    ),
+  )
+
+/** The names in the first [event] of `getModulesUpdateEvents`, sorted for the combo box. */
+internal fun moduleNames(event: JsonObject): List<String> =
+  event.getValue("moduleNames").jsonArray.map { it.jsonPrimitive.content }.sorted()

@@ -56,6 +56,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.consumeAsFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -101,6 +102,7 @@ private constructor(
     val inclusion: ChangesViewInclusionModelApi,
     val languages: LanguageCustomizationApi,
     val findInFiles: FindInFilesApi,
+    val modules: DebuggerJsonApi,
     val debugger: DebuggerJsonApi,
     val breakpointTypes: DebuggerJsonApi,
     val breakpointApi: DebuggerJsonApi,
@@ -375,19 +377,34 @@ private constructor(
   /**
    * Streams the matches of [query] in the project (`FindInFilesApi.findByModel`, at most
    * [maxUsagesCount]) as `FindInFilesResult` JSON; [onEnd] when the backend has finished. Cancel
-   * the job to stop the search.
+   * the job to stop the search. In a directory that isn't there nothing is searched and
+   * [onNoDirectory] is told, because the backend would search every file instead.
    */
   fun findInFiles(
     query: FindInFilesQuery,
     maxUsagesCount: Int,
     onResult: (JsonObject) -> Unit,
     onEnd: () -> Unit,
+    onNoDirectory: () -> Unit,
   ): Job =
     inKernel("Find in Files") {
+      val directory = query.scope is FindInFilesScope.Directory
+      if (directory && !it.findInFiles.checkDirectoryExists(query.toFindModel())) {
+        onNoDirectory()
+        return@inKernel onEnd()
+      }
       it.findInFiles
         .findByModel(query.toFindModel(), projectId(), buildJsonArray {}, maxUsagesCount)
         .collect { result -> onResult(result.jsonObject) }
       onEnd()
+    }
+
+  /** The project's modules, for the Module scope of Find in Files (`ModulesStateService`). */
+  fun modules(onNames: (List<String>) -> Unit): Job =
+    inKernel("Modules") {
+      @Suppress("UNCHECKED_CAST")
+      val events = it.modules.call("getModulesUpdateEvents", projectId()) as Flow<JsonElement>
+      onNames(moduleNames(events.first().jsonObject))
     }
 
   /**
@@ -793,6 +810,11 @@ private constructor(
                       FindInFilesApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(FindInFilesApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      ModuleStateApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(ModuleStateApiDescriptor.getApiFqn()),
                     ),
                     proxy.proxy(
                       XDebuggerManagerApiDescriptor,
