@@ -182,3 +182,14 @@ Checked live, same three projects: one question; after Cancel the app was open a
 Tests: `QuitTest`, `CloseProjectTest.quittingAsksOnceAndTellsTheBackend`, `CloseProjectTest.cancelStopsTheQuit`.
 
 Not the cause of a project missing from the lists: This device still listed a newly opened project after such a quit. The Link page keeps one entry per host and port, so a second project opened in the same connection gets none; that is open in issue 490.
+
+## Addendum 2026-12-23, 07:50 IST: the question names Ideate (issue 491)
+
+The backend's text names the wrong app. `withOwnName` (ExitQuestion.kt) replaces only that name, with `product.name` from the bundle:
+
+| | Text |
+|---|---|
+| Backend | You are about to close the JetBrains Client. Do you also want to stop the IDE backend or keep it running on the host? |
+| Ideate | You are about to close the Ideate. Do you also want to stop the IDE backend or keep it running on the host? |
+
+The title, the buttons, the answers and any text without that name stay as the backend sends them. Test: `CloseProjectTest.theQuestionNamesIdeate`.

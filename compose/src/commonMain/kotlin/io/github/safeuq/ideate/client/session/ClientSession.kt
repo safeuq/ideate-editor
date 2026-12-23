@@ -1569,7 +1569,7 @@ class ClientSession(
               ExitQuestion(
                 info.key,
                 info.title,
-                info.text,
+                withOwnName(info.text),
                 info.primaryActionButtonText,
                 info.secondaryActionButtonText,
                 info.thirdActionButtonText,

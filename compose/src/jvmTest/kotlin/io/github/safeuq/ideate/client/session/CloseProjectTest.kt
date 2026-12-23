@@ -90,6 +90,26 @@ class CloseProjectTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/491
+   *
+   * The backend's text names the JetBrains Client; here it is Ideate that closes. The rest of the
+   * text stays as the backend sent it.
+   */
+  @Test
+  fun theQuestionNamesIdeate() {
+    open("/work/alpha")
+    val session = fakeBackend.session("/work/alpha").also { fakeBackend.settle() }
+    session.closeProject("/work/alpha")
+    fakeBackend.settle()
+    assertEquals(
+      "You are about to close the Ideate. Do you also want to stop the IDE backend or keep it " +
+        "running on the host?",
+      session.state.value.exitQuestion?.text,
+    )
+    assertEquals("Close this window?", withOwnName("Close this window?"))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/455
    *
    * Cancel sends nothing more and keeps the project.
