@@ -78,4 +78,39 @@ class OpenEditorsTest {
     assertEquals(emptyMap(), tunnel.readPanes())
     assertEquals(mapOf("left" to 0.3f), port5993.readPanes())
   }
+
+  /**
+   * The Debug window's divider was forgotten on quit. Its place and the frames filter start with
+   * what JetBrains Client stored, and a choice made here goes to Ideate's own file.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/524
+   */
+  @Test
+  fun theDebugWindowsChoicesAreKept() {
+    val root = Files.createTempDirectory("ideate").toFile()
+    val options = root.resolve("options").apply { mkdirs() }
+    val other = options.resolve("other.xml")
+    other.writeText(
+      """<application><component name="PropertyService"><![CDATA[{"keyToString":
+        {"debugger.layout.watches.defaultThreadsProportion": "0.2"}}]]></component></application>""",
+    )
+    options
+      .resolve("debugger.xml")
+      .writeText(
+        """<application><component name="XDebuggerSettings"><data-views>
+        <option name="showLibraryStackFrames" value="true" /></data-views></component></application>""",
+      )
+    val before = other.readText()
+    val choices = MemoryText()
+    fun slot() =
+      OpenEditors(MemoryText(), JetBrainsWorkspace(emptyList(), root), choices).slot("link")
+    assertEquals(0.2f, slot().debugFramesProportion("p1"))
+    assertEquals(true, slot().showLibraryFrames("p1"))
+    slot().saveDebugFramesProportion(0.4f)
+    slot().saveShowLibraryFrames(false)
+    assertEquals(0.4f, slot().debugFramesProportion("p1"))
+    assertEquals(false, slot().showLibraryFrames("p1"))
+    assertEquals(before, other.readText())
+    assertNull(OpenEditors(MemoryText(), workspace()).slot("link").debugFramesProportion("p1"))
+  }
 }

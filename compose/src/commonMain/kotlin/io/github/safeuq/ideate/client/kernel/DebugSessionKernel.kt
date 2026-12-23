@@ -80,7 +80,7 @@ internal val DebugSessionApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
     ),
   )
 
-/** IntelliJ's `XExecutionStackApi`: a thread's frames. */
+/** IntelliJ's `XExecutionStackApi`: a thread's frames, and Reset Frame. */
 internal val ExecutionStackApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
   DebuggerApiDescriptor(
     "$DEBUGGER_RPC_PACKAGE.XExecutionStackApi",
@@ -91,6 +91,13 @@ internal val ExecutionStackApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
         "executionStackId" to debuggerJson,
         "firstFrameIndex" to RemoteKind.Data(Int.serializer()),
         "config" to debuggerJson,
+      ),
+      signature("canDrop", boolean, "sessionId" to debuggerJson, "stackFrameId" to debuggerJson),
+      signature(
+        "dropFrame",
+        debuggerUnit,
+        "sessionId" to debuggerJson,
+        "stackFrameId" to debuggerJson,
       ),
     ),
   )

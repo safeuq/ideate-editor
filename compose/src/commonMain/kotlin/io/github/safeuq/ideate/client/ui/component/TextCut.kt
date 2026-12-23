@@ -52,3 +52,24 @@ fun calcShownText(
   }
   return best
 }
+
+/**
+ * IntelliJ's `SwingTextTrimmer.createCenterTrimmer(0.5f)`: [text] when it fits [available], else
+ * its start and its end with `…` between them, each with half the room. Compose's own
+ * `TextOverflow.MiddleEllipsis` cuts at the end on the desktop.
+ */
+fun trimCenter(text: String, available: Int, widthOf: (String) -> Int): String {
+  if (widthOf(text) <= available) return text
+  /** The most characters [part] can have within [width]. */
+  fun longest(width: Int, part: (Int) -> String): String {
+    var low = 0
+    var high = text.length
+    while (low < high) {
+      val middle = (low + high + 1) / 2
+      if (widthOf(part(middle)) <= width) low = middle else high = middle - 1
+    }
+    return part(low)
+  }
+  val start = longest((available - widthOf("…")) / 2, text::take) + "…"
+  return start + longest(available - widthOf(start), text::takeLast)
+}

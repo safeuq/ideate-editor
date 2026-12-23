@@ -136,6 +136,7 @@ class MainActivity : ComponentActivity() {
           OpenEditors(
             preferenceText("connection", "openEditors"),
             JetBrainsWorkspace(emptyList(), filesDir.resolve("jetbrains")),
+            uiChoices = preferenceText("connection", "uiChoices"),
           ),
         termux = termux,
         savedSession = preferenceText("connection", "savedSession"),

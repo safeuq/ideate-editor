@@ -39,4 +39,17 @@ class TextCutTest {
     assertEquals("abc…hij", shortenTextWithEllipsis("abcdefghij", 7, 3, useEllipsisSymbol = true))
     assertEquals("ab...ij", shortenTextWithEllipsis("abcdefghij", 7, 2))
   }
+
+  /**
+   * The Debug window's thread name was cut at the end, without its state.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/524
+   */
+  @Test
+  fun aThreadNameIsCutInTheMiddle() {
+    val name = "\"main\"@1 in group \"main\": RUNNING"
+    assertEquals("\"main\"@1 i…n\": RUNNING", trimCenter(name, 22) { it.length })
+    assertEquals(name, trimCenter(name, name.length) { it.length })
+    assertEquals("…", trimCenter(name, 1) { it.length })
+  }
 }

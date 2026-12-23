@@ -27,7 +27,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -51,11 +50,18 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.DpSize
@@ -78,7 +84,11 @@ import io.github.safeuq.ideate.client.session.TreeNode
 import io.github.safeuq.ideate.client.session.ValueStyle
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.GroupHeaderSeparator
+import io.github.safeuq.ideate.client.ui.component.HelpTooltip
+import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.SplitPane
+import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
+import io.github.safeuq.ideate.client.ui.component.trimCenter
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -194,12 +204,11 @@ private fun <T> heldBack(next: T, ready: Boolean): T {
   return if (ready) next else shown
 }
 
-/**
- * The part of the split the frames have. shortcut:
- * `debugger.layout.watches.defaultThreadsProportion` is kept until Ideate quits, until Ideate has a
- * place for such app-wide settings.
- */
-private var framesProportion by mutableFloatStateOf(0.2f)
+/** The part of the split the frames have, for all projects; null until the divider is moved. */
+private var framesProportion by mutableStateOf<Float?>(null)
+
+/** `XDebugSessionTab3`'s own start value. */
+private const val FRAMES_PROPORTION = 0.35f
 
 /** IntelliJ's `XDebugSessionTab3`: the frames, a line, and the current frame's variables. */
 @Composable
@@ -215,18 +224,29 @@ private fun ThreadsView(
     session.watchDebugThreads(true)
     onDispose { session.watchDebugThreads(false) }
   }
+  val saved = remember(session) { session.debugFramesProportion() ?: FRAMES_PROPORTION }
+  LaunchedEffect(framesProportion) {
+    val moved = framesProportion ?: return@LaunchedEffect
+    // Written once the drag rests.
+    delay(300)
+    session.saveDebugFramesProportion(moved)
+  }
   SplitPane(
     stacked,
-    framesProportion,
+    framesProportion ?: saved,
     onProportion = { framesProportion = it },
     modifier,
     gap = 1.dp,
     gapColor = Islands.toolbarSeparator,
     first = {
-      FramesView(tab.pause, { session.selectDebugFrame(tab.id, it) }, Modifier.fillMaxSize()) {
-        pause,
-        thread ->
-        ThreadBox(tab.id, thread, pause, session)
+      FramesView(
+        tab.pause,
+        { session.selectDebugFrame(tab.id, it) },
+        Modifier.fillMaxSize(),
+        onAskDrop = { session.askCanDropDebugFrame(tab.id, it) },
+        onDrop = { session.dropDebugFrame(tab.id, it) },
+      ) { pause, thread ->
+        ThreadBox(tab, thread, pause, session, state.debug.libraryFrames)
       }
     },
     second = { VariablesView(tab, state.scheme, session, scroll, Modifier.fillMaxSize()) },
@@ -330,6 +350,8 @@ internal fun FramesView(
   next: DebugPause?,
   onSelect: (DebugFrame) -> Unit,
   modifier: Modifier,
+  onAskDrop: (DebugFrame) -> Unit = {},
+  onDrop: (DebugFrame) -> Unit = {},
   threadBox: @Composable (DebugPause, DebugThread) -> Unit,
 ) {
   val shown = heldBack(next, ready = next != null && !(next.framesLoading && next.frames.isEmpty()))
@@ -341,6 +363,8 @@ internal fun FramesView(
         shown ?: NO_PAUSE,
         onSelect,
         Modifier.fillMaxWidth().weight(1f),
+        onAskDrop,
+        onDrop,
       )
     }
     if (shown == null)
@@ -352,16 +376,29 @@ private val NO_PAUSE = DebugPause(JsonNull, null, framesLoading = false)
 
 /** IntelliJ's `XDebuggerFramesList`. */
 @Composable
-internal fun FrameList(pause: DebugPause, onSelect: (DebugFrame) -> Unit, modifier: Modifier) {
+internal fun FrameList(
+  pause: DebugPause,
+  onSelect: (DebugFrame) -> Unit,
+  modifier: Modifier,
+  onAskDrop: (DebugFrame) -> Unit = {},
+  onDrop: (DebugFrame) -> Unit = {},
+) {
   val fonts = LocalClientFonts.current
   val listState = rememberLazyListState()
   val focusRequester = remember { FocusRequester() }
   var focused by remember { mutableStateOf(false) }
   val selected = pause.frames.indexOfFirst { it.id == pause.frame }
+  var hovered by remember { mutableStateOf<FrameHover?>(null) }
+  // The row with Reset Frame's arrow: the one under the mouse, without one the selected row.
+  val arrow = hovered?.index ?: selected
+  pause.frames.getOrNull(arrow)?.let { frame ->
+    LaunchedEffect(frame.id, frame.canDrop) { if (frame.canDrop == null) onAskDrop(frame) }
+  }
   LaunchedEffect(selected) {
     val visible = listState.layoutInfo.visibleItemsInfo
     if (selected >= 0 && visible.isNotEmpty() && visible.none { it.index == selected })
-      listState.scrollToItem(selected)
+      // scrollToItem would lay the list out at once, inside the composition that starts this.
+      listState.requestScrollToItem(selected)
   }
   LazyColumn(
     modifier
@@ -369,6 +406,15 @@ internal fun FrameList(pause: DebugPause, onSelect: (DebugFrame) -> Unit, modifi
       .onFocusChanged { focused = it.hasFocus }
       .focusable()
       .onPreviewKeyEvent { event ->
+        // CommonShortcuts.getDelete(); a Mac's Delete key is Backspace.
+        if (
+          event.type == KeyEventType.KeyDown &&
+            !event.hasModifiers() &&
+            (event.key == Key.Delete || IS_MAC && event.key == Key.Backspace)
+        ) {
+          pause.frames.getOrNull(selected)?.takeIf { it.canDrop == true }?.let(onDrop)
+          return@onPreviewKeyEvent true
+        }
         val next =
           when {
             event.type != KeyEventType.KeyDown || event.hasModifiers() -> null
@@ -385,7 +431,21 @@ internal fun FrameList(pause: DebugPause, onSelect: (DebugFrame) -> Unit, modifi
     items(pause.frames.size) { index ->
       val frame = pause.frames[index]
       if (frame.separatorAbove) GroupHeaderSeparator(frame.caption, hideLine = index == 0)
-      FrameRow(frame, index == selected, focused) {
+      val canDrop = index == arrow && frame.canDrop == true
+      FrameRow(
+        frame,
+        index == selected,
+        focused,
+        // The frames that Reset Frame would leave.
+        goes =
+          hovered?.let { it.onIcon && index <= it.index } == true &&
+            pause.frames.getOrNull(arrow)?.canDrop == true,
+        onHover = { onIcon ->
+          if (onIcon != null) hovered = FrameHover(index, onIcon)
+          else if (hovered?.index == index) hovered = null
+        },
+        onDrop = { onDrop(frame) }.takeIf { canDrop },
+      ) {
         focusRequester.requestFocus()
         onSelect(frame)
       }
@@ -409,17 +469,46 @@ private val FRAME_ROW_HEIGHT = 24.dp
 private val FRAME_SELECTION_INSET = 8.dp
 private val FRAME_TEXT_INSET = 16.dp
 
+/** The row under the mouse, and whether the mouse is on its icon (`isIconHovered`). */
+private data class FrameHover(val index: Int, val onIcon: Boolean)
+
+/** Tells whether the mouse is on the row's icon, null once it has left the row. */
+private fun Modifier.frameHover(onHover: (Boolean?) -> Unit) =
+  pointerInput(Unit) {
+    awaitPointerEventScope {
+      while (true) {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        val change = event.changes.first()
+        if (change.type != PointerType.Mouse) continue
+        val icon = FRAME_TEXT_INSET.toPx()..(FRAME_TEXT_INSET + 16.dp).toPx()
+        onHover(if (event.type == PointerEventType.Exit) null else change.position.x in icon)
+      }
+    }
+  }
+
 @Composable
-private fun FrameRow(frame: DebugFrame, selected: Boolean, focused: Boolean, onClick: () -> Unit) {
+private fun FrameRow(
+  frame: DebugFrame,
+  selected: Boolean,
+  focused: Boolean,
+  goes: Boolean,
+  onHover: (Boolean?) -> Unit,
+  onDrop: (() -> Unit)?,
+  onClick: () -> Unit,
+) {
+  val currentOnHover by rememberUpdatedState(onHover)
   val icon = frame.iconPath?.let { LocalIcons.current.painter(it) }
   Row(
     Modifier.fillMaxWidth()
       .height(FRAME_ROW_HEIGHT)
-      .background(frame.background?.let { Color(it) } ?: Color.Transparent)
+      .background(frame.background?.takeIf { !goes }?.let { Color(it) } ?: Color.Transparent)
+      .frameHover { currentOnHover(it) }
       .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
       .padding(horizontal = FRAME_SELECTION_INSET)
       .background(
         when {
+          !selected && goes ->
+            Islands.color(if (focused) "List.hoverBackground" else "List.hoverInactiveBackground")
           !selected -> Color.Transparent
           focused -> Islands.selectionBackground
           else -> Islands.selectionInactiveBackground
@@ -430,7 +519,9 @@ private fun FrameRow(frame: DebugFrame, selected: Boolean, focused: Boolean, onC
     verticalAlignment = Alignment.CenterVertically,
   ) {
     // Kept free without an icon too, as IntelliJ's empty icon does.
-    Box(Modifier.size(16.dp)) { icon?.let { Image(it, null, Modifier.size(16.dp)) } }
+    if (onDrop == null)
+      Box(Modifier.size(16.dp)) { icon?.let { Image(it, null, Modifier.size(16.dp)) } }
+    else ResetFrameArrow(selected && goes, onDrop)
     Spacer(Modifier.width(4.dp))
     BasicText(
       buildAnnotatedString {
@@ -455,13 +546,33 @@ private fun FrameRow(frame: DebugFrame, selected: Boolean, focused: Boolean, onC
   }
 }
 
+/** `XDebuggerPopFrameIcon`, in the place of the frame's icon. */
+@Composable
+private fun ResetFrameArrow(filled: Boolean, onDrop: () -> Unit) {
+  val name = IdeateBundle.message("debug.reset.frame")
+  HelpTooltip(name, TooltipAlignment.BOTTOM) {
+    Box(
+      Modifier.size(16.dp, FRAME_ROW_HEIGHT)
+        .pointerHoverIcon(PointerIcon.Hand)
+        .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDrop),
+      Alignment.Center,
+    ) {
+      LocalIcons.current.painter("actions/inlineDropFrame.svg")?.let {
+        val fill = if (filled) Islands.text.copy(alpha = 0.2f) else Color.Transparent
+        Image(it, name, Modifier.size(16.dp).background(fill, RoundedCornerShape(2.5.dp)))
+      }
+    }
+  }
+}
+
 /** The thread box (`XDebuggerEmbeddedComboBox`): the other threads are asked for when it opens. */
 @Composable
 private fun ThreadBox(
-  tabId: String,
+  tab: DebugTab,
   thread: DebugThread,
   pause: DebugPause,
   session: ClientSession,
+  libraryFrames: Boolean,
 ) {
   val icons = LocalIcons.current
   var open by remember { mutableStateOf(false) }
@@ -479,13 +590,30 @@ private fun ThreadBox(
     ) {
       thread.iconPath?.let(icons::painter)?.let { Image(it, null, Modifier.size(16.dp)) }
       Spacer(Modifier.width(4.dp))
-      BasicText(
-        thread.name,
-        Modifier.weight(1f),
-        style = LocalClientFonts.current.label(),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
+      BoxWithConstraints(Modifier.weight(1f)) {
+        val measurer = rememberTextMeasurer()
+        val style = LocalClientFonts.current.label()
+        val name =
+          remember(thread.name, constraints.maxWidth, style) {
+            trimCenter(thread.name, constraints.maxWidth) {
+              measurer.measure(it, style, maxLines = 1, softWrap = false).size.width
+            }
+          }
+        BasicText(name, style = style, maxLines = 1, softWrap = false)
+      }
+      if (tab.libraryFilter) {
+        // `ShowLibraryFramesAction`, on while the libraries' frames are folded.
+        IconButton(
+          "expui/general/filter.svg",
+          if (libraryFrames) IdeateBundle.message("debug.hide.library.frames")
+          else IdeateBundle.message("debug.show.all.frames"),
+          onClick = { session.showLibraryFrames(!libraryFrames) },
+          size = 24.dp,
+          width = 26.dp,
+          selected = !libraryFrames,
+        )
+        Spacer(Modifier.width(7.dp))
+      }
       Box(Modifier.size(30.dp, 32.dp), Alignment.Center) {
         icons.painter("expui/general/chevronDown.svg")?.let {
           Image(it, null, Modifier.size(16.dp))
@@ -506,7 +634,7 @@ private fun ThreadBox(
           list,
           onChoose = { row ->
             pause.threads.getOrNull(list.rows.indexOf(row))?.let {
-              session.selectDebugThread(tabId, it)
+              session.selectDebugThread(tab.id, it)
               open = false
             }
           },

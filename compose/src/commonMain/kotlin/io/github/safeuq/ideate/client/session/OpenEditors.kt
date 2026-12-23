@@ -33,7 +33,15 @@ data class SavedEditors(
  * `{"link:127.0.0.1:5993": {"panes": {"left": 0.28, "leftSplit": 0.6}}}`; entries an older version
  * wrote also hold `files`, `selected` and `carets` (see [SavedEditors]).
  */
-class OpenEditors(private val storage: StoredText, private val workspace: JetBrainsWorkspace) {
+class OpenEditors(
+  private val storage: StoredText,
+  private val workspace: JetBrainsWorkspace,
+  /**
+   * Choices JetBrains Client keeps app-wide in its options folder, one `name=value` line each
+   * (deviation D24, docs/deviations.md); null keeps none.
+   */
+  private val uiChoices: StoredText? = null,
+) {
   fun read(project: String): SavedEditors? {
     val entry = all()[project]?.jsonObject ?: return null
     return SavedEditors(
@@ -107,6 +115,20 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
       override fun terminalOptions(projectId: String) = workspace.terminalOptions(projectId)
 
       override fun processClose(projectId: String) = workspace.processClose(projectId)
+
+      override fun debugFramesProportion(projectId: String?) =
+        uiChoices.choices()[DEBUG_FRAMES_PROPORTION]?.toFloatOrNull()
+          ?: projectId?.let(workspace::debugFramesProportion)
+
+      override fun saveDebugFramesProportion(proportion: Float) =
+        uiChoices.choose(DEBUG_FRAMES_PROPORTION, proportion.toString())
+
+      override fun showLibraryFrames(projectId: String?) =
+        uiChoices.choices()[SHOW_LIBRARY_FRAMES]?.toBoolean()
+          ?: (projectId != null && workspace.showLibraryFrames(projectId))
+
+      override fun saveShowLibraryFrames(show: Boolean) =
+        uiChoices.choose(SHOW_LIBRARY_FRAMES, show.toString())
 
       override fun editorShown(projectId: String) = workspace.editorShown(projectId)
 
@@ -191,6 +213,16 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
 
     /** Closing a tab whose process runs ([JetBrainsWorkspace.processClose]). */
     fun processClose(projectId: String): ProcessClose = ProcessClose.ASK
+
+    /** The Debug window's divider ([JetBrainsWorkspace.debugFramesProportion]). */
+    fun debugFramesProportion(projectId: String?): Float? = null
+
+    fun saveDebugFramesProportion(proportion: Float) {}
+
+    /** Whether the frame list has the libraries' ([JetBrainsWorkspace.showLibraryFrames]). */
+    fun showLibraryFrames(projectId: String?): Boolean = false
+
+    fun saveShowLibraryFrames(show: Boolean) {}
 
     /** What editors show ([JetBrainsWorkspace.editorShown]). */
     fun editorShown(projectId: String): EditorShown = EditorShown()

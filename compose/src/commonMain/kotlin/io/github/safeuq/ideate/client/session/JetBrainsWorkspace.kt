@@ -860,6 +860,25 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     return ProcessClose.entries.firstOrNull { it.name == saved } ?: ProcessClose.ASK
   }
 
+  /**
+   * The frames' part of the Debug window, `debugger.layout.watches.defaultThreadsProportion` in the
+   * app's `PropertyService` (`options/other.xml`); null when the divider was never moved.
+   */
+  fun debugFramesProportion(projectId: String): Float? =
+    settingsComponent(projectId, "other.xml", "PropertyService")
+      ?.properties()
+      ?.get(DEBUG_FRAMES_PROPORTION)
+      ?.toFloatOrNull()
+
+  /** `XDebuggerDataViewSettings.isShowLibraryStackFrames` in `options/debugger.xml`. */
+  fun showLibraryFrames(projectId: String): Boolean =
+    settingsComponent(projectId, "debugger.xml", "XDebuggerSettings")
+      ?.children("data-views")
+      ?.firstOrNull()
+      ?.children("option")
+      ?.firstOrNull { it.getAttribute("name") == SHOW_LIBRARY_FRAMES }
+      ?.getAttribute("value") == "true"
+
   fun caretBlinking(projectId: String): CaretBlinking {
     val blinking =
       optionValue(projectId, "editor.xml", "EditorSettings", "IS_CARET_BLINKING") != "false"
@@ -1070,14 +1089,17 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     file: String,
     component: String,
     option: String,
-  ): String? {
+  ): String? =
+    settingsComponent(projectId, file, component)
+      ?.children("option")
+      ?.firstOrNull { it.getAttribute("name") == option }
+      ?.getAttribute("value")
+
+  /** `<root>/options/[file]`'s `<component name=[component]>`. */
+  private fun settingsComponent(projectId: String, file: String, component: String): Element? {
     val settings = File(rootFor(projectId), "options/$file")
     if (!settings.isFile) return null
-    val element = parse(settings).documentElement.component(component) ?: return null
-    return element
-      .children("option")
-      .firstOrNull { it.getAttribute("name") == option }
-      ?.getAttribute("value")
+    return parse(settings).documentElement.component(component)
   }
 
   /**
@@ -1626,3 +1648,7 @@ data class Whitespaces(
   val trailing: Boolean = true,
   val selection: Boolean = true,
 )
+
+/** `XDebugSessionTab3.VIEW_PROPORTION_KEY`. */
+internal const val DEBUG_FRAMES_PROPORTION = "debugger.layout.watches.defaultThreadsProportion"
+internal const val SHOW_LIBRARY_FRAMES = "showLibraryStackFrames"

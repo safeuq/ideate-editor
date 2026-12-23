@@ -1,15 +1,21 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.DebugFrame
@@ -17,6 +23,7 @@ import io.github.safeuq.ideate.client.session.DebugPause
 import io.github.safeuq.ideate.client.session.TextFragment
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonPrimitive
 
 @OptIn(ExperimentalTestApi::class)
@@ -70,5 +77,39 @@ class FrameListTest {
     pause = pause(2, frame(2, "main:4, Main"))
     onNodeWithText("main:4, Main").assertIsDisplayed()
     onNode(isFocused()).assertExists()
+  }
+
+  /**
+   * The list had no Reset Frame arrow: the selected row has it, the row under the mouse takes it
+   * over, and only a click on it resets the frame.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/524
+   */
+  @Test
+  fun theArrowResetsTheFrameUnderTheMouse() = runComposeUiTest {
+    val top = frame(1, "top:5, Main").copy(canDrop = true)
+    val caller = frame(2, "caller:7, Main").copy(canDrop = null)
+    var pause by mutableStateOf(pause(1, top, caller))
+    val asked = mutableListOf<DebugFrame>()
+    val dropped = mutableListOf<DebugFrame>()
+    setContent {
+      CompositionLocalProvider(LocalIcons provides IconProvider { ColorPainter(Color.Red) }) {
+        FrameList(pause, {}, Modifier.size(400.dp, 200.dp), asked::add, dropped::add)
+      }
+    }
+    val arrow = onNodeWithContentDescription("Reset Frame")
+    val atTop = arrow.getBoundsInRoot().top
+    assertEquals(emptyList(), asked)
+    onNodeWithText("caller:7, Main").performMouseInput { moveTo(center) }
+    waitForIdle()
+    assertEquals(listOf(caller), asked)
+    arrow.assertDoesNotExist()
+    val allowed = caller.copy(canDrop = true)
+    pause = pause(1, top, allowed)
+    assertTrue(arrow.getBoundsInRoot().top > atTop)
+    onNodeWithText("caller:7, Main").performClick()
+    assertEquals(emptyList(), dropped)
+    arrow.performClick()
+    assertEquals(listOf(allowed), dropped)
   }
 }

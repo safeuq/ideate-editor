@@ -24,11 +24,13 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 /** A place in a file, `XSourcePositionDto`. */
 data class DebugPosition(
@@ -56,6 +58,8 @@ data class DebugFrame(
   val background: Long? = null,
   /** Equal for the same method at the next pause (`XStackFrame.getEqualityObject`). */
   val sameAs: JsonElement? = null,
+  /** Whether Reset Frame can go back from it; null until the backend is asked (`UNSURE`). */
+  val canDrop: Boolean? = false,
 )
 
 /** Where a paused program stands, and what its Threads & Variables view shows. */
@@ -80,7 +84,10 @@ data class DebugPause(
   val frameSameAs: JsonElement? = null,
   /** Null until they are asked for. */
   val variables: DebugVariables? = null,
-)
+) {
+  val currentFrame: DebugFrame?
+    get() = frames.firstOrNull { it.id == frame }
+}
 
 /** The views of a session's tab. */
 enum class DebugView {
@@ -106,6 +113,10 @@ data class DebugTab(
   /** A rerun has begun: the button waits until it is done. */
   val starting: Boolean = false,
   val muted: Boolean = false,
+  /**
+   * Its frames can be filtered (`isLibraryFrameFilterSupported`): the thread box has the button.
+   */
+  val libraryFilter: Boolean = false,
   /** Stop was pressed and the program still runs: the next Stop kills it. */
   val stopping: Boolean = false,
   /** The key in [SessionState.debugConsoles]; null for a session without a console. */
@@ -128,6 +139,8 @@ data class DebugState(
   val selected: String? = null,
   /** The tab asked to close while its program runs: the question shows. */
   val closing: String? = null,
+  /** `isShowLibraryStackFrames`: false folds the libraries' frames. */
+  val libraryFrames: Boolean = false,
 ) {
   val selectedTab: DebugTab?
     get() = tabs.firstOrNull { it.id == selected }
@@ -159,8 +172,9 @@ internal class DebugSessions(
   /** Shows the Debug window, when a session starts or stops at a breakpoint. */
   private val showWindow: () -> Unit,
   private val log: (String) -> Unit,
+  libraryFrames: Boolean = false,
 ) {
-  val state = MutableStateFlow(DebugState())
+  val state = MutableStateFlow(DebugState(libraryFrames = libraryFrames))
 
   private class Handles(
     val sessionId: JsonElement,
@@ -187,7 +201,9 @@ internal class DebugSessions(
   private val reported = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
   suspend fun follow() {
-    launch { followPart(watching, { it.thread?.id }, ::loadFrames) }
+    launch {
+      followPart(watching, { it.thread?.run { id to state.value.libraryFrames } }, ::loadFrames)
+    }
     launch { followPart(watching, { it.frame }, ::loadVariables) }
     launch {
       followPart(choosingThread, { it.context.takeIf { _ -> it.threadsLoading } }, ::loadThreads)
@@ -290,6 +306,7 @@ internal class DebugSessions(
           session.getValue("id").toString(),
           session.getValue("sessionName").jsonPrimitive.content,
           consoleId = (console as? JsonPrimitive)?.int,
+          libraryFilter = session["isLibraryFrameFilterSupported"]?.jsonPrimitive?.boolean == true,
         )
         .let(complete)
         .with(session.getValue("initialSessionState").jsonObject)
@@ -342,7 +359,7 @@ internal class DebugSessions(
    */
   private suspend fun followPart(
     shown: Flow<Boolean>,
-    part: (DebugPause) -> JsonElement?,
+    part: (DebugPause) -> Any?,
     load: suspend (id: String, pause: DebugPause) -> Unit,
   ) =
     combine(shown, state) { isShown, debug ->
@@ -403,8 +420,8 @@ internal class DebugSessions(
     fun ofThread(change: (DebugPause) -> DebugPause) =
       change(id, pause) { if (it.thread?.id == thread.id) change(it) else it }
     ofThread { it.copy(frames = emptyList(), framesLoading = true, framesError = null) }
-    // No config: the backend keeps its own setting for library frames.
-    (apis.stack.call("computeStackFrames", thread.id, 0, JsonNull) as Flow<*>).collect { message ->
+    val config = buildJsonObject { put("includeLibraryFrames", state.value.libraryFrames) }
+    (apis.stack.call("computeStackFrames", thread.id, 0, config) as Flow<*>).collect { message ->
       val event = (message as JsonWithFlows).json.jsonObject
       when (val type = typeOf(event)) {
         "XNewStackFrames" -> {
@@ -417,6 +434,11 @@ internal class DebugSessions(
           val toSelect =
             event["frameToSelectId"]?.takeIf { it !is JsonNull }
               ?: now.frames.firstOrNull()?.id.takeIf { now.frame == null }
+              // Loaded again, a frame has a new id.
+              ?: now.frames
+                .takeIf { last && it.none { frame -> frame.id == now.frame } }
+                ?.firstOrNull { it.sameAs != null && it.sameAs == now.frameSameAs }
+                ?.id
           if (toSelect != null && toSelect != now.frame) selectFrame(id, toSelect)
         }
         "ErrorOccurred" ->
@@ -578,6 +600,29 @@ internal class DebugSessions(
         index == 0,
       )
     }
+  }
+
+  /** The thread box's filter: every frame list is asked for again. */
+  fun showLibraryFrames(show: Boolean) = state.update { it.copy(libraryFrames = show) }
+
+  /** `FrontendDropFrameHandler.canBeDropped`: asks once for a frame the backend was unsure of. */
+  fun askCanDrop(id: String, frameId: JsonElement) {
+    val pause = pauseOf(id) ?: return
+    if (pause.frames.none { it.id == frameId && it.canDrop == null }) return
+    fun answer(canDrop: Boolean) =
+      change(id, pause) { now ->
+        now.copy(
+          frames = now.frames.map { if (it.id == frameId) it.copy(canDrop = canDrop) else it },
+        )
+      }
+    answer(false)
+    onSession(id) { answer(apis.stack.call("canDrop", it.sessionId, frameId) as Boolean) }
+  }
+
+  /** Reset Frame: the program goes back to before the frame's call. */
+  fun dropFrame(id: String, frameId: JsonElement) {
+    if (pauseOf(id)?.frames?.none { it.id == frameId && it.canDrop == true } != false) return
+    onSession(id) { apis.stack.call("dropFrame", it.sessionId, frameId) }
   }
 
   fun stepOver(id: String) = onSession(id) { apis.session.call("stepOver", it.sessionId, false) }
@@ -790,6 +835,12 @@ private fun frameOf(frame: JsonObject): DebugFrame {
       caption = caption?.get("caption")?.jsonPrimitive?.contentOrNull,
       background = colorRef(frame["backgroundColor"])?.argb,
       sameAs = frame["equalityObject"]?.takeIf { it !is JsonNull },
+      canDrop =
+        when (frame["canDrop"]?.jsonPrimitive?.content) {
+          "YES" -> true
+          "UNSURE" -> null
+          else -> false
+        },
     )
     .presentedAs(frame.getValue("textPresentation").jsonObject)
 }

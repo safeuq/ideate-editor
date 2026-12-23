@@ -744,7 +744,15 @@ class ClientSession(
 
   private fun startDebugSessions(kernel: SearchKernel) {
     kernel.debugSessions { apis, projectId ->
-      val sessions = DebugSessions(apis, projectId, this, { showToolWindow(DEBUG_WINDOW) }, ::log)
+      val sessions =
+        DebugSessions(
+          apis,
+          projectId,
+          this,
+          { showToolWindow(DEBUG_WINDOW) },
+          ::log,
+          savedEditors?.showLibraryFrames(solution?.projectId?.value) == true,
+        )
       debugSessions = sessions
       sessions.watch(debugThreadsShown)
       launch {
@@ -883,6 +891,23 @@ class ClientSession(
   fun selectDebugThread(id: String, thread: DebugThread) = debugSessions?.selectThread(id, thread)
 
   fun selectDebugFrame(id: String, frame: DebugFrame) = debugSessions?.selectFrame(id, frame.id)
+
+  fun askCanDropDebugFrame(id: String, frame: DebugFrame) = debugSessions?.askCanDrop(id, frame.id)
+
+  fun dropDebugFrame(id: String, frame: DebugFrame) = debugSessions?.dropFrame(id, frame.id)
+
+  /** The thread box's filter, kept for the next start. */
+  fun showLibraryFrames(show: Boolean) {
+    debugSessions?.showLibraryFrames(show)
+    savedEditors?.saveShowLibraryFrames(show)
+  }
+
+  /** The frames' part of the Debug window as it was left; null when the divider never moved. */
+  fun debugFramesProportion(): Float? =
+    savedEditors?.debugFramesProportion(solution?.projectId?.value)
+
+  fun saveDebugFramesProportion(proportion: Float) =
+    savedEditors?.saveDebugFramesProportion(proportion)
 
   /** The variables' rows: a [DebugValue.id] each. */
   fun toggleDebugValue(id: String, row: Int) = debugSessions?.toggleValue(id, row)

@@ -144,6 +144,7 @@ fun main(arguments: Array<String>) {
         OpenEditors(
           FileText(dataFolder.resolve("open-editors.json")),
           jetBrainsWorkspace(dataFolder),
+          uiChoices = FileText(dataFolder.resolve("ui-choices.properties")),
         ),
       termux = null,
       exitChoices = FileText(dataFolder.resolve("exit-choices.properties")),

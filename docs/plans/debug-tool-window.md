@@ -400,3 +400,29 @@ strength for a tab that isn't selected or whose program has ended.
 
 **View Breakpoints is its own step.** `ViewBreakpointsAction` is `FrontendOnly`: JetBrains Client draws the dialog
 itself, and a backend asked for it only sends the request back to the client.
+
+## Addendum 2026-12-23 12:20 IST: the rest of issue 524
+
+| Part | JetBrains Client | In Ideate |
+|---|---|---|
+| Reset Frame's arrow | `XDebuggerFramesList`: in the place of the icon, on the row under the mouse, without one on the selected row; only when `XStackFrameDto.canDrop` is `YES`. For `UNSURE` the client asks `XExecutionStackApi.canDrop` once | `DebugFrame.canDrop` (null = unsure), `DebugSessions.askCanDrop`, `dropFrame`; Delete does the same (Backspace on a Mac) |
+| Filter in the thread box | `ShowLibraryFramesAction`, only when the session's `isLibraryFrameFilterSupported`; its value goes along as `ComputeFramesConfig.includeLibraryFrames` | `DebugState.libraryFrames`; a change loads the frames again |
+| Thread name when narrow | shortened in the middle | the same (`trimCenter`; Compose's `TextOverflow.MiddleEllipsis` cuts at the end on the desktop) |
+| Divider | `debugger.layout.watches.defaultThreadsProportion` in `options/other.xml` | kept in `ui-choices.properties` (D24) |
+
+**The backend stores the filter too.** Until now Ideate sent no config, so the backend used its own setting. With a
+config, the value sent becomes the backend's setting (`BackendXExecutionStackApi`), as with JetBrains Client.
+
+**Loaded again, a frame has a new id.** The selected frame is then found by its `equalityObject`, e.g. "main:10, Main"
+stays selected when the libraries' frames appear above it.
+
+**Correction: the divider starts at 0.35, not 0.2.** The table of 11:59 and section 3 have 0.2, measured in a client
+whose settings had been used before. The class says 0.35 (`XDebugSessionTab3`, read with `javap`).
+
+**Left out:** the description in the arrow's tooltip ("Go back to the previous frame. …"); `HelpTooltip` has titles only.
+
+**Issue 523 again.** With the test program's new method call, Disconnect left the program suspended in 2 of 3 runs, also
+3 s after the pause. The live test now notes it, ends the program and goes on.
+
+**Not checked:** the window docked at the side. Ideate can't move a tool window yet (issue 536); the same stacked form
+shows on a phone and is right there.

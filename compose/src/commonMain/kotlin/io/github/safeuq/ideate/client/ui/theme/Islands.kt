@@ -156,6 +156,8 @@ object Islands {
       "ToolWindow.Header.borderColor" to { color("DefaultTabs.borderColor") },
       // JBUI.CurrentTheme.List DEFAULT_RENDERER_HOVER_BACKGROUND
       "Tree.hoverBackground" to { lightOrDark(0xFFEDF5FC, 0xFF464A4D) },
+      "List.hoverBackground" to { lightOrDark(0xFFEDF5FC, 0xFF464A4D) },
+      "List.hoverInactiveBackground" to { lightOrDark(0xFFF5F5F5, 0xFF464A4D) },
       // RunWidget's icon colours: Color.WHITE
       "RunWidget.iconColor" to { Color.White },
       "RunWidget.runningIconColor" to { Color.White },

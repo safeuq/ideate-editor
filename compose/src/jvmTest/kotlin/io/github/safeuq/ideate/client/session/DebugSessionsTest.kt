@@ -66,7 +66,14 @@ class DebugSessionsTest {
         manager = api("manager") { if (it == "sessions") running else Unit },
         session =
           api("session") { if (it == "computeExecutionStacks") threads.receiveAsFlow() else Unit },
-        stack = api("stack") { frames.receiveAsFlow() },
+        stack =
+          api("stack") {
+            when (it) {
+              "canDrop" -> true
+              "dropFrame" -> Unit
+              else -> frames.receiveAsFlow()
+            }
+          },
         value =
           DebuggerJsonApi { method, args ->
             calls += "value.$method ${args.last()}"
@@ -106,7 +113,7 @@ class DebugSessionsTest {
   private fun session(id: Int, name: String = "Main", state: String = state()): String {
     sessionEvents[id] = Channel(Channel.UNLIMITED)
     return """{"id":{"uid":$id},"runContentDescriptorId":{"uid":${id + 100}},
-      "initialSessionState":$state,"sessionName":"$name","sessionEvents":"session$id",
+      "initialSessionState":$state,"sessionName":"$name","isLibraryFrameFilterSupported":true,"sessionEvents":"session$id",
       "sessionDataDto":{"id":{"uid":10},"initialBreakpointsMuted":false,"breakpointsMutedFlow":"muted"},
       "consoleViewData":{"remoteData":{"consoleId":$id}},
       "processHandlerDto":{"processHandlerId":{"uid":17},"killableProcessInfo":{"canKillProcess":true}}}"""
@@ -136,8 +143,8 @@ class DebugSessionsTest {
   private fun thread(id: Int, name: String) =
     """{"executionStackId":{"uid":$id},"displayName":"$name","icon":null}"""
 
-  private fun frame(id: Int, text: String, line: Int?) =
-    """{"stackFrameId":{"uid":$id},"sourcePosition":${line?.let(::position)},
+  private fun frame(id: Int, text: String, line: Int?, canDrop: String = "NO") =
+    """{"stackFrameId":{"uid":$id},"canDrop":"$canDrop","sourcePosition":${line?.let(::position)},
       "textPresentation":${presentation(text)},
       "equalityObject":{"type":"$RPC.XStackFrameStringEqualityObject","value":"Main.main"},
       "captionInfo":{"hasSeparatorAbove":false,"caption":null},"backgroundColor":null}"""
@@ -475,6 +482,7 @@ class DebugSessionsTest {
         """{"uid":9}""",
         "Main",
         rerunIconPath = "expui/run/restartDebug.svg",
+        libraryFilter = true,
         consoleId = 9,
       ),
       debug.state.value.selectedTab,
@@ -628,4 +636,53 @@ class DebugSessionsTest {
     assertTrue(tab().paused)
     assertEquals(listOf("Debug: unknown session event Future", "Debug: unknown event Future"), log)
   }
+
+  /**
+   * The frame list had no Reset Frame arrow: the backend is asked once about a frame it was unsure
+   * of, and only a frame it allows is dropped.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/524
+   */
+  @Test
+  fun aFrameIsResetOnlyWhenTheBackendAllowsIt() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    newFrames(true, frame(20, "top", 4, canDrop = "UNSURE"), frame(21, "caller", 7))
+    val (top, caller) = pause().frames
+    debug.dropFrame(tab().id, top.id)
+    debug.dropFrame(tab().id, caller.id)
+    debug.askCanDrop(tab().id, caller.id)
+    assertFalse(calls.any { "canDrop" in it || "dropFrame" in it }, "$calls")
+    debug.askCanDrop(tab().id, top.id)
+    debug.askCanDrop(tab().id, top.id)
+    assertEquals(1, calls.count { it.startsWith("stack.canDrop") })
+    assertEquals(listOf<Boolean?>(true, false), pause().frames.map { it.canDrop })
+    debug.dropFrame(tab().id, top.id)
+    assertEquals("""stack.dropFrame {"uid":20}""", calls.last())
+  }
+
+  /**
+   * The thread box had no filter for the libraries' frames. Its choice loads the frames again; they
+   * have new ids then, and the current one stays selected.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/524
+   */
+  @Test
+  fun theFilterLoadsTheFramesAgain() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    assertTrue(tab().libraryFilter)
+    assertEquals("""stack.computeStackFrames {"includeLibraryFrames":false}""", calls.framesCall())
+    newFrames(true, frame(20, "main:5", 4))
+    debug.showLibraryFrames(true)
+    assertEquals("""stack.computeStackFrames {"includeLibraryFrames":true}""", calls.framesCall())
+    newFrames(true, frame(30, "main:5", 4))
+    assertEquals(pause().frames.single().id, pause().frame)
+  }
+
+  private fun List<String>.framesCall() = last { "computeStackFrames" in it }
 }

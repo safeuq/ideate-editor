@@ -42,27 +42,17 @@ internal object ExitChoices {
   private const val KEY_PREFIX = "UNATTHSTCLNT_ON_CLOSE"
   private const val PROCESS_CLOSE = "processCloseConfirmation"
 
-  private fun all(store: StoredText?): Map<String, String> =
-    store
-      ?.read()
-      .orEmpty()
-      .lines()
-      .filter { '=' in it }
-      .associate {
-        it.substringBefore('=') to it.substringAfter('=')
-      }
-
   fun read(store: StoredText?, key: String): ExitAnswer? =
-    all(store)[KEY_PREFIX + key]?.toIntOrNull()?.let { code ->
+    store.choices()[KEY_PREFIX + key]?.toIntOrNull()?.let { code ->
       ExitAnswer.entries.firstOrNull { it.code == code && it != ExitAnswer.CANCEL }
     }
 
   fun write(store: StoredText?, key: String, answer: ExitAnswer) =
-    put(store, KEY_PREFIX + key, answer.code.toString())
+    store.choose(KEY_PREFIX + key, answer.code.toString())
 
   /** What closing a running process's tab does, by a tick made in Ideate; null without one. */
   fun processClose(store: StoredText?): ProcessClose? =
-    all(store)[PROCESS_CLOSE]?.let { saved ->
+    store.choices()[PROCESS_CLOSE]?.let { saved ->
       ProcessClose.entries.firstOrNull { it.name == saved }
     }
 
@@ -71,11 +61,18 @@ internal object ExitChoices {
    * `options/ide.general.xml`.
    */
   fun writeProcessClose(store: StoredText?, close: ProcessClose) =
-    put(store, PROCESS_CLOSE, close.name)
+    store.choose(PROCESS_CLOSE, close.name)
+}
 
-  private fun put(store: StoredText?, name: String, value: String) {
-    store ?: return
-    val lines = all(store) + (name to value)
-    store.write(lines.entries.joinToString("\n") { "${it.key}=${it.value}" })
-  }
+/** The choices kept in a file of `name=value` lines. */
+internal fun StoredText?.choices(): Map<String, String> =
+  this?.read()
+    .orEmpty()
+    .lines()
+    .filter { '=' in it }
+    .associate { it.substringBefore('=') to it.substringAfter('=') }
+
+internal fun StoredText?.choose(name: String, value: String) {
+  this ?: return
+  write((choices() + (name to value)).entries.joinToString("\n") { "${it.key}=${it.value}" })
 }
