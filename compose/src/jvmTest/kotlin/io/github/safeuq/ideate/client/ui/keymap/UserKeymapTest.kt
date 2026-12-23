@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui.keymap
 
 import com.jetbrains.rd.ide.model.KeyboardShortcutModel
+import com.jetbrains.rd.ide.model.KeymapShortcutsModel
 import io.github.safeuq.ideate.client.connect.StoredFolder
 import io.github.safeuq.ideate.client.session.toModel
 import io.github.safeuq.ideate.client.testing.MemoryText
@@ -183,6 +184,60 @@ class UserKeymapTest {
 
   private val KeymapShortcut.Keyboard.stroke
     get() = model.firstKeyStroke
+
+  /** Runs [test] with a backend that sent [backend], keymap name to shortcut per action. */
+  private fun withBackend(
+    vararg backend: Pair<String, Map<String, KeymapShortcut.Keyboard>>,
+    test: () -> Unit,
+  ) {
+    KeymapShortcuts.backend = backend.associate { (actionId, keymaps) ->
+      actionId to keymaps.map { (name, sent) -> KeymapShortcutsModel(name, listOf(sent.model)) }
+    }
+    try {
+      test()
+    } finally {
+      KeymapShortcuts.backend = emptyMap()
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/488
+   *
+   * An action the user never touched has the backend's shortcut in a copy too: the one sent for the
+   * copy's parent, or for the backend's own keymap of the copy's name.
+   */
+  @Test
+  fun `an untouched action keeps the backend's shortcut in a copy`() {
+    val sent = shortcut("control alt shift J")
+    withBackend(
+      "SentForTheParent" to mapOf(base.name to sent),
+      "SentForTheCopy" to mapOf(copyName to sent),
+    ) {
+      KeymapManager.applyChange(
+        KeymapManager.mutableKeymap(base).withShortcut("One", shortcut("control alt shift K")),
+      )
+      assertEquals(
+        listOf("SentForTheCopy", "SentForTheParent"),
+        KeymapShortcuts.actionIdsFor(sent.stroke).sorted(),
+      )
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/488
+   *
+   * D27: a shortcut the user removed stays removed, also when the backend has its own keymap of the
+   * copy's name.
+   */
+  @Test
+  fun `a removed shortcut stays removed when the backend sends it for the copy`() {
+    val sent = shortcut("control alt shift J")
+    withBackend("Removed" to mapOf(base.name to sent, copyName to sent)) {
+      KeymapManager.applyChange(KeymapManager.mutableKeymap(base).withoutShortcut("Removed", sent))
+      assertEquals(mapOf("Removed" to emptyList()), KeymapManager.activeKeymap.own)
+      assertEquals(emptyList(), KeymapShortcuts.actionIdsFor(sent.stroke))
+    }
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/488

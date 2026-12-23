@@ -262,8 +262,7 @@ object KeymapShortcuts {
     keymap: Keymap,
     backendNow: Map<String, List<KeymapShortcutsModel>> = emptyMap(),
   ): Table {
-    val shortcuts = resolve(keymap)
-    fillFromBackend(shortcuts, keymap, backendNow)
+    val shortcuts = resolve(keymap, backendNow)
     for ((actionId, boundTo) in BOUND_ACTIONS) if (
       shortcuts[actionId].isNullOrEmpty() && keymap.own?.containsKey(actionId) != true
     )
@@ -297,17 +296,29 @@ object KeymapShortcuts {
     }
   }
 
-  /** `getShortcutList` for every action [keymap] or its parents list. */
-  private fun resolve(keymap: Keymap): MutableMap<String, List<KeymapShortcut>> {
+  /**
+   * `getShortcutList` for every action [keymap] or its parents list. The backend's are filled in at
+   * each step, as `registerKeymapShortcuts` adds them to every keymap by name: "macOS copy", which
+   * the backend may not know, has what was sent for its parent.
+   */
+  private fun resolve(
+    keymap: Keymap,
+    backendNow: Map<String, List<KeymapShortcutsModel>>,
+  ): MutableMap<String, List<KeymapShortcut>> {
     val own = keymap.own ?: parse(keymap)
     val result = LinkedHashMap(own)
-    val parentName = keymap.parentName ?: return result
+    val parentName = keymap.parentName
+    if (parentName == null) {
+      fillFromBackend(result, keymap, backendNow)
+      return result
+    }
     val parent = KeymapManager.findKeymap(parentName) ?: KeymapManager.loadBundledKeymap(parentName)
     val swap = !keymap.canModify && keymap.name.startsWith(Keymap.MAC_OS_X_KEYMAP)
-    for ((actionId, shortcuts) in resolve(parent)) {
+    for ((actionId, shortcuts) in resolve(parent, backendNow)) {
       if (actionId in own) continue
       result[actionId] = if (swap) shortcuts.map(::swapControlAndMeta) else shortcuts
     }
+    fillFromBackend(result, keymap, backendNow)
     return result
   }
 
