@@ -1364,8 +1364,12 @@ fun EditorView(
   // shorter
   // (on Android the soft keyboard takes the lower half of the screen).
   val caretLine = lines.lineOf(caret)
-  val caretRow = visual.visualRowOf(caret)
-  val caretsByRow = remember(carets, visual) { carets.groupBy { visual.visualRowOf(it.offset) } }
+  val isBeforeWrap = keptColumns.isBeforeWrap(file.primaryCaret)
+  val caretRow = visual.visualRowOf(caret, isBeforeWrap)
+  val caretsByRow =
+    remember(carets, visual, keptColumns.beforeWrap.toMap()) {
+      carets.groupBy { keptColumns.rowOf(it, visual) }
+    }
   // The caret's column in the drawn row: past a placeholder on a folded row it differs from the
   // offset in the line.
   val caretColumn = visual.columnOf(caretRow, caret)
@@ -1381,7 +1385,7 @@ fun EditorView(
   val viewportHeight = viewport.height
   // The primary caret after the find bar's Select All Occurrences, which doesn't scroll to it.
   var caretLeftOutOfView by remember(file.path) { mutableIntStateOf(-1) }
-  LaunchedEffect(followedRow, caret, viewportHeight, focused) {
+  LaunchedEffect(followedRow, caret, isBeforeWrap, viewportHeight, focused) {
     if (readOnly || !focused || viewportHeight == 0) return@LaunchedEffect
     if (caret == caretLeftOutOfView) return@LaunchedEffect
     caretLeftOutOfView = -1
@@ -1511,11 +1515,15 @@ fun EditorView(
   fun selectionAnchor(): Int = currentFile.primaryCaret.anchor
 
   /** Moves the primary caret; it is the only one left then. */
-  fun moveTo(offset: Int, extend: Boolean) {
+  fun moveTo(move: CaretMove, anchor: Int?) {
     sentMoves.clear()
-    val target = offset.coerceIn(0, currentFile.text.length)
-    actions.moveCaret(target, if (extend) selectionAnchor() else target)
+    val target = move.offset.coerceIn(0, currentFile.text.length)
+    keptColumns.moved(currentFile.primaryCaret.id, target, move)
+    actions.moveCaret(target, anchor ?: target)
   }
+
+  fun moveTo(offset: Int, extend: Boolean) =
+    moveTo(CaretMove(offset), if (extend) selectionAnchor() else null)
 
   /** Moves every caret, as `EditorActionHandler.ForEachCaret` does. */
   fun moveEach(extend: Boolean, move: (EditorCaret) -> CaretMove) {
@@ -1911,22 +1919,24 @@ fun EditorView(
       }
     val line = lines.lineOf(caret)
     // Up and down go by visual rows: a collapsed region is one row.
-    val row = visual.visualRowOf(caret)
+    val row = keptColumns.rowOf(currentFile.primaryCaret, visual)
+    /** How many columns further right the text of a row after a soft wrap starts. */
+    fun indent(row: Int) = (wrapIndent(row) / metrics.charWidth).roundToInt()
     // With a selection the plain arrow starts at the selection's edge and keeps its column,
     // IntelliJ's moveToOffset reset (MoveCaretUpOrDownHandler.java:25-33).
     fun upOrDown(upward: Boolean, extend: Boolean) =
       moveEach(extend) {
-        val (target, column) =
-          verticalArrowTarget(
-            visual,
-            file.text.length,
-            it.offset,
-            if (extend) it.offset else it.selectionStart,
-            if (extend) it.offset else it.selectionEnd,
-            keptColumns.of(it, visual),
-            upward,
-          )
-        CaretMove(target, column)
+        verticalArrowTarget(
+          visual,
+          file.text.length,
+          it.offset,
+          if (extend) it.offset else it.selectionStart,
+          if (extend) it.offset else it.selectionEnd,
+          keptColumns.of(it, visual, ::indent),
+          upward,
+          keptColumns.isBeforeWrap(it),
+          ::indent,
+        )
       }
     // Page Up / Page Down (EditorActionUtil.moveCaretPageUp :811-818, moveCaretPageDown
     // :820-829): a page is whole visible rows, the scroll moves one page and the caret keeps its
@@ -1942,10 +1952,9 @@ fun EditorView(
       stickyScroll.launch {
         listState.scrollToItem(move.firstVisibleRow)
         moveEach(extend) {
-          val from = visual.visualRowOf(it.offset)
+          val from = keptColumns.rowOf(it, visual)
           val to = pageMove(from, visual.rowCount, move.firstVisibleRow, pageRows, down).caretRow
-          val column = keptColumns.of(it, visual)
-          CaretMove(visual.offsetAt(to, column), column)
+          rowMove(visual, to, keptColumns.of(it, visual, ::indent), ::indent)
         }
       }
     }
@@ -1963,8 +1972,9 @@ fun EditorView(
         if (bottom) pageBottomRow(scrollY, height, mapper) else pageTopRow(scrollY, height, mapper)
       // The caret keeps its visual column (moveToVisualPosition with the caret's column).
       moveEach(extend) {
-        val column = visual.columnOf(visual.visualRowOf(it.offset), it.offset)
-        CaretMove(visual.offsetAt(target, column))
+        val from = keptColumns.rowOf(it, visual)
+        rowMove(visual, target, visual.columnOf(from, it.offset) + indent(from), ::indent)
+          .copy(keptColumn = null)
       }
     }
     // Scroll Up / Scroll Down (ScrollUpAction.java:22 and ScrollDownAction, via
@@ -1992,7 +2002,14 @@ fun EditorView(
     // IntelliJ's smart Home (EditorActionUtil.moveCaretToLineStart, in HomeKey.kt).
     fun lineStart(extend: Boolean) =
       moveEach(extend) {
-        val caretLine = lines.lineOf(it.offset)
+        val shownRow = visual.row(keptColumns.rowOf(it, visual))
+        val isWrappedRow = shownRow.wrap != null
+        // moveCaretToStartOfSoftWrappedLine: first the row's own start.
+        // shortcut: the place left of the row's indent, where IntelliJ stops in between, is left
+        // out; add it when typing there should make a line break of the wrap.
+        if (isWrappedRow && (it.offset > shownRow.start || !editorShown.smartHome))
+          return@moveEach CaretMove(shownRow.start)
+        val caretLine = if (isWrappedRow) shownRow.firstLine else lines.lineOf(it.offset)
         val column =
           homeColumn(
             { lineIndex -> file.text.substring(lines.starts[lineIndex], lines.end(lineIndex)) },
@@ -2007,14 +2024,17 @@ fun EditorView(
     // LineEndWithSelectionAction.java:30.
     fun lineEnd(extend: Boolean) =
       moveEach(extend) {
-        val rowEnd = visual.lastOffset(visual.visualRowOf(it.offset))
-        CaretMove(endOffset(file.text, rowEnd, lines.starts[lines.lineOf(rowEnd)], it.offset))
+        val lineStartOf = { offset: Int -> lines.starts[lines.lineOf(offset)] }
+        lineEndMove(visual, file.text, lineStartOf, keptColumns.rowOf(it, visual), it.offset)
       }
     // IntelliJ's Left/Right (MoveCaretLeftOrRightHandler): with the caret inside the selection, the
     // arrow goes to its edge.
-    fun leftOrRight(right: Boolean) =
-      moveEach(false) {
-        CaretMove(leftRightTarget(it.offset, it.selectionStart, it.selectionEnd, right))
+    fun leftOrRight(right: Boolean, extend: Boolean = false) =
+      moveEach(extend) {
+        val edge =
+          if (extend) null
+          else leftRightTarget(it.offset, it.selectionStart, it.selectionEnd, right)
+        edge?.let(::CaretMove) ?: sideMove(visual, it.offset, keptColumns.isBeforeWrap(it), right)
       }
     // Next/Previous Word run here as in JetBrains Client (NextPrevWordHandler.java:42-47).
     // Word moves jump over collapsed folds as EditorActionUtil.moveToNextCaretStop does
@@ -2027,9 +2047,9 @@ fun EditorView(
       }
     when (actionId) {
       "EditorLeft" -> leftOrRight(right = false)
-      "EditorLeftWithSelection" -> moveEach(true) { CaretMove(it.offset - 1) }
+      "EditorLeftWithSelection" -> leftOrRight(right = false, extend = true)
       "EditorRight" -> leftOrRight(right = true)
-      "EditorRightWithSelection" -> moveEach(true) { CaretMove(it.offset + 1) }
+      "EditorRightWithSelection" -> leftOrRight(right = true, extend = true)
       "EditorUp" -> upOrDown(upward = true, extend = false)
       "EditorUpWithSelection" -> upOrDown(upward = true, extend = true)
       "EditorDown" -> upOrDown(upward = false, extend = false)
@@ -2414,7 +2434,8 @@ fun EditorView(
       IntOffset(it.x.roundToInt(), it.y.roundToInt())
     }
 
-  fun offsetAt(position: Offset): Int {
+  /** The place of a caret at [position], as a click there puts it. */
+  fun placeAt(position: Offset): CaretMove {
     val visible = listState.layoutInfo.visibleItemsInfo
     val item = visible.firstOrNull { position.y >= it.offset && position.y < it.offset + it.size }
     val line = item?.index ?: if (position.y < 0) 0 else currentVisual.rowCount - 1
@@ -2424,8 +2445,10 @@ fun EditorView(
       println(
         "[edit] pointer $position -> line ${line + 1} column $column offset $offset (first visible item offset ${visible.firstOrNull()?.offset})",
       )
-    return offset
+    return CaretMove(offset, beforeWrap = currentVisual.isBeforeWrap(line, offset))
   }
+
+  fun offsetAt(position: Offset): Int = placeAt(position).offset
 
   /**
    * `IdeMouseEventDispatcher`: moves the caret to [position] and runs the active keymap's action
@@ -2443,7 +2466,7 @@ fun EditorView(
     }
     if (KeymapDispatcher.mouseActionIds(stroke).isEmpty()) return false
     focusRequester.requestFocus()
-    moveTo(offsetAt(position), extend = false)
+    moveTo(placeAt(position), anchor = null)
     return KeymapDispatcher.dispatch(stroke, mouseContext)
   }
 
@@ -3151,7 +3174,7 @@ fun EditorView(
                       return@detectTapGestures
                     }
                     // Shift alone extends the selection (EditorImpl.processMousePressed).
-                    moveTo(offsetAt(position), extend = shiftPress)
+                    moveTo(placeAt(position), if (shiftPress) selectionAnchor() else null)
                     textLinkAt(position)?.let { actions.followLink?.invoke(it.id) }
                   },
                 )
@@ -3213,7 +3236,7 @@ fun EditorView(
                     if (modifiers.isOnlyShift) selectionAnchor() else offsetAt(down.position)
                   drag(down.id) { change ->
                     change.consume()
-                    actions.moveCaret(offsetAt(change.position), dragAnchor)
+                    moveTo(placeAt(change.position), dragAnchor)
                   }
                 }
               },

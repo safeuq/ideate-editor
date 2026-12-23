@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.runtime.mutableStateMapOf
 import com.jetbrains.rd.ide.model.RdCaretId
 import io.github.safeuq.ideate.client.session.EditorCaret
 import io.github.safeuq.ideate.client.session.FoldRegion
@@ -7,26 +8,42 @@ import io.github.safeuq.ideate.client.session.VisualLines
 
 /**
  * Where a move takes one caret. [keptColumn] is the column the next Up or Down aims at when the row
- * reached is too short for it; null for the column the caret then stands in.
+ * reached is too short for it; null for the column the caret then stands in. With [beforeWrap] the
+ * caret stands at the end of the row that a soft wrap at [offset] ends, else at the start of the
+ * next one.
  */
-internal class CaretMove(val offset: Int, val keptColumn: Int? = null)
+internal data class CaretMove(
+  val offset: Int,
+  val keptColumn: Int? = null,
+  val beforeWrap: Boolean = false,
+)
 
 /**
- * The column each caret keeps while it goes up and down (`CaretImpl.myDesiredX`). It holds only as
- * long as the caret stands where that move left it: typing, a click or the backend sets
- * `myDesiredX` back to -1.
+ * The column each caret keeps while it goes up and down (`CaretImpl.myDesiredX`), and which carets
+ * stand before a soft wrap. Both hold only as long as the caret stands where that move left it:
+ * typing, a click or the backend sets `myDesiredX` back to -1.
  */
 internal class KeptColumns {
   private val columns = mutableMapOf<RdCaretId, Pair<Int, Int>>()
+  /** The offset of the wrap each caret stands before. Drawn, so changes are seen. */
+  val beforeWrap = mutableStateMapOf<RdCaretId, Int>()
+
+  fun isBeforeWrap(caret: EditorCaret) = beforeWrap[caret.id] == caret.offset
+
+  fun rowOf(caret: EditorCaret, visual: VisualLines) =
+    visual.visualRowOf(caret.offset, isBeforeWrap(caret))
 
   /** The column [caret] aims at. */
-  fun of(caret: EditorCaret, visual: VisualLines): Int =
+  fun of(caret: EditorCaret, visual: VisualLines, indent: (row: Int) -> Int = { 0 }): Int =
     columns[caret.id]?.takeIf { it.first == caret.offset }?.second
-      ?: visual.columnOf(visual.visualRowOf(caret.offset), caret.offset)
+      ?: rowOf(caret, visual).let { visual.columnOf(it, caret.offset) + indent(it) }
 
   /** The caret [id] goes to [offset], as [move] says. */
   fun moved(id: RdCaretId, offset: Int, move: CaretMove) {
     if (move.keptColumn == null) columns -= id else columns[id] = offset to move.keptColumn
+    // A caret that leaves the wrap keeps its entry: the old place is drawn until the session has
+    // the new one.
+    if (move.beforeWrap) beforeWrap[id] = offset else if (beforeWrap[id] == offset) beforeWrap -= id
   }
 }
 
@@ -159,22 +176,63 @@ internal fun escapeCaret(caret: Int, selectionStart: Int, selectionEnd: Int): In
 }
 
 /**
+ * End in a view with soft wraps (`EditorActionUtil.moveCaretToLineEnd`): the end of the caret's
+ * [row], and from there the end of the line's last row.
+ */
+internal fun lineEndMove(
+  visual: VisualLines,
+  text: String,
+  lineStartOf: (offset: Int) -> Int,
+  row: Int,
+  caret: Int,
+): CaretMove {
+  val target =
+    if (visual.isBeforeWrap(row, caret)) visual.lastRowOfLine(visual.lineOfRow(row)) else row
+  val end = visual.row(target).end
+  val rowStart = visual.row(target).start
+  val offset = endOffset(text, end, maxOf(lineStartOf(end), rowStart), caret)
+  // Only spaces since a wrap: they stay.
+  val isBlank = offset == rowStart && visual.row(target).wrap != null
+  return (if (isBlank) end else offset).let {
+    CaretMove(it, beforeWrap = visual.isBeforeWrap(target, it))
+  }
+}
+
+/**
+ * One step to the side (`CaretImpl.moveCaretRelatively`). At a soft wrap the caret first changes
+ * its side, at the same offset: the end of a row and the start of the next are two places.
+ */
+internal fun sideMove(
+  visual: VisualLines,
+  caret: Int,
+  beforeWrap: Boolean,
+  right: Boolean,
+): CaretMove {
+  fun isWrap(offset: Int) =
+    offset > 0 && visual.isBeforeWrap(visual.visualRowOf(offset, true), offset)
+  return when {
+    right && beforeWrap && isWrap(caret) -> CaretMove(caret)
+    right -> CaretMove(caret + 1, beforeWrap = isWrap(caret + 1))
+    !beforeWrap && isWrap(caret) -> CaretMove(caret, beforeWrap = true)
+    else -> CaretMove(caret - 1)
+  }
+}
+
+/**
  * Where Left and Right move the caret with a selection, as `MoveCaretLeftOrRightHandler.doExecute`
  * does (`MoveCaretLeftOrRightHandler.java`:32-67): with a selection and the caret inside it,
  * endpoints included (:37-48), the caret drops the selection and goes to the selection's end for
- * right and its start for left; otherwise it steps one character (:67). The step is unclamped;
- * `moveTo` clamps it to the text.
+ * right and its start for left; otherwise null, and it steps one character (:67, [sideMove]).
  */
 internal fun leftRightTarget(
   caret: Int,
   selectionStart: Int,
   selectionEnd: Int,
   right: Boolean,
-): Int {
+): Int? {
   val low = minOf(selectionStart, selectionEnd)
   val high = maxOf(selectionStart, selectionEnd)
-  if (low != high && caret in low..high) return if (right) high else low
-  return if (right) caret + 1 else caret - 1
+  return if (low != high && caret in low..high) if (right) high else low else null
 }
 
 /**
@@ -210,22 +268,33 @@ internal fun verticalArrowTarget(
   selectionEnd: Int,
   preferredColumn: Int,
   upward: Boolean,
-): Pair<Int, Int> {
-  var column = preferredColumn
-  val row =
-    if (selectionStart == selectionEnd) visual.visualRowOf(caret)
-    else {
-      val origin = upDownOrigin(caret, selectionStart, selectionEnd, down = !upward)
-      column = visual.columnOf(visual.visualRowOf(origin), origin)
-      visual.visualRowOf(origin)
-    }
-  return if (upward) {
-    if (row > 0) visual.offsetAt(row - 1, column) to column
-    else 0 to visual.columnOf(visual.visualRowOf(0), 0)
-  } else {
-    if (row + 1 < visual.rowCount) visual.offsetAt(row + 1, column) to column
-    else textLength to visual.columnOf(visual.visualRowOf(textLength), textLength)
-  }
+  beforeWrap: Boolean = false,
+  indent: (row: Int) -> Int = { 0 },
+): CaretMove {
+  val origin = upDownOrigin(caret, selectionStart, selectionEnd, down = !upward)
+  val row = visual.visualRowOf(origin, beforeWrap && origin == caret)
+  val column =
+    if (selectionStart == selectionEnd) preferredColumn
+    else visual.columnOf(row, origin) + indent(row)
+  val target = if (upward) row - 1 else row + 1
+  if (target in 0 until visual.rowCount) return rowMove(visual, target, column, indent)
+  val end = if (upward) 0 else textLength
+  val last = visual.visualRowOf(end)
+  return CaretMove(end, visual.columnOf(last, end) + indent(last))
+}
+
+/**
+ * To [column] of [row], counted from the text area's left edge: a row after a soft wrap starts
+ * [indent] columns further right.
+ */
+internal fun rowMove(
+  visual: VisualLines,
+  row: Int,
+  column: Int,
+  indent: (row: Int) -> Int,
+): CaretMove {
+  val offset = visual.offsetAt(row, maxOf(0, column - indent(row)))
+  return CaretMove(offset, column, visual.isBeforeWrap(row, offset))
 }
 
 /**

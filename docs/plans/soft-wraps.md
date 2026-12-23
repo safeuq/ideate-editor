@@ -210,3 +210,13 @@ The edit's place is not passed in, as the addendum before this one proposed: und
 - When the rows change without the text (a new width, "Soft-Wrap"), the caret's row stays where it is on the screen if it was visible, else the top row does.
 - Until step 4 a caret never stands before a wrap: a click past the end of a row, End, Up and Down take the last character's start instead (`VisualLines.lastOffset`).
 - Every character counts as one column wide, as everywhere in Ideate's editor. Chinese, Japanese and Korean characters and emoji are wider, so a row full of them reaches past the right edge.
+
+## Addendum 2026-12-23 19:32 IST: step 4 as built, the caret's two sides
+
+- Which carets stand before a wrap is kept in `KeptColumns.beforeWrap` (per caret, on the view's side), and is valid only while the caret is at that offset. `VisualLines.lastOffset` is gone.
+- **Right and Left stop on both sides**, unlike the table in "The two sides of a wrap" says: `CaretImpl.moveCaretRelatively` goes from the last character to the end of the row, and with the next Right, at the same offset, to the start of the next row.
+- **End** passes over a row's trailing spaces as at a line's end: first before the space, then the row's end, then the line's end.
+- **Home** in a wrapped row: the row's start, then the first non-blank of the document's line. The stop left of the row's indent is left out (D52).
+- Up, Down and the Page keys count a wrapped row's indent, so the caret goes straight down.
+- Checked live with the backend answering: the caret stays where the key put it, also at the same offset on the other side.
+- **Wide characters** (issue 624) were tried: rows of Chinese and Japanese are cut at the right edge, rows with emoji fit. Step 5 fixes it.

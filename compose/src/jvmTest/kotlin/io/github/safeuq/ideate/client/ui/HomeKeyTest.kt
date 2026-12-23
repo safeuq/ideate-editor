@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
 import io.github.safeuq.ideate.client.session.FoldRegion
+import io.github.safeuq.ideate.client.session.SoftWrap
 import io.github.safeuq.ideate.client.session.VisualLines
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -148,8 +149,10 @@ class HomeKeyTest {
    */
   @Test
   fun arrowsStepWithoutASelection() {
-    assertEquals(6, leftRightTarget(5, 5, 5, right = true))
-    assertEquals(4, leftRightTarget(5, 5, 5, right = false))
+    assertEquals(null, leftRightTarget(5, 5, 5, right = true))
+    val visual = VisualLines(intArrayOf(0), 9, emptyList())
+    assertEquals(CaretMove(6), sideMove(visual, 5, beforeWrap = false, right = true))
+    assertEquals(CaretMove(4), sideMove(visual, 5, beforeWrap = false, right = false))
   }
 
   /**
@@ -166,8 +169,8 @@ class HomeKeyTest {
     assertEquals(8, leftRightTarget(2, 8, 2, right = true))
     assertEquals(2, leftRightTarget(2, 8, 2, right = false))
     // Caret outside the selection steps one character (cannot happen in Ideate; the rule says so).
-    assertEquals(1, leftRightTarget(0, 2, 8, right = true))
-    assertEquals(-1, leftRightTarget(0, 2, 8, right = false))
+    assertEquals(null, leftRightTarget(0, 2, 8, right = true))
+    assertEquals(null, leftRightTarget(0, 2, 8, right = false))
   }
 
   /**
@@ -188,6 +191,52 @@ class HomeKeyTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602
+   *
+   * A soft wrap has two sides: End, Up, Down and the side arrows stop before it, at the end of the
+   * row, and the next step is at the same offset, at the start of the next row.
+   */
+  @Test
+  fun theCaretStandsOnBothSidesOfASoftWrap() {
+    // Rows "  abcd ", "efgh ", "ij"; the wrapped ones are moved right by 2 columns.
+    val text = "  abcd efgh ij"
+    val visual =
+      VisualLines(intArrayOf(0), text.length, emptyList()) {
+        listOf(SoftWrap(7, 2f), SoftWrap(12, 2f))
+      }
+    fun end(row: Int, caret: Int) = lineEndMove(visual, text, { 0 }, row, caret)
+    assertEquals(CaretMove(6), end(0, 3), "before the space")
+    assertEquals(CaretMove(7, beforeWrap = true), end(0, 6))
+    assertEquals(CaretMove(14), end(0, 7), "from the row's end to the line's")
+    assertEquals(CaretMove(11), end(1, 7), "the wrap's other side is in the next row")
+
+    fun side(caret: Int, before: Boolean, right: Boolean) = sideMove(visual, caret, before, right)
+    assertEquals(CaretMove(7, beforeWrap = true), side(6, before = false, right = true))
+    assertEquals(CaretMove(7), side(7, before = true, right = true))
+    assertEquals(CaretMove(8), side(7, before = false, right = true))
+    assertEquals(CaretMove(7, beforeWrap = true), side(7, before = false, right = false))
+    assertEquals(CaretMove(6), side(7, before = true, right = false))
+
+    fun vertical(caret: Int, before: Boolean, column: Int, upward: Boolean) =
+      verticalArrowTarget(
+        visual,
+        text.length,
+        caret,
+        caret,
+        caret,
+        column,
+        upward,
+        before,
+        indent = { if (it == 0) 0 else 2 },
+      )
+    assertEquals(CaretMove(9, 4), vertical(4, false, 4, upward = false), "straight down")
+    assertEquals(CaretMove(12, 7, true), vertical(7, true, 7, upward = false))
+    assertEquals(CaretMove(14, 7), vertical(12, true, 7, upward = false))
+    assertEquals(CaretMove(7, 9, true), vertical(12, true, 9, upward = true))
+    assertEquals(CaretMove(7, 2), vertical(12, false, 2, upward = true))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/402
    *
    * Vertical arrows move from the edge row and column.
@@ -198,7 +247,9 @@ class HomeKeyTest {
     val text = "abcdef\nab\nabcdef"
     val visual = VisualLines(intArrayOf(0, 7, 10), text.length, emptyList())
     fun target(caret: Int, start: Int, end: Int, preferred: Int, upward: Boolean) =
-      verticalArrowTarget(visual, text.length, caret, start, end, preferred, upward)
+      verticalArrowTarget(visual, text.length, caret, start, end, preferred, upward).let {
+        it.offset to it.keptColumn
+      }
     // No selection, caret 4 (row 0, column 4), preferred 4, down: row 1 column 4 clamps to
     // "ab"'s end, offset 9; the column stays 4 (keepColumn = true).
     assertEquals(9 to 4, target(4, 4, 4, 4, upward = false))

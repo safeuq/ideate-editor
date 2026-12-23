@@ -128,7 +128,7 @@ class SoftWrappedEditorTest {
     showEditor("word ".repeat(30) + "\nnext") {
       val firstRowEnd = clickRow(0, atEnd = true)
       assertTrue(firstRowEnd in 10..60, "the first row ends at $firstRowEnd")
-      assertEquals(firstRowEnd + 1, clickRow(1, atEnd = false))
+      assertEquals(firstRowEnd, clickRow(1, atEnd = false))
       assertTrue(clickRow(1, atEnd = true) > firstRowEnd + 10)
       assertEquals(listOf(0), rowsWith(Color.Yellow).take(1))
       assertTrue(1 !in rowsWith(Color.Yellow), "a second row has no line number")
@@ -166,6 +166,32 @@ class SoftWrappedEditorTest {
         before = file.caret
         press(Key.DirectionUp)
       }
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602 — the caret is drawn on the side of the
+   * wrap it was moved to, and Home and End go by the row first.
+   */
+  @Test
+  fun homeAndEndGoByTheRowFirst() =
+    showEditor("  " + "word ".repeat(20)) {
+      val rowEnd = clickRow(0, atEnd = true)
+      assertEquals(listOf(0), rowsWith(Color.Red), "a click behind the row")
+      press(Key.DirectionRight)
+      assertEquals(rowEnd to listOf(1), file.caret to rowsWith(Color.Red))
+      press(Key.DirectionLeft)
+      assertEquals(rowEnd to listOf(0), file.caret to rowsWith(Color.Red))
+      press(Key.MoveEnd)
+      assertEquals(file.text.trimEnd().length, file.caret)
+      clickRow(1, atEnd = true)
+      press(Key.MoveHome)
+      assertEquals(rowEnd to listOf(1), file.caret to rowsWith(Color.Red))
+      press(Key.MoveHome)
+      assertEquals(2, file.caret)
+      press(Key.MoveEnd)
+      assertEquals(rowEnd - 1, file.caret, "before the row's last space")
+      press(Key.MoveEnd)
+      assertEquals(rowEnd to listOf(0), file.caret to rowsWith(Color.Red))
     }
 
   /**
