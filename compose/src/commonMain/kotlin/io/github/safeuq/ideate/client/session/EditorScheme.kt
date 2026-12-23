@@ -73,6 +73,15 @@ class EditorScheme(
    */
   @Transient val isDark: Boolean = (relativeLuminance(background) + 0.05) / 0.05 < 4.5
 
+  /** This scheme with fold placeholders as plain text (`XDebuggerEditorBase.foldNewLines`). */
+  fun withPlainFolds() =
+    EditorScheme(
+      name,
+      listOf(mapOf("FOLDED_TEXT_ATTRIBUTES" to TextStyle())) + attributes,
+      colors.map { it - "FOLDED_TEXT_BORDER_COLOR" },
+      colorFallbacks - "FOLDED_TEXT_BORDER_COLOR",
+    )
+
   /**
    * [keyChains]: for each key of a highlighter, the key followed by its fallbacks. The first key
    * that resolves wins.

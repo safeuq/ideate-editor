@@ -27,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Canvas as GraphicsCanvas
 import androidx.compose.ui.graphics.ImageBitmap
@@ -105,6 +104,7 @@ import io.github.safeuq.ideate.client.ui.console.ConsoleEditor
 import io.github.safeuq.ideate.client.ui.dialog.DialogTitleBar
 import io.github.safeuq.ideate.client.ui.dialog.dialogFrame
 import io.github.safeuq.ideate.client.ui.popup.PopupLayer
+import io.github.safeuq.ideate.client.ui.reportsFocus
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.ThemeKeys
 import kotlin.math.min
@@ -1107,9 +1107,7 @@ private fun PanelLocalView(
             copied = session::copied,
           ),
           // Keys go to this editor's edit session while it has the focus, not to the Lux panel.
-          modifier.onFocusChanged { focus ->
-            session.focusEmbedded(if (focus.hasFocus) local.key else null)
-          },
+          modifier.reportsFocus(local.key, session::focusEmbedded),
           kind = EditorKind.EMBEDDED,
           // BeEditorSettings (BeIdeaEditorSettings) carries no hint; JetBrains Client shows this.
           hint = COMMIT_MESSAGE_HINT,

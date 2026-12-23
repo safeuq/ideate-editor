@@ -463,6 +463,10 @@ class EditorActions(
     },
   /** Closes a document [openExpressionEditor] showed, by its embedded editor key. */
   val closeExpressionEditor: (editorKey: String) -> Unit = {},
+  /** A breakpoint field's recent expressions, newest first (ClientSession.recentExpressions). */
+  val recentExpressions: (ExpressionField) -> List<String> = { emptyList() },
+  /** Puts this text into an expression document (ClientSession.replaceExpression). */
+  val replaceExpression: (editorKey: String, text: String) -> Unit = { _, _ -> },
   /** An embedded editor took (its key) or lost (null) the focus (ClientSession.focusEmbedded). */
   val focusEmbedded: (editorKey: String?) -> Unit = {},
   /** A click on a link of the text ([Highlight.link]), by id; null: such links do nothing. */
@@ -563,7 +567,9 @@ fun EditorView(
   val lines = remember(file.text) { Lines(file.text) }
   // Code folding (row 155 group D): the document's lines as visual rows. The list's items are
   // rows; a collapsed region's lines are one row.
-  val folds = if (kind == EditorKind.MAIN_EDITOR) file.foldRegions else emptyList()
+  val folds =
+    if (kind == EditorKind.MAIN_EDITOR || kind == EditorKind.EMBEDDED) file.foldRegions
+    else emptyList()
   val visual = remember(lines, folds) { VisualLines(lines.starts, file.text.length, folds) }
   // "Show code folding outline" off (EditorSettingsExternalizable.java:88): no anchors, so no
   // fold icons are drawn and clicks on the folding column find nothing (EditorGutterComponentImpl
@@ -3120,6 +3126,7 @@ fun EditorView(
           // The fields as last edited: a close from outside saves them, as BreakpointEditor's
           // saveProperties runs on every close (Done, Escape, a click outside).
           val latest = remember(request) { arrayOfNulls<BreakpointSettings>(1) }
+          val plainFolds = remember(scheme) { scheme.withPlainFolds() }
           AppPopup(
             PopupPlacement(
               // Balloon.Position.below: the pointer's tip at this point, the balloon centred on it.
@@ -3148,11 +3155,15 @@ fun EditorView(
                     document.text,
                     lookupShown = embeddedLookup?.path == editorKey,
                     lineHeight = with(density) { metrics.lineHeight.toDp() },
-                  ) { fieldModifier, fieldBackground ->
+                    recentExpressions = { actions.recentExpressions(field) },
+                    replaceText = { actions.replaceExpression(editorKey, it) },
+                  ) { fieldModifier, fieldBackground, expanded ->
                     ExpressionEditor(
                       editorKey,
-                      document,
-                      scheme,
+                      document.copy(
+                        foldRegions = if (expanded) emptyList() else foldNewLines(document.text),
+                      ),
+                      plainFolds,
                       actions,
                       embeddedLookup,
                       fieldModifier,
@@ -4327,12 +4338,26 @@ private fun ExpressionEditor(
       lookupKey = actions.lookupKey,
       chooseLookupItem = actions.chooseLookupItem,
     ),
-    modifier.onFocusChanged { focus -> actions.focusEmbedded(if (focus.hasFocus) key else null) },
+    modifier.reportsFocus(key, actions.focusEmbedded),
     lookup?.takeIf { it.path == key },
     kind = EditorKind.EMBEDDED,
     hint = hint,
     background = background,
   )
+
+/**
+ * Tells [focusEmbedded] when embedded editor [key] takes the focus (its key) and when it loses it
+ * (null). A new editor's first event says it has no focus: that one is left out, or it would take
+ * the keys from the editor that has them.
+ */
+@Composable
+internal fun Modifier.reportsFocus(key: String, focusEmbedded: (String?) -> Unit): Modifier {
+  var hadFocus by remember(key) { mutableStateOf(false) }
+  return onFocusChanged { focus ->
+    if (focus.hasFocus) focusEmbedded(key) else if (hadFocus) focusEmbedded(null)
+    hadFocus = focus.hasFocus
+  }
+}
 
 /**
  * Opens the document of breakpoint [key]'s [field] while its field shows and closes it when the

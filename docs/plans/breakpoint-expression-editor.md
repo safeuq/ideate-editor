@@ -423,3 +423,29 @@ Left: the combo's history arrow and expand icon, and the balloon's own combo ins
 - **When the client's version changes.** Each `KtTokens` field must have the type `_JetLexer` expects (`DOC_COMMENT` is an `IElementType`, not a `KtToken`); a wrong or missing one throws `NoSuchFieldError` only when that token is read. `KotlinExpressionColoursTest` lexes the keywords and signs for this reason.
 - **Left out.** `KotlinHighlightingLexer`'s two sub-lexers: KDoc tags, and escapes inside a character literal.
 - **Not checked live.** The test project has only Java.
+
+## Addendum 2026-12-23 08:53 IST: the history arrow and the expand icon (#503)
+
+Measured on JetBrains Client 263.7307.200, inside the balloon's 400 × 242 content:
+
+| Part | Bounds |
+|---|---|
+| Combo wrapper | 400 × 40; the combo starts at x 6 (3 left, 3 inset) |
+| Combo | 391 × 34, `DarculaComboBoxBorder` insets 3, so its frame is 385 × 28 |
+| Editor and expand icon | 342 × 18 at 12, 8: editor 320, icon area 22 (16 × 16 with 3 on either side) |
+| Arrow | 31 × 34 at x 360, a line on its left |
+| Colours | field and arrow #191A1C, border #40434A, arrow icon #9A9DA1 |
+
+Built:
+
+- **Arrow.** Lists the field's recent expressions below the combo and as wide as it. It shows at most 10 rows and scrolls the rest. A click puts the expression into the document. With no history nothing opens.
+- **History.** Both fields are saved on every close of the balloon (`saveTextInHistory`). Ideate keeps its own list, see D26.
+- **Expand** (the icon or Shift+Enter, `XDebuggerEditorBase.expand`). The same document in a 100 high editor over the field. Enter is a line break. Alt+Down and Alt+Up go to the older and the newer expression. Escape and Shift+Enter collapse it, Ctrl+Enter also closes the balloon.
+- **Line breaks.** The one-line field shows each line break and the blanks after it as a plain ⏎ (`foldNewLines`).
+- **Log.** Saving a breakpoint logs which property changed, no longer the expression.
+
+Known limits: the client's list and its expanded editor were not measured (its history was empty), so the list's rows are in the UI font, and the expanded editor's icon and history line follow the sources only. The expanded editor has no soft wraps, because Ideate's editors have none.
+
+Live check: `BreakpointBalloonLiveTest` picks an expression from the list, expands the field, adds a line, collapses it and saves. The backend's breakpoint then has both lines.
+
+Also fixed here: with both fields shown, the document that arrived second took the keys from the field that had them (its first focus event says "no focus"), so a new logpoint's Log field sometimes took no typing. Same in Lux panels' editors (`reportsFocus`). The breakpoint log lines leave the expressions out (`withoutExpressions`).

@@ -19,10 +19,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -266,12 +268,24 @@ internal fun ClientListPopupView(
   /** Left: a submenu closes back to its parent list (`ListPopupImpl`'s left key). */
   onLeft: (() -> Unit)? = null,
   minimumWidth: Dp = 0.dp,
+  /** The popup's width, e.g. its combo box's; null: as wide as its widest row. */
+  width: Dp? = null,
+  /** Shows at most this many rows and scrolls the rest (`JComboBox.setMaximumRowCount`). */
+  maximumRows: Int = Int.MAX_VALUE,
 ) {
   val popupFocus = remember { FocusRequester() }
   LaunchedEffect(Unit) { runCatching { popupFocus.requestFocus() } }
+  val scroll = rememberScrollState()
+  val scrolls = list.rows.size > maximumRows
+  val rowPixels = with(LocalDensity.current) { Look.rowHeight.roundToPx() }
+  if (scrolls)
+    LaunchedEffect(list.selected) {
+      val top = list.selected * rowPixels
+      scroll.scrollTo(scroll.value.coerceIn(top - (maximumRows - 1) * rowPixels, top))
+    }
   Column(
-    Modifier.widthIn(min = minimumWidth)
-      .width(IntrinsicSize.Max)
+    (if (width == null) Modifier.widthIn(min = minimumWidth).width(IntrinsicSize.Max)
+      else Modifier.width(width))
       .popupContainer(Look.radius)
       .focusRequester(popupFocus)
       .onPreviewKeyEvent { event ->
@@ -285,7 +299,11 @@ internal fun ClientListPopupView(
           true
         } else false
       }
-      .padding(Look.listInset),
+      .padding(Look.listInset)
+      .then(
+        if (scrolls) Modifier.height(Look.rowHeight * maximumRows).verticalScroll(scroll)
+        else Modifier,
+      ),
   ) {
     PopupListView(list, onChoose = onChoose)
   }

@@ -9,15 +9,25 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runDesktopComposeUiTest
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.Density
+import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.session.BreakpointAdd
 import io.github.safeuq.ideate.client.session.BreakpointClick
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.ExpressionField
+import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
+import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.ui.ClientScreen
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.lux.PngDecoder
@@ -25,6 +35,7 @@ import io.github.safeuq.ideate.client.ui.lux.pngDecoder
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.io.File
+import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.minutes
@@ -57,7 +68,21 @@ class BreakpointBalloonLiveTest {
     }
     // LafManager's state is created by its first reader (LogpointFocusLiveTest).
     LafManager.currentTheme
-    val session = ClientSession(JoinLink.parse(requireNotNull(link)), initialFile = null)
+    // The recent expressions go into a workspace file of the test's own.
+    val saved = createTempDirectory("balloon").toFile()
+    val storage =
+      object : StoredText {
+        override fun read(): String? = null
+
+        override fun write(text: String) = Unit
+      }
+    val editors = OpenEditors(storage, JetBrainsWorkspace(emptyList(), saved)).slot("live")
+    val session =
+      ClientSession(
+        JoinLink.parse(requireNotNull(link)),
+        initialFile = null,
+        savedEditors = editors,
+      )
     session.start()
     try {
       runDesktopComposeUiTest(width = 1200, height = 800, testTimeout = 3.minutes) {
@@ -122,10 +147,45 @@ class BreakpointBalloonLiveTest {
           session.breakpointClick(BreakpointClick.Remove(breakpoint))
           poll(20_000) { session.state.value.breakpoints.isEmpty() }
         }
+        // The history and the expanded field (issue 503).
+        session.breakpointClick(BreakpointClick.Install(4, BreakpointAdd.CONDITIONAL))
+        poll(20_000) { session.state.value.focusedEmbedded != null }
+        val key = requireNotNull(session.state.value.focusedEmbedded)
+        fun text() = session.state.value.embeddedEditors[key]?.text
+        onNodeWithContentDescription("Recent expressions").performClick()
+        poll(5_000) { onAllNodesWithText("1 + 2 > total").fetchSemanticsNodes().size == 1 }
+        shot("history")
+        onNodeWithText("1 + 2 > total").performClick()
+        poll(10_000) { text() == "1 + 2 > total" && session.state.value.focusedEmbedded == key }
+        onNodeWithTag("conditionField").performKeyInput {
+          withKeyDown(Key.ShiftLeft) { pressKey(Key.Enter) }
+        }
+        poll(5_000) { onAllNodesWithTag("expandedField").fetchSemanticsNodes().size == 1 }
+        poll(5_000) { session.state.value.focusedEmbedded == key }
+        onNodeWithTag("expandedField").performKeyInput { pressKey(Key.Enter) }
+        poll(10_000) { "\n" in text().orEmpty() }
+        "&& total > 0".forEach(session::type)
+        poll(10_000) { text().orEmpty().endsWith("&& total > 0") }
+        shot("expanded")
+        onNodeWithTag("expandedField").performKeyInput { pressKey(Key.Escape) }
+        poll(5_000) { onAllNodesWithTag("expandedField").fetchSemanticsNodes().isEmpty() }
+        poll(5_000) { session.state.value.focusedEmbedded == key }
+        shot("folded")
+        val typed = requireNotNull(text())
+        println("[expanded] ${typed.replace("\n", "\\n")}")
+        onNodeWithTag("conditionField").performKeyInput { pressKey(Key.Enter) }
+        poll(20_000) {
+          session.state.value.breakpoints.values.any { "&& total" in it.toString() }
+        }
+        assertEquals(
+          listOf(typed, "1 + 2 > total"),
+          session.recentExpressions(ExpressionField.CONDITION),
+        )
       }
     } finally {
       out.resolve("breakpointBalloon-log.txt").writeText(session.state.value.log.joinToString("\n"))
       session.stop()
+      saved.deleteRecursively()
     }
   }
 }

@@ -148,6 +148,16 @@ class ConsoleLinksLiveTest {
           }
         }
         assertEquals("Main.java", session.state.value.selectedEditor?.substringAfterLast('/'))
+        // The colour comes in its own message, after the editor (issue 506).
+        poll {
+          val pixels =
+            onNode(SemanticsMatcher("the console") { "Main.java:9" in it.consoleText() })
+              .captureToImage()
+              .toPixelMap()
+          (0 until pixels.height).any { y ->
+            (0 until pixels.width).count { x -> pixels[x, y].value shr 32 == linkColors[1] } > 20
+          }
+        }
         shot("consoleLinks-followed")
         clickLink("https://www.jetbrains.com/")
         poll { session.state.value.urlsToOpen == listOf("https://www.jetbrains.com/") }

@@ -12,9 +12,13 @@ import kotlinx.serialization.json.put
  * (docs/plans/breakpoint-expression-editor.md): the logpoint box and the "Evaluate and log" field
  * are multi-line editors (`CODE_FRAGMENT`), and the condition is one line (`EXPRESSION`).
  */
-enum class ExpressionField(val evaluationMode: String) {
-  LOG("CODE_FRAGMENT"),
-  CONDITION("EXPRESSION"),
+enum class ExpressionField(
+  val evaluationMode: String,
+  /** `XBreakpointActionsPanel.LOG_EXPRESSION_HISTORY_ID`, `CONDITION_HISTORY_ID`. */
+  val historyId: String,
+) {
+  LOG("CODE_FRAGMENT", "breakpointLogExpression"),
+  CONDITION("EXPRESSION", "breakpointCondition"),
 }
 
 /**
@@ -105,3 +109,9 @@ object ExpressionDocuments {
       ?.get("language")
       ?.takeIf { it != JsonNull }
 }
+
+private val EXPRESSION_TEXT = Regex("\"(expression|tooltipDescription)\":\"(?:[^\"\\\\]|\\\\.)*\"")
+
+/** [json] for the log, its expressions' texts left out: they can hold private text. */
+internal fun withoutExpressions(json: JsonElement): String =
+  json.toString().replace(EXPRESSION_TEXT) { "\"${it.groupValues[1]}\":\"…\"" }.take(1500)

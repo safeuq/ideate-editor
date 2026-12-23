@@ -1043,3 +1043,7 @@ For a stack trace's `Main.java:9` the backend sends two links with the same rang
 - **Which one is followed:** the shortest, then the leftmost, then the first (`EditorHyperlinkSupport.choosePreferredLink`).
 - **Which one shows:** the same one. `IterationState` compares the layer, then the length; for equal ones the first stays on top ("that's how IterationState works de facto", says `choosePreferredLink`).
 - **Ideate:** `ConsoleEditor` sorts its highlights that way before painting, so the followed link is the one on top. Before, the last of two equal links was on top, and the text stayed blue.
+
+## Addendum 2026-12-23 08:53 IST: the followed colour, checked live (#506)
+
+`ConsoleLinksLiveTest` now waits until the clicked `Main.java:9` is drawn in the followed colour. It passed three times in a row with the fix of 885e5a53, and never got there on the commit before it. The backend sends two links with the same range and layer there (for example ids 28 and 32, both 396..407, layer 5900) and the click follows the first. The colour arrives in its own message after the editor has opened, so a screenshot taken at once can still be blue.

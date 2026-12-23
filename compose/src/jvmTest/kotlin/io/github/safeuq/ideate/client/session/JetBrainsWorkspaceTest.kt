@@ -1433,6 +1433,88 @@ class JetBrainsWorkspaceTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/503
+   *
+   * A breakpoint's expression goes into a `debuggerHistoryManager` JetBrains Client wrote for its
+   * Evaluate dialog: that id and every other component stay as they were, character for character.
+   */
+  @Test
+  fun aRecentExpressionLeavesTheRestOfTheFileAlone() {
+    val root = rootWithSample()
+    val file = File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml")
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    // One save first, so the file is in the writer's own layout.
+    workspace.saveStructureTab(projectId, "Physical")
+    val evaluate =
+      """
+      |    <expressions id="evaluateExpression">
+      |      <expression>
+      |        <expression-string>a &lt; b &amp;&amp; c</expression-string>
+      |        <language-id>JAVA</language-id>
+      |        <evaluation-mode>CODE_FRAGMENT</evaluation-mode>
+      |      </expression>
+      |    </expressions>
+      |"""
+        .trimMargin()
+    val before =
+      file
+        .readText()
+        .replace(
+          "</project>",
+          "  <component name=\"debuggerHistoryManager\">\n$evaluate  </component>\n</project>",
+        )
+    file.writeText(before)
+
+    workspace.addRecentExpression(
+      projectId,
+      "breakpointCondition",
+      RecentExpression(" total > 5\n  && x ", "JAVA"),
+    )
+
+    val added =
+      """
+      |    <expressions id="breakpointCondition">
+      |      <expression>
+      |        <expression-string>total &gt; 5
+      |  &amp;&amp; x</expression-string>
+      |        <language-id>JAVA</language-id>
+      |        <evaluation-mode>EXPRESSION</evaluation-mode>
+      |      </expression>
+      |    </expressions>
+      |"""
+        .trimMargin()
+    assertEquals(before.replace(evaluate, evaluate + added), file.readText())
+    assertEquals(
+      listOf("total > 5\n  && x"),
+      workspace.readRecentExpressions(projectId, "breakpointCondition"),
+    )
+    assertEquals(
+      listOf("a < b && c"),
+      workspace.readRecentExpressions(projectId, "evaluateExpression"),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/503
+   *
+   * `XDebuggerHistoryManager.addRecentExpression`'s rules: newest first, no duplicates, at most 50,
+   * nothing blank; and nothing that would make the file unreadable.
+   */
+  @Test
+  fun recentExpressionsAreNewestFirstWithoutDuplicatesAndAtMost50() {
+    val root = rootWithSample()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    fun add(text: String) =
+      workspace.addRecentExpression(projectId, "breakpointCondition", RecentExpression(text))
+    fun read() = workspace.readRecentExpressions(projectId, "breakpointCondition")
+    assertEquals(emptyList(), read())
+    listOf("a", "b", " a ", "  ", "\u0001").forEach(::add)
+    assertEquals(listOf("a", "b"), read())
+    (1..60).forEach { add("x$it") }
+    assertEquals((60 downTo 11).map { "x$it" }, read())
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
    * Reads the terminal tabs JetBrains Client stored (its `TerminalTabsStorage` as written on

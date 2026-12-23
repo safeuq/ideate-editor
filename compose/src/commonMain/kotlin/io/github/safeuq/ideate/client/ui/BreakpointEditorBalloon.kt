@@ -1,12 +1,19 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -24,24 +31,45 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BreakpointSettings
 import io.github.safeuq.ideate.client.session.Breakpoints
 import io.github.safeuq.ideate.client.session.ExpressionField
+import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.LineBreakpoint
+import io.github.safeuq.ideate.client.session.PopupList
+import io.github.safeuq.ideate.client.session.PopupRow
+import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.FieldLook
+import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.Link
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
 import io.github.safeuq.ideate.client.ui.component.RadioButtonRow
 import io.github.safeuq.ideate.client.ui.component.TextField
+import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
 import io.github.safeuq.ideate.client.ui.component.fieldFrame
+import io.github.safeuq.ideate.client.ui.component.keep
+import io.github.safeuq.ideate.client.ui.component.popupContainer
+import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -104,7 +132,9 @@ fun BreakpointEditorBalloon(
     modifier
       .width(BREAKPOINT_BALLOON_WIDTH)
       .onPreviewKeyEvent { event ->
-        val closes = !lookupShown && (event.key == Key.Escape || event.key == Key.Enter)
+        // Shift+Enter expands a field on a document (ExpandExpandableComponent).
+        val enter = event.key == Key.Enter && !(event.isShiftPressed && conditionEditor != null)
+        val closes = !lookupShown && (event.key == Key.Escape || enter)
         if (closes && event.type == KeyEventType.KeyDown) onDone(settings)
         closes
       }
@@ -164,6 +194,7 @@ fun BreakpointEditorBalloon(
       onChecked = { edited = edited.copy(conditionEnabled = it) },
       onText = { edited = edited.copy(condition = it) },
       editor = conditionEditor,
+      onDone = { onDone(settings) },
       takesFocus = focusedField == ExpressionField.CONDITION,
       tag = "conditionField",
     )
@@ -191,6 +222,7 @@ fun BreakpointEditorBalloon(
         onChecked = { edited = edited.copy(logExpressionEnabled = it) },
         onText = { edited = edited.copy(logExpression = it) },
         editor = logEditor,
+        onDone = { onDone(settings) },
         takesFocus = focusedField == ExpressionField.LOG,
         tag = "logField",
       )
@@ -228,9 +260,9 @@ private val DONE_LEFT = 105.dp
  * A condition or log expression: a checkbox once the breakpoint has an expression, else a plain
  * label (the panels' loadProperties `hideCheckbox`), and the expression under it: [editor], the
  * breakpoint's backend document (XDebuggerExpressionComboBox), or a plain text field without one.
- * The document replacing the plain field keeps the focus.
- *
- * shortcut: no history arrow and no expand icon (the client's combo has both).
+ * The document replacing the plain field keeps the focus. The document's field has the combo's
+ * expand icon (or Shift+Enter, [ExpandedExpression]) and its arrow, which lists the recent
+ * expressions.
  */
 @Composable
 private fun ExpressionRow(
@@ -241,6 +273,7 @@ private fun ExpressionRow(
   onChecked: (Boolean) -> Unit,
   onText: (String) -> Unit,
   editor: BreakpointFieldEditor?,
+  onDone: () -> Unit,
   takesFocus: Boolean,
   tag: String,
 ) {
@@ -264,38 +297,239 @@ private fun ExpressionRow(
       val fieldModifier =
         Modifier.testTag(tag).focusRequester(fieldFocus).onFocusChanged { focused = it.hasFocus }
       if (editor == null) TextField(text, onText, fieldModifier.width(385.dp))
-      else
-        Box(
-          Modifier.width(385.dp)
-            .height(maxOf(FieldLook.height, editor.lineHeight))
-            .fieldFrame(focused)
-            // The text starts where the plain field's does: the editor has its own inset.
-            .padding(
-              start = FieldLook.horizontalPadding - EMBEDDED_EDITOR_INSET.dp,
-              end = FieldLook.horizontalPadding,
-            ),
-          contentAlignment = Alignment.CenterStart,
-        ) {
-          editor.content(
-            fieldModifier.fillMaxWidth().height(editor.lineHeight),
-            FieldLook.background.toArgb().toLong() and 0xFFFFFFFF,
-          )
-        }
+      else ExpressionComboBox(editor, focused, fieldFocus, fieldModifier, onDone)
     }
   }
 }
 
 /**
+ * `XDebuggerExpressionComboBox`: [editor], its expand icon and the arrow of its recent expressions,
+ * in the combo's frame (391 wide in the client, with its border's 3 on each side).
+ */
+@Composable
+private fun ExpressionComboBox(
+  editor: BreakpointFieldEditor,
+  focused: Boolean,
+  focus: FocusRequester,
+  editorModifier: Modifier,
+  onDone: () -> Unit,
+) {
+  var expanded by remember { mutableStateOf(false) }
+  var recent by remember { mutableStateOf<PopupList?>(null) }
+  // The field takes the keys back from a popup that closed.
+  val popupShown = expanded || recent != null
+  var popupWasShown by remember { mutableStateOf(false) }
+  LaunchedEffect(popupShown) {
+    if (popupWasShown && !popupShown) focus.requestFocus()
+    popupWasShown = popupShown
+  }
+  val height = maxOf(FieldLook.height, editor.lineHeight)
+  Box(
+    Modifier.width(COMBO_WIDTH).height(height).fieldFrame(focused).onPreviewKeyEvent { event ->
+      val expands = event.key == Key.Enter && event.isShiftPressed && !editor.lookupShown
+      if (expands && event.type == KeyEventType.KeyDown) expanded = true
+      expands
+    },
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(height)) {
+      // The text starts where the plain field's does: the editor has its own inset.
+      Box(
+        Modifier.weight(1f).padding(start = FieldLook.horizontalPadding - EMBEDDED_EDITOR_INSET.dp),
+      ) {
+        // One editor of a document at a time: the expanded one covers this one.
+        if (!expanded)
+          editor.content(
+            editorModifier.fillMaxWidth().height(editor.lineHeight),
+            FieldLook.background.toArgb().toLong() and 0xFFFFFFFF,
+            false,
+          )
+      }
+      ExpandIcon("expand", IdeateBundle.message("expression.expand")) { expanded = true }
+      Spacer(Modifier.width(6.dp))
+      Box(Modifier.width(1.dp).fillMaxHeight().background(Islands.controlBorder))
+      // Not focusable, as the client's arrow: a click leaves the keys with the editor.
+      Box(
+        Modifier.width(ARROW_WIDTH)
+          .fillMaxHeight()
+          .semantics { contentDescription = IdeateBundle.message("expression.recent") }
+          .pointerHoverIcon(PointerIcon.Default)
+          .pointerInput(editor.key) {
+            detectTapGestures {
+              // An empty combo box opens no list.
+              val texts = editor.recentExpressions().distinct()
+              if (texts.isNotEmpty())
+                recent = PopupList(texts.map { PopupRow(null, oneLine(it)) }, listPopup = true)
+            }
+          },
+        contentAlignment = Alignment.Center,
+      ) {
+        LocalIcons.current.painter("expui/general/chevronDown.svg")?.let {
+          Image(it, null, Modifier.size(16.dp))
+        }
+      }
+    }
+    recent?.let { list ->
+      // shortcut: the list's rows are in the UI font, the client's in the editor's; the client's
+      // list was not measured (its history was empty).
+      AppPopup(DropDownPosition(beside = false), onDismissRequest = { recent = null }) {
+        ClientListPopupView(
+          list,
+          onChoose = { row ->
+            recent = null
+            editor.replaceText(editor.recentExpressions().distinct()[list.rows.indexOf(row)])
+          },
+          onCancel = { recent = null },
+          width = COMBO_WIDTH,
+          maximumRows = 10,
+        )
+      }
+    }
+    if (expanded)
+      AppPopup(ExpandedPosition, onDismissRequest = { expanded = false }) {
+        ExpandedExpression(editor, { expanded = false }, onDone)
+      }
+  }
+}
+
+/**
+ * The popup's top left at its field's (`expand`'s `RelativePoint(getComponent(), Point(0, 0))`).
+ */
+private object ExpandedPosition : PopupPositionProvider {
+  override fun calculatePosition(
+    anchorBounds: IntRect,
+    windowSize: IntSize,
+    layoutDirection: LayoutDirection,
+    popupContentSize: IntSize,
+  ) = windowSize.keep(anchorBounds.left, anchorBounds.top, popupContentSize)
+}
+
+/**
+ * `XDebuggerEditorBase.expand`: [editor]'s document in a taller editor over its field, with the
+ * collapse icon and the line about the history below. Alt+Down goes to the older expression, Alt+Up
+ * to the newer one; Escape and Shift+Enter collapse it, Ctrl+Enter also closes the balloon.
+ *
+ * shortcut: no soft wraps (Ideate's editors have none); a long line scrolls sideways.
+ */
+@Composable
+private fun ExpandedExpression(
+  editor: BreakpointFieldEditor,
+  collapse: () -> Unit,
+  onDone: () -> Unit,
+) {
+  val focus = remember { FocusRequester() }
+  LaunchedEffect(Unit) { focus.requestFocus() }
+  var historyIndex by remember { mutableStateOf(-1) }
+  val background = Islands.color("TextField.background")
+  Column(
+    Modifier.width(COMBO_WIDTH).popupContainer(8.dp).padding(1.dp).onPreviewKeyEvent { event ->
+      val action: (() -> Unit)? =
+        when {
+          editor.lookupShown -> null
+          event.key == Key.Escape -> collapse
+          event.key == Key.Enter && event.isShiftPressed -> collapse
+          event.key == Key.Enter && event.isCtrlPressed -> {
+            {
+              collapse()
+              onDone()
+            }
+          }
+          event.isAltPressed &&
+            (event.key == Key.DirectionDown || event.key == Key.DirectionUp) -> {
+            {
+              val next = historyIndex + if (event.key == Key.DirectionDown) 1 else -1
+              editor.recentExpressions().getOrNull(next)?.let {
+                historyIndex = next
+                editor.replaceText(it)
+              }
+            }
+          }
+          else -> null
+        }
+      if (event.type == KeyEventType.KeyDown) action?.invoke()
+      action != null
+    },
+  ) {
+    Box(Modifier.fillMaxWidth().height(100.dp).background(background)) {
+      editor.content(
+        Modifier.fillMaxSize().padding(end = 22.dp).testTag("expandedField").focusRequester(focus),
+        background.toArgb().toLong() and 0xFFFFFFFF,
+        true,
+      )
+      Box(Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 2.dp)) {
+        ExpandIcon("collapse", IdeateBundle.message("expression.collapse"), collapse)
+      }
+    }
+    PopupAdText(
+      IdeateBundle.message(
+        "expression.history.ad",
+        if (IS_MAC) "⌥↓" else "Alt+Down",
+        if (IS_MAC) "⌥↑" else "Alt+Up",
+      ),
+    )
+  }
+}
+
+/** `AllIcons.General.ExpandComponent` or its collapse twin: 16 with 3 on either side. */
+@Composable
+private fun ExpandIcon(icon: String, tooltip: String, onClick: () -> Unit) {
+  HelpTooltip(tooltip, TooltipAlignment.BOTTOM, shortcut = if (IS_MAC) "⇧⏎" else "Shift+Enter") {
+    LocalIcons.current.painter("expui/inline/$icon.svg")?.let {
+      Image(
+        it,
+        tooltip,
+        Modifier.padding(horizontal = 3.dp)
+          .size(16.dp)
+          .pointerHoverIcon(PointerIcon.Hand)
+          .pointerInput(onClick) { detectTapGestures { onClick() } },
+      )
+    }
+  }
+}
+
+/**
+ * Where a line break and the blanks after it are drawn as ⏎ (`XDebuggerEditorBase.foldNewLines`).
+ */
+private val LINE_BREAK = Regex("\n\\s*")
+
+private fun oneLine(text: String) = text.trimStart().replace(LINE_BREAK, "⏎")
+
+/** `XDebuggerEditorBase.foldNewLines`: a one-line field shows each line break of [text] as ⏎. */
+internal fun foldNewLines(text: String): List<FoldRegion> {
+  val start = text.length - text.trimStart().length
+  val leading =
+    if (start == 0) emptyList()
+    else listOf(FoldRegion(-1, 0, start, "", expanded = false, neverExpands = true))
+  return leading +
+    LINE_BREAK.findAll(text, start).map {
+      FoldRegion(
+        -2L - it.range.first,
+        it.range.first,
+        it.range.last + 1,
+        "⏎",
+        expanded = false,
+        neverExpands = true,
+      )
+    }
+}
+
+/** The combo's frame inside its border's 3, and its arrow's part of it. */
+private val COMBO_WIDTH = 385.dp
+private val ARROW_WIDTH = 27.dp
+
+/**
  * A balloon field's backend document editor: its `embeddedEditors` [key], the document's [text],
- * whether its completion popup shows, its [lineHeight], and [content], drawn with the field's
- * modifier on its background (ARGB).
+ * whether its completion popup shows, its [lineHeight], its recent expressions (newest first) and
+ * what puts one into it, and [content], drawn with the field's modifier on its background (ARGB),
+ * [expanded][ExpandedExpression] or as one line.
  */
 class BreakpointFieldEditor(
   val key: String,
   val text: String,
   val lookupShown: Boolean,
   val lineHeight: Dp,
-  val content: @Composable (modifier: Modifier, background: Long) -> Unit,
+  val recentExpressions: () -> List<String>,
+  val replaceText: (String) -> Unit,
+  val content: @Composable (modifier: Modifier, background: Long, expanded: Boolean) -> Unit,
 )
 
 /** The client's text-less check box (28 wide) and its own label 33 from its left (issue 449). */

@@ -146,6 +146,17 @@ data class TerminalSessionPersistedTab(
 )
 
 /**
+ * A recent debugger expression, `XDebuggerHistoryManager.ExpressionState`, e.g. `text = "total >
+ * 5"`, `languageId = "JAVA"`, `mode = "EXPRESSION"` (or `CODE_FRAGMENT`).
+ */
+data class RecentExpression(
+  val text: String,
+  val languageId: String? = null,
+  val customInfo: String? = null,
+  val mode: String = "EXPRESSION",
+)
+
+/**
  * The editor tabs in JetBrains Client's own files, so Ideate and an installed JetBrains Client
  * share them for the same backend project. A project's folder is `<root>/projects/<sha1 of the
  * project id>` (`ThinClientProjectUtil.createProjectDir`), e.g. `projects/90838c85…ba48`; its
@@ -313,6 +324,79 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       setAttribute("value", tab)
     }
     write(workspaceFile, document)
+  }
+
+  /**
+   * The texts of [projectId]'s recent expressions under [id], e.g. `breakpointCondition`, newest
+   * first (`XDebuggerHistoryManager.getRecentExpressions`); empty when none were saved.
+   */
+  fun readRecentExpressions(projectId: String, id: String): List<String> {
+    val root = rootFor(projectId)
+    val workspaceFile =
+      workspaceFile(root, workspaceId(root, projectId, create = false) ?: return emptyList())
+    if (!workspaceFile.isFile) return emptyList()
+    return parse(workspaceFile)
+      .documentElement
+      .component(DEBUGGER_HISTORY)
+      ?.children(EXPRESSIONS)
+      ?.firstOrNull { it.getAttribute("id") == id }
+      ?.children(EXPRESSION)
+      .orEmpty()
+      .mapNotNull { it.recentExpression()?.text }
+  }
+
+  /**
+   * Puts [expression] first under [id] in the project's `debuggerHistoryManager`, as
+   * `XDebuggerHistoryManager.addRecentExpression` does: trimmed, an equal older one removed, at
+   * most [MAX_RECENT_EXPRESSIONS] kept. The other ids and components stay. A blank or very long
+   * expression isn't kept, nor one with a character XML can't hold.
+   */
+  // Deviation D26 (docs/deviations.md): JetBrains Client's balloon keeps these on the backend.
+  @Synchronized
+  fun addRecentExpression(projectId: String, id: String, expression: RecentExpression) {
+    val text = expression.text
+    if (text.isBlank() || text.length > MAX_EXPRESSION_LENGTH || NOT_IN_XML.containsMatchIn(text))
+      return
+    val root = rootFor(projectId)
+    val workspaceFile =
+      workspaceFile(root, checkNotNull(workspaceId(root, projectId, create = true)))
+    val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
+    val component =
+      document.documentElement.component(DEBUGGER_HISTORY)
+        ?: document.documentElement.append(document.createElement("component")).apply {
+          setAttribute("name", DEBUGGER_HISTORY)
+        }
+    val list =
+      component.children(EXPRESSIONS).firstOrNull { it.getAttribute("id") == id }
+        ?: component.append(document.createElement(EXPRESSIONS)).apply { setAttribute("id", id) }
+    val trimmed = expression.copy(text = text.trim())
+    val saved = list.children(EXPRESSION)
+    saved.drop(MAX_RECENT_EXPRESSIONS - 1).forEach(list::removeChild)
+    saved
+      .take(MAX_RECENT_EXPRESSIONS - 1)
+      .filter { it.recentExpression() == trimmed }
+      .forEach(list::removeChild)
+    val element = document.createElement(EXPRESSION)
+    list.insertBefore(element, list.firstChild)
+    fun tag(name: String, value: String?) {
+      if (value != null)
+        element.append(document.createElement(name)).append(document.createTextNode(value))
+    }
+    tag("expression-string", trimmed.text)
+    tag("language-id", trimmed.languageId)
+    tag("custom-info", trimmed.customInfo)
+    tag("evaluation-mode", trimmed.mode)
+    write(workspaceFile, document)
+  }
+
+  private fun Element.recentExpression(): RecentExpression? {
+    fun tag(name: String) = children(name).firstOrNull()?.textContent
+    return RecentExpression(
+      tag("expression-string") ?: return null,
+      tag("language-id"),
+      tag("custom-info"),
+      tag("evaluation-mode") ?: "EXPRESSION",
+    )
   }
 
   /**
@@ -1317,6 +1401,17 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     const val GROUP_BY_TOOL_ID = "groupByToolId"
     const val SHOW_PREVIEW = "showPreview"
     const val PROJECT_ID = "ProjectId"
+    const val DEBUGGER_HISTORY = "debuggerHistoryManager"
+    const val EXPRESSIONS = "expressions"
+    const val EXPRESSION = "expression"
+
+    /** The advanced setting `debugger.max.recent.expressions`' default. */
+    const val MAX_RECENT_EXPRESSIONS = 50
+    const val MAX_EXPRESSION_LENGTH = 100_000
+
+    /** The characters XML 1.0 can't hold: a file with one can't be read again. */
+    val NOT_IN_XML =
+      Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]")
     const val TERMINAL_TABS = "TerminalTabsStorage"
     const val TABS = "tabs"
     const val PERSISTED_TAB = "TerminalSessionPersistedTab"

@@ -128,6 +128,15 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
       override fun saveTerminalTabs(projectId: String, tabs: List<TerminalSessionPersistedTab>) =
         workspace.saveTerminalTabs(projectId, tabs)
 
+      override fun readRecentExpressions(projectId: String, id: String) =
+        workspace.readRecentExpressions(projectId, id)
+
+      override fun addRecentExpression(
+        projectId: String,
+        id: String,
+        expression: RecentExpression,
+      ) = workspace.addRecentExpression(projectId, id, expression)
+
       override fun readProjectProperty(projectId: String, key: String) =
         workspace.readProjectProperty(projectId, key)
 
@@ -206,6 +215,11 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
     fun readTerminalTabs(projectId: String): List<TerminalSessionPersistedTab> = emptyList()
 
     fun saveTerminalTabs(projectId: String, tabs: List<TerminalSessionPersistedTab>) {}
+
+    /** The recent debugger expressions ([JetBrainsWorkspace.readRecentExpressions]). */
+    fun readRecentExpressions(projectId: String, id: String): List<String> = emptyList()
+
+    fun addRecentExpression(projectId: String, id: String, expression: RecentExpression) {}
 
     /** A `PropertiesComponent` value ([JetBrainsWorkspace.readProjectProperty]). */
     fun readProjectProperty(projectId: String, key: String): String? = null

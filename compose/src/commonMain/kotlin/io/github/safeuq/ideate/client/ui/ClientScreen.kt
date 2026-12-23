@@ -1762,6 +1762,8 @@ private fun EditorIsland(
             saveLogpointExpression = session::saveLogpointExpression,
             openExpressionEditor = session::openExpressionEditor,
             closeExpressionEditor = session::closeExpressionEditor,
+            recentExpressions = session::recentExpressions,
+            replaceExpression = session::replaceExpression,
             focusEmbedded = session::focusEmbedded,
           )
         }

@@ -2926,7 +2926,7 @@ class ClientSession(
     }
     kernel.breakpoints { set ->
       val initial = set.json.jsonObject.getValue("initialBreakpoints").jsonArray
-      log("Breakpoints: ${initial.size} at start ${set.json.toString().take(1500)}")
+      log("Breakpoints: ${initial.size} at start ${withoutExpressions(set.json)}")
       // A new initial set (after a reconnect) replaces the old one: a breakpoint removed in between
       // must not stay drawn.
       mutableState.update { it.copy(breakpoints = emptyMap()) }
@@ -2937,7 +2937,7 @@ class ClientSession(
       kernel.collect(events) { event ->
         val json = event.json.jsonObject
         val type = json["type"]?.jsonPrimitive?.content.orEmpty()
-        log("Breakpoint event ${json.toString().take(1500)}")
+        log("Breakpoint event ${withoutExpressions(json)}")
         when {
           type.endsWith("BreakpointAdded") ->
             followBreakpoint(kernel, json.getValue("breakpointDto").jsonObject, event)
@@ -3063,6 +3063,35 @@ class ClientSession(
     expressionEditors.close(key)
   }
 
+  /** The recent expressions of a breakpoint's [field], newest first. */
+  fun recentExpressions(field: ExpressionField): List<String> =
+    projectId?.value?.let { savedEditors?.readRecentExpressions(it, field.historyId) }.orEmpty()
+
+  /** Puts a recent expression's [text] into the expression editor shown under [key]. */
+  fun replaceExpression(key: String, text: String) = onRd {
+    val session =
+      embeddedKeys.entries.firstOrNull { it.value == key }?.let { editSessions[it.key] }
+        ?: return@onRd log("No expression editor $key")
+    if (session.text != text)
+      session.replace(0, session.text, text, text.length, wholeTextReplaced = true)
+  }
+
+  /** The panels' saveTextInHistory, on every close; [document] is the text's own expression. */
+  private fun saveRecentExpression(field: ExpressionField, text: String, document: JsonObject?) {
+    val project = projectId?.value ?: return
+    val latest = document?.takeIf { it["expression"]?.jsonPrimitive?.contentOrNull == text }
+    savedEditors?.addRecentExpression(
+      project,
+      field.historyId,
+      RecentExpression(
+        text,
+        (latest?.get("language") as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull,
+        latest?.get("customInfo")?.jsonPrimitive?.contentOrNull,
+        latest?.get("mode")?.jsonPrimitive?.contentOrNull ?: "EXPRESSION",
+      ),
+    )
+  }
+
   /** What colours an expression field's text, by the field's embedded editor key. */
   private val expressionColours = mutableMapOf<String, (String) -> List<RawHighlight>>()
 
@@ -3083,7 +3112,7 @@ class ClientSession(
     val stateFlow = flows.flow(dto["state"]) ?: return log("Breakpoint $key: no state stream")
     breakpointStates[key] =
       kernel.collect(stateFlow) { state ->
-        log("Breakpoint $key state ${state.json.toString().take(1500)}")
+        log("Breakpoint $key state ${withoutExpressions(state.json)}")
         icon = mutableState.value.breakpoints[key]?.customIcon ?: icon
         val breakpoint =
           Breakpoints.fromState(id, state.json.jsonObject, icon, typeId, interLineTypes)
@@ -3154,16 +3183,15 @@ class ClientSession(
         logExpression =
           settings.logExpressionEditor?.let(editors::get)?.text ?: settings.logExpression,
       )
-    Breakpoints.changes(
-        breakpoint,
-        saved,
-        settings.conditionEditor?.let(expressionEditors::expression),
-        settings.logExpressionEditor?.let(expressionEditors::expression),
-      )
-      .forEach { change ->
-        log("Breakpoint ${request.key}: ${change.method} ${change.value}")
-        kernel.setBreakpoint(change.method, breakpoint.id, ++breakpointRequestId, change.value)
-      }
+    val condition = settings.conditionEditor?.let(expressionEditors::expression)
+    val logExpression = settings.logExpressionEditor?.let(expressionEditors::expression)
+    saveRecentExpression(ExpressionField.CONDITION, saved.condition, condition)
+    saveRecentExpression(ExpressionField.LOG, saved.logExpression, logExpression)
+    Breakpoints.changes(breakpoint, saved, condition, logExpression).forEach { change ->
+      // Without the value: an expression can hold private text.
+      log("Breakpoint ${request.key}: ${change.method}")
+      kernel.setBreakpoint(change.method, breakpoint.id, ++breakpointRequestId, change.value)
+    }
   }
 
   fun breakpointClick(click: BreakpointClick) = onRd {

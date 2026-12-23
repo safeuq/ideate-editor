@@ -17,6 +17,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -32,6 +34,7 @@ import io.github.safeuq.ideate.client.session.BreakpointEditorRequest
 import io.github.safeuq.ideate.client.session.BreakpointSettings
 import io.github.safeuq.ideate.client.session.Breakpoints
 import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.ExpressionField
 import io.github.safeuq.ideate.client.session.LineBreakpoint
@@ -39,6 +42,7 @@ import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupItem
 import io.github.safeuq.ideate.client.session.LookupKey
 import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.session.withoutExpressions
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -535,6 +539,167 @@ class BreakpointEditorTest {
         Breakpoints.settingsOf(saved),
         logExpressionDocument = expression("a", "CODE_FRAGMENT"),
       ),
+    )
+  }
+
+  /** The balloon's condition on a document, with [recent] expressions; what the UI did with it. */
+  private fun showWithHistory(
+    recent: List<String>,
+    test: androidx.compose.ui.test.ComposeUiTest.(ExpressionUse) -> Unit,
+  ) {
+    val use = ExpressionUse()
+    val actions =
+      EditorActions(
+        type = {},
+        key = { use.keys += it },
+        moveCaret = { _, _ -> },
+        undo = {},
+        redo = {},
+        openExpressionEditor = { _, field, onShown -> onShown(field.name) },
+        focusEmbedded = { use.focused = it },
+        recentExpressions = { field ->
+          if (field == ExpressionField.CONDITION) recent else emptyList()
+        },
+        replaceExpression = { key, text -> use.replaced += key to text },
+        closeBreakpointEditor = { use.saved += it },
+      )
+    val documents = mapOf("CONDITION" to document(ExpressionField.CONDITION, "a > 1"))
+    showWithDocuments(actions, { documents }) {
+      waitForIdle()
+      test(use)
+    }
+  }
+
+  private class ExpressionUse {
+    val keys = mutableListOf<EditorKey>()
+    val replaced = mutableListOf<Pair<String, String>>()
+    val saved = mutableListOf<BreakpointSettings?>()
+    var focused: String? = null
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/503
+   *
+   * The condition's arrow lists the recent expressions, a line break as ⏎; a click puts the whole
+   * expression into the document, and the field has the keys again. The balloon stays open.
+   */
+  @Test
+  fun theArrowListsTheRecentExpressions() =
+    showWithHistory(listOf("b == 2", "c &&\n    d")) { use ->
+      onNodeWithContentDescription("Recent expressions").performClick()
+      waitForIdle()
+      onNodeWithText("b == 2").assertExists()
+      onNodeWithText("c &&⏎d").performClick()
+      waitForIdle()
+      assertEquals(listOf("CONDITION" to "c &&\n    d"), use.replaced)
+      onAllNodesWithText("b == 2").assertCountEquals(0)
+      assertEquals("CONDITION", use.focused)
+      assertEquals(0, use.saved.size)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/503
+   *
+   * Shift+Enter opens the condition as a taller editor with the keys; Enter there is a line break,
+   * Alt+Down and Alt+Up go through the history, Escape closes only the taller editor and Ctrl+Enter
+   * the balloon too.
+   */
+  @Test
+  fun shiftEnterExpandsTheField() =
+    showWithHistory(listOf("newest", "older")) { use ->
+      fun expand() {
+        onNodeWithTag("conditionField").performKeyInput {
+          withKeyDown(Key.ShiftLeft) { pressKey(Key.Enter) }
+        }
+        waitForIdle()
+      }
+      expand()
+      val expanded = onNodeWithTag("expandedField")
+      assertEquals(100.dp, expanded.getBoundsInRoot().height)
+      assertEquals("CONDITION", use.focused)
+      expanded.performKeyInput {
+        pressKey(Key.Enter)
+        withKeyDown(Key.AltLeft) {
+          pressKey(Key.DirectionDown)
+          pressKey(Key.DirectionDown)
+          pressKey(Key.DirectionDown)
+          pressKey(Key.DirectionUp)
+        }
+      }
+      waitForIdle()
+      assertEquals(listOf(EditorKey.ENTER), use.keys)
+      assertEquals(listOf("newest", "older", "newest"), use.replaced.map { it.second })
+      expanded.performKeyInput { pressKey(Key.Escape) }
+      waitForIdle()
+      onNodeWithTag("expandedField").assertDoesNotExist()
+      assertEquals("CONDITION", use.focused)
+      assertEquals(0, use.saved.size)
+      expand()
+      onNodeWithTag("expandedField").performKeyInput {
+        withKeyDown(Key.CtrlLeft) { pressKey(Key.Enter) }
+      }
+      waitForIdle()
+      assertEquals(listOf("a > 1"), use.saved.map { it?.condition })
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/503
+   *
+   * A field of one line shows an expression of several lines whole: each line break and the blanks
+   * after it are one ⏎, blanks at the start are hidden (`XDebuggerEditorBase.foldNewLines`).
+   */
+  @Test
+  fun aFieldFoldsLineBreaks() {
+    assertEquals(
+      listOf(Triple(0, 2, ""), Triple(6, 9, "⏎"), Triple(10, 12, "⏎")),
+      foldNewLines("  a &&\n  b\n\nc").map { Triple(it.start, it.end, it.placeholder) },
+    )
+    assertEquals(emptyList(), foldNewLines("a > 1"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/503
+   *
+   * The Log field has the keys when the balloon opens for a logpoint; the Condition's document,
+   * shown a moment later, doesn't take them away.
+   */
+  @Test
+  fun aLaterDocumentLeavesTheKeysWithTheFocusedField() {
+    val log = "LOG" to document(ExpressionField.LOG, "")
+    var documents by mutableStateOf(mapOf(log))
+    var focused: String? = null
+    val actions =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = { _, _ -> },
+        undo = {},
+        redo = {},
+        openExpressionEditor = { _, field, onShown -> onShown(field.name) },
+        focusEmbedded = { focused = it },
+      )
+    showWithDocuments(actions, { documents }, logging = true) {
+      waitForIdle()
+      assertEquals("LOG", focused)
+      documents = mapOf(log, "CONDITION" to document(ExpressionField.CONDITION, ""))
+      waitForIdle()
+      assertEquals("LOG", focused)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/503
+   *
+   * A breakpoint in the log has none of its expressions' text: not after an escaped quote, nor in
+   * the tooltip, which names the condition.
+   */
+  @Test
+  fun theLogHasNoExpressions() {
+    val json =
+      """{"a":{"expression":"b == \"secret\" + c","mode":"EXPRESSION"},"tooltipDescription":"Condition: secret"}"""
+    assertEquals(
+      """{"a":{"expression":"…","mode":"EXPRESSION"},"tooltipDescription":"…"}""",
+      withoutExpressions(kotlinx.serialization.json.Json.parseToJsonElement(json)),
     )
   }
 }

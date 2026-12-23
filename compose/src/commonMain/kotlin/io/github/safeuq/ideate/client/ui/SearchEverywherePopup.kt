@@ -351,13 +351,17 @@ internal fun SearchEverywherePopup(
  * `StringUtil.shortenTextWithEllipsis(text, 80, 0)`. Kept one line high when there is none.
  */
 @Composable
-private fun ActionFooter(description: String?) {
+private fun ActionFooter(description: String?) = PopupAdText(shortenWithEllipsis(description, 80))
+
+/** A popup's advertiser line (`JBPopup.setAdText`). */
+@Composable
+internal fun PopupAdText(text: String) {
   // JBUI.CurrentTheme.Advertiser: borderInsets new-UI default insets(6, 20), FONT_SIZE_OFFSET -2.
   val (top, left, bottom, right) =
     Islands.insets("Popup.Advertiser.borderInsets", listOf(6, 20, 6, 20))
   val fontSizeOffset = Islands.int("Popup.Advertiser.fontSizeOffset", -2)
   BasicText(
-    shortenWithEllipsis(description, 80),
+    text,
     style =
       LocalClientFonts.current
         .label(Islands.color("Popup.Advertiser.foreground"))
