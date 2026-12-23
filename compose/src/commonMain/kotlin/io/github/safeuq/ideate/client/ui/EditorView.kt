@@ -2282,6 +2282,17 @@ fun EditorView(
             gutterMenuAnchor = null
           }
         }
+        val breakpointBackground =
+          remember(scheme) { scheme.style(listOf(listOf("BREAKPOINT_ATTRIBUTES"))).background }
+        val caretRowShown = kind != EditorKind.EMBEDDED
+        // Whether the rows show the caret's row at all.
+        val caretInRows = !readOnly || kind == EditorKind.PREVIEW
+        fun rowHighlights(visualRow: VisualLines.Row): List<Highlight> =
+          if (!visualRow.isFolded) highlightsByLine[visualRow.firstLine].orEmpty()
+          else
+            (visualRow.firstLine..visualRow.lastLine)
+              .flatMap { highlightsByLine[it].orEmpty() }
+              .distinct()
         LazyColumn(
           state = listState,
           modifier =
@@ -2290,6 +2301,29 @@ fun EditorView(
               .scrollable(scroll.scrollable, Orientation.Horizontal, reverseDirection = true)
               .background(Color(background))
               .drawWithContent {
+                clipRect {
+                  for (item in listState.layoutInfo.visibleItemsInfo) {
+                    if (item.index >= visual.rowCount) continue
+                    val visualRow = visual.row(item.index)
+                    val breakpoint = breakpointsByLine[visualRow.firstLine]
+                    drawRowBackgrounds(
+                      // The line is at the bottom of its item, under a logpoint's gap.
+                      top = item.offset + item.size - metrics.lineHeight,
+                      height = metrics.lineHeight,
+                      highlights = rowHighlights(visualRow),
+                      caretRowColor =
+                        if (caretRowShown && caretInRows && item.index == caretRow)
+                          scheme.color("CARET_ROW_COLOR")
+                        else null,
+                      // None for a disabled breakpoint or one that does not suspend.
+                      breakpointColor =
+                        breakpointBackground.takeIf {
+                          showGutter && breakpoint != null && Breakpoints.paintsLine(breakpoint)
+                        },
+                      gutterWidth = metrics.gutterWidth,
+                    )
+                  }
+                }
                 drawContent()
                 if (hint != null && currentFile.text.isEmpty())
                   drawText(
@@ -2771,10 +2805,7 @@ fun EditorView(
               line = line,
               lines = lines,
               font = font,
-              highlights =
-                if (!visualRow.isFolded) highlightsByLine[line].orEmpty()
-                else
-                  (line..visualRow.lastLine).flatMap { highlightsByLine[it].orEmpty() }.distinct(),
+              highlights = rowHighlights(visualRow),
               guides = lineGuides,
               selectedGuideLevel = caretGuide?.takeIf { it in lineGuides }?.indentLevel ?: -1,
               gutterIcons = gutterIconsByLine[row].orEmpty(),
@@ -2800,11 +2831,8 @@ fun EditorView(
               // drawn without whitespace marks, as in IntelliJ the strategy only sees the editor's
               // own settings.
               whitespaces = editorShown.whitespaces,
-              caretRowShown = kind != EditorKind.EMBEDDED,
-              caretColumn =
-                if ((!readOnly || kind == EditorKind.PREVIEW) && caretRow == row)
-                  visualRow.columnOf(caret)
-                else null,
+              caretRowShown = caretRowShown,
+              caretColumn = if (caretInRows && caretRow == row) visualRow.columnOf(caret) else null,
               caretVisible = !readOnly && focused && !focusInChild && caretOn && row == caretRow,
               showGutter = showGutter,
               showLineNumbers = showLineNumbers,
@@ -2881,6 +2909,9 @@ fun EditorView(
                     .fillMaxWidth()
                     .height(metrics.lineHeight.toDp())
                     .background(stickyBackground)
+                    .drawBehind {
+                      drawRowBackgrounds(0f, size.height, highlightsByLine[pinnedLine].orEmpty())
+                    }
                     .pointerInput(pinned) {
                       // StickyLineComponent: a click puts the caret at the scope's name and scrolls
                       // it into view, here just under the pinned lines above it.
@@ -3344,6 +3375,40 @@ internal fun <T> indentGuidesShown(indentGuides: Boolean, offValue: T, on: () ->
 internal fun caretOnAfter(blinking: Boolean, wasOn: Boolean): Boolean =
   if (blinking) !wasOn else true
 
+/**
+ * A row's backgrounds across its full width, [height] px from [top]: the caret row's band, a
+ * breakpoint's line and the whole-line highlights. Painted before any row's content, as
+ * `EditorGutterComponentImpl.paintComponent` paints every background before numbers and icons, so
+ * what reaches into the next row stays whole (issue 485).
+ */
+private fun DrawScope.drawRowBackgrounds(
+  top: Float,
+  height: Float,
+  highlights: List<Highlight>,
+  caretRowColor: Long? = null,
+  breakpointColor: Long? = null,
+  gutterWidth: Float = 0f,
+) {
+  caretRowColor?.let { drawRect(Color(it), Offset(0f, top), Size(size.width, height)) }
+  // A breakpoint's line (XBreakpointVisualRepresentation): BREAKPOINT_ATTRIBUTES' background over
+  // the text.
+  breakpointColor?.let {
+    drawRect(Color(it), Offset(gutterWidth, top), Size(size.width - gutterWidth, height))
+  }
+  // A diff block, and an empty diff block's 1 dp line: at the top of line 0, else at the bottom of
+  // the line before it (bucketByLine).
+  for (highlight in highlights) {
+    if (!highlight.wholeLines) continue
+    val background = Color(highlight.style.background ?: continue)
+    if (!highlight.emptyBlock) drawRect(background, Offset(0f, top), Size(size.width, height))
+    else {
+      val thickness = 1.dp.toPx()
+      val lineTop = if (highlight.start == 0) top else top + height - thickness
+      drawRect(background, Offset(0f, lineTop), Size(size.width, thickness))
+    }
+  }
+}
+
 @Composable
 private fun EditorLine(
   line: Int,
@@ -3492,8 +3557,6 @@ private fun EditorLine(
     }
   val interLineGhostPainter =
     if (interLineGhost) icons.painter(Breakpoints.NO_SUSPEND_ICON) else null
-  val breakpointBackground =
-    remember(scheme) { scheme.style(listOf(listOf("BREAKPOINT_ATTRIBUTES"))).background }
   val foldPainter =
     when {
       foldAnchor == null || !showGutter -> null
@@ -3519,30 +3582,6 @@ private fun EditorLine(
 
   Canvas(Modifier.fillMaxWidth().height(height)) {
     val isCaretLine = caretRowShown && caretColumn != null
-    if (isCaretLine) scheme.color("CARET_ROW_COLOR")?.let { drawRect(Color(it)) }
-    // A breakpoint's line (XBreakpointVisualRepresentation): BREAKPOINT_ATTRIBUTES' background over
-    // the text, none for a disabled breakpoint or one that does not suspend.
-    if (breakpoint != null && Breakpoints.paintsLine(breakpoint) && showGutter)
-      breakpointBackground?.let {
-        drawRect(
-          Color(it),
-          Offset(metrics.gutterWidth, 0f),
-          Size(size.width - metrics.gutterWidth, size.height),
-        )
-      }
-    // Whole-line backgrounds (a diff block) across the full width, and an empty diff block's 1 dp
-    // line: at the top of line 0, else at the bottom of the line before it (bucketByLine).
-    for (highlight in highlights) {
-      if (!highlight.wholeLines) continue
-      val background = Color(highlight.style.background ?: continue)
-      if (!highlight.emptyBlock) drawRect(background)
-      else {
-        val thickness = 1.dp.toPx()
-        val top = if (highlight.start == 0) 0f else size.height - thickness
-        drawRect(background, Offset(0f, top), Size(size.width, thickness))
-      }
-    }
-
     val textLeft = metrics.gutterWidth
     // Read here, in drawing: scrolling sideways redraws the visible lines without recomposing them.
     val scrollX = scroll.x

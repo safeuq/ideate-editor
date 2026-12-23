@@ -261,3 +261,12 @@ JetBrains Client, read from the sources and the logpoints frontend jar:
 Live check on Main.java, pointer on line 7's top edge: Before, 6 and 7 stay level with their text under the
 ghost; After, 6 and its fold arrow move up 3 px and 7 moves down 3 px. Test:
 `BreakpointsTest.hoverBetweenLinesMovesTheTwoNumbersApart`.
+
+## Addendum 2026-12-23 08:03 IST: row backgrounds are painted before all rows (issue 485)
+
+While the pointer is between two lines, the lower line's number and icons move down into the next row. Each row painted its own background, so the caret row's band covered the part that reached into it. IntelliJ paints every background first, then numbers and icons (`EditorGutterComponentImpl.paintComponent`).
+
+- `drawRowBackgrounds` (`EditorView.kt`) paints a row's full-width backgrounds: the caret row, a breakpoint's line, a diff block. The list calls it for every visible row before it draws the rows; a sticky line calls it for itself.
+- The numbers and icons stay in their rows. With no background left in the rows, nothing covers what reaches out of one, so a separate gutter layer isn't needed.
+- This also holds without the hover: at a small line spacing a 14 dp icon is higher than its row.
+- Test: `BreakpointHoverTest.aMovedIconStaysOverTheCaretRow` (13 pixel rows of the icon; 12 before the fix).

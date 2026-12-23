@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
@@ -13,7 +14,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.GutterIcon
+import io.github.safeuq.ideate.client.session.GutterIcons
 import io.github.safeuq.ideate.client.session.LineBreakpoint
 import io.github.safeuq.ideate.client.session.LineBreakpointTypes
 import io.github.safeuq.ideate.client.session.TextStyle
@@ -22,9 +26,11 @@ import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
+import io.github.safeuq.ideate.client.ui.theme.editorFont
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
@@ -47,7 +53,7 @@ class BreakpointHoverTest {
     EditorScheme(
       "Test",
       listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22))),
-      listOf(emptyMap()),
+      listOf(mapOf("CARET_ROW_COLOR" to 0xFF26282E)),
       emptyMap(),
     )
 
@@ -59,6 +65,7 @@ class BreakpointHoverTest {
     y: Float = 32f,
     tooltip: String = "Add Breakpoint",
     expectedLine: Int = 1,
+    shown: EditorFile = file,
     check: androidx.compose.ui.test.ComposeUiTest.() -> Unit = {},
   ) {
     val asked = mutableListOf<Int>()
@@ -81,7 +88,7 @@ class BreakpointHoverTest {
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
           EditorView(
-            file,
+            shown,
             scheme,
             actions,
             Modifier.size(300.dp, 200.dp).testTag("editor"),
@@ -151,7 +158,11 @@ class BreakpointHoverTest {
    * is (92, 49, 50) where a real breakpoint is (219, 92, 92) on the gutter's (25, 26, 28). The
    * theme's value, not the 0.5 default.
    */
-  @AfterTest fun backToDark() = LafManager.setCurrentLookAndFeel(LafManager.defaultDarkTheme)
+  @AfterTest
+  fun backToDefaults() {
+    LafManager.setCurrentLookAndFeel(LafManager.defaultDarkTheme)
+    editorFont = EditorFont()
+  }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/321 */
   @Test fun theGhostFadesTo35PercentInIslandsDark() = ghostAlpha(LafManager.defaultDarkTheme, 0.35f)
@@ -159,6 +170,47 @@ class BreakpointHoverTest {
   /** Bug: https://github.com/safeuq/ideate-editor/issues/321 (Islands Light sets 0.3) */
   @Test
   fun theGhostFadesTo30PercentInIslandsLight() = ghostAlpha(LafManager.defaultLightTheme, 0.3f)
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/485
+   *
+   * Between lines 1 and 2, line 2's gutter icon moves down with the gap; with lines about as high
+   * as the icon it reaches into line 3, whose caret row background must not cover it
+   * (EditorGutterComponentImpl.paintComponent: every background, then the icons).
+   */
+  @Test
+  fun aMovedIconStaysOverTheCaretRow() {
+    fun iconRows(caret: Int): Int {
+      var rows = 0
+      hoverSecondLineNumber(
+        true,
+        1,
+        interLine = true,
+        y = 14.5f,
+        tooltip = "Add Logpoint",
+        shown =
+          file.copy(
+            // In the numbers column, where the tooltip doesn't cover it.
+            gutterIcons =
+              listOf(GutterIcon(13, listOf("run.svg"), alignment = GutterIcons.LINE_NUMBERS)),
+            caret = caret,
+            selectionStart = caret,
+            selectionEnd = caret,
+          ),
+      ) {
+        val pixels = onNodeWithTag("editor").captureToImage().toPixelMap()
+        rows =
+          (0 until pixels.height).count { y ->
+            (0 until pixels.width).any { x -> pixels[x, y] == Color.Red }
+          }
+      }
+      return rows
+    }
+    editorFont = EditorFont(lineSpacing = 0.8f)
+    val whole = iconRows(caret = 0)
+    assertTrue(whole > 0, "no icon drawn")
+    assertEquals(whole, iconRows(caret = 22))
+  }
 
   private fun ghostAlpha(theme: UiTheme, expected: Float) {
     LafManager.setCurrentLookAndFeel(theme)
