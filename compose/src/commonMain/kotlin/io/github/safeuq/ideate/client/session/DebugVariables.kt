@@ -1,0 +1,383 @@
+package io.github.safeuq.ideate.client.session
+
+import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.kernel.DEBUGGER_RPC_PACKAGE
+import io.github.safeuq.ideate.client.kernel.JsonWithFlows
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/** What a piece of a value's text is; the theme and the editor's scheme give the colours. */
+enum class ValueStyle {
+  PLAIN,
+  NAME,
+  CHANGED_NAME,
+  TYPE,
+  STRING,
+  NUMBER,
+  KEYWORD,
+  ESCAPE,
+  COMMENT,
+  ERROR,
+  LOADING,
+}
+
+data class ValueText(val text: String, val style: ValueStyle)
+
+/** A row of the variables tree: a value, a group of values, or a message. */
+data class DebugValue(
+  val id: Int,
+  /** The row it is a child of; null at the top. */
+  val parent: Int?,
+  val place: Place,
+  val name: String,
+  val text: List<ValueText>,
+  /** The `XValueId` or `XValueGroupId`, with its type; null for a message. */
+  val container: JsonElement? = null,
+  val iconPath: String? = null,
+  val hasChildren: Boolean = false,
+  /** Something is still being worked out for this row. */
+  val waiting: Boolean = false,
+  /** Asks for the next children; set for the "more items" row. */
+  val more: (() -> Unit)? = null,
+) {
+  /** The order among the rows of one parent (`XValueContainerNode.getChildren`). */
+  enum class Place {
+    MESSAGE,
+    TOP,
+    VALUE,
+    BOTTOM,
+    /** "Collecting data…" and "more items": gone when the children are all there. */
+    TEMPORARY,
+  }
+}
+
+/**
+ * What the user did with a frame's variables, and the values seen, by the rows' names from the top:
+ * the next pause in the same method opens the same rows (`XDebuggerTreeState`).
+ */
+data class VariablesMemory(
+  val expanded: Set<List<String>> = emptySet(),
+  val selected: List<String>? = null,
+  val values: Map<List<String>, String> = emptyMap(),
+)
+
+/**
+ * The variables of [frame], as IntelliJ's `XDebuggerTree` holds them. The functions take the
+ * backend's `XValueComputeChildrenEvent`s and the user's choices.
+ */
+data class DebugVariables(
+  /** The [DebugFrame.id] they belong to. */
+  val frame: JsonElement,
+  val memory: VariablesMemory = VariablesMemory(),
+  val rows: Map<Int, DebugValue> = emptyMap(),
+  val expanded: Set<Int> = emptySet(),
+  val selected: Int? = null,
+  /** [memory] as it was at the pause before: what a value has changed from. */
+  private val before: VariablesMemory? = null,
+  private val nextId: Int = 0,
+) {
+  /** Whether the top rows are all there with their values. */
+  val settled: Boolean
+    get() = rows.isNotEmpty() && rows.values.none { it.parent == null && it.waiting }
+
+  /** The names from the top down to [row]. */
+  private fun path(row: DebugValue): List<String> =
+    row.parent?.let(rows::get)?.let(::path).orEmpty() + row.name
+
+  private fun adding(added: List<DebugValue>) =
+    copy(
+      rows =
+        rows + added.mapIndexed { index, row -> (nextId + index) to row.copy(id = nextId + index) },
+      nextId = nextId + added.size,
+    )
+
+  private fun without(parent: Int?, vararg places: DebugValue.Place) =
+    copy(rows = rows.filterValues { it.parent != parent || it.place !in places })
+
+  /** The children of [parent] are asked for: "Collecting data…" stands in for them. */
+  fun loading(parent: Int?) =
+    without(parent, DebugValue.Place.TEMPORARY)
+      .adding(
+        listOf(
+          DebugValue(
+            0,
+            parent,
+            DebugValue.Place.TEMPORARY,
+            "",
+            listOf(ValueText(IdeateBundle.message("debug.collecting.data"), ValueStyle.LOADING)),
+            waiting = true,
+          ),
+        ),
+      )
+
+  /** The children of [parent] can't be had: nothing stands in for them any more. */
+  fun failed(parent: Int?) = without(parent, DebugValue.Place.TEMPORARY)
+
+  fun toggled(id: Int): DebugVariables {
+    val row = rows[id] ?: return this
+    val open = id !in expanded
+    val path = path(row)
+    return copy(
+      expanded = if (open) expanded + id else expanded - id,
+      memory =
+        memory.copy(
+          expanded =
+            if (open) memory.expanded + listOf(path) else memory.expanded - listOf(path).toSet(),
+        ),
+    )
+  }
+
+  fun selecting(id: Int): DebugVariables {
+    val row = rows[id] ?: return this
+    return copy(selected = id, memory = memory.copy(selected = path(row)))
+  }
+
+  /** With an event about the children of [parent]; null for an event Ideate doesn't know. */
+  fun with(parent: Int?, message: JsonWithFlows): DebugVariables? {
+    val event = message.json.jsonObject
+    return when (typeOf(event)) {
+      "AddChildren" -> withChildren(parent, event)
+      "XValuePresentationEvent" -> withPresentation(event)
+      "SetErrorMessage" ->
+        without(parent, DebugValue.Place.MESSAGE, DebugValue.Place.TEMPORARY)
+          .withMessage(parent, event, "expui/status/error.svg", ValueStyle.ERROR)
+      "SetMessage" ->
+        without(parent, DebugValue.Place.MESSAGE)
+          .withMessage(parent, event, iconPath(event["icon"]), ValueStyle.PLAIN)
+      "TooManyChildren" -> {
+        val next = message.signal(event["addNextChildren"])
+        val remaining = event.getValue("remaining").jsonPrimitive.int
+        val text =
+          if (remaining < 0) IdeateBundle.message("debug.more.items.unknown")
+          else IdeateBundle.message("debug.more.items", remaining)
+        without(parent, DebugValue.Place.TEMPORARY)
+          .adding(
+            listOf(
+              DebugValue(
+                0,
+                parent,
+                DebugValue.Place.TEMPORARY,
+                "",
+                listOf(ValueText(text, ValueStyle.COMMENT)),
+                more = next?.let { { it.trySend(Unit) } },
+              ),
+            ),
+          )
+      }
+      // shortcut: a value's links ("View" on a long text, toString on demand) don't show, until
+      // they can be answered.
+      "XValueFullValueEvaluatorEvent",
+      "XValueAdditionalLinkEvent",
+      "SetAlreadySorted" -> this
+      else -> null
+    }
+  }
+
+  private fun withMessage(parent: Int?, event: JsonObject, icon: String?, style: ValueStyle) =
+    adding(
+      event.getValue("message").jsonPrimitive.content.lines().map {
+        DebugValue(
+          0,
+          parent,
+          DebugValue.Place.MESSAGE,
+          "",
+          listOf(ValueText(it, style)),
+          iconPath = icon,
+        )
+      },
+    )
+
+  private fun withChildren(parent: Int?, event: JsonObject): DebugVariables {
+    fun value(place: DebugValue.Place, dto: JsonObject, name: String?) =
+      DebugValue(
+        0,
+        parent,
+        place,
+        name.orEmpty(),
+        nameText(name, false) +
+          ValueText(" = ", ValueStyle.PLAIN) +
+          ValueText(IdeateBundle.message("debug.collecting.data"), ValueStyle.LOADING),
+        containerId("XValueId", dto.getValue("id")),
+        waiting = true,
+      )
+    fun group(place: DebugValue.Place, dto: JsonObject): DebugValue {
+      val name = dto.getValue("groupName").jsonPrimitive.content
+      val comment = dto["comment"]?.jsonPrimitive?.contentOrNull
+      return DebugValue(
+        0,
+        parent,
+        place,
+        name,
+        listOf(ValueText(name, ValueStyle.PLAIN)) +
+          if (comment == null) emptyList()
+          else
+            listOf(
+              ValueText(dto.getValue("separator").jsonPrimitive.content, ValueStyle.PLAIN),
+              ValueText(comment, ValueStyle.COMMENT),
+            ),
+        containerId("XValueGroupId", dto.getValue("id")),
+        iconPath(dto["icon"]),
+        hasChildren = true,
+      )
+    }
+    fun dtos(name: String) = event.getValue(name).jsonArray.map { it.jsonObject }
+    val names = event.getValue("names").jsonArray.map { it.jsonPrimitive.content }
+    val topGroups = dtos("topGroups")
+    val bottomGroups = dtos("bottomGroups")
+    val added =
+      dtos("topValues").map {
+        value(DebugValue.Place.TOP, it, it["name"]?.jsonPrimitive?.contentOrNull)
+      } +
+        topGroups.map { group(DebugValue.Place.TOP, it) } +
+        names.zip(dtos("children")) { name, dto -> value(DebugValue.Place.VALUE, dto, name) } +
+        bottomGroups.map { group(DebugValue.Place.BOTTOM, it) }
+    val open =
+      (topGroups + bottomGroups)
+        .filter { it["isAutoExpand"]?.jsonPrimitive?.boolean == true }
+        .map { containerId("XValueGroupId", it.getValue("id")) }
+        .toSet()
+    val left =
+      if (event.getValue("isLast").jsonPrimitive.boolean) {
+        without(parent, DebugValue.Place.TEMPORARY)
+      } else this
+    val with = left.adding(added)
+    return (nextId until with.nextId).fold(with) { variables, id ->
+      val row = variables.rows.getValue(id)
+      when {
+        !row.hasChildren -> variables
+        row.container in open -> variables.copy(expanded = variables.expanded + id)
+        else -> variables.restoring(row)
+      }
+    }
+  }
+
+  private fun withPresentation(event: JsonObject): DebugVariables {
+    val id = containerId("XValueId", event.getValue("xValueId"))
+    val row = rows.values.firstOrNull { it.container == id } ?: return this
+    val sent = event.getValue("presentation").jsonObject
+    val isExtended = typeOf(sent) == "ExtendedPresentation"
+    val shown = if (isExtended) sent.getValue("presentation").jsonObject else sent
+    val value = valueText(shown)
+    val raw = value.joinToString("") { it.text }
+    val path = path(row)
+    val changed =
+      if (isExtended) sent["isModified"]?.jsonPrimitive?.boolean == true
+      else
+        before != null &&
+          (row.parent == null || path.dropLast(1) in before.expanded) &&
+          before.values[path] != raw
+    val named = shown["isShownName"]?.jsonPrimitive?.boolean != false
+    val separator = shown["separator"]?.jsonPrimitive?.content ?: " = "
+    val type = shown["presentationType"]?.jsonPrimitive?.contentOrNull
+    val next =
+      row.copy(
+        text =
+          (if (named) nameText(row.name, changed) else emptyList()) +
+            ValueText(separator, ValueStyle.PLAIN) +
+            listOfNotNull(type?.let { ValueText("{$it} ", ValueStyle.TYPE) }) +
+            value,
+        iconPath = iconPath(shown["icon"]),
+        hasChildren = shown.getValue("hasChildren").jsonPrimitive.boolean,
+        waiting = false,
+      )
+    return copy(
+        rows = rows + (row.id to next),
+        memory = memory.copy(values = memory.values + (path to raw)),
+      )
+      .restoring(next)
+  }
+
+  /** [row] opened and selected as it was at the pause before (`XDebuggerTreeRestorer`). */
+  private fun restoring(row: DebugValue): DebugVariables {
+    val path = path(row)
+    return copy(
+      expanded = if (row.hasChildren && path in memory.expanded) expanded + row.id else expanded,
+      selected = if (selected == null && path == memory.selected) row.id else selected,
+    )
+  }
+
+  companion object {
+    fun of(frame: JsonElement, memory: VariablesMemory?) =
+      DebugVariables(frame, memory ?: VariablesMemory(), before = memory).loading(null)
+  }
+}
+
+/** An `XContainerId`: it is sealed, so the backend reads the type first. */
+internal fun containerId(type: String, id: JsonElement) =
+  JsonObject(mapOf("type" to JsonPrimitive("$DEBUGGER_RPC_PACKAGE.$type")) + id.jsonObject)
+
+/** `XValueNodeImpl.MAX_NAME_LENGTH`. */
+private const val MAX_NAME_LENGTH = 100
+
+/** `XValuePresentationUtil.renderName`: on one line, and not too long. */
+private fun nameText(name: String?, changed: Boolean): List<ValueText> {
+  val line = name.orEmpty().split(' ', '\n', '\r', '\t', '\b', '\u000C').filter { it.isNotEmpty() }
+  if (line.isEmpty()) return emptyList()
+  return listOf(
+    ValueText(
+      line.joinToString(" ").take(MAX_NAME_LENGTH),
+      if (changed) ValueStyle.CHANGED_NAME else ValueStyle.NAME,
+    ),
+  )
+}
+
+/** The value of a simple or an advanced presentation (`XValueTextRendererImpl`). */
+private fun valueText(presentation: JsonObject): List<ValueText> {
+  val parts =
+    presentation["parts"]?.jsonArray
+      ?: return escaped(presentation.getValue("value").jsonPrimitive.content, ValueStyle.PLAIN)
+  return parts.flatMap { part ->
+    val fields = part.jsonObject
+    val text = fields.getValue("text").jsonPrimitive.content
+    when (typeOf(fields)) {
+      "StringValue",
+      "StringValueWithHighlighting" -> {
+        val quote = ValueText("\"", ValueStyle.STRING)
+        val most = fields["maxLength"]?.jsonPrimitive?.int ?: -1
+        val special = fields["additionalSpecialCharsToHighlight"]?.jsonPrimitive?.contentOrNull
+        val shown = if (most < 0) text else text.take(most)
+        listOf(quote) + escaped(shown, ValueStyle.STRING, special.orEmpty()) + quote
+      }
+      "Value" -> escaped(text, ValueStyle.PLAIN)
+      "NumericValue" -> listOf(ValueText(text, ValueStyle.NUMBER))
+      "KeywordValue" -> listOf(ValueText(text, ValueStyle.KEYWORD))
+      "Comment" -> listOf(ValueText(text, ValueStyle.COMMENT))
+      "Error" -> listOf(ValueText(text, ValueStyle.ERROR))
+      // Special symbols, and values whose colour isn't sent (IJPL-160146).
+      else -> listOf(ValueText(text, ValueStyle.PLAIN))
+    }
+  }
+}
+
+private val ESCAPES =
+  mapOf(
+    '\n' to 'n',
+    '\r' to 'r',
+    '\t' to 't',
+    '\b' to 'b',
+    '\u000C' to 'f',
+    '\u0007' to 'a',
+    '\u000B' to 'v',
+  )
+
+/** `XValuePresentationUtil.renderValue`: a line break shows as `\n`, in the escapes' colour. */
+private fun escaped(value: String, style: ValueStyle, special: String = ""): List<ValueText> {
+  val pieces = mutableListOf<ValueText>()
+  var start = 0
+  value.forEachIndexed { index, char ->
+    val escape = ESCAPES[char]
+    if (escape == null && char !in special) return@forEachIndexed
+    if (index > start) pieces += ValueText(value.substring(start, index), style)
+    pieces += ValueText(if (escape != null) "\\$escape" else "$char", ValueStyle.ESCAPE)
+    start = index + 1
+  }
+  if (start < value.length) pieces += ValueText(value.substring(start), style)
+  return pieces
+}

@@ -315,3 +315,37 @@ The backend also sends each step of a test run as `TestsRunContentModel.testEven
 build a tree of its own (`ThinClientTestConsoleProperties`). Ideate doesn't need it while the backend paints one.
 
 **Not checked:** a test run by Gradle or Maven, JUnit 5, and TestNG.
+
+## Addendum 2026-12-23 11:29 IST: part 3 is built
+
+Beside the frames, the Debug window shows the selected frame's variables: icon, name, type and value. An object opens
+into its fields. Code: `session/DebugVariables.kt` (what each `computeChildren` event does to the rows),
+`DebugSessions.loadVariables` and `loadChildren`, `VariablesView` in `ui/DebugToolWindow.kt`.
+
+| What | How it works |
+|---|---|
+| Children | `XValueApi.computeChildren(id)`; the id needs its type, e.g. `{"type":"…XStackFrameId","uid":20}` |
+| After a step | the rows that were open, and the selected one, are open again in the same frame (`equalityObject`; the last 100 frames are remembered) |
+| A changed value | its name is blue, e.g. `index` from 0 to 1 |
+| More than 100 children | a row "… more items" that loads the next ones |
+| While the program runs | the last values stay for 100 ms, then "Variables are not available" |
+
+**Layout.** The divider can be dragged. As in JetBrains Client, one proportion holds for both forms (side by side, and
+frames above variables). Ideate forgets it when it quits. The frames are above the variables when the window is
+docked left or right, and on an upright phone (D32).
+
+**Keys.** F8, F7, ⇧F8 and F9 work with the focus in the Debug window and in the editor. (F9 is Resume in the "macOS"
+keymap too, beside ⌥⌘R.) This found a fault: a step longer than 100 ms emptied the frames list, the focus went with it,
+and the next keys did nothing. The two lists now stay in place while they are empty (`FrameListTest`). Five F8 at 150 ms
+each made exactly five steps. Pressed with no pause between them, some were dropped: the program was running then.
+
+⇧F8 in a lambda that `List.forEach` calls stops at the statement after the call. That is the debugger's own stop: the
+same call without the key gives the same line.
+
+**Reconnect.** With issue 516 the session goes on after a dropped connection: the frames, variables, current line and
+console stay, and the next step's values arrive. The window's buttons and keys are off while there is no connection.
+
+**Not in part 3:** a value's links, "View" on a long text, and the right-click menu: issue 532.
+
+**Not checked yet:** side by side with JetBrains Client, the light theme, the window docked at the side, dragging the
+divider in the running app, JUnit 5, and a test run by Gradle.

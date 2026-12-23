@@ -1630,7 +1630,14 @@ private fun ToolWindowContent(
     window == ToolWindow.PROBLEMS ->
       ProblemsToolWindow(state, session, problemsTab, onNavigated, Modifier.fillMaxSize(), scroll)
     window.id == DEBUG_WINDOW ->
-      DebugToolWindow(state, session, Modifier.fillMaxSize(), scroll, portrait)
+      DebugToolWindow(
+        state,
+        session,
+        Modifier.fillMaxSize(),
+        scroll,
+        portrait,
+        docked = window.place.side != Side.BOTTOM,
+      )
     else -> BackendToolWindowContent(window, state, session, scroll, portrait)
   }
 

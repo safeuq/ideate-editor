@@ -6,13 +6,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
@@ -50,6 +53,8 @@ data class DebugFrame(
   val caption: String? = null,
   /** The file's scope colour, e.g. a library's. */
   val background: Long? = null,
+  /** Equal for the same method at the next pause (`XStackFrame.getEqualityObject`). */
+  val sameAs: JsonElement? = null,
 )
 
 /** Where a paused program stands, and what its Threads & Variables view shows. */
@@ -70,6 +75,10 @@ data class DebugPause(
   val framesLoading: Boolean = true,
   /** The backend's words when it couldn't get the frames. */
   val framesError: String? = null,
+  /** The current frame's [DebugFrame.sameAs]. */
+  val frameSameAs: JsonElement? = null,
+  /** Null until they are asked for. */
+  val variables: DebugVariables? = null,
 )
 
 /** The views of a session's tab. */
@@ -98,6 +107,10 @@ data class DebugTab(
   val view: DebugView = DebugView.CONSOLE,
   /** A breakpoint has brought up the Threads view; it does so once (`FocusOnce`). */
   val threadsShown: Boolean = false,
+  /** The backend's words for what the program does, e.g. "The application is running". */
+  val message: String? = null,
+  /** The opened rows of the variables, by [DebugFrame.sameAs]. */
+  val memories: Map<JsonElement, VariablesMemory> = emptyMap(),
 )
 
 /** The Debug window: no tabs, no window. */
@@ -158,6 +171,7 @@ internal class DebugSessions(
 
   suspend fun follow() {
     launch { followPart(watching, { it.thread?.id }, ::loadFrames) }
+    launch { followPart(watching, { it.frame }, ::loadVariables) }
     launch {
       followPart(choosingThread, { it.context.takeIf { _ -> it.threadsLoading } }, ::loadThreads)
     }
@@ -199,6 +213,13 @@ internal class DebugSessions(
               state.update { it.changing(id, DebugTab::atBreakpoint) }
               select(id)
               showWindow()
+            }
+          }
+        }
+        launch {
+          message.flow(session["currentStateMessageFlow"])?.collect { words ->
+            state.update {
+              it.changing(id) { tab -> tab.copy(message = words.json.jsonPrimitive.contentOrNull) }
             }
           }
         }
@@ -380,6 +401,89 @@ internal class DebugSessions(
     }
   }
 
+  /** Changes the variables of [frame], unless another frame or pause has taken over. */
+  private fun changeVariables(
+    id: String,
+    pause: DebugPause,
+    frame: JsonElement,
+    change: (DebugVariables) -> DebugVariables,
+  ) = state.update {
+    it.changing(id) { tab ->
+      val now = tab.pause?.takeIf { it.context == pause.context && it.frame == frame }
+      val variables = now?.variables?.takeIf { it.frame == frame } ?: return@changing tab
+      tab.with(now, change(variables))
+    }
+  }
+
+  /** The current frame's variables, and the children of every row that is open. */
+  private suspend fun loadVariables(id: String, pause: DebugPause) = coroutineScope {
+    val frame = pause.frame ?: return@coroutineScope
+    change(id, pause) { now ->
+      if (now.frame != frame) now
+      else {
+        val memory =
+          now.frameSameAs?.let { same ->
+            state.value.tabs.firstOrNull { it.id == id }?.memories?.get(same)
+          }
+        now.copy(variables = DebugVariables.of(frame, memory))
+      }
+    }
+    launch { loadChildren(id, pause, frame, null, containerId("XStackFrameId", frame)) }
+    // A closed row's children stay, as in IntelliJ: opening it again asks for nothing.
+    val asked = mutableSetOf<Int>()
+    state
+      .map { pauseOf(id)?.variables?.takeIf { it.frame == frame } }
+      .distinctUntilChangedBy { it?.expanded }
+      .collect { variables ->
+        variables?.expanded?.filter(asked::add)?.forEach { row ->
+          val container = variables.rows[row]?.container ?: return@forEach
+          changeVariables(id, pause, frame) { it.loading(row) }
+          launch { loadChildren(id, pause, frame, row, container) }
+        }
+      }
+  }
+
+  /** `FrontendXValueContainer.computeChildren`. The stream stays open: values can change. */
+  private suspend fun loadChildren(
+    id: String,
+    pause: DebugPause,
+    frame: JsonElement,
+    parent: Int?,
+    container: JsonElement,
+  ) {
+    try {
+      (apis.value.call("computeChildren", container) as Flow<*>).collect { message ->
+        val event = message as JsonWithFlows
+        changeVariables(id, pause, frame) {
+          it.with(parent, event)
+            ?: it.also { unknown("value event", typeOf(event.json.jsonObject)) }
+        }
+      }
+    } catch (failure: Exception) {
+      if (failure is CancellationException) throw failure
+      log("Debug: a value's children failed with ${failure::class.simpleName}")
+      changeVariables(id, pause, frame) { it.failed(parent) }
+    }
+  }
+
+  private fun onVariables(id: String, change: (DebugVariables) -> DebugVariables) {
+    val pause = pauseOf(id) ?: return
+    changeVariables(id, pause, pause.frame ?: return, change)
+  }
+
+  /** Opens or closes a row of the variables. */
+  fun toggleValue(id: String, row: Int) = onVariables(id) { it.toggled(row) }
+
+  fun selectValue(id: String, row: Int) = onVariables(id) { it.selecting(row) }
+
+  /** A double click on "more items": the next ones come, with "Collecting data…" until then. */
+  fun moreValues(id: String, row: Int) {
+    val value = pauseOf(id)?.variables?.rows?.get(row) ?: return
+    val more = value.more ?: return
+    onVariables(id) { it.loading(value.parent) }
+    more()
+  }
+
   /** Tells whether the Threads & Variables view shows. */
   fun watch(shown: Boolean) {
     watching.value = shown
@@ -399,7 +503,13 @@ internal class DebugSessions(
     val pause = pauseOf(id) ?: return
     if (thread.id == pause.thread?.id) return
     change(id, pause) {
-      it.copy(thread = thread, frame = null, frames = emptyList(), framesLoading = true)
+      it.copy(
+        thread = thread,
+        frame = null,
+        frameSameAs = null,
+        frames = emptyList(),
+        framesLoading = true,
+      )
     }
   }
 
@@ -412,6 +522,7 @@ internal class DebugSessions(
     change(id, pause) {
       it.copy(
         frame = frameId,
+        frameSameAs = pause.frames[index].sameAs,
         position = pause.frames[index].position,
         isTopFrame = index == 0,
         chosen = it.chosen + 1,
@@ -520,7 +631,7 @@ internal class DebugSessions(
 }
 
 /** `…XDebuggerSessionEvent.SessionPaused` → `SessionPaused`. */
-private fun typeOf(message: JsonObject) =
+internal fun typeOf(message: JsonObject) =
   message["type"]?.jsonPrimitive?.content?.substringAfterLast('.')
 
 /** The tab with an `XDebugSessionState`. A session stopped while paused still says `isPaused`. */
@@ -542,6 +653,23 @@ private fun DebugTab.with(sessionState: JsonObject): DebugTab {
   )
 }
 
+/** `debugger.tree.states.depth`. */
+private const val MOST_MEMORIES = 100
+
+/** The tab with [variables] at [pause], and what is to be remembered of them. */
+private fun DebugTab.with(pause: DebugPause, variables: DebugVariables): DebugTab {
+  val same = pause.frameSameAs
+  return copy(
+    pause = pause.copy(variables = variables),
+    memories =
+      if (same == null) memories
+      else
+        (memories - same + (same to variables.memory)).let {
+          if (it.size > MOST_MEMORIES) it - it.keys.first() else it
+        },
+  )
+}
+
 /** The tab at a pause's `SuspendData`. */
 private fun DebugTab.atPause(suspended: JsonObject): DebugTab {
   val context = suspended["suspendContextDto"] as? JsonObject ?: return this
@@ -553,6 +681,7 @@ private fun DebugTab.atPause(suspended: JsonObject): DebugTab {
         (suspended["executionStack"] as? JsonObject)?.let(::threadOf),
         frame?.id,
         frame?.position ?: positionOf(suspended["topSourcePositionDto"]),
+        frameSameAs = frame?.sameAs,
       ),
   )
 }
@@ -570,6 +699,7 @@ private fun DebugTab.atFrame(event: JsonObject): DebugTab {
       pause.copy(
         thread = thread,
         frame = frame.id,
+        frameSameAs = frame.sameAs,
         position = frame.position,
         isTopFrame = event["isTopFrame"]?.jsonPrimitive?.boolean ?: true,
         threads =
@@ -610,6 +740,7 @@ private fun frameOf(frame: JsonObject): DebugFrame {
       separatorAbove = caption?.get("hasSeparatorAbove")?.jsonPrimitive?.boolean == true,
       caption = caption?.get("caption")?.jsonPrimitive?.contentOrNull,
       background = colorRef(frame["backgroundColor"])?.argb,
+      sameAs = frame["equalityObject"]?.takeIf { it !is JsonNull },
     )
     .presentedAs(frame.getValue("textPresentation").jsonObject)
 }

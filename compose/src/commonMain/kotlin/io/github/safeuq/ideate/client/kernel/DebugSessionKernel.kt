@@ -10,7 +10,9 @@ import kotlinx.serialization.builtins.serializer
  */
 private val sessionStreams =
   RemoteKind.Data(
-    JsonWithFlowsSerializer(setOf("eventFlow", "sessionEvents", "pausedInfo", "showTab")),
+    JsonWithFlowsSerializer(
+      setOf("eventFlow", "sessionEvents", "pausedInfo", "showTab", "currentStateMessageFlow"),
+    ),
   )
 
 /** IntelliJ's `XDebuggerManagerApi`, the methods for sessions (FrontendXDebuggerManager). */
@@ -78,6 +80,24 @@ internal val ExecutionStackApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
     ),
   )
 
+/** IntelliJ's `XValueApi`: a frame's variables, and a value's children. */
+internal val ValueApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
+  DebuggerApiDescriptor(
+    "$DEBUGGER_RPC_PACKAGE.XValueApi",
+    mapOf(
+      signature(
+        "computeChildren",
+        RemoteKind.Flow(
+          RemoteKind.Data(
+            JsonWithFlowsSerializer(emptySet(), signalKeys = setOf("addNextChildren")),
+          ),
+          nullable = false,
+        ),
+        "id" to debuggerJson,
+      ),
+    ),
+  )
+
 /** IntelliJ's `XDebugSessionTabApi`: when to show a session's tab, and when it paused. */
 internal val DebugSessionTabApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
   DebuggerApiDescriptor(
@@ -110,6 +130,7 @@ internal class DebugApis(
   val manager: DebuggerJsonApi,
   val session: DebuggerJsonApi,
   val stack: DebuggerJsonApi,
+  val value: DebuggerJsonApi,
   val tab: DebuggerJsonApi,
   val process: DebuggerJsonApi,
 )

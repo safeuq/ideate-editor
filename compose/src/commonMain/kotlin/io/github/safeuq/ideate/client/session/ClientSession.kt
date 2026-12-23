@@ -880,12 +880,20 @@ class ClientSession(
 
   fun selectDebugFrame(id: String, frame: DebugFrame) = debugSessions?.selectFrame(id, frame.id)
 
+  /** The variables' rows: a [DebugValue.id] each. */
+  fun toggleDebugValue(id: String, row: Int) = debugSessions?.toggleValue(id, row)
+
+  fun selectDebugValue(id: String, row: Int) = debugSessions?.selectValue(id, row)
+
+  fun moreDebugValues(id: String, row: Int) = debugSessions?.moreValues(id, row)
+
   /**
    * A debugger action's shortcut, e.g. F8 for `StepOver`: true when the selected session is paused
    * and took it.
    */
   fun debugAction(actionId: String): Boolean {
-    val tab = mutableState.value.debug.selectedTab?.takeIf { it.paused } ?: return false
+    val current = mutableState.value.takeIf { !it.disconnected } ?: return false
+    val tab = current.debug.selectedTab?.takeIf { it.paused } ?: return false
     when (actionId) {
       "Resume" -> debugResume(tab.id)
       "StepInto" -> debugStepInto(tab.id)

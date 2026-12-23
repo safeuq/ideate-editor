@@ -5,17 +5,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runDesktopComposeUiTest
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.connect.ConnectController
@@ -41,10 +48,14 @@ import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 import kotlin.test.Test
-import kotlin.test.assertNotSame
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 import org.jetbrains.skia.Image
 import org.junit.jupiter.api.Assumptions.assumeTrue
+
+/** `{String[0]@937}` without the number, which each run picks anew. */
+private fun unnumbered(value: String) = value.replace(Regex("@\\d+"), "")
 
 private fun DebugFrame.name() = text.joinToString("") { it.text }
 
@@ -71,6 +82,8 @@ class DebugLiveTest {
     private val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
     private val sockets = CopyOnWriteArrayList<Socket>()
     val localPort = server.localPort
+    val isConnected
+      get() = sockets.isNotEmpty()
 
     init {
       thread(isDaemon = true) {
@@ -170,6 +183,10 @@ class DebugLiveTest {
           onNodeWithText(text).performClick()
         }
         fun tab() = state()?.debug?.selectedTab
+        fun variables() =
+          tab()?.pause?.variables?.rows?.values.orEmpty().map { row ->
+            unnumbered(row.text.joinToString("") { it.text })
+          }
         fun console() =
           tab()?.consoleId?.let { id ->
             state()?.let { state ->
@@ -202,9 +219,14 @@ class DebugLiveTest {
           tab()?.pause?.let { !it.framesLoading && it.frames.size == 1 } == true
         }
         poll("the line") { state()?.executionPoint?.line == 4 }
+        poll("the variables") {
+          variables() ==
+            listOf("args = {String[0]@937} []", "total = 0", "index = 0").map(::unnumbered)
+        }
         shot("debug-window")
         onAllNodesWithContentDescription("Step Over", substring = true).onLast().performClick()
         poll("a step") { state()?.executionPoint?.line == 3 }
+        poll("the step's variables") { variables().size == 3 }
         shot("debug-stepped")
         controller.session!!.debugResume(tab()!!.id)
         poll("the next turn") { state()?.executionPoint?.line == 4 }
@@ -221,12 +243,18 @@ class DebugLiveTest {
         val before = controller.session
         val text = console()!!.text
         relay.drop()
-        poll("a new session") { controller.session !== before }
-        poll("paused again") { tab()?.paused == true && console()?.text == text }
-        assertNotSame(before, controller.session)
+        // Too quick to be seen as disconnected.
+        poll("the connection again") { relay.isConnected && state()?.disconnected == false }
+        assertSame(before, controller.session)
+        assertTrue(tab()?.paused == true && console()?.text == text)
         poll("the line again") { state()?.executionPoint?.line == 4 }
         poll("the frames again") { tab()?.pause?.frames?.size == 1 }
         shot("debug-reconnected")
+        // The streams are the old ones: a step's news comes through them.
+        onAllNodesWithContentDescription("Step Over", substring = true).onLast().performClick()
+        poll("a step after the reconnect") {
+          state()?.executionPoint?.line == 3 && variables().contains("total = 1")
+        }
 
         onAllNodesWithContentDescription("Resume Program", substring = true).onLast().performClick()
         // A lambda the JDK calls.
@@ -244,6 +272,12 @@ class DebugLiveTest {
         // the same way, doesn't); showing the view again lays it out.
         pressText("Console")
         pressText("Threads & Variables")
+        val item = tab()!!.pause!!.variables!!
+        controller.session!!.toggleDebugValue(
+          tab()!!.id,
+          item.rows.values.first { it.name == "item" }.id,
+        )
+        poll("the item's own value") { variables().any { it.startsWith("value = ") } }
         shot("debug-lambda")
         // The JDK's frames, folded as in IntelliJ: they have no line.
         pressText("2 hidden frames")
@@ -279,6 +313,38 @@ class DebugLiveTest {
 
         pressDebug()
         poll("the second run") { tab()?.paused == true }
+        // The keys, first with the focus in the window, then in the editor.
+        fun press(key: Key, shift: Boolean = false) =
+          onAllNodes(isRoot())[0].performKeyInput {
+            if (shift) withKeyDown(Key.ShiftLeft) { pressKey(key) } else pressKey(key)
+          }
+        fun at(line: Int, vararg values: String) =
+          state()?.executionPoint?.line == line && variables().containsAll(values.toList())
+        poll("the first turn") { at(4, "index = 0") }
+        pressText("main:5, Main")
+        press(Key.F8)
+        poll("F8 in the window") { at(3, "index = 0") }
+        // As fast as a person can. Faster, one can fall in the program's run and is dropped, as in
+        // IntelliJ, where the action is off then.
+        repeat(5) {
+          press(Key.F8)
+          Thread.sleep(150)
+          waitForIdle()
+        }
+        poll("five quick F8") { at(4, "index = 3") }
+        Thread.sleep(2_000)
+        assertTrue(at(4, "index = 3"), "a key stepped twice")
+        // In the editor's text.
+        onAllNodes(isRoot())[0].performMouseInput { click(Offset(700f, 420f)) }
+        press(Key.F9)
+        poll("F9 in the editor") { at(4, "index = 4") }
+        press(Key.F7)
+        poll("F7 in the editor") { at(3, "index = 4") }
+        press(Key.F9)
+        poll("the lambda again") { state()?.executionPoint?.line == 10 }
+        press(Key.F8, shift = true)
+        // The debugger's own stop: past the JDK's frames and the rest of the caller's statement.
+        poll("⇧F8 in the editor") { state()?.executionPoint?.line == 12 }
         // Closing the last project asks the backend's own question; the session stays until then.
         controller.session!!.closeProject(state()!!.openProjects.single().hostPath)
         poll("the exit question") { state()?.exitQuestion != null }

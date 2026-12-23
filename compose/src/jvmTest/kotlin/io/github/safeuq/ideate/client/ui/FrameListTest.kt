@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
@@ -48,5 +49,26 @@ class FrameListTest {
     onNodeWithText("2 hidden frames").assertIsDisplayed()
     onNodeWithText("main:10, Main").performClick()
     assertEquals(listOf(pause.frames[2]), chosen)
+  }
+
+  /**
+   * A step that took longer than 100 ms emptied the list, and the focus went with it: the next F8
+   * went nowhere.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun theFocusStaysWhileTheProgramRuns() = runComposeUiTest {
+    var pause by mutableStateOf<DebugPause?>(pause(1, frame(1, "main:5, Main")))
+    setContent { FramesView(pause, {}, Modifier.size(400.dp, 200.dp)) { _, _ -> } }
+    onNodeWithText("main:5, Main").performClick()
+    onNode(isFocused()).assertExists()
+    pause = null
+    mainClock.advanceTimeBy(500)
+    onNodeWithText("Frames are not available").assertIsDisplayed()
+    onNode(isFocused()).assertExists()
+    pause = pause(2, frame(2, "main:4, Main"))
+    onNodeWithText("main:4, Main").assertIsDisplayed()
+    onNode(isFocused()).assertExists()
   }
 }

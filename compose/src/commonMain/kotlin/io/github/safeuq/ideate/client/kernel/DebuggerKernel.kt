@@ -7,6 +7,7 @@ import fleet.rpc.RemoteKind
 import fleet.rpc.RpcSignature
 import fleet.rpc.core.FlowSerializer
 import fleet.rpc.core.SendChannelSerializer
+import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.nullable
@@ -25,27 +26,37 @@ import kotlinx.serialization.json.JsonPrimitive
  * is read with its flow serializer, so [JsonWithFlowsSerializer] reads every field named in its
  * keys that way. [json] keeps the UID; [flows] maps it to the stream.
  */
-class JsonWithFlows(val json: JsonElement, val flows: Map<String, Flow<JsonWithFlows>>) {
+class JsonWithFlows(
+  val json: JsonElement,
+  val flows: Map<String, Flow<JsonWithFlows>>,
+  private val signals: Map<String, SendChannel<Unit>> = emptyMap(),
+) {
   fun flow(uid: JsonElement?): Flow<JsonWithFlows>? =
     (uid as? JsonPrimitive)?.takeIf { it.isString }?.let { flows[it.content] }
+
+  fun signal(uid: JsonElement?): SendChannel<Unit>? =
+    (uid as? JsonPrimitive)?.takeIf { it.isString }?.let { signals[it.content] }
 }
 
 /**
  * Reads [JsonWithFlows]: fields named in [flowKeys] as streams of the same kind (their elements may
  * hold flows too, e.g. a `BreakpointAdded` event's `XBreakpointDto.state`), fields named in
  * [channelKeys] (a `SendChannel` the backend waits on, e.g. `selectionCallback`) as channels that
- * are closed at once: Ideate never answers them, and closing tells the backend so.
+ * are closed at once: Ideate never answers them, and closing tells the backend so. Fields named in
+ * [signalKeys] are channels too, kept open for [JsonWithFlows.signal], e.g. `addNextChildren`.
  */
 @Suppress("DEPRECATION")
 class JsonWithFlowsSerializer(
   private val flowKeys: Set<String>,
   private val channelKeys: Set<String> = emptySet(),
+  private val signalKeys: Set<String> = emptySet(),
 ) : KSerializer<JsonWithFlows> {
   override val descriptor = JsonElement.serializer().descriptor
 
   override fun deserialize(decoder: Decoder): JsonWithFlows {
     val json = JsonElement.serializer().deserialize(decoder)
     val flows = mutableMapOf<String, Flow<JsonWithFlows>>()
+    val signals = mutableMapOf<String, SendChannel<Unit>>()
     fun walk(element: JsonElement) {
       when (element) {
         is JsonObject ->
@@ -60,6 +71,9 @@ class JsonWithFlowsSerializer(
                     uid,
                   )
                   .close()
+              uid != null && key in signalKeys ->
+                signals[uid.content] =
+                  Json.decodeFromJsonElement(SendChannelSerializer(Unit.serializer()), uid)
               else -> walk(value)
             }
           }
@@ -70,7 +84,7 @@ class JsonWithFlowsSerializer(
     // The RPC client binds its serialization context only while this runs, so every stream is
     // opened here and not later.
     walk(json)
-    return JsonWithFlows(json, flows)
+    return JsonWithFlows(json, flows, signals)
   }
 
   override fun serialize(encoder: Encoder, value: JsonWithFlows) =

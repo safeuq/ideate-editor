@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.session
 import io.github.safeuq.ideate.client.kernel.DebugApis
 import io.github.safeuq.ideate.client.kernel.DebuggerJsonApi
 import io.github.safeuq.ideate.client.kernel.JsonWithFlows
+import io.github.safeuq.ideate.client.ui.asTree
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,6 +21,9 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonPrimitive
 
 private const val RPC = "com.intellij.platform.debugger.impl.rpc"
 
@@ -36,6 +40,8 @@ class DebugSessionsTest {
   private val paused = Channel<JsonWithFlows>(Channel.UNLIMITED)
   private val threads = Channel<JsonWithFlows>(Channel.UNLIMITED)
   private val frames = Channel<JsonWithFlows>(Channel.UNLIMITED)
+  /** The children asked for, by the container's uid. */
+  private val children = mutableMapOf<Int, Channel<JsonWithFlows>>()
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
   private var running = message("""{"list":[],"currentSessionId":null,"eventFlow":"events"}""")
 
@@ -58,6 +64,12 @@ class DebugSessionsTest {
         session =
           api("session") { if (it == "computeExecutionStacks") threads.receiveAsFlow() else Unit },
         stack = api("stack") { frames.receiveAsFlow() },
+        value =
+          DebuggerJsonApi { method, args ->
+            calls += "value.$method ${args.last()}"
+            val uid = (args.last() as JsonObject).getValue("uid").jsonPrimitive.int
+            Channel<JsonWithFlows>(Channel.UNLIMITED).also { children[uid] = it }.receiveAsFlow()
+          },
         tab =
           api("tab") {
             flowOf(
@@ -116,6 +128,7 @@ class DebugSessionsTest {
   private fun frame(id: Int, text: String, line: Int?) =
     """{"stackFrameId":{"uid":$id},"sourcePosition":${line?.let(::position)},
       "textPresentation":${presentation(text)},
+      "equalityObject":{"type":"$RPC.XStackFrameStringEqualityObject","value":"Main.main"},
       "captionInfo":{"hasSeparatorAbove":false,"caption":null},"backgroundColor":null}"""
 
   private fun presentation(text: String) =
@@ -146,6 +159,54 @@ class DebugSessionsTest {
       ),
     )
   }
+
+  /** `AddChildren`: values by uid and name. */
+  private fun addValues(container: Int, vararg values: Pair<Int, String>, last: Boolean = true) {
+    val dtos = values.joinToString { (id, _) -> """{"id":{"uid":$id},"name":null}""" }
+    children
+      .getValue(container)
+      .trySend(
+        message(
+          """{"type":"$RPC.XValueComputeChildrenEvent.AddChildren","isLast":$last,
+            "names":[${values.joinToString { "\"${it.second}\"" }}],"children":[$dtos],
+            "topGroups":[],"bottomGroups":[],"topValues":[]}""",
+        ),
+      )
+  }
+
+  private fun present(
+    container: Int,
+    id: Int,
+    part: String,
+    hasChildren: Boolean = false,
+    modified: Boolean = false,
+    type: String? = null,
+  ) {
+    val shown =
+      """{"icon":null,"inlayIcon":null,"hasChildren":$hasChildren,"separator":" = ",
+        "isShownName":true,"presentationType":${type?.let { "\"$it\"" }},"isAsync":false,
+        "isTemporary":false,"parts":[$part]}"""
+    children
+      .getValue(container)
+      .trySend(
+        message(
+          """{"type":"$RPC.XValueComputeChildrenEvent.XValuePresentationEvent","xValueId":{"uid":$id},
+            "presentation":{"type":"$RPC.XValueSerializedPresentation.ExtendedPresentation",
+            "presentation":$shown,"isModified":$modified}}""",
+        ),
+      )
+  }
+
+  private fun part(type: String, text: String) =
+    """{"type":"$RPC.XValueAdvancedPresentationPart.$type","text":"$text"}"""
+
+  /** The variables' rows as text, a level deeper with two spaces. */
+  private fun variables() =
+    checkNotNull(pause().variables).asTree(null).visibleRows().map { (row, depth) ->
+      "  ".repeat(depth - 1) + row.fragments.joinToString("") { it.text }
+    }
+
+  private fun row(name: String) = pause().variables!!.rows.values.single { it.name == name }
 
   private fun pause() = checkNotNull(tab().pause)
 
@@ -183,6 +244,97 @@ class DebugSessionsTest {
     )
     event(9, "SessionResumed", state())
     assertNull(tab().pause)
+  }
+
+  /**
+   * A paused program's variables didn't show.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun aPausesVariablesShowAndOpen() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    assertTrue(children.isEmpty(), "variables asked for with the view hidden")
+    debug.watch(true)
+    // Without the type the backend can't read the id.
+    assertTrue("""value.computeChildren {"type":"$RPC.XStackFrameId","uid":20}""" in calls)
+    assertEquals(listOf("Collecting data…"), variables())
+    addValues(20, 31 to "args", 32 to "text")
+    assertEquals(listOf("args = Collecting data…", "text = Collecting data…"), variables())
+    present(20, 31, part("Value", "[]"), hasChildren = true, type = "String[1]@937")
+    present(20, 32, part("StringValue", "a\\nb"))
+    assertEquals(listOf("args = {String[1]@937} []", "text = \"a\\nb\""), variables())
+    debug.toggleValue(tab().id, row("args").id)
+    addValues(31, 40 to "0")
+    present(31, 40, part("StringValue", "x"))
+    assertEquals("  0 = \"x\"", variables()[1])
+    debug.toggleValue(tab().id, row("args").id)
+    assertEquals(2, variables().size)
+  }
+
+  /**
+   * At the next pause in the same method the opened rows are open again, and a changed value's name
+   * is marked.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun theNextPauseOpensTheSameRows() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    addValues(20, 31 to "args", 32 to "total")
+    present(20, 31, part("Value", "[]"), hasChildren = true)
+    present(20, 32, part("NumericValue", "0"))
+    debug.toggleValue(tab().id, row("args").id)
+    debug.selectValue(tab().id, row("total").id)
+    event(9, "SessionResumed", state())
+    children.clear()
+    pauseAt(9, 19)
+    addValues(20, 51 to "args", 52 to "total")
+    present(20, 51, part("Value", "[]"), hasChildren = true)
+    present(20, 52, part("NumericValue", "1"), modified = true)
+    assertTrue(51 in children, "the opened row's children weren't asked for")
+    assertEquals(row("total").id, pause().variables!!.selected)
+    assertEquals(ValueStyle.CHANGED_NAME, row("total").text.first().style)
+    assertEquals(ValueStyle.NAME, row("args").text.first().style)
+  }
+
+  /**
+   * An array's first 100 items end with a row that brings the next ones.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun moreItemsComeWhenAskedFor() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    addValues(20, 31 to "0", last = false)
+    present(20, 31, part("NumericValue", "7"))
+    val next = Channel<Unit>(1)
+    children
+      .getValue(20)
+      .trySend(
+        JsonWithFlows(
+          Json.parseToJsonElement(
+            """{"type":"$RPC.XValueComputeChildrenEvent.TooManyChildren","remaining":1,"addNextChildren":"more"}""",
+          ),
+          emptyMap(),
+          mapOf("more" to next),
+        ),
+      )
+    assertEquals(listOf("0 = 7", "... (1 more item. Double-click to see)"), variables())
+    debug.moreValues(tab().id, pause().variables!!.rows.values.single { it.more != null }.id)
+    assertTrue(next.tryReceive().isSuccess)
+    assertEquals(listOf("0 = 7", "Collecting data…"), variables())
+    addValues(20, 32 to "1")
+    present(20, 32, part("NumericValue", "8"))
+    assertEquals(listOf("0 = 7", "1 = 8"), variables())
   }
 
   /**

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -26,16 +27,20 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -61,18 +66,27 @@ import io.github.safeuq.ideate.client.session.DebugFrame
 import io.github.safeuq.ideate.client.session.DebugPause
 import io.github.safeuq.ideate.client.session.DebugTab
 import io.github.safeuq.ideate.client.session.DebugThread
+import io.github.safeuq.ideate.client.session.DebugVariables
 import io.github.safeuq.ideate.client.session.DebugView
+import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupRow
+import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.session.TextFragment
+import io.github.safeuq.ideate.client.session.TreeNode
+import io.github.safeuq.ideate.client.session.ValueStyle
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.GroupHeaderSeparator
+import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonNull
 
 /**
  * The Debug window's content for the selected session (IntelliJ's `XDebugSessionTab`), laid out as
@@ -86,6 +100,8 @@ internal fun DebugToolWindow(
   modifier: Modifier,
   scroll: SidewaysScroll,
   portrait: Boolean,
+  /** In a side pane, not at the bottom. */
+  docked: Boolean,
 ) {
   val tab = state.debug.selectedTab ?: return
   // The window's: its tabs are blue while the focus is in it.
@@ -94,7 +110,7 @@ internal fun DebugToolWindow(
     Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
       // On a phone the toolbar gives way to the tabs: its last buttons go behind ».
       ToolWindowToolbar(
-        debugToolbar(tab, session),
+        debugToolbar(tab, session, state.disconnected),
         Modifier.weight(1f, fill = false).widthIn(max = DEBUG_TOOLBAR_WIDTH),
         buttonSize = DpSize(26.dp, 24.dp),
       )
@@ -111,7 +127,17 @@ internal fun DebugToolWindow(
     }
     Spacer(Modifier.fillMaxWidth().height(1.dp).background(Islands.toolbarSeparator))
     if (tab.view == DebugView.THREADS)
-      return@Column key(tab.id) { FramesView(tab, session, Modifier.fillMaxWidth().weight(1f)) }
+      return@Column key(tab.id) {
+        ThreadsView(
+          tab,
+          state,
+          session,
+          // XDebugSessionTab3.updateSplitterOrientation; and on a phone held upright (D32).
+          stacked = docked || portrait,
+          scroll,
+          Modifier.fillMaxWidth().weight(1f),
+        )
+      }
     val consoleId = tab.consoleId
     val console = state.debugConsoles[consoleId]
     if (consoleId != null && console != null)
@@ -156,26 +182,173 @@ private fun EmptyText(text: String, modifier: Modifier) =
 /** `XDebugView.VIEW_CLEAR_DELAY`: a step's short run doesn't empty the list. */
 private const val CLEAR_DELAY_MILLIS = 100L
 
-/** IntelliJ's `XFramesView`: the thread box, a line, and the selected thread's frames. */
+/** [next], or what showed before it while [next] is not [ready], at most [CLEAR_DELAY_MILLIS]. */
 @Composable
-private fun FramesView(tab: DebugTab, session: ClientSession, modifier: Modifier) {
+private fun <T> heldBack(next: T, ready: Boolean): T {
+  var shown by remember { mutableStateOf(next) }
+  val latest by rememberUpdatedState(next)
+  LaunchedEffect(ready) {
+    if (!ready) delay(CLEAR_DELAY_MILLIS)
+    snapshotFlow { latest }.collect { shown = it }
+  }
+  return if (ready) next else shown
+}
+
+/**
+ * The part of the split the frames have. shortcut:
+ * `debugger.layout.watches.defaultThreadsProportion` is kept until Ideate quits, until Ideate has a
+ * place for such app-wide settings.
+ */
+private var framesProportion by mutableFloatStateOf(0.2f)
+
+/** IntelliJ's `XDebugSessionTab3`: the frames, a line, and the current frame's variables. */
+@Composable
+private fun ThreadsView(
+  tab: DebugTab,
+  state: SessionState,
+  session: ClientSession,
+  stacked: Boolean,
+  scroll: SidewaysScroll,
+  modifier: Modifier,
+) {
   DisposableEffect(session) {
     session.watchDebugThreads(true)
     onDispose { session.watchDebugThreads(false) }
   }
-  val pause by
-    produceState(tab.pause, tab.pause) {
-      val next = tab.pause
-      if (next == null || next.framesLoading && next.frames.isEmpty()) delay(CLEAR_DELAY_MILLIS)
-      value = next
+  SplitPane(
+    stacked,
+    framesProportion,
+    onProportion = { framesProportion = it },
+    modifier,
+    gap = 1.dp,
+    gapColor = Islands.toolbarSeparator,
+    first = {
+      FramesView(tab.pause, { session.selectDebugFrame(tab.id, it) }, Modifier.fillMaxSize()) {
+        pause,
+        thread ->
+        ThreadBox(tab.id, thread, pause, session)
+      }
+    },
+    second = { VariablesView(tab, state.scheme, session, scroll, Modifier.fillMaxSize()) },
+  )
+}
+
+/** The variables' tree, or the backend's words for what the program does while it runs. */
+@Composable
+private fun VariablesView(
+  tab: DebugTab,
+  scheme: EditorScheme?,
+  session: ClientSession,
+  scroll: SidewaysScroll,
+  modifier: Modifier,
+) {
+  val variables = tab.pause?.variables
+  val shown = heldBack(variables, ready = variables?.settled == true)
+  val message = tab.message?.takeIf { tab.pause == null }
+  val theme = LafManager.currentTheme
+  val tree =
+    remember(shown, message, scheme, theme) {
+      shown?.asTree(scheme) ?: message?.let(::messageTree) ?: ProjectTree()
     }
-  val shown =
-    pause ?: return EmptyText(IdeateBundle.message("debug.frames.not.available"), modifier)
-  Column(modifier) {
-    shown.thread?.takeIf { it.name.isNotEmpty() }?.let { ThreadBox(tab.id, it, shown, session) }
-    FrameList(shown, { session.selectDebugFrame(tab.id, it) }, Modifier.fillMaxWidth().weight(1f))
+  // The tree stays while it is empty: the focus in it would go with it, and the keys with that.
+  Box(modifier) {
+    ProjectTreeView(
+      tree,
+      onToggle = { session.toggleDebugValue(tab.id, it.id) },
+      onSelect = { session.selectDebugValue(tab.id, it.id) },
+      onOpen = { session.moreDebugValues(tab.id, it.id) },
+      Modifier.fillMaxSize(),
+      scroll,
+    )
+    if (tree.nodes.isEmpty())
+      EmptyText(IdeateBundle.message("debug.variables.not.available"), Modifier.fillMaxSize())
   }
 }
+
+/** `XValueContainerNode.setInfoMessage`: one row with the information icon. */
+private fun messageTree(message: String) =
+  ProjectTree(
+    mapOf(
+      0 to
+        TreeNode(
+          0,
+          null,
+          listOf(TextFragment(message, 0, null)),
+          listOf("expui/status/info.svg"),
+          hasChildren = false,
+          isDirectory = false,
+          path = null,
+          sortKey = 0,
+        ),
+    ),
+  )
+
+/** The rows as the tree draws them, in the theme's and the editor scheme's colours. */
+internal fun DebugVariables.asTree(scheme: EditorScheme?): ProjectTree {
+  fun theme(name: String) = Islands.color("Debugger.Variables.$name").toArgb().toLong()
+  fun editor(key: String) = scheme?.style(listOf(listOf(key)))?.foreground
+  // XDebuggerUIConstants and XValueTextRendererImpl.
+  val colours =
+    ValueStyle.entries.associateWith { style ->
+      when (style) {
+        ValueStyle.NAME -> theme("valueForeground")
+        ValueStyle.CHANGED_NAME -> theme("changedValueForeground")
+        ValueStyle.TYPE -> theme("typeForeground")
+        ValueStyle.LOADING -> theme("collectingDataForeground")
+        ValueStyle.ERROR -> theme("errorMessageForeground")
+        ValueStyle.STRING -> editor("DEFAULT_STRING")
+        ValueStyle.NUMBER -> editor("DEFAULT_NUMBER")
+        ValueStyle.KEYWORD -> editor("DEFAULT_KEYWORD")
+        ValueStyle.ESCAPE -> editor("DEFAULT_VALID_STRING_ESCAPE")
+        ValueStyle.PLAIN,
+        ValueStyle.COMMENT -> null
+      }
+    }
+  return ProjectTree(
+    rows.mapValues { (id, row) ->
+      TreeNode(
+        id,
+        row.parent,
+        row.text.map {
+          TextFragment(it.text, 0, colours[it.style], secondary = it.style == ValueStyle.COMMENT)
+        },
+        listOfNotNull(row.iconPath),
+        row.hasChildren,
+        isDirectory = false,
+        path = null,
+        sortKey = row.place.ordinal,
+      )
+    },
+    expanded,
+    selected,
+  )
+}
+
+/** IntelliJ's `XFramesView`: the thread box, a line, and the selected thread's frames. */
+@Composable
+internal fun FramesView(
+  next: DebugPause?,
+  onSelect: (DebugFrame) -> Unit,
+  modifier: Modifier,
+  threadBox: @Composable (DebugPause, DebugThread) -> Unit,
+) {
+  val shown = heldBack(next, ready = next != null && !(next.framesLoading && next.frames.isEmpty()))
+  Box(modifier) {
+    Column(Modifier.fillMaxSize()) {
+      shown?.thread?.takeIf { it.name.isNotEmpty() }?.let { threadBox(shown, it) }
+      // Stays without a pause, as the variables' tree does.
+      FrameList(
+        shown ?: NO_PAUSE,
+        onSelect,
+        Modifier.fillMaxWidth().weight(1f),
+      )
+    }
+    if (shown == null)
+      EmptyText(IdeateBundle.message("debug.frames.not.available"), Modifier.fillMaxSize())
+  }
+}
+
+private val NO_PAUSE = DebugPause(JsonNull, null, framesLoading = false)
 
 /** IntelliJ's `XDebuggerFramesList`. */
 @Composable
@@ -352,8 +525,14 @@ private fun ThreadBox(
 private val DEBUG_TOOLBAR_WIDTH = 177.dp
 
 /** Stop, Resume, Pause and the steps; each is there all the time and works when it can. */
-internal fun debugToolbar(tab: DebugTab, session: ClientSession): List<MenuEntry> =
-  listOf(
+internal fun debugToolbar(
+  tab: DebugTab,
+  session: ClientSession,
+  disconnected: Boolean,
+): List<MenuEntry> {
+  // Off while there is no connection: a click would act on the program once it is back.
+  val tab = if (disconnected) tab.copy(stopped = true, paused = false) else tab
+  return listOf(
     MenuItem(
       IdeateBundle.message("debug.stop", tab.name),
       enabled = !tab.stopped,
@@ -392,3 +571,4 @@ internal fun debugToolbar(tab: DebugTab, session: ClientSession): List<MenuEntry
       onClick = { session.debugStepOut(tab.id) },
     ),
   )
+}
