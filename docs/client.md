@@ -768,3 +768,18 @@ row, in the same backend; alpha with its folder moved away gave the message. Not
 its own: it reads the host's `RemoteDev/recent` files each time. Checked with a scratch sshd on 127.0.0.1.
 
 Tests: `ConnectionHistoryTest`, `SecondJoinTest`, `OpenOnBackendTest`.
+
+## Addendum (2026-12-23 08:56 IST): a link that doesn't connect says what to do (issue 510)
+
+| What happened | Failure | The message begins |
+|---|---|---|
+| Another client has connected since, or the link was already used | `USER_DECLINED` | "The IDE Backend at 127.0.0.1:5990 declined this link." |
+| The backend was restarted | the server's fingerprint is not the link's `fp` | "… was restarted, so this link no longer works." |
+| Nothing answers at that address | `ConnectException` | "Can't reach an IDE Backend at 127.0.0.1:5990." |
+
+Each ends with how to get a new link. Any other failure keeps "Couldn't connect: …". Only for links: a Termux or SSH
+entry gets its link from the launcher.
+
+Checked in the desktop app with one row and all three cases. `remote-dev-server.sh status` without a project prints a
+link that works, and another one after that link was used. Not checked: Android, and `intellij-backend link` in Termux.
+Deviation D25. Test: `LinkFailedTextTest`.

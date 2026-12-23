@@ -26,6 +26,7 @@ import com.jetbrains.rd.util.lifetime.isAlive
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.connection.JoinLink
+import io.github.safeuq.ideate.client.connection.WireStatus
 import io.github.safeuq.ideate.client.connection.isBackendRestart
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.OpenEditors
@@ -522,7 +523,11 @@ class ConnectController(
       return
     }
     if (accepted) warn(IdeateBundle.message("connect.lost", lost))
-    else fail(IdeateBundle.message("connect.failed", lost))
+    else
+      fail(
+        failed?.takeIf { it.kind == ConnectionKind.LINK }?.let { linkFailedText(it.link, lost) }
+          ?: IdeateBundle.message("connect.failed", lost),
+      )
   }
 
   /** The project of the history entry that made this link connection, until it is shown. */
@@ -1689,6 +1694,24 @@ internal fun joinFailedMessage(lost: String) =
     MessageKind.INFORMATION,
     IdeateBundle.message("connect.join.failed.title"),
   )
+
+/**
+ * What to do about a link the backend didn't accept (issue 510), by why [lost] says it failed; null
+ * for a reason without an answer. A join token works once: when another client has connected since,
+ * the backend declines ours, saved identity or not.
+ */
+internal fun linkFailedText(link: JoinLink, lost: String): String? {
+  val address = "${link.host}:${link.port}"
+  val reason =
+    when {
+      WireStatus.USER_DECLINED.name in lost ->
+        IdeateBundle.message("connect.link.declined", address)
+      isBackendRestart(lost) -> IdeateBundle.message("connect.link.restarted", address)
+      "ConnectException" in lost -> IdeateBundle.message("connect.link.not.running", address)
+      else -> return null
+    }
+  return reason + "\n\n" + IdeateBundle.message("connect.link.get.new")
+}
 
 internal fun closedProjectMessage(project: String?) =
   ConnectMessage(
