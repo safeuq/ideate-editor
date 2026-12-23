@@ -475,8 +475,10 @@ fun barAction(open: Boolean, onScreen: Boolean) =
 /**
  * A tool window bar: the buttons of [top]'s places from the start, separated by lines where a group
  * ends, and [foot]'s places at the far end (IntelliJ's new UI keeps the bottom windows at the foot
- * of each side's bar). ⋯ (windows without a button) closes the left stripe's top part. Scrolls when
- * the buttons don't fit.
+ * of each side's bar), there with the first button lowest, as
+ * `AbstractDroppableStripe.createButtonLayoutComparator` sorts them: Services, Terminal, Problems,
+ * Version Control from the top. ⋯ (windows without a button) closes the left stripe's top part.
+ * Scrolls when the buttons don't fit.
  */
 @Composable
 fun ToolWindowBar(
@@ -515,10 +517,11 @@ fun ToolWindowBar(
   val morePlace = buttons.morePlace()
 
   @Composable
-  fun Groups(places: List<Place>) {
+  fun Groups(places: List<Place>, fromTheFoot: Boolean = false) {
     var first = true
     for (place in places) {
-      val group = buttons.byPlace[place].orEmpty()
+      val inOrder = buttons.byPlace[place].orEmpty()
+      val group = if (fromTheFoot) inOrder.asReversed() else inOrder
       val withMore = place == morePlace && buttons.more.isNotEmpty()
       if (group.isEmpty() && !withMore) continue
       if (!first) Separator()
@@ -559,7 +562,7 @@ fun ToolWindowBar(
           Groups(top)
         }
         Column(horizontalAlignment = if (mirrored) Alignment.End else Alignment.Start) {
-          Groups(foot)
+          Groups(foot, fromTheFoot = true)
         }
       }
     }

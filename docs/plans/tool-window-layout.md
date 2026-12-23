@@ -1002,3 +1002,38 @@ The list first opened at the window's top left: on the desktop a popup of a layo
 
 Checked live on macOS: header 367 wide, all three states, choosing Scratches and Consoles, and the Terminal at the
 bottom with one tab. Not checked live: a Terminal with more tabs than fit, a right window, Android.
+
+## Addendum 2026-12-23 12:20 IST: dragging the buttons (issue 536), measured
+
+JetBrains Client 263.7307.200 on a Mac backend, scale 2, read with intellij-inspector:
+
+| What | Value |
+|---|---|
+| Left and right bar | 38 wide: 37 and a 1 wide line towards the islands |
+| Stripe button | 37 × 40 |
+| Separator between a side's two halves | 11 high |
+| ⋯ | 37 × 40, under the left bar's second half |
+| Bottom group on the left bar, from the top | Services 0, Terminal 40, Problems 80, Version Control 120 |
+
+**The bottom group is reversed.** Its first window (order 0, Version Control) is the lowest
+(`AbstractDroppableStripe.createButtonLayoutComparator`: users read it from the bottom up, and a new
+button must not move the others). Ideate had it on top. Now `ToolWindowBar` reverses the groups at
+the foot of a vertical bar. The phone's one bar has no foot, so its order stays.
+
+**The order is saved.** Ideate read `order` but never wrote a changed one. `SavedLayout.moved` now
+does what `DesktopLayout.setAnchor` and `normalizeOrder` do, for Move To and for the drag to come.
+
+Theme colours for the drag (dark, `UIManager`):
+
+| Key | Colour |
+|---|---|
+| `ToolWindow.Button.DragAndDrop.buttonDropBackground` | `#803671E5` |
+| `ToolWindow.Button.DragAndDrop.buttonDropBorderColor` | `#FF3871E1` |
+| `ToolWindow.Button.DragAndDrop.buttonFloatingBackground` | `#FF40434A` |
+| `ToolWindow.DragAndDrop.areaBackground` | `#4D366ACF` |
+| `ToolWindow.DragAndDrop.hintBackground` | `#1A366ACF` |
+| `ToolWindow.Stripe.DragAndDrop.separatorColor` | `#FF3871E1` |
+| `ToolWindow.Stripe.separatorColor` | `#21FFFFFF` |
+
+Not measured: a drag itself. The inspector cannot drag, so its picture and gaps come from the source
+(`ToolWindowDragHelper`, `AbstractDroppableStripe`).
