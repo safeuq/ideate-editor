@@ -1980,6 +1980,15 @@ private fun EditorIsland(
             recentExpressions = session::recentExpressions,
             replaceExpression = session::replaceExpression,
             focusEmbedded = session::focusEmbedded,
+            replaceText = { change, caretAfter, wholeText ->
+              session.replaceText(
+                change.offset,
+                change.oldText,
+                change.newText,
+                caretAfter,
+                wholeText,
+              )
+            },
           )
         }
       if (selected.path in state.editedWhileDisconnected)

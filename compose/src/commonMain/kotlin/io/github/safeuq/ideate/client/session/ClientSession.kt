@@ -1813,6 +1813,18 @@ class ClientSession(
     selectedEditSession()?.deleteToWord(actionId, toStart, camelWords)
   }
 
+  /** The find bar's Replace and Replace All ([EditSession.replace]); the completion hides first. */
+  fun replaceText(
+    offset: Int,
+    oldText: String,
+    newText: String,
+    caretAfter: Int,
+    wholeTextReplaced: Boolean,
+  ) = onRd {
+    completion?.cancel()
+    selectedEditSession()?.replace(offset, oldText, newText, caretAfter, wholeTextReplaced)
+  }
+
   /** Duplicates the caret's line in the selected file; the completion hides first. */
   fun duplicateLine() = onRd {
     completion?.cancel()

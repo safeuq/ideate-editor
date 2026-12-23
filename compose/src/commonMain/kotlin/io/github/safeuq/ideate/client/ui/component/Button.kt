@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -48,8 +49,10 @@ fun OutlinedButton(
   text: String,
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
+  /** The find bar's Replace buttons: 24 high in the small font (JetBrains Client: 68, 81, 68). */
+  small: Boolean = false,
   onClick: () -> Unit,
-) = Button(text, onClick, modifier, enabled, default = false)
+) = Button(text, onClick, modifier, enabled, default = false, small = small)
 
 @Composable
 private fun Button(
@@ -58,6 +61,7 @@ private fun Button(
   modifier: Modifier,
   enabled: Boolean,
   default: Boolean,
+  small: Boolean = false,
 ) {
   val fonts = LocalClientFonts.current
   val interaction = remember { MutableInteractionSource() }
@@ -80,7 +84,10 @@ private fun Button(
     }
   Box(
     modifier
-      .defaultMinSize(ButtonLook.minWidth, ButtonLook.height.withLargerText())
+      .defaultMinSize(
+        if (small) ButtonLook.smallMinWidth else ButtonLook.minWidth,
+        (if (small) ButtonLook.smallHeight else ButtonLook.height).withLargerText(),
+      )
       .drawBehind {
         if (!focused) return@drawBehind
         // DarculaButtonPainter: a 2 px ring in the focus color just outside the button.
@@ -101,10 +108,12 @@ private fun Button(
         enabled = enabled,
         onClick = onClick,
       )
-      .padding(horizontal = ButtonLook.horizontalPadding),
+      .padding(
+        horizontal = if (small) ButtonLook.smallHorizontalPadding else ButtonLook.horizontalPadding,
+      ),
     contentAlignment = Alignment.Center,
   ) {
-    val style = fonts.label(content)
+    val style = if (small) fonts.label(content).copy(fontSize = 11.sp) else fonts.label(content)
     BasicText(text, Modifier.stringWidth(text, style), style = style, maxLines = 1)
   }
 }
@@ -134,6 +143,9 @@ private object ButtonLook {
     get() = Islands.byDensity(28.dp, 24.dp)
 
   val horizontalPadding = 14.dp // DarculaButtonUI.HORIZONTAL_PADDING
+  val smallMinWidth = 68.dp
+  val smallHeight = 24.dp
+  val smallHorizontalPadding = 12.dp
   val focusWidth = 2.dp // DarculaUIUtil.BW (focus ring)
   val focusedBorder
     get() = Islands.color("Button.focusedBorderColor") // control-bg / dialog-bg

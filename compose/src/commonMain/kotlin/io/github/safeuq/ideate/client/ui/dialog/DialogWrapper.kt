@@ -225,7 +225,7 @@ internal fun DialogButtons(
       val buttonModifier = if (action === focused) sized.focusRequester(focusRequester) else sized
       if (action === default)
         DefaultButton(action.label, buttonModifier, action.enabled, action.onClick)
-      else OutlinedButton(action.label, buttonModifier, action.enabled, action.onClick)
+      else OutlinedButton(action.label, buttonModifier, action.enabled, onClick = action.onClick)
     }
   }
   if (focused != null) LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }

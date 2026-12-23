@@ -856,3 +856,36 @@ Answers section 3's open question from IntelliJ 263.7307.200's sources and the e
 
 - (a) qwen: `ui/EditorReplace.kt`, a port of the replacement rules, the trimming and Replace All's text and caret, plus `EditSession.replace` sending the patch above. Test-first.
 - (b) ui: the replace row (⌘R, Replace, Replace All, Exclude, Aa), checked live, which also settles the marker question.
+
+## Addendum (2026-12-23, 15:15 IST): the replace row (issue 259, part 1)
+
+Section 3's step 3 is built. Measured in JetBrains Client 263.7307.200 with the inspector before building
+(`SearchReplaceComponent`, 840 × 68 with the replace row, 34 without it):
+
+| Part | JetBrains Client | Ideate |
+|---|---|---|
+| chevron before the fields | 26 × 24, "Hide Replace Field" / "Show Replace Field" | the same |
+| replace field | under the search field, as wide; history, New Line, Aa | the same without New Line |
+| Replace, Replace All, Exclude | painted 68, 81 and 68 wide, 24 high, 6 apart, font 11, grey without matches | the same |
+| a bar narrower than 440 | not measured | the buttons are in a row of their own under the field |
+
+How it works:
+
+- ⌘R opens the bar with the row and ⌘F hides the row again (`SwitchToReplace`, `SwitchToFind`). In a read-only
+  file there is no chevron and ⌘R opens the find bar.
+- Tab goes from the search field to the replace field and Shift+Tab back. Enter in the replace field replaces.
+- **Replace** (`EditorView.replaceCurrent`): the caret to the match's end, one change, then the next match from
+  the end of the replacement. **Replace All** (`replaceEvery`): one change over the whole text, without the
+  excluded matches. **Exclude** strikes the match out and goes on; the button says Include on an excluded one.
+  `movedRanges` moves the excluded ranges when the text changes, as IntelliJ's RangeMarkers do.
+- A bad template (`$9` with no such group) shows the dialog "Replace Error".
+
+Checked live against a 263.7307.200 backend: `local` → `remote` in a file with 5 matches: Replace, Exclude, Replace
+All, then ⌘Z twice. The backend's Structure window followed each change, and each ⌘Z took back one step. So
+no transparent marker is needed after the request; the open question of the 2026-12-10 addendum is closed.
+
+Different from JetBrains Client: Replace with no match selected (after a click in the text) selects the next
+match and replaces it on the second press; IntelliJ remembers its last match and replaces that.
+
+Left for part 2: the filter and ⋮ menus, Search in Selection, Select All Occurrences, New Line in the fields,
+the marks at the right edge, the replacement preview, "n occurrences replaced" in the status bar.

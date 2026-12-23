@@ -165,4 +165,18 @@ class EditorReplaceTest {
     assertEquals("control.searchControl", applyCase("control.search", "control.SearchControl"))
     assertEquals("control.SearchControl", applyCase("control.Search", "control.SearchControl"))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * An excluded match stays excluded while the text around it changes, as its RangeMarker does.
+   */
+  @Test
+  fun excludedMatchesMoveWithTheText() {
+    val excluded = setOf(0..2, 8..10)
+    assertEquals(setOf(0..2, 10..12), movedRanges(excluded, "foo bar foo", "foo barXY foo"))
+    assertEquals(setOf(8..10), movedRanges(excluded, "foo bar foo", "fxo bar foo"))
+    assertEquals(setOf(5..7), movedRanges(setOf(8..10), "foo foo foo", "foo  foo"))
+    assertEquals(excluded, movedRanges(excluded, "foo bar foo", "foo bar foo"))
+  }
 }

@@ -441,3 +441,30 @@ fun replaceAll(
   }
   return ReplaceAllResult(newText.toString(), caretOffset, replacements.size)
 }
+
+/**
+ * [ranges] after the document changed from [before] to [after], as the RangeMarkers of
+ * SearchResults.exclude (SearchResults.java:172-186) move: a range before the change stays, one
+ * after it shifts, one that the change touches is dropped. The change is what is left between the
+ * common start and the common end.
+ */
+fun movedRanges(ranges: Set<IntRange>, before: String, after: String): Set<IntRange> {
+  if (ranges.isEmpty() || before == after) return ranges
+  val shorter = minOf(before.length, after.length)
+  val start = before.commonPrefixWith(after).length
+  var tail = 0
+  while (
+    tail < shorter - start && before[before.length - 1 - tail] == after[after.length - 1 - tail]
+  ) tail++
+  val end = before.length - tail
+  val shift = after.length - before.length
+  return ranges
+    .mapNotNull {
+      when {
+        it.last < start -> it
+        it.first >= end -> it.first + shift..it.last + shift
+        else -> null
+      }
+    }
+    .toSet()
+}
