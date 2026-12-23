@@ -21,6 +21,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.jetbrains.rd.util.lifetime.LifetimeStatus
 import com.jetbrains.rd.util.lifetime.isAlive
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.connection.ClientCertificate
@@ -49,6 +50,7 @@ import io.github.safeuq.ideate.client.ui.screenLayout
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.toolWindowButtons
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -200,6 +202,9 @@ class ConnectController(
   private companion object {
     /** How long a dropped connection is retried before the app shows the connect screen. */
     const val RECONNECT_FOR_MILLIS = 120_000L
+
+    /** How long [quit] waits for the connection to end, e.g. when the network is gone. */
+    const val QUIT_WAIT_NANOS = 2_000_000_000L
   }
 
   /**
@@ -338,6 +343,35 @@ class ConnectController(
     stopSessions()
     sshController?.close()
     main.cancel()
+  }
+
+  /**
+   * Quits the app: an open session first asks the backend's exit question
+   * ([ClientSession.exitApplication]), whose Cancel keeps the app. Then everything is closed, and
+   * [exit] is called once the backend was told, on another thread.
+   */
+  fun quit(exit: () -> Unit) {
+    val connected = session?.takeIf {
+      accepted && it.state.value.connectionLost == null && it.connection.lifetime.isAlive
+    }
+    if (connected == null) closeAndExit(exit)
+    else connected.exitApplication { main.launch { closeAndExit(exit) } }
+  }
+
+  private fun closeAndExit(exit: () -> Unit) {
+    val connection = (opener ?: session)?.connection
+    close()
+    // The connection ends on a daemon thread, which would die with the app before the backend is
+    // told (SplitWire.terminate); the backend would then count this client as still connected.
+    thread(name = "quit") {
+      val deadline = System.nanoTime() + QUIT_WAIT_NANOS
+      while (
+        connection != null &&
+          connection.lifetime.status != LifetimeStatus.Terminated &&
+          System.nanoTime() < deadline
+      ) Thread.sleep(20)
+      exit()
+    }
   }
 
   /**

@@ -156,3 +156,29 @@ Ideate now does the same:
 Tests:
 - `AlertButtonsTest` checks 80/132/188, 442 and 519, then the drawn widths and the 18 gaps.
 - `ExitQuestionDialogTest.theDialogGrowsWithItsButtons` now expects 519. It was 526 before the fix, and the drawn Cancel was 72.
+
+## Addendum 2026-12-23, 07:49 IST: quitting the app (issue 490)
+
+Cmd+Q ended the process at once: desktop Ideate had no quit handler, so nothing was sent and the backend still reported `controllerConnected: true` about 25 s later.
+
+Traced in JetBrains Client 263.7307.200 with three projects open and macOS's Quit event sent to it (`-Didea.log.trace.categories=protocol.SEND`):
+
+| Moment | What the client sends or shows |
+|---|---|
+| Quit | `solutions.[14].gatewayCustomizationModel.exitCall`, once, for one of the three projects |
+| The question (`DefaultGatewayExitMsg`) | one dialog; the app stays open until it is answered |
+| Keep Running (kept with "Don't ask again" in this run) | `exitSecondaryAction` on the same project; no `closeProject` for any project |
+| After that | the connection is terminated and the process ends |
+
+`UnattendedHostClientApplicationListener.canExitApplication` (bytecode) asks for each open project until one answer lets it go, which is why there is one question. A survey window ("Share Your Experience") came between the question and the answer's action; Ideate has none.
+
+Ideate:
+- `Main.kt` sets `Desktop.setQuitHandler`, as `MacOSApplicationProvider` does: macOS's quit is cancelled and the app exits by itself. The connections window's close button takes the same way.
+- `ConnectController.quit` asks through `ClientSession.exitApplication`. Cancel keeps the app; without a working connection nothing is asked.
+- The process then waits until the connection has ended, at most 2 s (`QUIT_WAIT_NANOS`). The connection ends on a daemon thread, which would otherwise die with the app before the backend is told; the limit keeps a dead backend from blocking the quit.
+
+Checked live, same three projects: one question; after Cancel the app was open and the backend had all three as connected; after Close and Keep Running the app was gone and all three were `controllerConnected: false`.
+
+Tests: `QuitTest`, `CloseProjectTest.quittingAsksOnceAndTellsTheBackend`, `CloseProjectTest.cancelStopsTheQuit`.
+
+Not the cause of a project missing from the lists: This device still listed a newly opened project after such a quit. The Link page keeps one entry per host and port, so a second project opened in the same connection gets none; that is open in issue 490.

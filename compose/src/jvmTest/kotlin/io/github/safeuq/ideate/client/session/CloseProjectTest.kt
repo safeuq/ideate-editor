@@ -154,6 +154,53 @@ class CloseProjectTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/490
+   *
+   * Quitting the app with two projects open asks the backend's question once, and quits only after
+   * the answer was sent; it quit without telling the backend.
+   */
+  @Test
+  fun quittingAsksOnceAndTellsTheBackend() {
+    open("/work/alpha", "/work/beta")
+    val session = fakeBackend.session("/work/alpha").also { fakeBackend.settle() }
+    session.exitApplication { fired += "quit" }
+    fakeBackend.settle()
+    assertNotNull(session.state.value.exitQuestion)
+    assertEquals(listOf("exitCall"), fired)
+
+    session.answerExit(ExitAnswer.SECONDARY, doNotAsk = false)
+    fakeBackend.settle()
+    assertEquals(setOf("exitCall", "secondary", "quit"), fired.toSet())
+    assertEquals(3, fired.size)
+    assertNull(session.state.value.exitQuestion)
+    assertEquals(emptyList(), closed)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/490
+   *
+   * Cancel keeps the app, and a later Close Project ends the session only, not the app.
+   */
+  @Test
+  fun cancelStopsTheQuit() {
+    open("/work/alpha")
+    val session = fakeBackend.session("/work/alpha").also { fakeBackend.settle() }
+    session.exitApplication { fired += "quit" }
+    fakeBackend.settle()
+    session.answerExit(ExitAnswer.CANCEL, doNotAsk = false)
+    fakeBackend.settle()
+    assertEquals(listOf("exitCall"), fired)
+    assertFalse(session.state.value.exited)
+
+    session.closeProject("/work/alpha")
+    fakeBackend.settle()
+    session.answerExit(ExitAnswer.SECONDARY, doNotAsk = false)
+    fakeBackend.settle()
+    assertEquals(listOf("exitCall", "exitCall", "secondary"), fired)
+    assertTrue(session.state.value.exited)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/455
    *
    * Search Everywhere's Close Project row (the backend's CloseProject action) closes the project as

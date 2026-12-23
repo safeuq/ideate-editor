@@ -356,6 +356,9 @@ class ClientSession(
   private var solution: Solution? = null
   /** The last project's exit customization while its question is open ([askUserAboutClosing]). */
   private var exitModel: GatewayCustomizationModel? = null
+
+  /** Quits the app once the exit question lets it ([exitApplication]); null: only leaves. */
+  private var quit: (() -> Unit)? = null
   /** The open project's backend Settings pages (row 157); null with no project. */
   var remoteSettings: RemoteSettings? = null
     private set
@@ -1551,7 +1554,7 @@ class ClientSession(
     val info = model.exitCustomizationInfo.value
     if (info == null) {
       log("No exit customization; leaving")
-      return mutableState.update { it.copy(exited = true) }
+      return exit()
     }
     exitModel = model
     model.exitCall.fire(Unit)
@@ -1611,8 +1614,29 @@ class ClientSession(
         ExitAnswer.CANCEL -> false
       }
     log("Exit answer $answer; leaving: $willExit")
-    if (willExit) mutableState.update { it.copy(exited = true) }
+    if (willExit) exit() else quit = null
   }
+
+  /** The backend knows: quits the app when that was asked for, else ends the session (D15). */
+  private fun exit() {
+    val quitting = quit ?: return mutableState.update { it.copy(exited = true) }
+    quit = null
+    quitting()
+  }
+
+  /**
+   * The app is to quit, as `UnattendedHostClientApplicationListener.canExitApplication`: the
+   * backend's question first, then [quit] on the rd thread; Cancel keeps the app. The client asks
+   * for each open project until one answer lets it go, so one question for the connection. With no
+   * connection there is nobody to ask, and [quit] runs at once.
+   */
+  fun exitApplication(quit: () -> Unit) =
+    onRdOr(dropped = quit) {
+      this.quit = quit
+      if (mutableState.value.exitQuestion != null) return@onRdOr
+      val asked = solution ?: openSolutions.values.firstOrNull() ?: return@onRdOr exit()
+      askUserAboutClosing(asked)
+    }
 
   /**
    * Another project is wanted after the project widget's popup was used: a new session shows it.

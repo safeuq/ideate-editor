@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -40,10 +41,12 @@ import io.github.safeuq.ideate.client.ui.theme.ClientFonts
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.SyncThemeWithOs
+import java.awt.Desktop
 import java.awt.GraphicsEnvironment
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
+import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
 import org.jetbrains.skia.Image
 
@@ -171,6 +174,23 @@ fun main(arguments: Array<String>) {
     }
   }
   application {
+    // Cmd+Q and the app menu's Quit, as MacOSApplicationProvider: macOS's own quit is cancelled and
+    // the app exits by itself, after the exit question. Without it AWT ends the process at once.
+    DisposableEffect(Unit) {
+      val desktop =
+        if (Desktop.isDesktopSupported())
+          Desktop.getDesktop().takeIf {
+            it.isSupported(Desktop.Action.APP_QUIT_HANDLER)
+          }
+        else null
+      desktop?.setQuitHandler { _, response ->
+        response.cancelQuit()
+        SwingUtilities.invokeLater {
+          controller.quit { SwingUtilities.invokeLater(::exitApplication) }
+        }
+      }
+      onDispose { desktop?.setQuitHandler(null) }
+    }
     // Two windows, one at a time, as IntelliJ's welcome frame and project frame: the connections
     // window (FlatWelcomeFrame's default 800 × 650), and the editor window while a session is
     // open. Closing the editor window leaves the session; closing the connections window quits.
@@ -180,10 +200,7 @@ fun main(arguments: Array<String>) {
         rememberWindowState(width = 800.dp, height = 650.dp),
         clientLib,
         fonts,
-        onClose = {
-          controller.close()
-          exitApplication()
-        },
+        onClose = { controller.quit { SwingUtilities.invokeLater(::exitApplication) } },
       ) {
         ConnectApp(controller, fonts)
       }
