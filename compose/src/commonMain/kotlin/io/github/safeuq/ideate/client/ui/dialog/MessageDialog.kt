@@ -4,6 +4,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -77,12 +79,13 @@ fun MessageDialog(
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         BasicText(title, style = fonts.h4())
         BasicText(message, style = fonts.uiWrappedText())
-        // 12 between the message and the check box: 8 from the column plus 4.
+        // 12 between the message and the check box: 8 from the column plus 4. Its 4 inset lies left
+        // of the text (checkBoxLeftOffset), so that the box itself lines up with it.
         if (doNotAsk != null)
           CheckboxRow(
             IdeateBundle.message("dialog.do.not.ask"),
             doNotAsk,
-            Modifier.padding(top = 4.dp),
+            Modifier.padding(top = 4.dp).offset(x = (-4).dp).height(25.dp),
             onCheckedChange = onDoNotAsk,
           )
         // 22 between the message (or the check box) and the buttons: 8 from the column plus 14.

@@ -4,6 +4,8 @@ import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.MemoryText
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -11,6 +13,7 @@ import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
@@ -132,9 +135,33 @@ class StoredLostEditsTest {
       while (controller.session == null && System.nanoTime() < deadline) Thread.sleep(10)
       fakeBackend.connectionDown(down)
       onMain { controller.leave() }
-      if (down) waitForStored("Main.java\nnotes.md") else Thread.sleep(300)
+      if (down) waitForStored("Main.java\nnotes.md")
+      Thread.sleep(300)
       onMain { assertEquals(down, controller.lostEdits != null) }
       controller.close()
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/548
+   *
+   * Quitting the desktop app while disconnected: the next start names the files.
+   */
+  @Test
+  fun quittingWhileDisconnectedNamesTheFilesAtTheNextStart() {
+    val controller = testConnectController(stored)
+    controller.newSession = { link, _, _, _, _, _, _, onAccepted ->
+      onAccepted(ClientCertificate.create(link, "test"))
+      fakeBackend.session(null)
+    }
+    onMain { controller.connectLink("tcp://127.0.0.1:1#jt=e29d662f&fp=A7FD8A50", openFile = null) }
+    val deadline = System.nanoTime() + 5_000_000_000
+    while (controller.session == null && System.nanoTime() < deadline) Thread.sleep(10)
+    fakeBackend.connectionDown(true)
+    val exited = CountDownLatch(1)
+    onMain { controller.quit { exited.countDown() } }
+    assertTrue(exited.await(10, TimeUnit.SECONDS))
+    assertEquals("Main.java\nnotes.md", stored.text)
+    assertNotNull(testConnectController(stored).lostEdits)
   }
 }

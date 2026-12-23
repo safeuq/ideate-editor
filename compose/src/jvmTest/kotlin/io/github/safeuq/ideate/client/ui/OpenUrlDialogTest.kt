@@ -1,10 +1,14 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -41,5 +45,22 @@ class OpenUrlDialogTest {
     assertEquals(emptyList(), answers { onNodeWithText(question).assertExists() })
     assertEquals(listOf("open"), answers { onNodeWithText("Open").performClick() })
     assertEquals(listOf("close"), answers { onNodeWithText("Cancel").performClick() })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * On a Mac an alert focuses its button that isn't the default, so Enter doesn't open the page.
+   */
+  @Test
+  fun enterCancelsOnAMac() {
+    val expected = if (IS_MAC) "close" else "open"
+    assertEquals(
+      listOf(expected),
+      answers {
+        waitForIdle()
+        onNode(isFocused()).performKeyInput { pressKey(Key.Enter) }
+      },
+    )
   }
 }

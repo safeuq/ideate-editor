@@ -1087,3 +1087,24 @@ the system property `idea.trust.disabled` to `true` at its start unless it runs 
 (`ThinClientInitialConfigurator.execute`, read from the bytecode), and `TrustedProjects` then says
 yes for every project. So the client restores the tabs of an untrusted project too, as Ideate does.
 The table row "An untrusted project restores nothing" above is wrong for a remote session.
+
+## Addendum (2026-12-23, 13:20 IST): the message dialog's size and check box, and the link question's focus
+
+The client's 170 for one process, by `AlertDialog`'s layout code: 20 above, title 18, 8, message 17,
+12, check box 25, 22, buttons 28, 20 below. Ideate now has the same rows; the earlier "about 3
+lower" came from a screenshot and is replaced by a test that reads the bounds.
+
+| What | Before | Now, as `AlertDialog` |
+|---|---|---|
+| Title line (Inter 14 bold) | 16 high, Compose's line box | 18, Swing's (`UiLineBox`) |
+| "Don't ask again" row | 24 high | 25 |
+| Its box | 4 right of the text | lined up with the text (`checkBoxLeftOffset`) |
+
+This holds for every message dialog, e.g. "Stop the IDE Backend or Keep It Running".
+
+The question before a link the backend sent opens starts with the focus on Cancel on a Mac, so Enter
+doesn't open the page (`getPreferredFocusedComponent`; the client's `doShowUrlConfirmation` names no
+focused button). From the source and the bytecode, not seen in the live client.
+
+**Tests:** `TerminateProcessDialogTest.oneProcessHasTheClientsLayout`,
+`OpenUrlDialogTest.enterCancelsOnAMac`.

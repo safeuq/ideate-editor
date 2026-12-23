@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -15,6 +16,9 @@ import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.ui.terminal.HideWithLastTab
 import io.github.safeuq.ideate.client.ui.terminal.TerminalWindowShown
+import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.UiDensity
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,6 +60,42 @@ class TerminateProcessDialogTest {
       assertEquals(listOf(false to false, true to true), answers)
     }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * JetBrains Client's window for one process is 170 high: 20 above and below, the title 18, the
+   * message 17 and the box 25, with 8, 12 and 22 between them and the 28 high buttons. The box
+   * lines up with the text: its component starts 4 further left (`AlertDialog.createCenterPanel`).
+   */
+  @Test
+  fun oneProcessHasTheClientsLayout() {
+    val density = Islands.density
+    Islands.density = UiDensity.NORMAL
+    try {
+      checkLayout()
+    } finally {
+      Islands.density = density
+    }
+  }
+
+  private fun checkLayout() =
+    showUi(800, 400, { TerminateProcessDialog(question("sh")) { _, _ -> } }) {
+      val title = onNodeWithText("Process 'sh' Is Running").getUnclippedBoundsInRoot()
+      val message =
+        onNodeWithText("Do you want to terminate the process 'sh'?").getUnclippedBoundsInRoot()
+      val box = onNodeWithText("Don't ask again").getUnclippedBoundsInRoot()
+      val button = onNodeWithText("Terminate").getUnclippedBoundsInRoot()
+      assertEquals(
+        listOf(0, 18, 26, 43, 55, 80, 102, 130),
+        listOf(title, message, box, button)
+          .flatMap { listOf(it.top, it.bottom) }
+          .map {
+            (it - title.top).value.roundToInt()
+          },
+      )
+      assertEquals(-4, (box.left - title.left).value.roundToInt())
+    }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492

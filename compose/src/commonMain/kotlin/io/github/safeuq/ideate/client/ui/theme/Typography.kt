@@ -151,7 +151,7 @@ fun ClientFonts.small(color: Color = Islands.text) =
 
 /** `JBFont.h4()` = `label().biggerOn(1).asBold()`. */
 fun ClientFonts.h4(color: Color = Islands.text) =
-  label(color).copy(fontSize = (uiFontSize + 1).sp, fontWeight = FontWeight.Bold)
+  uiWrappedText(size = uiFontSize + 1, weight = FontWeight.Bold, color = color)
 
 /** `JBFont.h3()` = `label().biggerOn(3)`. */
 fun ClientFonts.h3(color: Color = Islands.text) = label(color).copy(fontSize = (uiFontSize + 3).sp)

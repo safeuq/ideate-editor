@@ -148,6 +148,7 @@ fun main(arguments: Array<String>) {
         ),
       termux = null,
       exitChoices = FileText(dataFolder.resolve("exit-choices.properties")),
+      storedLostEdits = FileText(dataFolder.resolve("lost-edits.txt")),
       ssh =
         SshSetup(
           hosts = FileText(dataFolder.resolve("ssh-hosts.json")),

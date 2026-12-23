@@ -403,6 +403,8 @@ class ConnectController(
 
   private fun closeAndExit(exit: () -> Unit) {
     val connection = (opener ?: session)?.connection
+    // Written before the connection has ended, which is waited for below.
+    keepUnconfirmedEdits()
     close()
     // The connection ends on a daemon thread, which would die with the app before the backend is
     // told (SplitWire.terminate); the backend would then count this client as still connected.
@@ -424,10 +426,7 @@ class ConnectController(
    */
   fun leave() {
     storingEdits?.cancel()
-    session
-      ?.connection
-      ?.takeIf { it.disconnected.value }
-      ?.askUnconfirmedEdits { files -> main.launch { warnAboutLostEdits(files) } }
+    keepUnconfirmedEdits { files -> main.launch { warnAboutLostEdits(files) } }
     opening = null
     wantedProject = null
     openingWanted = false
@@ -588,6 +587,19 @@ class ConnectController(
     val lines = files.joinToString("\n")
     storedLostEdits?.write(lines)
     lostEdits = lostEditsMessage(lines)
+  }
+
+  /**
+   * The session is about to end. While disconnected, its unconfirmed edits end with it: their file
+   * names are stored, also for the next start, and [name] gets them on the rd thread.
+   */
+  private fun keepUnconfirmedEdits(name: (List<String>) -> Unit = {}) {
+    val connection = session?.connection?.takeIf { it.disconnected.value } ?: return
+    connection.askUnconfirmedEdits { files ->
+      if (files.isEmpty()) return@askUnconfirmedEdits
+      storedLostEdits?.write(files.joinToString("\n"))
+      name(files)
+    }
   }
 
   internal fun lostEditsRead() {
