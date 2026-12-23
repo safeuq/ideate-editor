@@ -464,6 +464,7 @@ internal class TerminalSessions(
         id,
         title,
         stored?.takeIf { it.isUserDefinedName }?.name,
+        machine.shells,
       )
     } catch (failure: Exception) {
       log("IJent: the shell didn't start, the terminal opens a classic session: $failure")
@@ -531,6 +532,7 @@ internal class TerminalSessions(
     id: String = ijentSessionId(run, ijentCounter.incrementAndGet()),
     pendingTitle: String? = null,
     userDefinedTitle: String? = null,
+    shells: RunningShells = RunningShells(),
   ): String {
     val process =
       IjentChildPtyProcessAdapter.start(
@@ -548,6 +550,7 @@ internal class TerminalSessions(
         },
         log,
       )
+    shells.add(connector, process.exitCode)
     val tabLifetime = parent.createNested()
     log("Terminal $id started: ${options.shellCommand} through IJent, pid ${process.remotePid}")
     var closedWhileStarting = false
@@ -583,7 +586,7 @@ internal class TerminalSessions(
     }
     process.exitCode.whenComplete { exit, _ ->
       log("Terminal $id: the shell exited with ${exit ?: "no exit code"}")
-      tabLifetime.terminate()
+      if (!shells.isEnding) tabLifetime.terminate()
     }
     if (closedWhileStarting) tabLifetime.terminate()
     return id

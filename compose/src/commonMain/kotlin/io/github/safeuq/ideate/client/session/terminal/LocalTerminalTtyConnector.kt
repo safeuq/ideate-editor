@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.session.terminal
 import com.jediterm.core.util.TermSize
 import com.jediterm.terminal.ProcessTtyConnector
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
@@ -66,6 +67,45 @@ internal class LocalTerminalTtyConnector(
         runCatching { process.destroyForcibly() }
       }
     }
+  }
+}
+
+/**
+ * The shells one connection runs through IJent, each from its start to its exit. IJent keeps a
+ * shell when its client goes, so they are ended before the connection is.
+ */
+internal class RunningShells {
+  private val connectors = ConcurrentHashMap.newKeySet<LocalTerminalTtyConnector>()
+
+  /** The connection is about to end: a shell's exit no longer closes its tab, which is restored. */
+  @Volatile
+  var isEnding = false
+    private set
+
+  fun add(connector: LocalTerminalTtyConnector, exitCode: CompletableFuture<Int>) {
+    connectors += connector
+    exitCode.whenComplete { _, _ -> connectors -= connector }
+  }
+
+  /**
+   * Closes every shell and waits for the exits, at most [END_WAIT_NANOS]. JetBrains Client's exit
+   * waits for `closeSafely` too, which is `NonCancellable` in the application's scope.
+   *
+   * shortcut: a shell whose start IJent hasn't answered yet isn't waited for. Count starts too if
+   * one is seen to stay.
+   */
+  fun end() {
+    isEnding = true
+    val deadline = System.nanoTime() + END_WAIT_NANOS
+    while (connectors.isNotEmpty() && System.nanoTime() < deadline) {
+      connectors.forEach { it.close() }
+      Thread.sleep(20)
+    }
+  }
+
+  companion object {
+    /** The 5 s [LocalTerminalTtyConnector.close] gives a hang-up, and time for `KillProcess`. */
+    const val END_WAIT_NANOS = 6_000_000_000L
   }
 }
 

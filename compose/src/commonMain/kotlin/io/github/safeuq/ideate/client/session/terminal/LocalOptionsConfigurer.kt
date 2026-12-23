@@ -64,6 +64,8 @@ internal class IjentMachine(
   val ijentPid: Long = 0,
   val backendPid: Long = 0,
 ) {
+  val shells = RunningShells()
+
   private fun stub() =
     IjentGrpcGrpc.newBlockingStub(channel).withDeadlineAfter(30, TimeUnit.SECONDS)
 

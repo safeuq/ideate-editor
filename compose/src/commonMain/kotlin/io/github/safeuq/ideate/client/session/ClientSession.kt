@@ -232,8 +232,9 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
@@ -352,9 +353,13 @@ class ClientSession(
   private val unhandledChangeKinds = mutableSetOf<String>()
   /** Documents whose markup changed since the last publish; see [publishMarkupLater]. */
   private val markupChanged = mutableSetOf<RdDocumentId>()
-  private val markupTimer = Executors.newSingleThreadScheduledExecutor { runnable ->
-    Thread(runnable, "markup-publish").apply { isDaemon = true }
-  }
+  // Discards what comes after [stop]: the backend goes on sending until the connection ends.
+  private val markupTimer =
+    ScheduledThreadPoolExecutor(
+      1,
+      { runnable -> Thread(runnable, "markup-publish").apply { isDaemon = true } },
+      ThreadPoolExecutor.DiscardPolicy(),
+    )
   // Volatile: also read on the UI thread, so a shortcut with no project passes on at once (row
   // 137).
   @Volatile

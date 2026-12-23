@@ -27,6 +27,7 @@ import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.connection.Connection
 import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.connection.SplitWire
+import io.github.safeuq.ideate.client.session.terminal.RunningShells
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
@@ -319,10 +320,15 @@ class BackendConnection(
    * Ends the connection. Callers are on the UI thread (Back, a reconnect replacing a session), but
    * ending the lifetime makes rd send each model's last state through the wire
    * (`RdExtBase.sendState` → `SplitWire.send`), and Android refuses network use on the main thread
-   * (`NetworkOnMainThreadException`, seen on Back). So it ends on a thread of its own.
+   * (`NetworkOnMainThreadException`, seen on Back). So it ends on a thread of its own, after the
+   * terminals' shells ([RunningShells.end]): what ends them goes through this connection. While it
+   * is down nothing can end them, and they go on running.
    */
   fun close() {
-    thread(name = "client-session-stop", isDaemon = true) { lifetimeDefinition.terminate() }
+    thread(name = "client-session-stop", isDaemon = true) {
+      if (!disconnected.value) eelMachine.outcome.getNow(null)?.shells?.end()
+      lifetimeDefinition.terminate()
+    }
   }
 }
 

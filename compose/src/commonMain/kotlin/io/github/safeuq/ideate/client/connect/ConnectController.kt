@@ -36,6 +36,7 @@ import io.github.safeuq.ideate.client.session.SavedScreen
 import io.github.safeuq.ideate.client.session.SavedSession
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.handOver
+import io.github.safeuq.ideate.client.session.terminal.RunningShells
 import io.github.safeuq.ideate.client.ssh.SshPortForwarder
 import io.github.safeuq.ideate.client.ui.ClientScreen
 import io.github.safeuq.ideate.client.ui.LocalBackHandler
@@ -224,8 +225,11 @@ class ConnectController(
     /** How long a project the backend was asked to open may take to be listed, as over SSH. */
     const val OPEN_PROJECT_MILLIS = 180_000L
 
-    /** How long [quit] waits for the connection to end, e.g. when the network is gone. */
-    const val QUIT_WAIT_NANOS = 2_000_000_000L
+    /**
+     * How long [quit] waits for the connection to end, e.g. when the network is gone: its shells,
+     * then 2 s.
+     */
+    const val QUIT_WAIT_NANOS = RunningShells.END_WAIT_NANOS + 2_000_000_000L
   }
 
   /**

@@ -757,3 +757,28 @@ Found and fixed on the way:
 
 A tab without the shell integration closes only after those 10 s while IJent doesn't answer. A new tab opened while
 disconnected fails after 30 s (from the code, not tried). Not tested: outages over 10 minutes, SSH, Android.
+
+## Addendum (2026-12-23, 13:42 IST): the shells end before the connection (issue 558)
+
+After Terminate the program went on running on the backend's machine. IJent runs with
+`--no-shutdown-on-disconnect`, so only `kill -HUP` ends a shell, and that call goes through the
+connection. The connection's end closed IJent's channel first, about 30 ms after the call began.
+
+| | What happens at the app's exit |
+|---|---|
+| JetBrains Client | `LocalTerminalTtyConnector.closeSafely` runs `NonCancellable` in the application's scope, which the exit waits for: `kill -HUP`, 5 s for the shell to end, then SIGKILL |
+| Ideate before | `kill -HUP` on a daemon thread, the channel closed at the same time |
+| Ideate now | `BackendConnection.close` first hangs up every shell of the connection and waits for the exits (`RunningShells.end`), at most 6 s; then the connection ends |
+
+- Every way out goes through `BackendConnection.close`: Close Project, Quit, the close button, Back.
+- A shell that ends this way keeps its tab, so the tab is stored and comes back at the next connect.
+- Quit waits up to 8 s instead of 2 s, but only when a shell ignores the hang-up or the network
+  is gone without the app knowing it yet.
+- While the connection is known to be down there is no wait. The shells then go on running until the
+  backend stops: nothing can reach them.
+
+**Tests:** `IjentTerminalTest.theShellEndsBeforeTheConnection`,
+`.aLostConnectionEndsWithoutWaitingForTheShell`.
+
+**Live (desktop, `sh busy.sh`, close button, Terminate, Close and Keep Running):** the program was
+gone in 10 of 10 rounds; without the wait it was still running in 5 of 5. The tab came back each time.

@@ -13,9 +13,12 @@ import com.intellij.platform.ijent.impl.proto.ResizePtyResponse
 import com.intellij.platform.ijent.impl.proto.StartProcessRequest
 import com.jediterm.core.util.TermSize
 import com.jetbrains.rd.util.lifetime.LifetimeDefinition
+import com.jetbrains.rd.util.lifetime.isAlive
+import com.jetbrains.rd.util.lifetime.onTermination
 import com.jetbrains.rd.util.threading.SynchronousScheduler
 import io.github.safeuq.ideate.client.session.TerminalSessionPersistedTab
 import io.github.safeuq.ideate.client.session.loopbackServerBuilder
+import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.grpc.InsecureChannelCredentials
 import io.grpc.InsecureServerCredentials
 import io.grpc.ManagedChannel
@@ -531,6 +534,53 @@ class IjentTerminalTest {
     assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(20))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/558
+   *
+   * Leaving a session ends its shells before the connection, whose end nothing on the backend's
+   * machine takes as a hang-up: `sh tick.sh` went on running there after Terminate. The tabs stay
+   * open until the connection ends, so they are stored and come back at the next connect.
+   */
+  @Test
+  fun theShellEndsBeforeTheConnection() {
+    val connection = FakeBackend().connection
+    val machine = IjentMachine(channel, "darwin")
+    connection.eelMachine.outcome.complete(machine)
+    val events = CopyOnWriteArrayList<String>()
+    connection.lifetime.onTermination { events += "connection ended, ${tabs.get().size} tab" }
+    ijent.beforeHangup = {
+      Thread.sleep(500)
+      events += "shell ended"
+    }
+    sessions.openIjent(channel, lifetime, options, shells = machine.shells)
+
+    connection.close()
+
+    awaitTrue { events.size == 2 }
+    assertEquals(listOf("shell ended", "connection ended, 1 tab"), events.toList())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/558
+   *
+   * While the connection is down nothing can reach the shell, so its end isn't waited for.
+   */
+  @Test
+  fun aLostConnectionEndsWithoutWaitingForTheShell() {
+    val connection = FakeBackend().connection
+    val machine = IjentMachine(channel, "darwin")
+    connection.eelMachine.outcome.complete(machine)
+    ijent.silent = true
+    sessions.openIjent(channel, lifetime, options, shells = machine.shells)
+    connection.disconnected.set(true)
+    val start = System.nanoTime()
+
+    connection.close()
+
+    awaitTrue { !connection.lifetime.isAlive }
+    assertTrue(System.nanoTime() - start < RunningShells.END_WAIT_NANOS / 2)
+  }
+
   private fun osc1341(vararg parts: String) = "\u001b]1341;" + parts.joinToString(";") + "\u0007"
 
   private fun hex(text: String) = java.util.HexFormat.of().formatHex(text.toByteArray())
@@ -558,6 +608,7 @@ private class FakeIjent : IjentGrpcGrpc.IjentGrpcImplBase() {
   @Volatile var helperOutput = ""
   /** Helpers get no answer. */
   @Volatile var silent = false
+  @Volatile var beforeHangup = {}
 
   override fun startProcess(
     response: StreamObserver<MessageFromProcess>,
@@ -574,8 +625,10 @@ private class FakeIjent : IjentGrpcGrpc.IjentGrpcImplBase() {
               response.onNext(started(SHELL_PID + 1))
               response.onNext(exited(ExitStatus.newBuilder().setCode(0).build()))
               response.onCompleted()
-              if (request.argvList.take(2) == listOf("kill", "-HUP"))
+              if (request.argvList.take(2) == listOf("kill", "-HUP")) {
+                beforeHangup()
                 exit(ExitStatus.newBuilder().setSignal("SIGHUP").build())
+              }
             }
           }
           MessageToProcess.MessageCase.STDIN -> stdin += message.stdin.toStringUtf8()
