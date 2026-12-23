@@ -244,6 +244,25 @@ class CloseProjectTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/539
+   *
+   * Without a connection Search Everywhere lists only the client's own Close Project row. It said
+   * that the action isn't supported, and the project stayed with no way back.
+   */
+  @Test
+  fun theClientsOwnRowClosesWithoutAConnection() {
+    open("/work/alpha")
+    val session = fakeBackend.session("/work/alpha").also { fakeBackend.settle() }
+    fakeBackend.connectionDown(true)
+
+    session.runFoundAction("${FRONTEND_ONLY_ID_PREFIX}File//Close Project")
+    fakeBackend.settle()
+
+    assertNull(session.state.value.notice)
+    assertTrue(session.state.value.exited)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/455
    *
    * Search Everywhere's Close Project row (the backend's CloseProject action) closes the project as

@@ -2353,6 +2353,13 @@ class ClientSession(
    * `GotoActionAction.openOptionOrPerformAction`.
    */
   fun runFoundAction(actionId: String) = onRd {
+    // The backend registers its own CloseProject; JetBrains Client's ThinClientCloseProject runs.
+    // Without a
+    // connection only the client's own row is listed.
+    if (actionId == CLOSE_PROJECT || actionId == CLIENT_CLOSE_PROJECT) {
+      mutableState.value.shownProject?.let(::closeProject)
+      return@onRd
+    }
     // A frontend-only row (greyed): JetBrains Client runs it on its side; Ideate has no handler.
     // The status bar says so, in the words the main menu's unsupported items use.
     if (actionId.startsWith(FRONTEND_ONLY_ID_PREFIX)) {
@@ -2366,11 +2373,6 @@ class ClientSession(
           notice = Notice("$label is not supported in Ideate yet", (it.notice?.serial ?: 0) + 1),
         )
       }
-      return@onRd
-    }
-    // The backend registers its own CloseProject; JetBrains Client's ThinClientCloseProject runs.
-    if (actionId == CLOSE_PROJECT) {
-      mutableState.value.shownProject?.let(::closeProject)
       return@onRd
     }
     val context = actionContext() ?: return@onRd log("No project is open; $actionId not run")
@@ -6227,6 +6229,7 @@ class ClientSession(
     // The label of MainMenuClientItems' row and of the backend's CloseProject action.
     const val CLOSE_PROJECT_LABEL = "Close Project"
     const val CLOSE_PROJECT = "CloseProject"
+    const val CLIENT_CLOSE_PROJECT = "${FRONTEND_ONLY_ID_PREFIX}File//$CLOSE_PROJECT_LABEL"
     const val SHOW_SETTINGS = "ShowSettings"
     /** File's Project Structure…, which Settings… goes before (`FileMainSettingsGroup`). */
     const val SHOW_PROJECT_STRUCTURE = "ShowProjectStructureSettings"
