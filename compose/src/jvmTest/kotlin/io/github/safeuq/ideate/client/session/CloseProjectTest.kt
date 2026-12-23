@@ -90,6 +90,28 @@ class CloseProjectTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/516
+   *
+   * While the connection is down nobody can answer the question, so leaving and quitting work at
+   * once.
+   */
+  @Test
+  fun withoutAConnectionNothingIsAsked() {
+    open("/work/alpha")
+    val session = fakeBackend.session("/work/alpha").also { fakeBackend.settle() }
+    fakeBackend.connectionDown(true)
+    var quit = false
+    session.exitApplication { quit = true }
+    fakeBackend.settle()
+    assertTrue(quit)
+    session.closeProject("/work/alpha")
+    fakeBackend.settle()
+    assertNull(session.state.value.exitQuestion)
+    assertEquals(emptyList(), fired)
+    assertTrue(session.state.value.exited)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/491
    *
    * The backend's text names the JetBrains Client; here it is Ideate that closes. The rest of the

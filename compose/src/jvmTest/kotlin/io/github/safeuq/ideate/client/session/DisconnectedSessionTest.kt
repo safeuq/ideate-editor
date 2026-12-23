@@ -1,0 +1,99 @@
+package io.github.safeuq.ideate.client.session
+
+import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
+import com.jetbrains.rd.ide.model.RdFileIdNew
+import com.jetbrains.rd.ide.model.RdProjectId
+import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.answerFileOpen
+import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.testing.setCompositeEditor
+import java.io.IOException
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** What a session says while its connection is down, and when it is lost for good (issue 516). */
+class DisconnectedSessionTest {
+  private val fakeBackend = FakeBackend()
+  private val path = "/home/demo/Main.java"
+
+  @AfterTest fun closeBackend() = fakeBackend.close()
+
+  private fun sessionWithAFile(): ClientSession {
+    lateinit var project: RdProjectId
+    lateinit var composite: RdFileEditorCompositeId
+    fakeBackend.backend { protocol ->
+      val solution = protocol.addSolution(1, "/home/demo")
+      solution.isLoaded.set(true)
+      project = solution.projectId
+      composite = protocol.answerFileOpen(project, path, 7, 24)
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo", initialFile = path)
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      protocol.openDocument(
+        project,
+        path,
+        "class Main {}",
+        fileId = RdFileIdNew(7, 7, 0),
+        withCaret = true,
+      )
+      protocol.setCompositeEditor(composite, 24)
+    }
+    fakeBackend.settle()
+    return session
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/516 */
+  @Test
+  fun anEditWhileDisconnectedWarnsUntilTheConnectionIsBack() {
+    val session = sessionWithAFile()
+    assertFalse(session.state.value.disconnected)
+    fakeBackend.connectionDown(true)
+    assertTrue(session.state.value.disconnected)
+    session.type('x')
+    fakeBackend.settle()
+    val deadline = System.nanoTime() + 8_000_000_000
+    while (
+      session.state.value.editedWhileDisconnected.isEmpty() && System.nanoTime() < deadline
+    ) Thread.sleep(20)
+    assertEquals(setOf(path), session.state.value.editedWhileDisconnected)
+    fakeBackend.connectionDown(false)
+    assertFalse(session.state.value.disconnected)
+    assertEquals(emptySet(), session.state.value.editedWhileDisconnected)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/516
+   *
+   * JetBrains Client drops these edits without a word; Ideate names the files (D28).
+   */
+  @Test
+  fun aLostConnectionNamesTheFilesWithUnconfirmedEdits() {
+    val session = sessionWithAFile()
+    session.type('x')
+    fakeBackend.settle()
+    val lostWith = mutableListOf<List<String>>()
+    fakeBackend.connection.connectionLost(IOException("gone")) {
+      lostWith += fakeBackend.connection.lostEdits
+    }
+    fakeBackend.settle()
+    assertEquals(listOf(listOf("Main.java")), lostWith)
+    assertTrue("gone" in session.state.value.connectionLost.orEmpty())
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/516 */
+  @Test
+  fun aCaretMoveIsNoLostEdit() {
+    val session = sessionWithAFile()
+    session.moveCaret(3)
+    fakeBackend.settle()
+    fakeBackend.connection.connectionLost(IOException("gone")) {}
+    fakeBackend.settle()
+    assertEquals(emptyList(), fakeBackend.connection.lostEdits)
+  }
+}

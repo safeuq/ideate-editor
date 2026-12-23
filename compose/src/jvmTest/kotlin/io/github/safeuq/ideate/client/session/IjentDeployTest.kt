@@ -10,14 +10,20 @@ import com.jetbrains.rd.util.lifetime.LifetimeDefinition
 import io.github.safeuq.ideate.client.kernel.IjentConnectionResult
 import io.github.safeuq.ideate.client.kernel.IjentTlsServerBootstrap
 import io.github.safeuq.ideate.client.session.MutualTlsCertificatesFactory.KeyType
+import io.grpc.ConnectivityState
 import io.grpc.Server
 import io.grpc.StatusRuntimeException
 import io.grpc.TlsChannelCredentials
 import io.grpc.TlsServerCredentials
 import io.grpc.okhttp.OkHttpChannelBuilder
 import io.grpc.stub.StreamObserver
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -51,6 +57,57 @@ class IjentDeployTest {
   @Test
   fun theChannelHandshakesOverMutualTlsWithP256() {
     handshakeOverMutualTls(KeyType.P256)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/516
+   *
+   * While the wire is down nothing passes the forwarded port, but its socket stays open. JetBrains
+   * Client's keep-alive (10 s, then 5 s) closed the channel then, and with it every shell (D30).
+   */
+  @Test
+  fun aLongSilenceKeepsTheChannel() {
+    val certificates = MutualTlsCertificatesFactory.generateCertificates()
+    val server = fakeIjent(certificates, IJENT_PROTOCOL_HASH, LinkedBlockingQueue())
+    val passing = Semaphore(1)
+    val forwarded = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+    fun pump(from: Socket, to: Socket) =
+      thread(isDaemon = true) {
+        runCatching {
+          val bytes = ByteArray(8192)
+          while (true) {
+            val count = from.getInputStream().read(bytes)
+            if (count < 0) break
+            passing.acquire()
+            passing.release()
+            to.getOutputStream().write(bytes, 0, count)
+          }
+        }
+        to.close()
+      }
+    thread(isDaemon = true) {
+      runCatching {
+        while (true) {
+          val accepted = forwarded.accept()
+          val target = Socket("127.0.0.1", server.port)
+          pump(accepted, target)
+          pump(target, accepted)
+        }
+      }
+    }
+    val channel = legacyTcpChannelBuilder(forwarded.localPort, certificates).build()
+    try {
+      handshake(channel, parentPidToWatch = 1)
+      passing.acquire()
+      Thread.sleep(17_000)
+      assertEquals(ConnectivityState.READY, channel.getState(false))
+      passing.release()
+      handshake(channel, parentPidToWatch = 1)
+    } finally {
+      channel.shutdownNow()
+      server.shutdownNow()
+      forwarded.close()
+    }
   }
 
   private fun handshakeOverMutualTls(keyType: KeyType) {

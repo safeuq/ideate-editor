@@ -385,6 +385,10 @@ class EditSession(
     if (pending.isEmpty()) action() else whenAnswered += action
   }
 
+  /** Whether the backend has yet to answer a change of the text. */
+  val hasUnconfirmedEdit
+    get() = pending.any { it.edit != null }
+
   fun hasPending(requestId: Long) = pending.any { it.requestId == requestId }
 
   /** Whether a backend patch touches this document or editor. */

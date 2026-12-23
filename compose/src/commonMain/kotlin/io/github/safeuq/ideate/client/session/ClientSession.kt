@@ -497,6 +497,13 @@ class ClientSession(
   private val caretsRestored = mutableMapOf<String, Int>()
   private var saveScheduled = false
   private val editSessions = mutableMapOf<RdDocumentId, EditSession>()
+  private val disconnectedRequests =
+    FrontendDisconnectedRequestListener(
+      later = { delayMillis, action ->
+        markupTimer.schedule({ onRd(action) }, delayMillis, TimeUnit.MILLISECONDS)
+      },
+      show = { paths -> mutableState.update { it.copy(editedWhileDisconnected = paths) } },
+    )
   /** The backend's analysis state per document (`RdMarkupModel.daemon`). */
   private val daemonStates = mutableMapOf<RdDocumentId, DaemonStatus>()
   /** Console documents (Run, Build Output): text from patches only, no edit session. */
@@ -1844,6 +1851,10 @@ class ClientSession(
    * again"); [answerExit] then tells the backend.
    */
   private fun askUserAboutClosing(last: Solution) {
+    if (connection.disconnected.value) {
+      log("No connection, so nobody to ask; leaving")
+      return exit()
+    }
     val model = last.gatewayCustomizationModel
     val info = model.exitCustomizationInfo.value
     if (info == null) {
@@ -3747,6 +3758,16 @@ class ClientSession(
 
   private fun createModels(protocol: IProtocol) {
     luxProtocol = protocol
+    connection.disconnected.advise(lifetime) { disconnected ->
+      mutableState.update { it.copy(disconnected = disconnected) }
+      disconnectedRequests.connectionChanged(disconnected)
+    }
+    connection.unconfirmedEdits(lifetime) {
+      editSessions
+        .filterValues { it.hasUnconfirmedEdit }
+        .keys
+        .map { pathOf(it).substringAfterLast('/') }
+    }
     // An rd extension: it exists from its first access, and the backend fills it after that. Made
     // here, as `FrontendRdEelInitializer` reads it on connect; a first read when a tab starts
     // found it empty.
@@ -5443,7 +5464,11 @@ class ClientSession(
         commands,
         ::sendRequest,
         changed = { edits ->
-          if (!replayingEarlyPatches && edits.isNotEmpty()) shiftHighlights(documentId, edits)
+          if (!replayingEarlyPatches && edits.isNotEmpty()) {
+            shiftHighlights(documentId, edits)
+            // The backend can't be the one who edits then.
+            disconnectedRequests.edited(pathOf(documentId))
+          }
           publishDocument(documentId)
           editSessions[documentId]?.let { restoreCaret(pathOf(documentId), it) }
           saveEditorsSoon()

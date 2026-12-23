@@ -21,11 +21,13 @@ import com.jetbrains.rd.ide.model.fleetRpcModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import com.jetbrains.rd.util.lifetime.LifetimeDefinition
 import com.jetbrains.rd.util.reactive.IScheduler
+import com.jetbrains.rd.util.reactive.Property
 import com.jetbrains.rd.util.threading.SingleThreadScheduler
 import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.connection.Connection
 import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.connection.SplitWire
+import java.io.IOException
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -64,6 +66,23 @@ class BackendConnection(
     private set
 
   @Volatile private var protocol: IProtocol? = null
+  @Volatile private var splitWire: SplitWire? = null
+
+  /**
+   * True while the connection is down and the wire tries to get a new one (`IWire.connected` in
+   * JetBrains Client); false before the first connection. Changes on the rd thread.
+   */
+  val disconnected = Property(false)
+
+  /**
+   * The names of the files whose last edits the backend never confirmed, e.g. `Main.java`, once the
+   * connection is lost for good.
+   */
+  @Volatile
+  var lostEdits: List<String> = emptyList()
+    private set
+
+  private val unconfirmedEdits = java.util.concurrent.CopyOnWriteArrayList<() -> List<String>>()
   private val lostListeners = java.util.concurrent.CopyOnWriteArrayList<(Throwable) -> Unit>()
 
   // The rest is touched only on the rd thread, and is the same for every session on the
@@ -159,6 +178,12 @@ class BackendConnection(
       }
   }
 
+  /** [names] tells which files have unconfirmed edits, for [lostEdits]; on the rd thread. */
+  fun unconfirmedEdits(sessionLifetime: Lifetime, names: () -> List<String>) {
+    unconfirmedEdits += names
+    sessionLifetime.onTermination { unconfirmedEdits -= names }
+  }
+
   /**
    * For a session that joins a connection another session opened: [onReady] with the protocol on
    * the rd thread, and [onLost] when the wire fails or closes, until [sessionLifetime] ends.
@@ -190,11 +215,16 @@ class BackendConnection(
     val connection = Connection.open(link, certificate, log)
     onAccepted(certificate)
     val wire =
-      SplitWire(connection, inForeground) { failure ->
-        val cause = failure ?: IllegalStateException("Connection closed")
-        onLost(cause)
-        lostListeners.forEach { it(cause) }
+      SplitWire(
+        connection,
+        inForeground,
+        // The client keeps 100 MB; a phone's heap is too small for that (docs/deviations.md D29).
+        minOf(SplitWire.UNCONFIRMED_LIMIT_BYTES, Runtime.getRuntime().maxMemory() / 8),
+        resume = { received -> Connection.open(link, certificate, log, received) },
+      ) { failure ->
+        connectionLost(failure ?: IllegalStateException("Connection closed"), onLost)
       }
+    splitWire = wire
     lifetime.onTermination { wire.terminate() }
     openOn(
       wire,
@@ -232,12 +262,39 @@ class BackendConnection(
     started()
     scheduler = rdScheduler
     this.protocol = protocol
+    var wasConnected = false
+    wire.connected.advise(lifetime) { connected ->
+      rdScheduler.queueUnlessStopped(log) {
+        wasConnected = wasConnected || connected
+        disconnected.set(wasConnected && !connected)
+      }
+    }
     rdScheduler.queue {
       // As FrontendPortForwardingListener: bound when the connection is, before anything asks the
       // backend to forward a port (docs/plans/ijent.md, step 1).
       portForwarding.bindModel(lifetime, protocol.portForwardingModel)
       onReady(protocol)
     }
+  }
+
+  /** Keeps [lostEdits] and tells every session. */
+  internal fun connectionLost(cause: Throwable, onLost: (Throwable) -> Unit) {
+    val tell = {
+      onLost(cause)
+      lostListeners.forEach { it(cause) }
+    }
+    // On the rd thread, where the edits are; with that stopped the session ended on purpose.
+    val queued =
+      scheduler?.queueUnlessStopped(log) {
+        lostEdits = unconfirmedEdits.flatMap { it() }.distinct()
+        tell()
+      }
+    if (queued != true) tell()
+  }
+
+  /** Ends the tries to get the connection back: from here on it is lost, as [open]'s `onLost`. */
+  fun giveUp() {
+    splitWire?.close(IOException("No connection to IDE Backend"))
   }
 
   /**

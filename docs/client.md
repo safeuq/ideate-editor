@@ -783,3 +783,9 @@ entry gets its link from the launcher.
 Checked in the desktop app with one row and all three cases. `remote-dev-server.sh status` without a project prints a
 link that works, and another one after that link was used. Not checked: Android, and `intellij-backend link` in Termux.
 Deviation D25. Test: `LinkFailedTextTest`.
+
+## Addendum (2026-12-23, 10:45 IST): "No connection" while the connection is down (issue 516)
+
+The "Editor reconnect" popup now shows only when a dropped connection can't be resumed. Before that, the toolbar has a
+red icon and "No connection", and an edited file has a strip over it ([`android-app.md`](android-app.md), last
+addendum). The full connection widget is issue 518.

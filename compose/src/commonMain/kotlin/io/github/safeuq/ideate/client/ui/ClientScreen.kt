@@ -1139,6 +1139,9 @@ fun ClientScreen(
         state.projectName,
         state.projectWidget,
         windowInfo.isWindowFocused,
+        disconnected = state.disconnected,
+        // Beside the project and the run widget there is no room for the text.
+        disconnectedLabel = layout != ScreenLayout.PORTRAIT,
         // Phone layouts have no project tab bar; a sideways drag that starts on this row slides
         // between the projects (EditorApp's SlidePager), so the row says where it is.
         modifier =
@@ -1816,6 +1819,8 @@ private fun EditorIsland(
             focusEmbedded = session::focusEmbedded,
           )
         }
+      if (selected.path in state.editedWhileDisconnected)
+        EditorNotificationPanel(IdeateBundle.message("editor.waiting.for.network"))
       Box(
         Modifier.fillMaxWidth()
           .weight(1f)

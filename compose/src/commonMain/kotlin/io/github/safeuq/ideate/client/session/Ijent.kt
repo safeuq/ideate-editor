@@ -168,11 +168,11 @@ fun handshake(channel: ManagedChannel, parentPidToWatch: Long): IjentInfoRespons
 }
 
 /**
- * JetBrains Client's `legacyTcpChannelBuilder` and `withIjentKeepAlive`
- * (`GrpcIjentSessionProviderKt`): the forwarded port on 127.0.0.1, mutual TLS with [tlsData]'s
- * client half ([createClientTlsContext]), the server checked against
- * [MutualTlsCertificates.authority], keep-alive every 10 s with a 5 s timeout. On grpc-okhttp,
- * where JetBrains Client uses netty (head's call, docs/plans/ijent.md).
+ * JetBrains Client's `legacyTcpChannelBuilder` (`GrpcIjentSessionProviderKt`): the forwarded port
+ * on 127.0.0.1, mutual TLS with [tlsData]'s client half ([createClientTlsContext]), the server
+ * checked against [MutualTlsCertificates.authority]. Without the client's keep-alive, so the shells
+ * live as long as the wire that carries this port (docs/deviations.md D30). On grpc-okhttp, where
+ * JetBrains Client uses netty (head's call, docs/plans/ijent.md).
  */
 fun legacyTcpChannelBuilder(
   port: Int,
@@ -180,9 +180,6 @@ fun legacyTcpChannelBuilder(
 ): ManagedChannelBuilder<*> =
   OkHttpChannelBuilder.forAddress("127.0.0.1", port, createClientTlsContext(tlsData))
     .overrideAuthority(tlsData.authority)
-    .keepAliveTime(10, TimeUnit.SECONDS)
-    .keepAliveWithoutCalls(true)
-    .keepAliveTimeout(5, TimeUnit.SECONDS)
 
 /**
  * JetBrains Client's `createClientTlsContext`: the CA is the only trusted root, the client

@@ -7,6 +7,7 @@ import java.security.Principal
 import java.security.PrivateKey
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLSocket
@@ -14,27 +15,54 @@ import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509TrustManager
 
 /** A connected, accepted transport: TLS socket plus the frame channel on top of it. */
-class Connection(val socket: SSLSocket, val frames: FrameChannel) : AutoCloseable {
-  override fun close() {
-    frames.close()
-    runCatching { socket.close() }
-  }
+class Connection(
+  val socket: Socket,
+  val frames: FrameChannel,
+  /** The number of our last frame the backend has; 0 on a new wire. */
+  val confirmedByBackend: Int,
+) : AutoCloseable {
+  override fun close() = close(socket, frames)
 
   companion object {
     private const val HANDSHAKE_TIMEOUT_MILLIS = 15_000
+
+    private fun close(socket: Socket, frames: FrameChannel) {
+      // Closing TLS reads until the backend closes too, for as long as this timeout.
+      runCatching { socket.soTimeout = 1 }
+      frames.close()
+      runCatching { socket.close() }
+    }
+
+    /** The highest transport index used so far: two connections in one second need two indexes. */
+    private val lastTransportIndex = AtomicInteger()
 
     /**
      * TCP → TLS 1.3 with client certificate → frames → handshake, as in docs/split-protocol.md
      * ("Order of steps"): TRANSPORT_INDEX(0) → TRANSPORT_ACCEPTANCE(1) → WIRE_EXIST(0) →
      * (WIRE_EXIST, JOIN_PIN) → ACCEPTED → ACCEPTED.
+     *
+     * With [received], the number of the last frame an earlier connection of the same wire got, the
+     * wire is resumed (WIRE_EXIST(1)), as `ThinClientSeamlessReconnectionHelper` does.
+     *
+     * @throws WireMismatchException when the backend no longer has the wire to resume
      */
-    fun open(link: JoinLink, certificate: ClientCertificate, log: (String) -> Unit): Connection {
+    fun open(
+      link: JoinLink,
+      certificate: ClientCertificate,
+      log: (String) -> Unit,
+      received: Int? = null,
+    ): Connection {
       // The backend counts transports per client id and declines an index it has seen ("Transport
       // index is
       // outdated"). A new identity starts at 0; a stored one, used again, needs a higher index than
       // its last
       // connection's, so seconds since 1970 (fits an Int until 2038).
-      val transportIndex = if (certificate.isNew) 0 else (System.currentTimeMillis() / 1000).toInt()
+      val transportIndex =
+        if (certificate.isNew && received == null) 0
+        else
+          lastTransportIndex.updateAndGet { last ->
+            maxOf(last + 1, (System.currentTimeMillis() / 1000).toInt())
+          }
       val tcp = Socket()
       tcp.connect(InetSocketAddress(link.host, link.port), HANDSHAKE_TIMEOUT_MILLIS)
       tcp.soTimeout = HANDSHAKE_TIMEOUT_MILLIS
@@ -49,18 +77,32 @@ class Connection(val socket: SSLSocket, val frames: FrameChannel) : AutoCloseabl
       socket.startHandshake()
       log("TLS ${socket.session.protocol} done, server fingerprint matches fp")
 
-      val frames = FrameChannel(socket.inputStream, socket.outputStream)
-      try {
-        handshake(frames, transportIndex, log)
-      } catch (failure: Exception) {
-        frames.close()
-        socket.close()
-        throw failure
-      }
-      return Connection(socket, frames)
+      return overSocket(socket, transportIndex, received, log)
     }
 
-    private fun handshake(frames: FrameChannel, transportIndex: Int, log: (String) -> Unit) {
+    /** The handshake on a connected [socket]; closes it when that fails. */
+    internal fun overSocket(
+      socket: Socket,
+      transportIndex: Int,
+      received: Int?,
+      log: (String) -> Unit,
+    ): Connection {
+      val frames = FrameChannel(socket.inputStream, socket.outputStream)
+      try {
+        return Connection(socket, frames, handshake(frames, transportIndex, received, log))
+      } catch (failure: Exception) {
+        close(socket, frames)
+        throw failure
+      }
+    }
+
+    /** Returns the number of our last frame the backend has. */
+    private fun handshake(
+      frames: FrameChannel,
+      transportIndex: Int,
+      received: Int?,
+      log: (String) -> Unit,
+    ): Int {
       frames.writeSystem(
         WireStatus.TRANSPORT_INDEX,
         ByteBuffer.allocate(4).putInt(transportIndex).array(),
@@ -74,11 +116,15 @@ class Connection(val socket: SSLSocket, val frames: FrameChannel) : AutoCloseabl
       }
       log("Transport accepted")
 
-      frames.writeSystem(WireStatus.WIRE_EXIST, byteArrayOf(0))
+      frames.writeSystem(WireStatus.WIRE_EXIST, byteArrayOf(if (received == null) 0 else 1))
       while (true) {
         val frame = readSystem(frames)
         when (frame.status) {
-          WireStatus.WIRE_EXIST -> log("Backend WIRE_EXIST = ${frame.data.firstOrNull()}")
+          WireStatus.WIRE_EXIST -> {
+            log("Backend WIRE_EXIST = ${frame.data.firstOrNull()}")
+            if (received != null && frame.data.firstOrNull() != 1.toByte())
+              throw WireMismatchException("The backend no longer has our wire")
+          }
           WireStatus.JOIN_PIN -> log("Join PIN ${frame.data.joinToString("")}")
           WireStatus.SESSION_TOKEN,
           WireStatus.PRE_PROTOCOL_MESSAGE -> log("Ignored ${frame.status}")
@@ -91,16 +137,18 @@ class Connection(val socket: SSLSocket, val frames: FrameChannel) : AutoCloseabl
 
       // Both sides then say which of the other's frames they already have, so either can resend the
       // rest
-      // (ServiceMessageProcessor.resendUnconfirmedFrames). A new wire has received nothing: 0.
+      // (ServiceMessageProcessor.attach). A new wire has received nothing: 0.
       frames.writeSystem(
         WireStatus.CURRENT_CONFIRMED_FRAME_ACK,
-        ByteBuffer.allocate(4).putInt(0).array(),
+        ByteBuffer.allocate(4).putInt(received ?: 0).array(),
       )
       val confirmation = readSystem(frames)
       check(confirmation.status == WireStatus.CURRENT_CONFIRMED_FRAME_ACK) {
         "Expected the backend's CURRENT_CONFIRMED_FRAME_ACK, got $confirmation"
       }
-      log("Backend has confirmed our frames up to #${ByteBuffer.wrap(confirmation.data).getInt()}")
+      val confirmed = ByteBuffer.wrap(confirmation.data).getInt()
+      log("Backend has confirmed our frames up to #$confirmed")
+      return confirmed
     }
 
     private fun readSystem(frames: FrameChannel): Frame.System {

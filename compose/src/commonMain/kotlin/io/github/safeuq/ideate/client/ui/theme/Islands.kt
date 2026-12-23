@@ -92,6 +92,12 @@ object Islands {
       "ParameterInfo.lineSeparatorColor" to { color("ParameterInfo.borderColor") },
       "ParameterInfo.currentParameterForeground" to { lightOrDark(0xFF1D1D1D, 0xFFE8E8E8) },
       "ParameterInfo.disabledForeground" to { lightOrDark(0xFFA8A8A8, 0xFF777777) },
+      // JBUI.CurrentTheme.Banner
+      "Banner.warningBackground" to { lightOrDark(0xFFFFFAEB, 0xFF3D3223) },
+      "Banner.foreground" to { lightOrDark(0xFF000000, 0xFFDFE1E5) },
+      // StatusLabelColors
+      "UnattendedHostStatus.dangerBackground" to { lightOrDark(0xFFE05555, 0xB3E05555) },
+      "UnattendedHostStatus.dangerForeground" to { lightOrDark(0xB3FFFFFF, 0xB3FFFFFF) },
       // JBColor.border()
       "Borders.color" to { lightOrDark(0xFFC0C0C0, 0xFF323232) },
       // JBUI.CurrentTheme.EditorTabs.inactiveUnderlinedTabBackground(): none
@@ -368,6 +374,18 @@ object Islands {
 
   val textDisabled
     get() = color("Label.disabledForeground") // *.disabledForeground = text-disabled = gray-60
+
+  val bannerWarningBackground
+    get() = color("Banner.warningBackground")
+
+  val bannerForeground
+    get() = color("Banner.foreground")
+
+  val dangerStatusBackground
+    get() = color("UnattendedHostStatus.dangerBackground")
+
+  val dangerStatusForeground
+    get() = color("UnattendedHostStatus.dangerForeground")
 
   val textError
     get() = color("Label.errorForeground") // Label.errorForeground = text-error

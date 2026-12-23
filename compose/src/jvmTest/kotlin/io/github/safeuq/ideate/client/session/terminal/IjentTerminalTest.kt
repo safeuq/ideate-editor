@@ -487,6 +487,22 @@ class IjentTerminalTest {
     assertTrue(sessions.shouldConfirmClosing(id))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/516
+   *
+   * While the connection is down, or IJent hangs, even the start of `ps` gets no answer. The tab
+   * closes after 10 s without asking, not after 40 s.
+   */
+  @Test
+  fun closingWaitsTenSecondsForASilentIjent() {
+    val id = sessions.openIjent(channel, lifetime, options)
+    assertEquals(listOf("/bin/zsh", "-l"), ijent.starts.poll(10, TimeUnit.SECONDS)!!.argvList)
+    ijent.silent = true
+    val start = System.nanoTime()
+    assertFalse(sessions.shouldConfirmClosing(id))
+    assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(20))
+  }
+
   private fun osc1341(vararg parts: String) = "\u001b]1341;" + parts.joinToString(";") + "\u0007"
 
   private fun hex(text: String) = java.util.HexFormat.of().formatHex(text.toByteArray())
@@ -512,6 +528,8 @@ private class FakeIjent : IjentGrpcGrpc.IjentGrpcImplBase() {
   private val outputs = CopyOnWriteArrayList<StreamObserver<MessageFromProcessStream>>()
   private val attached = CountDownLatch(1)
   @Volatile var helperOutput = ""
+  /** Helpers get no answer. */
+  @Volatile var silent = false
 
   override fun startProcess(
     response: StreamObserver<MessageFromProcess>,
@@ -524,7 +542,7 @@ private class FakeIjent : IjentGrpcGrpc.IjentGrpcImplBase() {
             starts += request
             if (shell.compareAndSet(null, response)) {
               response.onNext(started(SHELL_PID))
-            } else {
+            } else if (!silent) {
               response.onNext(started(SHELL_PID + 1))
               response.onNext(exited(ExitStatus.newBuilder().setCode(0).build()))
               response.onCompleted()

@@ -107,6 +107,32 @@ internal fun ToolbarDropdown(
 /** `MainToolbar.Dropdown.margin()`'s top and bottom. */
 private val TOOLBAR_DROPDOWN_VERTICAL = 5.dp
 
+/**
+ * What JetBrains Client's connection widget (`ConnectionLabelDropdown`) shows while the connection
+ * is down: a red icon and `StatusLabel`'s "No connection" on red, 15 high with round ends, its font
+ * one smaller than the toolbar's. The widget's host name and popup are not here (issue 518).
+ */
+@Composable
+private fun NoConnection(label: Boolean) {
+  val text = IdeateBundle.message("toolbar.no.connection")
+  LocalIcons.current.painter("expui/status/error.svg")?.let {
+    Image(it, text, Modifier.padding(start = 10.dp, end = 5.dp).size(16.dp))
+  }
+  if (label)
+    BasicText(
+      text,
+      Modifier.padding(end = 5.dp)
+        .height(15.dp)
+        .background(Islands.dangerStatusBackground, RoundedCornerShape(50))
+        .padding(horizontal = 7.dp),
+      style =
+        LocalClientFonts.current
+          .label(Islands.dangerStatusForeground)
+          .copy(fontSize = (Islands.toolbarFontSize - 1).sp),
+      maxLines = 1,
+    )
+}
+
 private const val INACTIVE_STOP = "InactiveStopActionPlaceholder"
 
 /**
@@ -121,6 +147,11 @@ fun MainToolbar(
   projectWidget: ProjectWidgetLook?,
   windowFocused: Boolean,
   modifier: Modifier = Modifier,
+  /**
+   * The connection is down: [NoConnection] first in the row, with its text if [disconnectedLabel].
+   */
+  disconnected: Boolean = false,
+  disconnectedLabel: Boolean = true,
   /** Opens Search Everywhere: the magnifier at the right end, as in IntelliJ's new UI. */
   onSearch: (() -> Unit)? = null,
   /** The project widget's icon centre in the window, in px: where the project gradient peaks. */
@@ -181,6 +212,7 @@ fun MainToolbar(
         MainMenuButton(menus, mainMenuOpen, onMainMenuOpen, control)
         Spacer(Modifier.width(4.dp))
       }
+      if (disconnected) NoConnection(disconnectedLabel)
       val name = projectWidget?.text?.takeIf { it.isNotEmpty() } ?: projectName ?: "…"
       // The project widget keeps its width (up to 200 dp); the run configurations give way first.
       var projectBounds by remember { mutableStateOf(IntRect.Zero) }
@@ -267,71 +299,75 @@ fun MainToolbar(
           }
         }
         Row(control) {
-          runButtons.forEach { button ->
-            val iconPath = button.iconPath
-            // The placeholder keeps Stop's place while nothing runs: an empty slot of a button's
-            // size.
-            if (button.actionId == INACTIVE_STOP || iconPath == null)
-              Spacer(
-                Modifier.size(
-                  Islands.runButtonWidth + Islands.runButtonGap * 2,
-                  Islands.toolbarButton,
-                ),
-              )
-            else {
-              val label = button.description ?: button.text ?: button.actionId
-              // RunWidgetButtonLook: a running Run (and Debug) and Stop are filled; the strokes are
-              // white on a fill, green on the other execution buttons, grey on the rest.
-              val execution = button.executorStatus != null
-              val filled =
-                button.enabled &&
-                  (button.actionId == "Stop" || button.executorStatus == ExecutorStatus.RUNNING)
-              val fill =
-                when {
-                  !filled -> null
-                  button.actionId == "Stop" -> Islands.color("RunWidget.stopBackground")
-                  else -> Islands.color("RunWidget.runningBackground")
-                }
-              val tint =
-                Islands.color(
-                  when {
-                    filled -> "RunWidget.runningIconColor"
-                    execution -> "RunWidget.runIconColor"
-                    else -> "RunWidget.iconColor"
-                  },
+          // Off while disconnected, as in JetBrains Client: a click would run much later.
+          runButtons
+            .map { if (disconnected) it.copy(enabled = false) else it }
+            .forEach { button ->
+              val iconPath = button.iconPath
+              // The placeholder keeps Stop's place while nothing runs: an empty slot of a button's
+              // size.
+              if (button.actionId == INACTIVE_STOP || iconPath == null)
+                Spacer(
+                  Modifier.size(
+                    Islands.runButtonWidth + Islands.runButtonGap * 2,
+                    Islands.toolbarButton,
+                  ),
                 )
-              var bounds by remember { mutableStateOf(IntRect.Zero) }
-              val density = LocalDensity.current
-              IconButton(
-                iconPath,
-                label,
-                onClick = { onRunButton(button.actionId, bounds) },
-                modifier =
-                  Modifier.onGloballyPositioned { coordinates ->
-                      // The popup's place is in dp; the bounds include the gaps, as the button
-                      // component's do in IntelliJ.
-                      val box = coordinates.boundsInWindow()
-                      bounds =
-                        with(density) {
-                          IntRect(
-                            box.left.toDp().value.roundToInt(),
-                            box.top.toDp().value.roundToInt(),
-                            box.right.toDp().value.roundToInt(),
-                            box.bottom.toDp().value.roundToInt(),
-                          )
-                        }
-                    }
-                    // RunWidgetButtonLook paints the highlight inside the button's border gaps.
-                    .padding(horizontal = Islands.runButtonGap),
-                size = Islands.toolbarButton,
-                iconSize = Islands.toolbarIcon,
-                enabled = button.enabled,
-                width = Islands.runButtonWidth,
-                fill = fill,
-                tint = tint,
-              )
+              else {
+                val label = button.description ?: button.text ?: button.actionId
+                // RunWidgetButtonLook: a running Run (and Debug) and Stop are filled; the strokes
+                // are
+                // white on a fill, green on the other execution buttons, grey on the rest.
+                val execution = button.executorStatus != null
+                val filled =
+                  button.enabled &&
+                    (button.actionId == "Stop" || button.executorStatus == ExecutorStatus.RUNNING)
+                val fill =
+                  when {
+                    !filled -> null
+                    button.actionId == "Stop" -> Islands.color("RunWidget.stopBackground")
+                    else -> Islands.color("RunWidget.runningBackground")
+                  }
+                val tint =
+                  Islands.color(
+                    when {
+                      filled -> "RunWidget.runningIconColor"
+                      execution -> "RunWidget.runIconColor"
+                      else -> "RunWidget.iconColor"
+                    },
+                  )
+                var bounds by remember { mutableStateOf(IntRect.Zero) }
+                val density = LocalDensity.current
+                IconButton(
+                  iconPath,
+                  label,
+                  onClick = { onRunButton(button.actionId, bounds) },
+                  modifier =
+                    Modifier.onGloballyPositioned { coordinates ->
+                        // The popup's place is in dp; the bounds include the gaps, as the button
+                        // component's do in IntelliJ.
+                        val box = coordinates.boundsInWindow()
+                        bounds =
+                          with(density) {
+                            IntRect(
+                              box.left.toDp().value.roundToInt(),
+                              box.top.toDp().value.roundToInt(),
+                              box.right.toDp().value.roundToInt(),
+                              box.bottom.toDp().value.roundToInt(),
+                            )
+                          }
+                      }
+                      // RunWidgetButtonLook paints the highlight inside the button's border gaps.
+                      .padding(horizontal = Islands.runButtonGap),
+                  size = Islands.toolbarButton,
+                  iconSize = Islands.toolbarIcon,
+                  enabled = button.enabled,
+                  width = Islands.runButtonWidth,
+                  fill = fill,
+                  tint = tint,
+                )
+              }
             }
-          }
         }
         onSearch?.let { search ->
           IconButton(

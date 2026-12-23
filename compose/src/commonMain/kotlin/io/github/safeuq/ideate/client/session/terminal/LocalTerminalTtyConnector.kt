@@ -33,9 +33,14 @@ internal class LocalTerminalTtyConnector(
    */
   fun hasRunningCommands(): Boolean =
     try {
-      val ps = startHelper(listOf("ps", "-e", "-o", "ppid,pid"))
+      // The start too: with no connection it waits as well.
       val output =
-        CompletableFuture.supplyAsync { ps.inputStream.bufferedReader().readText() }
+        CompletableFuture.supplyAsync {
+            startHelper(listOf("ps", "-e", "-o", "ppid,pid"))
+              .inputStream
+              .bufferedReader()
+              .readText()
+          }
           .get(PS_COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
       hasChildProcesses(process.remotePid, output)
     } catch (failure: Exception) {

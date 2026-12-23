@@ -438,6 +438,12 @@ data class SessionState(
    * after.
    */
   val connectionLost: String? = null,
+  /** The connection is down and is being resumed; the session goes on. */
+  val disconnected: Boolean = false,
+  /**
+   * The files whose editors warn that edits might be lost ([FrontendDisconnectedRequestListener]).
+   */
+  val editedWhileDisconnected: Set<String> = emptySet(),
   /**
    * A start-up step failed (ClientSession.runStartStep), e.g. `createModels:
    * java.lang.IllegalStateException: …`; the project is closed and the user told (row 118).

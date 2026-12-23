@@ -682,3 +682,78 @@ So moving to IJent made this worse in Ideate, and JetBrains Client doesn't lose 
 2. gRPC. `GrpcIjentReconnectingInterceptor` gives each call an `x-request-id` and opens it again on a new transport (`x-stream-resume-from`, `x-client-stream-resume-from`, `x-resume-opener`, `AcknowledgeStream`, `CloseClientStream`). It is needed when the channel itself fails, e.g. by the keep-alive (10 s, then 5 s).
 
 **Not measured:** how long the backend keeps a dropped wire; outages over 61 s; Android; which of the two layers carried the 61 s outage.
+
+## Addendum (2026-12-23, 09:44 IST): issue 516, commit 1: the wire survives a drop
+
+**The client during an outage** (JetBrains Client 263.7307.200, scratch backend, connection through a proxy that was stopped and started; seen with intellij-inspector):
+
+| Checked | Seen |
+|---|---|
+| 33 s and 60 s down, text inserted meanwhile | the same connection goes on; the text is in the editor once; the running print script went on |
+| The backend refuses (its buffer limit set to 200 bytes) | the client connects from the start in the same window, about 2.5 s later ("Try hard reconnection"); the inserted text is **gone, with no message** |
+| How long the backend keeps the connection | its log starts one check, "Wire Buffer Size", every 5 s, and no check of the time. 60 s went well although `rdct.connection.rd.reconnection.timeout.seconds` was 20. Longer is not tried. |
+| Sign before the first edit | the toolbar's connection widget (`ConnectionLabelDropdown`): its icon becomes a red "!" and a red "No connection" label stands before the host name (seen 9 s after the drop) |
+| After an edit | a second strip under the editor's own: "No connection to IDE Backend. Changes in the document might be lost. Trying to reconnect…" (`FrontendDisconnectedRequestListener`) |
+| Dialog or popup | none |
+| Search Everywhere | opens and takes text; no results, no message |
+| Run, Debug, More | greyed out |
+| Completion | not checked |
+| Tries | one at once, then every 4 s, no end |
+
+Sizes: strip 37 high, padding 10/12, icon 16, 8 between icon and text, Inter 13, no rounded box. Label: 15 high, 7 left and right of the text, font 12 (one less than the toolbar's), ends fully rounded, `UnattendedHostStatus.dangerBackground`/`dangerForeground`; icon 16 with 10 before and 5 after.
+
+**What must survive:**
+
+| State | Where it lives | Closed on a drop by (before) | JetBrains Client's class |
+|---|---|---|---|
+| Unconfirmed frames, their numbers, the received count | nowhere (`SplitWire` kept only the numbers) | – | `ServiceMessageProcessor` |
+| The wire | `SplitWire` | its reader, on any failure | `SecureWireOverStreamTransport.replaceTransport` |
+| Transport index | `Connection.open` | – | `ThinClientSeamlessReconnectionHelper` |
+| rd protocol and models | `BackendConnection` lifetime | `ConnectController.connectionLost` closes the session | the wire's lifetime; a drop only sets `connected` = false |
+| Fleet RPC, port forwards | `BackendConnection` | the same | the same: both run over rd |
+| IJent certificates | `RdProtocolEelMachine` | the same | `RdProtocolEelMachineHolder` (commit 2) |
+
+**Changes:**
+
+1. `ServiceMessageProcessor` (new) numbers and keeps the frames, sends the unconfirmed ones again on a new connection, and drops doubled ones.
+2. `Connection.open(received)` sends `WIRE_EXIST` = 1 and the received count. `WireMismatchException` when the backend has no wire or the counts don't fit.
+3. `SplitWire` replaces its connection after an `IOException`: at once, then every 4 s, waiting in the background. Every other end closes it as before, and today's full reconnect runs once: a mismatch, a terminated wire (458, D23), a restarted backend.
+4. A missing frame closes the wire. JetBrains Client only logs it; the models would be wrong from there on.
+5. The limit for kept frames is the client's 104857600 bytes on the desktop and lower on Android (its own D entry).
+6. While disconnected: the red icon and label in the toolbar, the strip after an edit. The popup stays for the full reconnect only.
+7. A full reconnect that loses unconfirmed edits says so and names the files (D entry: the client is silent).
+8. Quit, Close Project and Close and Stop treat a disconnected wire as gone and don't wait for the backend's answer.
+
+## Addendum (2026-12-23, 10:55 IST): issue 516, commit 1: checked live, and commit 2 dropped
+
+**Decision (head):** the gRPC calls are not opened again (commit 2). Instead the channel to IJent has no keep-alive
+(D30). The channel goes to a local port forwarded inside the wire. While the wire is down its socket stays open, so only
+the keep-alive (10 s, then 5 s) ended it. Seen: with the keep-alive a 60 s outage closed the channel after 13 s, the
+shell counted as exited and its tab closed. Commit 2 would be needed only if the channel ever ran outside the wire.
+
+**Checked on the Mac** (desktop app, scratch backend 263.7307.200, connection through a proxy that was stopped and started):
+
+| Outage or case | Seen |
+|---|---|
+| 1 s and 60 s, edits meanwhile | same session, each edit there once (with the keep-alive still on: the shell survived the 1 s only) |
+| 90 s, print script running | same shell, no line missing; typing afterwards reaches the shell |
+| 10 minutes, print script running | the same |
+| A shell that ends during the 10 minutes | its tab closes 0.1 s after the resume |
+| 300 MB of output, 45 s | gRPC's flow control stops the command until the connection is back; nothing piles up, so the backend's 100 MB limit isn't reached |
+| Completion asked for while disconnected | nothing opens; after the resume the list opens for the typed text, nothing is inserted, Escape closes it |
+| The backend refuses (its limit set to 200 bytes), one edit unconfirmed | full reconnect 0.7 s after the refusal, "Changes Lost" names `Main.java`, the editor has the backend's text, the tab has a new shell |
+| The backend restarted meanwhile | connect screen: "Changes Lost", then "The backend was restarted…" |
+| JetBrains Client joins during the outage | the backend declines it ("User Declined") and keeps the place for Ideate, which resumes |
+| Quit while disconnected | quits in about 1 s, no question |
+| IJent paused (`kill -STOP`) | a tab closes at once, the window stays usable, Quit asks as usual and takes about 1 s |
+| IJent killed | its tabs close at once |
+
+Found and fixed on the way:
+
+- Closing a TLS socket reads until the other side closes too, up to the socket's timeout. After a refusal that was
+  15 s. `Connection.close` sets a 1 ms timeout first.
+- The `ps` that decides whether closing asks waited 30 s for its start and 10 s for its output; now 10 s in all.
+- Run, Debug, Stop and More are off while disconnected, as in the client: a click would run much later.
+
+A tab without the shell integration closes only after those 10 s while IJent doesn't answer. A new tab opened while
+disconnected fails after 30 s (from the code, not tried). Not tested: outages over 10 minutes, SSH, Android.

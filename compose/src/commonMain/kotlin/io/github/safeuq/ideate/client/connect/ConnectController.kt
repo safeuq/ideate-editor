@@ -494,6 +494,7 @@ class ConnectController(
     // A reconnect is already replacing this session, e.g. [switchProject]'s: the backend closes the
     // old session when the new one connects.
     if (reconnectJob?.isActive == true) return
+    session?.connection?.lostEdits?.let(::warnAboutLostEdits)
     val failed = attempt
     stopSessions()
     // Like JetBrains Client ("No connection to IDE Backend. Trying to reconnect…"): keep the screen
@@ -528,6 +529,32 @@ class ConnectController(
         failed?.takeIf { it.kind == ConnectionKind.LINK }?.let { linkFailedText(it.link, lost) }
           ?: IdeateBundle.message("connect.failed", lost),
       )
+  }
+
+  /** Edits the backend never confirmed are gone (docs/deviations.md D28); null when none are. */
+  internal var lostEdits by mutableStateOf<ConnectMessage?>(null)
+
+  private fun warnAboutLostEdits(files: List<String>) {
+    if (files.isEmpty()) return
+    lostEdits =
+      ConnectMessage(
+        IdeateBundle.message("connect.lost.edits", files.joinToString("\n")),
+        MessageKind.WARNING,
+        IdeateBundle.message("connect.lost.edits.title"),
+      )
+  }
+
+  /**
+   * The connection of [disconnected] is down and is being resumed, with no end as in JetBrains
+   * Client. An SSH connection gives up after [RECONNECT_FOR_MILLIS].
+   *
+   * shortcut: a dead SSH tunnel is not opened again, so tries through it can't work; give up only
+   * when the tunnel can't be reopened once SshSession.forward reconnects (issue 519).
+   */
+  internal suspend fun limitResume(disconnected: ClientSession) {
+    if (attempt?.kind != ConnectionKind.SSH) return
+    delay(RECONNECT_FOR_MILLIS)
+    disconnected.connection.giveUp()
   }
 
   /** The project of the history entry that made this link connection, until it is shown. */
@@ -1426,7 +1453,14 @@ fun ConnectApp(controller: ConnectController, fonts: ClientFonts, modifier: Modi
       }
       ConnectScreen(controller.screenState(), controller.actions, fonts)
     }
+    // Reconnecting didn't work: the editor window is gone.
+    if (controller.session == null) LostEditsMessage(controller)
   }
+}
+
+@Composable
+private fun LostEditsMessage(controller: ConnectController) {
+  controller.lostEdits?.let { MessageDialogOk(it) { controller.lostEdits = null } }
 }
 
 /**
@@ -1494,6 +1528,9 @@ fun EditorApp(
     LocalBackHandler.current(true) { controller.leave() }
     LaunchedEffect(current.connectionLost) {
       current.connectionLost?.let(controller::connectionLost)
+    }
+    LaunchedEffect(session, current.disconnected) {
+      if (current.disconnected) controller.limitResume(session)
     }
     // The last project closed: the connect screen is Ideate's welcome (docs/deviations.md D15).
     LaunchedEffect(current.exited) { if (current.exited) controller.leave() }
@@ -1591,6 +1628,7 @@ fun EditorApp(
     controller.closedProjects.firstOrNull()?.let { closed ->
       MessageDialogOk(closed) { controller.closedProjects = controller.closedProjects.drop(1) }
     }
+    if (controller.reconnecting == null) LostEditsMessage(controller)
     controller.reconnecting?.let { attemptNumber ->
       val project = controller.switching
       if (project != null)

@@ -1091,3 +1091,18 @@ In Ideate: `ClientSession.daemonStates` keeps the state per document, `EditorFil
 (`AnalysisState`: `RUNNING`, `FINISHED`, `PAUSED`, `OFF`) carries it to the view, and
 `ProblemsView.statusItems(highlights, severities)` gives the counter's entries (severity, icon,
 count), most severe first. Nothing draws them yet.
+
+## Addendum (2026-12-23, 10:45 IST): a dropped connection is resumed (issue 516)
+
+This replaces what this file says about a dropped connection ending the session. `WIRE_EXIST` = 1 is now sent after a drop:
+
+| Step | On the wire |
+|---|---|
+| New TCP and TLS connection, same client certificate, next `TRANSPORT_INDEX` | as for a first connection |
+| Ideate: `WIRE_EXIST` | first byte 1, and the number of the last frame that came in |
+| Backend: `WIRE_EXIST` | first byte 1 and the number of the last frame it has; 0 when it doesn't have the wire |
+| Both | send every later frame again, with its old number; a number already seen is dropped |
+
+The rd protocol and its models stay as they are. If the backend answers 0, or a number that doesn't fit, Ideate
+connects from the start (`WIRE_EXIST` = 0), as before. Code: `SplitWire`, `ServiceMessageProcessor`, `Connection.open`.
+Live results: [`plans/ijent.md`](plans/ijent.md), "issue 516, commit 1".

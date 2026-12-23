@@ -117,6 +117,15 @@ internal class FakeBackend {
   }
 
   /**
+   * The connection drops ([down]) or is back, as SplitWire says it. Messages still pass; the
+   * backend answers only what a test scripts anyway.
+   */
+  fun connectionDown(down: Boolean) {
+    clientWire.connected.set(!down)
+    settle()
+  }
+
+  /**
    * Waits until both sides have nothing left to do: a marker queued on the backend, then on the
    * client, repeated until two whole rounds in a row pass with no message sent by either wire (a
    * handler may queue more work of its own before it sends). Fails after 5 s, naming the side that
