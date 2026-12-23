@@ -512,4 +512,6 @@ Android's font size setting reaches Ideate as `LocalDensity.fontScale`; sizes in
 - **Widths.** `TextMeasurer.stringWidth` and `textAdvance` measured at 100 %. At 150 % the label "Close Project" (test font) is 123 wide, but its button was 110. Both now take the screen's density, as a required parameter, so tabs, menus, the status bar, popups and message dialogs are right too. Android enlarges small text more than large text, so the font's size is converted, not the measured width.
 - **Heights.** A field, a combo box, a shortcut field and a key cap had a fixed height around their text. `Dp.withLargerText()` adds what the line of text grew by: a field of 28 is 36 at 150 %, and still 28 at 100 %. Use it for a new control with a fixed height and text inside.
 
-`LargeFontTest` covers a button and a field.
+Checked on an emulator (393 × 807 dp) at 150 %: the Settings window's search field and buttons, the keymap's combo box and key caps fit. Menu rows cut the tails of g, p and j; they use `withLargerText()` too now and stay 24 at 100 %.
+
+`LargeFontTest` covers a button, a field and a menu row.

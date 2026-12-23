@@ -66,6 +66,7 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.stringWidth
+import io.github.safeuq.ideate.client.ui.theme.withLargerText
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -429,7 +430,7 @@ private fun MenuRow(
     }
   Box(
     Modifier.fillMaxWidth()
-      .height(rowHeight)
+      .height(rowHeight.withLargerText())
       .padding(horizontal = Menus.selectionInset, vertical = 1.dp)
       .hoverable(interaction, enabled)
       .then(

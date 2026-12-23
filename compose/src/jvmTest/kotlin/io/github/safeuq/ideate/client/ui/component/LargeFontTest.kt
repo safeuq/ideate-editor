@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -18,6 +19,7 @@ import androidx.compose.ui.unit.width
 import io.github.safeuq.ideate.client.testing.boundsOfTag
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -37,6 +39,7 @@ class LargeFontTest {
           Column(Modifier.width(300.dp)) {
             OutlinedButton("Close Project", Modifier.testTag("button")) {}
             SearchTextField("query", {}, Modifier.testTag("field"))
+            Menu({ listOf(MenuItem("Settings") {}, MenuItem("Plugins") {}) }) {}
           }
         }
       },
@@ -78,6 +81,25 @@ class LargeFontTest {
       val text = textSize("query").second
       val field = boundsOfTag("field").height.value
       assertTrue(field >= text + 8f, "text $text, field $field")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/556
+   *
+   * A menu row has room for its text at every font size; at 150 % the tails of g, p and j were cut.
+   * At 100 % it keeps IntelliJ's 24.
+   */
+  @Test
+  fun aMenuRowIsAsHighAsItsLargerText() {
+    // From one row's text to the next one's.
+    fun ComposeUiTest.rowStep() =
+      onNode(hasText("Plugins"), useUnmergedTree = true).getUnclippedBoundsInRoot().top.value -
+        onNode(hasText("Settings"), useUnmergedTree = true).getUnclippedBoundsInRoot().top.value
+    showAt(1f) { assertEquals(24f, rowStep()) }
+    showAt(1.5f) {
+      val text = textSize("Settings").second
+      assertTrue(rowStep() >= text + 2f, "text $text, row ${rowStep()}")
     }
   }
 }
