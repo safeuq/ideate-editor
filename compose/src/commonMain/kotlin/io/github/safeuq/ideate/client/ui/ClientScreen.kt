@@ -96,6 +96,7 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BackendToolWindow
 import io.github.safeuq.ideate.client.session.ClientAction
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.DEBUG_WINDOW
 import io.github.safeuq.ideate.client.session.ErrorStripe
 import io.github.safeuq.ideate.client.session.FRONTEND_ONLY_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.FocusedPane
@@ -103,12 +104,14 @@ import io.github.safeuq.ideate.client.session.HeaderActions
 import io.github.safeuq.ideate.client.session.IdeateLayout
 import io.github.safeuq.ideate.client.session.NAVIGATION_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.ProblemsView
+import io.github.safeuq.ideate.client.session.ProcessClose
 import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.SettingsOpen
 import io.github.safeuq.ideate.client.session.StructureViews
 import io.github.safeuq.ideate.client.session.hasTabLabels
+import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.IconButton
@@ -370,6 +373,18 @@ fun ClientScreen(
         }
       }
     }
+    state.debug.closing
+      ?.let { id -> state.debug.tabs.firstOrNull { it.id == id } }
+      ?.let { tab ->
+        key(tab.id) {
+          TerminateProcessDialog(
+            TerminateQuestion(listOf(tab.name), emptyList(), emptyList()),
+            onDisconnect = { session.answerDebugClose(tab.id, ProcessClose.DISCONNECT, it) },
+          ) { terminate, doNotAsk ->
+            session.answerDebugClose(tab.id, ProcessClose.TERMINATE.takeIf { terminate }, doNotAsk)
+          }
+        }
+      }
     state.cannotFindFile?.let { url ->
       key(url) { CannotFindFileDialog(url, session::closeCannotFindFile) }
     }
@@ -816,6 +831,13 @@ fun ClientScreen(
       if (!request.show && windows.isOpen(window)) closeWindow(window)
     }
 
+    // RunContentManagerImpl: the Debug window goes away with its last tab.
+    LaunchedEffect(state.debug.tabs.isEmpty()) {
+      if (state.debug.tabs.isNotEmpty()) return@LaunchedEffect
+      windows.open.values.firstOrNull { it.id == DEBUG_WINDOW }?.let(::closeWindow)
+      windows.forget(DEBUG_WINDOW)
+    }
+
     // Opening a file from a tool window shows the editor on a phone held upright.
     fun onNavigated() {
       if (layout != ScreenLayout.PORTRAIT) return
@@ -864,6 +886,17 @@ fun ClientScreen(
             listOf(StructureViews.LOGICAL, StructureViews.PHYSICAL).let { names ->
               HeaderTabList(names, names.indexOf(state.structureTab)) {
                 session.setStructureTab(names[it])
+              }
+            }
+          window.id == DEBUG_WINDOW ->
+            state.debug.tabs.let { sessions ->
+              HeaderTabList(
+                sessions.map { it.name },
+                sessions.indexOfFirst { it.id == state.debug.selected },
+                sessions.map { true },
+                onClose = { session.closeDebugTab(sessions[it].id) },
+              ) {
+                session.selectDebugTab(sessions[it].id)
               }
             }
           window == ToolWindow.PROBLEMS ->
@@ -1579,6 +1612,8 @@ private fun ToolWindowContent(
       )
     window == ToolWindow.PROBLEMS ->
       ProblemsToolWindow(state, session, problemsTab, onNavigated, Modifier.fillMaxSize(), scroll)
+    window.id == DEBUG_WINDOW ->
+      DebugToolWindow(state, session, Modifier.fillMaxSize(), scroll, portrait)
     else -> BackendToolWindowContent(window, state, session, scroll, portrait)
   }
 
@@ -2244,7 +2279,7 @@ internal fun TabCloseButton(fileName: String, onClose: () -> Unit) {
  * Backend windows whose backend-painted panels come in tabs, one per run or build; they get the tab
  * chips in the header. ponytail: a fixed list; the backend has no flag for it.
  */
-private val RUN_WINDOWS = setOf("Run", "Debug", "Build")
+private val RUN_WINDOWS = setOf("Run", "Build")
 
 /**
  * Whether Structure is the backend's Lux window, as in JetBrains Client: the backend lists it in

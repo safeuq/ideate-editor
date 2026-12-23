@@ -544,6 +544,13 @@ data class SessionState(
    * `serial` is new each time so the same text shows again.
    */
   val notice: Notice? = null,
+  /** The Debug window's tabs ([DebugSessions]). */
+  val debug: DebugState = DebugState(),
+  /**
+   * The debug sessions' consoles (`DebuggerConsoleInfoModel`) by [DebugTab.consoleId]: a panel the
+   * backend paints, with the text as a [PanelConsole], as Run's.
+   */
+  val debugConsoles: Map<Int, LuxDialog> = emptyMap(),
   /** The backend's question before leaving the last project; answered by `answerExit`. */
   val exitQuestion: ExitQuestion? = null,
   /** The questions before closing running terminals, shown one after another. */

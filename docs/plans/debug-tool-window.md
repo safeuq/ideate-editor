@@ -200,3 +200,46 @@ Changes to the parts:
   names the type only. It does not end the session's flow.
 - **Library frames (part 2).** Test a frame in a class with no project file (a breakpoint in a lambda the JDK
   calls), and show what JetBrains Client shows.
+
+## Addendum 2026-12-23 09:27 IST: part 1 is built
+
+The Debug window shows with a tab for each session, its console, Stop, Resume and Pause. The notice of part 0 is
+gone. Code: `session/DebugSessions.kt` (the sessions), `kernel/DebugSessionKernel.kt` (the calls),
+`ui/DebugToolWindow.kt`, `ClientSession.startDebugSessions` and `followDebugConsoles`.
+
+**Console.** `debuggerConsoleInfoModel.consoleInfoIdsMapping[consoleId]` for a Java program holds:
+
+| Field | Value |
+|---|---|
+| `executionConsoleKind` | `BeControlledConsole` |
+| `consoleTextControlId` | `null` (this plan expected the id here) |
+| `beModel` | a `BeneluxView` with the id of a Lux panel |
+
+The text is a `PanelConsole` inside that panel, exactly as in the Run window, so the same `LuxPaneView` and
+`LuxPanelHost` show it. A console of another kind (a test run's tree) logs its kind and shows nothing yet.
+
+**The window.** The backend doesn't list a Debug window, so `List<BackendToolWindow>.withDebug` adds it while there
+are tabs. It closes with its last tab.
+
+**Closing.**
+
+| What closes | What happens |
+|---|---|
+| A tab whose program ended | It closes; `sessionTabClosed` is sent; the left neighbour is selected |
+| A tab whose program runs or is paused | "Process 'Main' Is Running" with Terminate, Disconnect and Cancel. Terminate closes the tab once the program has ended. "Don't ask again" keeps TERMINATE or DISCONNECT (D24); a saved `processCloseConfirmation` of either is followed |
+| The last project | The backend's own exit question comes, with the session still paused behind it; after Cancel it is still paused |
+
+**Reconnect.** The live test cuts the connection while paused: the new session gets the tab, the paused state and
+the same console text from `sessions`' `list`. The old flows end with the old connection's scope.
+
+**Phone (411 × 780 dp).** The window is a page of its own, as Run and Terminal are; nothing new.
+
+**Section 6, answered.** The main toolbar's Resume and Rerun arrive from the backend by themselves.
+`tabLayouterDto` was not needed for the console.
+
+**Not in part 1:**
+
+- Rerun in the window's toolbar goes to part 4.
+- The green dot on the tab and the stripe button while a program runs is in no part yet.
+- Not compared with JetBrains Client on screen: what Disconnect leaves behind, and closing one of several projects
+  with a session running.

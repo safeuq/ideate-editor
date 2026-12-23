@@ -111,6 +111,7 @@ private constructor(
     val terminalProjectOptions: DebuggerJsonApi,
     val terminalExecOptions: DebuggerJsonApi,
     val terminalTabsStorage: DebuggerJsonApi,
+    val debugSessions: DebugApis,
   )
 
   /** The popup's session, created with its first search and deleted when the popup closes. */
@@ -405,15 +406,19 @@ private constructor(
     }
 
   /**
-   * `XDebuggerManagerApi.sessions` (FrontendXDebuggerManager): the sessions that run now to
-   * [onSessions], then every `XDebuggerManagerSessionEvent` to [onEvent].
+   * Runs [block] with the debug session services and the project's id, until the connection ends. A
+   * failure's message can quote the program's values, so only its type is logged.
    */
-  fun debugSessions(onSessions: (JsonElement) -> Unit, onEvent: (JsonElement) -> Unit): Job =
+  internal fun debugSessions(
+    block: suspend CoroutineScope.(DebugApis, projectId: JsonElement) -> Unit,
+  ): Job =
     inKernel("Debug sessions") {
-      val sessions = it.debugger.call("sessions", projectId()) as JsonWithFlows
-      onSessions(sessions.json)
-      sessions.flow(sessions.json.jsonObject["eventFlow"])?.collect { event -> onEvent(event.json) }
-        ?: error("no event stream")
+      try {
+        coroutineScope { block(it.debugSessions, projectId()) }
+      } catch (failure: Exception) {
+        if (failure is kotlinx.coroutines.CancellationException) throw failure
+        log("Debug sessions: ${failure::class.simpleName}")
+      }
     }
 
   /** Collects a flow of the debugger API (a breakpoint's `state`, the events) until it ends. */
@@ -837,6 +842,28 @@ private constructor(
                       TerminalTabsStorageApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(TerminalTabsStorageApiDescriptor.getApiFqn()),
+                    ),
+                    DebugApis(
+                      proxy.proxy(
+                        DebugSessionsApiDescriptor,
+                        BACKEND_ROUTE,
+                        InstanceId(DebugSessionsApiDescriptor.getApiFqn()),
+                      ),
+                      proxy.proxy(
+                        DebugSessionApiDescriptor,
+                        BACKEND_ROUTE,
+                        InstanceId(DebugSessionApiDescriptor.getApiFqn()),
+                      ),
+                      proxy.proxy(
+                        DebugSessionTabApiDescriptor,
+                        BACKEND_ROUTE,
+                        InstanceId(DebugSessionTabApiDescriptor.getApiFqn()),
+                      ),
+                      proxy.proxy(
+                        ProcessHandlerApiDescriptor,
+                        BACKEND_ROUTE,
+                        InstanceId(ProcessHandlerApiDescriptor.getApiFqn()),
+                      ),
                     ),
                   ),
                 )

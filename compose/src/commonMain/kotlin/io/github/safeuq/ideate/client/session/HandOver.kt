@@ -52,6 +52,9 @@ private val panelFields =
     ) { old, new ->
       new.copy(toolWindows = old.toolWindows)
     },
+    PanelField("debug", { new, _ -> new.debug.tabs.isNotEmpty() }) { old, new ->
+      new.copy(debug = old.debug, debugConsoles = old.debugConsoles)
+    },
     PanelField("projectViews", { new, _ -> new.projectViews.options.isNotEmpty() }) { old, new ->
       new.copy(projectViews = old.projectViews)
     },

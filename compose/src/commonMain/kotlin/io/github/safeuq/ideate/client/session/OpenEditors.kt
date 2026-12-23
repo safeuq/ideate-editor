@@ -106,8 +106,7 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
 
       override fun terminalOptions(projectId: String) = workspace.terminalOptions(projectId)
 
-      override fun asksBeforeTerminating(projectId: String) =
-        workspace.asksBeforeTerminating(projectId)
+      override fun processClose(projectId: String) = workspace.processClose(projectId)
 
       override fun editorShown(projectId: String) = workspace.editorShown(projectId)
 
@@ -190,8 +189,8 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
     /** The terminal's options ([JetBrainsWorkspace.terminalOptions]). */
     fun terminalOptions(projectId: String): TerminalOptions = TerminalOptions()
 
-    /** The question before closing ([JetBrainsWorkspace.asksBeforeTerminating]). */
-    fun asksBeforeTerminating(projectId: String): Boolean = true
+    /** Closing a tab whose process runs ([JetBrainsWorkspace.processClose]). */
+    fun processClose(projectId: String): ProcessClose = ProcessClose.ASK
 
     /** What editors show ([JetBrainsWorkspace.editorShown]). */
     fun editorShown(projectId: String): EditorShown = EditorShown()

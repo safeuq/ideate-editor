@@ -112,14 +112,12 @@ internal fun signature(
       returns,
     )
 
-private const val DEBUGGER_RPC_PACKAGE = "com.intellij.platform.debugger.impl.rpc"
+internal const val DEBUGGER_RPC_PACKAGE = "com.intellij.platform.debugger.impl.rpc"
 
 /**
  * IntelliJ's `XDebuggerManagerApi` (platform/xdebugger-impl/rpc/.../XDebuggerManagerApi.kt):
  * `initialize(projectId, XFrontendDebuggerCapabilities)` and `getBreakpoints(projectId):
- * XBreakpointsSetDto` (its `breakpointEvents` and each breakpoint's `state` are flows), and
- * `sessions(projectId): XDebugSessionsList` (its `eventFlow` tells of started and stopped
- * sessions).
+ * XBreakpointsSetDto` (its `breakpointEvents` and each breakpoint's `state` are flows).
  */
 internal val XDebuggerManagerApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
   DebuggerApiDescriptor(
@@ -134,11 +132,6 @@ internal val XDebuggerManagerApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi>
       signature(
         "getBreakpoints",
         RemoteKind.Data(JsonWithFlowsSerializer(setOf("breakpointEvents", "state"))),
-        "projectId" to debuggerJson,
-      ),
-      signature(
-        "sessions",
-        RemoteKind.Data(JsonWithFlowsSerializer(setOf("eventFlow"))),
         "projectId" to debuggerJson,
       ),
     ),

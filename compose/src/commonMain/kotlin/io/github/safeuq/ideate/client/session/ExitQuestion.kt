@@ -41,7 +41,6 @@ enum class ExitAnswer(val code: Int) {
 internal object ExitChoices {
   private const val KEY_PREFIX = "UNATTHSTCLNT_ON_CLOSE"
   private const val PROCESS_CLOSE = "processCloseConfirmation"
-  private const val TERMINATE = "TERMINATE"
 
   private fun all(store: StoredText?): Map<String, String> =
     store
@@ -61,14 +60,18 @@ internal object ExitChoices {
   fun write(store: StoredText?, key: String, answer: ExitAnswer) =
     put(store, KEY_PREFIX + key, answer.code.toString())
 
-  /** Whether running processes are terminated without asking, by a tick made in Ideate. */
-  fun terminatesSilently(store: StoredText?): Boolean = all(store)[PROCESS_CLOSE] == TERMINATE
+  /** What closing a running process's tab does, by a tick made in Ideate; null without one. */
+  fun processClose(store: StoredText?): ProcessClose? =
+    all(store)[PROCESS_CLOSE]?.let { saved ->
+      ProcessClose.entries.firstOrNull { it.name == saved }
+    }
 
   /**
    * Deviation D24 (docs/deviations.md): kept here, where JetBrains Client writes it to
    * `options/ide.general.xml`.
    */
-  fun writeTerminateSilently(store: StoredText?) = put(store, PROCESS_CLOSE, TERMINATE)
+  fun writeProcessClose(store: StoredText?, close: ProcessClose) =
+    put(store, PROCESS_CLOSE, close.name)
 
   private fun put(store: StoredText?, name: String, value: String) {
     store ?: return

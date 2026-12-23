@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.session.terminal
 import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.session.ExitAnswer
 import io.github.safeuq.ideate.client.session.ExitChoices
+import io.github.safeuq.ideate.client.session.ProcessClose
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -58,9 +59,9 @@ class TerminalCloseConfirmationTest {
         }
       }
     ExitChoices.write(store, "stopOrKeep", ExitAnswer.SECONDARY)
-    assertFalse(ExitChoices.terminatesSilently(store))
-    ExitChoices.writeTerminateSilently(store)
-    assertTrue(ExitChoices.terminatesSilently(store))
+    assertNull(ExitChoices.processClose(store))
+    ExitChoices.writeProcessClose(store, ProcessClose.TERMINATE)
+    assertEquals(ProcessClose.TERMINATE, ExitChoices.processClose(store))
     assertEquals(ExitAnswer.SECONDARY, ExitChoices.read(store, "stopOrKeep"))
   }
 }

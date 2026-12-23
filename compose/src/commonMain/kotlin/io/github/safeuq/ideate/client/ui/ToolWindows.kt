@@ -373,6 +373,11 @@ class ToolWindowState {
     if (isOpen(window)) open.remove(window.place)
   }
 
+  /** Window [id] no longer exists: a swipe must not open it again. */
+  fun forget(id: String) {
+    last.values.removeAll { it.id == id }
+  }
+
   /**
    * The window COMPACT shows for [side]: of the side's open windows, the one first in [recent]
    * (most recently used first, e.g. `["Structure", "Project"]` → Structure), else the top or left

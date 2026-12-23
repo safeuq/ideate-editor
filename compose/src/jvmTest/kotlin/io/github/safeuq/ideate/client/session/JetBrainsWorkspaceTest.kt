@@ -1702,7 +1702,7 @@ class JetBrainsWorkspaceTest {
   fun readsWhetherToAskBeforeTerminating() {
     val root = newRoot()
     val workspace = JetBrainsWorkspace(emptyList(), root)
-    assertTrue(workspace.asksBeforeTerminating(projectId))
+    assertEquals(ProcessClose.ASK, workspace.processClose(projectId))
     File(root, "options").mkdirs()
     fun general(value: String) =
       File(root, "options/ide.general.xml")
@@ -1710,10 +1710,10 @@ class JetBrainsWorkspaceTest {
           """<application><component name="GeneralSettings"><option name="processCloseConfirmation" value="$value" /></component></application>""",
         )
     general("TERMINATE")
-    assertFalse(workspace.asksBeforeTerminating(projectId))
+    assertEquals(ProcessClose.TERMINATE, workspace.processClose(projectId))
     general("DISCONNECT")
-    assertFalse(workspace.asksBeforeTerminating(projectId))
+    assertEquals(ProcessClose.DISCONNECT, workspace.processClose(projectId))
     general("ASK")
-    assertTrue(workspace.asksBeforeTerminating(projectId))
+    assertEquals(ProcessClose.ASK, workspace.processClose(projectId))
   }
 }

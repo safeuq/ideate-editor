@@ -33,6 +33,7 @@ import com.jetbrains.ide.model.uiautomation.BeContextIdTimestampModel
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BePoint
 import com.jetbrains.ide.model.uiautomation.BeToolWindowIdTimestampModel
+import com.jetbrains.ide.model.uiautomation.BeneluxView
 import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
 import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.framework.SerializationCtx
@@ -160,6 +161,7 @@ import com.jetbrains.rd.ide.model.altEnterModel
 import com.jetbrains.rd.ide.model.asyncActionsModel
 import com.jetbrains.rd.ide.model.clipboardModel
 import com.jetbrains.rd.ide.model.codeStructureTreeModel
+import com.jetbrains.rd.ide.model.debuggerConsoleInfoModel
 import com.jetbrains.rd.ide.model.diffViewer.DiffBeFileEditorModel
 import com.jetbrains.rd.ide.model.diffViewer.diffViewersModel
 import com.jetbrains.rd.ide.model.documentsOperationModel
@@ -394,7 +396,7 @@ class ClientSession(
     }
   private val toolWindows =
     BackendToolWindows({ icon -> iconPaths(icon).firstOrNull() }) { windows ->
-      mutableState.update { it.copy(toolWindows = windows) }
+      mutableState.update { it.copy(toolWindows = windows.withDebug(it.debug)) }
     }
   /**
    * Toolbars being loaded for backend tool windows: the menu serial and the window, e.g. Gradle.
@@ -695,7 +697,9 @@ class ClientSession(
 
   private fun askOrClose(paths: List<String>, running: Map<String, String>) {
     val question = terminateQuestion(paths, running)
-    if (question == null || !asksBeforeTerminating()) return onRd { paths.forEach(::closeNow) }
+    // A terminal can't be disconnected: DISCONNECT terminates it (`TerminateRemoteProcessDialog`).
+    if (question == null || processClose() != ProcessClose.ASK)
+      return onRd { paths.forEach(::closeNow) }
     // Asked to close again while the question waits: still one question.
     mutableState.update {
       if (question in it.terminateQuestions) it
@@ -703,20 +707,97 @@ class ClientSession(
     }
   }
 
-  private fun asksBeforeTerminating(): Boolean {
-    if (ExitChoices.terminatesSilently(exitChoices)) return false
-    val id = solution?.projectId?.value ?: return true
-    return savedEditors?.asksBeforeTerminating(id) ?: true
-  }
+  private fun processClose(): ProcessClose =
+    ExitChoices.processClose(exitChoices)
+      ?: solution?.projectId?.value?.let { savedEditors?.processClose(it) }
+      ?: ProcessClose.ASK
 
   /**
    * The answer to [question]: Terminate closes the running tabs too. [doNotAsk]: the "Don't ask
    * again" box was ticked; nothing is kept on Cancel (`LEAVE_RUNNING`).
    */
   fun answerTerminate(question: TerminateQuestion, terminate: Boolean, doNotAsk: Boolean) = onRd {
-    if (terminate && doNotAsk) ExitChoices.writeTerminateSilently(exitChoices)
+    if (terminate && doNotAsk) ExitChoices.writeProcessClose(exitChoices, ProcessClose.TERMINATE)
     mutableState.update { it.copy(terminateQuestions = it.terminateQuestions - question) }
     (if (terminate) question.onTerminate else question.onCancel).forEach(::closeNow)
+  }
+
+  @Volatile private var debugSessions: DebugSessions? = null
+
+  private fun startDebugSessions(kernel: SearchKernel) {
+    kernel.debugSessions { apis, projectId ->
+      val sessions = DebugSessions(apis, projectId, this, { showToolWindow(DEBUG_WINDOW) }, ::log)
+      debugSessions = sessions
+      launch {
+        sessions.state.collect { debug ->
+          mutableState.update {
+            it.copy(debug = debug, toolWindows = it.toolWindows.withDebug(debug))
+          }
+        }
+      }
+      sessions.follow()
+    }
+  }
+
+  /** By [DebugTab.consoleId]; rd thread only. */
+  private val debugConsoleHosts = mutableMapOf<Int, DebugConsoleHost>()
+
+  private class DebugConsoleHost(val view: BeneluxView, val panel: LuxPanelHost)
+
+  /** `FrontendConsoleViewHost`: the consoles the backend made for debug sessions. */
+  private fun followDebugConsoles(solution: Solution, solutionLifetime: Lifetime) {
+    solution.debuggerConsoleInfoModel.consoleInfoIdsMapping.view(solutionLifetime) {
+      consoleLifetime,
+      id,
+      console ->
+      // shortcut: a program's console (`BeControlledConsole`) only; a test run's tree needs its
+      // own.
+      val view = console.beModel as? BeneluxView
+      val panel = view?.let { luxProtocol?.luxModel?.components?.get(it.luxId) as? LxPanel }
+      if (view == null || panel == null)
+        return@view log("Debug: no view for a console of kind ${console.executionConsoleKind}")
+      val host = LuxPanelHost(panel, consoleLifetime, view.luxId, ::log)
+      debugConsoleHosts[id] = DebugConsoleHost(view, host)
+      mutableState.update { it.copy(debugConsoles = it.debugConsoles + (id to host.surface)) }
+      consoleLifetime.onTermination {
+        debugConsoleHosts -= id
+        mutableState.update { it.copy(debugConsoles = it.debugConsoles - id) }
+      }
+    }
+  }
+
+  fun resizeDebugConsole(id: Int, x: Int, y: Int, width: Int, height: Int) = onRd {
+    debugConsoleHosts[id]?.panel?.resize(x, y, width, height)
+  }
+
+  fun repaintDebugConsole(id: Int) = onRd { debugConsoleHosts[id]?.panel?.repaint() }
+
+  fun debugConsoleEvent(id: Int, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
+    debugConsoleHosts[id]?.panel?.event(event)
+  }
+
+  private fun debugConsoleOf(luxId: Int) =
+    debugConsoleHosts.values.firstOrNull { it.panel.surface.id == luxId }
+
+  /** The Debug window's tab [id]: select it, or press one of its buttons. */
+  fun selectDebugTab(id: String) = debugSessions?.select(id)
+
+  fun debugResume(id: String) = debugSessions?.resume(id)
+
+  fun debugPause(id: String) = debugSessions?.pause(id)
+
+  fun debugStop(id: String) = debugSessions?.stop(id)
+
+  fun closeDebugTab(id: String) = debugSessions?.close(id, processClose())
+
+  /** The answer to [DebugState.closing]'s question; null is Cancel. */
+  fun answerDebugClose(id: String, close: ProcessClose?, doNotAsk: Boolean) {
+    if (close == null) {
+      debugSessions?.cancelClose()
+      return
+    }
+    if (doNotAsk) ExitChoices.writeProcessClose(exitChoices, close)
+    debugSessions?.close(id, close)
   }
 
   /**
@@ -1800,9 +1881,10 @@ class ClientSession(
     // middle of the window; add them when one shows up in the log below.
     val direct = menu.context as? BePopupPositionDirectTransferContext
     val place = direct?.let { backendViews.panelPlace(it.luxId) }
+    val surface = place?.second ?: direct?.let { debugConsoleOf(it.luxId)?.panel?.surface }
     val anchor =
-      if (direct != null && place != null)
-        DpOffset((place.second.x + direct.x).dp, (place.second.y + direct.y).dp)
+      if (direct != null && surface != null)
+        DpOffset((surface.x + direct.x).dp, (surface.y + direct.y).dp)
       else backendPopups?.anchorOf(menu.context)?.let { DpOffset(it.x.dp, it.y.dp) }
     if (anchor == null) {
       log("Backend menu $groupId: no place for ${menu.context?.let { it::class.simpleName }}")
@@ -1830,9 +1912,11 @@ class ClientSession(
             .orEmpty() +
           listOfNotNull(
             direct?.let { position ->
-              backendViews.panelContextId(position.luxId)?.let { contextId ->
-                BeContextIdTimestampModel(contextId, BePoint(position.x, position.y))
-              }
+              (backendViews.panelContextId(position.luxId)
+                  ?: debugConsoleOf(position.luxId)?.view?.dataId?.valueOrNull)
+                ?.let { contextId ->
+                  BeContextIdTimestampModel(contextId, BePoint(position.x, position.y))
+                }
             },
           ),
       )
@@ -2930,16 +3014,6 @@ class ClientSession(
       // Known only now whether each type may sit between lines: start every observer again.
       refreshLogpointBoxes(kernel, mutableState.value.breakpoints.keys)
     }
-    // shortcut: only says that a session started, until the Debug window is built (#508).
-    fun say(session: JsonElement) {
-      val text = debugSessionNotice(session)
-      log(text)
-      mutableState.update { it.copy(notice = Notice(text, (it.notice?.serial ?: 0) + 1)) }
-    }
-    kernel.debugSessions(
-      onSessions = { it.jsonObject.getValue("list").jsonArray.forEach(::say) },
-      onEvent = { event -> startedDebugSession(event)?.let(::say) },
-    )
     kernel.breakpoints { set ->
       val initial = set.json.jsonObject.getValue("initialBreakpoints").jsonArray
       log("Breakpoints: ${initial.size} at start ${withoutExpressions(set.json)}")
@@ -3986,6 +4060,8 @@ class ClientSession(
         findKernel = kernel
         connection.eelMachine.deploy(kernel)
         startBreakpoints(kernel)
+        startDebugSessions(kernel)
+        followDebugConsoles(newSolution, solutionLifetime)
         if (connection.remoteTopicsOwner == null) takeRemoteTopics(kernel, solutionLifetime)
         findProjectPath = hostPath
         solutionLifetime.onTermination { findKernel = null }
