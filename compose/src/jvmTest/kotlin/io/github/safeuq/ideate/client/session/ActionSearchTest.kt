@@ -379,4 +379,53 @@ class ActionSearchTest {
       ActionHistory.loadState(null)
     }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/488
+   *
+   * The keymap's tree (`ActionTreeGroupUtil.createMainGroup`): Editor Actions before the main menu,
+   * a main menu group that has a name counts though it is no popup, everything else is under Other.
+   * An action nobody registered has no place, so the shortcut dialog doesn't list it.
+   */
+  @Test
+  fun `an action's place in the keymap's tree`() {
+    fun shown(text: String) = PresentationModel(0x3, text, null, null, null, false)
+    val search = ActionSearch()
+    search.backendRegistered(
+      listOf(
+        group("MainMenu", "", popup = false),
+        group("CodeMenu", "_Code", popup = true),
+        group("CodeFormatGroup", "", popup = false),
+        group("Named", "Move", popup = false),
+        group("EditorActions", "Editor Actions", popup = false),
+        group("Nested", "", popup = false),
+        action("ReformatCode", shown("_Reformat Code")),
+        action("MoveLineUp", shown("Move Line Up")),
+        action("EditorSelectWord", shown("Extend Selection")),
+        action("Elsewhere", shown("Elsewhere")),
+      ),
+    )
+    search.groupsRead(
+      mapOf(
+        "MainMenu" to listOf(ActionReferenceModel("CodeMenu")),
+        "CodeMenu" to
+          listOf("CodeFormatGroup", "Named", "EditorSelectWord").map(::ActionReferenceModel),
+        "CodeFormatGroup" to listOf(ActionReferenceModel("ReformatCode")),
+        "Named" to listOf(ActionReferenceModel("MoveLineUp")),
+        EDITOR_ACTIONS to listOf(ActionReferenceModel("Nested")),
+        "Nested" to listOf(ActionReferenceModel("EditorSelectWord")),
+      ),
+    )
+    assertEquals(ActionPlace("Reformat Code", "Main Menu | Code"), search.placeOf("ReformatCode"))
+    assertEquals(
+      ActionPlace("Move Line Up", "Main Menu | Code | Move"),
+      search.placeOf("MoveLineUp"),
+    )
+    assertEquals(
+      ActionPlace("Extend Selection", "Editor Actions"),
+      search.placeOf("EditorSelectWord"),
+    )
+    assertEquals(ActionPlace("Elsewhere", "Other"), search.placeOf("Elsewhere"))
+    assertEquals(null, search.placeOf("NotRegistered"))
+  }
 }

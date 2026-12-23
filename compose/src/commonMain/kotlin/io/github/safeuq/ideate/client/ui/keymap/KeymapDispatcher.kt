@@ -165,14 +165,7 @@ object KeymapDispatcher {
    * [event] comes from the platform's pre-keyboard stage (Android).
    */
   fun runGesture(event: KeyEvent, beforeSoftKeyboard: Boolean, context: KeyContext): Boolean {
-    val id = gestureEventId(event.type) ?: return false
-    val gestureEvent =
-      GestureKeyEvent(
-        gestureKeyCode(event),
-        id,
-        gestureModifiers(event),
-        System.currentTimeMillis(),
-      )
+    val gestureEvent = gestureKeyEventOf(event) ?: return false
     return runGesture(gestureEvent, beforeSoftKeyboard, context)
   }
 
@@ -250,37 +243,6 @@ object KeymapDispatcher {
     }
     lastGestureConsumed = consumed
     return firedGestures.flatMap { wanted.getValue(it) }
-  }
-
-  private fun gestureEventId(type: KeyEventType): KeyEventId? =
-    when (type) {
-      KeyEventType.KeyDown -> KeyEventId.KEY_PRESSED
-      KeyEventType.KeyUp -> KeyEventId.KEY_RELEASED
-      else -> null
-    }
-
-  /** AWT's key code; 0 (VK_UNDEFINED) for a key no keymap names, "another key" as in AWT. */
-  private fun gestureKeyCode(event: KeyEvent): Int =
-    when (event.key) {
-      Key.ShiftLeft,
-      Key.ShiftRight -> VK_SHIFT
-      Key.CtrlLeft,
-      Key.CtrlRight -> VK_CONTROL
-      Key.AltLeft,
-      Key.AltRight -> VK_ALT
-      Key.MetaLeft,
-      Key.MetaRight -> VK_META
-      else -> keyStrokeOf(event)?.keyCode ?: 0
-    }
-
-  /** On a Shift release `isShiftPressed` is false already, as in AWT. */
-  private fun gestureModifiers(event: KeyEvent): Int {
-    var modifiers = 0
-    if (event.isShiftPressed) modifiers = modifiers or SHIFT_DOWN_MASK
-    if (event.isCtrlPressed) modifiers = modifiers or CTRL_DOWN_MASK
-    if (event.isAltPressed) modifiers = modifiers or ALT_DOWN_MASK
-    if (event.isMetaPressed) modifiers = modifiers or META_DOWN_MASK
-    return modifiers
   }
 
   /**
@@ -425,3 +387,45 @@ object KeymapDispatcher {
  */
 internal fun secondStrokeMessage(entries: List<Pair<String, String>>): String =
   "Prefix key pressed: " + entries.joinToString(", ") { "${it.first} (${it.second})" }
+
+/** [event] as the gesture detectors take it; null for one that is neither a press nor a release. */
+internal fun gestureKeyEventOf(event: KeyEvent): GestureKeyEvent? {
+  val id = gestureEventId(event.type) ?: return null
+  return GestureKeyEvent(
+    gestureKeyCode(event),
+    id,
+    gestureModifiers(event),
+    System.currentTimeMillis(),
+  )
+}
+
+private fun gestureEventId(type: KeyEventType): KeyEventId? =
+  when (type) {
+    KeyEventType.KeyDown -> KeyEventId.KEY_PRESSED
+    KeyEventType.KeyUp -> KeyEventId.KEY_RELEASED
+    else -> null
+  }
+
+/** AWT's key code; 0 (VK_UNDEFINED) for a key no keymap names, "another key" as in AWT. */
+private fun gestureKeyCode(event: KeyEvent): Int =
+  when (event.key) {
+    Key.ShiftLeft,
+    Key.ShiftRight -> VK_SHIFT
+    Key.CtrlLeft,
+    Key.CtrlRight -> VK_CONTROL
+    Key.AltLeft,
+    Key.AltRight -> VK_ALT
+    Key.MetaLeft,
+    Key.MetaRight -> VK_META
+    else -> keyStrokeOf(event)?.keyCode ?: 0
+  }
+
+/** On a Shift release `isShiftPressed` is false already, as in AWT. */
+private fun gestureModifiers(event: KeyEvent): Int {
+  var modifiers = 0
+  if (event.isShiftPressed) modifiers = modifiers or SHIFT_DOWN_MASK
+  if (event.isCtrlPressed) modifiers = modifiers or CTRL_DOWN_MASK
+  if (event.isAltPressed) modifiers = modifiers or ALT_DOWN_MASK
+  if (event.isMetaPressed) modifiers = modifiers or META_DOWN_MASK
+  return modifiers
+}

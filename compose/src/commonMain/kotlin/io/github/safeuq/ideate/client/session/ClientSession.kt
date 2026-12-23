@@ -224,6 +224,7 @@ import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.SubMenu
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
+import io.github.safeuq.ideate.client.ui.keymap.allowsKeyboardShortcut
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
 import io.github.safeuq.ideate.client.ui.toolWindowButtons
@@ -2151,7 +2152,7 @@ class ClientSession(
       groupWalkStarted = true
       val started = System.nanoTime()
       menus.childrenOf(
-        GROUP_ROOTS.map { it.first },
+        GROUP_ROOTS.map { it.first } + EDITOR_ACTIONS,
         ACTION_SEARCH_PLACE,
         context,
         actionSearch::isGroup,
@@ -2189,6 +2190,9 @@ class ClientSession(
       )
     }
   }
+
+  /** The dialog for [SessionState.assignShortcut] has closed. */
+  fun assignShortcutClosed() = mutableState.update { it.copy(assignShortcut = null) }
 
   /** The screen has taken [SessionState.chosenAction]. */
   fun foundActionTaken() = mutableState.update { it.copy(chosenAction = null) }
@@ -4097,6 +4101,11 @@ class ClientSession(
               // (KeymapDispatcher.run); runFoundAction when none takes it.
               override fun run(actionId: String) = mutableState.update {
                 it.copy(chosenAction = actionId)
+              }
+
+              override fun assignShortcut(actionId: String) {
+                if (allowsKeyboardShortcut(actionId))
+                  mutableState.update { it.copy(assignShortcut = actionId) }
               }
             },
           ) { change ->

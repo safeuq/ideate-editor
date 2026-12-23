@@ -423,7 +423,13 @@ interface ActionSearchBackend {
 
   /** Runs [actionId] in the place `GoToAction`, after the popup has closed. */
   fun run(actionId: String)
+
+  /** Asks for a shortcut for [actionId], after the popup has closed. */
+  fun assignShortcut(actionId: String)
 }
+
+internal fun canAssignShortcut(row: SearchRow?): Boolean =
+  row is ActionItemRow && !row.action.actionId.startsWith(FRONTEND_ONLY_ID_PREFIX)
 
 /** The open Search Everywhere popup. */
 data class SearchPopup(
@@ -1012,6 +1018,18 @@ class SearchEverywhere(
     }
     val item = items[row.uuid] ?: return
     kernel.choose(item, current.query, current.tab.isAllTab) { closes -> if (closes) close() }
+  }
+
+  /**
+   * `ActionSearchEverywhereContributor.showAssignShortcutDialog` for the selected [row], from the
+   * footer's link or its ⌥↩. False for a row without an action the keymap knows: one JetBrains
+   * Client has and Ideate only lists ([FRONTEND_ONLY_ID_PREFIX]).
+   */
+  fun assignShortcut(row: SearchRow?): Boolean {
+    if (!canAssignShortcut(row)) return false
+    close()
+    actions?.assignShortcut((row as ActionItemRow).action.actionId)
+    return true
   }
 
   /** The language masks ([fileMasks]), which start the recent list. */

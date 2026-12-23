@@ -205,6 +205,19 @@ object KeymapShortcuts {
   /** The action [actionId] takes its shortcuts from (`ActionManagerEx.getActionBinding`). */
   internal fun boundTo(actionId: String): String? = BOUND_ACTIONS[actionId]
 
+  /**
+   * Whether [actionId] has another action's shortcuts in the active keymap and none of its own
+   * there or in a parent (`hasAssociatedShortcutsInHierarchy`).
+   */
+  internal fun isBorrowed(actionId: String): Boolean =
+    boundTo(actionId) != null &&
+      generateSequence(KeymapManager.activeKeymap) { keymap ->
+          keymap.parentName?.let {
+            KeymapManager.findKeymap(it) ?: KeymapManager.loadBundledKeymap(it)
+          }
+        }
+        .none { actionId in (it.own ?: parse(it)) }
+
   /** The actions whose shortcut is [first], or [first] then [second], in keymap order. */
   fun actionIdsFor(first: KeyStrokeModel, second: KeyStrokeModel? = null): List<String> =
     actionIdsFor(current(), first, second)

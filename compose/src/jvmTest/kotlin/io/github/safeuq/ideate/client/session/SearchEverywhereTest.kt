@@ -324,6 +324,7 @@ class SearchEverywhereTest {
       }
     val asked = mutableListOf<Triple<String, () -> Boolean, (ActionResults) -> Unit>>()
     val ran = mutableListOf<String>()
+    val assigned = mutableListOf<String>()
     var popup: SearchPopup? = null
     val actions =
       object : ActionSearchBackend {
@@ -340,6 +341,11 @@ class SearchEverywhereTest {
           assertEquals(null, popup, "the popup closes before the action runs")
           ran += actionId
         }
+
+        override fun assignShortcut(actionId: String) {
+          assertEquals(null, popup, "the popup closes before the dialog opens")
+          assigned += actionId
+        }
       }
     fun row(id: String) = ActionRow(id, id, null, null, null, null, true)
     val search = SearchEverywhere(backend, {}, actions) { change -> popup = change(popup) }
@@ -355,6 +361,16 @@ class SearchEverywhereTest {
     assertEquals(listOf("ReformatCode"), popup!!.rows.map { it.uuid })
     assertEquals(false, popup!!.unavailable)
     ActionHistory.loadState(null)
+    // Assign Shortcut (issue 286), not for an action Ideate only lists.
+    assertEquals(false, search.assignShortcut(null))
+    assertEquals(
+      false,
+      search.assignShortcut(ActionItemRow(row(FRONTEND_ONLY_ID_PREFIX + "File//Exit"))),
+    )
+    val shown = popup!!
+    assertEquals(true, search.assignShortcut(shown.rows.single()))
+    assertEquals(listOf("ReformatCode"), assigned)
+    popup = shown
     search.choose(popup!!.rows.single(), popup!!)
     assertEquals(listOf("ReformatCode"), ran)
     assertEquals(listOf("ReformatCode"), ActionHistory.ids(), "a chosen action is saved as recent")
@@ -594,6 +610,8 @@ class SearchEverywhereTest {
           )
 
         override fun run(actionId: String) {}
+
+        override fun assignShortcut(actionId: String) {}
       }
     val (search, sink) = fakeSearch(SearchTab.ALL, actions)
     search.query("Main")
@@ -1082,6 +1100,8 @@ class SearchEverywhereTest {
     }
 
     override fun run(actionId: String) {}
+
+    override fun assignShortcut(actionId: String) {}
   }
 
   /**

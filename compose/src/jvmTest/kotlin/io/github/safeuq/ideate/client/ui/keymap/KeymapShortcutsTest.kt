@@ -180,7 +180,7 @@ class KeymapShortcutsTest {
   fun `the double Shift gesture is SearchEverywhere`() {
     assertEquals(
       listOf("SearchEverywhere"),
-      table(Keymap.DEFAULT_IDEA_KEYMAP).gestures["shift SHIFT"],
+      table(Keymap.DEFAULT_IDEA_KEYMAP).gestures["shift shift"],
     )
   }
 

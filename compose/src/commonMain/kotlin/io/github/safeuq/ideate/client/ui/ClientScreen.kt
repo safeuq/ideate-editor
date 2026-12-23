@@ -117,6 +117,7 @@ import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SplitPane
+import io.github.safeuq.ideate.client.ui.dialog.AssignShortcut
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
@@ -399,6 +400,11 @@ fun ClientScreen(
         },
         onClose = session::closeUrlQuestion,
       )
+    }
+    state.assignShortcut?.let { actionId ->
+      key(actionId) {
+        AssignShortcut(actionId, session.actionSearch::placeOf, session::assignShortcutClosed)
+      }
     }
     // The Settings window (row 157): the client's own dialog, never the backend's action.
     state.settings?.let { open ->

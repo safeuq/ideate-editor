@@ -98,7 +98,7 @@ class UserKeymapTest {
       KeymapManager.mutableKeymap(base)
         .withShortcut("Zoom <\"in\">", shortcut("control alt K", "meta shift BACK_SPACE"))
         .withShortcut("Zoom <\"in\">", KeymapShortcut.Mouse("control button2"))
-        .withShortcut("Later", KeymapShortcut.Gesture("shift SHIFT", "dblClick"))
+        .withShortcut("Later", KeymapShortcut.Gesture("shift shift", "dblClick"))
         .let { keymap ->
           KeymapShortcuts.allShortcuts(base)["Find"]!!.fold(keymap) { result, each ->
             result.withoutShortcut("Find", each)
@@ -111,7 +111,7 @@ class UserKeymapTest {
       <keymap version="1" name="$copyName" parent="${base.name}">
         <action id="Find" />
         <action id="Later">
-          <keyboard-gesture-shortcut keystroke="shift SHIFT" modifier="dblClick" />
+          <keyboard-gesture-shortcut keystroke="shift shift" modifier="dblClick" />
         </action>
         <action id="Zoom &lt;&quot;in&quot;&gt;">
           <keyboard-shortcut first-keystroke="ctrl alt k" second-keystroke="shift meta back_space" />

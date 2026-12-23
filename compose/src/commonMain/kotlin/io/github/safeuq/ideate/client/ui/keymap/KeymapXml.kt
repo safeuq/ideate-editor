@@ -8,7 +8,7 @@ sealed interface KeymapShortcut {
   /** `KeyboardShortcut`. Made with [keyboard], so equal shortcuts are equal here too. */
   data class Keyboard(val model: KeyboardShortcutModel) : KeymapShortcut
 
-  /** `KeyboardModifierGestureShortcut`, as the file has it: `shift SHIFT`, `dblClick`. */
+  /** `KeyboardModifierGestureShortcut`: `shift shift` ([KeyStrokeText.toText]), `dblClick`. */
   data class Gesture(val keystroke: String, val modifier: String) : KeymapShortcut
 
   /** `MouseShortcut` or `PressureShortcut`, as the file has it: `control alt button1`. */
@@ -97,7 +97,11 @@ internal object KeymapXml {
           if (closing.isEmpty())
             shortcuts +=
               KeymapShortcut.Gesture(
-                keystroke(),
+                KeyStrokeText.toText(
+                  checkNotNull(KeyStrokeText.parse(keystroke())) {
+                    "Unreadable key stroke \"${keystroke()}\" in $path"
+                  },
+                ),
                 checkNotNull(attributes["modifier"]) { "$name without modifier in $path" },
               )
         "mouse-shortcut" -> if (closing.isEmpty()) shortcuts += KeymapShortcut.Mouse(keystroke())

@@ -165,3 +165,31 @@ Two corrections to the plan above:
 - The parent of `Mac OS X 10.5+` is `$default`, not `Mac OS X`.
 
 Built in `ui/keymap/Keymap.kt` (`KeymapManager.loadUserKeymaps`, `mutableKeymap`, `applyChange`), `KeymapXml.kt`, `KeymapEdits.kt` and `connect/StoredFolder.kt`; tested in `UserKeymapTest`.
+
+## Addendum (2026-12-23, 09:50 IST): step B
+
+Search Everywhere's Actions tab has "Assign Shortcut ⌥↩" at the right end of its footer, and the link or ⌥↩ opens the Keyboard Shortcut dialog. Built in `ui/dialog/KeyboardShortcutDialog.kt`, `ui/component/ShortcutTextField.kt` and `ui/keymap/KeyboardShortcutInput.kt`; `ActionSearch.placeOf` gives an action's place in the keymap's tree. Tested in `KeyboardShortcutDialogTest`, `KeyboardShortcutInputTest`, `ActionSearchTest` and `SearchEverywhereTest`.
+
+**⌘Q and ⌘W** are recorded and do nothing else, as in the client. macOS gives ⌘Q to the field first and then also to the app menu's Quit. The client ignores that Quit while a modal dialog is open; Ideate ignores it while the shortcut dialog or its question is open (`AssignShortcutDialogs.open`), and only then.
+
+| What | In Ideate |
+|---|---|
+| A double press | "⇧ ⇧" on a Mac, "Shift Shift" elsewhere. Written `shift shift` in the file |
+| Conflicts | Only actions with a place in the tree are listed and count. Remove takes the shortcut from every conflicting action, listed or not |
+| Place of an action from a plugin, macro or intention | "in Other": those groups aren't known here yet. The Keymap page needs them |
+| Actions Ideate runs itself (Close Project, Exit) | No link: they have no id of their own in the backend's keymap |
+| The dialog's Help button | Left out, as in Ideate's other dialogs |
+
+Checked live against a scratch backend:
+
+| Check | Result |
+|---|---|
+| ⌃⌥R for Reformat Code, Remove for Run… | `keymaps/macOS copy.xml` has `ReformatCode` with ⌥⌘L and ⌃⌥R, and an empty `ChooseRunConfiguration`; "Host keymap: macOS copy" is sent; ⌃⌥R reformats |
+| Restart of Ideate and the backend | the copy is active again and is sent |
+| A backend with its own "macOS copy", where ⌃⌥R is Go to Line and Reformat Code is ⌃⌥8 | ⌃⌥R still reformats: keys follow Ideate's keymap |
+| ⌘W, ⌘Q, then macOS's Quit event with the dialog open | both recorded, Ideate stays open. After Escape, Quit asks its usual question |
+| Way back | project menu, IntelliJ IDEA Home, Keymap ▾, IntelliJ (macOS): active and sent. The copy stays in the list, below its parent |
+
+The way back is a detour: Keymap ▾ exists only on the backend's Home project, not on Ideate's own connection screen and not in Settings.
+
+Not checked: ⌘Q from a real keyboard. The keys and the Quit event were sent to the app separately. Which shortcuts such a backend's own tooltips show was not looked at. Android was compiled, not run.

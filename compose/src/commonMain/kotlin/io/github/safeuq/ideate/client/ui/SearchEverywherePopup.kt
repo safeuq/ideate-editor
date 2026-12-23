@@ -78,6 +78,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionItemRow
+import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.ActionRow
 import io.github.safeuq.ideate.client.session.BasicRow
 import io.github.safeuq.ideate.client.session.ColorRef
@@ -91,10 +92,12 @@ import io.github.safeuq.ideate.client.session.TargetRow
 import io.github.safeuq.ideate.client.session.TextOptions
 import io.github.safeuq.ideate.client.session.TextRow
 import io.github.safeuq.ideate.client.session.TextScopes
+import io.github.safeuq.ideate.client.session.canAssignShortcut
 import io.github.safeuq.ideate.client.session.fileMaskOf
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
+import io.github.safeuq.ideate.client.ui.component.Link
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.SpinningProgress
@@ -251,10 +254,15 @@ internal fun SearchEverywherePopup(
             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             // SePopupContentPane: SearchEverywhere.NextTab and PrevTab, Tab and Shift+Tab in the
             // keymaps.
-            val tabAction =
-              keyStrokeOf(event)?.let(KeymapShortcuts::actionIdsFor)?.firstOrNull {
-                it == "SearchEverywhere.NextTab" || it == "SearchEverywhere.PrevTab"
-              }
+            val keyActions = keyStrokeOf(event)?.let(KeymapShortcuts::actionIdsFor).orEmpty()
+            val tabAction = keyActions.firstOrNull {
+              it == "SearchEverywhere.NextTab" || it == "SearchEverywhere.PrevTab"
+            }
+            if (
+              ASSIGN_SHORTCUT_KEY_ACTION in keyActions &&
+                search.assignShortcut(popup.rows.getOrNull(popup.selected))
+            )
+              return@onPreviewKeyEvent true
             // SePopupContentPane.registerMnemonicShortcut: the Text toggles' mnemonics, Alt+C,
             // Alt+W and Alt+X (KeymapUtil.getShortcutsForMnemonicCode, see isTextToggleMnemonic).
             if (
@@ -342,7 +350,12 @@ internal fun SearchEverywherePopup(
           }
       }
       if (popup.tab == SearchTab.ACTIONS)
-        ActionFooter((popup.rows.getOrNull(popup.selected) as? ActionItemRow)?.action?.description)
+        ActionFooter(
+          (popup.rows.getOrNull(popup.selected) as? ActionItemRow)?.action?.description,
+          popup.rows.getOrNull(popup.selected)?.takeIf(::canAssignShortcut)?.let { row ->
+            { search.assignShortcut(row) }
+          },
+        )
     }
   }
 }
@@ -352,27 +365,48 @@ internal fun SearchEverywherePopup(
  * `StringUtil.shortenTextWithEllipsis(text, 80, 0)`. Kept one line high when there is none.
  */
 @Composable
-private fun ActionFooter(description: String?) = PopupAdText(shortenWithEllipsis(description, 80))
+private fun ActionFooter(description: String?, onAssignShortcut: (() -> Unit)?) =
+  PopupAdText(shortenWithEllipsis(description, 80)) {
+    if (onAssignShortcut == null) return@PopupAdText
+    // ExtendedInfoComponent's action panel: the link, 2, then its shortcut.
+    Link(IdeateBundle.message("label.assign.shortcut"), onAssignShortcut)
+    ActionMenus.shortcutText(ASSIGN_SHORTCUT_KEY_ACTION)?.let {
+      BasicText(
+        it,
+        Modifier.padding(start = 2.dp),
+        style = LocalClientFonts.current.label(Islands.contextHelpForeground),
+        maxLines = 1,
+      )
+    }
+  }
 
-/** A popup's advertiser line (`JBPopup.setAdText`). */
+/** `AssignShortcutAction` has Show Context Actions' shortcut, ⌥↩. */
+private const val ASSIGN_SHORTCUT_KEY_ACTION = "ShowIntentionActions"
+
+/** A popup's advertiser line (`JBPopup.setAdText`), with [end] at its right. */
 @Composable
-internal fun PopupAdText(text: String) {
+internal fun PopupAdText(text: String, end: @Composable RowScope.() -> Unit = {}) {
   // JBUI.CurrentTheme.Advertiser: borderInsets new-UI default insets(6, 20), FONT_SIZE_OFFSET -2.
   val (top, left, bottom, right) =
     Islands.insets("Popup.Advertiser.borderInsets", listOf(6, 20, 6, 20))
   val fontSizeOffset = Islands.int("Popup.Advertiser.fontSizeOffset", -2)
-  BasicText(
-    text,
-    style =
-      LocalClientFonts.current
-        .label(Islands.color("Popup.Advertiser.foreground"))
-        .copy(fontSize = (uiFontSize + fontSizeOffset).sp),
-    maxLines = 1,
-    modifier =
-      Modifier.fillMaxWidth()
-        .background(Islands.color("Popup.Advertiser.background"))
-        .padding(start = left.dp, top = top.dp, end = right.dp, bottom = bottom.dp),
-  )
+  Row(
+    Modifier.fillMaxWidth()
+      .background(Islands.color("Popup.Advertiser.background"))
+      .padding(start = left.dp, top = top.dp, end = right.dp, bottom = bottom.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    BasicText(
+      text,
+      Modifier.weight(1f),
+      style =
+        LocalClientFonts.current
+          .label(Islands.color("Popup.Advertiser.foreground"))
+          .copy(fontSize = (uiFontSize + fontSizeOffset).sp),
+      maxLines = 1,
+    )
+    end()
+  }
 }
 
 /** `StringUtil.shortenTextWithEllipsis(text, maxLength, 0)`; null gives "". */

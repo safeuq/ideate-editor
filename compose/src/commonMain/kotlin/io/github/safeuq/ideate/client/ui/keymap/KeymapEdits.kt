@@ -41,3 +41,71 @@ private fun Keymap.withOwn(
     if (sameAsParent) ownShortcuts() - actionId else ownShortcuts() + (actionId to shortcuts),
   )
 }
+
+/**
+ * `KeymapImpl.getConflicts`, and `KeyboardShortcutDialog.getKeymapConflicts` for a double press:
+ * the other actions that [shortcut] would run too, each with its shortcuts that say so. Two
+ * shortcuts with the same first stroke don't conflict when both have a second one and those differ.
+ */
+fun Keymap.conflicts(
+  actionId: String,
+  shortcut: KeymapShortcut,
+): Map<String, List<KeymapShortcut>> = buildMap {
+  for ((id, shortcuts) in KeymapShortcuts.allShortcuts(this@conflicts)) {
+    if (!isConflictAction(actionId, id)) continue
+    val same = shortcuts.filter { it.conflictsWith(shortcut) }
+    if (same.isNotEmpty()) put(id, same)
+  }
+}
+
+private fun KeymapShortcut.conflictsWith(other: KeymapShortcut): Boolean {
+  if (this !is KeymapShortcut.Keyboard || other !is KeymapShortcut.Keyboard) return this == other
+  if (model.firstKeyStroke != other.model.firstKeyStroke) return false
+  val second = model.secondKeyStroke
+  val otherSecond = other.model.secondKeyStroke
+  return second == null || otherSecond == null || second == otherSecond
+}
+
+/**
+ * `KeymapPanel.isShortcutConflictAction`: not the action's own twin or one that borrows from it.
+ */
+private fun isConflictAction(actionId: String, otherId: String): Boolean =
+  otherId != actionId &&
+    !(actionId.startsWith("Editor") && otherId == "$" + actionId.removePrefix("Editor")) &&
+    KeymapShortcuts.boundTo(otherId) != actionId
+
+/**
+ * The end of `KeymapPanel.addKeyboardShortcut`: [shortcut] goes to [actionId] in [keymap] or in a
+ * copy of it, and with [removeConflicts] away from every other action that has it.
+ */
+fun assignShortcut(
+  keymap: Keymap,
+  actionId: String,
+  shortcut: KeymapShortcut,
+  removeConflicts: Boolean,
+) {
+  var changed = KeymapManager.mutableKeymap(keymap)
+  if (removeConflicts) {
+    for ((id, shortcuts) in changed.conflicts(actionId, shortcut)) {
+      for (other in shortcuts) changed = changed.withoutShortcut(id, other)
+    }
+  }
+  KeymapManager.applyChange(changed.withShortcut(actionId, shortcut))
+}
+
+/**
+ * `ActionShortcutRestrictionsImpl.getForActionId`, `allowKeyboardShortcut`: the editor's mouse
+ * actions take only mouse shortcuts, and Expand Live Template by Tab can't be changed.
+ */
+fun allowsKeyboardShortcut(actionId: String): Boolean =
+  actionId !in
+    setOf(
+      "EditorAddOrRemoveCaret",
+      "EditorCreateRectangularSelection",
+      "EditorAddRectangularSelectionOnMouseDrag",
+      "EditorCreateRectangularSelectionOnMouseDrag",
+      "ExpandLiveTemplateByTab",
+    )
+
+/** `allowKeyboardSecondStroke`: not for the text fields' own actions. */
+fun allowsSecondStroke(actionId: String): Boolean = !actionId.startsWith("Swing-")

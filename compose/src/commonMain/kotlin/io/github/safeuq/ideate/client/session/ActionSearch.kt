@@ -18,6 +18,7 @@ import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
 import com.jetbrains.rd.ide.model.ToggleActionModel
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 
 /**
  * One row of Search Everywhere's Actions tab, as JetBrains Client's `SeActionPresentationProvider`
@@ -156,9 +157,52 @@ internal class ActionSearch {
 
   /** The children of [GROUP_ROOTS] and every group under them, as `childrenOf` read them. */
   fun groupsRead(children: Map<String, List<ActionRegistrationModel>>) {
+    editorActions = descendants(EDITOR_ACTIONS, children)
     val paths = groupPaths(children, actions)
     groupPaths = paths
     groupNames = paths.mapValues { (_, actionPaths) -> actionPaths.mapNotNull(GroupPath::name) }
+  }
+
+  /** The actions under [EDITOR_ACTIONS]. */
+  @Volatile private var editorActions: Set<String> = emptySet()
+
+  private fun descendants(
+    groupId: String,
+    children: Map<String, List<ActionRegistrationModel>>,
+  ): Set<String> {
+    val found = LinkedHashSet<String>()
+    fun collect(id: String) {
+      for (child in children[id].orEmpty()) {
+        val childId = (child as? ActionModelWithId)?.actionId ?: continue
+        if (found.add(childId)) collect(childId)
+      }
+    }
+    collect(groupId)
+    return found
+  }
+
+  /**
+   * Where the keymap's action tree has [actionId] (`Group.getActionQualifiedPath` on
+   * `ActionTreeGroupUtil.createMainGroup`): under Editor Actions first, then in the main menu, else
+   * under Other. Null for an action that tree leaves out: one nobody registered, one that borrows
+   * another's shortcuts, or one whose shortcut can't be changed.
+   *
+   * shortcut: the tree's Plugins, Macros and Intentions groups are not known here, so their actions
+   * are under Other; the Keymap page (issue 323) needs them.
+   */
+  fun placeOf(actionId: String): ActionPlace? {
+    val action = actions[actionId] ?: clientActions[actionId] ?: return null
+    if (KeymapShortcuts.isBorrowed(actionId) || actionId == "ExpandLiveTemplateByTab") return null
+    val name = ActionMenus.label(action.presentation).ifBlank { actionId }
+    if (actionId in editorActions)
+      return ActionPlace(name, IdeateBundle.message("editor.actions.group.title"))
+    val path = groupPaths?.get(actionId)?.first()
+    val inMainMenu = if (path != null) !path.showNonPopupGroups else actionId in clientGroups
+    val root =
+      if (inMainMenu) IdeateBundle.message("main.menu.action.title")
+      else IdeateBundle.message("other.group.title")
+    val groups = path?.keymapGroups() ?: clientGroups[actionId].orEmpty()
+    return ActionPlace(name, (listOf(root) + groups).joinToString(" | "))
   }
 
   /**
@@ -291,6 +335,12 @@ internal class ActionSearch {
  */
 internal val GROUP_ROOTS = listOf("MainMenu" to false, "Other.KeymapGroup" to true)
 
+/** `IdeActions.GROUP_EDITOR`: read with [GROUP_ROOTS], only for [ActionSearch.placeOf]. */
+internal const val EDITOR_ACTIONS = "EditorActions"
+
+/** An action's [name] and its [group] in the keymap's tree: "Reformat Code", "Main Menu | Code". */
+internal data class ActionPlace(val name: String, val group: String)
+
 /**
  * One path from a [GROUP_ROOTS] root down to an action (`GroupMapping`'s `myPaths` entry): the
  * groups on it, root first, and whether non-popup groups are named too (under `Other.KeymapGroup`).
@@ -309,6 +359,14 @@ internal class GroupPath(val groups: List<ActionBaseModel>, val showNonPopupGrou
     if (groups.any { !presentationOf(it).isVisible }) return null
     return name(::presentationOf)
   }
+
+  /** `ActionsTreeUtil.createGroup`: the groups below the root that are popups or have a name. */
+  fun keymapGroups(): List<String> =
+    groups.drop(1).mapNotNull { group ->
+      ActionMenus.label(group.presentation).ifBlank {
+        group.actionId.takeIf { group.presentation.isPopup }
+      }
+    }
 
   /** `appendGroupName`: the popup groups (all, [showNonPopupGroups]) joined with " | ". */
   private fun name(presentationOf: (ActionBaseModel) -> PresentationModel): String? =

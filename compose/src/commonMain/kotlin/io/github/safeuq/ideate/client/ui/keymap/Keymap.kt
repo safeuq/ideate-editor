@@ -245,6 +245,13 @@ object KeymapManager {
     unreadable = failed
   }
 
+  /** Tests only: as a start with an empty [folder]. */
+  internal fun forgetUserKeymaps() {
+    userKeymaps = emptyList()
+    fileNames.clear()
+    unreadable = emptyMap()
+  }
+
   /**
    * `KeymapSchemeManager.getMutableKeymap`: [keymap] itself when the user made it, else a new child
    * of it, "macOS copy" and then "macOS copy 1" (`new.keymap.name`, `new.indexed.keymap.name`).

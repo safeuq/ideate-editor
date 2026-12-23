@@ -34,6 +34,7 @@ import io.github.safeuq.ideate.client.session.SearchSettings
 import io.github.safeuq.ideate.client.session.SettingsDialogState
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.ClientScreen
+import io.github.safeuq.ideate.client.ui.dialog.AssignShortcutDialogs
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.lux.PngDecoder
 import io.github.safeuq.ideate.client.ui.lux.luxScreenScale
@@ -188,6 +189,7 @@ fun main(arguments: Array<String>) {
         else null
       desktop?.setQuitHandler { _, response ->
         response.cancelQuit()
+        if (AssignShortcutDialogs.open) return@setQuitHandler
         SwingUtilities.invokeLater {
           controller.quit { SwingUtilities.invokeLater(::exitApplication) }
         }
