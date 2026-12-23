@@ -1129,3 +1129,42 @@ From the source of 263.7307.200, not measured:
 - `adb shell input motionevent` can't test this at the screen's edge: each call has its own press
   time, so Back takes the moves. `adb shell input draganddrop x1 y1 x2 y2 6000` holds first.
 - Not checked live: a second finger, and a tap on ⋯'s menu entry by finger (both have tests).
+
+## Addendum 2026-12-23 20:54 IST: the areas keep their size when the window is resized (issue 630)
+
+Read in the 263.7307.200 sources:
+
+| What | IntelliJ | Where |
+|---|---|---|
+| Saved share → size | root pane × weight, rounded down, at least 30; once, when a side opens or its windows change | `ToolWindowPane.setWeight`, `setComponent`; `ThreeComponentsSplitter.firstSize` |
+| Window resized | the sizes stay, the editor takes the difference | `ThreeComponentsSplitter.doLayout` |
+| Too little room | the editor goes down to 30, then both sides shrink in proportion to their sizes, each to 30 at least; the wanted sizes stay in memory | `doLayout`, registry `ide.mainSplitter.min.size` |
+| Size → saved share | (size + 0.5) / root pane, for the size on screen, so squeezed ones too | `movedOrResized`, `getAdjustedRatio` |
+| When it is saved | 100 ms after the tool window's own width or height changed | `ToolWindowImpl`, `componentResized` |
+| Drag, Stretch, Maximize | at least 30 for the pane, the editor keeps 30, the other side its wanted size | `Divider.clamp`, `ToolWindowPane.stretch`, `setMaximized` |
+| What the size covers | the component; an island is painted 3 further in on each side (compact 2), so the gap between two islands belongs half to each | `IslandsUICustomization.paintIslandAreaRaw` |
+
+The root pane is the whole window with the header, the side bars and the status bar. Measured in JetBrains Client
+263.7307.200 in a window of 1400 × 1000 with every share at 0.33: the Project window is 462 wide (0.33 × 1400) and
+Problems 330 high (0.33 × 1000); the area between the bars is 1324 × 931.
+
+Example, compact off: a window of 1200 × 900 with every share at 0.33 gives left and right 396 (islands of 390) and
+the bottom 297 (291). At 1600 × 1100 they are the same, and the editor is 736 wide instead of 336.
+
+In Ideate:
+
+- `PaneSizes` keeps the wanted size of each area in dp, `ThreePanes` lays them out (`ThreeComponentsSplitter`; the
+  bottom area outside, left and right inside). The two halves of a side and of the bottom stay ratios (`SplitPane`).
+- The shares are of the whole window now. Before, they were of the room between the bars, so an area is a little
+  larger than before for the same share (0.33 in 1200: 396, before about 370), as in IntelliJ.
+- The saved share follows the screen after every resize, also where IntelliJ's goes stale: D53 in
+  `docs/deviations.md`. The first layout after a start changes no share.
+- A side squeezed when Ideate is closed keeps the squeezed share: opened again in a large window it has that share's
+  size, not the old one. The same as IntelliJ.
+- A phone sideways has a size of its own (`compact`), by the same rules. The sizes of the wide layout wait while a
+  phone layout shows.
+- Each open project keeps its sizes while another one is shown in the same window.
+
+Checked live on a Mac with left (split), right and bottom open: 1200 × 800 → 1600 × 1000 → 1000 × 1000 → 720 × 640
+(squeezed: 396 → 307) → 1200 × 800 (396 again); a drag to 296 and then 1500 × 900; Maximize, 1300 wide, Restore
+(296 again); a restart at 1200 × 800. Not checked live: the phone layouts and a turned tablet (tests only).

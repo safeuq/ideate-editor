@@ -73,9 +73,8 @@ fun SplitPane(
   proportion: Float,
   onProportion: (Float) -> Unit,
   modifier: Modifier = Modifier,
-  // Without Islands, a 1 dp line in Borders.color, as IntelliJ's OnePixelDivider.
-  gap: Dp = if (Islands.panelLine > 0.dp) Islands.panelLineWidth() else Islands.islandGap,
-  gapColor: Color = if (Islands.panelLine > 0.dp) Islands.panelLineColor else Color.Unspecified,
+  gap: Dp = paneGap(),
+  gapColor: Color = paneGapColor(),
   /**
    * The first pane's least size, as `Splitter.setHonorComponentsMinimumSize(true)` with
    * `HONOR_THE_FIRST_MIN_SIZE` keeps the first component's minimum (Settings' tree).
@@ -95,6 +94,8 @@ fun SplitPane(
   // Set by the measure below, read by a drag.
   val measured = remember { MeasuredSplit() }
   val margin = maxOf(SplitLook.grabMargin, (SplitLook.touchGap - gap) / 2)
+  val density = LocalDensity.current
+  val report by rememberUpdatedState(onProportion)
   // A plain layout, not BoxWithConstraints: that composes the panes while it is laid out, too late
   // for movable content that has already left its old place (a terminal's view, on a split).
   Layout(
@@ -106,8 +107,15 @@ fun SplitPane(
         stacked,
         line = gapColor,
         lineThickness = gap + extra,
-        measured,
-        onProportion,
+        onPress = {
+          val start = with(density) { measured.first.toPx() }
+          val room = with(density) { measured.room.toPx() }
+          val least = with(density) { SplitLook.leastPane.toPx() }
+          val drag = { delta: Float ->
+            report(draggedProportion(start, delta, room, least))
+          }
+          drag
+        },
         pill = touchDrag,
         onTouchDrag = { touchDrag = it },
       )
@@ -140,6 +148,14 @@ fun SplitPane(
     }
   }
 }
+
+/** The room between two panes: the island gap; without Islands a 1 dp line (`OnePixelDivider`). */
+@Composable
+internal fun paneGap(): Dp =
+  if (Islands.panelLine > 0.dp) Islands.panelLineWidth() else Islands.islandGap
+
+internal fun paneGapColor(): Color =
+  if (Islands.panelLine > 0.dp) Islands.panelLineColor else Color.Unspecified
 
 /** A split's last measured sizes: its first pane with the plain gap, and the panes' room. */
 private class MeasuredSplit {
@@ -195,23 +211,22 @@ internal fun draggedProportion(startFirst: Float, delta: Float, room: Float, lea
 private const val DEFAULT_WEIGHT = 0.33f // WindowInfoImpl.DEFAULT_WEIGHT
 
 /**
- * The draggable border over the gap, placed by [SplitPane], whose sizes are in [measured]. [line],
- * when given, paints the gap ([lineThickness], wider while a finger drags). [pill] shows while a
- * finger drags; [onTouchDrag] reports when one starts and ends.
+ * The draggable border over the gap, placed by [SplitPane] and [ThreePanes]. [onPress] is called at
+ * the press and returns what takes the drag: the distance from there in px. [line], when given,
+ * paints the gap ([lineThickness], wider while a finger drags). [pill] shows while a finger drags;
+ * [onTouchDrag] reports when one starts and ends.
  */
 @Composable
-private fun Border(
+internal fun Border(
   stacked: Boolean,
   line: Color,
   lineThickness: Dp,
-  measured: MeasuredSplit,
-  onProportion: (Float) -> Unit,
+  onPress: () -> (delta: Float) -> Unit,
   pill: Boolean,
   onTouchDrag: (Boolean) -> Unit,
 ) {
-  val density = LocalDensity.current
   val pointers = LocalResizePointers.current
-  val report by rememberUpdatedState(onProportion)
+  val press by rememberUpdatedState(onPress)
   val touchDrag by rememberUpdatedState(onTouchDrag)
   // The border moves with the drag, so pointer positions (relative to it) are added to where it
   // was laid out when the event came: positions along the split.
@@ -228,9 +243,7 @@ private fun Border(
             placedAt + if (stacked) change.position.y else change.position.x
 
           val down = awaitFirstDown()
-          val start = with(density) { measured.first.toPx() }
-          val roomPx = with(density) { measured.room.toPx() }
-          val least = with(density) { SplitLook.leastPane.toPx() }
+          val report = press()
           val downAt = along(down)
           // A finger sees the pill (and the wider gap) as soon as it presses the border; it goes
           // again if the finger lifts without dragging or another gesture (the pager) takes over.
@@ -241,10 +254,10 @@ private fun Border(
             if (touch) touchDrag(false)
             return@awaitEachGesture
           }
-          report(draggedProportion(start, along(slopped) - downAt, roomPx, least))
+          report(along(slopped) - downAt)
           drag(slopped.id) { change ->
             change.consume()
-            report(draggedProportion(start, along(change) - downAt, roomPx, least))
+            report(along(change) - downAt)
           }
           if (touch) touchDrag(false)
         }

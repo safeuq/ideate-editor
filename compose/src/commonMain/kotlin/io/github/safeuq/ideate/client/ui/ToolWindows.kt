@@ -1533,24 +1533,6 @@ fun resizeMenu(
 }
 
 /**
- * [weights] with [side]'s size changed by [delta] (a share of the window, plus to grow), kept so
- * the editor keeps [STRETCH_LEAST] of the room: the right pane's share counts from what the left
- * pane leaves (`EditorAndRight`), so its limit is that room's.
- */
-fun stretched(weights: PaneWeights, side: Side, delta: Float, leftOpen: Boolean): PaneWeights {
-  fun keep(value: Float, room: Float) = value.coerceIn(STRETCH_LEAST, room - STRETCH_LEAST)
-  return when (side) {
-    Side.LEFT -> weights.copy(left = keep(weights.left + delta, 1f))
-    Side.RIGHT ->
-      weights.copy(right = keep(weights.right + delta, if (leftOpen) 1f - weights.left else 1f))
-    Side.BOTTOM -> weights.copy(bottom = keep(weights.bottom + delta, 1f))
-  }
-}
-
-/** The least share a stretch or a maximize leaves to either pane of a split (2 %). */
-const val STRETCH_LEAST = 0.02f
-
-/**
  * IntelliJ's View Mode group (`TW.ViewModeGroup`): Dock Pinned, Dock Unpinned, Undock, Float,
  * Window, the window's mode checked. Ideate's windows are always docked and pinned, so that one is
  * checked and the others are greyed out (best guess, agreed with fable: Ideate has no floating or

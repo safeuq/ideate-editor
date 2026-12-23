@@ -94,6 +94,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -125,6 +126,9 @@ import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SplitPane
+import io.github.safeuq.ideate.client.ui.component.ThreePanes
+import io.github.safeuq.ideate.client.ui.component.allowedPaneSize
+import io.github.safeuq.ideate.client.ui.component.paneGap
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcut
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
@@ -496,7 +500,18 @@ fun ClientScreen(
     fun touched(window: ToolWindow) {
       if (recent.firstOrNull() != window.id) recent = listOf(window.id) + (recent - window.id)
     }
-    var weights by rememberPaneWeights(session)
+    val paneDensity = LocalDensity.current
+    val savedWeights = rememberPaneWeights(session)
+    val panes = remember { PaneSizes(savedWeights) }
+    var weights by panes::weights
+    // The room of the panes and the editor, a gap larger than painted (ThreePanes); null: not
+    // measured yet.
+    var paneRoom by remember { mutableStateOf<DpSize?>(null) }
+    val paneGap = paneGap()
+    val windowSize = DpSize(maxWidth, maxHeight)
+    val measurePanes = Modifier.onSizeChanged {
+      with(paneDensity) { paneRoom = DpSize(it.width.toDp() + paneGap, it.height.toDp() + paneGap) }
+    }
     // One per screen, shared by the layouts: the pager asks it whether a sideways swipe scrolls the
     // editor or switches to a tool window.
     val editorScroll = remember { SidewaysScroll() }
@@ -507,8 +522,8 @@ fun ClientScreen(
     // The project's layout as read from JetBrains Client's file: the bars take its places and
     // order.
     var buttonsLayout by remember { mutableStateOf<SavedLayout?>(null) }
-    // The window Resize ▸ Maximize Tool Window maximized, with the sizes before.
-    var maximized by remember { mutableStateOf<Pair<String, PaneWeights>?>(null) }
+    // The window Resize ▸ Maximize Tool Window maximized, with its size before, in dp.
+    var maximized by remember { mutableStateOf<Pair<String, Float>?>(null) }
     // A "W" in the label font: IntelliJ's stretch step (WindowAction.getPreferredDelta), in px.
     val letterW = rememberTextMeasurer().measure("W", LocalClientFonts.current.label()).size
     val buttons =
@@ -580,6 +595,7 @@ fun ClientScreen(
         compactPage = ideate?.compactPage
         ideate?.compactWidth?.let { weights = weights.copy(compact = it) }
       }
+      panes.changeProject(layoutRestoredFor, projectId)
       layoutRestoredFor = projectId
     }
     // A late restore: a saved open window the backend lists only after LAYOUT_WAIT_MS (a slow
@@ -691,6 +707,32 @@ fun ClientScreen(
     // Phone sideways: the one window beside the editor.
     val compactWindow =
       if (layout == ScreenLayout.COMPACT) windows.compactWindow(compactPage, recent) else null
+    val openPanes =
+      when (layout) {
+        ScreenLayout.WIDE ->
+          Side.entries.filter { windows.openOn(it).isNotEmpty() }.map { it.pane }.toSet()
+        ScreenLayout.COMPACT -> setOfNotNull(Pane.COMPACT.takeIf { compactWindow != null })
+        ScreenLayout.PORTRAIT -> emptySet()
+      }
+    val shownPanes = panes.shown(openPanes, windowSize, paneRoom)
+    LaunchedEffect(shownPanes, windowSize, layoutRestoredFor, state.projectId) {
+      if (layoutRestoredFor != null && layoutRestoredFor == state.projectId)
+        panes.saveShown(shownPanes, windowSize)
+    }
+    // ToolWindowPane.setComponent: another window on a side sets the side's size from the saved
+    // share again. The phone layouts have no sides, so there the sizes wait for the wide one.
+    LaunchedEffect(layoutRestoredFor, state.projectId) {
+      if (layoutRestoredFor == null || layoutRestoredFor != state.projectId) return@LaunchedEffect
+      var before = sideWindows(windows)
+      snapshotFlow { sideWindows(windows) }
+        .collect { now ->
+          for (side in Side.entries) {
+            if (now[side] != before[side] && latestLayout.value == ScreenLayout.WIDE)
+              panes.forget(side.pane)
+          }
+          before = now
+        }
+    }
     val editorCovered = layout == ScreenLayout.PORTRAIT && (page != Page.MIDDLE || bottomShown)
     // A tool window covering the editor takes the keyboard away with it.
     val focusManager = LocalFocusManager.current
@@ -782,35 +824,48 @@ fun ClientScreen(
         }
     }
 
+    // ToolWindowPane.stretch: from the size on screen, as far as the editor and the other side
+    // allow. Upright a phone shows one window at a time, so there is nothing to resize.
+    fun resize(window: ToolWindow, size: (shown: Float) -> Float) {
+      val side = current(window).place.side
+      val pane = if (layout == ScreenLayout.COMPACT) Pane.COMPACT else side.pane
+      val shown = shownPanes[pane] ?: return
+      val room = paneRoom ?: return
+      val other =
+        when (pane) {
+          Pane.LEFT -> Pane.RIGHT
+          Pane.RIGHT -> Pane.LEFT
+          Pane.BOTTOM,
+          Pane.COMPACT -> null
+        }
+      panes.resize(
+        pane,
+        allowedPaneSize(
+          size(shown),
+          other?.takeIf { it in openPanes }?.let { panes.wanted(it, windowSize) } ?: 0f,
+          (if (pane == Pane.BOTTOM) room.height else room.width).value,
+        ),
+      )
+    }
+
     // Resize ▸ Stretch: by five widths (or heights) of a "W" label, as ResizeToolWindowAction
     // stretches by WindowAction.getPreferredDelta() × ide.windowSystem.hScrollChars (5).
     fun stretch(window: ToolWindow, grow: Boolean) {
-      val side = current(window).place.side
-      val step =
-        if (side == Side.BOTTOM) 5f * letterW.height / constraints.maxHeight
-        else 5f * letterW.width / constraints.maxWidth
+      val letter = if (current(window).place.side == Side.BOTTOM) letterW.height else letterW.width
+      val step = with(paneDensity) { (5 * letter).toDp() }.value
       maximized = null
-      weights =
-        stretched(
-          weights,
-          side,
-          if (grow) step else -step,
-          windows.openOn(Side.LEFT).isNotEmpty(),
-        )
+      resize(window) { if (grow) it + step else it - step }
     }
 
     // Resize ▸ Maximize Tool Window: as ToolWindowPane.setMaximized, the side as large as the
-    // split allows; the second time its size before, and Restore Tool Window Size in between.
+    // editor's least size allows; the second time its size before.
     fun toggleMaximized(window: ToolWindow) {
-      val side = current(window).place.side
-      val (id, before) = maximized ?: (null to weights)
+      val before = maximized?.takeIf { it.first == window.id }?.second
       maximized = null
-      weights =
-        if (id == window.id) before
-        else {
-          maximized = window.id to weights
-          stretched(weights, side, 1f, windows.openOn(Side.LEFT).isNotEmpty())
-        }
+      resize(window) { shown ->
+        if (before == null) maximized = window.id to shown
+        before ?: Float.MAX_VALUE
+      }
     }
 
     fun removeFromSidebar(window: ToolWindow) {
@@ -1446,53 +1501,34 @@ fun ClientScreen(
             )
             PanelLine(vertical = true)
             // Left pane | editor | right pane, with the bottom area under all three, as IntelliJ's
-            // default layout. Both sides open: left | (editor | right), so a drag on one border
-            // leaves the other pane's width as it is (weights are of the whole width).
-            @Composable
-            fun Panes(modifier: Modifier) {
-              val left = windows.openOn(Side.LEFT).isNotEmpty()
-              val right = windows.openOn(Side.RIGHT).isNotEmpty()
-              @Composable
-              fun EditorAndRight(modifier: Modifier) {
-                // Of the room right of the left pane (the whole width when there is no left pane).
-                val rest = if (left) 1f - weights.left else 1f
-                if (!right) Editor(modifier)
-                else
-                  SplitPane(
-                    stacked = false,
-                    proportion = ((rest - weights.right) / rest),
-                    onProportion = { weights = weights.copy(right = rest * (1f - it)) },
-                    modifier,
-                    first = { Editor(Modifier.fillMaxSize()) },
-                    second = { Area(Side.RIGHT, stacked = true, Modifier.fillMaxSize()) },
-                  )
-              }
-              if (!left) EditorAndRight(modifier)
-              else
-                SplitPane(
-                  stacked = false,
-                  proportion = weights.left,
-                  onProportion = { weights = weights.copy(left = it) },
-                  modifier,
-                  first = { Area(Side.LEFT, stacked = true, Modifier.fillMaxSize()) },
-                  second = { EditorAndRight(Modifier.fillMaxSize()) },
-                )
-            }
-            val main =
+            // default layout: ToolWindowPane's horizontalSplitter in its verticalSplitter.
+            fun size(pane: Pane) = if (pane in openPanes) panes.wanted(pane, windowSize) else null
+            ThreePanes(
+              stacked = true,
+              firstSize = null,
+              lastSize = size(Pane.BOTTOM),
+              onFirst = {},
+              onLast = { panes.resize(Pane.BOTTOM, it) },
               Modifier.weight(1f)
                 .fillMaxHeight()
                 .padding(vertical = Islands.islandInset)
-                .onGloballyPositioned { drag.panes = it.boundsInRoot().toDp(density) }
-            if (windows.openOn(Side.BOTTOM).isEmpty()) Panes(main)
-            else
-              SplitPane(
-                stacked = true,
-                proportion = 1f - weights.bottom,
-                onProportion = { weights = weights.copy(bottom = 1f - it) },
-                main,
-                first = { Panes(Modifier.fillMaxSize()) },
-                second = { Area(Side.BOTTOM, stacked = false, Modifier.fillMaxSize()) },
-              )
+                .then(measurePanes)
+                .onGloballyPositioned { drag.panes = it.boundsInRoot().toDp(density) },
+              last = { Area(Side.BOTTOM, stacked = false, Modifier.fillMaxSize()) },
+            ) {
+              ThreePanes(
+                stacked = false,
+                firstSize = size(Pane.LEFT),
+                lastSize = size(Pane.RIGHT),
+                onFirst = { panes.resize(Pane.LEFT, it) },
+                onLast = { panes.resize(Pane.RIGHT, it) },
+                Modifier.fillMaxSize(),
+                first = { Area(Side.LEFT, stacked = true, Modifier.fillMaxSize()) },
+                last = { Area(Side.RIGHT, stacked = true, Modifier.fillMaxSize()) },
+              ) {
+                Editor(Modifier.fillMaxSize())
+              }
+            }
             PanelLine(vertical = true)
             ToolWindowBar(
               buttons,
@@ -1534,26 +1570,20 @@ fun ClientScreen(
                   bottom = Islands.islandInset,
                 )
             val window = compactWindow
-            when {
-              window == null -> Editor(main)
-              window.place.side == Side.LEFT ->
-                SplitPane(
-                  stacked = false,
-                  proportion = weights.compact,
-                  onProportion = { weights = weights.copy(compact = it) },
-                  main,
-                  first = { Window(window, Modifier.fillMaxSize()) },
-                  second = { Editor(Modifier.fillMaxSize()) },
-                )
-              else ->
-                SplitPane(
-                  stacked = false,
-                  proportion = 1f - weights.compact,
-                  onProportion = { weights = weights.copy(compact = 1f - it) },
-                  main,
-                  first = { Editor(Modifier.fillMaxSize()) },
-                  second = { Window(window, Modifier.fillMaxSize()) },
-                )
+            val onLeft = window?.place?.side == Side.LEFT
+            val size = window?.let { panes.wanted(Pane.COMPACT, windowSize) }
+            val content = @Composable { if (window != null) Window(window, Modifier.fillMaxSize()) }
+            ThreePanes(
+              stacked = false,
+              firstSize = size.takeIf { onLeft },
+              lastSize = size.takeIf { !onLeft },
+              onFirst = { panes.resize(Pane.COMPACT, it) },
+              onLast = { panes.resize(Pane.COMPACT, it) },
+              main.then(measurePanes),
+              first = content,
+              last = content,
+            ) {
+              Editor(Modifier.fillMaxSize())
             }
           }
       }
@@ -2671,6 +2701,14 @@ internal fun nextSideWeights(
   }
   return nextWeights to nextWindowWeights
 }
+
+private val Side.pane
+  get() =
+    when (this) {
+      Side.LEFT -> Pane.LEFT
+      Side.RIGHT -> Pane.RIGHT
+      Side.BOTTOM -> Pane.BOTTOM
+    }
 
 private fun PaneWeights.width(side: Side) =
   when (side) {

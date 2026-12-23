@@ -15,14 +15,15 @@ import kotlinx.coroutines.flow.drop
  * How much room each tool window area gets, as IntelliJ's `WindowInfoImpl` keeps it: a side or the
  * bottom area takes a `weight` of the window (default 0.33, `DEFAULT_WEIGHT`), and a split side
  * gives its first window `sideWeight` of the side (default 0.5). Example: on a 1200 dp wide window
- * the left pane is 396 dp; split, Project gets the top half and Structure the bottom half.
+ * the left pane is 396 dp; split, Project gets the top half and Structure the bottom half. While
+ * the project is open the areas keep their size in dp instead ([PaneSizes]).
  */
 data class PaneWeights(
   /** Left pane's width, of the window's (desktop, tablet sideways). */
   val left: Float = DEFAULT_WEIGHT,
   /** Right pane's width, of the window's. */
   val right: Float = DEFAULT_WEIGHT,
-  /** Bottom area's height under the panes, of the window area's (desktop, tablet sideways). */
+  /** Bottom area's height under the panes, of the window's (desktop, tablet sideways). */
   val bottom: Float = DEFAULT_WEIGHT,
   /** Left top's share of the left side when it is split (left bottom gets the rest). */
   val leftSplit: Float = DEFAULT_SIDE_WEIGHT,
