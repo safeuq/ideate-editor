@@ -119,7 +119,8 @@ class PopupList(
    */
   val searchEnabled: Boolean = false,
 ) : PopupItem {
-  var selected by mutableStateOf(-1)
+  /** A list popup opens with its first row selected (`ListPopupImpl.selectFirstSelectableItem`). */
+  var selected by mutableStateOf(if (listPopup) rows.indexOfFirst { it.enabled } else -1)
 
   /** What was typed so far, e.g. `bet`; empty shows every row. */
   var filter by mutableStateOf("")
@@ -147,6 +148,14 @@ class PopupList(
     matcher = speedSearchMatcher(text)
     selected = rows.indexOfFirst { shows(it) && it.enabled }
   }
+
+  /**
+   * The row whose number or letter is [typed], e.g. '2' for "Template Group" in Live Templates' +
+   * (`MnemonicsSearch`); null once something is typed into the filter.
+   */
+  fun numbered(typed: Char): PopupRow? =
+    if (filter.isNotEmpty() || !typed.isLetterOrDigit()) null
+    else rows.firstOrNull { it.enabled && it.number.equals(typed.toString(), ignoreCase = true) }
 
   /** Up ([step] -1) or Down (1) over the rows the filter shows, round at both ends. */
   fun move(step: Int) {

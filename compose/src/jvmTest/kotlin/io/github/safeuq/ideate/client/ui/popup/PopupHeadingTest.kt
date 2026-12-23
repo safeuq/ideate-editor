@@ -1,8 +1,21 @@
 package io.github.safeuq.ideate.client.ui.popup
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupRow
@@ -65,6 +78,51 @@ class PopupHeadingTest {
       assertEquals(18.dp, left("1"), "the number")
       assertEquals(42.dp, left("Live Template"), "the first text")
       assertEquals(42.dp, left("Template Group"), "the second text")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/581
+   *
+   * A list popup opens with its first row selected, and a numbered row's number chooses that row.
+   */
+  @Test
+  fun aTypedNumberChoosesItsRow() {
+    val list =
+      PopupList(
+        listOf(
+          PopupRow(null, "Loading", enabled = false, number = "0"),
+          PopupRow(null, "Live Template", number = "1"),
+          PopupRow(null, "Template Group", number = "2"),
+        ),
+        listPopup = true,
+        searchEnabled = true,
+      )
+    assertEquals(1, list.selected)
+    val chosen = mutableListOf<String>()
+    val focus = FocusRequester()
+    showUi(
+      300,
+      300,
+      {
+        Box(
+          Modifier.focusRequester(focus)
+            .onPreviewKeyEvent {
+              it.type == KeyEventType.KeyDown && listKey(list, it) { row -> chosen += row.text }
+            }
+            .focusable(),
+        ) {
+          PopupListView(list) {}
+        }
+        LaunchedEffect(Unit) { focus.requestFocus() }
+      },
+    ) {
+      waitForIdle()
+      onNode(isFocused()).performKeyInput { pressKey(Key.Two) }
+      assertEquals(listOf("Template Group"), chosen)
+      onNode(isFocused()).performKeyInput { pressKey(Key.Zero) }
+      assertEquals(listOf("Template Group"), chosen, "a disabled row")
+      assertEquals("0", list.filter)
     }
   }
 }

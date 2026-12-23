@@ -836,3 +836,17 @@ desktop each of them is a window of its own.
 Not the same yet: JetBrains Client opens a list popup with its first row selected and chooses a row
 when its number is typed; and a press on the main window beside the Settings dialog doesn't close a
 popup of that dialog, which is also cut at the dialog's edge.
+
+## Addendum (2026-12-23, 15:25 IST): choosing with the keyboard, and a press beside the dialog (issue 581)
+
+As `ListPopupImpl` does:
+
+- A list popup opens with its first enabled row selected (`selectFirstSelectableItem`), so Enter chooses at
+  once. It is the start value of `PopupList.selected`; a list with a chosen value (a combo box) sets its own.
+- A typed number or letter chooses the row with that number (`MnemonicsSearch`, `PopupList.numbered`), as long
+  as nothing is typed into the speed search. Other characters go to the speed search as before.
+- A press beside a dialog closes the list popup open over it, and not the dialog (`closeDialogPopup`). Android's
+  Back does the same. A popup the backend keeps open on outside presses (`cancelOnClickOutside` false) stays.
+
+Checked live with Settings > Editor > Live Templates, +: "Live Template" is selected, 2 opens "Create New Group",
+and a press beside Settings closes only the popup. Still open: the popup is cut at the dialog's edge (issue 583).

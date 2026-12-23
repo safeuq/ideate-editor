@@ -366,9 +366,10 @@ private object Look {
  * IntelliJ's list selection color. A tap selects a row; Enter in the name field then uses it.
  */
 /**
- * A key in list popup [list]: Up and Down move the selection, Enter chooses the selected row, and
- * with `isSearchEnabled` a typed character adds to the filter (Backspace takes one off, Escape
- * clears it before a second Escape closes the popup, as `WizardPopup` resets its speed search).
+ * A key in list popup [list]: Up and Down move the selection, Enter chooses the selected row, a
+ * numbered row's number chooses that row ([PopupList.numbered]), and with `isSearchEnabled` a typed
+ * character adds to the filter (Backspace takes one off, Escape clears it before a second Escape
+ * closes the popup, as `WizardPopup` resets its speed search).
  */
 // ponytail: hardware keys only; an on-screen keyboard needs a text field, add one when the
 // project popup is used on a phone without a keyboard.
@@ -383,9 +384,10 @@ internal fun listKey(list: PopupList, event: KeyEvent, onChoose: (PopupRow) -> U
     else -> {
       val typed = event.utf16CodePoint
       val printable = typed >= ' '.code && typed != 127 && typed != 0xFFFF
-      if (!list.searchEnabled || !printable || event.isCtrlPressed || event.isMetaPressed)
-        return false
-      list.type(list.filter + typed.toChar())
+      if (!printable || event.isCtrlPressed || event.isMetaPressed) return false
+      val numbered = list.numbered(typed.toChar())
+      if (numbered != null) onChoose(numbered)
+      else if (list.searchEnabled) list.type(list.filter + typed.toChar()) else return false
     }
   }
   return true

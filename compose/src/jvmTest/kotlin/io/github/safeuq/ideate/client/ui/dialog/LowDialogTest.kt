@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -35,6 +36,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Dialogs in the room Android leaves over the soft keyboard ([LocalDialog]). */
@@ -110,6 +112,39 @@ class LowDialogTest {
       fakeBackend.settle()
       // The caret ends at 478, its field about 10 lower: that is at the room's bottom, 300.
       assertEquals(290 + 488 - 300, clicks.last())
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/581
+   *
+   * A press beside a dialog closes the list popup open over it, and never the dialog.
+   */
+  @Test
+  fun aPressBesideTheDialogClosesItsPopup() {
+    var popupOpen by mutableStateOf(true)
+    var cancelled = false
+    showUi(
+      600,
+      400,
+      content = {
+        Box(Modifier.size(600.dp, 400.dp))
+        DialogWindow(
+          emptyList(),
+          onCancel = { cancelled = true },
+          focusFrame = false,
+          closePopup = { popupOpen = false }.takeIf { popupOpen },
+        ) {
+          Box(Modifier.size(100.dp))
+        }
+      },
+    ) {
+      repeat(2) {
+        onAllNodes(isRoot())[0].performMouseInput { click(Offset(5f, 5f)) }
+        waitForIdle()
+        assertFalse(popupOpen)
+        assertFalse(cancelled)
+      }
     }
   }
 }

@@ -129,9 +129,10 @@ fun LuxDialogs(state: SessionState, session: ClientSession, overlays: @Composabl
   val windows = dialogs.filterNot { it.popup }
   val popups = dialogs.filter { it.popup }
   val top = windows.lastOrNull()
+  val closePopup = closeDialogPopup(state, session, PopupOwner.LUX_DIALOG)
   for (dialog in windows) key(dialog.id) {
-    if (dialog === top) LuxDialogWindow(dialog, session, popups, overlays)
-    else LuxDialogWindow(dialog, session, emptyList()) {}
+    if (dialog === top) LuxDialogWindow(dialog, session, popups, closePopup, overlays)
+    else LuxDialogWindow(dialog, session, emptyList(), closePopup = null) {}
   }
   if (top == null && popupsInDialog(state) == null)
     for (popup in popups) key(popup.id) { LuxOwnerlessPopup(popup, session) }
@@ -154,6 +155,20 @@ internal fun topmostDialog(state: SessionState): PopupOwner? =
     state.settings != null -> PopupOwner.SETTINGS
     else -> null
   }
+
+/**
+ * Closes the newest list popup that [dialog] draws, or null when it draws none that a press outside
+ * closes. In IntelliJ a press beside the dialog closes the dialog's popup too (issue 581).
+ */
+internal fun closeDialogPopup(
+  state: SessionState,
+  session: ClientSession,
+  dialog: PopupOwner,
+): (() -> Unit)? {
+  if (topmostDialog(state) != dialog) return null
+  val popup = state.backendPopups.lastOrNull { !it.atCaret }?.takeIf { it.cancelOnClickOutside }
+  return popup?.let { { session.popupCancel(it) } }
+}
 
 /**
  * The dialog that draws the backend's Lux popups: [topmostDialog] on Android, where a dialog is a
@@ -230,6 +245,8 @@ private fun LuxDialogWindow(
   dialog: LuxDialog,
   session: ClientSession,
   popups: List<LuxDialog>,
+  /** See [closeDialogPopup]. */
+  closePopup: (() -> Unit)?,
   overlays: @Composable () -> Unit,
 ) {
   fun send(event: LxEvent) = session.luxEvent(dialog.id, event)
@@ -237,10 +254,10 @@ private fun LuxDialogWindow(
   val screen = LocalWindowInfo.current.containerSize
   val screenShortSide = with(LocalDensity.current) { min(screen.width, screen.height).toDp() }
   LocalDialog.current(
-    { closeWindow(::send) },
+    closePopup ?: { closeWindow(::send) },
     DialogProperties(
       usePlatformDefaultWidth = false,
-      dismissOnClickOutside = dialog.popup || !dialog.modal,
+      dismissOnClickOutside = closePopup != null || dialog.popup || !dialog.modal,
     ),
   ) {
     BoxWithConstraints {

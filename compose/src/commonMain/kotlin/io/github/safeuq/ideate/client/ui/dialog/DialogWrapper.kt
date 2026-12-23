@@ -158,14 +158,16 @@ internal fun DialogWindow(
   actions: List<DialogAction>,
   onCancel: () -> Unit,
   focusFrame: Boolean,
+  /** Closes the popup open over the dialog: a press outside the dialog and Back do only that. */
+  closePopup: (() -> Unit)? = null,
   content: @Composable () -> Unit,
 ) {
   val focus = remember { FocusRequester() }
   LocalDialog.current(
-    onCancel,
+    closePopup ?: onCancel,
     DialogProperties(
       usePlatformDefaultWidth = false,
-      dismissOnClickOutside = false,
+      dismissOnClickOutside = closePopup != null,
     ),
   ) {
     Box(
