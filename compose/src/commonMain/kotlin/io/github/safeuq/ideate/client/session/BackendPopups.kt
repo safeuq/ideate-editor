@@ -593,9 +593,11 @@ internal class BackendPopups(
   ) {
     val lines = step.items.toList().filterIsInstance<BeListPopupLine>()
     val click = clickOf(model.context.valueOrNull)
+    val clientRow = click?.clientRow
+    val rows = lines.map(::row).filterNot { clientRow != null && it.text == EMPTY_MENU_FILLER }
     val list =
       PopupList(
-        lines.map(::row) + listOfNotNull(click?.clientRow),
+        rows + listOfNotNull(clientRow),
         wizard,
         listPopup = true,
         searchEnabled = step.isSearchEnabled.value,
@@ -792,6 +794,13 @@ internal class BackendPopups(
 
 /** A backend popup that takes longer is not waited for: the next click asks for a new one. */
 private val POPUP_ARRIVES_WITHIN = 10.seconds
+
+/**
+ * IntelliJ's `Utils.EMPTY_MENU_FILLER`, the one row of an empty menu.
+ *
+ * shortcut: the English text (`empty.menu.filler`); a backend with a language pack keeps its row.
+ */
+private const val EMPTY_MENU_FILLER = "Nothing here"
 
 /** The project an [AvatarIconModel] is the avatar of, e.g. `beta`; null for any other icon. */
 internal fun avatarProject(icon: IconModel?): String? =

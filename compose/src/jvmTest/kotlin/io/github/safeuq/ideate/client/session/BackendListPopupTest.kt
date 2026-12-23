@@ -131,6 +131,41 @@ class BackendListPopupTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/592
+   *
+   * An empty menu is IntelliJ's one row "Nothing here". Beside the client's own row that is wrong;
+   * without one it stays.
+   */
+  @Test
+  fun anEmptyMenuWithTheClientsRowHasNoFiller() {
+    lateinit var popups: List<BeAbstractPopup>
+    fakeBackend.backend { protocol ->
+      val project = protocol.addSolution(1, "/home/demo").projectId
+      popups =
+        (8..9).map {
+          protocol.showBackendListPopup(it, project, "", "Nothing here", position = atTheButton())
+        }
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    session.runToolbarAction(
+      MORE_RUN_ACTIONS,
+      moreButton,
+      clientRow = PopupRow(null, "Backend Status Details") {},
+    )
+    fakeBackend.settle()
+    fakeBackend.backend { popups.forEach { it.loaded.fire(Unit) } }
+    fakeBackend.settle()
+    assertEquals(
+      listOf(listOf("Backend Status Details"), listOf("Nothing here")),
+      session.state.value.backendPopups.map { popup ->
+        (popup.items.single() as PopupList).rows.map { it.text }
+      },
+    )
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/544
    *
    * The backend's popup takes a while (5 s after a connect). A second click on its button in that
