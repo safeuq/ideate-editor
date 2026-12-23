@@ -484,3 +484,18 @@ The backend sends most of a Reformat Code as insertions. "\n    " → "\n       
 - Also taken over from `applyChange`: when a replacement covers only the first part of a range, the range starts after the new text. Ideate had it start before it.
 
 Folded regions after a very large reformat: seen with 1,500 fields, the backend sends one change for nearly the whole text, then a new region with a new id and `collapsedByDefault = false`. A folded method is then shown unfolded, in JetBrains Client 263.7307.200 as well as in Ideate. With a small file both keep it folded.
+
+## Addendum (2026-12-23, 18:08 IST): an answered key must not be replayed (issue 614)
+
+After every edit two requests are sent: the edit and an empty command, the marker. JetBrains Client replays each pending request from its own patch (4.2, step 3), so replaying the marker changes nothing. Ideate replays the user's action, and both requests belong to the same one. Once the edit is answered, the marker therefore has to forget the action (`EditSession.actionTaken`).
+
+Without that, a change the backend made between the two answers ran the action again. Example: `a` typed and taken, then the backend inserts `x` before it.
+
+| | Editor | Sent again on a retry |
+|---|---|---|
+| Before | `xaa` | the key `a`, so the file gets it twice |
+| Now | `xa` | the marker |
+
+With more keys pending, the second run also sent one marker too many. The answers then came in another order than the queue, and Ideate took the backend's state and lost those keys.
+
+A bracket the backend closes, or any other change inside the edit's own answer, is not enough: that answer is applied before the marker is replayed, and requests of the action just answered are kept as they are. The tests are in `EditRetryTest` (`aTaken…RunsOnce`, `keysAfterATakenOneKeepTheirOrder`). It was not seen in a live session.

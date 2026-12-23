@@ -262,7 +262,7 @@ class EditSession(
     var speculative: RdPatch,
     var undoState: Snapshot,
     var edit: TextEdit?,
-    val action: Action?,
+    var action: Action?,
     /** How many backend patches and answers were applied when it was sent. */
     var sentAfter: Int,
   ) {
@@ -790,11 +790,21 @@ class EditSession(
       // Confirmed: the local text is already right. Its versions are those after this edit, so
       // they are ours only when nothing later is pending; otherwise ours already went further.
       pending.removeFirst()
+      actionTaken(head.action)
       if (pending.isEmpty()) takeVersions(patch)
       else for (item in patch.changes) if (item is RdStackSizeItem) applyItem(item)
       applied++
     } else rebase(patch, completesHead = true, resend = false)
     runWhenAnswered()
+  }
+
+  /**
+   * The backend answered [action]'s edit, so the marker sent after it, which changes nothing, must
+   * not run the action again when a change of the backend's own replays it (issue 614).
+   */
+  private fun actionTaken(action: Action?) {
+    for (request in pending) if (request.action === action && request.edit == null)
+      request.action = null
   }
 
   private fun runWhenAnswered() {
@@ -938,8 +948,10 @@ class EditSession(
       return
     }
     applied++
-    if (completesHead) replay(earlier.drop(1), resend, done = earlier.first().action)
-    else replay(earlier, resend, done = null)
+    if (completesHead) {
+      replay(earlier.drop(1), resend, done = earlier.first().action)
+      actionTaken(earlier.first().action)
+    } else replay(earlier, resend, done = null)
   }
 
   /**

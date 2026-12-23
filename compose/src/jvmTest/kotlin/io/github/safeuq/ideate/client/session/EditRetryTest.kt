@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.rd.ide.model.DocOffsetAndVirtualModel
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.RdApplyPatchRequest
 import com.jetbrains.rd.ide.model.RdCallEditorActionRequest
 import com.jetbrains.rd.ide.model.RdCaret
 import com.jetbrains.rd.ide.model.RdCaretId
@@ -107,20 +108,30 @@ class EditRetryTest {
     caretBefore: Int,
     caretAfter: Int,
     kind: RdTextModificationKind = RdTextModificationKind.NotSpecified,
+  ) = change(offset, "", inserted, caretBefore, caretAfter, kind)
+
+  /** The backend puts [inserted] in the place of [removed] at [offset]. */
+  private fun change(
+    offset: Int,
+    removed: String,
+    inserted: String,
+    caretBefore: Int,
+    caretAfter: Int,
+    kind: RdTextModificationKind = RdTextModificationKind.NotSpecified,
   ): RdPatch {
     val documentBefore = document
     val editorBefore = editor
     val documentAfter =
       RdDocumentVersion(
         document.value + 1,
-        VersionHashes.change(document.hash, offset, offset, text.length, "", inserted),
+        VersionHashes.change(document.hash, offset, offset, text.length, removed, inserted),
       )
     val change =
       RdDocumentChange(
         offset,
         offset,
         inserted,
-        "",
+        removed,
         kind,
         text.length,
         null,
@@ -130,7 +141,7 @@ class EditRetryTest {
         documentBefore,
         "",
       )
-    text = text.substring(0, offset) + inserted + text.substring(offset)
+    text = text.replaceRange(offset, offset + removed.length, inserted)
     document = documentAfter
     editor =
       RdEditorVersion(
@@ -424,6 +435,99 @@ class EditRetryTest {
     edits.clear()
     session.backendPatch(insert(0, "  ", 0, 2, RdTextModificationKind.RightSide))
     assertEquals(listOf(EditSession.TextEdit(0, 0, 2, RdTextModificationKind.RightSide)), edits)
+    assertEquals(emptyList(), outOfStep)
+  }
+
+  /**
+   * [act] on "mno" with the caret after the "m": the backend takes it ([answer]), and before it
+   * answers the marker it inserts "x" at the start itself and asks for the pending requests again.
+   * The text here stays the backend's, and only the marker goes again.
+   */
+  private fun assertRunsOnce(act: () -> Unit, answer: () -> RdPatch) {
+    session.backendPatch(insert(0, "mno", 0, 1))
+    act()
+    session.response(1, answer())
+    val caret = session.caret
+    session.backendPatch(insert(0, "x", caret, caret + 1))
+    val textAfter = session.text
+    val sentBefore = sent.size
+    session.resendPending()
+    assertEquals(
+      listOf<Any>(RdApplyPatchRequest::class),
+      sent.drop(sentBefore).map { it.second::class },
+    )
+    assertEquals(text, textAfter)
+    session.response(sent.last().first, marker)
+    assertEquals(text, session.text)
+    assertEquals(emptyList(), outOfStep)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/614
+   *
+   * A typed key the backend took doesn't run again under a change of the backend's own.
+   */
+  @Test fun aTakenKeyRunsOnce() = assertRunsOnce({ session.type('a') }) { insert(1, "a", 1, 2) }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/614
+   *
+   * The same when the answer wasn't the guess: the backend closed the bracket.
+   */
+  @Test
+  fun aTakenKeyWithAnotherAnswerRunsOnce() =
+    assertRunsOnce({ session.type('(') }) { insert(1, "()", 1, 2) }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/614
+   *
+   * A taken Backspace doesn't delete a second character.
+   */
+  @Test
+  fun aTakenBackspaceRunsOnce() =
+    assertRunsOnce({ session.backspace() }) { change(0, "m", "", 1, 0) }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/614
+   *
+   * A taken Delete doesn't delete a second character.
+   */
+  @Test
+  fun aTakenDeleteRunsOnce() = assertRunsOnce({ session.delete() }) { change(1, "n", "", 1, 1) }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/614
+   *
+   * A taken Enter doesn't add a second line.
+   */
+  @Test fun aTakenEnterRunsOnce() = assertRunsOnce({ session.enter() }) { insert(1, "\n", 1, 2) }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/614
+   *
+   * A taken paste isn't pasted twice.
+   */
+  @Test
+  fun aTakenPasteRunsOnce() = assertRunsOnce({ session.paste("pq") }) { insert(1, "pq", 1, 3) }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/614
+   *
+   * The keys typed after the taken one still run again on the new text, and their answers come in
+   * the order they were sent.
+   */
+  @Test
+  fun keysAfterATakenOneKeepTheirOrder() {
+    session.type('a')
+    session.type('b')
+    session.response(1, insert(0, "a", 0, 1))
+    session.backendPatch(insert(0, "x", 1, 2))
+    assertEquals("xab", session.text)
+    assertEquals(4, sent.size)
+    session.response(2, marker)
+    session.response(3, insert(2, "b", 2, 3))
+    session.response(4, marker)
+    assertEquals("xab", session.text)
     assertEquals(emptyList(), outOfStep)
   }
 }
