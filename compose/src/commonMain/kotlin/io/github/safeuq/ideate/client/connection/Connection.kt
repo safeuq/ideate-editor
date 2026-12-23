@@ -1,7 +1,11 @@
 package io.github.safeuq.ideate.client.connection
 
+import io.github.safeuq.ideate.client.IdeateBundle
+import java.io.EOFException
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketException
 import java.nio.ByteBuffer
 import java.security.Principal
 import java.security.PrivateKey
@@ -44,7 +48,12 @@ class Connection(
      * With [received], the number of the last frame an earlier connection of the same wire got, the
      * wire is resumed (WIRE_EXIST(1)), as `ThinClientSeamlessReconnectionHelper` does.
      *
+     * The backend closes a connection whose handshake takes too long, e.g. the first one of a new
+     * process on Android, 5.5 to 7 s. So a new wire is tried a second time when that happens; a
+     * resume has its own tries (SplitWire).
+     *
      * @throws WireMismatchException when the backend no longer has the wire to resume
+     * @throws BackendClosedException when the backend closed both connections of a new wire
      */
     fun open(
       link: JoinLink,
@@ -52,13 +61,34 @@ class Connection(
       log: (String) -> Unit,
       received: Int? = null,
     ): Connection {
+      if (received != null) return openOnce(link, certificate, log, received)
+      try {
+        return openOnce(link, certificate, log, received = null)
+      } catch (closed: IOException) {
+        if (!isClosedByBackend(closed)) throw closed
+        log("The backend closed the connection during the handshake, trying again: $closed")
+      }
+      try {
+        return openOnce(link, certificate, log, received = null, secondTry = true)
+      } catch (closed: IOException) {
+        throw if (isClosedByBackend(closed)) BackendClosedException(closed) else closed
+      }
+    }
+
+    private fun openOnce(
+      link: JoinLink,
+      certificate: ClientCertificate,
+      log: (String) -> Unit,
+      received: Int?,
+      secondTry: Boolean = false,
+    ): Connection {
       // The backend counts transports per client id and declines an index it has seen ("Transport
       // index is
       // outdated"). A new identity starts at 0; a stored one, used again, needs a higher index than
       // its last
       // connection's, so seconds since 1970 (fits an Int until 2038).
       val transportIndex =
-        if (certificate.isNew && received == null) 0
+        if (certificate.isNew && received == null && !secondTry) 0
         else
           lastTransportIndex.updateAndGet { last ->
             maxOf(last + 1, (System.currentTimeMillis() / 1000).toInt())
@@ -74,7 +104,12 @@ class Connection(
           as SSLSocket
       socket.enabledProtocols = arrayOf("TLSv1.3")
       socket.useClientMode = true
-      socket.startHandshake()
+      try {
+        socket.startHandshake()
+      } catch (failure: IOException) {
+        runCatching { tcp.close() }
+        throw failure
+      }
       log("TLS ${socket.session.protocol} done, server fingerprint matches fp")
 
       return overSocket(socket, transportIndex, received, log)
@@ -171,6 +206,17 @@ class Connection(
       }
   }
 }
+
+/** The backend closed the connection before it accepted us; shown to the user as it is. */
+class BackendClosedException(cause: IOException) :
+  IOException(IdeateBundle.message("connection.closed.by.backend"), cause) {
+  override fun toString() = message.orEmpty()
+}
+
+/** Whether the other side ended the connection, seen as its end or as a reset. */
+private fun isClosedByBackend(failure: IOException) =
+  generateSequence<Throwable>(failure) { it.cause }
+    .any { it is EOFException || it.javaClass == SocketException::class.java }
 
 /**
  * Always offers our one client certificate, whatever issuers the server asks for (our CA is random,

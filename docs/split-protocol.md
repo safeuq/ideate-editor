@@ -1106,3 +1106,17 @@ This replaces what this file says about a dropped connection ending the session.
 The rd protocol and its models stay as they are. If the backend answers 0, or a number that doesn't fit, Ideate
 connects from the start (`WIRE_EXIST` = 0), as before. Code: `SplitWire`, `ServiceMessageProcessor`, `Connection.open`.
 Live results: [`plans/ijent.md`](plans/ijent.md), "issue 516, commit 1".
+
+## Addendum (2026-12-23, 11:54 IST): a slow handshake is closed by the backend (issue 529)
+
+The backend closes a connection whose TLS handshake isn't done after 5 s (measured with a relay that held the client's
+first bytes back for 8 s). On Android the first handshake of a new process can take 5.5 to 7 s, because BouncyCastle's
+classes are verified then; the client saw `SSLHandshakeException: Remote host terminated the handshake` or, when its own
+side was already done, `EOFException: Unexpected end of ZLIB input stream`.
+
+A lost session tries again by itself, a first connection didn't: that is why the connect screen stayed with the
+exception. `Connection.open` now makes a second try for a new wire when the backend closed the first, with a transport
+index above 0 (the backend may have seen index 0). Closed twice, the message is "The IDE Backend closed the connection".
+A refusal, another certificate, or a port where nothing listens isn't tried again.
+
+Checked with the relay against a live backend: closed after 5.3 s, accepted 1.3 s later. Not checked again on Android.
