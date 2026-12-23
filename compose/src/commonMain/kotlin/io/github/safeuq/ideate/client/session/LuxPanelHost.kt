@@ -7,6 +7,7 @@ import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeEditorImpl
 import com.jetbrains.ide.model.uiautomation.BeGrid
 import com.jetbrains.ide.model.uiautomation.BeSplitComponentControl
+import com.jetbrains.ide.model.uiautomation.BeStyleControl
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
 import com.jetbrains.rd.ide.model.LuxLayoutSource
 import com.jetbrains.rd.ide.model.LxEvent
@@ -123,13 +124,15 @@ internal class LuxPanelHost(
 
   /**
    * What the client draws for a local [control] (a function of the control's bounds): a
-   * `BeContextActionBehavior` is looked through, a `BeGrid` gives its items. ponytail: every item
-   * of a grid gets the grid's whole bounds, right for the port bar (draws nothing) above the
-   * console; lift when a grid with two drawn items shows up.
+   * `BeContextActionBehavior` and a `BeStyleControl` are looked through, a `BeGrid` gives its
+   * items. ponytail: every item of a grid gets the grid's whole bounds, right for the port bar
+   * (draws nothing) above the console; lift when a grid with two drawn items shows up.
    */
   private fun kindsOf(control: BeControl): List<(LxRect) -> PanelLocal> =
     when (control) {
       is BeContextActionBehavior -> kindsOf(control.content)
+      // A test run's console, beside its tree.
+      is BeStyleControl -> kindsOf(control.content)
       is BeGrid -> control.items.valueOrNull.orEmpty().flatMap { kindsOf(it.content) }
       is BeConsoleViewImpl -> {
         val kernelEditorId = (control.editorId as? KernelAwareTextControlId)?.kernelEditorId

@@ -817,8 +817,8 @@ class ClientSession(
       consoleLifetime,
       id,
       console ->
-      // shortcut: a program's console (`BeControlledConsole`) only; a test run's tree needs its
-      // own.
+      // shortcut: only a console the backend paints (`BeControlledConsole`: a program's, a JUnit
+      // run's); another kind says so in the window.
       val view = console.beModel as? BeneluxView
       val panel = view?.let { luxProtocol?.luxModel?.components?.get(it.luxId) as? LxPanel }
       if (view == null || panel == null)

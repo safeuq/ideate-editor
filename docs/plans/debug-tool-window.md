@@ -297,3 +297,21 @@ from then on. `ClientSession.openFile` now asks once for a file until its editor
 
 **Limits.** Going back to a thread selects its first frame again, not the one chosen before, and asks for its
 frames again.
+
+## Addendum 2026-12-23 10:47 IST: a test's tree and output (issue 517)
+
+Part 1's addendum says that a test run's console is of another kind. For a JUnit 4 class (IntelliJ's own runner,
+seen live) it isn't:
+
+| Debugging | `executionConsoleKind` | What the panel holds |
+|---|---|---|
+| `Main` | `BeControlledConsole` | the console |
+| `SumTest` (3 tests) | `BeControlledConsole` | the tree and its buttons, painted by the backend; the console, inside a `BeStyleControl` |
+
+So the tree already showed. The output beside it stayed blank, in the Run window too: `LuxPanelHost.kindsOf` didn't
+look into `BeStyleControl`. It does now (`TestConsoleTest`).
+
+The backend also sends each step of a test run as `TestsRunContentModel.testEvent`, from which JetBrains Client can
+build a tree of its own (`ThinClientTestConsoleProperties`). Ideate doesn't need it while the backend paints one.
+
+**Not checked:** a test run by Gradle or Maven, JUnit 5, and TestNG.
