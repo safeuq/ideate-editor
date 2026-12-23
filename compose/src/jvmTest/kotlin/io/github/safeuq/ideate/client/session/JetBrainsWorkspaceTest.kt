@@ -1382,4 +1382,51 @@ class JetBrainsWorkspaceTest {
       )
     assertEquals("true", JetBrainsWorkspace(emptyList(), older).readProjectProperty(projectId, key))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A terminal in the editor is kept as JetBrains Client keeps it: a
+   * `ToolWindowEditorTabFileEditor` whose state is the terminal's record, between the file tabs.
+   */
+  @Test
+  fun aTerminalsEditorTabRoundTrip() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    val record =
+      TerminalSessionPersistedTab(
+        "Remote",
+        shellCommand = listOf("/bin/zsh", "--login"),
+        envVariables = mapOf("A" to "1"),
+        processType = "SHELL",
+      )
+    val tabs =
+      listOf(
+        WorkspaceTab("/p/A.java"),
+        WorkspaceTab(
+          "tool-window-editor-tab://Terminal/IjentSession#mx-1",
+          current = true,
+          terminal = WorkspaceTerminal("vim", record),
+        ),
+        WorkspaceTab("/p/B.java"),
+      )
+    workspace.save(projectId, tabs)
+    assertEquals(tabs, workspace.read(projectId))
+    val file = checkNotNull(File(root, "workspace").listFiles()).single()
+    val provider =
+      xml(file).all("provider").single {
+        it.getAttribute("editor-type-id") == "ToolWindowEditorTabFileEditor"
+      }
+    val entry = provider.parentNode as Element
+    val url = entry.getAttribute("file")
+    val hash = Integer.toHexString(File(root, projectFolder).path.hashCode())
+    val expected =
+      listOf(hash, "Terminal", "IjentSession#mx-1", "vim").joinToString("") {
+        java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(it.toByteArray()) + "/"
+      }
+    assertEquals("tool-window-editor-tab://$expected", url)
+    assertEquals(1, provider.all("TerminalSessionPersistedTab").size)
+    workspace.save(projectId, tabs - tabs[1])
+    assertEquals(tabs - tabs[1], workspace.read(projectId))
+  }
 }

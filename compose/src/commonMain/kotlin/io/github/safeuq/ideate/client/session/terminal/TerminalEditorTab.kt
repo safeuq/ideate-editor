@@ -1,9 +1,11 @@
 package io.github.safeuq.ideate.client.session.terminal
 
+import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.indexForNewTab
 import io.github.safeuq.ideate.client.session.withoutEditor
+import java.util.Base64
 
 /** `ToolWindowEditorTabFileSystem`'s protocol, with the Terminal window's id. */
 private const val TERMINAL_EDITOR_PREFIX = "tool-window-editor-tab://Terminal/"
@@ -16,10 +18,47 @@ internal fun terminalIdOf(path: String): String? =
   path.takeIf { it.startsWith(TERMINAL_EDITOR_PREFIX) }?.removePrefix(TERMINAL_EDITOR_PREFIX)
 
 /**
+ * JetBrains Client's stored path of a tool window's editor tab
+ * (`ToolWindowEditorTabFileSystem.kt`): `projectLocationHash/toolWindowId/persistenceId/name/icon`,
+ * each base64url without padding, e.g. `NWMxZjBhN2I/VGVybWluYWw/SWplbnRTZXNzaW9uI214LTE/UmVtb3Rl/`
+ * for `5c1f0a7b`, `Terminal`, `IjentSession#mx-1`, `Remote` and no icon. Paths from before the icon
+ * have four segments.
+ */
+internal class PersistentToolWindowEditorTabPath(
+  val projectLocationHash: String,
+  val toolWindowId: String,
+  val persistenceId: String,
+  val name: String,
+) {
+  /**
+   * Without an icon: JetBrains Client then shows the Terminal window's once the tab has started.
+   */
+  override fun toString(): String =
+    listOf(projectLocationHash, toolWindowId, persistenceId, name, "").joinToString("/") {
+      Base64.getUrlEncoder().withoutPadding().encodeToString(it.toByteArray())
+    }
+
+  companion object {
+    fun parse(path: String): PersistentToolWindowEditorTabPath? {
+      val segments = path.split('/')
+      if (segments.size != 4 && segments.size != 5) return null
+      return try {
+        val (hash, window, id, name) =
+          segments.take(4).map { String(Base64.getUrlDecoder().decode(it)) }
+        PersistentToolWindowEditorTabPath(hash, window, id, name)
+      } catch (_: IllegalArgumentException) {
+        null // not base64url: the file isn't ours to trust
+      }
+    }
+  }
+}
+
+/**
  * This state with [terminals], and the editor tabs of the ones in the editor following them, as
  * `ToolWindowEditorTabManager` keeps them: a terminal moved to the editor gets a tab after the
  * selected one, which is then selected; the tab has the terminal's title; a terminal that ended or
- * went back to its window has none.
+ * went back to its window has none. A restored one isn't selected; [ClientSession] selects the tab
+ * that was current.
  */
 internal fun SessionState.withTerminals(terminals: List<TerminalTabState>): SessionState {
   val titles = terminals.filter { it.inEditor }.associate { terminalEditorPath(it.id) to it.title }
@@ -32,12 +71,13 @@ internal fun SessionState.withTerminals(terminals: List<TerminalTabState>): Sess
         kept.editors.map { file -> titles[file.path]?.let { file.copy(title = it) } ?: file },
     )
   val opened = titles - kept.editors.map { it.path }.toSet()
+  val restored = terminals.filter { it.restored }.map { terminalEditorPath(it.id) }.toSet()
   return opened.entries.fold(renamed) { state, (path, title) ->
     val index = indexForNewTab(state.editors.map { it.path }, state.selectedEditor)
     val file = EditorFile(path, "", emptyList(), emptyList(), title = title)
     state.copy(
       editors = state.editors.take(index) + file + state.editors.drop(index),
-      selectedEditor = path,
+      selectedEditor = if (path in restored) state.selectedEditor else path,
     )
   }
 }

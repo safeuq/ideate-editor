@@ -5,12 +5,14 @@ import io.github.safeuq.ideate.client.session.Crumb
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.StatusWidget
+import io.github.safeuq.ideate.client.session.TerminalSessionPersistedTab
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 /**
  * A terminal tab in the editor (Open as Editor Tab, Return to Tool Window), as JetBrains Client's
@@ -140,5 +142,57 @@ class TerminalEditorTabTest {
     sessions.moveToToolWindow(id)
     assertEquals(listOf(file), state.get().shownBreadcrumbs)
     assertEquals(listOf(position, other), state.get().shownStatusWidgets)
+  }
+
+  private val stored =
+    TerminalSessionPersistedTab("Remote", envVariables = emptyMap(), processType = "SHELL")
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A stored editor tab comes back with the title it had, not selected and not started, and the
+   * empty Terminal window still opens a tab of its own. Ideate brought it back in the window.
+   */
+  @Test
+  fun aStoredEditorTabComesBackInTheEditor() {
+    sessions.restoreInEditor("IjentSession#old-1", "vim", stored, lifetime)
+    val path = terminalEditorPath("IjentSession#old-1")
+    assertEquals(listOf("/a", path, "/b"), paths())
+    assertEquals("vim", state.get().editors[1].name)
+    assertEquals("/a", state.get().selectedEditor)
+    assertEquals(mapOf("IjentSession#old-1" to stored), sessions.editorTabs())
+    sessions.toolWindowShown(lifetime)
+    assertEquals(listOf("Remote (2)"), windowTitles())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A moved tab is stored with the editor tabs until it returns.
+   */
+  @Test
+  fun aMovedTabIsStoredWithTheEditorTabs() {
+    val id = sessions.open(lifetime)
+    assertEquals(emptyMap(), sessions.editorTabs())
+    sessions.moveToEditor(id)
+    assertEquals(mapOf(id to stored), sessions.editorTabs())
+    sessions.moveToToolWindow(id)
+    assertEquals(emptyMap(), sessions.editorTabs())
+  }
+
+  /** JetBrains Client's path, with its optional icon; anything else isn't one. */
+  @Test
+  fun theStoredPathIsJetBrainsClients() {
+    val text = "NWMxZjBhN2I/VGVybWluYWw/SWplbnRTZXNzaW9uI214LTE/UmVtb3Rl/"
+    val path = checkNotNull(PersistentToolWindowEditorTabPath.parse(text))
+    assertEquals("5c1f0a7b", path.projectLocationHash)
+    assertEquals("Terminal", path.toolWindowId)
+    assertEquals("IjentSession#mx-1", path.persistenceId)
+    assertEquals("Remote", path.name)
+    assertEquals(text, path.toString())
+    assertEquals("Remote", PersistentToolWindowEditorTabPath.parse(text + "AAEC")?.name)
+    assertEquals("Remote", PersistentToolWindowEditorTabPath.parse(text.dropLast(1))?.name)
+    assertNull(PersistentToolWindowEditorTabPath.parse("Terminal/x"))
+    assertNull(PersistentToolWindowEditorTabPath.parse("*/*/*/*/"))
   }
 }

@@ -266,4 +266,18 @@ class TerminalTabsRestoreTest {
     Thread.sleep(500)
     assertTrue(writes.isEmpty())
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A tab moved to the editor leaves the Terminal window's stored tabs, so it can't come back in
+   * both places.
+   */
+  @Test
+  fun aTabInTheEditorIsNotStoredWithTheWindows() {
+    val sessions = sessions { listOf(remote, build) }
+    sessions.toolWindowShown(lifetime)
+    sessions.moveToEditor(tabs.get()[0].id)
+    assertEquals(listOf(build), writes.poll(5, TimeUnit.SECONDS))
+  }
 }

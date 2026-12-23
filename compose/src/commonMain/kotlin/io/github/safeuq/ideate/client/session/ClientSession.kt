@@ -4043,6 +4043,7 @@ class ClientSession(
           ijentMachine = { connection.eelMachine.outcome },
           tabsStorage = terminalTabsStorage(newSolution.projectId.value) { rdMachineId },
           rdMachineId = { rdMachineId },
+          editorTabsChanged = { onRd { saveEditorsSoon() } },
           startupBackend =
             TerminalStartupBackend(
               projectOptions = { findKernel?.let { runBlocking { it.terminalProjectOptions() } } },
@@ -4535,9 +4536,10 @@ class ClientSession(
     slot.readStructureTab(id)?.let { tab -> mutableState.update { it.copy(structureTab = tab) } }
     val tabs = slot.readTabs(id)
     val older = if (tabs == null) slot.readSavedEditors(id) else null
+    val terminals = tabs.orEmpty().filter { it.terminal != null }
     // [initialFile] keeps its saved place, caret and scroll; it is opened after this, on top.
     val saved = tabs?.map { it.path } ?: older?.files.orEmpty()
-    val files = saved.filter { it != initialFile }
+    val files = saved.filter { it != initialFile } - terminals.map { it.path }.toSet()
     val selected = tabs?.firstOrNull { it.current }?.path ?: older?.selected
     if (files.isNotEmpty()) log("Reopening ${files.size} editors: ${files.joinToString()}")
     reopening += files
@@ -4555,6 +4557,15 @@ class ClientSession(
     for ((path, offset) in older?.carets.orEmpty()) {
       if (path in saved) caretsToRestore[path] = { offset to offset }
     }
+    for (tab in terminals) {
+      val (title, terminal) = checkNotNull(tab.terminal)
+      val terminalId = checkNotNull(terminalIdOf(tab.path))
+      checkNotNull(terminalSessions).restoreInEditor(terminalId, title, terminal)
+      if (tab.path == selected && initialFile == null) showEditor(tab.path)
+    }
+    mutableState.update { state ->
+      state.copy(editors = state.editors.sortedBy { tabIndex(it.path) })
+    }
     for (path in files) openFile(path, select = path == selected && initialFile == null)
   }
 
@@ -4570,19 +4581,27 @@ class ClientSession(
     val slot = savedEditors ?: return
     val id = projectId?.value ?: return
     if (!solutionLoaded || reopening.isNotEmpty()) return
+    // The project closing ends its terminals; their tabs stay stored.
+    if (shownSolutionLifetime?.isAlive != true) return
     val selected = mutableState.value.selectedEditor
-    val tabs =
-      tabOrder
-        .filter { it in compositeIds }
-        .map { path ->
-          WorkspaceTab(
-            path,
-            current = path == selected,
-            caret = caretOf(path),
-            relativeCaretPosition = caretsFromTop[path],
-            url = tabUrls[path],
-          )
+    val terminals = terminalSessions?.editorTabs().orEmpty()
+    val titles = mutableState.value.terminals.associate { it.id to it.title }
+    val tabs = tabOrder.mapNotNull { path ->
+      val terminal =
+        terminalIdOf(path)?.let { terminalId ->
+          val record = terminals[terminalId] ?: return@mapNotNull null
+          WorkspaceTerminal(titles[terminalId] ?: return@mapNotNull null, record)
         }
+      if (terminal == null && path !in compositeIds) return@mapNotNull null
+      WorkspaceTab(
+        path,
+        current = path == selected,
+        caret = caretOf(path),
+        relativeCaretPosition = caretsFromTop[path],
+        url = tabUrls[path],
+        terminal = terminal,
+      )
+    }
     slot.saveTabs(id, tabs)
   }
 
@@ -4736,6 +4755,11 @@ class ClientSession(
       refreshFloatingToolbars()
     }
     refreshMainMenu()
+    terminalIdOf(path)?.let { terminalId ->
+      // A restored terminal starts when it is first shown (`getOrRestoreSession`).
+      terminalSessions?.select(terminalId)
+      return saveEditorsSoon()
+    }
     val fileEditors = solution?.fileEditorsModel ?: return
     val compositeId = compositeIds[path] ?: return
     val editorId = diffEditorIds[path] ?: textEditorIdOf(compositeId)

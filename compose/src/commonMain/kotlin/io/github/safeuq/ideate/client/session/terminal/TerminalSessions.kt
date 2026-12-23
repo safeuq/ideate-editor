@@ -50,6 +50,8 @@ internal class TerminalSessions(
   private val tabsStorage: TerminalTabsStorage? = null,
   /** The backend's `HostIdeInfo.rdMachineId`, which stored folders name; null before it came. */
   private val rdMachineId: () -> String? = { null },
+  /** What [editorTabs] stores for the tabs in the editor changed. */
+  private val editorTabsChanged: () -> Unit = {},
 ) {
   private var model: com.jetbrains.codeWithMe.model.TerminalModel? = null
   private val tabs = ConcurrentHashMap<String, TerminalTab>()
@@ -79,6 +81,8 @@ internal class TerminalSessions(
    */
   @Volatile private var tabsLifetime: Lifetime? = null
   private val saveScheduled = AtomicBoolean()
+  /** The editor tabs' titles and records at the last [editorTabsChanged]; the ticker's. */
+  private var reportedEditorTabs = emptyMap<String, Pair<String?, TerminalSessionPersistedTab>>()
 
   /** Makes this run's ids differ from every earlier run's: see [sessionId]. */
   private val run = java.lang.Long.toString(System.currentTimeMillis(), 36)
@@ -277,8 +281,42 @@ internal class TerminalSessions(
   fun moveToEditor(id: String) {
     check(tabs.containsKey(id) || pending.containsKey(id)) { "No terminal tab $id" }
     inEditor += id
-    change { current -> current.map { if (it.id == id) it.copy(inEditor = true) else it } }
+    change { current ->
+      current.map { if (it.id == id) it.copy(inEditor = true, restored = false) else it }
+    }
+    requestSave()
   }
+
+  /**
+   * A stored editor tab comes back under its stored id (`ToolWindowEditorTabManager
+   * .addPendingState`): it shows [title], and its shell starts in [lifetime] when it is first
+   * selected ([select]).
+   */
+  fun restoreInEditor(
+    id: String,
+    title: String,
+    tab: TerminalSessionPersistedTab,
+    lifetime: Lifetime,
+  ) {
+    tabsLifetime = lifetime
+    synchronized(tabs) {
+      pending[id] = tab.name ?: title
+      requested[id] = tab
+    }
+    notStarted += id
+    inEditor += id
+    val state = TerminalTabState(id, title, TerminalScreen.EMPTY, restored = true, inEditor = true)
+    change { current -> current.filterNot { it.id == id } + state }
+  }
+
+  /** [restoreInEditor] with the project's lifetime. */
+  fun restoreInEditor(id: String, title: String, tab: TerminalSessionPersistedTab) =
+    restoreInEditor(
+      id,
+      title,
+      tab,
+      checkNotNull(solutionLifetime) { "Terminal sessions aren't bound to a project yet" },
+    )
 
   /** Tab [id] is back in the Terminal window, as its last tab (`ContentManager.addContent`). */
   fun moveToToolWindow(id: String) {
@@ -331,7 +369,7 @@ internal class TerminalSessions(
 
   /** `TerminalTabsPersistence`: the tabs are stored at most every 300 ms (`sample`). */
   private fun requestSave() {
-    if (!persisting || tabsStorage == null || tabsLifetime?.isAlive != true) return
+    if (tabsLifetime?.isAlive != true) return
     if (saveScheduled.compareAndSet(false, true))
       ticker.schedule(
         {
@@ -345,19 +383,32 @@ internal class TerminalSessions(
 
   /** `persistTerminalTabs` with `computePersistedTab`: each IJent tab, its shell's folder first. */
   private fun persistTabs() {
-    val storage = tabsStorage ?: return
     // The project closing ends every tab; that mustn't write over the stored ones.
     if (tabsLifetime?.isAlive != true) return
+    val (editor, window) = persistedTabs().entries.partition { it.key in inEditor }
+    if (persisting) tabsStorage?.updateStoredTabs(window.map { it.value })
+    val editorTabs = editor.associate { (id, tab) -> id to (tabs[id]?.currentTitle to tab) }
+    if (editorTabs == reportedEditorTabs) return
+    reportedEditorTabs = editorTabs
+    editorTabsChanged()
+  }
+
+  /**
+   * The records of the IJent tabs in the editor, by id, stored with their editor tabs instead of
+   * the Terminal window's (`TerminalToolWindowEditorTabPersistenceProvider.serialize`).
+   */
+  fun editorTabs(): Map<String, TerminalSessionPersistedTab> =
+    persistedTabs().filterKeys { it in inEditor }
+
+  private fun persistedTabs(): Map<String, TerminalSessionPersistedTab> {
     val machineId = rdMachineId()
-    val stored =
-      synchronized(tabs) {
-        requested.map { (id, tab) ->
-          val directory =
-            tabs[id]?.workingDirectory?.let { path -> machineId?.let { rdEelPath(it, path) } }
-          if (directory == null) tab else tab.copy(workingDirectory = directory)
-        }
+    return synchronized(tabs) {
+      requested.mapValues { (id, tab) ->
+        val directory =
+          tabs[id]?.workingDirectory?.let { path -> machineId?.let { rdEelPath(it, path) } }
+        if (directory == null) tab else tab.copy(workingDirectory = directory)
       }
-    storage.updateStoredTabs(stored)
+    }
   }
 
   private fun start(id: String, title: String, machine: IjentMachine?, lifetime: Lifetime) {

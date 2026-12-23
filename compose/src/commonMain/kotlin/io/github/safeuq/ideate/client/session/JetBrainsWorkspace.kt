@@ -1,5 +1,8 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.session.terminal.PersistentToolWindowEditorTabPath
+import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
+import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import io.github.safeuq.ideate.client.ui.Place
 import io.github.safeuq.ideate.client.ui.Side
 import java.io.File
@@ -64,7 +67,15 @@ data class WorkspaceTab(
    * saved before it was kept, which are found by [path].
    */
   val url: String? = null,
+  /** The terminal the tab shows (Open as Editor Tab); [path] is its `terminalEditorPath`. */
+  val terminal: WorkspaceTerminal? = null,
 )
+
+/**
+ * A terminal in the editor: [title] is the tab's text when it was saved, e.g. `vim`, shown until
+ * the terminal starts; [tab] is what starts it, the same record the Terminal window's tabs have.
+ */
+data class WorkspaceTerminal(val title: String, val tab: TerminalSessionPersistedTab)
 
 /**
  * A project's tool window layout as JetBrains Client keeps it in the `layoutV2` element of its
@@ -166,6 +177,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         }
     val leaf = firstLeaf(component) ?: component.append(document.createElement("leaf"))
     val files = leaf.children("file")
+    val locationHash = locationHash(root, projectId)
     val stored = files.associateBy { it.children("entry").firstOrNull()?.getAttribute("file") }
     // IntelliJ works out the fingerprint again for a leaf it finds without one.
     leaf.removeAttribute("ideFingerprint")
@@ -173,7 +185,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     // One <file> per path: appending a stored element twice crashes Android's DOM.
     val once =
       tabs.groupBy { it.path }.values.map { same -> same.firstOrNull { it.current } ?: same[0] }
-    for (tab in once) leaf.append(updated(document, stored[URL_PREFIX + tab.path], tab))
+    for (tab in once) leaf.append(
+      tab.terminal?.let { terminalFile(document, locationHash, tab, it) }
+        ?: updated(document, stored[URL_PREFIX + tab.path], tab),
+    )
     write(workspaceFile, document)
   }
 
@@ -309,28 +324,23 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     if (!workspaceFile.isFile) return emptyList()
     val component =
       parse(workspaceFile).documentElement.component(TERMINAL_TABS) ?: return emptyList()
-    return component.options(TABS)?.children(PERSISTED_TAB).orEmpty().map { tab ->
-      fun attribute(name: String) = tab.getAttributeNode(name)?.value
-      TerminalSessionPersistedTab(
-        name = attribute("name"),
-        isUserDefinedName = attribute("isUserDefinedName") == "true",
-        shellCommand =
-          tab.options("shellCommand")?.children("option")?.map {
-            it.getAttribute("value")
-          },
-        workingDirectory = attribute("workingDirectory"),
-        envVariables =
-          tab
-            .options("envVariables")
-            ?.children("map")
-            ?.firstOrNull()
-            ?.children("entry")
-            ?.associate {
-              it.getAttribute("key") to it.getAttribute("value")
-            },
-        processType = attribute("processType"),
-      )
-    }
+    return component.options(TABS)?.children(PERSISTED_TAB).orEmpty().map(::readPersistedTab)
+  }
+
+  private fun readPersistedTab(tab: Element): TerminalSessionPersistedTab {
+    fun attribute(name: String) = tab.getAttributeNode(name)?.value
+    return TerminalSessionPersistedTab(
+      name = attribute("name"),
+      isUserDefinedName = attribute("isUserDefinedName") == "true",
+      shellCommand =
+        tab.options("shellCommand")?.children("option")?.map { it.getAttribute("value") },
+      workingDirectory = attribute("workingDirectory"),
+      envVariables =
+        tab.options("envVariables")?.children("map")?.firstOrNull()?.children("entry")?.associate {
+          it.getAttribute("key") to it.getAttribute("value")
+        },
+      processType = attribute("processType"),
+    )
   }
 
   /**
@@ -357,29 +367,32 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     while (component.hasChildNodes()) component.removeChild(component.firstChild)
     val list =
       component.append(document.createElement("option")).apply { setAttribute("name", TABS) }
-    for (tab in tabs) {
-      val element = list.append(document.createElement(PERSISTED_TAB))
-      fun option(name: String) =
-        element.append(document.createElement("option")).apply { setAttribute("name", name) }
-      tab.name?.let { element.setAttribute("name", it) }
-      if (tab.isUserDefinedName) element.setAttribute("isUserDefinedName", "true")
-      tab.shellCommand?.let { command ->
-        val option = option("shellCommand")
-        for (part in command) option
-          .append(document.createElement("option"))
-          .setAttribute("value", part)
-      }
-      tab.workingDirectory?.let { element.setAttribute("workingDirectory", it) }
-      tab.envVariables?.let { env ->
-        val map = option("envVariables").append(document.createElement("map"))
-        for ((key, value) in env) map.append(document.createElement("entry")).apply {
-          setAttribute("key", key)
-          setAttribute("value", value)
-        }
-      }
-      tab.processType?.let { element.setAttribute("processType", it) }
-    }
+    for (tab in tabs) writePersistedTab(list, tab)
     write(workspaceFile, document)
+  }
+
+  private fun writePersistedTab(parent: Element, tab: TerminalSessionPersistedTab) {
+    val document = parent.ownerDocument
+    val element = parent.append(document.createElement(PERSISTED_TAB))
+    fun option(name: String) =
+      element.append(document.createElement("option")).apply { setAttribute("name", name) }
+    tab.name?.let { element.setAttribute("name", it) }
+    if (tab.isUserDefinedName) element.setAttribute("isUserDefinedName", "true")
+    tab.shellCommand?.let { command ->
+      val option = option("shellCommand")
+      for (part in command) option
+        .append(document.createElement("option"))
+        .setAttribute("value", part)
+    }
+    tab.workingDirectory?.let { element.setAttribute("workingDirectory", it) }
+    tab.envVariables?.let { env ->
+      val map = option("envVariables").append(document.createElement("map"))
+      for ((key, value) in env) map.append(document.createElement("entry")).apply {
+        setAttribute("key", key)
+        setAttribute("value", value)
+      }
+    }
+    tab.processType?.let { element.setAttribute("processType", it) }
   }
 
   /**
@@ -960,6 +973,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   private fun readTab(file: Element): WorkspaceTab? {
     val entry = file.children("entry").firstOrNull() ?: return null
     val url = entry.getAttribute("file")
+    if (url.startsWith(TOOL_WINDOW_TAB_PREFIX)) return readTerminal(file, entry, url)
     if (!url.startsWith(URL_PREFIX)) return null
     val state = textProvider(entry)?.children("state")?.firstOrNull()
     val caret = state?.children("caret")?.firstOrNull()
@@ -980,6 +994,65 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       url = entry.getAttribute(URL_ATTRIBUTE).ifEmpty { null },
     )
   }
+
+  /**
+   * A terminal's editor tab, as `ToolWindowEditorTabFileEditorProvider` keeps it: the state holds
+   * the terminal, and the URL is `tool-window-editor-tab://` and
+   * [PersistentToolWindowEditorTabPath]. Null for another tool window's tab, which Ideate can't
+   * show.
+   */
+  private fun readTerminal(file: Element, entry: Element, url: String): WorkspaceTab? {
+    val path =
+      PersistentToolWindowEditorTabPath.parse(url.removePrefix(TOOL_WINDOW_TAB_PREFIX))
+        ?: return null
+    if (path.toolWindowId != TERMINAL_WINDOW) return null
+    val tab =
+      entry
+        .children("provider")
+        .firstOrNull { it.getAttribute("editor-type-id") == TOOL_WINDOW_TAB_EDITOR }
+        ?.children("state")
+        ?.firstOrNull()
+        ?.children(PERSISTED_TAB)
+        ?.singleOrNull() ?: return null
+    return WorkspaceTab(
+      terminalEditorPath(path.persistenceId),
+      current = file.getAttribute("current-in-tab") == "true",
+      pinned = file.getAttribute("pinned") == "true",
+      terminal = WorkspaceTerminal(path.name, readPersistedTab(tab)),
+    )
+  }
+
+  /** The `<file>` [readTerminal] reads, as `writeFileEntry` writes it. */
+  private fun terminalFile(
+    document: Document,
+    locationHash: String,
+    tab: WorkspaceTab,
+    terminal: WorkspaceTerminal,
+  ): Element {
+    val id = checkNotNull(terminalIdOf(tab.path)) { "Not a terminal's editor tab: ${tab.path}" }
+    val path = PersistentToolWindowEditorTabPath(locationHash, TERMINAL_WINDOW, id, terminal.title)
+    val file = document.createElement("file")
+    if (tab.pinned) file.setAttribute("pinned", "true")
+    if (tab.current) file.setAttribute("current-in-tab", "true")
+    val entry = file.append(document.createElement("entry"))
+    entry.setAttribute("file", TOOL_WINDOW_TAB_PREFIX + path)
+    val provider = entry.append(document.createElement("provider"))
+    provider.setAttribute("selected", "true")
+    provider.setAttribute("editor-type-id", TOOL_WINDOW_TAB_EDITOR)
+    writePersistedTab(provider.append(document.createElement("state")), terminal.tab)
+    val title = buildJsonObject { put("tabTitle", terminal.title) }
+    file.append(document.createElement("tab")).append(document.createCDATASection("$title"))
+    return file
+  }
+
+  /**
+   * JetBrains Client's `Project.getLocationHash` for [projectId]'s folder (`ProjectStoreImpl`),
+   * e.g. `5c1f0a7b`: it drops a restored editor tab of another project.
+   */
+  private fun locationHash(root: File, projectId: String) =
+    Integer.toHexString(
+      File(root, "projects/${sha1(projectId)}").absoluteFile.invariantSeparatorsPath.hashCode(),
+    )
 
   /** [stored] with [tab]'s current flag and caret put in; a new `<file>` when there is none. */
   private fun updated(document: Document, stored: Element?, tab: WorkspaceTab): Element {
@@ -1209,6 +1282,9 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     const val IDEATE_LAYOUT = "IdeateToolWindowLayout"
     const val TEXT_EDITOR = "text-editor"
     const val URL_PREFIX = "cwm://"
+    const val TOOL_WINDOW_TAB_PREFIX = "tool-window-editor-tab://"
+    const val TOOL_WINDOW_TAB_EDITOR = "ToolWindowEditorTabFileEditor"
+    const val TERMINAL_WINDOW = "Terminal"
     const val URL_ATTRIBUTE = "ideate-url"
     const val ID_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
     val random = SecureRandom()

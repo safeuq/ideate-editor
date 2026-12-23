@@ -894,3 +894,25 @@ This replaces the three options in the 2026-12-21 17:34 addendum. Ideate has IJe
 **Tests:** `TerminalEditorTabTest`, `IjentTerminalTest.outputKeepsAMovedTabInTheEditor`, `TerminalTabSelectionTest`, `TerminalTabMenuTest`.
 
 **Live (app24 and app25, Mac backend):** menu item and Alt+Shift+Enter, rename to `tests`, return, five tabs moved until the window hid, typing in the moved terminal, `exit` and Cmd+W each closing the editor tab, and the status bar for a file and for a terminal.
+
+## Addendum (2026-12-23, 07:56 IST): 10b built, a terminal in the editor comes back after a restart
+
+**JetBrains Client 263.7307.200, from its sources** (`ToolWindowEditorTabFileSystem.kt`, `ToolWindowEditorTabFileEditorProvider`, `TerminalToolWindowEditorTabPersistenceProvider`, `FileEntry.kt`):
+- The tab is stored with the file tabs in `FileEditorManager`, not in `TerminalTabsStorage`.
+- The entry's URL is `tool-window-editor-tab://` and five segments, each base64url without padding: project location hash, tool window id, persistence id, name, icon. Example: `5c1f0a7b`, `Terminal`, `IjentSession#mx-1`, `Remote`, no icon gives `NWMxZjBhN2I/VGVybWluYWw/SWplbnRTZXNzaW9uI214LTE/UmVtb3Rl/`.
+- The provider is `ToolWindowEditorTabFileEditor`; its `<state>` holds one `TerminalSessionPersistedTab`, the record the window's tabs have.
+- The tab shows its stored name at once. Its shell starts when the editor is first shown (`getOrRestoreSession`).
+
+**Build:**
+- `WorkspaceTab.terminal` (`WorkspaceTerminal`: title and record); `JetBrainsWorkspace.readTerminal` and `terminalFile`. `PersistentToolWindowEditorTabPath` reads and writes the path. The persistence id is the terminal's id, and a restored terminal keeps it.
+- `TerminalSessions.editorTabs()` gives the records of the tabs in the editor; `TerminalTabsStorage` gets only the window's. `restoreInEditor` brings one back, not started; `select` starts it.
+- `ClientSession.reopenEditors` restores the terminals between the file tabs, in the stored order. `saveEditors` writes nothing once the project has closed, because closing ends the terminals.
+
+**Known limits:**
+- A classic terminal (not through IJent) in the editor isn't stored, as in JetBrains Client.
+- `JetBrainsWorkspace.save` drops editor tabs of other tool windows that JetBrains Client stored in the same file. It did so before this change.
+- Not checked: JetBrains Client restoring an editor tab that Ideate wrote. That goes with item 13.
+
+**Tests:** `JetBrainsWorkspaceTest.aTerminalsEditorTabRoundTrip`, `TerminalTabsRestoreTest.aTabInTheEditorIsNotStoredWithTheWindows`, `TerminalEditorTabTest` (`aStoredEditorTabComesBackInTheEditor`, `aMovedTabIsStoredWithTheEditorTabs`, `theStoredPathIsJetBrainsClients`). The first three fail when the line each one covers is broken.
+
+**Live (app26 and app27, Mac backend):** Build and Remote (3) moved to the editor, Build's folder changed to `.idea`, app and backend restarted. The order was Main.java, Build, Remote (3), with Remote (3) selected and started and only `tests` in the window. Build started on its first click, in `.idea`. Closing Remote (3) removed it from the file.
