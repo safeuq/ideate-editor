@@ -238,9 +238,13 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
@@ -483,6 +487,10 @@ class ClientSession(
   private val scrollsToRestore = mutableMapOf<String, Int>()
   /** A restored caret's scroll with the [EditorFile.caretToShow] it belongs to. */
   private val scrollsRestored = mutableMapOf<String, Pair<Int, Int>>()
+  /** The files whose [caretsToRestore] scrolls only when needed. */
+  private val caretsToMakeVisible = mutableSetOf<String>()
+  /** The [EditorFile.caretToShow] that did. */
+  private val caretsMadeVisible = mutableMapOf<String, Int>()
   /** Where each shown editor's caret line is, as the view reported it (dp below its top). */
   private val caretsFromTop = mutableMapOf<String, Int>()
   /** How often each file's caret was put back, for [EditorFile.caretToShow]. */
@@ -724,11 +732,14 @@ class ClientSession(
   }
 
   @Volatile private var debugSessions: DebugSessions? = null
+  /** Kept here too: after a reconnect the view shows before [debugSessions] is there. */
+  @Volatile private var debugThreadsShown = false
 
   private fun startDebugSessions(kernel: SearchKernel) {
     kernel.debugSessions { apis, projectId ->
       val sessions = DebugSessions(apis, projectId, this, { showToolWindow(DEBUG_WINDOW) }, ::log)
       debugSessions = sessions
+      sessions.watch(debugThreadsShown)
       launch {
         sessions.state.collect { debug ->
           mutableState.update {
@@ -736,7 +747,62 @@ class ClientSession(
           }
         }
       }
+      launch { followExecutionPoint(sessions) }
       sessions.follow()
+    }
+  }
+
+  /** `XDebuggerExecutionPointManager`: the selected session's line, opened and marked. */
+  private suspend fun followExecutionPoint(sessions: DebugSessions) {
+    try {
+      sessions.state
+        .map { it.selectedTab?.let { tab -> tab.pause?.let { pause -> tab.id to pause } } }
+        .distinctUntilChangedBy { at ->
+          at?.let { (id, pause) -> listOf(id, pause.context, pause.position, pause.chosen) }
+        }
+        .collectLatest { at ->
+          val pause = at?.second
+          val position = pause?.position
+          if (pause == null || position == null) {
+            // A step resumes and pauses at once: the band must not flicker (25 ms, as IntelliJ).
+            delay(25)
+            onRd { showExecutionPoint(null, true) }
+          } else onRd { showExecutionPoint(position, pause.isTopFrame) }
+        }
+    } finally {
+      mutableState.update { it.copy(executionPoint = null) }
+    }
+  }
+
+  /** The position being shown, for a file whose path is still asked for; rd thread only. */
+  private var executionPosition: DebugPosition? = null
+
+  private fun showExecutionPoint(position: DebugPosition?, isTopFrame: Boolean) {
+    executionPosition = position
+    if (position == null) return mutableState.update { it.copy(executionPoint = null) }
+    val fileId =
+      fileIdOf(position.fileId) ?: return log("Debug: a frame's file id is of another kind")
+    fun show(path: String) {
+      mutableState.update {
+        it.copy(executionPoint = ExecutionPoint(path, position.line, isTopFrame))
+      }
+      openAt(path, makeVisible = isTopFrame) { text ->
+        val offset =
+          if (position.offset in 0..text.length) position.offset
+          else ProblemsView.offsetAt(text, position.line, 0)
+        offset to offset
+      }
+    }
+    documentPaths[fileId.backendId]?.let {
+      return show(it)
+    }
+    vfs?.findFile?.start(lifetime, RdFindFileParams(fileId, null, false, false))?.result?.advise(
+      lifetime,
+    ) { found ->
+      val properties = found.unwrap()?.properties ?: return@advise
+      if (executionPosition !== position) return@advise
+      vfsUrl(properties.protocol, properties.path)?.let { tabUrls[properties.path] = it }
+      show(properties.path)
     }
   }
 
@@ -786,6 +852,42 @@ class ClientSession(
   fun debugResume(id: String) = debugSessions?.resume(id)
 
   fun debugPause(id: String) = debugSessions?.pause(id)
+
+  fun debugStepOver(id: String) = debugSessions?.stepOver(id)
+
+  fun debugStepInto(id: String) = debugSessions?.stepInto(id)
+
+  fun debugStepOut(id: String) = debugSessions?.stepOut(id)
+
+  /** The Debug window's Threads & Variables view: what shows of it, and its choices. */
+  fun watchDebugThreads(shown: Boolean) {
+    debugThreadsShown = shown
+    debugSessions?.watch(shown)
+  }
+
+  fun chooseDebugThread(open: Boolean) = debugSessions?.chooseThread(open)
+
+  fun showDebugView(id: String, view: DebugView) = debugSessions?.show(id, view)
+
+  fun selectDebugThread(id: String, thread: DebugThread) = debugSessions?.selectThread(id, thread)
+
+  fun selectDebugFrame(id: String, frame: DebugFrame) = debugSessions?.selectFrame(id, frame.id)
+
+  /**
+   * A debugger action's shortcut, e.g. F8 for `StepOver`: true when the selected session is paused
+   * and took it.
+   */
+  fun debugAction(actionId: String): Boolean {
+    val tab = mutableState.value.debug.selectedTab?.takeIf { it.paused } ?: return false
+    when (actionId) {
+      "Resume" -> debugResume(tab.id)
+      "StepInto" -> debugStepInto(tab.id)
+      "StepOver" -> if (tab.canStepOver) debugStepOver(tab.id)
+      "StepOut" -> if (tab.canStepOut) debugStepOut(tab.id)
+      else -> return false
+    }
+    return true
+  }
 
   fun debugStop(id: String) = debugSessions?.stop(id)
 
@@ -1242,9 +1344,12 @@ class ClientSession(
   private fun openAt(
     path: String,
     onMissing: () -> Unit = {},
+    /** Scrolls only when the caret's line isn't on the screen, instead of centring it. */
+    makeVisible: Boolean = false,
     caretAndAnchor: (String) -> Pair<Int, Int>,
   ) = onRd {
     caretsToRestore[path] = caretAndAnchor
+    if (makeVisible) caretsToMakeVisible += path else caretsToMakeVisible -= path
     scrollsToRestore.remove(path)
     if (mutableState.value.editors.any { it.path == path }) {
       showEditor(path)
@@ -4820,7 +4925,8 @@ class ClientSession(
     for (tab in tabs.orEmpty()) tab.url?.let { tabUrls[tab.path] = it }
     for (tab in tabs.orEmpty()) {
       val caret = tab.caret
-      if (caret != null && tab.path in saved) {
+      // A caret already asked for, e.g. by a debugger's pause, stays.
+      if (caret != null && tab.path in saved && tab.path !in caretsToRestore) {
         caretsToRestore[tab.path] = { text ->
           offsetOf(text, caret.position) to offsetOf(text, caret.anchorPosition())
         }
@@ -4929,6 +5035,8 @@ class ClientSession(
     scrollsToRestore.remove(path)?.let { fromTop ->
       scrollsRestored[path] = caretsRestored.getValue(path) + session.backendCaretMoves to fromTop
     }
+    if (caretsToMakeVisible.remove(path))
+      caretsMadeVisible[path] = caretsRestored.getValue(path) + session.backendCaretMoves
     val (caretOffset, anchorOffset) = offsetIn(session.text)
     session.moveCaret(caretOffset, anchorOffset)
   }
@@ -4975,19 +5083,41 @@ class ClientSession(
     if (solutionLoaded && reopening.isEmpty()) mutableState.update { it.copy(loaded = true) }
   }
 
+  /** The files whose open request has no answer yet, and whether their tab is to be selected. */
+  private val opening = mutableMapOf<String, Boolean>()
+
   /**
    * Opens [path] in a tab; [select] makes it the selected tab. [onMissing] runs when the backend
    * has no such file.
+   *
+   * A file already being opened isn't asked for again, nor one whose editor the backend has made
+   * but not sent yet: the backend would make a second editor for it, and with two it cancels every
+   * action update from then on. A debugger's pause does that after a reconnect, while the tabs are
+   * still being reopened.
    */
   private fun openFile(path: String, select: Boolean = true, onMissing: () -> Unit = {}) {
     val currentSolution = solution ?: return log("No project yet; cannot open $path")
     val fileSystem = vfs ?: return
+    opening[path]?.let { selecting ->
+      opening[path] = selecting || select
+      if (select) mutableState.update { it.copy(selectedEditor = path) }
+      return
+    }
+    if (path in compositeIds) {
+      if (select) showEditor(path)
+      editSessions.entries
+        .firstOrNull { pathOf(it.key) == path }
+        ?.let { restoreCaret(path, it.value) }
+      return finishedOpening(path)
+    }
+    opening[path] = select
     if (path !in tabOrder) insertAfterSelected(path)
     fileSystem.findFile.start(lifetime, findFileParams(path, tabUrls[path])).result.advise(
       lifetime,
     ) { found ->
-      val snapshot = found.unwrap()
+      val snapshot = runCatching { found.unwrap() }.onFailure { opening -= path }.getOrThrow()
       if (snapshot == null) {
+        opening -= path
         log("Backend has no file $path")
         caretsToRestore.remove(path)
         onMissing()
@@ -4997,15 +5127,16 @@ class ClientSession(
       // The backend may already have sent this file's editor, kept from the last session, under
       // `document-<id>`: name it as for a file the backend opened itself.
       (snapshot.id as? RdFileIdNew)?.let { nameDocument(it.backendId, path) }
-      if (select) mutableState.update { it.copy(selectedEditor = path) }
+      if (opening[path] == true) mutableState.update { it.copy(selectedEditor = path) }
       currentSolution.fileEditorsModel.requestComposite
         .start(lifetime, RequestCompositeQuery(snapshot.id, tabUrls[path] ?: "file://$path"))
         .result
         .advise(lifetime) { response ->
+          val selecting = opening.remove(path) == true
           when (val composite = response.unwrap()) {
             is SuccessfulRequestComposite -> {
               compositeIds[path] = composite.compositeId
-              if (select) showEditor(path)
+              if (selecting) showEditor(path)
             }
             is FailedRequestComposite -> log("Backend could not open $path: $composite")
             else -> log("Unexpected answer opening $path: $composite")
@@ -5628,6 +5759,7 @@ class ClientSession(
         caretToShow = caretToShow,
         caretFromTop =
           scrollsRestored[pathOf(documentId)]?.takeIf { it.first == caretToShow }?.second,
+        caretMakeVisible = caretsMadeVisible[pathOf(documentId)] == caretToShow,
         canUndo = session?.canUndo == true,
         canRedo = session?.canRedo == true,
         annotations = resolveAnnotations(documentId, text, scheme),

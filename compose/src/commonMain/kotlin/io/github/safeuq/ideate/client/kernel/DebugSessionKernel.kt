@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.kernel
 
 import fleet.rpc.RemoteApiDescriptor
 import fleet.rpc.RemoteKind
+import kotlinx.serialization.builtins.serializer
 
 /**
  * The fields of a debug session's messages that are streams. A `Deferred` (`showTab`) is a stream
@@ -28,13 +29,52 @@ internal val DebugSessionsApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
     ),
   )
 
-/** IntelliJ's `XDebugSessionApi`: Resume and Pause. */
+private val boolean = RemoteKind.Data(Boolean.serializer())
+
+/** IntelliJ's `XDebugSessionApi`: Resume, Pause, the steps, the current frame and the threads. */
 internal val DebugSessionApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
   DebuggerApiDescriptor(
     "$DEBUGGER_RPC_PACKAGE.XDebugSessionApi",
     mapOf(
       signature("resume", debuggerUnit, "sessionId" to debuggerJson),
       signature("pause", debuggerUnit, "sessionId" to debuggerJson),
+      signature(
+        "stepOver",
+        debuggerUnit,
+        "sessionId" to debuggerJson,
+        "ignoreBreakpoints" to boolean,
+      ),
+      signature("stepInto", debuggerUnit, "sessionId" to debuggerJson),
+      signature("stepOut", debuggerUnit, "sessionId" to debuggerJson),
+      signature(
+        "setCurrentStackFrame",
+        debuggerUnit,
+        "sessionId" to debuggerJson,
+        "suspendContextId" to debuggerJson,
+        "executionStackId" to debuggerJson,
+        "frameId" to debuggerJson,
+        "isTopFrame" to boolean,
+      ),
+      signature(
+        "computeExecutionStacks",
+        RemoteKind.Flow(sessionStreams, nullable = false),
+        "suspendContextId" to debuggerJson,
+      ),
+    ),
+  )
+
+/** IntelliJ's `XExecutionStackApi`: a thread's frames. */
+internal val ExecutionStackApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
+  DebuggerApiDescriptor(
+    "$DEBUGGER_RPC_PACKAGE.XExecutionStackApi",
+    mapOf(
+      signature(
+        "computeStackFrames",
+        RemoteKind.Flow(sessionStreams, nullable = false),
+        "executionStackId" to debuggerJson,
+        "firstFrameIndex" to RemoteKind.Data(Int.serializer()),
+        "config" to debuggerJson,
+      ),
     ),
   )
 
@@ -69,6 +109,7 @@ internal val ProcessHandlerApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
 internal class DebugApis(
   val manager: DebuggerJsonApi,
   val session: DebuggerJsonApi,
+  val stack: DebuggerJsonApi,
   val tab: DebuggerJsonApi,
   val process: DebuggerJsonApi,
 )

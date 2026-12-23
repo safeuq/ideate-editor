@@ -855,6 +855,11 @@ private constructor(
                         InstanceId(DebugSessionApiDescriptor.getApiFqn()),
                       ),
                       proxy.proxy(
+                        ExecutionStackApiDescriptor,
+                        BACKEND_ROUTE,
+                        InstanceId(ExecutionStackApiDescriptor.getApiFqn()),
+                      ),
+                      proxy.proxy(
                         DebugSessionTabApiDescriptor,
                         BACKEND_ROUTE,
                         InstanceId(DebugSessionTabApiDescriptor.getApiFqn()),

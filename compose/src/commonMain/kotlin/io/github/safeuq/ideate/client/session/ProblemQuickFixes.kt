@@ -5,8 +5,11 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -127,6 +130,16 @@ internal fun virtualFileIdJson(fileId: RdFileIdNew): JsonObject {
       .putInt(0)
       .array()
   return buildJsonObject { put("serializedValue", Base64.getEncoder().encodeToString(bytes)) }
+}
+
+/** The file of a `VirtualFileId` JSON ([virtualFileIdJson]'s inverse); null for another kind. */
+internal fun fileIdOf(json: JsonElement): RdFileIdNew? {
+  val blob =
+    ((json as? JsonObject)?.get("serializedValue") as? JsonPrimitive)?.contentOrNull ?: return null
+  val bytes = ByteBuffer.wrap(Base64.getDecoder().decode(blob)).order(ByteOrder.LITTLE_ENDIAN)
+  if (bytes.remaining() < 28 || bytes.getLong() != RD_FILE_ID_NEW_TYPE) return null
+  bytes.getInt()
+  return RdFileIdNew(bytes.getInt(), bytes.getInt(), bytes.getLong())
 }
 
 private const val RD_FILE_ID_NEW_TYPE = 0x07ab8103d7e04a44L

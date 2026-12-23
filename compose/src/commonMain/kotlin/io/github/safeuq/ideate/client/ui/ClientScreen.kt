@@ -268,7 +268,7 @@ fun ClientScreen(
           openMainMenu(true)
           return true
         }
-        return toolWindowKeys.activate(actionId)
+        return session.debugAction(actionId) || toolWindowKeys.activate(actionId)
       }
 
       override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) =
@@ -1868,6 +1868,7 @@ private fun EditorIsland(
             remember(state.breakpoints, selected.path) {
               state.breakpoints.values.filter { it.path == selected.path }
             },
+          executionPoint = state.executionPoint?.takeIf { it.path == selected.path },
           breakpointEditor = state.breakpointEditor,
           logpointBoxes = state.logpointBoxes,
           addedLogpointBox = state.addedLogpointBox,

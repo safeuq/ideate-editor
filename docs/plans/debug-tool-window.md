@@ -243,3 +243,57 @@ the same console text from `sessions`' `list`. The old flows end with the old co
 - The green dot on the tab and the stripe button while a program runs is in no part yet.
 - Not compared with JetBrains Client on screen: what Disconnect leaves behind, and closing one of several projects
   with a session running.
+
+## Addendum 2026-12-23 10:21 IST: part 2 is built
+
+The Debug window has two views, Threads & Variables and Console. The first shows the paused thread and its frames,
+the editor shows the line, and Step Over, Into and Out work from the toolbar. Code: `DebugSessions` (threads,
+frames, steps), `ClientSession.followExecutionPoint`, `ui/DebugToolWindow.kt` (`FramesView`, `FrameList`,
+`ThreadBox`), the band in `ui/EditorView.kt`.
+
+**What is asked for, and when.** Frames only while Threads & Variables shows, the other threads only when the
+thread box opens (IntelliJ does the same). Both requests end on resume, on stop and when the view is hidden.
+
+**Which view shows.** Console at the start, Threads & Variables at the first pause of a tab, Console when the
+program ends. Later pauses leave the chosen view alone.
+
+**Frames of the JDK.** With a breakpoint in a lambda called by `List.forEach`, both clients show:
+
+| Row | Line in the editor |
+|---|---|
+| `lambda$main$0:11, Main` | 11, in the bright band |
+| `2 hidden frames` (grey) | none; a click selects the row and doesn't unfold it |
+| `main:10, Main` | 10, in the dim band |
+
+Another thread's top frame is often in the JDK (`wait:-1, Object`). Choosing it opens `Object.class`, and a new
+backend then asks about the licence of its decompiler. The program can't be resumed until that is answered.
+
+**Compared with JetBrains Client, side by side (dark theme).**
+
+| Part | JetBrains Client | Ideate |
+|---|---|---|
+| Toolbar buttons | 26 × 24, tabs 12 after the last one | the same (was 22 × 22) |
+| Frame name | 16 for an icon and 4 after it, also without an icon | the same (was at the row's start) |
+| Selected view tab | blue while the window has the focus | the same (was always grey) |
+| The line's bands, frame rows, thread box height | | the same |
+| Drop Frame arrow in the first row | yes | not yet: part 5 or later |
+| Filter button in the thread box (Hide Library Frames) | yes | not yet: part 5 or later; the backend's setting is used |
+| Thread name when narrow | shortened in the middle | cut at the end; looked at again in part 3, when the list gets narrow |
+| Hint "Switch frames from anywhere…" | yes | left out |
+| Check mark on a breakpoint | yes | not yet: issue 524 |
+
+**After a reconnect** the frames, the line and the caret come back. This found a fault: the pause opened the file
+while the tabs were still being reopened, the backend made two editors for it, and cancelled every action update
+from then on. `ClientSession.openFile` now asks once for a file until its editor is there (`OpenFileTwiceTest`).
+
+**Closing, seen live.**
+
+| What closes | What happens |
+|---|---|
+| A paused session, with Disconnect | the program goes on to its end. Pressed in the first moment of the pause it can stay suspended: issue 523 |
+| One of two projects, with a paused session in it | no question; the project and its Debug tab go. The program was still there 3 s later and was gone once the backend had stopped |
+
+**Not checked:** the light theme, and F7, F8, ⇧F8 and F9 pressed in the running app.
+
+**Limits.** Going back to a thread selects its first frame again, not the one chosen before, and asks for its
+frames again.

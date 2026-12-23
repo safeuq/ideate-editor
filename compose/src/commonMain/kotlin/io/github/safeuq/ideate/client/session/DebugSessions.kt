@@ -8,6 +8,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
@@ -17,10 +20,63 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+
+/** A place in a file, `XSourcePositionDto`. */
+data class DebugPosition(
+  /** The file's `VirtualFileId` JSON. */
+  val fileId: JsonElement,
+  /** From 0. */
+  val line: Int,
+  /** The caret's place in the file, or -1. */
+  val offset: Int,
+)
+
+/** A thread of a paused program, `XExecutionStackDto`. */
+data class DebugThread(val id: JsonElement, val name: String, val iconPath: String?)
+
+/** A row of the frame list, `XStackFrameDto`. */
+data class DebugFrame(
+  val id: JsonElement,
+  val text: List<TextFragment>,
+  val iconPath: String? = null,
+  val position: DebugPosition? = null,
+  val separatorAbove: Boolean = false,
+  /** The separator's text, e.g. "Async stack trace". */
+  val caption: String? = null,
+  /** The file's scope colour, e.g. a library's. */
+  val background: Long? = null,
+)
+
+/** Where a paused program stands, and what its Threads & Variables view shows. */
+data class DebugPause(
+  /** `XSuspendContextId`; a new one for each pause. */
+  val context: JsonElement,
+  /** The selected thread. */
+  val thread: DebugThread?,
+  /** The current frame's [DebugFrame.id]. */
+  val frame: JsonElement? = null,
+  val position: DebugPosition? = null,
+  val isTopFrame: Boolean = true,
+  /** Counts the choices of a frame: choosing the current one again shows its line again. */
+  val chosen: Int = 0,
+  val threads: List<DebugThread> = listOfNotNull(thread),
+  val threadsLoading: Boolean = true,
+  val frames: List<DebugFrame> = emptyList(),
+  val framesLoading: Boolean = true,
+  /** The backend's words when it couldn't get the frames. */
+  val framesError: String? = null,
+)
+
+/** The views of a session's tab. */
+enum class DebugView {
+  THREADS,
+  CONSOLE,
+}
 
 /** One tab of the Debug window. It stays after its session has stopped, as in IntelliJ. */
 data class DebugTab(
@@ -31,10 +87,17 @@ data class DebugTab(
   val paused: Boolean = false,
   val stopped: Boolean = false,
   val canPause: Boolean = true,
+  val canStepOver: Boolean = true,
+  val canStepOut: Boolean = true,
   /** Stop was pressed and the program still runs: the next Stop kills it. */
   val stopping: Boolean = false,
   /** The key in [SessionState.debugConsoles]; null for a session without a console. */
   val consoleId: Int? = null,
+  /** Null while the program runs. */
+  val pause: DebugPause? = null,
+  val view: DebugView = DebugView.CONSOLE,
+  /** A breakpoint has brought up the Threads view; it does so once (`FocusOnce`). */
+  val threadsShown: Boolean = false,
 )
 
 /** The Debug window: no tabs, no window. */
@@ -85,7 +148,19 @@ internal class DebugSessions(
   /** By [DebugTab.id]. */
   private val handles = MutableStateFlow(emptyMap<String, Handles>())
 
+  /** Whether the Threads & Variables view is on the screen: only then its parts are asked for. */
+  private val watching = MutableStateFlow(false)
+
+  /** Whether the thread box is open: IntelliJ asks for the other threads only then. */
+  private val choosingThread = MutableStateFlow(false)
+
+  private val reported = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
   suspend fun follow() {
+    launch { followPart(watching, { it.thread?.id }, ::loadFrames) }
+    launch {
+      followPart(choosingThread, { it.context.takeIf { _ -> it.threadsLoading } }, ::loadThreads)
+    }
     val sessions = apis.manager.call("sessions", projectId) as JsonWithFlows
     val json = sessions.json.jsonObject
     json.getValue("list").jsonArray.forEach { start(it.jsonObject, sessions) }
@@ -97,7 +172,7 @@ internal class DebugSessions(
         // The session's own SessionStopped says so too; the tab stays either way.
         "ProcessStopped",
         "CurrentSessionChanged" -> Unit
-        else -> log("Debug: unknown event $type")
+        else -> unknown("event", type)
       }
     }
   }
@@ -121,6 +196,7 @@ internal class DebugSessions(
           info.flow(fields["pausedInfo"])?.collect { paused ->
             // False while stepping: IntelliJ then leaves the window as it is.
             if (paused.json.jsonObject["pausedByUser"]?.jsonPrimitive?.boolean == true) {
+              state.update { it.changing(id, DebugTab::atBreakpoint) }
               select(id)
               showWindow()
             }
@@ -157,6 +233,11 @@ internal class DebugSessions(
           consoleId = (console as? JsonPrimitive)?.int,
         )
         .with(session.getValue("initialSessionState").jsonObject)
+        .let { tab ->
+          // After a reconnect: a program that is already paused.
+          (session["initialSuspendData"] as? JsonObject)?.let { tab.atPause(it).atBreakpoint() }
+            ?: tab
+        }
     val before = state.getAndUpdate { it.adding(tab) }
     before.replacedBy(tab)?.let(::forget)
     select(tab.id)
@@ -172,14 +253,187 @@ internal class DebugSessions(
       "StackFrameChanged",
       "SessionStopped" -> {
         val fields = event["state"] as? JsonObject ?: return
-        val before = state.getAndUpdate { it.changing(id) { tab -> tab.with(fields) } }
+        val before = state.getAndUpdate {
+          it.changing(id) { tab ->
+            val next = tab.with(fields)
+            when (type) {
+              "SessionPaused" -> (event["suspendData"] as? JsonObject)?.let(next::atPause) ?: next
+              "StackFrameChanged" -> next.atFrame(event)
+              else -> next
+            }
+          }
+        }
         // The program ended while the question was open: the tab closes, as asked.
         if (type == "SessionStopped" && before.closing == id) remove(id)
       }
       "BreakpointsMuted" -> Unit
-      else -> log("Debug: unknown session event $type")
+      else -> unknown("session event", type)
     }
   }
+
+  private fun unknown(what: String, type: String?) {
+    if (reported.add("$what $type")) log("Debug: unknown $what $type")
+  }
+
+  /**
+   * Runs [load] for the selected tab's pause while [shown], anew for each pause and each [part];
+   * its streams end when the program goes on, the tab changes or the view goes.
+   */
+  private suspend fun followPart(
+    shown: Flow<Boolean>,
+    part: (DebugPause) -> JsonElement?,
+    load: suspend (id: String, pause: DebugPause) -> Unit,
+  ) =
+    combine(shown, state) { isShown, debug ->
+        debug.selectedTab
+          ?.takeIf { isShown }
+          ?.let { tab ->
+            tab.pause?.let { pause -> part(pause)?.let { Triple(tab.id, pause.context, it) } }
+          }
+      }
+      .distinctUntilChanged()
+      .collectLatest { key ->
+        val (id, context) = key ?: return@collectLatest
+        val pause = pauseOf(id)?.takeIf { it.context == context } ?: return@collectLatest
+        try {
+          load(id, pause)
+        } catch (failure: Exception) {
+          if (failure is CancellationException) throw failure
+          log("Debug: a call failed with ${failure::class.simpleName}")
+        }
+      }
+
+  private fun pauseOf(id: String) = state.value.tabs.firstOrNull { it.id == id }?.pause
+
+  /** Changes [id]'s pause unless the program has gone on since [pause]. */
+  private fun change(id: String, pause: DebugPause, change: (DebugPause) -> DebugPause) =
+    state.update {
+      it.changing(id) { tab ->
+        val now = tab.pause
+        if (now == null || now.context != pause.context) tab else tab.copy(pause = change(now))
+      }
+    }
+
+  /** `XDebugSessionProxy.computeExecutionStacks`: the threads next to the selected one. */
+  private suspend fun loadThreads(id: String, pause: DebugPause) {
+    (apis.session.call("computeExecutionStacks", pause.context) as Flow<*>).collect { message ->
+      val event = (message as JsonWithFlows).json.jsonObject
+      when (val type = typeOf(event)) {
+        "NewExecutionStacksEvent" -> {
+          val threads = event.getValue("stacks").jsonArray.map { threadOf(it.jsonObject) }
+          val last = event.getValue("last").jsonPrimitive.boolean
+          change(id, pause) { now ->
+            val known = now.threads.map { it.id }.toSet()
+            now.copy(
+              threads = now.threads + threads.filter { it.id !in known },
+              threadsLoading = now.threadsLoading && !last,
+            )
+          }
+        }
+        "ErrorOccurredEvent" -> change(id, pause) { it.copy(threadsLoading = false) }
+        else -> unknown("threads event", type)
+      }
+    }
+  }
+
+  /** `XFramesView.StackFramesListBuilder`: the selected thread's frames. */
+  private suspend fun loadFrames(id: String, pause: DebugPause) {
+    val thread = pause.thread ?: return
+    fun ofThread(change: (DebugPause) -> DebugPause) =
+      change(id, pause) { if (it.thread?.id == thread.id) change(it) else it }
+    ofThread { it.copy(frames = emptyList(), framesLoading = true, framesError = null) }
+    // No config: the backend keeps its own setting for library frames.
+    (apis.stack.call("computeStackFrames", thread.id, 0, JsonNull) as Flow<*>).collect { message ->
+      val event = (message as JsonWithFlows).json.jsonObject
+      when (val type = typeOf(event)) {
+        "XNewStackFrames" -> {
+          val frames = event.getValue("frames").jsonArray.map { frameOf(it.jsonObject) }
+          val last = event.getValue("last").jsonPrimitive.boolean
+          ofThread {
+            it.copy(frames = it.frames + frames, framesLoading = it.framesLoading && !last)
+          }
+          val now = pauseOf(id)?.takeIf { it.context == pause.context } ?: return@collect
+          val toSelect =
+            event["frameToSelectId"]?.takeIf { it !is JsonNull }
+              ?: now.frames.firstOrNull()?.id.takeIf { now.frame == null }
+          if (toSelect != null && toSelect != now.frame) selectFrame(id, toSelect)
+        }
+        "ErrorOccurred" ->
+          ofThread {
+            it.copy(
+              framesLoading = false,
+              framesError = event.getValue("errorMessage").jsonPrimitive.content,
+            )
+          }
+        "NewPresentation" -> {
+          val frameId = event.getValue("stackFrameId")
+          val presentation = event.getValue("presentation").jsonObject
+          ofThread { now ->
+            now.copy(
+              frames =
+                now.frames.map { if (it.id == frameId) it.presentedAs(presentation) else it },
+            )
+          }
+        }
+        else -> unknown("frames event", type)
+      }
+    }
+  }
+
+  /** Tells whether the Threads & Variables view shows. */
+  fun watch(shown: Boolean) {
+    watching.value = shown
+  }
+
+  /** Tells whether the thread box is open. */
+  fun chooseThread(open: Boolean) {
+    choosingThread.value = open
+  }
+
+  fun show(id: String, view: DebugView) = state.update {
+    it.changing(id) { tab -> tab.copy(view = view) }
+  }
+
+  /** The thread box's choice: its frames show and its first one becomes the current one. */
+  fun selectThread(id: String, thread: DebugThread) {
+    val pause = pauseOf(id) ?: return
+    if (thread.id == pause.thread?.id) return
+    change(id, pause) {
+      it.copy(thread = thread, frame = null, frames = emptyList(), framesLoading = true)
+    }
+  }
+
+  /** A click on a frame: it becomes the session's current one, here at once. */
+  fun selectFrame(id: String, frameId: JsonElement) {
+    val pause = pauseOf(id) ?: return
+    val thread = pause.thread ?: return
+    val index = pause.frames.indexOfFirst { it.id == frameId }
+    if (index < 0) return
+    change(id, pause) {
+      it.copy(
+        frame = frameId,
+        position = pause.frames[index].position,
+        isTopFrame = index == 0,
+        chosen = it.chosen + 1,
+      )
+    }
+    onSession(id) {
+      apis.session.call(
+        "setCurrentStackFrame",
+        it.sessionId,
+        pause.context,
+        thread.id,
+        frameId,
+        index == 0,
+      )
+    }
+  }
+
+  fun stepOver(id: String) = onSession(id) { apis.session.call("stepOver", it.sessionId, false) }
+
+  fun stepInto(id: String) = onSession(id) { apis.session.call("stepInto", it.sessionId) }
+
+  fun stepOut(id: String) = onSession(id) { apis.session.call("stepOut", it.sessionId) }
 
   fun select(id: String) {
     if (state.value.selected == id) return
@@ -272,14 +526,107 @@ private fun typeOf(message: JsonObject) =
 /** The tab with an `XDebugSessionState`. A session stopped while paused still says `isPaused`. */
 private fun DebugTab.with(sessionState: JsonObject): DebugTab {
   fun flag(name: String) = sessionState.getValue(name).jsonPrimitive.boolean
-  val stopped = stopped || flag("isStopped")
+  val wasStopped = stopped
+  val stopped = wasStopped || flag("isStopped")
+  val paused = !stopped && flag("isPaused")
   return copy(
     stopped = stopped,
-    paused = !stopped && flag("isPaused"),
+    paused = paused,
+    pause = pause.takeIf { paused },
+    // LAYOUT_VIEW_FINISH_CONDITION: the console comes up when the program has ended.
+    view = if (stopped && !wasStopped) DebugView.CONSOLE else view,
+    canStepOver = flag("isStepOverActionAllowed"),
+    canStepOut = flag("isStepOutActionAllowed"),
     canPause = flag("isPauseActionSupported"),
     stopping = stopping && !stopped,
   )
 }
+
+/** The tab at a pause's `SuspendData`. */
+private fun DebugTab.atPause(suspended: JsonObject): DebugTab {
+  val context = suspended["suspendContextDto"] as? JsonObject ?: return this
+  val frame = (suspended["stackFrame"] as? JsonObject)?.let(::frameOf)
+  return copy(
+    pause =
+      DebugPause(
+        context.getValue("id"),
+        (suspended["executionStack"] as? JsonObject)?.let(::threadOf),
+        frame?.id,
+        frame?.position ?: positionOf(suspended["topSourcePositionDto"]),
+      ),
+  )
+}
+
+/** The tab with a `StackFrameChanged` event's frame, chosen on the backend or here. */
+private fun DebugTab.atFrame(event: JsonObject): DebugTab {
+  val pause = pause ?: return this
+  val frame = (event["stackFrame"] as? JsonObject)?.let(::frameOf) ?: return this
+  // The echo of a frame chosen here.
+  if (frame.id == pause.frame) return this
+  val thread = (event["executionStack"] as? JsonObject)?.let(::threadOf) ?: pause.thread
+  val sameThread = thread?.id == pause.thread?.id
+  return copy(
+    pause =
+      pause.copy(
+        thread = thread,
+        frame = frame.id,
+        position = frame.position,
+        isTopFrame = event["isTopFrame"]?.jsonPrimitive?.boolean ?: true,
+        threads =
+          if (thread == null || pause.threads.any { it.id == thread.id }) pause.threads
+          else pause.threads + thread,
+        frames = if (sameThread) pause.frames else emptyList(),
+        framesLoading = !sameThread || pause.framesLoading,
+      ),
+  )
+}
+
+/** `LAYOUT_VIEW_BREAKPOINT_CONDITION`: the first breakpoint brings up the Threads view. */
+private fun DebugTab.atBreakpoint() =
+  if (threadsShown) this else copy(view = DebugView.THREADS, threadsShown = true)
+
+private fun threadOf(stack: JsonObject) =
+  DebugThread(
+    stack.getValue("executionStackId"),
+    stack.getValue("displayName").jsonPrimitive.content,
+    iconPath(stack["icon"]),
+  )
+
+private fun positionOf(position: JsonElement?): DebugPosition? {
+  val fields = position as? JsonObject ?: return null
+  return DebugPosition(
+    fields.getValue("fileId"),
+    fields.getValue("line").jsonPrimitive.int,
+    fields.getValue("offset").jsonPrimitive.int,
+  )
+}
+
+private fun frameOf(frame: JsonObject): DebugFrame {
+  val caption = frame["captionInfo"] as? JsonObject
+  return DebugFrame(
+      frame.getValue("stackFrameId"),
+      emptyList(),
+      position = positionOf(frame["sourcePosition"]),
+      separatorAbove = caption?.get("hasSeparatorAbove")?.jsonPrimitive?.boolean == true,
+      caption = caption?.get("caption")?.jsonPrimitive?.contentOrNull,
+      background = colorRef(frame["backgroundColor"])?.argb,
+    )
+    .presentedAs(frame.getValue("textPresentation").jsonObject)
+}
+
+private fun DebugFrame.presentedAs(presentation: JsonObject) =
+  copy(
+    text =
+      presentation.getValue("fragments").jsonArray.map { fragment ->
+        val attributes = fragment.jsonObject["textAttributes"] as? JsonObject
+        TextFragment(
+          fragment.jsonObject.getValue("text").jsonPrimitive.content,
+          attributes?.get("style")?.jsonPrimitive?.int ?: 0,
+          colorRef(attributes?.get("fgColor"))?.argb,
+        )
+      },
+    iconPath = iconPath(presentation["iconId"]),
+  )
 
 /** The ended tab a new run takes the place of (`chooseReuseContentForDescriptor`). */
 private fun DebugState.replacedBy(tab: DebugTab): String? =

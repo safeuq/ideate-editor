@@ -129,6 +129,7 @@ import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.ErrorStripe
+import io.github.safeuq.ideate.client.session.ExecutionPoint
 import io.github.safeuq.ideate.client.session.ExpressionField
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.Folding
@@ -531,6 +532,8 @@ fun EditorView(
   topEndOverlay: (@Composable () -> Unit)? = null,
   /** This file's line breakpoints. */
   breakpoints: List<LineBreakpoint> = emptyList(),
+  /** The debugger's current line, when it is in this file. */
+  executionPoint: ExecutionPoint? = null,
   /** The open breakpoint editor balloon; it shows here when its breakpoint is in [breakpoints]. */
   breakpointEditor: BreakpointEditorRequest? = null,
   /** The [breakpoints] (keys) whose logpoint "Log:" box shows ([Breakpoints.logpointBoxes]). */
@@ -908,9 +911,24 @@ fun EditorView(
         )
       }
     }
+  val executionStyle =
+    remember(scheme, executionPoint?.isTopFrame) {
+      executionPoint?.let {
+        val key = if (it.isTopFrame) "EXECUTIONPOINT_ATTRIBUTES" else "NOT_TOP_FRAME_ATTRIBUTES"
+        scheme.style(listOf(listOf(key)))
+      }
+    }
+  // The current line's text colour (white in the light scheme); its band is drawn with the row.
+  val executionText =
+    executionPoint
+      ?.takeIf { executionStyle?.foreground != null && it.line < lines.count }
+      ?.let {
+        val style = executionStyle!!.copy(background = null)
+        Highlight(-2, lines.starts[it.line], lines.end(it.line), Int.MAX_VALUE - 1, style)
+      }
   val shownHighlights =
-    remember(file.highlights, link, linkStyle, searchHighlights) {
-      val withSearch = file.highlights + searchHighlights
+    remember(file.highlights, link, linkStyle, searchHighlights, executionText) {
+      val withSearch = file.highlights + searchHighlights + listOfNotNull(executionText)
       link?.let { withSearch + Highlight(-1, it.first, it.last + 1, Int.MAX_VALUE, linkStyle) }
         ?: withSearch
     }
@@ -1088,6 +1106,17 @@ fun EditorView(
     val height = snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
     val lineHeight = mapper.lineHeight
     val fromTop = file.caretFromTop
+    if (file.caretMakeVisible) {
+      val row = visual.visualRowOf(caret)
+      val layout = listState.layoutInfo
+      val shown = layout.visibleItemsInfo.firstOrNull { it.index == row }
+      if (
+        shown != null &&
+          shown.offset >= layout.viewportStartOffset &&
+          shown.offset + shown.size <= layout.viewportEndOffset
+      )
+        return@LaunchedEffect
+    }
     if (fromTop == null) {
       listState.scrollToItem(maxOf(0, visual.visualRowOf(caret) - height / lineHeight / 2))
     } else {
@@ -2329,9 +2358,13 @@ fun EditorView(
                         else null,
                       // None for a disabled breakpoint or one that does not suspend.
                       breakpointColor =
-                        breakpointBackground.takeIf {
-                          showGutter && breakpoint != null && Breakpoints.paintsLine(breakpoint)
-                        },
+                        executionStyle?.background?.takeIf {
+                          executionPoint != null &&
+                            executionPoint.line in visualRow.firstLine..visualRow.lastLine
+                        }
+                          ?: breakpointBackground.takeIf {
+                            showGutter && breakpoint != null && Breakpoints.paintsLine(breakpoint)
+                          },
                       gutterWidth = metrics.gutterWidth,
                     )
                   }
@@ -3410,7 +3443,7 @@ private fun DrawScope.drawRowBackgrounds(
 ) {
   caretRowColor?.let { drawRect(Color(it), Offset(0f, top), Size(size.width, height)) }
   // A breakpoint's line (XBreakpointVisualRepresentation): BREAKPOINT_ATTRIBUTES' background over
-  // the text.
+  // the text. The debugger's current line takes its place.
   breakpointColor?.let {
     drawRect(Color(it), Offset(gutterWidth, top), Size(size.width - gutterWidth, height))
   }

@@ -116,6 +116,9 @@ data class UsageRow(
   val matchEnd: Int,
 )
 
+/** The line of a paused program's current frame; [isTopFrame] false for a caller's. */
+data class ExecutionPoint(val path: String, val line: Int, val isTopFrame: Boolean)
+
 /** A highlighted range. [style] is already resolved against the current scheme. */
 @Serializable
 data class Highlight(
@@ -319,6 +322,11 @@ data class EditorFile(
    * saved (`relative-caret-position`). Null for navigation, which centres the line.
    */
   val caretFromTop: Int? = null,
+  /**
+   * For the [caretToShow] of a debugger's step: the view scrolls only when the caret's line isn't
+   * on the screen (`ScrollType.MAKE_VISIBLE`).
+   */
+  val caretMakeVisible: Boolean = false,
   /** Where the backend's code analysis of this file stands, for the counter at the corner. */
   val daemon: DaemonStatus = DaemonStatus(),
   /** Undo may do something (true while the backend's undo stack is unknown). */
@@ -553,6 +561,8 @@ data class SessionState(
    * backend paints, with the text as a [PanelConsole], as Run's.
    */
   val debugConsoles: Map<Int, LuxDialog> = emptyMap(),
+  /** The line the selected debug session stands at. */
+  val executionPoint: ExecutionPoint? = null,
   /** The backend's question before leaving the last project; answered by `answerExit`. */
   val exitQuestion: ExitQuestion? = null,
   /** The questions before closing running terminals, shown one after another. */

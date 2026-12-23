@@ -62,6 +62,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -76,6 +77,7 @@ import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
+import io.github.safeuq.ideate.client.ui.component.IconButtonLook
 import io.github.safeuq.ideate.client.ui.component.Menu
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
 import io.github.safeuq.ideate.client.ui.component.keep
@@ -1001,6 +1003,8 @@ fun ToolWindowToolbar(
   rightSide: Boolean = false,
   /** Runs after an entry's action, e.g. to close the » popup. */
   onEntryRun: () -> Unit = {},
+  /** The debugger's toolbar has its own, 26 × 24. */
+  buttonSize: DpSize = DpSize(IconButtonLook.size, IconButtonLook.size),
 ) {
   if (entries.isEmpty()) return
   val items: @Composable () -> Unit = {
@@ -1019,6 +1023,8 @@ fun ToolWindowToolbar(
                 })
               else ({}),
             modifier = if (entry.enabled) Modifier else Modifier.alpha(DISABLED_ALPHA),
+            size = buttonSize.height,
+            width = buttonSize.width,
             // A toggle that is on keeps the pressed fill (ActionButton's selected state).
             selected = entry.checked == true,
           )
@@ -1124,6 +1130,7 @@ fun ToolWindowToolbar(
             if (vertical) hiddenEntries(entries, firstHiddenIndex) else entries,
             vertical = vertical,
             overflow = false,
+            buttonSize = buttonSize,
             onEntryRun = {
               popupShown = false
               onEntryRun()

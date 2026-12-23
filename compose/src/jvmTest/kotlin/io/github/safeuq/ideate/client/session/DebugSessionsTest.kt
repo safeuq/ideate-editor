@@ -23,6 +23,9 @@ import kotlinx.serialization.json.JsonNull
 
 private const val RPC = "com.intellij.platform.debugger.impl.rpc"
 
+/** `Main.java`'s `VirtualFileId`, with backendId 307. */
+private const val FILE = "RErg1wOBqwcQAAAAMwEAADMBAADP6KigogEAAAAAAAAAAAAAAAAAAA=="
+
 /** The messages are those a 263.7307.200 backend sent for our own `Main`, shortened. */
 class DebugSessionsTest {
   private val calls = mutableListOf<String>()
@@ -31,6 +34,8 @@ class DebugSessionsTest {
   private val managerEvents = Channel<JsonWithFlows>(Channel.UNLIMITED)
   private val sessionEvents = mutableMapOf<Int, Channel<JsonWithFlows>>()
   private val paused = Channel<JsonWithFlows>(Channel.UNLIMITED)
+  private val threads = Channel<JsonWithFlows>(Channel.UNLIMITED)
+  private val frames = Channel<JsonWithFlows>(Channel.UNLIMITED)
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
   private var running = message("""{"list":[],"currentSessionId":null,"eventFlow":"events"}""")
 
@@ -50,7 +55,9 @@ class DebugSessionsTest {
     DebugSessions(
       DebugApis(
         manager = api("manager") { if (it == "sessions") running else Unit },
-        session = api("session"),
+        session =
+          api("session") { if (it == "computeExecutionStacks") threads.receiveAsFlow() else Unit },
+        stack = api("stack") { frames.receiveAsFlow() },
         tab =
           api("tab") {
             flowOf(
@@ -70,7 +77,8 @@ class DebugSessionsTest {
     )
 
   private fun state(paused: Boolean = false, stopped: Boolean = false) =
-    """{"isPaused":$paused,"isStopped":$stopped,"isPauseActionSupported":true}"""
+    """{"isPaused":$paused,"isStopped":$stopped,"isPauseActionSupported":true,
+      "isStepOverActionAllowed":true,"isStepOutActionAllowed":true}"""
 
   private fun session(id: Int, name: String = "Main", state: String = state()): String {
     sessionEvents[id] = Channel(Channel.UNLIMITED)
@@ -99,9 +107,168 @@ class DebugSessionsTest {
       .trySend(message("""{"type":"$RPC.XDebuggerSessionEvent.$name","state":$state}"""))
   }
 
+  private fun position(line: Int) =
+    """{"line":$line,"offset":128,"fileId":{"serializedValue":"$FILE"},"textRangeDto":null}"""
+
+  private fun thread(id: Int, name: String) =
+    """{"executionStackId":{"uid":$id},"displayName":"$name","icon":null}"""
+
+  private fun frame(id: Int, text: String, line: Int?) =
+    """{"stackFrameId":{"uid":$id},"sourcePosition":${line?.let(::position)},
+      "textPresentation":${presentation(text)},
+      "captionInfo":{"hasSeparatorAbove":false,"caption":null},"backgroundColor":null}"""
+
+  private fun presentation(text: String) =
+    """{"fragments":[{"text":"$text","textAttributes":{"bgColor":null,"fgColor":null,"waveColor":null,"style":0}}],
+      "iconId":null,"tooltipText":null}"""
+
+  private fun suspended(context: Int) =
+    """{"suspendContextDto":{"id":{"uid":$context},"isStepping":false},
+      "executionStack":${thread(19, "main")},"stackFrame":${frame(20, "at Main.main(Main.java:5)", 4)},
+      "topSourcePositionDto":${position(4)}}"""
+
+  private fun pauseAt(id: Int, context: Int) {
+    sessionEvents
+      .getValue(id)
+      .trySend(
+        message(
+          """{"type":"$RPC.XDebuggerSessionEvent.SessionPaused","state":${state(paused = true)},
+            "suspendData":${suspended(context)}}""",
+        ),
+      )
+  }
+
+  private fun newFrames(last: Boolean, vararg sent: String) {
+    frames.trySend(
+      message(
+        """{"type":"$RPC.XStackFramesEvent.XNewStackFrames","frames":[${sent.joinToString()}],
+          "frameToSelectId":null,"last":$last}""",
+      ),
+    )
+  }
+
+  private fun pause() = checkNotNull(tab().pause)
+
   private fun follow() = scope.launch { debug.follow() }
 
   private fun tab() = debug.state.value.tabs.single()
+
+  /**
+   * A paused program showed no line and no frames.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun aPauseHasItsLineAndTheFramesOnceTheyShow() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    assertEquals(4, pause().position?.line)
+    assertEquals(307, fileIdOf(pause().position!!.fileId)?.backendId)
+    assertFalse(calls.any { it.startsWith("stack") }, "frames asked for with the view hidden")
+    debug.watch(true)
+    newFrames(false, frame(20, "at Main.main(Main.java:5)", 4), frame(21, "caller", 7))
+    assertTrue(pause().framesLoading)
+    newFrames(true)
+    assertFalse(pause().framesLoading)
+    frames.trySend(
+      message(
+        """{"type":"$RPC.XStackFramesEvent.NewPresentation","stackFrameId":{"uid":20},
+          "presentation":${presentation("main:5, Main")}}""",
+      ),
+    )
+    assertEquals(
+      listOf("main:5, Main", "caller"),
+      pause().frames.map { frame -> frame.text.joinToString("") { it.text } },
+    )
+    event(9, "SessionResumed", state())
+    assertNull(tab().pause)
+  }
+
+  /**
+   * A click on a caller shows its line, not as the top frame's, and tells the backend.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun aClickedFrameIsTheCurrentOne() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    newFrames(true, frame(20, "top", 4), frame(21, "caller", 7))
+    debug.selectFrame(tab().id, pause().frames[1].id)
+    assertEquals(7, pause().position?.line)
+    assertFalse(pause().isTopFrame)
+    assertTrue("session.setCurrentStackFrame false" in calls)
+  }
+
+  /**
+   * The other threads are asked for when the thread box opens; the chosen one's first frame becomes
+   * the current one.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun aChosenThreadShowsItsFrames() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    newFrames(true, frame(20, "top", 4))
+    assertFalse(calls.any { "computeExecutionStacks" in it })
+    debug.chooseThread(true)
+    threads.trySend(
+      message(
+        """{"type":"$RPC.NewExecutionStacksEvent","last":true,
+          "stacks":[${thread(19, "main")},${thread(22, "Finalizer")}]}""",
+      ),
+    )
+    assertEquals(listOf("main", "Finalizer"), pause().threads.map { it.name })
+    debug.selectThread(tab().id, pause().threads[1])
+    newFrames(true, frame(30, "wait", null))
+    assertEquals("""{"uid":30}""", pause().frame.toString())
+    assertNull(pause().position)
+    assertTrue("session.setCurrentStackFrame true" in calls)
+  }
+
+  /**
+   * The first breakpoint brings up the Threads view, a later one leaves the chosen view, and the
+   * console comes up at the end (`LayoutAttractionPolicy.FocusOnce`).
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun theViewsComeUpAsInIntelliJ() {
+    follow()
+    start(9)
+    assertEquals(DebugView.CONSOLE, tab().view)
+    val byUser = """{"pausedByUser":true,"topFrameIsAbsent":false}"""
+    paused.trySend(message(byUser))
+    assertEquals(DebugView.THREADS, tab().view)
+    debug.show(tab().id, DebugView.CONSOLE)
+    paused.trySend(message(byUser))
+    assertEquals(DebugView.CONSOLE, tab().view)
+    debug.show(tab().id, DebugView.THREADS)
+    event(9, "SessionStopped", state(stopped = true))
+    assertEquals(DebugView.CONSOLE, tab().view)
+  }
+
+  /**
+   * A message of a type Ideate doesn't know is named once and ends nothing.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun anUnknownTypeIsLoggedOnce() {
+    follow()
+    start(9)
+    event(9, "Something", state())
+    event(9, "Something", state())
+    assertEquals(listOf("Debug: unknown session event Something"), log)
+    event(9, "SessionPaused", state(paused = true))
+    assertTrue(tab().paused)
+  }
 
   @AfterTest fun stop() = scope.cancel()
 

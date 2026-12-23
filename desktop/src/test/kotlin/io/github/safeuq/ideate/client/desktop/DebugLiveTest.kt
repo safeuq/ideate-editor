@@ -11,6 +11,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -22,6 +23,7 @@ import io.github.safeuq.ideate.client.connect.ConnectionHistory
 import io.github.safeuq.ideate.client.connect.EditorApp
 import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.session.BreakpointClick
+import io.github.safeuq.ideate.client.session.DebugFrame
 import io.github.safeuq.ideate.client.session.ExitAnswer
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
@@ -44,10 +46,13 @@ import kotlin.time.Duration.Companion.minutes
 import org.jetbrains.skia.Image
 import org.junit.jupiter.api.Assumptions.assumeTrue
 
+private fun DebugFrame.name() = text.joinToString("") { it.text }
+
 /**
- * Debug against a live backend. Skipped unless `DRIVER_LINK` is set; `DRIVER_FILE` is a `Main.java`
- * that runs line 5 five times and prints "done", and `Application.Main` is the selected run
- * configuration. Screenshots go to `DRIVER_OUT`.
+ * Debug against a live backend. Skipped unless `DRIVER_LINK` is set; `DRIVER_FILE` is
+ * `<project>/src/Main.java`, which runs line 5 five times, prints "done", calls a lambda whose body
+ * is line 11 through the JDK, and writes `out/ended.txt` last. `Application.Main` is the selected
+ * run configuration. Screenshots go to `DRIVER_OUT`.
  */
 @OptIn(ExperimentalTestApi::class)
 class DebugLiveTest {
@@ -116,6 +121,8 @@ class DebugLiveTest {
     }
     // LafManager's state is created by its first reader (LogpointFocusLiveTest).
     LafManager.currentTheme
+    // The test's body ends after 1 minute otherwise, whatever testTimeout says.
+    System.setProperty("kotlinx.coroutines.test.default_timeout", "5m")
     val folder = Files.createTempDirectory("ideate-debug").toFile()
     val relay = Relay(port.toInt())
     val controller =
@@ -127,7 +134,7 @@ class DebugLiveTest {
         termux = null,
       )
     try {
-      runDesktopComposeUiTest(width = 1200, height = 800, testTimeout = 4.minutes) {
+      runDesktopComposeUiTest(width = 1200, height = 800, testTimeout = 5.minutes) {
         val icons = DesktopResources.JarIcons(clientLib, Density(1f))
         val size = mutableStateOf<Modifier>(Modifier)
         setContent {
@@ -158,6 +165,10 @@ class DebugLiveTest {
           val tops = buttons.fetchSemanticsNodes().map { it.boundsInRoot.top }
           buttons[tops.indexOf(tops.min())].performClick()
         }
+        fun pressText(text: String) {
+          poll(text) { onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+          onNodeWithText(text).performClick()
+        }
         fun tab() = state()?.debug?.selectedTab
         fun console() =
           tab()?.consoleId?.let { id ->
@@ -180,12 +191,26 @@ class DebugLiveTest {
         controller.session!!.open(requireNotNull(System.getenv("DRIVER_FILE")))
         poll("the editor") { state()?.selectedEditor != null }
         Thread.sleep(2_000)
-        controller.session!!.breakpointClick(BreakpointClick.Install(4))
-        poll("the breakpoint") { state()?.breakpoints?.isNotEmpty() == true }
+        for ((count, line) in listOf(4, 10).withIndex()) {
+          controller.session!!.breakpointClick(BreakpointClick.Install(line))
+          poll("a breakpoint at $line") { state()?.breakpoints?.size == count + 1 }
+        }
 
         pressDebug()
         poll("paused") { tab()?.paused == true && console()?.text?.isNotEmpty() == true }
+        poll("the frames") {
+          tab()?.pause?.let { !it.framesLoading && it.frames.size == 1 } == true
+        }
+        poll("the line") { state()?.executionPoint?.line == 4 }
         shot("debug-window")
+        onAllNodesWithContentDescription("Step Over", substring = true).onLast().performClick()
+        poll("a step") { state()?.executionPoint?.line == 3 }
+        shot("debug-stepped")
+        controller.session!!.debugResume(tab()!!.id)
+        poll("the next turn") { state()?.executionPoint?.line == 4 }
+        onNodeWithText("Console").performClick()
+        shot("debug-console")
+        onNodeWithText("Threads & Variables").performClick()
         size.value = Modifier.size(411.dp, 780.dp)
         shot("debug-phone-editor")
         controller.session!!.showToolWindow("Debug")
@@ -199,9 +224,51 @@ class DebugLiveTest {
         poll("a new session") { controller.session !== before }
         poll("paused again") { tab()?.paused == true && console()?.text == text }
         assertNotSame(before, controller.session)
+        poll("the line again") { state()?.executionPoint?.line == 4 }
+        poll("the frames again") { tab()?.pause?.frames?.size == 1 }
         shot("debug-reconnected")
 
         onAllNodesWithContentDescription("Resume Program", substring = true).onLast().performClick()
+        // A lambda the JDK calls.
+        poll("the lambda") {
+          tab()?.let {
+            if (it.paused && state()?.executionPoint?.line == 4)
+              controller.session!!.debugResume(it.id)
+          }
+          Thread.sleep(200)
+          state()?.executionPoint?.line == 10 && (tab()?.pause?.frames?.size ?: 0) > 1
+        }
+        poll("the frames' names") { tab()!!.pause!!.frames.last().name() == "main:10, Main" }
+        // The test's frame clock leaves out the grown list's layout after the reconnect (the app,
+        // tried
+        // the same way, doesn't); showing the view again lays it out.
+        pressText("Console")
+        pressText("Threads & Variables")
+        shot("debug-lambda")
+        // The JDK's frames, folded as in IntelliJ: they have no line.
+        pressText("2 hidden frames")
+        poll("no line") { state()?.executionPoint == null }
+        pressText("main:10, Main")
+        poll("the caller's line") {
+          state()?.executionPoint?.let { it.line == 9 && !it.isTopFrame } == true
+        }
+        shot("debug-caller")
+
+        val paused = tab()!!.pause!!.thread!!
+        pressText(paused.name)
+        poll("the other threads") {
+          tab()?.pause?.let { it.threads.size > 1 && !it.threadsLoading } == true
+        }
+        shot("debug-threads")
+        // Without frames: another thread's are in the JDK, and going there makes the backend ask
+        // about
+        // its decompiler's licence.
+        val other = tab()!!.pause!!.threads.first { "Signal Dispatcher" in it.name }
+        pressText(other.name)
+        poll("the other thread's frames") {
+          tab()?.pause?.let { it.thread?.name == other.name && !it.framesLoading } == true
+        }
+        shot("debug-other-thread")
         // Every turn of the loop pauses at the breakpoint.
         poll("the end") {
           tab()?.let { if (it.paused) controller.session!!.debugResume(it.id) }
@@ -226,6 +293,23 @@ class DebugLiveTest {
         waitForIdle()
         onNodeWithText("Debug").assertDoesNotExist()
         shot("debug-closed")
+
+        val ended =
+          File(requireNotNull(System.getenv("DRIVER_FILE")))
+            .resolve("../../out/ended.txt")
+            .normalize()
+        ended.delete()
+        pressDebug()
+        poll("the third run") { tab()?.paused == true }
+        poll("its frames") { tab()?.pause?.frames?.isNotEmpty() == true }
+        // Disconnect in the first moment of a pause can leave the program suspended (issue 523).
+        Thread.sleep(3_000)
+        controller.session!!.closeDebugTab(tab()!!.id)
+        poll("the question again") { state()?.debug?.closing != null }
+        waitForIdle()
+        onNodeWithText("Disconnect").performClick()
+        poll("the program to go on alone") { ended.exists() }
+        poll("no tab after Disconnect") { state()?.debug?.tabs?.isEmpty() == true }
       }
     } finally {
       controller.session?.state?.value?.log?.let {
