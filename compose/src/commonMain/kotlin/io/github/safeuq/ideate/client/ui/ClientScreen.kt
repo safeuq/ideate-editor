@@ -2014,6 +2014,7 @@ private fun EditorIsland(
             session::deleteLine,
             session::startNewLine,
             session::splitLine,
+            moveCarets = session::moveCarets,
             lineTakesBreakpoint = session::lineTakesBreakpoint,
             editBreakpoint = session::editBreakpoint,
             breakpointEnabled = session::setBreakpointEnabled,

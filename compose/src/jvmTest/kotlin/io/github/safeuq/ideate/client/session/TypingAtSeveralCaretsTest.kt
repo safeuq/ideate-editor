@@ -234,6 +234,34 @@ class TypingAtSeveralCaretsTest {
     assertEquals(touching, mergedCarets(touching, RdCaretId(true, 1)).first)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — carets move in one command, and those
+   * that reach the same place become one, the primary.
+   */
+  @Test
+  fun caretsMoveTogether() {
+    open("abc\nabc\n", caret(1, 1), caret(2, 2), caret(3, 5))
+    session.moveCarets(listOf(caret(1, 0), caret(2, 1), caret(3, 4)))
+    assertEquals(listOf(caret(1, 0), caret(2, 1), caret(3, 4)), session.carets)
+    assertEquals(1, sent.size)
+    session.moveCarets(listOf(caret(1, 0), caret(2, 0), caret(3, 0)))
+    assertEquals(1, session.carets.size)
+    assertEquals(session.carets.single().id, session.primary.id)
+    assertEquals(2, sent.size)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/613 — while only one caret is shown, a move
+   * leaves that one.
+   */
+  @Test
+  fun aMoveLeavesTheShownCaret() {
+    session.caretsShown = false
+    open("abc\nabc\n", caret(1, 1), caret(2, 5))
+    session.moveCarets(listOf(caret(1, 2), caret(2, 6)))
+    assertEquals(listOf(caret(2, 6)), session.carets)
+  }
+
   private companion object {
     val CURSORS =
       """

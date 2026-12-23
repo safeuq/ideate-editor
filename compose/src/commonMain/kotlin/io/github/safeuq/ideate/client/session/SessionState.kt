@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
 import androidx.compose.ui.unit.DpOffset
+import com.jetbrains.rd.ide.model.RdCaretId
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
 import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
@@ -331,6 +332,10 @@ data class EditorFile(
   val caret: Int = 0,
   val selectionStart: Int = 0,
   val selectionEnd: Int = 0,
+  /** The primary caret's id; [caret] and the selection are its own. */
+  @Transient val caretId: RdCaretId = FIRST_CARET,
+  /** The carets beside the primary one. */
+  @Transient val otherCarets: List<EditorCaret> = emptyList(),
   /**
    * False until the backend has sent the document's version and the editor's caret, or while
    * catching up with it.
@@ -363,6 +368,13 @@ data class EditorFile(
   /** Text annotations (Git blame) of the open annotation providers, per line. */
   val annotations: List<LineAnnotation> = emptyList(),
 ) {
+  val primaryCaret
+    get() = EditorCaret(caretId, caret, selectionStart, selectionEnd)
+
+  /** Every caret, by its place in the text. */
+  val carets
+    get() = (otherCarets + primaryCaret).sortedBy { it.offset }
+
   val name: String
     get() = title ?: path.substringAfterLast('/')
 }

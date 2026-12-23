@@ -1,0 +1,173 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
+import com.jetbrains.rd.ide.model.RdCaretId
+import io.github.safeuq.ideate.client.session.EditorCaret
+import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/** The keys that move carets, in an editor with one caret and with several. */
+class MovingSeveralCaretsTest {
+  private val scheme =
+    EditorScheme(
+      "Test",
+      listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFFFFFFF, background = 0xFF000000))),
+      listOf(emptyMap()),
+      emptyMap(),
+    )
+  private var file by mutableStateOf(EditorFile("/A.java", "", emptyList(), emptyList()))
+
+  private fun caret(number: Long, offset: Int, start: Int = offset, end: Int = offset) =
+    EditorCaret(RdCaretId(number == 1L, number), offset, start, end)
+
+  /** Puts [carets] into the file, the last one as the primary. */
+  private fun place(carets: List<EditorCaret>) {
+    val primary = carets.last()
+    file =
+      file.copy(
+        caret = primary.offset,
+        selectionStart = primary.selectionStart,
+        selectionEnd = primary.selectionEnd,
+        caretId = primary.id,
+        otherCarets = carets - primary,
+      )
+  }
+
+  /** The moves the session has not shown yet, while [slow]. */
+  private val waiting = mutableListOf<List<EditorCaret>>()
+  private var slow = false
+
+  private fun moved(carets: List<EditorCaret>) {
+    if (slow) waiting += carets else place(carets)
+  }
+
+  private fun showEditor(text: String, check: ComposeUiTest.() -> Unit) {
+    file = EditorFile("/A.java", text, emptyList(), emptyList(), editable = true)
+    val actions =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = { offset, anchor ->
+          moved(listOf(caret(1, offset, minOf(offset, anchor), maxOf(offset, anchor))))
+        },
+        undo = {},
+        redo = {},
+        moveCarets = { carets -> moved(carets.sortedBy { it.id.number }) },
+      )
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(file, scheme, actions, Modifier.size(300.dp, 200.dp).testTag("editor"))
+        }
+      },
+    ) {
+      // The keys go to the editor that was clicked.
+      onNodeWithTag("editor").performMouseInput { click(Offset(100.dp.toPx(), 10.dp.toPx())) }
+      waitForIdle()
+      check()
+    }
+  }
+
+  private fun ComposeUiTest.press(key: Key, shift: Boolean = false) {
+    onNodeWithTag("editor").performKeyInput {
+      if (shift) keyDown(Key.ShiftLeft)
+      pressKey(key)
+      if (shift) keyUp(Key.ShiftLeft)
+    }
+    waitForIdle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — an arrow key moves every caret, each
+   * with the column it keeps over a short line.
+   */
+  @Test
+  fun eachCaretKeepsItsOwnColumn() =
+    showEditor("abcdef\nabcdef\nx\nabcdef\nabcdef\n") {
+      place(listOf(caret(1, 3), caret(2, 12)))
+      waitForIdle()
+      press(Key.DirectionDown)
+      assertEquals(listOf(caret(1, 10), caret(2, 15)), file.carets)
+      press(Key.DirectionDown)
+      assertEquals(listOf(caret(1, 15), caret(2, 21)), file.carets)
+      press(Key.DirectionDown)
+      assertEquals(listOf(caret(1, 19), caret(2, 28)), file.carets)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — with Shift each caret extends its own
+   * selection, and without it each goes to its own selection's edge.
+   */
+  @Test
+  fun eachCaretHasItsOwnSelection() =
+    showEditor("abcdef\nabcdef\n") {
+      place(listOf(caret(1, 3), caret(2, 10)))
+      waitForIdle()
+      press(Key.DirectionLeft, shift = true)
+      press(Key.DirectionLeft, shift = true)
+      assertEquals(listOf(caret(1, 1, 1, 3), caret(2, 8, 8, 10)), file.carets)
+      press(Key.DirectionRight)
+      assertEquals(listOf(caret(1, 3), caret(2, 10)), file.carets)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/619 — Down went to the column of the last
+   * move, not to the caret's own, after typing had moved the caret (`CaretImpl.myDesiredX` is reset
+   * then).
+   */
+  @Test
+  fun downAfterTypingKeepsTheNewColumn() =
+    showEditor("abcdef\nabcdef\n") {
+      place(listOf(caret(1, 1)))
+      waitForIdle()
+      press(Key.DirectionRight)
+      // Typing: the text and the caret change without a move.
+      file = file.copy(text = "abXYcdef\nabcdef\n", caret = 4, selectionStart = 4, selectionEnd = 4)
+      waitForIdle()
+      press(Key.DirectionDown)
+      assertEquals(9 + 4, file.caret)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/620 — a key pressed again before the editor
+   * drew the first press started from the old place, so one press was lost.
+   */
+  @Test
+  fun quickPressesAllCount() =
+    showEditor("abcdef\n\nabcdef\nabcdef\n") {
+      place(listOf(caret(1, 5)))
+      waitForIdle()
+      slow = true
+      press(Key.DirectionDown)
+      press(Key.DirectionDown)
+      assertEquals(listOf(7, 13), waiting.map { it.single().offset })
+      // The first one shows; the next press still goes on from the second.
+      place(waiting.first())
+      waitForIdle()
+      press(Key.DirectionDown)
+      assertEquals(20, waiting.last().single().offset)
+    }
+}

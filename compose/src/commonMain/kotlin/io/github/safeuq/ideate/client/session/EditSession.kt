@@ -298,7 +298,7 @@ class EditSession(
   /** The newest caret, which the view follows (`CaretModel.getPrimaryCaret`). */
   private var primaryCaret = FIRST_CARET
 
-  private val primary
+  internal val primary
     get() = carets.firstOrNull { it.id == primaryCaret } ?: carets.first()
 
   /** The primary caret's offset. */
@@ -620,11 +620,26 @@ class EditSession(
    */
   fun leavePrimaryCaret() = perform(atEveryCaret = true) {}
 
-  private fun sendCaretChange(after: List<EditorCaret>) {
+  /**
+   * Moves each caret to its place in [moved], found by id, as one command; carets that meet become
+   * one.
+   */
+  fun moveCarets(moved: List<EditorCaret>) =
+    perform(atEveryCaret = true) {
+      val (after, kept) =
+        mergedCarets(
+          carets.map { caret -> moved.find { it.id == caret.id }?.within(text.length) ?: caret },
+          primary.id,
+        )
+      if (after != carets) sendCaretChange(after, kept)
+    }
+
+  private fun sendCaretChange(after: List<EditorCaret>, newPrimary: RdCaretId = primary.id) {
     val before = snapshot()
     val oldState = caretState()
     val editorBefore = editorVersion
     carets = after
+    primaryCaret = newPrimary
     val newState = caretState()
     editorVersion =
       RdEditorVersion(editorBefore.caretModelVersion + 1, documentVersion.hash, caretHash())
@@ -1660,6 +1675,18 @@ data class EditorCaret(
     caret.selection.end.offset,
   )
 
+  /** The end of the selection that stays when it is extended; the caret without a selection. */
+  val anchor
+    get() = if (selectionStart == offset) selectionEnd else selectionStart
+
+  internal fun within(length: Int) =
+    EditorCaret(
+      id,
+      offset.coerceIn(0, length),
+      selectionStart.coerceIn(0, length),
+      selectionEnd.coerceIn(0, length),
+    )
+
   /** Where the caret and its selection are after [edit], made at another caret. */
   internal fun movedBy(edit: EditSession.TextEdit) =
     EditorCaret(
@@ -1708,4 +1735,4 @@ internal fun mergedCarets(
   return merged to keptPrimary
 }
 
-private val FIRST_CARET = RdCaretId(true, 1)
+internal val FIRST_CARET = RdCaretId(true, 1)

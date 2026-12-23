@@ -1835,6 +1835,12 @@ class ClientSession(
     selectedEditSession()?.moveCaret(offset, anchor)
   }
 
+  /** Moves every caret of the selected file ([EditSession.moveCarets]). */
+  fun moveCarets(moved: List<EditorCaret>) = onRd {
+    completion?.cancel()
+    selectedEditSession()?.moveCarets(moved)
+  }
+
   /** Delete to Word Start / End, run in the selected file; the completion hides first. */
   fun deleteToWord(actionId: String, toStart: Boolean, camelWords: Boolean) = onRd {
     completion?.cancel()
@@ -6740,6 +6746,8 @@ class ClientSession(
         caret = session?.caret ?: 0,
         selectionStart = session?.selectionStart ?: 0,
         selectionEnd = session?.selectionEnd ?: 0,
+        caretId = session?.primary?.id ?: FIRST_CARET,
+        otherCarets = session?.run { carets - primary }.orEmpty(),
         editable = session != null,
         daemon = daemonStates[documentId] ?: DaemonStatus(),
         caretToShow = caretToShow,

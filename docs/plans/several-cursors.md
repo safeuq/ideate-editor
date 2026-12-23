@@ -98,3 +98,12 @@ Not traced: a typed letter, because the scratch client gets no key presses, and 
 - **Step 1** (issue 613): the session keeps every caret the backend sends. Before the user types, moves the caret or runs an action on the backend, it tells the backend that only the primary caret is left (`EditSession.keepPrimaryCaret`).
 - **Step 2**: a letter, Enter, Backspace, Delete and Delete to Word run at every caret, in one command, from the top down; carets that meet become one (`mergedCarets`, after `CaretModelImpl.mergeOverlappingCaretsAndSelections`). It is off (`EditSession.caretsShown`) until step 4 draws the carets and takes the switch away.
 - **The letter, checked against the backend** with the switch on: three carets made with Clone Caret Below, ` // ab` typed, then Backspace, Enter and `q`. After each save the file on disk had the text Ideate showed, at all three places, and the status bar said "3 carets". One Undo took back `q` at all three.
+
+## Addendum (2026-12-23, 18:39 IST): step 3, moving
+
+- Left, Right, Up, Down, Home, End, word, page and page edge moves, each with and without selection, are functions from one caret to its new place (`CaretMove`), run for every caret (`moveEach` in EditorView.kt, as `EditorActionHandler.ForEachCaret`). `EditSession.moveCarets` sends them as one command and makes carets that meet one.
+- **Page moves**: each caret goes its own page; the view scrolls once.
+- **Text Start, Text End, Select All and a click** leave the primary caret, as in step 0's table.
+- **The kept column** (`KeptColumns`, `CaretImpl.myDesiredX`) is each caret's own and holds only while the caret stands where the last move left it. Before, one column was kept for the editor and typing didn't reset it, so Down went to the old column (issue 619).
+- **Swap Selection Boundaries and Esc** still act on the primary caret only; they come with step 5.
+- **Quick presses** (`SentMoves`, issue 620): a move starts from where the last one sent ends, not from the carets drawn, which follow a moment later. Found in the live check: of five quick Downs one was lost, on main too.

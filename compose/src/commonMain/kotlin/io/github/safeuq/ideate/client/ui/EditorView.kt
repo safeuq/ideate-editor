@@ -124,6 +124,7 @@ import io.github.safeuq.ideate.client.session.BreakpointSpot
 import io.github.safeuq.ideate.client.session.Breakpoints
 import io.github.safeuq.ideate.client.session.ChangeLines
 import io.github.safeuq.ideate.client.session.ChangeMarkers
+import io.github.safeuq.ideate.client.session.EditorCaret
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.EditorKey
@@ -490,6 +491,8 @@ class EditorActions(
    * text was replaced (Replace All).
    */
   val replaceText: (TextChange, caretAfter: Int, wholeText: Boolean) -> Unit = { _, _, _ -> },
+  /** Every caret's new place, for an editor that can have several; null for one with one caret. */
+  val moveCarets: ((List<EditorCaret>) -> Unit)? = null,
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -1062,7 +1065,8 @@ fun EditorView(
   val anchor =
     if (file.selectionStart == file.selectionEnd) null
     else if (file.selectionStart == caret) file.selectionEnd else file.selectionStart
-  var preferredColumn by remember(file.path) { mutableIntStateOf(0) }
+  val keptColumns = remember(file.path) { KeptColumns() }
+  val sentMoves = remember(file.path) { SentMoves() }
   // ParameterInfoController closes the hint when the caret leaves the call's argument range. The
   // backend widens the range as you type inside it; the wait lets that update arrive first.
   LaunchedEffect(caret, parameterInfo?.from, parameterInfo?.to) {
@@ -1390,17 +1394,31 @@ fun EditorView(
   /**
    * The end of the selection that stays when it is extended; the caret when nothing is selected.
    */
-  fun selectionAnchor(): Int {
-    val now = currentFile
-    return if (now.selectionStart == now.selectionEnd) now.caret
-    else if (now.selectionStart == now.caret) now.selectionEnd else now.selectionStart
-  }
+  fun selectionAnchor(): Int = currentFile.primaryCaret.anchor
 
-  fun moveTo(offset: Int, extend: Boolean, keepColumn: Boolean = false) {
+  /** Moves the primary caret; it is the only one left then. */
+  fun moveTo(offset: Int, extend: Boolean) {
+    sentMoves.clear()
     val target = offset.coerceIn(0, currentFile.text.length)
     actions.moveCaret(target, if (extend) selectionAnchor() else target)
-    if (!keepColumn)
-      preferredColumn = currentVisual.columnOf(currentVisual.visualRowOf(target), target)
+  }
+
+  /** Moves every caret, as `EditorActionHandler.ForEachCaret` does. */
+  fun moveEach(extend: Boolean, move: (EditorCaret) -> CaretMove) {
+    val now = currentFile
+    val moveCarets = actions.moveCarets
+    val shown = if (moveCarets == null) listOf(now.primaryCaret) else now.carets
+    val moved =
+      sentMoves.latest(shown, now.text).map { caret ->
+        val to = move(caret)
+        val target = to.offset.coerceIn(0, now.text.length)
+        val anchor = if (extend) caret.anchor else target
+        keptColumns.moved(caret.id, target, to)
+        EditorCaret(caret.id, target, minOf(anchor, target), maxOf(anchor, target))
+      }
+    sentMoves.sent(moved)
+    if (moveCarets != null && moved.size > 1) moveCarets(moved)
+    else moved.single().let { actions.moveCaret(it.offset, it.anchor) }
   }
 
   /**
@@ -1739,33 +1757,22 @@ fun EditorView(
     val line = lines.lineOf(caret)
     // Up and down go by visual rows: a collapsed region is one row.
     val row = visual.visualRowOf(caret)
-    // fromRow is the caret's row, or the selection's edge row with the plain arrows (IntelliJ's
-    // MoveCaretUpOrDownHandler, see upDownOrigin below).
-    fun up(extend: Boolean, fromRow: Int = row) =
-      if (fromRow > 0)
-        moveTo(visual.offsetAt(fromRow - 1, preferredColumn), extend, keepColumn = true)
-      else moveTo(0, extend)
-    fun down(extend: Boolean, fromRow: Int = row) =
-      if (fromRow + 1 < visual.rowCount)
-        moveTo(visual.offsetAt(fromRow + 1, preferredColumn), extend, keepColumn = true)
-      else moveTo(file.text.length, extend)
     // With a selection the plain arrow starts at the selection's edge and keeps its column,
-    // IntelliJ's moveToOffset reset (MoveCaretUpOrDownHandler.java:25-33); verticalArrowTarget
-    // does the whole step, including the first/last row cases' preferred column.
-    fun arrowWithSelection(upward: Boolean) {
-      val (target, column) =
-        verticalArrowTarget(
-          visual,
-          file.text.length,
-          caret,
-          currentFile.selectionStart,
-          currentFile.selectionEnd,
-          preferredColumn,
-          upward,
-        )
-      moveTo(target, false, keepColumn = true)
-      preferredColumn = column
-    }
+    // IntelliJ's moveToOffset reset (MoveCaretUpOrDownHandler.java:25-33).
+    fun upOrDown(upward: Boolean, extend: Boolean) =
+      moveEach(extend) {
+        val (target, column) =
+          verticalArrowTarget(
+            visual,
+            file.text.length,
+            it.offset,
+            if (extend) it.offset else it.selectionStart,
+            if (extend) it.offset else it.selectionEnd,
+            keptColumns.of(it, visual),
+            upward,
+          )
+        CaretMove(target, column)
+      }
     // Page Up / Page Down (EditorActionUtil.moveCaretPageUp :811-818, moveCaretPageDown
     // :820-829): a page is whole visible rows, the scroll moves one page and the caret keeps its
     // column, clamped to the first / last row.
@@ -1779,7 +1786,12 @@ fun EditorView(
       // shown.
       stickyScroll.launch {
         listState.scrollToItem(move.firstVisibleRow)
-        moveTo(visual.offsetAt(move.caretRow, preferredColumn), extend, keepColumn = true)
+        moveEach(extend) {
+          val from = visual.visualRowOf(it.offset)
+          val to = pageMove(from, visual.rowCount, move.firstVisibleRow, pageRows, down).caretRow
+          val column = keptColumns.of(it, visual)
+          CaretMove(visual.offsetAt(to, column), column)
+        }
       }
     }
     // Page Top / Page Bottom (EditorActionUtil.moveCaretPageTop :892-904,
@@ -1795,7 +1807,10 @@ fun EditorView(
       val target =
         if (bottom) pageBottomRow(scrollY, height, mapper) else pageTopRow(scrollY, height, mapper)
       // The caret keeps its visual column (moveToVisualPosition with the caret's column).
-      moveTo(visual.offsetAt(target, visual.columnOf(row, caret)), extend)
+      moveEach(extend) {
+        val column = visual.columnOf(visual.visualRowOf(it.offset), it.offset)
+        CaretMove(visual.offsetAt(target, column))
+      }
     }
     // Scroll Up / Scroll Down (ScrollUpAction.java:22 and ScrollDownAction, via
     // EditorActionUtil.scrollRelatively) move the view one row, the caret does not move.
@@ -1820,55 +1835,50 @@ fun EditorView(
     // ⌘- / ⌘= and the Folding menu, run here as JetBrains Client does (its own folding model).
     fun fold(changes: Map<Long, Boolean>) = foldKeepingCaret(changes)
     // IntelliJ's smart Home (EditorActionUtil.moveCaretToLineStart, in HomeKey.kt).
-    fun lineStart(extend: Boolean) {
-      val column =
-        homeColumn(
-          { lineIndex -> file.text.substring(lines.starts[lineIndex], lines.end(lineIndex)) },
-          line,
-          caret - lines.starts[line],
-          editorShown.smartHome,
-        )
-      moveTo(lines.starts[line] + column, extend)
-    }
+    fun lineStart(extend: Boolean) =
+      moveEach(extend) {
+        val caretLine = lines.lineOf(it.offset)
+        val column =
+          homeColumn(
+            { lineIndex -> file.text.substring(lines.starts[lineIndex], lines.end(lineIndex)) },
+            caretLine,
+            it.offset - lines.starts[caretLine],
+            editorShown.smartHome,
+          )
+        CaretMove(lines.starts[caretLine] + column)
+      }
     // IntelliJ's End (EditorActionUtil.moveCaretToLineEnd, in HomeKey.kt); both actions pass the
     // same ignoreTrailingWhitespace as LineEndAction.java:22 and
     // LineEndWithSelectionAction.java:30.
-    fun lineEnd(extend: Boolean) {
-      val rowEnd = visual.row(row).end
-      moveTo(
-        endOffset(file.text, rowEnd, lines.starts[lines.lineOf(rowEnd)], caret),
-        extend,
-      )
-    }
+    fun lineEnd(extend: Boolean) =
+      moveEach(extend) {
+        val rowEnd = visual.row(visual.visualRowOf(it.offset)).end
+        CaretMove(endOffset(file.text, rowEnd, lines.starts[lines.lineOf(rowEnd)], it.offset))
+      }
+    // IntelliJ's Left/Right (MoveCaretLeftOrRightHandler): with the caret inside the selection, the
+    // arrow goes to its edge.
+    fun leftOrRight(right: Boolean) =
+      moveEach(false) {
+        CaretMove(leftRightTarget(it.offset, it.selectionStart, it.selectionEnd, right))
+      }
+    // Next/Previous Word run here as in JetBrains Client (NextPrevWordHandler.java:42-47).
+    // Word moves jump over collapsed folds as EditorActionUtil.moveToNextCaretStop does
+    // (:676-705, :770-794); the "DifferentHumpsMode" ids use the opposite of the setting
+    // (NextPrevWordHandler.java:42-46).
+    fun word(forward: Boolean, extend: Boolean, otherHumps: Boolean = false) =
+      moveEach(extend) {
+        val camelWords = editorShown.camelWords != otherHumps
+        CaretMove(wordMoveTarget(file.text, it.offset, camelWords, folds, forward))
+      }
     when (actionId) {
-      // IntelliJ's Left/Right (MoveCaretLeftOrRightHandler): with the caret inside the selection,
-      // the arrow goes to its edge; currentFile is the snapshot moveTo reads.
-      "EditorLeft" ->
-        moveTo(
-          leftRightTarget(
-            caret,
-            currentFile.selectionStart,
-            currentFile.selectionEnd,
-            right = false,
-          ),
-          false,
-        )
-      "EditorLeftWithSelection" -> moveTo(caret - 1, true)
-      "EditorRight" ->
-        moveTo(
-          leftRightTarget(
-            caret,
-            currentFile.selectionStart,
-            currentFile.selectionEnd,
-            right = true,
-          ),
-          false,
-        )
-      "EditorRightWithSelection" -> moveTo(caret + 1, true)
-      "EditorUp" -> arrowWithSelection(upward = true)
-      "EditorUpWithSelection" -> up(true)
-      "EditorDown" -> arrowWithSelection(upward = false)
-      "EditorDownWithSelection" -> down(true)
+      "EditorLeft" -> leftOrRight(right = false)
+      "EditorLeftWithSelection" -> moveEach(true) { CaretMove(it.offset - 1) }
+      "EditorRight" -> leftOrRight(right = true)
+      "EditorRightWithSelection" -> moveEach(true) { CaretMove(it.offset + 1) }
+      "EditorUp" -> upOrDown(upward = true, extend = false)
+      "EditorUpWithSelection" -> upOrDown(upward = true, extend = true)
+      "EditorDown" -> upOrDown(upward = false, extend = false)
+      "EditorDownWithSelection" -> upOrDown(upward = false, extend = true)
       "EditorPageUp" -> page(down = false, extend = false)
       "EditorPageUpWithSelection" -> page(down = false, extend = true)
       "EditorPageDown" -> page(down = true, extend = false)
@@ -1899,50 +1909,18 @@ fun EditorView(
       "EditorLineStartWithSelection" -> lineStart(true)
       "EditorLineEnd" -> lineEnd(false)
       "EditorLineEndWithSelection" -> lineEnd(true)
-      // Next/Previous Word run here as in JetBrains Client (NextPrevWordHandler.java:42-47).
-      // Word moves jump over collapsed folds as EditorActionUtil.moveToNextCaretStop does
-      // (:676-705, :770-794); the "DifferentHumpsMode" ids use the opposite of the setting
-      // (NextPrevWordHandler.java:42-46).
-      "EditorNextWord" ->
-        moveTo(
-          wordMoveTarget(file.text, caret, editorShown.camelWords, folds, forward = true),
-          false,
-        )
-      "EditorNextWordWithSelection" ->
-        moveTo(
-          wordMoveTarget(file.text, caret, editorShown.camelWords, folds, forward = true),
-          true,
-        )
-      "EditorPreviousWord" ->
-        moveTo(
-          wordMoveTarget(file.text, caret, editorShown.camelWords, folds, forward = false),
-          false,
-        )
-      "EditorPreviousWordWithSelection" ->
-        moveTo(
-          wordMoveTarget(file.text, caret, editorShown.camelWords, folds, forward = false),
-          true,
-        )
+      "EditorNextWord" -> word(forward = true, extend = false)
+      "EditorNextWordWithSelection" -> word(forward = true, extend = true)
+      "EditorPreviousWord" -> word(forward = false, extend = false)
+      "EditorPreviousWordWithSelection" -> word(forward = false, extend = true)
       "EditorNextWordInDifferentHumpsMode" ->
-        moveTo(
-          wordMoveTarget(file.text, caret, !editorShown.camelWords, folds, forward = true),
-          false,
-        )
+        word(forward = true, extend = false, otherHumps = true)
       "EditorNextWordInDifferentHumpsModeWithSelection" ->
-        moveTo(
-          wordMoveTarget(file.text, caret, !editorShown.camelWords, folds, forward = true),
-          true,
-        )
+        word(forward = true, extend = true, otherHumps = true)
       "EditorPreviousWordInDifferentHumpsMode" ->
-        moveTo(
-          wordMoveTarget(file.text, caret, !editorShown.camelWords, folds, forward = false),
-          false,
-        )
+        word(forward = false, extend = false, otherHumps = true)
       "EditorPreviousWordInDifferentHumpsModeWithSelection" ->
-        moveTo(
-          wordMoveTarget(file.text, caret, !editorShown.camelWords, folds, forward = false),
-          true,
-        )
+        word(forward = false, extend = true, otherHumps = true)
       "CollapseRegion" -> fold(Folding.collapseAt(folds, line, lines::lineOf))
       "ExpandRegion" -> fold(Folding.expandAt(folds, line, lines::lineOf))
       "CollapseAllRegions" -> fold(Folding.all(folds, expanded = false))

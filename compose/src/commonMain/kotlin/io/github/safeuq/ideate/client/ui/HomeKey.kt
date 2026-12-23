@@ -1,7 +1,61 @@
 package io.github.safeuq.ideate.client.ui
 
+import com.jetbrains.rd.ide.model.RdCaretId
+import io.github.safeuq.ideate.client.session.EditorCaret
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.VisualLines
+
+/**
+ * Where a move takes one caret. [keptColumn] is the column the next Up or Down aims at when the row
+ * reached is too short for it; null for the column the caret then stands in.
+ */
+internal class CaretMove(val offset: Int, val keptColumn: Int? = null)
+
+/**
+ * The column each caret keeps while it goes up and down (`CaretImpl.myDesiredX`). It holds only as
+ * long as the caret stands where that move left it: typing, a click or the backend sets
+ * `myDesiredX` back to -1.
+ */
+internal class KeptColumns {
+  private val columns = mutableMapOf<RdCaretId, Pair<Int, Int>>()
+
+  /** The column [caret] aims at. */
+  fun of(caret: EditorCaret, visual: VisualLines): Int =
+    columns[caret.id]?.takeIf { it.first == caret.offset }?.second
+      ?: visual.columnOf(visual.visualRowOf(caret.offset), caret.offset)
+
+  /** The caret [id] goes to [offset], as [move] says. */
+  fun moved(id: RdCaretId, offset: Int, move: CaretMove) {
+    if (move.keptColumn == null) columns -= id else columns[id] = offset to move.keptColumn
+  }
+}
+
+/**
+ * Where the carets are once every move sent so far is done. The file the view draws follows a
+ * moment later, and a second quick press of a key must start where the first one ends.
+ */
+internal class SentMoves {
+  private var text = ""
+  private val steps = mutableListOf<List<EditorCaret>>()
+
+  /** The carets to move, when the file drawn has [shown] in [shownText]. */
+  fun latest(shown: List<EditorCaret>, shownText: String): List<EditorCaret> {
+    val reached = if (shownText == text) steps.lastIndexOf(shown) else -1
+    if (reached < 0) {
+      // The carets went elsewhere by something other than these moves.
+      text = shownText
+      steps.clear()
+      steps += shown
+    } else steps.subList(0, reached).clear()
+    return steps.last()
+  }
+
+  fun sent(carets: List<EditorCaret>) {
+    steps += carets
+  }
+
+  fun clear() = steps.clear()
+}
 
 /**
  * The column Home moves the caret to on a logical line, as IntelliJ's `moveCaretToLineStart` does
