@@ -1900,6 +1900,12 @@ class ClientSession(
    */
   fun paste(text: String) = paste(text, "EditorPaste")
 
+  /** Cut at several carets ([EditSession.cut]); the copy came before. */
+  fun cut() = onRd {
+    completion?.cancel()
+    selectedEditSession()?.cut()
+  }
+
   /** Paste as Plain Text: the backend's `EditorPasteSimple`, without its paste processing. */
   fun pasteSimple(text: String) = paste(text, "EditorPasteSimple")
 

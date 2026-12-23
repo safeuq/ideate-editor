@@ -2016,6 +2016,7 @@ private fun EditorIsland(
             session::splitLine,
             moveCarets = session::moveCarets,
             caretAction = session::caretAction,
+            cutAtCarets = session::cut,
             lineTakesBreakpoint = session::lineTakesBreakpoint,
             editBreakpoint = session::editBreakpoint,
             breakpointEnabled = session::setBreakpointEnabled,

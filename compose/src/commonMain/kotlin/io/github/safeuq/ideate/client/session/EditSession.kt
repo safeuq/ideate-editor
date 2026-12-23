@@ -478,23 +478,47 @@ class EditSession(
    * [actionId] action (`EditorPaste`, or `EditorPasteSimple` for Paste as Plain Text), with the
    * plain insertion as the local guess. The backend pastes from the `ClipboardModel` the session
    * filled just before; when it also reformats, adds imports or moves the caret, its answer differs
-   * and replaces the guess.
+   * and replaces the guess. Several carets share the text ([pastedParts]).
    */
-  fun paste(text: String, actionId: String = "EditorPaste") = perform {
-    if (text.isEmpty()) return@perform
-    val (offset, removed) = replacedRange()
-    editorAction(
-      actionId,
-      offset,
-      removed,
-      text,
-      offset + text.length,
-      "Paste",
-      "Paste",
-      null,
-      null,
-    )
-  }
+  fun paste(text: String, actionId: String = "EditorPaste") =
+    perform(atEveryCaret = true) {
+      if (text.isEmpty()) return@perform
+      val parts = pastedParts(text, carets.size).iterator()
+      editorAction(actionId, "Paste", "Paste", null) { caret ->
+        val part = parts.next()
+        if (part.isEmpty() && caret.selectionStart == caret.selectionEnd) null
+        else replaceSelection(caret, part)
+      }
+    }
+
+  /**
+   * Cut at several carets, after the copy (`CutAction.Handler`): what [copiedRanges] gives goes,
+   * and nothing at a caret without a selection when another has one. Sent as [replace] is.
+   */
+  fun cut() =
+    perform(atEveryCaret = true) {
+      val ranges =
+        copiedRanges(text, carets).entries.associate { (caret, range) ->
+          caret.id to range.last + 1 - range.first
+        }
+      val lines = carets.none { it.selectionStart < it.selectionEnd }
+      val edited =
+        edit(
+          "#Cut",
+          "#Cut",
+          null,
+          null,
+          at = { caret ->
+            val start =
+              if (lines) text.lastIndexOf('\n', caret.offset - 1) + 1 else caret.selectionStart
+            val length = ranges[caret.id] ?: 0
+            if (length == 0) null else CaretEdit(start, text.substring(start, start + length), "")
+          },
+        ) { patch ->
+          RdApplyPatchRequest(patch)
+        }
+      if (edited) sendTransparentMarker(checksEdit = true)
+    }
 
   fun backspace() =
     perform(atEveryCaret = true) {

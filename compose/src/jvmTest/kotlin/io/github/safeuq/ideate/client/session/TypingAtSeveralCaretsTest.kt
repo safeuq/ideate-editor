@@ -318,6 +318,51 @@ class TypingAtSeveralCaretsTest {
     assertEquals(3, session.primary.id.number)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — a line of the text for each caret, or
+   * one line for all; carets without one get nothing.
+   */
+  @Test
+  fun pasteSharesTheLines() {
+    open("1\n2\n3\n", caret(1, 1), caret(2, 2, 2, 3), caret(3, 5))
+    session.paste("a\nb")
+    assertEquals("1a\nb\n3\n", session.text)
+    assertEquals("EditorPaste", assertIs<RdCallEditorActionRequest>(sent.first()).actionId)
+    session.paste("-\n")
+    assertEquals("1a-\nb-\n3-\n", session.text)
+    assertEquals(listOf("a\n"), pastedParts("a\n", 1))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — Copy joins the selections, an empty
+   * one too, and Cut deletes only them.
+   */
+  @Test
+  fun cutTakesTheSelections() {
+    val text = "one\ntwo\nthree\n"
+    val carets = arrayOf(caret(1, 3, 0, 3), caret(2, 5), caret(3, 10, 8, 10))
+    assertEquals("one\n\nth", copiedText(text, carets.toList()))
+    open(text, *carets)
+    session.cut()
+    assertEquals("\ntwo\nree\n", session.text)
+    assertEquals(listOf(caret(1, 0), caret(2, 2), caret(3, 5)), session.carets)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — without a selection each caret's line
+   * goes, once for carets in the same line; the last one is copied with a line break.
+   */
+  @Test
+  fun cutWithoutASelectionTakesTheLines() {
+    val text = "one\ntwo\nthree\nfour"
+    val carets = arrayOf(caret(1, 1), caret(2, 2), caret(3, 5), caret(4, 16))
+    assertEquals("one\n\ntwo\n\nfour\n", copiedText(text, carets.toList()))
+    open(text, *carets)
+    session.cut()
+    assertEquals("three\n", session.text)
+    assertEquals(listOf(0, 6), session.carets.map { it.offset })
+  }
+
   private companion object {
     val CURSORS =
       """

@@ -159,6 +159,8 @@ import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.session.UsagesPopup
 import io.github.safeuq.ideate.client.session.VisualLines
 import io.github.safeuq.ideate.client.session.Whitespaces
+import io.github.safeuq.ideate.client.session.copiedRanges
+import io.github.safeuq.ideate.client.session.copiedText
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.htmlText
@@ -496,6 +498,8 @@ class EditorActions(
   val moveCarets: ((List<EditorCaret>) -> Unit)? = null,
   /** Adds or removes carets (ClientSession.caretAction), null as for [moveCarets]. */
   val caretAction: ((actionId: String, offset: Int?) -> Unit)? = null,
+  /** Deletes what a Cut at several carets just copied (ClientSession.cut). */
+  val cutAtCarets: () -> Unit = {},
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -1440,21 +1444,9 @@ fun EditorView(
 
   val clipboard = LocalClipboardManager.current
 
-  /** The selection, or the caret's whole line with its line break: what IntelliJ copies. */
-  fun copyRange(): Pair<Int, Int> {
-    val current = currentFile
-    if (current.selectionStart != current.selectionEnd)
-      return minOf(current.selectionStart, current.selectionEnd) to
-        maxOf(current.selectionStart, current.selectionEnd)
-    val line = currentLines.lineOf(current.caret)
-    val end =
-      if (line + 1 < currentLines.count) currentLines.starts[line + 1] else current.text.length
-    return currentLines.starts[line] to end
-  }
-
   fun copy() {
-    val (start, end) = copyRange()
-    val copiedText = currentFile.text.substring(start, end)
+    val copiedText = copiedText(currentFile.text, currentFile.carets)
+    if (copiedText.isEmpty()) return
     clipboard.setText(AnnotatedString(copiedText))
     actions.copied(copiedText)
   }
@@ -1468,10 +1460,13 @@ fun EditorView(
   }
 
   fun cut() {
-    val (start, end) = copyRange()
-    if (start == end) return
+    val now = currentFile
     copy()
-    actions.moveCaret(end, start)
+    sentMoves.clear()
+    if (now.otherCarets.isNotEmpty()) return actions.cutAtCarets()
+    val range = copiedRanges(now.text, now.carets).values.single()
+    if (range.isEmpty()) return
+    actions.moveCaret(range.last + 1, range.first)
     actions.key(EditorKey.BACKSPACE)
   }
 

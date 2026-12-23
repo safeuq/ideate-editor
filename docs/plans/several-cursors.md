@@ -125,3 +125,10 @@ Not traced: a typed letter, because the scratch client gets no key presses, and 
 - **"Not found, try again to search from top"** shows under the caret and goes with a change of the text or scrolling, as in the client.
 - **Smaller than the client**: over 1000 carets nothing happens, without the client's message; and Find Next between two presses of Add Selection for Next Occurrence ends the whole-word search.
 - **Checked against the backend**: two presses of ⌃G on `one`, a third for the hint, ⌃⇧G, Esc, ⌃⌘G, `uno` typed over both, a third caret with a ⌥⇧ click, `Z` typed. The saved file had the text Ideate showed.
+
+## Addendum (2026-12-23, 19:17 IST): step 6, the clipboard
+
+- **Copy** joins the selections of all carets, an empty one too; without any selection it takes each caret's line once. A copied line now always ends with a line break, also the file's last one (`EditorCopyPasteHelperImpl.getSelectedTextForClipboard`).
+- **Cut** deletes what was copied, in one command sent as `RdApplyPatchRequest`. Backspace, which Cut uses at one caret, would also delete a letter at carets without a selection.
+- **Paste** always splits at line breaks, also for text copied in Ideate: the protocol's `ClipboardContent` is only text, so the backend can't know the copied parts and splits there too.
+- Tested only; not tried in the running app, because that would use the Mac's own clipboard.
