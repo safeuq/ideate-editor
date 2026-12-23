@@ -401,3 +401,34 @@ From the sources (`KeymapPanel.editSelection`, `PopupFactoryImpl.guessBestPopupL
 ### Still open
 
 - C5: mouse shortcuts, also in Find Shortcut, and abbreviations.
+
+## Addendum (2026-12-23, 14:59 IST): C5 split, abbreviations (C5a) measured and built
+
+Mouse shortcuts are an issue of their own now (issue #579): Ideate keeps and shows them, but nothing runs them yet,
+so the dialog, Find Shortcut's mouse area and the dispatcher come together.
+
+### Measured in JetBrains Client 263.7307.200
+
+| What | Value |
+|---|---|
+| Add Abbreviation's dialog (`Messages.InputDialog`) | 360 × 143 with the 29 title, "Abbreviation" |
+| "Enter new abbreviation:" | 12 from the left, 8 under the title, 17 high, 5 free below |
+| Field | 336 × 34 with 3 of insets, so 330 × 28 as drawn, 15 from the left |
+| Buttons | no line above, 14 under the drawn field, as in the other `NO_STYLE` dialogs |
+| Cap in a row (from `ShortcutTextList`, not measured) | after the shortcuts, "or" between; 18 high, its text with 4 on each side, also for one letter; `Abbreviation.foreground` and `Abbreviation.background` |
+
+### How it works
+
+- `AbbreviationManager`, kept in `abbrevs.xml`. Not part of a keymap: adding and removing take effect at once, without Apply, and Cancel doesn't take them back. As in the client.
+- Search Everywhere's actions: a typed text that is exactly an abbreviation finds its action, weighed like an action with exactly that name. `rc` finds it, `r` and `RC` don't. An action found by its name too comes once.
+- The page's search looks in abbreviations too.
+- The editor's four mouse actions, Expand Live Template by Tab and the text fields' own actions (`Swing-…`) take none.
+- The backend's Top Hit provider searches abbreviations too, but the backend's own; it doesn't know Ideate's.
+- OK needs a text: D44 in `docs/deviations.md`.
+
+### Seen in Ideate, on a scratch backend
+
+- "zq" added to Reformat Code: the row shows it after ⌥⌘L, `abbrevs.xml` has it at once, Apply stays off, and it is still there after the window's Cancel.
+- Search Everywhere finds Reformat Code with it, once, in Actions and in All. The page's search finds it too.
+- Remove Abbreviation 'zq' takes it from the row and the file.
+- Not looked at on a phone.

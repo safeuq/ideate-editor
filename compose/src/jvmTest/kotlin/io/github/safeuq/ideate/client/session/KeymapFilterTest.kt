@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.rd.ide.model.KeyboardShortcutModel
+import io.github.safeuq.ideate.client.ui.keymap.AbbreviationManager
 import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcut
 import kotlin.test.Test
@@ -126,5 +127,20 @@ class KeymapFilterTest {
       find(KeymapShortcut.Gesture("shift shift", "dblClick")),
     )
     assertEquals(emptyList(), find(keys("meta X")))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * The Keymap page's search finds an action by its abbreviation.
+   */
+  @Test
+  fun `a search finds abbreviations`() {
+    AbbreviationManager.register("zq", "Exit")
+    try {
+      assertEquals(listOf("Main Menu:", "File:", "Exit"), search("zq"))
+    } finally {
+      AbbreviationManager.loadState(null)
+    }
   }
 }

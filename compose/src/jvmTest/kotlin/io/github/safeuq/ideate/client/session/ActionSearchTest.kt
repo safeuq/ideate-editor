@@ -8,11 +8,15 @@ import com.jetbrains.rd.ide.model.NameBooleanValue
 import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
 import com.jetbrains.rd.ide.model.ToggleActionModel
+import io.github.safeuq.ideate.client.ui.keymap.AbbreviationManager
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /** The Actions tab's matching and order, as JetBrains Client's ActionAsyncProvider. */
 class ActionSearchTest {
+  @AfterTest fun forgetAbbreviations() = AbbreviationManager.loadState(null)
+
   private fun presentation(
     text: String,
     enabled: Boolean = true,
@@ -429,5 +433,23 @@ class ActionSearchTest {
     )
     assertEquals(ActionPlace("Elsewhere", "Other"), search.placeOf("Elsewhere"))
     assertEquals(null, search.placeOf("NotRegistered"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * An abbreviation finds its action before those that match by name, also when the name matches
+   * too, and once only. A part of the abbreviation finds nothing.
+   */
+  @Test
+  fun `an abbreviation finds its action first`() {
+    AbbreviationManager.register("zq", "RenameElement")
+    AbbreviationManager.register("reformat", "RenameElement")
+    AbbreviationManager.register("rename", "RenameElement")
+    assertEquals(listOf("RenameElement"), ids("zq"))
+    assertEquals(emptyList(), ids("z"))
+    assertEquals("RenameElement", ids("reformat").first())
+    assertEquals(4, ids("reformat").size)
+    assertEquals(listOf("RenameElement"), ids("rename"))
   }
 }

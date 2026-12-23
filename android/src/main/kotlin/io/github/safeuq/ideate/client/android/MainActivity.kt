@@ -28,6 +28,7 @@ import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SearchSettings
 import io.github.safeuq.ideate.client.session.SettingsDialogState
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
+import io.github.safeuq.ideate.client.ui.keymap.AbbreviationManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.lux.PngDecoder
 import io.github.safeuq.ideate.client.ui.lux.pngDecoder
@@ -95,6 +96,12 @@ class MainActivity : ComponentActivity() {
       KeymapManager.folder = StoredFolder(filesDir.resolve("keymaps"))
       KeymapManager.loadUserKeymaps()
       KeymapManager.loadState(keymapText.read())
+    }
+    // IntelliJ's abbrevs.xml (AbbreviationManager), read once per process.
+    if (AbbreviationManager.storage == null) {
+      val abbreviationsText = preferenceText("ideate", "abbrevs.xml")
+      AbbreviationManager.storage = abbreviationsText
+      AbbreviationManager.loadState(abbreviationsText.read())
     }
     // IntelliJ's ActionHistoryManager: the Actions tab's recent actions.
     if (ActionHistory.storage == null) {

@@ -130,5 +130,9 @@ fun allowsKeyboardShortcut(actionId: String): Boolean =
       "ExpandLiveTemplateByTab",
     )
 
+/** `allowAbbreviation`: not for the text fields' own actions either. */
+fun allowsAbbreviation(actionId: String): Boolean =
+  allowsKeyboardShortcut(actionId) && !actionId.startsWith("Swing-")
+
 /** `allowKeyboardSecondStroke`: not for the text fields' own actions. */
 fun allowsSecondStroke(actionId: String): Boolean = !actionId.startsWith("Swing-")

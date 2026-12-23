@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.ui.keymap.AbbreviationManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcut
 
 /**
@@ -71,9 +72,9 @@ internal class KeymapTextFilter(text: String) {
 }
 
 /**
- * The tree's rows for a search: actions that match [text] by name, description or id, and groups
- * with one of them or with a matching name. First with every typed word, and if no action has them
- * all, with any (`ActionsTree.reset`). [descriptionOf] is an action's description.
+ * The tree's rows for a search: actions that match [text] by name, description, id or abbreviation,
+ * and groups with one of them or with a matching name. First with every typed word, and if no
+ * action has them all, with any (`ActionsTree.reset`). [descriptionOf] is an action's description.
  */
 internal fun List<KeymapTreeRow.Group>.matching(
   text: KeymapTextFilter,
@@ -82,7 +83,9 @@ internal fun List<KeymapTreeRow.Group>.matching(
   fun pass(allWords: Boolean) =
     filtered(
       action = { name, id ->
-        listOf(name, descriptionOf(id), id).any { text.matches(it, allWords) }
+        (listOf(name, descriptionOf(id), id) + AbbreviationManager.abbreviationsOf(id)).any {
+          text.matches(it, allWords)
+        }
       },
       group = { text.matches(it, allWords) },
     )

@@ -1,0 +1,75 @@
+package io.github.safeuq.ideate.client.ui.dialog
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.ui.component.TextField
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.label
+
+/**
+ * IntelliJ's `Messages.InputDialog`: [message] over a field, 360 wide. [onEntered] gets the text
+ * without spaces around it. OK needs a text, which the client asks for only with an
+ * `InputValidator` (docs/deviations.md D44). Measured in docs/plans/keymap-editor.md: Swing's 34
+ * high field is 28 drawn and 3 of insets each side.
+ */
+@Composable
+internal fun InputDialog(
+  title: String,
+  message: String,
+  onCancel: () -> Unit,
+  onEntered: (String) -> Unit,
+) {
+  var text by remember { mutableStateOf("") }
+  val focus = remember { FocusRequester() }
+  val entered = text.trim()
+  DialogWrapper(
+    title,
+    listOf(
+      DialogAction(IdeateBundle.message("dialog.ok"), enabled = entered.isNotEmpty()) {
+        onEntered(entered)
+      },
+      DialogAction(IdeateBundle.message("dialog.cancel"), onClick = onCancel),
+    ),
+    onCancel,
+    width = 360.dp,
+    contentPadding = PaddingValues(0.dp),
+    style = DialogStyle.NO_STYLE,
+  ) {
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Column {
+      BasicText(
+        message,
+        // Swing's label is 17 high.
+        Modifier.padding(start = 12.dp, top = 8.dp, end = 32.dp, bottom = 5.dp)
+          .heightIn(min = 17.dp),
+        style = LocalClientFonts.current.label(),
+      )
+      TextField(
+        text,
+        { text = it },
+        Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 3.dp).focusRequester(focus),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions =
+          KeyboardActions(onDone = { if (entered.isNotEmpty()) onEntered(entered) }),
+      )
+    }
+  }
+}

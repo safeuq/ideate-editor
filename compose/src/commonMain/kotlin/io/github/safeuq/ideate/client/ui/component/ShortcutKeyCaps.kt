@@ -33,7 +33,8 @@ import io.github.safeuq.ideate.client.ui.theme.withLargerText
 internal sealed interface KeyCapElement {
   val width: Dp
 
-  data class Cap(val text: String, override val width: Dp) : KeyCapElement
+  data class Cap(val text: String, override val width: Dp, val abbreviation: Boolean = false) :
+    KeyCapElement
 
   /** "or" between two shortcuts, "or 2 more", "…". */
   data class Text(val text: String, override val width: Dp) : KeyCapElement
@@ -47,8 +48,9 @@ private val BETWEEN_CAPS = 3.dp
 private val AROUND_OR = 8.dp
 
 /**
- * `ShortcutTextList` for [shortcuts]: all of them when they fit [maxWidth]; else the first ones and
- * "or 2 more"; "…" when not even one fits; nothing when that doesn't fit either.
+ * `ShortcutTextList` for [shortcuts], then [abbreviations]: all of them when they fit [maxWidth];
+ * else the first ones and "or 2 more"; "…" when not even one fits; nothing when that doesn't fit
+ * either.
  */
 internal fun keyCapElements(
   shortcuts: List<KeymapShortcut>,
@@ -56,17 +58,25 @@ internal fun keyCapElements(
   capTextWidth: (String) -> Dp,
   textWidth: (String) -> Dp,
   mac: Boolean = IS_MAC,
+  abbreviations: Collection<String> = emptyList(),
 ): List<KeyCapElement> {
   val or = IdeateBundle.message("or.separator")
-  val blocks = shortcuts.mapIndexed { index, shortcut ->
-    buildList {
-      if (index > 0) add(KeyCapElement.Text(or, textWidth(or) + AROUND_OR * 2))
-      shortcut.keyTexts(mac).forEachIndexed { position, text ->
-        if (position > 0) add(KeyCapElement.Gap(BETWEEN_CAPS))
-        val width = if (text.length == 1) ONE_CHARACTER_WIDTH else capTextWidth(text) + TEXT_GAP * 2
-        add(KeyCapElement.Cap(text, width))
+  val caps =
+    shortcuts.map { shortcut ->
+      buildList {
+        shortcut.keyTexts(mac).forEachIndexed { position, text ->
+          if (position > 0) add(KeyCapElement.Gap(BETWEEN_CAPS))
+          val width =
+            if (text.length == 1) ONE_CHARACTER_WIDTH else capTextWidth(text) + TEXT_GAP * 2
+          add(KeyCapElement.Cap(text, width))
+        }
       }
-    }
+    } +
+      abbreviations.map {
+        listOf(KeyCapElement.Cap(it, capTextWidth(it) + TEXT_GAP * 2, abbreviation = true))
+      }
+  val blocks = caps.mapIndexed { index, block ->
+    if (index == 0) block else listOf(KeyCapElement.Text(or, textWidth(or) + AROUND_OR * 2)) + block
   }
   if (blocks.flatten().width() <= maxWidth) return blocks.flatten()
   for (shown in blocks.size - 1 downTo 1) {
@@ -172,11 +182,27 @@ internal fun ShortcutKeyCaps(elements: List<KeyCapElement>, modifier: Modifier =
         Box(
           Modifier.width(element.width)
             .height(height)
-            .background(Islands.shortcutBackground, shape)
-            .border(1.dp, Islands.shortcutBorder, shape),
+            .background(
+              if (element.abbreviation) Islands.abbreviationBackground
+              else Islands.shortcutBackground,
+              shape,
+            )
+            .border(
+              1.dp,
+              if (element.abbreviation) Islands.abbreviationBorder else Islands.shortcutBorder,
+              shape,
+            ),
           Alignment.Center,
         ) {
-          BasicText(element.text, style = fonts.keyCap(), maxLines = 1, softWrap = false)
+          val style = fonts.keyCap()
+          BasicText(
+            element.text,
+            style =
+              if (element.abbreviation) style.copy(color = Islands.abbreviationForeground)
+              else style,
+            maxLines = 1,
+            softWrap = false,
+          )
         }
     }
   }

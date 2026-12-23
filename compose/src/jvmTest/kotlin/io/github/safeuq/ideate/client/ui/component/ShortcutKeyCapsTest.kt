@@ -83,4 +83,27 @@ class ShortcutKeyCapsTest {
     assertEquals("Force touch", KeymapShortcut.Mouse("Force touch").text(mac = true))
     assertEquals("⇧ ⇧", KeymapShortcut.Gesture("shift SHIFT", "dblClick").text(mac = true))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Abbreviations come after the shortcuts, each as one cap of its text with 4 on each side, also a
+   * single letter and an empty one.
+   */
+  @Test
+  fun `abbreviations come after the shortcuts`() {
+    fun caps(shortcuts: List<KeymapShortcut>, vararg abbreviations: String) =
+      keyCapElements(
+        shortcuts,
+        500.dp,
+        { 10.dp * it.length },
+        { 10.dp * it.length },
+        mac = true,
+        abbreviations = abbreviations.toList(),
+      )
+    assertEquals("[⌥] [⌘] [L] or [rc] or [r]", text(caps(three.take(1), "rc", "r")))
+    assertEquals(28.dp, caps(emptyList(), "rc").width())
+    assertEquals(18.dp, caps(emptyList(), "r").width())
+    assertEquals(8.dp, caps(emptyList(), "").width())
+  }
 }

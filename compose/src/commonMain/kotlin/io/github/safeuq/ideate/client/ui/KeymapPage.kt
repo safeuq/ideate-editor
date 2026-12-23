@@ -91,15 +91,18 @@ import io.github.safeuq.ideate.client.ui.component.textOf
 import io.github.safeuq.ideate.client.ui.component.width
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcut
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
+import io.github.safeuq.ideate.client.ui.dialog.InputDialog
 import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
 import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 import io.github.safeuq.ideate.client.ui.dialog.gestureText
+import io.github.safeuq.ideate.client.ui.keymap.AbbreviationManager
 import io.github.safeuq.ideate.client.ui.keymap.KeyboardShortcutInput
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapSchemes
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcut
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
+import io.github.safeuq.ideate.client.ui.keymap.allowsAbbreviation
 import io.github.safeuq.ideate.client.ui.keymap.allowsKeyboardShortcut
 import io.github.safeuq.ideate.client.ui.keymap.gestureKeyEventOf
 import io.github.safeuq.ideate.client.ui.keymap.isCustomized
@@ -261,15 +264,18 @@ internal class KeymapTreeNodes(
 }
 
 /**
- * `KeymapPanel.createEditActionGroup`: Add Keyboard Shortcut ([onAdd]), Remove "⌥⌘L" for each
- * shortcut, Remove All Shortcuts and Reset Shortcuts. The right-click menu and Edit Shortcuts.
+ * `KeymapPanel.createEditActionGroup`: Add Keyboard Shortcut ([onAdd]), Add Abbreviation
+ * ([onAddAbbreviation]), Remove "⌥⌘L" for each shortcut, Remove Abbreviation for each of those,
+ * Remove All Shortcuts and Reset Shortcuts. The right-click menu and Edit Shortcuts.
  */
 internal fun keymapRowMenu(
   keymaps: KeymapSchemes,
   actionId: String,
   onAdd: () -> Unit,
+  onAddAbbreviation: () -> Unit,
 ): List<MenuEntry> {
   val shortcuts = KeymapShortcuts.allShortcuts(keymaps.selected)[actionId].orEmpty()
+  val abbreviations = AbbreviationManager.abbreviationsOf(actionId)
   return buildList {
     if (allowsKeyboardShortcut(actionId)) {
       add(
@@ -278,11 +284,24 @@ internal fun keymapRowMenu(
           onClick = onAdd,
         ),
       )
-      if (shortcuts.isNotEmpty()) add(MenuSeparator)
     }
+    if (allowsAbbreviation(actionId)) {
+      add(
+        MenuItem(
+          IdeateBundle.message("action.Anonymous.text.add.abbreviation"),
+          onClick = onAddAbbreviation,
+        ),
+      )
+    }
+    if (isNotEmpty() && (shortcuts.isNotEmpty() || abbreviations.isNotEmpty())) add(MenuSeparator)
     for (shortcut in shortcuts) add(
       MenuItem(IdeateBundle.message("action.text.remove.0", shortcut.text())) {
         keymaps.edit { it.withoutShortcut(actionId, shortcut) }
+      },
+    )
+    for (abbreviation in abbreviations) add(
+      MenuItem(IdeateBundle.message("action.text.remove.abbreviation.0", abbreviation)) {
+        AbbreviationManager.remove(abbreviation, actionId)
       },
     )
     if (shortcuts.size > 2) {
@@ -683,6 +702,9 @@ private fun KeymapTree(
   var editing by remember { mutableStateOf<EditShortcuts?>(null) }
   // The action the shortcut dialog is open for.
   var adding by remember { mutableStateOf<String?>(null) }
+  var abbreviating by remember { mutableStateOf<String?>(null) }
+  fun menuOf(actionId: String) =
+    keymapRowMenu(keymaps, actionId, { adding = actionId }, { abbreviating = actionId })
   // Not states: read only when a popup opens.
   val places = remember { PopupPlaces() }
   Box(
@@ -753,11 +775,13 @@ private fun KeymapTree(
           },
           onMenu = {},
           menuEntries = {
-            selectedAction?.let { keymapRowMenu(keymaps, it) { adding = it } }.orEmpty()
+            selectedAction?.let(::menuOf).orEmpty()
           },
           rowEnd = { node, rendererWidth ->
             val ofRow = rows.actionIds[node.id]?.let(shortcuts::get).orEmpty()
-            if (ofRow.isNotEmpty()) {
+            val abbreviations =
+              rows.actionIds[node.id]?.let(AbbreviationManager::abbreviationsOf).orEmpty()
+            if (ofRow.isNotEmpty() || abbreviations.isNotEmpty()) {
               val available = rendererWidth - KeymapPageLook.nameGap - KeymapPageLook.rightGap
               val text = node.fragments.joinToString("") { it.text }
               val name =
@@ -775,6 +799,7 @@ private fun KeymapTree(
                   room,
                   capTextWidth = { widthOf(it, fonts.keyCap()) },
                   textWidth = { widthOf(it, fonts.medium()) },
+                  abbreviations = abbreviations,
                 )
               if (elements.width() > 0.dp)
                 ShortcutKeyCaps(
@@ -788,7 +813,7 @@ private fun KeymapTree(
     }
     editing?.let { edit ->
       EditShortcutsPopup(
-        remember(edit) { keymapRowMenu(keymaps, edit.actionId) { adding = edit.actionId } },
+        remember(edit) { menuOf(edit.actionId) },
         edit.at,
         onClose = { editing = null },
       )
@@ -804,6 +829,16 @@ private fun KeymapTree(
       },
       onClose = { adding = null },
     )
+  }
+  abbreviating?.let { actionId ->
+    InputDialog(
+      IdeateBundle.message("dialog.title.abbreviation"),
+      IdeateBundle.message("label.enter.new.abbreviation"),
+      onCancel = { abbreviating = null },
+    ) {
+      abbreviating = null
+      AbbreviationManager.register(it, actionId)
+    }
   }
 }
 

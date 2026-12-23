@@ -451,6 +451,16 @@ object Islands {
   val shortcutBorder
     get() = color("Shortcut.borderColor") { Color.Transparent }
 
+  // JBColor drops the alpha of IntelliJ's default.
+  val abbreviationForeground
+    get() = color("Abbreviation.foreground", 0xFF5D6B2E, 0xFFB8BF40)
+
+  val abbreviationBackground
+    get() = color("Abbreviation.background") { Color.Transparent }
+
+  val abbreviationBorder
+    get() = color("Abbreviation.borderColor") { Color.Transparent }
+
   // SimpleColoredComponent: JBColor(Gray._50, Gray._0), the text on a search match.
   val searchMatchText
     get() = Color(if (LafManager.currentTheme.isDark) 0xFF000000 else 0xFF323232)

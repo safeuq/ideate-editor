@@ -18,6 +18,7 @@ import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
 import com.jetbrains.rd.ide.model.ToggleActionModel
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.ui.keymap.AbbreviationManager
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
@@ -580,11 +581,22 @@ internal fun matchActions(
   if (pattern.isBlank()) return recentActions(actions, presentations, groupNames, recent)
   val matcher = buildMatcher(pattern)
   val weightMatcher = buildWeightMatcher(pattern)
+  val abbreviated = AbbreviationManager.findActions(pattern)
   return actions
     .mapNotNull { action ->
       val presentation = presentationOf(action, presentations)
       val text = ActionMenus.label(presentation).ifEmpty { null } ?: return@mapNotNull null
       val groups = groupNames[action.actionId].orEmpty()
+      // `processAbbreviations`: weighed like an action with exactly this name.
+      if (action.actionId in abbreviated)
+        return@mapNotNull MatchedAction(
+          action,
+          presentation,
+          text,
+          MatchMode.NAME,
+          weightMatcher.matchingDegree(pattern),
+          groups,
+        )
       val mode = actionMatches(pattern, matcher, action, text, presentation.description, groups)
       if (mode == MatchMode.NONE) return@mapNotNull null
       MatchedAction(

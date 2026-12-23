@@ -38,6 +38,7 @@ import io.github.safeuq.ideate.client.session.KeymapTreeRow
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.component.text
+import io.github.safeuq.ideate.client.ui.keymap.AbbreviationManager
 import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
@@ -60,6 +61,7 @@ class KeymapPageTest {
   fun forgetKeymaps() {
     KeymapManager.forgetUserKeymaps()
     KeymapManager.loadState(null)
+    AbbreviationManager.loadState(null)
   }
 
   private val action = "ReformatCode"
@@ -465,6 +467,42 @@ class KeymapPageTest {
       keymaps.startDuplicate()
       waitForIdle()
       assertTrue(shown("Enter to save, Esc to cancel"))
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Add Abbreviation in a row's menu takes a text, without the spaces around it; OK is off without
+   * one. The row shows it, "Remove Abbreviation 'rc'" takes it away, and neither waits for Apply.
+   */
+  @Test
+  fun `an abbreviation is added and removed from a row's menu`() {
+    val keymaps = KeymapSchemes()
+    showPage(keymaps) {
+      fun choose(item: String) {
+        onNodeWithText("No Keys").performMouseInput { rightClick() }
+        waitUntil { shown(item) }
+        onNodeWithText(item).performClick()
+        waitForIdle()
+      }
+      choose("Add Abbreviation")
+      waitUntil { shown("Enter new abbreviation:") }
+      val ok = onNode(hasText("OK") and hasClickAction())
+      ok.assertIsNotEnabled()
+      focused().performTextInput("  ")
+      ok.assertIsNotEnabled()
+      focused().performTextInput("rc ")
+      ok.performClick()
+      waitForIdle()
+      assertTrue(!shown("Enter new abbreviation:"), "the dialog is closed")
+      assertEquals(setOf("rc"), AbbreviationManager.abbreviationsOf("NoKeys"))
+      assertTrue(shown("rc"), "the row shows it")
+      assertTrue(!keymaps.isModified, "Apply has nothing to do")
+
+      choose("Remove Abbreviation 'rc'")
+      assertEquals(emptySet(), AbbreviationManager.abbreviationsOf("NoKeys"))
+      assertTrue(!shown("rc"), "the row has lost it")
     }
   }
 }

@@ -35,6 +35,7 @@ import io.github.safeuq.ideate.client.session.SettingsDialogState
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.ClientScreen
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcutDialogs
+import io.github.safeuq.ideate.client.ui.keymap.AbbreviationManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.lux.PngDecoder
 import io.github.safeuq.ideate.client.ui.lux.luxScreenScale
@@ -123,6 +124,10 @@ fun main(arguments: Array<String>) {
   KeymapManager.folder = StoredFolder(dataFolder.resolve("keymaps"))
   KeymapManager.loadUserKeymaps()
   KeymapManager.loadState(keymapText.read())
+  // IntelliJ's abbrevs.xml (AbbreviationManager).
+  val abbreviationsText = FileText(dataFolder.resolve("abbrevs.xml"))
+  AbbreviationManager.storage = abbreviationsText
+  AbbreviationManager.loadState(abbreviationsText.read())
   // IntelliJ's ActionHistoryManager: the Actions tab's recent actions.
   val actionHistoryText = FileText(dataFolder.resolve("action-history.xml"))
   ActionHistory.storage = actionHistoryText
