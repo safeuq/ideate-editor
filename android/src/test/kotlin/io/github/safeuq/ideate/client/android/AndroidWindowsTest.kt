@@ -26,12 +26,17 @@ class AndroidWindowsTest {
    * MainActivity is not singleTask: a launcher tap delivered to a singleTask root finished the
    * editor window above it and ended the session. One connections window per process is kept in
    * onCreate instead ([secondConnectionsWindowHandsOverAndFinishes]).
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/559
+   *
+   * It is singleTop: with the default mode, a join link sent while the window was in front only
+   * brought it to the front, and the link was dropped.
    */
   @Test
-  fun mainActivityIsNotSingleTask() {
+  fun mainActivityIsSingleTopNotSingleTask() {
     val info =
       context.packageManager.getActivityInfo(ComponentName(context, MainActivity::class.java), 0)
-    assertEquals(ActivityInfo.LAUNCH_MULTIPLE, info.launchMode)
+    assertEquals(ActivityInfo.LAUNCH_SINGLE_TOP, info.launchMode)
   }
 
   /**

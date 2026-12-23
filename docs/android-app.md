@@ -359,3 +359,15 @@ background only.
 - Swiping the app away keeps those names: the app goes to the background first, which stores them.
   Checked on the emulator (API 34): edit while disconnected, Home, swipe, start again, and the
   message names Main.java once the connection is back.
+
+## Addendum (2026-12-23, 13:39 IST): `MainActivity` is singleTop (issue 559)
+
+With the standard launch mode, a join link sent while the connect page was in front only brought
+the page to the front: `onNewIntent` didn't run, though the table of 2026-12-16 says it does.
+With `launchMode="singleTop"` Android hands the link to the page. Checked on the
+Pixel_3a_API_34 emulator with a link that has no token, twice per build: the build before showed
+nothing, this one "Join link has no jt (join token)".
+
+Still not seen: a link sent with the editor in front, when the task itself was started by
+`am start -n` (third row of that table). The test is now
+`AndroidWindowsTest.mainActivityIsSingleTopNotSingleTask`.
