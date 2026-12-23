@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.terminal.TerminalTabList
@@ -293,6 +294,9 @@ fun HeaderTabs(tabs: HeaderTabList, isActive: Boolean, grouped: Boolean) {
 class HiddenHeaderTabs {
   var indices by mutableStateOf(emptyList<Int>())
   var listShown by mutableStateOf(false)
+
+  /** The button's place in the window, px. */
+  var button: IntRect? = null
 }
 
 /** The [HiddenHeaderTabs] of the tool window around; the tabs report to it. */
@@ -351,7 +355,8 @@ fun HeaderTabRow(
             if (hidden.listShown) {
               val shown = remember { hidden.indices }
               val close = { hidden.listShown = false }
-              AppPopup(DropDownPosition(beside = false), onDismissRequest = close) {
+              val position = remember { DropDownPosition(beside = false, button = hidden.button) }
+              AppPopup(position, onDismissRequest = close) {
                 TerminalTabList(
                   shown.mapNotNull(names::getOrNull),
                   selected = 0,

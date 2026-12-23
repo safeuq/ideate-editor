@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.desktop
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -13,14 +14,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeDialog
+import androidx.compose.ui.awt.awtEventOrNull
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntRect
@@ -29,8 +36,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.window.PopupPositionProvider
+import io.github.safeuq.ideate.client.ui.DropDownPosition
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.PopupHost
+import io.github.safeuq.ideate.client.ui.component.PopupPlacement
+import io.github.safeuq.ideate.client.ui.component.isPlainPress
 import java.awt.AWTEvent
 import java.awt.Component
 import java.awt.Dialog
@@ -67,6 +77,55 @@ class WindowPopupHost(
   private val parentPopups: List<Window> = emptyList(),
   private val closeParents: () -> Unit = {},
 ) : PopupHost {
+  /** The open popups that belong to a button ([DropDownPosition]) of [owner]. */
+  private val openPopups = mutableListOf<ButtonPopup>()
+
+  /** The button of the popup that closed last because [owner] got the focus, and when, in ms. */
+  private var closedByFocus: Pair<IntRect, Long>? = null
+
+  /**
+   * [owner]'s content. A plain left press on a button whose popup is open closes the popup and goes
+   * no further, as IntelliJ's `StackingPopupDispatcherImpl.needStopFurtherEventProcessing`: the
+   * click would open it again. The press may come just after the popup closed because it lost the
+   * focus to [owner]; `PopupState.isRecentlyHidden`'s 200 ms tell that from a later click.
+   */
+  @Composable
+  override fun Content(content: @Composable () -> Unit) {
+    var layer by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    Box(
+      Modifier.onPlaced { layer = it }
+        .pointerInput(this) {
+          awaitPointerEventScope {
+            while (true) {
+              val event = awaitPointerEvent(PointerEventPass.Initial)
+              if (event.type != PointerEventType.Press || !closesPopup(event, layer)) continue
+              event.changes.forEach { it.consume() }
+              do {
+                val next = awaitPointerEvent(PointerEventPass.Initial)
+                next.changes.forEach { it.consume() }
+              } while (next.changes.any { it.pressed })
+            }
+          }
+        },
+      propagateMinConstraints = true,
+    ) {
+      content()
+    }
+  }
+
+  private fun closesPopup(event: PointerEvent, layer: LayoutCoordinates?): Boolean {
+    val closed = closedByFocus
+    closedByFocus = null
+    if (!isPlainPress(event)) return false
+    val change = event.changes.first()
+    val point = (layer?.localToWindow(change.position) ?: return false).round()
+    val open = openPopups.lastOrNull { it.button()?.contains(point) == true }
+    open?.dismiss?.invoke()
+    val pressed = event.awtEventOrNull?.`when` ?: System.currentTimeMillis()
+    return open != null ||
+      closed != null && closed.first.contains(point) && pressed - closed.second < RECENTLY_HIDDEN
+  }
+
   // setContent's key listeners are experimental in Compose 1.12.
   @OptIn(ExperimentalComposeUiApi::class)
   @Composable
@@ -83,6 +142,19 @@ class WindowPopupHost(
     // The layout this popup is called in, in the owner window's px, as Compose's Popup anchors.
     var anchor by remember { mutableStateOf<IntRect?>(null) }
     var contentSize by remember { mutableStateOf<IntSize?>(null) }
+    val buttonPopup = remember {
+      ButtonPopup(
+        {
+          when (val place = currentPosition) {
+            is DropDownPosition -> place.button ?: anchor
+            is PopupPlacement -> place.button
+            else -> null
+          }
+        },
+      ) {
+        currentDismiss?.invoke()
+      }
+    }
     Layout(
       content = {},
       modifier =
@@ -121,7 +193,7 @@ class WindowPopupHost(
           CompositionLocalProvider(LocalPopupHost provides childHost) {
             val limit = screenArea(owner)
             // Measured against the screen, not the dialog's current size, which starts at 1 × 1.
-            Layout(currentContent) { measurables, _ ->
+            Layout({ childHost.Content(currentContent) }) { measurables, _ ->
               val constraints = Constraints(maxWidth = limit.width, maxHeight = limit.height)
               val placeables = measurables.map { it.measure(constraints) }
               val width = placeables.maxOfOrNull { it.width } ?: 0
@@ -140,6 +212,8 @@ class WindowPopupHost(
           override fun windowLostFocus(event: WindowEvent) {
             val opposite = event.oppositeWindow
             if (opposite != null && isOwnedBy(opposite, dialog)) return
+            if (opposite === owner)
+              closedByFocus = buttonPopup.button()?.let { it to System.currentTimeMillis() }
             currentDismiss?.invoke()
             if (opposite == null || opposite !in parentPopups) closeParents()
           }
@@ -155,9 +229,11 @@ class WindowPopupHost(
         if (window == null || !isOwnedBy(window, dialog)) currentDismiss?.invoke()
       }
       Toolkit.getDefaultToolkit().addAWTEventListener(pressListener, AWTEvent.MOUSE_EVENT_MASK)
+      openPopups += buttonPopup
       dialog.setSize(1, 1)
       dialog.isVisible = true
       onDispose {
+        openPopups -= buttonPopup
         Toolkit.getDefaultToolkit().removeAWTEventListener(pressListener)
         dialog.removeWindowFocusListener(focusListener)
         // A submenu that closes gives the keys back to its parent menu, not to the main window
@@ -173,6 +249,12 @@ class WindowPopupHost(
     }
   }
 }
+
+/** A popup that belongs to a button; [button]: its place in the owner window, px. */
+private class ButtonPopup(val button: () -> IntRect?, val dismiss: () -> Unit)
+
+/** `PopupState.isRecentlyHidden`, in ms. */
+private const val RECENTLY_HIDDEN = 200L
 
 /**
  * The bounds of a popup's parent layout in its window's px. `boundsInWindow` is 0, 0 for a layout

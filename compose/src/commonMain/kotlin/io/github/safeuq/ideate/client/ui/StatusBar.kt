@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
@@ -453,17 +454,14 @@ private fun Widget(widget: StatusWidget, session: ClientSession) {
   val fonts = LocalClientFonts.current
   val interaction = remember { MutableInteractionSource() }
   val hovered by interaction.collectIsHoveredAsState()
+  val density = LocalDensity.current
   var bounds by remember { mutableStateOf(IntRect.Zero) }
   Box(
-    Modifier.onGloballyPositioned { coordinates ->
-        val rect = coordinates.boundsInWindow()
-        bounds =
-          IntRect(rect.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt())
-      }
+    Modifier.onGloballyPositioned { bounds = it.boundsInWindow().toDp(density).roundToIntRect() }
       .hoverable(interaction)
       .focusProperties { canFocus = false }
       .clickable(interaction, indication = null) {
-        session.clickStatusWidget(widget.id, bounds.left, bounds.top, bounds.width, bounds.height)
+        session.clickStatusWidget(widget.id, bounds)
       }
       .semantics { contentDescription = widget.tooltip ?: widget.text ?: widget.id },
   ) {

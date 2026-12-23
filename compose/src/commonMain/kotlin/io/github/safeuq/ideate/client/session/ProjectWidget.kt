@@ -9,7 +9,6 @@ import com.jetbrains.rd.ide.model.AsyncActionUpdateRequest
 import com.jetbrains.rd.ide.model.AsyncActionsModel
 import com.jetbrains.rd.ide.model.DeferredIconModel
 import com.jetbrains.rd.ide.model.IconModel
-import com.jetbrains.rd.ide.model.LxPoint
 import com.jetbrains.rd.ide.model.ProjectTimestampModel
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.RectangleModel
@@ -147,15 +146,11 @@ internal class ProjectWidget(
     comboButton.doAction.fire(RectangleModel(place.left, place.top, place.width, place.height))
   }
 
-  /** Where a popup anchored to component [ownerId] goes: the widget's bottom-left corner. */
-  fun popupPlace(ownerId: String): LxPoint? {
-    val place = bounds ?: return null
-    log("Project widget: popup owner $ownerId, button ${button?.uniqueId?.valueOrNull}")
-    return LxPoint(place.left.toDouble(), place.bottom.toDouble())
+  companion object {
+    const val ACTION = "main.toolbar.Project"
   }
 }
 
-private const val ACTION = "main.toolbar.Project"
 private const val PLACE = "MainToolbar"
 private const val TOOLBAR_GROUP =
   "composite:MainToolbarGeneralActionsGroup;MainToolbarLeft;MainToolbarVCSGroup;ToolboxProjectPopupAction;UnattendedHostMenuGroup;main.toolbar.Project"

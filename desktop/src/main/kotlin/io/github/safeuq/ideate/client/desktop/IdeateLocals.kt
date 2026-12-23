@@ -54,6 +54,7 @@ fun IdeateLocals(
           PointerIcon(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.W_RESIZE_CURSOR)),
         stacked = PointerIcon(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.N_RESIZE_CURSOR)),
       ),
-    content = content,
-  )
+  ) {
+    popups.Content(content)
+  }
 }

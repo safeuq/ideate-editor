@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 
 /**
  * Loads IntelliJ icons by their path in the icons jar, e.g. `expui/nodes/folder.svg`; the platform
@@ -55,7 +56,9 @@ val LocalDialog =
     @Composable
     (onDismiss: () -> Unit, properties: DialogProperties, content: @Composable () -> Unit) -> Unit,
   > {
-    { onDismiss, properties, content -> Dialog(onDismiss, properties, content) }
+    { onDismiss, properties, content ->
+      Dialog(onDismiss, properties) { LocalPopupHost.current.Content(content) }
+    }
   }
 
 val LocalEditorTextInput = staticCompositionLocalOf<(EditorTextTarget) -> Modifier> { { Modifier } }

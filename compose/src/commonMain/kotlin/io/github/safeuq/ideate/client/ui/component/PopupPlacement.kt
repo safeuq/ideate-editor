@@ -2,6 +2,13 @@ package io.github.safeuq.ideate.client.ui.component
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.isAltPressed
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -24,6 +31,13 @@ interface PopupHost {
     focusable: Boolean,
     content: @Composable () -> Unit,
   )
+
+  /**
+   * [content] of a window, or of a layer in one (a `Popup`, a `Dialog`), with buttons that open
+   * popups: a press on a button whose popup is open closes that popup and is not a click. Compose's
+   * own popups do that without help.
+   */
+  @Composable fun Content(content: @Composable () -> Unit) = content()
 }
 
 /** Compose's own popup, drawn inside the window. */
@@ -48,6 +62,17 @@ fun AppPopup(
   content: @Composable () -> Unit,
 ) = LocalPopupHost.current.Show(position, onDismissRequest, focusable, content)
 
+/** A focusable popup drawn inside the window on every platform, with [AppPopup]s of its own. */
+@Composable
+fun LayerPopup(
+  position: PopupPositionProvider,
+  onDismissRequest: () -> Unit,
+  content: @Composable () -> Unit,
+) =
+  Popup(position, onDismissRequest, PopupProperties(focusable = true)) {
+    LocalPopupHost.current.Content(content)
+  }
+
 /**
  * [x], [y] moved so a popup of [size] stays inside this area (its top left wins if it can't fit).
  */
@@ -70,6 +95,8 @@ class PopupPlacement(
    * room above: IntelliJ's Parameter Info hint.
    */
   private val above: Boolean = false,
+  /** The button that opens it, px in the window, if one does (as [DropDownPosition.button]). */
+  val button: IntRect? = null,
 ) : PopupPositionProvider {
   override fun calculatePosition(
     anchorBounds: IntRect,
@@ -86,4 +113,16 @@ class PopupPlacement(
       y -= flipBy + popupContentSize.height
     return windowSize.keep(x, y, popupContentSize)
   }
+}
+
+/**
+ * A left press without Shift, Ctrl, Alt or Meta, or a finger's: only this one closes the popup of
+ * the button it is on without being a click
+ * (`StackingPopupDispatcherImpl.needStopFurtherEventProcessing`).
+ */
+fun isPlainPress(event: PointerEvent): Boolean {
+  val keys = event.keyboardModifiers
+  val buttons = event.buttons
+  return !(buttons.isSecondaryPressed || buttons.isTertiaryPressed) &&
+    !(keys.isShiftPressed || keys.isCtrlPressed || keys.isAltPressed || keys.isMetaPressed)
 }

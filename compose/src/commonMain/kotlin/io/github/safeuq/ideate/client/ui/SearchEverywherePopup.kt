@@ -69,9 +69,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
-import androidx.compose.ui.window.PopupProperties
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionItemRow
 import io.github.safeuq.ideate.client.session.ActionMenus
@@ -93,6 +91,7 @@ import io.github.safeuq.ideate.client.session.fileMaskOf
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
+import io.github.safeuq.ideate.client.ui.component.LayerPopup
 import io.github.safeuq.ideate.client.ui.component.Link
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
@@ -163,11 +162,9 @@ internal fun SearchEverywherePopup(
     search.choose(row, popup)
     onChosen()
   }
-  Popup(
-    popupPositionProvider =
-      remember(top, density) { SearchPosition(with(density) { top.roundToPx() }) },
+  LayerPopup(
+    position = remember(top, density) { SearchPosition(with(density) { top.roundToPx() }) },
     onDismissRequest = search::close,
-    properties = PopupProperties(focusable = true),
   ) {
     Column(
       Modifier.widthIn(max = Looks.width)

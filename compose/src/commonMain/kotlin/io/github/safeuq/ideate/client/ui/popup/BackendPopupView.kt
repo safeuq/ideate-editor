@@ -55,6 +55,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.text.TextMeasurer
@@ -66,8 +67,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BackendPopup
@@ -86,6 +89,7 @@ import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.GroupHeaderSeparator
 import io.github.safeuq.ideate.client.ui.component.SubmenuPosition
 import io.github.safeuq.ideate.client.ui.component.TextField
+import io.github.safeuq.ideate.client.ui.component.isPlainPress
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.component.swingText
 import io.github.safeuq.ideate.client.ui.lux.LuxPainter
@@ -114,7 +118,10 @@ fun BackendPopups(popups: List<BackendPopup>, session: ClientSession) {
   // it.
   // A popup the backend placed next to something it paints (New ▾ under its button on the welcome
   // panel) goes there, kept inside the window; the others at the top, as IntelliJ shows New ▸ File.
-  val anchor = popups.first().anchor
+  // One that a button opened goes under it (`JBPopup.showUnderneathOf`) or over it.
+  val first = popups.first()
+  val anchor = first.anchor
+  val opener = first.button
   // A list popup (More Actions, the project widget's) is as wide as its longest row, as
   // ListPopupImpl is, and at least the backend's minimumSize (More Actions: 310); the others keep
   // New ▸ File's 300.
@@ -122,9 +129,14 @@ fun BackendPopups(popups: List<BackendPopup>, session: ClientSession) {
     if (sizesToContent(popups.map { it.items }))
       Modifier.width(IntrinsicSize.Max).widthIn(min = popups.maxOf { it.minimumWidth }.dp)
     else Modifier.widthIn(max = Look.width)
-  PopupLayer(top.cancelOnClickOutside, onCancel = { session.popupCancel(top) }) {
+  val button = with(LocalDensity.current) { top.button?.toPixels(this) }
+  PopupLayer(top.cancelOnClickOutside, onCancel = { session.popupCancel(top) }, button) {
     Column(
-      if (anchor == null) Modifier.padding(top = 48.dp, start = 16.dp, end = 16.dp).then(width)
+      if (opener != null) {
+        val y = if (first.aboveButton) opener.top else opener.bottom
+        Modifier.anchoredAt(opener.left.dp, y.dp, first.aboveButton).then(width)
+      } else if (anchor == null)
+        Modifier.padding(top = 48.dp, start = 16.dp, end = 16.dp).then(width)
       else Modifier.anchoredAt(anchor.x.dp, anchor.y.dp).then(width),
       verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -621,20 +633,24 @@ internal fun sizesToContent(popupItems: List<List<PopupItem>>): Boolean = popupI
 }
 
 /**
- * Places the content with its top-left corner at ([x], [y]) in the parent, moved left or up as far
- * as needed to stay inside it.
+ * Places the content with its top-left corner ([above]: the bottom-left one) at ([x], [y]) in the
+ * parent, moved left or up as far as needed to stay inside it.
  */
-private fun Modifier.anchoredAt(x: Dp, y: Dp): Modifier = layout { measurable, constraints ->
-  val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-  val width = constraints.maxWidth
-  val height = constraints.maxHeight
-  layout(width, height) {
-    placeable.place(
-      x.roundToPx().coerceIn(0, (width - placeable.width).coerceAtLeast(0)),
-      y.roundToPx().coerceIn(0, (height - placeable.height).coerceAtLeast(0)),
-    )
+internal fun Modifier.anchoredAt(x: Dp, y: Dp, above: Boolean = false): Modifier =
+  layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+    val width = constraints.maxWidth
+    val height = constraints.maxHeight
+    layout(width, height) {
+      placeable.place(
+        x.roundToPx().coerceIn(0, (width - placeable.width).coerceAtLeast(0)),
+        (y.roundToPx() - if (above) placeable.height else 0).coerceIn(
+          0,
+          (height - placeable.height).coerceAtLeast(0),
+        ),
+      )
+    }
   }
-}
 
 /**
  * The layer under a backend popup, then the popup ([content]) over it, both filling the window.
@@ -654,10 +670,12 @@ private fun Modifier.anchoredAt(x: Dp, y: Dp): Modifier = layout { measurable, c
 fun PopupLayer(
   cancelOnClickOutside: Boolean,
   onCancel: () -> Unit,
+  /** The button that opened the popup, window px: a press there closes it and is not a click. */
+  button: IntRect? = null,
   content: @Composable () -> Unit,
 ) {
   Box(
-    if (cancelOnClickOutside) Modifier.fillMaxSize().then(CancelOnPressElement(onCancel))
+    if (cancelOnClickOutside) Modifier.fillMaxSize().then(CancelOnPressElement(onCancel, button))
     else
       Modifier.fillMaxSize().clickable(
         remember { MutableInteractionSource() },
@@ -667,20 +685,41 @@ fun PopupLayer(
   Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { content() }
 }
 
-private data class CancelOnPressElement(val onCancel: () -> Unit) :
+/** [button] dp as px. */
+private fun IntRect.toPixels(density: Density) =
+  with(density) {
+    IntRect(
+      left.dp.roundToPx(),
+      top.dp.roundToPx(),
+      right.dp.roundToPx(),
+      bottom.dp.roundToPx(),
+    )
+  }
+
+private data class CancelOnPressElement(val onCancel: () -> Unit, val button: IntRect?) :
   ModifierNodeElement<CancelOnPressNode>() {
-  override fun create() = CancelOnPressNode(onCancel)
+  override fun create() = CancelOnPressNode(onCancel, button)
 
   override fun update(node: CancelOnPressNode) {
     node.onCancel = onCancel
+    node.button = button
   }
 }
 
-/** Cancels on a press and consumes nothing; the press is shared with the siblings under it. */
-private class CancelOnPressNode(var onCancel: () -> Unit) :
+/**
+ * Cancels on a press; the press is shared with the siblings under it. Only one on [button] is
+ * consumed, before the button under it sees it.
+ */
+private class CancelOnPressNode(var onCancel: () -> Unit, var button: IntRect?) :
   Modifier.Node(), PointerInputModifierNode {
   override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
-    if (pass == PointerEventPass.Main && pointerEvent.type == PointerEventType.Press) onCancel()
+    if (pointerEvent.type != PointerEventType.Press) return
+    if (pass == PointerEventPass.Initial && isPlainPress(pointerEvent)) {
+      val point =
+        requireLayoutCoordinates().localToWindow(pointerEvent.changes.first().position).round()
+      if (button?.contains(point) == true) pointerEvent.changes.forEach { it.consume() }
+    }
+    if (pass == PointerEventPass.Main) onCancel()
   }
 
   override fun onCancelPointerInput() {}

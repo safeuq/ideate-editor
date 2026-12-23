@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
  * phase 1). Both sides use a real [SingleThreadScheduler], as the app does: a session also calls
  * into rd from its own timer threads.
  */
-internal class FakeBackend {
+internal class FakeBackend : AutoCloseable {
   private val backendLifetime = LifetimeDefinition()
   private val clientWire = PairedWire()
   private val backendWire = PairedWire()
@@ -163,7 +163,7 @@ internal class FakeBackend {
    * connection's lifetime has finished terminating: `isAlive` is already false while its
    * termination actions (a solution's end, a project switch) still run.
    */
-  fun close() {
+  override fun close() {
     backendLifetime.terminate()
     connection.close()
     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(SETTLE_SECONDS)

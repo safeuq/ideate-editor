@@ -1595,11 +1595,16 @@ class ClientSession(
   }
 
   /**
-   * A tap on status bar widget [id], e.g. `Encoding`; [x], [y], [width], [height]: where it is in
-   * the window, in px, for the backend's popup.
+   * A tap on status bar widget [id], e.g. `Encoding`; [bounds]: where it is in the window, dp. Its
+   * popup goes right over it (`EditorBasedStatusBarPopup.showPopup`).
    */
-  fun clickStatusWidget(id: String, x: Int, y: Int, width: Int, height: Int) = onRd {
-    statusWidgets.click(id, RectangleModel(x, y, width, height))
+  fun clickStatusWidget(id: String, bounds: IntRect) = onRd {
+    val popups = backendPopups
+    val alwaysOpens = id in POPUP_STATUS_WIDGETS
+    if (popups?.clickedPopupButton(id, bounds, above = true, alwaysOpens = alwaysOpens) == false)
+      return@onRd
+    val place = bounds.toBackendPixels()
+    statusWidgets.click(id, RectangleModel(place.left, place.top, place.width, place.height))
   }
 
   /** A tap on a breadcrumb: its children in [SessionState.crumbMenu], as IntelliJ's list. */
@@ -2135,7 +2140,8 @@ class ClientSession(
     clientRow: PopupRow? = null,
   ) = onRd {
     val context = actionContext() ?: return@onRd log("No project is open; $actionId not run")
-    backendPopups?.clientRow = clientRow
+    if (actionId == MORE_RUN_ACTIONS && bounds != null)
+      if (backendPopups?.clickedPopupButton(actionId, bounds, clientRow) == false) return@onRd
     actionMenus?.runAction(
       actionId,
       RunToolbar.PLACE,
@@ -2151,6 +2157,7 @@ class ClientSession(
 
   /** The project widget was pressed; [bounds]: its place in the window, dp. */
   fun projectWidgetClicked(bounds: IntRect) = onRd {
+    if (backendPopups?.clickedPopupButton(ProjectWidget.ACTION, bounds) == false) return@onRd
     projectWidget?.click(bounds) ?: log("No project yet; no project popup")
   }
 
@@ -4264,7 +4271,6 @@ class ClientSession(
           protocol,
           ::log,
           { icon -> iconPaths(icon).firstOrNull() },
-          { ownerId -> projectWidget?.popupPlace(ownerId) },
           onUnknownContent = ::popupAfterMainMenu,
         ) { popups ->
           mutableState.update { it.copy(backendPopups = popups) }

@@ -65,6 +65,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -78,6 +79,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BackendToolWindow
@@ -730,9 +732,16 @@ internal fun DropDownMenu(
   }
 }
 
-internal class DropDownPosition(
+/**
+ * Under ([beside]: next to) the parent layout, which is the button that opens the popup. A press on
+ * that button while the popup is open closes it and is not a click
+ * (`StackingPopupDispatcherImpl.needStopFurtherEventProcessing`; `WindowPopupHost`).
+ */
+class DropDownPosition(
   private val beside: Boolean,
   private val mirrored: Boolean = false,
+  /** The button's place in the window, px, when it is not the parent layout. */
+  val button: IntRect? = null,
 ) : PopupPositionProvider {
   override fun calculatePosition(
     anchorBounds: IntRect,
@@ -1022,7 +1031,9 @@ fun ToolWindowPanel(
               "expui/general/chevronDownLarge.svg",
               IdeateBundle.message("editor.tabs.show.hidden"),
               { hiddenTabs.listShown = true },
-              Modifier.padding(end = 2.dp),
+              Modifier.padding(end = 2.dp).onGloballyPositioned {
+                hiddenTabs.button = it.boundsInWindow().roundToIntRect()
+              },
             )
           HeaderEntryButtons(toolbarButtons)
           actions.forEach { action ->

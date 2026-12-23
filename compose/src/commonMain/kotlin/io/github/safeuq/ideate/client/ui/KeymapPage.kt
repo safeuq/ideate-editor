@@ -49,6 +49,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.LinkAnnotation
@@ -63,8 +64,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
+import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionPlace
@@ -1085,6 +1088,7 @@ private fun KeymapSearch(
       onFilter(if (text.isEmpty) null else KeymapFilter.Text(text))
     }
     Spacer(Modifier.width(KeymapPageLook.toolbarInset))
+    var findButton by remember { mutableStateOf<IntRect?>(null) }
     Box {
       IconButton(
         "expui/actions/shortcutFilter.svg",
@@ -1095,12 +1099,14 @@ private fun KeymapSearch(
           finding = true
         },
         Modifier.padding(horizontal = KeymapPageLook.toolbarButtonInset)
+          .onGloballyPositioned { findButton = it.boundsInWindow().roundToIntRect() }
           .liveBadge(byShortcut != null),
         size = KeymapPageLook.toolbarButton,
       )
       if (finding)
         FindShortcutPopup(
           byShortcut?.shortcut,
+          findButton,
           onShortcut = { onFilter(it?.let(KeymapFilter::Shortcut)) },
           onClose = { finding = false },
         )
@@ -1134,6 +1140,8 @@ private const val FILTER_DELAY_MS = 400L
 @Composable
 private fun FindShortcutPopup(
   initial: KeymapShortcut?,
+  /** The button that opened it, px in the window. */
+  button: IntRect?,
   onShortcut: (KeymapShortcut?) -> Unit,
   onClose: () -> Unit,
 ) {
@@ -1148,7 +1156,7 @@ private fun FindShortcutPopup(
   val place =
     with(LocalDensity.current) {
       val below = KeymapPageLook.findBelow.roundToPx()
-      PopupPlacement(IntOffset(-KeymapPageLook.findLeft.roundToPx(), below), below)
+      PopupPlacement(IntOffset(-KeymapPageLook.findLeft.roundToPx(), below), below, button = button)
     }
   AppPopup(place, onDismissRequest = onClose) {
     LaunchedEffect(input.secondEnabled) {

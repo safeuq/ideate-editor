@@ -1,15 +1,29 @@
 package io.github.safeuq.ideate.client.session
 
+import androidx.compose.ui.unit.IntRect
+import com.jetbrains.ide.model.uiautomation.BeLabel
+import com.jetbrains.ide.model.uiautomation.BePosition
+import com.jetbrains.ide.model.uiautomation.ComponentId
 import com.jetbrains.ide.model.uiautomation.DialogResult
+import com.jetbrains.ide.model.uiautomation.UIElementId
 import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
 import com.jetbrains.rd.ide.model.BeAbstractPopup
+import com.jetbrains.rd.ide.model.BeComponentAnchor
 import com.jetbrains.rd.ide.model.BeListPopupLine
+import com.jetbrains.rd.ide.model.BePopupPositionComponentContext
 import com.jetbrains.rd.ide.model.BePopupPositionScreenPointContext
+import com.jetbrains.rd.ide.model.BePopupRelativePoint
+import com.jetbrains.rd.ide.model.CustomWidgetModel
+import com.jetbrains.rd.ide.model.RdCallActionRequest
+import com.jetbrains.rd.ide.model.RectangleModel
 import com.jetbrains.rd.ide.model.WizardPopupContent
+import com.jetbrains.rd.ide.model.statusBarModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.recordActionCalls
 import io.github.safeuq.ideate.client.testing.showBackendListPopup
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,6 +38,12 @@ class BackendListPopupTest {
   private val fakeBackend = FakeBackend()
 
   @AfterTest fun closeBackend() = fakeBackend.close()
+
+  /** The run widget's ⋮. */
+  private val moreButton = IntRect(285, 5, 315, 35)
+
+  /** What the backend answered for a ⋮ at 1090..1124: a point far outside the button. */
+  private fun atTheButton() = BePopupPositionScreenPointContext(2165, 41)
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/69
@@ -70,20 +90,19 @@ class BackendListPopupTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/518
    *
    * On a phone held upright the run widget's ⋮ popup ends with a row of the client's own (Backend
-   * Status Details). Only the popup the backend places at the click gets it, once; a choice closes
-   * the popup and sends the backend no choice.
+   * Status Details). Only the popup the backend places at the click gets it; a choice closes the
+   * popup and sends the backend no choice.
    */
   @Test
   fun thePopupOfAToolbarButtonEndsWithTheClientsRow() {
     lateinit var other: BeAbstractPopup
     lateinit var more: BeAbstractPopup
     lateinit var next: BeAbstractPopup
-    fun atTheClick() = BePopupPositionScreenPointContext(300, 20)
     fakeBackend.backend { protocol ->
       val project = protocol.addSolution(1, "/home/demo").projectId
       other = protocol.showBackendListPopup(7, project, "Other", "First")
-      more = protocol.showBackendListPopup(8, project, "", "Edit…", position = atTheClick())
-      next = protocol.showBackendListPopup(9, project, "", "Second", position = atTheClick())
+      more = protocol.showBackendListPopup(8, project, "", "Edit…", position = atTheButton())
+      next = protocol.showBackendListPopup(9, project, "", "Second", position = atTheButton())
     }
     fakeBackend.settle()
     val session = fakeBackend.session("/home/demo")
@@ -91,6 +110,7 @@ class BackendListPopupTest {
     var opened = 0
     session.runToolbarAction(
       MORE_RUN_ACTIONS,
+      moreButton,
       clientRow = PopupRow(null, "Backend Status Details") { opened++ },
     )
     fakeBackend.settle()
@@ -108,5 +128,102 @@ class BackendListPopupTest {
     fakeBackend.settle()
     assertEquals(1, opened)
     assertEquals(listOf(listOf("First")), lists().map { each -> each.rows.map { it.text } })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/544
+   *
+   * The backend's popup takes a while (5 s after a connect). A second click on its button in that
+   * time closes it as soon as it comes and asks for no other; a third one keeps it.
+   */
+  @Test
+  fun aSecondClickBeforeThePopupComesClosesIt() {
+    for (clicks in 1..3) FakeBackend().use { backend ->
+      lateinit var popup: BeAbstractPopup
+      val calls = CopyOnWriteArrayList<RdCallActionRequest>()
+      backend.backend { protocol ->
+        val project = protocol.addSolution(1, "/home/demo").projectId
+        protocol.recordActionCalls(calls)
+        popup = protocol.showBackendListPopup(8, project, "", "Edit…", position = atTheButton())
+      }
+      backend.settle()
+      val session = backend.session("/home/demo")
+      backend.settle()
+      repeat(clicks) { session.runToolbarAction(MORE_RUN_ACTIONS, moreButton) }
+      backend.settle()
+      assertEquals(1, calls.size, "$clicks clicks asked for ${calls.size} popups")
+      backend.backend { popup.loaded.fire(Unit) }
+      backend.settle()
+      val stays = clicks != 2
+      assertEquals(
+        listOfNotNull(moreButton.takeIf { stays }),
+        session.state.value.backendPopups.map { it.button },
+        "after $clicks clicks",
+      )
+      backend.backend { protocol ->
+        assertEquals(stays, 8 in protocol.uIAutomationInteractionModel.activePopups)
+      }
+      // The popup has come, so the next click asks again.
+      session.runToolbarAction(MORE_RUN_ACTIONS, moreButton)
+      backend.settle()
+      assertEquals(2, calls.size)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/572
+   *
+   * The status bar's popups belong to their widget too, whichever button was clicked before: LF's
+   * used to go to the project widget and came back on the second click. A widget that may open no
+   * popup, as Position (its dialog), gets every click.
+   */
+  @Test
+  fun aStatusBarPopupBelongsToItsWidget() {
+    val project = IntRect(199, 5, 304, 35)
+    val lineSeparator = IntRect(1000, 771, 1031, 800)
+    fun ownedBy(id: ComponentId) =
+      BePopupPositionComponentContext(
+        BePopupRelativePoint(
+          id,
+          BeComponentAnchor.TOP_LEFT,
+          BeComponentAnchor.TOP_LEFT,
+          null,
+          null,
+        ),
+        BePosition.DEFAULT,
+      )
+    val lineSeparatorClicks = CopyOnWriteArrayList<RectangleModel>()
+    val positionClicks = CopyOnWriteArrayList<RectangleModel>()
+    lateinit var popup: BeAbstractPopup
+    fakeBackend.backend { protocol ->
+      val solution = protocol.addSolution(1, "/home/demo")
+      for ((id, clicks) in
+        listOf("LineSeparator" to lineSeparatorClicks, "Position" to positionClicks)) {
+        val widget = CustomWidgetModel(BeLabel(false).also { it.text.set(id) }, "ANY")
+        solution.statusBarModel.id2Widgets[id] = widget
+        widget.click.advise(Lifetime.Eternal) { clicks += it }
+      }
+      popup =
+        protocol.showBackendListPopup(
+          9,
+          solution.projectId,
+          "Line Separator",
+          "CRLF",
+          position = ownedBy(UIElementId("LineSeparator")),
+        )
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    session.projectWidgetClicked(project)
+    repeat(2) { session.clickStatusWidget("Position", IntRect(960, 771, 1000, 800)) }
+    repeat(3) { session.clickStatusWidget("LineSeparator", lineSeparator) }
+    fakeBackend.settle()
+    assertEquals(2, positionClicks.size)
+    assertEquals(1, lineSeparatorClicks.size, "clicked again before the popup came")
+    fakeBackend.backend { popup.loaded.fire(Unit) }
+    fakeBackend.settle()
+    val shown = session.state.value.backendPopups.single()
+    assertEquals(lineSeparator to true, shown.button to shown.aboveButton)
   }
 }

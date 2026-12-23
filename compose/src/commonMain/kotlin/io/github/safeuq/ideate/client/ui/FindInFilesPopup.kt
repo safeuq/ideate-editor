@@ -47,13 +47,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
 import io.github.safeuq.ideate.client.kernel.FindInFilesRow
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.TextOptions
 import io.github.safeuq.ideate.client.session.iconPath
+import io.github.safeuq.ideate.client.ui.component.LayerPopup
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -173,11 +172,9 @@ internal fun FindInFilesPopup(
     session.openFindResult(row)
     onChosen()
   }
-  Popup(
-    popupPositionProvider =
-      remember(top, density) { SearchPosition(with(density) { top.roundToPx() }) },
+  LayerPopup(
+    position = remember(top, density) { SearchPosition(with(density) { top.roundToPx() }) },
     onDismissRequest = session::closeFindInFiles,
-    properties = PopupProperties(focusable = true),
   ) {
     Column(
       Modifier.widthIn(max = FindLooks.width)

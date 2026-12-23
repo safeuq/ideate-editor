@@ -36,6 +36,9 @@ data class StatusWidget(
 internal val FILE_STATUS_WIDGETS =
   setOf("Position", "LineSeparator", "Encoding", "CodeStyleStatusBarWidget", "ReadOnlyAttribute")
 
+/** The [StatusWidget.id]s whose click opens a popup each time (`EditorBasedStatusBarPopup`). */
+internal val POPUP_STATUS_WIDGETS = setOf("LineSeparator", "Encoding", "CodeStyleStatusBarWidget")
+
 /**
  * Follows `solution.statusBarModel.id2Widgets` as JetBrains Client's
  * `FrontendStatusBarModelListener` does and publishes the visible ones in IntelliJ's order (their
@@ -87,8 +90,8 @@ internal class StatusBarWidgets(
   }
 
   /**
-   * A tap on widget [id]; [bounds] is where it is in the window, in px. As JetBrains Client: a text
-   * or icon widget gets a mouse click, a widget with several values asks for its popup, a custom
+   * A tap on widget [id]; [bounds] is where it is in the window. As JetBrains Client: a text or
+   * icon widget gets a mouse click, a widget with several values asks for its popup, a custom
    * widget gets its bounds.
    */
   fun click(id: String, bounds: RectangleModel) {

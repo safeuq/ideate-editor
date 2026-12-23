@@ -1,13 +1,16 @@
 package io.github.safeuq.ideate.client.desktop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
@@ -21,9 +24,12 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.composecontrol.ComposeWindowInput
+import io.github.safeuq.ideate.client.ui.DropDownPosition
 import io.github.safeuq.ideate.client.ui.IconProvider
+import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.SubMenu
@@ -335,6 +341,122 @@ class PopupWindowTest {
         input.type("x")
         Thread.sleep(300)
         assertEquals("x", field.value.text, "typed keys did not reach the field")
+      }
+    } finally {
+      SwingUtilities.invokeAndWait { frame.dispose() }
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/572
+   *
+   * A second click on a dropdown closes its popup and does not open it again; the third opens it.
+   */
+  @Test
+  fun aSecondClickOnTheButtonClosesItsPopup() = onAButtonWithAPopup { frame, open, clicks ->
+    val input = ComposeWindowInput(frame)
+    for (popupOpen in listOf(true, false, true)) {
+      input.click(20, 15)
+      Thread.sleep(500)
+      assertEquals(popupOpen, open(), "after ${clicks()} clicks")
+      assertEquals(popupOpen, frame.ownedWindows.any { it.isShowing })
+    }
+    assertEquals(2, clicks(), "the press that closed the popup was a click too")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/572
+   *
+   * With a real mouse the popup loses the focus to the window, and closes, just before the press
+   * comes. That press is no click either; one some time later is.
+   */
+  @Test
+  fun aPressJustAfterThePopupLostTheFocusIsNoClick() = onAButtonWithAPopup { frame, open, clicks ->
+    val input = ComposeWindowInput(frame)
+    for ((pause, popupOpen) in listOf(0L to false, 600L to true)) {
+      if (!open()) input.click(20, 15)
+      val popup = assertNotNull(waitForWindow(frame), "no popup window opened")
+      Thread.sleep(300)
+      val before = clicks()
+      SwingUtilities.invokeAndWait {
+        val lost = WindowEvent(popup, WindowEvent.WINDOW_LOST_FOCUS, frame)
+        popup.windowFocusListeners.forEach { it.windowLostFocus(lost) }
+      }
+      while (popup.isShowing) Thread.sleep(5)
+      Thread.sleep(pause)
+      input.click(20, 15)
+      Thread.sleep(500)
+      assertEquals(popupOpen, open(), "a press $pause ms after")
+      assertEquals(if (popupOpen) 1 else 0, clicks() - before, "clicks $pause ms after")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/572
+   *
+   * The same in a dialog, which is a layer of its own in the window (Settings, Search Everywhere).
+   */
+  @Test
+  fun aSecondClickClosesThePopupInADialogToo() =
+    onAButtonWithAPopup(inDialog = true) { frame, open, clicks ->
+      val input = ComposeWindowInput(frame)
+      val left = (frame.contentPane.width - 200) / 2
+      val top = (frame.contentPane.height - 100) / 2
+      for (popupOpen in listOf(true, false, true)) {
+        input.click(left + 20, top + 15)
+        Thread.sleep(500)
+        assertEquals(popupOpen, open(), "after ${clicks()} clicks")
+      }
+      assertEquals(2, clicks(), "the press that closed the popup was a click too")
+    }
+
+  /** [check] gets a window with a button at its top left that opens a popup and counts clicks. */
+  private fun onAButtonWithAPopup(
+    /** The button is at the top left of a 200 x 100 dialog in the middle of the window. */
+    inDialog: Boolean = false,
+    check: (ComposeWindow, () -> Boolean, () -> Int) -> Unit,
+  ) {
+    if (GraphicsEnvironment.isHeadless()) return
+    lateinit var frame: ComposeWindow
+    val open = mutableStateOf(false)
+    val clicks = java.util.concurrent.atomic.AtomicInteger()
+    SwingUtilities.invokeAndWait {
+      frame = ComposeWindow()
+      frame.bounds = Rectangle(100, 100, 400, 300)
+      frame.setContent {
+        val host = remember { WindowPopupHost(frame) }
+        CompositionLocalProvider(LocalPopupHost provides host) {
+          val layer: @Composable (@Composable () -> Unit) -> Unit =
+            if (inDialog) { content -> LocalDialog.current({}, DialogProperties(), content) }
+            else { content -> host.Content(content) }
+          layer {
+            Box(if (inDialog) Modifier.size(200.dp, 100.dp) else Modifier.fillMaxSize()) {
+              Box {
+                Box(
+                  Modifier.size(100.dp, 30.dp).clickable {
+                    clicks.incrementAndGet()
+                    open.value = true
+                  },
+                )
+                if (open.value)
+                  AppPopup(DropDownPosition(beside = false), { open.value = false }) {
+                    Box(Modifier.size(80.dp).background(Color.Red))
+                  }
+              }
+            }
+          }
+        }
+      }
+      frame.isVisible = true
+    }
+    try {
+      Thread.sleep(500)
+      stepWithFocusRetry(frame, "a button with a popup") {
+        SwingUtilities.invokeAndWait {
+          open.value = false
+          clicks.set(0)
+        }
+        check(frame, open::value, clicks::get)
       }
     } finally {
       SwingUtilities.invokeAndWait { frame.dispose() }

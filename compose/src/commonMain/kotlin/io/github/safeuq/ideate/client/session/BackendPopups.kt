@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.IntRect
 import com.intellij.psi.codeStyle.NameUtil
 import com.intellij.util.text.Matcher
 import com.intellij.util.text.matching.MatchingMode
@@ -58,6 +59,8 @@ import com.jetbrains.rd.ide.model.shellModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.ui.lux.luxFactor
 import io.github.safeuq.ideate.client.ui.lux.resolveLuxColor
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /**
  * "Unit Separator" (\u001F), from `SpeedSearchUtil.getDefaultHardSeparators()`
@@ -274,6 +277,30 @@ class BackendPopup(
    * caret line, as `PopupFactoryImpl.guessBestPopupLocation` puts it in IntelliJ.
    */
   var atCaret by mutableStateOf(false)
+
+  /**
+   * The toolbar button that opened it, in window dp, e.g. the project widget. A press there closes
+   * the popup and is not a click (`StackingPopupDispatcherImpl.needStopFurtherEventProcessing`).
+   */
+  var button: IntRect? = null
+
+  /** It goes over [button], as the status bar's popups do, not under it. */
+  var aboveButton = false
+}
+
+/** A click on a toolbar button whose popup the backend opens, some time later. */
+private class PopupClick(
+  /** The button's place in the window, dp. */
+  val button: IntRect,
+  /** The client's own last row for the popup. */
+  val clientRow: PopupRow?,
+  val above: Boolean,
+) {
+  val time = TimeSource.Monotonic.markNow()
+  var arrived = false
+
+  /** Clicked again before the popup came: it closes as soon as it does. */
+  var closes = false
 }
 
 /**
@@ -290,22 +317,72 @@ internal class BackendPopups(
   private val log: (String) -> Unit,
   /** A backend icon's path in the client's icon jar, e.g. `expui/nodes/class.svg`. */
   private val iconPath: (IconModel) -> String?,
-  /**
-   * Where a popup anchored to a client component goes: the window point for the component's id,
-   * e.g. "44".
-   */
-  private val componentPlace: (ownerId: String) -> LxPoint?,
   /** A popup is shown with content Ideate can't draw, e.g. Quick Definition's editor. */
   private val onUnknownContent: (BackendPopup) -> Unit = {},
   private val publish: (List<BackendPopup>) -> Unit,
 ) {
   private val shown = linkedMapOf<Int, BackendPopup>()
 
+  /** The last click on each button with a popup of the backend's, by [clickedPopupButton]'s id. */
+  private val popupClicks = mutableMapOf<String, PopupClick>()
+
   /**
-   * The client's own last row for the popup of the toolbar button just pressed (More Actions). Only
-   * that popup gets it: it is the one the backend places at the point of the click.
+   * A click on button [id] ([MORE_RUN_ACTIONS], [ProjectWidget.ACTION] or a status bar widget's id)
+   * at [button] (window dp), which opens a popup; it ends with [clientRow]. False when it must not
+   * go to the backend: the popup of the click before is still on its way, and this click closes it,
+   * as it does when the popup is there (issue 544).
    */
-  var clientRow: PopupRow? = null
+  fun clickedPopupButton(
+    id: String,
+    button: IntRect,
+    clientRow: PopupRow? = null,
+    /** The popup goes over the button, not under it (the status bar). */
+    above: Boolean = false,
+    /** False for a button that may open no popup: then each click goes to the backend. */
+    alwaysOpens: Boolean = true,
+  ): Boolean {
+    val before = popupClicks[id]
+    // shortcut: a popup that never comes blocks its button this long; drop the click when the
+    // backend's answer has failed, if that ever shows.
+    val onItsWay =
+      before != null &&
+        alwaysOpens &&
+        !before.arrived &&
+        before.time.elapsedNow() < POPUP_ARRIVES_WITHIN
+    if (!onItsWay) popupClicks[id] = PopupClick(button, clientRow, above)
+    else {
+      before.closes = !before.closes
+      log("Backend popup of $id on its way: a second click, closes = ${before.closes}")
+    }
+    return !onItsWay
+  }
+
+  /**
+   * The click that opened a popup with [position], or null: More Actions' popup comes with a point,
+   * a status bar widget's with the widget's id as the owner, the project widget's with a number as
+   * the owner.
+   */
+  private fun clickOf(position: BePopupPositionContext?): PopupClick? =
+    when (position) {
+      is BePopupPositionScreenPointContext -> popupClicks[MORE_RUN_ACTIONS]
+      is BePopupPositionComponentContext -> {
+        val owner = position.point.ownerID.let { (it as? UIElementId)?.id ?: it.toString() }
+        popupClicks[owner] ?: popupClicks[ProjectWidget.ACTION]
+      }
+      else -> null
+    }?.takeIf { !it.arrived }
+
+  /** Shows [popup], or closes it when its button was clicked again before it came. */
+  private fun show(popup: BackendPopup, click: PopupClick?) {
+    shown[popup.id] = popup
+    if (click != null) {
+      popup.button = click.button
+      popup.aboveButton = click.above
+    }
+    click?.arrived = true
+    if (click?.closes == true) cancel(popup)
+    if (popup.id in shown) publish(shown.values.toList())
+  }
 
   /**
    * The icons the backend has computed for its `DeferredIconModel`s, by id, e.g. 63 → the avatar of
@@ -399,7 +476,6 @@ internal class BackendPopups(
           )
         model.title?.text?.advise(popupLifetime) { popup.title = it }
         place(popup)
-        shown[id] = popup
         log("Backend popup '${popup.title}'")
         // Which items the popup carries, in order: whether its text is drawn by Ideate (a label or
         // a field) or painted by the backend (Lux), the row 197 question.
@@ -409,7 +485,7 @@ internal class BackendPopups(
               it::class.simpleName.orEmpty()
             },
         )
-        publish(shown.values.toList())
+        show(popup, clickOf(model.context.valueOrNull))
         if (unknown.isNotEmpty()) onUnknownContent(popup)
       }
       model.result.advise(popupLifetime) { result -> if (result == DialogResult.CLOSE) closed(id) }
@@ -516,11 +592,10 @@ internal class BackendPopups(
     step: StepPopupContent,
   ) {
     val lines = step.items.toList().filterIsInstance<BeListPopupLine>()
-    val added = clientRow?.takeIf { model.context.valueOrNull is BePopupPositionScreenPointContext }
-    if (added != null) clientRow = null
+    val click = clickOf(model.context.valueOrNull)
     val list =
       PopupList(
-        lines.map(::row) + listOfNotNull(added),
+        lines.map(::row) + listOfNotNull(click?.clientRow),
         wizard,
         listPopup = true,
         searchEnabled = step.isSearchEnabled.value,
@@ -535,9 +610,8 @@ internal class BackendPopups(
         emptyMap(),
       )
     place(popup)
-    shown[id] = popup
     log("Backend list popup '${popup.title}': ${list.rows.joinToString { it.text }}")
-    publish(shown.values.toList())
+    show(popup, click)
   }
 
   /**
@@ -568,11 +642,6 @@ internal class BackendPopups(
   internal fun anchorOf(position: BePopupPositionContext?): LxPoint? {
     pointAnchor(position, mousePoint)?.let {
       return it
-    }
-    if (position is BePopupPositionComponentContext) {
-      return componentPlace(
-        position.point.ownerID.let { (it as? UIElementId)?.id ?: it.toString() },
-      )
     }
     val context = position as? BePopupPositionDirectTransferContext ?: return null
     val panel = protocol.luxModel.components[context.luxId] as? LxPanel
@@ -720,6 +789,9 @@ internal class BackendPopups(
       }
   }
 }
+
+/** A backend popup that takes longer is not waited for: the next click asks for a new one. */
+private val POPUP_ARRIVES_WITHIN = 10.seconds
 
 /** The project an [AvatarIconModel] is the avatar of, e.g. `beta`; null for any other icon. */
 internal fun avatarProject(icon: IconModel?): String? =

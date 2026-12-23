@@ -109,3 +109,33 @@ under the toolbar (deviations.md, D42).
 The ⋮ menu is a list popup of the backend's. The client adds its row to the popup that follows its click:
 the backend places it at the point of the click (`BePopupPositionScreenPointContext`). A choice of that row
 closes the backend's popup as Escape does; the backend gets no choice.
+
+## Addendum (2026-12-23, 15:18 IST): a second click closes a dropdown (issues 572 and 544)
+
+IntelliJ keeps the component whose click opened a popup (`PopupUtil.setPopupToggleComponent`). A press outside
+the popup closes it; a plain left press on that component is also swallowed
+(`StackingPopupDispatcherImpl.needStopFurtherEventProcessing`), so the button gets no click and does not open
+the popup again. Any other press goes on to what is under it.
+
+| Popup | How Ideate does it |
+|---|---|
+| Ideate's own dropdowns on the desktop | `DropDownPosition` marks a popup as its parent's; a popup placed otherwise names its button (`PopupPlacement.button`: a search field's history, Keymap's find by shortcut). `PopupHost.Content` is around the content of each window and of each layer in one (dialogs, Search Everywhere, Find in Files) and swallows the press on that button. A real mouse takes the focus from the popup first, which closes it; a press on the button within 200 ms (`PopupState.isRecentlyHidden`) is swallowed too |
+| Ideate's own dropdowns on Android | nothing to do: a Compose popup takes the press outside itself |
+| The backend's popups of a button (project widget, ⋮, status bar) | `BackendPopups.clickedPopupButton` keeps the click. The popup that comes for it gets the button, and `PopupLayer` swallows the press there |
+| The same, still on its way | the second click is not sent; the popup closes as soon as it comes. A third click keeps it. After 10 s a click asks again. Only for buttons that always open a popup, so not for Position (a dialog) |
+| Combo boxes the backend paints | nothing to do: the backend closes them |
+
+A popup of the backend's is matched to its click by what its position names, not by the point:
+
+| Button | `BeAbstractPopup.context` | Example |
+|---|---|---|
+| ⋮ at 1090..1124 | `BePopupPositionScreenPointContext` | (2165, 41): the button's offset is in it twice, so the point is outside a window 1200 wide |
+| Line separator | `BePopupPositionComponentContext` | owner `LineSeparator`, the widget's id |
+| Project widget | `BePopupPositionComponentContext` | owner `21`, a number |
+
+So the popup's place comes from the button too: under a toolbar button (`JBPopup.showUnderneathOf`), over a status
+bar widget (`EditorBasedStatusBarPopup.showPopup`). Before this the status bar's popups were at the top of the window, or
+under the project widget once that had been clicked.
+
+Measured in JetBrains Client: the run selector closes on the second click; the project widget's popup does not
+(deviations.md, D46).

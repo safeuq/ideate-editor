@@ -24,11 +24,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.roundToIntRect
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.MenuItem
@@ -68,6 +72,7 @@ fun SearchTextField(
   val icons = LocalIcons.current
   val currentValue by rememberUpdatedState(value)
   var historyShown by remember { mutableStateOf(false) }
+  var historyButton by remember { mutableStateOf<IntRect?>(null) }
   Box {
     TextField(
       value,
@@ -97,15 +102,18 @@ fun SearchTextField(
                 .then(
                   if (history == null) Modifier
                   else
-                    Modifier.pointerInput(history) {
-                      awaitEachGesture {
-                        awaitFirstDown()
-                        if (waitForUpOrCancellation() == null) return@awaitEachGesture
-                        // showPopup(): the current text joins the history first.
-                        history.add(currentValue)
-                        if (history.items.isNotEmpty()) historyShown = true
+                    Modifier.onGloballyPositioned {
+                        historyButton = it.boundsInWindow().roundToIntRect()
                       }
-                    },
+                      .pointerInput(history) {
+                        awaitEachGesture {
+                          awaitFirstDown()
+                          if (waitForUpOrCancellation() == null) return@awaitEachGesture
+                          // showPopup(): the current text joins the history first.
+                          history.add(currentValue)
+                          if (history.items.isNotEmpty()) historyShown = true
+                        }
+                      },
                 ),
           )
         }
@@ -127,7 +135,7 @@ fun SearchTextField(
       val fieldBottom = 30.dp.withLargerText()
       val below = with(LocalDensity.current) { fieldBottom.roundToPx() }
       AppPopup(
-        PopupPlacement(IntOffset(0, below), below),
+        PopupPlacement(IntOffset(0, below), below, button = historyButton),
         onDismissRequest = { historyShown = false },
       ) {
         Menu(

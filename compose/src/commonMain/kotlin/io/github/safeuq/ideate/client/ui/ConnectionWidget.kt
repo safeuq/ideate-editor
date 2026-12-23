@@ -29,10 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jetbrains.ide.model.uiautomation.BeProgressColor
@@ -49,7 +47,6 @@ import io.github.safeuq.ideate.client.session.PanelNode
 import io.github.safeuq.ideate.client.session.PanelText
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.DeterminateHorizontalProgressBar
-import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
@@ -81,7 +78,7 @@ internal fun ConnectionWidget(
   val fonts = LocalClientFonts.current
   val noConnection = IdeateBundle.message("toolbar.no.connection")
   var isOpen by open
-  // As high as the button when that is hidden: the popup is placed from its top.
+  // As high as the button when that is hidden: the popup goes under it.
   Box(Modifier.height(Islands.toolbarButton)) {
     if (!narrow || disconnected)
       ToolbarDropdown(control, onClick = { isOpen = look != null }, selected = isOpen) {
@@ -117,10 +114,7 @@ internal fun ConnectionWidget(
       }
     if (isOpen)
       AppPopup(
-        PopupPlacement(
-          IntOffset(0, with(LocalDensity.current) { Islands.toolbarButton.roundToPx() }),
-          flipBy = 0,
-        ),
+        DropDownPosition(beside = false),
         onDismissRequest = { isOpen = false },
       ) {
         details()
