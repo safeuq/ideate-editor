@@ -122,7 +122,7 @@ class SeveralCaretsTest {
   }
 
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — a letter typed while the backend has
+   * Bug: https://github.com/safeuq/ideate-editor/issues/613 — a letter typed while the backend has
    * a second caret, which Ideate doesn't show, must not go in there too.
    */
   @Test
@@ -138,7 +138,7 @@ class SeveralCaretsTest {
   }
 
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — the same for a click or an arrow key,
+   * Bug: https://github.com/safeuq/ideate-editor/issues/613 — the same for a click or an arrow key,
    * also when the primary caret is there already.
    */
   @Test
