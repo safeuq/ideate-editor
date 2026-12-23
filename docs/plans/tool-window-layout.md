@@ -952,3 +952,26 @@ Tests: `SavedLayoutTest.aRemovedButtonIsSavedUntilTheWindowIsShownAgain`,
 Checked in the desktop app: started on a layout file with `<window_info id="Project" order="-1" weight="0.33"
 show_stripe_button="false" />` (the entry as Ideate writes it, set by hand for this check), the bar had no Project
 button and the attribute stayed in the file. Android is still not checked.
+
+## Addendum (2026-12-23 08:33 IST): the first save writes IntelliJ's default layout (issue 505)
+
+JetBrains Client loads its default layout only when a project's file has no `window_info`
+(`ToolWindowManagerStateImpl.loadState`, `noStateLoaded`). With at least one, a bundled window that isn't listed gets no
+stripe button (`isButtonNeeded`), and a missing `content_ui` means tabs. Ideate wrote only the windows it had touched:
+
+| File after Ideate's first save | JetBrains Client then shows |
+|---|---|
+| before: `<window_info id="Project" order="-1" weight="0.33" />` alone | Project's views as tabs; on the bars only Air, Project and ⋯; no right bar |
+| now: the 13 windows of `addPlatformDefaultsV2`, e.g. `<window_info content_ui="combo" id="Project" order="0" weight="0.25" />` | Project as a combo and all usual buttons |
+
+`JetBrainsWorkspace.saveLayout` writes the 13 only into a file without a `window_info`; a file that has some keeps
+them. The user's own default layout isn't used yet (issue 507).
+
+**Files the old build wrote are not repaired by Ideate.** In JetBrains Client, Window > Layouts > Restore Default
+Layout repairs one, once per project. Checked live in JetBrains Client 263.7307.200 with its own config folder:
+
+1. A project first opened in Ideate with the fix: Project as a combo, all usual buttons.
+2. A file from the old build: after Restore Default Layout every button was back and Project was closed. Closing the
+   project saved 32 windows; opened again, it still had all buttons and Project as a combo.
+3. Ideate then opened that project and saved: all 32 were still there; only Project's own line changed (`visible`,
+   `weight`), because it was opened.

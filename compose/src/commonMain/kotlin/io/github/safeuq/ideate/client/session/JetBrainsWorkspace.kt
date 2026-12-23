@@ -544,7 +544,9 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * element, attribute and window stays as it is. Empty [SavedLayout.unifiedWeights] and
    * [SavedLayout.windowWeights] (the phone layouts) write no `weight` and no `unified_weights`.
    * [SavedLayout.recent] non-empty replaces `<recentWindows>` (made right after `layoutV2` when
-   * missing); [SavedLayout.ideate] non-null replaces the `IdeateToolWindowLayout` component.
+   * missing); [SavedLayout.ideate] non-null replaces the `IdeateToolWindowLayout` component. A file
+   * without a layout gets [DEFAULT_LAYOUT] first: JetBrains Client uses its own default only while
+   * the file has none (`ToolWindowManagerState.noStateLoaded`), and then shows only what is listed.
    */
   @Synchronized
   fun saveLayout(projectId: String, layout: SavedLayout) {
@@ -564,6 +566,13 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       layoutElement.children("unified_weights").firstOrNull()
         ?: if (layout.unifiedWeights.isEmpty()) null
         else layoutElement.append(document.createElement("unified_weights"))
+    if (layoutElement.children("window_info").isEmpty()) {
+      for (window in DEFAULT_LAYOUT) {
+        val created = document.createElement("window_info")
+        for ((name, value) in window) created.setAttribute(name, value)
+        layoutElement.insertBefore(created, unified)
+      }
+    }
     val stored = layoutElement.children("window_info").associateBy { it.getAttribute("id") }
     for ((id, place) in layout.places) {
       // A closed window the file doesn't list stays out: JetBrains Client keeps its own default
@@ -1296,6 +1305,35 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       prettyPrintIndent = "  "
     }
     const val WINDOW_MANAGER = "ToolWindowManager"
+
+    /**
+     * IntelliJ's new UI default layout, each window's `window_info` attributes as `WindowInfoImpl`
+     * writes them (`DefaultToolWindowLayoutBuilderImpl.addPlatformDefaultsV2`).
+     */
+    // shortcut: the user's own default layout (window.layouts.xml) isn't read yet, issue 507.
+    val DEFAULT_LAYOUT: List<Map<String, String>> = run {
+      fun side(anchor: String?, weight: String?, vararg ids: String) = ids.mapIndexed { order, id ->
+        buildMap {
+          anchor?.let { put("anchor", it) }
+          if (id == "Project" || id == "Notifications") put("content_ui", "combo")
+          put("id", id)
+          put("order", "$order")
+          if (id == "Structure") put("side_tool", "true")
+          weight?.let { put("weight", it) }
+        }
+      }
+      side(null, "0.25", "Project", "Commit", "Structure") +
+        side("right", "0.25", "Notifications", "AIAssistant", "Database", "Gradle", "Maven") +
+        side(
+          "bottom",
+          null,
+          "Version Control",
+          "Problems",
+          "Problems View",
+          "Terminal",
+          "Services",
+        )
+    }
     const val LAYOUT = "layoutV2"
     const val RECENT = "recentWindows"
     const val IDEATE_LAYOUT = "IdeateToolWindowLayout"

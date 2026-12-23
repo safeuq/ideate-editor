@@ -346,11 +346,92 @@ class JetBrainsWorkspaceTest {
         windowWeights = mapOf("Commit" to 0.4f, "Run" to 0.3f),
       )
     workspace.saveLayout(projectId, layout)
-    // Project is closed and was not in the file, so it is not written.
-    assertEquals(
-      layout.copy(places = layout.places - "Project"),
-      workspace.readLayout(projectId),
+    val read = workspace.readLayout(projectId)!!
+    assertEquals(layout.visible, read.visible)
+    assertEquals(layout.unifiedWeights, read.unifiedWeights)
+    assertEquals(layout.places, read.places.filterKeys { it in layout.places })
+    assertEquals(layout.windowWeights, read.windowWeights.filterKeys { it in layout.windowWeights })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/505
+   *
+   * A project first opened in Ideate gets IntelliJ's whole default layout with Ideate's windows
+   * merged in: JetBrains Client uses its own default only when the file has no layout
+   * (`ToolWindowManagerState.noStateLoaded`), and a bundled window the file leaves out has no
+   * button (`ToolWindowManagerImpl.isButtonNeeded`).
+   */
+  @Test
+  fun theFirstSaveWritesIntelliJsDefaultLayout() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    workspace.saveLayout(
+      projectId,
+      SavedLayout(
+        visible = setOf("Project", "Run"),
+        unifiedWeights = emptyMap(),
+        sideWeights = emptyMap(),
+        places = mapOf("Project" to Place.LEFT_TOP, "Run" to Place.BOTTOM_LEFT),
+      ),
     )
+    val file = File(root, "workspace").listFiles()!!.single()
+    fun line(window: Element) =
+      listOf("anchor", "id", "order", "side_tool", "content_ui", "weight", "visible")
+        .map { window.getAttribute(it) }
+        .filter { it.isNotEmpty() }
+        .joinToString(" ")
+    assertEquals(
+      listOf(
+        "Project 0 combo 0.25 true",
+        "Commit 1 0.25",
+        "Structure 2 true 0.25",
+        "right Notifications 0 combo 0.25",
+        "right AIAssistant 1 0.25",
+        "right Database 2 0.25",
+        "right Gradle 3 0.25",
+        "right Maven 4 0.25",
+        "bottom Version Control 0",
+        "bottom Problems 1",
+        "bottom Problems View 2",
+        "bottom Terminal 3",
+        "bottom Services 4",
+        "bottom Run -1 true",
+      ),
+      xml(file).all("window_info").map(::line),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/505
+   *
+   * A file that has a layout gets no defaults, and a window only JetBrains Client knows keeps its
+   * entry as it is.
+   */
+  @Test
+  fun aLayoutTheClientWroteKeepsItsOwnWindows() {
+    val root = rootWithLayoutSample()
+    val file = File(root, "workspace/3M6sfp1V.xml")
+    val own =
+      """<window_info anchor="right" content_ui="combo" id="Air" order="1" show_stripe_button="false" weight="0.4" />"""
+    file.writeText(file.readText().replace("<unified_weights", "$own<unified_weights"))
+    val before = xml(file).all("window_info").map { it.getAttribute("id") }
+    JetBrainsWorkspace(emptyList(), root)
+      .saveLayout(
+        projectId,
+        SavedLayout(
+          visible = setOf("Project"),
+          unifiedWeights = emptyMap(),
+          sideWeights = emptyMap(),
+          places = mapOf("Project" to Place.LEFT_TOP, "Gradle" to Place.RIGHT_TOP),
+        ),
+      )
+    assertEquals(before, xml(file).all("window_info").map { it.getAttribute("id") })
+    val air = windowInfo(root, "Air")
+    assertEquals("right", air.getAttribute("anchor"))
+    assertEquals("combo", air.getAttribute("content_ui"))
+    assertEquals("1", air.getAttribute("order"))
+    assertEquals("false", air.getAttribute("show_stripe_button"))
+    assertEquals("0.4", air.getAttribute("weight"))
   }
 
   /**
@@ -1023,7 +1104,7 @@ class JetBrainsWorkspaceTest {
     workspace.saveLayout(projectId, narrowLayout(null))
     val layout = workspace.readLayout(projectId)!!
     assertEquals(setOf("Project", "Run"), layout.visible)
-    assertEquals(emptyMap(), layout.windowWeights)
+    assertFalse("Run" in layout.windowWeights)
     assertEquals(emptyMap(), layout.unifiedWeights)
   }
 
