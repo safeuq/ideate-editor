@@ -4327,6 +4327,7 @@ class ClientSession(
   /** Fold regions the user expanded or collapsed here, by document and highlighter id. */
   private val foldStates = mutableMapOf<RdDocumentId, MutableMap<Long, Boolean>>()
   private val loggedFolds = mutableMapOf<RdDocumentId, MutableSet<Long>>()
+  private val loggedHintsNotDrawn = mutableSetOf<String>()
 
   /**
    * The user folded or unfolded regions of the selected editor (highlighter id to expanded). Kept
@@ -6434,6 +6435,9 @@ class ClientSession(
       var start = highlight.start
       var end = highlight.end
       for (edit in edits) {
+        // Text typed right behind a hint of the text before it does not push the hint away.
+        val stays = highlight.hint?.relatesToPrecedingText == true && start == edit.offset
+        if (stays) continue
         val newStart = edit.shiftedStart(start, end)
         end = edit.shiftedEnd(start, end, newStart)
         start = newStart
@@ -6527,6 +6531,11 @@ class ClientSession(
           }
         }
       }
+      list.elements
+        .filter { InlineHints.isHint(it.highlighter) && InlineHints.of(it.highlighter) == null }
+        .map { it.highlighter.javaClass.simpleName }
+        .filter(loggedHintsNotDrawn::add)
+        .forEach { log("A hint is not drawn: $it") }
       val diffMarks = list.elements.count { it.highlighter is DiffMarkHighlighterModel }
       if (diffMarks > 0) log("Diff marks for ${pathOf(documentId)} ($source): $diffMarks added")
       publishMarkupLater(documentId)
@@ -6845,6 +6854,8 @@ class ClientSession(
     val editorMarkup: Boolean = false,
     /** See [Highlight.link]. */
     val link: Boolean = false,
+    /** See [Highlight.hint]. */
+    val hint: InlineHint? = null,
   ) {
     fun toHighlight(scheme: EditorScheme): Highlight {
       val style = (if (scheme.isDark) darkStyle else lightStyle) ?: scheme.style(keyChains)
@@ -6867,6 +6878,7 @@ class ClientSession(
         thinErrorStripeMark,
         editorMarkup = editorMarkup,
         link = link,
+        hint = hint,
       )
     }
   }
@@ -7105,6 +7117,7 @@ class ClientSession(
 
     fun HighlighterElement.toRaw(): RawHighlight {
       val model = highlighter
+      val sentHint = InlineHints.of(model)
       val keys =
         (model as? SyntaxHighlighterModel)?.textAttributesKeys
           ?: listOfNotNull(model.textAttributesKey)
@@ -7113,9 +7126,9 @@ class ClientSession(
       return RawHighlight(
         model.id,
         model.start,
-        model.end,
+        if (sentHint == null) model.end else model.start,
         model.layer,
-        keys.map(EditorScheme::keyChain),
+        sentHint?.let { listOf(it.keys) } ?: keys.map(EditorScheme::keyChain),
         gutterIcon,
         (model as? DefaultHighlighterModel)?.info?.let { info ->
           HighlightInfo(
@@ -7176,6 +7189,7 @@ class ClientSession(
           )
         },
         link = model is HyperlinkHighlighterModel,
+        hint = sentHint?.hint,
       )
     }
 

@@ -165,6 +165,8 @@ data class Highlight(
   val editorMarkup: Boolean = false,
   /** A link a click follows (`HyperlinkHighlighterModel`), e.g. `Main.java:9` in a console. */
   val link: Boolean = false,
+  /** A hint shown at [start] (the range is empty), in [style]'s colours; null for the others. */
+  val hint: InlineHint? = null,
 )
 
 /**

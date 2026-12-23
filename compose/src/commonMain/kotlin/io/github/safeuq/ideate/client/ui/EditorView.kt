@@ -97,6 +97,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -139,6 +140,7 @@ import io.github.safeuq.ideate.client.session.GutterIcons
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.HoverFix
 import io.github.safeuq.ideate.client.session.IndentGuide
+import io.github.safeuq.ideate.client.session.InlineHint
 import io.github.safeuq.ideate.client.session.InlineValue
 import io.github.safeuq.ideate.client.session.InterLineShift
 import io.github.safeuq.ideate.client.session.Ligatures
@@ -979,6 +981,61 @@ fun EditorView(
           previousBuckets.putAll(it)
         }
     }
+  // Measured texts by hint, kept while the fonts stay: a file has hundreds, and typing sends new
+  // lists.
+  val hintTexts =
+    remember(textStyle, fonts, scheme, measurer) {
+      HashMap<Pair<InlineHint, Long?>, TextLayoutResult>()
+    }
+  val sentHints = remember(file.highlights) { file.highlights.filter { it.hint != null } }
+  val hintsByRow =
+    remember(sentHints, visual, metrics, hintTexts) {
+      RowHints.byRow(sentHints, visual) { column, highlight, hint ->
+        val fontSize = if (hint.small) maxOf(1f, font.size - 1f) else font.size.toFloat()
+        val text =
+          hintTexts.getOrPut(hint to highlight.style.foreground) {
+            measurer.measure(
+              hint.text,
+              TextStyle(
+                fontFamily = fonts.ui,
+                fontSize = fontSize.sp,
+                color = Color(highlight.style.foreground ?: scheme.foreground),
+              ),
+              softWrap = false,
+              maxLines = 1,
+            )
+          }
+        fun dp(pixels: Float) = (pixels / density.density).roundToInt()
+        val size =
+          HintSize.of(
+            hint,
+            textWidth = dp(text.size.width.toFloat()),
+            fontSize = fontSize,
+            lineHeight = dp(metrics.lineHeight),
+            lineBaseline = dp(metrics.baseline),
+            spaceWidth = maxOf(1, dp(metrics.charWidth)),
+          )
+        PlacedHint(
+          column,
+          hint,
+          size.width * density.density,
+          size,
+          text,
+          highlight.style.background,
+        )
+      }
+    }
+  // The mouse handlers outlive a composition.
+  val currentHints by rememberUpdatedState(hintsByRow)
+  /** The x (px, from the text's left edge) of a caret at [column] of [row]. */
+  fun caretX(row: Int, column: Int): Float =
+    column * metrics.charWidth + (currentHints[row]?.caretShift(column) ?: 0f)
+  /** The column of [row] at [x] px in the editor, with its fraction. */
+  fun columnAt(row: Int, x: Float): Float =
+    (currentHints[row] ?: RowHints.NONE).columnAt(
+      x - metrics.gutterWidth + scroll.x,
+      metrics.charWidth,
+    )
   // IndentGuideRenderer: a guide is drawn on the lines after its start line and before its end
   // line.
   val guidesByLine =
@@ -1252,12 +1309,22 @@ fun EditorView(
           }
       maxOf(longestLine, withValues ?: 0)
     }
-  LaunchedEffect(longestWithValues, viewport.width, metrics) {
+  // In px, what the hints add to the longest line. 0 or less: a longer line without hints
+  // decides.
+  val widestHints =
+    remember(hintsByRow, visual, longestWithValues, metrics) {
+      hintsByRow.maxOfOrNull { (row, hints) ->
+        val end = visual.columnOf(row, visual.row(row).end)
+        hints.textShift(end) - (longestWithValues - end) * metrics.charWidth
+      } ?: 0f
+    }
+  LaunchedEffect(longestWithValues, widestHints, viewport.width, metrics) {
     // Room for the widest line plus two columns, like IntelliJ's scrolling past the longest line.
     scroll.max =
       maxOf(
         0f,
-        (longestWithValues + 2) * metrics.charWidth - (viewport.width - metrics.gutterWidth),
+        (longestWithValues + 2) * metrics.charWidth + maxOf(0f, widestHints) -
+          (viewport.width - metrics.gutterWidth),
       )
     scroll.x = scroll.x.coerceIn(0f, scroll.max)
   }
@@ -1267,7 +1334,7 @@ fun EditorView(
   DisposableEffect(scroll) { onDispose { scroll.fit(0f, 0f) } }
   LaunchedEffect(caret, viewport.width, focused) {
     if (readOnly || !focused || viewport.width == 0) return@LaunchedEffect
-    val caretX = caretColumn * metrics.charWidth
+    val caretX = caretX(caretRow, caretColumn)
     val textWidth = viewport.width - metrics.gutterWidth
     scroll.x =
       when {
@@ -1467,7 +1534,8 @@ fun EditorView(
       val shown = layout.visibleItemsInfo.size
       stickyScroll.launch { listState.scrollToItem(maxOf(0, row - shown / 2)) }
     }
-    val (startX, endX) = matchXs(currentVisual, row, range, metrics.charWidth)
+    val (startX, endX) =
+      matchXs(currentVisual, row, range, metrics.charWidth, currentHints[row] ?: RowHints.NONE)
     scroll.x =
       sidewaysScrollToShow(
         scroll.x,
@@ -2018,7 +2086,7 @@ fun EditorView(
       listState.layoutInfo.visibleItemsInfo.firstOrNull {
         position.y >= it.offset && position.y < it.offset + it.size
       } ?: return false
-    val column = (position.x - metrics.gutterWidth + scroll.x) / metrics.charWidth
+    val column = columnAt(item.index, position.x)
     return column >= 0 && column < currentVisual.text(item.index, currentFile.text).length
   }
 
@@ -2079,7 +2147,7 @@ fun EditorView(
   /** The collapsed region whose placeholder is under [position]. */
   fun placeholderAt(position: Offset): FoldRegion? {
     val row = rowAt(position) ?: return null
-    val column = (position.x - metrics.gutterWidth + scroll.x) / metrics.charWidth
+    val column = columnAt(row, position.x)
     if (column < 0) return null
     return currentVisual.placeholderAt(row, column.toInt())
   }
@@ -2208,10 +2276,7 @@ fun EditorView(
     val visible = listState.layoutInfo.visibleItemsInfo
     val item = visible.firstOrNull { position.y >= it.offset && position.y < it.offset + it.size }
     val line = item?.index ?: if (position.y < 0) 0 else currentVisual.rowCount - 1
-    val column =
-      ((position.x - metrics.gutterWidth + scroll.x) / metrics.charWidth)
-        .roundToInt()
-        .coerceAtLeast(0)
+    val column = columnAt(line, position.x).roundToInt().coerceAtLeast(0)
     val offset = currentVisual.offsetAt(line, column)
     if (System.getenv("CLIENT_EDIT_DEBUG") != null)
       println(
@@ -3137,6 +3202,7 @@ fun EditorView(
               folded = visualRow.takeIf { it.isFolded },
               foldAnchor = foldAnchors[line],
               foldAnchorShown = foldIconsShown(overGutter, editorShown.foldingOutlineOnlyOnHover),
+              hints = hintsByRow[row] ?: RowHints.NONE,
               inlineValues = inlineValues[visualRow.lastLine].orEmpty(),
               isExecutionLine = executionPoint?.line == visualRow.lastLine,
               breakpoint = breakpointsByLine[line],
@@ -3236,6 +3302,7 @@ fun EditorView(
                     selectedGuideLevel = -1,
                     gutterIcons = gutterIconsByLine[line].orEmpty(),
                     changeMarkers = changeRangesByLine[line].orEmpty(),
+                    hints = hintsByRow[line] ?: RowHints.NONE,
                     row = line,
                     scheme = scheme,
                     metrics = metrics,
@@ -3279,7 +3346,7 @@ fun EditorView(
             val prefixColumn = caretColumn - current.prefix.length
             val textOffset = with(density) { LOOKUP_PREFIX_INSET.toPx() }
             val x =
-              (metrics.gutterWidth + prefixColumn * metrics.charWidth - scroll.x - textOffset)
+              (metrics.gutterWidth + caretX(caretRow, prefixColumn) - scroll.x - textOffset)
                 .roundToInt()
                 .coerceAtLeast(0)
             AppPopup(
@@ -3299,7 +3366,8 @@ fun EditorView(
               it.index == visual.visualRowOf(current.from)
             } ?: return@let
           val x =
-            (metrics.gutterWidth + (current.from - lines.starts[line]) * metrics.charWidth -
+            (metrics.gutterWidth +
+                caretX(visual.visualRowOf(current.from), current.from - lines.starts[line]) -
                 scroll.x)
               .roundToInt()
               .coerceAtLeast(0)
@@ -3316,7 +3384,7 @@ fun EditorView(
             .firstOrNull { it.index == caretRow }
             ?.let { item ->
               val x =
-                (metrics.gutterWidth + caretColumn * metrics.charWidth - scroll.x)
+                (metrics.gutterWidth + caretX(caretRow, caretColumn) - scroll.x)
                   .roundToInt()
                   .coerceAtLeast(0)
               AppPopup(
@@ -3529,7 +3597,7 @@ fun EditorView(
           val caretItem =
             listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow } ?: return@let
           val x =
-            (metrics.gutterWidth + caretColumn * metrics.charWidth - scroll.x)
+            (metrics.gutterWidth + caretX(caretRow, caretColumn) - scroll.x)
               .roundToInt()
               .coerceAtLeast(0)
           AppPopup(
@@ -3577,7 +3645,7 @@ fun EditorView(
           val caretItem =
             listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow } ?: return@let
           val x =
-            (metrics.gutterWidth + caretColumn * metrics.charWidth - scroll.x)
+            (metrics.gutterWidth + caretX(caretRow, caretColumn) - scroll.x)
               .roundToInt()
               .coerceAtLeast(0)
           AppPopup(
@@ -3788,6 +3856,8 @@ private fun EditorLine(
   /** This line's text annotation per column ([EditorMetrics.annotationColumns]), null for none. */
   annotations: List<LineAnnotation?> = emptyList(),
   annotationStyle: TextStyle = lineNumberStyle,
+  /** The boxes inside the row's text: parameter names, inferred types. */
+  hints: RowHints = RowHints.NONE,
   /** Drawn behind the row's end while the program is paused. */
   inlineValues: List<InlineValue> = emptyList(),
   /** The debugger's current line is the last of this row: [inlineValues] have another colour. */
@@ -3928,12 +3998,35 @@ private fun EditorLine(
     val textLeft = metrics.gutterWidth
     // Read here, in drawing: scrolling sideways redraws the visible lines without recomposing them.
     val scrollX = scroll.x
-    fun x(column: Int) =
+    fun plainX(column: Int) =
       textLeft +
         layout.getHorizontalPosition(
           column.coerceIn(0, lineText.length),
           usePrimaryDirection = true,
         )
+    // A range runs from x(first column) to endX(column after its last): the hints at its edges
+    // are outside it.
+    fun x(column: Int) = plainX(column) + hints.textShift(column)
+    fun endX(column: Int) = plainX(column) + hints.endShift(column)
+    fun caretX(column: Int) = plainX(column) + hints.caretShift(column)
+    // The text in parts: each moved right by the hints before it.
+    fun drawRowText(color: Color = Color.Unspecified) {
+      val top = textTop(metrics.baseline, layout.firstBaseline)
+      if (hints.hints.isEmpty()) {
+        drawText(layout, color = color, topLeft = Offset(textLeft, top))
+        return
+      }
+      val cuts = listOf(0) + hints.hints.map { it.column }.filter { it > 0 }.distinct()
+      cuts.forEachIndexed { index, from ->
+        val next = cuts.getOrNull(index + 1)
+        clipRect(
+          left = if (from == 0) scrollX else x(from),
+          right = next?.let(::endX) ?: (scrollX + size.width),
+        ) {
+          drawText(layout, color = color, topLeft = Offset(textLeft + hints.textShift(from), top))
+        }
+      }
+    }
 
     clipRect(left = textLeft) {
       translate(left = -scrollX) {
@@ -3943,9 +4036,12 @@ private fun EditorLine(
         if (selectionStart in 0 until selectionEnd) {
           val from = column(maxOf(selectionStart, lineStart))
           if (selectionStart <= rowEnd && selectionEnd >= lineStart) {
-            val to = if (selectionEnd > rowEnd) size.width + scrollX else x(column(selectionEnd))
+            // To the caret's place, so a hint between the caret and the selected text is in it.
+            val to =
+              if (selectionEnd > rowEnd) size.width + scrollX else caretX(column(selectionEnd))
+            val left = caretX(from)
             scheme.color("SELECTION_BACKGROUND")?.let {
-              drawRect(Color(it), Offset(x(from), 0f), Size(to - x(from), size.height))
+              drawRect(Color(it), Offset(left, 0f), Size(to - left, size.height))
             }
           }
         }
@@ -3956,7 +4052,7 @@ private fun EditorLine(
           val from = column(highlight.start)
           val to = column(highlight.end)
           if (to > from)
-            drawRect(Color(background), Offset(x(from), 0f), Size(x(to) - x(from), size.height))
+            drawRect(Color(background), Offset(x(from), 0f), Size(endX(to) - x(from), size.height))
         }
         // Indent guides (IndentGuideRenderer): 1 px at the guide's column, moved left by
         // EditorPainter.getIndentGuideShift = -round(5 × fontSize / 13) / 2, which is 2 px at size
@@ -3979,7 +4075,7 @@ private fun EditorLine(
         // rounded box in its effect colour, else FOLDED_TEXT_BORDER_COLOR.
         folded?.placeholderColumns()?.forEach { columns ->
           val left = x(columns.first)
-          val width = x(columns.last + 1) - left
+          val width = endX(columns.last + 1) - left
           val radius = CornerRadius(3.dp.toPx())
           foldedStyle.background?.let {
             drawRoundRect(
@@ -3999,11 +4095,13 @@ private fun EditorLine(
             )
           }
         }
-        drawText(
-          layout,
-          topLeft = Offset(textLeft, textTop(metrics.baseline, layout.firstBaseline)),
-        )
-        for (highlight in highlights) drawEffect(highlight, ::column, ::x, metrics, font)
+        drawRowText()
+        for (highlight in highlights) drawEffect(highlight, ::column, ::x, ::endX, metrics, font)
+        var hintX = 0f
+        for (hint in hints.hints) {
+          drawHint(hint, plainX(hint.column) + hintX)
+          hintX += hint.width
+        }
         // InlineDebugRendererBase.paint: a plain space (EditorPainter), then the inlay's own space
         // and twice its margin of a quarter; two spaces and the arrow's place follow the text.
         var valueX = x(lineText.length) + 2.5f * metrics.charWidth
@@ -4019,7 +4117,7 @@ private fun EditorLine(
           val charHeight = metrics.charWidth.roundToInt()
           for (mark in whitespaceColumns) {
             val startX = x(mark)
-            val endX = x(mark + 1)
+            val markEnd = endX(mark + 1)
             val color =
               if (lineText[mark] == '\t')
                 // TABS falls back to WHITESPACES (EditorColors.java:27-28).
@@ -4032,17 +4130,24 @@ private fun EditorLine(
               // rectangle for the ideographic space.
               ' ' -> {
                 val (dotCenter, radius) =
-                  spaceDot(startX, endX, size.height, scale, density.density)
+                  spaceDot(startX, markEnd, size.height, scale, density.density)
                 drawCircle(Color(argb), radius, dotCenter)
               }
               '\t' -> {
                 val (lineStart, lineEnd, strokeWidth) =
-                  tabLine(startX, endX, metrics.baseline, charHeight, scale, density.density)
+                  tabLine(startX, markEnd, metrics.baseline, charHeight, scale, density.density)
                 drawLine(Color(argb), lineStart, lineEnd, strokeWidth = strokeWidth)
               }
               '\u3000' -> {
                 val (topLeft, boxSize, strokeWidth) =
-                  ideographicBox(startX, endX, metrics.baseline, charHeight, scale, density.density)
+                  ideographicBox(
+                    startX,
+                    markEnd,
+                    metrics.baseline,
+                    charHeight,
+                    scale,
+                    density.density,
+                  )
                 drawRect(
                   color = Color(argb),
                   topLeft = topLeft,
@@ -4065,7 +4170,7 @@ private fun EditorLine(
                 blockCaret(
                   caretColumn,
                   lineText.length,
-                  ::x,
+                  { if (it == caretColumn) caretX(it) else endX(it) },
                   metrics.charWidth,
                   metrics.caretTop,
                   metrics.caretHeight,
@@ -4084,17 +4189,13 @@ private fun EditorLine(
                   block.left + block.width,
                   block.top + block.height,
                 ) {
-                  drawText(
-                    layout,
-                    color = Color(caretTextColor(caretColor)),
-                    topLeft = Offset(textLeft, textTop(metrics.baseline, layout.firstBaseline)),
-                  )
+                  drawRowText(Color(caretTextColor(caretColor)))
                 }
               }
             } else {
               drawRect(
                 Color(caretColor),
-                Offset(x(caretColumn), metrics.caretTop),
+                Offset(caretX(caretColumn), metrics.caretTop),
                 Size(2.dp.toPx(), metrics.caretHeight),
               )
             }
@@ -4265,6 +4366,7 @@ private fun DrawScope.drawEffect(
   highlight: Highlight,
   column: (Int) -> Int,
   x: (Int) -> Float,
+  endX: (Int) -> Float,
   metrics: EditorMetrics,
   font: EditorFont,
 ) {
@@ -4277,7 +4379,7 @@ private fun DrawScope.drawEffect(
     effect,
     color,
     x(from),
-    x(to),
+    endX(to),
     metrics.baseline,
     metrics.lineHeight,
     font.size,

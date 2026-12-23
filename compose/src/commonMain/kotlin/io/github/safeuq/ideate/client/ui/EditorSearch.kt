@@ -159,5 +159,9 @@ internal fun matchXs(
   row: Int,
   range: IntRange,
   charWidth: Float,
-): Pair<Float, Float> =
-  visual.columnOf(row, range.first) * charWidth to visual.columnOf(row, range.last + 1) * charWidth
+  hints: RowHints = RowHints.NONE,
+): Pair<Float, Float> {
+  val first = visual.columnOf(row, range.first)
+  val end = visual.columnOf(row, range.last + 1)
+  return first * charWidth + hints.textShift(first) to end * charWidth + hints.endShift(end)
+}

@@ -1,0 +1,68 @@
+# Inline hints in the editor (issue 601)
+
+JetBrains Client 263.7307.200 shows small grey boxes inside a line of code: a parameter's name before an argument (`of(e1: 1)`) and an inferred type (`forEach(Integer item -> …`). Ideate draws nothing there. This plan records what the backend sends, how the client draws it, and what Ideate builds.
+
+## What the backend sends
+
+The hints come in the document's markup, as highlighters with their own rd classes. No request is needed: `MarkupExtensions` already attaches the extensions that go with them.
+
+| Model | Example | Fields used |
+|---|---|---|
+| `HintInlayHighlighterModel` | `e1:` | `start`, `placement`, `relatesToPrecedingText`, `priority`, `text` (parts joined), `textAttributesKey`, `inlayProperties` |
+| `MultipleDeclarativeHintsInlayModel` | `Integer` | `start`, `hints[].data`: bytes written by `RdInlayDataExternalizer` |
+
+`data` holds, in order (`InlayData.kt`, `PresentationTreeExternalizer.kt`, `TinyTree.kt`):
+
+1. position: a number, 0 inline (offset, related to the text before, priority), 1 end of line (line, priority), 2 above the line (offset, two priorities);
+2. tooltip: a boolean, then the text when it is true;
+3. format: three enum names, e.g. `Default`, `AsInEditor`, `OnlyPadding`;
+4. the tree: its size, then three byte arrays (first child, next child, tag) and one value per node. The hint's text is the text nodes in tree order. A collapsed list shows its "collapsed" branch, an expanded one the other;
+5. provider id and "disabled".
+
+Numbers are IntelliJ's compressed ints (`DataInputOutputUtilRt.readINT`: one byte below 192), texts are `IOUtil.readUTF`.
+
+## How the client draws them
+
+The boxes are measured in the Breakpoints dialog's preview (editor font 13, line height 22, 2 px per dp; `out/601/client-preview.png` in the session's folder).
+
+| | `e1:` (`FrontendInlayModelAdapter.createRenderer`, read with `javap -c`) | `Integer` (`InlayPresentationList.paint`) |
+|---|---|---|
+| text size | editor size − 1, UI font | editor size, or − 1 for `ABitSmallerThanInEditor` |
+| box height | text height + 1 + 1: 14 | line height − 2 × gap: 20 (gap 1, or 2 when the line is at least 2 higher than the editor's own) |
+| box width | text + 1 + 1, then widened (below): 20 | text + 7 + 7 (`OnlyPadding`) or 6 + 6 (`MarginAndSmallerPadding`): 58 |
+| margin outside the box | 2 + 2 | 0, or 2 + 2 for `MarginAndSmallerPadding` |
+| box top | (line height − text height) / 2 | gap |
+| colours | the model's key, else `INLINE_PARAMETER_HINT` | `INLAY_DEFAULT`, `INLINE_PARAMETER_HINT` or `INLAY_TEXT_WITHOUT_BACKGROUND` (no box) |
+| background | alpha 0.55, corners of arc 8 | the same |
+
+"Text height" is `ceil` of the drawn height of `Albpq@`: 12 at size 12 (0.932 × the size for Inter); the baseline is 0.74 × the size below its top, rounded up.
+
+Widening (`adjustToNextTextEqualWidth`): the hint takes a whole number of characters. With `width` = 18 (text 16 + 1 + 1) and a space of 8: `inset = 8 − (18 + 4) % 8 = 2`, 1 on each side, so the box is 20 and the hint 24 = 3 × 8. An inset of a whole space counts as 0.
+
+Where the caret stands at a hint's offset (`EditorUtil.inlayAwareOffsetToVisualPosition`): after a hint that belongs to the text behind it (`e1:|1`), before one that belongs to the text in front of it (`name|: String`).
+
+## What Ideate builds
+
+1. `session/InlineHints.kt`: `InlineHint`, `InlineHints.of(model)` for the two models, and the reader of `data`. A hint travels as a `Highlight` with `hint` set and an empty range, so it follows local typing (`shiftHighlights`) and is styled by the scheme like every other highlight.
+2. `ui/InlineHints.kt`: `RowHints`, the laid out hints of one visual row, with the only column → x and x → column of a row:
+   - `textX(column)`: the left edge of the character at the column, after every hint there;
+   - `endX(column)`: the right edge of the character before the column, before every hint there;
+   - `caretX(column)`: by the caret rule above;
+   - `columnAt(x)`: a point inside a hint gives the hint's column.
+3. `ui/EditorView.kt`: every `column * metrics.charWidth` for text goes through `RowHints`. The text is laid out once, as before; each part between two hints is drawn moved right by the hints before it.
+
+Rules kept: positions stay document offsets, so nothing sent to the backend changes; hint texts are never logged; a model that can't be read is skipped, with one log line per class.
+
+Not in this step (issue 612):
+
+- a click on a hint (go to the type, expand a collapsed list), hover and tooltip, and the hint's own menu;
+- hints above a line (author, usages) and icons in hints;
+- hints shown only while Ctrl is held (`inPushToHintMode`): not drawn at all;
+- the arrow keys stepping over a hint: IntelliJ stops on both sides of it, Ideate on one.
+
+## Tests
+
+- the reader: bytes written the way `RdInlayDataExternalizer` writes them, for one text, for a collapsed list, and cut short;
+- `RowHints`: the three x's and `columnAt` around a hint of each kind, and the widening's numbers above;
+- the editor: with a hint, a click behind it puts the caret at the right offset.
+- the editor: with two hints in a line the text is drawn once, moved apart (it stood there three times, because clipping with infinite edges clips nothing).
