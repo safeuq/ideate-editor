@@ -91,6 +91,9 @@ data class SubMenu(
 
 data object MenuSeparator : MenuEntry
 
+/** A separator with a title above the group below it (`Separator(text)`), e.g. "Search Scope". */
+data class MenuHeading(val label: String) : MenuEntry
+
 /**
  * [content] with a context menu: a right click opens it at the pointer (desktop, Android with a
  * mouse), a long press with a finger opens it in the middle of the screen. On a phone (smallest

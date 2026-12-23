@@ -10,7 +10,62 @@ data class FindOptions(
   val matchCase: Boolean = false,
   val wholeWords: Boolean = false,
   val regex: Boolean = false,
+  val context: SearchContext = SearchContext.ANYWHERE,
 )
+
+/** The filter menu's Search Scope (`FindModel.SearchContext`). */
+enum class SearchContext {
+  ANYWHERE,
+  IN_COMMENTS,
+  IN_STRING_LITERALS,
+  EXCEPT_COMMENTS,
+  EXCEPT_STRING_LITERALS,
+  EXCEPT_COMMENTS_AND_STRING_LITERALS,
+}
+
+/**
+ * [ranges] in text order, with those that touch or overlap joined: a string with an escape comes as
+ * three tokens, e.g. `[3..5, 6..7, 8..9]` → `[3..9]`.
+ */
+fun joinedRanges(ranges: List<IntRange>): List<IntRange> {
+  val joined = mutableListOf<IntRange>()
+  for (range in ranges.sortedBy { it.first }) {
+    val last = joined.lastOrNull()
+    if (last != null && range.first <= last.last + 1)
+      joined[joined.lastIndex] = last.first..maxOf(last.last, range.last)
+    else joined += range
+  }
+  return joined
+}
+
+/**
+ * [matches] that [context] and Search In Selection leave: [comments] and [strings] are the file's
+ * tokens ([joinedRanges]); [selection] null searches everywhere, and an empty one finds nothing. A
+ * match counts as in a comment when all of it is (`CommentsAndLiteralsSearcher`).
+ */
+fun matchesInScope(
+  matches: List<IntRange>,
+  context: SearchContext,
+  comments: List<IntRange>,
+  strings: List<IntRange>,
+  selection: IntRange?,
+): List<IntRange> {
+  fun IntRange.isIn(tokens: List<IntRange>): Boolean {
+    val at = tokens.binarySearchBy(first) { it.first }.let { if (it >= 0) it else -it - 2 }
+    return at >= 0 && last <= tokens[at].last
+  }
+  return matches.filter {
+    (selection == null || (it.first >= selection.first && it.last <= selection.last)) &&
+      when (context) {
+        SearchContext.ANYWHERE -> true
+        SearchContext.IN_COMMENTS -> it.isIn(comments)
+        SearchContext.IN_STRING_LITERALS -> it.isIn(strings)
+        SearchContext.EXCEPT_COMMENTS -> !it.isIn(comments)
+        SearchContext.EXCEPT_STRING_LITERALS -> !it.isIn(strings)
+        SearchContext.EXCEPT_COMMENTS_AND_STRING_LITERALS -> !it.isIn(comments) && !it.isIn(strings)
+      }
+  }
+}
 
 sealed interface FindResult {
   /** Match ranges in text order, `last` inclusive. */

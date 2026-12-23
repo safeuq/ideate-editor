@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.awt.ComposeWindow
 import io.github.safeuq.ideate.client.ui.MenuEntry
+import io.github.safeuq.ideate.client.ui.MenuHeading
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.SubMenu
@@ -174,7 +175,8 @@ private class MainMenuBar(private val onOpen: () -> Unit) {
       when (entry) {
         is SubMenu -> add(menu(entry))
         is MenuItem -> add(item(entry))
-        MenuSeparator -> addSeparator()
+        MenuSeparator,
+        is MenuHeading -> addSeparator()
       }
     }
   }

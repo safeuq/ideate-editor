@@ -889,3 +889,37 @@ match and replaces it on the second press; IntelliJ remembers its last match and
 
 Left for part 2: the filter and ⋮ menus, Search in Selection, Select All Occurrences, New Line in the fields,
 the marks at the right edge, the replacement preview, "n occurrences replaced" in the status bar.
+
+## Addendum (2026-12-23, 15:45 IST): the filter and ⋮ menus (issue 259, part 2)
+
+After the status come four buttons of 26 × 24, as measured for part 1: up, down, filter, more.
+
+| Part | JetBrains Client | Ideate |
+|---|---|---|
+| status | 77 × 22 (the room of "9888 results"), font 11, grey, centred | the same |
+| filter button | `expui/general/filter.svg`, with the live dot when a filter is on | the same |
+| filter menu | Search In Selection; heading "Search Scope"; Anywhere, In Comments, In String Literals, Except Comments, Except String Literals, Except Comments and String Literals | the same, without the shortcut |
+| ⋮ menu | Open Results in Find Window; heading "Multiple Cursors"; Select All Occurrences; Scroll to Results During Typing | the same; the first two actions are grey |
+| marks at the right edge | every match but the selected one, in `TEXT_SEARCH_RESULT_ATTRIBUTES`' stripe color | the same |
+| a bar narrower than 440 | not measured | the status and its buttons are in a row under the search field |
+
+How it works:
+
+- **Search Scope** (`matchesInScope` in EditorSearch.kt): the comments and the string literals are the
+  backend's highlighters with those keys (`EditorFile.comments`, `EditorFile.strings`), with neighbours joined,
+  because a string with an escape comes as three. A file that isn't highlighted yet has none of either.
+- **Search In Selection** (`FindBarState.inSelection`): the editor's selection is the scope and stays, so the
+  current match is kept apart (`scopedMatch`), as IntelliJ's `SearchResults.myCursor`. Replace and Replace All
+  put the selection back round the changed text. With nothing selected the status says "No selection".
+- ⌘R with several lines selected opens the bar with an empty query and Search In Selection on
+  (`FindUtil.configureFindModel`).
+- A menu can have headings now (`MenuHeading`, drawn by `GroupHeaderSeparator`); toolbars show a separator.
+
+Checked live against a 263.7307.200 backend on macOS: two lines selected and ⌘R (3 of the 5 matches), In String
+Literals (1), Replace, Replace All (the line outside the selection kept its text), ⌘Z twice, "No selection",
+Search In Selection off (5), and a new query with Scroll to Results During Typing off (the caret stays).
+Not checked live: the Except scopes and the narrow bar (both have tests), and a phone.
+
+Open: several cursors and Select All Occurrences are issue 585; New Line, the replacement preview, the status text
+after Replace All, the menus' shortcuts and saving the scroll setting are issue 586; Open Results in Find Window
+comes with the Find window (issue 258).

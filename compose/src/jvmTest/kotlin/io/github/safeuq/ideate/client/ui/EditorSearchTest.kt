@@ -129,4 +129,29 @@ class EditorSearchTest {
     // Never past the end of the scroll.
     assertEquals(50f, sidewaysScrollToShow(0f, 600f, 640f, 500f, 50f))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/259
+   *
+   * Search Scope and Search In Selection: a string with an escape is one literal of three tokens.
+   */
+  @Test
+  fun theScopeLeavesItsMatches() {
+    val text = "a // a\n\"a\\na\" a"
+    val all = ranges(text, FindOptions("a"))
+    assertEquals(listOf(0..0, 5..5, 8..8, 11..11, 14..14), all)
+    val comments = listOf(2..5)
+    val strings = joinedRanges(listOf(11..12, 7..8, 9..10))
+    assertEquals(listOf(7..12), strings)
+    fun left(context: SearchContext, selection: IntRange? = null) =
+      matchesInScope(all, context, comments, strings, selection).map { it.first }
+    assertEquals(listOf(0, 5, 8, 11, 14), left(SearchContext.ANYWHERE))
+    assertEquals(listOf(5), left(SearchContext.IN_COMMENTS))
+    assertEquals(listOf(8, 11), left(SearchContext.IN_STRING_LITERALS))
+    assertEquals(listOf(0, 8, 11, 14), left(SearchContext.EXCEPT_COMMENTS))
+    assertEquals(listOf(0, 5, 14), left(SearchContext.EXCEPT_STRING_LITERALS))
+    assertEquals(listOf(0, 14), left(SearchContext.EXCEPT_COMMENTS_AND_STRING_LITERALS))
+    assertEquals(listOf(5, 8), left(SearchContext.ANYWHERE, 4..10))
+    assertEquals(emptyList(), left(SearchContext.ANYWHERE, 4 until 4), "no selection")
+  }
 }

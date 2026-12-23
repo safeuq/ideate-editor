@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,8 +32,11 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
@@ -61,9 +65,47 @@ class FindBarState {
   var preserveCase by mutableStateOf(false)
   /** The matches Replace All leaves out (`SearchResults.myExcluded`). */
   var excluded by mutableStateOf(emptySet<IntRange>())
-  /** The text [excluded] is about. */
+  /** The text [excluded] and [startSelection] are about. */
   var excludedIn = ""
+  /** Search In Selection (`!FindModel.isGlobal`): the editor's selection is the scope. */
+  var inSelection by mutableStateOf(false)
+  /** With [inSelection] the match shown as the current one; else that is the editor's selection. */
+  var scopedMatch by mutableStateOf<IntRange?>(null)
+  /**
+   * The selection the bar was opened with (`EditorSearchSession.myStartSessionSelectionMarker`).
+   */
+  var startSelection: IntRange? = null
+
+  /** The current match when the editor's selection goes from [low] to [high]. */
+  fun currentRange(low: Int, high: Int): IntRange? =
+    if (inSelection) scopedMatch else (low until high).takeIf { low < high }
 }
+
+/** [findAll] in [file] with [find]'s options, Search Scope and Search In Selection. */
+internal fun findIn(file: EditorFile, find: FindBarState): FindResult {
+  val result = findAll(file.text, find.options)
+  if (result !is FindResult.Matches) return result
+  val selection =
+    minOf(file.selectionStart, file.selectionEnd) until
+      maxOf(file.selectionStart, file.selectionEnd)
+  return FindResult.Matches(
+    matchesInScope(
+      result.ranges,
+      find.options.context,
+      file.comments,
+      file.strings,
+      selection.takeIf { find.inSelection },
+    ),
+  )
+}
+
+/**
+ * Scroll to Results During Typing (`FindSettings.isScrollToResultsDuringTyping`): off, typing a
+ * query marks the matches and leaves the caret.
+ */
+// shortcut: for this run only; IntelliJ keeps it in its settings, save it when Ideate has a place
+// for the editor's own settings.
+internal var scrollToResults by mutableStateOf(true)
 
 /** What the replace row's buttons do; a bar without them is find only (a read-only editor). */
 internal class ReplaceActions(
@@ -96,6 +138,10 @@ internal fun FindBar(
   /** The W toggle; the terminal's bar has Cc and .* only (`TerminalSearchSession`). */
   withWords: Boolean = true,
   replace: ReplaceActions? = null,
+  /** Search In Selection; the editor's bar has it, and with it the filter and ⋮ menus. */
+  onToggleInSelection: (() -> Unit)? = null,
+  /** [FindBarState.inSelection] with nothing selected: the status says so. */
+  noSelection: Boolean = false,
 ) {
   val options = state.options
   val badPattern = state.result as? FindResult.BadPattern
@@ -149,20 +195,66 @@ internal fun FindBar(
     BoxWithConstraints(Modifier.weight(1f)) {
       // On a phone the buttons don't fit beside the replace field: they go under it.
       val buttonsBeside = maxWidth >= FindBarLook.buttonsBesideFrom
+      val notFound = options.query.isNotEmpty() && matchCount == 0 && !noSelection
+      // ApplicationBundle's editorsearch.current.cursor.position and editorsearch.matches.
+      val status =
+        when {
+          badPattern != null -> badPattern.message
+          options.query.isEmpty() -> ""
+          noSelection -> IdeateBundle.message("find.no.selection")
+          currentMatch >= 0 -> "${currentMatch + 1}/$matchCount"
+          else -> if (matchCount == 1) "1 result" else "$matchCount results"
+        }
+      val statusRow: @Composable () -> Unit = {
+        Row(
+          Modifier.heightIn(min = FindBarLook.fieldHeight),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          // StatusTextAction: small and grey, centred in the room of "9888 results".
+          BasicText(
+            status,
+            Modifier.padding(horizontal = 6.dp).widthIn(min = FindBarLook.statusWidth),
+            style =
+              LocalClientFonts.current
+                .label(
+                  if (badPattern != null || notFound) Islands.textError else Islands.textSecondary,
+                )
+                .copy(fontSize = 11.sp, textAlign = TextAlign.Center),
+            maxLines = 1,
+          )
+          IconButton("expui/general/up.svg", "Previous Occurrence", { onStep(false) })
+          IconButton("expui/general/down.svg", "Next Occurrence", { onStep(true) })
+          if (onToggleInSelection != null) {
+            FindMenu(
+              "expui/general/filter.svg",
+              IdeateBundle.message("find.filter"),
+              filterEntries(state, onToggleInSelection),
+              badge = state.inSelection || options.context != SearchContext.ANYWHERE,
+            )
+            FindMenu(
+              "expui/general/moreVertical.svg",
+              IdeateBundle.message("find.more"),
+              moreEntries(),
+            )
+          }
+        }
+      }
+      // In a narrow bar the editor's four buttons would leave the field no room.
+      val statusBeside = buttonsBeside || onToggleInSelection == null
       Column(verticalArrangement = Arrangement.spacedBy(FindBarLook.rowGap)) {
         // The fields take what the status and the arrows leave, at most 400. Their box has the
         // weight: SearchTextField hands its modifier to the text field inside, where a weight does
         // nothing.
         Row(verticalAlignment = Alignment.Top) {
           Column(
-            Modifier.weight(1f, fill = false).widthIn(max = 400.dp),
+            Modifier.weight(1f, fill = !statusBeside).widthIn(max = 400.dp),
             verticalArrangement = Arrangement.spacedBy(FindBarLook.rowGap),
           ) {
             // A new field for each ⌘F or ⌘R: SwitchToFind and SwitchToReplace select its text.
             key(state.focusRequests) {
               SearchField(
                 state,
-                badPattern != null || (options.query.isNotEmpty() && matchCount == 0),
+                badPattern != null || notFound,
                 Modifier.focusRequester(focusRequester).onPreviewKeyEvent { event ->
                   if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                   when (event.key) {
@@ -182,6 +274,12 @@ internal fun FindBar(
                 onSubmit = { onStep(true) },
                 withWords = withWords,
                 history = recentSearches.takeIf { replace != null },
+                placeholder =
+                  when {
+                    onToggleInSelection == null -> ""
+                    state.inSelection -> IdeateBundle.message("find.in.selection.hint")
+                    else -> IdeateBundle.message("search.field.placeholder")
+                  },
               )
             }
             if (replaceRow != null)
@@ -204,32 +302,7 @@ internal fun FindBar(
               )
           }
           Column(verticalArrangement = Arrangement.spacedBy(FindBarLook.rowGap)) {
-            Row(
-              Modifier.heightIn(min = FindBarLook.fieldHeight),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              // ApplicationBundle's editorsearch.current.cursor.position and editorsearch.matches.
-              val status =
-                when {
-                  badPattern != null -> badPattern.message
-                  options.query.isEmpty() -> ""
-                  currentMatch >= 0 -> "${currentMatch + 1}/$matchCount"
-                  else -> if (matchCount == 1) "1 result" else "$matchCount results"
-                }
-              BasicText(
-                status,
-                Modifier.padding(horizontal = 8.dp),
-                style =
-                  LocalClientFonts.current.label(
-                    if (badPattern != null || (options.query.isNotEmpty() && matchCount == 0))
-                      Islands.textError
-                    else Islands.text,
-                  ),
-                maxLines = 1,
-              )
-              IconButton("expui/general/up.svg", "Previous Occurrence", { onStep(false) })
-              IconButton("expui/general/down.svg", "Next Occurrence", { onStep(true) })
-            }
+            if (statusBeside) statusRow()
             if (buttonActions != null && buttonsBeside)
               ReplaceButtons(
                 state,
@@ -240,6 +313,7 @@ internal fun FindBar(
               )
           }
         }
+        if (!statusBeside) statusRow()
         if (buttonActions != null && !buttonsBeside)
           ReplaceButtons(state, matchCount, currentMatch, buttonActions)
       }
@@ -261,13 +335,14 @@ private fun SearchField(
   onSubmit: () -> Unit,
   withWords: Boolean,
   history: SearchHistory?,
+  placeholder: String,
 ) {
   val options = state.options
   SearchTextField(
     options.query,
     { state.options = options.copy(query = it) },
     modifier,
-    placeholder = "",
+    placeholder = placeholder,
     history = history,
     onSubmit = onSubmit,
     selectAllAtStart = true,
@@ -358,10 +433,60 @@ private fun ReplaceButtons(
   }
 }
 
+/** A button of the bar that opens a menu: [icon] with IntelliJ's live dot when [badge]. */
+@Composable
+private fun FindMenu(icon: String, name: String, entries: List<MenuEntry>, badge: Boolean = false) {
+  var open by remember { mutableStateOf(false) }
+  Box {
+    HelpTooltip(name, TooltipAlignment.BOTTOM) {
+      IconButton(icon, name, { open = true }, Modifier.liveBadge(badge), selected = open)
+    }
+    if (open) DropDownMenu(entries, beside = false) { open = false }
+  }
+}
+
+/** ShowFilterPopupGroup: Search In Selection, then the Search Scope, one of which is on. */
+internal fun filterEntries(state: FindBarState, onToggleInSelection: () -> Unit): List<MenuEntry> {
+  fun scope(label: String, context: SearchContext) =
+    MenuItem(label, checked = state.options.context == context) {
+      state.options = state.options.copy(context = context)
+    }
+  return listOf(
+    MenuItem(
+      IdeateBundle.message("find.in.selection"),
+      checked = state.inSelection,
+      onClick = onToggleInSelection,
+    ),
+    MenuHeading(IdeateBundle.message("find.scope")),
+    scope(IdeateBundle.message("find.scope.anywhere"), SearchContext.ANYWHERE),
+    scope(IdeateBundle.message("find.scope.comments"), SearchContext.IN_COMMENTS),
+    scope(IdeateBundle.message("find.scope.literals"), SearchContext.IN_STRING_LITERALS),
+    scope(IdeateBundle.message("find.scope.except.comments"), SearchContext.EXCEPT_COMMENTS),
+    scope(IdeateBundle.message("find.scope.except.literals"), SearchContext.EXCEPT_STRING_LITERALS),
+    scope(
+      IdeateBundle.message("find.scope.except.both"),
+      SearchContext.EXCEPT_COMMENTS_AND_STRING_LITERALS,
+    ),
+  )
+}
+
+/** EditorSearchSession.createMoreGroup; what Ideate can't do yet is grey. */
+private fun moreEntries(): List<MenuEntry> =
+  listOf(
+    MenuItem(IdeateBundle.message("find.open.in.window"), enabled = false),
+    MenuHeading(IdeateBundle.message("find.multiple.cursors")),
+    MenuItem(IdeateBundle.message("find.select.all"), enabled = false),
+    MenuSeparator,
+    MenuItem(IdeateBundle.message("find.scroll.to.results"), checked = scrollToResults) {
+      scrollToResults = !scrollToResults
+    },
+  )
+
 private object FindBarLook {
   /** Between the find row and the replace row: rows of 34 with fields of 28 (JetBrains Client). */
   val rowGap = 6.dp
   val fieldHeight = 28.dp
+  val statusWidth = 65.dp
   /** A field of 200, the three buttons (229) and the gaps. */
   val buttonsBesideFrom = 440.dp
 }

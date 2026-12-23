@@ -76,7 +76,9 @@ class FindBarLayoutTest {
         200,
         content = {
           CompositionLocalProvider(LocalClientFonts provides testFonts) {
-            Box(Modifier.width(width.dp)) { FindBar(find, 5, 0, {}, {}, replace = actions) }
+            Box(Modifier.width(width.dp)) {
+              FindBar(find, 5, 0, {}, {}, replace = actions, onToggleInSelection = {})
+            }
           }
         },
       ) {
@@ -90,6 +92,10 @@ class FindBarLayoutTest {
         assertEquals((width - 8).dp, close.right, "bar $width")
         assertTrue(close.bottom <= field.top, "bar $width: $close $field")
         onNodeWithContentDescription("Hide Replace Field").assertExists()
+        val more =
+          onNodeWithContentDescription("Open in Window, Multiple Cursors")
+            .getUnclippedBoundsInRoot()
+        assertEquals(width < 440, more.top > field.bottom, "bar $width: $more $field")
       }
     }
   }

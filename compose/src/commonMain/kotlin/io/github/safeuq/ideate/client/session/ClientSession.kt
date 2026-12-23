@@ -225,6 +225,7 @@ import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.SubMenu
+import io.github.safeuq.ideate.client.ui.joinedRanges
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.allowsKeyboardShortcut
 import io.github.safeuq.ideate.client.ui.lux.luxFactor
@@ -6212,19 +6213,20 @@ class ClientSession(
       publishDiffMarks(documentId, entries, scheme)
     // Comment tokens from the backend's syntax highlighting: comment lines neither open nor close
     // blocks, like blank lines (IndentGuideCalculator).
-    val comments =
-      raw
-        .filter { highlight ->
-          highlight.keyChains.any { chain -> chain.any { it in COMMENT_KEYS } }
-        }
-        .sortedBy { it.start }
+    fun tokens(keys: Set<String>) =
+      joinedRanges(
+        raw
+          .filter { highlight -> highlight.keyChains.any { chain -> chain.any { it in keys } } }
+          .map { it.start until it.end },
+      )
+    val comments = tokens(COMMENT_KEYS)
     val guides =
       IndentGuides.compute(
         text,
         isComment = { offset ->
           val index =
-            comments.binarySearchBy(offset) { it.start }.let { if (it >= 0) it else -it - 2 }
-          index >= 0 && offset < comments[index].end
+            comments.binarySearchBy(offset) { it.first }.let { if (it >= 0) it else -it - 2 }
+          index >= 0 && offset <= comments[index].last
         },
       )
     val gutterIcons = GutterIcons.ordered(raw.mapNotNull { it.gutterIcon }).sortedBy { it.offset }
@@ -6241,6 +6243,8 @@ class ClientSession(
         text,
         highlights,
         guides,
+        comments,
+        tokens(STRING_KEYS),
         gutterIcons,
         stickyRanges,
         changeMarkers =
@@ -6665,6 +6669,8 @@ class ClientSession(
 
     /** The default comment keys every language's comment colors fall back to. */
     val COMMENT_KEYS = setOf("DEFAULT_LINE_COMMENT", "DEFAULT_BLOCK_COMMENT", "DEFAULT_DOC_COMMENT")
+    val STRING_KEYS =
+      setOf("DEFAULT_STRING", "DEFAULT_VALID_STRING_ESCAPE", "DEFAULT_INVALID_STRING_ESCAPE")
 
     /**
      * Severity id to the `CodeInsightColors` key whose stripe color marks it on the scrollbar

@@ -902,15 +902,14 @@ fun EditorView(
     if (find.open) (find.result as? FindResult.Matches)?.ranges.orEmpty() else emptyList()
   val selectionLow = minOf(file.selectionStart, file.selectionEnd)
   val selectionHigh = maxOf(file.selectionStart, file.selectionEnd)
-  val currentMatch = findMatches.indexOfFirst {
-    it.first == selectionLow && it.last + 1 == selectionHigh
-  }
+  val currentMatch = findMatches.indexOf(find.currentRange(selectionLow, selectionHigh))
   val searchHighlights =
     remember(findMatches, currentMatch, find.excluded, scheme) {
       fun style(key: String) =
         io.github.safeuq.ideate.client.session.TextStyle(
           background = scheme.style(listOf(listOf(key))).background,
         )
+      val mark = scheme.style(listOf(listOf("TEXT_SEARCH_RESULT_ATTRIBUTES"))).errorStripeColor
       val match = style("TEXT_SEARCH_RESULT_ATTRIBUTES")
       val selected = style("SEARCH_RESULT_ATTRIBUTES")
       // EditorLivePreviewPresentation.excludedAttributes: only struck out.
@@ -930,6 +929,8 @@ fun EditorView(
             index == currentMatch -> selected
             else -> match
           },
+          // JetBrains Client marks every match but the selected one at the right edge.
+          errorStripeColor = mark.takeIf { index != currentMatch && range !in find.excluded },
         )
       }
     }
@@ -1274,9 +1275,10 @@ fun EditorView(
       }
     }
 
+  val currentSearchHighlights by rememberUpdatedState(searchHighlights)
   fun errorStripeSpots(trackHeight: Float, minMarkHeight: Float) =
     ErrorStripe.spots(
-      currentFile.highlights,
+      currentFile.highlights + currentSearchHighlights,
       { currentVisual.visualRowOf(it) },
       currentMapper,
       trackHeight,
@@ -1425,9 +1427,13 @@ fun EditorView(
       }
     }
 
-  /** Selects [range] and scrolls its line into view when it isn't fully shown. */
+  /**
+   * Selects [range] and scrolls its line into view when it isn't fully shown. With Search In
+   * Selection the selection stays, as it is the scope (`SelectionManager.updateSelection`).
+   */
   fun showMatch(range: IntRange) {
-    actions.moveCaret(range.last + 1, range.first)
+    if (find.inSelection) find.scopedMatch = range
+    else actions.moveCaret(range.last + 1, range.first)
     val row = currentVisual.visualRowOf(range.first)
     val layout = listState.layoutInfo
     val item = layout.visibleItemsInfo.firstOrNull { it.index == row }
@@ -1452,13 +1458,18 @@ fun EditorView(
 
   /**
    * ⌘F and ⌘R: EditorSearchSession opens with the one-line selection, else the last query. ⌘F on a
-   * bar with its replace row hides that row (SwitchToFind), ⌘R shows it (SwitchToReplace).
+   * bar with its replace row hides that row (SwitchToFind), ⌘R shows it (SwitchToReplace). ⌘R with
+   * several lines selected searches in them for a new query (`FindUtil.configureFindModel`).
    */
   fun openFind(replace: Boolean) {
     val now = currentFile
     val low = minOf(now.selectionStart, now.selectionEnd)
     val high = maxOf(now.selectionStart, now.selectionEnd)
-    val query = findBarOpenQuery(now.text.substring(low, high), lastFindOptions.query)
+    val selected = now.text.substring(low, high)
+    find.inSelection = replace && '\n' in selected
+    find.scopedMatch = null
+    find.startSelection = (low until high).takeIf { low < high }
+    val query = if (find.inSelection) "" else findBarOpenQuery(selected, lastFindOptions.query)
     find.options = find.options.copy(query = query)
     find.origin = low
     find.searched = null
@@ -1473,13 +1484,19 @@ fun EditorView(
    */
   fun findStep(forward: Boolean) {
     if (find.options.query.isEmpty()) find.options = lastFindOptions
-    val result = findAll(currentFile.text, find.options)
+    val now = currentFile
+    val result = findIn(now, find)
     find.result = result
     val ranges = (result as? FindResult.Matches)?.ranges ?: return
     if (ranges.isEmpty()) return
-    val now = currentFile
-    val low = minOf(now.selectionStart, now.selectionEnd)
-    val high = maxOf(now.selectionStart, now.selectionEnd)
+    val from = find.scopedMatch.takeIf { find.inSelection }
+    val low = from?.first ?: minOf(now.selectionStart, now.selectionEnd)
+    val high =
+      when {
+        from != null -> from.last + 1
+        find.inSelection -> low
+        else -> maxOf(now.selectionStart, now.selectionEnd)
+      }
     val index =
       if (forward) currentIndex(ranges, high)
       else ranges.indexOfLast { it.last + 1 <= low }.takeIf { it >= 0 } ?: ranges.lastIndex
@@ -1499,10 +1516,10 @@ fun EditorView(
     val low = minOf(now.selectionStart, now.selectionEnd)
     val high = maxOf(now.selectionStart, now.selectionEnd)
     val options = find.options
+    val current = find.currentRange(low, high)
     val range =
-      (findAll(now.text, options) as? FindResult.Matches)?.ranges?.firstOrNull {
-        it.first == low && it.last + 1 == high
-      } ?: return findStep(forward = true)
+      (findIn(now, find) as? FindResult.Matches)?.ranges?.firstOrNull { it == current }
+        ?: return findStep(forward = true)
     val replacement =
       when (
         val built = replacementFor(now.text, range, options, find.replacement, find.preserveCase)
@@ -1522,13 +1539,17 @@ fun EditorView(
     find.searched = null
     actions.moveCaret(range.last + 1, range.last + 1)
     actions.replaceText(change, end, false)
+    if (find.inSelection) {
+      find.scopedMatch = null
+      actions.moveCaret(high + replacement.length - (range.last + 1 - range.first), low)
+    }
   }
 
   /** Replace All: FindUtil.doReplace over every match that isn't excluded, as one change. */
   fun replaceEvery() {
     val now = currentFile
     if (!now.editable) return
-    val ranges = (findAll(now.text, find.options) as? FindResult.Matches)?.ranges.orEmpty()
+    val ranges = (findIn(now, find) as? FindResult.Matches)?.ranges.orEmpty()
     val excluded = movedRanges(find.excluded, find.excludedIn, now.text)
     val replacements =
       (ranges - excluded).map { range ->
@@ -1546,6 +1567,11 @@ fun EditorView(
     val result = replaceAll(now.text, replacements, now.caret)
     val change = trimmedChange(now.text, 0, now.text.length, result.text) ?: return
     actions.replaceText(change, result.caret, true)
+    if (find.inSelection)
+      actions.moveCaret(
+        maxOf(now.selectionStart, now.selectionEnd) + result.text.length - now.text.length,
+        minOf(now.selectionStart, now.selectionEnd),
+      )
   }
 
   /** ExcludeAction.onClick: excludes the selected match, or takes it back in, and goes on. */
@@ -1553,12 +1579,28 @@ fun EditorView(
     val now = currentFile
     val low = minOf(now.selectionStart, now.selectionEnd)
     val high = maxOf(now.selectionStart, now.selectionEnd)
-    if (low == high) return
-    val range = low until high
+    val range = find.currentRange(low, high) ?: return
     val excluded = movedRanges(find.excluded, find.excludedIn, now.text)
     find.excluded = if (range in excluded) excluded - setOf(range) else excluded + setOf(range)
     find.excludedIn = now.text
     findStep(forward = true)
+  }
+
+  /**
+   * Search In Selection (`FindModel.setGlobal`): on, it searches in the selection the bar was
+   * opened with, and a query taken from that selection is cleared.
+   */
+  fun toggleInSelection() {
+    find.inSelection = !find.inSelection
+    find.scopedMatch = null
+    find.searched = null
+    if (!find.inSelection) return
+    val text = currentFile.text
+    val start = find.startSelection?.takeIf { it.last < text.length }
+    if (start != null && text.substring(start) == find.options.query)
+      find.options = find.options.copy(query = "")
+    val caret = find.origin.coerceIn(0, text.length)
+    actions.moveCaret(start?.let { it.last + 1 } ?: caret, start?.first ?: caret)
   }
 
   /**
@@ -2334,7 +2376,8 @@ fun EditorView(
           else -> entry
         }
       is SubMenu -> entry.copy(entries = withLocalClipboard(entry.entries))
-      MenuSeparator -> entry
+      MenuSeparator,
+      is MenuHeading -> entry
     }
   }
 
@@ -2353,8 +2396,15 @@ fun EditorView(
 
   // Search again 100 ms after the query or a toggle changes (selecting the first match from where
   // the search started) and after the document changes (keeping the selection).
-  LaunchedEffect(find, find.open, find.options, file.text) {
+  val scopeKeys =
+    if (find.options.context == SearchContext.ANYWHERE) null else file.comments to file.strings
+  val scopeSelection = if (find.inSelection) selectionLow until selectionHigh else null
+  LaunchedEffect(find, find.open, find.options, file.text, scopeKeys, scopeSelection) {
     if (!find.open) return@LaunchedEffect
+    find.startSelection =
+      find.startSelection?.let {
+        movedRanges(setOf(it), find.excludedIn, currentFile.text).singleOrNull()
+      }
     find.excluded = movedRanges(find.excluded, find.excludedIn, currentFile.text)
     find.excludedIn = currentFile.text
     // At once after ⌘F and Replace, which select a match.
@@ -2362,14 +2412,17 @@ fun EditorView(
     val options = find.options
     // Off the UI thread over the text as it is now; the rest stays on the UI thread. A tab or bar
     // closed meanwhile cancels this effect, and withContext then throws instead of returning.
-    val text = currentFile.text
-    val result = withContext(Dispatchers.Default) { findAll(text, options) }
+    val searchedFile = currentFile
+    val result = withContext(Dispatchers.Default) { findIn(searchedFile, find) }
     find.result = result
     if (options.query.isNotEmpty()) lastFindOptions = options
     if (find.searched == options) return@LaunchedEffect
+    // Between a replacement and the selection put back round it there is no scope to search in.
+    if (find.inSelection && selectionLow == selectionHigh) return@LaunchedEffect
+    val show = scrollToResults || find.searched == null
     find.searched = options
     val ranges = (result as? FindResult.Matches)?.ranges.orEmpty()
-    if (ranges.isNotEmpty()) showMatch(ranges[currentIndex(ranges, find.origin)])
+    if (ranges.isNotEmpty() && show) showMatch(ranges[currentIndex(ranges, find.origin)])
   }
 
   // Esc in the find bar: the editor takes the focus back once the bar has left the layout (asked
@@ -2392,6 +2445,8 @@ fun EditorView(
           if (file.editable && !readOnly)
             ReplaceActions(::replaceCurrent, ::replaceEvery, ::excludeCurrent)
           else null,
+        onToggleInSelection = ::toggleInSelection,
+        noSelection = find.inSelection && selectionLow == selectionHigh,
       )
     replaceError?.let { message ->
       val ok = DialogAction(IdeateBundle.message("dialog.ok")) { replaceError = null }

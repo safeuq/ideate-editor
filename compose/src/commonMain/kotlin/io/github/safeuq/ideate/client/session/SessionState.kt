@@ -8,6 +8,7 @@ import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.SubMenu
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /** One piece of a tree node's label, e.g. the project name (bold) and its path (grey). */
 @Serializable
@@ -307,6 +308,12 @@ data class EditorFile(
   /** Sorted by layer, lowest first, so later ones paint over earlier ones. */
   val highlights: List<Highlight>,
   val indentGuides: List<IndentGuide>,
+  /**
+   * The comments and the string literals, for the find bar's Search Scope. Not in a saved tab: the
+   * backend's highlighting brings them.
+   */
+  @Transient val comments: List<IntRange> = emptyList(),
+  @Transient val strings: List<IntRange> = emptyList(),
   val gutterIcons: List<GutterIcon> = emptyList(),
   /** Scopes for sticky lines, sorted by start. */
   val stickyRanges: List<StickyRange> = emptyList(),

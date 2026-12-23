@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.MenuEntry
+import io.github.safeuq.ideate.client.ui.MenuHeading
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.SubMenu
@@ -127,7 +128,8 @@ fun Menu(
   fun choose(key: RowKey?, entry: MenuEntry) {
     selected = key
     when (entry) {
-      MenuSeparator -> {}
+      MenuSeparator,
+      is MenuHeading -> {}
       is MenuItem -> {
         if (!entry.keepOpen) close()
         entry.onClick()
@@ -281,6 +283,7 @@ fun Menu(
       val key = current.keyOf(index)
       when (entry) {
         MenuSeparator -> Separator()
+        is MenuHeading -> GroupHeaderSeparator(entry.label, hideLine = index == 0)
         is MenuItem ->
           if (cascade)
             Box(
@@ -509,7 +512,8 @@ private val MenuEntry.rowLabel: String?
     when (this) {
       is MenuItem -> label
       is SubMenu -> label
-      MenuSeparator -> null
+      MenuSeparator,
+      is MenuHeading -> null
     }
 
 /** The key of row [index]; null for a separator. */

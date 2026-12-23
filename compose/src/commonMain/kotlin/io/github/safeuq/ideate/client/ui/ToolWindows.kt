@@ -1133,7 +1133,8 @@ private fun HeaderEntryButtons(entries: List<MenuEntry>) {
             if (open) DropDownMenu(entry.entries, beside = false, onDismiss = { open = false })
           }
         }
-      MenuSeparator -> Unit
+      MenuSeparator,
+      is MenuHeading -> Unit
     }
   }
 }
@@ -1200,7 +1201,8 @@ fun ToolWindowToolbar(
             if (open) DropDownMenu(entry.entries, beside = false, onDismiss = { open = false })
           }
         }
-        MenuSeparator ->
+        MenuSeparator,
+        is MenuHeading ->
           Box(
             if (vertical) Modifier.padding(vertical = 3.dp).size(18.dp, 1.dp)
             else Modifier.padding(horizontal = 3.dp).size(1.dp, 18.dp),
@@ -1309,7 +1311,8 @@ private fun hiddenEntries(entries: List<MenuEntry>, shown: Int): List<MenuEntry>
       when (entry) {
         is MenuItem -> entry.iconPath != null
         is SubMenu -> entry.iconPath != null
-        MenuSeparator -> true
+        MenuSeparator,
+        is MenuHeading -> true
       }
     if (hasButton) buttons++
     hasButton && buttons > shown
