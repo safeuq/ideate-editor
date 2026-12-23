@@ -1115,6 +1115,8 @@ fun ClientScreen(
                 problemsTab = problemsTab,
                 structureTab = state.structureTab,
                 portrait = layout == ScreenLayout.PORTRAIT && phoneWidth,
+                // A phone held sideways shows every window at the side.
+                docked = window.place.side != Side.BOTTOM || layout == ScreenLayout.COMPACT,
               )
           }
         }
@@ -1641,6 +1643,7 @@ private fun ToolWindowContent(
   problemsTab: ProblemsTab,
   structureTab: String,
   portrait: Boolean,
+  docked: Boolean,
 ) =
   when {
     // A pane the backend paints, e.g. the welcome project's "Projects and Files".
@@ -1712,7 +1715,7 @@ private fun ToolWindowContent(
         Modifier.fillMaxSize(),
         scroll,
         portrait,
-        docked = window.place.side != Side.BOTTOM,
+        docked,
       )
     else -> BackendToolWindowContent(window, state, session, scroll, portrait)
   }

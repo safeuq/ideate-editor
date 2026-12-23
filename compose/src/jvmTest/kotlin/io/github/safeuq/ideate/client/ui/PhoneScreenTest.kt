@@ -20,6 +20,15 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.DEBUG_WINDOW
+import io.github.safeuq.ideate.client.session.DebugFrame
+import io.github.safeuq.ideate.client.session.DebugPause
+import io.github.safeuq.ideate.client.session.DebugState
+import io.github.safeuq.ideate.client.session.DebugTab
+import io.github.safeuq.ideate.client.session.DebugView
+import io.github.safeuq.ideate.client.session.ShowRequest
+import io.github.safeuq.ideate.client.session.TextFragment
+import io.github.safeuq.ideate.client.session.withDebug
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerBreadcrumbs
@@ -33,6 +42,7 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * [ClientScreen] on a phone held upright (411 × 800 dp) over a fake-backend session: the editor
@@ -249,6 +259,62 @@ class PhoneScreenTest {
       mainClock.advanceTimeBy(2_000)
       waitForIdle()
       assertTrue(editorPageShows("document-"), "the second tap closes Project: the editor page")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/551
+   *
+   * A phone held sideways shows the Debug window at the side, about 265 dp wide: the variables are
+   * under the frames there. Side by side, a frame read "main:…".
+   */
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun sidewaysTheVariablesAreUnderTheFrames() {
+    val session = session(listOf("Main.java"))
+    val frame = DebugFrame(JsonPrimitive(1), listOf(TextFragment("main:5, Main", 0, null)))
+    val tab =
+      DebugTab(
+        "9",
+        "Main",
+        paused = true,
+        view = DebugView.THREADS,
+        pause =
+          DebugPause(
+            JsonPrimitive(1),
+            thread = null,
+            frame = frame.id,
+            threadsLoading = false,
+            frames = listOf(frame),
+            framesLoading = false,
+          ),
+      )
+    val debug = DebugState(listOf(tab), tab.id)
+    showUi(
+      891,
+      411,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val state = session.state.collectAsState().value
+          ClientScreen(
+            state.copy(
+              debug = debug,
+              toolWindows = state.toolWindows.withDebug(debug),
+              showRequest = ShowRequest(DEBUG_WINDOW, 1),
+            ),
+            session,
+          )
+        }
+      },
+    ) {
+      waitUntil(timeoutMillis = 5_000) {
+        onAllNodesWithText("main:5, Main").fetchSemanticsNodes().isNotEmpty()
+      }
+      mainClock.advanceTimeBy(2_000)
+      waitForIdle()
+      val row = boundsOfText("main:5, Main")
+      val variables = boundsOfText("Variables are not available")
+      assertTrue(variables.left < row.right, "variables at $variables, beside the frame at $row")
     }
   }
 }

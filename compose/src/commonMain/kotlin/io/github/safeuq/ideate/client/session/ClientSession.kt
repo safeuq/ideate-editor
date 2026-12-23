@@ -778,7 +778,7 @@ class ClientSession(
     if (confirmed != null && System.nanoTime() - confirmed < TERMINATION_CONFIRMED_NANOS)
       return close()
     val find = runningTerminals() ?: return close()
-    thread(name = "Terminal close check", isDaemon = true) {
+    terminalThread("Terminal close check") {
       val titles = find()
       onRd {
         if (titles.isEmpty() || processClose() != ProcessClose.ASK) return@onRd close()
