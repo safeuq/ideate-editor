@@ -96,13 +96,24 @@ fun assignShortcut(
   shortcut: KeymapShortcut,
   removeConflicts: Boolean,
 ) {
-  var changed = KeymapManager.mutableKeymap(keymap)
+  KeymapManager.applyChange(
+    KeymapManager.mutableKeymap(keymap).withAssigned(actionId, shortcut, removeConflicts),
+  )
+}
+
+/** [withShortcut]; with [removeConflicts], [shortcut]'s other actions lose it first. */
+fun Keymap.withAssigned(
+  actionId: String,
+  shortcut: KeymapShortcut,
+  removeConflicts: Boolean,
+): Keymap {
+  var changed = this
   if (removeConflicts) {
-    for ((id, shortcuts) in changed.conflicts(actionId, shortcut)) {
+    for ((id, shortcuts) in conflicts(actionId, shortcut)) {
       for (other in shortcuts) changed = changed.withoutShortcut(id, other)
     }
   }
-  KeymapManager.applyChange(changed.withShortcut(actionId, shortcut))
+  return changed.withShortcut(actionId, shortcut)
 }
 
 /**

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,7 +24,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -31,7 +42,9 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.ActionPlace
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.KeymapTreeRow
 import io.github.safeuq.ideate.client.session.PopupList
@@ -41,17 +54,22 @@ import io.github.safeuq.ideate.client.session.RowInsets
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.IconButton
+import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.ShortcutKeyCaps
 import io.github.safeuq.ideate.client.ui.component.fieldFrame
 import io.github.safeuq.ideate.client.ui.component.keyCap
 import io.github.safeuq.ideate.client.ui.component.keyCapElements
 import io.github.safeuq.ideate.client.ui.component.text
 import io.github.safeuq.ideate.client.ui.component.width
+import io.github.safeuq.ideate.client.ui.dialog.AssignShortcut
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapSchemes
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
+import io.github.safeuq.ideate.client.ui.keymap.allowsKeyboardShortcut
 import io.github.safeuq.ideate.client.ui.keymap.isCustomized
+import io.github.safeuq.ideate.client.ui.keymap.withAssigned
 import io.github.safeuq.ideate.client.ui.keymap.withParentShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.withoutShortcut
 import io.github.safeuq.ideate.client.ui.keymap.withoutShortcuts
@@ -71,8 +89,14 @@ private object KeymapPageLook {
   val comboWidth = 194.dp
   val comboHeight = 28.dp
   val comboInset = 3.dp
-  /** The link and the toolbar will be between the combo box and the tree. */
-  val treeTop = 12.dp
+  /** Under the combo box, where the client has its link; then the line, in 3 of room. */
+  val separatorTop = 12.dp
+  val separatorHeight = 3.dp
+  val toolbarHeight = 34.dp
+  val toolbarInset = 7.dp
+  /** Swing's 26 × 24 button with its border's 2 and 1 left out. */
+  val toolbarButton = 22.dp
+  val toolbarButtonInset = 2.dp
   /** `NewKeymapsRenderer.TEXT_SHORTCUTS_GAP` and `ActionsTree.SHORTCUTS_RIGHT_GAP`. */
   val nameGap = 6.dp
   val rightGap = 19.dp
@@ -158,10 +182,26 @@ internal class KeymapTreeNodes(rows: List<KeymapTreeRow>, iconPath: (String) -> 
   }
 }
 
-/** Remove "⌥⌘L", Remove All Shortcuts and Reset Shortcuts, as `KeymapPanel.addKeymapMenuItems`. */
-internal fun keymapRowMenu(keymaps: KeymapSchemes, actionId: String): List<MenuEntry> {
+/**
+ * `KeymapPanel.createEditActionGroup`: Add Keyboard Shortcut ([onAdd]), Remove "⌥⌘L" for each
+ * shortcut, Remove All Shortcuts and Reset Shortcuts. The right-click menu and Edit Shortcuts.
+ */
+internal fun keymapRowMenu(
+  keymaps: KeymapSchemes,
+  actionId: String,
+  onAdd: () -> Unit,
+): List<MenuEntry> {
   val shortcuts = KeymapShortcuts.allShortcuts(keymaps.selected)[actionId].orEmpty()
   return buildList {
+    if (allowsKeyboardShortcut(actionId)) {
+      add(
+        MenuItem(
+          IdeateBundle.message("action.Anonymous.text.add.keyboard.shortcut"),
+          onClick = onAdd,
+        ),
+      )
+      if (shortcuts.isNotEmpty()) add(MenuSeparator)
+    }
     for (shortcut in shortcuts) add(
       MenuItem(IdeateBundle.message("action.text.remove.0", shortcut.text())) {
         keymaps.edit { it.withoutShortcut(actionId, shortcut) }
@@ -199,6 +239,7 @@ internal fun KeymapPage(keymaps: KeymapSchemes, session: ClientSession) {
     loadKey = groupsKnown,
     treeOf = session.actionSearch::keymapTree,
     iconPath = session::actionIconPath,
+    placeOf = session.actionSearch::placeOf,
   )
 }
 
@@ -209,6 +250,7 @@ internal fun KeymapPage(
   loadKey: Any?,
   treeOf: (Keymap) -> List<KeymapTreeRow.Group>,
   iconPath: (String) -> String?,
+  placeOf: (String) -> ActionPlace?,
 ) {
   val keymap = keymaps.selected
   var shown by remember { mutableStateOf<KeymapTreeNodes?>(null) }
@@ -238,16 +280,15 @@ internal fun KeymapPage(
           )
         }
     }
-    // DarculaScrollPaneBorder's line around the tree.
     Box(
       Modifier.fillMaxWidth()
-        .weight(1f)
-        .padding(top = KeymapPageLook.treeTop)
-        .border(1.dp, Islands.separator)
-        .padding(1.dp),
+        .padding(top = KeymapPageLook.separatorTop)
+        .height(KeymapPageLook.separatorHeight),
+      contentAlignment = Alignment.Center,
     ) {
-      shown?.let { KeymapTree(it, keymaps, Modifier.fillMaxSize()) }
+      Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.separator))
     }
+    shown?.let { KeymapTree(it, keymaps, placeOf, Modifier.fillMaxWidth().weight(1f)) }
   }
 }
 
@@ -311,9 +352,17 @@ private fun KeymapComboBox(keymaps: KeymapSchemes) {
 private fun weightOf(keymap: Keymap) =
   if (keymap.canModify) FontWeight.Normal else FontWeight.SemiBold
 
-/** `ActionsTree` with `NewKeymapsRenderer`. */
+/** An open Edit Shortcuts popup: the action and the popup's top left, from [KeymapTree]'s. */
+private class EditShortcuts(val actionId: String, val at: Offset)
+
+/** `KeymapPanel.createToolbarPanel`'s left toolbar over `ActionsTree` with `NewKeymapsRenderer`. */
 @Composable
-private fun KeymapTree(rows: KeymapTreeNodes, keymaps: KeymapSchemes, modifier: Modifier) {
+private fun KeymapTree(
+  rows: KeymapTreeNodes,
+  keymaps: KeymapSchemes,
+  placeOf: (String) -> ActionPlace?,
+  modifier: Modifier,
+) {
   val keymap = keymaps.selected
   // By key, not by id: another keymap can have other rows.
   var expanded by remember { mutableStateOf(emptySet<String>()) }
@@ -348,44 +397,204 @@ private fun KeymapTree(rows: KeymapTreeNodes, keymaps: KeymapSchemes, modifier: 
     val key = rows.keys[node.id]
     expanded = if (key in expanded) expanded - key else expanded + key
   }
-  ProjectTreeView(
-    tree,
-    onToggle = ::toggle,
-    onSelect = { selected = rows.keys[it.id] },
-    onOpen = {},
-    evenIcons = true,
-    modifier = modifier,
-    onMenu = {},
-    menuEntries = {
-      tree.selected?.let(rows.actionIds::get)?.let { keymapRowMenu(keymaps, it) }.orEmpty()
-    },
-    rowEnd = { node, rendererWidth ->
-      val ofRow = rows.actionIds[node.id]?.let(shortcuts::get).orEmpty()
-      if (ofRow.isNotEmpty()) {
-        val available = rendererWidth - KeymapPageLook.nameGap - KeymapPageLook.rightGap
-        val text = node.fragments.joinToString("") { it.text }
-        val name =
-          Islands.treeIconTextGap +
-            16.dp +
-            Islands.treeTextGap +
-            2.dp +
-            widthOf(text, fonts.label())
-        val room =
-          if (name <= available * KeymapPageLook.NAME_SHARE) available - name
-          else available * (1 - KeymapPageLook.NAME_SHARE)
-        val elements =
-          keyCapElements(
-            ofRow,
-            room,
-            capTextWidth = { widthOf(it, fonts.keyCap()) },
-            textWidth = { widthOf(it, fonts.medium()) },
-          )
-        if (elements.width() > 0.dp)
-          ShortcutKeyCaps(
-            elements,
-            Modifier.padding(start = KeymapPageLook.nameGap, end = KeymapPageLook.rightGap),
-          )
+  val selectedAction = tree.selected?.let(rows.actionIds::get)
+  var editing by remember { mutableStateOf<EditShortcuts?>(null) }
+  // The action the shortcut dialog is open for.
+  var adding by remember { mutableStateOf<String?>(null) }
+  // Not states: read only when a popup opens.
+  val places = remember { PopupPlaces() }
+  Box(
+    modifier
+      .onGloballyPositioned { places.area = it }
+      .pointerInput(Unit) {
+        awaitPointerEventScope {
+          while (true) places.pointer =
+            awaitPointerEvent(PointerEventPass.Initial).changes.first().position
+        }
+      },
+  ) {
+    Column {
+      KeymapToolbar(
+        canEdit = selectedAction != null,
+        onExpandAll = {
+          expanded = rows.nodes.filter { it.hasChildren }.mapTo(HashSet()) { rows.keys[it.id] }
+        },
+        onCollapseAll = {
+          // The selection goes to the group that stays visible, as TreeUtil.collapseAll moves it.
+          var top = tree.selected?.let(rows.nodes::get)
+          while (top?.parentId != null) top = rows.nodes[top.parentId]
+          top?.let { selected = rows.keys[it.id] }
+          expanded = emptySet()
+        },
+        onEdit = { selectedAction?.let { editing = EditShortcuts(it, places.pointer) } },
+      )
+      // DarculaScrollPaneBorder's line around the tree.
+      Box(Modifier.fillMaxSize().border(1.dp, Islands.separator).padding(1.dp)) {
+        ProjectTreeView(
+          tree,
+          onToggle = ::toggle,
+          onSelect = { selected = rows.keys[it.id] },
+          onOpen = {},
+          evenIcons = true,
+          // EditShortcutAction's Enter, on a group with a shortcut of its own too; others fold.
+          modifier =
+            Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+              val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
+              if (!enter || event.type != KeyEventType.KeyDown || selectedAction == null) false
+              else {
+                editing = EditShortcuts(selectedAction, places.underRow)
+                true
+              }
+            },
+          onDoubleClick = { node ->
+            rows.actionIds[node.id]?.let { editing = EditShortcuts(it, places.pointer) }
+          },
+          onSelectedPlaced = { row, rendererX ->
+            // PopupFactoryImpl.guessBestPopupLocation for a tree.
+            with(density) {
+              val corner = Offset((rendererX + 2.dp).toPx(), row.size.height - 1.dp.toPx())
+              places.area
+                ?.takeIf { it.isAttached }
+                ?.let { places.underRow = it.localPositionOf(row, corner) }
+            }
+          },
+          onMenu = {},
+          menuEntries = {
+            selectedAction?.let { keymapRowMenu(keymaps, it) { adding = it } }.orEmpty()
+          },
+          rowEnd = { node, rendererWidth ->
+            val ofRow = rows.actionIds[node.id]?.let(shortcuts::get).orEmpty()
+            if (ofRow.isNotEmpty()) {
+              val available = rendererWidth - KeymapPageLook.nameGap - KeymapPageLook.rightGap
+              val text = node.fragments.joinToString("") { it.text }
+              val name =
+                Islands.treeIconTextGap +
+                  16.dp +
+                  Islands.treeTextGap +
+                  2.dp +
+                  widthOf(text, fonts.label())
+              val room =
+                if (name <= available * KeymapPageLook.NAME_SHARE) available - name
+                else available * (1 - KeymapPageLook.NAME_SHARE)
+              val elements =
+                keyCapElements(
+                  ofRow,
+                  room,
+                  capTextWidth = { widthOf(it, fonts.keyCap()) },
+                  textWidth = { widthOf(it, fonts.medium()) },
+                )
+              if (elements.width() > 0.dp)
+                ShortcutKeyCaps(
+                  elements,
+                  Modifier.padding(start = KeymapPageLook.nameGap, end = KeymapPageLook.rightGap),
+                )
+            }
+          },
+        )
       }
-    },
-  )
+    }
+    editing?.let { edit ->
+      EditShortcutsPopup(
+        remember(edit) { keymapRowMenu(keymaps, edit.actionId) { adding = edit.actionId } },
+        edit.at,
+        onClose = { editing = null },
+      )
+    }
+  }
+  adding?.let { actionId ->
+    AssignShortcut(
+      actionId,
+      placeOf,
+      keymap,
+      assignTo = { shortcut, removeConflicts ->
+        keymaps.edit { it.withAssigned(actionId, shortcut, removeConflicts) }
+      },
+      onClose = { adding = null },
+    )
+  }
+}
+
+/** Where [KeymapTree]'s popups open, from its top left. */
+private class PopupPlaces {
+  var area: LayoutCoordinates? = null
+
+  /** The last place of the pointer, for a click. */
+  var pointer = Offset.Zero
+
+  /** Under the selected row, for Enter. */
+  var underRow = Offset.Zero
+}
+
+/** Expand All, Collapse All and Edit Shortcut. */
+@Composable
+private fun KeymapToolbar(
+  canEdit: Boolean,
+  onExpandAll: () -> Unit,
+  onCollapseAll: () -> Unit,
+  onEdit: () -> Unit,
+) {
+  Row(
+    Modifier.fillMaxWidth()
+      .height(KeymapPageLook.toolbarHeight)
+      .padding(horizontal = KeymapPageLook.toolbarInset),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    @Composable
+    fun Button(icon: String, text: String, enabled: Boolean = true, onClick: () -> Unit) =
+      IconButton(
+        icon,
+        text,
+        onClick,
+        Modifier.padding(horizontal = KeymapPageLook.toolbarButtonInset),
+        size = KeymapPageLook.toolbarButton,
+        enabled = enabled,
+      )
+    Button(
+      "expui/general/expandAll.svg",
+      IdeateBundle.message("tree.expand.all"),
+      onClick = onExpandAll,
+    )
+    Button(
+      "expui/general/collapseAll.svg",
+      IdeateBundle.message("tree.collapse.all"),
+      onClick = onCollapseAll,
+    )
+    // LayeredIcon.EDIT_WITH_DROPDOWN.
+    Box(contentAlignment = Alignment.Center) {
+      Button(
+        "expui/general/edit.svg",
+        IdeateBundle.message("edit.shortcut.action.text"),
+        canEdit,
+        onEdit,
+      )
+      LocalIcons.current.painter("expui/general/dropdown.svg")?.let {
+        Image(it, null, Modifier.size(16.dp), alpha = if (canEdit) 1f else 0.5f)
+      }
+    }
+  }
+}
+
+/** `KeymapPanel.editSelection`'s list popup, with the right-click menu's [entries]. */
+@Composable
+private fun EditShortcutsPopup(entries: List<MenuEntry>, at: Offset, onClose: () -> Unit) {
+  val items = remember(entries) { entries.filterIsInstance<MenuItem>() }
+  val list =
+    remember(entries) {
+      val rows = items.map { item ->
+        val separated = entries.getOrNull(entries.indexOf(item) - 1) == MenuSeparator
+        PopupRow(null, item.label, header = if (separated) "" else null)
+      }
+      PopupList(rows, listPopup = true, searchEnabled = true).also { it.selected = 0 }
+    }
+  AppPopup(PopupPlacement(at.round(), flipBy = 0), onDismissRequest = onClose) {
+    ClientListPopupView(
+      list,
+      onChoose = { row ->
+        onClose()
+        items[list.rows.indexOf(row)].onClick()
+      },
+      onCancel = onClose,
+      title = IdeateBundle.message("popup.title.edit.shortcuts"),
+    )
+  }
 }

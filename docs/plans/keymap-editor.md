@@ -310,3 +310,34 @@ Separators follow `Group.normalizeSeparators`: none at a group's end and no two 
 - Remove on "Move Line Down" with macOS selected: the combo box changes to "macOS copy 1", no file is written. Apply writes `<action id="MoveLineDown" />`, makes the copy active and sends the keymap to the backend once. It is still so after a restart. Reset Shortcuts and Apply empty the copy again.
 - Opening the page: the tree is built in 11 to 36 ms, off the UI thread. The UI thread was busy for about 40 ms (two samples, 20 ms apart, of a profiler recording). The groups are read from the backend once per connection, 0.4 to 1.1 s; until then the actions are under Other.
 - Found on the way: the number pad's keys had no texts (⌘ with its plus read "add"), and four External System actions weren't known to borrow their shortcuts. Both are fixed in the same commit.
+
+## Addendum (2026-12-23, 12:27 IST): C2 measured and built
+
+### Measured in JetBrains Client 263.7307.200
+
+| What | Value |
+|---|---|
+| Line over the toolbar | 1 high, in the middle of 3; the link's area above it ends 12 under the link |
+| Toolbar | 34 high, starts 7 further in than the tree; buttons 26 × 24 with 2 and 1 of border, so 22 × 22 as drawn |
+| Buttons | Expand All, Collapse All, Edit Shortcut (a pencil with the small drop-down corner), Show conflicts (issue #535) |
+| Edit Shortcuts popup | 176 wide; title 39 high, bold, in the middle, 12 above its text; rows 24; line before the Remove rows; 8 free at the bottom |
+| Its entries | the right-click menu's, the first one selected; typing filters them (`SPEEDSEARCH`) |
+
+From the sources (`KeymapPanel.editSelection`, `PopupFactoryImpl.guessBestPopupLocation`), not measured:
+
+| Opened by | Where the popup is | On a group |
+|---|---|---|
+| Double click | at the pointer | folds or unfolds it |
+| The toolbar's button | at the pointer | opens it when the group has an action id, else the button is off |
+| Enter | under the selected row, 2 in from where its icon's room starts | as the button; without an id it folds |
+
+### Seen in Ideate, on a scratch backend
+
+- ⌥⌘L for "Open External Config": the dialog lists "Reformat Code" and "Reformat commit message", Remove takes it from both. The file is unchanged until Apply; Apply writes all three actions and sends the keymap once.
+- After the dialog the tree has the focus again, so Enter opens the popup for the same row.
+- Found on the way: actions that borrow their shortcuts showed the ones the backend sent, which are its `$default` keymap's. "Open External Config" had F4, now ⌘↓ or F4, and "Unlink External Project" ⌦, now ⌦, ⌫ or ⌘⌫, as in the client.
+
+### Still different
+
+- "inherited from Jump to Source" is a link in the client (underlined); in Ideate it is plain gray text. For C3.
+- The client's ⌘+ and ⌘- for Expand All and Collapse All don't work in the tree yet. For C3.

@@ -1,15 +1,28 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.test.withKeysDown
+import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.ide.model.KeyboardShortcutModel
+import io.github.safeuq.ideate.client.session.ActionPlace
 import io.github.safeuq.ideate.client.session.KeymapTreeRow
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
@@ -69,7 +82,7 @@ class KeymapPageTest {
       400,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          KeymapPage(keymaps, loadKey = Unit, treeOf = { tree }, iconPath = { null })
+          Page(keymaps)
         }
       },
     ) {
@@ -98,6 +111,137 @@ class KeymapPageTest {
       waitForIdle()
       choose("Reset Shortcuts")
       assertEquals(inherited, shortcutsOf(keymaps.selected))
+      assertEquals(active, KeymapManager.activeKeymap)
+    }
+  }
+
+  @Composable
+  private fun Page(keymaps: KeymapSchemes) =
+    KeymapPage(
+      keymaps,
+      loadKey = Unit,
+      treeOf = { tree },
+      iconPath = { null },
+      placeOf = { ActionPlace("The $it", "Main Menu | Code") },
+    )
+
+  /** Opens the page with [keymaps] and its groups unfolded by the toolbar's Expand All. */
+  private fun showPage(keymaps: KeymapSchemes, check: ComposeUiTest.() -> Unit) =
+    showUi(
+      700,
+      600,
+      { CompositionLocalProvider(LocalClientFonts provides testFonts) { Page(keymaps) } },
+    ) {
+      waitUntil { shown("Main Menu") }
+      onNodeWithContentDescription("Expand All").performClick()
+      waitUntil { shown("No Keys") }
+      check()
+    }
+
+  private fun ComposeUiTest.shown(text: String) =
+    onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+  /** In the topmost popup: the tree under it keeps its focus. */
+  private fun ComposeUiTest.focused() = onAllNodes(isFocused()).onLast()
+
+  /** Types ⌃⌥F12 into the shortcut dialog that the popup's Add Keyboard Shortcut opens. */
+  private fun ComposeUiTest.addShortcut() {
+    waitUntil { shown("Edit Shortcuts") }
+    onNodeWithText("Add Keyboard Shortcut").performClick()
+    waitUntil { shown("Keyboard Shortcut") }
+    focused().performKeyInput {
+      withKeysDown(listOf(Key.CtrlLeft, Key.AltLeft)) { pressKey(Key.F12) }
+    }
+    waitForIdle()
+    onNode(hasText("OK") and hasClickAction()).performClick()
+    waitForIdle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * A double click on an action opens Edit Shortcuts at the pointer. ⌃⌥F12 in its dialog changes
+   * the page's keymap only; the active one gets it with Apply.
+   */
+  @Test
+  fun `a double click adds a shortcut that waits for Apply`() {
+    val keymaps = KeymapSchemes()
+    val active = KeymapManager.activeKeymap
+    val inherited = shortcutsOf(active)
+    showPage(keymaps) {
+      onNodeWithText("Reformat Code").performMouseInput { doubleClick() }
+      addShortcut()
+      assertEquals(inherited + shortcut, shortcutsOf(keymaps.selected))
+      assertEquals(active, KeymapManager.activeKeymap)
+      assertTrue(!shown("Edit Shortcuts") && !shown("Keyboard Shortcut"), "both are closed")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * Enter opens Edit Shortcuts under the selected row, 24 high; on a group without a shortcut it
+   * folds the group. The toolbar's button does the same as Enter and is off for such a group.
+   */
+  @Test
+  fun `Enter and the toolbar open Edit Shortcuts for the selected action`() {
+    val keymaps = KeymapSchemes()
+    showPage(keymaps) {
+      onNodeWithContentDescription("Edit Shortcut").performClick()
+      waitForIdle()
+      assertTrue(!shown("Edit Shortcuts"), "Main Menu has no shortcut to edit")
+
+      onNodeWithText("No Keys").performClick()
+      waitForIdle()
+      val row = onNodeWithText("No Keys").getUnclippedBoundsInRoot()
+      focused().performKeyInput { pressKey(Key.Enter) }
+      waitUntil { shown("Edit Shortcuts") }
+      val popup = onNodeWithText("Edit Shortcuts").getUnclippedBoundsInRoot()
+      assertTrue(popup.top > row.bottom && popup.top < row.bottom + 24.dp, "$popup is under $row")
+      focused().performKeyInput { pressKey(Key.Escape) }
+      waitUntil { !shown("Edit Shortcuts") }
+
+      onNodeWithContentDescription("Edit Shortcut").performClick()
+      addShortcut()
+      assertEquals(
+        listOf<KeymapShortcut>(shortcut),
+        KeymapShortcuts.allShortcuts(keymaps.selected)["NoKeys"],
+      )
+
+      onNodeWithContentDescription("Collapse All").performClick()
+      waitUntil { !shown("No Keys") }
+      onNodeWithText("Main Menu").performClick()
+      waitForIdle()
+      focused().performKeyInput { pressKey(Key.Enter) }
+      waitUntil { shown("No Keys") }
+      assertTrue(!shown("Edit Shortcuts"))
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * ⌃⌥F12 already belongs to Reformat Code. Remove in the question takes it from there and gives it
+   * to No Keys, in one new copy and still only on the page.
+   */
+  @Test
+  fun `a taken shortcut moves to the action in the page's keymap`() {
+    val keymaps = KeymapSchemes()
+    val active = KeymapManager.activeKeymap
+    val inherited = shortcutsOf(active)
+    keymaps.edit { it.withShortcut(action, shortcut) }
+    val copy = keymaps.selected.name
+    showPage(keymaps) {
+      onNodeWithText("No Keys").performMouseInput { doubleClick() }
+      addShortcut()
+      onNode(hasText("Remove") and hasClickAction()).performClick()
+      waitForIdle()
+      assertEquals(copy, keymaps.selected.name)
+      assertEquals(inherited, shortcutsOf(keymaps.selected))
+      assertEquals(
+        listOf<KeymapShortcut>(shortcut),
+        KeymapShortcuts.allShortcuts(keymaps.selected)["NoKeys"],
+      )
       assertEquals(active, KeymapManager.activeKeymap)
     }
   }

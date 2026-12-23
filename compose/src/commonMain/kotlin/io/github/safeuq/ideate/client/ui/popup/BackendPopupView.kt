@@ -273,6 +273,8 @@ internal fun ClientListPopupView(
   width: Dp? = null,
   /** Shows at most this many rows and scrolls the rest (`JComboBox.setMaximumRowCount`). */
   maximumRows: Int = Int.MAX_VALUE,
+  /** The popup's title, e.g. "Edit Shortcuts" on the Keymap page. */
+  title: String? = null,
 ) {
   val popupFocus = remember { FocusRequester() }
   LaunchedEffect(Unit) { runCatching { popupFocus.requestFocus() } }
@@ -300,12 +302,25 @@ internal fun ClientListPopupView(
           true
         } else false
       }
-      .padding(Look.listInset)
+      .padding(
+        start = Look.listInset,
+        top = if (title == null) Look.listInset else 0.dp,
+        end = Look.listInset,
+        bottom = Look.listInset,
+      )
       .then(
         if (scrolls) Modifier.height(Look.rowHeight * maximumRows).verticalScroll(scroll)
         else Modifier,
       ),
   ) {
+    if (title != null)
+      // TitlePanel: 39 high, bold in the middle, 12 above the text.
+      BasicText(
+        title,
+        Modifier.align(Alignment.CenterHorizontally).height(39.dp).padding(top = 12.dp),
+        style = LocalClientFonts.current.label().copy(fontWeight = FontWeight.SemiBold),
+        maxLines = 1,
+      )
     PopupListView(list, onChoose = onChoose)
   }
 }

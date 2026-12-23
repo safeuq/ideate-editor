@@ -412,7 +412,11 @@ fun ClientScreen(
     }
     state.assignShortcut?.let { actionId ->
       key(actionId) {
-        AssignShortcut(actionId, session.actionSearch::placeOf, session::assignShortcutClosed)
+        AssignShortcut(
+          actionId,
+          session.actionSearch::placeOf,
+          onClose = session::assignShortcutClosed,
+        )
       }
     }
     // The Settings window (row 157): the client's own dialog, never the backend's action.

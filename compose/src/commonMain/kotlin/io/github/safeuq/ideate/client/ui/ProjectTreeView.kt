@@ -51,6 +51,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -147,6 +149,8 @@ fun ProjectTreeView(
    * (`getEvenIcon`), and icon and text are each 1 further in than in the Project tree (measured).
    */
   evenIcons: Boolean = false,
+  /** Where the selected row is and how far in its renderer starts, for a popup under it. */
+  onSelectedPlaced: ((row: LayoutCoordinates, rendererX: Dp) -> Unit)? = null,
 ) {
   val rows = remember(tree) { tree.visibleRows() }
   val windowFocused = LocalWindowInfo.current.isWindowFocused
@@ -260,6 +264,7 @@ fun ProjectTreeView(
               }
             },
           evenIcons = evenIcons,
+          onPlaced = onSelectedPlaced?.takeIf { node.id == tree.selected },
         )
       }
     }
@@ -301,6 +306,8 @@ private fun TreeRow(
   /** [ProjectTreeView]'s `rowEnd`, given where the renderer starts. */
   end: (@Composable (rendererX: Dp) -> Unit)?,
   evenIcons: Boolean,
+  /** [ProjectTreeView]'s `onSelectedPlaced`, for the selected row. */
+  onPlaced: ((row: LayoutCoordinates, rendererX: Dp) -> Unit)?,
 ) {
   val fonts = LocalClientFonts.current
   val density = LocalDensity.current
@@ -333,6 +340,9 @@ private fun TreeRow(
   Box(
     Modifier.fillMaxWidth()
       .height(rowHeight)
+      .then(
+        onPlaced?.let { Modifier.onGloballyPositioned { row -> it(row, rendererX) } } ?: Modifier,
+      )
       // The scope's file colour fills the whole row, under the selection.
       .then(rowBackground(node)?.let { Modifier.background(it) } ?: Modifier)
       .hoverable(interaction)

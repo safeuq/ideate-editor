@@ -302,6 +302,8 @@ object KeymapShortcuts {
     backendNow: Map<String, List<KeymapShortcutsModel>>,
   ) {
     for ((actionId, keymaps) in backendNow) {
+      // The backend sends what they borrow in its own keymap, e.g. $default's F4 for macOS's ⌘↓.
+      if (actionId in BOUND_ACTIONS) continue
       if (keymap.own?.containsKey(actionId) == true) continue
       val listed = shortcuts[actionId].orEmpty()
       if (listed.any { it is KeymapShortcut.Keyboard }) continue

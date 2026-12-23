@@ -61,9 +61,14 @@ import java.io.IOException
 internal fun AssignShortcut(
   actionId: String,
   placeOf: (String) -> ActionPlace?,
+  /** The keymap the dialog shows shortcuts and conflicts of. */
+  keymap: Keymap = remember { KeymapManager.activeKeymap },
+  /** Gives the action the shortcut; by default at once, on the Keymap page only there. */
+  assignTo: (KeymapShortcut, removeConflicts: Boolean) -> Unit = { shortcut, removeConflicts ->
+    assignShortcut(keymap, actionId, shortcut, removeConflicts)
+  },
   onClose: () -> Unit,
 ) {
-  val keymap = remember { KeymapManager.activeKeymap }
   // Set when the shortcut has other actions: the question about them.
   var asked by remember { mutableStateOf<KeymapShortcut?>(null) }
   var failure by remember { mutableStateOf<String?>(null) }
@@ -73,7 +78,7 @@ internal fun AssignShortcut(
   }
   fun assign(shortcut: KeymapShortcut, removeConflicts: Boolean) {
     try {
-      assignShortcut(keymap, actionId, shortcut, removeConflicts)
+      assignTo(shortcut, removeConflicts)
       onClose()
     } catch (saveFailure: IOException) {
       failure = IdeateBundle.message("keymap.not.saved", saveFailure.message ?: "$saveFailure")

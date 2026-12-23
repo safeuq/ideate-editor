@@ -256,6 +256,26 @@ class KeymapShortcutsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/323
+   *
+   * The backend sends F4 in `$default` for Open External Config. macOS's own Jump to Source, ⌘↓ or
+   * F4, counts: Ideate showed F4 only.
+   */
+  @Test
+  fun `a borrowed shortcut is the keymap's, not the one the backend sent`() {
+    val sent = checkNotNull(KeyStrokeText.parse("F4"))
+    val backend =
+      mapOf(
+        "ExternalSystem.OpenConfig" to
+          listOf(KeymapShortcutsModel("\$default", listOf(KeyboardShortcutModel(sent, null)))),
+      )
+    val keymap = checkNotNull(KeymapManager.findKeymap(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP))
+    val all = KeymapShortcuts.tableFor(keymap, backend).all
+    assertEquals(2, all["EditSource"]?.size)
+    assertEquals(all["EditSource"], all["ExternalSystem.OpenConfig"])
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
    * The terminal menu's shortcuts from the plugin's XML: ⌘T (Ctrl+Shift+T elsewhere) New Tab,
