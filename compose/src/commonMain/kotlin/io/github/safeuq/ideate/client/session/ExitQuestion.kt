@@ -19,11 +19,11 @@ data class ExitQuestion(
 )
 
 /**
- * The backend's [text] with Ideate's name for JetBrains Client's, the rest unchanged
- * (docs/deviations.md D15).
+ * The backend's [text] with "Ideate" for "the JetBrains Client" or "JetBrains Client", the rest
+ * unchanged (docs/deviations.md D15).
  */
 internal fun withOwnName(text: String): String =
-  text.replace("JetBrains Client", IdeateBundle.message("product.name"))
+  text.replace(Regex("(the )?JetBrains Client"), IdeateBundle.message("product.name"))
 
 /** The answers, numbered as `UnattendedHostClientApplicationListener.processDialogShowResult`. */
 enum class ExitAnswer(val code: Int) {

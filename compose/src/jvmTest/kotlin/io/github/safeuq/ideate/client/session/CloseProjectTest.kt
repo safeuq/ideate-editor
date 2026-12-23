@@ -102,11 +102,12 @@ class CloseProjectTest {
     session.closeProject("/work/alpha")
     fakeBackend.settle()
     assertEquals(
-      "You are about to close the Ideate. Do you also want to stop the IDE backend or keep it " +
+      "You are about to close Ideate. Do you also want to stop the IDE backend or keep it " +
         "running on the host?",
       session.state.value.exitQuestion?.text,
     )
     assertEquals("Close this window?", withOwnName("Close this window?"))
+    assertEquals("Ideate is closing", withOwnName("JetBrains Client is closing"))
   }
 
   /**

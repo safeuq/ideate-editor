@@ -193,3 +193,7 @@ The backend's text names the wrong app. `withOwnName` (ExitQuestion.kt) replaces
 | Ideate | You are about to close the Ideate. Do you also want to stop the IDE backend or keep it running on the host? |
 
 The title, the buttons, the answers and any text without that name stay as the backend sends them. Test: `CloseProjectTest.theQuestionNamesIdeate`.
+
+## Addendum 2026-12-23, 08:12 IST: "the" goes too (issue 491)
+
+The user's wording: "You are about to close Ideate. Do you also want to stop the IDE backend or keep it running on the host?" `withOwnName` now replaces "the JetBrains Client" as a whole, and "JetBrains Client" where it stands without "the". Same test.
