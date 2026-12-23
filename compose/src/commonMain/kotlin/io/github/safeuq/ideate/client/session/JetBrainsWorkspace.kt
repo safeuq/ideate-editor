@@ -719,6 +719,15 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     )
   }
 
+  /**
+   * Whether closing a tab with a running process asks first: `processCloseConfirmation` of
+   * `GeneralSettings` in `options/ide.general.xml` is `ASK`, the default. `TERMINATE` doesn't ask,
+   * nor does `DISCONNECT`, as a terminal can't be disconnected (`TerminateRemoteProcessDialog`).
+   */
+  fun asksBeforeTerminating(projectId: String): Boolean =
+    (optionValue(projectId, "ide.general.xml", "GeneralSettings", "processCloseConfirmation")
+      ?: "ASK") == "ASK"
+
   fun caretBlinking(projectId: String): CaretBlinking {
     val blinking =
       optionValue(projectId, "editor.xml", "EditorSettings", "IS_CARET_BLINKING") != "false"

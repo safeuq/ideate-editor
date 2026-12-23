@@ -24,18 +24,28 @@ class TerminateProcessDialogTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
-   * One process is named in the title and the text (`TerminateRemoteProcessDialog`).
+   * One process is named in the title and the text (`TerminateRemoteProcessDialog`), and the "Don't
+   * ask again" box goes with the answer.
    */
   @Test
   fun oneProcessIsNamed() {
-    val answers = mutableListOf<Boolean>()
-    showUi(800, 400, { TerminateProcessDialog(question("vim a")) { answers += it } }) {
+    val answers = mutableListOf<Pair<Boolean, Boolean>>()
+    showUi(
+      800,
+      400,
+      {
+        TerminateProcessDialog(question("vim a")) { terminate, doNotAsk ->
+          answers += terminate to doNotAsk
+        }
+      },
+    ) {
       onNodeWithText("Process 'vim a' Is Running").assertExists()
       onNodeWithText("Do you want to terminate the process 'vim a'?").assertExists()
-      onNodeWithText("Terminate").performClick()
       onNodeWithText("Cancel").performClick()
+      onNodeWithText("Don't ask again").performClick()
+      onNodeWithText("Terminate").performClick()
       waitForIdle()
-      assertEquals(listOf(true, false), answers)
+      assertEquals(listOf(false to false, true to true), answers)
     }
   }
 
@@ -46,7 +56,7 @@ class TerminateProcessDialogTest {
    */
   @Test
   fun severalProcessesAreListed() {
-    showUi(800, 400, { TerminateProcessDialog(question("vim a", "Build")) {} }) {
+    showUi(800, 400, { TerminateProcessDialog(question("vim a", "Build")) { _, _ -> } }) {
       onNodeWithText("Processes Are Running").assertExists()
       onNodeWithText("Do you want to terminate the processes: 'vim a', 'Build'?").assertExists()
     }

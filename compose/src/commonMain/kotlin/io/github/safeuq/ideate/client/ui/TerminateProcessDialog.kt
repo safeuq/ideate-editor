@@ -1,6 +1,10 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
@@ -9,11 +13,18 @@ import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 
 /**
  * `TerminateRemoteProcessDialog.show` without its Disconnect button, as the terminal calls it:
- * Terminate, the default and focused, and Cancel. [onAnswer] gets whether to terminate.
+ * Terminate, the default and focused, and Cancel, and a "Don't ask again" box. [onAnswer] gets
+ * whether to terminate and whether the box is ticked.
  */
 @Composable
-internal fun TerminateProcessDialog(question: TerminateQuestion, onAnswer: (Boolean) -> Unit) {
-  val terminate = DialogAction(IdeateBundle.message("process.terminate")) { onAnswer(true) }
+internal fun TerminateProcessDialog(
+  question: TerminateQuestion,
+  onAnswer: (terminate: Boolean, doNotAsk: Boolean) -> Unit,
+) {
+  var doNotAsk by remember { mutableStateOf(false) }
+  val terminate =
+    DialogAction(IdeateBundle.message("process.terminate")) { onAnswer(true, doNotAsk) }
+  val cancel = DialogAction(IdeateBundle.message("dialog.cancel")) { onAnswer(false, doNotAsk) }
   val single = question.titles.singleOrNull()
   MessageDialog(
     title =
@@ -27,9 +38,10 @@ internal fun TerminateProcessDialog(question: TerminateQuestion, onAnswer: (Bool
           question.titles.joinToString { "'$it'" },
         ),
     kind = MessageKind.WARNING,
-    actions =
-      listOf(terminate, DialogAction(IdeateBundle.message("dialog.cancel")) { onAnswer(false) }),
-    onCancel = { onAnswer(false) },
+    actions = listOf(terminate, cancel),
+    onCancel = { onAnswer(false, doNotAsk) },
     focused = terminate,
+    doNotAsk = doNotAsk,
+    onDoNotAsk = { doNotAsk = it },
   )
 }

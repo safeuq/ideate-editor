@@ -683,7 +683,8 @@ class ClientSession(
   }
 
   private fun askOrClose(paths: List<String>, running: Map<String, String>) {
-    val question = terminateQuestion(paths, running) ?: return onRd { paths.forEach(::closeNow) }
+    val question = terminateQuestion(paths, running)
+    if (question == null || !asksBeforeTerminating()) return onRd { paths.forEach(::closeNow) }
     // Asked to close again while the question waits: still one question.
     mutableState.update {
       if (question in it.terminateQuestions) it
@@ -691,8 +692,18 @@ class ClientSession(
     }
   }
 
-  /** The answer to [question]: Terminate closes the running tabs too. */
-  fun answerTerminate(question: TerminateQuestion, terminate: Boolean) = onRd {
+  private fun asksBeforeTerminating(): Boolean {
+    if (ExitChoices.terminatesSilently(exitChoices)) return false
+    val id = solution?.projectId?.value ?: return true
+    return savedEditors?.asksBeforeTerminating(id) ?: true
+  }
+
+  /**
+   * The answer to [question]: Terminate closes the running tabs too. [doNotAsk]: the "Don't ask
+   * again" box was ticked; nothing is kept on Cancel (`LEAVE_RUNNING`).
+   */
+  fun answerTerminate(question: TerminateQuestion, terminate: Boolean, doNotAsk: Boolean) = onRd {
+    if (terminate && doNotAsk) ExitChoices.writeTerminateSilently(exitChoices)
     mutableState.update { it.copy(terminateQuestions = it.terminateQuestions - question) }
     (if (terminate) question.onTerminate else question.onCancel).forEach(::closeNow)
   }

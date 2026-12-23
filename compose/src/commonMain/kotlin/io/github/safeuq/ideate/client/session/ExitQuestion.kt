@@ -35,10 +35,13 @@ enum class ExitAnswer(val code: Int) {
 
 /**
  * The answers "Don't ask again" keeps, one `name=code` line each, under JetBrains Client's
- * `PropertiesComponent` name: `UNATTHSTCLNT_ON_CLOSE` and the question's key.
+ * `PropertiesComponent` name: `UNATTHSTCLNT_ON_CLOSE` and the question's key. The one for closing
+ * running processes is `processCloseConfirmation=TERMINATE`.
  */
 internal object ExitChoices {
   private const val KEY_PREFIX = "UNATTHSTCLNT_ON_CLOSE"
+  private const val PROCESS_CLOSE = "processCloseConfirmation"
+  private const val TERMINATE = "TERMINATE"
 
   private fun all(store: StoredText?): Map<String, String> =
     store
@@ -55,9 +58,21 @@ internal object ExitChoices {
       ExitAnswer.entries.firstOrNull { it.code == code && it != ExitAnswer.CANCEL }
     }
 
-  fun write(store: StoredText?, key: String, answer: ExitAnswer) {
+  fun write(store: StoredText?, key: String, answer: ExitAnswer) =
+    put(store, KEY_PREFIX + key, answer.code.toString())
+
+  /** Whether running processes are terminated without asking, by a tick made in Ideate. */
+  fun terminatesSilently(store: StoredText?): Boolean = all(store)[PROCESS_CLOSE] == TERMINATE
+
+  /**
+   * Deviation D24 (docs/deviations.md): kept here, where JetBrains Client writes it to
+   * `options/ide.general.xml`.
+   */
+  fun writeTerminateSilently(store: StoredText?) = put(store, PROCESS_CLOSE, TERMINATE)
+
+  private fun put(store: StoredText?, name: String, value: String) {
     store ?: return
-    val lines = all(store) + (KEY_PREFIX + key to answer.code.toString())
+    val lines = all(store) + (name to value)
     store.write(lines.entries.joinToString("\n") { "${it.key}=${it.value}" })
   }
 }

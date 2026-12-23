@@ -361,7 +361,11 @@ fun ClientScreen(
   ) {
     state.exitQuestion?.let { question -> key(question) { ExitQuestionDialog(question, session) } }
     state.terminateQuestions.firstOrNull()?.let { question ->
-      key(question) { TerminateProcessDialog(question) { session.answerTerminate(question, it) } }
+      key(question) {
+        TerminateProcessDialog(question) { terminate, doNotAsk ->
+          session.answerTerminate(question, terminate, doNotAsk)
+        }
+      }
     }
     state.cannotFindFile?.let { url ->
       key(url) { CannotFindFileDialog(url, session::closeCannotFindFile) }

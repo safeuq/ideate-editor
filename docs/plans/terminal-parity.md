@@ -939,3 +939,13 @@ This replaces the three options in the 2026-12-21 17:34 addendum. Ideate has IJe
 **Tests:** `TerminalCloseConfirmationTest`, `TerminateProcessDialogTest`, `IjentTerminalTest.closingAsksWhileACommandRuns` and `withoutTheIntegrationClosingAsksPs`.
 
 **Live (app28, Mac backend, `sleep 300` running):** the window's tab asked; Escape kept it, Enter ended it and the window hid. An editor tab asked on Cmd+W and closed without a question at the prompt. `exit` in the last tab hid the window. Close All with Main.java and a running terminal closed nothing while asking; Cancel closed only Main.java. The `ps` way is covered by tests only.
+
+## Addendum (2026-12-23, 08:12 IST): "Don't ask again" in the close question
+
+Decided by intellij-head, D24. Ideate reads `processCloseConfirmation` from `options/ide.general.xml` (`TERMINATE` or `DISCONNECT`: no question). A tick made in Ideate is the line `processCloseConfirmation=TERMINATE` in its own `exit-choices.properties`, and `ide.general.xml` is never written. Nothing is kept on Cancel.
+
+**Known limit:** Ideate has no setting to turn the question on again; the line has to be removed from the file. JetBrains Client has it in Settings.
+
+**Tests:** `JetBrainsWorkspaceTest.readsWhetherToAskBeforeTerminating`, `TerminalCloseConfirmationTest.doNotAskAgainIsKeptBesideTheExitAnswers`, `TerminateProcessDialogTest.oneProcessIsNamed`. Not checked live yet.
+
+**Break-check of the tests of 10a, 10b and the close question:** with their key lines broken, all 11 tests of 10a, the two of 10b not seen failing before, and the 9 of the close question fail.

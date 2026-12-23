@@ -1429,4 +1429,29 @@ class JetBrainsWorkspaceTest {
     workspace.save(projectId, tabs - tabs[1])
     assertEquals(tabs - tabs[1], workspace.read(projectId))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * "When closing a tool window with a running process" set in JetBrains Client: anything but Ask
+   * closes a terminal without the question.
+   */
+  @Test
+  fun readsWhetherToAskBeforeTerminating() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    assertTrue(workspace.asksBeforeTerminating(projectId))
+    File(root, "options").mkdirs()
+    fun general(value: String) =
+      File(root, "options/ide.general.xml")
+        .writeText(
+          """<application><component name="GeneralSettings"><option name="processCloseConfirmation" value="$value" /></component></application>""",
+        )
+    general("TERMINATE")
+    assertFalse(workspace.asksBeforeTerminating(projectId))
+    general("DISCONNECT")
+    assertFalse(workspace.asksBeforeTerminating(projectId))
+    general("ASK")
+    assertTrue(workspace.asksBeforeTerminating(projectId))
+  }
 }

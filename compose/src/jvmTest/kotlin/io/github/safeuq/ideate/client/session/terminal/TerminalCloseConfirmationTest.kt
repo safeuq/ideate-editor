@@ -1,5 +1,8 @@
 package io.github.safeuq.ideate.client.session.terminal
 
+import io.github.safeuq.ideate.client.connect.StoredText
+import io.github.safeuq.ideate.client.session.ExitAnswer
+import io.github.safeuq.ideate.client.session.ExitChoices
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -36,5 +39,28 @@ class TerminalCloseConfirmationTest {
   fun aChildOfTheShellIsARunningCommand() {
     assertTrue(hasChildProcesses(4711, " PPID   PID\n    1  4711\n 4711  4720\n"))
     assertFalse(hasChildProcesses(4711, " PPID   PID\n    1  4711\n47110  4720\n"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * "Don't ask again" is kept in Ideate's own store, beside the exit question's answers.
+   */
+  @Test
+  fun doNotAskAgainIsKeptBesideTheExitAnswers() {
+    var stored: String? = null
+    val store =
+      object : StoredText {
+        override fun read() = stored
+
+        override fun write(text: String) {
+          stored = text
+        }
+      }
+    ExitChoices.write(store, "stopOrKeep", ExitAnswer.SECONDARY)
+    assertFalse(ExitChoices.terminatesSilently(store))
+    ExitChoices.writeTerminateSilently(store)
+    assertTrue(ExitChoices.terminatesSilently(store))
+    assertEquals(ExitAnswer.SECONDARY, ExitChoices.read(store, "stopOrKeep"))
   }
 }

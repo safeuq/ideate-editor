@@ -106,6 +106,9 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
 
       override fun terminalOptions(projectId: String) = workspace.terminalOptions(projectId)
 
+      override fun asksBeforeTerminating(projectId: String) =
+        workspace.asksBeforeTerminating(projectId)
+
       override fun editorShown(projectId: String) = workspace.editorShown(projectId)
 
       override fun terminalFont(projectId: String) = workspace.terminalFont(projectId)
@@ -177,6 +180,9 @@ class OpenEditors(private val storage: StoredText, private val workspace: JetBra
 
     /** The terminal's options ([JetBrainsWorkspace.terminalOptions]). */
     fun terminalOptions(projectId: String): TerminalOptions = TerminalOptions()
+
+    /** The question before closing ([JetBrainsWorkspace.asksBeforeTerminating]). */
+    fun asksBeforeTerminating(projectId: String): Boolean = true
 
     /** What editors show ([JetBrainsWorkspace.editorShown]). */
     fun editorShown(projectId: String): EditorShown = EditorShown()
