@@ -473,3 +473,71 @@ Measured in JetBrains Client 263.7307.200 with intellij-inspector, 1400 × 1000 
 - A popup's position provider gets places in the screen's usable area, not in the window: a point has
   to be measured from the popup's parent layout (`anchorBounds`).
 - Not done: the tabs for JSON, XML and HTML, and changing the popup's size.
+
+## Addendum 2026-12-23 14:23 IST: part 5, Evaluate and Watches
+
+Two pushes: **5a** the field and its result, **5b** the watches. Both are rows of the variables' tree, as
+`WatchesRootNode` does it: `[result][watches…][the frame's own rows]`.
+
+### The calls
+
+| Step | Call or place | Example |
+|---|---|---|
+| The field's document | `XDebugSessionApi.createDocument(frontendDocumentId, sessionId, expression, sourcePosition, evaluationMode)` | `EXPRESSION`; the same answer as `XBreakpointApi.createDocument`: `XExpressionDocumentDto` |
+| Evaluate | `XDebuggerEvaluatorApi.evaluateXExpression(frameId, expression, position, origin)` | origin `INLINE` for the field, `WATCH` for a watch |
+| Its answer | `TimeoutSafeResult<XEvaluationResult>` | `Evaluated(xValue)`, `EvaluationError(errorMessage)`, `InvalidExpression(error)` |
+| The value's text | flows in `xValue.presentationData`: `presentation`, `fullValueEvaluator`, `additionalLink` | the same forms as `XValuePresentationEvent` and `XValueFullValueEvaluatorEvent` |
+| Its children | `XValueApi.computeChildren(XValueId)` | as for any row |
+| Watches | no call: the client holds them, by `XDebugSessionDataDto.configurationName` | `Main` → `i`, `longText.length()` |
+
+`XValueDto.name` of an evaluated value is not the row's name: that is `result`, or the watch's expression.
+
+### 5a. The field and its result
+
+- `kernel/DebugSessionKernel.kt`: `createDocument` in `DebugSessionApiDescriptor`; a new
+  `DebuggerEvaluatorApiDescriptor`; `DebugApis.evaluator`.
+- `session/ExpressionDocuments.kt`: `ExpressionField.EVALUATE("EXPRESSION", "evaluateExpression")`. The arguments
+  are built from a session id and the frame's position.
+- `session/DebugVariables.kt`: `Place.RESULT` and `Place.WATCH` before `MESSAGE`; `evaluating(expression)` puts the
+  result row first, in place of the older one, and selects it; `evaluated(row, answer)` gives it its `XValueId` and
+  text.
+- `session/DebugSessions.kt`: `evaluate(id, expression)`. The result stays when another value changes. It goes with
+  the next pause, resume or change of the frame (`beforeTreeBuild`: any event but `SETTINGS_CHANGED`).
+- `ui/DebugToolWindow.kt`: `EvaluateField` above the variables, 32 high and a line below. It reuses the balloon's
+  editor, its list of recent expressions and its completion.
+
+| Key | What it does |
+|---|---|
+| Enter | closes the list of recent expressions if it is open, else saves the text there and evaluates it |
+| Cmd+Shift+Enter (Ctrl+Shift+Enter) | Add to Watches (5b) |
+
+An error is the result row's text, in red. An empty field does nothing.
+
+### 5b. Watches
+
+- A watch is evaluated at each pause and each change of the frame, only while the view shows.
+- `InvalidExpression` makes the whole row grey, name too, with the watch icon. Java answers so for both kinds, e.g.
+  `1 / total = java.lang.ArithmeticException : / by zero` and
+  `1 / total + nothing = Expression type unknown: nothing`. `EvaluationError` is red with the error icon.
+- The menu of a row: New Watch…, Remove Watch, Remove All Watches, Edit…, a separator, then Copy Value.
+  Delete removes the selected watch; a click on the selected watch edits it; a double click on the empty space makes a
+  new one. Removing selects the watch that takes its place, else the last one.
+- They are kept in the workspace file, in IntelliJ's form, so that JetBrains Client reads them too:
+  `<watches-manager><configuration name="Main"><watch expression="i" language="JAVA" /></configuration></watches-manager>`
+  in the component `XDebuggerManager`. A paused watch and inline watches in that file are kept as they are.
+
+**Measured** in JetBrains Client 263.7307.200, 1400 × 1000 frame, Islands Dark: the field and the tree as in section 3.
+The field keeps its text after Add to Watches. A text with an error gets the combo box's red frame. The button is grey
+while the field is empty; its glasses are blue otherwise. A new watch goes below the others and is selected.
+
+**To find out live, before 5b:** whether JetBrains Client writes this component at all. `XDebuggerManagerImpl`, which
+saves it, belongs to the backend; the client's own `XDebuggerWatchesManagerImpl` has no `@State`. If the client
+forgets its watches, keeping them is a deviation, to be asked for first.
+
+**Not in part 5:** pausing a watch, moving watches up and down, paste and drag, inline watches, the Evaluate dialog
+(Alt+F8).
+
+**Tests.** `DebugVariablesTest`: the result before the watches before the frame's rows; a second result replaces the
+first; it goes at the next pause; the error texts. `DebugSessionsTest`: Enter's call with the frame's id; nothing is
+asked while the view is hidden; an expression never reaches the log. Later `JetBrainsWorkspaceTest`: watches written
+and read, other content kept.
