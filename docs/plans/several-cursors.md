@@ -92,3 +92,9 @@ Traced on 263.7307.200 with a scratch client and backend (`protocol.SEND`), in t
 - The guards for steps 1 to 4 matter today: ⌥⌥↓ (Clone Caret Below) already runs on the backend, so Ideate had a second caret there that it didn't show, and typed letters went in at both.
 
 Not traced: a typed letter, because the scratch client gets no key presses, and Copy and Paste, which would use the Mac's own clipboard. From the sources (`TypedHandler`): a letter goes through all carets from the top down, each one's selection first, and only the primary caret opens completion and parameter info. Step 2 checks the letter against a real backend, whose answer would differ from Ideate's own result if the order were wrong.
+
+## Addendum (2026-12-23, 18:18 IST): steps 1 and 2
+
+- **Step 1** (issue 613): the session keeps every caret the backend sends. Before the user types, moves the caret or runs an action on the backend, it tells the backend that only the primary caret is left (`EditSession.keepPrimaryCaret`).
+- **Step 2**: a letter, Enter, Backspace, Delete and Delete to Word run at every caret, in one command, from the top down; carets that meet become one (`mergedCarets`, after `CaretModelImpl.mergeOverlappingCaretsAndSelections`). It is off (`EditSession.caretsShown`) until step 4 draws the carets and takes the switch away.
+- **The letter, checked against the backend** with the switch on: three carets made with Clone Caret Below, ` // ab` typed, then Backspace, Enter and `q`. After each save the file on disk had the text Ideate showed, at all three places, and the status bar said "3 carets". One Undo took back `q` at all three.

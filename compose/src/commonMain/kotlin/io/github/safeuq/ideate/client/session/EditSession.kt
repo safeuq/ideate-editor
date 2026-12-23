@@ -266,7 +266,7 @@ class EditSession(
     var request: RdRequest,
     var speculative: RdPatch,
     var undoState: Snapshot,
-    var edit: TextEdit?,
+    var edits: List<TextEdit>,
     var action: Action?,
     /** How many backend patches and answers were applied when it was sent. */
     var sentAfter: Int,
@@ -426,7 +426,7 @@ class EditSession(
 
   /** Whether the backend has yet to answer a change of the text. */
   val hasUnconfirmedEdit
-    get() = pending.any { it.edit != null }
+    get() = pending.any { it.edits.isNotEmpty() }
 
   fun hasPending(requestId: Long) = pending.any { it.requestId == requestId }
 
@@ -440,40 +440,30 @@ class EditSession(
 
   // ---- User actions ----
 
-  fun type(character: Char) = perform {
-    val (offset, removed) = replacedRange()
-    val typed =
-      edit(
-        offset,
-        removed,
-        character.toString(),
-        offset + 1,
-        startName = "#",
-        finishName = "#Typing",
-        startGroup = RdDocGroupId(identity.fileId),
-        finishGroup = RdDocGroupId(identity.fileId),
-      ) { patch ->
-        RdTypeKeyRequest(character, identity.editorId, patch)
-      }
-    if (typed) sendTransparentMarker()
-  }
+  fun type(character: Char) =
+    perform(atEveryCaret = true) {
+      val typed =
+        edit(
+          "#",
+          "#Typing",
+          RdDocGroupId(identity.fileId),
+          RdDocGroupId(identity.fileId),
+          at = { replaceSelection(it, character.toString()) },
+        ) { patch ->
+          RdTypeKeyRequest(character, identity.editorId, patch)
+        }
+      if (typed) sendTransparentMarker()
+    }
 
-  fun enter() = perform {
-    val (offset, removed) = replacedRange()
-    val lineStart = text.lastIndexOf('\n', offset - 1) + 1
-    val indent = text.substring(lineStart, offset).takeWhile { it == ' ' || it == '\t' }
-    editorAction(
-      "EditorEnter",
-      offset,
-      removed,
-      "\n" + indent,
-      offset + 1 + indent.length,
-      "#Enter",
-      "#Typing",
-      null,
-      null,
-    )
-  }
+  fun enter() =
+    perform(atEveryCaret = true) {
+      editorAction("EditorEnter", "#Enter", "#Typing", null) { caret ->
+        val offset = caret.selectionStart
+        val lineStart = text.lastIndexOf('\n', offset - 1) + 1
+        val indent = text.substring(lineStart, offset).takeWhile { it == ' ' || it == '\t' }
+        replaceSelection(caret, "\n" + indent)
+      }
+    }
 
   /**
    * Pastes [text] the way JetBrains Client does (docs/edit-protocol.md, "Paste"): the backend's
@@ -498,106 +488,50 @@ class EditSession(
     )
   }
 
-  fun backspace() = perform {
-    if (selectionStart != selectionEnd) {
-      editorAction(
-        "EditorBackSpace",
-        selectionStart,
-        text.substring(selectionStart, selectionEnd),
-        "",
-        selectionStart,
-        "#Backspace",
-        "#Backspace",
-        null,
-        RdDelGroupId(),
-      )
-    } else if (caret > 0) {
-      editorAction(
-        "EditorBackSpace",
-        caret - 1,
-        text.substring(caret - 1, caret),
-        "",
-        caret - 1,
-        "#Backspace",
-        "#Backspace",
-        null,
-        RdDelGroupId(),
-      )
+  fun backspace() =
+    perform(atEveryCaret = true) {
+      deleteAtCarets("EditorBackSpace", "#Backspace") { caret -> maxOf(0, caret - 1) to caret }
     }
-  }
 
-  fun delete() = perform {
-    if (selectionStart != selectionEnd) {
-      editorAction(
-        "EditorDelete",
-        selectionStart,
-        text.substring(selectionStart, selectionEnd),
-        "",
-        selectionStart,
-        "#Delete",
-        "#Delete",
-        null,
-        RdDelGroupId(),
-      )
-    } else if (caret < text.length) {
-      editorAction(
-        "EditorDelete",
-        caret,
-        text.substring(caret, caret + 1),
-        "",
-        caret,
-        "#Delete",
-        "#Delete",
-        null,
-        RdDelGroupId(),
-      )
+  fun delete() =
+    perform(atEveryCaret = true) {
+      deleteAtCarets("EditorDelete", "#Delete") { caret -> caret to minOf(text.length, caret + 1) }
     }
-  }
 
   /**
    * Delete to Word Start / End, as `DeleteToWordBoundaryHandler.java`:37-60 does: a selection goes
    * first; otherwise [deleteToWordRange] deletes the range. `name` is "#" + the action's text
    * (`ActionsBundle.properties`:162-165), as "#Delete" is for EditorDelete.
    */
-  fun deleteToWord(actionId: String, toStart: Boolean, camelWords: Boolean) = perform {
-    val name =
-      when (actionId) {
-        "EditorDeleteToWordStart" -> "#Delete to Word Start"
-        "EditorDeleteToWordStartInDifferentHumpsMode" ->
-          "#Delete to Word Start in Different \"CamelHumps\" Mode"
-        "EditorDeleteToWordEnd" -> "#Delete to Word End"
-        "EditorDeleteToWordEndInDifferentHumpsMode" ->
-          "#Delete to Word End in Different \"CamelHumps\" Mode"
-        else -> error("Not a delete-to-word action: $actionId")
+  fun deleteToWord(actionId: String, toStart: Boolean, camelWords: Boolean) =
+    perform(atEveryCaret = true) {
+      val name =
+        when (actionId) {
+          "EditorDeleteToWordStart" -> "#Delete to Word Start"
+          "EditorDeleteToWordStartInDifferentHumpsMode" ->
+            "#Delete to Word Start in Different \"CamelHumps\" Mode"
+          "EditorDeleteToWordEnd" -> "#Delete to Word End"
+          "EditorDeleteToWordEndInDifferentHumpsMode" ->
+            "#Delete to Word End in Different \"CamelHumps\" Mode"
+          else -> error("Not a delete-to-word action: $actionId")
+        }
+      deleteAtCarets(actionId, name) { caret ->
+        deleteToWordRange(text, caret, camelWords, toStart)
       }
-    if (selectionStart != selectionEnd) {
-      editorAction(
-        actionId,
-        selectionStart,
-        text.substring(selectionStart, selectionEnd),
-        "",
-        selectionStart,
-        name,
-        name,
-        null,
-        RdDelGroupId(),
-      )
-    } else {
-      val (start, end) = deleteToWordRange(text, caret, camelWords, toStart)
-      if (start < end)
-        editorAction(
-          actionId,
-          start,
-          text.substring(start, end),
-          "",
-          start,
-          name,
-          name,
-          null,
-          RdDelGroupId(),
-        )
     }
-  }
+
+  /** Deletes each caret's selection, or [range] of a caret without one. */
+  private fun deleteAtCarets(
+    actionId: String,
+    name: String,
+    range: (caret: Int) -> Pair<Int, Int>,
+  ) =
+    editorAction(actionId, name, name, RdDelGroupId()) { caret ->
+      val (start, end) =
+        if (caret.selectionStart != caret.selectionEnd) caret.selectionStart to caret.selectionEnd
+        else range(caret.offset)
+      if (start < end) CaretEdit(start, text.substring(start, end), "") else null
+    }
 
   /** Duplicates the caret's line, as `DuplicateAction.duplicateLinesRange` (:62-81) does it. */
   fun duplicateLine() = perform {
@@ -684,7 +618,7 @@ class EditSession(
    * Only the primary caret stays, before an action runs on the backend: it would act at every
    * caret, also at those Ideate doesn't show yet.
    */
-  fun leavePrimaryCaret() = perform {}
+  fun leavePrimaryCaret() = perform(atEveryCaret = true) {}
 
   private fun sendCaretChange(after: List<EditorCaret>) {
     val before = snapshot()
@@ -713,7 +647,7 @@ class EditSession(
         updatedItemVersions = listOf(RdPatchEditorVersion(editorVersion, identity.editorId)),
       )
     commands.finished(commandId)
-    submit(RdApplyPatchRequest(patch), patch, before, null)
+    submit(RdApplyPatchRequest(patch), patch, before)
     changed(emptyList())
   }
 
@@ -774,7 +708,7 @@ class EditSession(
         identity.projectId,
       )
     pending.addLast(
-      Pending(send(request), request, EMPTY_PATCH, snapshot(), null, null, applied, false),
+      Pending(send(request), request, EMPTY_PATCH, snapshot(), emptyList(), null, applied, false),
     )
   }
 
@@ -832,7 +766,7 @@ class EditSession(
    * not run the action again when a change of the backend's own replays it (issue 614).
    */
   private fun actionTaken(action: Action?) {
-    for (request in pending) if (request.action === action && request.edit == null)
+    for (request in pending) if (request.action === action && request.edits.isEmpty())
       request.action = null
   }
 
@@ -946,28 +880,33 @@ class EditSession(
     val held = heldActions.toList()
     heldActions.clear()
     if (held.isNotEmpty()) log("Running ${held.size} held actions with $id")
-    held.forEach(::perform)
+    held.forEach { it() }
   }
 
   /** Runs a user action, remembered for replay with the requests it sends. */
-  private fun perform(body: () -> Unit) {
+  private fun perform(atEveryCaret: Boolean = false, body: () -> Unit) {
     // JetBrains Client makes its editor from the composite's model, so it never sends a request
     // without the backend's id. Here the text control can come first: hold the action.
     if (canEdit() && !identity.fileEditorKnown) {
       if (heldActions.isEmpty())
         log("Holding actions until the file editor id arrives (have ${identity.fileEditorId})")
-      heldActions += body
+      heldActions += { perform(atEveryCaret, body) }
       return
     }
     if (!canEdit()) return
-    if (carets.size > 1) act(::keepPrimaryCaret)
+    if (carets.size > 1 && !(atEveryCaret && caretsShown)) act(::keepPrimaryCaret)
     act(body)
   }
 
   /**
-   * Leaves only the primary caret. Ideate shows no other one yet, and the user's text must not go
-   * in at a place they can't see (docs/plans/several-cursors.md): the backend is told before their
-   * own action goes to it.
+   * Whether the view shows every caret. Until it does, the user's text must not go in at a place
+   * they can't see (docs/plans/several-cursors.md, step 4 takes this away).
+   */
+  internal var caretsShown = false
+
+  /**
+   * Leaves only the primary caret: the backend is told before the user's own action goes to it.
+   * Also for actions that act at one caret only.
    */
   private fun keepPrimaryCaret() = sendCaretChange(listOf(primary))
 
@@ -1037,7 +976,7 @@ class EditSession(
       // so the backend answers them; nothing local is expected of them now.
       for (left in replayed.orEmpty()) {
         left.speculative = EMPTY_PATCH
-        left.edit = null
+        left.edits = emptyList()
         left.checksEdit = false
         left.undoState = snapshot()
         if (resend) {
@@ -1055,6 +994,40 @@ class EditSession(
       selectionStart to text.substring(selectionStart, selectionEnd)
     else caret to ""
 
+  /**
+   * What an action does at one caret: [removed] at [offset] becomes [inserted], and the caret goes
+   * to [caretAfter].
+   */
+  private class CaretEdit(
+    val offset: Int,
+    val removed: String,
+    val inserted: String,
+    val caretAfter: Int = offset + inserted.length,
+  )
+
+  private fun replaceSelection(caret: EditorCaret, inserted: String) =
+    CaretEdit(
+      caret.selectionStart,
+      text.substring(caret.selectionStart, caret.selectionEnd),
+      inserted,
+    )
+
+  /** An editor action at every caret; [at] as for [edit]. */
+  private fun editorAction(
+    actionId: String,
+    startName: String,
+    finishName: String,
+    finishGroup: RdCmdGroupId?,
+    at: (EditorCaret) -> CaretEdit?,
+  ) {
+    val timestamps = actionTimestamps()
+    val edited =
+      edit(startName, finishName, null, finishGroup, at = at) { patch ->
+        RdCallEditorActionRequest(actionId, identity.editorId, patch, timestamps)
+      }
+    if (edited) sendTransparentMarker()
+  }
+
   private fun editorAction(
     actionId: String,
     offset: Int,
@@ -1067,9 +1040,9 @@ class EditSession(
     finishGroup: RdCmdGroupId?,
   ) {
     val timestamps = actionTimestamps()
+    val change = CaretEdit(offset, oldText, newText, caretAfter)
     val edited =
-      edit(offset, oldText, newText, caretAfter, startName, finishName, startGroup, finishGroup) {
-        patch ->
+      edit(startName, finishName, startGroup, finishGroup, at = { change }) { patch ->
         RdCallEditorActionRequest(actionId, identity.editorId, patch, timestamps)
       }
     if (edited) sendTransparentMarker()
@@ -1096,16 +1069,13 @@ class EditSession(
   ) = perform {
     val edited =
       edit(
-        offset,
-        oldText,
-        newText,
-        caretAfter,
         "#",
         "#",
         null,
         null,
         splitReplacement = false,
         wholeTextReplaced = wholeTextReplaced,
+        at = { CaretEdit(offset, oldText, newText, caretAfter) },
       ) { patch ->
         RdApplyPatchRequest(patch)
       }
@@ -1118,64 +1088,43 @@ class EditSession(
    * in JetBrains Client, it changes nothing in a read-only file: the backend answers a patch for
    * one with success and doesn't apply it, so the text here would no longer be the file's. Answers
    * whether it changed the text.
+   *
+   * One command for all carets, as `CaretModelImpl.runForEachCaret` runs an action: [at] gives the
+   * change at one caret, from the first in the text to the last, each in the text and with the
+   * places the changes before it left; null for none there. Then carets that meet become one.
    */
   private fun edit(
-    offset: Int,
-    oldText: String,
-    newText: String,
-    caretAfter: Int,
     startName: String,
     finishName: String,
     startGroup: RdCmdGroupId?,
     finishGroup: RdCmdGroupId?,
     splitReplacement: Boolean = true,
     wholeTextReplaced: Boolean = false,
+    at: (EditorCaret) -> CaretEdit?,
     request: (RdPatch) -> RdRequest,
   ): Boolean {
-    if (!isWritable()) {
-      refused()
-      return false
-    }
     val before = snapshot()
     val stateBefore = caretState()
     val editorBefore = editorVersion
     val oldVersion = documentVersion
-    // Replacing a selection is two document changes on the backend: delete the selection, then
-    // insert. Recorded:
-    // typing 'x' over ");" at 208 answers change(208, -');', +'') v0->1, then change(208, +'x')
-    // v1->2.
-    val parts =
-      if (splitReplacement && oldText.isNotEmpty() && newText.isNotEmpty())
-        listOf(oldText to "", "" to newText)
-      else listOf(oldText to newText)
-    val documentChanges = parts.map { (removed, inserted) ->
-      val from = documentVersion
-      val to =
-        RdDocumentVersion(
-          from.value + 1,
-          VersionHashes.change(from.hash, offset, offset, text.length, removed, inserted),
-        )
-      val change =
-        RdDocumentChange(
-          offset,
-          offset,
-          inserted,
-          removed,
-          RdTextModificationKind.NotSpecified,
-          text.length,
-          null,
-          wholeTextReplaced,
-          identity.documentId,
-          to,
-          from,
-          uniqueId,
-        )
-      text = text.replaceRange(offset, offset + removed.length, inserted)
-      documentVersion = to
-      change
+    val documentChanges = mutableListOf<RdDocumentChange>()
+    val textEdits = mutableListOf<TextEdit>()
+    val moved = carets.toMutableList()
+    for (index in moved.indices) {
+      val change = at(moved[index]) ?: continue
+      if (textEdits.isEmpty() && !isWritable()) {
+        refused()
+        return false
+      }
+      documentChanges += documentChanges(change, splitReplacement, wholeTextReplaced)
+      val textEdit = TextEdit(change.offset, change.removed.length, change.inserted.length)
+      textEdits += textEdit
+      for (other in moved.indices) moved[other] = moved[other].movedBy(textEdit)
+      moved[index] = EditorCaret(moved[index].id, change.caretAfter)
     }
+    if (textEdits.isEmpty()) return false
     val newVersion = documentVersion
-    carets = listOf(EditorCaret(primary.id, caretAfter))
+    takeCarets(moved)
     editorVersion =
       RdEditorVersion(editorBefore.caretModelVersion + 2, newVersion.hash, caretHash())
     val commandId = commands.next()
@@ -1203,10 +1152,57 @@ class EditSession(
           ),
       )
     commands.finished(commandId)
-    val textEdit = TextEdit(offset, oldText.length, newText.length)
-    submit(request(patch), patch, before, textEdit)
-    changed(listOf(textEdit))
+    submit(request(patch), patch, before, textEdits)
+    changed(textEdits)
     return true
+  }
+
+  /** Makes [change] in the text; what the protocol says of it. */
+  private fun documentChanges(
+    change: CaretEdit,
+    splitReplacement: Boolean,
+    wholeTextReplaced: Boolean,
+  ): List<RdDocumentChange> {
+    // Replacing a selection is two document changes on the backend: delete the selection, then
+    // insert. Recorded:
+    // typing 'x' over ");" at 208 answers change(208, -');', +'') v0->1, then change(208, +'x')
+    // v1->2.
+    val parts =
+      if (splitReplacement && change.removed.isNotEmpty() && change.inserted.isNotEmpty())
+        listOf(change.removed to "", "" to change.inserted)
+      else listOf(change.removed to change.inserted)
+    val offset = change.offset
+    return parts.map { (removed, inserted) ->
+      val from = documentVersion
+      val to =
+        RdDocumentVersion(
+          from.value + 1,
+          VersionHashes.change(from.hash, offset, offset, text.length, removed, inserted),
+        )
+      text = text.replaceRange(offset, offset + removed.length, inserted)
+      documentVersion = to
+      RdDocumentChange(
+        offset,
+        offset,
+        inserted,
+        removed,
+        RdTextModificationKind.NotSpecified,
+        text.length - inserted.length + removed.length,
+        null,
+        wholeTextReplaced,
+        identity.documentId,
+        to,
+        from,
+        uniqueId,
+      )
+    }
+  }
+
+  /** Takes [moved] as the carets; those that meet become one ([mergedCarets]). */
+  private fun takeCarets(moved: List<EditorCaret>) {
+    val (merged, kept) = mergedCarets(moved, primary.id)
+    carets = merged
+    primaryCaret = kept
   }
 
   /**
@@ -1252,7 +1248,7 @@ class EditSession(
         updatedItemVersions = emptyList(),
       )
     commands.finished(commandId)
-    submit(RdApplyPatchRequest(patch), patch, snapshot(), null, checksEdit)
+    submit(RdApplyPatchRequest(patch), patch, snapshot(), checksEdit = checksEdit)
   }
 
   /** An edit's check that stays queued while the text under it changed expects the version now. */
@@ -1274,17 +1270,17 @@ class EditSession(
     request: RdRequest,
     patch: RdPatch,
     before: Snapshot,
-    edit: TextEdit?,
+    edits: List<TextEdit> = emptyList(),
     checksEdit: Boolean = false,
   ) {
     // A text change is a new undo step on the backend, and it empties the redo stack.
-    if (edit != null) editedSinceUndoSizes = true
+    if (edits.isNotEmpty()) editedSinceUndoSizes = true
     val again = replayed?.removeFirstOrNull()
     if (again != null) {
       again.request = request
       again.speculative = patch
       again.undoState = before
-      again.edit = edit
+      again.edits = edits
       again.checksEdit = checksEdit
       if (resendReplayed) {
         again.requestId = send(request)
@@ -1299,7 +1295,7 @@ class EditSession(
       "send #$requestId ${request::class.simpleName} ${describe(patch)} -> text ${text.length} chars, caret $caret ($selectionStart..$selectionEnd)"
     }
     pending.addLast(
-      Pending(requestId, request, patch, before, edit, currentAction, applied, checksEdit),
+      Pending(requestId, request, patch, before, edits, currentAction, applied, checksEdit),
     )
   }
 
@@ -1350,8 +1346,8 @@ class EditSession(
   private fun rollBackPending() {
     val oldest = pending.firstOrNull() ?: return
     // Tell the highlight bookkeeping how the text moves back, newest edit first.
-    for (request in pending.reversed()) request.edit?.let {
-      changed(listOf(TextEdit(it.offset, it.insertedLength, it.removedLength)))
+    for (request in pending.reversed()) for (edit in request.edits.reversed()) {
+      changed(listOf(TextEdit(edit.offset, edit.insertedLength, edit.removedLength)))
     }
     restore(oldest.undoState)
   }
@@ -1663,6 +1659,53 @@ data class EditorCaret(
     caret.selection.start.offset,
     caret.selection.end.offset,
   )
+
+  /** Where the caret and its selection are after [edit], made at another caret. */
+  internal fun movedBy(edit: EditSession.TextEdit) =
+    EditorCaret(
+      id,
+      edit.shiftedStart(offset, offset),
+      edit.shiftedStart(selectionStart, selectionStart),
+      edit.shiftedStart(selectionEnd, selectionEnd),
+    )
+
+  /** `CaretImpl.overlaps`. */
+  internal fun overlaps(other: EditorCaret) =
+    offset == other.offset ||
+      (selectionStart < other.selectionStart && selectionEnd > other.selectionStart) ||
+      (selectionStart > other.selectionStart && selectionStart < other.selectionEnd) ||
+      (selectionStart == other.selectionStart &&
+        other.selectionEnd != other.selectionStart &&
+        selectionEnd > selectionStart)
+}
+
+/**
+ * [carets] by their place in the text, and carets that meet as one
+ * (`CaretModelImpl.mergeOverlappingCaretsAndSelections`): the earlier one stays when the later one
+ * is inside its selection or at the same place, otherwise the later one, with both selections as
+ * one. The second value is the primary caret: [primary], or the one it became part of.
+ */
+internal fun mergedCarets(
+  carets: List<EditorCaret>,
+  primary: RdCaretId,
+): Pair<List<EditorCaret>, RdCaretId> {
+  val merged = mutableListOf<EditorCaret>()
+  var keptPrimary = primary
+  for (caret in carets.sortedBy { it.offset }) {
+    var current = caret
+    while (merged.isNotEmpty() && current.overlaps(merged.last())) {
+      val earlier = merged.removeLast()
+      val earlierStays = current.offset in earlier.selectionStart..earlier.selectionEnd
+      val stays = if (earlierStays) earlier else current
+      val goes = if (earlierStays) current else earlier
+      if (goes.id == keptPrimary) keptPrimary = stays.id
+      val start = minOf(earlier.selectionStart, current.selectionStart)
+      val end = maxOf(earlier.selectionEnd, current.selectionEnd)
+      current = if (start < end) stays.copy(selectionStart = start, selectionEnd = end) else stays
+    }
+    merged += current
+  }
+  return merged to keptPrimary
 }
 
 private val FIRST_CARET = RdCaretId(true, 1)

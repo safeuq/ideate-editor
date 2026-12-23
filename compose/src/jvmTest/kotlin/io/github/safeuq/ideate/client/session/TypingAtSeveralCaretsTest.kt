@@ -1,0 +1,255 @@
+package io.github.safeuq.ideate.client.session
+
+import com.jetbrains.rd.ide.model.DocOffsetAndVirtualModel
+import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.RdCallEditorActionRequest
+import com.jetbrains.rd.ide.model.RdCaret
+import com.jetbrains.rd.ide.model.RdCaretId
+import com.jetbrains.rd.ide.model.RdCaretState
+import com.jetbrains.rd.ide.model.RdCaretStateSnapshot
+import com.jetbrains.rd.ide.model.RdCmdItem
+import com.jetbrains.rd.ide.model.RdDocumentChange
+import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
+import com.jetbrains.rd.ide.model.RdDocumentVersion
+import com.jetbrains.rd.ide.model.RdEditorVersion
+import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
+import com.jetbrains.rd.ide.model.RdFileIdOld
+import com.jetbrains.rd.ide.model.RdPatch
+import com.jetbrains.rd.ide.model.RdPatchDocumentVersion
+import com.jetbrains.rd.ide.model.RdPatchEditorVersion
+import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.RdRequest
+import com.jetbrains.rd.ide.model.RdResetDocumentChange
+import com.jetbrains.rd.ide.model.RdSelection
+import com.jetbrains.rd.ide.model.RdTypeKeyRequest
+import com.jetbrains.rd.ide.model.TextControlLocation
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+
+/**
+ * The edits of docs/plans/several-cursors.md, step 0: the same file, carets and changes as traced
+ * from JetBrains Client.
+ */
+class TypingAtSeveralCaretsTest {
+  private val documentId = RdDocumentIdWithFileId(RdFileIdOld("file", "Cursors.java"))
+  private val projectId = RdProjectId("project")
+  private val control =
+    KernelAwareTextControlId(
+      "editor",
+      documentId,
+      1,
+      TextControlLocation.EditorTab,
+      "client",
+      projectId,
+    )
+  private val sent = mutableListOf<RdRequest>()
+  private var writable = true
+  private var refusals = 0
+  private val session =
+    EditSession(
+        EditorIdentity(
+          documentId,
+          control,
+          EditorIdentity.textEditorId(
+            RdFileEditorCompositeId(documentId.fileId, "client", 1, projectId),
+          ),
+          projectId,
+        ),
+        CommandChain(),
+        { request ->
+          sent += request
+          sent.size.toLong()
+        },
+        changed = {},
+        outOfStep = { error(it) },
+        isWritable = { writable },
+        refused = { refusals++ },
+      )
+      .apply { caretsShown = true }
+
+  /** Opens [text] with [carets]; the last one is the primary. */
+  private fun open(text: String, vararg carets: EditorCaret) {
+    val document = RdDocumentVersion(0, VersionHashes.reset(text))
+    fun at(offset: Int) = DocOffsetAndVirtualModel(offset, 0, false)
+    val sorted = carets.sortedBy { it.offset }
+    val first = sorted.first()
+    val hash =
+      VersionHashes.caret(first.id.number, first.offset, first.selectionStart, first.selectionEnd)
+    val state =
+      RdCaretState(
+        carets.last().id,
+        sorted.map {
+          RdCaret(it.id, at(it.offset), RdSelection(at(it.selectionStart), at(it.selectionEnd)))
+        },
+        document,
+      )
+    for ((item, version) in
+      listOf(
+        RdResetDocumentChange(text, documentId, document, RdDocumentVersion(-1, 0), "") to
+          RdPatchDocumentVersion(document, "", documentId),
+        RdCaretStateSnapshot(false, state, control) to
+          RdPatchEditorVersion(RdEditorVersion(0, document.hash, hash), control),
+      )) session.backendPatch(RdPatch(listOf(item), emptyList(), emptyList(), listOf(version)))
+  }
+
+  private fun caret(number: Long, offset: Int, start: Int = offset, end: Int = offset) =
+    EditorCaret(RdCaretId(number == 1L, number), offset, start, end)
+
+  private fun changes(patch: RdPatch?) =
+    patch!!.changes.filterIsInstance<RdDocumentChange>().map {
+      Triple(it.offset, it.oldText, it.newText)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — Backspace with a caret at each line's
+   * end: one command, from the top down, each offset in the text the changes before it left.
+   */
+  @Test
+  fun backspaceDeletesAtEveryCaret() {
+    open(CURSORS, caret(1, 32), caret(2, 49), caret(3, 66))
+    session.backspace()
+    val request = assertIs<RdCallEditorActionRequest>(sent.first())
+    assertEquals(
+      listOf(Triple(31, ";", ""), Triple(47, ";", ""), Triple(63, " ", "")),
+      changes(request.speculativePatch),
+    )
+    assertEquals(listOf(caret(1, 31), caret(2, 47), caret(3, 63)), session.carets)
+    assertEquals(2, request.speculativePatch!!.changes.filterIsInstance<RdCmdItem>().size)
+    assertEquals(63, session.caret)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — Delete takes each caret's selection.
+   */
+  @Test
+  fun deleteTakesEverySelection() {
+    open(CURSORS, caret(1, 28, 28, 30), caret(2, 45, 45, 47), caret(3, 58, 58, 64))
+    session.delete()
+    assertEquals(
+      listOf(Triple(28, "= ", ""), Triple(43, "= ", ""), Triple(54, "three ", "")),
+      changes(assertIs<RdCallEditorActionRequest>(sent.first()).speculativePatch),
+    )
+    assertEquals(listOf(caret(1, 28), caret(2, 43), caret(3, 54)), session.carets)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — a letter replaces each selection: all
+   * of the first caret's changes, then all of the second's, as with Enter in the trace.
+   */
+  @Test
+  fun aLetterReplacesEverySelection() {
+    open(CURSORS, caret(1, 26, 24, 27), caret(5, 116, 114, 117))
+    session.type('x')
+    assertEquals(
+      listOf(
+        Triple(24, "one", ""),
+        Triple(24, "", "x"),
+        Triple(112, "one", ""),
+        Triple(112, "", "x"),
+      ),
+      changes(assertIs<RdTypeKeyRequest>(sent.first()).speculativePatch),
+    )
+    assertEquals(listOf(caret(1, 25), caret(5, 113)), session.carets)
+    assertEquals(CURSORS.replace("one", "x"), session.text)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — Enter keeps each line's own indent.
+   */
+  @Test
+  fun enterKeepsEachLinesIndent() {
+    open("a\n  b\n", caret(1, 1), caret(2, 5))
+    session.enter()
+    assertEquals("a\n\n  b\n  \n", session.text)
+    assertEquals(listOf(caret(1, 2), caret(2, 9)), session.carets)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — carets that meet become one, and it
+   * is the primary when one of them was (`mergeOverlappingCaretsAndSelections`).
+   */
+  @Test
+  fun caretsThatMeetBecomeOne() {
+    open("abc", caret(1, 1), caret(2, 2))
+    session.backspace()
+    assertEquals("c", session.text)
+    assertEquals(listOf(caret(1, 0)), session.carets)
+    assertEquals(0, session.caret)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — a caret that has nothing to delete
+   * stays, the others delete.
+   */
+  @Test
+  fun aCaretAtTheStartStays() {
+    open("abc", caret(1, 0), caret(2, 3))
+    session.backspace()
+    assertEquals("ab", session.text)
+    assertEquals(listOf(caret(1, 0), caret(2, 2)), session.carets)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — in a read-only file nothing changes
+   * at any caret, and it is said once.
+   */
+  @Test
+  fun aReadOnlyFileChangesNowhere() {
+    open("abc", caret(1, 1), caret(2, 3))
+    writable = false
+    session.type('x')
+    assertEquals("abc", session.text)
+    assertEquals(listOf(caret(1, 1), caret(2, 3)), session.carets)
+    assertEquals(1, refusals)
+    assertEquals(emptyList(), sent)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — a refused key takes back the text at
+   * every caret.
+   */
+  @Test
+  fun aRefusedLetterGoesEverywhere() {
+    open("abc", caret(1, 1), caret(2, 3))
+    session.type('x')
+    assertEquals("axbcx", session.text)
+    session.failure(1)
+    assertEquals("abc", session.text)
+    assertEquals(listOf(caret(1, 1), caret(2, 3)), session.carets)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — the rules of `CaretImpl.overlaps` and
+   * `mergeOverlappingCaretsAndSelections`.
+   */
+  @Test
+  fun selectionsThatOverlapAreJoined() {
+    val (joined, primary) =
+      mergedCarets(listOf(caret(1, 0, 0, 5), caret(2, 3, 3, 8)), RdCaretId(false, 2))
+    assertEquals(listOf(caret(1, 0, 0, 8)), joined)
+    assertEquals(RdCaretId(true, 1), primary)
+    // Selections that only touch stay two.
+    val touching = listOf(caret(1, 0, 0, 5), caret(2, 5, 5, 8))
+    assertEquals(touching, mergedCarets(touching, RdCaretId(true, 1)).first)
+  }
+
+  private companion object {
+    val CURSORS =
+      """
+      class Cursors {
+          int one = 1;
+          int two = 2;
+          int three = 3;
+
+          void run() {
+              System.out.println(one);
+              System.out.println(two);
+              System.out.println(three);
+          }
+      }
+
+      """
+        .trimIndent()
+  }
+}
