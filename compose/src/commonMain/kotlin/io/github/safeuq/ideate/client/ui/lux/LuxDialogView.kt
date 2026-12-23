@@ -1081,6 +1081,7 @@ private fun PanelLocalView(
           scheme,
           modifier.semantics { text = AnnotatedString(console.text) },
           scroll = scroll,
+          followLink = { id -> session.followConsoleLink(local.kernelEditorId, id) },
         )
     }
     is PanelBuildTree -> BuildTreeView(local.modelUid, state, session, modifier)

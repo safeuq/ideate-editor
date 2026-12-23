@@ -10,6 +10,7 @@ import io.github.safeuq.ideate.client.session.ConsoleText
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.ui.EditorActions
 import io.github.safeuq.ideate.client.ui.EditorView
 import io.github.safeuq.ideate.client.ui.SidewaysScroll
@@ -35,15 +36,27 @@ fun ConsoleEditor(
    * sideways swipe scroll a long line instead of turning the page (ClientScreen asks it).
    */
   scroll: SidewaysScroll = remember { SidewaysScroll() },
+  /** A click on a link, by [Highlight.id]. */
+  followLink: (Long) -> Unit = {},
 ) {
   // The console is read-only, but its text can be selected and copied: the selection lives here
   // (an editor of a file keeps it in its edit session).
   var selection by remember(kernelEditorId) { mutableStateOf(0 to 0) }
+  // The last link followed looks followed until another one is
+  // (`EditorHyperlinkInteraction.onLinkFollowed`).
+  var followedLink by remember(kernelEditorId) { mutableStateOf<Long?>(null) }
+  val highlights =
+    remember(console.highlights, followedLink, scheme) {
+      val followed = scheme.style(listOf(listOf("FOLLOWED_HYPERLINK_ATTRIBUTES")))
+      console.highlights.map {
+        if (it.link && it.id == followedLink) it.copy(style = followed) else it
+      }
+    }
   val file =
     EditorFile(
       path = "console:$kernelEditorId",
       text = console.text,
-      highlights = console.highlights,
+      highlights = highlights,
       indentGuides = emptyList(),
       caret = selection.first,
       selectionStart = selection.second,
@@ -62,6 +75,10 @@ fun ConsoleEditor(
       undo = {},
       redo = {},
       copied = copied,
+      followLink = { id ->
+        followedLink = id
+        followLink(id)
+      },
     ),
     modifier,
     scroll = scroll,

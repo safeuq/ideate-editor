@@ -147,6 +147,8 @@ data class Highlight(
    * project markup that holds the code analysis results.
    */
   val editorMarkup: Boolean = false,
+  /** A link a click follows (`HyperlinkHighlighterModel`), e.g. `Main.java:9` in a console. */
+  val link: Boolean = false,
 )
 
 /**
@@ -548,6 +550,8 @@ data class SessionState(
    * until closed (`FileUrlHyperlinkInfo.navigate`).
    */
   val cannotFindFile: String? = null,
+  /** URLs the backend asked to open here, oldest first; each waits for the user's yes. */
+  val urlsToOpen: List<String> = emptyList(),
   /** The last project was closed and the session is over: the screen goes back to connect. */
   val exited: Boolean = false,
   /** The run widget's buttons after the selector, as the backend says they are now. */

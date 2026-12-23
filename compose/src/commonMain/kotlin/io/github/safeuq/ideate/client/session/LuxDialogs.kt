@@ -111,6 +111,8 @@ internal class LuxDialogs(
   private val log: (String) -> Unit,
   /** Runs an action on the protocol's thread. */
   private val onRd: (() -> Unit) -> Unit,
+  /** A URL the backend wants opened on this device (`RemoteControlSession.openUrl`). */
+  private val openUrl: (String) -> Unit,
   private val publish: (List<LuxDialog>) -> Unit,
 ) {
   /** The image cache the painters share; `LuxModel.cleanImagesFromCache` empties parts of it. */
@@ -154,6 +156,7 @@ internal class LuxDialogs(
       sessionLifetime.onTermination(
         LafManager.addListener { theme -> onRd { sendHostTheme(session, theme) } },
       )
+      session.openUrl.advise(sessionLifetime) { openUrl(it.url) }
       // The keymap too, on connect and on every KeymapManagerListener event.
       sendHostKeymap(session, KeymapManager.activeKeymap)
       sessionLifetime.onTermination(

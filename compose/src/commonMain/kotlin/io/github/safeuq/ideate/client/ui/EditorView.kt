@@ -465,6 +465,8 @@ class EditorActions(
   val closeExpressionEditor: (editorKey: String) -> Unit = {},
   /** An embedded editor took (its key) or lost (null) the focus (ClientSession.focusEmbedded). */
   val focusEmbedded: (editorKey: String?) -> Unit = {},
+  /** A click on a link of the text ([Highlight.link]), by id; null: such links do nothing. */
+  val followLink: ((Long) -> Unit)? = null,
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -744,6 +746,8 @@ fun EditorView(
     }
   // The symbol under the pointer while ⌘ (Ctrl) is held, drawn as IntelliJ's CTRL_CLICKABLE.
   var link by remember(file.path, file.text) { mutableStateOf<IntRange?>(null) }
+  // Over a link of the text that a plain click follows (a console's): the hand.
+  var overTextLink by remember { mutableStateOf(false) }
   // The mouse over the gutter: IntelliJ shows the arrow there and the I-beam over the text.
   var overGutter by remember { mutableStateOf(false) }
   // Over a gutter icon that does something on a click: the hand.
@@ -1985,6 +1989,19 @@ fun EditorView(
   }
 
   /**
+   * The link of the text under [position] that a plain click follows; of several the shortest, then
+   * the leftmost (`EditorHyperlinkSupport.findLinkAt`, `choosePreferredLink`).
+   */
+  fun textLinkAt(position: Offset): Highlight? {
+    if (actions.followLink == null || position.x < metrics.gutterWidth || !overText(position))
+      return null
+    val offset = offsetAt(position)
+    return currentFile.highlights
+      .filter { it.link && offset >= it.start && offset < it.end }
+      .minWithOrNull(compareBy({ it.end - it.start }, { it.start }))
+  }
+
+  /**
    * A left click at [position] with [modifiers]: adds or removes the breakpoint of its line, or
    * between the lines (FrontendXLineBreakpointVisualizationManager.mouseClicked's
    * `yToLogicalLineWithInterLineDetection`).
@@ -2320,6 +2337,7 @@ fun EditorView(
                 editorPointerIcon(
                   hand =
                     link != null ||
+                      overTextLink ||
                       overGutterIcon ||
                       hoveredChange != null ||
                       breakpointGhost != null,
@@ -2338,6 +2356,8 @@ fun EditorView(
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.first()
                     overGutter = change.position.x < metrics.gutterWidth
+                    overTextLink =
+                      event.type != PointerEventType.Exit && textLinkAt(change.position) != null
                     hoveredChange =
                       if (event.type == PointerEventType.Exit) null
                       else changeAt(change.position)?.marker?.id
@@ -2575,6 +2595,7 @@ fun EditorView(
                       return@detectTapGestures
                     }
                     moveTo(offsetAt(position), extend = false)
+                    textLinkAt(position)?.let { actions.followLink?.invoke(it.id) }
                   },
                 )
               }

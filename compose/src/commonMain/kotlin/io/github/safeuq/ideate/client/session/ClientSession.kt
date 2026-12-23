@@ -82,8 +82,10 @@ import com.jetbrains.rd.ide.model.HeavyProcessTypeModel
 import com.jetbrains.rd.ide.model.HighlighterElement
 import com.jetbrains.rd.ide.model.HostInfoModel
 import com.jetbrains.rd.ide.model.HoverEventType
+import com.jetbrains.rd.ide.model.HyperlinkHighlighterModel
 import com.jetbrains.rd.ide.model.HyperlinkHighlightingArgs
 import com.jetbrains.rd.ide.model.HyperlinkHighlightingResult
+import com.jetbrains.rd.ide.model.HyperlinkNavigateModel
 import com.jetbrains.rd.ide.model.IconModel
 import com.jetbrains.rd.ide.model.IconWithOverlayModel
 import com.jetbrains.rd.ide.model.ImageIconModel
@@ -485,6 +487,8 @@ class ClientSession(
   private val daemonStates = mutableMapOf<RdDocumentId, DaemonStatus>()
   /** Console documents (Run, Build Output): text from patches only, no edit session. */
   private val consoles = ConsoleDocuments { reason -> log("Console out of step: $reason") }
+  /** What follows each console's links, by the console's kernel editor id. */
+  private val consoleLinks = mutableMapOf<String, HyperlinkNavigateModel>()
   /**
    * Backend patches for a document that arrived before its editor existed (normally the editor
    * comes first).
@@ -1091,6 +1095,14 @@ class ClientSession(
 
   /** The "Cannot find file" dialog is closed. */
   fun closeCannotFindFile() = mutableState.update { it.copy(cannotFindFile = null) }
+
+  /** The question about the oldest of [SessionState.urlsToOpen] is answered. */
+  fun closeUrlQuestion() = mutableState.update { it.copy(urlsToOpen = it.urlsToOpen.drop(1)) }
+
+  /** Nothing on this device opens [url]. */
+  fun urlNotOpened(url: String) = mutableState.update {
+    it.copy(notice = Notice("Cannot open $url", (it.notice?.serial ?: 0) + 1))
+  }
 
   private fun openAt(
     path: String,
@@ -2603,6 +2615,18 @@ class ClientSession(
   }
 
   /**
+   * A click on link [linkId] ([Highlight.id]) of a console: the backend opens its target, as
+   * JetBrains Client's `FrontendHyperlinkHighlighterModelHandler`.
+   */
+  fun followConsoleLink(kernelEditorId: String, linkId: Long) = onRd {
+    val links =
+      consoleLinks[kernelEditorId]
+        ?: return@onRd log("Console $kernelEditorId is gone; link $linkId not followed")
+    log("Console link $linkId followed")
+    links.navigate.fire(linkId)
+  }
+
+  /**
    * A right click on a gutter icon with a popup group: that group ([GutterIcons.POPUP_GROUP]'s
    * action id) as the menu, in the editor's context, as JetBrains Client's `BackendActionGroup`.
    */
@@ -3399,7 +3423,13 @@ class ClientSession(
     // found it empty.
     hostInfo = protocol.hostInfoModel
     luxDialogs =
-      LuxDialogs(lifetime, protocol, ::log, ::onRd) { dialogs ->
+      LuxDialogs(
+          lifetime,
+          protocol,
+          ::log,
+          ::onRd,
+          openUrl = { url -> mutableState.update { it.copy(urlsToOpen = it.urlsToOpen + url) } },
+        ) { dialogs ->
           mutableState.update { it.copy(luxDialogs = dialogs) }
         }
         .also { it.bind() }
@@ -3664,6 +3694,9 @@ class ClientSession(
         val markup = MarkupExtensions.editorMarkup()
         markupExtension.markup.set(markup)
         attachMarkup(controlLifetime, documentId, markup, "editor")
+        consoles.kernelEditorId(documentId)?.let { id ->
+          consoleLinks[id] = markup.extensions.filterIsInstance<HyperlinkNavigateModel>().single()
+        }
         // The backend runs code analysis (unused, method declarations, fields, errors) only for
         // visible
         // editors, and for their visible range. ponytail: reports the whole document as visible.
@@ -3691,6 +3724,7 @@ class ClientSession(
         documentTexts.remove(documentId)
         consoles.kernelEditorId(documentId)?.let { id ->
           consoles.remove(documentId)
+          consoleLinks.remove(id)
           mutableState.update { it.copy(consoles = it.consoles - id) }
         }
         documentHighlights.remove(documentId)
@@ -5520,6 +5554,8 @@ class ClientSession(
      * [Highlight.editorMarkup].
      */
     val editorMarkup: Boolean = false,
+    /** See [Highlight.link]. */
+    val link: Boolean = false,
   ) {
     fun toHighlight(scheme: EditorScheme): Highlight {
       val style = (if (scheme.isDark) darkStyle else lightStyle) ?: scheme.style(keyChains)
@@ -5541,6 +5577,7 @@ class ClientSession(
           },
         thinErrorStripeMark,
         editorMarkup = editorMarkup,
+        link = link,
       )
     }
   }
@@ -5837,6 +5874,7 @@ class ClientSession(
             neverExpands = it.neverExpands,
           )
         },
+        link = model is HyperlinkHighlighterModel,
       )
     }
 
