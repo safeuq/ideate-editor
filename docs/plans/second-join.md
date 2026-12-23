@@ -62,3 +62,16 @@ The two match, so the first table holds at the default density. The icon is 28, 
 ## Addendum 2026-12-16, 11:03 IST: the message dialog icon is 28 (issue 459)
 
 The measurements above give AlertDialog's icon as 28 × 28, with the text at x 40 inside the 20 inset. That is 28 + 12, so `MessageDialog` drew its icon at 32 and put the text 4 too far right. The icon files are 28 × 28 themselves (`expui/general/informationDialog.svg` in `intellij.platform.icons.jar`), and AlertDialog shows them in a plain `JLabel` at their own size. `MessageDialog` now draws the icon at 28. All the dialogs go through this one composable: `DialogWrapper`, `ConnectController`'s join-failed and `MessageDialogOk` dialogs, `SshPage`, `ConnectScreen` and the desktop `ComponentGallery`. `MessageDialogIconTest` checks that the title starts 60 in from the dialog's edge (20 + 28 + 12). Before the fix it was 64.
+
+## Addendum 2026-12-23, 07:58 IST: the open session's own link (issue 487)
+
+`connectLink` gave a used link the identity saved with it, which was the open session's. The backend takes a known client id that reports no wire (`WIRE_EXIST` = 0) as that client starting again.
+
+| Link sent again while its session is open | Client id | Backend | Open session |
+| --- | --- | --- | --- |
+| Before | the open session's, e.g. `326D…-1797423459826` | "Local wire exist for client: true", "Terminate wire", then DECLINED (the token was used) | lost 3 to 4 s later, back through a reconnect |
+| Now | a new one | DECLINED | stays connected |
+
+JetBrains Client makes a new `ThinClientId` for each connection. The saved identity is still used when its session isn't open (from the history, after Back) and by a reconnect.
+
+Tests: `SecondJoinTest.theOpenSessionsLinkConnectsAsAnotherClient`, and `SecondJoinLiveTest` (desktop, needs `DRIVER_LINK`), run against an IntelliJ IDEA 263.7307.200 backend: fails before the fix, passes after. Not run on Android, where the issue was seen; both use this code.

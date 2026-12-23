@@ -331,10 +331,16 @@ class ConnectController(
 
   /**
    * A pasted link: reuses the identity of a saved connection with the same link, else makes a new
-   * one.
+   * one. Not the open session's identity: the backend takes that for the same client starting again
+   * and ends its wire, even if it then declines the link (issue 487). JetBrains Client makes a new
+   * `ThinClientId` for each connection.
    */
   fun connectLink(text: String, openFile: String?) {
-    val identity = saved.firstOrNull { it.lastLink == text.trim() }?.identity
+    val open =
+      attempt?.identity.takeIf {
+        session != null && accepted && reconnectJob?.isActive != true
+      }
+    val identity = saved.firstOrNull { it.lastLink == text.trim() }?.identity?.takeIf { it != open }
     connect(ConnectionKind.LINK, text, project = null, openFile, identity)
   }
 

@@ -76,6 +76,68 @@ class SecondJoinTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/487
+   *
+   * The open session's link sent again connects as a new client, as each JetBrains Client does.
+   * With the open session's identity the backend ended that session's wire before declining the
+   * link. Once the session is closed, its identity is used again.
+   */
+  @Test
+  fun theOpenSessionsLinkConnectsAsAnotherClient() = acceptingEveryLink { controller, joins ->
+    val link = "tcp://127.0.0.1:1#jt=e29d662f&fp=A7FD8A50"
+    controller.connectLink(link, openFile = null)
+    main.scheduler.advanceUntilIdle()
+    controller.connectLink(link, openFile = null)
+    main.scheduler.advanceUntilIdle()
+    assertEquals(2, joins.size)
+    assertNull(joins[1].identity, "a new identity for the second client")
+
+    controller.leave()
+    controller.connectLink(link, openFile = null)
+    assertEquals(joins[1].accepted.encode(), assertNotNull(joins[2].identity).encode())
+  }
+
+  private class Join(
+    val identity: ClientCertificate?,
+    val accepted: ClientCertificate,
+    val session: ClientSession,
+  )
+
+  private val main = StandardTestDispatcher()
+
+  /** Runs [test] with a controller whose links are all accepted at once, and what each one used. */
+  private fun acceptingEveryLink(test: (ConnectController, List<Join>) -> Unit) {
+    Dispatchers.setMain(main)
+    val controller = testConnectController()
+    val joins = mutableListOf<Join>()
+    controller.newSession =
+      { link, openFile, identity, savedEditors, project, inForeground, onProjectSwitch, onAccepted
+        ->
+        val session =
+          ClientSession(
+            link,
+            openFile,
+            identity,
+            savedEditors,
+            project,
+            inForeground = inForeground,
+            onProjectSwitch = onProjectSwitch,
+            onAccepted = onAccepted,
+          )
+        val certificate = identity ?: ClientCertificate.create(link, "test")
+        joins += Join(identity, certificate, session)
+        onAccepted(certificate)
+        session
+      }
+    try {
+      test(controller, joins)
+    } finally {
+      controller.close()
+      Dispatchers.resetMain()
+    }
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/457
    *
    * The backend's DECLINED reads as JetBrains Client's window: "Remote Development", "Connection
