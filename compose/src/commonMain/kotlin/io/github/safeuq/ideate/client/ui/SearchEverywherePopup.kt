@@ -1066,9 +1066,11 @@ private fun matched(text: String, ranges: List<IntRange>): AnnotatedString = bui
 /**
  * Centred; the top a quarter down the window less half the popup's height (IntelliJ's place for the
  * popup while it shows no results), but not above [top] px. Measured once, on the first layout, so
- * the popup grows downward as results come.
+ * the popup grows downward as results come; one that would grow past the window's bottom less
+ * [bottomGap] px moves up, but not above [top].
  */
-internal class SearchPosition(private val top: Int) : PopupPositionProvider {
+internal class SearchPosition(private val top: Int, private val bottomGap: Int = 0) :
+  PopupPositionProvider {
   private var y: Int? = null
 
   override fun calculatePosition(
@@ -1080,7 +1082,8 @@ internal class SearchPosition(private val top: Int) : PopupPositionProvider {
     val x = ((windowSize.width - popupContentSize.width) / 2).coerceAtLeast(0)
     val placed =
       y ?: maxOf(windowSize.height / 4 - popupContentSize.height / 2, top).also { y = it }
-    return IntOffset(x, placed)
+    val lowest = windowSize.height - bottomGap - popupContentSize.height
+    return IntOffset(x, minOf(placed, lowest).coerceAtLeast(top))
   }
 }
 

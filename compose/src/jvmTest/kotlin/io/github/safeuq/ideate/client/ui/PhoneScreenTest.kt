@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.BackendToolWindow
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DEBUG_WINDOW
 import io.github.safeuq.ideate.client.session.DebugFrame
@@ -48,6 +49,7 @@ import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonPrimitive
@@ -489,5 +491,35 @@ class PhoneScreenTest {
   @Test
   fun `the backend's focus request opens no keyboard for a finger`() {
     assertFalse(editorFocusedAfterDoubleClick(finger = true, byBackend = true))
+  }
+
+  /**
+   * The backend shows a window that has no stripe button yet, e.g. Find after Open in Find Window:
+   * it is under ⋯, and opens all the same.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/258
+   */
+  @Test
+  fun aWindowUnderMoreOpensWhenTheBackendShowsIt() {
+    val find = BackendToolWindow("Find", "Find", null, "BOTTOM")
+    val session = session(listOf("Main.java"))
+    assertEquals(listOf("Find"), toolWindowButtons(listOf(find)).more.map { it.id })
+    showUi(
+      891,
+      411,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val state = session.state.collectAsState().value
+          ClientScreen(
+            state.copy(toolWindows = listOf(find), showRequest = ShowRequest("Find", 1)),
+            session,
+          )
+        }
+      },
+    ) {
+      waitUntil(timeoutMillis = 5_000) {
+        onAllNodesWithText("Find").fetchSemanticsNodes().isNotEmpty()
+      }
+    }
   }
 }

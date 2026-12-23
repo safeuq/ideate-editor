@@ -36,6 +36,9 @@ import fleet.rpc.core.TransportMessage
 import fleet.util.CompressedVectorClock
 import fleet.util.UID
 import fleet.util.WithoutCausalityContextElement
+import io.github.safeuq.ideate.client.session.FleetRpc
+import io.github.safeuq.ideate.client.session.TextScope
+import io.github.safeuq.ideate.client.session.TextScopes
 import io.github.safeuq.ideate.client.session.queueUnlessStopped
 import io.github.safeuq.ideate.client.session.terminal.TerminalHyperlinksDocument
 import kotlin.coroutines.CoroutineContext
@@ -65,7 +68,9 @@ import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -104,6 +109,7 @@ private constructor(
     val languages: LanguageCustomizationApi,
     val findInFiles: FindInFilesApi,
     val modules: DebuggerJsonApi,
+    val scopes: DebuggerJsonApi,
     val debugger: DebuggerJsonApi,
     val breakpointTypes: DebuggerJsonApi,
     val breakpointApi: DebuggerJsonApi,
@@ -399,6 +405,34 @@ private constructor(
         .findByModel(query.toFindModel(), projectId(), buildJsonArray {}, maxUsagesCount)
         .collect { result -> onResult(result.jsonObject) }
       onEnd()
+    }
+
+  /** Shows every match of [query] in the backend's Find window (`FindAndReplaceServiceImpl`). */
+  fun openInFindWindow(query: FindInFilesQuery, newTab: Boolean): Job =
+    inKernel("Open in Find Window") {
+      it.findInFiles.performFindAllOrReplaceAll(
+        query.toFindModel(inFindWindow = true),
+        newTab,
+        projectId(),
+      )
+    }
+
+  /**
+   * The scopes Find in Files offers, as `FrontendScopeChooserImpl` gets them; the backend forgets
+   * their model when the job is cancelled.
+   */
+  fun findScopes(onScopes: (List<TextScope>) -> Unit): Job =
+    inKernel("Scopes") {
+      @Suppress("UNCHECKED_CAST")
+      val updates =
+        it.scopes.call(
+          "createModelAndSubscribe",
+          projectId(),
+          FleetRpc.newUid(),
+          JsonPrimitive("FIND"),
+          JsonNull,
+        ) as Flow<JsonElement>? ?: return@inKernel
+      updates.collect { info -> onScopes(TextScopes.from(info)?.scopes.orEmpty()) }
     }
 
   /** Replaces every match of [query], in the backend (`FindAndReplaceServiceImpl`). */
@@ -861,6 +895,11 @@ private constructor(
                       ModuleStateApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(ModuleStateApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      ScopeModelApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(ScopeModelApiDescriptor.getApiFqn()),
                     ),
                     proxy.proxy(
                       XDebuggerManagerApiDescriptor,

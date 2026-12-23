@@ -2137,6 +2137,50 @@ class ClientSession(
   fun projectModules(onNames: (List<String>) -> Unit): kotlinx.coroutines.Job? =
     findKernel?.modules(onNames)
 
+  /** Find in Files' scopes to [onScopes], on a background thread, again after each change. */
+  fun findScopes(onScopes: (List<TextScope>) -> Unit): kotlinx.coroutines.Job? =
+    findKernel?.findScopes(onScopes)
+
+  /** The popup's Open in Find Window. */
+  fun openInFindWindow(query: FindInFilesQuery, newTab: Boolean) {
+    findKernel?.openInFindWindow(query, newTab) ?: log("No project; no Find window")
+  }
+
+  /**
+   * [row]'s file for the popup's preview: the open editor's, else its text from the backend, with
+   * the syntax colours made here; null when it can't be read or is too large. No editor opens.
+   */
+  suspend fun findPreview(row: FindInFilesRow): EditorFile? {
+    val path = findResultPath(row)
+    mutableState.value.editors
+      .firstOrNull { it.path == path && it.editable }
+      ?.let {
+        return it
+      }
+    val read = CompletableDeferred<ByteArray?>()
+    onRdOr({ read.complete(null) }) {
+      val files = vfs ?: return@onRdOr read.complete(null).let {}
+      files.findFile.start(lifetime, findFileParams(path, tabUrls[path])).result.advise(lifetime) {
+        val found = runCatching { it.unwrap() }.getOrNull()
+        val length = found?.properties?.length
+        if (length == null || length > MAX_PREVIEW_BYTES) read.complete(null)
+        else
+          files.getContent.start(lifetime, found.id).result.advise(lifetime) { content ->
+            read.complete(runCatching { content.unwrap() }.getOrNull())
+          }
+      }
+    }
+    // shortcut: always UTF-8; ask for the file's encoding if other ones matter.
+    val text = documentText((withTimeoutOrNull(PREVIEW_MS) { read.await() } ?: return null))
+    val scheme = mutableState.value.scheme ?: return null
+    return EditorFile(
+      path,
+      text,
+      syntaxColours(path, text).map { it.toHighlight(scheme) },
+      indentGuides = emptyList(),
+    )
+  }
+
   /** The Directory scope's first folder: the selected file's, else the project's. */
   fun findDirectory(): String {
     val file = mutableState.value.selectedEditor?.takeIf { it.startsWith("/") }
@@ -2153,7 +2197,8 @@ class ClientSession(
   fun openFindResult(row: FindInFilesRow) =
     openSelected(findResultPath(row), row.navigationOffset, row.length)
 
-  private fun findResultPath(row: FindInFilesRow): String =
+  /** Where [row]'s file is, as [EditorFile.path]. */
+  internal fun findResultPath(row: FindInFilesRow): String =
     if (row.presentablePath.startsWith("/")) row.presentablePath
     else "${checkNotNull(findProjectPath) { "No project path" }}/${row.presentablePath}"
 
@@ -2792,7 +2837,7 @@ class ClientSession(
   private fun toolWindowAfterMainMenu(windowId: String) {
     val run = recentMainMenuRun() ?: return
     val buttons = toolWindowButtons(mutableState.value.toolWindows)
-    if (buttons.byPlace.values.flatten().any { it.id == windowId }) return
+    if (buttons.all.any { it.id == windowId }) return
     notSupported(run, "tool window $windowId")
     backendViews.hideOnBackend(windowId)
   }
@@ -3882,12 +3927,7 @@ class ClientSession(
     val kernel = findKernel ?: return log("No project kernel; no expression editor")
     expressionEditors.expect(frontendDocumentId) { shown ->
       expressionColours[shown] = { text ->
-        when (path()?.substringAfterLast('.')) {
-          "java" -> JavaExpressionColours.of(text)
-          "kt",
-          "kts" -> KotlinExpressionColours.of(text)
-          else -> emptyList()
-        }
+        syntaxColours(path(), text)
       }
       onShown(shown)
     }
@@ -7272,6 +7312,27 @@ internal fun findFileParams(path: String, url: String?): RdFindFileParams {
   return if (protocol == null) RdFindFileParams(null, path, false, false)
   else RdFindFileParams(RdFileIdOld(protocol, url.substringAfter("://")), null, false, false)
 }
+
+/**
+ * The syntax colours of a [text] the backend doesn't colour, as those of the file at [path].
+ *
+ * shortcut: Java and Kotlin; add a lexer when another language's plain text matters.
+ */
+private fun syntaxColours(path: String?, text: String): List<ClientSession.RawHighlight> =
+  when (path?.substringAfterLast('.')) {
+    "java" -> JavaExpressionColours.of(text)
+    "kt",
+    "kts" -> KotlinExpressionColours.of(text)
+    else -> emptyList()
+  }
+
+/** The bytes of a file as its document has them: no byte order mark, lines end with `\n`. */
+internal fun documentText(content: ByteArray): String =
+  content.decodeToString().removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
+
+/** `idea.max.intellisense.filesize`: larger files have no colours in IntelliJ either. */
+private const val MAX_PREVIEW_BYTES = 2_500_000L
+private const val PREVIEW_MS = 10_000L
 
 /**
  * This state without [path]'s editor tab; when it was the selected one, the tab chosen by

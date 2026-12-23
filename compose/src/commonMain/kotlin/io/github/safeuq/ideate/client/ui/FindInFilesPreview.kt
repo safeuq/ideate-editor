@@ -1,0 +1,98 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.kernel.FindInFilesRow
+import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorKind
+import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.Highlight
+import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.label
+
+/**
+ * `FindPopupPanel`'s `UsagePreviewPanel`: the file's name and folder, then the file with [row]'s
+ * match marked and its line in the middle. [file] is null until its text is here.
+ */
+// shortcut: read-only; JetBrains Client's preview can be typed in.
+@Composable
+internal fun FindInFilesPreview(
+  file: EditorFile?,
+  row: FindInFilesRow,
+  scheme: EditorScheme?,
+  modifier: Modifier,
+) {
+  val fonts = LocalClientFonts.current
+  Column(modifier.fillMaxWidth()) {
+    Row(
+      Modifier.fillMaxWidth().height(TITLE_HEIGHT).padding(horizontal = 16.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      BasicText(
+        row.presentablePath.substringAfterLast('/'),
+        style = fonts.label(Islands.text),
+        maxLines = 1,
+      )
+      Spacer(Modifier.width(6.dp))
+      BasicText(
+        row.presentablePath.substringBeforeLast('/', ""),
+        style = fonts.label(Islands.textSecondary),
+        maxLines = 1,
+        overflow = TextOverflow.StartEllipsis,
+      )
+    }
+    if (file == null || scheme == null) return@Column
+    val previewed = previewOf(file, row, scheme)
+    // A file of its own: the last one's scroll position must not stay.
+    key(previewed.path) {
+      EditorView(
+        previewed,
+        scheme,
+        EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {}),
+        Modifier.weight(1f).fillMaxWidth(),
+        kind = EditorKind.PREVIEW,
+      )
+    }
+  }
+}
+
+/** [file] with [row]'s match marked (`UsagePreviewPanel.highlight`) and the caret at its end. */
+internal fun previewOf(file: EditorFile, row: FindInFilesRow, scheme: EditorScheme): EditorFile {
+  val end = row.navigationOffset + row.length
+  // A file changed since the search may be shorter now.
+  val marked = end <= file.text.length
+  val caret = if (marked) end else 0
+  val match =
+    Highlight(
+      -2,
+      row.navigationOffset,
+      end,
+      Int.MAX_VALUE - 1,
+      scheme.style(listOf(listOf("SEARCH_RESULT_ATTRIBUTES"))),
+    )
+  return file.copy(
+    path = "find-preview:${file.path}",
+    highlights = if (marked) file.highlights + match else file.highlights,
+    caret = caret,
+    selectionStart = caret,
+    selectionEnd = caret,
+    // Another value per match, never 0: the view centres the caret's line at each change.
+    caretToShow = caret + 1,
+    caretFromTop = null,
+  )
+}
+
+private val TITLE_HEIGHT = 37.dp

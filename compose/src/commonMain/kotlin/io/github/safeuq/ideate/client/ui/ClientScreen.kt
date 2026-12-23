@@ -948,9 +948,7 @@ fun ClientScreen(
     LaunchedEffect(state.showRequest, buttons) {
       val request = state.showRequest ?: return@LaunchedEffect
       if (request.serial == handledRequest) return@LaunchedEffect
-      val window =
-        buttons.byPlace.values.flatten().firstOrNull { it.id == request.windowId }
-          ?: return@LaunchedEffect
+      val window = buttons.all.firstOrNull { it.id == request.windowId } ?: return@LaunchedEffect
       handledRequest = request.serial
       if (request.show && window !in shown) barClick(window)
       if (!request.show && windows.isOpen(window)) closeWindow(window)
@@ -1637,8 +1635,9 @@ fun ClientScreen(
         opened.query,
         opened.replace,
         session,
+        state.scheme,
         top = Islands.toolbarHeight + Islands.islandGap,
-        maxHeight = maxHeight * 0.6f,
+        screenHeight = maxHeight,
         onChosen = ::onNavigated,
       )
     }

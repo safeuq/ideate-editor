@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -64,7 +67,10 @@ import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
 import io.github.safeuq.ideate.client.kernel.FindInFilesRow
 import io.github.safeuq.ideate.client.kernel.FindInFilesScope
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.TextOptions
+import io.github.safeuq.ideate.client.session.TextScope
 import io.github.safeuq.ideate.client.session.iconPath
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.DefaultButton
@@ -95,17 +101,18 @@ import kotlinx.coroutines.launch
 /**
  * IntelliJ's Find in Files popup (`FindPopupPanel`, platform/lang-impl/src/com/intellij/find/impl):
  * the title and match count with the file mask and the filter, the search field with Cc / W / .*,
- * the scope row (In Project, Module, Directory; Scope is grey), then a row per match. Each change
- * of the query or options waits 100 ms, as `FindPopupPanel` reschedules, then starts a new
- * `findByModel` in place of the running one.
+ * the scope row, a row per match, and the selected match in its file. Each change of the query or
+ * options waits 100 ms, as `FindPopupPanel` reschedules, then starts a new `findByModel` in place
+ * of the running one.
  */
 @Composable
 internal fun FindInFilesPopup(
   initialQuery: String,
   replace: Boolean,
   session: ClientSession,
+  scheme: EditorScheme?,
   top: Dp,
-  maxHeight: Dp,
+  screenHeight: Dp,
   onChosen: () -> Unit,
 ) {
   val fonts = LocalClientFonts.current
@@ -123,7 +130,17 @@ internal fun FindInFilesPopup(
     val job = session.projectModules { modules = it }
     onDispose { job?.cancel() }
   }
-  SideEffect { lastFindFilter = FindFilter(context, masked, mask) }
+  var scopes by remember { mutableStateOf<List<TextScope>?>(null) }
+  DisposableEffect(Unit) {
+    val job = session.findScopes { scopes = it }
+    onDispose { job?.cancel() }
+  }
+  // The backend searches all files, libraries too, for a scope it doesn't know.
+  val noScope =
+    (scope as? FindInFilesScope.Custom)?.let { custom -> scopes?.none { it.id == custom.id } }
+      ?: false
+  var newTab by remember { mutableStateOf(lastFindFilter.newTab) }
+  SideEffect { lastFindFilter = FindFilter(context, masked, mask, newTab) }
   // FindPopupPanel.getValidationInfo: nothing is searched while one of these is wrong.
   val maskProblem = if (masked) fileMaskProblem(mask) else null
   var noDirectory by remember { mutableStateOf(false) }
@@ -162,14 +179,15 @@ internal fun FindInFilesPopup(
         info.viewportEndOffset
     return nearListEnd(yetToScroll, info.viewportEndOffset - info.viewportStartOffset)
   }
-  LaunchedEffect(query, options, context, masked, mask.takeIf { masked }, scope, replace) {
+  LaunchedEffect(query, options, context, masked, mask.takeIf { masked }, scope, noScope, replace) {
     noDirectory = false
     notReplaced = null
     rows.clear()
     selected = 0
     paging.resetForFreshSearch()
     countText = ""
-    if (query.isEmpty() || maskProblem != null) return@LaunchedEffect run { searching = false }
+    if (query.isEmpty() || maskProblem != null || noScope)
+      return@LaunchedEffect run { searching = false }
     // Searching from the first key, so "Nothing found" doesn't flash during the wait.
     searching = true
     delay(DEBOUNCE_MS)
@@ -288,6 +306,25 @@ internal fun FindInFilesPopup(
     if (rows.size > 1 && paging.fileCount != 1) replaceAllAsked = replaceQuery
     else replaceAllNow(replaceQuery)
   }
+  val canOpenInWindow = query.isNotEmpty() && maskProblem == null && !noDirectory && !noScope
+  /** `myOKButton`: needs no match, as in JetBrains Client. */
+  fun openInWindow() {
+    if (!canOpenInWindow) return
+    session.openInFindWindow(findQuery(replacement), newTab)
+    session.closeFindInFiles()
+  }
+  val otherRows =
+    if (replace) FindLooks.chromeHeight + FindLooks.replaceRow else FindLooks.chromeHeight
+  val previewHeight =
+    minOf(screenHeight - top - otherRows - FindLooks.listHeight, FindLooks.previewHeight)
+  // A low window, or a phone with the keyboard up, has the list alone.
+  val previewFits = previewHeight >= FindLooks.lowestPreview
+  val selectedRow = rows.getOrNull(selected)
+  var preview by remember { mutableStateOf<EditorFile?>(null) }
+  LaunchedEffect(selectedRow, previewFits) {
+    if (selectedRow == null || !previewFits) preview = null
+    else preview = session.findPreview(selectedRow)
+  }
   fun submit() {
     if (replace) replaceSelected() else rows.getOrNull(selected)?.let(::choose)
   }
@@ -310,14 +347,21 @@ internal fun FindInFilesPopup(
       Key.DirectionDown -> selected = (selected + 1).coerceAtMost(maxOf(rows.lastIndex, 0))
       Key.Enter,
       Key.NumPadEnter ->
-        if (replace && event.isShiftPressed && event.isAltPressed) replaceAll() else submit()
+        when {
+          replace && event.isShiftPressed && event.isAltPressed -> replaceAll()
+          if (IS_MAC) event.isMetaPressed else event.isCtrlPressed -> openInWindow()
+          else -> submit()
+        }
       Key.Escape -> session.closeFindInFiles()
       else -> return false
     }
     return true
   }
   LayerPopup(
-    position = remember(top, density) { SearchPosition(with(density) { top.roundToPx() }) },
+    position =
+      remember(top, density) {
+        with(density) { SearchPosition(top.roundToPx(), FindLooks.bottomGap.roundToPx()) }
+      },
     onDismissRequest = session::closeFindInFiles,
   ) {
     Column(
@@ -346,12 +390,11 @@ internal fun FindInFilesPopup(
         Spacer(Modifier.width(6.dp))
         ChoiceField(
           mask,
-          FILE_MASKS,
+          choices(FILE_MASKS, mask) { mask = it },
           Modifier.width(FindLooks.maskWidth),
           enabled = masked,
           error = maskProblem != null,
           onType = { mask = it },
-          onChoose = { mask = it },
         )
         Spacer(Modifier.width(12.dp))
         FindMenu(
@@ -387,45 +430,75 @@ internal fun FindInFilesPopup(
             }
           },
         )
-      ScopeRow(scope, modules, session::findDirectory) { scope = it }
+      ScopeRow(scope, modules, scopes.orEmpty(), session::findDirectory) { scope = it }
       Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
       LazyColumn(
         state = listState,
-        // Replace takes rows away: the list keeps its height, so the buttons stay where they are.
+        // The list keeps its height, so the preview and the buttons stay where they are.
         modifier =
           Modifier.fillMaxWidth()
             .heightIn(
               min =
-                if (replace && rows.isNotEmpty()) minOf(FindLooks.listHeight, maxHeight) else 0.dp,
-              max = maxHeight,
+                if (rows.isEmpty()) 0.dp
+                else minOf(FindLooks.listHeight, maxOf(screenHeight - top - otherRows, 0.dp)),
+              max = if (previewFits) FindLooks.listHeight else screenHeight * 0.6f,
             )
             .padding(vertical = 4.dp),
       ) {
         items(rows.size) { position ->
-          ResultRow(rows[position], position == selected) {
-            // A click opens the match in Find in Files; here it chooses the one to replace.
-            if (replace) selected = position else choose(rows[position])
-          }
+          ResultRow(
+            rows[position],
+            position == selected,
+            // A click shows the match in the preview or chooses the one to replace; without a
+            // preview it opens the match.
+            onClick = {
+              if (replace || previewFits) selected = position else choose(rows[position])
+            },
+            onDoubleClick = { choose(rows[position]) }.takeIf { previewFits },
+          )
         }
       }
       val problem =
-        maskProblem ?: IdeateBundle.message("find.in.files.no.directory").takeIf { noDirectory }
+        maskProblem
+          ?: IdeateBundle.message("find.in.files.no.directory").takeIf { noDirectory }
+          ?: IdeateBundle.message("find.in.files.no.scope").takeIf { noScope }
       if (rows.isEmpty() && query.isNotEmpty() && !searching)
         BasicText(
           problem ?: "Nothing found",
           style = fonts.label(if (problem != null) Islands.textError else Islands.textSecondary),
           modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         )
-      if (replace) {
+      if (previewFits && selectedRow != null) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
-        FlowRow(
-          Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
-          horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-          itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-          notReplaced?.let {
-            BasicText(it, Modifier.weight(1f), style = fonts.label(Islands.textError))
-          }
+        // Until the next file is here, the match isn't marked in the last one's text.
+        val file = preview?.takeIf { it.path == session.findResultPath(selectedRow) }
+        FindInFilesPreview(file, selectedRow, scheme, Modifier.height(previewHeight))
+      }
+      Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
+      notReplaced?.let {
+        BasicText(
+          it,
+          Modifier.padding(start = 12.dp, top = 8.dp, end = 12.dp),
+          style = fonts.label(Islands.textError),
+        )
+      }
+      FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+        itemVerticalAlignment = Alignment.CenterVertically,
+      ) {
+        CheckboxRow(IdeateBundle.message("find.in.files.new.tab"), newTab) { newTab = it }
+        Spacer(Modifier.weight(1f))
+        BasicText(
+          if (IS_MAC) "\u2318\u23CE" else "Ctrl+Enter",
+          style = fonts.label(Islands.textDisabled),
+        )
+        OutlinedButton(
+          IdeateBundle.message("find.in.files.open.in.window"),
+          enabled = canOpenInWindow,
+          onClick = ::openInWindow,
+        )
+        if (replace) {
           OutlinedButton(
             IdeateBundle.message("find.replace.all"),
             enabled = rows.isNotEmpty() && !replacing,
@@ -478,15 +551,18 @@ internal fun FindInFilesPopup(
 private fun ScopeRow(
   scope: FindInFilesScope,
   modules: List<String>,
+  scopes: List<TextScope>,
   firstDirectory: () -> String,
   onScope: (FindInFilesScope) -> Unit,
 ) {
   // Back on a scope chosen before, its module or folder is still there.
   var module by remember { mutableStateOf<String?>(null) }
   var directory by remember { mutableStateOf<FindInFilesScope.Directory?>(null) }
+  var custom by remember { mutableStateOf<FindInFilesScope.Custom?>(null) }
   fun choose(chosen: FindInFilesScope) {
     if (chosen is FindInFilesScope.Module) module = chosen.name
     if (chosen is FindInFilesScope.Directory) directory = chosen
+    if (chosen is FindInFilesScope.Custom) custom = chosen
     onScope(chosen)
   }
   FlowRow(
@@ -513,16 +589,39 @@ private fun ScopeRow(
     ) {
       choose(directory ?: FindInFilesScope.Directory(firstDirectory()))
     }
-    Box(Modifier.alpha(DISABLED_SCOPE_ALPHA)) {
-      TabbedPaneHeaderTab(IdeateBundle.message("find.in.files.scope"), false, onSelect = {})
+    // shortcut: without the scopes that ask for a class or a list first; they need
+    // `ScopeModelApi.performScopeSelection`.
+    val offered = scopes.filter { !it.asksFirst }
+    val firstScope = offered.firstOrNull { !it.separator }
+    Box(Modifier.alpha(if (firstScope == null) DISABLED_SCOPE_ALPHA else 1f)) {
+      TabbedPaneHeaderTab(
+        IdeateBundle.message("find.in.files.scope"),
+        scope is FindInFilesScope.Custom,
+      ) {
+        (custom ?: firstScope?.let { FindInFilesScope.Custom(it.id, it.name) })?.let(::choose)
+      }
     }
     Spacer(Modifier.width(8.dp))
     when (scope) {
       FindInFilesScope.Project -> {}
       is FindInFilesScope.Module ->
-        ChoiceField(scope.name, modules, Modifier.width(FindLooks.scopeWidth)) {
-          choose(FindInFilesScope.Module(it))
-        }
+        ChoiceField(
+          scope.name,
+          choices(modules, scope.name) { choose(FindInFilesScope.Module(it)) },
+          Modifier.width(FindLooks.scopeWidth),
+        )
+      is FindInFilesScope.Custom ->
+        ChoiceField(
+          scope.name,
+          offered.map {
+            if (it.separator) MenuHeading(it.name)
+            else
+              MenuItem(it.name, checked = it.id == scope.id) {
+                choose(FindInFilesScope.Custom(it.id, it.name))
+              }
+          },
+          Modifier.width(FindLooks.scopeWidth),
+        )
       is FindInFilesScope.Directory -> {
         TextField(
           scope.path,
@@ -543,18 +642,19 @@ private fun ScopeRow(
   }
 }
 
-/**
- * A combo box of texts: [value], and an arrow with the list of [choices]; editable with [onType].
- */
+private fun choices(names: List<String>, value: String, onChoose: (String) -> Unit) = names.map {
+  MenuItem(it, checked = it == value) { onChoose(it) }
+}
+
+/** A combo box: [value], and an arrow with the list of [entries]; editable with [onType]. */
 @Composable
 private fun ChoiceField(
   value: String,
-  choices: List<String>,
+  entries: List<MenuEntry>,
   modifier: Modifier,
   enabled: Boolean = true,
   error: Boolean = false,
   onType: ((String) -> Unit)? = null,
-  onChoose: (String) -> Unit,
 ) {
   var open by remember { mutableStateOf(false) }
   var focused by remember { mutableStateOf(false) }
@@ -599,13 +699,7 @@ private fun ChoiceField(
         }
       }
     }
-    if (open)
-      DropDownMenu(
-        choices.map { MenuItem(it, checked = it == value) { onChoose(it) } },
-        beside = false,
-      ) {
-        open = false
-      }
+    if (open) DropDownMenu(entries, beside = false) { open = false }
   }
 }
 
@@ -614,11 +708,19 @@ private fun ChoiceField(
 private val FILE_MASKS =
   listOf("*.java", "*.kt", "*.properties", "*.jsp", "*.xml", "*.html", "*.css", "*.py", "*.js")
 
-/** The mask and the filter of the last Find in Files, for the next one (`FindSettings`). */
+/**
+ * The mask, the filter and the new tab choice of the last Find in Files, for the next one
+ * (`FindSettings`).
+ */
 // shortcut: for this run only, as the find bar's options; save it with them.
-private data class FindFilter(val context: SearchContext, val masked: Boolean, val mask: String)
+private data class FindFilter(
+  val context: SearchContext,
+  val masked: Boolean,
+  val mask: String,
+  val newTab: Boolean,
+)
 
-private var lastFindFilter = FindFilter(SearchContext.ANYWHERE, false, FILE_MASKS.first())
+private var lastFindFilter = FindFilter(SearchContext.ANYWHERE, false, FILE_MASKS.first(), false)
 
 /** What is wrong with the file mask [mask] (`FindPopupPanel.getValidationInfo`), else null. */
 internal fun fileMaskProblem(mask: String): String? =
@@ -642,7 +744,12 @@ internal fun matchCountText(matches: Int, files: Int, incomplete: Boolean): Stri
 
 /** The line with the match bold, then the short path and the line number, right aligned. */
 @Composable
-private fun ResultRow(row: FindInFilesRow, selected: Boolean, onClick: () -> Unit) {
+private fun ResultRow(
+  row: FindInFilesRow,
+  selected: Boolean,
+  onClick: () -> Unit,
+  onDoubleClick: (() -> Unit)?,
+) {
   val fonts = LocalClientFonts.current
   val icons = LocalIcons.current
   Row(
@@ -653,7 +760,7 @@ private fun ResultRow(row: FindInFilesRow, selected: Boolean, onClick: () -> Uni
         if (selected) Islands.selectionBackground else Color.Transparent,
         RoundedCornerShape(4.dp),
       )
-      .clickable(onClick = onClick)
+      .combinedClickable(onDoubleClick = onDoubleClick, onClick = onClick)
       .padding(horizontal = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -697,6 +804,16 @@ private object FindLooks {
   val scopeWidth = 294.dp
   val arrowWidth = 24.dp
   val listHeight = 238.dp
+
+  /** The preview with its title: 37 and 455. */
+  val previewHeight = 492.dp
+  val lowestPreview = 140.dp
+
+  val bottomGap = 8.dp
+
+  /** The title, search, scope and button rows with their lines, and [bottomGap]. */
+  val chromeHeight = 180.dp
+  val replaceRow = 40.dp
 
   val rowHeight
     get() = Islands.int("List.rowHeight", 24).dp

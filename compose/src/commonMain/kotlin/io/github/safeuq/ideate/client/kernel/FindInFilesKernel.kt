@@ -36,9 +36,10 @@ data class FindInFilesQuery(
    * IntelliJ's `FindModel` (platform/indexing-api/src/com/intellij/find/FindModel.kt) as kotlinx
    * writes it: properties by their Kotlin names (the query is the private `myStringToFind`),
    * defaults left out. Project scope over many files, e.g.
-   * `{"myStringToFind":"zebrafish","isMultipleFiles":true,"isProjectScope":true}`.
+   * `{"myStringToFind":"zebrafish","isMultipleFiles":true,"isProjectScope":true}`. With
+   * [inFindWindow] a replacement is only prepared: the Find window has its buttons.
    */
-  fun toFindModel(): JsonObject = buildJsonObject {
+  fun toFindModel(inFindWindow: Boolean = false): JsonObject = buildJsonObject {
     put("myStringToFind", query)
     if (matchCase) put("isCaseSensitive", true)
     if (wholeWords) put("isWholeWordsOnly", true)
@@ -53,6 +54,11 @@ data class FindInFilesQuery(
         put("directoryName", scope.path)
         if (!scope.recursive) put("isWithSubdirectories", false)
       }
+      is FindInFilesScope.Custom -> {
+        put("isCustomScope", true)
+        put("customScopeName", scope.name)
+        put("customScopeId", scope.id)
+      }
     }
     fileMask?.let { put("fileFilter", it) }
     if (context != SearchContext.ANYWHERE) put("searchContext", context.findModelName)
@@ -61,7 +67,7 @@ data class FindInFilesQuery(
       put("myStringToReplace", replacement)
       if (preserveCase) put("isPreserveCase", true)
       // The backend replaces without its own question: the popup has asked (FindPopupPanel.doOK).
-      put("isPromptOnReplace", false)
+      if (!inFindWindow) put("isPromptOnReplace", false)
     }
   }
 }
@@ -73,6 +79,9 @@ sealed interface FindInFilesScope {
   data class Module(val name: String) : FindInFilesScope
 
   data class Directory(val path: String, val recursive: Boolean = true) : FindInFilesScope
+
+  /** A scope of the backend's list, e.g. "Project Production Files"; [id] is the backend's. */
+  data class Custom(val id: String, val name: String) : FindInFilesScope
 }
 
 /** One piece of a result's line; [bold] for the match. */
@@ -139,7 +148,10 @@ class FindInFilesApi(private val proxy: suspend (String, Array<Any?>) -> Any?) :
   suspend fun checkDirectoryExists(findModel: JsonElement): Boolean =
     proxy("checkDirectoryExists", arrayOf(findModel)) as Boolean
 
-  /** With a replace model: the backend searches again and replaces every match, as one command. */
+  /**
+   * The backend searches again and shows the matches in its Find window. With a replace model that
+   * doesn't ask, it replaces every match instead, as one command.
+   */
   suspend fun performFindAllOrReplaceAll(
     findModel: JsonElement,
     openInNewTab: Boolean,
@@ -204,6 +216,22 @@ internal val ModuleStateApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
         "getModulesUpdateEvents",
         RemoteKind.Flow(debuggerJson, nullable = false),
         "projectId" to debuggerJson,
+      ),
+    ),
+  )
+
+/** IntelliJ's `ScopeModelApi` (platform/scopes): the search scopes, again after each change. */
+internal val ScopeModelApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
+  DebuggerApiDescriptor(
+    "com.intellij.platform.scopes.ScopeModelApi",
+    mapOf(
+      signature(
+        "createModelAndSubscribe",
+        RemoteKind.Flow(debuggerJson, nullable = true),
+        "projectId" to debuggerJson,
+        "modelId" to RemoteKind.Data(String.serializer()),
+        "filterConditionType" to debuggerJson,
+        "dataContextId" to debuggerJson,
       ),
     ),
   )

@@ -38,6 +38,17 @@ class FindInFilesReplaceTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/258
    *
+   * Open in Find Window must not replace anything: without this field the backend asks there.
+   */
+  @Test
+  fun theFindWindowGetsAReplacementThatAsks() {
+    val model = FindInFilesQuery("a", replacement = "b").toFindModel(inFindWindow = true)
+    assertEquals(null, model["isPromptOnReplace"])
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/258
+   *
    * The match is replaced where the search found it, with the groups and the case.
    */
   @Test

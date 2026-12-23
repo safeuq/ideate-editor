@@ -152,7 +152,13 @@ data class TextOptions(
 )
 
 /** A scope of `SearchScopeData`: [separator] rows are `ScopeSeparator`s, shown as a line. */
-data class TextScope(val id: String, val name: String, val separator: Boolean)
+data class TextScope(
+  val id: String,
+  val name: String,
+  val separator: Boolean,
+  /** `uiNeeded`: the backend asks for a class or a list first, e.g. "Class Hierarchy…". */
+  val asksFirst: Boolean = false,
+)
 
 /**
  * `SearchScopesInfo` (platform/scopes SearchScopeData.kt) of the Text provider, from
@@ -187,6 +193,7 @@ data class TextScopes(
             id,
             data.text("name").orEmpty(),
             data["isSeparator"]?.jsonPrimitive?.content == "true",
+            data["uiNeeded"]?.jsonPrimitive?.content == "true",
           )
         },
         info.text("selectedScopeId"),

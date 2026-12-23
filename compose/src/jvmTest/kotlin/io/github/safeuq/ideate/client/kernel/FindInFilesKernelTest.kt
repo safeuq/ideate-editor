@@ -57,6 +57,10 @@ class FindInFilesKernelTest {
       """$start"directoryName":"/p/src","isWithSubdirectories":false,$end""",
       model(FindInFilesScope.Directory("/p/src", recursive = false)),
     )
+    assertEquals(
+      """$start"isCustomScope":true,"customScopeName":"Open Files","customScopeId":"7",$end""",
+      model(FindInFilesScope.Custom("7", "Open Files")),
+    )
   }
 
   /**

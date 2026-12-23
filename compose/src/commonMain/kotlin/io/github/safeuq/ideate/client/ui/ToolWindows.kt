@@ -168,7 +168,11 @@ data class ToolWindowButtons(
   val byPlace: Map<Place, List<ToolWindow>>,
   val more: List<ToolWindow>,
   val moreSide: Side = Side.LEFT,
-)
+) {
+  /** Every available window: those with a button, then those behind ⋯, e.g. Find. */
+  val all: List<ToolWindow>
+    get() = byPlace.values.flatten() + more
+}
 
 /**
  * IntelliJ's new UI default layout (`DefaultToolWindowLayoutBuilderImpl.addPlatformDefaultsV2`):

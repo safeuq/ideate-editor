@@ -1039,3 +1039,32 @@ and typing on, Replace All of the find bar, a file made read-only with the statu
 backend asks, text unchanged). After that Undo the backend's caret is at the change and Ideate's isn't (issue 600).
 A file changed with `chmod` outside the backend wasn't noticed within 6 seconds. With a test only: paste and the other
 edits. Not checked: a file inside a jar, a phone.
+
+## Addendum (2026-12-23, 17:27 IST): Find in Files: preview, Scope, Open in Find Window (issue 258)
+
+**Preview.** Under the list, for the selected match. A file with a tab shows its open document; any other file is read
+with `VfsModel.findFile` and `getContent(fileId)`, which needs no editor in the backend. Limits: 2,500,000 bytes, 10 s,
+UTF-8. Colours come from Ideate's own Java and Kotlin lexers; other languages are plain. A click selects, Enter or a
+double-click opens. Measured in JetBrains Client 263.7307.200 (dialog 719 × 943): list 238, preview title 37, preview
+455, bottom row 44, Open in Find Window 164 × 34. A window with less than 140 left for the preview shows the list alone,
+and there a click opens.
+
+**Scope.** The list is the backend's: `ScopeModelApi.createModelAndSubscribe(projectId, modelId, "FIND", null)`. The
+search gets `"isCustomScope":true,"customScopeName":"Current File","customScopeId":"…"`. For an id it doesn't know the
+backend searches all files, so a scope that disappeared stops the search ("The scope is not there any more"). Scopes
+that ask something first are left out.
+
+**Open in Find Window** (⌘⏎ / Ctrl+Enter): `performFindAllOrReplaceAll(findModel, openInNewTab, projectId)`. In replace
+mode the model has no `isPromptOnReplace:false`, so nothing is replaced until Replace or Replace All in the Find window.
+Section 4's "greyed out until backend-drawn tool windows exist" no longer holds: Ideate shows the backend's window.
+
+- The backend registers Find with the first search and sets it Active. Ideate looked for the window only among those
+  with a stripe button, and Find is under ⋯, so nothing opened. Every window under ⋯ had this fault, and after a main
+  menu item Ideate also called such a window not supported. Both now look at all available windows.
+
+Checked live against a 263.7307.200 backend on macOS: the preview of an open and of a closed file, Current File (1 of 7
+matches), Open in Find Window by button and by key, in a new tab, and in replace mode with the files unchanged. Not
+checked live: a double-click, a window too low for the preview, a phone, a scope that disappears, a main menu item that
+opens a window under ⋯.
+
+Left: issue 609 (the rest of the popup) and issue 608 (the Find window's own preview shows no text).
