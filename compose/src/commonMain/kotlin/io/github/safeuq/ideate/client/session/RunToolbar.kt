@@ -43,6 +43,8 @@ enum class ExecutorStatus {
 data class RunSelector(val name: String = CURRENT_FILE, val iconPath: String? = null)
 
 private val CURRENT_FILE = IdeateBundle.message("run.selector.current.file")
+/** The run widget's ⋮, More Actions. */
+internal const val MORE_RUN_ACTIONS = "MoreRunToolbarActions"
 private const val SELECTOR_ACTION = "RedesignedRunConfigurationSelector"
 private const val MAIN_GROUP = "RunToolbarMainActionGroup"
 private const val EXECUTOR_ACTION_STATUS = "EXECUTOR_ACTION_STATUS"

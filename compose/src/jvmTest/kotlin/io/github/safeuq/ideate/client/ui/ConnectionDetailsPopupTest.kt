@@ -1,10 +1,12 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -198,4 +200,45 @@ class ConnectionDetailsPopupTest {
       val between = boundsOfText("Total latency:").top - boundsOfText("user@host").bottom
       assertEquals(true, between in 77.dp..79.dp, "$between between them")
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/518
+   *
+   * On a phone held upright the widget took the run selector's room ("Cu…"). It shows only without
+   * a connection; the ⋮ menu's row opens the popup, under the toolbar.
+   */
+  @Test
+  fun aPhoneUprightHidesTheWidgetButNotItsPopup() {
+    for (disconnected in listOf(false, true)) {
+      val open = mutableStateOf(false)
+      showUi(
+        420,
+        600,
+        {
+          CompositionLocalProvider(LocalClientFonts provides testFonts) {
+            MainToolbar(
+              "demo",
+              null,
+              true,
+              disconnected = disconnected,
+              connection = ConnectionWidgetLook("expui/status/error.svg", "mac.local"),
+              connectionNarrow = true,
+              connectionOpen = open,
+              connectionDetails = {
+                ConnectionDetailsPopup(details, disconnected, narrow = true) { 8L }
+              },
+            )
+          }
+        },
+      ) {
+        onAllNodesWithContentDescription("mac.local").assertCountEquals(0)
+        onAllNodesWithContentDescription("No connection")
+          .assertCountEquals(if (disconnected) 1 else 0)
+        open.value = true
+        waitForIdle()
+        val title = boundsOfText("Backend Status Details")
+        assertEquals(true, title.top in 40.dp..60.dp, "The title is at ${title.top}")
+      }
+    }
+  }
 }

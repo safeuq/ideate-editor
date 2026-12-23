@@ -900,12 +900,13 @@ internal fun IProtocol.showBackendListPopup(
   projectId: RdProjectId,
   title: String,
   vararg rows: String,
+  position: BePopupPositionContext? = null,
 ): BeAbstractPopup {
   val step = StepPopupContent(title)
   step.items.addAll(
     rows.map { text -> BeListPopupLine(false, listOf(BeLabel(false).also { it.text.set(text) })) },
   )
-  return showPopup(id, projectId, WizardPopupContent(step, emptyList()), null)
+  return showPopup(id, projectId, WizardPopupContent(step, emptyList()), position)
 }
 
 private fun IProtocol.showPopup(

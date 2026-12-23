@@ -98,3 +98,14 @@ backend's other popups do; the latency and the load go under each other when the
 
 Not built: pinning, moving and resizing the popup (issue 571). The ⋮ button is left out
 (deviations.md, D40); its 24×24 stay free, so the rows keep their places.
+
+## Addendum (2026-12-23, 14:29 IST): a phone held upright
+
+The addendum above says the widget is its icon alone in a narrow window. That icon took 32 of 392 dp, and
+the run selector showed "Cu…". Now a phone held upright shows the icon only while the connection is down.
+While connected, the run widget's ⋮ menu ends with the row "Backend Status Details", which opens the popup
+under the toolbar (deviations.md, D42).
+
+The ⋮ menu is a list popup of the backend's. The client adds its row to the popup that follows its click:
+the backend places it at the point of the click (`BePopupPositionScreenPointContext`). A choice of that row
+closes the backend's popup as Escape does; the backend gets no choice.

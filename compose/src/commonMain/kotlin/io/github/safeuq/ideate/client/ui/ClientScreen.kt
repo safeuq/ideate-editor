@@ -104,7 +104,9 @@ import io.github.safeuq.ideate.client.session.FRONTEND_ONLY_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.FocusedPane
 import io.github.safeuq.ideate.client.session.HeaderActions
 import io.github.safeuq.ideate.client.session.IdeateLayout
+import io.github.safeuq.ideate.client.session.MORE_RUN_ACTIONS
 import io.github.safeuq.ideate.client.session.NAVIGATION_CLIENT_ACTIONS
+import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.ProcessClose
 import io.github.safeuq.ideate.client.session.SavedLayout
@@ -1215,6 +1217,7 @@ fun ClientScreen(
         terminalFocus,
       )
 
+    val connectionOpen = remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
       MainToolbar(
         state.projectName,
@@ -1224,6 +1227,7 @@ fun ClientScreen(
         connection = state.connectionWidget,
         // Beside the project and the run widget there is no room for the text.
         connectionNarrow = layout == ScreenLayout.PORTRAIT,
+        connectionOpen = connectionOpen,
         connectionDetails = {
           val details by session.connectionDetails.collectAsState()
           details?.let {
@@ -1260,7 +1264,18 @@ fun ClientScreen(
           else null,
         runSelector = state.runSelector,
         runButtons = state.runButtons,
-        onRunButton = { actionId, bounds -> session.runToolbarAction(actionId, bounds) },
+        onRunButton = { actionId, bounds ->
+          // Upright the toolbar hides the connection widget, so the ⋮ menu opens its popup.
+          val connectionRow =
+            state.connectionWidget
+              ?.takeIf { layout == ScreenLayout.PORTRAIT && actionId == MORE_RUN_ACTIONS }
+              ?.let { look ->
+                PopupRow(look.iconPath, IdeateBundle.message("connection.details.title")) {
+                  connectionOpen.value = true
+                }
+              }
+          session.runToolbarAction(actionId, bounds, connectionRow)
+        },
         onRunConfigurations = session::runConfigurationsMenu,
         runConfigurationEntries = state.contextMenu?.entries,
         onProject = session::projectWidgetClicked,

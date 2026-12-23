@@ -192,6 +192,11 @@ class PopupRow(
   val insets: RowInsets = RowInsets(),
   /** [text] in bold, e.g. the bundled keymaps in the Keymap page's combo box. */
   val bold: Boolean = false,
+  /**
+   * What a choice does in a row the client adds to a backend's list popup, e.g. "Backend Status
+   * Details" in the run widget's More Actions on a phone; null for the backend's own rows.
+   */
+  internal val onChoose: (() -> Unit)? = null,
 ) {
   var iconPath by mutableStateOf(iconPath)
 
@@ -280,6 +285,12 @@ internal class BackendPopups(
   private val publish: (List<BackendPopup>) -> Unit,
 ) {
   private val shown = linkedMapOf<Int, BackendPopup>()
+
+  /**
+   * The client's own last row for the popup of the toolbar button just pressed (More Actions). Only
+   * that popup gets it: it is the one the backend places at the point of the click.
+   */
+  var clientRow: PopupRow? = null
 
   /**
    * The icons the backend has computed for its `DeferredIconModel`s, by id, e.g. 63 → the avatar of
@@ -481,9 +492,11 @@ internal class BackendPopups(
     step: StepPopupContent,
   ) {
     val lines = step.items.toList().filterIsInstance<BeListPopupLine>()
+    val added = clientRow?.takeIf { model.context.valueOrNull is BePopupPositionScreenPointContext }
+    if (added != null) clientRow = null
     val list =
       PopupList(
-        lines.map(::row),
+        lines.map(::row) + listOfNotNull(added),
         wizard,
         listPopup = true,
         searchEnabled = step.isSearchEnabled.value,

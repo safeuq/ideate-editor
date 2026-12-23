@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -126,8 +127,10 @@ fun MainToolbar(
   disconnected: Boolean = false,
   /** The connection widget, first in the row; null until the backend has named it. */
   connection: ConnectionWidgetLook? = null,
-  /** The connection widget shows its icon alone (a phone held upright). */
+  /** A phone held upright: the connection widget is its icon, and only without a connection. */
   connectionNarrow: Boolean = false,
+  /** Whether the connection widget's popup is open; the caller's, for its row in the ⋮ menu. */
+  connectionOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
   /** What the connection widget's popup shows ([ConnectionDetailsPopup]). */
   connectionDetails: @Composable () -> Unit = {},
   /** Opens Search Everywhere: the magnifier at the right end, as in IntelliJ's new UI. */
@@ -195,6 +198,7 @@ fun MainToolbar(
         disconnected,
         connectionNarrow,
         control,
+        connectionOpen,
         connectionDetails,
       )
       val name = projectWidget?.text?.takeIf { it.isNotEmpty() } ?: projectName ?: "…"

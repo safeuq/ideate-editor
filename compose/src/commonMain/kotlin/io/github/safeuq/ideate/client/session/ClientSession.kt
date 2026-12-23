@@ -1956,9 +1956,15 @@ class ClientSession(
   /**
    * A run widget button, e.g. `Run`, `Debug` or `Stop`: the backend's action in the widget's place,
    * in the selected editor's context ("Cannot run the current file" when there is none).
+   * [clientRow]: a row of the client's own under the backend's, when the button opens a list popup.
    */
-  fun runToolbarAction(actionId: String, bounds: IntRect? = null) = onRd {
+  fun runToolbarAction(
+    actionId: String,
+    bounds: IntRect? = null,
+    clientRow: PopupRow? = null,
+  ) = onRd {
     val context = actionContext() ?: return@onRd log("No project is open; $actionId not run")
+    backendPopups?.clientRow = clientRow
     actionMenus?.runAction(
       actionId,
       RunToolbar.PLACE,
@@ -3039,7 +3045,12 @@ class ClientSession(
   }
 
   /** A tap on [row] of [list] in a backend popup. */
-  fun popupSelect(list: PopupList, row: PopupRow) = onRd { backendPopups?.select(list, row) }
+  fun popupSelect(list: PopupList, row: PopupRow) {
+    val onChoose = row.onChoose ?: return onRd { backendPopups?.select(list, row) }
+    // The client's own row: the backend only learns that its popup was closed.
+    state.value.backendPopups.firstOrNull { list in it.items }?.let(::popupCancel)
+    onChoose()
+  }
 
   /** The ▸ of a list popup's row: its submenu. */
   fun popupExpand(list: PopupList, row: PopupRow) = onRd { backendPopups?.expand(list, row) }

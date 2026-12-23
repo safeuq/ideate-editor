@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,8 +63,9 @@ import kotlinx.coroutines.delay
  * JetBrains Client's connection widget (`ConnectionLabelDropdown`), first in the main toolbar: the
  * backend's icon, the host name and a chevron. While the connection is down the icon is red and
  * `StatusLabel`'s "No connection" stands before the name, 15 high with round ends, its font one
- * smaller than the toolbar's. [narrow] (a phone held upright): the icon alone. A click opens
- * [details].
+ * smaller than the toolbar's. A click opens [details]. [narrow] (a phone held upright): the icon
+ * alone, and only while the connection is down, so that the run selector keeps its room; a row of
+ * the ⋮ menu then sets [open] (deviations.md, D42).
  */
 @Composable
 internal fun ConnectionWidget(
@@ -71,52 +73,55 @@ internal fun ConnectionWidget(
   disconnected: Boolean,
   narrow: Boolean,
   control: Modifier,
+  open: MutableState<Boolean>,
   details: @Composable () -> Unit,
 ) {
   if (look == null && !disconnected) return
   val icons = LocalIcons.current
   val fonts = LocalClientFonts.current
   val noConnection = IdeateBundle.message("toolbar.no.connection")
-  var open by remember { mutableStateOf(false) }
-  Box {
-    ToolbarDropdown(control, onClick = { open = look != null }, selected = open) {
-      val iconPath = if (disconnected) "expui/status/error.svg" else look?.iconPath
-      iconPath?.let(icons::painter)?.let {
-        Image(it, if (disconnected) noConnection else look?.name, Modifier.size(16.dp))
-      }
-      if (narrow) return@ToolbarDropdown
-      if (disconnected)
+  var isOpen by open
+  // As high as the button when that is hidden: the popup is placed from its top.
+  Box(Modifier.height(Islands.toolbarButton)) {
+    if (!narrow || disconnected)
+      ToolbarDropdown(control, onClick = { isOpen = look != null }, selected = isOpen) {
+        val iconPath = if (disconnected) "expui/status/error.svg" else look?.iconPath
+        iconPath?.let(icons::painter)?.let {
+          Image(it, if (disconnected) noConnection else look?.name, Modifier.size(16.dp))
+        }
+        if (narrow) return@ToolbarDropdown
+        if (disconnected)
+          BasicText(
+            noConnection,
+            Modifier.padding(start = 5.dp)
+              .height(15.dp.withLargerText())
+              .background(Islands.dangerStatusBackground, RoundedCornerShape(50))
+              .padding(horizontal = 7.dp),
+            style =
+              fonts
+                .label(Islands.dangerStatusForeground)
+                .copy(fontSize = (Islands.toolbarFontSize - 1).sp),
+            maxLines = 1,
+          )
+        if (look == null) return@ToolbarDropdown
         BasicText(
-          noConnection,
-          Modifier.padding(start = 5.dp)
-            .height(15.dp.withLargerText())
-            .background(Islands.dangerStatusBackground, RoundedCornerShape(50))
-            .padding(horizontal = 7.dp),
-          style =
-            fonts
-              .label(Islands.dangerStatusForeground)
-              .copy(fontSize = (Islands.toolbarFontSize - 1).sp),
+          look.name,
+          // The icon label's 5 after the icon, then the name label's own 5.
+          Modifier.padding(start = 10.dp),
+          style = fonts.label(Islands.headerText).copy(fontSize = Islands.toolbarFontSize.sp),
           maxLines = 1,
         )
-      if (look == null) return@ToolbarDropdown
-      BasicText(
-        look.name,
-        // The icon label's 5 after the icon, then the name label's own 5.
-        Modifier.padding(start = 10.dp),
-        style = fonts.label(Islands.headerText).copy(fontSize = Islands.toolbarFontSize.sp),
-        maxLines = 1,
-      )
-      icons.painter("expui/general/chevronDown.svg")?.let {
-        Image(it, null, Modifier.padding(start = 4.dp, end = 4.dp).size(16.dp))
+        icons.painter("expui/general/chevronDown.svg")?.let {
+          Image(it, null, Modifier.padding(start = 4.dp, end = 4.dp).size(16.dp))
+        }
       }
-    }
-    if (open)
+    if (isOpen)
       AppPopup(
         PopupPlacement(
           IntOffset(0, with(LocalDensity.current) { Islands.toolbarButton.roundToPx() }),
           flipBy = 0,
         ),
-        onDismissRequest = { open = false },
+        onDismissRequest = { isOpen = false },
       ) {
         details()
       }
