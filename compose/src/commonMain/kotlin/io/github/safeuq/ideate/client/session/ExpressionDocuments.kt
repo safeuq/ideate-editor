@@ -64,26 +64,16 @@ object ExpressionDocuments {
       put(
         "expression",
         current
-          ?: buildJsonObject {
-            // XDebuggerEditorBase.setExpression gives an empty expression the file's language
-            // (LanguageUtil.getFileLanguage), which Ideate doesn't know: it takes the language of
-            // the breakpoint's other expression, else null. Deviation D16: the backend
-            // (createBackendDocument) passes a null language on to the editors provider, which
-            // takes it from the source position's context.
-            put("expression", "")
-            put("language", otherLanguage(breakpoint, field) ?: JsonNull)
-            put("customInfo", JsonNull)
-            put("mode", "EXPRESSION")
-          },
+          // XDebuggerEditorBase.setExpression gives an empty expression the file's language
+          // (LanguageUtil.getFileLanguage), which Ideate doesn't know: it takes the language of
+          // the breakpoint's other expression, else null. Deviation D16: the backend
+          // (createBackendDocument) passes a null language on to the editors provider, which
+          // takes it from the source position's context.
+          ?: expressionJson("", otherLanguage(breakpoint, field) ?: JsonNull),
       )
       put(
         "sourcePosition",
-        buildJsonObject {
-          put("line", breakpoint.line)
-          put("offset", firstNonSpaceOffset)
-          put("fileId", fileId)
-          put("textRangeDto", JsonNull)
-        },
+        sourcePositionJson(DebugPosition(fileId, breakpoint.line, firstNonSpaceOffset)),
       )
       put("evaluationMode", field.evaluationMode)
     }
@@ -108,6 +98,22 @@ object ExpressionDocuments {
       }
       ?.get("language")
       ?.takeIf { it != JsonNull }
+}
+
+/** An `XSourcePositionDto`. */
+internal fun sourcePositionJson(position: DebugPosition) = buildJsonObject {
+  put("line", position.line)
+  put("offset", position.offset)
+  put("fileId", position.fileId)
+  put("textRangeDto", JsonNull)
+}
+
+/** An `XExpressionDto` of a [text] the backend hasn't made an expression of. */
+internal fun expressionJson(text: String, language: JsonElement = JsonNull) = buildJsonObject {
+  put("expression", text)
+  put("language", language)
+  put("customInfo", JsonNull)
+  put("mode", "EXPRESSION")
 }
 
 private val EXPRESSION_TEXT = Regex("\"(expression|tooltipDescription)\":\"(?:[^\"\\\\]|\\\\.)*\"")

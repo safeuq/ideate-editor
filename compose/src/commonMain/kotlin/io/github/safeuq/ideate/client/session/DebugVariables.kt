@@ -62,6 +62,8 @@ data class DebugValue(
 ) {
   /** The order among the rows of one parent (`XValueContainerNode.getChildren`). */
   enum class Place {
+    /** What the Evaluate field's expression gave. */
+    RESULT,
     MESSAGE,
     TOP,
     VALUE,
@@ -102,7 +104,9 @@ data class DebugVariables(
 
   /** The names from the top down to [row]. */
   private fun path(row: DebugValue): List<String> =
-    row.parent?.let(rows::get)?.let(::path).orEmpty() + row.name
+    row.parent?.let(rows::get)?.let(::path).orEmpty() +
+      // Not the path of a variable called "result".
+      if (row.place == DebugValue.Place.RESULT) "= ${row.name}" else row.name
 
   private fun adding(added: List<DebugValue>) =
     copy(
@@ -129,6 +133,69 @@ data class DebugVariables(
           ),
         ),
       )
+
+  /** `WatchesRootNode.addResultNode`: the row for a new result, in place of the older one. */
+  fun evaluating(): DebugVariables {
+    val name = IdeateBundle.message("debug.result")
+    val before = without(null, DebugValue.Place.RESULT)
+    val row =
+      DebugValue(
+        before.nextId,
+        null,
+        DebugValue.Place.RESULT,
+        name,
+        collecting(name),
+        waiting = true,
+      )
+    return before.copy(rows = before.rows + (row.id to row), nextId = row.id + 1).selecting(row.id)
+  }
+
+  /** The result is the value [id] (`XValueId`); its text comes with [presented]. */
+  fun evaluated(id: JsonElement) = changingResult {
+    it.copy(container = containerId("XValueId", id))
+  }
+
+  /** The expression can't be evaluated: the backend's words for why. */
+  fun evaluationFailed(error: String) = changingResult {
+    it.copy(
+      text =
+        nameText(it.name, false) +
+          ValueText(" = ", ValueStyle.PLAIN) +
+          ValueText(error, ValueStyle.ERROR),
+      iconPath = "expui/status/error.svg",
+      waiting = false,
+      raw = error,
+    )
+  }
+
+  private fun changingResult(change: (DebugValue) -> DebugValue): DebugVariables {
+    val row = rows.values.firstOrNull { it.place == DebugValue.Place.RESULT } ?: return this
+    return copy(rows = rows + (row.id to change(row)))
+  }
+
+  /** The result's `XValuePresentationDataDto.presentation`: as a child's event, without its id. */
+  fun presented(id: JsonElement, presentation: JsonElement) =
+    withPresentation(JsonObject(mapOf("xValueId" to id, "presentation" to presentation)))
+
+  /** The result's `XValuePresentationDataDto.fullValueEvaluator`. */
+  fun withFullValue(id: JsonElement, evaluator: JsonElement) =
+    withFullValue(JsonObject(mapOf("xValueId" to id, "fullValueEvaluator" to evaluator)))
+
+  /**
+   * [old]'s result here too (`WatchesRootNode.copyEvaluationResultFromOldRoot`): the rows are asked
+   * for again, the result isn't.
+   */
+  fun keepingResult(old: DebugVariables?, evenWaiting: Boolean): DebugVariables {
+    val result = old?.rows?.values?.firstOrNull { it.place == DebugValue.Place.RESULT }
+    if (result == null || result.waiting && !evenWaiting) return this
+    val id = nextId
+    return copy(
+      rows = rows + (id to result.copy(id = id)),
+      expanded = if (result.id in old.expanded) expanded + id else expanded,
+      selected = if (old.selected == result.id) id else selected,
+      nextId = nextId + 1,
+    )
+  }
 
   /** The children of [parent] can't be had: nothing stands in for them any more. */
   fun failed(parent: Int?) = without(parent, DebugValue.Place.TEMPORARY)
@@ -214,9 +281,7 @@ data class DebugVariables(
         parent,
         place,
         name.orEmpty(),
-        nameText(name, false) +
-          ValueText(" = ", ValueStyle.PLAIN) +
-          ValueText(IdeateBundle.message("debug.collecting.data"), ValueStyle.LOADING),
+        collecting(name),
         containerId("XValueId", dto.getValue("id")),
         waiting = true,
       )
@@ -303,6 +368,7 @@ data class DebugVariables(
       if (isExtended) sent["isModified"]?.jsonPrimitive?.boolean == true
       else
         before != null &&
+          row.place != DebugValue.Place.RESULT &&
           (row.parent == null || path.dropLast(1) in before.expanded) &&
           before.values[path] != raw
     val named = shown["isShownName"]?.jsonPrimitive?.boolean != false
@@ -315,7 +381,9 @@ data class DebugVariables(
             ValueText(separator, ValueStyle.PLAIN) +
             listOfNotNull(type?.let { ValueText("{$it} ", ValueStyle.TYPE) }) +
             value,
-        iconPath = iconPath(shown["icon"]),
+        iconPath =
+          if (row.place == DebugValue.Place.RESULT) "expui/run/evaluateExpression.svg"
+          else iconPath(shown["icon"]),
         hasChildren = shown.getValue("hasChildren").jsonPrimitive.boolean,
         waiting = false,
         raw = rawText(shown),
@@ -360,6 +428,12 @@ private fun nameText(name: String?, changed: Boolean): List<ValueText> {
     ),
   )
 }
+
+/** A row whose value isn't there yet. */
+private fun collecting(name: String?) =
+  nameText(name, false) +
+    ValueText(" = ", ValueStyle.PLAIN) +
+    ValueText(IdeateBundle.message("debug.collecting.data"), ValueStyle.LOADING)
 
 /** `XValuePresentationUtil.computeValueText`. */
 private fun rawText(presentation: JsonObject): String =

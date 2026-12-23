@@ -347,49 +347,66 @@ private fun ExpressionComboBox(
       ExpandIcon("expand", IdeateBundle.message("expression.expand")) { expanded = true }
       Spacer(Modifier.width(6.dp))
       Box(Modifier.width(1.dp).fillMaxHeight().background(Islands.controlBorder))
-      // Not focusable, as the client's arrow: a click leaves the keys with the editor.
-      Box(
-        Modifier.width(ARROW_WIDTH)
-          .fillMaxHeight()
-          .semantics { contentDescription = IdeateBundle.message("expression.recent") }
-          .pointerHoverIcon(PointerIcon.Default)
-          .pointerInput(editor.key) {
-            detectTapGestures {
-              // An empty combo box opens no list.
-              val texts = editor.recentExpressions().distinct()
-              if (texts.isNotEmpty())
-                recent = PopupList(texts.map { PopupRow(null, oneLine(it)) }, listPopup = true)
-            }
-          },
-        contentAlignment = Alignment.Center,
-      ) {
-        LocalIcons.current.painter("expui/general/chevronDown.svg")?.let {
-          Image(it, null, Modifier.size(16.dp))
-        }
-      }
+      RecentExpressionsArrow(editor, ARROW_WIDTH) { recent = it }
     }
-    recent?.let { list ->
-      // shortcut: the list's rows are in the UI font, the client's in the editor's; the client's
-      // list was not measured (its history was empty).
-      AppPopup(DropDownPosition(beside = false), onDismissRequest = { recent = null }) {
-        ClientListPopupView(
-          list,
-          onChoose = { row ->
-            recent = null
-            editor.replaceText(editor.recentExpressions().distinct()[list.rows.indexOf(row)])
-          },
-          onCancel = { recent = null },
-          width = COMBO_WIDTH,
-          maximumRows = 10,
-        )
-      }
-    }
+    recent?.let { RecentExpressions(it, editor, COMBO_WIDTH) { recent = null } }
     if (expanded)
       AppPopup(ExpandedPosition, onDismissRequest = { expanded = false }) {
         ExpandedExpression(editor, { expanded = false }, onDone)
       }
   }
 }
+
+/** The combo's arrow; [onOpen] gets the recent expressions of [editor] to show. */
+@Composable
+internal fun RecentExpressionsArrow(
+  editor: BreakpointFieldEditor,
+  width: Dp,
+  onOpen: (PopupList) -> Unit,
+) =
+  // Not focusable, as the client's arrow: a click leaves the keys with the editor.
+  Box(
+    Modifier.width(width)
+      .fillMaxHeight()
+      .semantics { contentDescription = IdeateBundle.message("expression.recent") }
+      .pointerHoverIcon(PointerIcon.Default)
+      .pointerInput(editor.key) {
+        detectTapGestures {
+          // An empty combo box opens no list.
+          val texts = editor.recentExpressions().distinct()
+          if (texts.isNotEmpty())
+            onOpen(PopupList(texts.map { PopupRow(null, oneLine(it)) }, listPopup = true))
+        }
+      },
+    contentAlignment = Alignment.Center,
+  ) {
+    LocalIcons.current.painter("expui/general/chevronDown.svg")?.let {
+      Image(it, null, Modifier.size(16.dp))
+    }
+  }
+
+/** The list under the combo: a chosen expression goes into [editor]. */
+@Composable
+internal fun RecentExpressions(
+  list: PopupList,
+  editor: BreakpointFieldEditor,
+  width: Dp,
+  close: () -> Unit,
+) =
+  // shortcut: the list's rows are in the UI font, the client's in the editor's; the client's
+  // list was not measured (its history was empty).
+  AppPopup(DropDownPosition(beside = false), onDismissRequest = close) {
+    ClientListPopupView(
+      list,
+      onChoose = { row ->
+        close()
+        editor.replaceText(editor.recentExpressions().distinct()[list.rows.indexOf(row)])
+      },
+      onCancel = close,
+      width = width,
+      maximumRows = 10,
+    )
+  }
 
 /**
  * The popup's top left at its field's (`expand`'s `RelativePoint(getComponent(), Point(0, 0))`).

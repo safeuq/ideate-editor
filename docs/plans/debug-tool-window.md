@@ -541,3 +541,18 @@ forgets its watches, keeping them is a deviation, to be asked for first.
 first; it goes at the next pause; the error texts. `DebugSessionsTest`: Enter's call with the frame's id; nothing is
 asked while the view is hidden; an expression never reaches the log. Later `JetBrainsWorkspaceTest`: watches written
 and read, other content kept.
+
+## Addendum 2026-12-23 14:46 IST: part 5a as built
+
+- **The field has a new document for each place in the program**, as `XDebuggerEditorBase.setSourcePosition` makes
+  one, with the text it had. The older document closes when the new one is there, so the field never goes blank. The
+  editor is made anew too: the session learns which document has the keys only from an editor that gets the focus.
+  Without that, what was typed after a step went into the program's source.
+- **`ExpressionField` has no `EVALUATE`**: its fields are a breakpoint's. The history is `evaluateExpression`.
+- After an evaluation the frame's rows are asked for again (`rebuildViews`), and the result stays: `total = 7` shows
+  `result = 7` and `total = 7`. The backend isn't told (`triggerUpdate`), as nothing else of Ideate's needs it.
+- `evaluateXExpression` answers with a `Deferred`, read with `RemoteKind.Deferred`. An unknown name is an error of the
+  result row: `result = Cannot find local variable 'nothing'`.
+- The hint is "Evaluate expression (⏎)" until there are watches (5b); then also the button and its shortcut.
+- After a step the caret is at the start of the text; not compared with JetBrains Client.
+- `BackendXDebugSessionApi`'s `SettingsChanged` doesn't rebuild the rows yet.

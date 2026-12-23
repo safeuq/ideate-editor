@@ -4385,7 +4385,7 @@ private data class GhostAsk(val spot: BreakpointSpot, val shift: Boolean, val al
  * the focus; [lookup] shows here only when it is this document's.
  */
 @Composable
-private fun ExpressionEditor(
+internal fun ExpressionEditor(
   key: String,
   document: EditorFile,
   scheme: EditorScheme,

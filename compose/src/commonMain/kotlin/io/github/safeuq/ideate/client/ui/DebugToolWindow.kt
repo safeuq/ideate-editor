@@ -258,7 +258,19 @@ private fun ThreadsView(
         ThreadBox(tab, thread, pause, session, state.debug.libraryFrames)
       }
     },
-    second = { VariablesView(tab, state.scheme, session, scroll, Modifier.fillMaxSize()) },
+    second = {
+      Column(Modifier.fillMaxSize()) {
+        EvaluateField(tab, state, session)
+        Spacer(Modifier.fillMaxWidth().height(1.dp).background(Islands.toolbarSeparator))
+        VariablesView(
+          tab,
+          state.scheme,
+          session,
+          scroll,
+          Modifier.fillMaxWidth().weight(1f),
+        )
+      }
+    },
   )
 }
 

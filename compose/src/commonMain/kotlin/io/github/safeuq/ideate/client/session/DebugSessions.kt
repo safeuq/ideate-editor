@@ -6,10 +6,14 @@ import io.github.safeuq.ideate.client.kernel.JsonWithFlows
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
@@ -212,6 +216,13 @@ internal class DebugSessions(
 
   /** Whether the thread box is open: IntelliJ asks for the other threads only then. */
   private val choosingThread = MutableStateFlow(false)
+
+  /** The Evaluate field's expressions; lost while no variables show. */
+  private val evaluations =
+    MutableSharedFlow<JsonObject>(
+      extraBufferCapacity = 1,
+      onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
 
   private val reported = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
@@ -492,9 +503,26 @@ internal class DebugSessions(
     }
   }
 
-  /** The current frame's variables, and the children of every row that is open. */
+  /** The current frame's variables, and what is evaluated in it. */
   private suspend fun loadVariables(id: String, pause: DebugPause) = coroutineScope {
     val frame = pause.frame ?: return@coroutineScope
+    val evaluated = MutableStateFlow(0)
+    // Undispatched: an expression sent as soon as the variables show has to find its collector.
+    launch(start = CoroutineStart.UNDISPATCHED) {
+      evaluations.collectLatest { expression ->
+        evaluate(id, pause, frame, expression) { evaluated.update { it + 1 } }
+      }
+    }
+    evaluated.collectLatest { times -> loadRows(id, pause, frame, isFirst = times == 0) }
+  }
+
+  /** The frame's rows, and the children of every row that is open. */
+  private suspend fun loadRows(
+    id: String,
+    pause: DebugPause,
+    frame: JsonElement,
+    isFirst: Boolean,
+  ) = coroutineScope {
     change(id, pause) { now ->
       if (now.frame != frame) now
       else {
@@ -502,7 +530,11 @@ internal class DebugSessions(
           now.frameSameAs?.let { same ->
             state.value.tabs.firstOrNull { it.id == id }?.memories?.get(same)
           }
-        now.copy(variables = DebugVariables.of(frame, memory))
+        val old = now.variables?.takeIf { it.frame == frame }
+        // The view was hidden: what it still waited for doesn't come any more.
+        now.copy(
+          variables = DebugVariables.of(frame, memory).keepingResult(old, evenWaiting = !isFirst),
+        )
       }
     }
     launch { loadChildren(id, pause, frame, null, containerId("XStackFrameId", frame)) }
@@ -518,6 +550,96 @@ internal class DebugSessions(
           launch { loadChildren(id, pause, frame, row, container) }
         }
       }
+  }
+
+  /** Evaluates [expression] (`XExpressionDto`) in the current frame (`addExpressionResultNode`). */
+  fun evaluate(id: String, expression: JsonObject) {
+    if (state.value.selected == id) evaluations.tryEmit(expression)
+  }
+
+  /** The result's row; [onEvaluated]: the expression may have changed the variables. */
+  private suspend fun evaluate(
+    id: String,
+    pause: DebugPause,
+    frame: JsonElement,
+    expression: JsonObject,
+    onEvaluated: () -> Unit,
+  ) = coroutineScope {
+    fun change(change: (DebugVariables) -> DebugVariables) =
+      changeVariables(id, pause, frame, change)
+    change { it.evaluating() }
+    val position = pauseOf(id)?.position?.let(::sourcePositionJson) ?: JsonNull
+    val answer =
+      try {
+        val origin = JsonPrimitive("INLINE")
+        (apis.evaluator.call("evaluateXExpression", frame, expression, position, origin)
+            as Deferred<*>)
+          .await() as JsonWithFlows
+      } catch (failure: Exception) {
+        ensureActive()
+        log("Debug: an evaluation failed with ${failure::class.simpleName}")
+        change { it.evaluationFailed(IdeateBundle.message("debug.evaluation.failed")) }
+        return@coroutineScope
+      }
+    val result = answer.json.jsonObject
+    fun failed(key: String) = change {
+      it.evaluationFailed(result.getValue(key).jsonPrimitive.content)
+    }
+    when (val type = typeOf(result)) {
+      "Evaluated" -> {
+        val value = result.getValue("xValue").jsonObject
+        val valueId = value.getValue("value").jsonObject.getValue("id")
+        val shown = value.getValue("presentationData").jsonObject
+        change { it.evaluated(valueId) }
+        onEvaluated()
+        launch {
+          answer.flow(shown["fullValueEvaluator"])?.collect { full ->
+            change { it.withFullValue(valueId, full.json) }
+          }
+        }
+        answer.flow(shown["presentation"])?.collect { presentation ->
+          change { it.presented(valueId, presentation.json) }
+        }
+      }
+      "EvaluationError" -> failed("errorMessage")
+      "InvalidExpression" -> failed("error")
+      else -> {
+        unknown("evaluation", type)
+        change { it.evaluationFailed(IdeateBundle.message("debug.evaluation.failed")) }
+      }
+    }
+  }
+
+  /**
+   * `XDebugSessionApi.createDocument` for the Evaluate field, with [expression] (`XExpressionDto`)
+   * in it; [onReply] gets the `XExpressionDocumentDto`, or null when there is none.
+   */
+  fun createDocument(
+    id: String,
+    frontendDocumentId: String,
+    expression: JsonObject,
+    position: DebugPosition,
+    onReply: (JsonWithFlows?) -> Unit,
+  ) {
+    val session = handles.value[id] ?: return onReply(null)
+    launch {
+      onReply(
+        try {
+          apis.session.call(
+            "createDocument",
+            buildJsonObject { put("uid", frontendDocumentId) },
+            session.sessionId,
+            expression,
+            sourcePositionJson(position),
+            JsonPrimitive("EXPRESSION"),
+          ) as JsonWithFlows?
+        } catch (failure: Exception) {
+          ensureActive()
+          log("Debug: no document for Evaluate, ${failure::class.simpleName}")
+          null
+        },
+      )
+    }
   }
 
   /** `FrontendXValueContainer.computeChildren`. The stream stays open: values can change. */

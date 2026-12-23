@@ -10,6 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -66,12 +67,21 @@ class DebugSessionsTest {
   /** The answers of `evaluateFullValue`. */
   private val fullValues = Channel<JsonElement>(Channel.UNLIMITED)
 
+  /** What `evaluateXExpression` gave, one for each call. */
+  private val answers = mutableListOf<CompletableDeferred<JsonWithFlows>>()
+
   private val debug =
     DebugSessions(
       DebugApis(
         manager = api("manager") { if (it == "sessions") running else Unit },
         session =
-          api("session") { if (it == "computeExecutionStacks") threads.receiveAsFlow() else Unit },
+          api("session") {
+            when (it) {
+              "computeExecutionStacks" -> threads.receiveAsFlow()
+              "createDocument" -> message("""{"expressionFlow":"events"}""")
+              else -> Unit
+            }
+          },
         stack =
           api("stack") {
             when (it) {
@@ -106,6 +116,11 @@ class DebugSessionsTest {
             )
           },
         process = api("process") { JsonNull },
+        evaluator =
+          DebuggerJsonApi { method, args ->
+            calls += "evaluator.$method ${args.joinToString(" ")}"
+            CompletableDeferred<JsonWithFlows>().also { answers += it }
+          },
       ),
       JsonNull,
       scope,
@@ -738,6 +753,143 @@ class DebugSessionsTest {
     assertEquals("""stack.computeStackFrames {"includeLibraryFrames":true}""", calls.framesCall())
     newFrames(true, frame(30, "main:5", 4))
     assertEquals(pause().frames.single().id, pause().frame)
+  }
+
+  private val presentations = Channel<JsonWithFlows>(Channel.UNLIMITED)
+
+  /** An `XEvaluationResult.Evaluated` with the value [id]. */
+  private fun evaluated(id: Int) =
+    message(
+      """{"type":"$RPC.XEvaluationResult.Evaluated","xValue":{"value":{"id":{"uid":$id},"name":"total"},
+        "presentationData":{"presentation":"shown","fullValueEvaluator":"full","additionalLink":"link"}}}""",
+      "shown" to presentations.receiveAsFlow(),
+      "full" to flowOf(message("null")),
+    )
+
+  private fun presentResult(part: String, hasChildren: Boolean = false) =
+    presentations.trySend(
+      message(
+        """{"type":"$RPC.XValueSerializedPresentation.ExtendedPresentation","isModified":false,
+          "presentation":{"icon":null,"hasChildren":$hasChildren,"separator":" = ","isShownName":true,
+          "presentationType":null,"parts":[$part]}}""",
+      ),
+    )
+
+  /** Paused, with the variable `total` on the screen. */
+  private fun pausedWithTotal() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    addValues(20, 31 to "total")
+    present(20, 31, part("NumericValue", "3"))
+  }
+
+  /**
+   * The Debug window had no field to evaluate an expression in. Its result is the first row; the
+   * variables are asked for again, as the expression may have changed them, and the result stays.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun anExpressionsResultIsTheFirstRow() {
+    pausedWithTotal()
+    debug.evaluate(tab().id, expressionJson("secret = total"))
+    assertEquals(listOf("result = Collecting data…", "total = 3"), variables())
+    assertEquals(row("result").id, pause().variables?.selected)
+    assertEquals(
+      """evaluator.evaluateXExpression {"uid":20} ${expressionJson("secret = total")} """ +
+        """${Json.parseToJsonElement(position(4))} "INLINE"""",
+      calls.last(),
+    )
+    answers.single().complete(evaluated(41))
+    presentResult(part("NumericValue", "3"), hasChildren = true)
+    assertEquals(
+      2,
+      calls.count {
+        it ==
+          """value.computeChildren ${containerId("XStackFrameId", Json.parseToJsonElement("{\"uid\":20}"))}"""
+      },
+    )
+    addValues(20, 51 to "total")
+    present(20, 51, part("NumericValue", "3"))
+    assertEquals(listOf("result = 3", "total = 3"), variables())
+    assertEquals(row("result").id, pause().variables?.selected)
+    // Its children are asked for as any value's.
+    debug.toggleValue(tab().id, row("result").id)
+    addValues(41, 42 to "field")
+    present(41, 42, part("NumericValue", "1"))
+    assertEquals(listOf("result = 3", "  field = 1", "total = 3"), variables())
+    assertTrue(log.none { "secret" in it }, "an expression is in the log: $log")
+  }
+
+  /**
+   * A result takes the older one's place, an error is told in its row, and all of it goes when the
+   * program goes on.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun aResultIsReplacedAndGoesWithThePause() {
+    pausedWithTotal()
+    debug.evaluate(tab().id, expressionJson("first"))
+    debug.evaluate(tab().id, expressionJson("second"))
+    answers[1].complete(
+      message(
+        """{"type":"$RPC.XEvaluationResult.InvalidExpression","error":"Unknown: second"}""",
+      ),
+    )
+    assertEquals(listOf("result = Unknown: second", "total = 3"), variables())
+    assertEquals(ValueStyle.ERROR, row("result").text.last().style)
+    debug.evaluate(tab().id, expressionJson("third"))
+    answers[2].completeExceptionally(IllegalStateException("third"))
+    assertEquals("result = The expression could not be evaluated", variables().first())
+    pauseAt(9, 19)
+    addValues(20, 31 to "total")
+    present(20, 31, part("NumericValue", "3"))
+    assertEquals(listOf("total = 3"), variables())
+    assertTrue(log.none { "third" in it || "second" in it }, "an expression is in the log: $log")
+  }
+
+  /**
+   * Nothing is evaluated while the view is hidden. A result stays for when it shows again, unless
+   * its value had not come.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun aResultOutlivesTheViewOnlyWithItsValue() {
+    pausedWithTotal()
+    debug.evaluate(tab().id, expressionJson("total"))
+    answers.single().complete(evaluated(41))
+    presentResult(part("NumericValue", "3"))
+    debug.watch(false)
+    debug.evaluate(tab().id, expressionJson("hidden"))
+    assertEquals(1, answers.size)
+    debug.watch(true)
+    assertEquals("result = 3", variables().first())
+    debug.evaluate(tab().id, expressionJson("slow"))
+    debug.watch(false)
+    debug.watch(true)
+    assertEquals(listOf("Collecting data…"), variables())
+  }
+
+  /**
+   * The Evaluate field had no document for the names to complete in.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/508
+   */
+  @Test
+  fun theFieldsDocumentIsMadeAtTheFramesLine() {
+    pausedWithTotal()
+    var replies = 0
+    debug.createDocument(tab().id, "front", expressionJson("to"), pause().position!!) { replies++ }
+    assertEquals("session.createDocument \"EXPRESSION\"", calls.last())
+    debug.createDocument("gone", "front", expressionJson("to"), pause().position!!) {
+      assertNull(it)
+      replies++
+    }
+    assertEquals(2, replies)
   }
 
   private fun List<String>.framesCall() = last { "computeStackFrames" in it }

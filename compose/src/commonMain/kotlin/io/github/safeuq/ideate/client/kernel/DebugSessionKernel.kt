@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.kernel
 
 import fleet.rpc.RemoteApiDescriptor
 import fleet.rpc.RemoteKind
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 
 /**
@@ -76,6 +77,34 @@ internal val DebugSessionApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
         "computeExecutionStacks",
         RemoteKind.Flow(sessionStreams, nullable = false),
         "suspendContextId" to debuggerJson,
+      ),
+      signature(
+        "createDocument",
+        RemoteKind.Data(JsonWithFlowsSerializer(setOf("expressionFlow")).nullable),
+        "frontendDocumentId" to debuggerJson,
+        "sessionId" to debuggerJson,
+        "expression" to debuggerJson,
+        "sourcePosition" to debuggerJson,
+        "evaluationMode" to debuggerJson,
+      ),
+    ),
+  )
+
+/** IntelliJ's `XDebuggerEvaluatorApi`: an expression's value in a frame. */
+internal val DebuggerEvaluatorApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
+  DebuggerApiDescriptor(
+    "$DEBUGGER_RPC_PACKAGE.XDebuggerEvaluatorApi",
+    mapOf(
+      signature(
+        "evaluateXExpression",
+        RemoteKind.Deferred(
+          RemoteKind.Data(JsonWithFlowsSerializer(setOf("presentation", "fullValueEvaluator"))),
+          nullable = false,
+        ),
+        "frameId" to debuggerJson,
+        "expression" to debuggerJson,
+        "position" to debuggerJson,
+        "origin" to debuggerJson,
       ),
     ),
   )
@@ -160,4 +189,5 @@ internal class DebugApis(
   val value: DebuggerJsonApi,
   val tab: DebuggerJsonApi,
   val process: DebuggerJsonApi,
+  val evaluator: DebuggerJsonApi,
 )

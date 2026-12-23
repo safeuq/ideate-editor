@@ -501,6 +501,8 @@ data class SessionState(
    * e.g. the Commit window's message box `"kernel:pecp68j6afdfimptnf61"`.
    */
   val embeddedEditors: Map<String, EditorFile> = emptyMap(),
+  /** The Debug window's Evaluate field, by its key in [embeddedEditors]; null until it is there. */
+  val evaluateEditor: String? = null,
   /** Diff tabs by their [EditorFile.path] in [editors], e.g. `diff:2:RdFileIdInMem(…)`. */
   val diffs: Map<String, DiffTab> = emptyMap(),
   /**

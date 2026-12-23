@@ -863,6 +863,11 @@ class ClientSession(
         }
       }
       launch { followExecutionPoint(sessions) }
+      launch {
+        // After a reconnect the field shows before its session is known again.
+        sessions.state.first { debug -> debug.tabs.any { it.pause != null } }
+        onRd { if (mutableState.value.evaluateEditor == null) openEvaluateEditor() }
+      }
       sessions.follow()
     }
   }
@@ -1015,6 +1020,82 @@ class ClientSession(
   fun selectDebugValue(id: String, row: Int) = debugSessions?.selectValue(id, row)
 
   fun moreDebugValues(id: String, row: Int) = debugSessions?.moreValues(id, row)
+
+  /** The Evaluate field's session ([DebugTab.id]) and place in the program; rd thread only. */
+  private var evaluatedAt: Pair<String, DebugPosition>? = null
+  /** What each session's Evaluate field had when it went, `XExpressionDto`; rd thread only. */
+  private val evaluatedTexts = mutableMapOf<String, JsonObject>()
+
+  /**
+   * Shows the Evaluate field of session [id], at [position]. It gets a new document for each place,
+   * as `XDebuggerEditorBase.setSourcePosition` makes one: names complete as they are there.
+   */
+  fun showEvaluateField(id: String, position: DebugPosition) = onRd {
+    keepEvaluatedText()
+    evaluatedAt = id to position
+    openEvaluateEditor()
+  }
+
+  fun hideEvaluateField() = onRd {
+    keepEvaluatedText()
+    evaluatedAt = null
+    mutableState.value.evaluateEditor?.let(::closeExpressionEditor)
+    mutableState.update { it.copy(evaluateEditor = null) }
+  }
+
+  private fun keepEvaluatedText() {
+    val id = evaluatedAt?.first ?: return
+    evaluatedTexts[id] = evaluateExpression() ?: return
+  }
+
+  /** The Evaluate field's expression, with the text as it is now; null without a field. */
+  private fun evaluateExpression(): JsonObject? {
+    val key = mutableState.value.evaluateEditor ?: return null
+    val text = mutableState.value.embeddedEditors[key]?.text ?: return null
+    val latest = expressionEditors.expression(key) ?: return expressionJson(text)
+    return JsonObject(latest + ("expression" to JsonPrimitive(text)))
+  }
+
+  private fun openEvaluateEditor() {
+    val at = evaluatedAt ?: return
+    val (id, position) = at
+    val sessions = debugSessions ?: return
+    val fileId = fileIdOf(position.fileId)
+    val frontendDocumentId = FleetRpc.newUid()
+    showExpressionEditor(
+      "Evaluate",
+      frontendDocumentId,
+      // Asked at each colouring: the file may open after the field.
+      { fileId?.let { documentPaths[it.backendId] } },
+      { shown ->
+        if (evaluatedAt !== at) closeExpressionEditor(shown)
+        else {
+          mutableState.value.evaluateEditor?.let(::closeExpressionEditor)
+          mutableState.update { it.copy(evaluateEditor = shown) }
+        }
+      },
+    ) { onReply ->
+      sessions.createDocument(
+        id,
+        frontendDocumentId,
+        evaluatedTexts[id] ?: expressionJson(""),
+        position,
+        onReply,
+      )
+    }
+  }
+
+  /** Enter in the Evaluate field; an empty one does nothing. */
+  fun evaluate(id: String) = onRd {
+    val expression = evaluateExpression() ?: return@onRd
+    val text = expression.getValue("expression").jsonPrimitive.content
+    if (text.isBlank()) return@onRd
+    saveRecentExpression(EVALUATE_HISTORY, text, expression)
+    debugSessions?.evaluate(id, expression)
+  }
+
+  /** The expressions evaluated before, newest first. */
+  fun recentEvaluations() = recentExpressions(EVALUATE_HISTORY)
 
   suspend fun debugValueToCopy(id: String, row: Int) = debugSessions?.textToCopy(id, row)
 
@@ -3507,20 +3588,40 @@ class ClientSession(
         ExpressionDocuments.firstNonSpaceOffset(text, breakpoint.line),
         virtualFileIdJson(fileId),
       )
+    showExpressionEditor(key, frontendDocumentId, { breakpoint.path }, onShown) { onReply ->
+      kernel.createExpressionDocument(args, onReply)
+    }
+  }
+
+  /**
+   * [create] asks for the document; its editor is coloured as the file at [path] is. [name] is for
+   * the log.
+   */
+  private fun showExpressionEditor(
+    name: String,
+    frontendDocumentId: String,
+    path: () -> String?,
+    onShown: (String) -> Unit,
+    create: (onReply: (JsonWithFlows?) -> Unit) -> Unit,
+  ) {
+    val kernel = findKernel ?: return log("No project kernel; no expression editor")
     expressionEditors.expect(frontendDocumentId) { shown ->
-      when (breakpoint.path.substringAfterLast('.')) {
-        "java" -> expressionColours[shown] = JavaExpressionColours::of
-        "kt",
-        "kts" -> expressionColours[shown] = KotlinExpressionColours::of
+      expressionColours[shown] = { text ->
+        when (path()?.substringAfterLast('.')) {
+          "java" -> JavaExpressionColours.of(text)
+          "kt",
+          "kts" -> KotlinExpressionColours.of(text)
+          else -> emptyList()
+        }
       }
       onShown(shown)
     }
-    kernel.createExpressionDocument(args) { reply ->
+    create { reply ->
       val expressionFlow = reply?.flow(reply.json.jsonObject["expressionFlow"])
       if (expressionFlow == null)
-        return@createExpressionDocument onRd {
+        return@create onRd {
           expressionEditors.forget(frontendDocumentId)
-          log("createDocument for $key: no editors provider")
+          log("createDocument for $name: no editors provider")
         }
       // The expression the backend makes of the document's text after each change, saved as is.
       val job =
@@ -3540,8 +3641,10 @@ class ClientSession(
   }
 
   /** The recent expressions of a breakpoint's [field], newest first. */
-  fun recentExpressions(field: ExpressionField): List<String> =
-    projectId?.value?.let { savedEditors?.readRecentExpressions(it, field.historyId) }.orEmpty()
+  fun recentExpressions(field: ExpressionField): List<String> = recentExpressions(field.historyId)
+
+  private fun recentExpressions(historyId: String): List<String> =
+    projectId?.value?.let { savedEditors?.readRecentExpressions(it, historyId) }.orEmpty()
 
   /** Puts a recent expression's [text] into the expression editor shown under [key]. */
   fun replaceExpression(key: String, text: String) = onRd {
@@ -3553,12 +3656,12 @@ class ClientSession(
   }
 
   /** The panels' saveTextInHistory, on every close; [document] is the text's own expression. */
-  private fun saveRecentExpression(field: ExpressionField, text: String, document: JsonObject?) {
+  private fun saveRecentExpression(historyId: String, text: String, document: JsonObject?) {
     val project = projectId?.value ?: return
     val latest = document?.takeIf { it["expression"]?.jsonPrimitive?.contentOrNull == text }
     savedEditors?.addRecentExpression(
       project,
-      field.historyId,
+      historyId,
       RecentExpression(
         text,
         (latest?.get("language") as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull,
@@ -3667,8 +3770,8 @@ class ClientSession(
       )
     val condition = settings.conditionEditor?.let(expressionEditors::expression)
     val logExpression = settings.logExpressionEditor?.let(expressionEditors::expression)
-    saveRecentExpression(ExpressionField.CONDITION, saved.condition, condition)
-    saveRecentExpression(ExpressionField.LOG, saved.logExpression, logExpression)
+    saveRecentExpression(ExpressionField.CONDITION.historyId, saved.condition, condition)
+    saveRecentExpression(ExpressionField.LOG.historyId, saved.logExpression, logExpression)
     Breakpoints.changes(breakpoint, saved, condition, logExpression).forEach { change ->
       // Without the value: an expression can hold private text.
       log("Breakpoint ${request.key}: ${change.method}")
@@ -6947,3 +7050,6 @@ internal fun projectAfterShownClosed(
   openPaths: Collection<String>,
   closedPath: String?,
 ): String? = if (sessionAlive) openPaths.firstOrNull { it != closedPath } else null
+
+/** The Evaluate field's history (`XWatchesViewImpl`). */
+private const val EVALUATE_HISTORY = "evaluateExpression"
