@@ -34,6 +34,27 @@ class FindInFilesPagingTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/258
+   *
+   * After Replace moved a match, loading more finds it at its new place and doesn't add it twice.
+   */
+  @Test
+  fun aMovedRowIsNotAddedTwice() {
+    val paging = FindInFilesPaging(pageSize)
+    val rows = mutableListOf<FindInFilesRow>()
+    paging.beginPass()
+    paging.addRow(rows, row("a", 1, 10), 0)
+    paging.addRow(rows, row("a", 1, 20), 1)
+    rows.removeAt(0)
+    rows[0] = row("a", 1, 23)
+    paging.rowsMoved(rows)
+    paging.beginLoadMorePass(rows.size)
+    paging.beginPass()
+    paging.addRow(rows, row("a", 1, 23), 0)
+    assertEquals(listOf(23), rows.map { it.navigationOffset })
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/331
    *
    * A pass that stops short of its cap has found everything.

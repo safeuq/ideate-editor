@@ -266,6 +266,9 @@ data class GutterIcon(
 /** A short message for the status bar's notice (ClientScreen shows it for 3 seconds). */
 data class Notice(val text: String, val serial: Int)
 
+/** Find in Files' popup: its first [query], e.g. the editor's selection, and its [replace] mode. */
+data class FindInFilesOpen(val query: String, val replace: Boolean)
+
 /**
  * The pane whose context the main menu uses, as JetBrains Client takes the focused component's data
  * context: the last of these to have the focus (opening the menu takes the focus away).
@@ -559,8 +562,8 @@ data class SessionState(
   val usages: UsagesPopup? = null,
   /** The open Search Everywhere popup. */
   val search: SearchPopup? = null,
-  /** The open Find in Files popup (⇧⌘F): its first query, e.g. the editor's selection. */
-  val findInFiles: String? = null,
+  /** The open Find in Files (⇧⌘F) or Replace in Files (⇧⌘R) popup. */
+  val findInFiles: FindInFilesOpen? = null,
   /**
    * An action chosen in Search Everywhere's Actions tab, after the popup closed: the screen runs it
    * as a shortcut would, Ideate's own handler first ([foundActionTaken] clears it).

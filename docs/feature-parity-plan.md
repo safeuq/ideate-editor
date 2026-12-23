@@ -958,3 +958,45 @@ Different from JetBrains Client: the masks in the list are fixed (IntelliJ puts 
 adds what was typed), and Directory has no list of recent folders and no browse button.
 
 Left: Scope, the preview, Replace in Files, Open in Find Window, files outside the project.
+
+## Addendum (2026-12-23, 16:45 IST): Replace in Files (issue 258)
+
+⇧⌘R, or ⇧⌘R in the open Find popup; ⇧⌘F goes back. Sizes from the inspector (`FindPopupPanel`, JetBrains Client
+263.7307.200, 719 wide):
+
+| Part | Size |
+|---|---|
+| Title row, find row, replace row, scope row | 42, 40, 40, 42 high |
+| List | 238 high, rows of 24; one row per match, not per line as in Find |
+| Bottom row | 44 high; Replace All 102 × 34, Replace 83 × 34, 6 apart |
+
+**Who replaces.** As in JetBrains Client:
+
+| Button | Who | How |
+|---|---|---|
+| Replace (Enter) | the client | the match's own document, through the editor (D48) |
+| Replace All (⇧⌥Enter) | the backend | `FindInFilesApi.performFindAllOrReplaceAll(findModel, openInNewTab, projectId)` with `"isReplaceState":true,"myStringToReplace":"tiger9","isPromptOnReplace":false` |
+
+- Replace All asks first when the matches are in more than one file: "Replace 6 occurrences of 'zebra' across 3 files
+  with 'tiger9'?" The backend searches again, so it never uses old positions, and makes one command of it.
+- Replace looks at the text again before it changes anything: a match must still start at the same offset, on the same
+  line, with the same length. "foo foo" with the second one chosen changes the second one. A moved match is told.
+- **A read-only file.** Replace asks `VfsModel.findFile` for `isWritable` first and says "Locked.java is read-only;
+  nothing was replaced". It has to ask: the backend answers a patch for a read-only file with success and doesn't
+  apply it (issue 595). With Replace All the backend shows its own Clear Read-Only Status dialog; Cancel replaces
+  nothing in any file.
+- **Undo.** One Undo takes back a whole Replace All, also in files that aren't open. The answer to Undo is one patch
+  with the changes of every document; Ideate gave it only to the editor that asked, so another open tab kept the
+  replaced text (issue 598, fixed here).
+- The count in the title is that of the search and doesn't go down after a Replace, as in the client.
+
+Checked live against a 263.7307.200 backend on macOS: Replace by key and by mouse, two matches in one line, a file that
+was open and one that wasn't, the read-only file with both buttons, Replace All with one Undo (three files, one of them
+not open), a regular expression with a group that isn't there ("No group 9"), ⇧⌘R in the Find popup. Not checked live:
+a file changed after the search (it has a test), a narrow window, a phone.
+
+Known limit: the modules are read when the popup opens. A module removed before Replace All could make the backend use
+the whole project.
+
+Left: Scope, the preview, Open in Find Window, several rows at once ("Replace N Occurrences"), files outside the
+project.

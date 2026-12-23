@@ -399,6 +399,14 @@ private constructor(
       onEnd()
     }
 
+  /** Replaces every match of [query], in the backend (`FindAndReplaceServiceImpl`). */
+  fun replaceAllInFiles(query: FindInFilesQuery): Job {
+    requireNotNull(query.replacement) { "Not a replace query" }
+    return inKernel("Replace in Files") {
+      it.findInFiles.performFindAllOrReplaceAll(query.toFindModel(), false, projectId())
+    }
+  }
+
   /** The project's modules, for the Module scope of Find in Files (`ModulesStateService`). */
   fun modules(onNames: (List<String>) -> Unit): Job =
     inKernel("Modules") {

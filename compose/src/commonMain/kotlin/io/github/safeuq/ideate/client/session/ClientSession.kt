@@ -218,6 +218,7 @@ import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import io.github.safeuq.ideate.client.session.terminal.terminateQuestion
 import io.github.safeuq.ideate.client.session.terminal.withTerminals
+import io.github.safeuq.ideate.client.ui.FileReplacement
 import io.github.safeuq.ideate.client.ui.FloatingToolbar
 import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.IconJar
@@ -225,11 +226,14 @@ import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.SubMenu
+import io.github.safeuq.ideate.client.ui.caretAfterChange
 import io.github.safeuq.ideate.client.ui.joinedRanges
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.allowsKeyboardShortcut
 import io.github.safeuq.ideate.client.ui.lux.luxFactor
 import io.github.safeuq.ideate.client.ui.lux.toBackendPixels
+import io.github.safeuq.ideate.client.ui.replacementInFile
+import io.github.safeuq.ideate.client.ui.replacementRefused
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
 import io.github.safeuq.ideate.client.ui.toolWindowButtons
@@ -257,6 +261,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -504,6 +509,7 @@ class ClientSession(
    * offset and the selection's other end (equal when nothing is selected) in the file's text.
    */
   private val caretsToRestore = mutableMapOf<String, (String) -> Pair<Int, Int>>()
+  private val afterCaretRestored = mutableMapOf<String, (EditSession) -> Unit>()
   /** Saved scroll of those files: dp from the view's top to the caret line's top. */
   private val scrollsToRestore = mutableMapOf<String, Int>()
   /** A restored caret's scroll with the [EditorFile.caretToShow] it belongs to. */
@@ -1702,9 +1708,12 @@ class ClientSession(
     onMissing: () -> Unit = {},
     /** Scrolls only when the caret's line isn't on the screen, instead of centring it. */
     makeVisible: Boolean = false,
+    /** Runs once the caret is there. */
+    then: ((EditSession) -> Unit)? = null,
     caretAndAnchor: (String) -> Pair<Int, Int>,
   ) = onRd {
     caretsToRestore[path] = caretAndAnchor
+    if (then == null) afterCaretRestored -= path else afterCaretRestored[path] = then
     if (makeVisible) caretsToMakeVisible += path else caretsToMakeVisible -= path
     scrollsToRestore.remove(path)
     if (mutableState.value.editors.any { it.path == path }) {
@@ -2072,9 +2081,14 @@ class ClientSession(
 
   /**
    * Opens the Find in Files popup (⇧⌘F, docs/feature-parity-plan.md section 4) with the selected
-   * editor's selection, if any, as its query.
+   * editor's selection, if any, as its query; [replace] opens it as Replace in Files (⇧⌘R). An open
+   * popup changes to the other mode (`FindPopupPanel`'s own ⇧⌘F and ⇧⌘R).
    */
-  fun openFindInFiles() = onRd {
+  fun openFindInFiles(replace: Boolean = false) = onRd {
+    if (mutableState.value.findInFiles != null)
+      return@onRd mutableState.update {
+        it.copy(findInFiles = it.findInFiles?.copy(replace = replace))
+      }
     if (findKernel == null) return@onRd log("No project yet; Find in Files not opened")
     val selection =
       editSessions.entries
@@ -2084,7 +2098,7 @@ class ClientSession(
         // too.
         ?.let { it.text.substring(it.selectionStart, it.selectionEnd) }
         .orEmpty()
-    mutableState.update { it.copy(findInFiles = selection) }
+    mutableState.update { it.copy(findInFiles = FindInFilesOpen(selection, replace)) }
   }
 
   fun closeFindInFiles() = mutableState.update { it.copy(findInFiles = null) }
@@ -2125,12 +2139,84 @@ class ClientSession(
    * ponytail: a file outside the project shown as `~/…` doesn't open; use `fileId` once Ideate can
    * resolve a `VirtualFileId`.
    */
-  fun openFindResult(row: FindInFilesRow) {
-    val path =
-      if (row.presentablePath.startsWith("/")) row.presentablePath
-      else
-        "${findProjectPath ?: return log("No project path; cannot open ${row.presentablePath}")}/${row.presentablePath}"
-    openSelected(path, row.navigationOffset, row.length)
+  fun openFindResult(row: FindInFilesRow) =
+    openSelected(findResultPath(row), row.navigationOffset, row.length)
+
+  private fun findResultPath(row: FindInFilesRow): String =
+    if (row.presentablePath.startsWith("/")) row.presentablePath
+    else "${checkNotNull(findProjectPath) { "No project path" }}/${row.presentablePath}"
+
+  /** Replace in Files' Replace All: the backend replaces every match of [query] itself. */
+  fun replaceAllInFiles(query: FindInFilesQuery) {
+    findKernel?.replaceAllInFiles(query) ?: log("No project; nothing replaced")
+  }
+
+  /**
+   * Replace in Files' Replace: opens [row]'s file in a tab and replaces the match as the find bar
+   * does, so Undo there takes it back (docs/deviations.md D48). A file that is open already is
+   * changed where it is: its tab isn't selected and its caret stays, as in JetBrains Client.
+   */
+  suspend fun replaceInFile(row: FindInFilesRow, query: FindInFilesQuery): FileReplacement {
+    val done = CompletableDeferred<FileReplacement>()
+    val path = findResultPath(row)
+    // Made here and not answered in time: it stays, as a typed character does.
+    var made: FileReplacement? = null
+    fun replaceIn(editor: EditSession, caret: Int) {
+      // Not when the wait below ended: the text would change with nothing on the screen saying so.
+      if (!done.isActive) return
+      val replacement = replacementInFile(editor.text, row, query)
+      val change = (replacement as? FileReplacement.Change)?.change
+      if (change == null) {
+        done.complete(replacement)
+        return
+      }
+      completion?.cancel()
+      made = replacement
+      editor.replace(
+        change.offset,
+        change.oldText,
+        change.newText,
+        caretAfterChange(caret, change),
+        wholeTextReplaced = false,
+      ) {
+        val refused = replacementRefused(editor.text, row, query, replacement)
+        done.complete(if (refused) FileReplacement.Refused else replacement)
+      }
+    }
+    fun replaceInEditor() {
+      val open = editSessions.entries.firstOrNull { pathOf(it.key) == path }?.value
+      if (open != null && open.isReady && path !in caretsToRestore)
+        return replaceIn(open, open.caret)
+      val end = row.navigationOffset + row.length
+      openAt(
+        path,
+        onMissing = { done.complete(FileReplacement.NotOpened) },
+        // The editor's own caret is still at the start: its move can wait for the file editor's id.
+        then = { replaceIn(it, end) },
+      ) {
+        end to row.navigationOffset
+      }
+    }
+    onRd {
+      // Asked first: the backend answers a patch for a read-only file with success and doesn't
+      // apply it, so the text here would no longer be the file's.
+      val files = vfs ?: return@onRd done.complete(FileReplacement.NotOpened).let {}
+      files.findFile.start(lifetime, findFileParams(path, tabUrls[path])).result.advise(lifetime) {
+        val properties = runCatching { it.unwrap() }.getOrNull()?.properties
+        when {
+          properties == null -> done.complete(FileReplacement.NotOpened)
+          !properties.isWritable -> done.complete(FileReplacement.ReadOnly)
+          else -> replaceInEditor()
+        }
+      }
+    }
+    try {
+      return withTimeoutOrNull(OPEN_TO_REPLACE_MS) { done.await() }
+        ?: made
+        ?: FileReplacement.NotOpened
+    } finally {
+      done.cancel()
+    }
   }
 
   /** Search Everywhere's kernel, which also carries `FindInFilesApi`, and its project's folder. */
@@ -2144,6 +2230,7 @@ class ClientSession(
       REDO -> redo()
       FIND_IN_PATH -> openFindInFiles()
       VIEW_BREAKPOINTS -> viewBreakpoints()
+      REPLACE_IN_PATH -> openFindInFiles(replace = true)
       else ->
         onRd {
           val context =
@@ -4486,7 +4573,8 @@ class ClientSession(
         val session =
           editSessions.values.firstOrNull { it.hasPending(response.requestId) } ?: continue
         when (response) {
-          is RdSuccessResponse -> session.response(response.requestId, response.patch)
+          is RdSuccessResponse ->
+            editSessions.values.toList().answered(session, response.requestId, response.patch)
           is RdRetryResponse -> {
             log("Request ${response.requestId} to be sent again: ${response.message}")
             session.retry(response.requestId, response.message)
@@ -5644,6 +5732,7 @@ class ClientSession(
       caretsMadeVisible[path] = caretsRestored.getValue(path) + session.backendCaretMoves
     val (caretOffset, anchorOffset) = offsetIn(session.text)
     session.moveCaret(caretOffset, anchorOffset)
+    afterCaretRestored.remove(path)?.invoke(session)
   }
 
   /**
@@ -6759,6 +6848,10 @@ class ClientSession(
     /** The Breakpoints dialog, which is the client's own too (`ViewBreakpointsAction`). */
     const val VIEW_BREAKPOINTS = "ViewBreakpoints"
     const val VIEW_BREAKPOINTS_LABEL = "View Breakpoints…"
+    const val REPLACE_IN_PATH = "ReplaceInPath"
+
+    /** How long Replace in Files waits for a file to open. */
+    private const val OPEN_TO_REPLACE_MS = 15_000L
 
     /** About two frames at 60 Hz. */
     const val MARKUP_DELAY_MS = 32L

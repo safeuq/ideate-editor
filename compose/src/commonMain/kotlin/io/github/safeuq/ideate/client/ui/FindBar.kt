@@ -117,7 +117,7 @@ internal class ReplaceActions(
 
 /** `FindSettings`' recent searches and replacements, for this run. */
 private val recentSearches = SearchHistory(size = 30)
-private val recentReplacements = SearchHistory(size = 30)
+internal val recentReplacements = SearchHistory(size = 30)
 
 /** The last query of this run, for a bar opened with no selection (IntelliJ's find history). */
 internal var lastFindOptions = FindOptions("")
@@ -391,7 +391,7 @@ private fun ReplaceField(state: FindBarState, modifier: Modifier, onSubmit: () -
 
 /** A toggle inside a field, e.g. Cc. */
 @Composable
-private fun FieldToggle(icon: String, name: String, on: Boolean, onToggle: () -> Unit) {
+internal fun FieldToggle(icon: String, name: String, on: Boolean, onToggle: () -> Unit) {
   HelpTooltip(name, TooltipAlignment.BOTTOM) {
     IconButton("expui/inline/$icon.svg", name, onToggle, selected = on)
   }

@@ -107,6 +107,7 @@ class FindInFilesKernelTest {
   fun findInPathIsDrawnByIdeateNotGreyedOut() {
     assertEquals("FindInPath", ClientSession.FIND_IN_PATH)
     assertFalse(ClientSession.FIND_IN_PATH in ActionMenus.UNSHOWN_ACTIONS)
+    assertFalse(ClientSession.REPLACE_IN_PATH in ActionMenus.UNSHOWN_ACTIONS)
   }
 
   private companion object {

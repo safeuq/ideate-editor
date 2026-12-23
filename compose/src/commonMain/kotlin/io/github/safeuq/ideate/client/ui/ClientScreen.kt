@@ -274,7 +274,11 @@ fun ClientScreen(
           return true
         }
         if (actionId == ClientSession.FIND_IN_PATH) {
-          if (state.findInFiles == null) session.openFindInFiles()
+          session.openFindInFiles()
+          return true
+        }
+        if (actionId == ClientSession.REPLACE_IN_PATH) {
+          session.openFindInFiles(replace = true)
           return true
         }
         if (actionId == ClientSession.VIEW_BREAKPOINTS) {
@@ -1588,9 +1592,10 @@ fun ClientScreen(
         BackendOverlays(state, session, Modifier.overWindow())
     }
     if (popupOwner == null) BackendOverlays(state, session, Modifier.fillMaxSize())
-    state.findInFiles?.let { initialQuery ->
+    state.findInFiles?.let { opened ->
       FindInFilesPopup(
-        initialQuery,
+        opened.query,
+        opened.replace,
         session,
         top = Islands.toolbarHeight + Islands.islandGap,
         maxHeight = maxHeight * 0.6f,

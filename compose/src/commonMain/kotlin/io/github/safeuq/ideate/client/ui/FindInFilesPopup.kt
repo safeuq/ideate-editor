@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -30,6 +31,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -41,7 +43,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -62,15 +67,22 @@ import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.TextOptions
 import io.github.safeuq.ideate.client.session.iconPath
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
+import io.github.safeuq.ideate.client.ui.component.DefaultButton
 import io.github.safeuq.ideate.client.ui.component.FieldLook
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.LayerPopup
+import io.github.safeuq.ideate.client.ui.component.OutlinedButton
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
 import io.github.safeuq.ideate.client.ui.component.fieldFrame
 import io.github.safeuq.ideate.client.ui.component.popupContainer
+import io.github.safeuq.ideate.client.ui.dialog.DialogAction
+import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
+import io.github.safeuq.ideate.client.ui.dialog.MessageKind
+import io.github.safeuq.ideate.client.ui.keymap.KeyContext
+import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -78,6 +90,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * IntelliJ's Find in Files popup (`FindPopupPanel`, platform/lang-impl/src/com/intellij/find/impl):
@@ -89,6 +102,7 @@ import kotlinx.coroutines.flow.first
 @Composable
 internal fun FindInFilesPopup(
   initialQuery: String,
+  replace: Boolean,
   session: ClientSession,
   top: Dp,
   maxHeight: Dp,
@@ -113,12 +127,32 @@ internal fun FindInFilesPopup(
   // FindPopupPanel.getValidationInfo: nothing is searched while one of these is wrong.
   val maskProblem = if (masked) fileMaskProblem(mask) else null
   var noDirectory by remember { mutableStateOf(false) }
+  var replacement by remember { mutableStateOf("") }
+  var preserveCase by remember { mutableStateOf(false) }
+  /** What the last Replace couldn't do, under the list. */
+  var notReplaced by remember { mutableStateOf<String?>(null) }
+  var replaceError by remember { mutableStateOf<String?>(null) }
+  var replaceAllAsked by remember { mutableStateOf<FindInFilesQuery?>(null) }
+  var replacing by remember { mutableStateOf(false) }
+  val scopeOfReplace = rememberCoroutineScope()
   val rows = remember { mutableStateListOf<FindInFilesRow>() }
   var selected by remember { mutableIntStateOf(0) }
   var searching by remember { mutableStateOf(false) }
   val listState = rememberLazyListState()
   val paging = remember { FindInFilesPaging(FindInFilesPaging.PAGE_SIZE) }
   var countText by remember { mutableStateOf("") }
+  fun findQuery(newText: String) =
+    FindInFilesQuery(
+      query,
+      options.matchCase,
+      options.words,
+      options.regex,
+      context,
+      mask.takeIf { masked },
+      scope,
+      newText.takeIf { replace },
+      preserveCase,
+    )
   fun nearEnd(): Boolean {
     val info = listState.layoutInfo
     val last = info.visibleItemsInfo.lastOrNull() ?: return true
@@ -128,8 +162,9 @@ internal fun FindInFilesPopup(
         info.viewportEndOffset
     return nearListEnd(yetToScroll, info.viewportEndOffset - info.viewportStartOffset)
   }
-  LaunchedEffect(query, options, context, masked, mask.takeIf { masked }, scope) {
+  LaunchedEffect(query, options, context, masked, mask.takeIf { masked }, scope, replace) {
     noDirectory = false
+    notReplaced = null
     rows.clear()
     selected = 0
     paging.resetForFreshSearch()
@@ -138,16 +173,8 @@ internal fun FindInFilesPopup(
     // Searching from the first key, so "Nothing found" doesn't flash during the wait.
     searching = true
     delay(DEBOUNCE_MS)
-    val findQuery =
-      FindInFilesQuery(
-        query,
-        options.matchCase,
-        options.words,
-        options.regex,
-        context,
-        mask.takeIf { masked },
-        scope,
-      )
+    // The new text doesn't change what is found, so typing it doesn't search again.
+    val findQuery = findQuery("")
     // FindPopupResultsAutoloadHandler: no "+" while a pass streams its rows; at a pass's end "+"
     // while more can load.
     fun updateCount(incomplete: Boolean) {
@@ -213,6 +240,82 @@ internal fun FindInFilesPopup(
     session.openFindResult(row)
     onChosen()
   }
+  /** `myReplaceSelectedButton`: the selected match, then the next one is selected. */
+  fun replaceSelected() {
+    val row = rows.getOrNull(selected) ?: return
+    if (replacing) return
+    replacing = true
+    notReplaced = null
+    scopeOfReplace.launch {
+      try {
+        when (val done = session.replaceInFile(row, findQuery(replacement))) {
+          is FileReplacement.Change -> {
+            val left = rowsAfterReplace(rows.toList(), row, done)
+            rows.clear()
+            rows.addAll(left)
+            paging.rowsMoved(rows)
+            selected = selected.coerceIn(0, maxOf(rows.lastIndex, 0))
+          }
+          is FileReplacement.Malformed -> replaceError = done.message
+          FileReplacement.Moved ->
+            notReplaced =
+              IdeateBundle.message("find.in.files.replace.moved", row.shortenPresentablePath)
+          FileReplacement.NotOpened ->
+            notReplaced =
+              IdeateBundle.message("find.in.files.replace.not.opened", row.shortenPresentablePath)
+          FileReplacement.ReadOnly ->
+            notReplaced =
+              IdeateBundle.message("find.in.files.replace.read.only", row.shortenPresentablePath)
+          FileReplacement.Refused ->
+            notReplaced =
+              IdeateBundle.message("find.in.files.replace.refused", row.shortenPresentablePath)
+        }
+      } finally {
+        replacing = false
+      }
+    }
+  }
+  fun replaceAllNow(replaceQuery: FindInFilesQuery) {
+    session.replaceAllInFiles(replaceQuery)
+    session.closeFindInFiles()
+  }
+  /** `FindPopupPanel.doOK`: asks only with matches in more than one file. */
+  fun replaceAll() {
+    val row = rows.firstOrNull() ?: return
+    val replaceQuery = findQuery(replacement)
+    replaceError = replaceAllProblem(row, replaceQuery)
+    if (replaceError != null) return
+    if (rows.size > 1 && paging.fileCount != 1) replaceAllAsked = replaceQuery
+    else replaceAllNow(replaceQuery)
+  }
+  fun submit() {
+    if (replace) replaceSelected() else rows.getOrNull(selected)?.let(::choose)
+  }
+  val modeKeys =
+    object : KeyContext {
+      override val editableText = true
+
+      override fun perform(actionId: String): Boolean {
+        session.openFindInFiles(replace = actionId == ClientSession.REPLACE_IN_PATH)
+        return true
+      }
+
+      override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) = Unit
+    }
+  fun onKey(event: KeyEvent): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+    if (KeymapDispatcher.dispatch(event, modeKeys) { it in FIND_MODE_ACTIONS }) return true
+    when (event.key) {
+      Key.DirectionUp -> selected = (selected - 1).coerceAtLeast(0)
+      Key.DirectionDown -> selected = (selected + 1).coerceAtMost(maxOf(rows.lastIndex, 0))
+      Key.Enter,
+      Key.NumPadEnter ->
+        if (replace && event.isShiftPressed && event.isAltPressed) replaceAll() else submit()
+      Key.Escape -> session.closeFindInFiles()
+      else -> return false
+    }
+    return true
+  }
   LayerPopup(
     position = remember(top, density) { SearchPosition(with(density) { top.roundToPx() }) },
     onDismissRequest = session::closeFindInFiles,
@@ -228,7 +331,7 @@ internal fun FindInFilesPopup(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         BasicText(
-          "Find in Files",
+          if (replace) IdeateBundle.message("find.in.files.replace.title") else "Find in Files",
           style = fonts.label(Islands.text).copy(fontWeight = FontWeight.Bold),
         )
         Spacer(Modifier.width(12.dp))
@@ -262,32 +365,47 @@ internal fun FindInFilesPopup(
         query,
         { query = it },
         Modifier.focusRequester(focus)
-          .onPreviewKeyEvent { event ->
-            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-            when (event.key) {
-              Key.DirectionUp -> selected = (selected - 1).coerceAtLeast(0)
-              Key.DirectionDown -> selected = (selected + 1).coerceAtMost(rows.lastIndex)
-              Key.Enter,
-              Key.NumPadEnter -> rows.getOrNull(selected)?.let(::choose)
-              Key.Escape -> session.closeFindInFiles()
-              else -> return@onPreviewKeyEvent false
-            }
-            true
-          }
+          .onPreviewKeyEvent(::onKey)
           .padding(horizontal = 14.dp, vertical = 2.dp),
         placeholder = "",
         undecorated = true,
-        onSubmit = { rows.getOrNull(selected)?.let(::choose) },
+        onSubmit = ::submit,
         trailing = { TextToggles(options) { options = it } },
       )
+      if (replace)
+        SearchTextField(
+          replacement,
+          { replacement = it },
+          Modifier.onPreviewKeyEvent(::onKey).padding(horizontal = 14.dp, vertical = 2.dp),
+          placeholder = IdeateBundle.message("find.replace"),
+          undecorated = true,
+          history = recentReplacements,
+          onSubmit = ::submit,
+          trailing = {
+            FieldToggle("preserveCase", IdeateBundle.message("find.preserve.case"), preserveCase) {
+              preserveCase = !preserveCase
+            }
+          },
+        )
       ScopeRow(scope, modules, session::findDirectory) { scope = it }
       Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
       LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight).padding(vertical = 4.dp),
+        // Replace takes rows away: the list keeps its height, so the buttons stay where they are.
+        modifier =
+          Modifier.fillMaxWidth()
+            .heightIn(
+              min =
+                if (replace && rows.isNotEmpty()) minOf(FindLooks.listHeight, maxHeight) else 0.dp,
+              max = maxHeight,
+            )
+            .padding(vertical = 4.dp),
       ) {
         items(rows.size) { position ->
-          ResultRow(rows[position], position == selected) { choose(rows[position]) }
+          ResultRow(rows[position], position == selected) {
+            // A click opens the match in Find in Files; here it chooses the one to replace.
+            if (replace) selected = position else choose(rows[position])
+          }
         }
       }
       val problem =
@@ -298,6 +416,59 @@ internal fun FindInFilesPopup(
           style = fonts.label(if (problem != null) Islands.textError else Islands.textSecondary),
           modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         )
+      if (replace) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
+        FlowRow(
+          Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+          itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+          notReplaced?.let {
+            BasicText(it, Modifier.weight(1f), style = fonts.label(Islands.textError))
+          }
+          OutlinedButton(
+            IdeateBundle.message("find.replace.all"),
+            enabled = rows.isNotEmpty() && !replacing,
+            onClick = ::replaceAll,
+          )
+          DefaultButton(
+            IdeateBundle.message("find.replace"),
+            enabled = rows.isNotEmpty() && !replacing,
+            onClick = ::replaceSelected,
+          )
+        }
+      }
+      replaceAllAsked?.let { replaceQuery ->
+        val plus = if (paging.isExhausted) "" else "+"
+        val close = { replaceAllAsked = null }
+        MessageDialog(
+          title = IdeateBundle.message("find.replace.all"),
+          message =
+            replaceAllQuestion(
+              replaceQuery,
+              "${paging.matchCount}$plus",
+              "${paging.fileCount}$plus",
+            ),
+          kind = MessageKind.QUESTION,
+          actions =
+            listOf(
+              DialogAction(IdeateBundle.message("find.replace")) { replaceAllNow(replaceQuery) },
+              DialogAction(IdeateBundle.message("dialog.cancel"), onClick = close),
+            ),
+          onCancel = close,
+        )
+      }
+      replaceError?.let { message ->
+        val ok = DialogAction(IdeateBundle.message("dialog.ok")) { replaceError = null }
+        MessageDialog(
+          title = IdeateBundle.message("find.replace.error"),
+          message = message,
+          kind = MessageKind.ERROR,
+          actions = listOf(ok),
+          onCancel = { replaceError = null },
+          focused = ok,
+        )
+      }
     }
   }
 }
@@ -525,7 +696,11 @@ private object FindLooks {
   val maskWidth = 79.dp
   val scopeWidth = 294.dp
   val arrowWidth = 24.dp
+  val listHeight = 238.dp
 
   val rowHeight
     get() = Islands.int("List.rowHeight", 24).dp
 }
+
+/** The keys that change an open popup between Find and Replace (`FindPopupPanel`). */
+private val FIND_MODE_ACTIONS = setOf(ClientSession.FIND_IN_PATH, ClientSession.REPLACE_IN_PATH)

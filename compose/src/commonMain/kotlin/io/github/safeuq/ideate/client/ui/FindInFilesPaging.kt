@@ -94,6 +94,12 @@ internal class FindInFilesPaging(private val pageSize: Int) {
     } else rows[at] = row
   }
 
+  /** Replace took a row away and moved others: [rows] are the ones to know again when more load. */
+  fun rowsMoved(rows: List<FindInFilesRow>) {
+    rowKeys.clear()
+    rows.mapTo(rowKeys, ::rowKey)
+  }
+
   /** A pass that ended by itself: [occurrences] results came for a cap of [maxUsages]. */
   fun recordPassFinished(loadMore: Boolean, rowCount: Int, occurrences: Int, maxUsages: Int) {
     isExhausted = occurrences < maxUsages

@@ -28,6 +28,9 @@ data class FindInFilesQuery(
   /** The file mask, e.g. `*.java,!*Test.java`; null for all files. */
   val fileMask: String? = null,
   val scope: FindInFilesScope = FindInFilesScope.Project,
+  /** Replace in Files' new text; null for Find in Files. */
+  val replacement: String? = null,
+  val preserveCase: Boolean = false,
 ) {
   /**
    * IntelliJ's `FindModel` (platform/indexing-api/src/com/intellij/find/FindModel.kt) as kotlinx
@@ -53,6 +56,13 @@ data class FindInFilesQuery(
     }
     fileMask?.let { put("fileFilter", it) }
     if (context != SearchContext.ANYWHERE) put("searchContext", context.findModelName)
+    if (replacement != null) {
+      put("isReplaceState", true)
+      put("myStringToReplace", replacement)
+      if (preserveCase) put("isPreserveCase", true)
+      // The backend replaces without its own question: the popup has asked (FindPopupPanel.doOK).
+      put("isPromptOnReplace", false)
+    }
   }
 }
 
@@ -128,6 +138,15 @@ class FindInFilesApi(private val proxy: suspend (String, Array<Any?>) -> Any?) :
   /** False when the model's directory isn't there; a search would then go through all files. */
   suspend fun checkDirectoryExists(findModel: JsonElement): Boolean =
     proxy("checkDirectoryExists", arrayOf(findModel)) as Boolean
+
+  /** With a replace model: the backend searches again and replaces every match, as one command. */
+  suspend fun performFindAllOrReplaceAll(
+    findModel: JsonElement,
+    openInNewTab: Boolean,
+    projectId: JsonElement,
+  ) {
+    proxy("performFindAllOrReplaceAll", arrayOf(findModel, openInNewTab, projectId))
+  }
 }
 
 internal object FindInFilesApiDescriptor : RemoteApiDescriptor<FindInFilesApi> {
@@ -151,6 +170,16 @@ internal object FindInFilesApiDescriptor : RemoteApiDescriptor<FindInFilesApi> {
           methodName,
           arrayOf(ParameterDescriptor("findModel", json)),
           RemoteKind.Data(Boolean.serializer()),
+        )
+      "performFindAllOrReplaceAll" ->
+        RpcSignature(
+          methodName,
+          arrayOf(
+            ParameterDescriptor("findModel", json),
+            ParameterDescriptor("openInNewTab", RemoteKind.Data(Boolean.serializer())),
+            ParameterDescriptor("projectId", json),
+          ),
+          RemoteKind.Data(Unit.serializer()),
         )
       else -> error("FindInFilesApi has no $methodName")
     }

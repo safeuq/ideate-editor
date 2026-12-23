@@ -98,6 +98,20 @@ class EditReplaceTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/258
+   *
+   * Replace in Files learns when the backend has answered, here with a refusal: the text is back.
+   */
+  @Test
+  fun aRefusedReplaceIsTold() {
+    val texts = mutableListOf<String>()
+    session.replace(4, "bar", "baz", 7, false) { texts += session.text }
+    assertEquals(emptyList(), texts)
+    session.failure(1)
+    assertEquals(listOf("foo bar"), texts)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/259
    *
    * Replace is one unnamed command with one change.
@@ -131,6 +145,49 @@ class EditReplaceTest {
     assertEquals(7, assertIs<RdCaretStateSnapshot>(changes[3]).state.carets.single().offset.offset)
     val finish = assertIs<RdPatchCmdFinish>(assertIs<RdCmdItem>(changes[4]).descriptor)
     assertEquals("#", finish.commandName?.name)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/598
+   *
+   * One Undo of a replacement in several files: the answer changes the other open files too.
+   */
+  @Test
+  fun anAnswerChangesTheOtherEditorsItNames() {
+    val otherId = RdDocumentIdWithFileId(RdFileIdOld("file", "Other.java"))
+    val other =
+      EditSession(
+        EditorIdentity(
+          otherId,
+          KernelAwareTextControlId(
+            "other",
+            otherId,
+            1,
+            TextControlLocation.EditorTab,
+            "client",
+            projectId,
+          ),
+          EditorIdentity.textEditorId(
+            RdFileEditorCompositeId(otherId.fileId, "client", 2, projectId),
+          ),
+          projectId,
+        ),
+        CommandChain(),
+        { 1L },
+        changed = {},
+        outOfStep = {},
+      )
+    val document = RdDocumentVersion(0, VersionHashes.reset("undone"))
+    val patch =
+      RdPatch(
+        listOf(RdResetDocumentChange("undone", otherId, document, RdDocumentVersion(-1, 0), "")),
+        emptyList(),
+        emptyList(),
+        listOf(RdPatchDocumentVersion(document, "", otherId)),
+      )
+    listOf(session, other).answered(session, 1, patch)
+    assertEquals("undone", other.text)
+    assertEquals("foo bar", session.text)
   }
 
   /**

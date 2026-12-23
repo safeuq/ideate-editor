@@ -1009,7 +1009,8 @@ class EditSession(
 
   /**
    * The find bar's Replace and Replace All: a frontend command with no name sent as
-   * RdApplyPatchRequest (feature-parity-plan.md, "what Replace sends").
+   * RdApplyPatchRequest (feature-parity-plan.md, "what Replace sends"). [answered] runs once the
+   * backend has taken or refused it, more than once if the edit was replayed.
    */
   fun replace(
     offset: Int,
@@ -1017,6 +1018,7 @@ class EditSession(
     newText: String,
     caretAfter: Int,
     wholeTextReplaced: Boolean,
+    answered: (() -> Unit)? = null,
   ) = perform {
     edit(
       offset,
@@ -1032,6 +1034,7 @@ class EditSession(
     ) { patch ->
       RdApplyPatchRequest(patch)
     }
+    answered?.let(::afterPendingEdits)
   }
 
   private fun edit(
@@ -1485,6 +1488,16 @@ internal fun redoAvailable(
   anyRedo: Boolean,
   backendAction: Boolean = false,
 ) = backendAction || (sizesKnown && !editedSince && anyRedo)
+
+/**
+ * The backend's answer to [asked]'s request [requestId]. Undo of a change in several files comes as
+ * one patch, so the other open editors take their documents' part of it.
+ */
+internal fun List<EditSession>.answered(asked: EditSession, requestId: Long, patch: RdPatch?) {
+  asked.response(requestId, patch)
+  if (patch == null) return
+  filter { it !== asked && it.concerns(patch) }.forEach { it.backendPatch(patch) }
+}
 
 /** How Undo and Redo reach the backend. */
 enum class UndoPath {
