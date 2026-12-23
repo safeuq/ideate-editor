@@ -21,19 +21,35 @@ data class FoldRegion(
  * Document lines laid out as visual rows, as IntelliJ's `FoldingModelImpl` and `EditorView` do: a
  * collapsed region's lines become one row, the start line's text up to the region, the placeholder,
  * then the text after the region on its end line. A region inside a collapsed one is hidden with
- * it.
+ * it. Soft wraps break such a row into several ([wrap] gives the breaks of a whole one).
  */
 class VisualLines(
   private val lineStarts: IntArray,
   private val textLength: Int,
   regions: List<FoldRegion>,
+  wrap: ((Row) -> List<SoftWrap>)? = null,
 ) {
   /**
    * Part of a row: document text [start, end), or a collapsed [region] drawn as its placeholder.
    */
   data class Piece(val start: Int, val end: Int, val region: FoldRegion? = null)
 
-  data class Row(val firstLine: Int, val lastLine: Int, val pieces: List<Piece>) {
+  data class Row(
+    val firstLine: Int,
+    val lastLine: Int,
+    val pieces: List<Piece>,
+    /** The soft wrap the row starts with; null for the first row of its lines. */
+    val wrap: SoftWrap? = null,
+    /** The line goes on in the next row. */
+    val endsWithWrap: Boolean = false,
+  ) {
+    val start
+      get() = pieces.first().start
+
+    /** How many characters are drawn. */
+    val length
+      get() = pieces.sumOf { it.region?.placeholder?.length ?: (it.end - it.start) }
+
     val isFolded
       get() = pieces.any { it.region != null }
 
@@ -110,6 +126,7 @@ class VisualLines(
       }
 
   private val rowOfLine = IntArray(lineStarts.size)
+  private val lastRowOfLine = IntArray(lineStarts.size)
   val rows: List<Row> = buildList {
     var line = 0
     var next = 0
@@ -127,13 +144,45 @@ class VisualLines(
       }
       pieces += Piece(position, maxOf(position, lineEnd(line)))
       for (covered in first..line) rowOfLine[covered] = size
-      add(Row(first, line, pieces))
+      val whole = Row(first, line, pieces)
+      val wraps = wrap?.invoke(whole).orEmpty()
+      if (wraps.isEmpty()) add(whole) else addAll(split(whole, wraps))
+      for (covered in first..line) lastRowOfLine[covered] = size - 1
       line++
     }
   }
 
   val rowCount
     get() = rows.size
+
+  private fun split(whole: Row, wraps: List<SoftWrap>): List<Row> {
+    val rows = ArrayList<Row>(wraps.size + 1)
+    var pieces = mutableListOf<Piece>()
+    var next = 0
+    fun endRow() {
+      rows +=
+        whole.copy(
+          pieces = pieces,
+          wrap = wraps.getOrNull(next - 1),
+          endsWithWrap = next < wraps.size,
+        )
+      pieces = mutableListOf()
+    }
+    for (piece in whole.pieces) {
+      var start = piece.start
+      while (next < wraps.size && wraps[next].offset < piece.end) {
+        val offset = wraps[next].offset
+        check(piece.region == null || offset == piece.start) { "A soft wrap inside a fold" }
+        if (offset > start) pieces += Piece(start, offset)
+        endRow()
+        next++
+        start = offset
+      }
+      if (start < piece.end || pieces.isEmpty()) pieces += piece.copy(start = start)
+    }
+    endRow()
+    return rows
+  }
 
   private fun lineEnd(line: Int) =
     if (line + 1 < lineStarts.size) lineStarts[line + 1] - 1 else textLength
@@ -146,7 +195,24 @@ class VisualLines(
 
   fun rowOfLine(line: Int) = rowOfLine[line.coerceIn(0, lineStarts.size - 1)]
 
-  fun visualRowOf(offset: Int) = rowOfLine(lineOf(offset))
+  /** The last row of [line]; the same as [rowOfLine] without soft wraps. */
+  fun lastRowOfLine(line: Int) = lastRowOfLine[line.coerceIn(0, lineStarts.size - 1)]
+
+  /**
+   * The row [offset] is drawn on. At a soft wrap two rows meet: the one that starts there, or with
+   * [beforeWrap] the one that ends there.
+   */
+  fun visualRowOf(offset: Int, beforeWrap: Boolean = false): Int {
+    val line = lineOf(offset)
+    var low = rowOfLine(line)
+    var high = lastRowOfLine(line)
+    while (low < high) {
+      val middle = (low + high + 1) / 2
+      val start = rows[middle].start
+      if (start < offset || start == offset && !beforeWrap) low = middle else high = middle - 1
+    }
+    return low
+  }
 
   fun lineOfRow(row: Int) = rows[row.coerceIn(0, rows.size - 1)].firstLine
 
@@ -161,7 +227,7 @@ class VisualLines(
    */
   fun rowRange(range: ChangeLines): ChangeLines {
     val first = rowOfLine(range.line1)
-    val last = if (range.isEmpty) first else rowOfLine(range.line2 - 1) + 1
+    val last = if (range.isEmpty) first else lastRowOfLine(range.line2 - 1) + 1
     return range.copy(line1 = first, line2 = last)
   }
 

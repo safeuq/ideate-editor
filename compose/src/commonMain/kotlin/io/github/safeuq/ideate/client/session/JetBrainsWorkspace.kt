@@ -1060,6 +1060,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         LineNumeration.entries.firstOrNull {
           it.name == optionValue(projectId, "editor.xml", "EditorSettings", "LINE_NUMERATION")
         } ?: LineNumeration.ABSOLUTE,
+      softWraps = softWraps(projectId),
       whitespaces =
         Whitespaces(
           shown =
@@ -1189,6 +1190,21 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         console.lineSpacing.takeIf {
           it != 1.2f
         } ?: 1.0f,
+    )
+  }
+
+  /**
+   * `USE_SOFT_WRAPS` lists the places, e.g. `MAIN_EDITOR;CONSOLE`; missing means the main editor.
+   */
+  private fun softWraps(projectId: String): SoftWrapSettings {
+    fun option(name: String) = optionValue(projectId, "editor.xml", "EditorSettings", name)
+    val places = option("USE_SOFT_WRAPS")
+    val isOn = places == null || places.split(';').any { it.trim() == "MAIN_EDITOR" }
+    return SoftWrapSettings(
+      masks = if (isOn) option("SOFT_WRAP_FILE_MASKS") ?: SoftWrapSettings.DEFAULT_MASKS else null,
+      indent =
+        if (option("USE_CUSTOM_SOFT_WRAP_INDENT") == "false") null
+        else option("CUSTOM_SOFT_WRAP_INDENT")?.toIntOrNull() ?: 0,
     )
   }
 
@@ -1737,6 +1753,8 @@ data class EditorShown(
    * `LINE_NUMERATION`): absolute, relative to the caret's line, or hybrid.
    */
   val lineNumeration: LineNumeration = LineNumeration.ABSOLUTE,
+  /** On for the default masks unless the user chose otherwise. */
+  val softWraps: SoftWrapSettings = SoftWrapSettings(),
 )
 
 /**

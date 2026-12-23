@@ -1,0 +1,175 @@
+package io.github.safeuq.ideate.client.session
+
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Long lines broken into rows; every character and both signs are 1 px wide. */
+class SoftWrapsTest {
+  private fun lines(
+    text: String,
+    width: Float,
+    folds: List<FoldRegion> = emptyList(),
+    hints: Map<Int, Float> = emptyMap(),
+    customIndent: Int? = 0,
+  ): VisualLines {
+    val starts = listOf(0) + text.indices.filter { text[it] == '\n' }.map { it + 1 }
+    val wraps = SoftWraps(text, width, 1f, 1f, customIndent, hints)
+    return VisualLines(starts.toIntArray(), text.length, folds, wraps::of)
+  }
+
+  private fun VisualLines.texts(text: String) = rows.map { it.text(text) }
+
+  /**
+   * A break after the blank nearest to the edge, else at a sign, else in the word. The next rows
+   * start at the line's own indent and one sign further.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602
+   */
+  @Test
+  fun aLongLineIsBrokenByIntelliJsRules() {
+    val call = "    call(first, second);\nshort"
+    val rows = lines(call, 20f)
+    assertEquals(listOf("    call(first, ", "second);", "short"), rows.texts(call))
+    assertEquals(listOf(null, SoftWrap(16, 5f), null), rows.rows.map { it.wrap })
+    assertEquals(listOf(true, false, false), rows.rows.map { it.endsWithWrap })
+    assertEquals(3f, lines("  a bbbbbb", 8f).rows[1].wrap?.indent)
+    assertEquals(5f, lines("  a bbbbbb", 8f, customIndent = 2).rows[1].wrap?.indent)
+    assertEquals(1f, lines("  a bbbbbb", 8f, customIndent = null).rows[1].wrap?.indent)
+
+    val dots = "a".repeat(5) + "." + "b".repeat(20)
+    assertEquals("a".repeat(5), lines(dots, 20f).texts(dots).first())
+    val word = "a".repeat(30)
+    assertEquals(listOf(19, 11), lines(word, 20f).texts(word).map { it.length })
+    assertEquals(listOf(word), lines(word, 30f).texts(word))
+  }
+
+  /**
+   * The rows JetBrains Client 263.7307 shows for the same text: view 362 px less the scroll bar's
+   * 14, characters 7.8 px, signs 7 px (docs/plans/soft-wraps.md).
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602
+   */
+  @Test
+  fun theRowsAreThoseOfJetBrainsClient() {
+    val sentence =
+      "Soft wraps break a long line of text into several rows on the screen, without changing " +
+        "the file (see docs/plans), so nothing has to be scrolled sideways. "
+    fun rows(text: String): List<String> {
+      val wraps = SoftWraps(text, 348f, 7.8f, 7f)
+      return VisualLines(intArrayOf(0), text.length, emptyList(), wraps::of).texts(text)
+    }
+    assertEquals(
+      listOf(
+        "Soft wraps break a long line of text into ",
+        "several rows on the screen, without ",
+        "changing the file (see docs/plans), so ",
+        "nothing has to be scrolled sideways. Soft ",
+        "wraps break a long line of text into ",
+      ),
+      rows(sentence.repeat(3)).take(5),
+    )
+    assertEquals(
+      listOf(
+        "  - an indented item: Soft wraps break a ",
+        "long line of text into several rows on ",
+        "the screen, without changing the file ",
+        "(see docs/plans), so nothing has to be ",
+        "scrolled sideways. ",
+      ),
+      rows("  - an indented item: $sentence"),
+    )
+    assertEquals(listOf(43, 42, 42, 42, 42, 42, 42, 5), rows("x".repeat(300)).map { it.length })
+  }
+
+  /**
+   * A fold goes to the next row as a whole, a hint with the character behind it.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602
+   */
+  @Test
+  fun foldsAndHintsAreNotBroken() {
+    val text = "aaaa bbbbbbbb {\n  body\n} cc"
+    val fold = FoldRegion(1, 14, 24, "{...}", expanded = false)
+    val folded = lines(text, 16f, listOf(fold))
+    assertEquals(listOf("aaaa bbbbbbbb ", "{...} cc"), folded.texts(text))
+    assertEquals(listOf(0, 0), folded.rows.map { it.firstLine })
+    assertEquals(1, folded.visualRowOf(26))
+
+    val hinted = "aaaa bb cc"
+    assertEquals(listOf(hinted), lines(hinted, 10f).texts(hinted))
+    assertEquals(
+      listOf("aaaa bb ", "cc"),
+      lines(hinted, 10f, hints = mapOf(8 to 4f)).texts(hinted),
+    )
+  }
+
+  /**
+   * Any text at any width: the rows are the text, none is wider than the view unless it holds one
+   * character, a pair is never split, and every offset finds its row and column again.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602
+   */
+  @Test
+  fun everyOffsetIsFoundOnItsRow() {
+    val random = Random(602)
+    val alphabet = listOf("a", "b", "Z", "_", " ", "  ", "\t", ".", ",", "(", ")", "\n", "😀", "中")
+    repeat(300) { round ->
+      val text = (0 until 120).joinToString("") { alphabet.random(random) }
+      val width = random.nextInt(0, 30) + 0.5f
+      val visual = lines(text, width)
+      val rows = visual.rows
+      assertEquals(
+        text.replace("\n", ""),
+        rows.joinToString("") { it.text(text) },
+        "round $round",
+      )
+      rows.forEachIndexed { index, row ->
+        val shown = row.text(text)
+        val wide = (row.wrap?.indent ?: 0f) + shown.length
+        assertTrue(wide <= width || shown.codePointCount(0, shown.length) <= 1, "$round: '$shown'")
+        assertTrue(shown.isEmpty() || !shown.first().isLowSurrogate(), "$round: '$shown'")
+        for (offset in row.start..row.end) {
+          val atWrap = offset == row.end && row.endsWithWrap
+          assertEquals(index, visual.visualRowOf(offset, beforeWrap = atWrap))
+          if (atWrap) assertEquals(index + 1, visual.visualRowOf(offset))
+          assertEquals(offset, row.offsetAt(row.columnOf(offset)))
+        }
+      }
+    }
+  }
+
+  /**
+   * The masks decide until the user switches this editor; a very long line is always wrapped.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602
+   */
+  @Test
+  fun theFileNameTheUserAndTheLengthDecide() {
+    val settings = SoftWrapSettings()
+    assertTrue(settings.isWrapped("notes.md", toggled = null, longestLine = 10))
+    assertTrue(!settings.isWrapped("Main.java", toggled = null, longestLine = 10))
+    assertTrue(!settings.isWrapped("notesXmd", toggled = null, longestLine = 10))
+    assertTrue(!settings.isWrapped("notes.md", toggled = false, longestLine = 10))
+    assertTrue(settings.isWrapped("Main.java", toggled = true, longestLine = 10))
+    assertTrue(settings.isWrapped("min.js", toggled = false, longestLine = 100_001))
+    assertTrue(!SoftWrapSettings(masks = null).isWrapped("notes.md", null, 10))
+    assertTrue(SoftWrapSettings(masks = "*").isWrapped("Main.java", null, 10))
+    assertTrue(SoftWrapSettings(masks = " ;a?.txt").isWrapped("ab.txt", null, 10))
+  }
+
+  /**
+   * A line's change marker covers all its rows.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602
+   */
+  @Test
+  fun aLineHasAFirstAndALastRow() {
+    val visual = lines("short\n" + "word ".repeat(10) + "\nend", 20f)
+    val last = visual.rowCount - 1
+    assertTrue(last > 3)
+    assertEquals(listOf(0, 1, last), (0..2).map(visual::rowOfLine))
+    assertEquals(listOf(0, last - 1, last), (0..2).map(visual::lastRowOfLine))
+  }
+}

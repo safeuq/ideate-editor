@@ -326,6 +326,8 @@ data class EditorFile(
   val changeMarkers: List<ChangeMarker> = emptyList(),
   /** The code fold regions, with their expanded state here. */
   val foldRegions: List<FoldRegion> = emptyList(),
+  /** What the user chose with "Soft-Wrap" for this editor; null follows [SoftWrapSettings]. */
+  val softWrap: Boolean? = null,
   val caret: Int = 0,
   val selectionStart: Int = 0,
   val selectionEnd: Int = 0,

@@ -4358,6 +4358,9 @@ class ClientSession(
 
   /** Each document's `CodeFoldingEventsModel`, from the markup its fold regions came in. */
   private val foldEvents = mutableMapOf<RdDocumentId, CodeFoldingEventsModel>()
+
+  /** "Soft-Wrap" of an editor, once the user has changed it there. */
+  private val softWrapChoices = mutableMapOf<RdDocumentId, Boolean>()
   /** Fold regions the user expanded or collapsed here, by document and highlighter id. */
   private val foldStates = mutableMapOf<RdDocumentId, MutableMap<Long, Boolean>>()
   private val loggedFolds = mutableMapOf<RdDocumentId, MutableSet<Long>>()
@@ -4919,6 +4922,13 @@ class ClientSession(
         if (controlId.kind == TextControlLocation.EditorTab) {
           parameterInfo.attach(controlLifetime, pathOf(documentId), control)
           tabControls[documentId] = control
+          // Only a change is sent, not the value from the file masks (docs/plans/soft-wraps.md).
+          control.editorSettings.properties.view(controlLifetime) { _, name, value ->
+            if (name == "myUseSoftWraps") {
+              softWrapChoices[documentId] = value.toBoolean()
+              publishDocument(documentId)
+            }
+          }
           controlLifetime.onTermination { tabControls.remove(documentId, control) }
           attachTextAnnotations(controlLifetime, documentId, control)
         }
@@ -4946,6 +4956,7 @@ class ClientSession(
         editSessions.remove(documentId)
         foldEvents.remove(documentId)
         foldStates.remove(documentId)
+        softWrapChoices.remove(documentId)
         loggedFolds.remove(documentId)
         loggedVcsMarkers.remove(documentId)
         foreignDocuments.remove(documentId)
@@ -6725,6 +6736,7 @@ class ClientSession(
               )
             }
           },
+        softWrap = softWrapChoices[documentId],
         caret = session?.caret ?: 0,
         selectionStart = session?.selectionStart ?: 0,
         selectionEnd = session?.selectionEnd ?: 0,

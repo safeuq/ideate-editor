@@ -1028,6 +1028,19 @@ class JetBrainsWorkspaceTest {
     assertEquals(3, workspace.editorShown(projectId).stickyLinesLimit)
     editor("""<option name="STICKY_LINES_LIMIT" value="x" />""")
     assertEquals(5, workspace.editorShown(projectId).stickyLinesLimit)
+    // Soft wraps: on for the default masks until the main editor is not among the places.
+    editor("""<option name="USE_SOFT_WRAPS" value="CONSOLE;MAIN_EDITOR" />""")
+    assertEquals(EditorShown(), workspace.editorShown(projectId))
+    editor("""<option name="USE_SOFT_WRAPS" value="" />""")
+    assertEquals(SoftWrapSettings(masks = null), workspace.editorShown(projectId).softWraps)
+    editor(
+      """<option name="SOFT_WRAP_FILE_MASKS" value="*.java" />""" +
+        """<option name="CUSTOM_SOFT_WRAP_INDENT" value="4" />""",
+    )
+    assertEquals(SoftWrapSettings("*.java", 4), workspace.editorShown(projectId).softWraps)
+    editor("""<option name="USE_CUSTOM_SOFT_WRAP_INDENT" value="false" />""")
+    assertEquals(SoftWrapSettings(indent = null), workspace.editorShown(projectId).softWraps)
+    editor("")
     // The block caret: off by default, only "true" turns it on.
     assertEquals(EditorShown(), workspace.editorShown(projectId))
     editor("""<option name="IS_BLOCK_CURSOR" value="true" />""")
