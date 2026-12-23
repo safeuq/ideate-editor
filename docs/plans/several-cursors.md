@@ -1,6 +1,6 @@
 # Several cursors in the editor (issue 585)
 
-Written 2026-12-23, 17:36 IST. Plan only, no code yet. "Read" means from the class files of JetBrains Client 263.7307.200 or the IntelliJ sources of the same build; nothing here was traced from a running client yet (step 0).
+Written 2026-12-23, 17:36 IST. Plan only, no code yet. "Read" means from the class files of JetBrains Client 263.7307.200 or the IntelliJ sources of the same build; what a running client sends is in the addendum at the end (step 0).
 
 ## What the protocol carries (read)
 
@@ -10,7 +10,7 @@ Written 2026-12-23, 17:36 IST. Plan only, no code yet. "Read" means from the cla
 |---|---|---|
 | Order of the list | by position in the text, not by age | `UtilKt.createModelCarets` → `CaretModelImpl.getAllCarets` (sorted copy) |
 | Which one is the primary | the one `primaryCaretId` names: the newest | `createModelCaretState` |
-| Ids | `RdCaretId(true, 1)`, `(true, 2)`, …, one counter per editor, never used again | `PatchEngineEditorSynchronizer.createNextId` |
+| Ids | a number from one count per editor, never used again, and the side that made the caret: `(isClient = true, 1)`, then `(false, 2)` for one the backend added (traced) | `PatchEngineEditorSynchronizer.createNextId` |
 | Age | the id's number; a received list is applied sorted by it | `UtilKt.applyStateTo` |
 | `RdEditorVersion.hash` | covers only the **first** caret of the list, with its id's number | `EditorVersionsKt.computeHash` |
 | Several changes in one key press | one command, one caret snapshot before and one after | `beforeAllCaretsAction` / `afterAllCaretsAction` |
@@ -41,7 +41,7 @@ Example: carets at 10 (id 1) and 50 (id 2) → list `[id 1 @10, id 2 @50]`, prim
 1. **The list in the session**, no visible change. `EditSession`: `data class EditorCaret(id: Long, offset: Int, selectionStart: Int, selectionEnd: Int)`, `carets` sorted by position, `primaryId`. `caret`, `selectionStart` and `selectionEnd` stay as the primary's, so their readers don't change. Touched: `Snapshot`, `restore`, `caretState`, `caretHash` (first of the list), `applyItem` (all carets, with their ids), `sameEdit` (all carets), `actionTimestamps` (one `CaretTimestampModel` each). Tests: `VersionHashes` for a second caret, and a backend state with two carets kept and sent back unchanged. With one caret every sent patch stays the same (existing replay tests).
 2. **Typing, Enter, Backspace, Delete, delete to word**: `edit` takes a list of (offset, removed, inserted), one per caret, and builds one command. Local actions that have no version for several carets yet (Duplicate Line, Delete Line, Start New Line, Split Line, completion) go to the backend while there is more than one, as they do today where folds are in the way.
 3. **Moving**: Left, Right, Up, Down, Home, End, word, page, each with selection. The targets in EditorView.kt and HomeKey.kt become functions from one caret to one caret (with its own preferred column), run for each caret, then merged. A plain click leaves one caret.
-4. **Drawing** (after 601): carets and selections as lists in `EditorLine`; the caret row's band for every caret's row as in IntelliJ, to be measured first; scrolling follows the primary.
+4. **Drawing** (after 601): carets and selections as lists in `EditorLine`; the caret row's band only on the primary caret's row, as in IntelliJ (seen in step 0); scrolling follows the primary.
 5. **Adding and removing**: Clone Caret Above/Below, Add Selection for Next Occurrence, Unselect Occurrence, Select All Occurrences, Add or Remove Caret with the mouse (⌥⇧ click), Esc. The keymap already names them, so they become reachable here and not before.
 6. **Clipboard**: Copy, Cut and Paste by the rules above. Text from elsewhere is split at its line breaks. A text of one part goes to every caret; with more parts, caret 1 gets part 1, caret 2 part 2, and so on, and carets without a part get nothing. Example: "a\nb" at three carets gives `a`, `b` and nothing.
 7. **Find bar**: "Select All Occurrences" (⌃⌘G) in its ⋮ menu turns on.
@@ -62,3 +62,33 @@ Example: carets at 10 (id 1) and 50 (id 2) → list `[id 1 @10, id 2 @50]`, prim
 
 - A wrong order or offset inside one command makes the document hash differ, and the session then takes the backend's state again (a visible jump). That is why step 0 comes first.
 - 1000 carets redraw on each blink: draw them in one pass per row, and measure with 1000 in step 4.
+
+## Addendum (2026-12-23, 17:51 IST): step 0, what JetBrains Client sends
+
+Traced on 263.7307.200 with a scratch client and backend (`protocol.SEND`), in this file, one caret at the end of each of the lines `int one = 1;`, `int two = 2;` and `int three = 3;`. `c1@32` is the caret with `isClient = true`, number 1, at offset 32; `f2` has `isClient = false`; `[24..27]` is a selection. Each change's offset counts in the text the changes before it left.
+
+| Action | Request | Carets before | Changes, in this order | Carets after |
+|---|---|---|---|---|
+| Clone Caret Below | `RdCallActionRequest`, so **the backend adds the caret** | `c1@32` | none | `c1@32 f2@49` |
+| Backspace | `RdCallEditorActionRequest` | `c1@32 f2@49 f3@66` | 31 `-";"`, 47 `-";"`, 63 `-" "` | `c1@31 f2@47 f3@63` |
+| Enter | the same | `c1@31 f2@48 f3@65` | 31 `+"\n    "`, 36 `+8 spaces`, 61 …, 66 …, 91 …, 97 … | `c1@44 f2@74 f3@104` |
+| Delete with selections | the same | `c1@28[28..30] f2@45[45..47] f3@58[58..64]` | 28 `-"= "`, 43 `-"= "`, 54 `-"three "` | `c1@28 f2@43 f3@54` |
+| Enter over two selections | the same | `c1@26[24..27] c5@116[114..117]` | all of caret 1's (24 `-"one"`, 24 `+"\n    "`, …), then all of caret 5's (115 `-"one"`, …) | `c1@29 c5@132` |
+| Duplicate Line | the same | `c1@28 c5@114` | **from the bottom up**: 120, then 33 | `c1@41 c5@164` |
+| Delete Line | the same | `c1@33 c5@120` | from the bottom up: 120, then 33, with a caret snapshot around each | `c1@33 c5@103` |
+| Left | the same | `c1@30[30..31] f2@47[47..48] f3@64[64..66]` | none | `c1@30 f2@47 f3@64` |
+| Text Start | the same | `c1@33 c5@120` | none; first the carets merge into the primary | `c5@0` |
+| Esc | the same | `c1@28 f2@45 f3@58` | none; two `RdCaretStateChange`s, the newest goes first | `c1@28` |
+| Add Selection for Next Occurrence, first press | `RdApplyPatchRequest` | `c1@26` | none | `c1@26[24..27]` |
+| the same, second press | two `RdApplyPatchRequest`s: the caret, then its selection | `c1@26[24..27]` | none | `c1@26[24..27] c4@116[114..117]` |
+| Unselect Occurrence | `RdApplyPatchRequest` | both | none | `c1@26[24..27]`, primary 1 |
+| Select All Occurrences | as the second press, a new number | `c1@26[24..27]` | none | `c1@26[24..27] c5@116[114..117]` |
+
+- **One key press is one command** with one pair of caret items; `caretModelVersion` goes up by 2, as with one caret. Esc also adds 2: one for each `RdCaretStateChange`.
+- **Undo is one step.** One `RdUndoRedoRequest` took back all three places each time, with the stack sizes of one command. The carets came back near their old places, not always exactly on them: after undoing Backspace they stood at 31, 48 and 65, before it at 32, 49 and 66. The backend's answer says where, so Ideate shows the same.
+- **The caret in an added occurrence** has the same place inside its selection as the first one (2 letters in), not the selection's end.
+- **The primary caret's row** is the only one with the caret row's background.
+- **Numbers go on over both sides:** after the backend's 2 and 3 the client's next caret was 4.
+- The guards for steps 1 to 4 matter today: ⌥⌥↓ (Clone Caret Below) already runs on the backend, so Ideate had a second caret there that it didn't show, and typed letters went in at both.
+
+Not traced: a typed letter, because the scratch client gets no key presses, and Copy and Paste, which would use the Mac's own clipboard. From the sources (`TypedHandler`): a letter goes through all carets from the top down, each one's selection first, and only the primary caret opens completion and parameter info. Step 2 checks the letter against a real backend, whose answer would differ from Ideate's own result if the order were wrong.

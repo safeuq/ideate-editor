@@ -1645,8 +1645,9 @@ internal fun undoPath(identity: EditorIdentity) =
 
 /**
  * One caret of an editor: its [offset] and its selection, both ends equal to [offset] without one.
- * [id] is the protocol's: its number grows with every caret an editor gets and is never used again,
- * so the smallest one is the oldest caret (`PatchEngineEditorSynchronizer.createNextId`).
+ * [id] is the protocol's: its number grows with every caret an editor gets, on either side, and is
+ * never used again, so the smallest one is the oldest caret
+ * (`PatchEngineEditorSynchronizer.createNextId`).
  */
 data class EditorCaret(
   val id: RdCaretId = FIRST_CARET,

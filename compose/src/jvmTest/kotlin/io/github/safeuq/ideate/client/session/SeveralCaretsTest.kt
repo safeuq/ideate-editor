@@ -28,8 +28,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 /**
- * Two carets from the backend in "one two three": number 1 at 3, and number 2, the newer one and so
- * the primary, at 0 with "one" selected up to 2.
+ * Two carets from the backend in "one two three": number 1 at 3, and number 2, added there by Clone
+ * Caret Above and so the primary, at 0 with "on" selected.
  */
 class SeveralCaretsTest {
   private val documentId = RdDocumentIdWithFileId(RdFileIdOld("file", "Main.java"))
@@ -65,7 +65,7 @@ class SeveralCaretsTest {
     )
   private val document = RdDocumentVersion(0, VersionHashes.reset(TEXT))
   private val older = EditorCaret(RdCaretId(true, 1), 3)
-  private val newer = EditorCaret(RdCaretId(true, 2), 0, 0, 2)
+  private val newer = EditorCaret(RdCaretId(false, 2), 0, 0, 2)
   /** `EditorVersionsKt.computeHash`: number 2, the first in the text, with its selection 0..2. */
   private val initial = 127L * 31 + 2
   private val version =
