@@ -112,20 +112,36 @@ class ConsoleLinksLiveTest {
         poll { "Main.java:9" in links() && links().keys.any { it.startsWith("https://") } }
         println("[links] ${links().keys}")
         shot("consoleLinks")
-        // The links are the only text in their colour: the first row is the URL, the last one the
-        // stack trace's Main.java:9.
-        val linkColor = console()!!.value.highlights.first { it.link }.style.foreground!!.toULong()
-        fun clickLink(last: Boolean) {
+        // The links are the only text in their colours (followed or not), one link a line. The
+        // output and the stack
+        // trace come from two streams, in either order, so a link is found by its line's place.
+        val linkColors =
+          listOf("HYPERLINK_ATTRIBUTES", "FOLLOWED_HYPERLINK_ATTRIBUTES").map {
+            session.state.value.scheme!!.style(listOf(listOf(it))).foreground!!.toULong()
+          }
+        fun clickLink(text: String) {
+          val shown = console()!!.value
+          val linkTexts =
+            shown.highlights
+              .filter { it.link }
+              .sortedBy { it.start }
+              .map { shown.text.substring(it.start, it.end) }
+              .distinct()
           val node = onNode(SemanticsMatcher("the console") { "Main.java:9" in it.consoleText() })
           val pixels = node.captureToImage().toPixelMap()
           fun columns(y: Int) =
-            (0 until pixels.width).filter { x -> pixels[x, y].value shr 32 == linkColor }
+            (0 until pixels.width).filter { x -> pixels[x, y].value shr 32 in linkColors }
           val rows = (0 until pixels.height).filter { columns(it).size > 20 }
-          val row = if (last) rows.last() else rows.first()
+          // A line's last such row is its underline; the next line's are more than 8 px below.
+          val underlines = rows.filterIndexed { index, y ->
+            (rows.getOrNull(index + 1) ?: 9999) > y + 8
+          }
+          assertEquals(linkTexts.size, underlines.size, "$linkTexts")
+          val row = underlines[linkTexts.indexOf(text)]
           val spot = columns(row).let { Offset((it.first() + it.last()) / 2f, row - 4f) }
           node.performMouseInput { click(spot) }
         }
-        clickLink(last = true)
+        clickLink("Main.java:9")
         poll {
           session.state.value.editors.any {
             it.name == "Main.java" && it.text.take(it.caret).count { char -> char == '\n' } == 8
@@ -133,7 +149,7 @@ class ConsoleLinksLiveTest {
         }
         assertEquals("Main.java", session.state.value.selectedEditor?.substringAfterLast('/'))
         shot("consoleLinks-followed")
-        clickLink(last = false)
+        clickLink("https://www.jetbrains.com/")
         poll { session.state.value.urlsToOpen == listOf("https://www.jetbrains.com/") }
         shot("consoleLinks-url")
         assertEquals(emptyList(), opened)
