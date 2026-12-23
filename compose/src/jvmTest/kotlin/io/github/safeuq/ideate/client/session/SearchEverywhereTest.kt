@@ -635,6 +635,58 @@ class SearchEverywhereTest {
     assertEquals(listOf("Maintenance"), sink.popup!!.rows.map { it.uuid })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/599
+   *
+   * "Include disabled actions" ticks itself only for a typed text, is off again for another text,
+   * and is left alone once the user has set it.
+   */
+  @Test
+  fun `the disabled actions box is off again for another text`() {
+    val asked = mutableListOf<Pair<String, Boolean>>()
+    val actions =
+      object : ActionSearchBackend {
+        // Only a disabled action matches, except for "ref".
+        override fun search(
+          pattern: String,
+          includeDisabled: Boolean,
+          isCurrent: () -> Boolean,
+          answer: (ActionResults) -> Unit,
+        ) {
+          asked += pattern to includeDisabled
+          val found = pattern == "ref"
+          answer(
+            ActionResults(
+              listOf(ActionRow("Row", "Row", null, null, null, null, enabled = found)),
+              includeDisabled || !found,
+              autoIncluded = !includeDisabled && !found,
+            ),
+          )
+        }
+
+        override fun run(actionId: String) {}
+
+        override fun assignShortcut(actionId: String) {}
+
+        override fun openSettings(pageId: String, filter: String) {}
+      }
+    val (search, sink) = fakeSearch(SearchTab.ACTIONS, actions)
+    fun shown() = sink.popup!!.includeDisabled to sink.popup!!.rows.size
+    search.query("")
+    assertEquals(false to 0, shown(), "nothing typed")
+    search.query("push")
+    assertEquals(true to 1, shown())
+    search.query("pushes")
+    assertEquals("pushes" to true, asked.last(), "the same text continued")
+    search.query("ref")
+    assertEquals("ref" to false, asked.last(), "another text")
+    assertEquals(false to 1, shown())
+    search.includeDisabled(true)
+    search.includeDisabled(false)
+    search.query("push")
+    assertEquals(false to 0, shown(), "the user set the box")
+  }
+
   /** What the fake backend got: the search's item callback and the popup's last state. */
   private class Sink {
     lateinit var onItem: (kotlinx.serialization.json.JsonObject) -> Unit

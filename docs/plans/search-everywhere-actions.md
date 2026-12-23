@@ -591,3 +591,7 @@ Built now: (a), `settingsRows` in `ActionSearch.kt`.
 - Choosing one closes the popup and opens the Settings window on the page with the typed text in its search field (`GotoActionAction.openOptionOrPerformAction` → `ShowSettingsUtilImpl.showSettingsDialog(project, id, text)`). It isn't saved as a recent action, and it has no Assign Shortcut (`getUnwrappedAction` is null for it).
 
 Not built: (b) and the switches (issue `597`). The client gets the backend's index over rd: ext `RemoteSearchableOptions`, call `requestOptions: Unit → List<SearchableOption(text, path, hit, configurableId, configurableDisplayName)>`, loaded once ahead of time by `ThinClientSearchableOptionsProvider` and added to its own index by `ThinClientSearchableOptionContributor`. The answer is large (about 20 MB as text in the protocol log; the size on the wire isn't measured), which matters on a phone. The Settings window's own search needs the same index.
+
+## Addendum (2026-12-23, 17:00 IST): issue 599, when "Include disabled actions" ticks itself
+
+Seen live while checking 242: the box was ticked before anything was typed and stayed ticked. The Actions tab now follows the client through the same helpers the scopes use (`autoToggle`, `lastNotFound`, `autoToggleOff`): it ticks itself only for a typed text that finds nothing enabled (`SePopupContentPane`), goes off when the next text doesn't contain that one (`SeTabVm.lastNotFoundString`), and is left alone once the user has set it (`SeActionsFilterEditor.setEverywhere`).

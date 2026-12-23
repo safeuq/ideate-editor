@@ -825,6 +825,11 @@ class SearchEverywhere(
       update { popup -> popup?.copy(everywhere = everywhere) }
       return true
     }
+    // SeActionsFilterEditor's: "Include disabled actions".
+    if (tab == SearchTab.ACTIONS) {
+      update { popup -> popup?.copy(includeDisabled = everywhere) }
+      return true
+    }
     val filter = targets[tab] ?: return false
     var info: TextScopes? = null
     update { popup -> popup.also { info = it?.scopes?.get(tab) } }
@@ -1005,6 +1010,8 @@ class SearchEverywhere(
 
   /** The Actions tab's "Include disabled actions" check box, as the user set it. */
   fun includeDisabled(on: Boolean) {
+    // SeActionsFilterEditor.setEverywhere: isAutoToggleEnabled = false.
+    autoToggleOff += SearchTab.ACTIONS
     var current: SearchPopup? = null
     update { popup -> popup?.copy(includeDisabled = on).also { current = it } }
     current?.let { search(it.tab, it.query) }
@@ -1135,17 +1142,18 @@ class SearchEverywhere(
         }
         return@search
       }
+      // Only disabled actions matched: ticked by itself for a typed text, unless the user has set
+      // the check box (SePopupContentPane, SeActionsFilterEditor.autoToggle).
+      val ticked = results.autoIncluded && query.isNotEmpty() && SearchTab.ACTIONS !in autoToggleOff
+      if (ticked) lastNotFound[SearchTab.ACTIONS] = query
+      val shown = if (results.autoIncluded && !ticked) emptyList() else results.rows
       update { popup ->
-        when {
-          popup == null -> null
-          else ->
-            popup.copy(
-              rows = results.rows.map(::ActionItemRow),
-              selected = 0,
-              searching = false,
-              includeDisabled = results.includeDisabled,
-            )
-        }
+        popup?.copy(
+          rows = shown.map(::ActionItemRow),
+          selected = 0,
+          searching = false,
+          includeDisabled = includeDisabled || ticked,
+        )
       }
     }
   }
