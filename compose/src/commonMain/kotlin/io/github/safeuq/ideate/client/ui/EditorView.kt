@@ -775,6 +775,7 @@ fun EditorView(
   var gutterTooltip by remember(file.path) { mutableStateOf<Pair<Offset, String>?>(null) }
   // The last press was a middle click or Alt+left click (invokeGutterAction's middle action).
   var middlePress by remember { mutableStateOf(false) }
+  var fingerPress by remember { mutableStateOf(false) }
   // A click on this icon ran its action or opened its menu: no tooltip until the pointer leaves it.
   var tooltipHiddenFor by remember(file.path) { mutableStateOf<Long?>(null) }
   // The line whose number the pointer is over when it takes a breakpoint, and the tooltip's place:
@@ -1980,7 +1981,11 @@ fun EditorView(
    * The line (or the place between two lines) under [position] for breakpoints, with the pointer's
    * [modifiers] ([Breakpoints.spotAt]); null off the rows.
    */
-  fun breakpointSpotAt(position: Offset, modifiers: PointerKeyboardModifiers?): BreakpointSpot? {
+  fun breakpointSpotAt(
+    position: Offset,
+    modifiers: PointerKeyboardModifiers?,
+    onLine: Boolean = false,
+  ): BreakpointSpot? {
     val visible = listState.layoutInfo.visibleItemsInfo
     fun rowAt(y: Float) = visible.firstOrNull { y >= it.offset && y < it.offset + it.size }
     val item = rowAt(position.y) ?: return null
@@ -2002,7 +2007,8 @@ fun EditorView(
       extraSpaceBelow = below?.let { currentLogpointGaps[it.index] }?.toFloat() ?: 0f,
       onlyShift = onlyShift,
       onLineModifier =
-        if (IS_MAC) modifiers?.isMetaPressed == true else modifiers?.isCtrlPressed == true,
+        onLine ||
+          if (IS_MAC) modifiers?.isMetaPressed == true else modifiers?.isCtrlPressed == true,
       interLineAvailable = { it !in currentInterLineLines },
     )
   }
@@ -2046,12 +2052,17 @@ fun EditorView(
   /**
    * A left click at [position] with [modifiers]: adds or removes the breakpoint of its line, or
    * between the lines (FrontendXLineBreakpointVisualizationManager.mouseClicked's
-   * `yToLogicalLineWithInterLineDetection`).
+   * `yToLogicalLineWithInterLineDetection`). With [onLine] always its line: a finger can't hover,
+   * so nothing would show it that it is between two (D41).
    */
-  fun breakpointClickAt(position: Offset, modifiers: PointerKeyboardModifiers? = null) {
+  fun breakpointClickAt(
+    position: Offset,
+    modifiers: PointerKeyboardModifiers? = null,
+    onLine: Boolean = false,
+  ) {
     val line = currentLines.lineOf(offsetAt(position))
     val area = breakpointAreaAt(position)
-    val spot = breakpointSpotAt(position, modifiers)
+    val spot = breakpointSpotAt(position, modifiers, onLine)
     val existing = currentBreakpoints[line]
     // A logpoint's icon on its block inlay: a click on it removes it, as on any breakpoint icon.
     val onLogpointIcon = spot == null && existing != null && existing.placement == "INTER_LINE"
@@ -2463,6 +2474,7 @@ fun EditorView(
                       hoveredGutterIcon = iconUnder
                     }
                     if (event.type == PointerEventType.Press) {
+                      fingerPress = change.type == PointerType.Touch
                       middlePress =
                         event.buttons.isTertiaryPressed ||
                           (event.buttons.isPrimaryPressed && event.keyboardModifiers.isAltPressed)
@@ -2621,9 +2633,19 @@ fun EditorView(
                       showChange(changed, (item?.let { it.offset + it.size } ?: 0).toFloat())
                       return@detectTapGestures
                     }
-                    // A gutter icon takes no focus (IntelliJ's gutter doesn't), so a tap on the
-                    // phone runs its action at once and raises no keyboard.
-                    if (gutterIconAt(position) == null) focusRequester.requestFocus()
+                    // A press focuses the editor, in the gutter too (EditorImpl.MyMouseAdapter); a
+                    // finger's in the gutter doesn't, as the keyboard would cover the code (D41).
+                    val onBreakpoint =
+                      !middlePress && breakpointAreaAt(position) != GutterArea.OTHER
+                    if (!fingerPress || !onBreakpoint && gutterIconAt(position) == null)
+                      focusRequester.requestFocus()
+                    // The icons area off an icon: a breakpoint, the caret stays (EditorImpl doesn't
+                    // move it in the line markers area). A finger on a line number too; the mouse
+                    // has its own handler there, which takes the press.
+                    if (onBreakpoint) {
+                      breakpointClickAt(position, onLine = fingerPress)
+                      return@detectTapGestures
+                    }
                     // A click on a scrollbar mark (EditorMarkupModelImpl.doClick): the caret goes
                     // to
                     // the nearest mark's highlighter and that line is centred.
@@ -2666,12 +2688,6 @@ fun EditorView(
                         tooltipHiddenFor = icon.id
                         gutterTooltip = null
                       }
-                      return@detectTapGestures
-                    }
-                    // The icons area off an icon: a breakpoint, the caret stays (EditorImpl doesn't
-                    // move it in the line markers area).
-                    if (!middlePress && breakpointAreaAt(position) == GutterArea.ICONS) {
-                      breakpointClickAt(position)
                       return@detectTapGestures
                     }
                     moveTo(offsetAt(position), extend = false)

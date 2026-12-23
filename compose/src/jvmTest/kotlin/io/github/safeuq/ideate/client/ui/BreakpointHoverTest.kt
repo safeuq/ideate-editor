@@ -9,10 +9,15 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.BreakpointClick
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.EditorScheme
@@ -105,6 +110,110 @@ class BreakpointHoverTest {
       assertEquals(listOf(expectedLine), asked)
       onAllNodesWithText(tooltip).assertCountEquals(tooltips)
       check()
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/549
+   *
+   * A finger's tap on a line number toggles that line's breakpoint; it only moved the caret. Also
+   * at the line's top edge, where a mouse click means "between the lines".
+   */
+  @Test
+  fun aFingersTapOnALineNumberTogglesItsBreakpoint() {
+    val clicks = mutableListOf<BreakpointClick>()
+    val moves = mutableListOf<Int>()
+    val long =
+      EditorFile("/Main.java", "int a;\n".repeat(60), emptyList(), emptyList(), editable = true)
+    val actions =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = { caret, _ -> moves += caret },
+        undo = {},
+        redo = {},
+        lookupKey = {},
+        breakpointClick = { clicks += it },
+      )
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(long, scheme, actions, Modifier.size(300.dp, 200.dp).testTag("editor"))
+        }
+      },
+    ) {
+      for (y in listOf(32f, 22f)) {
+        onNodeWithTag("editor").performTouchInput { click(Offset(15.dp.toPx(), y.dp.toPx())) }
+        mainClock.advanceTimeBy(1_000)
+      }
+      assertEquals(List(2) { BreakpointClick.Install(1) }, clicks.toList<Any>())
+      // A mouse at the same edge, also after a finger: between lines 1 and 2.
+      onNodeWithTag("editor").performMouseInput { click(Offset(15.dp.toPx(), 22.dp.toPx())) }
+      mainClock.advanceTimeBy(1_000)
+      assertEquals<Any>(BreakpointClick.Install(1, interLine = true), clicks.last())
+      // A swipe that starts on the numbers scrolls: line 1's place is another line's then.
+      onNodeWithTag("editor").performTouchInput {
+        swipe(Offset(15.dp.toPx(), 180.dp.toPx()), Offset(15.dp.toPx(), 20.dp.toPx()))
+      }
+      mainClock.advanceTimeBy(2_000)
+      assertEquals(3, clicks.size, "a swipe is no tap")
+      onNodeWithTag("editor").performTouchInput { click(Offset(15.dp.toPx(), 32.dp.toPx())) }
+      mainClock.advanceTimeBy(1_000)
+      val line = (clicks.last() as BreakpointClick.Install).line
+      assertTrue(line > 3, "the swipe did not scroll: line $line")
+      assertEquals(emptyList(), moves)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/549
+   *
+   * A mouse press in the gutter (a line number, the icon strip, an icon) focuses the editor, so the
+   * next arrow key moves its caret; a finger's tap there doesn't, as it would open the keyboard.
+   */
+  @Test
+  fun aMousePressInTheGutterFocusesTheEditorAFingersTapDoesNot() {
+    val icon = GutterIcon(0, listOf("expui/gutter/run.svg"), id = 1, hasLeftAction = true)
+    val places =
+      listOf("number" to Offset(15f, 32f), "strip" to Offset(31f, 32f), "icon" to Offset(31f, 11f))
+    for ((name, place) in places) for (mouse in listOf(true, false)) {
+      var iconRuns = 0
+      val clicks = mutableListOf<BreakpointClick>()
+      val actions =
+        EditorActions(
+          type = {},
+          key = {},
+          moveCaret = { _, _ -> },
+          undo = {},
+          redo = {},
+          lookupKey = {},
+          breakpointClick = { clicks += it },
+          gutterAction = { _, _ -> iconRuns++ },
+        )
+      showUi(
+        300,
+        200,
+        {
+          CompositionLocalProvider(LocalClientFonts provides testFonts) {
+            EditorView(
+              file.copy(gutterIcons = listOf(icon)),
+              scheme,
+              actions,
+              Modifier.size(300.dp, 200.dp).testTag("editor"),
+            )
+          }
+        },
+      ) {
+        val at = Offset(place.x * density.density, place.y * density.density)
+        if (mouse) onNodeWithTag("editor").performMouseInput { click(at) }
+        else onNodeWithTag("editor").performTouchInput { click(at) }
+        mainClock.advanceTimeBy(1_000)
+        assertEquals(if (name == "icon") 1 to 0 else 0 to 1, iconRuns to clicks.size, name)
+        val focused = onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty()
+        assertEquals(mouse, focused, "$name, mouse: $mouse")
+      }
     }
   }
 
