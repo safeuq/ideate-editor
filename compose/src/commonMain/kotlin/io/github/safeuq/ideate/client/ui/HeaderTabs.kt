@@ -27,12 +27,17 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
@@ -78,6 +83,8 @@ fun HeaderTab(
    * sideways: its width has no limit, and Compose gives a weight there no width at all.
    */
   cutsTitle: Boolean = true,
+  /** Before the title (`ToolWindow.SHOW_CONTENT_ICON`). */
+  icon: HeaderTabIcon? = null,
 ) {
   val pill = RoundedCornerShape(Islands.headerTabRadius)
   val interaction = remember { MutableInteractionSource() }
@@ -129,6 +136,13 @@ fun HeaderTab(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       val style = LocalClientFonts.current.label()
+      icon?.path?.let(LocalIcons.current::painter)?.let {
+        // BaseLabel.updateTextAndIcon's half for a tab that isn't selected, and
+        // RunContentManagerImpl's for a program that has ended.
+        val alpha = (if (isSelected) 1f else 0.5f) * (if (icon.live) 1f else 0.5f)
+        Image(it, null, Modifier.size(16.dp).alpha(alpha).liveBadge(icon.live))
+        Spacer(Modifier.width(4.dp))
+      }
       BasicText(
         title,
         (if (cutsTitle) Modifier.weight(1f, fill = false) else Modifier).stringWidth(title, style),
@@ -223,9 +237,30 @@ class HeaderTabList(
   val names: List<String>,
   val selected: Int,
   val closeable: List<Boolean> = emptyList(),
+  val icons: List<HeaderTabIcon> = emptyList(),
   val onClose: (Int) -> Unit = {},
   val onSelect: (Int) -> Unit,
 )
+
+/** A run's tab icon: its configuration's, with the green dot while the program is [live]. */
+data class HeaderTabIcon(val path: String?, val live: Boolean)
+
+/**
+ * `LiveIndicatorIcons.withLiveIndicatorIcon` in the New UI: the success badge
+ * (`IconManager.withIconBadge(icon, IconBadge.SUCCESS)`), a dot in `IconBadge.successBackground` at
+ * `BadgeDotProvider`'s place (x 16.5/20, y 3.5/20, radius 3.5/20 of the icon) with a 1.5/20 ring
+ * cut out of the icon round it.
+ */
+internal fun Modifier.liveBadge(shown: Boolean): Modifier =
+  if (!shown) this
+  else
+    graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+      drawContent()
+      val side = size.minDimension
+      val center = Offset(size.width * 16.5f / 20, size.height * 3.5f / 20)
+      drawCircle(Color.Black, side * (3.5f + 1.5f) / 20, center, blendMode = BlendMode.Clear)
+      drawCircle(Islands.color("IconBadge.successBackground"), side * 3.5f / 20, center)
+    }
 
 /**
  * The [tabs] of a tool window's header: a [HeaderTab] each (`TabContentLayout`), or [grouped] into
@@ -245,6 +280,7 @@ fun HeaderTabs(tabs: HeaderTabList, isActive: Boolean, grouped: Boolean) {
         isActive = isActive,
         onSelect = { tabs.onSelect(index) },
         onClose = if (tabs.closeable.getOrNull(index) == true) ({ tabs.onClose(index) }) else null,
+        icon = tabs.icons.getOrNull(index),
       )
     }
   }

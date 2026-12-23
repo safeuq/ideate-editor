@@ -31,6 +31,10 @@ data class LineBreakpoint(
   val temporary: Boolean,
   /** The custom presentation's icon (e.g. valid / invalid once a session checked it), if any. */
   val customIcon: String? = null,
+  /** The debug session's own icon for it, e.g. the check mark of one the program has accepted. */
+  val sessionIcon: String? = null,
+  /** The debug session's breakpoints are muted ([Breakpoints.inSession]). */
+  val muted: Boolean = false,
   /**
    * The editor balloon's title (`getBreakpointNameLabel`, editor balloon), e.g. `Line breakpoint`.
    */
@@ -658,6 +662,15 @@ object Breakpoints {
   fun paintsLine(breakpoint: LineBreakpoint) =
     breakpoint.enabled && breakpoint.suspendPolicy != "NONE"
 
+  /** [breakpoint] as [tab]'s session has it: a session that has ended has no say. */
+  fun inSession(breakpoint: LineBreakpoint, tab: DebugTab?): LineBreakpoint {
+    val session = tab?.takeIf { !it.stopped }
+    return breakpoint.copy(
+      sessionIcon = breakpoint.sessionIcon.takeIf { session != null },
+      muted = session?.muted == true,
+    )
+  }
+
   /**
    * The icon drawn for [breakpoint], as XBreakpointVisualRepresentation in the new UI: the custom
    * presentation's icon while enabled, else `AllIcons.Debugger.Db_set_breakpoint` /
@@ -665,11 +678,15 @@ object Breakpoints {
    */
   fun iconPath(breakpoint: LineBreakpoint): String =
     when {
-      // XBreakpointUIUtil.calculateSpecialIcon with no session: suspendNoneDisabledIcon,
-      // disabledIcon, suspendNoneIcon (`Db_no_suspend_breakpoint`), then the custom presentation.
+      // XBreakpointUIUtil.calculateSpecialIcon, in its order. shortcut: the line breakpoint's icons
+      // for every type, until a method's or a field's breakpoint is to look its own way.
+      breakpoint.muted ->
+        if (breakpoint.enabled) "$ICONS/breakpointMuted.svg"
+        else "$ICONS/breakpointMutedDisabled.svg"
       !breakpoint.enabled && breakpoint.suspendPolicy == "NONE" ->
         "$ICONS/breakpointUnsuspendentDisabled.svg"
       !breakpoint.enabled -> "$ICONS/breakpointDisabled.svg"
+      breakpoint.sessionIcon != null -> breakpoint.sessionIcon
       breakpoint.suspendPolicy == "NONE" -> "$ICONS/breakpointUnsuspendent.svg"
       breakpoint.customIcon != null -> breakpoint.customIcon
       else -> "$ICONS/breakpoint.svg"

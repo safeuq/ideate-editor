@@ -384,3 +384,19 @@ frames keep their old colours until the next pause.
 output, in Debug and in Run.
 
 **The divider** can be dragged with the mouse. **Not checked yet:** the window docked at the side.
+
+## Addendum 2026-12-23 11:59 IST: part 4, first half (issues 508 and 524)
+
+| Part | Where it comes from | In Ideate |
+|---|---|---|
+| Check mark on a breakpoint | `currentSessionCustomPresentation` of `BreakpointPresentationUpdated`, `initialCurrentSessionCustomPresentation` at the start | `LineBreakpoint.sessionIcon`; `Breakpoints.inSession` drops it when the selected tab's program has ended |
+| Muted breakpoints | `breakpointsMutedFlow` of the session's data | grey dots, `breakpointMuted.svg` and `breakpointMutedDisabled.svg` |
+| Mute Breakpoints | `XDebugSessionApi.muteBreakpoints(sessionDataId, muted)` | the button changes when the backend answers |
+| Rerun | `tabInfo.executionEnvironmentProxyDto`: `rerunIcon`, `isStarting`, and the channel `restartRequest`, which takes one `Unit` | works for a running, a paused and an ended program; the new tab takes the old one's place |
+| Green dots | the New UI's success badge (`LiveIndicatorIcons`) | on the tab's icon and the stripe button (`liveBadge`) |
+
+The order of the icons is `XBreakpointUIUtil.calculateSpecialIcon`'s. The tab's icon is `tabInfo.iconId`, at half
+strength for a tab that isn't selected or whose program has ended.
+
+**View Breakpoints is its own step.** `ViewBreakpointsAction` is `FrontendOnly`: JetBrains Client draws the dialog
+itself, and a backend asked for it only sends the request back to the client.

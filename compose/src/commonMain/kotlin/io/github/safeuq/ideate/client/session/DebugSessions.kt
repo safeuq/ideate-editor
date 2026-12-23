@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,6 +99,13 @@ data class DebugTab(
   val canPause: Boolean = true,
   val canStepOver: Boolean = true,
   val canStepOut: Boolean = true,
+  /** The run configuration's icon. */
+  val iconPath: String? = null,
+  /** Null for a session that can't be run again. */
+  val rerunIconPath: String? = null,
+  /** A rerun has begun: the button waits until it is done. */
+  val starting: Boolean = false,
+  val muted: Boolean = false,
   /** Stop was pressed and the program still runs: the next Stop kills it. */
   val stopping: Boolean = false,
   /** The key in [SessionState.debugConsoles]; null for a session without a console. */
@@ -123,6 +131,10 @@ data class DebugState(
 ) {
   val selectedTab: DebugTab?
     get() = tabs.firstOrNull { it.id == selected }
+
+  /** A program runs: the window's button has the green dot. */
+  val running: Boolean
+    get() = tabs.any { !it.stopped }
 }
 
 /** What to do with a running program whose tab closes (`ProcessCloseConfirmation`). */
@@ -155,8 +167,13 @@ internal class DebugSessions(
     val process: JsonElement?,
     val canKill: Boolean,
     val descriptorId: JsonElement?,
+    /** `XDebugSessionDataId`: what stays the same when the program is run again. */
+    val dataId: JsonElement?,
     val following: Job,
-  )
+  ) {
+    /** `ExecutionEnvironmentProxyDto.restartRequest`. */
+    @Volatile var restart: SendChannel<Unit>? = null
+  }
 
   /** By [DebugTab.id]. */
   private val handles = MutableStateFlow(emptyMap<String, Handles>())
@@ -195,17 +212,37 @@ internal class DebugSessions(
     val sessionId = session.getValue("id")
     val id = sessionId.toString()
     val process = session["processHandlerDto"] as? JsonObject
+    val data = session.getValue("sessionDataDto").jsonObject
     // Started below, once its handles are there for select.
     val following =
       launch(CoroutineStart.LAZY) {
         val info =
-          (apis.tab.call("sessionTabInfo", session.getValue("sessionDataDto").jsonObject["id"])
-              as Flow<*>)
-            .firstOrNull() as JsonWithFlows? ?: return@launch
+          (apis.tab.call("sessionTabInfo", data["id"]) as Flow<*>).firstOrNull() as JsonWithFlows?
+            ?: return@launch
         val fields = info.json.jsonObject
-        info.flow((fields["tabInfo"] as? JsonObject)?.get("showTab"))?.firstOrNull()
+        val tabInfo = fields["tabInfo"] as? JsonObject
+        info.flow(tabInfo?.get("showTab"))?.firstOrNull()
           ?: return@launch log("Debug: a session without a tab")
-        add(session)
+        val environment = tabInfo?.get("executionEnvironmentProxyDto") as? JsonObject
+        val restart = info.signal(environment?.get("restartRequest"))
+        handles.value[id]?.restart = restart
+        add(session) { tab ->
+          tab.copy(
+            iconPath = iconPath(tabInfo?.get("iconId")),
+            rerunIconPath =
+              if (restart == null) null
+              else iconPath(environment?.get("rerunIcon")) ?: "expui/run/restartDebug.svg",
+            starting = environment?.get("isStartingInitial")?.jsonPrimitive?.boolean == true,
+            muted = data["initialBreakpointsMuted"]?.jsonPrimitive?.boolean == true,
+          )
+        }
+        fun follow(flow: Flow<JsonWithFlows>?, change: DebugTab.(Boolean) -> DebugTab) = launch {
+          flow?.collect { now ->
+            state.update { it.changing(id) { tab -> tab.change(now.json.jsonPrimitive.boolean) } }
+          }
+        }
+        follow(info.flow(environment?.get("isStarting"))) { copy(starting = it) }
+        follow(message.flow(data["breakpointsMutedFlow"])) { copy(muted = it) }
         launch {
           info.flow(fields["pausedInfo"])?.collect { paused ->
             // False while stepping: IntelliJ then leaves the window as it is.
@@ -236,13 +273,14 @@ internal class DebugSessions(
               ?.jsonPrimitive
               ?.boolean == true,
             session["runContentDescriptorId"]?.takeIf { it !is JsonNull },
+            data["id"],
             following,
           ))
     }
     following.start()
   }
 
-  private fun add(session: JsonObject) {
+  private fun add(session: JsonObject, complete: (DebugTab) -> DebugTab) {
     val console =
       ((session["consoleViewData"] as? JsonObject)?.get("remoteData") as? JsonObject)?.get(
         "consoleId",
@@ -253,6 +291,7 @@ internal class DebugSessions(
           session.getValue("sessionName").jsonPrimitive.content,
           consoleId = (console as? JsonPrimitive)?.int,
         )
+        .let(complete)
         .with(session.getValue("initialSessionState").jsonObject)
         .let { tab ->
           // After a reconnect: a program that is already paused.
@@ -287,6 +326,7 @@ internal class DebugSessions(
         // The program ended while the question was open: the tab closes, as asked.
         if (type == "SessionStopped" && before.closing == id) remove(id)
       }
+      // breakpointsMutedFlow says so too.
       "BreakpointsMuted" -> Unit
       else -> unknown("session event", type)
     }
@@ -558,6 +598,15 @@ internal class DebugSessions(
   fun resume(id: String) = onSession(id) { apis.session.call("resume", it.sessionId) }
 
   fun pause(id: String) = onSession(id) { apis.session.call("pause", it.sessionId) }
+
+  /** `FakeRerunAction`: the backend stops the program if it still runs, and starts it again. */
+  fun rerun(id: String) = onSession(id) { it.restart?.send(Unit) }
+
+  /** `XDebuggerMuteBreakpointsHandler`; the button changes once the backend says so. */
+  fun muteBreakpoints(id: String, muted: Boolean) =
+    onSession(id) { session ->
+      session.dataId?.let { apis.session.call("muteBreakpoints", it, muted) }
+    }
 
   /** Stop: `destroyProcess`; pressed again while the program still runs, `killProcess`. */
   fun stop(id: String) =

@@ -521,8 +521,8 @@ private fun ThreadBox(
   Spacer(Modifier.fillMaxWidth().height(1.dp).background(Islands.toolbarSeparator))
 }
 
-/** Six buttons, a line and the insets: `7 + 26 + 7 + 5 × 26 + 7`. */
-private val DEBUG_TOOLBAR_WIDTH = 177.dp
+/** Eight buttons, two lines and the insets: `7 + 2 × 26 + 7 + 5 × 26 + 7 + 26 + 7`. */
+private val DEBUG_TOOLBAR_WIDTH = 236.dp
 
 /** Stop, Resume, Pause and the steps; each is there all the time and works when it can. */
 internal fun debugToolbar(
@@ -533,6 +533,12 @@ internal fun debugToolbar(
   // Off while there is no connection: a click would act on the program once it is back.
   val tab = if (disconnected) tab.copy(stopped = true, paused = false) else tab
   return listOf(
+    MenuItem(
+      IdeateBundle.message("debug.rerun", tab.name),
+      enabled = !disconnected && tab.rerunIconPath != null && !tab.starting && !tab.stopping,
+      iconPath = tab.rerunIconPath ?: "expui/run/restartDebug.svg",
+      onClick = { session.debugRerun(tab.id) },
+    ),
     MenuItem(
       IdeateBundle.message("debug.stop", tab.name),
       enabled = !tab.stopped,
@@ -569,6 +575,14 @@ internal fun debugToolbar(
       enabled = tab.paused && tab.canStepOut,
       iconPath = "expui/run/stepOut.svg",
       onClick = { session.debugStepOut(tab.id) },
+    ),
+    MenuSeparator,
+    MenuItem(
+      IdeateBundle.message("debug.mute.breakpoints"),
+      enabled = !disconnected,
+      iconPath = "expui/run/muteBreakpoints.svg",
+      checked = tab.muted,
+      onClick = { session.muteBreakpoints(tab.id, !tab.muted) },
     ),
   )
 }

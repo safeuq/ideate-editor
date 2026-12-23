@@ -38,6 +38,9 @@ class DebugSessionsTest {
   private val managerEvents = Channel<JsonWithFlows>(Channel.UNLIMITED)
   private val sessionEvents = mutableMapOf<Int, Channel<JsonWithFlows>>()
   private val paused = Channel<JsonWithFlows>(Channel.UNLIMITED)
+  private val restart = Channel<Unit>(Channel.UNLIMITED)
+  private val starting = Channel<JsonWithFlows>(Channel.UNLIMITED)
+  private val muted = Channel<JsonWithFlows>(Channel.UNLIMITED)
   private val threads = Channel<JsonWithFlows>(Channel.UNLIMITED)
   private val frames = Channel<JsonWithFlows>(Channel.UNLIMITED)
   /** The children asked for, by the container's uid. */
@@ -48,7 +51,7 @@ class DebugSessionsTest {
   private fun message(json: String, vararg flows: Pair<String, Flow<JsonWithFlows>>) =
     JsonWithFlows(
       Json.parseToJsonElement(json),
-      mapOf("events" to managerEvents.receiveAsFlow()) + flows,
+      mapOf("events" to managerEvents.receiveAsFlow(), "muted" to muted.receiveAsFlow()) + flows,
     )
 
   private fun api(name: String, answer: (String) -> Any? = { Unit }) =
@@ -73,10 +76,18 @@ class DebugSessionsTest {
         tab =
           api("tab") {
             flowOf(
-              message(
-                """{"tabInfo":{"showTab":"show"},"pausedInfo":"paused"}""",
-                "show" to flowOf(message("{}")),
-                "paused" to paused.receiveAsFlow(),
+              JsonWithFlows(
+                Json.parseToJsonElement(
+                  """{"tabInfo":{"showTab":"show","iconId":null,"executionEnvironmentProxyDto":
+                    {"rerunIcon":null,"isStartingInitial":false,"isStarting":"starting",
+                    "restartRequest":"restart"}},"pausedInfo":"paused"}""",
+                ),
+                mapOf(
+                  "show" to flowOf(message("{}")),
+                  "paused" to paused.receiveAsFlow(),
+                  "starting" to starting.receiveAsFlow(),
+                ),
+                mapOf("restart" to restart),
               ),
             )
           },
@@ -96,7 +107,7 @@ class DebugSessionsTest {
     sessionEvents[id] = Channel(Channel.UNLIMITED)
     return """{"id":{"uid":$id},"runContentDescriptorId":{"uid":${id + 100}},
       "initialSessionState":$state,"sessionName":"$name","sessionEvents":"session$id",
-      "sessionDataDto":{"id":{"uid":10}},
+      "sessionDataDto":{"id":{"uid":10},"initialBreakpointsMuted":false,"breakpointsMutedFlow":"muted"},
       "consoleViewData":{"remoteData":{"consoleId":$id}},
       "processHandlerDto":{"processHandlerId":{"uid":17},"killableProcessInfo":{"canKillProcess":true}}}"""
   }
@@ -213,6 +224,32 @@ class DebugSessionsTest {
   private fun follow() = scope.launch { debug.follow() }
 
   private fun tab() = debug.state.value.tabs.single()
+
+  /**
+   * The window had no Rerun and no Mute Breakpoints.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/524
+   */
+  @Test
+  fun rerunAndMuteAskTheBackendAndShowItsAnswer() {
+    follow()
+    start(9)
+    assertEquals("expui/run/restartDebug.svg", tab().rerunIconPath)
+    debug.rerun(tab().id)
+    assertTrue(restart.tryReceive().isSuccess)
+    starting.trySend(message("true"))
+    assertTrue(tab().starting)
+    debug.muteBreakpoints(tab().id, true)
+    assertEquals("session.muteBreakpoints true", calls.last())
+    assertFalse(tab().muted, "muted before the backend said so")
+    muted.trySend(message("true"))
+    assertTrue(tab().muted)
+    // An ended program can be run again too.
+    event(9, "SessionStopped", state(stopped = true))
+    assertFalse(debug.state.value.running)
+    debug.rerun(tab().id)
+    assertTrue(restart.tryReceive().isSuccess)
+  }
 
   /**
    * A paused program showed no line and no frames.
@@ -434,7 +471,12 @@ class DebugSessionsTest {
     follow()
     start(9)
     assertEquals(
-      DebugTab("""{"uid":9}""", "Main", consoleId = 9),
+      DebugTab(
+        """{"uid":9}""",
+        "Main",
+        rerunIconPath = "expui/run/restartDebug.svg",
+        consoleId = 9,
+      ),
       debug.state.value.selectedTab,
     )
     assertEquals(1, shown)

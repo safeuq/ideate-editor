@@ -856,6 +856,10 @@ class ClientSession(
   /** The Debug window's tab [id]: select it, or press one of its buttons. */
   fun selectDebugTab(id: String) = debugSessions?.select(id)
 
+  fun debugRerun(id: String) = debugSessions?.rerun(id)
+
+  fun muteBreakpoints(id: String, muted: Boolean) = debugSessions?.muteBreakpoints(id, muted)
+
   fun debugResume(id: String) = debugSessions?.resume(id)
 
   fun debugPause(id: String) = debugSessions?.pause(id)
@@ -3182,9 +3186,11 @@ class ClientSession(
           type.endsWith("BreakpointPresentationUpdated") -> {
             val key = json.getValue("breakpointId").toString()
             val icon = customIcon(json["customPresentation"])
+            val sessionIcon = customIcon(json["currentSessionCustomPresentation"])
             mutableState.update { state ->
               val current = state.breakpoints[key] ?: return@update state
-              state.copy(breakpoints = state.breakpoints + (key to current.copy(customIcon = icon)))
+              val changed = current.copy(customIcon = icon, sessionIcon = sessionIcon)
+              state.copy(breakpoints = state.breakpoints + (key to changed))
             }
           }
         }
@@ -3354,8 +3360,10 @@ class ClientSession(
     val id = dto.getValue("id")
     val key = id.toString()
     var icon = customIcon(dto["initialCustomPresentation"])
+    var sessionIcon = customIcon(dto["initialCurrentSessionCustomPresentation"])
     val typeId = dto["typeId"].toString()
     Breakpoints.fromState(id, dto.getValue("initialState").jsonObject, icon, typeId, interLineTypes)
+      ?.copy(sessionIcon = sessionIcon)
       ?.let { breakpoint ->
         mutableState.update { it.copy(breakpoints = it.breakpoints + (key to breakpoint)) }
       }
@@ -3364,9 +3372,13 @@ class ClientSession(
     breakpointStates[key] =
       kernel.collect(stateFlow) { state ->
         log("Breakpoint $key state ${withoutExpressions(state.json)}")
-        icon = mutableState.value.breakpoints[key]?.customIcon ?: icon
+        mutableState.value.breakpoints[key]?.let {
+          icon = it.customIcon ?: icon
+          sessionIcon = it.sessionIcon
+        }
         val breakpoint =
           Breakpoints.fromState(id, state.json.jsonObject, icon, typeId, interLineTypes)
+            ?.copy(sessionIcon = sessionIcon)
         mutableState.update {
           it.copy(breakpoints = Breakpoints.withState(it.breakpoints, key, breakpoint))
         }

@@ -30,6 +30,7 @@ import io.github.safeuq.ideate.client.connect.ConnectionHistory
 import io.github.safeuq.ideate.client.connect.EditorApp
 import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.session.BreakpointClick
+import io.github.safeuq.ideate.client.session.Breakpoints
 import io.github.safeuq.ideate.client.session.DebugFrame
 import io.github.safeuq.ideate.client.session.ExitAnswer
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
@@ -48,6 +49,7 @@ import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
@@ -187,6 +189,14 @@ class DebugLiveTest {
           tab()?.pause?.variables?.rows?.values.orEmpty().map { row ->
             unnumbered(row.text.joinToString("") { it.text })
           }
+        fun breakpointIcons() =
+          state()!!
+            .breakpoints
+            .values
+            .map {
+              Breakpoints.iconPath(Breakpoints.inSession(it, tab()))
+            }
+            .toSet()
         fun console() =
           tab()?.consoleId?.let { id ->
             state()?.let { state ->
@@ -311,7 +321,9 @@ class DebugLiveTest {
         }
         shot("debug-ended")
 
-        pressDebug()
+        fun pressTool(name: String) =
+          onAllNodesWithContentDescription(name, substring = true).onLast().performClick()
+        pressTool("Rerun 'Main'")
         poll("the second run") { tab()?.paused == true }
         // The keys, first with the focus in the window, then in the editor.
         fun press(key: Key, shift: Boolean = false) =
@@ -376,6 +388,29 @@ class DebugLiveTest {
         onNodeWithText("Disconnect").performClick()
         poll("the program to go on alone") { ended.exists() }
         poll("no tab after Disconnect") { state()?.debug?.tabs?.isEmpty() == true }
+
+        ended.delete()
+        pressDebug()
+        poll("the fourth run") { tab()?.paused == true && variables().size == 3 }
+        val valid = "expui/breakpoints/breakpointValid.svg"
+        assertEquals(setOf<String?>(valid), breakpointIcons())
+        shot("debug-valid")
+        val first = tab()!!.id
+        pressTool("Rerun 'Main'")
+        poll("a rerun of the paused program") {
+          tab()?.let { it.id != first && it.paused } == true && variables().size == 3
+        }
+        assertEquals(1, state()!!.debug.tabs.size)
+        pressTool("Mute Breakpoints")
+        poll("muted") { tab()?.muted == true }
+        assertEquals(setOf<String?>("expui/breakpoints/breakpointMuted.svg"), breakpointIcons())
+        shot("debug-muted")
+        pressTool("Resume Program")
+        poll("the end without a pause") {
+          check(tab()?.pause?.position?.line != 10) { "paused at a muted breakpoint" }
+          tab()?.stopped == true && ended.exists()
+        }
+        shot("debug-muted-ended")
       }
     } finally {
       controller.session?.state?.value?.log?.let {

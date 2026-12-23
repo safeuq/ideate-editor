@@ -461,6 +461,8 @@ fun ToolWindowBar(
   mirrored: Boolean = false,
   /** The id of the window that has the focus (IntelliJ's ToolWindow.isActive); null: none. */
   active: String? = null,
+  /** The id of the window whose program runs: its icon has the green dot. */
+  live: String? = null,
 ) {
   @Composable
   fun Separator() {
@@ -498,6 +500,7 @@ fun ToolWindowBar(
           window.id == active,
           vertical,
           mirrored,
+          live = window.id == live,
         ) {
           onClick(window)
         }
@@ -613,6 +616,7 @@ private fun StripeButton(
   focused: Boolean,
   vertical: Boolean,
   mirrored: Boolean = false,
+  live: Boolean = false,
   onClick: () -> Unit,
 ) {
   val across = Islands.stripeButtonWidth
@@ -664,7 +668,7 @@ private fun StripeButton(
         Image(
           it,
           contentDescription = description,
-          modifier = Modifier.size(Islands.stripeIcon),
+          modifier = Modifier.size(Islands.stripeIcon).liveBadge(live),
         )
       }
     }

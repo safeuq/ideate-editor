@@ -11,7 +11,16 @@ import kotlinx.serialization.builtins.serializer
 private val sessionStreams =
   RemoteKind.Data(
     JsonWithFlowsSerializer(
-      setOf("eventFlow", "sessionEvents", "pausedInfo", "showTab", "currentStateMessageFlow"),
+      setOf(
+        "eventFlow",
+        "sessionEvents",
+        "pausedInfo",
+        "showTab",
+        "currentStateMessageFlow",
+        "breakpointsMutedFlow",
+        "isStarting",
+      ),
+      signalKeys = setOf("restartRequest"),
     ),
   )
 
@@ -39,6 +48,12 @@ internal val DebugSessionApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
     "$DEBUGGER_RPC_PACKAGE.XDebugSessionApi",
     mapOf(
       signature("resume", debuggerUnit, "sessionId" to debuggerJson),
+      signature(
+        "muteBreakpoints",
+        debuggerUnit,
+        "sessionDataId" to debuggerJson,
+        "muted" to boolean,
+      ),
       signature("pause", debuggerUnit, "sessionId" to debuggerJson),
       signature(
         "stepOver",

@@ -183,6 +183,30 @@ class BreakpointsTest {
   }
 
   /**
+   * A breakpoint the running program had accepted kept its plain dot, without the check mark.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/524
+   */
+  @Test
+  fun aSessionChoosesTheBreakpointsIcon() {
+    val valid = "expui/breakpoints/breakpointValid.svg"
+    val breakpoint = existing.copy(customIcon = "custom.svg", sessionIcon = valid)
+    val tab = DebugTab("9", "Main")
+    fun icon(tab: DebugTab?, breakpoint: LineBreakpoint) =
+      Breakpoints.iconPath(Breakpoints.inSession(breakpoint, tab))
+    assertEquals(valid, icon(tab, breakpoint))
+    assertEquals(valid, icon(tab, breakpoint.copy(suspendPolicy = "NONE")))
+    assertEquals("custom.svg", icon(null, breakpoint))
+    assertEquals("custom.svg", icon(tab.copy(stopped = true, muted = true), breakpoint))
+    val muted = tab.copy(muted = true)
+    assertEquals("expui/breakpoints/breakpointMuted.svg", icon(muted, breakpoint))
+    assertEquals(
+      "expui/breakpoints/breakpointMutedDisabled.svg",
+      icon(muted, breakpoint.copy(enabled = false)),
+    )
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/321
    *
    * Request is the frontend's for a plain click.

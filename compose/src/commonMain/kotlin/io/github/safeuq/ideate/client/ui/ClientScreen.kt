@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BackendToolWindow
+import io.github.safeuq.ideate.client.session.Breakpoints
 import io.github.safeuq.ideate.client.session.ClientAction
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DEBUG_WINDOW
@@ -908,6 +909,7 @@ fun ClientScreen(
                 sessions.map { it.name },
                 sessions.indexOfFirst { it.id == state.debug.selected },
                 sessions.map { true },
+                icons = sessions.map { HeaderTabIcon(it.iconPath, live = !it.stopped) },
                 onClose = { session.closeDebugTab(sessions[it].id) },
               ) {
                 session.selectDebugTab(sessions[it].id)
@@ -1270,6 +1272,7 @@ fun ClientScreen(
               windowInfo.isWindowFocused,
               Modifier.fillMaxWidth(),
               active = activeWindow,
+              live = DEBUG_WINDOW.takeIf { state.debug.running },
             )
           }
         }
@@ -1285,6 +1288,7 @@ fun ClientScreen(
               top = listOf(Place.LEFT_TOP, Place.LEFT_BOTTOM),
               foot = listOf(Place.BOTTOM_LEFT),
               active = activeWindow,
+              live = DEBUG_WINDOW.takeIf { state.debug.running },
             )
             PanelLine(vertical = true)
             // Left pane | editor | right pane, with the bottom area under all three, as IntelliJ's
@@ -1343,6 +1347,7 @@ fun ClientScreen(
               foot = listOf(Place.BOTTOM_RIGHT),
               mirrored = true,
               active = activeWindow,
+              live = DEBUG_WINDOW.takeIf { state.debug.running },
             )
           }
         ScreenLayout.COMPACT ->
@@ -1357,6 +1362,7 @@ fun ClientScreen(
               windowInfo.isWindowFocused,
               Modifier.fillMaxHeight(),
               active = activeWindow,
+              live = DEBUG_WINDOW.takeIf { state.debug.running },
             )
             PanelLine(vertical = true)
             val main =
@@ -1877,8 +1883,12 @@ private fun EditorIsland(
             state.backendPopups.lastOrNull { it.atCaret }?.let(session::popupCancel)
           },
           breakpoints =
-            remember(state.breakpoints, selected.path) {
-              state.breakpoints.values.filter { it.path == selected.path }
+            state.debug.selectedTab.let { tab ->
+              remember(state.breakpoints, selected.path, tab?.stopped, tab?.muted) {
+                state.breakpoints.values
+                  .filter { it.path == selected.path }
+                  .map { Breakpoints.inSession(it, tab) }
+              }
             },
           executionPoint = state.executionPoint?.takeIf { it.path == selected.path },
           breakpointEditor = state.breakpointEditor,
