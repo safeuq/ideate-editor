@@ -811,3 +811,28 @@ first of its `leftIcons`.
 ## Addendum (2026-12-06, 12:47 IST): the filter uses IntelliJ's matcher (task 25)
 
 The first known difference above is gone: `PopupList.shows` now uses `speedSearchMatcher`, a port of `SpeedSearch.createNewMatcher` (SpeedSearch.java:142-170): `NameUtil.MatcherBuilder("*" + filter)`, ignore case, hard separators `"\u001F"` (SpeedSearchUtil.java:31; the value is copied because SpeedSearchUtil is not on the compose classpath). Examples: `gc` shows `getCount` and hides `getString`; `b*a` shows `beta`. The matcher is built once per filter change. Totals: compose 728 / 724 passed / 4 skipped / 0 failed, desktop 57 / 42 / 15 / 0. Not checked live.
+
+## Addendum (2026-12-23, 15:05 IST): numbered list popups, and list popups over a dialog (issues 577 and 580)
+
+A numbered list popup (Settings > Editor > Live Templates, +) sends its number as a text of its own,
+in the colour `Popup.mnemonicForeground`, before the row's text (`PopupListElementRenderer`'s
+`myMnemonicLabel`). `BeRow.of` joined the two into "1Live Template". The number is now
+`BeRow.number` and `PopupRow.number`, and `PopupListView` draws it in its own column.
+
+Measured in JetBrains Client 263.7307.200, in px from the popup's left edge:
+
+| Part | JetBrains Client | Ideate |
+|---|---|---|
+| popup | 179 × 64 | 179 × 64 |
+| number, right-aligned: its right edge | 33 | 34 (box), 33 (ink) |
+| text: its left edge | 50 | 50 |
+| number's colour | `Component.infoForeground`; on the selected row the label's | the same |
+
+`topmostDialog(state)` now names the dialog that draws `BackendOverlays` (the list popups and the
+menu) on the desktop too: those are drawn in the window they are called in, so the main window's
+were under Settings. `popupsInDialog` still sends only Android's Lux popups to the dialog; on the
+desktop each of them is a window of its own.
+
+Not the same yet: JetBrains Client opens a list popup with its first row selected and chooses a row
+when its number is typed; and a press on the main window beside the Settings dialog doesn't close a
+popup of that dialog, which is also cut at the dialog's edge.

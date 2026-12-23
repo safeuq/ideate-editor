@@ -93,6 +93,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapSchemes
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.lux.PopupOwner
 import io.github.safeuq.ideate.client.ui.lux.popupsInDialog
+import io.github.safeuq.ideate.client.ui.lux.topmostDialog
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -317,7 +318,7 @@ fun SettingsWindow(
         },
       )
     }
-    if (popupsInDialog(state) == PopupOwner.SETTINGS)
+    if (topmostDialog(state) == PopupOwner.SETTINGS)
       BackendOverlays(state, session, Modifier.overWindow())
   }
 }

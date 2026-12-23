@@ -302,6 +302,21 @@ class LuxScreenTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/580
+   *
+   * Live Templates' + on the desktop: its list was drawn in the main window, under Settings.
+   */
+  @Test
+  fun theTopmostDialogDrawsTheListPopups() {
+    val state = session().state.value
+    val dialog = LuxDialog(1, false, false, false, "", 200, 100)
+    assertEquals(null, topmostDialog(state))
+    val settings = state.copy(settings = SettingsOpen())
+    assertEquals(PopupOwner.SETTINGS, topmostDialog(settings))
+    assertEquals(PopupOwner.LUX_DIALOG, topmostDialog(settings.copy(luxDialogs = listOf(dialog))))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/561
    *
    * A place in the window goes to the backend in its pixels and comes back in dp.

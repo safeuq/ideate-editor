@@ -50,6 +50,7 @@ import com.jetbrains.rd.ide.model.FullProjectAvatarIconPresentationModel
 import com.jetbrains.rd.ide.model.IconModel
 import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxPoint
+import com.jetbrains.rd.ide.model.NamedColor
 import com.jetbrains.rd.ide.model.StepPopupContent
 import com.jetbrains.rd.ide.model.WizardPopupContent
 import com.jetbrains.rd.ide.model.luxModel
@@ -136,7 +137,8 @@ class PopupList(
     val currentMatcher = matcher
     return filter.isEmpty() ||
       (currentMatcher != null &&
-        (currentMatcher.matches(row.text) || row.details.any { currentMatcher.matches(it.text) }))
+        (currentMatcher.matches(row.number.orEmpty() + row.text) ||
+          row.details.any { currentMatcher.matches(it.text) }))
   }
 
   /** [text] is the new [filter]; the first row it shows becomes the selected one. */
@@ -194,6 +196,8 @@ class PopupRow(
   val bold: Boolean = false,
   /** `ListPopupStep.isSelectable`: a greyed row that the pointer and the keys pass over. */
   val enabled: Boolean = true,
+  /** [BeRow.number]: "1" in a numbered list popup, in a column of its own before [text]. */
+  val number: String? = null,
   /**
    * What a choice does in a row the client adds to a backend's list popup, e.g. "Backend Status
    * Details" in the run widget's More Actions on a phone; null for the backend's own rows.
@@ -310,7 +314,16 @@ internal class BackendPopups(
   /** A row of a list, with its deferred icon if that is ready already. */
   private fun row(line: BeTreeGridLine): PopupRow {
     val row = BeRow.of(line, iconPath)
-    return PopupRow(row.icon, row.text, line, row.header, row.details, row.deferredIcon, row.insets)
+    return PopupRow(
+        row.icon,
+        row.text,
+        line,
+        row.header,
+        row.details,
+        row.deferredIcon,
+        row.insets,
+        number = row.number,
+      )
       .also {
         it.avatar = row.avatar
         readyIcons[row.deferredIcon]?.let { icon -> showIcon(it, icon) }
@@ -726,11 +739,20 @@ internal class BeRow(
    */
   val avatar: String? = null,
   val insets: RowInsets = RowInsets(),
+  /**
+   * The number (or letter) that chooses the row in a numbered list popup, e.g. "1" before "Live
+   * Template": `PopupListElementRenderer`'s `myMnemonicLabel`, which the backend sends as a text of
+   * its own in [MNEMONIC_COLOR].
+   */
+  val number: String? = null,
 ) {
   val text
     get() = fragments.joinToString("") { it.text }
 
   companion object {
+    /** `JBUI.CurrentTheme.Popup.mnemonicForeground()`'s key. */
+    private const val MNEMONIC_COLOR = "Popup.mnemonicForeground"
+
     fun of(line: BeTreeGridLine, iconPath: (IconModel) -> String?): BeRow {
       var icon: String? = null
       var header: String? = null
@@ -740,6 +762,7 @@ internal class BeRow(
       var lineGap = 0
       var deferredIcon: Long? = null
       var avatar: String? = null
+      var number: String? = null
       val fragments = mutableListOf<TextFragment>()
       fun special(model: IconModel?) {
         if (model is DeferredIconModel) deferredIcon = model.id
@@ -776,6 +799,10 @@ internal class BeRow(
             if (icon == null) icon = each.icon.value?.let(iconPath)
             special(each.icon.value)
             each.text.valueOrNull?.parts.orEmpty().forEach { part ->
+              if ((part.foregroundColor as? NamedColor)?.name == MNEMONIC_COLOR) {
+                number = part.text
+                return@forEach
+              }
               fragments +=
                 TextFragment(
                   part.text,
@@ -834,7 +861,7 @@ internal class BeRow(
             lineGap,
           )
         }
-      return BeRow(icon, fragments, header, details, deferredIcon, avatar, insets)
+      return BeRow(icon, fragments, header, details, deferredIcon, avatar, insets, number)
     }
   }
 }

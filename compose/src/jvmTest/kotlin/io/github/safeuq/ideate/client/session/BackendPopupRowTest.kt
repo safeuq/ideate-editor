@@ -20,6 +20,8 @@ import com.jetbrains.rd.ide.model.EmptyIconModel
 import com.jetbrains.rd.ide.model.FontStyle
 import com.jetbrains.rd.ide.model.FullProjectAvatarIconPresentationModel
 import com.jetbrains.rd.ide.model.IconModel
+import com.jetbrains.rd.ide.model.NamedColor
+import com.jetbrains.rd.ide.model.RgbaColor
 import com.jetbrains.rd.ide.model.RichStringModel
 import com.jetbrains.rd.ide.model.RichTextModel
 import kotlin.test.Test
@@ -96,6 +98,33 @@ class BackendPopupRowTest {
     val row = BeRow.of(BeTreeGridLine(listOf(panel))) { null }
     assertEquals("beta", row.avatar)
     assertEquals(null, row.deferredIcon)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/577
+   *
+   * Live Templates' + sends the number as a text of its own: it isn't part of the row's text.
+   */
+  @Test
+  fun aNumberedRowHasItsNumberApartFromItsText() {
+    fun coloured(text: String, color: String) =
+      BeRichText(false).also {
+        val named = NamedColor(color, RgbaColor(0, 0, 0, 255))
+        it.text.set(
+          RichTextModel(
+            listOf(RichStringModel(text, named, null, null, EffectStyle.None, FontStyle.Regular)),
+          ),
+        )
+      }
+    val line =
+      BeTreeGridLine(
+        listOf(
+          coloured("1", "Popup.mnemonicForeground"),
+          coloured("Live Template", "List.foreground"),
+        ),
+      )
+    val row = BeRow.of(line) { null }
+    assertEquals("1" to "Live Template", row.number to row.text)
   }
 
   // Typing in the project widget's popup: the rows that have the text in their name or path stay.

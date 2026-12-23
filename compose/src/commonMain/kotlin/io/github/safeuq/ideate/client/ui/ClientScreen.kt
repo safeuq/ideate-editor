@@ -130,7 +130,7 @@ import io.github.safeuq.ideate.client.ui.lux.LuxDialogs
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.lux.PopupOwner
 import io.github.safeuq.ideate.client.ui.lux.luxFactor
-import io.github.safeuq.ideate.client.ui.lux.popupsInDialog
+import io.github.safeuq.ideate.client.ui.lux.topmostDialog
 import io.github.safeuq.ideate.client.ui.popup.BackendPopups
 import io.github.safeuq.ideate.client.ui.terminal.BelowAnchorCentre
 import io.github.safeuq.ideate.client.ui.terminal.EditorKeyBar
@@ -1575,8 +1575,8 @@ fun ClientScreen(
     // The backend's dialogs (Rename, New, Delete, …): windows of their own (docs/lux-protocol.md).
     // Here, over the screen, because a focusable popup with no dialog is drawn in the window on
     // Android (issue 453).
-    // The topmost open dialog draws the popups and menus on Android ([popupsInDialog]).
-    val popupOwner = popupsInDialog(state)
+    // The topmost open dialog draws the popups and menus ([topmostDialog]).
+    val popupOwner = topmostDialog(state)
     LuxDialogs(state, session) {
       if (popupOwner == PopupOwner.LUX_DIALOG)
         BackendOverlays(state, session, Modifier.overWindow())

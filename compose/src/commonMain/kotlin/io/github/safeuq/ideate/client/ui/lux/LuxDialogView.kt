@@ -137,26 +137,32 @@ fun LuxDialogs(state: SessionState, session: ClientSession, overlays: @Composabl
     for (popup in popups) key(popup.id) { LuxOwnerlessPopup(popup, session) }
 }
 
-/** The dialog window that draws the backend's popups and menus; see [popupsInDialog]. */
+/** The dialog window that draws the backend's popups and menus; see [topmostDialog]. */
 internal enum class PopupOwner {
   LUX_DIALOG,
   SETTINGS,
 }
 
 /**
- * On Android a popup opened from the main window is under every dialog, as a dialog is a window
- * over the activity's. So while one is open, the topmost draws the backend's popups and menus;
- * null: the main window does. On the desktop each popup is a window of its own, over all of them
- * (issue 564).
+ * The topmost open dialog, which draws the backend's list popups and menu ([BackendOverlays]): the
+ * main window's would be under it (issues 564 and 580). Null: no dialog is open, the main window
+ * draws them.
  */
-@Composable
-internal fun popupsInDialog(state: SessionState): PopupOwner? =
+internal fun topmostDialog(state: SessionState): PopupOwner? =
   when {
-    LocalPopupHost.current !== WindowLayerPopupHost -> null
     state.luxDialogs.any { !it.popup } -> PopupOwner.LUX_DIALOG
     state.settings != null -> PopupOwner.SETTINGS
     else -> null
   }
+
+/**
+ * The dialog that draws the backend's Lux popups: [topmostDialog] on Android, where a dialog is a
+ * window over the activity's. Null on the desktop: there each Lux popup is a window of its own,
+ * over all of them.
+ */
+@Composable
+internal fun popupsInDialog(state: SessionState): PopupOwner? =
+  if (LocalPopupHost.current === WindowLayerPopupHost) topmostDialog(state) else null
 
 /**
  * A popup with no dialog open (a tooltip over a panel, the Git branches list), in a window of its

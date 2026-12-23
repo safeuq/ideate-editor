@@ -62,6 +62,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -349,6 +350,14 @@ private object Look {
 
   val rowInset = 8.dp
   val iconGap = 6.dp
+
+  // A numbered list popup in JetBrains Client: the number starts 10 after the row's inset and the
+  // text 34 after it, whichever digit it is (docs/plans/project-widget-popup.md).
+  val numberStart = 10.dp
+  val numberWidth = 8.dp
+  val numberEnd = 16.dp
+  /** After the text, so that the popup is as wide as the client's (179 for Live Templates' +). */
+  val numberedTextEnd = 12.dp
   val selectionRadius = 4.dp
 }
 
@@ -472,10 +481,30 @@ internal fun PopupListView(
           }
         else if (painter != null) Image(painter, null, Modifier.size(16.dp))
         else if (iconSlot) Spacer(Modifier.size(16.dp))
+        row.number?.let { number ->
+          BasicText(
+            number,
+            Modifier.padding(
+                start = if (iconSlot) 0.dp else Look.numberStart,
+                end = Look.numberEnd - insets.iconGap.dp,
+              )
+              .widthIn(min = Look.numberWidth),
+            style =
+              text.copy(
+                color = if (index == list.selected) text.color else Islands.textSecondary,
+                textAlign = TextAlign.End,
+              ),
+            maxLines = 1,
+          )
+        }
         if (details.isEmpty())
           BasicText(
             row.text,
-            Modifier.padding(vertical = insets.lineGap.dp),
+            Modifier.padding(
+              end = if (row.number == null) 0.dp else Look.numberedTextEnd,
+              top = insets.lineGap.dp,
+              bottom = insets.lineGap.dp,
+            ),
             style =
               text.copy(
                 fontWeight = if (row.bold) FontWeight.SemiBold else text.fontWeight,
