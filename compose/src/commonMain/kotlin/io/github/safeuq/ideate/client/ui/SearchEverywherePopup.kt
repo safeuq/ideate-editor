@@ -459,7 +459,8 @@ private fun RowScope.SeTargetItemPresentationRenderer(row: TargetRow, selected: 
   BoxWithConstraints(Modifier.weight(1f)) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    fun width(value: String) = with(density) { measurer.stringWidth(value, style).dp.roundToPx() }
+    fun width(value: String) =
+      with(density) { measurer.stringWidth(value, style, density).dp.roundToPx() }
     val container =
       remember(row, constraints.maxWidth) {
         row.container?.let { text ->

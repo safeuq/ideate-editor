@@ -21,6 +21,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,10 +66,11 @@ internal fun TerminalRenameBalloon(
   // The panel is as wide as the wider of the label and the field's preferred width when it opens
   // (the text and its 3 + 9 insets on each side); typing doesn't resize it, as in Swing.
   val measurer = rememberTextMeasurer()
+  val density = LocalDensity.current
   val width =
     maxOf(
-      measurer.stringWidth(labelText, labelStyle).dp,
-      measurer.stringWidth(initialName, fonts.label()).dp + FIELD_INSETS * 2,
+      measurer.stringWidth(labelText, labelStyle, density).dp,
+      measurer.stringWidth(initialName, fonts.label(), density).dp + FIELD_INSETS * 2,
     )
   Column(
     Modifier.dialogBalloon(Islands.color("Panel.background"), BORDER, pointerAtBottom = !below)

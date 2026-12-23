@@ -27,6 +27,7 @@ import io.github.safeuq.ideate.client.ui.theme.ClientFonts
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.medium
+import io.github.safeuq.ideate.client.ui.theme.withLargerText
 
 /** One piece of a row's shortcuts, as `ShortcutTextList`'s elements. */
 internal sealed interface KeyCapElement {
@@ -159,7 +160,8 @@ internal fun ClientFonts.keyCap(): TextStyle =
 internal fun ShortcutKeyCaps(elements: List<KeyCapElement>, modifier: Modifier = Modifier) {
   val fonts = LocalClientFonts.current
   val shape = RoundedCornerShape(4.dp)
-  Row(modifier.height(18.dp), verticalAlignment = Alignment.CenterVertically) {
+  val height = 18.dp.withLargerText()
+  Row(modifier.height(height), verticalAlignment = Alignment.CenterVertically) {
     for (element in elements) when (element) {
       is KeyCapElement.Gap -> Spacer(Modifier.width(element.width))
       is KeyCapElement.Text ->
@@ -169,7 +171,7 @@ internal fun ShortcutKeyCaps(elements: List<KeyCapElement>, modifier: Modifier =
       is KeyCapElement.Cap ->
         Box(
           Modifier.width(element.width)
-            .height(18.dp)
+            .height(height)
             .background(Islands.shortcutBackground, shape)
             .border(1.dp, Islands.shortcutBorder, shape),
           Alignment.Center,

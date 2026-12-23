@@ -41,6 +41,7 @@ import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.withLargerText
 
 /**
  * IntelliJ's `ShortcutTextField`: shows [text] and takes each key pressed in it as a key stroke
@@ -63,7 +64,7 @@ internal fun ShortcutTextField(
   var menuOpen by remember { mutableStateOf(false) }
   Row(
     modifier
-      .height(FieldLook.height)
+      .height(FieldLook.height.withLargerText())
       .fieldFrame(focused, enabled)
       .pointerInput(enabled) { detectTapGestures { if (enabled) focus.requestFocus() } }
       .onKeyEvent { event ->

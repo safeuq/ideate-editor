@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -118,6 +119,7 @@ internal fun alertButtonsWidth(textWidths: List<Dp>): Dp =
 @Composable
 private fun buttonsWidth(actions: List<DialogAction>): Dp {
   val measurer = rememberTextMeasurer()
+  val density = LocalDensity.current
   val style = LocalClientFonts.current.label()
-  return alertButtonsWidth(actions.map { measurer.stringWidth(it.label, style).dp })
+  return alertButtonsWidth(actions.map { measurer.stringWidth(it.label, style, density).dp })
 }

@@ -47,6 +47,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
@@ -402,11 +403,12 @@ internal fun SettingsTreeView(
   // cache sizes them all), each in its own font (top level bold, line 762).
   val measurer = rememberTextMeasurer()
   val labelStyle = LocalClientFonts.current.label()
+  val density = LocalDensity.current
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val rows = remember(tree) { tree.visibleRows() }
     val scrollBar =
       if (SettingsLook.treeRowHeight * rows.size > maxHeight) SettingsLook.treeScrollBar else 0.dp
-    LaunchedEffect(rows, scrollBar, labelStyle) {
+    LaunchedEffect(rows, scrollBar, labelStyle, density) {
       onLeastWidth(
         rows.map { (node, depth) ->
           val level = depth - 1
@@ -414,7 +416,7 @@ internal fun SettingsTreeView(
             if (level == 0) labelStyle.copy(fontWeight = FontWeight.SemiBold) else labelStyle
           settingsTreeRowWidth(
             level,
-            measurer.settingsTreeTextWidth(node.fragments.first().text, style),
+            measurer.settingsTreeTextWidth(node.fragments.first().text, style, density),
             scrollBar,
           )
         },
@@ -443,8 +445,8 @@ internal fun SettingsTreeView(
  * advance and the border's 1 each side, rounded up. E.g. "Build, Execution, Deployment" 184.3
  * → 187.
  */
-fun TextMeasurer.settingsTreeTextWidth(text: String, style: TextStyle): Dp =
-  ceil(textAdvance(text, style) + 2).dp
+fun TextMeasurer.settingsTreeTextWidth(text: String, style: TextStyle, density: Density): Dp =
+  ceil(textAdvance(text, style, density) + 2).dp
 
 /**
  * One row's width as SettingsTreeView.MyRenderer reports it (SettingsTreeView.java:827-846):

@@ -9,6 +9,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -16,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -164,9 +166,10 @@ fun ClientFonts.editor(color: Color = Islands.text) =
  * `FontMetrics.stringWidth` in dp: the text's exact advance, rounded. Compose's own width rounds
  * each glyph to a device pixel first, e.g. Inter 13 SemiBold "Session name:" is 92 dp at density 1
  * and 183 px (91.5 dp) at density 2, where JetBrains Client's label is 91 (exactly 91.42).
+ * [density] is the screen's (`LocalDensity`): its font size setting makes the text wider in dp.
  */
-fun TextMeasurer.stringWidth(text: String, style: TextStyle): Int =
-  textAdvance(text, style).roundToInt()
+fun TextMeasurer.stringWidth(text: String, style: TextStyle, density: Density): Int =
+  textAdvance(text, style, density).roundToInt()
 
 /**
  * Lays a one-line text out [TextMeasurer.stringWidth] wide, as a Swing label, where Compose's own
@@ -177,7 +180,8 @@ fun TextMeasurer.stringWidth(text: String, style: TextStyle): Int =
 fun Modifier.stringWidth(text: String, style: TextStyle): Modifier {
   val measurer = rememberTextMeasurer()
   val exact = style.copy(color = Color.Unspecified)
-  val width = remember(text, exact) { measurer.stringWidth(text, exact) }
+  val density = LocalDensity.current
+  val width = remember(text, exact, density) { measurer.stringWidth(text, exact, density) }
   return layout { measurable, constraints ->
     val wanted = width.dp.roundToPx()
     val fits = wanted <= constraints.maxWidth
@@ -190,10 +194,30 @@ fun Modifier.stringWidth(text: String, style: TextStyle): Modifier {
   }
 }
 
-/** The text's exact advance in dp, as `TextLayout.getAdvance` with fractional metrics. */
-fun TextMeasurer.textAdvance(text: String, style: TextStyle): Float =
-  measure(text, style, density = EXACT_DENSITY).multiParagraph.maxIntrinsicWidth /
+/**
+ * The text's exact advance in dp, as `TextLayout.getAdvance` with fractional metrics. [density]
+ * gives the font's size in dp; Android enlarges small text more than large text, so it can't be a
+ * factor on the result.
+ */
+fun TextMeasurer.textAdvance(text: String, style: TextStyle, density: Density): Float {
+  val shown = style.copy(fontSize = with(density) { style.fontSize.toDp() }.value.sp)
+  return measure(text, shown, density = EXACT_DENSITY).multiParagraph.maxIntrinsicWidth /
     EXACT_DENSITY.density
+}
+
+/**
+ * The height of a control IntelliJ draws this high around one line of label text, grown with that
+ * line at the phone's font size, so the room around the text stays. E.g. a field of 28 is 36 at 150
+ * %; at 100 % it is 28.
+ */
+@Composable
+internal fun Dp.withLargerText(): Dp {
+  val shown = with(LocalDensity.current) { uiFontSize.sp.toDp() }
+  return this + ((shown - uiFontSize.dp) * LINE_TO_FONT_SIZE).coerceAtLeast(0.dp)
+}
+
+/** Inter's line height for its size. */
+private const val LINE_TO_FONT_SIZE = 1.21f
 
 /**
  * A density high enough that the glyphs' rounding to a pixel doesn't add up: at 64, "Project" came

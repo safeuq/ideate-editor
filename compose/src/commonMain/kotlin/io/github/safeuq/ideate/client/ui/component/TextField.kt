@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.withLargerText
 
 /**
  * IntelliJ's text field: `JBTextField` under `DarculaTextFieldUI` and `DarculaTextBorderNew`
@@ -75,7 +76,7 @@ fun TextField(
   val fonts = LocalClientFonts.current
   val interaction = remember { MutableInteractionSource() }
   val focused by interaction.collectIsFocusedAsState()
-  val height = FieldLook.height
+  val height = FieldLook.height.withLargerText()
   // The field keeps its own caret; text set from outside (a history entry, a cleared field) puts
   // the
   // caret at the end, as Swing's setText does.

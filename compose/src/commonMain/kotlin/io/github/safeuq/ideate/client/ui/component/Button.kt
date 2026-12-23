@@ -27,6 +27,7 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.stringWidth
+import io.github.safeuq.ideate.client.ui.theme.withLargerText
 import kotlin.math.floor
 
 /**
@@ -79,7 +80,7 @@ private fun Button(
     }
   Box(
     modifier
-      .defaultMinSize(ButtonLook.minWidth, ButtonLook.height)
+      .defaultMinSize(ButtonLook.minWidth, ButtonLook.height.withLargerText())
       .drawBehind {
         if (!focused) return@drawBehind
         // DarculaButtonPainter: a 2 px ring in the focus color just outside the button.

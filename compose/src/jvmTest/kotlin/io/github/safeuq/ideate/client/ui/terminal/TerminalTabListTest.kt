@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertWidthIsEqualTo
@@ -44,7 +45,8 @@ class TerminalTabListTest {
       200,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          minimumWidth = rememberTextMeasurer().listPopupMinimumWidth(testFonts.label())
+          minimumWidth =
+            rememberTextMeasurer().listPopupMinimumWidth(testFonts.label(), LocalDensity.current)
           Box(Modifier.testTag("list")) {
             TerminalTabList(
               titles,

@@ -78,6 +78,7 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.medium
+import io.github.safeuq.ideate.client.ui.theme.withLargerText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -299,7 +300,7 @@ private fun KeymapComboBox(keymaps: KeymapSchemes) {
   var open by remember { mutableStateOf(false) }
   Box(Modifier.padding(KeymapPageLook.comboInset)) {
     Row(
-      Modifier.size(KeymapPageLook.comboWidth, KeymapPageLook.comboHeight)
+      Modifier.size(KeymapPageLook.comboWidth, KeymapPageLook.comboHeight.withLargerText())
         .fieldFrame(focused = open)
         .padding(1.dp)
         .background(Islands.color("ComboBox.nonEditableBackground"), RoundedCornerShape(3.dp))

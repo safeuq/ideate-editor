@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.MenuItem
+import io.github.safeuq.ideate.client.ui.theme.withLargerText
 
 /**
  * IntelliJ's `SearchTextField` (platform/platform-api/src/com/intellij/ui/SearchTextField.java,
@@ -123,7 +124,8 @@ fun SearchTextField(
         },
     )
     if (history != null && historyShown) {
-      val below = with(LocalDensity.current) { 30.dp.roundToPx() }
+      val fieldBottom = 30.dp.withLargerText()
+      val below = with(LocalDensity.current) { fieldBottom.roundToPx() }
       AppPopup(
         PopupPlacement(IntOffset(0, below), below),
         onDismissRequest = { historyShown = false },

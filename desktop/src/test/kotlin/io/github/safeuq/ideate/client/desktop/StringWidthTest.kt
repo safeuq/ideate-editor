@@ -42,7 +42,11 @@ class StringWidthTest {
     for (density in listOf(1f, 2f, 2.625f)) {
       val measurer = TextMeasurer(createFontFamilyResolver(), Density(density), LayoutDirection.Ltr)
       val bold = fonts.label().copy(fontWeight = FontWeight.Bold)
-      assertEquals(91, measurer.stringWidth("Session name:", bold), "density $density")
+      assertEquals(
+        91,
+        measurer.stringWidth("Session name:", bold, Density(density)),
+        "density $density",
+      )
     }
   }
 
@@ -83,7 +87,7 @@ class StringWidthTest {
       val measurer = TextMeasurer(createFontFamilyResolver(), Density(density), LayoutDirection.Ltr)
       assertEquals(
         measured,
-        measured.mapValues { measurer.stringWidth(it.key, fonts.label()) },
+        measured.mapValues { measurer.stringWidth(it.key, fonts.label(), Density(density)) },
         "density $density",
       )
     }
@@ -100,7 +104,11 @@ class StringWidthTest {
   fun aListPopupIsAtLeastItsEmptyTextWide() {
     for (density in listOf(1f, 2f)) {
       val measurer = TextMeasurer(createFontFamilyResolver(), Density(density), LayoutDirection.Ltr)
-      assertEquals(108, measurer.listPopupMinimumWidth(fonts.label()), "density $density")
+      assertEquals(
+        108,
+        measurer.listPopupMinimumWidth(fonts.label(), Density(density)),
+        "density $density",
+      )
     }
   }
 
@@ -117,7 +125,7 @@ class StringWidthTest {
       val topLevel = fonts.label().copy(fontWeight = FontWeight.SemiBold)
       assertEquals(
         187.dp,
-        measurer.settingsTreeTextWidth("Build, Execution, Deployment", topLevel),
+        measurer.settingsTreeTextWidth("Build, Execution, Deployment", topLevel, Density(density)),
         "density $density",
       )
     }
@@ -136,7 +144,7 @@ class StringWidthTest {
       assertEquals(
         listOf(2, 2),
         listOf(1 to "+1", 10 to "+10").map { (number, text) ->
-          measurer.counterSpareRoom(number, text, fonts.label())
+          measurer.counterSpareRoom(number, text, fonts.label(), Density(density))
         },
         "density $density",
       )

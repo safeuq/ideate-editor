@@ -33,6 +33,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -203,6 +204,7 @@ internal fun DialogButtons(
 ) {
   val measurer = rememberTextMeasurer()
   val labelStyle = LocalClientFonts.current.label()
+  val density = LocalDensity.current
   val default = actions.firstOrNull() ?: return
   require(focused == null || focused in actions) { "The focused action must be one of the actions" }
   val shown = if (IS_MAC) actions.drop(1) + default else actions
@@ -215,7 +217,9 @@ internal fun DialogButtons(
       val sized =
         if (!alert) Modifier
         else {
-          Modifier.width(alertButtonWidth(measurer.stringWidth(action.label, labelStyle).dp))
+          Modifier.width(
+            alertButtonWidth(measurer.stringWidth(action.label, labelStyle, density).dp),
+          )
         }
       val buttonModifier = if (action === focused) sized.focusRequester(focusRequester) else sized
       if (action === default)

@@ -38,6 +38,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -317,9 +319,12 @@ private fun InlineProgressPanel(
   val hovered by interaction.collectIsHoveredAsState()
   val measurer = rememberTextMeasurer()
   val counterStyle = fonts.label()
+  val density = LocalDensity.current
   val spareRoom =
-    remember(progress.counterNumber, progress.counterText, counterStyle) {
-      measurer.counterSpareRoom(progress.counterNumber, progress.counterText, counterStyle).dp
+    remember(progress.counterNumber, progress.counterText, counterStyle, density) {
+      measurer
+        .counterSpareRoom(progress.counterNumber, progress.counterText, counterStyle, density)
+        .dp
     }
   Row(
     modifier
@@ -623,13 +628,18 @@ internal fun statusBarTextColor(hovered: Boolean): Color =
   if (hovered) Look.hoverText else Look.text
 
 /** [counterSpareRoom] of [text] (e.g. "+1") against the widest "+N" with as many digits. */
-fun TextMeasurer.counterSpareRoom(number: Int, text: String, style: TextStyle): Int {
+fun TextMeasurer.counterSpareRoom(
+  number: Int,
+  text: String,
+  style: TextStyle,
+  density: Density,
+): Int {
   val widest =
     when (number.toString().length) {
       1 -> 0..9
       2 -> 10..99
       3 -> 100..999
       else -> return 0
-    }.maxOf { stringWidth("+$it", style) }
-  return counterSpareRoom(widest, stringWidth(text, style))
+    }.maxOf { stringWidth("+$it", style, density) }
+  return counterSpareRoom(widest, stringWidth(text, style, density))
 }

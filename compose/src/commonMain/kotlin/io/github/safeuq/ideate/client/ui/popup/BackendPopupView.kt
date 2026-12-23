@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -332,8 +333,8 @@ internal fun ClientListPopupView(
  * ipad 2 + 2 + border 1 + 1)`. JetBrains Client's Show List of Tabs was 108 wide with 101-wide
  * rows.
  */
-fun TextMeasurer.listPopupMinimumWidth(style: TextStyle): Int =
-  ceil(textAdvance(IdeateBundle.message("popup.list.empty.text"), style) + 6).toInt()
+fun TextMeasurer.listPopupMinimumWidth(style: TextStyle, density: Density): Int =
+  ceil(textAdvance(IdeateBundle.message("popup.list.empty.text"), style, density) + 6).toInt()
 
 /** IntelliJ's New ▸ File popup (`NewItemSimplePopupPanel`), in dp. */
 private object Look {
@@ -398,7 +399,9 @@ internal fun PopupListView(
   // icon of the same size, e.g. More Actions' Edit… lines up with "Run 'Forever'" above it.
   val iconSlot = list.rows.any { it.iconPath != null || it.avatar != null }
   val measurer = rememberTextMeasurer()
-  val minimumWidth = remember(measurer, text) { measurer.listPopupMinimumWidth(text) }
+  val density = LocalDensity.current
+  val minimumWidth =
+    remember(measurer, text, density) { measurer.listPopupMinimumWidth(text, density) }
   // Both callers pad the list by Look.listInset; JBList's width is the popup's.
   Column(Modifier.widthIn(min = minimumWidth.dp - Look.listInset * 2)) {
     // The typed text, where IntelliJ's AbstractPopup puts its speed search field: above the rows.

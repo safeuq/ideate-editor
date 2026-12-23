@@ -504,3 +504,12 @@ Example: "Connect to SSH" with `error = "SSH Connection Check Failed: Auth fail 
 'publickey'"` shows a popup titled "Connect to SSH" with that text; the SSH dialogs clear it
 through `SshActions.dialogErrorClosed`, the folder chooser through its own `error` state, which is
 no longer drawn as grey text under the tree either.
+
+## Addendum (2026-12-23, 14:02 IST): controls at the phone's larger font sizes (issue 556)
+
+Android's font size setting reaches Ideate as `LocalDensity.fontScale`; sizes in `sp` follow it and sizes in `dp` don't. Two things ignored it:
+
+- **Widths.** `TextMeasurer.stringWidth` and `textAdvance` measured at 100 %. At 150 % the label "Close Project" (test font) is 123 wide, but its button was 110. Both now take the screen's density, as a required parameter, so tabs, menus, the status bar, popups and message dialogs are right too. Android enlarges small text more than large text, so the font's size is converted, not the measured width.
+- **Heights.** A field, a combo box, a shortcut field and a key cap had a fixed height around their text. `Dp.withLargerText()` adds what the line of text grew by: a field of 28 is 36 at 150 %, and still 28 at 100 %. Use it for a new control with a fixed height and text inside.
+
+`LargeFontTest` covers a button and a field.
