@@ -2,9 +2,13 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
@@ -131,13 +135,14 @@ class KeymapPageTest {
   }
 
   @Composable
-  private fun Page(keymaps: KeymapSchemes) =
+  private fun Page(keymaps: KeymapSchemes, lowRoom: Boolean = false) =
     KeymapPage(
       keymaps,
       loadKey = Unit,
       treeOf = { tree },
       iconPath = { null },
       placeOf = { ActionPlace("The $it", "Main Menu | Code") },
+      lowRoom = lowRoom,
     )
 
   /** Opens the page with [keymaps] and its groups unfolded by the toolbar's Expand All. */
@@ -434,6 +439,32 @@ class KeymapPageTest {
       waitForIdle()
       assertEquals(base, keymaps.selected)
       assertTrue(keymaps.keymaps.none { it.canModify })
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/566
+   *
+   * In a low room the combo box's row makes place for the tree, but not while a name is typed.
+   */
+  @Test
+  fun `a low room shows the search and the tree only`() {
+    val keymaps = KeymapSchemes()
+    val name = keymaps.selected.presentableName()
+    var lowRoom by mutableStateOf(false)
+    showUi(
+      700,
+      100,
+      { CompositionLocalProvider(LocalClientFonts provides testFonts) { Page(keymaps, lowRoom) } },
+    ) {
+      waitUntil { shown(name) }
+      lowRoom = true
+      waitUntil { shown("Main Menu") }
+      assertTrue(!shown(name))
+      onNodeWithText("Main Menu").assertIsDisplayed()
+      keymaps.startDuplicate()
+      waitForIdle()
+      assertTrue(shown("Enter to save, Esc to cancel"))
     }
   }
 }

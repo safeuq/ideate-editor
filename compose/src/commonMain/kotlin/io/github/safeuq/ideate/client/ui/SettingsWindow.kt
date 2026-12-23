@@ -9,13 +9,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.paddingFrom
 import androidx.compose.foundation.layout.width
@@ -31,6 +34,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,6 +73,7 @@ import io.github.safeuq.ideate.client.session.SettingsOpen
 import io.github.safeuq.ideate.client.session.SettingsTree
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
+import io.github.safeuq.ideate.client.ui.component.FieldLook
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.Link
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
@@ -93,8 +98,10 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.textAdvance
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
+import io.github.safeuq.ideate.client.ui.theme.withLargerText
 import java.io.IOException
 import kotlin.math.ceil
+import kotlinx.coroutines.delay
 
 /**
  * IntelliJ's Settings dialog (SettingsDialog, SettingsEditor) with the backend's pages only (row
@@ -243,12 +250,12 @@ fun SettingsWindow(
         IdeateBundle.message("settings.title.project", it)
       } ?: IdeateBundle.message("settings.title")
   DialogWindow(actions, onCancel = { close(ok = false) }, focusFrame = false) {
-    Column(
-      Modifier.width(min(SettingsLook.width, windowWidth))
-        .height(min(SettingsLook.height, windowHeight - titleStrip * 2))
-        .dialogFrame(),
-    ) {
-      DialogTitleBar(title)
+    SettingsFrame(
+      title,
+      actions,
+      min(SettingsLook.width, windowWidth),
+      min(SettingsLook.height, windowHeight - titleStrip * 2),
+    ) { lowRoom ->
       // The page area takes what the title, the banner and the button row leave.
       val narrow = windowWidth < PHONE_SMALLEST_SIDE
       SettingsPanes(
@@ -299,7 +306,7 @@ fun SettingsWindow(
               when {
                 selected == null -> Unit
                 !selected.hasPage -> PageLinks(selected, onSelect = ::select)
-                selected.isClientPage -> KeymapPage(keymaps, session)
+                selected.isClientPage -> KeymapPage(keymaps, session, lowRoom)
                 else ->
                   PageBody(page, state, session) { event ->
                     if (rechecksPage(event)) recheck.queue(selected.id)
@@ -309,13 +316,65 @@ fun SettingsWindow(
           }
         },
       )
-      // The COMPACT south panel's line and buttons, as DialogWrapper's.
-      Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.southPanelDivider))
-      DialogButtons(actions, Modifier.padding(SettingsLook.southPadding))
     }
     if (popupsInDialog(state) == PopupOwner.SETTINGS)
       BackendOverlays(state, session, Modifier.overWindow())
   }
+}
+
+/**
+ * The window's frame: the title, [content] and the buttons, no higher than the room the dialog has.
+ * With the soft keyboard open that can be too little for a page, e.g. 120 dp on a phone held
+ * sideways, of which the title and the buttons take 80: then [content] gets it all, and `lowRoom`
+ * true. They are back once the keyboard is closed (docs/deviations.md, D43).
+ */
+@Composable
+internal fun SettingsFrame(
+  title: String,
+  actions: List<DialogAction>,
+  width: Dp,
+  height: Dp,
+  softKeyboardHeight: Int = WindowInsets.ime.getBottom(LocalDensity.current),
+  content: @Composable ColumnScope.(lowRoom: Boolean) -> Unit,
+) {
+  BoxWithConstraints {
+    val room = min(height, maxHeight)
+    val lowRoom = lowRoom(room, width, softKeyboardHeight)
+    Column(Modifier.width(width).height(room).dialogFrame()) {
+      if (!lowRoom) DialogTitleBar(title)
+      content(lowRoom)
+      if (!lowRoom) {
+        // The COMPACT south panel's line and buttons, as DialogWrapper's.
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.southPanelDivider))
+        DialogButtons(actions, Modifier.padding(SettingsLook.southPadding))
+      }
+    }
+  }
+}
+
+/**
+ * Whether the title and the buttons would leave a page less than four rows of [room] while the soft
+ * keyboard is open. Decided once for each opening, closing and turning of the screen ([width]),
+ * when the keyboard has stopped moving, so that nothing flickers.
+ */
+@Composable
+private fun lowRoom(room: Dp, width: Dp, softKeyboardHeight: Int): Boolean {
+  val currentRoom by rememberUpdatedState(room)
+  val currentHeight by rememberUpdatedState(softKeyboardHeight)
+  val row = SettingsLook.rowHeight.withLargerText()
+  val button = FieldLook.height.withLargerText()
+  val open = softKeyboardHeight > 0
+  var low by remember { mutableStateOf(false) }
+  LaunchedEffect(open, width) {
+    do {
+      val before = currentHeight
+      delay(SettingsLook.KEYBOARD_STILL_MS)
+    } while (currentHeight != before)
+    val around =
+      SettingsLook.titleBarHeight + 1.dp + SettingsLook.bannerHeight + 1.dp + 22.dp + button
+    low = open && currentRoom - around < row * 4
+  }
+  return low
 }
 
 /**
@@ -689,6 +748,11 @@ internal object SettingsLook {
   /** Client: the macOS title bar (JRootPane's top inset) 29: 28 here and the 1 line under it. */
   val titleBarHeight
     get() = DialogLook.titleHeight
+
+  /** A list's row, for the least room a page is left ([lowRoom]). */
+  val rowHeight = 24.dp
+  /** The soft keyboard's animation is over when its height was the same for so long. */
+  const val KEYBOARD_STILL_MS = 100L
 
   /**
    * Client: the tree side 244 wide with this install's pages, the splitter's first component's

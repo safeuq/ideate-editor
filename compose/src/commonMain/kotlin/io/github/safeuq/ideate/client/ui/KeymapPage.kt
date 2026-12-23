@@ -309,7 +309,7 @@ internal fun keymapRowMenu(
  * Changes stay in [keymaps] until the window's Apply.
  */
 @Composable
-internal fun KeymapPage(keymaps: KeymapSchemes, session: ClientSession) {
+internal fun KeymapPage(keymaps: KeymapSchemes, session: ClientSession, lowRoom: Boolean) {
   LaunchedEffect(session) { session.readActionGroups() }
   val groupsKnown by session.actionGroupsKnown.collectAsState()
   KeymapPage(
@@ -319,6 +319,7 @@ internal fun KeymapPage(keymaps: KeymapSchemes, session: ClientSession) {
     iconPath = session::actionIconPath,
     placeOf = session.actionSearch::placeOf,
     descriptionOf = session.actionSearch::descriptionOf,
+    lowRoom = lowRoom,
   )
 }
 
@@ -331,6 +332,8 @@ internal fun KeymapPage(
   iconPath: (String) -> String?,
   placeOf: (String) -> ActionPlace?,
   descriptionOf: (String) -> String? = { null },
+  /** Only the search and the tree, without the row of the combo box ([SettingsFrame]). */
+  lowRoom: Boolean = false,
 ) {
   val keymap = keymaps.selected
   var shown by remember { mutableStateOf<KeymapTreeNodes?>(null) }
@@ -354,19 +357,22 @@ internal fun KeymapPage(
     Modifier.fillMaxSize()
       .padding(
         start = KeymapPageLook.padding,
-        top = KeymapPageLook.paddingTop,
+        top = if (lowRoom) 0.dp else KeymapPageLook.paddingTop,
         end = KeymapPageLook.padding,
-        bottom = KeymapPageLook.padding,
+        bottom = if (lowRoom) 0.dp else KeymapPageLook.padding,
       ),
   ) {
-    KeymapSelector(keymaps)
-    Box(
-      Modifier.fillMaxWidth()
-        .padding(top = KeymapPageLook.separatorTop)
-        .height(KeymapPageLook.separatorHeight),
-      contentAlignment = Alignment.Center,
-    ) {
-      Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.separator))
+    // Stays while a name is typed in it.
+    if (!lowRoom || keymaps.nameEdit != null) {
+      KeymapSelector(keymaps)
+      Box(
+        Modifier.fillMaxWidth()
+          .padding(top = KeymapPageLook.separatorTop)
+          .height(KeymapPageLook.separatorHeight),
+        contentAlignment = Alignment.Center,
+      ) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.separator))
+      }
     }
     shown?.let {
       KeymapTree(it, keymaps, placeOf, filter, { filter = it }, Modifier.fillMaxWidth().weight(1f))
