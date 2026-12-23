@@ -11,16 +11,27 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.BreakpointSettings
+import io.github.safeuq.ideate.client.session.BreakpointType
 import io.github.safeuq.ideate.client.session.BreakpointsDialogState
+import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.LineBreakpoint
+import io.github.safeuq.ideate.client.session.MasterBreakpoint
 import io.github.safeuq.ideate.client.session.ProjectBreakpoint
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -54,6 +65,11 @@ class BreakpointsDialogTest {
 
   private val saved = mutableListOf<Pair<String, BreakpointSettings>>()
   private val removed = mutableListOf<String>()
+  private val masters = mutableListOf<MasterBreakpoint?>()
+  private val added = mutableListOf<String>()
+  private val moved = mutableListOf<Pair<List<String>, String?>>()
+  private val described = mutableListOf<Pair<String, String>>()
+  private var defaultGroup: String? = "unset"
   private var closed = 0
   private var state by
     mutableStateOf(
@@ -84,7 +100,19 @@ class BreakpointsDialogTest {
             state,
             BreakpointsDialogActions(
               enable = { _, _ -> },
-              save = { key, settings -> saved += key to settings },
+              save = { key, settings, master ->
+                saved += key to settings
+                masters += master
+              },
+              add = { typeId, onAdded ->
+                added += typeId
+                val new = breakpoint("new", 1)
+                state = state.copy(projectBreakpoints = state.projectBreakpoints + (new.key to new))
+                onAdded(new.key)
+              },
+              move = { keys, group -> moved += keys to group },
+              setDefaultGroup = { defaultGroup = it },
+              describe = { key, description -> described += key to description },
               remove = { keys ->
                 removed += keys
                 state = state.copy(projectBreakpoints = state.projectBreakpoints - keys.toSet())
@@ -174,5 +202,143 @@ class BreakpointsDialogTest {
       onNodeWithContentDescription("Remove").assertIsNotEnabled()
     }
     assertEquals(listOf(key("second")), saved.map { it.first })
+  }
+
+  private fun type(id: String, title: String, canAdd: Boolean) =
+    BreakpointType(
+      id,
+      0,
+      title,
+      null,
+      null,
+      null,
+      null,
+      null,
+      suspendThread = true,
+      temporary = true,
+      panels = setOf("SUSPEND_POLICY", "ACTIONS", "DEPENDENCY"),
+      canAdd = canAdd,
+    )
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/538
+   *
+   * Add lists only the types that can be added this way, saves what was edited, and selects the new
+   * breakpoint.
+   */
+  @Test
+  fun addSavesAndSelectsTheNewOne() {
+    state =
+      state.copy(
+        breakpointsDialog = state.breakpointsDialog.copy(initial = key("first")),
+        breakpointTypes =
+          listOf(type("line", "Lines", canAdd = false), type("field", "Fields", canAdd = true)),
+      )
+    showDialog {
+      onNodeWithContentDescription("Add").performClick()
+      waitForIdle()
+      // Only the tree's group row.
+      assertEquals(1, onAllNodesWithText("Lines").fetchSemanticsNodes().size)
+      onNodeWithText("Fields").performClick()
+      waitForIdle()
+      onNodeWithText("new, Line breakpoint").assertExists()
+    }
+    assertEquals(listOf("field"), added)
+    assertEquals(key("first"), saved.first().first)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/538
+   *
+   * "Disable until" starts at none, takes another breakpoint, and is saved with the fields.
+   */
+  @Test
+  fun aBreakpointWaitsForAnother() {
+    state = state.copy(breakpointsDialog = state.breakpointsDialog.copy(initial = key("first")))
+    showDialog {
+      onNodeWithText("Leave enabled").assertIsNotEnabled()
+      onNodeWithTag("masterBreakpoint").performClick()
+      waitForIdle()
+      // The tree's row, then the list's.
+      onAllNodesWithText("second")[1].performClick()
+      waitForIdle()
+      onNodeWithText("Leave enabled").assertIsEnabled().performClick()
+      waitForIdle()
+      onNodeWithText("Done").performClick()
+      waitForIdle()
+    }
+    assertEquals(listOf<MasterBreakpoint?>(MasterBreakpoint(key("second"), true)), masters)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/538
+   *
+   * The menu moves a breakpoint to a group that is there or a new one, and edits its description; a
+   * group's own row has Set as Default.
+   */
+  @Test
+  fun theMenuGroupsAndDescribes() {
+    val second = state.projectBreakpoints.getValue(key("second")).copy(group = "mine")
+    state = state.copy(projectBreakpoints = state.projectBreakpoints + (second.key to second))
+    showDialog {
+      fun menu(row: String, vararg items: String) {
+        onAllNodesWithText(row)[0].performMouseInput { rightClick() }
+        waitForIdle()
+        items.forEach {
+          onNodeWithText(it).performClick()
+          waitForIdle()
+        }
+      }
+      menu("first", "Move to Group")
+      onAllNodesWithText("mine")[1].performClick()
+      waitForIdle()
+      menu("first", "Move to Group", "Create New…")
+      onNode(hasSetTextAction() and isFocused()).performTextInput("other")
+      waitForIdle()
+      onNodeWithText("OK").performClick()
+      waitForIdle()
+      menu("first", "Edit Description")
+      onNode(hasSetTextAction() and isFocused()).performTextInput("why")
+      waitForIdle()
+      onNodeWithText("OK").performClick()
+      waitForIdle()
+      menu("mine", "Set as Default")
+    }
+    assertEquals(
+      listOf(listOf(key("first")) to "mine", listOf(key("first")) to "other"),
+      moved.toList(),
+    )
+    assertEquals(listOf(key("first") to "why"), described.toList())
+    assertEquals("mine", defaultGroup)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/538
+   *
+   * The source shows for a file that is open, and a line past its end (the text changed) shows
+   * none.
+   */
+  @Test
+  fun theSourceShowsForAnOpenFile() {
+    assertEquals(4, offsetOfLine("one\ntwo", 1))
+    assertEquals(null, offsetOfLine("one\ntwo", 2))
+    state =
+      state.copy(
+        breakpointsDialog = state.breakpointsDialog.copy(initial = key("first")),
+        scheme =
+          EditorScheme(
+            "Test",
+            listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22))),
+            listOf(emptyMap()),
+            emptyMap(),
+          ),
+        editors = listOf(EditorFile("/Main.java", "one\ntwo", emptyList(), emptyList())),
+      )
+    showDialog {
+      onNodeWithTag("breakpointSource").assertExists()
+      onNodeWithText("always").performClick()
+      waitForIdle()
+      onNodeWithTag("breakpointSource").assertDoesNotExist()
+    }
   }
 }

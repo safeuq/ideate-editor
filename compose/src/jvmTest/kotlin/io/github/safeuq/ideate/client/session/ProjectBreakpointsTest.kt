@@ -178,4 +178,27 @@ class ProjectBreakpointsTest {
       withoutExpressions(Json.parseToJsonElement(state)),
     )
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/538
+   *
+   * A dependency goes by the same keys as the breakpoints, and a type says whether Add lists it.
+   */
+  @Test
+  fun dependenciesAndTypesToAdd() {
+    val dto =
+      Json.parseToJsonElement(
+        """{"child":{"id":"1"},"parent":{"id":"2"},"isLeaveEnabled":true}""",
+      )
+    assertEquals(
+      """{"id":"1"}""" to MasterBreakpoint("""{"id":"2"}""", true),
+      ProjectBreakpoints.dependency(dto.jsonObject),
+    )
+    val types =
+      Json.parseToJsonElement(
+        """{"breakpointTypes":[{"id":{"id":"a"},"index":0,"isAddBreakpointButtonVisible":true},""" +
+          """{"id":{"id":"b"},"index":1}]}""",
+      )
+    assertEquals(listOf(true, false), ProjectBreakpoints.types(types).map { it.canAdd })
+  }
 }

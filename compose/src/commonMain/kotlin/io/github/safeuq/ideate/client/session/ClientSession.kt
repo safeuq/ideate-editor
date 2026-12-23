@@ -262,6 +262,7 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -3675,6 +3676,7 @@ class ClientSession(
       // Known only now whether each type may sit between lines: start every observer again.
       refreshLogpointBoxes(kernel, mutableState.value.breakpoints.keys)
     }
+    followBreakpointDependencies(kernel)
     kernel.breakpoints { set ->
       val initial = set.json.jsonObject.getValue("initialBreakpoints").jsonArray
       log("Breakpoints: ${initial.size} at start ${withoutExpressions(set.json)}")
@@ -3721,6 +3723,35 @@ class ClientSession(
               )
             }
           }
+        }
+      }
+    }
+  }
+
+  /** The default group, and which breakpoint waits for which, now and as it changes. */
+  private fun followBreakpointDependencies(kernel: SearchKernel) {
+    kernel.defaultBreakpointGroup { group ->
+      mutableState.update { it.copy(defaultBreakpointGroup = group) }
+    }
+    kernel.breakpointDependencies { set ->
+      val initial = set.json.jsonObject.getValue("initialDependencies").jsonArray
+      mutableState.update { state ->
+        state.copy(
+          masterBreakpoints = initial.associate { ProjectBreakpoints.dependency(it.jsonObject) },
+        )
+      }
+      val events =
+        set.flow(set.json.jsonObject["dependencyEvents"])
+          ?: return@breakpointDependencies log("Breakpoint dependencies: no event stream")
+      kernel.collect(events) { event ->
+        val json = event.json.jsonObject
+        val added = json["dependency"]?.let { ProjectBreakpoints.dependency(it.jsonObject) }
+        mutableState.update { state ->
+          state.copy(
+            masterBreakpoints =
+              if (added != null) state.masterBreakpoints + added
+              else state.masterBreakpoints - json.getValue("child").toString(),
+          )
         }
       }
     }
@@ -4017,6 +4048,53 @@ class ClientSession(
 
   fun groupBreakpointsByFile(on: Boolean) = mutableState.update {
     it.copy(breakpointsDialog = it.breakpointsDialog.copy(groupByFile = on))
+  }
+
+  /** Adds a breakpoint of type [typeId]; the backend asks for its details. */
+  fun addBreakpoint(typeId: String, onAdded: (key: String) -> Unit) = onRd {
+    val kernel = findKernel ?: return@onRd log("No project kernel; no breakpoint added")
+    log("Breakpoints: add $typeId")
+    kernel.addBreakpoint(Json.parseToJsonElement(typeId)) { onAdded(it.toString()) }
+  }
+
+  /** Moves the breakpoints [keys] to the user's group [group]; null: out of any. */
+  fun moveBreakpoints(keys: List<String>, group: String?) =
+    setInBreakpoints(keys, "setGroup", group)
+
+  fun describeBreakpoint(key: String, description: String) =
+    setInBreakpoints(listOf(key), "setUserDescription", description)
+
+  private fun setInBreakpoints(keys: List<String>, method: String, value: String?) = onRd {
+    val kernel = findKernel ?: return@onRd log("No project kernel; breakpoints not changed")
+    // Without the value: it can hold private text.
+    log("Breakpoints: $method for ${keys.size}")
+    keys.mapNotNull(mutableState.value.projectBreakpoints::get).forEach {
+      kernel.setBreakpoint(method, it.fields.id, ++breakpointRequestId, JsonPrimitive(value))
+    }
+  }
+
+  fun setDefaultBreakpointGroup(group: String?) = onRd {
+    val kernel = findKernel ?: return@onRd log("No project kernel; default group not changed")
+    mutableState.update { it.copy(defaultBreakpointGroup = group) }
+    kernel.setDefaultBreakpointGroup(group)
+  }
+
+  /** [key] waits for the breakpoint [master] to be hit; null: for none. */
+  fun setMasterBreakpoint(key: String, master: MasterBreakpoint?) = onRd {
+    val state = mutableState.value
+    val breakpoint = state.projectBreakpoints[key] ?: return@onRd
+    if (state.masterBreakpoints[key] == master) return@onRd
+    val kernel = findKernel ?: return@onRd log("No project kernel; dependency not changed")
+    // It may have been removed since it was chosen.
+    val masterId = master?.let { state.projectBreakpoints[it.key]?.fields?.id ?: return@onRd }
+    mutableState.update {
+      it.copy(
+        masterBreakpoints =
+          if (master == null) it.masterBreakpoints - key
+          else it.masterBreakpoints + (key to master),
+      )
+    }
+    kernel.setMasterBreakpoint(breakpoint.fields.id, masterId, master?.leaveEnabled == true)
   }
 
   /** Removes the breakpoints [keys], but none that are always there (`allowedToRemove`). */

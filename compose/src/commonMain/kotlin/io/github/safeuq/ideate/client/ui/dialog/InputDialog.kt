@@ -27,23 +27,27 @@ import io.github.safeuq.ideate.client.ui.theme.label
 /**
  * IntelliJ's `Messages.InputDialog`: [message] over a field, 360 wide. [onEntered] gets the text
  * without spaces around it. OK needs a text, which the client asks for only with an
- * `InputValidator` (docs/deviations.md D44). Measured in docs/plans/keymap-editor.md: Swing's 34
- * high field is 28 drawn and 3 of insets each side.
+ * `InputValidator` (docs/deviations.md D44); with [emptyAllowed] it doesn't, e.g. to clear a
+ * description. Measured in docs/plans/keymap-editor.md: Swing's 34 high field is 28 drawn and 3 of
+ * insets each side.
  */
 @Composable
 internal fun InputDialog(
   title: String,
   message: String,
   onCancel: () -> Unit,
+  initial: String = "",
+  emptyAllowed: Boolean = false,
   onEntered: (String) -> Unit,
 ) {
-  var text by remember { mutableStateOf("") }
+  var text by remember { mutableStateOf(initial) }
   val focus = remember { FocusRequester() }
   val entered = text.trim()
+  val valid = emptyAllowed || entered.isNotEmpty()
   DialogWrapper(
     title,
     listOf(
-      DialogAction(IdeateBundle.message("dialog.ok"), enabled = entered.isNotEmpty()) {
+      DialogAction(IdeateBundle.message("dialog.ok"), enabled = valid) {
         onEntered(entered)
       },
       DialogAction(IdeateBundle.message("dialog.cancel"), onClick = onCancel),
@@ -67,8 +71,7 @@ internal fun InputDialog(
         { text = it },
         Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 3.dp).focusRequester(focus),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions =
-          KeyboardActions(onDone = { if (entered.isNotEmpty()) onEntered(entered) }),
+        keyboardActions = KeyboardActions(onDone = { if (valid) onEntered(entered) }),
       )
     }
   }

@@ -563,10 +563,11 @@ fun EditorView(
   background: Long? = null,
 ) {
   val isConsole = kind == EditorKind.CONSOLE
-  // Breakpoints only in the main editor (IntelliJ: not in diff or console editors).
+  // Breakpoints only in the main editor and a preview (IntelliJ: not in diff or console editors).
   val breakpointsByLine =
     remember(breakpoints, kind) {
-      if (kind != EditorKind.MAIN_EDITOR) emptyMap() else breakpoints.associateBy { it.line }
+      if (kind != EditorKind.MAIN_EDITOR && kind != EditorKind.PREVIEW) emptyMap()
+      else breakpoints.associateBy { it.line }
     }
   val currentBreakpoints by rememberUpdatedState(breakpointsByLine)
   val currentBreakpointList by rememberUpdatedState(breakpoints)

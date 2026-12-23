@@ -42,6 +42,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -106,6 +107,7 @@ private constructor(
     val debugger: DebuggerJsonApi,
     val breakpointTypes: DebuggerJsonApi,
     val breakpointApi: DebuggerJsonApi,
+    val dependentBreakpoints: DebuggerJsonApi,
     val structureTree: DebuggerJsonApi,
     val remoteTopics: RemoteTopicApi,
     val terminalHyperlinks: DebuggerJsonApi,
@@ -679,6 +681,42 @@ private constructor(
   ): Job = inKernel("Breakpoints") { it.breakpointApi.call(method, breakpointId, requestId, value) }
 
   /**
+   * `addBreakpointThroughLux`: the backend asks for what the type needs, e.g. an exception's class,
+   * and [onAdded] gets the new breakpoint's id; not called when the user cancelled.
+   */
+  fun addBreakpoint(typeId: JsonElement, onAdded: (JsonElement) -> Unit): Job =
+    inKernel("Breakpoints") {
+      val added = it.breakpointTypes.call("addBreakpointThroughLux", projectId(), typeId)
+      (added as Deferred<*>).await()?.let { id -> onAdded(id as JsonElement) }
+    }
+
+  /** The group new breakpoints go to, or null. */
+  fun defaultBreakpointGroup(onGroup: (String?) -> Unit): Job =
+    inKernel("Breakpoints") {
+      onGroup(it.breakpointApi.call("getDefaultGroup", projectId()) as String?)
+    }
+
+  fun setDefaultBreakpointGroup(group: String?): Job =
+    inKernel("Breakpoints") { it.breakpointApi.call("setDefaultGroup", projectId(), group) }
+
+  /** `XBreakpointDependenciesDto` with its flow of changes; collect it through [collect]. */
+  fun breakpointDependencies(onSet: (JsonWithFlows) -> Unit): Job =
+    inKernel("Breakpoints") {
+      onSet(it.dependentBreakpoints.call("breakpointDependencies", projectId()) as JsonWithFlows)
+    }
+
+  /** [breakpointId] waits for [masterId] to be hit; null: for none. */
+  fun setMasterBreakpoint(
+    breakpointId: JsonElement,
+    masterId: JsonElement?,
+    leaveEnabled: Boolean,
+  ): Job =
+    inKernel("Breakpoints") {
+      if (masterId == null) it.dependentBreakpoints.call("clearMasterBreakpoint", breakpointId)
+      else it.dependentBreakpoints.call("setMasterDependency", breakpointId, masterId, leaveEnabled)
+    }
+
+  /**
    * `XBreakpointApi.createDocument` with [args] by name (ExpressionDocuments.createDocumentArgs);
    * [onResponse] gets the `XExpressionDocumentDto`, or null when the breakpoint type has no editors
    * provider.
@@ -838,6 +876,11 @@ private constructor(
                       XBreakpointApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(XBreakpointApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      DependentBreakpointsApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(DependentBreakpointsApiDescriptor.getApiFqn()),
                     ),
                     proxy.proxy(
                       StructureTreeApiDescriptor,

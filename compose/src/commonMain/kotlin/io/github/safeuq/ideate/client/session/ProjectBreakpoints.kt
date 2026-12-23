@@ -26,6 +26,8 @@ data class BreakpointType(
   val temporary: Boolean,
   /** The fields it shows: `SUSPEND_POLICY`, `ACTIONS`, `DEPENDENCY`. */
   val panels: Set<String>,
+  /** It is in the dialog's Add menu (`isAddBreakpointButtonVisible`). */
+  val canAdd: Boolean = false,
 )
 
 /** A breakpoint of any type, as the Breakpoints dialog shows it. */
@@ -49,6 +51,14 @@ data class ProjectBreakpoint(
     get() = fields.line >= 0
 }
 
+/** "Disable until hitting the following breakpoint" (`XBreakpointDependencyDto`). */
+data class MasterBreakpoint(
+  /** The other breakpoint, by [ProjectBreakpoint.key]. */
+  val key: String,
+  /** Once that one is hit, this one stays on; false: only until it is hit itself. */
+  val leaveEnabled: Boolean,
+)
+
 /** The Breakpoints dialog (`BreakpointsDialog`). */
 data class BreakpointsDialogState(
   val open: Boolean = false,
@@ -68,6 +78,8 @@ data class BreakpointRow(
   /** The breakpoints under it, or its own. */
   val keys: List<String>,
   val breakpoint: ProjectBreakpoint? = null,
+  /** The row of a group the user made: its name. */
+  val group: String? = null,
 )
 
 object ProjectBreakpoints {
@@ -89,6 +101,7 @@ object ProjectBreakpoints {
         temporary = type["temporaryBreakpointSupported"]?.jsonPrimitive?.boolean ?: true,
         panels =
           type["standardPanels"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty().toSet(),
+        canAdd = type["isAddBreakpointButtonVisible"]?.jsonPrimitive?.boolean ?: false,
       )
     }
 
@@ -112,6 +125,18 @@ object ProjectBreakpoints {
       expressions = expressions,
     )
   }
+
+  /** `XBreakpointDependencyDto` JSON: the waiting breakpoint's key and what it waits for. */
+  fun dependency(dto: JsonObject): Pair<String, MasterBreakpoint> =
+    dto.getValue("child").toString() to
+      MasterBreakpoint(
+        dto.getValue("parent").toString(),
+        dto["isLeaveEnabled"]?.jsonPrimitive?.boolean ?: false,
+      )
+
+  /** `XBreakpointItem.compareTo`: those always there first, then the newest. */
+  val order: Comparator<ProjectBreakpoint> =
+    compareByDescending<ProjectBreakpoint> { it.isDefault }.thenByDescending { it.timestamp }
 
   /** The type's icon for [breakpoint] (`XBreakpointUIUtil.calculateSpecialIcon`). */
   fun icon(breakpoint: ProjectBreakpoint, type: BreakpointType?): String {
@@ -142,9 +167,6 @@ object ProjectBreakpoints {
 
     fun add(under: Collection<ProjectBreakpoint>, parent: String?, level: Int) {
       if (level == LEVELS) {
-        // XBreakpointItem.compareTo goes by the time, the newest first.
-        val order =
-          compareByDescending<ProjectBreakpoint> { it.isDefault }.thenByDescending { it.timestamp }
         under.sortedWith(order).mapTo(rows) {
           BreakpointRow(
             it.key,
@@ -185,6 +207,7 @@ object ProjectBreakpoints {
             },
             members.any { it.fields.enabled },
             members.map { it.key },
+            group = name.takeIf { level == 0 },
           )
         add(members, key, level + 1)
       }

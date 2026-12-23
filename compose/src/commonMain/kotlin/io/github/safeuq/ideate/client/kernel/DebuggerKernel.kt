@@ -153,7 +153,8 @@ internal val XDebuggerManagerApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi>
 
 /**
  * IntelliJ's `XBreakpointTypeApi` (platform/xdebugger-impl/rpc/.../XBreakpointTypeApi.kt):
- * `getBreakpointTypeList`, `getBreakpointsInfo`, `toggleLineBreakpoint`, `removeBreakpoint`.
+ * `getBreakpointTypeList`, `getBreakpointsInfo`, `toggleLineBreakpoint`, `removeBreakpoint`, and
+ * `addBreakpointThroughLux`, whose dialog the backend paints and which answers once it closed.
  * `getBreakpointTypeList`'s `breakpointTypesFlow` stays a plain UID: the types are read once.
  */
 internal val XBreakpointTypeApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
@@ -182,11 +183,44 @@ internal val XBreakpointTypeApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> 
         "request" to debuggerJson,
       ),
       signature("removeBreakpoint", debuggerUnit, "breakpointId" to debuggerJson),
+      signature(
+        "addBreakpointThroughLux",
+        RemoteKind.Deferred(
+          RemoteKind.Data(JsonElement.serializer().nullable),
+          nullable = false,
+        ),
+        "projectId" to debuggerJson,
+        "typeId" to debuggerJson,
+      ),
     ),
   )
 
 /**
- * The `XBreakpointApi` setters the breakpoint editor balloon and the logpoint box send (see
+ * IntelliJ's `XDependentBreakpointManagerApi`: which breakpoint waits for which other one ("Disable
+ * until"). `dependencyEvents` is a flow.
+ */
+internal val DependentBreakpointsApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
+  DebuggerApiDescriptor(
+    "$DEBUGGER_RPC_PACKAGE.XDependentBreakpointManagerApi",
+    mapOf(
+      signature(
+        "breakpointDependencies",
+        RemoteKind.Data(JsonWithFlowsSerializer(setOf("dependencyEvents"))),
+        "projectId" to debuggerJson,
+      ),
+      signature("clearMasterBreakpoint", debuggerUnit, "breakpointId" to debuggerJson),
+      signature(
+        "setMasterDependency",
+        debuggerUnit,
+        "breakpointId" to debuggerJson,
+        "masterBreakpointId" to debuggerJson,
+        "isLeaveEnabled" to RemoteKind.Data(Boolean.serializer()),
+      ),
+    ),
+  )
+
+/**
+ * The `XBreakpointApi` setters the balloon, the Breakpoints dialog and the logpoint box send (see
  * [XBreakpointApiDescriptor]).
  */
 internal val BREAKPOINT_SETTERS =
@@ -201,6 +235,8 @@ internal val BREAKPOINT_SETTERS =
     "setLogExpressionObject" to "logExpression",
     "setTemporary" to "isTemporary",
     "setPlacement" to "placement",
+    "setUserDescription" to "description",
+    "setGroup" to "group",
   )
 
 /** `XBreakpointApi.createDocument`'s parameters, in order. */
@@ -212,7 +248,7 @@ internal val CREATE_DOCUMENT_PARAMETERS =
  * `setX(breakpointId: XBreakpointId, requestId: Long, value)`, the value as JSON (a Boolean, a
  * `SuspendPolicy` name or an `XExpressionDto?`). Also `createDocument(frontendDocumentId,
  * breakpointId, expression, sourcePosition, evaluationMode): XExpressionDocumentDto?`, whose
- * `expressionFlow` is a flow (session/ExpressionDocuments.kt).
+ * `expressionFlow` is a flow (session/ExpressionDocuments.kt), and the group new breakpoints go to.
  */
 internal val XBreakpointApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
   DebuggerApiDescriptor(
@@ -230,5 +266,16 @@ internal val XBreakpointApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
         "createDocument",
         RemoteKind.Data(JsonWithFlowsSerializer(setOf("expressionFlow")).nullable),
         *CREATE_DOCUMENT_PARAMETERS.map { it to debuggerJson }.toTypedArray(),
+      ) +
+      signature(
+        "getDefaultGroup",
+        RemoteKind.Data(String.serializer().nullable),
+        "project" to debuggerJson,
+      ) +
+      signature(
+        "setDefaultGroup",
+        debuggerUnit,
+        "project" to debuggerJson,
+        "group" to RemoteKind.Data(String.serializer().nullable),
       ),
   )

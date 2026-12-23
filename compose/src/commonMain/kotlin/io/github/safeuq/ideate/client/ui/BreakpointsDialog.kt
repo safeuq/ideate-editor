@@ -1,6 +1,11 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -11,7 +16,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -41,29 +48,44 @@ import io.github.safeuq.ideate.client.session.BreakpointSettings
 import io.github.safeuq.ideate.client.session.BreakpointType
 import io.github.safeuq.ideate.client.session.Breakpoints
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.ExpressionField
+import io.github.safeuq.ideate.client.session.MasterBreakpoint
+import io.github.safeuq.ideate.client.session.PopupList
+import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.ProjectBreakpoint
 import io.github.safeuq.ideate.client.session.ProjectBreakpoints
 import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
+import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
+import io.github.safeuq.ideate.client.ui.component.FieldLook
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.RadioButtonRow
 import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.component.TextField
+import io.github.safeuq.ideate.client.ui.component.fieldFrame
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
 import io.github.safeuq.ideate.client.ui.dialog.DialogStyle
 import io.github.safeuq.ideate.client.ui.dialog.DialogWrapper
+import io.github.safeuq.ideate.client.ui.dialog.InputDialog
+import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.withLargerText
 
 /** What the Breakpoints dialog asks for. */
 internal class BreakpointsDialogActions(
   val enable: (key: String, on: Boolean) -> Unit,
-  val save: (key: String, BreakpointSettings) -> Unit,
+  val save: (key: String, BreakpointSettings, MasterBreakpoint?) -> Unit,
+  /** Adds a breakpoint of the type; the new one's key comes once the user gave its details. */
+  val add: (typeId: String, onAdded: (key: String) -> Unit) -> Unit,
+  val move: (keys: List<String>, group: String?) -> Unit,
+  val setDefaultGroup: (String?) -> Unit,
+  val describe: (key: String, String) -> Unit,
   val remove: (keys: List<String>) -> Unit,
   val groupByFile: (Boolean) -> Unit,
   /** Shows the breakpoint's line in the editor. */
@@ -77,7 +99,14 @@ internal fun BreakpointsDialog(state: SessionState, session: ClientSession) {
     remember(session) {
       BreakpointsDialogActions(
         enable = session::setBreakpointEnabled,
-        save = session::saveBreakpoint,
+        save = { key, settings, master ->
+          session.saveBreakpoint(key, settings)
+          session.setMasterBreakpoint(key, master)
+        },
+        add = session::addBreakpoint,
+        move = session::moveBreakpoints,
+        setDefaultGroup = session::setDefaultBreakpointGroup,
+        describe = session::describeBreakpoint,
         remove = session::removeBreakpoints,
         groupByFile = session::groupBreakpointsByFile,
         show = { session.open(it.fields.path, it.fields.line, 0) },
@@ -133,17 +162,26 @@ internal fun BreakpointsDialog(
     else selected = rows.getOrNull(place.coerceAtMost(rows.lastIndex))?.key
   }
   val row = rows.getOrNull(index)
+  var question by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
 
   // The fields as last edited, of the breakpoint that shows.
-  val edited = remember { arrayOfNulls<Pair<String, BreakpointSettings>>(1) }
+  val edited = remember { arrayOfNulls<EditedBreakpoint>(1) }
   fun save() {
-    edited[0]?.let { (key, settings) -> actions.save(key, settings) }
+    edited[0]?.let { actions.save(it.key, it.settings, it.master) }
     edited[0] = null
   }
   fun select(key: String) {
     if (key == selected) return
     save()
     selected = key
+  }
+  // The one just added gets the selection once it is in the tree.
+  var added by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(rows, added) {
+    if (rows.any { it.key == added }) {
+      added?.let(::select)
+      added = null
+    }
   }
   fun close() {
     save()
@@ -180,6 +218,10 @@ internal fun BreakpointsDialog(
         first = {
           Column(Modifier.fillMaxSize()) {
             Row(Modifier.height(24.dp).padding(horizontal = 2.dp), Arrangement.spacedBy(4.dp)) {
+              AddBreakpoint(state.breakpointTypes, Modifier.align(Alignment.CenterVertically)) {
+                save()
+                actions.add(it.id) { key -> added = key }
+              }
               IconButton(
                 "expui/general/remove.svg",
                 IdeateBundle.message("breakpoints.dialog.remove"),
@@ -197,6 +239,7 @@ internal fun BreakpointsDialog(
             }
             BreakpointTree(
               rows,
+              state.defaultBreakpointGroup,
               selected,
               collapsed,
               onCollapse = { collapsed = it },
@@ -213,6 +256,7 @@ internal fun BreakpointsDialog(
                     actions.show(each)
                   }
               },
+              menu = { breakpointMenu(it, state, actions) { shown -> question = shown } },
               Modifier.fillMaxSize().border(1.dp, Islands.borders).onPreviewKeyEvent { event ->
                 val deletes = event.isDelete() && removable
                 if (deletes && event.type == KeyEventType.KeyDown) remove()
@@ -236,7 +280,18 @@ internal fun BreakpointsDialog(
                 breakpoint,
                 state.breakpointTypes.firstOrNull { it.id == breakpoint.fields.typeId },
                 onEnabled = { actions.enable(breakpoint.key, it) },
-                onChange = { edited[0] = breakpoint.key to it },
+                onChange = { settings, master ->
+                  edited[0] = EditedBreakpoint(breakpoint.key, settings, master)
+                },
+                master = state.masterBreakpoints[breakpoint.key],
+                others =
+                  remember(state.projectBreakpoints) {
+                    (state.projectBreakpoints - breakpoint.key)
+                      .values
+                      .sortedWith(ProjectBreakpoints.order)
+                  },
+                types = state.breakpointTypes,
+                source = { SourcePreview(breakpoint, state, it) },
                 expressionEditor = { expressionEditor(breakpoint, it) { close() } },
               )
             }
@@ -244,11 +299,169 @@ internal fun BreakpointsDialog(
       )
     }
   }
+  question?.invoke()
+}
+
+/** The fields of the breakpoint [key] as last edited. */
+private class EditedBreakpoint(
+  val key: String,
+  val settings: BreakpointSettings,
+  val master: MasterBreakpoint?,
+)
+
+/** The Add button and its list of types (`BreakpointsDialog`'s `AddXBreakpointAction`s). */
+@Composable
+private fun AddBreakpoint(
+  types: List<BreakpointType>,
+  modifier: Modifier,
+  onAdd: (BreakpointType) -> Unit,
+) {
+  var open by remember { mutableStateOf(false) }
+  val addable = types.filter { it.canAdd }
+  Box(modifier) {
+    IconButton(
+      "expui/general/add.svg",
+      IdeateBundle.message("breakpoints.dialog.add"),
+      { open = true },
+      enabled = addable.isNotEmpty(),
+    )
+    if (open) {
+      val list = remember {
+        val rows = addable.mapIndexed { place, type ->
+          // `ActionSelectionAid.NUMBERING` has a number for the first nine.
+          PopupRow(type.enabledIcon, type.title, number = "${place + 1}".takeIf { place < 9 })
+        }
+        PopupList(rows, listPopup = true)
+      }
+      AppPopup(DropDownPosition(beside = false), onDismissRequest = { open = false }) {
+        ClientListPopupView(
+          list,
+          onChoose = { row ->
+            open = false
+            onAdd(addable[list.rows.indexOf(row)])
+          },
+          onCancel = { open = false },
+        )
+      }
+    }
+  }
+}
+
+/** The menu of the tree's [row]; [ask] shows a dialog over this one, or none. */
+private fun breakpointMenu(
+  row: BreakpointRow,
+  state: SessionState,
+  actions: BreakpointsDialogActions,
+  ask: ((@Composable () -> Unit)?) -> Unit,
+): List<MenuEntry> {
+  fun moveTo(group: String?, label: String) =
+    MenuItem(label, onClick = { actions.move(row.keys, group) })
+  val groups = state.projectBreakpoints.values.mapNotNull { it.group }.distinct().sorted()
+  val move =
+    listOf(moveTo(null, IdeateBundle.message("breakpoints.dialog.no.group"))) +
+      groups.map { moveTo(it, it) } +
+      MenuSeparator +
+      MenuItem(
+        IdeateBundle.message("breakpoints.dialog.create.new.group"),
+        onClick = {
+          ask {
+            InputDialog(
+              IdeateBundle.message("breakpoints.dialog.new.group"),
+              IdeateBundle.message("breakpoints.dialog.new.group.name"),
+              onCancel = { ask(null) },
+              onEntered = {
+                ask(null)
+                actions.move(row.keys, it)
+              },
+            )
+          }
+        },
+      )
+  val isDefault = row.group != null && row.group == state.defaultBreakpointGroup
+  val breakpoint = row.breakpoint
+  return listOfNotNull(
+    SubMenu(IdeateBundle.message("breakpoints.dialog.move.to.group"), move),
+    row.group?.let { group ->
+      MenuItem(
+        if (isDefault) IdeateBundle.message("breakpoints.dialog.unset.as.default")
+        else IdeateBundle.message("breakpoints.dialog.set.as.default"),
+        onClick = { actions.setDefaultGroup(group.takeIf { !isDefault }) },
+      )
+    },
+    breakpoint?.let {
+      MenuItem(
+        IdeateBundle.message("breakpoints.dialog.edit.description"),
+        onClick = {
+          ask {
+            InputDialog(
+              IdeateBundle.message("breakpoints.dialog.edit.description"),
+              "",
+              onCancel = { ask(null) },
+              onEntered = {
+                ask(null)
+                actions.describe(breakpoint.key, it)
+              },
+              initial = breakpoint.description.orEmpty(),
+              emptyAllowed = true,
+            )
+          }
+        },
+      )
+    },
+  )
+}
+
+/**
+ * The breakpoint's line in its file (`DetailViewImpl`'s viewer).
+ *
+ * shortcut: only for a file that is open, as its text is the only one Ideate has; load the others
+ * once the backend can be asked for a file without opening a tab (issue 596).
+ */
+@Composable
+private fun SourcePreview(breakpoint: ProjectBreakpoint, state: SessionState, modifier: Modifier) {
+  val scheme = state.scheme ?: return
+  val file = state.editors.firstOrNull { it.path == breakpoint.fields.path } ?: return
+  val caret = remember(file.text) { offsetOfLine(file.text, breakpoint.fields.line) } ?: return
+  EditorView(
+    file.copy(
+      path = "breakpoint-preview:${file.path}",
+      caret = caret,
+      selectionStart = caret,
+      selectionEnd = caret,
+      // EditorView centres the caret's line when this changes; 0 means "don't scroll".
+      caretToShow = caret + 1,
+      caretFromTop = null,
+      // As the client's: the analysis' colours and underlines, but none of its marks beside the
+      // text.
+      highlights =
+        remember(file.highlights) { file.highlights.map { it.copy(errorStripeColor = null) } },
+      gutterIcons = emptyList(),
+      stickyRanges = emptyList(),
+      changeMarkers = emptyList(),
+    ),
+    scheme,
+    EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {}),
+    modifier.testTag("breakpointSource").border(1.dp, Islands.borders).padding(1.dp),
+    kind = EditorKind.PREVIEW,
+    breakpoints = state.breakpoints.values.filter { it.path == file.path },
+  )
+}
+
+/** Where line [line] (from 0) of [text] starts; null when it has fewer lines. */
+internal fun offsetOfLine(text: String, line: Int): Int? {
+  var start = 0
+  repeat(line) {
+    val end = text.indexOf('\n', start)
+    if (end < 0) return null
+    start = end + 1
+  }
+  return start
 }
 
 @Composable
 private fun BreakpointTree(
   rows: List<BreakpointRow>,
+  defaultGroup: String?,
   selected: String?,
   collapsed: Set<String>,
   onCollapse: (Set<String>) -> Unit,
@@ -256,8 +469,10 @@ private fun BreakpointTree(
   onCheck: (BreakpointRow) -> Unit,
   onShow: (BreakpointRow) -> Unit,
   onEnter: (BreakpointRow) -> Unit,
+  menu: (BreakpointRow) -> List<MenuEntry>,
   modifier: Modifier,
 ) {
+  var menuRow by remember { mutableStateOf<String?>(null) }
   // A row keeps its number while others come and go.
   val numbers = remember { mutableMapOf<String, Int>() }
   fun number(key: String) = numbers.getOrPut(key) { numbers.size }
@@ -269,7 +484,12 @@ private fun BreakpointTree(
       number(row.key),
       row.parent?.let(::number),
       listOfNotNull(
-        TextFragment(row.name, 0, null, secondary = row.breakpoint?.fields?.enabled == false),
+        TextFragment(
+          row.name,
+          if (row.group != null && row.group == defaultGroup) BOLD else 0,
+          null,
+          secondary = row.breakpoint?.fields?.enabled == false,
+        ),
         description,
       ),
       listOfNotNull(row.icon),
@@ -294,6 +514,8 @@ private fun BreakpointTree(
     onSelect = { node -> byNumber[node.id]?.let(onSelect) },
     onOpen = { node -> byNumber[node.id]?.let(onEnter) },
     modifier = modifier,
+    onMenu = { node -> menuRow = byNumber[node.id]?.key },
+    menuEntries = { rows.firstOrNull { it.key == menuRow }?.let(menu) },
     onCheck = { node -> byNumber[node.id]?.let(onCheck) },
     onDoubleClick = { node -> byNumber[node.id]?.let(onShow) },
   )
@@ -311,7 +533,12 @@ private fun BreakpointFields(
   breakpoint: ProjectBreakpoint,
   type: BreakpointType?,
   onEnabled: (Boolean) -> Unit,
-  onChange: (BreakpointSettings) -> Unit,
+  onChange: (BreakpointSettings, MasterBreakpoint?) -> Unit,
+  master: MasterBreakpoint?,
+  /** The other breakpoints, which this one can wait for. */
+  others: List<ProjectBreakpoint>,
+  types: List<BreakpointType>,
+  source: @Composable (Modifier) -> Unit,
   expressionEditor: @Composable (ExpressionField) -> BreakpointFieldEditor?,
 ) {
   val fields = breakpoint.fields
@@ -337,104 +564,229 @@ private fun BreakpointFields(
       conditionEditor = condition?.key,
       logExpressionEditor = log?.key,
     )
-  SideEffect { onChange(settings) }
+  // `init`'s choice, which the dependencies may bring only after the dialog opened.
+  var waitsFor by remember(master) { mutableStateOf(master) }
+  // Read here: a read inside the effect wouldn't run it again.
+  val waiting = waitsFor
+  SideEffect { onChange(settings, waiting) }
   // The panel's inset, and from row to row; the rows' heights are the client's.
-  Column(
-    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(5.dp),
-    Arrangement.spacedBy(5.dp),
-  ) {
-    BasicText(
-      "${breakpoint.shortText}, ${fields.generalDescription}",
-      Modifier.height(17.dp),
-      style = LocalClientFonts.current.label().copy(fontWeight = FontWeight.Bold),
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
-    FieldRow(30) {
-      CheckboxRow(
-        IdeateBundle.message("breakpoint.editor.enabled"),
-        fields.enabled,
-        Modifier.align(Alignment.BottomStart),
-        onCheckedChange = onEnabled,
-      )
-    }
-    if (type == null || "SUSPEND_POLICY" in type.panels)
-      FieldRow(39) {
-        val place = Modifier.align(Alignment.BottomStart).padding(bottom = 5.dp)
-        CheckboxRow(IdeateBundle.message("breakpoint.editor.suspend"), settings.suspend, place) {
-          edited = edited.copy(suspend = it)
-        }
-        if (type?.suspendThread != false) {
-          RadioButtonRow(
-            IdeateBundle.message("breakpoint.editor.suspend.all"),
-            !settings.suspendThread,
-            place.padding(start = 95.dp),
-            enabled = settings.suspend,
-          ) {
-            edited = edited.copy(suspendThread = false)
-          }
-          RadioButtonRow(
-            IdeateBundle.message("breakpoint.editor.suspend.thread"),
-            settings.suspendThread,
-            place.padding(start = 149.dp),
-            enabled = settings.suspend,
-          ) {
-            edited = edited.copy(suspendThread = true)
-          }
-        }
-      }
-    if (breakpoint.expressions)
-      ExpressionFieldRow(
-        IdeateBundle.message("breakpoint.editor.condition"),
-        settings.conditionEnabled,
-        settings.condition,
-        condition,
-        "conditionField",
-        onChecked = { edited = edited.copy(conditionEnabled = it) },
-        onText = { edited = edited.copy(condition = it) },
-      )
-    if (!actions) return@Column
-    FieldRow(29) {
-      val place = Modifier.align(Alignment.BottomStart)
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    val height = maxHeight
+    Column(
+      Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(5.dp, 5.dp, 5.dp),
+      Arrangement.spacedBy(5.dp),
+    ) {
       BasicText(
-        IdeateBundle.message("breakpoint.editor.log"),
-        place.padding(bottom = 4.dp),
-        style = LocalClientFonts.current.label(),
+        "${breakpoint.shortText}, ${fields.generalDescription}",
+        Modifier.height(17.dp),
+        style = LocalClientFonts.current.label().copy(fontWeight = FontWeight.Bold),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
-      CheckboxRow(
-        IdeateBundle.message("breakpoint.editor.log.message"),
-        settings.logMessage,
-        place.padding(start = 37.dp),
-      ) {
-        edited = edited.copy(logMessage = it)
-      }
-      CheckboxRow(
-        IdeateBundle.message("breakpoint.editor.log.stack"),
-        settings.logStack,
-        place.padding(start = 230.dp),
-      ) {
-        edited = edited.copy(logStack = it)
-      }
-    }
-    if (breakpoint.expressions)
-      ExpressionFieldRow(
-        IdeateBundle.message("breakpoint.editor.log.expression"),
-        settings.logExpressionEnabled,
-        settings.logExpression,
-        log,
-        "logField",
-        onChecked = { edited = edited.copy(logExpressionEnabled = it) },
-        onText = { edited = edited.copy(logExpression = it) },
-      )
-    if (type?.temporary != false)
-      FieldRow(25) {
+      FieldRow(30) {
         CheckboxRow(
-          IdeateBundle.message("breakpoint.editor.remove.once.hit"),
-          settings.temporary,
-        ) {
-          edited = edited.copy(temporary = it)
+          IdeateBundle.message("breakpoint.editor.enabled"),
+          fields.enabled,
+          Modifier.align(Alignment.BottomStart),
+          onCheckedChange = onEnabled,
+        )
+      }
+      if (type == null || "SUSPEND_POLICY" in type.panels)
+        FieldRow(39) {
+          val place = Modifier.align(Alignment.BottomStart).padding(bottom = 5.dp)
+          CheckboxRow(IdeateBundle.message("breakpoint.editor.suspend"), settings.suspend, place) {
+            edited = edited.copy(suspend = it)
+          }
+          if (type?.suspendThread != false) {
+            RadioButtonRow(
+              IdeateBundle.message("breakpoint.editor.suspend.all"),
+              !settings.suspendThread,
+              place.padding(start = 95.dp),
+              enabled = settings.suspend,
+            ) {
+              edited = edited.copy(suspendThread = false)
+            }
+            RadioButtonRow(
+              IdeateBundle.message("breakpoint.editor.suspend.thread"),
+              settings.suspendThread,
+              place.padding(start = 149.dp),
+              enabled = settings.suspend,
+            ) {
+              edited = edited.copy(suspendThread = true)
+            }
+          }
+        }
+      if (breakpoint.expressions)
+        ExpressionFieldRow(
+          IdeateBundle.message("breakpoint.editor.condition"),
+          settings.conditionEnabled,
+          settings.condition,
+          condition,
+          "conditionField",
+          onChecked = { edited = edited.copy(conditionEnabled = it) },
+          onText = { edited = edited.copy(condition = it) },
+        )
+      if (actions)
+        FieldRow(29) {
+          val place = Modifier.align(Alignment.BottomStart)
+          BasicText(
+            IdeateBundle.message("breakpoint.editor.log"),
+            place.padding(bottom = 4.dp),
+            style = LocalClientFonts.current.label(),
+          )
+          CheckboxRow(
+            IdeateBundle.message("breakpoint.editor.log.message"),
+            settings.logMessage,
+            place.padding(start = 37.dp),
+          ) {
+            edited = edited.copy(logMessage = it)
+          }
+          CheckboxRow(
+            IdeateBundle.message("breakpoint.editor.log.stack"),
+            settings.logStack,
+            place.padding(start = 230.dp),
+          ) {
+            edited = edited.copy(logStack = it)
+          }
+        }
+      if (breakpoint.expressions && actions)
+        ExpressionFieldRow(
+          IdeateBundle.message("breakpoint.editor.log.expression"),
+          settings.logExpressionEnabled,
+          settings.logExpression,
+          log,
+          "logField",
+          onChecked = { edited = edited.copy(logExpressionEnabled = it) },
+          onText = { edited = edited.copy(logExpression = it) },
+        )
+      if (actions && type?.temporary != false)
+        FieldRow(25) {
+          CheckboxRow(
+            IdeateBundle.message("breakpoint.editor.remove.once.hit"),
+            settings.temporary,
+          ) {
+            edited = edited.copy(temporary = it)
+          }
+        }
+      if (type == null || "DEPENDENCY" in type.panels)
+        MasterBreakpointFields(waitsFor, others, types) { waitsFor = it }
+      // What the fields leave of the panel, and enough for a few lines where they leave little.
+      if (breakpoint.onLine)
+        source(Modifier.fillMaxWidth().height(maxOf(height - FIELDS_HEIGHT.dp, 90.dp)))
+    }
+  }
+}
+
+/** `XMasterBreakpointPanel`: what the breakpoint waits for, and what happens after that. */
+@Composable
+private fun MasterBreakpointFields(
+  master: MasterBreakpoint?,
+  others: List<ProjectBreakpoint>,
+  types: List<BreakpointType>,
+  onChange: (MasterBreakpoint?) -> Unit,
+) = Column {
+  BasicText(
+    IdeateBundle.message("breakpoints.dialog.master"),
+    Modifier.padding(bottom = 5.dp).height(17.dp),
+    style = LocalClientFonts.current.label(),
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
+  )
+  MasterBreakpointComboBox(others.firstOrNull { it.key == master?.key }, others, types) { chosen ->
+    onChange(chosen?.let { MasterBreakpoint(it.key, master?.leaveEnabled == true) })
+  }
+  FieldRow(30) {
+    val place = Modifier.align(Alignment.CenterStart)
+    BasicText(
+      IdeateBundle.message("breakpoints.dialog.after.hit"),
+      place.padding(start = 10.dp),
+      style =
+        LocalClientFonts.current.label(if (master == null) Islands.textDisabled else Islands.text),
+    )
+    RadioButtonRow(
+      IdeateBundle.message("breakpoints.dialog.disable.again"),
+      master?.leaveEnabled != true,
+      place.padding(start = 73.dp),
+      enabled = master != null,
+    ) {
+      onChange(master?.copy(leaveEnabled = false))
+    }
+    RadioButtonRow(
+      IdeateBundle.message("breakpoints.dialog.leave.enabled"),
+      master?.leaveEnabled == true,
+      place.padding(start = 193.dp),
+      enabled = master != null,
+    ) {
+      onChange(master?.copy(leaveEnabled = true))
+    }
+  }
+}
+
+/** `BreakpointChooser`'s combo box: `<None>`, then [others]. */
+@Composable
+private fun MasterBreakpointComboBox(
+  chosen: ProjectBreakpoint?,
+  others: List<ProjectBreakpoint>,
+  types: List<BreakpointType>,
+  onChoose: (ProjectBreakpoint?) -> Unit,
+) {
+  val none = IdeateBundle.message("breakpoints.dialog.master.none")
+  fun iconOf(breakpoint: ProjectBreakpoint) =
+    ProjectBreakpoints.icon(
+      breakpoint,
+      types.firstOrNull { it.id == breakpoint.fields.typeId },
+    )
+  val icons = LocalIcons.current
+  val interaction = remember { MutableInteractionSource() }
+  val focused by interaction.collectIsFocusedAsState()
+  var open by remember { mutableStateOf(false) }
+  BoxWithConstraints(
+    Modifier.fillMaxWidth().padding(start = 13.dp, top = 3.dp, end = 3.dp, bottom = 3.dp),
+  ) {
+    val width = maxWidth
+    Row(
+      Modifier.fillMaxWidth()
+        .height(FieldLook.height.withLargerText())
+        .fieldFrame(focused = open || focused)
+        .padding(1.dp)
+        .background(Islands.color("ComboBox.nonEditableBackground"), RoundedCornerShape(3.dp))
+        .testTag("masterBreakpoint")
+        .clickable(interaction, indication = null) { open = true }
+        .padding(start = 8.dp, end = 5.dp),
+      Arrangement.spacedBy(4.dp),
+      Alignment.CenterVertically,
+    ) {
+      chosen?.let { icons.painter(iconOf(it)) }?.let { Image(it, null, Modifier.size(16.dp)) }
+      BasicText(
+        chosen?.displayText ?: none,
+        Modifier.weight(1f),
+        style = LocalClientFonts.current.label(),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      icons.painter("expui/general/chevronDown.svg")?.let { Image(it, null, Modifier.size(16.dp)) }
+    }
+    if (open) {
+      val list = remember {
+        val rows =
+          listOf(PopupRow(null, none)) + others.map { PopupRow(iconOf(it), it.displayText) }
+        PopupList(rows, listPopup = true).also {
+          it.selected = others.indexOfFirst { other -> other.key == chosen?.key } + 1
         }
       }
+      AppPopup(DropDownPosition(beside = false), onDismissRequest = { open = false }) {
+        ClientListPopupView(
+          list,
+          onChoose = { row ->
+            open = false
+            onChoose(others.getOrNull(list.rows.indexOf(row) - 1))
+          },
+          onCancel = { open = false },
+          width = width,
+          maximumRows = 20,
+        )
+      }
+    }
   }
 }
 
@@ -482,6 +834,12 @@ private fun ExpressionFieldRow(
     }
   }
 }
+
+/** From the panel's top to the source under a line breakpoint's fields. */
+private const val FIELDS_HEIGHT = 389
+
+/** `SimpleTextAttributes.STYLE_BOLD`. */
+private const val BOLD = 1
 
 /** `SimpleTextAttributes.STYLE_ITALIC`. */
 private const val ITALIC = 2

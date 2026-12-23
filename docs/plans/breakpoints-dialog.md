@@ -85,3 +85,23 @@ More). The client draws it itself (`ViewBreakpointsAction` is `FrontendOnly`), s
 - Under 640 dp of width the tree goes above the fields.
 - A field whose document isn't there (an exception, a file that isn't open, a backend that waits for an answer) is a plain text field.
 - "Evaluate and log" underlines `total` as "Not a statement", as the balloon does: #589.
+
+## Addendum 2026-12-23 16:53 IST: part 2, checked live
+
+Same backend and program as in section 6, breakpoints on lines 5 and 7.
+
+- Add: the list shows the backend's 5 types with their numbers. "Java Method Breakpoints" brought the backend's own question above
+  the dialog; the new breakpoint `Main.same` was then in the tree and selected. The client's order of the list comes from a hash map,
+  so Ideate keeps the backend's order.
+- The tree's menu: Move to Group with Create New… (the group `loop`), Set as Default (the group turns bold), Edit Description (shown in
+  italics after the name). The log has `setGroup for 1` and `"group":"…"`, never the text.
+- "Disable until", line 7 waiting for line 5 with "Leave enabled": the program stopped on line 5 at `index` 2, 3 and 4, then on
+  line 7. Waiting for an exception breakpoint that is switched off, it ran past line 7 to its end. Both choices were there again
+  after Done and reopening.
+- Source: the text with its colours, warnings and underlines, breakpoints and line numbers, as the client's once its analysis has
+  run. No run icons, sticky lines or stripe marks. The client also shows inlay hints there; Ideate's preview was not checked for them.
+- At 412 dp of width the fields scroll under the tree.
+- After Done the editor has the keys again.
+- Section 6 names the Debug toolbar as a way in, but part 1 had not proven it. It is now: its button opens the dialog on the
+  breakpoint the program is stopped at. The Run menu's row still has a test only: background test windows have no macOS menu bar.
+- Open: the source shows only for a file with a tab (#596).

@@ -495,6 +495,10 @@ data class SessionState(
    */
   val projectBreakpoints: Map<String, ProjectBreakpoint> = emptyMap(),
   val breakpointTypes: List<BreakpointType> = emptyList(),
+  /** The breakpoints that wait for another one, by [ProjectBreakpoint.key]. */
+  val masterBreakpoints: Map<String, MasterBreakpoint> = emptyMap(),
+  /** The user's group that new breakpoints go to. */
+  val defaultBreakpointGroup: String? = null,
   val breakpointsDialog: BreakpointsDialogState = BreakpointsDialogState(),
   /** The breakpoints (keys) whose logpoint "Log:" box shows ([Breakpoints.logpointBoxes]). */
   val logpointBoxes: Set<String> = emptySet(),
