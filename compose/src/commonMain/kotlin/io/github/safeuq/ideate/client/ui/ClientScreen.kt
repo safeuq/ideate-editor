@@ -84,6 +84,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -1935,6 +1936,10 @@ private fun EditorIsland(
     var stickyShown by remember { mutableStateOf(false) }
     // The floating toolbar's auto-hiding boxes show on pointer moves and hide on Esc.
     var editorPointerMoves by remember { mutableIntStateOf(0) }
+    var editorPointer by remember {
+      mutableStateOf(androidx.compose.ui.geometry.Offset.Unspecified)
+    }
+    var editorOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var editorEscapes by remember { mutableIntStateOf(0) }
     if (underTabsBorderShown(state.editors.isNotEmpty(), stickyShown))
       EditorBorder(Islands.underTabsBorder)
@@ -2044,6 +2049,7 @@ private fun EditorIsland(
       Box(
         Modifier.fillMaxWidth()
           .weight(1f)
+          .onGloballyPositioned { editorOrigin = it.positionInRoot() }
           // Watched only, nothing consumed: EditorMouseMotionListener.mouseMoved.
           .pointerInput(Unit) {
             awaitPointerEventScope {
@@ -2054,6 +2060,7 @@ private fun EditorIsland(
                 if (
                   showsFloatingToolbar(event.type, change?.type, change?.position, lastPosition)
                 ) {
+                  change?.let { editorPointer = editorOrigin + it.position }
                   editorPointerMoves++
                 }
                 lastPosition = change?.position
@@ -2125,6 +2132,7 @@ private fun EditorIsland(
               editorEscapes,
               // EditorFloatingToolbar: 20 from the pane's layout plus FlowLayout's 20 gap.
               Modifier.padding(top = 40.dp, end = ErrorStripe.THICKNESS.dp + 40.dp),
+              editorPointer,
             )
           },
         )

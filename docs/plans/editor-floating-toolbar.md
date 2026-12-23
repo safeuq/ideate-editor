@@ -236,3 +236,9 @@ No difference, so no change. The edit was in a scratch copy of the project, neve
 ## Addendum (2026-12-16, 10:39 IST): density
 
 The JetBrains Client measurements written today were made at the default (normal) density. The scratch config has no density setting saved. See check-box-gap-and-icon-button-focus.md.
+
+## Addendum (2026-12-23, 17:32 IST): Esc remembers the box's area (issue 445)
+
+`EditorFloatingToolbarComponent`: Esc on a visible box stores its rectangle (`ignoreMouseMotionRectangle`), and `mouseMoved` doesn't show the box while the pointer is in it. The first move outside clears it. `FloatingToolbarBox` does the same with `ignoredArea`.
+
+It was worse than the issue says: with the pointer over the box, Esc took the box away, the hover ended with it, and the end of the hover alone showed the box again, without any move. Checked live on `page.html` (the open-in-browser box): Esc with the pointer in the box, then a move of 25 dp inside: hidden; a move outside: shown.
