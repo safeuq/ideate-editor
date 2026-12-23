@@ -653,6 +653,7 @@ fun EditorView(
   val metrics =
     remember(
       textStyle,
+      font,
       lines.count,
       density,
       kind,
