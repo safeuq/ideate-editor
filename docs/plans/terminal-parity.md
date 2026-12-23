@@ -836,3 +836,31 @@ This replaces the three options in the 2026-12-21 17:34 addendum. Ideate has IJe
 - ▾ listed `bash (/bin/bash)`, `bash (/opt/homebrew/bin/bash)`, `zsh`, a separator, then ⚙ Settings. That is the Mac's three shells, in JetBrains Client's order.
 - The popup window was 250×121. JetBrains Client's is 248×121, so the height matches. The 2 is the widest row's text, which is the Skia vs Swing measuring gap of issue 501.
 - Enter on the first row opened a tab named `bash (/bin/bash)` running bash as a login shell. DOWN, DOWN, ENTER opened `zsh`, which ran the user's zsh startup.
+
+## Addendum (2026-12-23, 07:32 IST): Open as Editor Tab and Return to Tool Window
+
+**Which action.** `Terminal.MoveToEditor` is hidden in 263.7307.200: `MoveTerminalSessionToEditorAction.update` needs `toolwindow.open.tab.in.editor` off, and `registry.properties:1877` has it on. The menu shows the platform's action instead.
+
+| Where | Item | Action | Shortcut (`$default.xml`) |
+|---|---|---|---|
+| Terminal tab's menu | Open as Editor Tab, icon `AllIcons.Actions.OpenNewTab` | `MoveToolWindowTabToEditorAction` | Alt+Shift+Enter |
+| Editor tab's menu, first | Rename Session | `RenameTerminalEditorTabAction` | |
+| Editor tab's menu | Return to Tool Window, icon `AllIcons.General.OpenInToolWindow`, then a separator | `MoveToolWindowTabFromEditorToToolWindowAction` | |
+
+**What the client does** (`platform-impl/…/wm/impl/tabInEditor`):
+- `ToolWindowEditorTabTransferController.moveContentToEditor` takes the content out of the tool window without disposing it, makes a `ToolWindowEditorTabFile` and opens it with focus. The shell keeps running. An empty tool window then hides.
+- `moveContentToToolWindow` closes the editor tab, adds the content to the tool window, selects it and activates the window.
+- The editor tab's title and icon follow the terminal (`TerminalToolWindowEditorTabSupport.getTabPresentationFlow`). The icon is the content's, or the Terminal window's.
+- Closing the editor tab releases the content, which ends the shell. A disposed content closes its editor tab (`attachContentToFile`, `content.whenDisposed`).
+- A new tab's name also skips names used by terminals in the editor (`createDefaultTabName`), e.g. "Remote" in the editor makes the next one "Remote (2)".
+- The file can't be split (`FORBID_TAB_SPLIT`) and is never closed by the tab limit.
+
+**Build, 10a (proposed; the layout is measured in JetBrains Client first):**
+- `TerminalTabState.inEditor`, set by `TerminalSessions.moveToEditor(id)` and `moveToToolWindow(id)`. `TerminalSessions.replace` must keep it: a tab's snapshot is built without it, so the next output would put the tab back in the window.
+- The Terminal window, its header and `toolWindowShown` count only tabs that are not in the editor.
+- The editor tab is an `EditorFile` with a `tool-window-editor-tab://` path and the terminal's title, in `tabOrder` after the selected tab. It has no composite, so `saveEditors` leaves it out.
+- `EditorIsland` draws the `TerminalView` for such a path. The view's setup moves out of `TerminalToolWindow` so both places share it.
+
+**Tests:** output after a move keeps the tab in the editor; moving the only tab hides the window; Return to Tool Window selects the tab; closing the editor tab ends the shell; the shell's exit closes the editor tab; the next new tab is "Remote (2)".
+
+**Later, 10b:** the editor tab comes back in the editor after a restart (`TerminalToolWindowEditorTabPersistenceProvider`). Until then a moved tab stays in `TerminalTabsStorage` and comes back in the Terminal window.
