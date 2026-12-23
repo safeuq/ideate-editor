@@ -195,6 +195,10 @@ class EditSession(
    */
   private val outOfStep: (String) -> Unit = {},
   private val log: (String) -> Unit = {},
+  /** False while the backend's file is read-only: it doesn't take a change of the text then. */
+  val isWritable: () -> Boolean = { true },
+  /** An edit was refused because of [isWritable]; the text is unchanged. */
+  private val refused: () -> Unit = {},
 ) {
   /**
    * [cutFrom]: an insertion can be what is left of a replacement whose unchanged part was cut off,
@@ -417,19 +421,20 @@ class EditSession(
 
   fun type(character: Char) = perform {
     val (offset, removed) = replacedRange()
-    edit(
-      offset,
-      removed,
-      character.toString(),
-      offset + 1,
-      startName = "#",
-      finishName = "#Typing",
-      startGroup = RdDocGroupId(identity.fileId),
-      finishGroup = RdDocGroupId(identity.fileId),
-    ) { patch ->
-      RdTypeKeyRequest(character, identity.editorId, patch)
-    }
-    sendTransparentMarker()
+    val typed =
+      edit(
+        offset,
+        removed,
+        character.toString(),
+        offset + 1,
+        startName = "#",
+        finishName = "#Typing",
+        startGroup = RdDocGroupId(identity.fileId),
+        finishGroup = RdDocGroupId(identity.fileId),
+      ) { patch ->
+        RdTypeKeyRequest(character, identity.editorId, patch)
+      }
+    if (typed) sendTransparentMarker()
   }
 
   fun enter() = perform {
@@ -1000,11 +1005,12 @@ class EditSession(
     finishGroup: RdCmdGroupId?,
   ) {
     val timestamps = actionTimestamps()
-    edit(offset, oldText, newText, caretAfter, startName, finishName, startGroup, finishGroup) {
-      patch ->
-      RdCallEditorActionRequest(actionId, identity.editorId, patch, timestamps)
-    }
-    sendTransparentMarker()
+    val edited =
+      edit(offset, oldText, newText, caretAfter, startName, finishName, startGroup, finishGroup) {
+        patch ->
+        RdCallEditorActionRequest(actionId, identity.editorId, patch, timestamps)
+      }
+    if (edited) sendTransparentMarker()
   }
 
   /**
@@ -1037,6 +1043,12 @@ class EditSession(
     answered?.let(::afterPendingEdits)
   }
 
+  /**
+   * Every change of the text made here. As `EditorModificationUtil.requestWriting` before an edit
+   * in JetBrains Client, it changes nothing in a read-only file: the backend answers a patch for
+   * one with success and doesn't apply it, so the text here would no longer be the file's. Answers
+   * whether it changed the text.
+   */
   private fun edit(
     offset: Int,
     oldText: String,
@@ -1049,7 +1061,11 @@ class EditSession(
     splitReplacement: Boolean = true,
     wholeTextReplaced: Boolean = false,
     request: (RdPatch) -> RdRequest,
-  ) {
+  ): Boolean {
+    if (!isWritable()) {
+      refused()
+      return false
+    }
     val before = snapshot()
     val stateBefore = caretState()
     val editorBefore = editorVersion
@@ -1122,6 +1138,7 @@ class EditSession(
     val textEdit = TextEdit(offset, oldText.length, newText.length)
     submit(request(patch), patch, before, textEdit)
     changed(listOf(textEdit))
+    return true
   }
 
   /**

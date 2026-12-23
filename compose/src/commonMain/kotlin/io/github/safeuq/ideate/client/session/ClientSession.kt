@@ -15,6 +15,7 @@ import com.jetbrains.codeWithMe.model.RdProjectViewItem
 import com.jetbrains.codeWithMe.model.RdProjectViewNavigation
 import com.jetbrains.codeWithMe.model.RdToolWindowFocusLocation
 import com.jetbrains.codeWithMe.model.SyntaxHighlighterModel
+import com.jetbrains.codeWithMe.model.UserPermissionModel
 import com.jetbrains.codeWithMe.model.VfsModel
 import com.jetbrains.codeWithMe.model.codeWithMeConnectionExtModel
 import com.jetbrains.codeWithMe.model.codeWithMeDiagnosticsModel
@@ -24,6 +25,7 @@ import com.jetbrains.codeWithMe.model.editorTabsModel
 import com.jetbrains.codeWithMe.model.navigationBarModel
 import com.jetbrains.codeWithMe.model.projectViewModel
 import com.jetbrains.codeWithMe.model.userFocusModel
+import com.jetbrains.codeWithMe.model.userPermissionModel
 import com.jetbrains.codeWithMe.model.vfsModel
 import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeModel
 import com.jetbrains.ide.model.highlighterRegistration.HighlightSeverityModel
@@ -397,6 +399,11 @@ class ClientSession(
   /** The shown solution's lifetime: ends when the backend removes it. */
   private var shownSolutionLifetime: Lifetime? = null
   private var vfs: VfsModel? = null
+  /** Whether a file can be changed, by its backend id; rd thread only. */
+  private val writable = mutableMapOf<Int, Boolean>()
+  private var permissions: UserPermissionModel? = null
+  /** `ThinClientWritingRequestManager.pendingRequests`: files already asked for. */
+  private val writingRequests = mutableSetOf<RdFileId>()
   private var pane: RdProjectViewAsyncPane? = null
   /** For the Lux components that panes and popups name by id. */
   private var luxProtocol: IProtocol? = null
@@ -1796,6 +1803,8 @@ class ClientSession(
 
   fun type(character: Char) = onRd {
     val session = selectedEditSession() ?: return@onRd
+    // Refused there with the hint; no completion for a character that isn't in the text.
+    if (!session.isWritable()) return@onRd session.type(character)
     // While the completion popup is open, identifier letters narrow it down.
     if (completion?.typed(session, character) != true) {
       session.type(character)
@@ -4427,6 +4436,38 @@ class ClientSession(
   /** The [Lookup.path] for the focused editor: an embedded editor's key, else the selected file. */
   private fun completionPath(): String? = focusedEmbedded ?: mutableState.value.selectedEditor
 
+  private fun documentFile(documentId: RdDocumentId) =
+    (documentId as? RdDocumentIdWithFileId)?.fileId as? RdFileIdNew
+
+  /** The read-only flag of a file whose update came before this client listened, or never. */
+  private fun fetchWritable(documentId: RdDocumentId) {
+    val fileId = documentFile(documentId) ?: return
+    if (fileId.backendId in writable) return
+    vfs?.findFile?.start(lifetime, RdFindFileParams(fileId, null, false, false))?.result?.advise(
+      lifetime,
+    ) { found ->
+      val properties = runCatching { found.unwrap() }.getOrNull()?.properties ?: return@advise
+      writable.putIfAbsent(fileId.backendId, properties.isWritable)
+    }
+  }
+
+  /**
+   * An edit in a read-only file, as in JetBrains Client: the hint at the caret, and
+   * `ThinClientWritingRequestManager.requestWriting`, on which the backend asks whether to make the
+   * file writable (its Clear Read-Only Status dialog).
+   */
+  private fun editRefused(documentId: RdDocumentId) {
+    mutableState.update { it.copy(readOnlyHint = pathOf(documentId)) }
+    val fileId = documentFile(documentId) ?: return
+    if (!writingRequests.add(fileId)) return
+    val model = permissions ?: return
+    model.requestWriting.start(lifetime, listOf(fileId)).result.advise(lifetime) {
+      writingRequests -= fileId
+    }
+  }
+
+  fun closeReadOnlyHint() = onRd { mutableState.update { it.copy(readOnlyHint = null) } }
+
   private fun selectedEditSession(): EditSession? {
     focusedEmbedded?.let { key ->
       return embeddedKeys.entries.firstOrNull { it.value == key }?.let { editSessions[it.key] }
@@ -4848,6 +4889,14 @@ class ClientSession(
         .also { it.start() }
 
     vfs = protocol.vfsModel
+    permissions = protocol.userPermissionModel
+    writable.clear()
+    writingRequests.clear()
+    // The backend sends one for every file it has named, whenever its read-only flag changes.
+    protocol.vfsModel.updates.advise(lifetime) { snapshot ->
+      val fileId = snapshot.id as? RdFileIdNew ?: return@advise
+      snapshot.properties?.let { writable[fileId.backendId] = it.isWritable }
+    }
     bindClipboard(protocol.clipboardModel)
     fun bindSolution(
       solutionLifetime: Lifetime,
@@ -6234,8 +6283,11 @@ class ClientSession(
           recoverEditors()
         },
         log = ::log,
+        isWritable = { documentFile(documentId)?.let { writable[it.backendId] } ?: true },
+        refused = { editRefused(documentId) },
       )
     editSessions[documentId] = session
+    fetchWritable(documentId)
     earlyPatches.remove(documentId)?.forEach(session::backendPatch)
     replayingEarlyPatches = false
     controlLifetime.onTermination {

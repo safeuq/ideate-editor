@@ -61,7 +61,11 @@ class EditReplaceTest {
       { request -> (sent.size + 1L).also { sent += request } },
       changed = {},
       outOfStep = {},
+      isWritable = { writable },
+      refused = { refusals++ },
     )
+  private var writable = true
+  private var refusals = 0
 
   init {
     val text = "foo bar"
@@ -109,6 +113,43 @@ class EditReplaceTest {
     assertEquals(emptyList(), texts)
     session.failure(1)
     assertEquals(listOf("foo bar"), texts)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/595
+   *
+   * No edit changes the text of a read-only file or is sent; the caret still moves.
+   */
+  @Test
+  fun aReadOnlyFileTakesNoEdit() {
+    session.moveCaret(3)
+    val sentBefore = sent.size
+    writable = false
+    var answered = false
+    val edits =
+      listOf(
+        { session.type('x') },
+        { session.enter() },
+        { session.paste("x") },
+        { session.backspace() },
+        { session.delete() },
+        { session.duplicateLine() },
+        { session.deleteLine() },
+        { session.startNewLine() },
+        { session.splitLine() },
+        { session.replace(4, "bar", "baz", 7, false) { answered = true } },
+      )
+    edits.forEach { it() }
+    assertEquals("foo bar", session.text)
+    assertEquals(3, session.caret)
+    assertEquals(sentBefore, sent.size)
+    assertEquals(edits.size, refusals)
+    session.moveCaret(5)
+    assertEquals(5, session.caret)
+    // Turned writable while it is open.
+    writable = true
+    session.type('x')
+    assertEquals("foo bxar", session.text)
   }
 
   /**

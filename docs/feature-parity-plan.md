@@ -1000,3 +1000,42 @@ the whole project.
 
 Left: Scope, the preview, Open in Find Window, several rows at once ("Replace N Occurrences"), files outside the
 project.
+
+## Addendum, 2026-12-23 17:06 IST: edits in a read-only file (issue 595)
+
+Ideate changed its own text first and sent the change; for a read-only file the backend didn't take it, so the editor
+showed text the file doesn't have.
+
+**Where the wrong "success" comes from.** `BackendApplyPatchRequestProcessor.applyClientPatch` checks the versions
+twice (263.7307.200, decompiled):
+
+| Check | When it fails |
+|---|---|
+| `patch.expectedItemVersions`, before applying | the request is answered with "retry" |
+| `patch.updatedItemVersions`, after applying | only `error("Post-apply patch validation failed: …")` in the backend's log; the answer is still success |
+
+So success means "the backend started from the same versions", not "the document took the change". By this code any
+patch the document doesn't take looks like success, whatever the reason; read-only is the one case seen.
+
+**What JetBrains Client does.** `EditorModificationUtil.requestWriting` runs before an edit. In the client the file's
+flag is `RdFileProperties.isWritable` (`ThinClientVirtualFile`), kept up to date by `VfsModel.updates`.
+`ThinClientRequestWriteAccessProvider` refuses the edit when it is false and calls
+`UserPermissionModel.requestWriting(fileIds)`, once at a time per list of files. The backend's
+`WritingRequestProtocolListener` answers that with `ReadonlyStatusHandler.ensureFilesWritable`: the Clear Read-Only
+Status dialog. The editor shows the hint "File is read-only".
+
+**What Ideate does.** The same, in `EditSession.edit`, which every local change goes through: typing, Enter, Backspace,
+Delete, paste, duplicate, delete, start and split a line, a completion item, Replace and Replace All of the find bar.
+Undo and Redo are made by the backend, which asks by itself. A file whose flag isn't known yet is asked for with
+`VfsModel.findFile` when its editor opens, and counts as writable until the answer.
+
+The hint (`HintUtil.createInformationLabel`, `HintHint.Status.Info`): tooltip background and border, insets 12, 12, 14,
+12, bold label text, above the caret's line at the caret; any key except a modifier, a change of the caret or text and
+scrolling close it. These values are from the sources. In JetBrains Client only the dialog could be seen, not the hint
+(its window had no focus), so the hint isn't compared with it.
+
+Checked live on macOS: typing and Backspace in a read-only file (one dialog for two keys, text unchanged), Cancel, OK
+and typing on, Replace All of the find bar, a file made read-only with the status bar's lock while open, then Undo (the
+backend asks, text unchanged). After that Undo the backend's caret is at the change and Ideate's isn't (issue 600).
+A file changed with `chmod` outside the backend wasn't noticed within 6 seconds. With a test only: paste and the other
+edits. Not checked: a file inside a jar, a phone.

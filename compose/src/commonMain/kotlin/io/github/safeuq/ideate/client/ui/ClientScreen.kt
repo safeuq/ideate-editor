@@ -2039,6 +2039,8 @@ private fun EditorIsland(
           state.usages?.takeIf { it.path == selected.path },
           editorScroll,
           state.parameterInfo?.takeIf { it.path == selected.path },
+          closeReadOnlyHint =
+            session::closeReadOnlyHint.takeIf { state.readOnlyHint == selected.path },
           backendMenu = { state.contextMenu?.entries },
           onStickyShown = { stickyShown = it },
           localClipboardEntries = localClipboardEntries,

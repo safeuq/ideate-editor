@@ -1115,7 +1115,7 @@ private val URI_TOOLTIP_GAP = 4.dp
 /** `ToolTipManager`: a tooltip under the pointer goes 20 px below it, past the cursor. */
 private val URI_TOOLTIP_BELOW_CURSOR = 20.dp
 
-private val MODIFIER_KEYS =
+internal val MODIFIER_KEYS =
   setOf(
     Key.ShiftLeft,
     Key.ShiftRight,

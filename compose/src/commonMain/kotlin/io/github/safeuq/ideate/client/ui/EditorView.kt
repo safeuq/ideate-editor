@@ -166,6 +166,7 @@ import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
 import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
+import io.github.safeuq.ideate.client.ui.terminal.MODIFIER_KEYS
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -187,6 +188,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -561,6 +563,8 @@ fun EditorView(
   embeddedLookup: Lookup? = null,
   /** The text area's background instead of the scheme's, e.g. a Log box field's. */
   background: Long? = null,
+  /** Called when the "File is read-only" hint should go; null while it doesn't show. */
+  closeReadOnlyHint: (() -> Unit)? = null,
 ) {
   val isConsole = kind == EditorKind.CONSOLE
   // Breakpoints only in the main editor and a preview (IntelliJ: not in diff or console editors).
@@ -1044,6 +1048,20 @@ fun EditorView(
   // Each file keeps its own scroll position, as each of IntelliJ's tabs does.
   val listStates = remember { mutableMapOf<String, LazyListState>() }
   val listState = sharedListState ?: listStates.getOrPut(file.path) { LazyListState() }
+  // HintManagerImpl.showInformationHint: it goes with any key (onKey), a change of the text or
+  // caret, and scrolling.
+  if (closeReadOnlyHint != null) {
+    val close by rememberUpdatedState(closeReadOnlyHint)
+    LaunchedEffect(Unit) {
+      snapshotFlow {
+          listOf(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, scroll.x)
+        }
+        .drop(1)
+        .collect { close() }
+    }
+    val shownFor = remember { file.text to caret }
+    LaunchedEffect(file.text, caret) { if (file.text to caret != shownFor) close() }
+  }
   val stickyScroll = rememberCoroutineScope()
   // The pointer handlers below live across recompositions; they must read the current text, not the
   // first one.
@@ -1945,6 +1963,8 @@ fun EditorView(
 
   fun onKey(event: KeyEvent): Boolean {
     val key = event.key
+    // Typing on in a read-only file shows it again.
+    if (key !in MODIFIER_KEYS) closeReadOnlyHint?.invoke()
     // The change popup is a hint: Escape in the editor closes it.
     if (key == Key.Escape && changePopup != null) {
       changePopup = null
@@ -3290,6 +3310,22 @@ fun EditorView(
             ParameterInfoPopup(current)
           }
         }
+        // HintManagerImpl.getHintPosition with ABOVE: over the caret's line, at the caret.
+        if (closeReadOnlyHint != null)
+          listState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.index == caretRow }
+            ?.let { item ->
+              val x =
+                (metrics.gutterWidth + caretColumn * metrics.charWidth - scroll.x)
+                  .roundToInt()
+                  .coerceAtLeast(0)
+              AppPopup(
+                PopupPlacement(IntOffset(x, item.offset), item.size, above = true),
+                focusable = false,
+              ) {
+                InformationHint(IdeateBundle.message("editing.read.only.file.hint"))
+              }
+            }
         // Problems' texts under the line the pointer rests on — all of them, most severe first.
         hoverShown?.let { (highlights, position) ->
           val item =
@@ -4548,6 +4584,17 @@ private class LeftOfStripe(private val right: Int, private val centreY: Int) :
       anchorBounds.top + centreY - popupContentSize.height / 2,
       popupContentSize,
     )
+}
+
+/** `HintUtil.createInformationLabel`: `HintHint.Status.Info`'s colours and insets, bold text. */
+@Composable
+private fun InformationHint(text: String) {
+  BasicText(
+    text,
+    Modifier.tooltipBox(Islands.tooltipBackground, Islands.tooltipBackground)
+      .padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 14.dp),
+    style = LocalClientFonts.current.uiWrappedText(weight = FontWeight.Bold),
+  )
 }
 
 /**
