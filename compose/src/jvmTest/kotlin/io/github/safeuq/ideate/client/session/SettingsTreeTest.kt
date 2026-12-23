@@ -70,9 +70,34 @@ class SettingsTreeTest {
         emptyList(),
         SettingsTree.CLIENT_PAGES,
       )
-    assertEquals(listOf("a", "preferences.keymap", "b"), result.roots.map { it.id })
-    assertEquals(listOf(false, true, false), result.roots.map { it.isClientPage })
+    // Without a Tools group from the backend, Trusted Domains is at the root too.
+    assertEquals(
+      listOf("trusted.domains.settings", "a", "preferences.keymap", "b"),
+      result.roots.map { it.id },
+    )
+    assertEquals(listOf(true, false, true, false), result.roots.map { it.isClientPage })
     assertEquals(listOf("preferences.keymap"), result.leftOut)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/504
+   *
+   * Ideate's Trusted Domains page is under the backend's Tools group, by weight.
+   */
+  @Test
+  fun trustedDomainsIsUnderTools() {
+    val result =
+      SettingsTree.build(
+        listOf(page("a", "tools", weight = 120), page("b", "tools", weight = 100)),
+        listOf(group("tools")),
+        emptySet(),
+        emptyList(),
+        SettingsTree.CLIENT_PAGES,
+      )
+    assertEquals(
+      listOf("a", "trusted.domains.settings", "b"),
+      SettingsTree.find(result.roots, "tools")?.children?.map { it.id },
+    )
   }
 
   /**

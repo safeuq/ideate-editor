@@ -33,6 +33,7 @@ import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SearchSettings
 import io.github.safeuq.ideate.client.session.SettingsDialogState
+import io.github.safeuq.ideate.client.session.TrustedDomains
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.ClientScreen
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcutDialogs
@@ -142,6 +143,11 @@ fun main(arguments: Array<String>) {
   val settingsDialogText = FileText(dataFolder.resolve("settings-dialog.json"))
   SettingsDialogState.storage = settingsDialogText
   SettingsDialogState.loadState(settingsDialogText.read())
+  // JetBrains Client's TrustedDomainsSettings; its own list is read at the first start only.
+  val workspace = jetBrainsWorkspace(dataFolder)
+  val trustedDomainsText = FileText(dataFolder.resolve("trusted-domains.json"))
+  TrustedDomains.storage = trustedDomainsText
+  TrustedDomains.loadState(trustedDomainsText.read(), workspace::trustedDomains)
   val controller =
     ConnectController(
       history = ConnectionHistory(FileText(dataFolder.resolve("connection-history.json"))),
@@ -150,7 +156,7 @@ fun main(arguments: Array<String>) {
       openEditors =
         OpenEditors(
           FileText(dataFolder.resolve("open-editors.json")),
-          jetBrainsWorkspace(dataFolder),
+          workspace,
           uiChoices = FileText(dataFolder.resolve("ui-choices.properties")),
         ),
       termux = null,

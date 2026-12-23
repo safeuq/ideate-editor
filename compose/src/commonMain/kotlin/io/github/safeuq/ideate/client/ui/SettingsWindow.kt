@@ -75,6 +75,7 @@ import io.github.safeuq.ideate.client.session.SettingsOpen
 import io.github.safeuq.ideate.client.session.SettingsTree
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
+import io.github.safeuq.ideate.client.session.TrustedDomains
 import io.github.safeuq.ideate.client.ui.component.FieldLook
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.Link
@@ -183,6 +184,14 @@ fun SettingsWindow(
     val removeListener = KeymapManager.addListener { keymaps.savedChanged() }
     onDispose { removeListener() }
   }
+  // The Trusted Domains page's changes; null: none.
+  var trustedDomains by remember { mutableStateOf<List<String>?>(null) }
+  fun trustedDomainsModified() =
+    trustedDomains?.let { it.toSet() != TrustedDomains.domains.toSet() } == true
+  fun applyTrustedDomains() {
+    if (trustedDomainsModified()) trustedDomains?.let(TrustedDomains::replace)
+    trustedDomains = null
+  }
   var saveFailure by remember { mutableStateOf<String?>(null) }
 
   val selected = selectedId?.let { id -> roots?.let { SettingsTree.find(it, id) } }
@@ -208,6 +217,7 @@ fun SettingsWindow(
   fun close(ok: Boolean) {
     // The window stays open with its changes, as IntelliJ's does on a ConfigurationException.
     if (ok && !applyKeymaps()) return
+    if (ok) applyTrustedDomains()
     closed[0] = true
     SettingsDialogState.splitterProportion(proportion)
     session.closeSettings(ok)
@@ -220,9 +230,10 @@ fun SettingsWindow(
       DialogAction(IdeateBundle.message("dialog.cancel")) { close(ok = false) },
       DialogAction(
         IdeateBundle.message("dialog.apply"),
-        enabled = status.applyEnabled || keymaps.isModified,
+        enabled = status.applyEnabled || keymaps.isModified || trustedDomainsModified(),
       ) {
         applyKeymaps()
+        applyTrustedDomains()
         session.applySettingsPages()
       },
     )
@@ -295,9 +306,19 @@ fun SettingsWindow(
         page = {
           Column(Modifier.fillMaxSize()) {
             val revertEnabled =
-              if (selected?.isClientPage == true) keymaps.isModified else status.revertEnabled
-            val revert =
-              if (selected?.isClientPage == true) keymaps::reset else session::revertSettingsPage
+              when (selected?.id) {
+                SettingsTree.KEYMAP -> keymaps.isModified
+                SettingsTree.TRUSTED_DOMAINS -> trustedDomainsModified()
+                else -> status.revertEnabled
+              }
+            val revert: () -> Unit =
+              when (selected?.id) {
+                SettingsTree.KEYMAP -> keymaps::reset
+                SettingsTree.TRUSTED_DOMAINS -> { ->
+                  trustedDomains = null
+                }
+                else -> session::revertSettingsPage
+              }
             if (narrow)
               NarrowBanner(
                 selected?.displayName.orEmpty(),
@@ -315,7 +336,11 @@ fun SettingsWindow(
               when {
                 selected == null -> Unit
                 !selected.hasPage -> PageLinks(selected, onSelect = ::select)
-                selected.isClientPage -> KeymapPage(keymaps, session, lowRoom)
+                selected.id == SettingsTree.KEYMAP -> KeymapPage(keymaps, session, lowRoom)
+                selected.id == SettingsTree.TRUSTED_DOMAINS ->
+                  TrustedDomainsPage(trustedDomains ?: TrustedDomains.domains) {
+                    trustedDomains = it
+                  }
                 else ->
                   PageBody(page, state, session) { event ->
                     if (rechecksPage(event)) recheck.queue(selected.id)

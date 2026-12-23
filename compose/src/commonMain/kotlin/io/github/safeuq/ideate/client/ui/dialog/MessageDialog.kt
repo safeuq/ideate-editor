@@ -62,6 +62,7 @@ fun MessageDialog(
    */
   doNotAsk: Boolean? = null,
   onDoNotAsk: (Boolean) -> Unit = {},
+  doNotAskText: String = IdeateBundle.message("dialog.do.not.ask"),
 ) {
   require(actions.isNotEmpty()) { "A message dialog needs at least one button" }
   val fonts = LocalClientFonts.current
@@ -84,7 +85,7 @@ fun MessageDialog(
         // of the text (checkBoxLeftOffset), so that the box itself lines up with it.
         if (doNotAsk != null)
           CheckboxRow(
-            IdeateBundle.message("dialog.do.not.ask"),
+            doNotAskText,
             doNotAsk,
             Modifier.padding(top = 4.dp).offset(x = (-4).dp).height(25.dp),
             onCheckedChange = onDoNotAsk,

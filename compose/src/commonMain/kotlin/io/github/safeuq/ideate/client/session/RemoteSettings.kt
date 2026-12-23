@@ -37,6 +37,8 @@ data class SettingsNode(
   val description: String? = null,
   /** Ideate's own page ([SettingsTree.CLIENT_PAGES]); the backend is never asked for it. */
   val isClientPage: Boolean = false,
+  /** The group a client page goes in; at the root when the backend doesn't have that group. */
+  val clientGroupId: String? = null,
 )
 
 /**
@@ -148,10 +150,12 @@ object SettingsTree {
   val CLIENT_TO_HOST_CHILDREN_IDS = setOf("editor.preferences.smartKeys")
 
   const val KEYMAP = "preferences.keymap"
+  const val TRUSTED_DOMAINS = "trusted.domains.settings"
 
   /**
-   * The client's own pages that Ideate has, all at the root: Keymap with its name and weight from
-   * intellij.platform.ide.impl.xml:1004.
+   * The client's own pages that Ideate has: Keymap at the root with its name and weight from
+   * intellij.platform.ide.impl.xml:1004, and Trusted Domains under Tools (the client's
+   * `TrustedDomainsSettingsConfigurable`, `groupWeight` 110).
    */
   val CLIENT_PAGES: List<SettingsNode>
     get() =
@@ -163,6 +167,15 @@ object SettingsTree {
           isGroup = false,
           hasPage = true,
           isClientPage = true,
+        ),
+        SettingsNode(
+          TRUSTED_DOMAINS,
+          IdeateBundle.message("settings.trusted.domains"),
+          110,
+          isGroup = false,
+          hasPage = true,
+          isClientPage = true,
+          clientGroupId = "tools",
         ),
       )
 
@@ -234,7 +247,8 @@ object SettingsTree {
       SettingsNode(parent.id, parent.displayName, parent.weight, isGroup = false, hasPage = false),
     )
 
-    for (page in clientPages) add(null, page)
+    val groupIds = groups.mapTo(HashSet()) { it.id }
+    for (page in clientPages) add(page.clientGroupId?.takeIf { it in groupIds }, page)
 
     val placed = HashSet<String>()
     fun level(parentId: String?): List<SettingsNode> =

@@ -867,6 +867,22 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   }
 
   /**
+   * JetBrains Client's trusted domains, from the newest `<product folder>/options/
+   * trusted-domains.xml`: `<component name="trustedDomains"><option name="trustedDomains"><option
+   * value="www.jetbrains.com" />…`. Empty when there is none or it can't be read.
+   */
+  fun trustedDomains(): List<String> = runCatching {
+    val file =
+      productRoots.map { File(it, "options/trusted-domains.xml") }.firstOrNull { it.isFile }
+    val options = file?.let {
+      parse(it).documentElement.component("trustedDomains")?.getElementsByTagName("option")
+    }
+    List(options?.length ?: 0) { (options!!.item(it) as Element).getAttribute("value") }
+      .filter { it.isNotEmpty() }
+  }
+    .getOrDefault(emptyList())
+
+  /**
    * IntelliJ's "Remember size for each tool window"
    * (`UISettings.rememberSizeForEachToolWindowNewUI`, `UISettingsState.kt:97`, default false), read
    * from `<root>/options/ui.lnf.xml`, where it is written only when on: `<component

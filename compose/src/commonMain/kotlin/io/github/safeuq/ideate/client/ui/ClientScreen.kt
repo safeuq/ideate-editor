@@ -89,7 +89,6 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -454,18 +453,7 @@ fun ClientScreen(
     state.cannotFindFile?.let { url ->
       key(url) { CannotFindFileDialog(url, session::closeCannotFindFile) }
     }
-    state.urlsToOpen.firstOrNull()?.let { url ->
-      val uriHandler = LocalUriHandler.current
-      OpenUrlDialog(
-        url,
-        onOpen = {
-          session.closeUrlQuestion()
-          // Throws when nothing on the device opens such a URL.
-          runCatching { uriHandler.openUri(url) }.onFailure { session.urlNotOpened(url) }
-        },
-        onClose = session::closeUrlQuestion,
-      )
-    }
+    UrlsToOpen(state.urlsToOpen, session::closeUrlQuestion, session::urlNotOpened)
     state.assignShortcut?.let { actionId ->
       key(actionId) {
         AssignShortcut(

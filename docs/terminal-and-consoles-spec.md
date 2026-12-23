@@ -1056,3 +1056,25 @@ kind `Console`; `solution.debuggerConsoleInfoModel.consoleInfoIdsMapping` ties t
 `consoleId` (e.g. `1`). In section 8.3, `CwmRunConfigurationExecuteArgs("Debug")` fails with `Must be
 DefaultRunExecutor.EXECUTOR_ID`; the `Debug` action works. Details:
 [`plans/debug-tool-window.md`](plans/debug-tool-window.md).
+
+## Addendum 2026-12-23 18:37 IST: trusted domains (issue 504)
+
+The box and the settings page that the addendum on issue 494 lists as left are there. From JetBrains Client 263.7307.200:
+
+- **The question** (`UnattendedHostSession.doShowUrlConfirmation`). "Do not ask for 'www.jetbrains.com'" is off at first. Open with a tick adds the host; Cancel saves nothing. Only the exact host counts: `jetbrains.com` doesn't trust `www.jetbrains.com`. The port and `http` or `https` make no difference.
+- **What Ideate adds** (D50). Its own list, taken once from the client's; hosts compared in lower case and ASCII, so `bücher.example` is `xn--bcher-kva.example` and a look-alike name is another host. An address that isn't plain `http` or `https`, or in which `java.net.URI` finds no host, is always asked about and has no box. A damaged list trusts nothing.
+- **The page** (`TrustedDomainsSettingsConfigurable`, Settings | Tools, weight 110; `TrustedDomainsPanel`, an `AddEditDeleteListPanel`). Without a Tools group from the backend it is at the root.
+
+| Part | Measured |
+|---|---|
+| Panel in the page | x 16, y 11; 16 right and below |
+| Title line | 20 high, text at the left edge |
+| Frame | 1 all round |
+| Toolbar | 24 high and a 1 line below; Add, Remove, Edit 26 × 24 each (drawn 22), no gaps. Remove and Edit are off without a selection |
+| List | 4 above and below; rows 24 high, full width, text at 1 |
+| Empty list | "No trusted domains yet", centred, a third of the free height above it (`StatusText`) |
+| Add and Edit dialog | titled "Add Trusted Domain" for both; 393 × 143: as wide as its message on one line needs; OK is off while the field is empty |
+
+- Domains are sorted without regard to case; an added one is last until the page is opened again. After Remove the row that takes the place is selected. Keys in the list: Enter edits, Delete (Backspace on a Mac) removes, ⌘N or Alt+Insert adds.
+- **Left:** typing to find a row (`ListSpeedSearch`) and selecting several rows.
+- **Checked live** against a 263.7307.200 backend, at desktop and phone width: the client's list taken once, Add, Edit, Remove, Apply and OK, and the question for a link on a settings page answered with a tick and Cancel, which saved nothing. Opening a trusted page was checked in tests only, with a stand-in for the browser.

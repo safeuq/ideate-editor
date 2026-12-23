@@ -27,6 +27,7 @@ import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SearchSettings
 import io.github.safeuq.ideate.client.session.SettingsDialogState
+import io.github.safeuq.ideate.client.session.TrustedDomains
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.keymap.AbbreviationManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
@@ -121,6 +122,12 @@ class MainActivity : ComponentActivity() {
       val settingsDialogText = preferenceText("ideate", "settings-dialog.json")
       SettingsDialogState.storage = settingsDialogText
       SettingsDialogState.loadState(settingsDialogText.read())
+    }
+    // JetBrains Client's TrustedDomainsSettings.
+    if (TrustedDomains.storage == null) {
+      val trustedDomainsText = preferenceText("ideate", "trusted-domains.json")
+      TrustedDomains.storage = trustedDomainsText
+      TrustedDomains.loadState(trustedDomainsText.read())
     }
     val fonts = AndroidResources.fonts(this)
     val icons =

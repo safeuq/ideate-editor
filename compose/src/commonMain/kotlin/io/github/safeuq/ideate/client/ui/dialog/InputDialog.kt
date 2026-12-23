@@ -17,15 +17,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.stringWidth
 
 /**
- * IntelliJ's `Messages.InputDialog`: [message] over a field, 360 wide. [onEntered] gets the text
+ * IntelliJ's `Messages.InputDialog`: [message] over a field, 360 wide or as wide as the message on
+ * one line needs, e.g. 393 for Trusted Domains' in JetBrains Client. [onEntered] gets the text
  * without spaces around it. OK needs a text, which the client asks for only with an
  * `InputValidator` (docs/deviations.md D44); with [emptyAllowed] it doesn't, e.g. to clear a
  * description. Measured in docs/plans/keymap-editor.md: Swing's 34 high field is 28 drawn and 3 of
@@ -44,6 +49,10 @@ internal fun InputDialog(
   val focus = remember { FocusRequester() }
   val entered = text.trim()
   val valid = emptyAllowed || entered.isNotEmpty()
+  val messageWidth =
+    rememberTextMeasurer()
+      .stringWidth(message, LocalClientFonts.current.label(), LocalDensity.current)
+      .dp
   DialogWrapper(
     title,
     listOf(
@@ -53,7 +62,7 @@ internal fun InputDialog(
       DialogAction(IdeateBundle.message("dialog.cancel"), onClick = onCancel),
     ),
     onCancel,
-    width = 360.dp,
+    width = max(360.dp, messageWidth + 44.dp),
     contentPadding = PaddingValues(0.dp),
     style = DialogStyle.NO_STYLE,
   ) {
