@@ -926,3 +926,23 @@ nothing new appears in the product folder. It fails with the override ignored.
 
 The packaged app still shares JetBrains Client's file (option A of the row). That is what JetBrains Client itself
 does, so it is not a deviation; B or C would be one and needs the user.
+
+## Addendum (2026-12-23 08:05 IST): Remove from Sidebar (issue 483)
+
+Every tool window's ⋮ menu, and a terminal tab's menu, now ends with a separator and Remove from Sidebar, as
+`ToolWindowImpl.GearActionGroup.getChildren` does after `ResizeActionGroup` (`RemoveStripeButtonAction`).
+
+| Step | IntelliJ (`ToolWindowManagerImpl`) | Ideate |
+|---|---|---|
+| Remove from Sidebar | `hideToolWindow(id, removeFromStripe = true)`: the window closes, its button goes, `isShowStripeButton = false` | `closeWindow`, then `SavedLayout.removedFromSidebar`; the window is listed under ⋯ |
+| Saved | `<window_info id="Project" … show_stripe_button="false" />` | the same attribute, in `JetBrainsWorkspace.saveLayout` |
+| Shown again, e.g. from ⋯ | `isShowStripeButton = true`, the attribute is left out (true is the default) | `SavedLayout.shown`, the attribute is removed |
+
+`show_stripe_button` was only read before, so a button hidden in JetBrains Client also stayed hidden in its file after
+Ideate had shown the window. `saveLayout` now writes both ways.
+
+Checked in the desktop app on a 263.7307.200 backend with the Project window, open when the layout was read: the
+button went and Project stood under ⋯, the file had `show_stripe_button="false"`; picked under ⋯, the button came
+back and the attribute was gone. Not checked by hand: a restart with a removed button, and Android.
+Tests: `SavedLayoutTest.aRemovedButtonIsSavedUntilTheWindowIsShownAgain`,
+`ToolWindowButtonsTest.aWindowRemovedFromTheSidebarGoesUnderMore`, `theWindowMenuEndsWithRemoveFromSidebar`.

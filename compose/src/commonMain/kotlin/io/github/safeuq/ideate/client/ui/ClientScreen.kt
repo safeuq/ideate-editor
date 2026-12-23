@@ -560,6 +560,7 @@ fun ClientScreen(
               latestButtons.value,
               neverListed,
               if (rememberSizeForEachWindow) windowWeights else emptyMap(),
+              buttonsLayout?.hiddenButtons.orEmpty(),
             )
           val saved =
             if (layout == ScreenLayout.WIDE) wide.copy(recent = recent)
@@ -836,15 +837,16 @@ fun ClientScreen(
       // IntelliJ's group for every window (`createPopupGroup`): ends the gear menu and a tab's
       // menu.
       val windowGroup =
-        listOf(
-          viewModeMenu,
-          moveToMenu(window.place) { place -> moveWindow(window, place) },
-          resizeMenu(
-            window.place.side,
-            maximized?.first == window.id,
-            onStretch = { grow -> stretch(window, grow) },
-            onMaximize = { toggleMaximized(window) },
-          ),
+        windowMenu(
+          window.place,
+          maximized?.first == window.id,
+          onMove = { place -> moveWindow(window, place) },
+          onStretch = { grow -> stretch(window, grow) },
+          onMaximize = { toggleMaximized(window) },
+          onRemove = {
+            closeWindow(window)
+            buttonsLayout = buttonsLayout.removedFromSidebar(window)
+          },
         )
       ToolWindowPanel(
         window,
@@ -2243,7 +2245,8 @@ private val MAIN_MENU_BUTTON_SWITCH = System.getenv("CLIENT_MAIN_MENU_BUTTON") =
  * it, as IntelliJ's `ToolWindowManagerDecorators.movedOrResized` stores them. Example: Project and
  * Structure open, `leftSplit` 0.6 → `sideWeights = {"Project": 0.6, "Structure": 0.4}`.
  * [neverListed]: saved open windows the backend never listed, written closed. [windowWeights]: each
- * window's own width, empty unless "Remember size for each tool window" is on.
+ * window's own width, empty unless "Remember size for each tool window" is on. [hiddenButtons]: the
+ * windows without a bar button by the user's choice.
  */
 internal fun savedLayout(
   windows: ToolWindowState,
@@ -2251,6 +2254,7 @@ internal fun savedLayout(
   buttons: ToolWindowButtons,
   neverListed: Map<String, Place> = emptyMap(),
   windowWeights: Map<String, Float> = emptyMap(),
+  hiddenButtons: Set<String> = emptySet(),
 ): SavedLayout {
   val sideWeights = mutableMapOf<String, Float>()
   for (side in Side.entries) {
@@ -2266,6 +2270,7 @@ internal fun savedLayout(
       mapOf("left" to weights.left, "right" to weights.right, "bottom" to weights.bottom),
     sideWeights = sideWeights,
     windowWeights = windowWeights,
+    hiddenButtons = hiddenButtons,
     places =
       neverListed +
         (buttons.byPlace.values.flatten() + buttons.more + windows.open.values).associate {

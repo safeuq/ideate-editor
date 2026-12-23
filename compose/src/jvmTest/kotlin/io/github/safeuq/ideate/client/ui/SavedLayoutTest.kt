@@ -59,6 +59,34 @@ class SavedLayoutTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/483
+   *
+   * Remove from Sidebar is kept in the file (`show_stripe_button="false"`), also for a window the
+   * file didn't list, and goes again once the window was shown.
+   */
+  @Test
+  fun aRemovedButtonIsSavedUntilTheWindowIsShownAgain() {
+    val workspace = JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile())
+    val removed = (null as SavedLayout?).removedFromSidebar(commit)
+    val closed = ToolWindowState()
+    fun save(windows: ToolWindowState, layout: SavedLayout) =
+      workspace.saveLayout(
+        projectId,
+        savedLayout(
+          windows,
+          PaneWeights(),
+          ToolWindowButtons(emptyMap(), listOf(commit)),
+          hiddenButtons = layout.hiddenButtons,
+        ),
+      )
+    save(closed, removed)
+    assertEquals(setOf("Commit"), workspace.readLayout(projectId)!!.hiddenButtons)
+
+    save(ToolWindowState().apply { open(commit) }, removed.shown(commit))
+    assertEquals(emptySet(), workspace.readLayout(projectId)!!.hiddenButtons)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/171
    *
    * A saved window the backend never listed is saved closed.

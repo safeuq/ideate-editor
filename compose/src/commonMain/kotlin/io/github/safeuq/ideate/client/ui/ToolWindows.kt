@@ -268,6 +268,21 @@ fun SavedLayout?.shown(window: ToolWindow): SavedLayout {
 }
 
 /**
+ * The layout after Remove from Sidebar on [window]: no bar button until it is shown again
+ * ([shown]), as `ToolWindowManagerImpl.hideToolWindow(removeFromStripe = true)` sets
+ * `isShowStripeButton = false`. The window is in ⋯ then. It also stops counting as open: an open
+ * window always has a button.
+ */
+fun SavedLayout?.removedFromSidebar(window: ToolWindow): SavedLayout {
+  val base = this ?: SavedLayout(emptySet(), emptyMap(), emptyMap())
+  return base.copy(
+    visible = base.visible - window.id,
+    places = mapOf(window.id to window.place) + base.places,
+    hiddenButtons = base.hiddenButtons + window.id,
+  )
+}
+
+/**
  * The group ⋯ closes: the last one of the left stripe's top part that has buttons, e.g. LEFT_BOTTOM
  * (Structure) when it has any, else LEFT_TOP. ToolWindowToolbar.initMoreButton adds the More button
  * to the top stripe's parent, after every group of the top stripe.
@@ -1151,6 +1166,27 @@ private object Bars {
   val headerBorder
     get() = Islands.toolWindowBorder // ToolWindow.Header.borderColor
 }
+
+/**
+ * The entries every window's ⋮ menu and tab menu end with, as in
+ * `ToolWindowImpl.GearActionGroup.getChildren`: View Mode, Move To, Resize, a separator, Remove
+ * from Sidebar (`RemoveStripeButtonAction`).
+ */
+fun windowMenu(
+  place: Place,
+  maximized: Boolean,
+  onMove: (Place) -> Unit,
+  onStretch: (grow: Boolean) -> Unit,
+  onMaximize: () -> Unit,
+  onRemove: () -> Unit,
+): List<MenuEntry> =
+  listOf(
+    viewModeMenu,
+    moveToMenu(place, onMove),
+    resizeMenu(place.side, maximized, onStretch, onMaximize),
+    MenuSeparator,
+    MenuItem(IdeateBundle.message("toolwindow.remove.from.sidebar"), onClick = onRemove),
+  )
 
 /**
  * IntelliJ's Move To group in a tool window's ⋮ menu (`ToolWindowMoveAction.Group`, New UI: no top

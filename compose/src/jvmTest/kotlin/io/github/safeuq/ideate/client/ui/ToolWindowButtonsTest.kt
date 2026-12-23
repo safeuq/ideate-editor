@@ -191,6 +191,61 @@ class ToolWindowButtonsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/483
+   *
+   * Remove from Sidebar moves the window's button under ⋯, also when the layout was read with that
+   * window open (`ToolWindowManagerImpl.hideToolWindow`, `removeFromStripe`); showing the window
+   * brings the button back.
+   */
+  @Test
+  fun aWindowRemovedFromTheSidebarGoesUnderMore() {
+    val read =
+      SavedLayout(
+        setOf("Project"),
+        emptyMap(),
+        emptyMap(),
+        places = mapOf("Project" to Place.LEFT_TOP),
+      )
+    val removed = read.removedFromSidebar(ToolWindow.PROJECT)
+    val buttons = toolWindowButtons(emptyList(), removed)
+    assertEquals(listOf("Project"), buttons.more.map { it.id })
+    assertEquals(null, buttons.byPlace[Place.LEFT_TOP])
+
+    val back = toolWindowButtons(emptyList(), removed.shown(ToolWindow.PROJECT))
+    assertEquals(listOf("Project"), back.byPlace[Place.LEFT_TOP]?.map { it.id })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/483
+   *
+   * The ⋮ menu of a window ends with a separator and Remove from Sidebar, after Resize
+   * (`ToolWindowImpl.GearActionGroup.getChildren`).
+   */
+  @Test
+  fun theWindowMenuEndsWithRemoveFromSidebar() {
+    var removed = 0
+    val menu =
+      windowMenu(
+        Place.LEFT_TOP,
+        maximized = false,
+        onMove = {},
+        onStretch = {},
+        onMaximize = {},
+        onRemove = { removed++ },
+      )
+    assertEquals(
+      listOf("View Mode", "Move To", "Resize"),
+      menu.take(3).map { (it as SubMenu).label },
+    )
+    assertEquals(MenuSeparator, menu[3])
+    val last = menu.last() as MenuItem
+    assertEquals("Remove from Sidebar", last.label)
+    last.onClick()
+    assertEquals(1, removed)
+    assertEquals(5, menu.size)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/469
    *
    * ⋯ closes the left stripe's top part, after Structure's group when it has buttons

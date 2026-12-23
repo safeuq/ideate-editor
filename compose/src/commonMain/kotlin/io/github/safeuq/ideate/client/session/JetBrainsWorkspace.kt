@@ -534,7 +534,8 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   /**
    * Merges [layout] into the project's `ToolWindowManager` `layoutV2`, as IntelliJ's
    * `WindowInfoImpl` writes it: each window in [SavedLayout.places] gets `visible="true"` or loses
-   * the attribute (a closed window the file doesn't list is left out); a visible window's `weight`
+   * the attribute, and `show_stripe_button="false"` while in [SavedLayout.hiddenButtons] (a closed
+   * window the file doesn't list, its button not hidden, is left out); a visible window's `weight`
    * is its side's unified weight; a window new to the file gets `<window_info id="Commit"
    * order="-1" …>` with `anchor` ("left" left out) and `side_tool`. `sideWeight` is set from
    * [SavedLayout.sideWeights]; a window in [SavedLayout.windowWeights] gets that as its own
@@ -567,7 +568,13 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     for ((id, place) in layout.places) {
       // A closed window the file doesn't list stays out: JetBrains Client keeps its own default
       // for it, as for any window its layout hasn't met.
-      if (id !in stored && id !in layout.visible && id !in layout.windowWeights) continue
+      if (
+        id !in stored &&
+          id !in layout.visible &&
+          id !in layout.windowWeights &&
+          id !in layout.hiddenButtons
+      )
+        continue
       val window =
         stored[id]
           ?: document.createElement("window_info").also { created ->
@@ -592,6 +599,9 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       } else window.removeAttribute("visible")
       layout.windowWeights[id]?.let { window.setAttribute("weight", "$it") }
       layout.sideWeights[id]?.let { window.setAttribute("sideWeight", "$it") }
+      // WindowInfoImpl.isShowStripeButton: written only when it isn't the default, true.
+      if (id in layout.hiddenButtons) window.setAttribute("show_stripe_button", "false")
+      else window.removeAttribute("show_stripe_button")
     }
     for (side in Side.entries) {
       val name = side.name.lowercase()
