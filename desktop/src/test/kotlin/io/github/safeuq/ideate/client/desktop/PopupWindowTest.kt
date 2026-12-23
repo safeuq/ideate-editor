@@ -11,11 +11,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.tooling.ComposeToolingApi
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.ComposeDialog
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.text.input.TextFieldValue
@@ -137,7 +140,7 @@ class PopupWindowTest {
       frame.isVisible = true
     }
     try {
-      Thread.sleep(500)
+      waitForContent(frame)
       stepWithFocusRetry(frame, "press outside") {
         SwingUtilities.invokeAndWait {
           shown.value = false
@@ -189,7 +192,7 @@ class PopupWindowTest {
       frame.isVisible = true
     }
     try {
-      Thread.sleep(500)
+      waitForContent(frame)
       stepWithFocusRetry(frame, "submenu after rebuilt entries") {
         ComposeWindowInput(frame).click(40, 16)
         val submenu = assertNotNull(waitForWindow(frame), "the click opened no submenu")
@@ -245,25 +248,24 @@ class PopupWindowTest {
       frame.isVisible = true
     }
     try {
-      Thread.sleep(500)
+      waitForContent(frame)
       val input = ComposeWindowInput(frame)
       stepWithFocusRetry(frame, "Left closes the cascade") {
         // Row 1 (Move To): 6 dp top inset + one 24 dp row.
         input.click(40, 42)
         val submenu = assertNotNull(waitForWindow(frame), "the click opened no submenu")
-        Thread.sleep(300)
+        waitForContent(submenu)
         input.press(KeyEvent.VK_LEFT, inside = submenu)
-        Thread.sleep(500)
-        assertTrue(!submenu.isShowing, "Left left the submenu open")
+        assertTrue(waitUntil { !submenu.isShowing }, "Left left the submenu open")
         assertTrue(frame.isShowing, "Left closed the parent menu")
       }
       // The selection is back on Move To: Right opens it again, with its first item selected.
       stepWithFocusRetry(frame, "Right reopens the cascade") {
         input.press(KeyEvent.VK_RIGHT)
         val reopened = assertNotNull(waitForWindow(frame), "Right on Move To opened no submenu")
-        Thread.sleep(300)
+        waitForContent(reopened)
         input.press(KeyEvent.VK_ENTER, inside = reopened)
-        Thread.sleep(300)
+        waitUntil { chosen.isNotEmpty() }
       }
       assertEquals(listOf("Left"), chosen, "Enter did not choose the submenu's first item")
     } finally {
@@ -299,6 +301,7 @@ class PopupWindowTest {
     val field = mutableStateOf(TextFieldValue(""))
     val open = mutableStateOf(false)
     val fieldFocus = FocusRequester()
+    var fieldFocused = false
     SwingUtilities.invokeAndWait {
       frame = ComposeWindow()
       frame.bounds = Rectangle(100, 100, 400, 300)
@@ -317,14 +320,18 @@ class PopupWindowTest {
                   Menu({ listOf(MenuItem("Copy", onClick = {})) }, close = { open.value = false })
                 }
             }
-            BasicTextField(field.value, { field.value = it }, Modifier.focusRequester(fieldFocus))
+            BasicTextField(
+              field.value,
+              { field.value = it },
+              Modifier.focusRequester(fieldFocus).onFocusChanged { fieldFocused = it.isFocused },
+            )
           }
         }
       }
       frame.isVisible = true
     }
     try {
-      Thread.sleep(500)
+      waitForContent(frame)
       val input = ComposeWindowInput(frame)
       stepWithFocusRetry(frame, "keys back to the field") {
         SwingUtilities.invokeAndWait {
@@ -334,12 +341,12 @@ class PopupWindowTest {
         }
         input.click(10, 10)
         val popup = assertNotNull(waitForWindow(frame), "the click opened no menu")
-        Thread.sleep(300)
+        waitForContent(popup)
         closeMenu(input, popup)
-        Thread.sleep(500)
-        assertTrue(!popup.isShowing, "the menu stayed open")
+        assertTrue(waitUntil { !popup.isShowing }, "the menu stayed open")
+        assertTrue(waitUntil { fieldFocused }, "the field did not get the focus back")
         input.type("x")
-        Thread.sleep(300)
+        waitUntil { field.value.text.isNotEmpty() }
         assertEquals("x", field.value.text, "typed keys did not reach the field")
       }
     } finally {
@@ -427,16 +434,42 @@ class PopupWindowTest {
     open: () -> Boolean,
     clicks: () -> Int,
   ) {
-    val deadline = System.nanoTime() + 10_000_000_000
     fun showing() = frame.ownedWindows.any { it.isShowing }
-    while (open() != popupOpen || showing() != popupOpen) {
-      assertTrue(
-        System.nanoTime() < deadline,
-        "after ${clicks()} clicks: open ${open()}, window ${showing()}, expected $popupOpen",
-      )
+    assertTrue(
+      waitUntil { open() == popupOpen && showing() == popupOpen },
+      "after ${clicks()} clicks: open ${open()}, window ${showing()}, expected $popupOpen",
+    )
+  }
+
+  /** Waits up to 10 s for [condition], however busy the Mac is; false when it never came true. */
+  private fun waitUntil(condition: () -> Boolean): Boolean {
+    val deadline = System.nanoTime() + 10_000_000_000
+    while (!condition()) {
+      if (System.nanoTime() > deadline) return false
       Thread.sleep(10)
     }
+    return true
   }
+
+  /** Waits until [window]'s content is laid out; a click or key before that goes nowhere. */
+  @OptIn(ComposeToolingApi::class)
+  private fun waitForContent(window: Window) =
+    assertTrue(
+      waitUntil {
+        var laidOut = false
+        SwingUtilities.invokeAndWait {
+          val owners =
+            when (window) {
+              is ComposeWindow -> window.semanticsOwners
+              is ComposeDialog -> window.semanticsOwners
+              else -> error("no Compose window: $window")
+            }
+          laidOut = window.isShowing && owners.any { it.rootSemanticsNode.size != IntSize.Zero }
+        }
+        laidOut
+      },
+      "nothing was laid out in $window",
+    )
 
   /** [check] gets a window with a button at its top left that opens a popup and counts clicks. */
   private fun onAButtonWithAPopup(
@@ -478,7 +511,7 @@ class PopupWindowTest {
       frame.isVisible = true
     }
     try {
-      Thread.sleep(500)
+      waitForContent(frame)
       stepWithFocusRetry(frame, "a button with a popup") {
         SwingUtilities.invokeAndWait {
           open.value = false
@@ -636,15 +669,8 @@ class PopupWindowTest {
   }
 
   private fun waitForWindow(owner: Window): Window? {
-    repeat(50) {
-      owner.ownedWindows
-        .firstOrNull { it.isShowing }
-        ?.let {
-          return it
-        }
-      Thread.sleep(100)
-    }
-    return null
+    waitUntil { owner.ownedWindows.any { it.isShowing } }
+    return owner.ownedWindows.firstOrNull { it.isShowing }
   }
 
   private fun press(window: Window) = SwingUtilities.invokeAndWait {
@@ -693,13 +719,13 @@ class PopupWindowTest {
       frame.isVisible = true
     }
     try {
-      Thread.sleep(500)
+      waitForContent(frame)
       return stepWithFocusRetry(frame, "popup shown") {
         SwingUtilities.invokeAndWait { shown.value = false }
         SwingUtilities.invokeAndWait { shown.value = true }
         val popup = waitForPopup(frame)
         assertNotNull(popup, "no popup window opened")
-        Thread.sleep(300)
+        waitForContent(popup)
         val bounds = popup.bounds
         // The popup's own Skia picture, not the screen: another app's window in front, or a locked
         // screen, made java.awt.Robot read the wrong colour (rows 158, 162). The pictures are the
@@ -717,12 +743,9 @@ class PopupWindowTest {
 
   /** The popup's window: a showing window owned by [frame] that is at least 150 points tall. */
   private fun waitForPopup(frame: Window): Window? {
-    repeat(50) {
-      val found = frame.ownedWindows.firstOrNull { it.isShowing && it.height >= 150 }
-      if (found != null) return found
-      Thread.sleep(100)
-    }
-    return null
+    fun find() = frame.ownedWindows.firstOrNull { it.isShowing && it.height >= 150 }
+    waitUntil { find() != null }
+    return find()
   }
 
   /** Right above the anchor's top edge. */
