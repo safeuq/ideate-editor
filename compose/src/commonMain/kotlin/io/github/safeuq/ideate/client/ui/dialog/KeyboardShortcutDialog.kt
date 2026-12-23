@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,6 +35,7 @@ import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.ShortcutTextField
+import io.github.safeuq.ideate.client.ui.component.text
 import io.github.safeuq.ideate.client.ui.component.textOf
 import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
 import io.github.safeuq.ideate.client.ui.keymap.KeyboardShortcutInput
@@ -42,6 +44,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcut
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.MODIFIER_KEYS
+import io.github.safeuq.ideate.client.ui.keymap.SystemShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.allowsSecondStroke
 import io.github.safeuq.ideate.client.ui.keymap.assignShortcut
 import io.github.safeuq.ideate.client.ui.keymap.conflicts
@@ -64,27 +67,49 @@ internal fun AssignShortcut(
   /** The keymap the dialog shows shortcuts and conflicts of. */
   keymap: Keymap = remember { KeymapManager.activeKeymap },
   /** Gives the action the shortcut; by default at once, on the Keymap page only there. */
-  assignTo: (KeymapShortcut, removeConflicts: Boolean) -> Unit = { shortcut, removeConflicts ->
-    assignShortcut(keymap, actionId, shortcut, removeConflicts)
-  },
+  assignTo: (KeymapShortcut, removeConflicts: Boolean, alsoRemove: List<KeymapShortcut>) -> Unit =
+    { shortcut, removeConflicts, _ ->
+      assignShortcut(keymap, actionId, shortcut, removeConflicts)
+    },
+  /**
+   * The Keymap page only: also names what macOS uses the keys for, and asks about the action's own.
+   */
+  withSystemShortcuts: Boolean = false,
+  /** The shortcut the dialog starts with; null for the action's first. */
+  initial: KeymapShortcut? = null,
   onClose: () -> Unit,
 ) {
   // Set when the shortcut has other actions: the question about them.
   var asked by remember { mutableStateOf<KeymapShortcut?>(null) }
+  // Then the questions about shortcuts the action has already and macOS uses itself.
+  var taken by remember { mutableStateOf<TakenShortcuts?>(null) }
   var failure by remember { mutableStateOf<String?>(null) }
   DisposableEffect(Unit) {
     AssignShortcutDialogs.open = true
     onDispose { AssignShortcutDialogs.open = false }
   }
-  fun assign(shortcut: KeymapShortcut, removeConflicts: Boolean) {
+  fun assign(
+    shortcut: KeymapShortcut,
+    removeConflicts: Boolean,
+    alsoRemove: List<KeymapShortcut>,
+  ) {
     try {
-      assignTo(shortcut, removeConflicts)
+      assignTo(shortcut, removeConflicts, alsoRemove)
       onClose()
     } catch (saveFailure: IOException) {
       failure = IdeateBundle.message("keymap.not.saved", saveFailure.message ?: "$saveFailure")
     }
   }
+  fun askAboutTaken(shortcut: KeymapShortcut, removeConflicts: Boolean) {
+    val ofMac =
+      if (withSystemShortcuts && shortcut is KeymapShortcut.Keyboard)
+        SystemShortcuts.takenOf(keymap, actionId)
+      else emptyList()
+    if (ofMac.isEmpty()) assign(shortcut, removeConflicts, emptyList())
+    else taken = TakenShortcuts(shortcut, removeConflicts, ofMac)
+  }
   val shortcut = asked
+  val question = taken
   val failed = failure
   when {
     failed != null ->
@@ -95,33 +120,79 @@ internal fun AssignShortcut(
         listOf(DialogAction(IdeateBundle.message("dialog.ok"), onClick = onClose)),
         onCancel = onClose,
       )
-    shortcut != null -> {
-      val remove =
-        DialogAction(IdeateBundle.message("conflict.shortcut.dialog.remove.button")) {
-          assign(shortcut, removeConflicts = true)
-        }
-      val keep =
-        DialogAction(IdeateBundle.message("conflict.shortcut.dialog.keep.button")) {
-          assign(shortcut, removeConflicts = false)
-        }
-      val cancel = DialogAction(IdeateBundle.message("dialog.cancel"), onClick = onClose)
-      MessageDialog(
-        IdeateBundle.message("conflict.shortcut.dialog.title"),
-        IdeateBundle.message("conflict.shortcut.dialog.message"),
-        MessageKind.WARNING,
-        // Reversed on a Mac, as in ExitQuestionDialog.
-        if (IS_MAC) listOf(remove, cancel, keep) else listOf(remove, keep, cancel),
-        onCancel = onClose,
-        // AlertDialog.getPreferredFocusedComponent: on a Mac the first that is neither the default
-        // nor Cancel.
-        focused = if (IS_MAC) keep else remove,
-      )
+    question != null -> {
+      val (ofMac, name) = question.left.first()
+      fun answer(remove: Boolean) {
+        val removed = if (remove) question.removed + ofMac else question.removed
+        val left = question.left.drop(1)
+        if (left.isEmpty()) assign(question.chosen, question.removeConflicts, removed)
+        else taken = TakenShortcuts(question.chosen, question.removeConflicts, left, removed)
+      }
+      key(ofMac) {
+        RemoveQuestion(
+          IdeateBundle.message(
+            "message.action.remove.system.assigned.shortcut",
+            ofMac.text(),
+            name,
+          ),
+          onRemove = { answer(remove = true) },
+          onKeep = { answer(remove = false) },
+          // As in the client: the chosen shortcut is still added.
+          onCancel = { answer(remove = false) },
+        )
+      }
     }
+    shortcut != null ->
+      RemoveQuestion(
+        IdeateBundle.message("conflict.shortcut.dialog.message"),
+        onRemove = { askAboutTaken(shortcut, removeConflicts = true) },
+        onKeep = { askAboutTaken(shortcut, removeConflicts = false) },
+        onCancel = onClose,
+      )
     else ->
-      KeyboardShortcutDialog(actionId, keymap, placeOf, onClose) { chosen, hasConflicts ->
-        if (hasConflicts) asked = chosen else assign(chosen, removeConflicts = false)
+      KeyboardShortcutDialog(actionId, keymap, placeOf, onClose, withSystemShortcuts, initial) {
+        chosen,
+        hasConflicts ->
+        if (hasConflicts) asked = chosen else askAboutTaken(chosen, removeConflicts = false)
       }
   }
+}
+
+/** [left] are still to be asked about: the action's shortcuts and what macOS does with them. */
+private class TakenShortcuts(
+  val chosen: KeymapShortcut,
+  val removeConflicts: Boolean,
+  val left: List<Pair<KeymapShortcut.Keyboard, String>>,
+  val removed: List<KeymapShortcut> = emptyList(),
+)
+
+/** `Messages.showYesNoCancelDialog` with Remove, Keep and Cancel. */
+@Composable
+private fun RemoveQuestion(
+  message: String,
+  onRemove: () -> Unit,
+  onKeep: () -> Unit,
+  onCancel: () -> Unit,
+) {
+  val remove =
+    DialogAction(
+      IdeateBundle.message("conflict.shortcut.dialog.remove.button"),
+      onClick = onRemove,
+    )
+  val keep =
+    DialogAction(IdeateBundle.message("conflict.shortcut.dialog.keep.button"), onClick = onKeep)
+  val cancel = DialogAction(IdeateBundle.message("dialog.cancel"), onClick = onCancel)
+  MessageDialog(
+    IdeateBundle.message("conflict.shortcut.dialog.title"),
+    message,
+    MessageKind.WARNING,
+    // Reversed on a Mac, as in ExitQuestionDialog.
+    if (IS_MAC) listOf(remove, cancel, keep) else listOf(remove, keep, cancel),
+    onCancel = onCancel,
+    // AlertDialog.getPreferredFocusedComponent: on a Mac the first that is neither the default
+    // nor Cancel.
+    focused = if (IS_MAC) keep else remove,
+  )
 }
 
 /**
@@ -146,13 +217,16 @@ internal fun KeyboardShortcutDialog(
   keymap: Keymap,
   placeOf: (String) -> ActionPlace?,
   onCancel: () -> Unit,
+  withSystemShortcuts: Boolean = false,
+  initial: KeymapShortcut? = null,
   onChosen: (KeymapShortcut, hasConflicts: Boolean) -> Unit,
 ) {
   val input = remember {
     KeyboardShortcutInput(
-      KeymapShortcuts.allShortcuts(keymap)[actionId].orEmpty().firstOrNull {
-        it !is KeymapShortcut.Mouse
-      },
+      initial
+        ?: KeymapShortcuts.allShortcuts(keymap)[actionId].orEmpty().firstOrNull {
+          it !is KeymapShortcut.Mouse
+        },
     )
   }
   val firstFocus = remember { FocusRequester() }
@@ -162,7 +236,11 @@ internal fun KeyboardShortcutDialog(
   // ShortcutDialog.setShortcut: an action without a place isn't listed and doesn't count.
   val conflicts =
     remember(shortcut) {
-      shortcut?.let { keymap.conflicts(actionId, it).keys.mapNotNull(placeOf) }.orEmpty()
+      val ofMac = shortcut?.takeIf { withSystemShortcuts }?.let(SystemShortcuts::nameOf)
+      shortcut?.let { keymap.conflicts(actionId, it).keys.mapNotNull(placeOf) }.orEmpty() +
+        listOfNotNull(
+          ofMac?.let { ActionPlace(it, IdeateBundle.message("action.group.macos.shortcuts.text")) },
+        )
     }
   DialogWrapper(
     IdeateBundle.message("keyboard.shortcut.dialog.title"),

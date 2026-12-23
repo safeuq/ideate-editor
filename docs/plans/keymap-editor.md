@@ -432,3 +432,29 @@ so the dialog, Find Shortcut's mouse area and the dispatcher come together.
 - Search Everywhere finds Reformat Code with it, once, in Actions and in All. The page's search finds it too.
 - Remove Abbreviation 'zq' takes it from the row and the file.
 - Not looked at on a phone.
+
+## Addendum (2026-12-23, 15:46 IST): shortcuts that macOS uses itself (issue `#535`)
+
+### Measured in JetBrains Client 263.7307.200 (Settings 982 × 714)
+
+| What | Value |
+|---|---|
+| Warning under the tree | 44 high: 5, two lines of 17, 5; from the left edge of the page's content |
+| Icon `expui/status/warning.svg` | 16 × 16 at 0, at the top; the text starts at 20 |
+| Toolbar button `expui/status/warningOutline.svg` | 22 × 22 after Edit Shortcut, only while there are conflicts |
+
+### How it works
+
+- `MacSystemShortcuts` (desktop) reads the Mac's shortcuts through JetBrains Runtime's `SystemShortcuts`, at the start and when the Mac's settings change. It only reads. On Android and Linux the list is empty, so there is no warning and no button.
+- JetBrains Runtime gives entries without an id or a name, though its interface says the id is never null. One such entry made the first version read nothing. On the Mac used here it is a second ⌘Space next to Spotlight's.
+- ⌃← and ⌃→ are listed twice too: "Move left a space" and "Windows: Tile Left Half". Each key stroke counts once, as in the client. Ideate takes the first name; the client takes the last.
+- A conflict is a shortcut whose first keys are macOS's. The warning names three actions; a name opens the shortcut dialog with that shortcut, "15 more" turns the filter on.
+- On the page the dialog also lists macOS's action, e.g. "Show Spotlight Search in macOS shortcuts". Before a new shortcut is added it asks for each old one with macOS's keys whether to remove it. Cancel there still adds the new one, as in the client.
+- The dialog from Search Everywhere doesn't look at macOS's shortcuts, as in the client.
+- While the on-screen keyboard leaves little room, the warning is hidden like the page's first row.
+- Differences: D45 in `docs/deviations.md`. The notification after such a key is pressed: issue `#587`.
+
+### Seen in Ideate, on a scratch backend
+
+- Select Column's link opens the dialog with ⌘Space. ⌃⌥⇧F9 and Remove: ⌘Space is gone from the action, and the action from the warning.
+- The filter shows the client's rows. The client also has Minimize and the Active Tool Window's tabs under Main Menu | Window, a menu that only the client has.

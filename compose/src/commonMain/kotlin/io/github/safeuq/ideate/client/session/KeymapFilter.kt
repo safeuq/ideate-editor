@@ -99,6 +99,13 @@ internal fun List<KeymapTreeRow.Group>.withShortcut(
 ): List<KeymapTreeRow.Group> =
   filtered(action = { _, id -> shortcutsOf(id).any { it.startsWith(shortcut) } }, group = { false })
 
+/** `ActionsTree.setBaseFilter`: the actions with one of the shortcuts [isTaken] knows. */
+internal fun List<KeymapTreeRow.Group>.onlyTaken(
+  shortcutsOf: (actionId: String) -> List<KeymapShortcut>,
+  isTaken: (KeymapShortcut) -> Boolean,
+): List<KeymapTreeRow.Group> =
+  filtered(action = { _, id -> shortcutsOf(id).any(isTaken) }, group = { false })
+
 /** `Shortcut.startsWith`. */
 private fun KeymapShortcut.startsWith(other: KeymapShortcut): Boolean =
   if (this is KeymapShortcut.Keyboard && other is KeymapShortcut.Keyboard)

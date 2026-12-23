@@ -51,15 +51,21 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
+import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionPlace
 import io.github.safeuq.ideate.client.session.ClientSession
@@ -72,6 +78,7 @@ import io.github.safeuq.ideate.client.session.RowInsets
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
 import io.github.safeuq.ideate.client.session.matching
+import io.github.safeuq.ideate.client.session.onlyTaken
 import io.github.safeuq.ideate.client.session.withShortcut
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
@@ -102,10 +109,13 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapSchemes
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcut
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
+import io.github.safeuq.ideate.client.ui.keymap.SystemShortcut
+import io.github.safeuq.ideate.client.ui.keymap.SystemShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.allowsAbbreviation
 import io.github.safeuq.ideate.client.ui.keymap.allowsKeyboardShortcut
 import io.github.safeuq.ideate.client.ui.keymap.gestureKeyEventOf
 import io.github.safeuq.ideate.client.ui.keymap.isCustomized
+import io.github.safeuq.ideate.client.ui.keymap.isIn
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.keymap.withAssigned
 import io.github.safeuq.ideate.client.ui.keymap.withParentShortcuts
@@ -158,6 +168,11 @@ private object KeymapPageLook {
   val listWidth = 208.dp
   const val LIST_MAXIMUM_ROWS = 11
   const val COPY_INDENT = 10
+  /** The warning under the tree: 5, two lines of 17, 5; the text 4 beside the icon. */
+  val warningPadding = 5.dp
+  val warningGap = 4.dp
+  val warningLine = 17.sp
+  const val NAMED_CONFLICTS = 3
   /** `PREFERRED_TEXT_WIDTH_RATIO`. */
   const val NAME_SHARE = 0.3f
 }
@@ -175,6 +190,8 @@ internal class KeymapTreeNodes(
   iconPath: (String) -> String?,
   /** What [rows] were searched for; null shows them all. */
   val filter: KeymapFilter? = null,
+  /** Whether [rows] are only those with a shortcut that macOS uses itself. */
+  val onlyConflicts: Boolean = false,
 ) {
   val nodes = mutableListOf<TreeNode>()
 
@@ -357,11 +374,21 @@ internal fun KeymapPage(
   val keymap = keymaps.selected
   var shown by remember { mutableStateOf<KeymapTreeNodes?>(null) }
   var filter by remember { mutableStateOf<KeymapFilter?>(null) }
-  LaunchedEffect(keymap, loadKey, filter) {
+  val conflicts =
+    remember(keymap, loadKey, SystemShortcuts.all) { SystemShortcuts.conflicts(keymap) }
+  var showOnlyConflicts by remember { mutableStateOf(false) }
+  // Without conflicts there is no button to show the other actions again.
+  val onlyConflicts = showOnlyConflicts && conflicts.isNotEmpty()
+  LaunchedEffect(keymap, loadKey, filter, onlyConflicts, conflicts) {
     val shortcuts = KeymapShortcuts.allShortcuts(keymap)
     shown =
       withContext(Dispatchers.Default) {
-        val all = treeOf(keymap)
+        val all =
+          treeOf(keymap).let {
+            if (onlyConflicts)
+              it.onlyTaken({ id -> shortcuts[id].orEmpty() }, SystemShortcuts::isTaken)
+            else it
+          }
         val rows =
           when (val current = filter) {
             null -> all
@@ -369,7 +396,7 @@ internal fun KeymapPage(
             is KeymapFilter.Shortcut ->
               all.withShortcut(current.shortcut) { shortcuts[it].orEmpty() }
           }
-        KeymapTreeNodes(rows, iconPath, filter)
+        KeymapTreeNodes(rows, iconPath, filter, onlyConflicts)
       }
   }
   Column(
@@ -394,7 +421,18 @@ internal fun KeymapPage(
       }
     }
     shown?.let {
-      KeymapTree(it, keymaps, placeOf, filter, { filter = it }, Modifier.fillMaxWidth().weight(1f))
+      KeymapTree(
+        it,
+        keymaps,
+        placeOf,
+        filter,
+        { filter = it },
+        conflicts,
+        onlyConflicts,
+        { showOnlyConflicts = it },
+        lowRoom,
+        Modifier.fillMaxWidth().weight(1f),
+      )
     }
   }
 }
@@ -641,14 +679,18 @@ private fun KeymapTree(
   placeOf: (String) -> ActionPlace?,
   filter: KeymapFilter?,
   onFilter: (KeymapFilter?) -> Unit,
+  conflicts: List<SystemShortcuts.Conflict>,
+  onlyConflicts: Boolean,
+  onOnlyConflicts: (Boolean) -> Unit,
+  lowRoom: Boolean,
   modifier: Modifier,
 ) {
   val keymap = keymaps.selected
   // By key, not by id: another keymap can have other rows.
   // `TreeExpansionMonitor`: a search starts unfolded, and after it the folding from before is back.
   val whole = remember { mutableStateOf(emptySet<String>()) }
-  val found = remember(rows.filter) { mutableStateOf(rows.groupKeys()) }
-  var expanded by if (rows.filter == null) whole else found
+  val found = remember(rows.filter, rows.onlyConflicts) { mutableStateOf(rows.groupKeys()) }
+  var expanded by if (rows.filter == null && !rows.onlyConflicts) whole else found
   var selected by remember { mutableStateOf(rows.keys.firstOrNull()) }
   val modifiedColor = Islands.treeModifiedItem.toArgb().toLong() and 0xFFFFFFFF
   val nodes =
@@ -702,6 +744,8 @@ private fun KeymapTree(
   var editing by remember { mutableStateOf<EditShortcuts?>(null) }
   // The action the shortcut dialog is open for.
   var adding by remember { mutableStateOf<String?>(null) }
+  // The shortcut it starts with, from the warning's link.
+  var conflicting by remember { mutableStateOf<KeymapShortcut?>(null) }
   var abbreviating by remember { mutableStateOf<String?>(null) }
   fun menuOf(actionId: String) =
     keymapRowMenu(keymaps, actionId, { adding = actionId }, { abbreviating = actionId })
@@ -726,9 +770,17 @@ private fun KeymapTree(
         onEdit = { selectedAction?.let { editing = EditShortcuts(it, places.pointer) } },
         filter,
         onFilter,
+        onlyConflicts.takeIf { conflicts.isNotEmpty() },
+        {
+          // TreeUtil.collapseAll; showing only the conflicts starts unfolded.
+          if (!it) whole.value = emptySet()
+          onOnlyConflicts(it)
+        },
       )
       // DarculaScrollPaneBorder's line around the tree.
-      BoxWithConstraints(Modifier.fillMaxSize().border(1.dp, Islands.separator).padding(1.dp)) {
+      BoxWithConstraints(
+        Modifier.fillMaxWidth().weight(1f).border(1.dp, Islands.separator).padding(1.dp),
+      ) {
         if (rows.nodes.isEmpty() && rows.filter != null)
           // StatusText: at a third of the height.
           BasicText(
@@ -810,6 +862,24 @@ private fun KeymapTree(
           },
         )
       }
+      if (conflicts.isNotEmpty() && !lowRoom)
+        SystemShortcutsWarning(
+          // The actions the page has a name for first; the rest show their id, as in the client.
+          conflicts
+            .map { conflict ->
+              val named = conflict.actionIds.firstOrNull { placeOf(it) != null }
+              conflict.system to (named ?: conflict.actionIds.first())
+            }
+            .sortedBy { (_, actionId) -> placeOf(actionId) == null },
+          nameOf = { placeOf(it)?.name ?: it },
+          onAction = { system, actionId ->
+            if (allowsKeyboardShortcut(actionId)) {
+              conflicting = shortcuts[actionId].orEmpty().firstOrNull(system::isIn)
+              adding = actionId
+            }
+          },
+          onMore = { onOnlyConflicts(true) },
+        )
     }
     editing?.let { edit ->
       EditShortcutsPopup(
@@ -824,10 +894,19 @@ private fun KeymapTree(
       actionId,
       placeOf,
       keymap,
-      assignTo = { shortcut, removeConflicts ->
-        keymaps.edit { it.withAssigned(actionId, shortcut, removeConflicts) }
+      assignTo = { shortcut, removeConflicts, alsoRemove ->
+        keymaps.edit { edited ->
+          alsoRemove
+            .fold(edited) { changed, other -> changed.withoutShortcut(actionId, other) }
+            .withAssigned(actionId, shortcut, removeConflicts)
+        }
       },
-      onClose = { adding = null },
+      withSystemShortcuts = true,
+      initial = conflicting,
+      onClose = {
+        adding = null
+        conflicting = null
+      },
     )
   }
   abbreviating?.let { actionId ->
@@ -853,6 +932,56 @@ private class PopupPlaces {
   var underRow = Offset.Zero
 }
 
+/**
+ * `KeymapPanel.fillConflictsPanel`: up to three actions whose shortcut macOS uses itself, as links
+ * to their shortcut dialog, and a link to all of them. The client cuts a long line off; here it
+ * goes on in the next (docs/deviations.md, D45).
+ */
+@Composable
+private fun SystemShortcutsWarning(
+  conflicts: List<Pair<SystemShortcut, String>>,
+  nameOf: (actionId: String) -> String,
+  onAction: (SystemShortcut, actionId: String) -> Unit,
+  onMore: () -> Unit,
+) {
+  val currentOnAction by rememberUpdatedState(onAction)
+  val currentOnMore by rememberUpdatedState(onMore)
+  val linkStyle = TextLinkStyles(SpanStyle(Islands.link))
+  val named = conflicts.take(KeymapPageLook.NAMED_CONFLICTS)
+  val more = conflicts.size - named.size
+  // Where the links go in the bundle's sentence.
+  val message =
+    if (more > 0) IdeateBundle.message("macos.shortcut.conflict.many", "\u0000", "\u0001")
+    else IdeateBundle.message("macos.shortcut.conflict.few", "\u0000")
+  Row(Modifier.padding(vertical = KeymapPageLook.warningPadding)) {
+    LocalIcons.current.painter("expui/status/warning.svg")?.let {
+      Image(it, null, Modifier.size(16.dp))
+    }
+    BasicText(
+      buildAnnotatedString {
+        fun link(text: String, onClick: () -> Unit) =
+          withLink(LinkAnnotation.Clickable(text, linkStyle) { onClick() }) { append(text) }
+        for (letter in message) when (letter) {
+          '\u0000' ->
+            named.forEachIndexed { index, (system, actionId) ->
+              if (index > 0) append(", ")
+              link(nameOf(actionId)) { currentOnAction(system, actionId) }
+            }
+          '\u0001' ->
+            link(IdeateBundle.message("more.shortcuts.link.text.with.count", more)) {
+              currentOnMore()
+            }
+          else -> append(letter)
+        }
+        append("\n")
+        append(IdeateBundle.message("assign.custom.shortcuts.or.change.the.macos.system.settings"))
+      },
+      Modifier.padding(start = KeymapPageLook.warningGap),
+      style = LocalClientFonts.current.label().copy(lineHeight = KeymapPageLook.warningLine),
+    )
+  }
+}
+
 /** Expand All, Collapse All and Edit Shortcut; from the middle on, the search. */
 @Composable
 private fun KeymapToolbar(
@@ -863,6 +992,9 @@ private fun KeymapToolbar(
   onEdit: () -> Unit,
   filter: KeymapFilter?,
   onFilter: (KeymapFilter?) -> Unit,
+  /** Null without conflicts with macOS's shortcuts: no button then. */
+  onlyConflicts: Boolean?,
+  onOnlyConflicts: (Boolean) -> Unit,
 ) {
   Row(
     Modifier.fillMaxWidth().height(KeymapPageLook.toolbarHeight.withLargerText()),
@@ -906,6 +1038,15 @@ private fun KeymapToolbar(
           Image(it, null, Modifier.size(16.dp), alpha = if (canEdit) 1f else 0.5f)
         }
       }
+      if (onlyConflicts != null)
+        IconButton(
+          "expui/status/warningOutline.svg",
+          IdeateBundle.message("keymap.show.system.conflicts"),
+          onClick = { onOnlyConflicts(!onlyConflicts) },
+          Modifier.padding(horizontal = KeymapPageLook.toolbarButtonInset),
+          size = KeymapPageLook.toolbarButton,
+          selected = onlyConflicts,
+        )
       Spacer(Modifier.weight(1f))
     }
     KeymapSearch(filter, onFilter, Modifier.weight(1f))

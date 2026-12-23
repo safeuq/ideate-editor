@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
@@ -45,6 +46,8 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapSchemes
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcut
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
+import io.github.safeuq.ideate.client.ui.keymap.SystemShortcut
+import io.github.safeuq.ideate.client.ui.keymap.SystemShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.withShortcut
 import io.github.safeuq.ideate.client.ui.keymap.withoutShortcuts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -62,6 +65,7 @@ class KeymapPageTest {
     KeymapManager.forgetUserKeymaps()
     KeymapManager.loadState(null)
     AbbreviationManager.loadState(null)
+    SystemShortcuts.all = emptyList()
   }
 
   private val action = "ReformatCode"
@@ -143,7 +147,9 @@ class KeymapPageTest {
       loadKey = Unit,
       treeOf = { tree },
       iconPath = { null },
-      placeOf = { ActionPlace("The $it", "Main Menu | Code") },
+      placeOf = { id ->
+        if (id == "NoSuchAction") null else ActionPlace("The $id", "Main Menu | Code")
+      },
       lowRoom = lowRoom,
     )
 
@@ -503,6 +509,106 @@ class KeymapPageTest {
       choose("Remove Abbreviation 'rc'")
       assertEquals(emptySet(), AbbreviationManager.abbreviationsOf("NoKeys"))
       assertTrue(!shown("rc"), "the row has lost it")
+    }
+  }
+
+  /** macOS uses ⌃⌥F12, which the page's keymap gives to Reformat Code. */
+  private fun conflicting(): KeymapSchemes {
+    SystemShortcuts.all =
+      listOf(
+        SystemShortcut(
+          "36",
+          checkNotNull(KeyStrokeText.parse("control alt F12")),
+          "Show Desktop",
+        ),
+      )
+    return KeymapSchemes().also { keymaps -> keymaps.edit { it.withShortcut(action, shortcut) } }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/535
+   *
+   * The toolbar's button shows only the actions with keys that macOS uses itself, unfolded; a
+   * second click shows all again, folded.
+   */
+  @Test
+  fun `only the conflicts with macOS are shown`() {
+    val keymaps = conflicting()
+    showPage(keymaps) {
+      val button = onNodeWithContentDescription("Show conflicts with system shortcuts")
+      button.performClick()
+      waitUntil { !shown("No Keys") }
+      assertTrue(shown("Reformat Code"))
+      button.performClick()
+      waitUntil { !shown("Reformat Code") }
+      onNodeWithContentDescription("Expand All").performClick()
+      waitUntil { shown("No Keys") }
+
+      // Without a conflict nothing is left of it.
+      SystemShortcuts.all = emptyList()
+      waitForIdle()
+      assertEquals(0, onAllNodesWithText("conflict", substring = true).fetchSemanticsNodes().size)
+      button.assertDoesNotExist()
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/535
+   *
+   * The warning's link opens the shortcut dialog with the keys macOS uses and says what for. After
+   * another shortcut is typed, Remove takes the old one away.
+   */
+  @Test
+  fun `the warning leads to another shortcut`() {
+    val keymaps = conflicting()
+    val inherited = shortcutsOf(KeymapManager.activeKeymap)
+    showPage(keymaps) {
+      onNodeWithText("The $action shortcuts conflict with the macOS", substring = true)
+        .performFirstLinkClick()
+      waitUntil { shown("Keyboard Shortcut") }
+      onNodeWithText("Show Desktop in macOS shortcuts").assertExists()
+      focused().performKeyInput {
+        withKeysDown(listOf(Key.CtrlLeft, Key.AltLeft)) { pressKey(Key.F11) }
+      }
+      waitForIdle()
+      onNodeWithText("Show Desktop in macOS shortcuts").assertDoesNotExist()
+      onNode(hasText("OK") and hasClickAction()).performClick()
+      waitUntil {
+        onAllNodesWithText("system action 'Show Desktop'", substring = true)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+      }
+      onNode(hasText("Remove") and hasClickAction()).performClick()
+      waitForIdle()
+      val typed =
+        KeymapShortcut.keyboard(
+          KeyboardShortcutModel(checkNotNull(KeyStrokeText.parse("control alt F11")), null),
+        )
+      assertEquals(inherited + typed, shortcutsOf(keymaps.selected))
+      onNodeWithText("conflict with the macOS", substring = true).assertDoesNotExist()
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/535
+   *
+   * An action of the keymap that the page doesn't know, e.g. JetBrains Client's "PreviousTab", has
+   * only its id; it comes after those with a name.
+   */
+  @Test
+  fun `the warning names the known actions first`() {
+    val keymaps = conflicting()
+    val other = checkNotNull(KeyStrokeText.parse("control alt F11"))
+    SystemShortcuts.all = listOf(SystemShortcut("1", other, "Zoom")) + SystemShortcuts.all
+    keymaps.edit {
+      it.withShortcut("NoSuchAction", KeymapShortcut.keyboard(KeyboardShortcutModel(other, null)))
+    }
+    showPage(keymaps) {
+      waitUntil {
+        onAllNodesWithText("The $action, NoSuchAction shortcuts conflict", substring = true)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+      }
     }
   }
 }

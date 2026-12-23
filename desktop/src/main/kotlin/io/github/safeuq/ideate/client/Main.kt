@@ -26,6 +26,7 @@ import io.github.safeuq.ideate.client.desktop.IdeateLocals
 import io.github.safeuq.ideate.client.desktop.LocalShell
 import io.github.safeuq.ideate.client.desktop.LogFile
 import io.github.safeuq.ideate.client.desktop.MacFullScreenControlsManager
+import io.github.safeuq.ideate.client.desktop.MacSystemShortcuts
 import io.github.safeuq.ideate.client.desktop.Snapshots
 import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
@@ -124,6 +125,7 @@ fun main(arguments: Array<String>) {
   KeymapManager.folder = StoredFolder(dataFolder.resolve("keymaps"))
   KeymapManager.loadUserKeymaps()
   KeymapManager.loadState(keymapText.read())
+  MacSystemShortcuts.install()
   // IntelliJ's abbrevs.xml (AbbreviationManager).
   val abbreviationsText = FileText(dataFolder.resolve("abbrevs.xml"))
   AbbreviationManager.storage = abbreviationsText
