@@ -30,6 +30,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -38,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
@@ -56,6 +58,10 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -75,6 +81,7 @@ import io.github.safeuq.ideate.client.session.DebugThread
 import io.github.safeuq.ideate.client.session.DebugVariables
 import io.github.safeuq.ideate.client.session.DebugView
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.FullText
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.ProjectTree
@@ -96,6 +103,8 @@ import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
 
 /**
@@ -266,12 +275,17 @@ private fun VariablesView(
   val shown = heldBack(variables, ready = variables?.settled == true)
   val message = tab.message?.takeIf { tab.pause == null }
   val theme = LafManager.currentTheme
+  val clipboard = LocalClipboardManager.current
+  val scope = rememberCoroutineScope()
+  var menuRow by remember { mutableStateOf(0) }
+  var reading by remember { mutableStateOf<Pair<Flow<FullText>, Offset>?>(null) }
+  var origin by remember { mutableStateOf(Offset.Zero) }
   val tree =
     remember(shown, message, scheme, theme) {
       shown?.asTree(scheme) ?: message?.let(::messageTree) ?: ProjectTree()
     }
   // The tree stays while it is empty: the focus in it would go with it, and the keys with that.
-  Box(modifier) {
+  Box(modifier.onGloballyPositioned { origin = it.positionInWindow() }) {
     ProjectTreeView(
       tree,
       onToggle = { session.toggleDebugValue(tab.id, it.id) },
@@ -279,7 +293,28 @@ private fun VariablesView(
       onOpen = { session.moreDebugValues(tab.id, it.id) },
       Modifier.fillMaxSize(),
       scroll,
+      onMenu = { menuRow = it.id },
+      menuEntries = {
+        listOf(
+          MenuItem(
+            IdeateBundle.message("debug.copy.value"),
+            enabled = shown?.rows?.get(menuRow)?.raw != null,
+          ) {
+            val row = menuRow
+            scope.launch {
+              session.debugValueToCopy(tab.id, row)?.let { clipboard.setText(AnnotatedString(it)) }
+            }
+          },
+        )
+      },
+      onTrailingLink = { node, place ->
+        shown?.rows?.get(node.id)?.fullValue?.let { value ->
+          if (value.popup) reading = session.fullDebugValue(value) to place.center - origin
+          else scope.launch { session.fullDebugValue(value).collect {} }
+        }
+      },
     )
+    reading?.let { (text, at) -> FullValuePopup(text, at, scheme) { reading = null } }
     if (tree.nodes.isEmpty())
       EmptyText(IdeateBundle.message("debug.variables.not.available"), Modifier.fillMaxSize())
   }
@@ -337,6 +372,7 @@ internal fun DebugVariables.asTree(scheme: EditorScheme?): ProjectTree {
         isDirectory = false,
         path = null,
         sortKey = row.place.ordinal,
+        trailingLink = row.fullValue?.link,
       )
     },
     expanded,

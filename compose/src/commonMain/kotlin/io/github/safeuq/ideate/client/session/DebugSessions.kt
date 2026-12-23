@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.kernel.DebugApis
 import io.github.safeuq.ideate.client.kernel.JsonWithFlows
 import kotlinx.coroutines.CancellationException
@@ -10,14 +11,18 @@ import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
@@ -554,6 +559,37 @@ internal class DebugSessions(
     val more = value.more ?: return
     onVariables(id) { it.loading(value.parent) }
     more()
+  }
+
+  /**
+   * The whole text of a value (`FrontendXFullValueEvaluator.startEvaluation`); the backend may send
+   * it more than once.
+   */
+  fun fullText(value: FullValue): Flow<FullText> = flow {
+    emitAll(apis.value.call("evaluateFullValue", value.id) as Flow<*>)
+  }
+    .mapNotNull { answer ->
+      val result = (answer as JsonElement).jsonObject
+      fun text(key: String) = result.getValue(key).jsonPrimitive.content
+      when (typeOf(result)) {
+        "Evaluated" -> FullText(text("fullValue"))
+        "EvaluationError" -> FullText(text("errorMessage"), failed = true)
+        else -> null.also { unknown("full value", typeOf(result)) }
+      }
+    }
+    .catch { failure ->
+      log("Debug: a full value failed with ${failure::class.simpleName}")
+      emit(FullText(IdeateBundle.message("debug.full.value.failed"), failed = true))
+    }
+
+  /**
+   * What Copy Value copies (`AbstractXFetchValueAction`), also the backend's words for a failure;
+   * null when the row has no value yet.
+   */
+  suspend fun textToCopy(id: String, row: Int): String? {
+    val value = pauseOf(id)?.variables?.rows?.get(row) ?: return null
+    val full = value.fullValue?.takeIf { it.popup } ?: return value.raw
+    return value.raw?.let { fullText(full).firstOrNull()?.text }
   }
 
   /** Tells whether the Threads & Variables view shows. */

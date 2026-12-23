@@ -92,6 +92,8 @@ object Islands {
       "ParameterInfo.lineSeparatorColor" to { color("ParameterInfo.borderColor") },
       "ParameterInfo.currentParameterForeground" to { lightOrDark(0xFF1D1D1D, 0xFFE8E8E8) },
       "ParameterInfo.disabledForeground" to { lightOrDark(0xFFA8A8A8, 0xFF777777) },
+      // JBUI.CurrentTheme.Link.Foreground.SECONDARY
+      "Link.secondaryForeground" to { lightOrDark(0xFF779DBD, 0xFF5676A0) },
       // JBUI.CurrentTheme.Banner
       "Banner.warningBackground" to { lightOrDark(0xFFFFFAEB, 0xFF3D3223) },
       "Banner.foreground" to { lightOrDark(0xFF000000, 0xFFDFE1E5) },

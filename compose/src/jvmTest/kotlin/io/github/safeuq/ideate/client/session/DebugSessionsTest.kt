@@ -16,10 +16,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
@@ -60,6 +63,9 @@ class DebugSessionsTest {
       answer(method)
     }
 
+  /** The answers of `evaluateFullValue`. */
+  private val fullValues = Channel<JsonElement>(Channel.UNLIMITED)
+
   private val debug =
     DebugSessions(
       DebugApis(
@@ -78,6 +84,7 @@ class DebugSessionsTest {
           DebuggerJsonApi { method, args ->
             calls += "value.$method ${args.last()}"
             val uid = (args.last() as JsonObject).getValue("uid").jsonPrimitive.int
+            if (method == "evaluateFullValue") return@DebuggerJsonApi fullValues.receiveAsFlow()
             Channel<JsonWithFlows>(Channel.UNLIMITED).also { children[uid] = it }.receiveAsFlow()
           },
         tab =
@@ -231,6 +238,55 @@ class DebugSessionsTest {
   private fun follow() = scope.launch { debug.follow() }
 
   private fun tab() = debug.state.value.tabs.single()
+
+  private fun fullValueLink(container: Int, id: Int, evaluator: String?) =
+    children
+      .getValue(container)
+      .trySend(
+        message(
+          """{"type":"$RPC.XValueComputeChildrenEvent.XValueFullValueEvaluatorEvent",
+            "xValueId":{"uid":$id},"fullValueEvaluator":$evaluator}""",
+        ),
+      )
+
+  private fun answerFullValue(type: String, key: String, text: String) =
+    fullValues.trySend(
+      Json.parseToJsonElement("""{"type":"$RPC.XFullValueEvaluatorResult.$type","$key":"$text"}"""),
+    )
+
+  /**
+   * A variable's value couldn't be copied, and the "View" link of a long text was left out.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/532
+   */
+  @Test
+  fun aValueIsCopiedWholeAndWithoutQuotes() = runBlocking {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    addValues(20, 31 to "short", 32 to "long")
+    assertNull(debug.textToCopy(tab().id, row("short").id), "copied before the value was there")
+    present(20, 31, part("StringValue", "a\\nb"))
+    assertEquals("a\nb", debug.textToCopy(tab().id, row("short").id))
+    assertTrue(calls.none { "evaluateFullValue" in it }, "asked for a text that is all there")
+
+    present(20, 32, part("StringValue", "start"))
+    val evaluator = """{"id":{"uid":77},"linkText":"View","isEnabledFlow":"on","attributes":null"""
+    fullValueLink(20, 32, """$evaluator,"isShowValuePopup":true}""")
+    assertEquals("View", row("long").fullValue?.link)
+    answerFullValue("Evaluated", "fullValue", "start and end")
+    assertEquals("start and end", debug.textToCopy(tab().id, row("long").id))
+    assertEquals("""value.evaluateFullValue {"uid":77}""", calls.last())
+    answerFullValue("EvaluationError", "errorMessage", "gone")
+    assertEquals(FullText("gone", failed = true), debug.fullText(row("long").fullValue!!).first())
+    // Without a popup the link only loads something: the row's own value is copied.
+    fullValueLink(20, 32, """$evaluator,"isShowValuePopup":false}""")
+    assertEquals("start", debug.textToCopy(tab().id, row("long").id))
+    fullValueLink(20, 32, null)
+    assertNull(row("long").fullValue)
+    assertTrue(log.none { "start" in it }, "a value is in the log: $log")
+  }
 
   /**
    * The window had no Rerun and no Mute Breakpoints.

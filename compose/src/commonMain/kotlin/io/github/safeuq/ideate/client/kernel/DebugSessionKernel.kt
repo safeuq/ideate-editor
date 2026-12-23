@@ -117,6 +117,11 @@ internal val ValueApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
         ),
         "id" to debuggerJson,
       ),
+      signature(
+        "evaluateFullValue",
+        RemoteKind.Flow(debuggerJson, nullable = false),
+        "evaluatorId" to debuggerJson,
+      ),
     ),
   )
 

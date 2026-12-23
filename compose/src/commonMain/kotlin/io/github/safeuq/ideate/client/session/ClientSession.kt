@@ -249,6 +249,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -1014,6 +1015,10 @@ class ClientSession(
   fun selectDebugValue(id: String, row: Int) = debugSessions?.selectValue(id, row)
 
   fun moreDebugValues(id: String, row: Int) = debugSessions?.moreValues(id, row)
+
+  suspend fun debugValueToCopy(id: String, row: Int) = debugSessions?.textToCopy(id, row)
+
+  fun fullDebugValue(value: FullValue) = debugSessions?.fullText(value) ?: emptyFlow()
 
   /**
    * A debugger action's shortcut, e.g. F8 for `StepOver`: true when the selected session is paused

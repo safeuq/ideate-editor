@@ -66,6 +66,8 @@ data class TreeNode(
   val partlyChecked: Boolean = false,
   /** A line instead of a name, as in the Keymap page's Main Menu. */
   val separator: Boolean = false,
+  /** A link after the name, e.g. a long value's "View"; it stays in sight. */
+  val trailingLink: String? = null,
 )
 
 private val DISPLAY_ORDER = compareBy<TreeNode>({ it.sortKey }, { it.id })

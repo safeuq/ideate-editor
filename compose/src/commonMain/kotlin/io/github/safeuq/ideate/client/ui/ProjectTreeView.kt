@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -31,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,14 +42,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -56,6 +61,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -165,6 +171,8 @@ fun ProjectTreeView(
   evenIcons: Boolean = false,
   /** Where the selected row is and how far in its renderer starts, for a popup under it. */
   onSelectedPlaced: ((row: LayoutCoordinates, rendererX: Dp) -> Unit)? = null,
+  /** A click on a row's [TreeNode.trailingLink], and the link's place in the window. */
+  onTrailingLink: (TreeNode, Rect) -> Unit = { _, _ -> },
 ) {
   val rows = remember(tree) { tree.visibleRows() }
   val windowFocused = LocalWindowInfo.current.isWindowFocused
@@ -288,6 +296,7 @@ fun ProjectTreeView(
             },
           evenIcons = evenIcons,
           onPlaced = onSelectedPlaced?.takeIf { node.id == tree.selected },
+          onTrailingLink = { place -> onTrailingLink(node, place) },
         )
       }
     }
@@ -356,6 +365,7 @@ private fun TreeRow(
   evenIcons: Boolean,
   /** [ProjectTreeView]'s `onSelectedPlaced`, for the selected row. */
   onPlaced: ((row: LayoutCoordinates, rendererX: Dp) -> Unit)?,
+  onTrailingLink: (Rect) -> Unit,
 ) {
   val fonts = LocalClientFonts.current
   val density = LocalDensity.current
@@ -385,6 +395,16 @@ private fun TreeRow(
   val currentLink by rememberUpdatedState(onLink)
   val currentChevron by rememberUpdatedState(onChevron)
   val currentScrolling by rememberUpdatedState(scrolling)
+  // In px. The link follows the name, but stays at the right edge when the name goes on past it
+  // (XDebuggerTreeRenderer.setupLinkDimensions).
+  var rowWidth by remember { mutableIntStateOf(0) }
+  var labelRight by remember { mutableFloatStateOf(0f) }
+  var linkWidth by remember(node.trailingLink) { mutableIntStateOf(0) }
+  // As XDebuggerTreeRenderer: 2 after the text, or 4 before the edge, over the cut off text.
+  fun linkX() =
+    with(density) {
+      minOf(labelRight + 2.dp.toPx() - scroll.x, rowWidth - linkWidth - 4.dp.toPx())
+    }
 
   Box(
     Modifier.fillMaxWidth()
@@ -436,7 +456,15 @@ private fun TreeRow(
       )
     // Everything but the selection band scrolls sideways.
     // A Row, so a right-aligned duration takes its width first and the name is cut before it.
-    Row(Modifier.matchParentSize()) {
+    Row(
+      Modifier.matchParentSize()
+        .then(
+          if (node.trailingLink == null) Modifier
+          else
+            Modifier.onSizeChanged { rowWidth = it.width }
+              .drawWithContent { clipRect(right = linkX()) { this@drawWithContent.drawContent() } },
+        ),
+    ) {
       Box(
         Modifier.weight(1f).fillMaxHeight().clipToBounds().offset {
           IntOffset(-scroll.x.roundToInt(), 0)
@@ -559,7 +587,8 @@ private fun TreeRow(
               .wrapContentWidth(Alignment.Start, unbounded = true)
               .drawBehind { laidOut?.let { drawSearchMatches(it, label, rowHeight) } }
               .onSizeChanged {
-                onRight(it.width + with(density) { (textX + Islands.treeSideInset).toPx() })
+                labelRight = it.width + with(density) { textX.toPx() }
+                onRight(labelRight + linkWidth + with(density) { Islands.treeSideInset.toPx() })
               },
         )
       }
@@ -576,6 +605,24 @@ private fun TreeRow(
               .padding(start = 24.dp, end = Islands.treeSideInset + 4.dp),
         )
       }
+    }
+    node.trailingLink?.let { link ->
+      var place by remember { mutableStateOf(Rect.Zero) }
+      BasicText(
+        link,
+        style = fonts.label(Islands.color("Link.secondaryForeground")),
+        maxLines = 1,
+        softWrap = false,
+        modifier =
+          Modifier.align(Alignment.CenterStart)
+            .offset { IntOffset(linkX().roundToInt(), 0) }
+            .onGloballyPositioned { place = it.boundsInWindow() }
+            .onSizeChanged {
+              linkWidth = it.width
+              onRight(labelRight + linkWidth + with(density) { Islands.treeSideInset.toPx() })
+            }
+            .clickable(interactionSource = null, indication = null) { onTrailingLink(place) },
+      )
     }
   }
 }

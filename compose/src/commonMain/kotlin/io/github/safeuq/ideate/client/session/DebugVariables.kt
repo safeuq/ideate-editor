@@ -30,6 +30,16 @@ enum class ValueStyle {
 
 data class ValueText(val text: String, val style: ValueStyle)
 
+/**
+ * `XFullValueEvaluatorDto`: the backend has more than the row shows, e.g. a text of 5,000
+ * characters. [link] is the link after the value, e.g. "View"; without [popup] the full value isn't
+ * for reading, e.g. a click on it only loads something.
+ */
+data class FullValue(val id: JsonElement, val link: String, val popup: Boolean)
+
+/** The answer to a [FullValue], or the backend's words for why there is none. */
+data class FullText(val text: String, val failed: Boolean = false)
+
 /** A row of the variables tree: a value, a group of values, or a message. */
 data class DebugValue(
   val id: Int,
@@ -46,6 +56,9 @@ data class DebugValue(
   val waiting: Boolean = false,
   /** Asks for the next children; set for the "more items" row. */
   val more: (() -> Unit)? = null,
+  /** What Copy Value copies: the value without quotes and escapes; null until it is there. */
+  val raw: String? = null,
+  val fullValue: FullValue? = null,
 ) {
   /** The order among the rows of one parent (`XValueContainerNode.getChildren`). */
   enum class Place {
@@ -171,9 +184,9 @@ data class DebugVariables(
             ),
           )
       }
-      // shortcut: a value's links ("View" on a long text, toString on demand) don't show, until
-      // they can be answered.
-      "XValueFullValueEvaluatorEvent",
+      "XValueFullValueEvaluatorEvent" -> withFullValue(event)
+      // shortcut: a value's other links (toString on demand) don't show, until they can be
+      // answered (issue 532).
       "XValueAdditionalLinkEvent",
       "SetAlreadySorted" -> this
       else -> null
@@ -258,9 +271,28 @@ data class DebugVariables(
     }
   }
 
-  private fun withPresentation(event: JsonObject): DebugVariables {
+  private fun valueRow(event: JsonObject): DebugValue? {
     val id = containerId("XValueId", event.getValue("xValueId"))
-    val row = rows.values.firstOrNull { it.container == id } ?: return this
+    return rows.values.firstOrNull { it.container == id }
+  }
+
+  // shortcut: `isEnabledFlow` isn't read, so a link the backend turns off stays; read it once a
+  // value does that.
+  private fun withFullValue(event: JsonObject): DebugVariables {
+    val row = valueRow(event) ?: return this
+    val full =
+      (event["fullValueEvaluator"] as? JsonObject)?.let {
+        FullValue(
+          it.getValue("id"),
+          it.getValue("linkText").jsonPrimitive.content,
+          it.getValue("isShowValuePopup").jsonPrimitive.boolean,
+        )
+      }
+    return copy(rows = rows + (row.id to row.copy(fullValue = full)))
+  }
+
+  private fun withPresentation(event: JsonObject): DebugVariables {
+    val row = valueRow(event) ?: return this
     val sent = event.getValue("presentation").jsonObject
     val isExtended = typeOf(sent) == "ExtendedPresentation"
     val shown = if (isExtended) sent.getValue("presentation").jsonObject else sent
@@ -286,6 +318,7 @@ data class DebugVariables(
         iconPath = iconPath(shown["icon"]),
         hasChildren = shown.getValue("hasChildren").jsonPrimitive.boolean,
         waiting = false,
+        raw = rawText(shown),
       )
     return copy(
         rows = rows + (row.id to next),
@@ -327,6 +360,12 @@ private fun nameText(name: String?, changed: Boolean): List<ValueText> {
     ),
   )
 }
+
+/** `XValuePresentationUtil.computeValueText`. */
+private fun rawText(presentation: JsonObject): String =
+  presentation["parts"]?.jsonArray?.joinToString("") {
+    it.jsonObject.getValue("text").jsonPrimitive.content
+  } ?: presentation.getValue("value").jsonPrimitive.content
 
 /** The value of a simple or an advanced presentation (`XValueTextRendererImpl`). */
 private fun valueText(presentation: JsonObject): List<ValueText> {

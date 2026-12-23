@@ -455,3 +455,21 @@ asked about: the backend draws that window (#543).
 remembered size, and copying several rows (Ideate's tree selects one).
 
 **Measure first**, in JetBrains Client with the inspector: the link's colour and gap, the popup's font, insets and border.
+
+## Addendum 2026-12-23 14:13 IST: "View" link and value popup, measured (issue 532)
+
+Measured in JetBrains Client 263.7307.200 with intellij-inspector, 1400 × 1000 frame, Islands Dark.
+
+| What | JetBrains Client | Ideate |
+|---|---|---|
+| "… View" after a value that fits | 2 after the text | same |
+| "… View" of a cut off value | ends 4 before the tree's right edge, straight on the cut text | same |
+| Link colour | `Link.secondaryForeground` #71A1FE | same |
+| Popup size | half the frame: 700 × 500; can be changed, then remembered | half the window; on a phone the whole width; can't be changed |
+| Popup place | right edge at the click, 5 below it, with no room 5 above (`ScreenUtil.fitToScreenVertical`) | the same, from the middle of the link |
+| Popup content | an editor viewer without line numbers: 1 border, a strip of 24 with its line 3 before the text, JetBrains Mono 13, lines of 22, soft wraps | the same look; no caret row, no soft wrap arrows |
+| Short texts | `a\nb "c"` shows on two lines, quotes as they are | same |
+
+- A popup's position provider gets places in the screen's usable area, not in the window: a point has
+  to be measured from the popup's parent layout (`anchorBounds`).
+- Not done: the tabs for JSON, XML and HTML, and changing the popup's size.
