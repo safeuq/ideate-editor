@@ -47,6 +47,7 @@ import io.github.safeuq.ideate.client.ui.terminal.TerminalTabList
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.stringWidth
 import io.github.safeuq.ideate.client.ui.theme.toolWindowTitle
 
 /**
@@ -120,7 +121,14 @@ fun HeaderTab(
         ),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      BasicText(title, style = LocalClientFonts.current.label(), maxLines = 1, softWrap = false)
+      val style = LocalClientFonts.current.label()
+      BasicText(
+        title,
+        Modifier.stringWidth(title, style),
+        style = style,
+        maxLines = 1,
+        softWrap = false,
+      )
       if (onClose != null) {
         Spacer(Modifier.width(Islands.headerTabCloseGap - 2.dp))
         TabCloseButton(title, onClose)
@@ -175,7 +183,14 @@ fun TabbedPaneHeaderTab(title: String, isSelected: Boolean, onSelect: () -> Unit
       .padding(start = 12.dp, end = 12.dp, top = 1.dp),
     contentAlignment = Alignment.Center,
   ) {
-    BasicText(title, style = LocalClientFonts.current.label(), maxLines = 1, softWrap = false)
+    val style = LocalClientFonts.current.label()
+    BasicText(
+      title,
+      Modifier.stringWidth(title, style),
+      style = style,
+      maxLines = 1,
+      softWrap = false,
+    )
   }
 }
 
@@ -256,10 +271,12 @@ fun ComboHeaderTab(names: List<String>, selected: Int, onSelect: (Int) -> Unit) 
         .padding(start = Islands.headerComboStartInset),
       verticalAlignment = Alignment.CenterVertically,
     ) {
+      val title = names.getOrNull(selected).orEmpty()
+      val style = LocalClientFonts.current.toolWindowTitle()
       BasicText(
-        names.getOrNull(selected).orEmpty(),
-        Modifier.weight(1f, fill = false),
-        style = LocalClientFonts.current.toolWindowTitle(),
+        title,
+        Modifier.weight(1f, fill = false).stringWidth(title, style),
+        style = style,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )

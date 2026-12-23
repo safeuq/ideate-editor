@@ -106,6 +106,7 @@ import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.stringWidth
 import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlin.math.roundToInt
@@ -428,7 +429,7 @@ private fun RowScope.SeTargetItemPresentationRenderer(row: TargetRow, selected: 
   BoxWithConstraints(Modifier.weight(1f)) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    fun width(value: String) = measurer.measure(value, style).size.width
+    fun width(value: String) = with(density) { measurer.stringWidth(value, style).dp.roundToPx() }
     val container =
       remember(row, constraints.maxWidth) {
         row.container?.let { text ->

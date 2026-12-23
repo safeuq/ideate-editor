@@ -33,7 +33,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -49,6 +48,7 @@ import io.github.safeuq.ideate.client.ui.component.alertButtonWidth
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.stringWidth
 
 /** One button of a dialog's south panel, as an `Action` from `DialogWrapper.createActions()`. */
 class DialogAction(val label: String, val enabled: Boolean = true, val onClick: () -> Unit)
@@ -204,7 +204,6 @@ internal fun DialogButtons(
 ) {
   val measurer = rememberTextMeasurer()
   val labelStyle = LocalClientFonts.current.label()
-  val density = LocalDensity.current
   val default = actions.firstOrNull() ?: return
   require(focused == null || focused in actions) { "The focused action must be one of the actions" }
   val shown = if (IS_MAC) actions.drop(1) + default else actions
@@ -217,8 +216,7 @@ internal fun DialogButtons(
       val sized =
         if (!alert) Modifier
         else {
-          val text = with(density) { measurer.measure(action.label, labelStyle).size.width.toDp() }
-          Modifier.width(alertButtonWidth(text))
+          Modifier.width(alertButtonWidth(measurer.stringWidth(action.label, labelStyle).dp))
         }
       val buttonModifier = if (action === focused) sized.focusRequester(focusRequester) else sized
       if (action === default)

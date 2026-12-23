@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
-import kotlin.math.ceil
+import io.github.safeuq.ideate.client.ui.theme.stringWidth
 import kotlin.math.floor
 
 /**
@@ -103,7 +103,8 @@ private fun Button(
       .padding(horizontal = ButtonLook.horizontalPadding),
     contentAlignment = Alignment.Center,
   ) {
-    BasicText(text, style = fonts.label(content), maxLines = 1)
+    val style = fonts.label(content)
+    BasicText(text, Modifier.stringWidth(text, style), style = style, maxLines = 1)
   }
 }
 
@@ -119,9 +120,8 @@ internal fun buttonWidth(textWidth: Dp): Dp =
  * Close and Keep Running 150 → 188, as JetBrains Client measured.
  */
 internal fun alertButtonWidth(textWidth: Dp): Dp {
-  val text = ceil(textWidth.value) // FontMetrics.stringWidth is whole pixels
-  val width = buttonWidth(text.dp)
-  val offset = floor((width.value + 3 - text) / 2)
+  val width = buttonWidth(textWidth)
+  val offset = floor((width.value + 3 - textWidth.value) / 2)
   return width + (2 * maxOf(0f, 20 - offset)).dp
 }
 

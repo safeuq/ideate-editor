@@ -65,6 +65,7 @@ import io.github.safeuq.ideate.client.ui.SubMenu
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.stringWidth
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -459,17 +460,18 @@ private fun MenuRow(
       labelIconPath?.let(icons::painter)?.let {
         Image(it, null, Modifier.padding(end = Menus.labelIconGap).size(16.dp))
       }
+      val shown = swingText(label, colored = enabled)
       BasicText(
-        swingText(label, colored = enabled),
+        shown,
         style = text.copy(color = if (enabled) Islands.text else Menus.disabled),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.weight(1f),
+        modifier = Modifier.weight(1f).stringWidth(shown.text, text),
       )
       shortcut?.let {
         BasicText(
           it,
-          modifier = Modifier.padding(start = Menus.shortcutGap),
+          modifier = Modifier.padding(start = Menus.shortcutGap).stringWidth(it, text),
           style = text.copy(color = if (enabled) Menus.shortcut else Menus.disabled),
           maxLines = 1,
         )

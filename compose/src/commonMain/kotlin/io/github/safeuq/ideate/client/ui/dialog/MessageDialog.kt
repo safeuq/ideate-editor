@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -22,6 +21,7 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.h4
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.stringWidth
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 
 /** The icon at the left of a [MessageDialog], as IntelliJ's `Messages.get…Icon()`. */
@@ -116,7 +116,5 @@ internal fun alertButtonsWidth(textWidths: List<Dp>): Dp =
 private fun buttonsWidth(actions: List<DialogAction>): Dp {
   val measurer = rememberTextMeasurer()
   val style = LocalClientFonts.current.label()
-  return with(LocalDensity.current) {
-    alertButtonsWidth(actions.map { measurer.measure(it.label, style).size.width.toDp() })
-  }
+  return alertButtonsWidth(actions.map { measurer.stringWidth(it.label, style).dp })
 }

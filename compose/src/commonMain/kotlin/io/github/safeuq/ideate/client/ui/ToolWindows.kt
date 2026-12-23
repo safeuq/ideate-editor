@@ -82,6 +82,7 @@ import io.github.safeuq.ideate.client.ui.component.keep
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.stringWidth
 import io.github.safeuq.ideate.client.ui.theme.toolWindowTitle
 import kotlin.math.roundToInt
 
@@ -815,10 +816,8 @@ fun ToolWindowPanel(
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            BasicText(
-              title,
-              style = fonts.toolWindowTitle(),
-            )
+            val style = fonts.toolWindowTitle()
+            BasicText(title, Modifier.stringWidth(title, style), style = style)
             if (views != null)
               LocalIcons.current.painter("expui/general/chevronDown.svg")?.let {
                 Image(it, null, Modifier.padding(start = 2.dp).size(16.dp))
