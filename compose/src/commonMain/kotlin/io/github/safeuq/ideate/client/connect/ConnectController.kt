@@ -35,6 +35,7 @@ import io.github.safeuq.ideate.client.session.SavedScreen
 import io.github.safeuq.ideate.client.session.SavedSession
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.handOver
+import io.github.safeuq.ideate.client.ssh.SshPortForwarder
 import io.github.safeuq.ideate.client.ui.ClientScreen
 import io.github.safeuq.ideate.client.ui.LocalBackHandler
 import io.github.safeuq.ideate.client.ui.LocalProjectSwipeArea
@@ -98,17 +99,24 @@ class ConnectController(
 ) {
   /** The SSH page; it hands an opened project's forwarded link back to [connect]. */
   private val sshController = ssh?.let { setup ->
-    SshController(setup) { forwarded, projectPath, hostName ->
-      connect(
-        ConnectionKind.SSH,
-        forwarded,
-        projectPath,
-        openFile = null,
-        identity = null,
-        sshHost = hostName,
-      )
-    }
+    SshController(setup, ::connectSsh)
   }
+
+  internal fun connectSsh(
+    link: String,
+    projectPath: String,
+    hostName: String,
+    tunnel: SshPortForwarder?,
+  ) =
+    connect(
+      ConnectionKind.SSH,
+      link,
+      projectPath,
+      openFile = null,
+      identity = null,
+      sshHost = hostName,
+      tunnel = tunnel,
+    )
 
   var session by mutableStateOf<ClientSession?>(null)
     private set
@@ -225,6 +233,8 @@ class ConnectController(
     val resumed: Boolean,
     /** Where this project's open editors are kept, from [editorsKey]. */
     val editorsKey: String,
+    /** What the link's port goes through; SSH connections only. */
+    val tunnel: SshPortForwarder?,
   ) {
     /** The identity the backend accepted (encoded); a reconnect presents it again. */
     var identity: String? = null
@@ -462,6 +472,7 @@ class ConnectController(
         saved.openFile,
         resumed = true,
         saved.editorsKey,
+        tunnel = null,
       )
     lost.identity = saved.identity
     attempt = lost
@@ -546,14 +557,11 @@ class ConnectController(
 
   /**
    * The connection of [disconnected] is down and is being resumed, with no end as in JetBrains
-   * Client. An SSH connection gives up after [RECONNECT_FOR_MILLIS].
-   *
-   * shortcut: a dead SSH tunnel is not opened again, so tries through it can't work; give up only
-   * when the tunnel can't be reopened once SshSession.forward reconnects (issue 519).
+   * Client. An SSH connection gives up when the host refuses to take it back.
    */
   internal suspend fun limitResume(disconnected: ClientSession) {
-    if (attempt?.kind != ConnectionKind.SSH) return
-    delay(RECONNECT_FOR_MILLIS)
+    val tunnel = attempt?.tunnel ?: return
+    tunnel.refusal.first { it != null }
     disconnected.connection.giveUp()
   }
 
@@ -641,6 +649,7 @@ class ConnectController(
     resumed: Boolean = false,
     /** The SSH host's name, e.g. `me@mac.local`; SSH connections only. */
     sshHost: String? = null,
+    tunnel: SshPortForwarder? = null,
   ) {
     val joinLink = runCatching {
       JoinLink.parse(text)
@@ -667,6 +676,7 @@ class ConnectController(
         openFile,
         resumed,
         editorsKey(kind, joinLink, project, sshHost),
+        tunnel,
       )
     startSession(current, certificate)
   }
@@ -791,6 +801,7 @@ class ConnectController(
         openFile = null,
         resumed = true,
         editorsKey = current.editorsKey,
+        tunnel = current.tunnel,
       )
     next.identity = attempt?.identity ?: current.identity
     attempt = next
@@ -988,6 +999,13 @@ class ConnectController(
       var pause = 1_000L
       var number = 0
       while (clock.elapsed() < RECONNECT_FOR_MILLIS) {
+        lost.tunnel?.refusal?.value?.let { refusal ->
+          watching.cancel()
+          reconnecting = null
+          endSession()
+          warn(IdeateBundle.message("connect.lost.ssh", refusal))
+          return@launch
+        }
         if (!inForeground) {
           // Back in the foreground: try at once.
           snapshotFlow { inForeground }.first { it }
@@ -1036,6 +1054,7 @@ class ConnectController(
         lost.openFile,
         resumed = true,
         lost.editorsKey,
+        lost.tunnel,
       )
     current.identity = identity
     attempt = current

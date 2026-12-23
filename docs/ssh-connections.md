@@ -768,3 +768,31 @@ Seen from the Galaxy Tab S6 Lite connecting to the S24 at 18:29 IST. No backend 
 ## Addendum 2026-11-30: gap above New Project on the empty SSH page (pending row 59)
 
 Measured on a running Gateway 2026.3: on the SSH page with no hosts, the New Project button's box starts 23 pt below the box of the second line ("another host using SSH"), and Darcula draws the button 3 pt inside its box, so the drawn button is 26 pt below the text. The earlier reading of `BottomGap.MEDIUM` + `TopGap.MEDIUM` (20 + 20 = 40) did not match the running app. Ideate's `DefaultButton` is drawn at the edge of its box, so `EmptySshPage` in `SshPage.kt` now uses a 26 dp spacer instead of 40 dp.
+
+## Addendum (2026-12-23, 11:43 IST): a dead SSH connection is opened again (issue 519)
+
+A project's tunnel no longer ends with its SSH connection. Read from Gateway 2026.3 (bytecode): `SshPortForwarder` keeps
+one listener, and for every accepted client it sets up a tunnel over an SSH connection that is opened again when it is
+dead. A failure is only logged; the next client tries again. Ideate's `SshPortForwarder` does the same:
+
+| Case | What happens |
+|---|---|
+| The SSH connection ended (network change, sleep) | the tunnel closes, the wire drops and tries again every 4 s; the first try that reaches the host opens a new SSH connection, and the wire resumes over it |
+| It looks alive but doesn't answer | the host has 10 s to open the tunnel's channel (`CHANNEL_TIMEOUT_MILLIS`; SSHJ waits 30 s), then the connection is replaced |
+| The host can't be reached | tried again with the wire, with no end, as without SSH |
+| The backend doesn't listen | the SSH connection stays; tried again with the wire |
+| The host refuses the log-in, or its key isn't the known one | not tried again; the session ends and the connect screen says "Connection lost: … Open the project on the SSH page to log in again." |
+
+Nothing is asked from the background: the log-in is the one the connection was opened with (kept in memory only, also a
+password that wasn't saved), and a host key counts only if it is already in the known hosts. A log-in that failed because
+the network went away or the ssh-agent didn't answer isn't a refusal.
+
+Gateway sends keep-alives (3 unanswered end the connection) only when the user's SSH settings give an interval. Ideate
+sends none: the wire has its own check.
+
+Not covered: a backend that restarted on another port. Gateway watches its pid and points the forward at the new port.
+
+Checked: `SshPortForwarderTest` and `RefusedTunnelTest` run a real `sshd` of their own (skipped where `/usr/sbin/sshd` is
+missing). `SshTunnelLiveTest`, against a live backend: the host away for 20 s while the user types; the same session
+went on over a new SSH connection, and the backend had the text once. Not tried: the SSH page itself, Android, a real
+network change.

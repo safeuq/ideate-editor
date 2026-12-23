@@ -25,6 +25,7 @@ import io.github.safeuq.ideate.client.ssh.SecretStore
 import io.github.safeuq.ideate.client.ssh.SshHostEntry
 import io.github.safeuq.ideate.client.ssh.SshHosts
 import io.github.safeuq.ideate.client.ssh.SshLogins
+import io.github.safeuq.ideate.client.ssh.SshPortForwarder
 import io.github.safeuq.ideate.client.ssh.SshSession
 import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 import java.security.PublicKey
@@ -206,8 +207,12 @@ class SshActions(
  */
 class SshController(
   private val setup: SshSetup,
-  /** Opens [link]; `hostName` is the SSH host's name, e.g. `me@mac.local`. */
-  private val connect: (link: String, projectPath: String, hostName: String) -> Unit,
+  /**
+   * Opens [link]; `hostName` is the SSH host's name, e.g. `me@mac.local`, and `tunnel` what
+   * [link]'s port goes through, null for this computer.
+   */
+  private val connect:
+    (link: String, projectPath: String, hostName: String, tunnel: SshPortForwarder?) -> Unit,
 ) {
   private val deviceName = setup.deviceName
   var state by
@@ -230,7 +235,7 @@ class SshController(
   }
   private val sessions = ConcurrentHashMap<String, SshSession>()
   private val remotes = ConcurrentHashMap<String, RemoteHost>()
-  private val forwards = mutableListOf<SshSession.LocalForward>()
+  private val forwards = mutableListOf<SshPortForwarder>()
   @Volatile private var pendingAnswer: CompletableFuture<Boolean>? = null
   /** The open-project run the progress popup's Cancel stops. */
   @Volatile private var openRun = 0
@@ -484,6 +489,11 @@ class SshController(
             }
           }
     }
+  }
+
+  /** The same check without the questions: only a key the user has trusted. */
+  private val knownHostKey = HostKeyCheck { host, port, key ->
+    knownHosts.check(host, port, key) == KnownHosts.Verdict.KNOWN
   }
 
   /**
@@ -815,20 +825,22 @@ class SshController(
         )
           return@runCatching null
         // This computer's backend already listens on 127.0.0.1: its link is used as is.
-        if (isLocal) return@runCatching link
+        if (isLocal) return@runCatching link to null
         progress(IdeateBundle.message("ssh.progress.port.forwarding"))
         val joinLink = JoinLink.parse(link)
-        val forward = sessions.getValue(entry.id).forward(joinLink.port)
+        val forward = sessions.getValue(entry.id).forward(joinLink.port, hostKeys = knownHostKey)
         synchronized(forwards) { forwards += forward }
         // Gateway's rewrite: same fragment, local loopback port.
-        "tcp://127.0.0.1:${forward.localPort}#" + link.substringAfter('#')
+        "tcp://127.0.0.1:${forward.localPort}#" + link.substringAfter('#') to forward
       }
       main.launch {
         if (run != openRun) return@launch
         state = state.copy(progress = null)
         result.fold(
           // null: the user kept the other client's session.
-          onSuccess = { local -> local?.let { connect(it, projectPath, hostName) } },
+          onSuccess = { local ->
+            local?.let { (link, tunnel) -> connect(link, projectPath, hostName, tunnel) }
+          },
           onFailure = { failure ->
             println("$hostName: $failure")
             state =

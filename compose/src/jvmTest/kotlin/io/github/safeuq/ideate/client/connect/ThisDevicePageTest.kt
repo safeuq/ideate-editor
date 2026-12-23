@@ -47,7 +47,7 @@ class ThisDevicePageTest {
           deviceName = "desktop",
           localHost = { thisComputer },
         ),
-        connect = { _, _, _ -> },
+        connect = { _, _, _, _ -> },
       )
     try {
       controller.refresh()

@@ -313,3 +313,20 @@ This replaces what this file says about a dropped connection ending the session.
 - The popup "No connection to IDE Backend" with its 2 minutes comes only when the backend refuses to resume, e.g.
   because it was restarted. An SSH connection gives up resuming after 2 minutes (issue 519).
 - What waits for the backend is limited to an eighth of the heap (D29).
+
+## Addendum (2026-12-23, 11:43 IST): resuming a dropped connection, checked on Android (issue 516)
+
+Debug build of 07c62872 on an emulator (Pixel 3a, API 34), a print script running in the terminal:
+
+| Case | Seen |
+|---|---|
+| Home for 1 minute, no other app opened | the process isn't frozen (`oom_score_adj` 700); the connection stays |
+| Three other apps opened, screen off, 5 minutes | frozen, not ended (`isFrozen=true`, `oom_score_adj` 900 to 910). The backend dropped the connection within 30 s; on return the wire resumed, with the same shell and no line missing |
+| Wi-Fi and mobile data off for 70 s, typing meanwhile | the red icon without its label (portrait) and the strip; resumed about 7 s after the network was back, the edit there once |
+| Screen off for 90 s with the app in front | the connection stays |
+| Process ended by Android (`am kill`) | a new session with the same project and file; the shells are gone |
+
+An SSH connection no longer gives up after 2 minutes ([`ssh-connections.md`](ssh-connections.md), issue 519).
+
+Open: issue 529 (a new process's first TLS handshake can be too slow for the backend), issue 530 (unconfirmed edits when
+Android ends the process), issue 531 (ended once for not responding). Not checked on a real phone.

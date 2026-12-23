@@ -127,7 +127,7 @@ class SshSessionTest {
     open(SshLogin.PrivateKey(File(keyPath).readText())).use { session ->
       // The host's own SSH server is on its loopback at the container's port: its banner proves the
       // path.
-      session.forward(port).use { forward ->
+      session.forward(port, hostKeys = trustAll).use { forward ->
         Socket("127.0.0.1", forward.localPort).use { socket ->
           val banner = socket.getInputStream().bufferedReader().readLine()
           assertTrue(banner.startsWith("SSH-2.0-"), banner)

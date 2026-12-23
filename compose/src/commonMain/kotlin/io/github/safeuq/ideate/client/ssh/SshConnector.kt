@@ -4,8 +4,6 @@ import com.hierynomus.sshj.userauth.agent.AgentProxy
 import com.hierynomus.sshj.userauth.agent.AuthAgent
 import java.io.Closeable
 import java.io.IOException
-import java.net.InetSocketAddress
-import java.net.ServerSocket
 import java.security.PublicKey
 import java.security.Security
 import java.util.concurrent.TimeUnit
@@ -14,7 +12,7 @@ import net.schmizz.sshj.DefaultConfig
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.IOUtils
 import net.schmizz.sshj.common.SecurityUtils
-import net.schmizz.sshj.connection.channel.direct.Parameters
+import net.schmizz.sshj.connection.channel.direct.DirectConnection
 import net.schmizz.sshj.transport.verification.HostKeyVerifier
 import net.schmizz.sshj.userauth.UserAuthException
 import net.schmizz.sshj.userauth.method.AuthPassword
@@ -61,7 +59,14 @@ data class ExecResult(val exitCode: Int, val stdout: String, val stderr: String)
  * it off the UI thread.
  */
 class SshSession
-private constructor(private val client: SSHClient, val host: String, val port: Int) : Closeable {
+private constructor(
+  private val client: SSHClient,
+  val host: String,
+  val port: Int,
+  private val user: String,
+  /** Kept in memory only, for [reopen]: a typed password isn't saved anywhere else. */
+  private val logins: List<SshLogin>,
+) : Closeable {
   /**
    * Runs [command] the way Gateway runs its worker: through the user's login shell, so the PATH and
    * variables of the user's profile apply (Termux sets IDEA_JDK there), with a marker line so that
@@ -94,39 +99,24 @@ private constructor(private val client: SSHClient, val host: String, val port: I
       )
     }
 
-  /**
-   * Forwards a local port to [remotePort] on the host's loopback, like Gateway's forwarder: the
-   * listener takes [remotePort] locally when it's free (5990 to 5990), else a free one (57085).
-   * Each accepted connection gets its own SSH channel. Close the result to stop forwarding.
-   */
-  fun forward(remotePort: Int, remoteHost: String = "127.0.0.1"): LocalForward {
-    // No address reuse: on macOS it would let the bind succeed on a port another program listens
-    // on.
-    val listener = ServerSocket().apply { reuseAddress = false }
-    runCatching { listener.bind(InetSocketAddress("127.0.0.1", remotePort)) }
-      .onFailure { listener.bind(InetSocketAddress("127.0.0.1", 0)) }
-    val forwarder =
-      client.newLocalPortForwarder(
-        Parameters("127.0.0.1", listener.localPort, remoteHost, remotePort),
-        listener,
-      )
-    thread(name = "ssh-forward-${listener.localPort}", isDaemon = true) {
-      runCatching { forwarder.listen() }
-    }
-    return LocalForward(listener.localPort) {
-      forwarder.close()
-      listener.close()
-    }
-  }
+  /** A channel to [remotePort] as seen from the host, e.g. its loopback's 5990. */
+  internal fun openChannel(remoteHost: String, remotePort: Int): DirectConnection =
+    client.newDirectConnection(remoteHost, remotePort)
+
+  /** [SshPortForwarder] to [remotePort] on the host's loopback. */
+  fun forward(
+    remotePort: Int,
+    remoteHost: String = "127.0.0.1",
+    hostKeys: HostKeyCheck,
+  ): SshPortForwarder = SshPortForwarder(this, remotePort, remoteHost, hostKeys)
+
+  /** A new connection to the same host with the log-in this one was opened with. */
+  internal fun reopen(hostKeys: HostKeyCheck) = open(host, port, user, logins, hostKeys)
 
   val isConnected: Boolean
     get() = client.isConnected && client.isAuthenticated
 
   override fun close() = client.close()
-
-  class LocalForward(val localPort: Int, private val stop: () -> Unit) : Closeable {
-    override fun close() = stop()
-  }
 
   companion object {
     /**
@@ -139,6 +129,12 @@ private constructor(private val client: SSHClient, val host: String, val port: I
 
     /** SSHJ's own transport timeout, used once connected. */
     private const val TRANSPORT_TIMEOUT_MILLIS = 30_000
+
+    /**
+     * How long the host may take to open a channel (SSHJ: 30 s). After a network change the old
+     * connection looks alive and never answers; this is how long the project's tunnel waits for it.
+     */
+    private const val CHANNEL_TIMEOUT_MILLIS = 10_000
 
     /** Longer than the host key question waits for an answer (SshController: 120 s). */
     private const val HOST_KEY_ANSWER_MILLIS = 130_000
@@ -179,6 +175,7 @@ private constructor(private val client: SSHClient, val host: String, val port: I
         client.transport.timeoutMs = HOST_KEY_ANSWER_MILLIS
         client.connect(host, port)
         client.transport.timeoutMs = TRANSPORT_TIMEOUT_MILLIS
+        client.connection.timeoutMs = CHANNEL_TIMEOUT_MILLIS
         var agentFailure: IOException? = null
         var authFailure: UserAuthException? = null
         for (login in logins) {
@@ -217,7 +214,7 @@ private constructor(private val client: SSHClient, val host: String, val port: I
           try {
             client.auth(user, methods)
             println("SSH log-in with ${login.javaClass.simpleName} succeeded")
-            return SshSession(client, host, port)
+            return SshSession(client, host, port, user, logins)
           } catch (failure: UserAuthException) {
             authFailure = failure
           } finally {
@@ -227,6 +224,7 @@ private constructor(private val client: SSHClient, val host: String, val port: I
         val agentProblem = agentFailure?.let { "; ssh-agent: ${it.message}" }.orEmpty()
         throw UserAuthException(
           (authFailure?.message ?: "No ssh-agent key and no usable key") + agentProblem,
+          agentFailure ?: authFailure,
         )
       } catch (failure: Exception) {
         client.close()
