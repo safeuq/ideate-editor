@@ -122,6 +122,7 @@ import io.github.safeuq.ideate.client.ui.dialog.AssignShortcut
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
+import io.github.safeuq.ideate.client.ui.lux.luxFactor
 import io.github.safeuq.ideate.client.ui.terminal.BelowAnchorCentre
 import io.github.safeuq.ideate.client.ui.terminal.EditorKeyBar
 import io.github.safeuq.ideate.client.ui.terminal.TerminalCell
@@ -1859,7 +1860,7 @@ private fun EditorIsland(
           onRepaint = { session.repaintDiffToolbar(path) },
           send = { event -> session.diffToolbarEvent(path, event) },
           session = session,
-          modifier = Modifier.fillMaxWidth().height(42.dp),
+          modifier = Modifier.fillMaxWidth().height((42 * luxFactor).dp),
         )
       }
       DiffPanes(state, diff, scheme, Modifier.fillMaxWidth().weight(1f))

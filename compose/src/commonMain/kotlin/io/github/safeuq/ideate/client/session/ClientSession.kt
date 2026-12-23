@@ -225,6 +225,8 @@ import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.SubMenu
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.allowsKeyboardShortcut
+import io.github.safeuq.ideate.client.ui.lux.luxFactor
+import io.github.safeuq.ideate.client.ui.lux.toBackendPixels
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
 import io.github.safeuq.ideate.client.ui.toolWindowButtons
@@ -2173,18 +2175,20 @@ class ClientSession(
    * A left click in the middle of [bounds] (the button's place in the window, dp), as JetBrains
    * Client sends for a button that opens a popup: the backend puts the popup at that point.
    */
-  private fun clickAt(bounds: IntRect): InputEventModel =
-    ScreenPointMouseEvent(
+  private fun clickAt(bounds: IntRect): InputEventModel {
+    val place = bounds.toBackendPixels()
+    return ScreenPointMouseEvent(
       MOUSE_CLICKED,
       0,
-      bounds.center.x,
-      bounds.center.y,
+      place.center.x,
+      place.center.y,
       1,
       1,
-      ComponentRect(bounds.left, bounds.top, bounds.width, bounds.height),
+      ComponentRect(place.left, place.top, place.width, place.height),
       ComponentRect(-1, -1, -1, -1),
       null,
     )
+  }
 
   /**
    * A menu the backend opened itself (BeActionMenu on `UIAutomationInteractionModel.contextMenu`),
@@ -2215,7 +2219,10 @@ class ClientSession(
     val surface = place?.second ?: direct?.let { debugConsoleOf(it.luxId)?.panel?.surface }
     val anchor =
       if (direct != null && surface != null)
-        DpOffset((surface.x + direct.x).dp, (surface.y + direct.y).dp)
+        DpOffset(
+          ((surface.x + direct.x) * luxFactor).dp,
+          ((surface.y + direct.y) * luxFactor).dp,
+        )
       else backendPopups?.anchorOf(menu.context)?.let { DpOffset(it.x.dp, it.y.dp) }
     if (anchor == null) {
       log("Backend menu $groupId: no place for ${menu.context?.let { it::class.simpleName }}")

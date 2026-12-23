@@ -146,12 +146,14 @@ internal fun BuildToolbarRow(
   onAnchor: (panelX: Int, panelY: Int) -> Unit,
 ) {
   Column(Modifier.fillMaxWidth()) {
-    Row(
-      Modifier.fillMaxWidth().padding(horizontal = ROW_SIDE, vertical = ROW_VERTICAL),
-      horizontalArrangement = Arrangement.spacedBy(ROW_GAP),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      for (cell in cells) BuildCellView(dialog, frame, cell, send, onAnchor)
+    LuxScale {
+      Row(
+        Modifier.fillMaxWidth().padding(horizontal = ROW_SIDE, vertical = ROW_VERTICAL),
+        horizontalArrangement = Arrangement.spacedBy(ROW_GAP),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        for (cell in cells) BuildCellView(dialog, frame, cell, send, onAnchor)
+      }
     }
     PixelLine()
   }

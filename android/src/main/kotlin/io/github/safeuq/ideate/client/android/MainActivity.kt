@@ -14,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.unit.IntSize
 import androidx.core.content.edit
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.connect.ConnectApp
@@ -31,8 +30,6 @@ import io.github.safeuq.ideate.client.session.SettingsDialogState
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.lux.PngDecoder
-import io.github.safeuq.ideate.client.ui.lux.luxScreenScale
-import io.github.safeuq.ideate.client.ui.lux.luxScreenSize
 import io.github.safeuq.ideate.client.ui.lux.pngDecoder
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 
@@ -72,6 +69,7 @@ class MainActivity : ComponentActivity() {
       finish()
       return
     }
+    reportLuxScreen()
     // A connections window already lives (issue 364: one controller per process): it takes this
     // intent, e.g. `am start … --es joinLink`, and this one closes, so the editor above it stays.
     IdeateProcess.connections?.let { live ->
@@ -84,7 +82,6 @@ class MainActivity : ComponentActivity() {
     pngDecoder = PngDecoder { bytes ->
       BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
     }
-    luxScreenScale = resources.displayMetrics.density
     // IntelliJ's laf.xml (LafManager), read once per process before the first composition.
     if (LafManager.storage == null) {
       val lafText = preferenceText("ideate", "laf.xml")
@@ -118,8 +115,6 @@ class MainActivity : ComponentActivity() {
       SettingsDialogState.storage = settingsDialogText
       SettingsDialogState.loadState(settingsDialogText.read())
     }
-    luxScreenSize =
-      IntSize(resources.configuration.screenWidthDp, resources.configuration.screenHeightDp)
     val fonts = AndroidResources.fonts(this)
     val icons =
       AndroidResources.SvgIcons(AndroidResources.iconJar(this), resources.displayMetrics.density)

@@ -20,6 +20,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.unit.Density
 import io.github.safeuq.ideate.client.connect.ConnectController
 import io.github.safeuq.ideate.client.connect.EditorApp
 import io.github.safeuq.ideate.client.ui.IconProvider
@@ -31,6 +32,7 @@ import io.github.safeuq.ideate.client.ui.LocalLandscapeRequest
 import io.github.safeuq.ideate.client.ui.LocalTitleBarArea
 import io.github.safeuq.ideate.client.ui.component.LocalResizePointers
 import io.github.safeuq.ideate.client.ui.component.ResizePointers
+import io.github.safeuq.ideate.client.ui.lux.setLuxScreen
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -75,6 +77,7 @@ class EditorActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     edgeToEdge()
     super.onCreate(savedInstanceState)
+    reportLuxScreen()
     window.isNavigationBarContrastEnforced = false
     val controller = IdeateProcess.controller
     val fonts = IdeateProcess.fonts
@@ -139,6 +142,17 @@ internal fun ComponentActivity.edgeToEdge() =
   enableEdgeToEdge(
     statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
     navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+  )
+
+/**
+ * The screen for the backend's panels ([setLuxScreen]): in each activity's `onCreate`, since a new
+ * font size starts the activities over (`fontScale` isn't in the manifest's configChanges).
+ */
+internal fun ComponentActivity.reportLuxScreen() =
+  setLuxScreen(
+    Density(this),
+    resources.configuration.screenWidthDp,
+    resources.configuration.screenHeightDp,
   )
 
 /** What every Ideate window's content gets from Android. */

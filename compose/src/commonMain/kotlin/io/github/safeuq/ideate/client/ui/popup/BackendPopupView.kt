@@ -87,6 +87,7 @@ import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.component.swingText
 import io.github.safeuq.ideate.client.ui.lux.LuxPainter
+import io.github.safeuq.ideate.client.ui.lux.LuxScale
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -207,7 +208,7 @@ private fun BackendPopupView(popup: BackendPopup, session: ClientSession) {
     popup.items.forEach { item ->
       when (item) {
         is PopupLabel -> BasicText(item.text, style = LocalClientFonts.current.uiWrappedText())
-        is PopupLux -> LuxSurface(item.surface, session)
+        is PopupLux -> LuxScale { LuxSurface(item.surface, session) }
         is PopupList ->
           PopupListView(
             item,

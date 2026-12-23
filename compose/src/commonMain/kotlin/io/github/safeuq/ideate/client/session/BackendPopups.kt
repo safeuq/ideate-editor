@@ -55,6 +55,7 @@ import com.jetbrains.rd.ide.model.WizardPopupContent
 import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.ide.model.shellModel
 import com.jetbrains.rd.util.lifetime.Lifetime
+import io.github.safeuq.ideate.client.ui.lux.luxFactor
 import io.github.safeuq.ideate.client.ui.lux.resolveLuxColor
 
 /**
@@ -543,7 +544,7 @@ internal class BackendPopups(
       log("Backend popup placed at lux ${context.luxId}, which Ideate doesn't show")
       return null
     }
-    return LxPoint(origin.x + context.x, origin.y + context.y)
+    return LxPoint((origin.x + context.x) * luxFactor, (origin.y + context.y) * luxFactor)
   }
 
   private fun close(id: Int) {
@@ -833,7 +834,8 @@ internal class BeRow(
  */
 internal fun pointAnchor(position: BePopupPositionContext?, mousePoint: LxPoint?): LxPoint? =
   when (position) {
-    is BePopupPositionScreenPointContext -> LxPoint(position.x.toDouble(), position.y.toDouble())
+    is BePopupPositionScreenPointContext ->
+      LxPoint(position.x.toDouble() * luxFactor, position.y.toDouble() * luxFactor)
     is BePopupPositionMousePositionContext -> mousePoint
     else -> null
   }

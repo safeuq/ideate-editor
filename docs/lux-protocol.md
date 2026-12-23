@@ -736,3 +736,26 @@ Measured on an emulator (density 2.75, font size setting 1), Settings > Code Edi
 | Now | 5, 4, 4, 5, 5, 4 | 5, 2, 5, 4 |
 
 The desktop has no such setting: the pixels of a text at scales 1, 1.5 and 2 are the same with both.
+
+## Addendum (2026-12-23, 14:05 IST): panels follow Android's font size setting (issue 561, D38)
+
+One factor, `luxFactor` in `LuxScreen.kt`: the size of 13 sp divided by that of 13 dp. 1 on the desktop. It isn't the
+setting itself, since from Android 14 on large text grows less than small text.
+
+Example, a phone of 360 × 720 dp at density 2:
+
+| Setting | Factor | Screen told to the backend | Scale told | 13 px text |
+|---|---|---|---|---|
+| 90 % | 0.9 | 400 × 800 | 1.8 | 11.7 dp |
+| 100 % | 1 | 360 × 720 | 2 | 13 dp |
+| 150 % | 1.5 | 240 × 480 | 3 | 19.5 dp |
+
+- The images come at the scale told, so they stay sharp.
+- `luxDensity` gives the density in which 1 dp is a backend pixel. `LuxSurface` and the stacked Build window's button rows
+  are composed in it, so drawing, bounds and pointer positions change together. What Ideate draws inside a panel (console,
+  build tree, commit message) keeps the normal density and is only placed by the factor.
+- Places in the window change units where they go to the backend (`toBackendPixels`: a click on a button that opens a
+  popup) and where they come back (`BackendPopups.anchorOf`, `pointAnchor`, `showBackendMenu`). Everything between is dp.
+- Android starts the activities over for a new font size. Each one's `onCreate` calls `setLuxScreen`; on a new scale every
+  component gets its `graphicsConfiguration` again.
+- Unchanged: a status bar widget's click still sends window pixels, not dp.

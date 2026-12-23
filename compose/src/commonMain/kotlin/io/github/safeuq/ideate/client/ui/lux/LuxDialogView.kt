@@ -139,12 +139,13 @@ fun LuxDialogs(dialogs: List<LuxDialog>, session: ClientSession) {
  * would cover the whole window, the panel under the still mouse would get a pointer exit, the
  * backend would hide its tooltip, the panel would get the enter back and the backend would show it
  * again, about every 0.75 s. [LuxDialogs] is at the root of the client screen, so the anchor is the
- * window's top left and the backend's position (window dp) is added to it. In the window (Android,
- * tests) a focusable one is drawn over the screen through [PopupLayer] instead (issue 453).
+ * window's top left and the backend's position (its pixels in the window) is added to it. In the
+ * window (Android, tests) a focusable one is drawn over the screen through [PopupLayer] instead
+ * (issue 453).
  */
 @Composable
 private fun LuxOwnerlessPopup(popup: LuxDialog, session: ClientSession) {
-  val density = LocalDensity.current.density
+  val density = luxDensity(LocalDensity.current).density
   fun send(event: LxEvent) = session.luxEvent(popup.id, event)
   if (popup.focusableWindowState && LocalPopupHost.current === WindowLayerPopupHost) {
     // In the window a focusable Compose Popup is modal and eats the outside press. The client's
@@ -207,16 +208,18 @@ private fun LuxDialogWindow(dialog: LuxDialog, session: ClientSession, popups: L
     ),
   ) {
     BoxWithConstraints {
-      val room = maxWidth.value - 16f
+      val luxDensity = luxDensity(LocalDensity.current).density
+      val factor = luxDensity / LocalDensity.current.density
+      val room = (maxWidth.value - 16f) / factor
       val fit = dialogFit(room, dialog.width)
       // Sideways while the dialog would be cut off on the screen's short side, so turning doesn't
       // change the answer. Example on a 393 dp wide phone: "Trust and Open Project" (637 dp, 478 dp
       // at the least scale) turns it; Rename (358 dp) doesn't.
       LocalLandscapeRequest.current(
-        !dialog.popup && clipped(screenShortSide.value - 16f, dialog.width),
+        !dialog.popup && clipped((screenShortSide.value - 16f) / factor, dialog.width),
       )
       // As wide as the backend laid the dialog out; the title row mustn't widen it.
-      Column(Modifier.width(min(dialog.width * fit, room).dp).dialogFrame()) {
+      Column(Modifier.width((min(dialog.width * fit, room) * factor).dp).dialogFrame()) {
         if (!dialog.popup && !dialog.undecorated) DialogTitleBar(dialog.title)
         // A finger pans what is still wider than the window; a mouse drag stays the backend's.
         // Up and down only while the dialog is taller than its room, e.g. over the soft keyboard:
@@ -224,7 +227,7 @@ private fun LuxDialogWindow(dialog: LuxDialog, session: ClientSession, popups: L
         val vertical = rememberScrollState()
         // When the room gets lower, or the caret moves, the text field's caret stays in view.
         val caret = dialog.caret
-        val scale = fit * LocalDensity.current.density
+        val scale = fit * luxDensity
         LaunchedEffect(caret, vertical.viewportSize) {
           caret?.let { vertical.showCaret(it, scale) }
         }
@@ -263,7 +266,7 @@ internal const val LEAST_FIT = 0.75f
  */
 @Composable
 private fun LuxPopup(popup: LuxDialog, owner: LuxDialog, fit: Float, session: ClientSession) {
-  val density = LocalDensity.current.density
+  val density = luxDensity(LocalDensity.current).density
   fun send(event: LxEvent) = session.luxEvent(popup.id, event)
   Popup(
     offset =
@@ -302,7 +305,7 @@ internal fun rememberLuxFrame(
   onNewBitmap: (() -> Unit)?,
 ): LuxFrame? {
   val images = session.luxImages ?: return null
-  val density = LocalDensity.current
+  val density = luxDensity(LocalDensity.current)
   val fonts = LocalClientFonts.current
   val fontResolver = LocalFontFamilyResolver.current
   val painter = remember(dialog.id) { LuxPainter(images, fonts, fontResolver, density) }
@@ -359,7 +362,9 @@ internal fun LuxSurface(
   val frame = rememberLuxFrame(dialog, session, onNewBitmap) ?: return
   val painted = frame.painted
   val bitmap = frame.bitmap
-  LuxContent(dialog, bitmap, painted, fit, send, softKeyboard, pane, dragScrolls)
+  LuxScale {
+    LuxContent(dialog, bitmap, painted, fit, send, softKeyboard, pane, dragScrolls)
+  }
 }
 
 @Composable
@@ -930,7 +935,8 @@ fun LuxPaneView(
   scroll: SidewaysScroll = remember { SidewaysScroll() },
   softKeyboardOpen: Boolean = WindowInsets.ime.getBottom(LocalDensity.current) > 0,
 ) {
-  val density = LocalDensity.current
+  val density = luxDensity(LocalDensity.current)
+  val factor = density.density / LocalDensity.current.density
   val stacked = stackedBuildView(portrait, panel.locals)
   val strips = if (stacked) buildStrips(panel.locals) else null
   var area by remember { mutableStateOf(IntRect.Zero) }
@@ -963,7 +969,7 @@ fun LuxPaneView(
       // The whole pane, not the part on screen (boundsInWindow is cut at the window's edge): while
       // a
       // tool window page slides in or out the panel moves, it doesn't get narrower, so the backend
-      // isn't asked to lay it out and paint it again on every frame. Backend pixels are dp.
+      // isn't asked to lay it out and paint it again on every frame.
       val topLeft = coordinates.positionInWindow()
       area =
         paneArea(
@@ -985,19 +991,21 @@ fun LuxPaneView(
       val consoleCells = stripCells(BUILD_CONSOLE_LABELS, strips!!.consoleLeft, strips.top)
       Column(Modifier.fillMaxSize()) {
         if (frame != null && strips.top > 0)
-          BuildCellView(
-            panel,
-            frame,
-            BuildCell(
-              IdeateBundle.message("build.toolbar"),
-              0,
-              0,
-              width = area.width,
-              height = strips.top,
-            ),
-            send,
-            anchor,
-          )
+          LuxScale {
+            BuildCellView(
+              panel,
+              frame,
+              BuildCell(
+                IdeateBundle.message("build.toolbar"),
+                0,
+                0,
+                width = area.width,
+                height = strips.top,
+              ),
+              send,
+              anchor,
+            )
+          }
         SplitPane(
           stacked = true,
           proportion = consoleShare,
@@ -1049,7 +1057,7 @@ fun LuxPaneView(
     } else {
       Box(Modifier.fillMaxSize().verticalScroll(vertical, enabled = vertical.maxValue > 0)) {
         Box(
-          Modifier.fillMaxWidth().height(panelHeight.dp),
+          Modifier.fillMaxWidth().height((panelHeight * factor).dp),
         ) {
           LuxSurface(
             panel,
@@ -1067,8 +1075,8 @@ fun LuxPaneView(
               local,
               state,
               session,
-              Modifier.offset(local.bounds.x.dp, local.bounds.y.dp)
-                .size(local.bounds.width.dp, local.bounds.height.dp),
+              Modifier.offset((local.bounds.x * factor).dp, (local.bounds.y * factor).dp)
+                .size((local.bounds.width * factor).dp, (local.bounds.height * factor).dp),
               scroll,
             )
           }

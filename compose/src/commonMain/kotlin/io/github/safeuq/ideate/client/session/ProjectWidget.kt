@@ -15,6 +15,7 @@ import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.RectangleModel
 import com.jetbrains.rd.ide.model.ToolbarKindModel
 import com.jetbrains.rd.util.lifetime.Lifetime
+import io.github.safeuq.ideate.client.ui.lux.toBackendPixels
 
 /**
  * What the main toolbar's project widget shows: the backend button's [text], and its icon as a path
@@ -142,7 +143,7 @@ internal class ProjectWidget(
   }
 
   private fun fire(comboButton: BeToolbarComboButton) {
-    val place = bounds ?: return
+    val place = bounds?.toBackendPixels() ?: return
     comboButton.doAction.fire(RectangleModel(place.left, place.top, place.width, place.height))
   }
 

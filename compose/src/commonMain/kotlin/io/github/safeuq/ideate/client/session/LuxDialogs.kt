@@ -31,6 +31,7 @@ import com.jetbrains.rd.util.reactive.viewNotNull
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.lux.LuxImages
+import io.github.safeuq.ideate.client.ui.lux.addLuxScreenListener
 import io.github.safeuq.ideate.client.ui.lux.luxScreenScale
 import io.github.safeuq.ideate.client.ui.lux.luxScreenSize
 import io.github.safeuq.ideate.client.ui.theme.LafManager
@@ -159,6 +160,17 @@ internal class LuxDialogs(
       sessionLifetime.onTermination(
         LafManager.addListener { theme -> onRd { sendHostTheme(session, theme) } },
       )
+      // A new font size on Android: the screen again, then for each component (below).
+      sessionLifetime.onTermination(
+        addLuxScreenListener {
+          onRd {
+            log("Lux screen: ${luxScreenSize.width} × ${luxScreenSize.height} at $luxScreenScale")
+            session.graphicsDevices.set(
+              listOf(RemoteGraphicsDeviceModel(DEVICE, listOf(CONFIGURATION), 0)),
+            )
+          }
+        },
+      )
       session.openUrl.advise(sessionLifetime) { openUrl(it.url) }
       // The keymap too, on connect and on every KeymapManagerListener event.
       sendHostKeymap(session, KeymapManager.activeKeymap)
@@ -169,6 +181,14 @@ internal class LuxDialogs(
     val lux = protocol.luxModel
     lux.cleanImagesFromCache.advise(lifetime) { ids -> images.remove(ids) }
     lux.components.view(lifetime) { componentLifetime, id, component ->
+      componentLifetime.onTermination(
+        addLuxScreenListener {
+          onRd {
+            if (component.isBound && component.graphicsConfiguration.valueOrNull != null)
+              component.graphicsConfiguration.set(CONFIGURATION)
+          }
+        },
+      )
       // The backend sends an icon's pixels once, in the first frame that draws it, then refers to
       // it by id. That frame may belong to a component Ideate doesn't draw (the backend's main
       // window with its toolbar), so keep the pixels of every component's frames, or a later
@@ -264,8 +284,8 @@ internal class LuxDialogs(
   internal companion object {
     /**
      * One screen of [luxScreenSize] at [luxScreenScale]; a backend pixel (component bounds, events)
-     * is still a dp. Its size bounds how big the backend makes a dialog; Ideate centres its dialogs
-     * itself.
+     * is [luxFactor] dp. Its size bounds how big the backend makes a dialog; Ideate centres its
+     * dialogs itself.
      */
     internal val CONFIGURATION: RemoteGraphicsConfigurationModel
       get() {
