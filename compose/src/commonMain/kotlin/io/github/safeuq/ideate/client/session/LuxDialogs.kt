@@ -74,10 +74,13 @@ class LuxDialog(
   var x by mutableIntStateOf(0)
   var y by mutableIntStateOf(0)
   /**
-   * A text field in the window has the focus: the backend reports where its caret is
-   * (`LxPanel.inputLocation`, e.g. `LxRect(12, 40, 1, 18)`), and null when the focus leaves text.
+   * Where the caret of the text field with the focus is, in the panel (`LxPanel.inputLocation`,
+   * e.g. `LxRect(12, 40, 1, 18)`); null when the focus isn't on text.
    */
-  var acceptsText by mutableStateOf(false)
+  var caret by mutableStateOf<LxRect?>(null)
+  val acceptsText: Boolean
+    get() = caret != null
+
   /**
    * The backend's `LxWindow.focusableWindowState`, e.g. true for a tooltip and for the Git branches
    * list. A popup's window takes the focus only when this is true, as JetBrains Client's
@@ -192,9 +195,7 @@ internal class LuxDialogs(
           0,
         )
       frame?.title?.advise(componentLifetime) { dialog.title = it }
-      component.inputLocation.advise(componentLifetime) { location ->
-        dialog.acceptsText = location != null
-      }
+      component.inputLocation.advise(componentLifetime) { dialog.caret = it }
       component.focusableWindowState.advise(componentLifetime) { focusable ->
         dialog.focusableWindowState = focusable
       }

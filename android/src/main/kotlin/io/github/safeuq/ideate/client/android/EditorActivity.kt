@@ -24,6 +24,7 @@ import io.github.safeuq.ideate.client.connect.ConnectController
 import io.github.safeuq.ideate.client.connect.EditorApp
 import io.github.safeuq.ideate.client.ui.IconProvider
 import io.github.safeuq.ideate.client.ui.LocalBackHandler
+import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.LocalLandscapeRequest
@@ -156,6 +157,10 @@ internal fun IdeateWindow(
     LocalIcons provides icons,
     LocalEditorTextInput provides ::editorTextInput,
     LocalBackHandler provides { enabled, onBack -> BackHandler(enabled, onBack) },
+    LocalDialog provides
+      { onDismiss, properties, content ->
+        KeyboardAwareDialog(onDismiss, properties, content)
+      },
     LocalLandscapeRequest provides { needed -> LandscapeRequest(needed) },
     LocalTitleBarArea provides rememberCaptionBar(),
     // A mouse over a split's border (component/SplitPane.kt).

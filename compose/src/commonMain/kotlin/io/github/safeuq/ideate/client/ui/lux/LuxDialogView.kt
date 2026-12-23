@@ -1,17 +1,22 @@
 package io.github.safeuq.ideate.client.ui.lux
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.IntState
@@ -52,6 +57,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
@@ -61,7 +67,6 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
@@ -74,6 +79,7 @@ import com.jetbrains.rd.ide.model.LxKeyEventType
 import com.jetbrains.rd.ide.model.LxMouseEvent
 import com.jetbrains.rd.ide.model.LxMouseEventType
 import com.jetbrains.rd.ide.model.LxMouseWheelEvent
+import com.jetbrains.rd.ide.model.LxRect
 import com.jetbrains.rd.ide.model.LxWindowEvent
 import com.jetbrains.rd.ide.model.LxWindowEventType
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -91,6 +97,7 @@ import io.github.safeuq.ideate.client.ui.EditorActions
 import io.github.safeuq.ideate.client.ui.EditorTextTarget
 import io.github.safeuq.ideate.client.ui.EditorView
 import io.github.safeuq.ideate.client.ui.LocalBackHandler
+import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.LocalLandscapeRequest
 import io.github.safeuq.ideate.client.ui.ProjectTreeView
@@ -189,13 +196,15 @@ private fun LuxOwnerlessPopup(popup: LuxDialog, session: ClientSession) {
 @Composable
 private fun LuxDialogWindow(dialog: LuxDialog, session: ClientSession, popups: List<LuxDialog>) {
   fun send(event: LxEvent) = session.luxEvent(dialog.id, event)
-  Dialog(
-    onDismissRequest = { closeWindow(::send) },
-    properties =
-      DialogProperties(
-        usePlatformDefaultWidth = false,
-        dismissOnClickOutside = dialog.popup || !dialog.modal,
-      ),
+  // The screen's, read outside the dialog: inside, the soft keyboard takes from the height.
+  val screen = LocalWindowInfo.current.containerSize
+  val screenShortSide = with(LocalDensity.current) { min(screen.width, screen.height).toDp() }
+  LocalDialog.current(
+    { closeWindow(::send) },
+    DialogProperties(
+      usePlatformDefaultWidth = false,
+      dismissOnClickOutside = dialog.popup || !dialog.modal,
+    ),
   ) {
     BoxWithConstraints {
       val room = maxWidth.value - 16f
@@ -204,13 +213,26 @@ private fun LuxDialogWindow(dialog: LuxDialog, session: ClientSession, popups: L
       // change the answer. Example on a 393 dp wide phone: "Trust and Open Project" (637 dp, 478 dp
       // at the least scale) turns it; Rename (358 dp) doesn't.
       LocalLandscapeRequest.current(
-        !dialog.popup && clipped(min(maxWidth.value, maxHeight.value) - 16f, dialog.width),
+        !dialog.popup && clipped(screenShortSide.value - 16f, dialog.width),
       )
       // As wide as the backend laid the dialog out; the title row mustn't widen it.
       Column(Modifier.width(min(dialog.width * fit, room).dp).dialogFrame()) {
         if (!dialog.popup && !dialog.undecorated) DialogTitleBar(dialog.title)
         // A finger pans what is still wider than the window; a mouse drag stays the backend's.
-        Box(Modifier.horizontalScroll(rememberScrollState())) {
+        // Up and down only while the dialog is taller than its room, e.g. over the soft keyboard:
+        // else a finger's drag down a list is the backend's too.
+        val vertical = rememberScrollState()
+        // When the room gets lower, or the caret moves, the text field's caret stays in view.
+        val caret = dialog.caret
+        val scale = fit * LocalDensity.current.density
+        LaunchedEffect(caret, vertical.viewportSize) {
+          caret?.let { vertical.showCaret(it, scale) }
+        }
+        Box(
+          Modifier.weight(1f, fill = false)
+            .verticalScroll(vertical, enabled = vertical.maxValue > 0)
+            .horizontalScroll(rememberScrollState()),
+        ) {
           LuxSurface(dialog, session, fit, ::send, softKeyboard = !dialog.popup)
           for (popup in popups) key(popup.id) { LuxPopup(popup, dialog, fit, session) }
         }
@@ -325,6 +347,8 @@ internal fun LuxSurface(
   softKeyboard: Boolean,
   /** A pane, not a window: finger drags scroll, and it doesn't take the focus when it appears. */
   pane: Boolean = false,
+  /** Off while Ideate scrolls the pane itself, over the soft keyboard ([LuxPaneView]). */
+  dragScrolls: Boolean = pane,
   /**
    * Called when the surface starts over on an empty bitmap of a new size. The backend then repaints
    * only what moved, so a pane asks it for a whole frame here, as JetBrains Client's
@@ -335,7 +359,7 @@ internal fun LuxSurface(
   val frame = rememberLuxFrame(dialog, session, onNewBitmap) ?: return
   val painted = frame.painted
   val bitmap = frame.bitmap
-  LuxContent(dialog, bitmap, painted, fit, send, softKeyboard, pane)
+  LuxContent(dialog, bitmap, painted, fit, send, softKeyboard, pane, dragScrolls)
 }
 
 @Composable
@@ -347,35 +371,34 @@ private fun LuxContent(
   send: (LxEvent) -> Unit,
   softKeyboard: Boolean,
   pane: Boolean,
+  dragScrolls: Boolean,
 ) {
   val clipboard = LocalClipboardManager.current
   val keyboard = remember(dialog.id) { LuxKeyboard(send) { clipboard.getText()?.text } }
   val textInput = LocalEditorTextInput.current
   // The soft keyboard only while a text field has the focus: the backend then reports where its
-  // caret is (`inputLocation`), as JetBrains Client turns input methods on and off with it. A new
-  // focus node each time, since the keyboard connects when the node gains focus.
+  // caret is (`inputLocation`), as JetBrains Client turns input methods on and off with it. The
+  // canvas stays the same, so it keeps the focus; the keyboard connects when its modifier is added.
   val wantsKeyboard = softKeyboard && dialog.acceptsText
   val focus = remember(dialog.id) { FocusRequester() }
-  Box(Modifier.luxPointer(dialog, fit, send, focus, dragScrolls = pane)) {
-    key(wantsKeyboard) {
-      LuxCanvas(
-        dialog,
-        bitmap,
-        painted,
-        fit,
-        keyboard,
-        focus,
-        if (wantsKeyboard) textInput(keyboard) else Modifier,
-        takeFocus = !pane,
-      )
-    }
+  Box(Modifier.luxPointer(dialog, fit, send, focus, dragScrolls)) {
+    LuxCanvas(
+      dialog,
+      bitmap,
+      painted,
+      fit,
+      keyboard,
+      focus,
+      if (wantsKeyboard) textInput(keyboard) else Modifier,
+      takeFocus = !pane,
+    )
   }
 }
 
 /**
  * Pointer input for [dialog]'s content, sent to the backend in its pixels. It sits outside the
- * canvas that [LuxContent] rebuilds when the soft keyboard comes or goes, so a gesture survives the
- * rebuild: e.g. a finger pressing a checkbox while a text field had the focus, then panning.
+ * canvas whose modifiers change when the soft keyboard comes or goes, so a gesture goes on: e.g. a
+ * finger pressing a checkbox while a text field had the focus, then panning.
  */
 internal fun Modifier.luxPointer(
   dialog: LuxDialog,
@@ -905,6 +928,7 @@ fun LuxPaneView(
   portrait: Boolean = false,
   /** The tool window's sideways scroll, for its console ([ConsoleEditor]). */
   scroll: SidewaysScroll = remember { SidewaysScroll() },
+  softKeyboardOpen: Boolean = WindowInsets.ime.getBottom(LocalDensity.current) > 0,
 ) {
   val density = LocalDensity.current
   val stacked = stackedBuildView(portrait, panel.locals)
@@ -913,9 +937,23 @@ fun LuxPaneView(
   // Stacked: the backend is told the width of its toolbar strips only, or the whole width when
   // there is no left strip, so its own toolbar row on top stays whole (spec 2026-11-23).
   fun panelWidth() = if (strips != null && strips.left > 0) BUILD_STRIPS_WIDTH else area.width
-  LaunchedEffect(area, stacked) {
+  // While the soft keyboard is open for a text field of the panel, the panel keeps the height it
+  // had and Ideate scrolls it to the caret. Made lower, the backend would lay it out again but not
+  // scroll to the field, which would be cut off below. Example: a Settings page 600 high with its
+  // field at 450, in the 280 the keyboard leaves.
+  var heightBefore by remember(area.width) { mutableIntStateOf(0) }
+  if (!softKeyboardOpen) heightBefore = area.height
+  val keepsHeight = softKeyboardOpen && !stacked && panel.acceptsText && heightBefore > area.height
+  val panelHeight = if (keepsHeight) heightBefore else area.height
+  val vertical = rememberScrollState()
+  LaunchedEffect(area, stacked, panelHeight, vertical.value) {
     val width = panelWidth()
-    if (width > 0 && area.height > 0) onResize(area.left, area.top, width, area.height)
+    val scrolled = (vertical.value / density.density).roundToInt()
+    if (width > 0 && panelHeight > 0) onResize(area.left, area.top - scrolled, width, panelHeight)
+  }
+  LaunchedEffect(panel.caret, vertical.viewportSize, keepsHeight) {
+    val caret = panel.caret
+    if (keepsHeight && caret != null) vertical.showCaret(caret, density.density)
   }
   var consoleShare by remember { mutableFloatStateOf(BUILD_CONSOLE_SHARE) }
   Box(
@@ -1009,29 +1047,47 @@ fun LuxPaneView(
         )
       }
     } else {
-      LuxSurface(
-        panel,
-        session,
-        1f,
-        send,
-        softKeyboard = true,
-        pane = true,
-        onNewBitmap = onRepaint,
-      )
-      // The controls the client draws itself (spec 7.2), at the bounds the backend laid out.
-      for (local in panel.locals) {
-        PanelLocalView(
-          local,
-          state,
-          session,
-          Modifier.offset(local.bounds.x.dp, local.bounds.y.dp)
-            .size(local.bounds.width.dp, local.bounds.height.dp),
-          scroll,
-        )
+      Box(Modifier.fillMaxSize().verticalScroll(vertical, enabled = vertical.maxValue > 0)) {
+        Box(
+          Modifier.fillMaxWidth().height(panelHeight.dp),
+        ) {
+          LuxSurface(
+            panel,
+            session,
+            1f,
+            send,
+            softKeyboard = true,
+            pane = true,
+            dragScrolls = vertical.maxValue == 0,
+            onNewBitmap = onRepaint,
+          )
+          // The controls the client draws itself (spec 7.2), at the bounds the backend laid out.
+          for (local in panel.locals) {
+            PanelLocalView(
+              local,
+              state,
+              session,
+              Modifier.offset(local.bounds.x.dp, local.bounds.y.dp)
+                .size(local.bounds.width.dp, local.bounds.height.dp),
+              scroll,
+            )
+          }
+        }
       }
     }
   }
 }
+
+/** Scrolls just enough that [caret], in backend pixels of [scale] px each, shows with its field. */
+private suspend fun ScrollState.showCaret(caret: LxRect, scale: Float) {
+  val top = ((caret.y - CARET_MARGIN) * scale).toInt()
+  val bottom = ((caret.y + caret.height + CARET_MARGIN) * scale).roundToInt()
+  if (top < value) scrollTo(top)
+  else if (bottom > value + viewportSize) scrollTo(bottom - viewportSize)
+}
+
+/** From a text field's caret to the outside of its border and focus ring, and a little free. */
+private const val CARET_MARGIN = 10
 
 /**
  * Phone upright (`ScreenLayout.PORTRAIT` and narrower than 600 dp; a tablet upright keeps the

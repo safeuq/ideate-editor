@@ -702,3 +702,21 @@ The Kotlin files come from these tables; the fourth argument is the `val` name:
 java tools/ui-colors/GenerateUiColors.java tools/ui-colors/tables/islands-darcula.tsv compose/src/commonMain/kotlin/io/github/safeuq/ideate/client/ui/theme/IslandsDarculaUiColors.kt 263.7307.200 ISLANDS_DARCULA
 ```
 `IslandsDarkUiColors.kt`, `IslandsLightUiColors.kt` and `IslandsDarculaUiColors.kt` are all generated from this dump (the dark and light files came out the same as before). The five other tables wait for the non-Islands layout (phase B of `docs/plans/welcome-theme-keymap.md`).
+
+## Addendum (2026-12-23, 13:53 IST): the soft keyboard over panels and dialogs (issues 554, 555)
+
+**A pane lost the focus when its text field got it.** When `inputLocation` comes, Ideate connects the soft keyboard. It did so by building the panel's canvas anew, and only dialogs took the focus back. So in a Settings page or a tool window the first tap showed a caret but no keyboard, and typed keys went nowhere until a second tap. Now the canvas stays and only the keyboard's modifier comes and goes.
+
+**A dialog gets the room the keyboard leaves.** Android moves a dialog's window over the keyboard but keeps its height, and tells it nothing about the keyboard. `KeyboardAwareDialog` (android) asks for a window over the whole screen (`decorFitsSystemWindows = false`) and keeps the content clear of the bars and the keyboard. Common code reaches it through `LocalDialog`; on desktop that is Compose's own `Dialog`.
+
+What happens to the content on a phone 807 dp high with about 480 left:
+
+| Content | While the keyboard is open |
+| --- | --- |
+| Ideate's own dialog | gets lower; its buttons stay, the part between scrolls |
+| Backend dialog | keeps its size; Ideate scrolls it, to the caret first. Its buttons are in the backend's picture, so they may need a drag |
+| Panel (Settings page, tool window) with the focus in a text field | the backend is told the height from before, and Ideate scrolls the panel to the caret. Made lower, the backend would lay it out again but not scroll to the field |
+
+The backend is told the panel's scrolled place, so its popups open next to their fields.
+
+Seen on a Redmi (Android 15, Gboard): Code Editing's "Autoreparse delay" and the "Working directory" of a new run configuration. Not checked: a sideways phone with the keyboard open.

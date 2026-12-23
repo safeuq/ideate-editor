@@ -38,10 +38,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.IS_MAC
+import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.component.DefaultButton
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
 import io.github.safeuq.ideate.client.ui.component.alertButtonWidth
@@ -159,13 +159,12 @@ internal fun DialogWindow(
   content: @Composable () -> Unit,
 ) {
   val focus = remember { FocusRequester() }
-  Dialog(
-    onDismissRequest = onCancel,
-    properties =
-      DialogProperties(
-        usePlatformDefaultWidth = false,
-        dismissOnClickOutside = false,
-      ),
+  LocalDialog.current(
+    onCancel,
+    DialogProperties(
+      usePlatformDefaultWidth = false,
+      dismissOnClickOutside = false,
+    ),
   ) {
     Box(
       Modifier.then(if (focusFrame) Modifier.focusRequester(focus).focusable() else Modifier)

@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 /**
  * Loads IntelliJ icons by their path in the icons jar, e.g. `expui/nodes/folder.svg`; the platform
@@ -42,6 +44,19 @@ val LocalBackHandler =
  */
 // shortcut: Android plays no sound for the bell, add a ToneGenerator beep if someone asks for it.
 val LocalBeep = staticCompositionLocalOf<() -> Unit> { {} }
+
+/**
+ * The platform's window for a dialog, given what closes it, its properties and its content.
+ * Desktop: Compose's `Dialog`. Android: the same one kept clear of the soft keyboard, which common
+ * code can't ask for, so the content gets less height while the keyboard is open.
+ */
+val LocalDialog =
+  staticCompositionLocalOf<
+    @Composable
+    (onDismiss: () -> Unit, properties: DialogProperties, content: @Composable () -> Unit) -> Unit,
+  > {
+    { onDismiss, properties, content -> Dialog(onDismiss, properties, content) }
+  }
 
 val LocalEditorTextInput = staticCompositionLocalOf<(EditorTextTarget) -> Modifier> { { Modifier } }
 

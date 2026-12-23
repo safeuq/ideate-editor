@@ -1,0 +1,173 @@
+package io.github.safeuq.ideate.client.ui.lux
+
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
+import com.jetbrains.rd.ide.model.LxEvent
+import com.jetbrains.rd.ide.model.LxKeyEvent
+import com.jetbrains.rd.ide.model.LxMouseEvent
+import com.jetbrains.rd.ide.model.LxRect
+import io.github.safeuq.ideate.client.session.LuxDialog
+import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Stands for Android's `editorTextInput`, which opens the soft keyboard while [focused]. */
+private class KeyboardElement(private val onFocus: (Boolean) -> Unit) :
+  ModifierNodeElement<KeyboardNode>() {
+  override fun create() = KeyboardNode(onFocus)
+
+  override fun update(node: KeyboardNode) = Unit
+
+  override fun hashCode() = 0
+
+  override fun equals(other: Any?) = other is KeyboardElement
+}
+
+private class KeyboardNode(private val onFocus: (Boolean) -> Unit) :
+  Modifier.Node(), FocusEventModifierNode {
+  override fun onFocusEvent(focusState: FocusState) = onFocus(focusState.isFocused)
+
+  override fun onDetach() = onFocus(false)
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+class LuxPaneFocusTest {
+  private val fakeBackend = FakeBackend()
+
+  @AfterTest fun closeBackend() = fakeBackend.close()
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/554
+   *
+   * A click on a text field of a Settings page: the backend then reports the field's caret. The
+   * pane keeps the focus, so the soft keyboard opens and typed keys reach the backend.
+   */
+  @Test
+  fun aPaneKeepsTheFocusWhenItsTextFieldGetsTheCaret() {
+    fakeBackend.backend { protocol -> protocol.addSolution(1, "/work/alpha") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    val panel = LuxDialog(1, false, false, true, "", 300, 200)
+    val sent = mutableListOf<LxEvent>()
+    var keyboardOpen = false
+    showUi(
+      400,
+      300,
+      content = {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalEditorTextInput provides { KeyboardElement { keyboardOpen = it } },
+        ) {
+          LuxPaneView(
+            panel,
+            session.state.value,
+            onResize = { _, _, _, _ -> },
+            onRepaint = {},
+            send = { sent += it },
+            session = session,
+            modifier = Modifier.size(300.dp, 200.dp),
+          )
+        }
+      },
+    ) {
+      onNode(isRoot()).performMouseInput { click(center) }
+      waitForIdle()
+      assertEquals(false, keyboardOpen, "no text field yet")
+
+      panel.caret = LxRect(12, 40, 1, 18)
+      waitForIdle()
+      assertTrue(keyboardOpen, "the keyboard opens for the text field")
+      onNode(isRoot()).performKeyInput { pressKey(Key.A) }
+      assertTrue(sent.any { it is LxKeyEvent }, "keys reach the backend")
+
+      panel.caret = null
+      waitForIdle()
+      assertEquals(false, keyboardOpen, "the keyboard closes with the text field")
+      sent.clear()
+      onNode(isRoot()).performKeyInput { pressKey(Key.A) }
+      assertTrue(sent.any { it is LxKeyEvent }, "keys still reach the backend")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/555
+   *
+   * The soft keyboard opens for a text field at a Settings page's bottom: the panel keeps its
+   * height and scrolls to the field. When the keyboard closes it is back at its place.
+   */
+  @Test
+  fun aPaneScrollsToItsTextFieldOverTheSoftKeyboard() {
+    fakeBackend.backend { protocol -> protocol.addSolution(1, "/work/alpha") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    val panel = LuxDialog(1, false, false, true, "", 300, 400)
+    val sent = mutableListOf<LxEvent>()
+    val sizes = mutableListOf<Pair<Int, Int>>()
+    var keyboardOpen by mutableStateOf(false)
+    showUi(
+      400,
+      400,
+      content = {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          LuxPaneView(
+            panel,
+            session.state.value,
+            onResize = { _, y, _, height -> sizes += y to height },
+            onRepaint = {},
+            send = { sent += it },
+            session = session,
+            modifier = Modifier.size(300.dp, if (keyboardOpen) 150.dp else 400.dp),
+            softKeyboardOpen = keyboardOpen,
+          )
+        }
+      },
+    ) {
+      fun clickedAt(y: Float): Int {
+        sent.clear()
+        onNode(isRoot()).performMouseInput { click(Offset(100f, y)) }
+        waitForIdle()
+        return sent.filterIsInstance<LxMouseEvent>().last().y
+      }
+      panel.caret = LxRect(12, 350, 1, 18)
+      waitForIdle()
+      assertEquals(100, clickedAt(100f))
+
+      keyboardOpen = true
+      waitForIdle()
+      // The caret ends at 368, its field about 10 lower: that is at the pane's bottom, 150.
+      assertEquals(100 + 378 - 150, clickedAt(100f))
+      // The backend is told where the panel is now, for its popups, and the same height.
+      assertEquals(150 - 378 to 400, sizes.last())
+
+      keyboardOpen = false
+      waitForIdle()
+      assertEquals(100, clickedAt(100f))
+      assertEquals(0 to 400, sizes.last())
+    }
+  }
+}
