@@ -36,6 +36,7 @@ import fleet.rpc.core.TransportMessage
 import fleet.util.CompressedVectorClock
 import fleet.util.UID
 import fleet.util.WithoutCausalityContextElement
+import io.github.safeuq.ideate.client.session.queueUnlessStopped
 import io.github.safeuq.ideate.client.session.terminal.TerminalHyperlinksDocument
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
@@ -724,8 +725,13 @@ private constructor(
         parsed?.let(incoming::trySend)
     }
     scope.launch {
-      for (message in outgoing) scheduler.queue {
-        model.outgoing.fire(FleetTransportMessage(message.serialize()))
+      // The session can stop between two messages: its rd thread is gone then.
+      for (message in outgoing) {
+        val queued =
+          scheduler.queueUnlessStopped(log) {
+            model.outgoing.fire(FleetTransportMessage(message.serialize()))
+          }
+        if (!queued) break
       }
     }
     scope.launch {
