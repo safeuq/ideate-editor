@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.paddingFrom
 import androidx.compose.foundation.layout.width
@@ -30,6 +31,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +46,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
@@ -65,6 +68,7 @@ import io.github.safeuq.ideate.client.session.SettingsOpen
 import io.github.safeuq.ideate.client.session.SettingsTree
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
+import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.Link
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.SpinningProgress
@@ -110,6 +114,8 @@ fun SettingsWindow(
   var proportion by remember { mutableFloatStateOf(SettingsDialogState.splitterProportion) }
   // The tree view's minimum width: only grows while the window is open (SettingsTreeView.java:838).
   var treeLeast by remember { mutableStateOf(0.dp) }
+  // On a narrow window: the page is shown instead of the tree (SettingsPanes).
+  var pageOpen by remember { mutableStateOf(false) }
 
   fun select(id: String) {
     val all = roots ?: return
@@ -126,13 +132,19 @@ fun SettingsWindow(
     // The backend's `navigate` (a page's link to another page): select it when it is in the tree.
     session.openSettings(
       defaultProject = open.defaultProject,
-      navigate = { id -> if (roots?.let { SettingsTree.find(it, id) } != null) select(id) },
+      navigate = { id ->
+        if (roots?.let { SettingsTree.find(it, id) } != null) {
+          select(id)
+          pageOpen = true
+        }
+      },
     ) { tree ->
       val shown =
         if (open.groupNames.isEmpty()) tree.roots
         else SettingsTree.forGroups(tree.roots, open.groupNames)
       roots = shown
       val requested = open.configurableId?.let { SettingsTree.find(shown, it) }
+      pageOpen = requested != null
       (requested ?: SettingsTree.firstPage(shown, SettingsDialogState.selectedConfigurable))?.let {
         select(it.id)
       }
@@ -232,16 +244,16 @@ fun SettingsWindow(
     ) {
       DialogTitleBar(title)
       // The page area takes what the title, the banner and the button row leave.
-      SplitPane(
-        stacked = false,
+      val narrow = windowWidth < PHONE_SMALLEST_SIDE
+      SettingsPanes(
+        narrow,
+        pageOpen,
+        onBack = { pageOpen = false },
         proportion = proportion,
         onProportion = { proportion = it },
+        treeLeast = treeLeast,
         modifier = Modifier.weight(1f),
-        // OnePixelSplitter (SettingsEditor.java line 383).
-        gap = 1.dp,
-        gapColor = Islands.panelLineColor,
-        firstLeast = treeLeast,
-        first = {
+        tree = {
           Column(Modifier.fillMaxSize()) {
             Box(Modifier.padding(SettingsLook.searchPadding)) {
               SearchTextField(query, { query = it }, Modifier.fillMaxWidth())
@@ -253,19 +265,30 @@ fun SettingsWindow(
               expanded,
               onToggle = { id -> expanded = if (id in expanded) expanded - id else expanded + id },
               onSelect = ::select,
+              onOpen = { pageOpen = true },
               onLeastWidth = { treeLeast = settingsTreeLeastWidth(it, treeLeast) },
             )
           }
         },
-        second = {
+        page = {
           Column(Modifier.fillMaxSize()) {
-            Banner(
-              selectedId?.let { id -> roots?.let { SettingsTree.path(it, id) } }.orEmpty(),
-              revertEnabled =
-                if (selected?.isClientPage == true) keymaps.isModified else status.revertEnabled,
-              onRevert =
-                if (selected?.isClientPage == true) keymaps::reset else session::revertSettingsPage,
-            )
+            val revertEnabled =
+              if (selected?.isClientPage == true) keymaps.isModified else status.revertEnabled
+            val revert =
+              if (selected?.isClientPage == true) keymaps::reset else session::revertSettingsPage
+            if (narrow)
+              NarrowBanner(
+                selected?.displayName.orEmpty(),
+                revertEnabled,
+                revert,
+                onBack = { pageOpen = false },
+              )
+            else
+              Banner(
+                selectedId?.let { id -> roots?.let { SettingsTree.path(it, id) } }.orEmpty(),
+                revertEnabled,
+                revert,
+              )
             Box(Modifier.weight(1f).fillMaxWidth()) {
               when {
                 selected == null -> Unit
@@ -287,15 +310,57 @@ fun SettingsWindow(
   }
 }
 
+/**
+ * The window's two parts: the tree and the page side by side, as SettingsEditor's splitter. A
+ * [narrow] window shows one of them over the whole width: the tree, or with [pageOpen] the page,
+ * from where the banner's arrow and Android's Back ([onBack]) return to the tree at the same scroll
+ * place. JetBrains Client has no such form (docs/deviations.md, D36).
+ */
+@Composable
+internal fun SettingsPanes(
+  narrow: Boolean,
+  pageOpen: Boolean,
+  onBack: () -> Unit,
+  proportion: Float,
+  onProportion: (Float) -> Unit,
+  treeLeast: Dp,
+  modifier: Modifier = Modifier,
+  tree: @Composable () -> Unit,
+  page: @Composable () -> Unit,
+) {
+  // Keeps the tree's scroll place while the page covers it.
+  val treeState = rememberSaveableStateHolder()
+  if (narrow) {
+    LocalBackHandler.current(pageOpen, onBack)
+    Box(modifier) {
+      if (pageOpen) page() else treeState.SaveableStateProvider("tree") { tree() }
+    }
+  } else
+    SplitPane(
+      stacked = false,
+      proportion = proportion,
+      onProportion = onProportion,
+      modifier = modifier,
+      // OnePixelSplitter (SettingsEditor.java line 383).
+      gap = 1.dp,
+      gapColor = Islands.panelLineColor,
+      firstLeast = treeLeast,
+      first = { treeState.SaveableStateProvider("tree") { tree() } },
+      second = page,
+    )
+}
+
 /** SettingsTreeView: top-level rows bold (line 762), the rest regular; Ideate's tree rows. */
 @Composable
-private fun SettingsTreeView(
+internal fun SettingsTreeView(
   roots: List<SettingsNode>,
   query: String,
   selectedId: String?,
   expanded: Set<String>,
   onToggle: (String) -> Unit,
   onSelect: (String) -> Unit,
+  /** A click on a row, or Enter on one without children, after [onSelect]. */
+  onOpen: () -> Unit,
   /** Each shown row's width as the client's renderer gives it, for [settingsTreeLeastWidth]. */
   onLeastWidth: (List<Dp>) -> Unit,
 ) {
@@ -359,7 +424,11 @@ private fun SettingsTreeView(
       tree,
       onToggle = { onToggle(settingsId(it)) },
       onSelect = { onSelect(settingsId(it)) },
-      onOpen = { onSelect(settingsId(it)) },
+      onOpen = {
+        onSelect(settingsId(it))
+        onOpen()
+      },
+      onClick = { onOpen() },
       modifier = Modifier.fillMaxSize(),
       rowHeight = SettingsLook.treeRowHeight,
       topInset = 0.dp,
@@ -444,6 +513,33 @@ private fun Banner(path: List<SettingsNode>, revertEnabled: Boolean, onRevert: (
       enabled = revertEnabled,
       modifier = Modifier.alignByBaseline(),
     )
+  }
+}
+
+/** The banner on a narrow window: an arrow back to the tree and the page's own name, cut to fit. */
+@Composable
+private fun NarrowBanner(
+  name: String,
+  revertEnabled: Boolean,
+  onRevert: () -> Unit,
+  onBack: () -> Unit,
+) {
+  Row(
+    Modifier.fillMaxWidth()
+      .heightIn(min = SettingsLook.bannerHeight)
+      .padding(SettingsLook.bannerPadding),
+    horizontalArrangement = Arrangement.spacedBy(SettingsLook.crumbLeftGap),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    IconButton("expui/general/chevronLeft.svg", IdeateBundle.message("settings.back"), onBack)
+    BasicText(
+      name,
+      Modifier.weight(1f),
+      style = LocalClientFonts.current.label().copy(fontWeight = FontWeight.Bold),
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+    Link(IdeateBundle.message("settings.revert.changes"), onRevert, enabled = revertEnabled)
   }
 }
 

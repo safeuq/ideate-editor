@@ -708,3 +708,19 @@ project tree keeps it. Test: `TreeRowHighlightTest`.
 | Part | JetBrains Client | Ideate before | Ideate after | Same |
 |---|---|---|---|---|
 | Hover on a non-selected Settings row | none | rounded box | none | yes |
+
+## Addendum (2026-12-23, 13:21 IST): one part at a time on a narrow window (issue 537, D36)
+
+A phone at 420 dp gave the tree 244 dp and the page 176. Now a window narrower than 600 dp shows the tree or the page, each over the whole width (`SettingsPanes`). The banner is then an arrow, the page's own name and "Revert changes" (`NarrowBanner`).
+
+| Step | What happens |
+|---|---|
+| Settings opens | the tree, with the last page selected; opened at a given page, that page |
+| tap on a row | its page; the chevron only unfolds |
+| arrow keys | the selection moves; Enter opens a page |
+| arrow in the banner, Android's Back | the tree, same scroll place, same open groups; the next Back is Cancel |
+| link from a page to another | that page |
+
+The page stays selected in the session while the tree shows, so its delayed check still runs: a box ticked just before going back turns Apply on. Apply, OK and Cancel work from both.
+
+Checked at 420 × 800 on the desktop and on an emulator (393 × 807 dp, Search with the keyboard open, font size 150 %). A phone held sideways is wider than 600 dp and shows both parts.

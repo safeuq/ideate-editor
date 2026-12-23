@@ -124,6 +124,8 @@ fun ProjectTreeView(
   onCheck: (TreeNode) -> Unit = {},
   /** A double click on a row with no children; null: the same as Enter. */
   onDoubleClick: ((TreeNode) -> Unit)? = null,
+  /** A click or tap on a row, after it is selected; the arrow keys only select. */
+  onClick: (TreeNode) -> Unit = {},
   rowHeight: Dp = Islands.treeRowHeight,
   /** Above the first row and below the last: Tree.border's top, none for Settings' tree. */
   topInset: Dp = Islands.treeTopInset,
@@ -244,6 +246,7 @@ fun ProjectTreeView(
           onPress = {
             focusRequester.requestFocus()
             onSelect(node)
+            onClick(node)
           },
           onDoubleClick = {
             if (onDoubleClick != null && !node.hasChildren) onDoubleClick(node)
