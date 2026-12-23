@@ -10,6 +10,7 @@ import com.jetbrains.codeWithMe.model.RdConnectionTraffic
 import com.jetbrains.codeWithMe.model.RdForwardedPortDescriptor
 import com.jetbrains.codeWithMe.model.RdPortDirectionType
 import com.jetbrains.codeWithMe.model.RdPortId
+import com.jetbrains.codeWithMe.model.RdPortStateFailed
 import com.jetbrains.codeWithMe.model.RdPortStateListening
 import com.jetbrains.codeWithMe.model.RdPortType
 import com.jetbrains.codeWithMe.model.RdSocketAddress
@@ -25,6 +26,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -101,5 +103,58 @@ class PortForwardingTest {
       assertEquals("pong", String(socket.getInputStream().readBytes()))
     }
     busy.close()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/618
+   *
+   * Others could reach a port that listens on `0.0.0.0` or on a name, which may be any address. The
+   * client opens none, also not another port in its place, and says why (docs/deviations.md D51).
+   */
+  @Test
+  fun anAddressOthersCanReachIsRefused() {
+    for (address in listOf("0.0.0.0", "::", "", "192.0.2.1", "localhost.example.com")) {
+      val failed = assertNotNull(stateOf(address) as? RdPortStateFailed, address)
+      assertContains(failed.failedReason.orEmpty(), "only on this device, not on $address")
+    }
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/618 */
+  @Test
+  fun thisDevicesOwnAddressesAreServed() {
+    for (address in listOf("127.0.0.1", "::1", "localhost")) {
+      val listening = assertNotNull(stateOf(address) as? RdPortStateListening, address)
+      val loopback = if (address == "::1") address else "127.0.0.1"
+      Socket(loopback, listening.socketAddress.port).close()
+    }
+  }
+
+  /** The client's state for a forward the backend asks for at [networkInterface]. */
+  private fun stateOf(networkInterface: String): Any? {
+    val freePort = ServerSocket(0).use { it.localPort }
+    val portId = RdPortId(FORWARDED_PORT, UUID.randomUUID())
+    val states = LinkedBlockingQueue<Any>()
+    fakeBackend.backend { protocol ->
+      val model = protocol.portForwardingModel
+      model.frontendPortStates.adviseOn(protocol.lifetime, SynchronousScheduler) { event ->
+        if (event.key == portId) event.newValueOpt?.let { states += it }
+      }
+      model.ports[portId] =
+        RdForwardedPortDescriptor(
+          portId,
+          RdPortType.NON_USER_TCP,
+          RdPortDirectionType.DIRECT,
+          FORWARDED_PORT,
+          PortStrategy.REASSIGN_WHEN_BUSY,
+          emptyList(),
+          RdSocketAddress(networkInterface, freePort),
+        )
+    }
+    return states.poll(5, TimeUnit.SECONDS)
+  }
+
+  private companion object {
+    /** The backend's port; nothing connects to it here. */
+    const val FORWARDED_PORT = 3000
   }
 }

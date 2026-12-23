@@ -29,6 +29,7 @@ import com.jetbrains.rd.util.reactive.adviseOn
 import com.jetbrains.rd.util.threading.SingleThreadScheduler
 import com.jetbrains.rd.util.threading.SynchronousScheduler
 import java.io.IOException
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -175,10 +176,16 @@ internal class ServerSocketWrapper(
   private fun createListeningSocket(): ServerSocket {
     val desired =
       descriptor.desiredSocketAddress ?: RdSocketAddress("127.0.0.1", descriptor.portNumber)
+    val address = loopbackAddress(desired.networkInterface)
+    if (address == null) {
+      val reason = "Ideate listens only on this device, not on ${desired.networkInterface}"
+      setState(RdPortStateFailed(reason))
+      throw IOException(reason)
+    }
     val socket = ServerSocket().apply { reuseAddress = true }
     val listening =
       try {
-        socket.bind(InetSocketAddress(desired.networkInterface, desired.port), 1000)
+        socket.bind(InetSocketAddress(address, desired.port), 1000)
         desired
       } catch (busy: IOException) {
         if (descriptor.portStrategy != PortStrategy.REASSIGN_WHEN_BUSY) {
@@ -186,7 +193,7 @@ internal class ServerSocketWrapper(
           throw busy
         }
         try {
-          socket.bind(InetSocketAddress(desired.networkInterface, 0), 1000)
+          socket.bind(InetSocketAddress(address, 0), 1000)
         } catch (retry: IOException) {
           setState(RdPortStateFailed(retry.message))
           throw retry
@@ -292,6 +299,19 @@ internal class ServerSocketWrapper(
   }
 
   private companion object {
+    /**
+     * The address to listen on for the backend's [networkInterface], null when others could reach
+     * it (Deviation D51, docs/deviations.md). The text is compared, never looked up: a name could
+     * resolve to any address. `localhost` is the loopback address itself, for the same reason.
+     */
+    fun loopbackAddress(networkInterface: String): InetAddress? =
+      when (networkInterface) {
+        "127.0.0.1",
+        "::1" -> InetAddress.getByName(networkInterface)
+        "localhost" -> InetAddress.getLoopbackAddress()
+        else -> null
+      }
+
     /** `PortForwardingUtilsKt.readable`, e.g. `LISTENING - 127.0.0.1:64023`. */
     fun readable(state: RdPortState?) =
       when (state) {
