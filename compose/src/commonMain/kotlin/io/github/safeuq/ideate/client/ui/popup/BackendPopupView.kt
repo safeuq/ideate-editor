@@ -265,11 +265,13 @@ internal fun ClientListPopupView(
   onCancel: () -> Unit,
   /** Left: a submenu closes back to its parent list (`ListPopupImpl`'s left key). */
   onLeft: (() -> Unit)? = null,
+  minimumWidth: Dp = 0.dp,
 ) {
   val popupFocus = remember { FocusRequester() }
   LaunchedEffect(Unit) { runCatching { popupFocus.requestFocus() } }
   Column(
-    Modifier.width(IntrinsicSize.Max)
+    Modifier.widthIn(min = minimumWidth)
+      .width(IntrinsicSize.Max)
       .popupContainer(Look.radius)
       .focusRequester(popupFocus)
       .onPreviewKeyEvent { event ->

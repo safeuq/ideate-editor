@@ -46,3 +46,36 @@ Still to measure in JetBrains Client before building (the inspector could not op
 7. Live Before/After with the Run window (two runs), suites, push.
 
 No deviation expected. KDoc names `ToolWindowImpl.ToggleContentUiTypeAction` and `ComboContentLayout` / `ContentComboLabel`.
+
+## Addendum (2026-12-23 08:45 IST): built
+
+Measured in JetBrains Client 263.7307.200 (Problems, Group Tabs on), and Ideate in the desktop app:
+
+| | JetBrains Client | Ideate |
+|---|---|---|
+| Label | x 88 in the header, 41 high; Inter 13 bold; left inset 12, 3 before the 16 dp icon | the same (`ComboHeaderTab`) |
+| Icon | `LinkDropTriangle`, which `PlatformIconMappings.json` maps to `expui/general/chevronDown.svg` | that file |
+| List | under the label, at least as wide; rows 24, 8 above and below; the selected tab highlighted | the same (`TerminalTabList`, now for every window) |
+| One tab only | the name, no icon, no list (`isToDrawCombo`) | the same |
+| Header line | tabs count only while `TABBED` (`ToolWindowHeader.paintComponent`) | the same, so also under Structure's and Project's tabs |
+
+- Each cell of a split Terminal window has its own drop-down.
+- Every window's tabs are one `HeaderTabList` in `ClientScreen.kt`; `HeaderTabs` draws them as tabs or as the drop-down.
+  Terminal keeps its + and ▾ after it, and its right-click menu is the selected tab's.
+- Project's views are such tabs too. Its drop-down was there already (the title with the chevron, still a menu with
+  icons); with Group Tabs off, the views are tabs and there is no title (`HIDE_ID_LABEL`);
+  the first label is then at x 4, as measured for a split Terminal's other cells (terminal-parity.md).
+- `SavedLayout.grouped`, e.g. `{"Project": false, "Terminal": true}`, is `content_ui="combo"` or no attribute in the
+  file. Without an entry: Project and Notifications are grouped, as in `addPlatformDefaultsV2`.
+- An entry with `order="-1"` and no `content_ui` counts as no entry. Ideate wrote those before issue 505, and Project
+  would open as a row of tabs. The cost: on such a file, switching Project's Group Tabs off is forgotten at the next
+  start, until JetBrains Client has saved the file.
+
+Checked in the desktop app: Problems grouped and a tab picked from the list; Project as tabs; Terminal with two tabs
+grouped, picked and right-clicked; the attributes in the file; Project and Terminal after a restart;
+a grouped Terminal split right (the left cell has the drop-down, the right one with a single tab only its name).
+Tabs that do not fit scroll sideways, as Run's already did: at the default width "Project Files" loses about 2 dp at the
+hidden buttons' edge. How JetBrains Client shows Project's tabs at that width was not measured. Not checked by hand:
+Run, Structure and Android.
+Tests: `GroupedHeaderTabsTest`, `ToolWindowButtonsTest.aWindowWithTabsCanGroupThem`,
+`JetBrainsWorkspaceTest.groupTabsIsSavedAsContentUi`.

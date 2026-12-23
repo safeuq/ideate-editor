@@ -100,6 +100,12 @@ data class SavedLayout(
   /** Windows whose bar button the user hid (`show_stripe_button="false"`): `{"Database"}`. */
   val hiddenButtons: Set<String> = emptySet(),
   /**
+   * Whether a window's tabs are one drop-down, Group Tabs (`content_ui="combo"`): `{"Project":
+   * true, "Run": false}`. A window that isn't in it has its default ([groupsTabs]), and saving
+   * leaves its entry in the file as it is.
+   */
+  val grouped: Map<String, Boolean> = emptyMap(),
+  /**
    * JetBrains Client's `<recentWindows>`, most recently used first: `["Structure", "Project"]`.
    * Empty when saved: the file's list stays as it is.
    */
@@ -508,6 +514,15 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
           .filter { it.getAttribute("show_stripe_button") == "false" }
           .map { it.getAttribute("id") }
           .toSet(),
+      // An entry with order -1 was made by Ideate, which wrote no content_ui before issue 505: its
+      // Project would become eight tabs. JetBrains Client writes a real order.
+      grouped =
+        windows
+          .filter {
+            it.getAttribute("content_ui") == "combo" ||
+              (it.getAttribute("order").toIntOrNull() ?: -1) >= 0
+          }
+          .associate { it.getAttribute("id") to (it.getAttribute("content_ui") == "combo") },
       recent =
         component.children(RECENT).firstOrNull()?.children("value").orEmpty().map {
           it.textContent.trim()
@@ -535,18 +550,19 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * Merges [layout] into the project's `ToolWindowManager` `layoutV2`, as IntelliJ's
    * `WindowInfoImpl` writes it: each window in [SavedLayout.places] gets `visible="true"` or loses
    * the attribute, and `show_stripe_button="false"` while in [SavedLayout.hiddenButtons] (a closed
-   * window the file doesn't list, its button not hidden, is left out); a visible window's `weight`
-   * is its side's unified weight; a window new to the file gets `<window_info id="Commit"
-   * order="-1" …>` with `anchor` ("left" left out) and `side_tool`. `sideWeight` is set from
-   * [SavedLayout.sideWeights]; a window in [SavedLayout.windowWeights] gets that as its own
-   * `weight` instead, open or closed (`ToolWindowManagerDecorators.movedOrResized` keeps each
-   * window's own weight); `unified_weights` left, right and bottom are replaced. Every other
-   * element, attribute and window stays as it is. Empty [SavedLayout.unifiedWeights] and
-   * [SavedLayout.windowWeights] (the phone layouts) write no `weight` and no `unified_weights`.
-   * [SavedLayout.recent] non-empty replaces `<recentWindows>` (made right after `layoutV2` when
-   * missing); [SavedLayout.ideate] non-null replaces the `IdeateToolWindowLayout` component. A file
-   * without a layout gets [DEFAULT_LAYOUT] first: JetBrains Client uses its own default only while
-   * the file has none (`ToolWindowManagerState.noStateLoaded`), and then shows only what is listed.
+   * window the file doesn't list, its button not hidden, is left out), and `content_ui="combo"` as
+   * [SavedLayout.grouped] says; a visible window's `weight` is its side's unified weight; a window
+   * new to the file gets `<window_info id="Commit" order="-1" …>` with `anchor` ("left" left out)
+   * and `side_tool`. `sideWeight` is set from [SavedLayout.sideWeights]; a window in
+   * [SavedLayout.windowWeights] gets that as its own `weight` instead, open or closed
+   * (`ToolWindowManagerDecorators.movedOrResized` keeps each window's own weight);
+   * `unified_weights` left, right and bottom are replaced. Every other element, attribute and
+   * window stays as it is. Empty [SavedLayout.unifiedWeights] and [SavedLayout.windowWeights] (the
+   * phone layouts) write no `weight` and no `unified_weights`. [SavedLayout.recent] non-empty
+   * replaces `<recentWindows>` (made right after `layoutV2` when missing); [SavedLayout.ideate]
+   * non-null replaces the `IdeateToolWindowLayout` component. A file without a layout gets
+   * [DEFAULT_LAYOUT] first: JetBrains Client uses its own default only while the file has none
+   * (`ToolWindowManagerState.noStateLoaded`), and then shows only what is listed.
    */
   @Synchronized
   fun saveLayout(projectId: String, layout: SavedLayout) {
@@ -581,7 +597,8 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         id !in stored &&
           id !in layout.visible &&
           id !in layout.windowWeights &&
-          id !in layout.hiddenButtons
+          id !in layout.hiddenButtons &&
+          layout.grouped[id] != true
       )
         continue
       val window =
@@ -611,6 +628,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       // WindowInfoImpl.isShowStripeButton: written only when it isn't the default, true.
       if (id in layout.hiddenButtons) window.setAttribute("show_stripe_button", "false")
       else window.removeAttribute("show_stripe_button")
+      // WindowInfoImpl.contentUiType: written only when it isn't the default, TABBED.
+      layout.grouped[id]?.let {
+        if (it) window.setAttribute("content_ui", "combo") else window.removeAttribute("content_ui")
+      }
     }
     for (side in Side.entries) {
       val name = side.name.lowercase()

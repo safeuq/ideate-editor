@@ -643,6 +643,10 @@ object Islands {
   /** The first tab in a header without a title, a split window's other cells (read live). */
   val untitledHeaderTabStart = 4.dp
 
+  /** ContentComboLabel, new UI: headerTabLeftRightInsets().left, then ICONS_GAP to the chevron. */
+  val headerComboStartInset = 12.dp
+  val headerComboIconGap = 3.dp
+
   // IslandsTabPainter.getColors; a key the theme leaves out (EditorTabs.regularBackground,
   // regularBorderColor, hoverBorderColor in Islands) paints nothing.
   private fun colorOrTransparent(key: String) = color(key) { Color.Transparent }

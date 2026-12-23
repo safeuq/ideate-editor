@@ -246,6 +246,37 @@ class ToolWindowButtonsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/482
+   *
+   * A window that has had two tabs has Group Tabs before View Mode, checked while its tabs are one
+   * drop-down (`ToggleContentUiTypeAction`); Project's are by default, Run's aren't.
+   */
+  @Test
+  fun aWindowWithTabsCanGroupThem() {
+    var layout: SavedLayout? = null
+    val run = ToolWindow("Run", "Run", null, Place.BOTTOM_LEFT)
+    fun menu() =
+      windowMenu(
+        run.place,
+        maximized = false,
+        onMove = {},
+        onStretch = {},
+        onMaximize = {},
+        onRemove = {},
+        grouped = layout.groupsTabs(run.id),
+        onGroup = { layout = layout.groupingTabs(run, it) },
+      )
+    val item = menu().first() as MenuItem
+    assertEquals("Group Tabs" to false, item.label to item.checked)
+    item.onClick()
+    val checked = menu().first() as MenuItem
+    assertEquals(true, checked.checked)
+    checked.onClick()
+    assertEquals(false, layout.groupsTabs("Run"))
+    assertEquals(true, layout.groupsTabs("Project"))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/469
    *
    * ⋯ closes the left stripe's top part, after Structure's group when it has buttons

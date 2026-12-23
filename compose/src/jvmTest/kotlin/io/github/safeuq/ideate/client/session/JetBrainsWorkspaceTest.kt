@@ -435,6 +435,47 @@ class JetBrainsWorkspaceTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/482
+   *
+   * Group Tabs is `content_ui="combo"`, left out for tabs; a window nothing is known of keeps its
+   * entry. An entry Ideate made (order -1) without the attribute says nothing.
+   */
+  @Test
+  fun groupTabsIsSavedAsContentUi() {
+    val root = rootWithLayoutSample()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    val read = workspace.readLayout(projectId)!!
+    assertEquals(true, read.grouped["Project"])
+    assertEquals(false, read.grouped["Run"])
+    val layout =
+      SavedLayout(
+        visible = emptySet(),
+        unifiedWeights = emptyMap(),
+        sideWeights = emptyMap(),
+        places =
+          mapOf(
+            "Project" to Place.LEFT_TOP,
+            "Run" to Place.BOTTOM_LEFT,
+            "Find" to Place.BOTTOM_LEFT,
+          ),
+      )
+    workspace.saveLayout(
+      projectId,
+      layout.copy(visible = setOf("Find"), grouped = mapOf("Run" to true)),
+    )
+    assertEquals("combo", windowInfo(root, "Run").getAttribute("content_ui"))
+    assertEquals("combo", windowInfo(root, "Project").getAttribute("content_ui"))
+    assertEquals(null, workspace.readLayout(projectId)!!.grouped["Find"])
+
+    workspace.saveLayout(
+      projectId,
+      layout.copy(grouped = mapOf("Run" to false, "Project" to false)),
+    )
+    assertFalse(windowInfo(root, "Run").hasAttribute("content_ui"))
+    assertEquals(false, workspace.readLayout(projectId)!!.grouped["Project"])
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/171
    *
    * Saving into the sample keeps the rest.

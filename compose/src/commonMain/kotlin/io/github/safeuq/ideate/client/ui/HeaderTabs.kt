@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,18 +13,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -32,12 +37,17 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.safeuq.ideate.client.session.BackendToolWindowView
+import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.terminal.TerminalTabList
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.toolWindowTitle
 
 /**
  * One tab of a tool window's header (Terminal's shells, Run's "Main", Problems' "File"), as
@@ -181,29 +191,95 @@ private val TABBED_PANE_SELECTION_HEIGHT: Dp
   get() = Islands.int("TabbedPane.tabSelectionHeight", 3).dp
 
 /**
- * The tabs of a backend tool window with a painted panel (Run, Build) in its header: a chip per
- * `BeTab`, e.g. "Main" and "Slow". [onClose] gets the index of a tab closed by its button (only
- * tabs that are closeable have one).
+ * The tabs in a tool window's header: [names], e.g. Run's `["Main", "Slow"]`, and the [selected]
+ * one's index. [onSelect] and [onClose] get a tab's index; only the [closeable] ones have a close
+ * button.
+ */
+class HeaderTabList(
+  val names: List<String>,
+  val selected: Int,
+  val closeable: List<Boolean> = emptyList(),
+  val onClose: (Int) -> Unit = {},
+  val onSelect: (Int) -> Unit,
+)
+
+/**
+ * The [tabs] of a tool window's header: a [HeaderTab] each (`TabContentLayout`), or [grouped] into
+ * one [ComboHeaderTab] (`ComboContentLayout`).
  */
 @Composable
-fun BackendHeaderTabs(
-  view: BackendToolWindowView,
-  isActive: Boolean,
-  onSelect: (Int) -> Unit,
-  onClose: (Int) -> Unit,
-) {
+fun HeaderTabs(tabs: HeaderTabList, isActive: Boolean, grouped: Boolean) {
+  if (grouped) {
+    ComboHeaderTab(tabs.names, tabs.selected, tabs.onSelect)
+    return
+  }
   Row(
     Modifier.horizontalScroll(rememberScrollState()),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    view.tabs.forEachIndexed { index, name ->
+    tabs.names.forEachIndexed { index, name ->
       HeaderTab(
         name,
-        isSelected = index == view.selectedTab,
+        isSelected = index == tabs.selected,
         isActive = isActive,
-        onSelect = { onSelect(index) },
-        onClose = if (view.closeable.getOrNull(index) == true) ({ onClose(index) }) else null,
+        onSelect = { tabs.onSelect(index) },
+        onClose = if (tabs.closeable.getOrNull(index) == true) ({ tabs.onClose(index) }) else null,
       )
+    }
+  }
+}
+
+/**
+ * A window's tabs as one drop-down (Group Tabs), IntelliJ's `ContentComboLabel`: the [selected]
+ * tab's name in bold and a chevron. A click opens the list of [names] under it, at least as wide as
+ * the label (`ComboContentLayout.showContentPopup`); a row calls [onSelect] with its index. With
+ * one tab it is only the name (`isToDrawCombo`).
+ */
+@Composable
+fun ComboHeaderTab(names: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+  var listShown by remember { mutableStateOf(false) }
+  var width by remember { mutableStateOf(0) }
+  val several = names.size > 1
+  Box(Modifier.onSizeChanged { width = it.width }) {
+    Row(
+      Modifier.height(Islands.headerHeight)
+        .focusProperties { canFocus = false }
+        .then(
+          if (several)
+            Modifier.clickable(
+              remember { MutableInteractionSource() },
+              indication = null,
+              onClick = { listShown = true },
+            )
+          else Modifier,
+        )
+        .padding(start = Islands.headerComboStartInset),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      BasicText(
+        names.getOrNull(selected).orEmpty(),
+        Modifier.weight(1f, fill = false),
+        style = LocalClientFonts.current.toolWindowTitle(),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Spacer(Modifier.width(Islands.headerComboIconGap))
+      if (several)
+        LocalIcons.current.painter("expui/general/chevronDown.svg")?.let {
+          Image(it, null, Modifier.size(16.dp))
+        }
+    }
+    if (listShown) {
+      val close = { listShown = false }
+      AppPopup(DropDownPosition(beside = false), onDismissRequest = close) {
+        TerminalTabList(
+          names,
+          selected,
+          onSelect = onSelect,
+          onClose = close,
+          minimumWidth = with(LocalDensity.current) { width.toDp() },
+        )
+      }
     }
   }
 }

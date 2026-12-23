@@ -283,6 +283,22 @@ fun SavedLayout?.removedFromSidebar(window: ToolWindow): SavedLayout {
 }
 
 /**
+ * Whether the tabs of the window [id] are one drop-down (`WindowInfo.contentUiType` COMBO). When
+ * the layout doesn't say, as in `DefaultToolWindowLayoutBuilderImpl`: Project and Notifications
+ * are.
+ */
+fun SavedLayout?.groupsTabs(id: String): Boolean =
+  this?.grouped?.get(id) ?: (id == "Project" || id == "Notifications")
+
+/**
+ * The layout after Group Tabs was switched on [window] (`ToolWindowManagerImpl.setContentUiType`).
+ */
+fun SavedLayout?.groupingTabs(window: ToolWindow, grouped: Boolean): SavedLayout {
+  val base = this ?: SavedLayout(emptySet(), emptyMap(), emptyMap())
+  return base.copy(grouped = base.grouped + (window.id to grouped))
+}
+
+/**
  * The group ⋯ closes: the last one of the left stripe's top part that has buttons, e.g. LEFT_BOTTOM
  * (Structure) when it has any, else LEFT_TOP. ToolWindowToolbar.initMoreButton adds the More button
  * to the top stripe's parent, after every group of the top stripe.
@@ -716,7 +732,10 @@ fun ToolWindowPanel(
    */
   headerLine: Boolean,
   modifier: Modifier = Modifier,
-  /** Null: no title, as in the cells of a split window after its first (`HIDE_ID_LABEL`). */
+  /**
+   * Null: no title, as in the cells of a split window after its first and for Project's views as
+   * tabs (`HIDE_ID_LABEL`).
+   */
   title: String? = window.title,
   views: List<MenuEntry>? = null,
   /**
@@ -1178,8 +1197,8 @@ private object Bars {
 
 /**
  * The entries every window's ⋮ menu and tab menu end with, as in
- * `ToolWindowImpl.GearActionGroup.getChildren`: View Mode, Move To, Resize, a separator, Remove
- * from Sidebar (`RemoveStripeButtonAction`).
+ * `ToolWindowImpl.GearActionGroup.getChildren`: Group Tabs (`ToggleContentUiTypeAction`), View
+ * Mode, Move To, Resize, a separator, Remove from Sidebar (`RemoveStripeButtonAction`).
  */
 fun windowMenu(
   place: Place,
@@ -1188,8 +1207,14 @@ fun windowMenu(
   onStretch: (grow: Boolean) -> Unit,
   onMaximize: () -> Unit,
   onRemove: () -> Unit,
+  /** Group Tabs' check mark; null for a window that never had two tabs, which has no such item. */
+  grouped: Boolean? = null,
+  onGroup: (Boolean) -> Unit = {},
 ): List<MenuEntry> =
-  listOf(
+  listOfNotNull(
+    grouped?.let {
+      MenuItem(IdeateBundle.message("toolwindow.group.tabs"), checked = it) { onGroup(!it) }
+    },
     viewModeMenu,
     moveToMenu(place, onMove),
     resizeMenu(place.side, maximized, onStretch, onMaximize),

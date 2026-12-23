@@ -554,6 +554,7 @@ fun ClientScreen(
             windows.saved(),
             weights,
             latestButtons.value,
+            buttonsLayout?.grouped,
             recent,
             page,
             showBottom,
@@ -571,6 +572,7 @@ fun ClientScreen(
               neverListed,
               if (rememberSizeForEachWindow) windowWeights else emptyMap(),
               buttonsLayout?.hiddenButtons.orEmpty(),
+              buttonsLayout?.grouped.orEmpty(),
             )
           val saved =
             if (layout == ScreenLayout.WIDE) wide.copy(recent = recent)
@@ -832,6 +834,9 @@ fun ClientScreen(
     // The Problems window's selected tab, here for its header.
     var problemsTab by remember { mutableStateOf(ProblemsTab.FILE) }
 
+    // ToggleContentUiTypeAction.hadSeveralContents: a window that ever had two tabs keeps the item.
+    val hadSeveralTabs = remember { mutableSetOf<String>() }
+
     @Composable
     fun Window(window: ToolWindow, modifier: Modifier) {
       // Project's header picks the view: Project, Packages, Project Files, ….
@@ -845,6 +850,43 @@ fun ClientScreen(
       DisposableEffect(window.id) {
         onDispose { if (activeWindow == window.id) activeWindow = null }
       }
+      val tabs: HeaderTabList? =
+        when {
+          window == ToolWindow.TERMINAL ->
+            HeaderTabList(state.terminalWindowTabs.map { it.title }, selected = 0) {}
+          views != null ->
+            HeaderTabList(views.options.map { it.name }, views.options.indexOf(views.current)) {
+              session.chooseProjectView(views.options[it])
+            }
+          window == ToolWindow.STRUCTURE &&
+            !structureIsLux(state.toolWindows) &&
+            state.structurePhysical != null ->
+            listOf(StructureViews.LOGICAL, StructureViews.PHYSICAL).let { names ->
+              HeaderTabList(names, names.indexOf(state.structureTab)) {
+                session.setStructureTab(names[it])
+              }
+            }
+          window == ToolWindow.PROBLEMS ->
+            HeaderTabList(ProblemsTab.entries.map { it.title }, problemsTab.ordinal) {
+              problemsTab = ProblemsTab.entries[it]
+            }
+          else ->
+            state.backendViews[window.id]
+              ?.takeIf { it.panel != null && it.hasTabLabels() }
+              ?.let { view ->
+                HeaderTabList(
+                  view.tabs,
+                  view.selectedTab,
+                  view.closeable,
+                  onClose = { session.closeBackendTab(window.id, it) },
+                ) {
+                  session.selectBackendTab(window.id, it)
+                }
+              }
+        }
+      val tabCount = tabs?.names?.size ?: 0
+      if (tabCount > 1) hadSeveralTabs += window.id
+      val grouped = buttonsLayout.groupsTabs(window.id)
       // IntelliJ's group for every window (`createPopupGroup`): ends the gear menu and a tab's
       // menu.
       val windowGroup =
@@ -858,6 +900,8 @@ fun ClientScreen(
             closeWindow(window)
             buttonsLayout = buttonsLayout.removedFromSidebar(window)
           },
+          grouped = grouped.takeIf { window.id in hadSeveralTabs },
+          onGroup = { buttonsLayout = buttonsLayout.groupingTabs(window, it) },
         )
       // The window, or one [cell] of a split Terminal window.
       @Composable
@@ -869,13 +913,7 @@ fun ClientScreen(
           headerLine =
             headerLineShown(
               bottom = window.place.side == Side.BOTTOM,
-              tabCount =
-                if (cell != null) cell.ids.size
-                else
-                  state.backendViews[window.id]
-                    ?.takeIf { it.panel != null && it.hasTabLabels() }
-                    ?.tabs
-                    ?.size ?: 0,
+              tabCount = if (grouped) 0 else cell?.ids?.size ?: tabCount,
               toolbar =
                 state.backendViews[window.id]?.let {
                   it.panel == null && it.toolbar.isNotEmpty()
@@ -886,16 +924,21 @@ fun ClientScreen(
             if (it.hasFocus && cell != null) terminalSplits.focused(cell)
           },
           title =
-            if (cell == null || terminalSplits.isTopLeft(cell)) views?.current?.name ?: window.title
-            else null,
+            if (cell != null) window.title.takeIf { terminalSplits.isTopLeft(cell) }
+            else if (views == null) window.title
+            // Project's title is its drop-down; as tabs they have none.
+            else if (grouped) views.current?.name ?: window.title else null,
           views =
-            views?.options?.map { option ->
-              MenuItem(
-                option.name,
-                iconPath = option.iconPath,
-                onClick = { session.chooseProjectView(option) },
-              )
-            },
+            views
+              ?.options
+              ?.takeIf { grouped }
+              ?.map { option ->
+                MenuItem(
+                  option.name,
+                  iconPath = option.iconPath,
+                  onClick = { session.chooseProjectView(option) },
+                )
+              },
           headerContent =
             if (cell != null) {
               { isActive, buttonsAlpha ->
@@ -907,53 +950,14 @@ fun ClientScreen(
                   isActive,
                   buttonsAlpha,
                   windowGroup,
+                  grouped,
                 )
               }
-            } else if (
-              window == ToolWindow.STRUCTURE &&
-                !structureIsLux(state.toolWindows) &&
-                state.structurePhysical != null
-            ) {
-              { isActive, _ ->
-                Row {
-                  for (tab in listOf(StructureViews.LOGICAL, StructureViews.PHYSICAL)) {
-                    HeaderTab(
-                      tab,
-                      isSelected = tab == state.structureTab,
-                      isActive = isActive,
-                      onSelect = { session.setStructureTab(tab) },
-                      onClose = null,
-                    )
-                  }
-                }
-              }
-            } else if (window == ToolWindow.PROBLEMS) {
-              { isActive, _ ->
-                Row {
-                  for (tab in ProblemsTab.entries) {
-                    HeaderTab(
-                      tab.title,
-                      isSelected = tab == problemsTab,
-                      isActive = isActive,
-                      onSelect = { problemsTab = tab },
-                      onClose = null,
-                    )
-                  }
-                }
-              }
             } else
-              state.backendViews[window.id]
-                ?.takeIf { it.panel != null && it.hasTabLabels() }
-                ?.let { view ->
-                  { isActive, _ ->
-                    BackendHeaderTabs(
-                      view,
-                      isActive,
-                      onSelect = { session.selectBackendTab(window.id, it) },
-                      onClose = { session.closeBackendTab(window.id, it) },
-                    )
-                  }
-                },
+            // Project's drop-down is its title.
+            tabs
+                ?.takeIf { window != ToolWindow.PROJECT || !grouped }
+                ?.let { { isActive, _ -> HeaderTabs(it, isActive, grouped) } },
           actions = headerActions(window, state, session),
           onHeaderPress = {
             if (cell == null) focusRequest = window.id else terminalSplits.activate(cell)
@@ -2284,6 +2288,7 @@ internal fun savedLayout(
   neverListed: Map<String, Place> = emptyMap(),
   windowWeights: Map<String, Float> = emptyMap(),
   hiddenButtons: Set<String> = emptySet(),
+  grouped: Map<String, Boolean> = emptyMap(),
 ): SavedLayout {
   val sideWeights = mutableMapOf<String, Float>()
   for (side in Side.entries) {
@@ -2300,6 +2305,7 @@ internal fun savedLayout(
     sideWeights = sideWeights,
     windowWeights = windowWeights,
     hiddenButtons = hiddenButtons,
+    grouped = grouped,
     places =
       neverListed +
         (buttons.byPlace.values.flatten() + buttons.more + windows.open.values).associate {

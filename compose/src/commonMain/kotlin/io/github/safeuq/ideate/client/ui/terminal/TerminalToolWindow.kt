@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
@@ -32,6 +33,7 @@ import io.github.safeuq.ideate.client.session.terminal.TerminalKeyInput
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabOrigin
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabPlace
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
+import io.github.safeuq.ideate.client.ui.ComboHeaderTab
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
 import io.github.safeuq.ideate.client.ui.DropDownPosition
 import io.github.safeuq.ideate.client.ui.HeaderTab
@@ -89,6 +91,8 @@ fun TerminalHeaderTabs(
   /** The header buttons' alpha: + fades with them, as IntelliJ's `tabToolbar` does. */
   buttonsAlpha: Float,
   windowGroup: List<MenuEntry>,
+  /** Group Tabs: the tabs are one drop-down; its right-click menu is the selected tab's. */
+  grouped: Boolean,
 ) {
   val tabsState = cell.tabsState
   val tabs = cell.tabs(state.terminalWindowTabs)
@@ -103,11 +107,13 @@ fun TerminalHeaderTabs(
   val scope = rememberCoroutineScope()
   Row(verticalAlignment = Alignment.CenterVertically) {
     Row(
-      Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
+      // A drop-down shortens its name to the room there is, which a scrolling row doesn't tell.
+      Modifier.weight(1f, fill = false)
+        .then(if (grouped) Modifier else Modifier.horizontalScroll(rememberScrollState())),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       val ids = tabs.map { it.id }
-      for (tab in tabs) {
+      for (tab in if (grouped) listOfNotNull(selected) else tabs) {
         val rename = { _: String -> renaming = tab.id }.takeIf { session.canRenameTerminal(tab.id) }
         ContextMenuArea(
           entries = {
@@ -130,14 +136,19 @@ fun TerminalHeaderTabs(
           },
         ) {
           Box {
-            HeaderTab(
-              tab.title,
-              isSelected = tab.id == selected?.id,
-              isActive = isActive,
-              onSelect = { tabsState.selectedId = tab.id },
-              onClose = { session.closeTerminals(listOf(tab.id)) },
-              onDoubleClick = rename?.let { { it(tab.id) } },
-            )
+            if (grouped)
+              ComboHeaderTab(tabs.map { it.title }, tabs.indexOf(tab)) {
+                tabsState.selectedId = tabs[it].id
+              }
+            else
+              HeaderTab(
+                tab.title,
+                isSelected = tab.id == selected?.id,
+                isActive = isActive,
+                onSelect = { tabsState.selectedId = tab.id },
+                onClose = { session.closeTerminals(listOf(tab.id)) },
+                onDoubleClick = rename?.let { { it(tab.id) } },
+              )
             if (renaming == tab.id) {
               val close = { renaming = null }
               AppPopup(AboveAnchorCentre, onDismissRequest = close) {
@@ -241,7 +252,8 @@ internal fun TerminalPredefinedSessionList(
 /**
  * Show List of Tabs (`ShowContentAction`): `SelectContentStep`'s list popup of the tabs' [titles],
  * with speed search and the [selected] tab chosen at the start (`setDefaultOptionIndex`). A row
- * calls [onSelect] with its tab's index, then [onClose]. Terminal tabs have no icon.
+ * calls [onSelect] with its tab's index, then [onClose]. Tabs have no icon. Also the list of a
+ * grouped header ([ComboHeaderTab]).
  */
 @Composable
 internal fun TerminalTabList(
@@ -249,6 +261,7 @@ internal fun TerminalTabList(
   selected: Int,
   onSelect: (Int) -> Unit,
   onClose: () -> Unit,
+  minimumWidth: Dp = 0.dp,
 ) {
   val list =
     remember(titles) {
@@ -263,6 +276,7 @@ internal fun TerminalTabList(
       onClose()
     },
     onCancel = onClose,
+    minimumWidth = minimumWidth,
   )
 }
 
