@@ -327,6 +327,40 @@ class PhoneScreenTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/359
+   *
+   * A double tap in the Structure window the backend paints: its focus request turns an upright
+   * phone back to the editor page, as a double tap in Ideate's own trees does.
+   */
+  @Test
+  fun `the backend's focus request shows the editor page on a phone`() {
+    val session = session(listOf("Main.java"))
+    var backendRequests by mutableStateOf(0)
+    showUi(
+      411,
+      800,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          ClientScreen(
+            session.state
+              .collectAsState()
+              .value
+              .copy(
+                editorFocusRequests = backendRequests,
+                showRequest = ShowRequest(ToolWindow.STRUCTURE.id, 1),
+              ),
+            session,
+          )
+        }
+      },
+    ) {
+      waitUntil(timeoutMillis = 5_000) { !editorPageShows("document-") }
+      backendRequests++
+      waitUntil(timeoutMillis = 5_000) { editorPageShows("document-") }
+    }
+  }
+
+  /**
    * Double clicks a method in Structure on a wide screen; true when the editor has the focus. With
    * [byBackend] one click, then the focus request the backend sends for a window it paints. With
    * [newTab] the shown file has no editor for a moment after it, as a file opened anew.

@@ -287,3 +287,7 @@ JetBrains Client doesn't look at what caused a request: `FrontendFileEditorHost`
 A file that had no tab yet: the backend's request waits for the tab (`backendFocusEditor`). For Ideate's own trees the old editor had the focus and lost it when it went away, so a newly shown editor takes the focus when the editor had it last and no other view has it by then.
 
 Not after a finger's press, in both ways (the type of the press; Compose's `InputMode` is no help, a mouse click sets it to Touch too): the editor's focus opens the soft keyboard, which would cover the text just shown. A single click leaves the focus where it was.
+
+## Addendum (2026-12-23, 17:34 IST): issue 359, the phone
+
+The backend's focus request also turns an upright phone back to the editor page (`onNavigated`), as a double tap in Ideate's own trees does. That holds for a finger too: only the editor's focus, and with it the keyboard, stays away.

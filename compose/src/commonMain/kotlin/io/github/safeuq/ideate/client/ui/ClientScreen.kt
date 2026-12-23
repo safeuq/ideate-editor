@@ -975,7 +975,9 @@ fun ClientScreen(
     // → OpenSourceUtil.navigate(requestFocus = true). In a window the backend paints (Structure) it
     // asks for the focus itself. Not a finger's double tap: the focus would open the soft keyboard.
     LaunchedEffect(state.editorFocusRequests) {
-      if (state.editorFocusRequests > 0 && !fingerPress) editorFocusRequests++
+      if (state.editorFocusRequests == 0) return@LaunchedEffect
+      onNavigated()
+      if (!fingerPress) editorFocusRequests++
     }
     fun onOpenedFromWindow() {
       onNavigated()
