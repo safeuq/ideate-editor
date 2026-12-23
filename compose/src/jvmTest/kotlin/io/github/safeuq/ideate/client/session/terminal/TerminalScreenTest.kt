@@ -11,7 +11,13 @@ import com.jediterm.terminal.model.JediTerminal
 import com.jediterm.terminal.model.StyleState
 import com.jediterm.terminal.model.TerminalSelection
 import com.jediterm.terminal.model.TerminalTextBuffer
+import io.github.safeuq.ideate.client.ui.FindOptions
+import io.github.safeuq.ideate.client.ui.FindResult
+import io.github.safeuq.ideate.client.ui.findAll
 import io.github.safeuq.ideate.client.ui.terminal.Cell
+import io.github.safeuq.ideate.client.ui.terminal.TerminalMatch
+import io.github.safeuq.ideate.client.ui.terminal.terminalMatches
+import io.github.safeuq.ideate.client.ui.terminal.terminalSearchText
 import io.github.safeuq.ideate.client.ui.terminal.terminalSelectedText
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -324,5 +330,28 @@ class TerminalScreenTest {
     feed("${osc8(uri, "https://e.com/ab")}\r\nx${osc8(uri, "cdefghij")}\r\n")
     feed("${osc8(uri, "https://e.com/ab")}\r\n${osc8(uri, "XXXXXXXX")}")
     assertEquals(4, terminalOsc8Spans(screen()).map { it.link.id }.distinct().size)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/496
+   *
+   * Find sees a wrapped line as one line, as IntelliJ's terminal document does: `8 abc` is found
+   * over the edge and marked on both rows, and a match on a later line keeps its own row.
+   */
+  @Test
+  fun findMatchesAcrossAWrappedRow() {
+    feed("0123456789012345678 abcdef\r\nabc")
+    val screen = screen()
+    val lines = terminalLogicalLines(screen)
+    fun found(query: String): List<TerminalMatch> {
+      val result = findAll(terminalSearchText(lines), FindOptions(query)) as FindResult.Matches
+      return terminalMatches(lines, screen.columns, result.ranges)
+    }
+    val acrossTheEdge = found("8 abc").single()
+    assertEquals(
+      listOf(TerminalMatch(0, 18, 20), TerminalMatch(1, 0, 3)),
+      acrossTheEdge.perRow(screen.columns),
+    )
+    assertEquals(listOf(TerminalMatch(1, 0, 3), TerminalMatch(2, 0, 3)), found("abc"))
   }
 }

@@ -8,12 +8,14 @@ import kotlin.test.assertEquals
 
 /** The terminal's Find, as IntelliJ's `TerminalSearchSession`. */
 class TerminalSearchSessionTest {
-  private val lines = listOf("make", "error: one", "ok", "Error: two", "done")
+  private val lines =
+    listOf("make", "error: one", "ok", "Error: two", "done").mapIndexed { row, text -> text to row }
 
   private fun matches(options: FindOptions) =
     terminalMatches(
       lines,
-      (findAll(lines.joinToString("\n"), options) as FindResult.Matches).ranges,
+      20,
+      (findAll(terminalSearchText(lines), options) as FindResult.Matches).ranges,
     )
 
   /**

@@ -102,6 +102,7 @@ import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
 import io.github.safeuq.ideate.client.session.terminal.terminalFileUrl
 import io.github.safeuq.ideate.client.session.terminal.terminalLinkSpans
 import io.github.safeuq.ideate.client.session.terminal.terminalLogicalLineAt
+import io.github.safeuq.ideate.client.session.terminal.terminalLogicalLines
 import io.github.safeuq.ideate.client.session.terminal.terminalShownLinkSpans
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
 import io.github.safeuq.ideate.client.ui.EditorLineMetrics
@@ -442,10 +443,11 @@ fun TerminalView(
     if (!find.open) return@LaunchedEffect
     delay(100)
     val options = find.options
-    val lines = screen.lines.map { it.text }
-    val result = withContext(Dispatchers.Default) { findAll(lines.joinToString("\n"), options) }
+    val lines = terminalLogicalLines(screen)
+    val columns = screen.columns
+    val result = withContext(Dispatchers.Default) { findAll(terminalSearchText(lines), options) }
     find.result = result
-    matches = terminalMatches(lines, (result as? FindResult.Matches)?.ranges.orEmpty())
+    matches = terminalMatches(lines, columns, (result as? FindResult.Matches)?.ranges.orEmpty())
     if (find.searched == options) {
       currentMatch = currentMatch.coerceAtMost(matches.lastIndex)
       return@LaunchedEffect
@@ -607,8 +609,15 @@ fun TerminalView(
         background("BLOCK_TERMINAL_CURRENT_SEARCH_ENTRY", "SEARCH_RESULT_ATTRIBUTES")
     }
   val shownMatches =
-    remember(find.open, matches) {
-      if (find.open) matches.withIndex().groupBy { it.value.row } else emptyMap()
+    remember(find.open, matches, screen.columns) {
+      if (!find.open) emptyMap()
+      else
+        matches
+          .withIndex()
+          .flatMap { (index, match) ->
+            match.perRow(screen.columns).map { IndexedValue(index, it) }
+          }
+          .groupBy { it.value.row }
     }
   val scrollState = rememberScrollableState { delta ->
     // HintManager.HIDE_BY_SCROLLING.

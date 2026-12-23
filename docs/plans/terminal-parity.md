@@ -1036,3 +1036,21 @@ Compared with `TerminalToolWindowTabsManagerImpl` and `TerminalTabsPersistence` 
 - The hand-over waited for a new terminal with text. A restored one is blank until it is selected, and it couldn't be selected while the old ones were shown. A restored tab now counts (`HandOver.kt`).
 
 **Live (Mac):** connection cut through a local proxy, with a terminal in `/tmp`. Within 9 s its tab was back with a new shell in `/private/tmp`, and it took input. What the old shell had printed is gone, as after a restart. How JetBrains Client behaves on a reconnect wasn't measured.
+
+## Addendum (2026-12-23, 11:55 IST): #496, Find across a wrapped row
+
+Find now searches the logical lines (`terminalLogicalLines`, as the links do) instead of the rows joined by `"\n"`. IntelliJ's reworked terminal searches its document, where a wrapped line is one line.
+
+**Example on a 20-column terminal**, output `0123456789012345678 abcdef`:
+
+| Search | Before | Now |
+|---|---|---|
+| `8 abc` | nothing | one match, marked on row 0 (columns 18 to 20) and row 1 (columns 0 to 3) |
+
+- `TerminalMatch.end` may go past the width; `TerminalMatch.perRow` cuts it at each row's edge for drawing. The counter and Next/Previous still see one match.
+- **Still open:** a regex match across a real line break is marked on its first line only.
+- **Still open:** columns are text offsets, so after a wide character (CJK, two cells) a mark is drawn too far left. That was so before this change, and links have it too. That is issue 541.
+
+**Test:** `TerminalScreenTest.findMatchesAcrossAWrappedRow`.
+
+**Live (Mac, 2026-12-23):** a line ending in `needle`, printed so that `nee` is at the edge and `dle` on the next row, and a second `needle` below. Searching `needle` gave 1/1 before and 2/2 now, with both parts of the wrapped one marked. The Before check needed a restart: after a hot reload the app still ran the new search.

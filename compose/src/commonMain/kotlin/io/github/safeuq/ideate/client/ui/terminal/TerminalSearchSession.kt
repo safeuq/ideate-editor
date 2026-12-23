@@ -2,28 +2,50 @@ package io.github.safeuq.ideate.client.ui.terminal
 
 /**
  * A Find match in the terminal: [row] counts from the first history line, columns [start] until
- * [end].
+ * [end]. An [end] past the width goes on in the next rows (a line the terminal wrapped).
  */
-internal data class TerminalMatch(val row: Int, val start: Int, val end: Int)
+internal data class TerminalMatch(val row: Int, val start: Int, val end: Int) {
+  /** The match cut at the edge of each row, for a terminal [columns] wide. */
+  fun perRow(columns: Int): List<TerminalMatch> {
+    if (columns <= 0 || end <= columns) return listOf(this)
+    return (0..(end - 1) / columns).map {
+      TerminalMatch(row + it, if (it == 0) start else 0, minOf(end - it * columns, columns))
+    }
+  }
+}
+
+/** The text Find searches: the logical lines, so a wrapped line is one line as in IntelliJ. */
+internal fun terminalSearchText(lines: List<Pair<String, Int>>): String =
+  lines.joinToString("\n") { it.first }
 
 /**
  * IntelliJ's `TerminalSearchSession` (reworked terminal): the editor's find bar over the terminal's
- * lines, searched as one text joined by line breaks ([io.github.safeuq.ideate.client.ui.findAll]).
- * Each of [ranges] becomes its row and columns. shortcut: a regex match across a line break is
- * drawn on its first line only; split it per row if people search across lines.
+ * logical [lines] (`terminalLogicalLines`), searched as one text ([terminalSearchText],
+ * [io.github.safeuq.ideate.client.ui.findAll]). Each of [ranges] becomes its row and columns.
+ * shortcut: a regex match across a line break is drawn on its first line only; split it per row if
+ * people search across lines.
  */
-internal fun terminalMatches(lines: List<String>, ranges: List<IntRange>): List<TerminalMatch> {
+internal fun terminalMatches(
+  lines: List<Pair<String, Int>>,
+  columns: Int,
+  ranges: List<IntRange>,
+): List<TerminalMatch> {
   val starts = IntArray(lines.size)
   var offset = 0
-  lines.forEachIndexed { row, line ->
-    starts[row] = offset
-    offset += line.length + 1
+  lines.forEachIndexed { index, (text, _) ->
+    starts[index] = offset
+    offset += text.length + 1
   }
   return ranges.map { range ->
     val found = starts.binarySearch(range.first)
-    val row = if (found >= 0) found else -found - 2
-    val start = range.first - starts[row]
-    TerminalMatch(row, start, minOf(range.last + 1 - starts[row], lines[row].length))
+    val index = if (found >= 0) found else -found - 2
+    val (text, firstRow) = lines[index]
+    val from = range.first - starts[index]
+    val to = minOf(range.last + 1 - starts[index], text.length)
+    // The line break after a full last row is still on that row.
+    val rowInLine = minOf(from, maxOf(0, text.length - 1)) / columns
+    val rowStart = rowInLine * columns
+    TerminalMatch(firstRow + rowInLine, from - rowStart, to - rowStart)
   }
 }
 
