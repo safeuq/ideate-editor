@@ -4,11 +4,14 @@ import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -95,6 +98,28 @@ class SecondJoinTest {
     controller.leave()
     controller.connectLink(link, openFile = null)
     assertEquals(joins[1].accepted.encode(), assertNotNull(joins[2].identity).encode())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/458
+   *
+   * One window shows one connection: when another link is accepted, the connection it replaces
+   * ends. It stayed connected with no screen, out of reach of [ConnectController.close].
+   */
+  @Test
+  fun anAcceptedLinkEndsTheConnectionBefore() = acceptingEveryLink { controller, joins ->
+    controller.connectLink("tcp://127.0.0.1:1#jt=e29d662f&fp=A7FD8A50", openFile = null)
+    main.scheduler.advanceUntilIdle()
+    val ended = CountDownLatch(1)
+    joins[0].session.connection.lifetime.onTermination { ended.countDown() }
+    assertSame(joins[0].session, controller.session)
+
+    controller.connectLink("tcp://127.0.0.1:2#jt=e29d662f&fp=A7FD8A50", openFile = null)
+    assertEquals(1, ended.count, "the first stays until the second is accepted")
+    main.scheduler.advanceUntilIdle()
+
+    assertSame(joins[1].session, controller.session)
+    assertTrue(ended.await(5, TimeUnit.SECONDS), "the first connection ended")
   }
 
   private class Join(

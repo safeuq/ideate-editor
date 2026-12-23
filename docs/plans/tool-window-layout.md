@@ -946,3 +946,9 @@ button went and Project stood under ⋯, the file had `show_stripe_button="false
 back and the attribute was gone. Not checked by hand: a restart with a removed button, and Android.
 Tests: `SavedLayoutTest.aRemovedButtonIsSavedUntilTheWindowIsShownAgain`,
 `ToolWindowButtonsTest.aWindowRemovedFromTheSidebarGoesUnderMore`, `theWindowMenuEndsWithRemoveFromSidebar`.
+
+## Addendum (2026-12-23 08:09 IST): restart with a removed button (issue 483)
+
+Checked in the desktop app: started on a layout file with `<window_info id="Project" order="-1" weight="0.33"
+show_stripe_button="false" />` (the entry as Ideate writes it, set by hand for this check), the bar had no Project
+button and the attribute stayed in the file. Android is still not checked.

@@ -75,3 +75,14 @@ The measurements above give AlertDialog's icon as 28 × 28, with the text at x 4
 JetBrains Client makes a new `ThinClientId` for each connection. The saved identity is still used when its session isn't open (from the history, after Back) and by a reconnect.
 
 Tests: `SecondJoinTest.theOpenSessionsLinkConnectsAsAnotherClient`, and `SecondJoinLiveTest` (desktop, needs `DRIVER_LINK`), run against an IntelliJ IDEA 263.7307.200 backend: fails before the fix, passes after. Not run on Android, where the issue was seen; both use this code.
+
+## Addendum 2026-12-23, 08:09 IST: an accepted link ends the connection before (issue 458)
+
+| A second link while a session is open | Before | Now |
+| --- | --- | --- |
+| The backend accepts it | the new session is shown; the old one stayed connected with no screen, and nothing could close it | the new session is shown, and every session of the old connection stops; its backend keeps running |
+| It fails (used, wrong, unreachable) | the old session stays (issue 457) | the same |
+
+No exit question is asked, because the backend isn't stopped. This departs from JetBrains Client, where the first window stays connected: docs/deviations.md D23.
+
+Test: `SecondJoinTest.anAcceptedLinkEndsTheConnectionBefore`, which fails without the change. Not checked by hand with two backends.

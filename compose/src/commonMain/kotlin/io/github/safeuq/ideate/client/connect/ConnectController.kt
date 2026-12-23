@@ -619,6 +619,9 @@ class ConnectController(
           if (pending !== candidate || attempt !== current) return@launch
           failure?.cancel()
           pending = null
+          // One window shows one connection: the one before ends (docs/deviations.md D23).
+          stopSessions()
+          closedProjects = emptyList()
           session = candidate
           opener = candidate
           onAccepted(current, encoded)
