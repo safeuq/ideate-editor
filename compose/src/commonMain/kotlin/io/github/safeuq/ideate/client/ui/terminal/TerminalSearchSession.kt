@@ -1,17 +1,20 @@
 package io.github.safeuq.ideate.client.ui.terminal
 
+import io.github.safeuq.ideate.client.session.terminal.TerminalScreen
+import io.github.safeuq.ideate.client.session.terminal.terminalCells
+
 /**
  * A Find match in the terminal: [row] counts from the first history line, columns [start] until
- * [end]. An [end] past the width goes on in the next rows (a line the terminal wrapped).
+ * [end]. A match over the edge of a line the terminal wrapped goes on in [nextRows].
  */
-internal data class TerminalMatch(val row: Int, val start: Int, val end: Int) {
-  /** The match cut at the edge of each row, for a terminal [columns] wide. */
-  fun perRow(columns: Int): List<TerminalMatch> {
-    if (columns <= 0 || end <= columns) return listOf(this)
-    return (0..(end - 1) / columns).map {
-      TerminalMatch(row + it, if (it == 0) start else 0, minOf(end - it * columns, columns))
-    }
-  }
+internal data class TerminalMatch(
+  val row: Int,
+  val start: Int,
+  val end: Int,
+  val nextRows: List<TerminalMatch> = emptyList(),
+) {
+  /** The match's part on each row. */
+  fun perRow(): List<TerminalMatch> = listOf(copy(nextRows = emptyList())) + nextRows
 }
 
 /** The text Find searches: the logical lines, so a wrapped line is one line as in IntelliJ. */
@@ -20,14 +23,14 @@ internal fun terminalSearchText(lines: List<Pair<String, Int>>): String =
 
 /**
  * IntelliJ's `TerminalSearchSession` (reworked terminal): the editor's find bar over the terminal's
- * logical [lines] (`terminalLogicalLines`), searched as one text ([terminalSearchText],
+ * logical [lines] (`terminalLogicalLines` of [screen]), searched as one text ([terminalSearchText],
  * [io.github.safeuq.ideate.client.ui.findAll]). Each of [ranges] becomes its row and columns.
  * shortcut: a regex match across a line break is drawn on its first line only; split it per row if
  * people search across lines.
  */
 internal fun terminalMatches(
+  screen: TerminalScreen,
   lines: List<Pair<String, Int>>,
-  columns: Int,
   ranges: List<IntRange>,
 ): List<TerminalMatch> {
   val starts = IntArray(lines.size)
@@ -42,10 +45,9 @@ internal fun terminalMatches(
     val (text, firstRow) = lines[index]
     val from = range.first - starts[index]
     val to = minOf(range.last + 1 - starts[index], text.length)
-    // The line break after a full last row is still on that row.
-    val rowInLine = minOf(from, maxOf(0, text.length - 1)) / columns
-    val rowStart = rowInLine * columns
-    TerminalMatch(firstRow + rowInLine, from - rowStart, to - rowStart)
+    val parts =
+      terminalCells(screen, firstRow, from, to).map { TerminalMatch(it.row, it.start, it.end) }
+    parts.first().copy(nextRows = parts.drop(1))
   }
 }
 

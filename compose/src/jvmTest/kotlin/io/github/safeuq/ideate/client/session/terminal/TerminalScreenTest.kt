@@ -342,16 +342,64 @@ class TerminalScreenTest {
   fun findMatchesAcrossAWrappedRow() {
     feed("0123456789012345678 abcdef\r\nabc")
     val screen = screen()
-    val lines = terminalLogicalLines(screen)
-    fun found(query: String): List<TerminalMatch> {
-      val result = findAll(terminalSearchText(lines), FindOptions(query)) as FindResult.Matches
-      return terminalMatches(lines, screen.columns, result.ranges)
-    }
-    val acrossTheEdge = found("8 abc").single()
+    val acrossTheEdge = found(screen, "8 abc").single()
     assertEquals(
       listOf(TerminalMatch(0, 18, 20), TerminalMatch(1, 0, 3)),
-      acrossTheEdge.perRow(screen.columns),
+      acrossTheEdge.perRow(),
     )
-    assertEquals(listOf(TerminalMatch(1, 0, 3), TerminalMatch(2, 0, 3)), found("abc"))
+    assertEquals(listOf(TerminalMatch(1, 0, 3), TerminalMatch(2, 0, 3)), found(screen, "abc"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/541
+   *
+   * A wide character is one character of text on two cells, with no space after it: `日本ab` is
+   * copied and found as it was printed, and marked on its cells.
+   */
+  @Test
+  fun wideCharactersAreCopiedAndFoundOnTheirCells() {
+    feed("日本ab 日本\r\n")
+    val screen = screen()
+    assertEquals("日本ab 日本", screen.lines.first().text)
+    assertEquals("日本ab 日本", terminalSelectedText(screen, Cell(0, 0), Cell(0, 19)))
+    assertEquals("本a", terminalSelectedText(screen, Cell(0, 2), Cell(0, 4)))
+    assertEquals(listOf(TerminalMatch(0, 0, 4), TerminalMatch(0, 7, 11)), found(screen, "日本"))
+    assertEquals(listOf(TerminalMatch(0, 4, 6)), found(screen, "ab"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/541
+   *
+   * Over a wrapped row's edge: a wide character that doesn't fit in the last cell goes to the next
+   * row, and JediTerm leaves a space, which IntelliJ's document keeps too.
+   */
+  @Test
+  fun wideCharactersAreMarkedOverAWrappedEdge() {
+    feed("012345678901234567x日本 ab")
+    val screen = screen()
+    assertEquals(
+      listOf(TerminalMatch(0, 18, 20), TerminalMatch(1, 0, 4)),
+      found(screen, "x 日本").single().perRow(),
+    )
+    val link =
+      TerminalHyperlink(
+        1,
+        start = 18,
+        end = 22,
+        style = null,
+        hoveredStyle = null,
+        followedStyle = null,
+      )
+    assertEquals(
+      listOf(TerminalLinkSpan(0, 18, 20, link), TerminalLinkSpan(1, 0, 4, link)),
+      terminalLinkSpans(screen, listOf(link)),
+    )
+    assertEquals("x 日本", terminalSelectedText(screen, Cell(0, 18), Cell(1, 3)))
+  }
+
+  private fun found(screen: TerminalScreen, query: String): List<TerminalMatch> {
+    val lines = terminalLogicalLines(screen)
+    val result = findAll(terminalSearchText(lines), FindOptions(query)) as FindResult.Matches
+    return terminalMatches(screen, lines, result.ranges)
   }
 }

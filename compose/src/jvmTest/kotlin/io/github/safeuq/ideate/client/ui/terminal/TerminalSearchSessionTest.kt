@@ -1,5 +1,9 @@
 package io.github.safeuq.ideate.client.ui.terminal
 
+import io.github.safeuq.ideate.client.session.terminal.TerminalRun
+import io.github.safeuq.ideate.client.session.terminal.TerminalScreen
+import io.github.safeuq.ideate.client.session.terminal.TerminalScreenLine
+import io.github.safeuq.ideate.client.session.terminal.terminalLogicalLines
 import io.github.safeuq.ideate.client.ui.FindOptions
 import io.github.safeuq.ideate.client.ui.FindResult
 import io.github.safeuq.ideate.client.ui.findAll
@@ -8,13 +12,19 @@ import kotlin.test.assertEquals
 
 /** The terminal's Find, as IntelliJ's `TerminalSearchSession`. */
 class TerminalSearchSessionTest {
-  private val lines =
-    listOf("make", "error: one", "ok", "Error: two", "done").mapIndexed { row, text -> text to row }
+  private val rows = listOf("make", "error: one", "ok", "Error: two", "done")
+  private val screen =
+    TerminalScreen.EMPTY.copy(
+      lines = rows.map { TerminalScreenLine(listOf(TerminalRun(0, it.length, it)), false) },
+      columns = 20,
+      rows = rows.size,
+    )
+  private val lines = terminalLogicalLines(screen)
 
   private fun matches(options: FindOptions) =
     terminalMatches(
+      screen,
       lines,
-      20,
       (findAll(terminalSearchText(lines), options) as FindResult.Matches).ranges,
     )
 

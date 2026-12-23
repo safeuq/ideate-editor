@@ -42,11 +42,43 @@ data class TerminalHyperlink(
 
 /**
  * A row's text in the links document: a row that continues on the next one (JediTerm's `isWrapped`)
- * is full width, its trailing spaces kept, so a logical line's offsets map to rows by dividing by
- * the width.
+ * keeps its trailing spaces.
  */
-internal fun TerminalScreenLine.documentText(columns: Int): String =
-  if (wrapped) text.padEnd(columns) else text
+internal val TerminalScreenLine.documentText: String
+  get() = if (wrapped) fullText else text
+
+/** Cells of one row: columns [start] until [end]. */
+internal data class TerminalCells(val row: Int, val start: Int, val end: Int)
+
+/**
+ * The cells of the characters [from] until [to] of the logical line that starts at [firstRow], a
+ * part per row; one empty part when there are none.
+ */
+internal fun terminalCells(
+  screen: TerminalScreen,
+  firstRow: Int,
+  from: Int,
+  to: Int,
+): List<TerminalCells> {
+  val parts = mutableListOf<TerminalCells>()
+  var row = firstRow
+  var rowStart = 0
+  while (true) {
+    val line = screen.lines[row]
+    val rowEnd = rowStart + line.documentText.length
+    val last = !line.wrapped || row == screen.lines.lastIndex
+    if (from < rowEnd && to > rowStart || last && parts.isEmpty())
+      parts +=
+        TerminalCells(
+          row,
+          line.columnAt(maxOf(from, rowStart) - rowStart),
+          line.columnAt((if (last) to else minOf(to, rowEnd)) - rowStart),
+        )
+    if (last || to <= rowEnd) return parts
+    rowStart = rowEnd
+    row++
+  }
+}
 
 /**
  * The screen's logical lines (rows joined where a row continues on the next one) with the index of
@@ -57,7 +89,7 @@ internal fun terminalLogicalLines(screen: TerminalScreen): List<Pair<String, Int
   val current = StringBuilder()
   var firstRow = 0
   screen.lines.forEachIndexed { row, line ->
-    current.append(line.documentText(screen.columns))
+    current.append(line.documentText)
     if (!line.wrapped || row == screen.lines.lastIndex) {
       lines += current.toString() to firstRow
       current.clear()
@@ -287,10 +319,6 @@ private fun isLineBreakGap(
   return breaks == 1 && text.isBlank()
 }
 
-/** The text of the runs between columns [from] and [to]. */
-private fun TerminalScreenLine.textIn(from: Int, to: Int): String =
-  runs.filter { it.column >= from && it.column + it.cells <= to }.joinToString("") { it.text }
-
 /** Where each of [links] is on [screen]'s rows; a link over a wrapped line gets a span per row. */
 internal fun terminalLinkSpans(
   screen: TerminalScreen,
@@ -312,19 +340,10 @@ internal fun terminalLinkSpans(
     val (text, firstRow) = lines[index]
     val from = (link.start - starts[index]).toInt()
     val to = minOf(link.end - starts[index], text.length.toLong()).toInt()
-    var at = from
-    while (at < to) {
-      val rowEnd = (at / screen.columns + 1) * screen.columns
-      val until = minOf(to, rowEnd)
-      spans +=
-        TerminalLinkSpan(
-          firstRow + at / screen.columns,
-          at % screen.columns,
-          (until - 1) % screen.columns + 1,
-          link,
-        )
-      at = until
-    }
+    if (from < to)
+      terminalCells(screen, firstRow, from, to).mapTo(spans) {
+        TerminalLinkSpan(it.row, it.start, it.end, link)
+      }
   }
   return spans
 }

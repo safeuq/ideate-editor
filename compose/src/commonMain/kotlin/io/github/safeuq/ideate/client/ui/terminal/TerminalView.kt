@@ -444,10 +444,9 @@ fun TerminalView(
     delay(100)
     val options = find.options
     val lines = terminalLogicalLines(screen)
-    val columns = screen.columns
     val result = withContext(Dispatchers.Default) { findAll(terminalSearchText(lines), options) }
     find.result = result
-    matches = terminalMatches(lines, columns, (result as? FindResult.Matches)?.ranges.orEmpty())
+    matches = terminalMatches(screen, lines, (result as? FindResult.Matches)?.ranges.orEmpty())
     if (find.searched == options) {
       currentMatch = currentMatch.coerceAtMost(matches.lastIndex)
       return@LaunchedEffect
@@ -609,13 +608,13 @@ fun TerminalView(
         background("BLOCK_TERMINAL_CURRENT_SEARCH_ENTRY", "SEARCH_RESULT_ATTRIBUTES")
     }
   val shownMatches =
-    remember(find.open, matches, screen.columns) {
+    remember(find.open, matches) {
       if (!find.open) emptyMap()
       else
         matches
           .withIndex()
           .flatMap { (index, match) ->
-            match.perRow(screen.columns).map { IndexedValue(index, it) }
+            match.perRow().map { IndexedValue(index, it) }
           }
           .groupBy { it.value.row }
     }
@@ -1053,7 +1052,7 @@ internal fun terminalLinkParts(
 ): List<Pair<TerminalRun, Color?>> {
   val runEnd = run.column + run.cells
   val inRun = links.filter { (span, _) -> span.start < runEnd && span.end > run.column }
-  if (inRun.isEmpty() || run.text.length != run.cells) return listOf(run to null)
+  if (inRun.isEmpty() || run.isWide) return listOf(run to null)
   val parts = mutableListOf<Pair<TerminalRun, Color?>>()
   var at = run.column
   fun part(until: Int, color: Color?) {
@@ -1081,10 +1080,9 @@ internal fun terminalSelectedText(screen: TerminalScreen, first: Cell, second: C
   return buildString {
     for (row in start.row..end.row) {
       val line = screen.lines.getOrNull(row)
-      val text = line?.text.orEmpty().padEnd(screen.columns)
       val from = if (row == start.row) start.column else 0
       val to = if (row == end.row) end.column + 1 else screen.columns
-      val part = text.substring(from.coerceAtMost(text.length), to.coerceAtMost(text.length))
+      val part = line?.textIn(from, to).orEmpty()
       val continues = row < end.row && line?.wrapped == true
       append(if (continues) part else part.trimEnd())
       if (row < end.row && !continues) append('\n')
@@ -1215,7 +1213,7 @@ private fun DrawScope.drawScreen(
       // The run is drawn on the widened cells: each glyph starts extra/2 into its cell, as
       // IntelliJ centres them (`ComplexTextFragment.java`:78-110). A wide character (CJK, two
       // cells) is a run of its own, centred on its cells as `TerminalPanel.drawChars` does.
-      val wide = run.text.length != run.cells
+      val wide = run.isWide
       val extra = metrics.cellWidth - metrics.glyphWidth
       val layout =
         if (extra > 0 && !wide)

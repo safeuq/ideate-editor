@@ -45,7 +45,11 @@ data class TerminalRun(
    * The OSC 8 target the run's text links to ([TerminalOsc8LinkInfo]), null outside OSC 8 links.
    */
   val linkUri: String? = null,
-)
+) {
+  /** One wide character: `convert` gives each a run of its own. */
+  val isWide
+    get() = text.length != cells
+}
 
 /**
  * [wrapped]: JediTerm's `isWrapped`, true on a row whose line ran past the edge and continues on
@@ -53,12 +57,59 @@ data class TerminalRun(
  */
 @Serializable
 data class TerminalScreenLine(val runs: List<TerminalRun>, val wrapped: Boolean) {
-  /** The line as plain text with columns kept, trailing spaces cut: `"red plain"`. */
+  /** The line as plain text, trailing spaces cut: `"red plain"`. */
   val text: String
+    get() = fullText.trimEnd()
+
+  /**
+   * [text] with its trailing spaces. A wide character is one character on two cells (the filler is
+   * dropped, as `CharBuffer.normalize` in IntelliJ's `TerminalUiUtils`), so offsets here aren't
+   * columns: see [columnAt].
+   */
+  val fullText: String
     get() = buildString {
-      for (run in runs) append(" ".repeat(maxOf(0, run.column - length))).append(run.text)
+      var column = 0
+      for (run in runs) {
+        append(" ".repeat(maxOf(0, run.column - column))).append(run.text)
+        column = run.column + run.cells
+      }
     }
-      .trimEnd()
+
+  /** The column where the character at [offset] of [fullText] starts, e.g. 4 for `a` in `日本ab`. */
+  fun columnAt(offset: Int): Int {
+    var column = 0
+    var left = offset
+    for (run in runs) {
+      val gap = maxOf(0, run.column - column)
+      if (left < gap) break
+      left -= gap
+      column = run.column
+      if (left < run.text.length) return column + if (run.isWide) 0 else left
+      left -= run.text.length
+      column += run.cells
+    }
+    return column + left
+  }
+
+  /** The text of the characters that start in columns [from] until [to]. */
+  fun textIn(from: Int, to: Int): String {
+    val text = StringBuilder()
+    var column = 0
+    fun add(start: Int, part: String, wide: Boolean = false) {
+      if (wide) {
+        if (start in from until to) text.append(part)
+      } else {
+        val first = (from - start).coerceIn(0, part.length)
+        text.append(part, first, (to - start).coerceIn(first, part.length))
+      }
+    }
+    for (run in runs) {
+      if (run.column > column) add(column, " ".repeat(run.column - column))
+      add(run.column, run.text, run.isWide)
+      column = run.column + run.cells
+    }
+    return text.toString()
+  }
 }
 
 @Serializable
@@ -138,7 +189,7 @@ internal class TerminalScreenReader(private val buffer: TerminalTextBuffer) {
         override fun linesDiscardedFromHistory(lines: List<TerminalLine>) {
           if (buffer.isUsingAlternateBuffer) return
           for (line in lines) {
-            discardedChars += convert(line).documentText(buffer.width).length
+            discardedChars += convert(line).documentText.length
             if (!line.isWrapped) {
               discardedLines++
               discardedChars++

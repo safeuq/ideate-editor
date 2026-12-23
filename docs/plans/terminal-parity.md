@@ -1108,3 +1108,21 @@ focused button). From the source and the bytecode, not seen in the live client.
 
 **Tests:** `TerminateProcessDialogTest.oneProcessHasTheClientsLayout`,
 `OpenUrlDialogTest.enterCancelsOnAMac`.
+
+## Addendum 2026-12-23 13:46 IST: text and columns of wide characters (issue 541)
+
+The note above ("a mark is drawn too far left") and the issue were wrong: nobody had tried it. What happened, with
+`日本ab`:
+
+| | Text of the row | Find `日本` | Copy |
+|---|---|---|---|
+| Before | `日 本 ab`: a space for each filler cell | not found | `日 本 ab` |
+| Now, and IntelliJ | `日本ab` (`CharBuffer.normalize` in `TerminalUiUtils.kt` drops the filler) | found | `日本ab` |
+
+- The marks were in the right place only because of those spaces. Now `TerminalScreenLine.columnAt` turns an offset
+  into its column, and `terminalCells` does it over the rows of a wrapped line, for Find and for the links.
+- The backend's link filters get the text without the spaces too, as JetBrains Client sends it.
+- A wide character that doesn't fit in a row's last cell goes to the next row, and JediTerm leaves a space there. That
+  space is text in IntelliJ too, so `x日本` isn't found over such an edge in either.
+- Checked live on a Mac: Find `日本` on two rows, before and after links, and the links' lines. Copying is only covered
+  by `TerminalScreenTest`.
