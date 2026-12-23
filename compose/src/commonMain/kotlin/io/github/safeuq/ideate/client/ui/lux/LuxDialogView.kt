@@ -308,7 +308,8 @@ internal fun rememberLuxFrame(
   val density = luxDensity(LocalDensity.current)
   val fonts = LocalClientFonts.current
   val fontResolver = LocalFontFamilyResolver.current
-  val painter = remember(dialog.id) { LuxPainter(images, fonts, fontResolver, density) }
+  val painter =
+    remember(dialog.id) { LuxPainter(images, fonts, fontResolver, density, dialog.diffBase) }
   val pixelSize =
     IntSize(
       (dialog.width * density.density).roundToInt().coerceAtLeast(1),

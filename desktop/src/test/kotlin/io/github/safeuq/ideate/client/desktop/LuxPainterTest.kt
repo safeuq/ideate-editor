@@ -16,12 +16,14 @@ import com.jetbrains.rd.ide.model.LxCachedImage
 import com.jetbrains.rd.ide.model.LxClearStateCommand
 import com.jetbrains.rd.ide.model.LxClipStateChange
 import com.jetbrains.rd.ide.model.LxColorPaint
+import com.jetbrains.rd.ide.model.LxDiffImage
 import com.jetbrains.rd.ide.model.LxDrawImageCommand
 import com.jetbrains.rd.ide.model.LxDrawOperation
 import com.jetbrains.rd.ide.model.LxDrawTextCommand
 import com.jetbrains.rd.ide.model.LxFillShapeCommand
 import com.jetbrains.rd.ide.model.LxFontStateChange
 import com.jetbrains.rd.ide.model.LxGradientPaint
+import com.jetbrains.rd.ide.model.LxImage
 import com.jetbrains.rd.ide.model.LxPaintStateChange
 import com.jetbrains.rd.ide.model.LxPlainFont
 import com.jetbrains.rd.ide.model.LxPngImageContent
@@ -33,6 +35,7 @@ import com.jetbrains.rd.ide.model.LxStateChange
 import com.jetbrains.rd.ide.model.LxTransformStateChange
 import com.jetbrains.rd.ide.model.NamedColor
 import com.jetbrains.rd.ide.model.RgbaColor
+import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.ui.lux.LuxImages
 import io.github.safeuq.ideate.client.ui.lux.LuxPainter
 import io.github.safeuq.ideate.client.ui.lux.PngDecoder
@@ -271,5 +274,43 @@ class LuxPainterTest {
     val afterRemove =
       paint(1f, op(LxDrawImageCommand(LxCachedImage(7), LxRect(80, 0, 16, 16), identity)))
     assertEquals(0f, afterRemove[88, 8].alpha, "removed images draw nothing")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/565
+   *
+   * Turning a phone gives a panel a new painter; the backend goes on sending changes to the image
+   * it sent before, e.g. a red one of which it now replaces the right half with blue.
+   */
+  @Test
+  fun `a new painter of a panel goes on from the panel's last image`() {
+    fun png(width: Int, color: Long) =
+      Surface.makeRasterN32Premul(width, 4).run {
+        canvas.clear(color.toInt())
+        makeImageSnapshot().encodeToData(EncodedImageFormat.PNG)!!.bytes
+      }
+    val identity = LxAffineTransform(doubleArrayOf(1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
+    val panel = LuxDialog(1, false, false, true, "", 40, 40)
+    fun paintAnew(image: LxImage): PixelMap {
+      val drawn = ImageBitmap(40, 40)
+      LuxPainter(
+          images,
+          ClientFonts(FontFamily.Monospace, FontFamily.SansSerif),
+          createFontFamilyResolver(),
+          Density(1f),
+          panel.diffBase,
+        )
+        .paint(
+          Canvas(drawn),
+          1f,
+          listOf(op(LxDrawImageCommand(image, LxRect(0, 0, 4, 4), identity))),
+        )
+      return drawn.toPixelMap()
+    }
+    paintAnew(LxCacheableImage(7, LxPngImageContent(png(4, 0xFFFF0000)), true))
+    val changed =
+      paintAnew(LxDiffImage(content = LxPngImageContent(png(2, 0xFF0000FF)), x = 2, y = 0))
+    assertEquals(Triple(255, 0, 0), changed.rgb(0, 1), "kept")
+    assertEquals(Triple(0, 0, 255), changed.rgb(3, 1), "changed")
   }
 }

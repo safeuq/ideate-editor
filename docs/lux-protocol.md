@@ -759,3 +759,9 @@ Example, a phone of 360 × 720 dp at density 2:
 - Android starts the activities over for a new font size. Each one's `onCreate` calls `setLuxScreen`; on a new scale every
   component gets its `graphicsConfiguration` again.
 - Unchanged: a status bar widget's click still sends window pixels, not dp.
+
+## Addendum (2026-12-23, 14:15 IST): the image a change is made to (issue 565)
+
+The last `keepForDiff` image belongs to the panel (`LuxDialog.diffBase`), no longer to its `LuxPainter`. Turning a phone
+on a Settings page, or a new font size, makes a new painter; the backend doesn't send the whole image again. Example: Code
+Editing's two radio buttons were gone after turning, with `[lux] not drawn: diff image without a base` in the log.

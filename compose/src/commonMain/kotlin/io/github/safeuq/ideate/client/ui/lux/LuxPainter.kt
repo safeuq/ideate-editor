@@ -83,6 +83,7 @@ import com.jetbrains.rd.ide.model.LxSubFamilyFont
 import com.jetbrains.rd.ide.model.LxTransformStateChange
 import com.jetbrains.rd.ide.model.NamedColor
 import com.jetbrains.rd.ide.model.RgbaColor
+import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.NO_KERNING
@@ -111,13 +112,12 @@ class LuxPainter(
   private val fonts: ClientFonts,
   fontFamilyResolver: FontFamily.Resolver,
   @Suppress("UNUSED_PARAMETER") density: Density,
+  /** The panel's own, so a new painter for it goes on from there ([LuxDialog.diffBase]). */
+  private val diffBase: LuxDiffBase = LuxDiffBase(),
 ) {
   private val textMeasurer =
     TextMeasurer(fontFamilyResolver, Density(1f, 1f), LayoutDirection.Ltr, cacheSize = 64)
   private var state = State()
-
-  /** The last image sent with `keepForDiff`: what an `LxDiffImage` patches (per dialog). */
-  private var diffBase: ImageBitmap? = null
 
   /** Kinds already reported as not drawn, so each is logged once. */
   private val skipped = HashSet<String>()
@@ -277,17 +277,17 @@ class LuxPainter(
   private fun imageOf(image: LxImage): ImageBitmap? =
     when (image) {
       is LxCacheableImage ->
-        images.store(image.id, image.content)?.also { if (image.keepForDiff) diffBase = it }
+        images.store(image.id, image.content)?.also { if (image.keepForDiff) diffBase.image = it }
       is LxCachedImage -> images.cached(image.id) ?: null.also { skip("unknown cached image") }
       is LxNonCacheableImage ->
-        images.decode(image.content)?.also { if (image.keepForDiff) diffBase = it }
+        images.decode(image.content)?.also { if (image.keepForDiff) diffBase.image = it }
       is LxDiffImage -> patchedDiffBase(image)
       else -> null.also { skip("image ${image::class.simpleName}") }
     }
 
   /** `ImageDiff.applyTo`: the last kept image with the diff's pixels replacing a region. */
   private fun patchedDiffBase(diff: LxDiffImage): ImageBitmap? {
-    val base = diffBase ?: return null.also { skip("diff image without a base") }
+    val base = diffBase.image ?: return null.also { skip("diff image without a base") }
     val patch = diff.content?.let(images::decode) ?: return base
     val patched = ImageBitmap(base.width, base.height)
     Canvas(patched).apply {
@@ -300,7 +300,7 @@ class LuxPainter(
         },
       )
     }
-    diffBase = patched
+    diffBase.image = patched
     return patched
   }
 
@@ -515,3 +515,8 @@ internal fun pathOf(shape: LxShape): Path =
 
 private fun rectOf(x: Double, y: Double, width: Double, height: Double) =
   Rect(x.toFloat(), y.toFloat(), (x + width).toFloat(), (y + height).toFloat())
+
+/** The last image sent with `keepForDiff`: what an `LxDiffImage` patches, one for each panel. */
+class LuxDiffBase {
+  internal var image: ImageBitmap? = null
+}

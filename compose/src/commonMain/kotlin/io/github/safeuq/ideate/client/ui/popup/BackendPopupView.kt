@@ -551,7 +551,8 @@ private fun LuxSurface(surface: LuxDialog, session: ClientSession) {
   val density = LocalDensity.current
   val fonts = LocalClientFonts.current
   val fontResolver = LocalFontFamilyResolver.current
-  val painter = remember(surface.id) { LuxPainter(images, fonts, fontResolver, density) }
+  val painter =
+    remember(surface.id) { LuxPainter(images, fonts, fontResolver, density, surface.diffBase) }
   val pixels =
     IntSize(
       (surface.width * density.density).roundToInt(),
