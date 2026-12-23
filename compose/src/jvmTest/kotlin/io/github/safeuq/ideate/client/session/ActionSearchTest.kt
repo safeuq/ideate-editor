@@ -452,4 +452,56 @@ class ActionSearchTest {
     assertEquals(4, ids("reformat").size)
     assertEquals(listOf("RenameElement"), ids("rename"))
   }
+
+  private fun page(
+    id: String,
+    name: String,
+    vararg children: SettingsNode,
+    group: Boolean = false,
+  ) = SettingsNode(id, name, 0, group, hasPage = !group, children.toList())
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/242
+   *
+   * Settings pages are found by name, below an action that matches as well. A group and a second
+   * page of the same name have no row. A page found is enough: disabled actions stay out.
+   */
+  @Test
+  fun `Settings pages are among the actions`() {
+    val settings =
+      listOf(
+        page(
+          "editor",
+          "Format group",
+          page("format", "Format"),
+          page("other", "Format"),
+          page("code", "Code Style", page("java", "Java Format")),
+          group = true,
+        ),
+      )
+    val results =
+      search.results(
+        "format",
+        includeDisabled = false,
+        presentations = mapOf("Format" to presentation("Format")),
+        settings = settings,
+      )
+    assertEquals(
+      listOf("Format", "ideate.settings:format", "ideate.settings:java"),
+      results.rows.map { it.actionId },
+    )
+    assertEquals(listOf(null, "Settings", "Settings"), results.rows.map { it.location })
+    assertEquals(
+      listOf("ideate.settings:push"),
+      search
+        .results(
+          "push",
+          includeDisabled = false,
+          presentations = mapOf("Vcs.Push" to presentation("Push...", enabled = false)),
+          settings = listOf(page("push", "Push")),
+        )
+        .rows
+        .map { it.actionId },
+    )
+  }
 }

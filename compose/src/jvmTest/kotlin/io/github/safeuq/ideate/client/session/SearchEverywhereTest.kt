@@ -325,6 +325,7 @@ class SearchEverywhereTest {
     val asked = mutableListOf<Triple<String, () -> Boolean, (ActionResults) -> Unit>>()
     val ran = mutableListOf<String>()
     val assigned = mutableListOf<String>()
+    val opened = mutableListOf<Pair<String, String>>()
     var popup: SearchPopup? = null
     val actions =
       object : ActionSearchBackend {
@@ -345,6 +346,11 @@ class SearchEverywhereTest {
         override fun assignShortcut(actionId: String) {
           assertEquals(null, popup, "the popup closes before the dialog opens")
           assigned += actionId
+        }
+
+        override fun openSettings(pageId: String, filter: String) {
+          assertEquals(null, popup, "the popup closes before the window opens")
+          opened += pageId to filter
         }
       }
     fun row(id: String) = ActionRow(id, id, null, null, null, null, true)
@@ -374,6 +380,13 @@ class SearchEverywhereTest {
     search.choose(popup!!.rows.single(), popup!!)
     assertEquals(listOf("ReformatCode"), ran)
     assertEquals(listOf("ReformatCode"), ActionHistory.ids(), "a chosen action is saved as recent")
+    // A Settings page (issue 242) opens with the typed text and isn't a recent action.
+    popup = shown
+    val page = ActionItemRow(row(SETTINGS_ID_PREFIX + "editing.templates"))
+    assertEquals(false, search.assignShortcut(page))
+    search.choose(page, popup!!)
+    assertEquals(listOf("editing.templates" to "refo"), opened)
+    assertEquals(listOf("ReformatCode"), ActionHistory.ids())
     ActionHistory.loadState(null)
   }
 
@@ -612,6 +625,8 @@ class SearchEverywhereTest {
         override fun run(actionId: String) {}
 
         override fun assignShortcut(actionId: String) {}
+
+        override fun openSettings(pageId: String, filter: String) {}
       }
     val (search, sink) = fakeSearch(SearchTab.ALL, actions)
     search.query("Main")
@@ -1102,6 +1117,8 @@ class SearchEverywhereTest {
     override fun run(actionId: String) {}
 
     override fun assignShortcut(actionId: String) {}
+
+    override fun openSettings(pageId: String, filter: String) {}
   }
 
   /**

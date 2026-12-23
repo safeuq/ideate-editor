@@ -426,10 +426,15 @@ interface ActionSearchBackend {
 
   /** Asks for a shortcut for [actionId], after the popup has closed. */
   fun assignShortcut(actionId: String)
+
+  /** Opens the Settings page [pageId] with [filter] in the window's search field. */
+  fun openSettings(pageId: String, filter: String)
 }
 
 internal fun canAssignShortcut(row: SearchRow?): Boolean =
-  row is ActionItemRow && !row.action.actionId.startsWith(FRONTEND_ONLY_ID_PREFIX)
+  row is ActionItemRow &&
+    !row.action.actionId.startsWith(FRONTEND_ONLY_ID_PREFIX) &&
+    !row.action.actionId.startsWith(SETTINGS_ID_PREFIX)
 
 /** The open Search Everywhere popup. */
 data class SearchPopup(
@@ -1010,6 +1015,12 @@ class SearchEverywhere(
    * closes the popup first and then runs, as `SeActionsAdaptedProvider.itemSelected`.
    */
   fun choose(row: SearchRow, current: SearchPopup) {
+    if (row is ActionItemRow && row.action.actionId.startsWith(SETTINGS_ID_PREFIX)) {
+      // GotoActionAction.openOptionOrPerformAction: the typed text filters the page tree.
+      close()
+      actions?.openSettings(row.action.actionId.removePrefix(SETTINGS_ID_PREFIX), current.query)
+      return
+    }
     if (row is ActionItemRow) {
       ActionHistory.save(row.action.actionId)
       close()

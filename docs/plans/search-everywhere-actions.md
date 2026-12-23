@@ -570,3 +570,24 @@ Fix: `Completion.addItem` reads the id with `deferredIconId` and swaps in the re
   ids from modules the client excludes in frontend mode (built from the client's plugin
   descriptors; tied to the client version), or (b) accept the difference with a D entry.
   Decision to head.
+
+## Addendum (2026-12-23, 16:40 IST): issue 242, Settings pages in the Actions tab
+
+What JetBrains Client does (`ActionAsyncProvider.processOptions`): two sources give `OptionDescription` rows.
+
+| Source | What it matches | Example row |
+|---|---|---|
+| (a) `GotoActionModel.getConfigurablesNames` | the display names of the Settings pages, with `buildMatcher(pattern)` | "Live Templates" … "Settings" |
+| (b) `SearchableOptionsRegistrarImpl.findAcceptableDescriptions` | the words of the options on the pages, stemmed | "Show inlay hints for:" … "Settings > Inlay Hints" |
+
+A third one, `processTopHits`, gives switches for boolean options.
+
+Built now: (a), `settingsRows` in `ActionSearch.kt`.
+
+- The names are the page tree the backend already sends for the Settings window (`RemoteSettings.pages()`), so nothing new is asked. Before that tree is there, no pages are listed.
+- A name is listed once; a group without a page has no row.
+- Weight: `calcElementWeight`, then minus `SETTINGS_PENALTY` (100), not below 0. At the same weight a page comes after the actions. On the All tab the rows go in by weight as the actions do.
+- A page that matches counts as something found, so "Include disabled actions" isn't ticked by itself then. The client ticks it only when the list stays empty (`SeActionsTab.autoToggle`, called by `SePopupContentPane` when nothing was found).
+- Choosing one closes the popup and opens the Settings window on the page with the typed text in its search field (`GotoActionAction.openOptionOrPerformAction` → `ShowSettingsUtilImpl.showSettingsDialog(project, id, text)`). It isn't saved as a recent action, and it has no Assign Shortcut (`getUnwrappedAction` is null for it).
+
+Not built: (b) and the switches (issue `597`). The client gets the backend's index over rd: ext `RemoteSearchableOptions`, call `requestOptions: Unit → List<SearchableOption(text, path, hit, configurableId, configurableDisplayName)>`, loaded once ahead of time by `ThinClientSearchableOptionsProvider` and added to its own index by `ThinClientSearchableOptionContributor`. The answer is large (about 20 MB as text in the protocol log; the size on the wire isn't measured), which matters on a phone. The Settings window's own search needs the same index.

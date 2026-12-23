@@ -284,7 +284,8 @@ internal class ActionSearch {
   /**
    * [search] as JetBrains Client's Actions tab: disabled actions are left out unless
    * [includeDisabled]; with nothing enabled left, it turns [includeDisabled] on by itself
-   * (`SeActionsFilter.isAutoTogglePossible`), as [ActionResults.includeDisabled] tells.
+   * (`SeActionsFilter.isAutoTogglePossible`), as [ActionResults.includeDisabled] tells. The pages
+   * of [settings] that match are among the rows ([settingsRows]).
    */
   fun results(
     pattern: String,
@@ -294,19 +295,23 @@ internal class ActionSearch {
     groupNames: Map<String, List<String>> = groups(),
     shortcutOf: (String) -> String? = { null },
     iconPath: (IconModel) -> String? = { null },
+    settings: List<SettingsNode> = emptyList(),
   ): ActionResults {
     val only = presentations.keys
+    val pages = settingsRows(settings, pattern)
     fun rows(withDisabled: Boolean) =
-      search(
-        pattern,
-        withDisabled,
-        presentations,
-        groupNames,
-        shortcutOf,
-        iconPath,
-        only,
-        groupPresentations,
-      )
+      (search(
+          pattern,
+          withDisabled,
+          presentations,
+          groupNames,
+          shortcutOf,
+          iconPath,
+          only,
+          groupPresentations,
+        ) + pages)
+        // By weight alone, as the popup's list; the client's options come after its actions.
+        .sortedByDescending(ActionRow::weight)
     val rows = rows(includeDisabled)
     if (includeDisabled || rows.isNotEmpty())
       return ActionResults(rows, includeDisabled, autoIncluded = false)
@@ -708,6 +713,43 @@ internal fun compareWeights(first: MatchedAction, second: MatchedAction): Int {
   first.text.length.compareTo(second.text.length).let { if (it != 0) return it }
   return first.groupNames.joinToString(" | ").compareTo(second.groupNames.joinToString(" | "))
 }
+
+/**
+ * The Settings pages whose name matches [pattern] (`ActionAsyncProvider.processOptions` over
+ * `GotoActionModel.getConfigurablesNames`), best first, e.g. "Live Templates" … "Settings". Each
+ * name once; no groups, which have no page.
+ */
+internal fun settingsRows(pages: List<SettingsNode>, pattern: String): List<ActionRow> {
+  if (pattern.isBlank()) return emptyList()
+  val matcher = buildMatcher(pattern)
+  val weightMatcher = buildWeightMatcher(pattern)
+  fun all(nodes: List<SettingsNode>): List<SettingsNode> = nodes.flatMap {
+    listOf(it) + all(it.children)
+  }
+  return all(pages)
+    .filter { it.hasPage && matcher.matches(it.displayName) }
+    .distinctBy { it.displayName.trim() }
+    .map { page ->
+      val weight = calcElementWeight(page.displayName, pattern, weightMatcher)
+      ActionRow(
+        actionId = SETTINGS_ID_PREFIX + page.id,
+        text = page.displayName,
+        location = IdeateBundle.message("settings.title"),
+        iconPath = null,
+        shortcut = null,
+        toggle = null,
+        enabled = true,
+        weight = maxOf(weight - SETTINGS_PENALTY, 0),
+      )
+    }
+    .sortedWith(compareByDescending(ActionRow::weight).thenBy { it.text.length })
+}
+
+/** The id prefix of [settingsRows]; the page's own id follows. */
+internal const val SETTINGS_ID_PREFIX = "ideate.settings:"
+
+/** `ActionSearchUtil.SETTINGS_PENALTY`: a page goes below an action that matches as well. */
+private const val SETTINGS_PENALTY = 100
 
 /** `MatchedValue.getTypeWeight` for an action. */
 private fun typeWeight(matched: MatchedAction): Int = if (matched.available) 0 else 2

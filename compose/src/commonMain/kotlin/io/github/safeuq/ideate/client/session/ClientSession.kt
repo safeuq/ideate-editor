@@ -2825,6 +2825,7 @@ class ClientSession(
           groupPresentations = answers,
           shortcutOf = { ActionMenus.shortcutText(it) },
           iconPath = { icon -> iconPaths(icon).firstOrNull() },
+          settings = remoteSettings?.takeIf { it.isReady() }?.pages()?.roots.orEmpty(),
         ),
       )
     }
@@ -4914,6 +4915,9 @@ class ClientSession(
                 if (allowsKeyboardShortcut(actionId))
                   mutableState.update { it.copy(assignShortcut = actionId) }
               }
+
+              override fun openSettings(pageId: String, filter: String) =
+                openSettingsWindow(SettingsOpen(pageId, filter))
             },
           ) { change ->
             mutableState.update { it.copy(search = change(it.search)) }
