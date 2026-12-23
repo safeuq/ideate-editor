@@ -991,6 +991,13 @@ class ConnectController(
     attempt?.let { switchProject(it, hostPath) }
   }
 
+  /** How the open session was opened, for the editor window's place ([WindowBoundsStore]). */
+  fun openedAs(): OpenedAs {
+    val current = checkNotNull(attempt) { "No connection" }
+    val path = wantedProject ?: current.project
+    return OpenedAs(current.editorsKey.removeSuffix(":${current.project}"), path)
+  }
+
   /**
    * Which project a connection's editors belong to. E.g. `link:192.168.0.105:5990`,
    * `termux:/data/data/com.termux/files/home/intellij/smoke`, `ssh:me@mac.local:/Users/me/smoke`.
@@ -1588,6 +1595,8 @@ fun EditorApp(
   session: ClientSession,
   fonts: ClientFonts,
   modifier: Modifier = Modifier,
+  /** Returns once the window has the size the project's tool windows are laid out in. */
+  awaitWindowPlace: suspend (projectId: String) -> Unit = {},
 ) {
   BoxWithConstraints(Modifier.fillMaxSize().background(Islands.windowBackground)) {
     val phone = screenLayout(maxWidth.value, maxHeight.value) != ScreenLayout.WIDE
@@ -1690,6 +1699,7 @@ fun EditorApp(
             insets = modifier,
             windows = windows,
             windowsRestored = controller.restoredWindows != null,
+            awaitWindowPlace = awaitWindowPlace,
           )
         }
         // An outline while the project slides, fading in and out with the corners: the backdrop

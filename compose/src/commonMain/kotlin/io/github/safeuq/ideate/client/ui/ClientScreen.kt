@@ -211,6 +211,8 @@ fun ClientScreen(
   windows: ToolWindowState = remember { ToolWindowState() },
   /** True when [windows] came from Android's process restore; the saved layout is then not read. */
   windowsRestored: Boolean = false,
+  /** Returns once the window has the size the project's tool windows are laid out in. */
+  awaitWindowPlace: suspend (projectId: String) -> Unit = {},
 ) {
   val fonts = LocalClientFonts.current
   var notice by remember { mutableStateOf<String?>(null) }
@@ -548,6 +550,7 @@ fun ClientScreen(
     LaunchedEffect(state.projectId) {
       val projectId = state.projectId ?: return@LaunchedEffect
       if (layoutRestoredFor == projectId) return@LaunchedEffect
+      awaitWindowPlace(projectId)
       // The previous project's sides and order must not apply to this one while its file is read.
       buttonsLayout = null
       // Nothing saved: the defaults, or the older connection-keyed panes rememberPaneWeights read.

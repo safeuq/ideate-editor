@@ -2,14 +2,16 @@ package io.github.safeuq.ideate.client
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toComposeImageBitmap
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.FrameWindowScope
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
-import androidx.compose.ui.window.rememberWindowState
 import io.github.safeuq.ideate.client.connect.ConnectApp
 import io.github.safeuq.ideate.client.connect.ConnectController
 import io.github.safeuq.ideate.client.connect.ConnectScreen
@@ -18,16 +20,22 @@ import io.github.safeuq.ideate.client.connect.EditorApp
 import io.github.safeuq.ideate.client.connect.SshSetup
 import io.github.safeuq.ideate.client.connect.StoredFolder
 import io.github.safeuq.ideate.client.connect.StoredText
+import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.desktop.ComponentGallery
 import io.github.safeuq.ideate.client.desktop.DesktopOpenSshFiles
 import io.github.safeuq.ideate.client.desktop.DesktopResources
+import io.github.safeuq.ideate.client.desktop.EditorWindowPlace
 import io.github.safeuq.ideate.client.desktop.FileSecretStore
 import io.github.safeuq.ideate.client.desktop.IdeateLocals
+import io.github.safeuq.ideate.client.desktop.KeepsItsPlace
 import io.github.safeuq.ideate.client.desktop.LocalShell
 import io.github.safeuq.ideate.client.desktop.LogFile
 import io.github.safeuq.ideate.client.desktop.MacFullScreenControlsManager
 import io.github.safeuq.ideate.client.desktop.MacSystemShortcuts
+import io.github.safeuq.ideate.client.desktop.PlacedWindow
 import io.github.safeuq.ideate.client.desktop.Snapshots
+import io.github.safeuq.ideate.client.desktop.defaultConnectionsBounds
+import io.github.safeuq.ideate.client.desktop.screens
 import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
@@ -53,6 +61,8 @@ import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.jetbrains.skia.Image
 
 /**
@@ -192,6 +202,7 @@ fun main(arguments: Array<String>) {
       else ClientScreen(session.state.value, session)
     }
   }
+  val windowBounds = WindowBoundsStore(FileText(dataFolder.resolve("window-bounds.json")))
   application {
     // Cmd+Q and the app menu's Quit, as MacOSApplicationProvider: macOS's own quit is cancelled and
     // the app exits by itself, after the exit question. Without it AWT ends the process at once.
@@ -213,26 +224,53 @@ fun main(arguments: Array<String>) {
     }
     // Two windows, one at a time, as IntelliJ's welcome frame and project frame: the connections
     // window (FlatWelcomeFrame's default 800 × 650), and the editor window while a session is
-    // open. Closing the editor window leaves the session, after the exit question; closing the
+    // open. Each opens where it was left. Closing the editor window leaves the session, after the
+    // exit question; closing the
     // connections window quits.
     val session = controller.session
     if (session == null) {
+      // Deviation D54 (docs/deviations.md): where it was left, not only on the same screen.
+      val place = remember {
+        PlacedWindow(windowBounds.connections, ::screens, ::defaultConnectionsBounds)
+      }
       IdeateWindow(
-        rememberWindowState(width = 800.dp, height = 650.dp),
+        place.state,
         clientLib,
         fonts,
         onClose = { controller.quit { SwingUtilities.invokeLater(::exitApplication) } },
       ) {
+        KeepsItsPlace(window, place) { if (place.moved) windowBounds.connections = place.current() }
         ConnectApp(controller, fonts)
       }
     } else {
+      val place = remember { EditorWindowPlace(windowBounds, controller.openedAs()) }
       IdeateWindow(
-        rememberWindowState(width = 1200.dp, height = 800.dp),
+        place.window.state,
         clientLib,
         fonts,
         onClose = controller::closeEditorWindow,
       ) {
-        EditorApp(controller, session, fonts)
+        KeepsItsPlace(window, place.window, place::save)
+        LaunchedEffect(session) {
+          session.state
+            .map { it.projectId to it.shownProject }
+            .distinctUntilChanged()
+            .collect { (id, path) ->
+              if (id == null) return@collect
+              place.shows(id, path)
+              if (window.isShowing) place.window.applyTo(window)
+            }
+        }
+        EditorApp(
+          controller,
+          session,
+          fonts,
+          awaitWindowPlace = { projectId ->
+            place.awaitPlace(projectId)
+            // The window takes its new size in one frame, and the screen is measured in the next.
+            repeat(2) { withFrameNanos {} }
+          },
+        )
       }
     }
   }
@@ -245,7 +283,7 @@ private fun IdeateWindow(
   clientLib: File,
   fonts: ClientFonts,
   onClose: () -> Unit,
-  content: @Composable () -> Unit,
+  content: @Composable FrameWindowScope.() -> Unit,
 ) {
   Window(onCloseRequest = onClose, title = "Ideate", state = windowState) {
     SyncThemeWithOs()
@@ -257,8 +295,9 @@ private fun IdeateWindow(
       window,
       clientLib,
       fonts,
-      content,
-    )
+    ) {
+      content()
+    }
   }
 }
 

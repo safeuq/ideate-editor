@@ -18,14 +18,19 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.connect.StoredText
+import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
+import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.CompletableDeferred
 
 /** The whole screen of a desktop window with tool windows on the left, right and bottom. */
 @OptIn(ExperimentalTestApi::class)
@@ -106,6 +111,67 @@ class WideWindowResizeTest {
       }
       size = DpSize(1200.dp, 900.dp)
       assertEquals(before, islands())
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/631 — the window gets the project's size a
+   * moment after it opened: the saved shares are taken of that size, and stay as they were saved.
+   */
+  @Test
+  fun theSavedSharesWaitForTheWindowsPlace() {
+    val projectId = "p-demo"
+    val workspace = JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile())
+    val left = ToolWindowButtons(mapOf(Place.LEFT_TOP to listOf(ToolWindow.PROJECT)), emptyList())
+    workspace.saveLayout(
+      projectId,
+      savedLayout(ToolWindowState(), PaneWeights(left = 0.25f), left),
+    )
+    val saved = workspace.readLayout(projectId)!!.unifiedWeights
+    val text =
+      object : StoredText {
+        var text: String? = null
+
+        override fun read() = text
+
+        override fun write(text: String) {
+          this.text = text
+        }
+      }
+    fakeBackend.backend { it.addSolution(1, "/home/demo") }
+    fakeBackend.settle()
+    val session =
+      fakeBackend.session("/home/demo", savedEditors = OpenEditors(text, workspace).slot("link"))
+    fakeBackend.settle()
+    var size by mutableStateOf(DpSize(1200.dp, 900.dp))
+    val placed = CompletableDeferred<Unit>()
+    showUi(
+      1800,
+      1200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          Box(Modifier.requiredSize(size)) {
+            ClientScreen(
+              session.state.collectAsState().value,
+              session,
+              awaitWindowPlace = {
+                assertEquals(projectId, it)
+                placed.await()
+              },
+            )
+          }
+        }
+      },
+    ) {
+      waitForIdle()
+      size = DpSize(1600.dp, 900.dp)
+      waitForIdle()
+      placed.complete(Unit)
+      // 0.25 of 1600 is 400, less the gap of 6.
+      waitUntil(timeoutMillis = 10_000) { islands().first().width == 394f }
+      mainClock.advanceTimeBy(2_000)
+      waitForIdle()
+      assertEquals(saved, workspace.readLayout(projectId)!!.unifiedWeights)
     }
   }
 }

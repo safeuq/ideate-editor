@@ -213,6 +213,7 @@ internal fun DialogButtons(
   val shown = if (IS_MAC) actions.drop(1) + default else actions
   val focusRequester = remember { FocusRequester() }
   // One row, as in IntelliJ; on a phone too narrow for it the last ones go to a second row.
+  // Deviation D55 (docs/deviations.md).
   FlowRow(
     modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.spacedBy(if (alert) 18.dp else 12.dp, Alignment.End),

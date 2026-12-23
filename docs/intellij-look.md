@@ -1392,3 +1392,9 @@ In Ideate, `TextMeasurer.stringWidth` and `Modifier.stringWidth` are the first r
 
 On the phone, Back does what the window's close button does: it asks first, and the answer can also stop the backend.
 "Leaves the session; the backend keeps running" in the table of the two windows holds for "Close and Keep Running".
+
+## Addendum, 2026-12-23: the two windows open where they were left (issue 631)
+
+The sizes in section 19 are the first ones only. Both windows open where they were left; without a saved place the
+connections window is 800 × 650 a third from the top, and the editor window at most 1400 × 1000 in the middle of the
+screen (IntelliJ's default, not 1200 × 800 any more). See `docs/plans/window-bounds.md`.
