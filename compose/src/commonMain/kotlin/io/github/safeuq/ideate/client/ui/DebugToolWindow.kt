@@ -340,17 +340,18 @@ private fun messageTree(message: String) =
 
 /** The rows as the tree draws them, in the theme's and the editor scheme's colours. */
 internal fun DebugVariables.asTree(scheme: EditorScheme?): ProjectTree {
-  fun theme(name: String) = Islands.color("Debugger.Variables.$name").toArgb().toLong()
+  // Whole keys, so that IslandsTest finds them.
+  fun theme(key: String) = Islands.color(key).toArgb().toLong()
   fun editor(key: String) = scheme?.style(listOf(listOf(key)))?.foreground
   // XDebuggerUIConstants and XValueTextRendererImpl.
   val colours =
     ValueStyle.entries.associateWith { style ->
       when (style) {
-        ValueStyle.NAME -> theme("valueForeground")
-        ValueStyle.CHANGED_NAME -> theme("changedValueForeground")
-        ValueStyle.TYPE -> theme("typeForeground")
-        ValueStyle.LOADING -> theme("collectingDataForeground")
-        ValueStyle.ERROR -> theme("errorMessageForeground")
+        ValueStyle.NAME -> theme("Debugger.Variables.valueForeground")
+        ValueStyle.CHANGED_NAME -> theme("Debugger.Variables.changedValueForeground")
+        ValueStyle.TYPE -> theme("Debugger.Variables.typeForeground")
+        ValueStyle.LOADING -> theme("Debugger.Variables.collectingDataForeground")
+        ValueStyle.ERROR -> theme("Debugger.Variables.errorMessageForeground")
         ValueStyle.STRING -> editor("DEFAULT_STRING")
         ValueStyle.NUMBER -> editor("DEFAULT_NUMBER")
         ValueStyle.KEYWORD -> editor("DEFAULT_KEYWORD")
