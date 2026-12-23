@@ -24,7 +24,7 @@ class KeymapDispatcherTest {
       return true
     }
 
-    override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Unit) {
+    override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
       performed += "backend:$actionId"
       answered(backendEnabled)
     }
@@ -160,7 +160,7 @@ class KeymapDispatcherTest {
 
         override val editableText = false
 
-        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Unit) {
+        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
           Thread {
             Thread.sleep(150)
             answered(true)
@@ -178,6 +178,57 @@ class KeymapDispatcherTest {
     } finally {
       KeymapDispatcher.log = oldLog
       KeymapShortcuts.backend = emptyMap()
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/520
+   *
+   * A backend that doesn't answer: the first key waits its time and is given up with a message, the
+   * next ones don't wait, and a late answer runs nothing. After that answer keys run again.
+   */
+  @Test
+  fun aKeyWithoutAnAnswerIsGivenUp() {
+    KeymapManager.loadState(null)
+    val gotoDeclaration =
+      if (KeymapManager.activeKeymap.name == Keymap.MAC_OS_X_10_5_PLUS_KEYMAP) "meta B"
+      else "control B"
+    KeymapShortcuts.backend = mapOf("GotoDeclaration" to emptyList())
+    KeymapShortcuts.backendTexts = mapOf("GotoDeclaration" to "Go to Declaration")
+    val oldAnswerMs = KeymapDispatcher.answerMs
+    KeymapDispatcher.answerMs = 400
+    val open = mutableListOf<(Boolean) -> Boolean>()
+    val silent =
+      object : KeyContext {
+        override fun perform(actionId: String) = false
+
+        override val editableText = false
+
+        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
+          open += answered
+        }
+      }
+    fun press(context: KeyContext): Long {
+      val start = System.nanoTime()
+      assertTrue(KeymapDispatcher.dispatch(stroke(gotoDeclaration), context, now = 0))
+      return (System.nanoTime() - start) / 1_000_000
+    }
+    try {
+      assertTrue(press(silent) >= 400)
+      assertEquals(
+        "Go to Declaration: no answer from the IDE Backend",
+        KeymapDispatcher.givenUp?.text,
+      )
+      val second = press(silent)
+      assertTrue(second < 300, "The second key waited $second ms")
+      assertEquals(listOf(false, false), open.map { it(true) })
+      // The backend answered, so a key waits for its answer again.
+      assertTrue(press(silent) >= 400)
+    } finally {
+      KeymapDispatcher.answerMs = oldAnswerMs
+      KeymapDispatcher.backendAnswered()
+      KeymapShortcuts.backend = emptyMap()
+      KeymapShortcuts.backendTexts = emptyMap()
     }
   }
 
@@ -217,7 +268,7 @@ class KeymapDispatcherTest {
 
         override val editableText = false
 
-        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Unit) {
+        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
           asked += actionId
           answered(false)
           answered(false)

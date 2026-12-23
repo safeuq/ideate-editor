@@ -476,3 +476,46 @@ hides the invisible items and merges adjacent separators (`ActionMenus.tidy`). T
 between every two visible items, as the sections each have one visible item here.
 
 Correction (2026-12-01, 04:41 IST): the addendum headed "06:05 IST" (pending row 88) was not taken from the clock; it was written at 03:34 IST (commit 6684500).
+
+## Addendum (2026-12-23, 10:20 IST): a shortcut right after typing (issue 520)
+
+Seen on 263.7307.200, on a backend that had just started, with a letter typed 0 to 40 ms before
+Reformat Code. The key was lost in two ways:
+
+| Backend's answer | Reason | Ideate before | Ideate now |
+|---|---|---|---|
+| `update`: "Task finished in Cancelled state" | `PatchEngineRetryException`: "The offset was changed beyond recovering". The caret in the request names a text version the backend has already dropped, e.g. `RdDocumentVersion(2, …)`, or -1 before the first text | took it as "disabled" | asks again with the current caret, at most 5 times in all (`ActionMenus.UPDATE_TRIES`) |
+| `RdCallActionRequest`: `RdRetryResponse` "Caret position was changed" | the letter arrived between the `update` and the run | logged "did not run" | sends the pending edits again, then asks for the action again, for at most 3 s after the first run (`ActionMenus.REPEAT_MS`) |
+
+- `BackendAsyncActionHost.executeRequest` turns `PatchEngineException`, `ProcessCanceledException`
+  and `IndexNotReadyException` into `CancellationException`. So Cancelled means "can't tell now", not
+  "disabled". An `update` runs nothing, so asking twice is safe.
+- After an `RdRetryResponse` the backend drops every request with the older retry timestamp without
+  an answer (docs/edit-protocol-backend.md 2.5). Ideate did not send the pending edits again when the
+  refused request was an action; now it does (`ClientSession`, `responsesWithTime`).
+- `ActionMenus.retry(id)` repeats only the runs from the refused request on. Example: action 7, then
+  edit 8 is refused: action 7 was processed, so it is not repeated. Action 9 was dropped, so it is.
+
+### How long a key waits
+
+IntelliJ (`IdeKeyEventDispatcher.processAction`, `Utils.runWithPotemkinOverlayProgress`; read in the
+community sources, not watched live) blocks the UI thread with no limit. Keys typed meanwhile come
+after the action. After 3 s (`DEFAULT_PROGRESS_DELAY_MILLIS` = 300 ms, times 10) an overlay shows
+"⎋ to cancel, ⌘D to dump threads (N sec)", and the keys queued so far are dropped.
+
+JetBrains Client asks once for all candidate actions (`rearrange`,
+`FrontendActionUpdateInterceptor.runUpdateSessionForInputEvent`) and skips the backend's actions when
+it isn't connected. That class doesn't repeat a cancelled request; whether something above it does
+was not established.
+
+Ideate has no overlay and gives the key up after 3 s, on Android after 1 s (deviation D31 in
+docs/deviations.md).
+
+### Checked
+
+`ShortcutAfterTypingLiveTest` (Reformat Code 0, 20, 40 and 100 ms after a letter, 8 rounds, a fresh
+backend each time) on a file with 40 and one with 1500 lines: both answers above came up in both
+runs, and each of the 32 presses ran exactly once.
+
+Open: issue 525 (a patch with 1500 changes blocks the session for 6 to 11 s, so a key pressed then is
+given up) and issue 526 (a letter typed right after the shortcut can go in before a repeated action).

@@ -371,9 +371,12 @@ class EditorActions(
   val openMenu: () -> Unit = {},
   /**
    * Run a backend action at the caret by id, as its shortcut does, e.g. `GotoDeclaration`; the
-   * second argument gets whether the backend says the action is enabled there.
+   * second argument gets whether the backend says the action is enabled there, and gives whether to
+   * run it still.
    */
-  val runAction: (String, (enabled: Boolean) -> Unit) -> Unit = { _, answered -> answered(false) },
+  val runAction: (String, (enabled: Boolean) -> Boolean) -> Unit = { _, answered ->
+    answered(false)
+  },
   /**
    * The range a ⌘-click (Ctrl-click) at this offset would go to, for the underline; null for none.
    */
@@ -1786,8 +1789,9 @@ fun EditorView(
         override fun perform(actionId: String) = performEditorAction(actionId)
 
         // The console has no backend editor to run actions in.
-        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Unit) =
+        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
           if (readOnly) answered(false) else actions.runAction(actionId, answered)
+        }
       }
     return KeymapDispatcher.dispatch(event, keyContext) || typeCharacter(event)
   }
@@ -2058,7 +2062,7 @@ fun EditorView(
         keymapShortcut("ShowIntentionActions"),
         iconPath = "expui/codeInsight/intentionBulb.svg",
       ) {
-        actions.runAction("ShowIntentionActions") {}
+        actions.runAction("ShowIntentionActions") { true }
       },
       SubMenu(
         IdeateBundle.message("editor.menu.copy.paste.special"),
@@ -2659,7 +2663,7 @@ fun EditorView(
                     down.consume()
                     focusRequester.requestFocus()
                     moveTo(offsetAt(down.position), extend = false)
-                    actions.runAction("GotoDeclaration") {}
+                    actions.runAction("GotoDeclaration") { true }
                     return@awaitEachGesture
                   }
                   if (overLineNumbers(down.position)) {
@@ -3045,13 +3049,13 @@ fun EditorView(
                 hoverShown = null
                 overHoverPopup = false
                 actions.moveCaret(first.start, first.start)
-                actions.runAction(actionId) {}
+                actions.runAction(actionId) { true }
               },
               onMoreActions = {
                 hoverShown = null
                 overHoverPopup = false
                 actions.moveCaret(first.start, first.start)
-                actions.runAction("ShowIntentionActions") {}
+                actions.runAction("ShowIntentionActions") { true }
               },
               onPointerOver = { overHoverPopup = it },
             )
@@ -3255,7 +3259,9 @@ fun EditorView(
                 painter,
                 contentDescription = IdeateBundle.message("editor.menu.show.context.actions"),
                 modifier =
-                  Modifier.size(16.dp).clickable { actions.runAction("ShowIntentionActions") {} },
+                  Modifier.size(16.dp).clickable {
+                    actions.runAction("ShowIntentionActions") { true }
+                  },
               )
             }
           }

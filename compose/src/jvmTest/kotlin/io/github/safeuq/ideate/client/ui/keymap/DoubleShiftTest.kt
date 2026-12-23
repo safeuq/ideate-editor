@@ -66,8 +66,9 @@ class DoubleShiftTest {
 
         override fun perform(actionId: String) = true
 
-        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Unit) =
+        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
           answered(true)
+        }
       }
     // Escape, `EditorEscape` in the default keymap, run by the view itself.
     assertEquals(

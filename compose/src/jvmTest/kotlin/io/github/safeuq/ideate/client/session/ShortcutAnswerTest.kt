@@ -7,7 +7,7 @@ import kotlin.test.assertEquals
 
 /**
  * Row 137: every way a shortcut asks the backend answers, so KeymapDispatcher never waits its full
- * 500 ms on the UI thread for nothing. With nothing to ask (not connected, no project, no backend
+ * time on the UI thread for nothing. With nothing to ask (not connected, no project, no backend
  * editor) the answer is "not enabled" at once, and the key goes on.
  */
 class ShortcutAnswerTest {

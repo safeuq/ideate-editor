@@ -18,8 +18,9 @@ class SecondStrokeMessageTest {
 
     override fun perform(actionId: String) = false
 
-    override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Unit) =
+    override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
       answered(false)
+    }
   }
 
   @AfterTest

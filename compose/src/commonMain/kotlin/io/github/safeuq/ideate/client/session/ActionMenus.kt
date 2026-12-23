@@ -65,7 +65,8 @@ internal class ActionMenus(
   /** Requests of chosen items, to log the backend's answer and then call [Running.done]. */
   private val running = mutableMapOf<Long, Running>()
 
-  private data class Running(val actionId: String, val done: () -> Unit)
+  /** [again] asks for the action once more, null when it isn't to be repeated. */
+  private class Running(val actionId: String, val done: () -> Unit, val again: (() -> Unit)?)
 
   /**
    * Asks for [groupId]'s items in [place] and publishes them as menu number [serial]. The backend
@@ -201,13 +202,31 @@ internal class ActionMenus(
 
   /** The backend's answer to a chosen item; false when it isn't one. */
   fun response(response: RdResponse): Boolean {
-    val (actionId, done) = running.remove(response.requestId) ?: return false
+    val run = running.remove(response.requestId) ?: return false
     if (response is RdSuccessResponse) {
-      log("$actionId ran")
+      log("${run.actionId} ran")
       response.patch?.takeIf { it.changes.isNotEmpty() }?.let(applyPatch)
-    } else log("$actionId did not run: $response")
-    done()
+    } else log("${run.actionId} did not run: $response")
+    run.done()
     return true
+  }
+
+  /** Whether [requestId] is a chosen item's or a shortcut's run that has no answer yet. */
+  fun isRunning(requestId: Long) = requestId in running
+
+  /**
+   * The backend asked for request [requestId] again (`RdRetryResponse`, e.g. "Caret position was
+   * changed") and drops every later request sent with the older retry timestamp without an answer
+   * (docs/edit-protocol-backend.md 2.5). So the runs from [requestId] on didn't happen: a
+   * shortcut's is asked for again. Earlier ones were processed, and repeating them would run them
+   * twice. The pending edits must have been sent again before this.
+   */
+  fun retry(requestId: Long) {
+    for (id in running.keys.filter { it >= requestId }.sorted()) {
+      val run = running.remove(id) ?: continue
+      log("${run.actionId} did not run: the backend asked for request $requestId again")
+      run.again?.invoke() ?: run.done()
+    }
   }
 
   /**
@@ -317,6 +336,12 @@ internal class ActionMenus(
    * backend's `update` gives the presentation for that context, and the action runs only when it is
    * enabled there (e.g. `GotoDeclaration` with the caret on a reference), after [enabled];
    * [disabled] is called otherwise. [done] is called when the backend has answered the run.
+   *
+   * With [again], a failed `update` is asked for again, in the context [again] gives, up to
+   * [UPDATE_TRIES] times in all. Right after typing the backend can't place a request's caret any
+   * more when it gets to it late (`PatchEngineRetryException`: "The offset was changed beyond
+   * recovering"), and answers Cancelled (issue 520). `update` runs nothing, so asking twice is
+   * safe. The action doesn't run when [enabled] gives false: nobody waits for it any more.
    */
   fun runAction(
     actionId: String,
@@ -325,7 +350,9 @@ internal class ActionMenus(
     inputEvent: InputEventModel? = null,
     done: () -> Unit = {},
     disabled: () -> Unit = {},
-    enabled: () -> Unit = {},
+    enabled: () -> Boolean = { true },
+    again: (() -> ActionTimestampSetModel)? = null,
+    triesLeft: Int = UPDATE_TRIES - 1,
   ) {
     val request =
       AsyncActionUpdateRequest(actionId, timestamps, place, PopupKindModel(false, false), null)
@@ -333,11 +360,42 @@ internal class ActionMenus(
       val presentation =
         runCatching { result.unwrap() }
           .onFailure { failure -> log("$actionId not updated: ${failure.message}") }
+          .getOrElse {
+            if (again == null || triesLeft == 0) return@advise disabled()
+            return@advise runAction(
+              actionId,
+              place,
+              again(),
+              inputEvent,
+              done,
+              disabled,
+              enabled,
+              again,
+              triesLeft - 1,
+            )
+          }
           // A failed update is not an enabled action: the key goes on (row 137).
-          .getOrNull() ?: return@advise disabled()
+          ?: return@advise disabled()
       if (presentation.isEnabled) {
-        enabled()
-        send(actionId, presentation, place, timestamps, done, inputEvent)
+        if (!enabled()) return@advise log("$actionId not run: its answer came too late")
+        val since = System.nanoTime()
+        val repeat = again?.takeIf { triesLeft > 0 }
+        send(actionId, presentation, place, timestamps, done, inputEvent) {
+          if (repeat == null) done()
+          else
+            runAction(
+              actionId,
+              place,
+              repeat(),
+              inputEvent,
+              done,
+              // The key was answered already.
+              disabled = done,
+              enabled = { System.nanoTime() - since < REPEAT_MS * 1_000_000 },
+              repeat,
+              triesLeft - 1,
+            )
+        }
       } else {
         log("$actionId is disabled here")
         disabled()
@@ -352,6 +410,7 @@ internal class ActionMenus(
     timestamps: ActionTimestampSetModel,
     done: () -> Unit = {},
     inputEvent: InputEventModel? = null,
+    again: (() -> Unit)? = null,
   ) {
     // The backend runs only an action whose presentation, as sent back, is enabled: the one the
     // menu showed, or the one `update` returned.
@@ -359,13 +418,21 @@ internal class ActionMenus(
       sendRequest(
         RdCallActionRequest(timestamps, actionId, place, presentation, inputEvent, false, null),
       )
-    running[requestId] = Running(actionId, done)
+    running[requestId] = Running(actionId, done, again)
     log("Running $actionId")
   }
 
   internal companion object {
     /** At most this many `update` requests out at once, from [updateAll]. */
     const val UPDATES_AT_ONCE = 8
+
+    /** How often [runAction] asks for one action's `update` at most. */
+    const val UPDATE_TRIES = 5
+
+    /**
+     * How long after a run was sent it may still be repeated, so that no key runs long after it.
+     */
+    const val REPEAT_MS = 3_000L
 
     /**
      * A group id that asks as JetBrains Client does, e.g. `composite:RunConfigurationsActionGroup`:

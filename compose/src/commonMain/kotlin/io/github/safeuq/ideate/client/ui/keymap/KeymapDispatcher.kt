@@ -13,6 +13,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import com.jetbrains.rd.ide.model.KeyStrokeModel
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.KeyStrokes
 import io.github.safeuq.ideate.client.ui.IS_MAC
 
@@ -26,9 +27,10 @@ interface KeyContext {
 
   /**
    * Runs [actionId] on the backend in this view's place and context if it is on there; [answered]
-   * gets whether it was, on any thread.
+   * gets whether it is, on any thread, before it runs. When [answered] gives false the action must
+   * not run: the key was given up meanwhile.
    */
-  fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Unit)
+  fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean)
 }
 
 /**
@@ -45,6 +47,24 @@ object KeymapDispatcher {
   /** The status text while waiting for the second stroke; null otherwise. */
   var waitingText: String? by mutableStateOf(null)
     private set
+
+  /** The last key given up without an answer from the backend, for the status bar. */
+  internal var givenUp: GivenUp? by mutableStateOf(null)
+    private set
+
+  /** [number] tells two given up keys of the same action apart. */
+  internal data class GivenUp(val text: String, val number: Int)
+
+  /**
+   * A key ran into [answerMs] and the backend has answered no key since: the next ones don't wait,
+   * or each would block the window that long. Set back on the rd thread.
+   */
+  @Volatile private var backendSilent = false
+
+  /** The backend answers again, or another session is shown. */
+  internal fun backendAnswered() {
+    backendSilent = false
+  }
 
   private var firstStroke: KeyStrokeModel? = null
   private var waitStarted = 0L
@@ -249,13 +269,15 @@ object KeymapDispatcher {
    * IntelliJ asks every candidate's `update` and runs the first enabled one, and keeps the key only
    * when one ran: `IdeKeyEventDispatcher.processAction` returns `chosen != null`, after
    * `Utils.runUpdateSessionForInputEvent` has waited for the updates on the UI thread. A key whose
-   * actions are all disabled goes on to the focused field or the system. Ideate waits the same way,
-   * for up to [BACKEND_ANSWER_MS]; the backend answers on the rd thread. ponytail: no answer in
-   * time keeps the key, as before; the backend is asked one id at a time, the next only after the
-   * previous was disabled, since each update is a round trip. Known limit: the UI thread stops for
-   * that wait on every key that matches a backend action (4 ms locally); a wait over
-   * [SLOW_ANSWER_MS] is logged with the key, the action ids and the time, so a slow link shows in
-   * the log.
+   * actions are all disabled goes on to the focused field or the system. Ideate waits the same way;
+   * the backend answers on the rd thread. Keys pressed meanwhile wait in the UI thread's queue, so
+   * they come after the action, as in IntelliJ. After [answerMs] the key is given up: it is kept,
+   * the status bar says so and nothing runs, also when the answer comes later. The next keys are
+   * given up at once until the backend has answered one (deviation D31).
+   *
+   * shortcut: the backend is asked one id at a time, the next only after the previous was disabled,
+   * each a round trip; ask for all at once (`rearrange`, as the client does) if slow links show it.
+   * A wait over [SLOW_ANSWER_MS] is logged with the key, the action ids and the time.
    */
   private fun run(what: String, ids: List<String>, context: KeyContext): Boolean {
     // MyAnActionListener.beforeActionPerformed (ModifierKeyDoubleClickHandler.kt lines 89-99);
@@ -265,24 +287,41 @@ object KeymapDispatcher {
     val backendIds = promote(ids.filter(KeymapShortcuts::isBackendAction))
     if (backendIds.isEmpty()) return false
     val answer = java.util.concurrent.CompletableFuture<Boolean>()
+    val asked = java.util.concurrent.atomic.AtomicReference(backendIds.first())
     fun runFrom(index: Int) {
       if (index == backendIds.size) answer.complete(false)
       else {
+        asked.set(backendIds[index])
         // Only the first answer counts: a failed action can answer again when it is dropped
         // (row 151), which must not ask the next action twice.
         val answered = java.util.concurrent.atomic.AtomicBoolean()
         context.runOnBackend(backendIds[index]) { enabled ->
-          if (!answered.compareAndSet(false, true)) return@runOnBackend
-          if (enabled) answer.complete(true) else runFrom(index + 1)
+          backendAnswered()
+          if (!answered.compareAndSet(false, true) || answer.isDone) return@runOnBackend false
+          // Also false when the wait ended just now.
+          if (enabled) return@runOnBackend answer.complete(true)
+          runFrom(index + 1)
+          false
         }
       }
     }
     val start = System.nanoTime()
+    val wasSilent = backendSilent
     runFrom(0)
     val ran = runCatching {
-      answer.get(BACKEND_ANSWER_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+      answer.get(if (wasSilent) 0 else answerMs, java.util.concurrent.TimeUnit.MILLISECONDS)
     }
-      .getOrNull()
+    // No answer in time: ends the wait for good, unless the answer came just now.
+    .getOrElse { if (answer.complete(false)) null else answer.get() }
+    if (ran == null) {
+      backendSilent = true
+      val action = KeymapShortcuts.backendTexts[asked.get()] ?: asked.get()
+      givenUp =
+        GivenUp(
+          IdeateBundle.message("keymap.no.answer.from.backend", action),
+          (givenUp?.number ?: 0) + 1,
+        )
+    }
     val waited = (System.nanoTime() - start) / 1_000_000
     if (waited > SLOW_ANSWER_MS)
       log(
@@ -290,7 +329,7 @@ object KeymapDispatcher {
           when (ran) {
             true -> "ran"
             false -> "all disabled"
-            null -> "no answer, key kept"
+            null -> "no answer, given up"
           },
       )
     return ran ?: true
@@ -372,8 +411,12 @@ object KeymapDispatcher {
 
   private const val SECOND_STROKE_TIMEOUT_MS = 2_000L
 
-  /** How long a key waits for the backend's `update` before it is kept anyway. */
-  internal const val BACKEND_ANSWER_MS = 500L
+  /**
+   * How long a key waits for the backend: until `PotemkinOverlayProgress` shows in IntelliJ
+   * (`DEFAULT_PROGRESS_DELAY_MILLIS` * 10) and drops the keys typed meanwhile. Shorter on Android,
+   * which offers to close an app whose main thread is blocked for 5 s.
+   */
+  internal var answerMs = if (System.getProperty("java.vm.name") == "Dalvik") 1_000L else 3_000L
 
   /** A wait longer than this is logged. */
   private const val SLOW_ANSWER_MS = 100L

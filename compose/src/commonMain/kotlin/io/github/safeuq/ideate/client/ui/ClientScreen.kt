@@ -271,7 +271,7 @@ fun ClientScreen(
         return toolWindowKeys.activate(actionId)
       }
 
-      override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Unit) =
+      override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) =
         session.runWindowAction(actionId, answered)
     }
   // An action chosen in Search Everywhere's Actions tab, run once the popup has closed (so Go to
@@ -297,6 +297,14 @@ fun ClientScreen(
     val shown = KeymapDispatcher.waitingText ?: return@LaunchedEffect
     delay(2_000)
     if (KeymapDispatcher.expireWait(System.currentTimeMillis()) && notice == shown) notice = null
+  }
+  // "Reformat Code: no answer from the IDE Backend" after a key given up (deviation D31).
+  LaunchedEffect(session) { KeymapDispatcher.backendAnswered() }
+  LaunchedEffect(KeymapDispatcher.givenUp) {
+    val shown = KeymapDispatcher.givenUp?.text ?: return@LaunchedEffect
+    notice = shown
+    delay(5_000)
+    if (notice == shown) notice = null
   }
   // Search Everywhere's earlier searches, per tab, for as long as this screen lives.
   val searchHistories = remember { mutableMapOf<SearchTab, SearchHistory>() }

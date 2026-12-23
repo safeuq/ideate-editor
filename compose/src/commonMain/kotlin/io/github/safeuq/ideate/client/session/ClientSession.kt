@@ -1473,9 +1473,8 @@ class ClientSession(
       actionId,
       MAIN_MENU,
       ActionTimestampSetModel(listOf(ProjectTimestampModel(project))),
-    ) {
-      log("$actionId is disabled")
-    }
+      disabled = { log("$actionId is disabled") },
+    )
   }
 
   /**
@@ -2241,12 +2240,13 @@ class ClientSession(
    * in the project's context, without the editor's, so an editor action is disabled there as in
    * IntelliJ with the focus elsewhere. [disabled] when it is off.
    */
-  fun runWindowAction(actionId: String, answered: (enabled: Boolean) -> Unit) {
+  fun runWindowAction(actionId: String, answered: (enabled: Boolean) -> Boolean) {
+    val disabled = { answered(false).let {} }
     // Nothing to ask without a project: the key goes on at once, not after the dispatcher's wait.
-    if (projectId == null) return answered(false)
-    onRdOr({ answered(false) }) {
-      val project = projectId ?: return@onRdOr answered(false)
-      val menus = actionMenus ?: return@onRdOr answered(false)
+    if (projectId == null) return disabled()
+    onRdOr(disabled) {
+      val project = projectId ?: return@onRdOr disabled()
+      val menus = actionMenus ?: return@onRdOr disabled()
       // The focused tool window's context, as its right-click menu has it (row 146): Show Diff on
       // the Commit list's selected file.
       val context =
@@ -2260,8 +2260,9 @@ class ClientSession(
         actionId,
         KEYBOARD_PLACE,
         context,
-        disabled = { answered(false) },
+        disabled = disabled,
         enabled = { answered(true) },
+        again = { context },
       )
     }
   }
@@ -2269,24 +2270,28 @@ class ClientSession(
   /**
    * A shortcut in the editor, e.g. ⌘B: runs [actionId] on the backend at the selected editor's
    * caret; [answered] tells whether it is on there. Where it navigates arrives as a caret move
-   * (same file) or as a backend editor selection ([followBackendSelection]).
+   * (same file) or as a backend editor selection ([followBackendSelection]). When [answered] gives
+   * false, nobody waits for the action any more and it doesn't run.
    */
-  fun runEditorAction(actionId: String, answered: (enabled: Boolean) -> Unit = {}) =
-    onRdOr({ answered(false) }) {
+  fun runEditorAction(actionId: String, answered: (enabled: Boolean) -> Boolean = { true }) {
+    val disabled = { answered(false).let {} }
+    onRdOr(disabled) {
       completion?.cancel()
       val session =
         selectedEditSession()
-          ?: return@onRdOr answered(false).also { log("No editor; $actionId not run") }
-      val menus = actionMenus ?: return@onRdOr answered(false)
+          ?: return@onRdOr disabled().also { log("No editor; $actionId not run") }
+      val menus = actionMenus ?: return@onRdOr disabled()
       log("$actionId at offset ${session.caret}")
       menus.runAction(
         actionId,
         KEYBOARD_PLACE,
         session.actionTimestamps(),
-        disabled = { answered(false) },
+        disabled = disabled,
         enabled = { answered(true) },
+        again = session::actionTimestamps,
       )
     }
+  }
 
   /**
    * The fix the hover popup offers for the problem at [offset], as JetBrains Client's
@@ -2794,7 +2799,10 @@ class ClientSession(
       clickAt(IntRect(point.x, point.y, point.x + 1, point.y + 1)),
       done = { log("Gutter click: $actionId answered") },
       disabled = { log("Gutter click: $actionId disabled or unknown") },
-      enabled = { log("Gutter click: $actionId enabled") },
+      enabled = {
+        log("Gutter click: $actionId enabled")
+        true
+      },
     )
   }
 
@@ -3764,6 +3772,13 @@ class ClientSession(
       for (response in responses.responses) {
         // The backend ignores requests sent with an older retry timestamp than its own.
         if (response is RdRetryResponse) retryTimestamp = response.retryTimestamp
+        if (response is RdRetryResponse && actionMenus?.isRunning(response.requestId) == true) {
+          // The backend now drops every request sent with the older timestamp: the edits first,
+          // then the action, in the caret's new place.
+          editSessions.values.forEach { it.resendPending() }
+          actionMenus?.retry(response.requestId)
+          continue
+        }
         if (actionMenus?.response(response) == true) continue
         val session =
           editSessions.values.firstOrNull { it.hasPending(response.requestId) } ?: continue
@@ -3775,6 +3790,7 @@ class ClientSession(
             // The backend now drops every request sent with the older timestamp, other editors'
             // too.
             editSessions.values.filter { it !== session }.forEach { it.resendPending() }
+            actionMenus?.retry(response.requestId)
           }
           else -> {
             log("Request ${response.requestId} not applied: $response")
