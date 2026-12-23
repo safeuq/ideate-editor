@@ -48,6 +48,7 @@ class EditorMouseShortcutTest {
   private val ran = mutableListOf<String>()
   private val carets = mutableListOf<Pair<Int, Int?>>()
   private var enabled = true
+  private var caretAction: ((String, Int?) -> Unit)? = null
 
   @AfterTest
   fun reset() {
@@ -81,6 +82,7 @@ class EditorMouseShortcutTest {
         redo = {},
         lookupKey = {},
         runAction = { id, answered -> if (answered(enabled) && enabled) ran += id },
+        caretAction = caretAction,
       )
     showUi(
       300,
@@ -130,7 +132,7 @@ class EditorMouseShortcutTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/579
    *
    * Removed from the keymap, ⌘-click only moves the caret. The same for the editor's own mouse
-   * actions, which Ideate doesn't have (issue 585).
+   * actions in an editor with one caret.
    */
   @Test
   fun `a click without an action is a plain click`() =
@@ -140,6 +142,19 @@ class EditorMouseShortcutTest {
       assertEquals(emptyList(), ran)
       assertEquals(2, carets.size)
     }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/585 */
+  @Test
+  fun `the keymap's click adds a caret`() {
+    val added = mutableListOf<Pair<String, Int?>>()
+    caretAction = { actionId, offset -> added += actionId to offset }
+    showEditor("EditorAddOrRemoveCaret" to "alt shift button1") {
+      click(listOf(Key.AltLeft, Key.ShiftLeft))
+      click()
+      assertEquals(listOf("EditorAddOrRemoveCaret"), added.map { it.first })
+      assertEquals(carets.single().first, added.single().second)
+    }
+  }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/579 */
   @Test

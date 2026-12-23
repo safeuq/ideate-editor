@@ -169,6 +169,7 @@ import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
 import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
+import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.terminal.MODIFIER_KEYS
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
@@ -493,6 +494,8 @@ class EditorActions(
   val replaceText: (TextChange, caretAfter: Int, wholeText: Boolean) -> Unit = { _, _, _ -> },
   /** Every caret's new place, for an editor that can have several; null for one with one caret. */
   val moveCarets: ((List<EditorCaret>) -> Unit)? = null,
+  /** Adds or removes carets (ClientSession.caretAction), null as for [moveCarets]. */
+  val caretAction: ((actionId: String, offset: Int?) -> Unit)? = null,
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -570,6 +573,8 @@ fun EditorView(
   background: Long? = null,
   /** Called when the "File is read-only" hint should go; null while it doesn't show. */
   closeReadOnlyHint: (() -> Unit)? = null,
+  /** The same for "Not found" of Add Selection for Next Occurrence. */
+  closeNotFoundHint: (() -> Unit)? = null,
 ) {
   val isConsole = kind == EditorKind.CONSOLE
   // Breakpoints only in the main editor and a preview (IntelliJ: not in diff or console editors).
@@ -1110,18 +1115,10 @@ fun EditorView(
   val listState = sharedListState ?: listStates.getOrPut(file.path) { LazyListState() }
   // HintManagerImpl.showInformationHint: it goes with any key (onKey), a change of the text or
   // caret, and scrolling.
-  if (closeReadOnlyHint != null) {
-    val close by rememberUpdatedState(closeReadOnlyHint)
-    LaunchedEffect(Unit) {
-      snapshotFlow {
-          listOf(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, scroll.x)
-        }
-        .drop(1)
-        .collect { close() }
-    }
-    val shownFor = remember { file.text to caret }
-    LaunchedEffect(file.text, caret) { if (file.text to caret != shownFor) close() }
-  }
+  if (closeReadOnlyHint != null)
+    HintCloser(listState, scroll, file.text to caret, closeReadOnlyHint)
+  // SelectOccurrencesActionHandler.showHint: HIDE_BY_TEXT_CHANGE and HIDE_BY_SCROLLING only.
+  if (closeNotFoundHint != null) HintCloser(listState, scroll, file.text, closeNotFoundHint)
   val stickyScroll = rememberCoroutineScope()
   // The pointer handlers below live across recompositions; they must read the current text, not the
   // first one.
@@ -1727,7 +1724,21 @@ fun EditorView(
    * moves, `$Copy` and `$SelectAll`. An edit in a read-only file is taken and does nothing, as
    * before keymaps.
    */
+  /** Adds or removes carets; false in an editor that has only one. */
+  fun caretAction(actionId: String, offset: Int? = null): Boolean {
+    val run = actions.caretAction ?: return false
+    sentMoves.clear()
+    run(actionId, offset)
+    return true
+  }
+
   fun performEditorAction(actionId: String): Boolean {
+    if (
+      currentFile.otherCarets.isNotEmpty() &&
+        actionId in setOf("EditorEscape", "EditorSwapSelectionBoundaries") &&
+        caretAction(actionId)
+    )
+      return true
     // The logpoint actions are the client's own (intellij.debugger.logpoints.frontend).
     if (kind == EditorKind.MAIN_EDITOR && actionId == "AddLogpoint") {
       val selection =
@@ -1928,6 +1939,9 @@ fun EditorView(
       "ExpandRegion" -> fold(Folding.expandAt(folds, line, lines::lineOf))
       "CollapseAllRegions" -> fold(Folding.all(folds, expanded = false))
       "ExpandAllRegions" -> fold(Folding.all(folds, expanded = true))
+      "SelectNextOccurrence",
+      "UnselectPreviousOccurrence",
+      "SelectAllOccurrences" -> return caretAction(actionId)
       "EditorTextStart" -> moveTo(0, false)
       "EditorTextStartWithSelection" -> moveTo(0, true)
       "EditorTextEnd" -> moveTo(file.text.length, false)
@@ -2276,8 +2290,15 @@ fun EditorView(
    */
   fun runMouseShortcut(position: Offset): Boolean {
     val stroke = mousePresses.stroke ?: return false
-    if (position.x < metrics.gutterWidth || KeymapDispatcher.mouseActionIds(stroke).isEmpty())
-      return false
+    if (position.x < metrics.gutterWidth) return false
+    if (
+      "EditorAddOrRemoveCaret" in KeymapShortcuts.mouseActionIds(stroke) &&
+        caretAction("EditorAddOrRemoveCaret", offsetAt(position))
+    ) {
+      focusRequester.requestFocus()
+      return true
+    }
+    if (KeymapDispatcher.mouseActionIds(stroke).isEmpty()) return false
     focusRequester.requestFocus()
     moveTo(offsetAt(position), extend = false)
     return KeymapDispatcher.dispatch(stroke, mouseContext)
@@ -3371,22 +3392,27 @@ fun EditorView(
             ParameterInfoPopup(current)
           }
         }
-        // HintManagerImpl.getHintPosition with ABOVE: over the caret's line, at the caret.
+        // HintManagerImpl.getHintPosition: over or under the caret's line, at the caret.
+        @Composable
+        fun CaretHint(text: String, above: Boolean) {
+          val item =
+            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow } ?: return
+          val x =
+            (metrics.gutterWidth + caretX(caretRow, caretColumn) - scroll.x)
+              .roundToInt()
+              .coerceAtLeast(0)
+          val y = if (above) item.offset else item.offset + item.size
+          AppPopup(PopupPlacement(IntOffset(x, y), item.size, above), focusable = false) {
+            InformationHint(text)
+          }
+        }
         if (closeReadOnlyHint != null)
-          listState.layoutInfo.visibleItemsInfo
-            .firstOrNull { it.index == caretRow }
-            ?.let { item ->
-              val x =
-                (metrics.gutterWidth + caretX(caretRow, caretColumn) - scroll.x)
-                  .roundToInt()
-                  .coerceAtLeast(0)
-              AppPopup(
-                PopupPlacement(IntOffset(x, item.offset), item.size, above = true),
-                focusable = false,
-              ) {
-                InformationHint(IdeateBundle.message("editing.read.only.file.hint"))
-              }
-            }
+          CaretHint(IdeateBundle.message("editing.read.only.file.hint"), above = true)
+        if (closeNotFoundHint != null)
+          CaretHint(
+            IdeateBundle.message("select.next.occurence.not.found.message"),
+            above = false,
+          )
         // Problems' texts under the line the pointer rests on — all of them, most severe first.
         hoverShown?.let { (highlights, position) ->
           val item =
@@ -3656,6 +3682,26 @@ fun EditorView(
         }
     }
   }
+}
+
+/** Calls [close] when the editor scrolls or [shownFor] changes. */
+@Composable
+private fun HintCloser(
+  listState: LazyListState,
+  scroll: SidewaysScroll,
+  shownFor: Any,
+  close: () -> Unit,
+) {
+  val closeNow by rememberUpdatedState(close)
+  LaunchedEffect(Unit) {
+    snapshotFlow {
+        listOf(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, scroll.x)
+      }
+      .drop(1)
+      .collect { closeNow() }
+  }
+  val first = remember { shownFor }
+  LaunchedEffect(shownFor) { if (shownFor != first) closeNow() }
 }
 
 /** The edits [EditSession] has only for one caret. */

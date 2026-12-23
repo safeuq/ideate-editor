@@ -1,0 +1,163 @@
+package io.github.safeuq.ideate.client.session
+
+import com.jetbrains.rd.ide.model.RdCaretId
+
+/** `editor.max.caret.count`. shortcut: over it nothing happens, without the client's message. */
+private const val MAX_CARETS = 1000
+
+/**
+ * The actions that add and remove carets, which JetBrains Client runs itself
+ * (`ActionRemoteBehaviorSpecification.Frontend`); one for each editor.
+ */
+internal class CaretActions {
+  /**
+   * What the last of these actions left (`isRepeatedActionInvocation`). shortcut: Find Next and
+   * Find Previous between two of them end it, which the client's don't.
+   */
+  private data class Last(
+    val text: String,
+    val carets: List<EditorCaret>,
+    val wholeWords: Boolean,
+    val notFound: Boolean,
+  )
+
+  private var last: Last? = null
+
+  /** Whether the last action looked for one more occurrence and found none after the caret. */
+  val notFound
+    get() = last?.notFound == true
+
+  /**
+   * [carets] after [actionId]; the newest is the primary one, before and after. [offset] is where
+   * the mouse was clicked and [newest] the highest number an own caret of this editor ever had.
+   */
+  fun run(
+    actionId: String,
+    offset: Int,
+    text: String,
+    carets: List<EditorCaret>,
+    primary: EditorCaret,
+    newest: Long,
+  ): List<EditorCaret> {
+    val repeated = last?.takeIf { it.text == text && it.carets == carets }
+    last = null
+    fun new(number: Int, offset: Int, start: Int = offset, end: Int = offset) =
+      EditorCaret(RdCaretId(true, newest + number), offset, start, end)
+    val oldestFirst = carets.sortedBy { it.id.number }
+    return when (actionId) {
+      // EditorImpl.processMousePressed, toggleCaret.
+      "EditorAddOrRemoveCaret" -> {
+        val there = carets.find { it.offset == offset }
+        val added = new(1, offset)
+        when {
+          there != null -> if (carets.size > 1) carets - there else carets
+          carets.size >= MAX_CARETS || carets.any { it.overlaps(added) } -> carets
+          else -> carets + added
+        }
+      }
+      // EscapeAction: the oldest caret stays.
+      "EditorEscape" -> listOf(oldestFirst.first().withoutSelection())
+      // SwapSelectionBoundariesAction, for each caret.
+      "EditorSwapSelectionBoundaries" ->
+        carets.map {
+          it.copy(
+            offset = if (it.offset == it.selectionStart) it.selectionEnd else it.selectionStart,
+          )
+        }
+      "UnselectPreviousOccurrence" -> {
+        val after = if (carets.size > 1) carets - primary else listOf(primary.withoutSelection())
+        last = Last(text, after, repeated?.wholeWords == true, notFound = false)
+        after
+      }
+      "SelectNextOccurrence" -> {
+        var wholeWords = repeated?.wholeWords == true
+        var notFound = false
+        val after =
+          if (!primary.hasSelection) {
+            val word = wordAt(text, primary.offset) ?: return carets
+            wholeWords = true
+            carets - primary + primary.selecting(word)
+          } else {
+            val fromTop = repeated?.notFound == true
+            val start = if (fromTop) 0 else primary.selectionEnd
+            val found = nextOccurrence(text, primary, start, wholeWords)
+            val added = found?.let {
+              new(1, minOf(it.first + primary.shift, it.last + 1), it.first, it.last + 1)
+            }
+            val adds =
+              added != null && carets.size < MAX_CARETS && carets.none { it.overlaps(added) }
+            notFound = added == null || (!adds && fromTop)
+            if (added != null && adds) carets + added else carets
+          }
+        last = Last(text, after.sortedBy { it.offset }, wholeWords, notFound)
+        after
+      }
+      "SelectAllOccurrences" -> {
+        val word = if (primary.hasSelection) null else wordAt(text, primary.offset)
+        val selected = word?.let { primary.selecting(it) } ?: primary
+        if (!selected.hasSelection) return carets
+        val found =
+          generateSequence(nextOccurrence(text, selected, 0, word != null)) {
+              nextOccurrence(text, selected, it.last + 1, word != null)
+            }
+            .take(MAX_CARETS + 1)
+            .toList()
+        if (found.isEmpty() || found.size > MAX_CARETS) return carets
+        // CaretModelImpl.setCaretsAndSelections: the carets there are, oldest first, then new ones.
+        found.mapIndexed { index, it ->
+          new(
+              index - oldestFirst.size + 1,
+              minOf(it.first + selected.shift, it.last + 1),
+              it.first,
+              it.last + 1,
+            )
+            .let { caret ->
+              oldestFirst.getOrNull(index)?.let { old -> caret.copy(id = old.id) } ?: caret
+            }
+        }
+      }
+      else -> error("Not a caret action: $actionId")
+    }
+  }
+
+  private val EditorCaret.hasSelection
+    get() = selectionStart < selectionEnd
+
+  private val EditorCaret.shift
+    get() = offset - selectionStart
+
+  private fun EditorCaret.withoutSelection() = EditorCaret(id, offset)
+
+  private fun EditorCaret.selecting(range: IntRange) =
+    copy(selectionStart = range.first, selectionEnd = range.last + 1)
+
+  private fun isWordPart(text: String, index: Int) =
+    index in text.indices && Character.isJavaIdentifierPart(text[index])
+
+  /** `SelectWordUtil.getWordSelectionRange` with `JAVA_IDENTIFIER_PART_CONDITION`. */
+  private fun wordAt(text: String, caret: Int): IntRange? {
+    val inside = if (!isWordPart(text, caret) && isWordPart(text, caret - 1)) caret - 1 else caret
+    if (!isWordPart(text, inside)) return null
+    var start = inside
+    while (isWordPart(text, start - 1)) start--
+    var end = inside
+    while (isWordPart(text, end + 1)) end++
+    return start..end
+  }
+
+  /** `FindManager.findString` for what [caret] selects, case-sensitive, from [from] on. */
+  private fun nextOccurrence(
+    text: String,
+    caret: EditorCaret,
+    from: Int,
+    wholeWords: Boolean,
+  ): IntRange? {
+    val wanted = text.substring(caret.selectionStart, caret.selectionEnd)
+    return generateSequence(text.indexOf(wanted, from)) { text.indexOf(wanted, it + 1) }
+      .takeWhile { it >= 0 }
+      .firstOrNull {
+        !wholeWords || (!isWordPart(text, it - 1) && !isWordPart(text, it + wanted.length))
+      }
+      ?.let { it until it + wanted.length }
+  }
+}

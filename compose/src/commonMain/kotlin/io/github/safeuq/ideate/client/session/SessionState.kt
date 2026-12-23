@@ -580,6 +580,8 @@ data class SessionState(
   val parameterInfo: ParameterInfoState? = null,
   /** The file whose editor shows the "File is read-only" hint, after an edit it didn't take. */
   val readOnlyHint: String? = null,
+  /** The file whose editor says that Add Selection for Next Occurrence found no other one. */
+  val notFoundHint: String? = null,
   /** IntelliJ's Show Usages popup, if one is open (⌘B or ⌘-click on a declaration). */
   val usages: UsagesPopup? = null,
   /** The open Search Everywhere popup. */

@@ -123,7 +123,10 @@ fun Keymap.withAssigned(
 fun allowsKeyboardShortcut(actionId: String): Boolean =
   actionId !in EDITOR_MOUSE_ACTIONS && actionId != "ExpandLiveTemplateByTab"
 
-/** What the client's editor does itself with the mouse; Ideate's doesn't yet (issue 585). */
+/**
+ * What the client's editor does itself with the mouse; of these Ideate's has Add or Remove Caret
+ * (the others: issue 610).
+ */
 internal val EDITOR_MOUSE_ACTIONS =
   setOf(
     "EditorAddOrRemoveCaret",

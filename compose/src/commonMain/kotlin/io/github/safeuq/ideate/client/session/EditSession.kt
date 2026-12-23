@@ -293,7 +293,15 @@ class EditSession(
    * empty.
    */
   var carets = listOf(EditorCaret())
-    private set
+    private set(value) {
+      field = value
+      newestNumber = maxOf(newestNumber, value.maxOf { it.id.number })
+    }
+
+  /** The highest number a caret had, on either side; a new one gets the next. */
+  private var newestNumber = FIRST_CARET.number
+
+  private val caretActions = CaretActions()
 
   /** The newest caret, which the view follows (`CaretModel.getPrimaryCaret`). */
   private var primaryCaret = FIRST_CARET
@@ -627,6 +635,22 @@ class EditSession(
         )
       if (after != carets) sendCaretChange(after, kept)
     }
+
+  /**
+   * Runs [actionId] of [CaretActions]; [offset] is where the mouse was clicked. False when it
+   * looked for one more occurrence and there is none.
+   */
+  fun caretAction(actionId: String, offset: Int = caret): Boolean {
+    var found = true
+    perform(atEveryCaret = true) {
+      val changed = caretActions.run(actionId, offset, text, carets, primary, newestNumber)
+      found = !caretActions.notFound
+      val kept = changed.find { it.id == primary.id && actionId == "EditorSwapSelectionBoundaries" }
+      val (after, newPrimary) = mergedCarets(changed, (kept ?: changed.maxBy { it.id.number }).id)
+      if (after != carets) sendCaretChange(after, newPrimary)
+    }
+    return found
+  }
 
   private fun sendCaretChange(after: List<EditorCaret>, newPrimary: RdCaretId = primary.id) {
     val before = snapshot()

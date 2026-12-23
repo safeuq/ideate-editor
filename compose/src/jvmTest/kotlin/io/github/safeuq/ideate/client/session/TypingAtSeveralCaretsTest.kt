@@ -261,6 +261,63 @@ class TypingAtSeveralCaretsTest {
     assertEquals(listOf(caret(1, 8), caret(2, 17)), session.carets)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — as traced: the first press selects
+   * the word, the next ones add its other places, whole words only and with the caret at the same
+   * letter; the backend's caret had number 3, so the next one is 4. With none left it says so, and
+   * one more press searches from the top.
+   */
+  @Test
+  fun occurrencesAreAddedOneByOne() {
+    open("one two\nbone one\none", caret(3, 14))
+    fun press() = session.caretAction("SelectNextOccurrence")
+    assertEquals(true, press())
+    assertEquals(listOf(caret(3, 14, 13, 16)), session.carets)
+    assertEquals(true, press())
+    val third = EditorCaret(RdCaretId(true, 4), 18, 17, 20)
+    assertEquals(listOf(caret(3, 14, 13, 16), third), session.carets)
+    assertEquals(false, press())
+    assertEquals(2, session.carets.size)
+    assertEquals(true, press())
+    assertEquals(EditorCaret(RdCaretId(true, 5), 1, 0, 3), session.primary)
+    assertEquals(3, session.carets.size)
+    session.caretAction("UnselectPreviousOccurrence")
+    assertEquals(third, session.primary)
+    session.caretAction("EditorEscape")
+    assertEquals(listOf(caret(3, 14)), session.carets)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/585 — a selection is found in words too.
+   */
+  @Test
+  fun allOccurrencesAreSelected() {
+    open("one two\nbone one\none", caret(1, 16, 13, 16))
+    session.caretAction("SelectAllOccurrences")
+    assertEquals(listOf(3, 12, 16, 20), session.carets.map { it.offset })
+    assertEquals(listOf(1L, 2L, 3L, 4L), session.carets.map { it.id.number })
+    assertEquals(4, session.primary.id.number)
+    session.caretAction("EditorSwapSelectionBoundaries")
+    assertEquals(listOf(0, 9, 13, 17), session.carets.map { it.offset })
+    session.type('x')
+    assertEquals("x two\nbx x\nx", session.text)
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/585 — a click adds or removes a caret. */
+  @Test
+  fun aClickAddsOrRemovesACaret() {
+    open("one two", caret(1, 0))
+    fun click(offset: Int) = session.caretAction("EditorAddOrRemoveCaret", offset)
+    click(0)
+    assertEquals(listOf(caret(1, 0)), session.carets)
+    click(4)
+    assertEquals(listOf(1L, 2L), session.carets.map { it.id.number })
+    click(0)
+    assertEquals(listOf(EditorCaret(RdCaretId(true, 2), 4)), session.carets)
+    click(0)
+    assertEquals(3, session.primary.id.number)
+  }
+
   private companion object {
     val CURSORS =
       """

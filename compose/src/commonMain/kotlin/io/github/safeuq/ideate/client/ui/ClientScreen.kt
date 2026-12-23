@@ -2015,6 +2015,7 @@ private fun EditorIsland(
             session::startNewLine,
             session::splitLine,
             moveCarets = session::moveCarets,
+            caretAction = session::caretAction,
             lineTakesBreakpoint = session::lineTakesBreakpoint,
             editBreakpoint = session::editBreakpoint,
             breakpointEnabled = session::setBreakpointEnabled,
@@ -2078,6 +2079,8 @@ private fun EditorIsland(
           state.parameterInfo?.takeIf { it.path == selected.path },
           closeReadOnlyHint =
             session::closeReadOnlyHint.takeIf { state.readOnlyHint == selected.path },
+          closeNotFoundHint =
+            session::closeNotFoundHint.takeIf { state.notFoundHint == selected.path },
           backendMenu = { state.contextMenu?.entries },
           onStickyShown = { stickyShown = it },
           localClipboardEntries = localClipboardEntries,

@@ -117,3 +117,11 @@ Not traced: a typed letter, because the scratch client gets no key presses, and 
 - **Folds**: a region opens when any caret goes into it, and a collapse moves every caret it would hide.
 - **Add Selection for Next Occurrence, Unselect Occurrence and Select All Occurrences** don't run on the backend: they are the client's own (`ActionRemoteBehaviorSpecification.Frontend`). Tried with ⌃G: nothing changed. Step 5 runs them here.
 - **The selection is over the highlight of the word at the caret**, as `HighlighterLayer` orders them (`SELECTION` 6000, `ELEMENT_UNDER_CARET` 5500); it was under it, so a selected word didn't look selected. Search results and matched braces stay over the selection.
+
+## Addendum (2026-12-23, 19:10 IST): step 5, adding and removing
+
+- `CaretActions` (one for each editor's session) has Add Selection for Next Occurrence, Unselect Occurrence, Select All Occurrences, Add or Remove Caret (the keymap's click), Esc, and Swap Selection Boundaries at each caret. Clone Caret Above and Below stay the backend's.
+- **One request instead of two** for an added occurrence: the caret and its selection go together. The backend took it.
+- **"Not found, try again to search from top"** shows under the caret and goes with a change of the text or scrolling, as in the client.
+- **Smaller than the client**: over 1000 carets nothing happens, without the client's message; and Find Next between two presses of Add Selection for Next Occurrence ends the whole-word search.
+- **Checked against the backend**: two presses of ⌃G on `one`, a third for the hint, ⌃⇧G, Esc, ⌃⌘G, `uno` typed over both, a third caret with a ⌥⇧ click, `Z` typed. The saved file had the text Ideate showed.

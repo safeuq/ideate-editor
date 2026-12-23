@@ -1841,6 +1841,16 @@ class ClientSession(
     selectedEditSession()?.moveCarets(moved)
   }
 
+  /** Adds or removes carets in the selected file ([EditSession.caretAction]). */
+  fun caretAction(actionId: String, offset: Int?) = onRd {
+    completion?.cancel()
+    val session = selectedEditSession() ?: return@onRd
+    val found = session.caretAction(actionId, offset ?: session.caret)
+    mutableState.update { it.copy(notFoundHint = completionPath().takeIf { !found }) }
+  }
+
+  fun closeNotFoundHint() = onRd { mutableState.update { it.copy(notFoundHint = null) } }
+
   /** Delete to Word Start / End, run in the selected file; the completion hides first. */
   fun deleteToWord(actionId: String, toStart: Boolean, camelWords: Boolean) = onRd {
     completion?.cancel()
