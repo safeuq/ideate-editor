@@ -127,6 +127,8 @@ class OpenEditors(
         uiChoices.choices()[SHOW_LIBRARY_FRAMES]?.toBoolean()
           ?: (projectId != null && workspace.showLibraryFrames(projectId))
 
+      override fun showValuesInline(projectId: String) = workspace.showValuesInline(projectId)
+
       override fun saveShowLibraryFrames(show: Boolean) =
         uiChoices.choose(SHOW_LIBRARY_FRAMES, show.toString())
 
@@ -231,6 +233,9 @@ class OpenEditors(
     fun showLibraryFrames(projectId: String?): Boolean = false
 
     fun saveShowLibraryFrames(show: Boolean) {}
+
+    /** Whether the editor shows the variables ([JetBrainsWorkspace.showValuesInline]). */
+    fun showValuesInline(projectId: String): Boolean = true
 
     /** What editors show ([JetBrainsWorkspace.editorShown]). */
     fun editorShown(projectId: String): EditorShown = EditorShown()

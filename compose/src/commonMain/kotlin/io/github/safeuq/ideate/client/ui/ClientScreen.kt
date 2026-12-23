@@ -106,6 +106,7 @@ import io.github.safeuq.ideate.client.session.FRONTEND_ONLY_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.FocusedPane
 import io.github.safeuq.ideate.client.session.HeaderActions
 import io.github.safeuq.ideate.client.session.IdeateLayout
+import io.github.safeuq.ideate.client.session.InlineValue
 import io.github.safeuq.ideate.client.session.MORE_RUN_ACTIONS
 import io.github.safeuq.ideate.client.session.NAVIGATION_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.PopupRow
@@ -2040,6 +2041,7 @@ private fun EditorIsland(
               }
             },
           executionPoint = state.executionPoint?.takeIf { it.path == selected.path },
+          inlineValues = inlineValues(state, selected.path, session),
           breakpointEditor = state.breakpointEditor,
           logpointBoxes = state.logpointBoxes,
           addedLogpointBox = state.addedLogpointBox,
@@ -2712,4 +2714,22 @@ fun Modifier.trackPointer(at: (x: Double, y: Double) -> Unit): Modifier = compos
         }
       }
     }
+}
+
+/** The values to show in the file at [path]; asked for while it has the debugger's line. */
+@Composable
+private fun inlineValues(
+  state: SessionState,
+  path: String,
+  session: ClientSession,
+): Map<Int, List<InlineValue>> {
+  val variables = state.debug.selectedTab?.pause?.variables
+  val isShown = state.executionPoint?.path == path
+  DisposableEffect(session, isShown) {
+    session.showInlineValues(isShown)
+    onDispose { session.showInlineValues(false) }
+  }
+  return remember(variables, isShown) {
+    variables?.takeIf { isShown }?.inlineValues().orEmpty()
+  }
 }

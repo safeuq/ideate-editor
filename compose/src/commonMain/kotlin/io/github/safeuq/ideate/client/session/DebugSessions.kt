@@ -221,6 +221,9 @@ internal class DebugSessions(
   /** Whether the Threads & Variables view is on the screen: only then its parts are asked for. */
   private val watching = MutableStateFlow(false)
 
+  /** Whether an editor shows the paused line's file: the values behind its lines are asked for. */
+  private val showingInline = MutableStateFlow(false)
+
   /** Whether the thread box is open: IntelliJ asks for the other threads only then. */
   private val choosingThread = MutableStateFlow(false)
 
@@ -237,7 +240,10 @@ internal class DebugSessions(
     launch {
       followPart(watching, { it.thread?.run { id to state.value.libraryFrames } }, ::loadFrames)
     }
-    launch { followPart(watching, { it.frame }, ::loadVariables) }
+    launch {
+      val shown = combine(watching, showingInline) { window, editor -> window || editor }
+      followPart(shown, { it.frame }, ::loadVariables)
+    }
     launch {
       followPart(choosingThread, { it.context.takeIf { _ -> it.threadsLoading } }, ::loadThreads)
     }
@@ -554,6 +560,7 @@ internal class DebugSessions(
     }
     launch { loadWatches(id, pause, frame) }
     launch { loadChildren(id, pause, frame, null, containerId("XStackFrameId", frame)) }
+    launch { loadInlinePlaces(id, pause, frame) }
     // A closed row's children stay, as in IntelliJ: opening it again asks for nothing.
     val asked = mutableSetOf<Int>()
     state
@@ -566,6 +573,48 @@ internal class DebugSessions(
           launch { loadChildren(id, pause, frame, row, container) }
         }
       }
+  }
+
+  /** `XValueNodeImpl.updateInlineDebuggerData`: where in the frame's file each value shows. */
+  private suspend fun loadInlinePlaces(id: String, pause: DebugPause, frame: JsonElement) =
+    coroutineScope {
+      val asked = mutableSetOf<Int>()
+      state
+        .map { pauseOf(id)?.variables?.takeIf { it.frame == frame }?.rows }
+        .distinctUntilChanged()
+        .collect { rows ->
+          rows
+            ?.values
+            ?.filter { it.canBeInline && asked.add(it.id) }
+            ?.forEach { row ->
+              launch { loadInlinePlaces(id, pause, frame, row) }
+            }
+        }
+    }
+
+  private suspend fun loadInlinePlaces(
+    id: String,
+    pause: DebugPause,
+    frame: JsonElement,
+    row: DebugValue,
+  ) {
+    fun shownAt(position: JsonElement?) {
+      val place = positionOf(position) ?: return
+      if (place.line < 0 || place.fileId != pauseOf(id)?.position?.fileId) return
+      changeVariables(id, pause, frame) { it.shownAt(row.id, place) }
+    }
+    try {
+      // An `XValueId` as such, without the type an `XContainerId` needs.
+      val value = JsonObject(row.container!!.jsonObject - "type")
+      val answer = apis.value.call("computeInlineData", value) as JsonWithFlows? ?: return
+      val data = answer.json.jsonObject
+      if (data["canCompute"]?.jsonPrimitive?.contentOrNull == "UNSURE")
+        shownAt(apis.value.call("computeSourcePosition", value) as JsonElement?)
+      else answer.flow(data["sourcePositionsFlow"])?.collect { shownAt(it.json) }
+    } catch (failure: Exception) {
+      if (failure is CancellationException) throw failure
+      log("Debug: a value's place failed with ${failure::class.simpleName}")
+    }
   }
 
   /** The watches' rows; a watch is evaluated when its row is new. */
@@ -817,6 +866,11 @@ internal class DebugSessions(
   /** Tells whether the Threads & Variables view shows. */
   fun watch(shown: Boolean) {
     watching.value = shown
+  }
+
+  /** Tells whether an editor shows the paused line's file. */
+  fun showInline(shown: Boolean) {
+    showingInline.value = shown
   }
 
   /** Tells whether the thread box is open. */

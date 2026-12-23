@@ -4,6 +4,7 @@ import fleet.rpc.RemoteApiDescriptor
 import fleet.rpc.RemoteKind
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.JsonElement
 
 /**
  * The fields of a debug session's messages that are streams. A `Deferred` (`showTab`) is a stream
@@ -145,6 +146,16 @@ internal val ValueApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
           nullable = false,
         ),
         "id" to debuggerJson,
+      ),
+      signature(
+        "computeInlineData",
+        RemoteKind.Data(JsonWithFlowsSerializer(setOf("sourcePositionsFlow")).nullable),
+        "xValueId" to debuggerJson,
+      ),
+      signature(
+        "computeSourcePosition",
+        RemoteKind.Data(JsonElement.serializer().nullable),
+        "xValueId" to debuggerJson,
       ),
       signature(
         "evaluateFullValue",

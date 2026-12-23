@@ -598,3 +598,33 @@ Measured in JetBrains Client (`WatchInplaceEditor`, a `XDebuggerExpressionComboB
 - Differences left: IntelliJ keeps the text on any press in the window, Ideate when the focus moves. New Watch does
   nothing while no variables are shown. Copy, paste and move of watches, and Pause Watch, aren't built.
 - Not checked: a phone's layout, and Escape from a real keyboard while the recent list is open.
+
+## Addendum 2026-12-23 15:31 IST: values in the editor (issue 534)
+
+How JetBrains Client does it (`XValueNodeImpl.updateInlineDebuggerData`, `XDebuggerInlayUtil`, `InlineDebugRenderer`),
+and Ideate now too:
+
+- When a variable has its value, `XValueApi.computeInlineData(xValueId)` gives the lines to show it at, e.g. for
+  `total` line 3 (its declaration) and line 5 (the current line, which uses it). Only when it answers `UNSURE`,
+  `computeSourcePosition` is asked instead. Only lines of the frame's own file count. Watches and results don't show.
+- The text is `total: 3`; a value without text shows its type, one with an error only its name. In a line the values
+  are ordered by their place in the file.
+- The colours are `DEBUGGER_INLINED_VALUES`, on the debugger's line (of any frame)
+  `DEBUGGER_INLINED_VALUES_EXECUTION_LINE`, and for a changed value `DEBUGGER_INLINED_VALUES_MODIFIED`. The font style
+  is the execution line's everywhere.
+- A changed value stays marked until the program ends. What counts is what the same line showed before, so a value that
+  is new on a line is not marked there. Of `[1, 2]` and then `[1, 5]` only the `5` is marked.
+- "Show values inline" is `<show-values-inline>` in `options/debugger.xml`, on when it is missing. It is read when the
+  project opens.
+
+Measured beside JetBrains Client, same program and pause, in pixels at scale 2:
+
+| Gap | IntelliJ | Ideate |
+|---|---|---|
+| From the line's end to the first value | 47 | 47 |
+| Between two values | 67 | 63 with the arrow's place 14 wide; now 16 wide |
+
+- The values are asked for while an editor shows the debugger's line, also when the Debug window is hidden.
+- Left out: hover and the click popup (#584), inline watches (#582).
+- Limit: the values stay at their line numbers when lines are added above them during a pause.
+- Not checked: a value with an error from a real program, and a phone's layout.

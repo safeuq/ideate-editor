@@ -63,7 +63,19 @@ data class DebugValue(
   val watch: DebugWatch? = null,
   /** The order among the watches: even, so that a new one fits between two. */
   val order: Int = 0,
+  /** The value alone, or its type when it is empty (`LinePainter.createPresentation`). */
+  val value: String = "",
+  /** Where the editor shows it: the variable's declaration, and lines that use it. */
+  val inlineAt: List<DebugPosition> = emptyList(),
 ) {
+  /** `WatchNodeImpl.shouldUpdateInlineDebuggerData`: a watch and a result don't show there. */
+  val canBeInline: Boolean
+    get() =
+      !waiting &&
+        place != Place.WATCH &&
+        place != Place.RESULT &&
+        container?.jsonObject?.let(::typeOf) == "XValueId"
+
   /** The order among the rows of one parent (`XValueContainerNode.getChildren`). */
   enum class Place {
     /** What the Evaluate field's expression gave. */
@@ -86,6 +98,8 @@ data class VariablesMemory(
   val expanded: Set<List<String>> = emptySet(),
   val selected: List<String>? = null,
   val values: Map<List<String>, String> = emptyMap(),
+  /** The values the editor showed, by name and line (`InlineDebugRenderer.LinePainter.CACHE`). */
+  val inline: Map<Pair<String, Int>, InlineText> = emptyMap(),
 )
 
 /**
@@ -108,6 +122,39 @@ data class DebugVariables(
   /** Whether the top rows are all there with their values. */
   val settled: Boolean
     get() = rows.isNotEmpty() && rows.values.none { it.parent == null && it.waiting }
+
+  /** The editor shows row [id]'s value at [position]. */
+  fun shownAt(id: Int, position: DebugPosition): DebugVariables {
+    val row = rows[id] ?: return this
+    if (row.inlineAt.any { it.line == position.line }) return this
+    val placed = row.copy(inlineAt = row.inlineAt + position)
+    return copy(rows = rows + (id to placed)).rememberingInline(placed)
+  }
+
+  private fun rememberingInline(row: DebugValue) =
+    copy(
+      memory =
+        memory.copy(
+          inline =
+            memory.inline +
+              row.inlineAt.map {
+                val at = row.name to it.line
+                at to (memory.inline[at]?.then(row.value) ?: InlineText(row.value))
+              },
+        ),
+    )
+
+  /** The values behind the lines of the frame's file, from the left (`XDebuggerInlayUtil`). */
+  fun inlineValues(): Map<Int, List<InlineValue>> =
+    rows.values
+      .flatMap { row -> row.inlineAt.map { it to row } }
+      .sortedBy { (position, _) -> position.offset }
+      .groupBy({ (position, _) -> position.line }) { (position, row) ->
+        val text = memory.inline.getValue(row.name to position.line)
+        // XDebuggerUIConstants.ERROR_MESSAGE_ICON, by its old or its new path.
+        val isError = row.iconPath?.endsWith("/error.svg") == true
+        InlineValue(row.name, if (isError) emptyList() else text.pieces())
+      }
 
   /** The names from the top down to [row]. */
   private fun path(row: DebugValue): List<String> =
@@ -506,11 +553,13 @@ data class DebugVariables(
         hasChildren = shown.getValue("hasChildren").jsonPrimitive.boolean,
         waiting = false,
         raw = rawText(shown),
+        value = raw.ifEmpty { type.orEmpty() },
       )
     return copy(
         rows = rows + (row.id to next),
         memory = memory.copy(values = memory.values + (path to raw)),
       )
+      .rememberingInline(next)
       .restoring(next)
   }
 

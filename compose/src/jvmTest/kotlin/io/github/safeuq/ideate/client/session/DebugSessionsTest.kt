@@ -17,6 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -69,6 +70,10 @@ class DebugSessionsTest {
   /** The answers of `evaluateFullValue`. */
   private val fullValues = Channel<JsonElement>(Channel.UNLIMITED)
 
+  /** The answers of `computeInlineData`, by the value's uid, and the values it was asked for. */
+  private val places = mutableMapOf<Int, JsonWithFlows>()
+  private val placesAsked = mutableListOf<Int>()
+
   /** What `evaluateXExpression` gave, one for each call. */
   private val answers = mutableListOf<CompletableDeferred<JsonWithFlows>>()
 
@@ -94,8 +99,12 @@ class DebugSessionsTest {
           },
         value =
           DebuggerJsonApi { method, args ->
-            calls += "value.$method ${args.last()}"
             val uid = (args.last() as JsonObject).getValue("uid").jsonPrimitive.int
+            if (method == "computeInlineData") {
+              assertEquals("""{"uid":$uid}""", args.last().toString())
+              return@DebuggerJsonApi places.also { placesAsked += uid }[uid]
+            }
+            calls += "value.$method ${args.last()}"
             if (method == "evaluateFullValue") return@DebuggerJsonApi fullValues.receiveAsFlow()
             Channel<JsonWithFlows>(Channel.UNLIMITED).also { children[uid] = it }.receiveAsFlow()
           },
@@ -825,6 +834,63 @@ class DebugSessionsTest {
     present(41, 42, part("NumericValue", "1"))
     assertEquals(listOf("result = 3", "  field = 1", "total = 3"), variables())
     assertTrue(log.none { "secret" in it }, "an expression is in the log: $log")
+  }
+
+  private fun placeAt(vararg lines: Int, file: String = FILE) =
+    message(
+      """{"canCompute":"YES","sourcePositionsFlow":"places"}""",
+      "places" to lines.map { message(position(it).replace(FILE, file)) }.asFlow(),
+    )
+
+  private fun inline() =
+    pause().variables!!.inlineValues().mapValues { (_, values) ->
+      values.map { value ->
+        value.name +
+          ": " +
+          value.pieces.joinToString("") { if (it.changed) "<${it.text}>" else it.text }
+      }
+    }
+
+  /**
+   * The values showed only in the Debug window. They show in the editor too, at the lines of the
+   * frame's file the backend names, also while the window is hidden; a changed one stays marked.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/534
+   */
+  @Test
+  fun valuesAreShownAtTheirLines() {
+    follow()
+    start(9)
+    places[31] = placeAt(2, 4)
+    places[32] = placeAt(2)
+    places[33] = placeAt(7, file = "Other.java")
+    pauseAt(9, 18)
+    assertNull(pause().variables, "asked for the values while nothing shows them")
+    debug.showInline(true)
+    addValues(20, 31 to "total", 32 to "numbers", 33 to "elsewhere")
+    assertEquals(emptyMap(), inline(), "shown before there was a value")
+    present(20, 31, part("NumericValue", "3"))
+    present(20, 32, part("Value", "[1, 2]"))
+    present(20, 33, part("Value", "x"))
+    assertEquals(
+      mapOf(2 to listOf("total: 3", "numbers: [1, 2]"), 4 to listOf("total: 3")),
+      inline(),
+    )
+    assertEquals(listOf(31, 32, 33), placesAsked)
+
+    pauseAt(9, 19)
+    addValues(20, 31 to "total", 32 to "numbers")
+    present(20, 31, part("NumericValue", "4"))
+    present(20, 32, part("Value", "[1, 5]"))
+    assertEquals(
+      mapOf(2 to listOf("total: <4>", "numbers: [1, <5>]"), 4 to listOf("total: <4>")),
+      inline(),
+    )
+    pauseAt(9, 20)
+    addValues(20, 31 to "total")
+    present(20, 31, part("NumericValue", "4"))
+    assertEquals(listOf("total: <4>"), inline()[4], "forgot that it had changed")
+    assertTrue(log.isEmpty(), "$log")
   }
 
   /**

@@ -139,6 +139,7 @@ import io.github.safeuq.ideate.client.session.GutterIcons
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.HoverFix
 import io.github.safeuq.ideate.client.session.IndentGuide
+import io.github.safeuq.ideate.client.session.InlineValue
 import io.github.safeuq.ideate.client.session.InterLineShift
 import io.github.safeuq.ideate.client.session.Ligatures
 import io.github.safeuq.ideate.client.session.LineAnnotation
@@ -534,6 +535,8 @@ fun EditorView(
   breakpoints: List<LineBreakpoint> = emptyList(),
   /** The debugger's current line, when it is in this file. */
   executionPoint: ExecutionPoint? = null,
+  /** The variables' values behind this file's lines while the program is paused, by line. */
+  inlineValues: Map<Int, List<InlineValue>> = emptyMap(),
   /** The open breakpoint editor balloon; it shows here when its breakpoint is in [breakpoints]. */
   breakpointEditor: BreakpointEditorRequest? = null,
   /** The [breakpoints] (keys) whose logpoint "Log:" box shows ([Breakpoints.logpointBoxes]). */
@@ -1196,10 +1199,25 @@ fun EditorView(
     LaunchedEffect(lines.count) { if (atEnd) listState.requestScrollToItem(lines.count - 1) }
   }
 
-  LaunchedEffect(longestLine, viewport.width, metrics) {
+  // In characters, as [longestLine].
+  val longestWithValues =
+    remember(longestLine, inlineValues, lines) {
+      val withValues =
+        inlineValues
+          .filterKeys { it < lines.count }
+          .maxOfOrNull { (line, values) ->
+            val texts = values.sumOf { inlineText(it).length + INLINE_VALUE_GAP }
+            lines.end(line) - lines.starts[line] + texts
+          }
+      maxOf(longestLine, withValues ?: 0)
+    }
+  LaunchedEffect(longestWithValues, viewport.width, metrics) {
     // Room for the widest line plus two columns, like IntelliJ's scrolling past the longest line.
     scroll.max =
-      maxOf(0f, (longestLine + 2) * metrics.charWidth - (viewport.width - metrics.gutterWidth))
+      maxOf(
+        0f,
+        (longestWithValues + 2) * metrics.charWidth - (viewport.width - metrics.gutterWidth),
+      )
     scroll.x = scroll.x.coerceIn(0f, scroll.max)
   }
   LaunchedEffect(file.path) { scroll.x = 0f }
@@ -2904,6 +2922,8 @@ fun EditorView(
               folded = visualRow.takeIf { it.isFolded },
               foldAnchor = foldAnchors[line],
               foldAnchorShown = foldIconsShown(overGutter, editorShown.foldingOutlineOnlyOnHover),
+              inlineValues = inlineValues[visualRow.lastLine].orEmpty(),
+              isExecutionLine = executionPoint?.line == visualRow.lastLine,
               breakpoint = breakpointsByLine[line],
               breakpointGhost = breakpointGhost?.takeIf { it.line == line }?.type,
               logpointGap = logpointGap,
@@ -3532,6 +3552,10 @@ private fun EditorLine(
   /** This line's text annotation per column ([EditorMetrics.annotationColumns]), null for none. */
   annotations: List<LineAnnotation?> = emptyList(),
   annotationStyle: TextStyle = lineNumberStyle,
+  /** Drawn behind the row's end while the program is paused. */
+  inlineValues: List<InlineValue> = emptyList(),
+  /** The debugger's current line is the last of this row: [inlineValues] have another colour. */
+  isExecutionLine: Boolean = false,
   /** The line breakpoint on this line, drawn over its number, if any. */
   breakpoint: LineBreakpoint? = null,
   /**
@@ -3582,6 +3606,20 @@ private fun EditorLine(
     }
   val layout =
     remember(annotated, textStyle) { measurer.measure(annotated, textStyle, softWrap = false) }
+  val inlineLayouts =
+    remember(inlineValues, isExecutionLine, scheme, textStyle) {
+      inlineValues.map { value ->
+        measurer.measure(
+          inlineText(value, scheme, isExecutionLine),
+          textStyle.copy(
+            // InlineDebugRendererBase.getFont: the execution line's style on every line.
+            fontStyle = inlineStyle(scheme, true).fontStyle,
+            fontWeight = inlineStyle(scheme, true).fontWeight,
+          ),
+          softWrap = false,
+        )
+      }
+    }
   fun measureNumber(number: Int?) =
     // "Show line numbers" off: neither the left nor the right column is measured, so the
     // drawing loop below skips both.
@@ -3730,6 +3768,13 @@ private fun EditorLine(
           topLeft = Offset(textLeft, textTop(metrics.baseline, layout.firstBaseline)),
         )
         for (highlight in highlights) drawEffect(highlight, ::column, ::x, metrics, font)
+        // InlineDebugRendererBase.paint: a plain space (EditorPainter), then the inlay's own space
+        // and twice its margin of a quarter; two spaces and the arrow's place follow the text.
+        var valueX = x(lineText.length) + 2.5f * metrics.charWidth
+        for (value in inlineLayouts) {
+          drawText(value, topLeft = Offset(valueX, textTop(metrics.baseline, value.firstBaseline)))
+          valueX += value.size.width + 2 * metrics.charWidth + INLINE_ARROW_WIDTH.dp.toPx()
+        }
 
         // The whitespace marks (EditorPainter.paintWhitespace :1007-1100): a dot for a space,
         // a horizontal line for a tab, an outline rectangle for the ideographic space.

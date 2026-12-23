@@ -974,11 +974,19 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       ?.get(DEBUG_FRAMES_PROPORTION)
       ?.toFloatOrNull()
 
-  /** `XDebuggerDataViewSettings.isShowLibraryStackFrames` in `options/debugger.xml`. */
-  fun showLibraryFrames(projectId: String): Boolean =
+  private fun debuggerDataViews(projectId: String) =
     settingsComponent(projectId, "debugger.xml", "XDebuggerSettings")
       ?.children("data-views")
       ?.firstOrNull()
+
+  /** `XDebuggerDataViewSettings.isShowValuesInline` in `options/debugger.xml`; on by default. */
+  fun showValuesInline(projectId: String): Boolean =
+    debuggerDataViews(projectId)?.children("show-values-inline")?.firstOrNull()?.textContent !=
+      "false"
+
+  /** `XDebuggerDataViewSettings.isShowLibraryStackFrames` in `options/debugger.xml`. */
+  fun showLibraryFrames(projectId: String): Boolean =
+    debuggerDataViews(projectId)
       ?.children("option")
       ?.firstOrNull { it.getAttribute("name") == SHOW_LIBRARY_FRAMES }
       ?.getAttribute("value") == "true"

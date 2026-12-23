@@ -839,6 +839,7 @@ class ClientSession(
   @Volatile private var debugSessions: DebugSessions? = null
   /** Kept here too: after a reconnect the view shows before [debugSessions] is there. */
   @Volatile private var debugThreadsShown = false
+  @Volatile private var inlineValuesShown = false
 
   private fun startDebugSessions(kernel: SearchKernel, projectId: String, lifetime: Lifetime) {
     kernel.debugSessions { apis, kernelProjectId ->
@@ -857,6 +858,8 @@ class ClientSession(
       connection.debugSessions[projectId] = sessions
       lifetime.onTermination { connection.debugSessions.remove(projectId, sessions) }
       sessions.watch(debugThreadsShown)
+      showsValuesInline = savedEditors?.showValuesInline(projectId) != false
+      sessions.showInline(inlineValuesShown && showsValuesInline)
       launch {
         sessions.state.collect { debug ->
           mutableState.update {
@@ -989,6 +992,15 @@ class ClientSession(
   fun watchDebugThreads(shown: Boolean) {
     debugThreadsShown = shown
     debugSessions?.watch(shown)
+  }
+
+  /** `XDebuggerDataViewSettings.isShowValuesInline`, as it was when the project opened. */
+  @Volatile private var showsValuesInline = true
+
+  /** An editor shows the paused line's file, with the values behind its lines. */
+  fun showInlineValues(shown: Boolean) {
+    inlineValuesShown = shown
+    debugSessions?.showInline(shown && showsValuesInline)
   }
 
   fun chooseDebugThread(open: Boolean) = debugSessions?.chooseThread(open)

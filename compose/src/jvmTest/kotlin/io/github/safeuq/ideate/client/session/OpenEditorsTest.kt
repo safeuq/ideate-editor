@@ -113,4 +113,26 @@ class OpenEditorsTest {
     assertEquals(before, other.readText())
     assertNull(OpenEditors(MemoryText(), workspace()).slot("link").debugFramesProportion("p1"))
   }
+
+  /**
+   * "Show values inline" (Settings, Data Views) is on until the file says otherwise.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/534
+   */
+  @Test
+  fun valuesShowInTheEditorUnlessTurnedOff() {
+    val root = Files.createTempDirectory("ideate").toFile()
+    val slot =
+      OpenEditors(MemoryText(), JetBrainsWorkspace(emptyList(), root), MemoryText()).slot("link")
+    assertEquals(true, slot.showValuesInline("p1"))
+    root
+      .resolve("options")
+      .apply { mkdirs() }
+      .resolve("debugger.xml")
+      .writeText(
+        """<application><component name="XDebuggerSettings"><data-views>
+        <show-values-inline>false</show-values-inline></data-views></component></application>""",
+      )
+    assertEquals(false, slot.showValuesInline("p1"))
+  }
 }
