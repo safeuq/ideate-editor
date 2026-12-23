@@ -653,3 +653,32 @@ Fix: `screen`, `metrics` and `linkSpans` are read through `rememberUpdatedState`
 Tests (`TerminalPointerStateTest`, the pointer moved once before the state changes, as in the app): `aLinkThatArrivesLaterIsFollowed` and `aRowAddedLaterIsAHoveredLine`. Both fail without the fix (`expected: <[7]> but was: <[]>`; `hovered lines: [0]`) and pass with it.
 
 Live, normal build, through compose-control (scratch backend, IJent tab, pointer over the terminal before the output): `echo $PWD/Main.java:3` after `clear`, hovering the path underlines it; Cmd-click opens `Main.java` with the caret at 3:1.
+
+## Addendum (2026-12-23, 09:24 IST): what happens to a shell when the connection drops
+
+Measured on the Mac with a print-only script in the terminal. The connection ran through a local proxy, which was then cut. JetBrains Client and IJent are 263.7307.200.
+
+| Client | After the drop | The running command |
+|---|---|---|
+| JetBrains Client, cut and back at once | resumes the same connection within a second | keeps running, no line missing |
+| JetBrains Client, proxy down for 61 s | the same | keeps running, no line missing (line 69 after 3:26) |
+| Ideate, classic session | a new session; the backend's terminals show up again | keeps running, no signal |
+| Ideate, IJent | a new session, a new IJent, a new shell | gets HUP when the new session deploys IJent (16 s after the cut) |
+
+So moving to IJent made this worse in Ideate, and JetBrains Client doesn't lose the shell.
+
+**What ends the shell.** Not the drop: IJent runs with `--no-shutdown-on-disconnect`, and the shell lived on for the 16 s until Ideate was connected again. The backend ends it. `IjentDeployRemoteApiImpl.getOrDeployIjent` keeps one deployment and reuses it when `isReusableFor` holds: the process is alive and the client sends the same certificate PEM. Otherwise it logs "Redeploying IJent: the client presented a new certificate set" and destroys the old one. Ideate makes new certificates for each connection. JetBrains Client keeps them for the app's life, one set per machine (`RdProtocolEelMachineHolder.getOrCreate(rdMachineId)`). "Once per connection" in `RdProtocolEelMachine`'s KDoc is therefore not what JetBrains Client does.
+
+**Attaching again works.** Checked with a throwaway edit that kept the certificates and sent request ids:
+
+- The backend answered with the same IJent (same pid), behind a new forwarded port.
+- A plain `AttachProcessStdout(pid)` is refused: `ALREADY_EXISTS: output Stdout of process 4815 is already attached`.
+- The same call with the first call's `x-request-id` and `x-stream-resume-from: <messages received>` went on at the next line, with nothing lost.
+- Input goes only over the `StartProcess` stream. Resuming that one gave no error, but no input was sent over it, so this is not proven.
+
+**How JetBrains Client does it, in two layers:**
+
+1. The wire. `Thin Client Seamless Reconnection` keeps the wire and its models, opens a new transport, sends `WIRE_EXIST` = 1 and sends the unconfirmed frames again. Nothing above the wire notices. Ideate sends 0 and starts a new session.
+2. gRPC. `GrpcIjentReconnectingInterceptor` gives each call an `x-request-id` and opens it again on a new transport (`x-stream-resume-from`, `x-client-stream-resume-from`, `x-resume-opener`, `AcknowledgeStream`, `CloseClientStream`). It is needed when the channel itself fails, e.g. by the keep-alive (10 s, then 5 s).
+
+**Not measured:** how long the backend keeps a dropped wire; outages over 61 s; Android; which of the two layers carried the 61 s outage.
