@@ -48,9 +48,13 @@ fun ConsoleEditor(
   val highlights =
     remember(console.highlights, followedLink, scheme) {
       val followed = scheme.style(listOf(listOf("FOLLOWED_HYPERLINK_ATTRIBUTES")))
-      console.highlights.map {
-        if (it.link && it.id == followedLink) it.copy(style = followed) else it
-      }
+      // Later ones paint over earlier ones. On one layer the shortest shows, then the leftmost,
+      // then the first (`IterationState.LayerComparator`, `choosePreferredLink`): a stack trace's
+      // `Main.java:9` has two equal links, and a click follows the first.
+      console.highlights
+        .asReversed()
+        .sortedWith(compareBy({ it.layer }, { it.start - it.end }, { -it.start }))
+        .map { if (it.link && it.id == followedLink) it.copy(style = followed) else it }
     }
   val file =
     EditorFile(

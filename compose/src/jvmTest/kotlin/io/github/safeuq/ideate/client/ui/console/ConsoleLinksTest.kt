@@ -55,7 +55,10 @@ class ConsoleLinksTest {
       ),
     )
 
-  private fun withConsole(check: ComposeUiTest.(clicked: List<Long>) -> Unit) {
+  private fun withConsole(
+    console: ConsoleText = this.console,
+    check: ComposeUiTest.(clicked: List<Long>) -> Unit,
+  ) {
     val clicked = mutableListOf<Long>()
     showUi(
       400,
@@ -147,5 +150,28 @@ class ConsoleLinksTest {
     waitForIdle()
     assertEquals(second.y, spotOf(followed, last = true).y)
     assertEquals(first.y, spotOf(link).y)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/506
+   *
+   * Two links on the same text, as a stack trace's `Main.java:9` has: the first is followed and is
+   * the one that shows, so the text looks followed. A longer link behind them stays behind.
+   */
+  @Test
+  fun theFirstOfTwoEqualLinksIsFollowedAndShows() {
+    val equalLinks =
+      listOf(
+        Highlight(1, 0, 10, 1, TextStyle(background = link), link = true),
+        Highlight(2, 0, 10, 1, TextStyle(background = link), link = true),
+        Highlight(3, 0, 20, 1, TextStyle(background = 0xFF00FF00), link = true),
+      )
+    withConsole(ConsoleText("Main.java:Main.java:\n", equalLinks)) { clicked ->
+      val first = spotOf(link)
+      onNodeWithTag("console").performMouseInput { click(first) }
+      waitForIdle()
+      assertEquals(listOf(1L), clicked)
+      assertEquals(first, spotOf(followed))
+    }
   }
 }

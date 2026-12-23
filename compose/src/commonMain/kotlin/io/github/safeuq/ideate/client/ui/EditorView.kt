@@ -1991,13 +1991,14 @@ fun EditorView(
 
   /**
    * The link of the text under [position] that a plain click follows; of several the shortest, then
-   * the leftmost (`EditorHyperlinkSupport.findLinkAt`, `choosePreferredLink`).
+   * the leftmost (`EditorHyperlinkSupport.findLinkAt`, `choosePreferredLink`), then the one on top.
    */
   fun textLinkAt(position: Offset): Highlight? {
     if (actions.followLink == null || position.x < metrics.gutterWidth || !overText(position))
       return null
     val offset = offsetAt(position)
     return currentFile.highlights
+      .asReversed()
       .filter { it.link && offset >= it.start && offset < it.end }
       .minWithOrNull(compareBy({ it.end - it.start }, { it.start }))
   }

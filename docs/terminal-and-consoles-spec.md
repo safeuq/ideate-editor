@@ -1035,3 +1035,11 @@ The "links" the 2026-11-21 ConsoleEditor addendum lists as not done now work.
 - **URLs.** The backend doesn't open them: it fires `RemoteControlSession.openUrl` (it forwards a localhost URL's port first), and Ideate didn't listen. It now asks, as `UnattendedHostSession.doShowUrlConfirmation` ("Remote Development", "Remote host wants to open the following URL: …", Open and Cancel), then opens the device's browser. This serves everything on the backend that calls `BrowserUtil.browse`, not only consoles.
 - **Left:** the dialog's "Do not ask for 'www.jetbrains.com'" box and the Trusted Domains settings page it fills.
 - **Live check** (`ConsoleLinksLiveTest`): a click on `Main.java:9` opens the file at line 9; a click on the URL asks, and Open opens it. A backend drops a run asked for while it still indexes a project it just opened.
+
+## Addendum 2026-12-23 08:40 IST: two links on the same text (#506)
+
+For a stack trace's `Main.java:9` the backend sends two links with the same range and layer. Clicked in JetBrains Client (263.7307.200), the text turns the followed colour, and goes back to the link colour when another link is followed.
+
+- **Which one is followed:** the shortest, then the leftmost, then the first (`EditorHyperlinkSupport.choosePreferredLink`).
+- **Which one shows:** the same one. `IterationState` compares the layer, then the length; for equal ones the first stays on top ("that's how IterationState works de facto", says `choosePreferredLink`).
+- **Ideate:** `ConsoleEditor` sorts its highlights that way before painting, so the followed link is the one on top. Before, the last of two equal links was on top, and the text stayed blue.
