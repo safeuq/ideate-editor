@@ -1105,3 +1105,27 @@ From the source of 263.7307.200 (`ToolWindowDragHelper`), not measured:
   bar, its menu there (it opens to the left), Project by its button to the lower right and by its
   header into the foot, Database from the right bar to the upper left. The saved file and the state
   after a restart were right. Not checked live: the phone layouts.
+
+## Addendum 2026-12-23 13:28 IST: the menu of a bar button, and dragging by touch (issue 536, part 3)
+
+From the source of 263.7307.200, not measured:
+
+| Button | Menu | Where |
+|---|---|---|
+| a window's | Hide (takes the button off the bar too), Move To, Show Tool Window Names | `createPopupGroup` in `SquareStripeButton.kt` |
+| ⋯ | "Move to Right Side", or Left | `MoreSquareStripeButton.createPopupGroup` |
+
+- Ideate had no menu on these buttons. Show Tool Window Names is left out (issue 557).
+- By touch: D37 in `docs/deviations.md`. The drag starts past the touch slop, counted from where the
+  finger went down.
+- The second finger is seen by the drag's overlay, which covers the screen: the bar gets only the
+  fingers that go down on it. Compose tells a touch the system took away as a release that is
+  already consumed; that ends the drag without a drop.
+- On the phone layouts' one bar ⋯ has no menu, as it can't move there.
+- Checked on an Android emulator (API 34). Phone upright: a long press on Project opens the menu and
+  it stays after lifting; Project from the screen's edge to the right group (Android's Back gesture
+  doesn't take a finger that was held first); Home during a drag puts the button back. Tablet size:
+  Structure into the lower left area, ⋯ to the right bar, and its menu.
+- `adb shell input motionevent` can't test this at the screen's edge: each call has its own press
+  time, so Back takes the moves. `adb shell input draganddrop x1 y1 x2 y2 6000` holds first.
+- Not checked live: a second finger, and a tap on ⋯'s menu entry by finger (both have tests).

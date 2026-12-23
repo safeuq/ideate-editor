@@ -26,7 +26,9 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
@@ -53,10 +55,16 @@ data class DropBar(
 )
 
 /**
- * Dragging a tool window's button with the mouse, as IntelliJ's `ToolWindowDragHelper`: the bars
- * and panes tell where they are, [move] finds the target, and the release calls [onDrop] with it.
- * Released outside every target nothing changes (IntelliJ would make the window float, which Ideate
- * doesn't have; docs/deviations.md D35). All positions are in dp from the root.
+ * The menu of [window]'s button; null: of ⋯. Opened at [position] in dp from the root; null: by a
+ * finger, in the middle.
+ */
+data class ButtonMenu(val window: ToolWindow?, val position: Offset?)
+
+/**
+ * Dragging a tool window's button, as IntelliJ's `ToolWindowDragHelper`: the bars and panes tell
+ * where they are, [move] finds the target, and the release calls [onDrop] with it. Released outside
+ * every target nothing changes (IntelliJ would make the window float, which Ideate doesn't have;
+ * docs/deviations.md D35). All positions are in dp from the root.
  */
 class ToolWindowDrag {
   /** The dragged window; null: no drag. */
@@ -82,11 +90,16 @@ class ToolWindowDrag {
   var moreSide by mutableStateOf<Side?>(null)
     private set
 
+  /** The open menu of a button: a right click, or a long press that a drag may still follow. */
+  var menu by mutableStateOf<ButtonMenu?>(null)
+
   val isActive
     get() = window != null || moreSide != null
 
   var onDrop: (ToolWindow, ToolWindowDrop) -> Unit = { _, _ -> }
   var onMoreDrop: (Side) -> Unit = {}
+  /** The menu of a window's button; null: of ⋯. */
+  var menuEntries: (ToolWindow?) -> List<MenuEntry> = { emptyList() }
   var buttons = ToolWindowButtons(emptyMap(), emptyList())
   /** The open windows; their rectangles are in [windowBounds]. */
   var open: Map<Place, ToolWindow> = emptyMap()
@@ -104,12 +117,14 @@ class ToolWindowDrag {
     buttons.byPlace.values.flatten().firstOrNull { buttonBounds[it.id]?.contains(position) == true }
 
   fun start(window: ToolWindow, grab: Offset, inset: Offset) {
+    menu = null
     this.window = window
     this.grab = grab
     this.inset = inset
   }
 
   fun startMore(grab: Offset, inset: Offset) {
+    menu = null
     moreSide = buttons.moreSide
     this.grab = grab
     this.inset = inset
@@ -209,8 +224,10 @@ internal fun Rect.toDp(density: Density) =
   )
 
 /**
- * Follows the mouse from [down] until it is let go: past the dead zone [start] is called and the
- * button's own click is off. [inRoot] turns this element's pixels into dp from the root.
+ * Follows the mouse, or a finger after its long press, from [down] until it is let go: past the
+ * dead zone [start] is called and the button's own click is off (a finger's is off at once). The
+ * system taking the touch away (the app goes to the background) ends the drag without a drop.
+ * [inRoot] turns this element's pixels into dp from the root.
  */
 private suspend fun AwaitPointerEventScope.dragToolWindow(
   drag: ToolWindowDrag,
@@ -218,17 +235,22 @@ private suspend fun AwaitPointerEventScope.dragToolWindow(
   inRoot: (Offset) -> Offset,
   start: () -> Unit,
 ) {
+  val byTouch = down.type == PointerType.Touch
+  val deadZone = if (byTouch) viewConfiguration.touchSlop / density else DRAG_DEAD_ZONE
   var started = false
   try {
     while (true) {
       val change =
         awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
           ?: break
+      // Compose tells a cancelled touch as a release that is already consumed.
+      if (!change.pressed && change.isConsumed) break
       val position = inRoot(change.position)
-      if (!started && (position - inRoot(down.position)).getDistance() >= DRAG_DEAD_ZONE) {
+      if (!started && (position - inRoot(down.position)).getDistance() >= deadZone) {
         started = true
         start()
       }
+      if (byTouch) change.consume()
       if (started) {
         change.consume()
         drag.move(position)
@@ -289,21 +311,31 @@ internal fun Modifier.dragsButtons(
     }
     .pointerInput(drag, vertical, mirrored) {
       awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        // Touch is another gesture (part 3 of issue 536).
-        if (down.type != PointerType.Mouse || !currentEvent.buttons.isPrimaryPressed)
-          return@awaitEachGesture
+        // Not awaitFirstDown: on the desktop it sees the primary button only.
+        val down =
+          awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.changedToDown() }
+            ?: return@awaitEachGesture
         val bar = drag.bars[key]?.bounds?.topLeft ?: return@awaitEachGesture
         fun inRoot(position: Offset) = bar + position / density.density
         val at = inRoot(down.position)
         val inset = pictureInset(vertical, mirrored)
         val window = drag.windowAt(at)
         val more = drag.moreBounds?.takeIf { drag.buttons.more.isNotEmpty() && it.contains(at) }
-        if (window != null) {
-          val button = drag.buttonBounds.getValue(window.id)
-          dragToolWindow(drag, down, ::inRoot) { drag.start(window, at - button.topLeft, inset) }
-        } else if (more != null)
-          dragToolWindow(drag, down, ::inRoot) { drag.startMore(at - more.topLeft, inset) }
+        val button = window?.let { drag.buttonBounds[it.id] } ?: more ?: return@awaitEachGesture
+        val grab = at - button.topLeft
+        fun start() =
+          if (window != null) drag.start(window, grab, inset) else drag.startMore(grab, inset)
+        if (currentEvent.buttons.isSecondaryPressed) {
+          down.consume()
+          drag.menu = ButtonMenu(window, at)
+          consumeUntilUp()
+        } else if (down.type == PointerType.Mouse && currentEvent.buttons.isPrimaryPressed)
+          dragToolWindow(drag, down, ::inRoot, ::start)
+        else if (down.type == PointerType.Touch && isLongPress(down)) {
+          // Lifted now the menu stays; moved on it closes and the button is dragged.
+          drag.menu = ButtonMenu(window, position = null)
+          dragToolWindow(drag, down, ::inRoot, ::start)
+        }
       }
     }
 }
@@ -325,8 +357,15 @@ private fun pictureInset(vertical: Boolean, mirrored: Boolean): Offset {
  */
 @Composable
 internal fun ToolWindowDragOverlay(drag: ToolWindowDrag) {
-  if (!drag.isActive) return
   val density = LocalDensity.current
+  drag.menu?.let { menu ->
+    MenuAt(
+      menu.position?.let { it * density.density },
+      { drag.menuEntries(menu.window) },
+      close = { drag.menu = null },
+    )
+  }
+  if (!drag.isActive) return
   var origin by remember { mutableStateOf(Offset.Zero) }
   fun px(position: Offset) =
     with(density) {
@@ -336,9 +375,15 @@ internal fun ToolWindowDragOverlay(drag: ToolWindowDrag) {
       )
     }
   Box(
-    Modifier.fillMaxSize().onGloballyPositioned {
-      origin = it.positionInRoot() / density.density
-    },
+    Modifier.fillMaxSize()
+      .onGloballyPositioned { origin = it.positionInRoot() / density.density }
+      // The dragging pointer went down on the bar: a press here is a second finger's.
+      .pointerInput(drag) {
+        awaitEachGesture {
+          awaitFirstDown().consume()
+          drag.cancel()
+        }
+      },
   ) {
     val place = drag.drop?.place
     place

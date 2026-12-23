@@ -15,7 +15,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -140,22 +142,7 @@ fun ContextMenuArea(
             return@awaitEachGesture
           }
           if (down.type != PointerType.Touch) return@awaitEachGesture
-          // A long press: held for the long-press time without moving past the touch slop.
-          var released = false
-          val timedOut =
-            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-              while (!released) {
-                val change =
-                  awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull {
-                    it.id == down.id
-                  }
-                released =
-                  change == null ||
-                    !change.pressed ||
-                    (change.position - down.position).getDistance() > viewConfiguration.touchSlop
-              }
-            } == null
-          if (!timedOut) return@awaitEachGesture
+          if (!isLongPress(down)) return@awaitEachGesture
           show(down.position, byTouch = true)
           consumeUntilUp()
         }
@@ -170,6 +157,21 @@ fun ContextMenuArea(
       MenuOrSpinner(menu.anchor, centered, entries, cascade = !centered) { open = null }
     }
   }
+}
+
+/** Waits whether [down] is held for the long-press time without moving past the touch slop. */
+internal suspend fun AwaitPointerEventScope.isLongPress(down: PointerInputChange): Boolean {
+  var released = false
+  return withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+    while (!released) {
+      val change =
+        awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+      released =
+        change == null ||
+          !change.pressed ||
+          (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+    }
+  } == null
 }
 
 /**
@@ -281,7 +283,7 @@ private fun windowSizeOf(coordinates: LayoutCoordinates): IntSize {
   return root.size
 }
 
-private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.consumeUntilUp() {
+internal suspend fun AwaitPointerEventScope.consumeUntilUp() {
   while (true) {
     val event = awaitPointerEvent(PointerEventPass.Initial)
     event.changes.forEach { it.consume() }

@@ -7,13 +7,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.testing.assertScreenshot
 import io.github.safeuq.ideate.client.testing.showUi
@@ -46,13 +54,16 @@ class ToolWindowDragTest {
   private val versionControl = window("Version Control", Place.BOTTOM_LEFT)
   private val terminal = window("Terminal", Place.BOTTOM_LEFT)
 
+  private var systemTakesTouch = false
   private val clicks = mutableListOf<ToolWindow>()
+  private val hidden = mutableListOf<ToolWindow>()
   private val moreDrops = mutableListOf<Side>()
   private val drops = mutableListOf<Pair<ToolWindow, ToolWindowDrop>>()
 
   /** A 400 high left bar: Project 1..41, Commit 41..81; Terminal 320..360, Version Control 360. */
   private fun bar(
     more: List<ToolWindow> = emptyList(),
+    overlay: Boolean = true,
     check: ComposeUiTest.(ToolWindowDrag) -> Unit,
   ) {
     val buttons =
@@ -68,6 +79,10 @@ class ToolWindowDragTest {
     drag.onDrop = { window, drop -> drops += window to drop }
     drag.onMoreDrop = { moreDrops += it }
     drag.width = 600f
+    drag.menuEntries = { window ->
+      if (window == null) moreButtonMenu(Side.LEFT) { moreDrops += it }
+      else buttonMenu(window.place, onHide = { hidden += window }, onMove = {})
+    }
     showUi(
       600,
       400,
@@ -80,13 +95,21 @@ class ToolWindowDragTest {
           onClick = { clicks += it },
           vertical = true,
           windowFocused = true,
+          Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+              while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (systemTakesTouch) event.changes.forEach { it.consume() }
+              }
+            }
+          },
           top = listOf(Place.LEFT_TOP, Place.LEFT_BOTTOM),
           foot = listOf(Place.BOTTOM_LEFT),
           drag = drag,
         )
         // The header of Commit's open window, at 100..300.
         Box(Modifier.offset(100.dp).size(200.dp, 40.dp).dragsWindow(drag, commit))
-        ToolWindowDragOverlay(drag)
+        if (overlay) ToolWindowDragOverlay(drag)
       },
     ) {
       check(drag)
@@ -228,4 +251,112 @@ class ToolWindowDragTest {
       assertEquals(listOf(Side.RIGHT), moreDrops.toList())
       assertEquals(emptyList(), drops.toList())
     }
+
+  /** A finger held on the bar's button at [at] until its menu opens. */
+  private fun ComposeUiTest.longPress(at: Offset) {
+    screen().performTouchInput {
+      down(at)
+      advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+      move()
+    }
+    waitForIdle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/536
+   *
+   * A right click opens the button's menu, and ⋯'s, which moves it to the other bar.
+   */
+  @Test
+  fun aRightClickOpensTheMenuOfTheButton() =
+    bar(more = listOf(window("Database", Place.RIGHT_TOP))) { drag ->
+      screen().performMouseInput { rightClick(Offset(20f, 60f)) }
+      waitForIdle()
+      assertEquals(commit, drag.menu?.window)
+      onNodeWithText("Move To").assertExists()
+      onNodeWithText("Hide").performClick()
+      waitForIdle()
+      assertEquals(listOf(commit), hidden.toList())
+      assertEquals(null, drag.menu)
+
+      screen().performMouseInput { rightClick(Offset(20f, 100f)) }
+      waitForIdle()
+      onNodeWithText("Move to Right Side").performClick()
+      waitForIdle()
+      assertEquals(listOf(Side.RIGHT), moreDrops.toList())
+      assertEquals(emptyList(), clicks.toList())
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/536
+   *
+   * A finger: a long press opens the menu, and moving on closes it and drags the button. Lifted
+   * without moving the menu stays. A tap is still a click.
+   */
+  @Test
+  fun aLongPressOpensTheMenuAndMovingOnDrags() =
+    bar(overlay = false) { drag ->
+      longPress(Offset(20f, 20f))
+      assertEquals(ButtonMenu(project, null), drag.menu)
+      screen().performTouchInput { up() }
+      waitForIdle()
+      assertEquals(ButtonMenu(project, null), drag.menu)
+      runOnIdle { drag.menu = null }
+
+      longPress(Offset(20f, 20f))
+      screen().performTouchInput { moveTo(Offset(20f, 355f)) }
+      waitForIdle()
+      assertEquals(null, drag.menu)
+      assertEquals(project, drag.window)
+      screen().performTouchInput { up() }
+      waitForIdle()
+      assertEquals(
+        listOf(project to ToolWindowDrop(Place.BOTTOM_LEFT, terminal, 1)),
+        drops.toList(),
+      )
+      assertEquals(emptyList(), clicks.toList())
+
+      screen().performTouchInput { click(Offset(20f, 60f)) }
+      waitForIdle()
+      assertEquals(listOf(commit), clicks.toList())
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/536
+   *
+   * A second finger, or the system taking the touch (the app goes to the background), ends the drag
+   * and the button goes back. A quick swipe doesn't start one: it scrolls the bar.
+   */
+  @Test
+  fun aTouchDragEndsWithoutADrop() = bar { drag ->
+    // No menu: the test scene would give it the finger's moves. On Android it is another window.
+    drag.menuEntries = { emptyList() }
+    longPress(Offset(20f, 20f))
+    screen().performTouchInput { moveTo(Offset(20f, 355f)) }
+    waitForIdle()
+    assertEquals(project, drag.window)
+    screen().performTouchInput { down(1, Offset(300f, 200f)) }
+    waitForIdle()
+    assertEquals(null, drag.window)
+    screen().performTouchInput {
+      up(1)
+      up()
+    }
+
+    longPress(Offset(20f, 20f))
+    screen().performTouchInput { moveTo(Offset(20f, 355f)) }
+    waitForIdle()
+    assertEquals(project, drag.window)
+    // The driver's cancel() does nothing on the desktop; this is what Compose makes of one.
+    systemTakesTouch = true
+    screen().performTouchInput { up() }
+    waitForIdle()
+    assertEquals(null, drag.window)
+    systemTakesTouch = false
+
+    screen().performTouchInput { swipe(Offset(20f, 20f), Offset(20f, 355f), 100) }
+    waitForIdle()
+    assertEquals(emptyList(), drops.toList())
+    assertEquals(emptyList(), clicks.toList())
+  }
 }

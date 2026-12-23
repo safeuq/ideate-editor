@@ -790,6 +790,23 @@ fun ClientScreen(
         }
     }
 
+    fun removeFromSidebar(window: ToolWindow) {
+      closeWindow(window)
+      buttonsLayout = buttonsLayout.removedFromSidebar(window)
+    }
+
+    SideEffect {
+      drag.menuEntries = { window ->
+        if (window == null) moreButtonMenu(buttons.moreSide, drag.onMoreDrop)
+        else
+          buttonMenu(
+            window.place,
+            onHide = { removeFromSidebar(window) },
+            onMove = { place -> moveWindow(window, place) },
+          )
+      }
+    }
+
     // The bar keeps the barClick it got when it last composed, so the windows on screen are read
     // through a state: a plain [shown] there was the one from before the tap that opened a window,
     // and the next tap on its button showed it instead of closing it (issue 447).
@@ -1001,10 +1018,7 @@ fun ClientScreen(
           onMove = { place -> moveWindow(window, place) },
           onStretch = { grow -> stretch(window, grow) },
           onMaximize = { toggleMaximized(window) },
-          onRemove = {
-            closeWindow(window)
-            buttonsLayout = buttonsLayout.removedFromSidebar(window)
-          },
+          onRemove = { removeFromSidebar(window) },
           grouped = grouped.takeIf { window.id in hadSeveralTabs },
           onGroup = { buttonsLayout = buttonsLayout.groupingTabs(window, it) },
         )

@@ -1411,6 +1411,27 @@ fun windowMenu(
   )
 
 /**
+ * The menu of a window's button on the bar, `createPopupGroup` in `SquareStripeButton.kt`: Hide,
+ * which takes the button off the bar too, and Move To. Its last item, Show Tool Window Names, is
+ * left out: Ideate has no names under the icons.
+ */
+fun buttonMenu(place: Place, onHide: () -> Unit, onMove: (Place) -> Unit): List<MenuEntry> =
+  listOf(
+    MenuItem(IdeateBundle.message("toolwindow.button.hide"), onClick = onHide),
+    MenuSeparator,
+    moveToMenu(place, onMove),
+  )
+
+/** The menu of ⋯, `MoreSquareStripeButton.createPopupGroup`: "Move to Right Side". */
+fun moreButtonMenu(side: Side, onMove: (Side) -> Unit): List<MenuEntry> {
+  val entry =
+    if (side == Side.LEFT)
+      MenuItem(IdeateBundle.message("toolwindow.more.move.right")) { onMove(Side.RIGHT) }
+    else MenuItem(IdeateBundle.message("toolwindow.more.move.left")) { onMove(Side.LEFT) }
+  return listOf(entry)
+}
+
+/**
  * IntelliJ's Move To group in a tool window's ⋮ menu (`ToolWindowMoveAction.Group`, New UI: no top
  * places), in its order; the window's own place is greyed out, as `update` disables an applied one.
  */
