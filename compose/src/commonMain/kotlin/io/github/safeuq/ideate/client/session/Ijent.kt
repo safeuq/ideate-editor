@@ -15,11 +15,11 @@ import io.grpc.ManagedChannelBuilder
 import io.grpc.TlsChannelCredentials
 import io.grpc.okhttp.OkHttpChannelBuilder
 import java.math.BigInteger
+import java.security.GeneralSecurityException
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.KeyStore
-import java.security.NoSuchAlgorithmException
 import java.security.PrivateKey
 import java.security.SecureRandom
 import java.security.cert.CertificateFactory
@@ -66,13 +66,14 @@ import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 internal class RdProtocolEelMachine(
   private val lifetime: Lifetime,
   private val log: (String) -> Unit,
+  certificates: () -> MutualTlsCertificates = {
+    MutualTlsCertificatesFactory.generateCertificates()
+  },
 ) {
   private val started = AtomicBoolean()
 
   /** The client's certificates; their keys never leave this object but for [deploy]'s call. */
-  val tlsCertificates: MutualTlsCertificates by lazy {
-    MutualTlsCertificatesFactory.generateCertificates()
-  }
+  val tlsCertificates: MutualTlsCertificates by lazy(certificates)
 
   /**
    * The backend's machine once IJent is connected; null when the deploy or the connection failed,
@@ -120,7 +121,19 @@ internal class RdProtocolEelMachine(
   }
 
   internal fun connect(deployed: IjentConnectionResult) {
-    val opened = legacyTcpChannelBuilder(deployed.forwardedPort, tlsCertificates).build()
+    val opened =
+      try {
+        legacyTcpChannelBuilder(deployed.forwardedPort, tlsCertificates).build()
+      } catch (failure: Exception) {
+        // Only the class: the exception is about our keys.
+        val algorithm = certificateFromPem(tlsCertificates.clientCertificatePem).publicKey.algorithm
+        log(
+          "IJent: no channel with $algorithm keys (${failure::class.simpleName}), " +
+            "the terminal keeps its classic session",
+        )
+        outcome.complete(null)
+        return
+      }
     if (!lifetime.onTerminationIfAlive { opened.shutdownNow() }) {
       opened.shutdownNow()
       return
@@ -253,18 +266,23 @@ object MutualTlsCertificatesFactory {
 
   /**
    * The certificates' key type. Ed25519 as in JetBrains Client, where the platform can read Ed25519
-   * keys for its TLS; P-256 where it can't, as on Android 14. Deviation D18 (docs/deviations.md).
+   * keys for its TLS; P-256 where it can't, as on Android. Deviation D18 (docs/deviations.md).
    */
   enum class KeyType(val keyAlgorithm: String, val signatureAlgorithm: String) {
     ED25519("Ed25519", "Ed25519"),
     P256("EC", "SHA256withECDSA");
 
     companion object {
-      fun forPlatform(): KeyType =
+      /** [read] reads a PKCS#8 key; Android 17 has an Ed25519 reader that refuses ours. */
+      fun forPlatform(
+        read: (ByteArray) -> Unit = {
+          KeyFactory.getInstance("Ed25519").generatePrivate(PKCS8EncodedKeySpec(it))
+        },
+      ): KeyType =
         try {
-          KeyFactory.getInstance("Ed25519")
+          read(generateKeyPair(ED25519).private.encoded)
           ED25519
-        } catch (_: NoSuchAlgorithmException) {
+        } catch (_: GeneralSecurityException) {
           P256
         }
     }

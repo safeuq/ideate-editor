@@ -20,6 +20,8 @@ import io.grpc.stub.StreamObserver
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.security.spec.InvalidKeySpecException
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
@@ -46,6 +48,50 @@ class IjentDeployTest {
     // A desktop JVM reads Ed25519 keys, so it gets JetBrains Client's key type.
     assertEquals(KeyType.ED25519, KeyType.forPlatform())
     handshakeOverMutualTls(KeyType.ED25519)
+  }
+
+  /**
+   * Android 17 has an Ed25519 `KeyFactory` that can't read our key; choosing by its presence alone
+   * crashed the app as a project opened.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/546
+   */
+  @Test
+  fun aPlatformThatCannotReadTheKeyGetsP256() {
+    assertEquals(
+      KeyType.P256,
+      KeyType.forPlatform { throw InvalidKeySpecException("Error parsing private key") },
+    )
+  }
+
+  /**
+   * A key that can't be read leaves the classic terminal; the exception ended the app.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/546
+   */
+  @Test
+  fun anUnreadableKeyLeavesTheClassicTerminal() {
+    val good = MutualTlsCertificatesFactory.generateCertificates()
+    val unreadable =
+      MutualTlsCertificates(
+        good.authority,
+        good.certificateAuthorityPem,
+        good.serverCertificatePem,
+        good.serverPrivateKeyPem,
+        good.clientCertificatePem,
+        "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n",
+      )
+    val log = CopyOnWriteArrayList<String>()
+    val machine = RdProtocolEelMachine(LifetimeDefinition(), log::add) { unreadable }
+    machine.connect(IjentConnectionResult(1, "linux", "arm64", 1))
+    assertNull(machine.outcome.get(1, TimeUnit.SECONDS))
+    assertEquals(
+      listOf(
+        "IJent: no channel with EdDSA keys (InvalidKeySpecException), " +
+          "the terminal keeps its classic session",
+      ),
+      log,
+    )
   }
 
   /**

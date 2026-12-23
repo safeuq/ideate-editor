@@ -629,8 +629,18 @@ class ClientSession(
    */
   fun terminalToolWindowShown() {
     val terminals = terminalSessions ?: return
-    thread(name = "Terminal tabs restore", isDaemon = true) { terminals.toolWindowShown() }
+    terminalThread("Terminal tabs restore") { terminals.toolWindowShown() }
   }
+
+  /** Android ends the app on an exception no one catches; a terminal's failure must not. */
+  private fun terminalThread(name: String, work: () -> Unit) =
+    thread(name = name, isDaemon = true) {
+      try {
+        work()
+      } catch (failure: Exception) {
+        log("$name failed: ${failure::class.simpleName}")
+      }
+    }
 
   /** The Terminal window's tabs are now in the order of [ids]. */
   fun orderTerminals(ids: List<String>) {
@@ -702,7 +712,7 @@ class ClientSession(
    */
   fun closeTerminals(ids: List<String>) {
     val sessions = checkNotNull(terminalSessions) { "No project yet" }
-    thread(name = "Terminal close check", isDaemon = true) {
+    terminalThread("Terminal close check") {
       for (id in ids) {
         val path = terminalEditorPath(id)
         val title = sessions.tab(id)?.currentTitle.takeIf { sessions.shouldConfirmClosing(id) }
@@ -1552,7 +1562,7 @@ class ClientSession(
     val terminals = paths.mapNotNull { path -> terminalIdOf(path)?.let { path to it } }
     if (terminals.isEmpty()) return onRd { paths.forEach(::closeNow) }
     val sessions = checkNotNull(terminalSessions) { "No project yet" }
-    thread(name = "Terminal close check", isDaemon = true) {
+    terminalThread("Terminal close check") {
       val running =
         terminals
           .filter { (_, id) -> sessions.shouldConfirmClosing(id) }
