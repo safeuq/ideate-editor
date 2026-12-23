@@ -188,6 +188,29 @@ class ToolWindowButtonsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/536
+   *
+   * A window is open at one place only, whatever place the copy says that an action got: moved back
+   * to left top after a restart, Project was open twice.
+   */
+  @Test
+  fun aWindowIsOpenAtOnePlaceOnly() {
+    val restored = ToolWindow("Project", "Project", null, Place.LEFT_BOTTOM)
+    val state = ToolWindowState()
+    state.open(restored)
+    assertEquals(mapOf("LEFT_BOTTOM" to "Project"), state.saved())
+    // ToolWindow.PROJECT says left top.
+    assertEquals(true, state.isOpen(ToolWindow.PROJECT))
+    state.open(ToolWindow.PROJECT)
+    assertEquals(mapOf("LEFT_TOP" to "Project"), state.saved())
+    state.close(restored)
+    assertEquals(emptyMap(), state.saved())
+    // A swipe back opens it once.
+    state.reopen(Side.LEFT)
+    assertEquals(mapOf("LEFT_TOP" to "Project"), state.saved())
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/172
    *
    * A hidden button goes under more and alisted one on the bar.

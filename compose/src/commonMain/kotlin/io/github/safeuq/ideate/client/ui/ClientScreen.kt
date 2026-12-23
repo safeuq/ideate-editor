@@ -661,16 +661,24 @@ fun ClientScreen(
     // Asked for after the window closes; the editor composed anew without the bottom area would
     // drop a focus given before that.
     var editorFocusRequests by remember { mutableStateOf(0) }
+    // The window with the place it has now. Compose keeps a click handler made with an older copy,
+    // as two copies of a window are equal, so an action must not trust its [window]'s place.
+    fun current(window: ToolWindow): ToolWindow =
+      windows.open.values.firstOrNull { it == window }
+        ?: latestButtons.value.run { byPlace.values.flatten() + more }.firstOrNull { it == window }
+        ?: window
+
     // Closes [window]; on a phone upright the last one of a side page takes you back to the middle.
     // The window that had the focus gives it to the editor, as ToolWindowManagerImpl.hideToolWindow
     // does (moveFocusAfter → activateEditorComponent).
     fun closeWindow(window: ToolWindow) {
+      val side = current(window).place.side
       if (activeWindow == window.id) editorFocusRequests++
       windows.close(window)
       if (
         layout == ScreenLayout.PORTRAIT &&
-          window.place.side.page() != Page.MIDDLE &&
-          windows.openOn(window.place.side).isEmpty()
+          side.page() != Page.MIDDLE &&
+          windows.openOn(side).isEmpty()
       )
         page = Page.MIDDLE
     }
@@ -712,7 +720,7 @@ fun ClientScreen(
     // Resize ▸ Stretch: by five widths (or heights) of a "W" label, as ResizeToolWindowAction
     // stretches by WindowAction.getPreferredDelta() × ide.windowSystem.hScrollChars (5).
     fun stretch(window: ToolWindow, grow: Boolean) {
-      val side = window.place.side
+      val side = current(window).place.side
       val step =
         if (side == Side.BOTTOM) 5f * letterW.height / constraints.maxHeight
         else 5f * letterW.width / constraints.maxWidth
@@ -729,7 +737,7 @@ fun ClientScreen(
     // Resize ▸ Maximize Tool Window: as ToolWindowPane.setMaximized, the side as large as the
     // split allows; the second time its size before, and Restore Tool Window Size in between.
     fun toggleMaximized(window: ToolWindow) {
-      val side = window.place.side
+      val side = current(window).place.side
       val (id, before) = maximized ?: (null to weights)
       maximized = null
       weights =
@@ -745,7 +753,8 @@ fun ClientScreen(
     // and the next tap on its button showed it instead of closing it (issue 447).
     val shownNow by rememberUpdatedState(shown)
 
-    fun barClick(window: ToolWindow) {
+    fun barClick(clicked: ToolWindow) {
+      val window = current(clicked)
       val action = barAction(windows.isOpen(window), window in shownNow)
       if (action == BarAction.CLOSE) return closeWindow(window)
       if (action == BarAction.OPEN) windows.open(window)

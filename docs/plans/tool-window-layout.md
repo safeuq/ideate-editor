@@ -1037,3 +1037,12 @@ Theme colours for the drag (dark, `UIManager`):
 
 Not measured: a drag itself. The inspector cannot drag, so its picture and gaps come from the source
 (`ToolWindowDragHelper`, `AbstractDroppableStripe`).
+
+**Found live, and fixed with it:**
+
+- A window the backend does not list now (Commit without version control) kept its old `order` in the
+  file when a move shifted it, so two windows had the same one. The save now writes it too.
+- After a restart with Project at left bottom, Move To, Left Top left it open at its old place, and
+  its button then opened it a second time. Compose had kept the menu's click handler with the first
+  `ToolWindow` copy (left top), because two copies are equal by id. `ToolWindowState` now goes by id,
+  and the actions look up the window's current place (`current` in `ClientScreen`).

@@ -382,7 +382,8 @@ class ToolWindowState {
   /** The window each place had last, for a swipe to an empty side page (phone upright). */
   private val last = mutableMapOf(Place.LEFT_TOP to ToolWindow.PROJECT)
 
-  fun isOpen(window: ToolWindow) = open[window.place] == window
+  /** By id: [window] may be an older copy with the place it had before a move or a restore. */
+  fun isOpen(window: ToolWindow) = open.values.any { it == window }
 
   /** The open windows as saved: place name to window id, e.g. `{"LEFT_TOP": "Project"}`. */
   fun saved(): Map<String, String> =
@@ -397,16 +398,19 @@ class ToolWindowState {
       ?.let { open[Place.valueOf(place)] = it }
   }
 
+  /** Opens [window] at its place; open at another one, it leaves that. */
   fun open(window: ToolWindow) {
+    close(window)
+    forget(window.id)
     open[window.place] = window
     last[window.place] = window
   }
 
   fun close(window: ToolWindow) {
-    if (isOpen(window)) open.remove(window.place)
+    open.entries.firstOrNull { it.value == window }?.let { open.remove(it.key) }
   }
 
-  /** Window [id] no longer exists: a swipe must not open it again. */
+  /** Window [id] no longer exists, or not at its old place: a swipe must not open it there. */
   fun forget(id: String) {
     last.values.removeAll { it.id == id }
   }
