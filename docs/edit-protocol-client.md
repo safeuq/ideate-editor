@@ -499,3 +499,26 @@ Without that, a change the backend made between the two answers ran the action a
 With more keys pending, the second run also sent one marker too many. The answers then came in another order than the queue, and Ideate took the backend's state and lost those keys.
 
 A bracket the backend closes, or any other change inside the edit's own answer, is not enough: that answer is applied before the marker is replayed, and requests of the action just answered are kept as they are. The tests are in `EditRetryTest` (`aTaken…RunsOnce`, `keysAfterATakenOneKeepTheirOrder`). It was not seen in a live session.
+
+## Addendum (2026-12-23, 18:16 IST): edits and carets the backend decides (issues 603, 600)
+
+### A replacement the backend did not take (603)
+
+The backend answers an `RdApplyPatchRequest` with success even when it could not change the document (`edit-protocol-backend.md` 1.6). Ideate then showed a text the file did not have. Typed keys and editor actions don't have this problem, because their answer says what the backend did.
+
+After Replace and Replace All, Ideate therefore sends its empty command with one more expected version, the document's version after the change:
+
+| The backend | Its document version | What happens |
+|---|---|---|
+| took the change | 1, as expected | the command is answered, nothing else |
+| did not take it | still 0 | it asks for the command again, twice, with "not matched expected versions" |
+
+After the second time Ideate takes the backend's text and shows "The last change to Locked.java was not made: the IDE Backend did not take it" (`EditSession.replace`, `retry`, `editLost`).
+
+**What it can't see.** `PatchEngineDocumentSynchronizer.applyChange` changes the document first and then takes over the client's version (`ensureDocumentVersion`). A failure before that, such as a read-only document, leaves the old version and is found. A change that the document ignores without an error still gets the new version and is not found.
+
+**Checked live** with 263.7307.200 on macOS. In a read-only file, with Ideate's own read-only check switched off for the test: the text came back and the message was shown. In a writable file: Replace twice and Replace All, then Undo three times, one step each, with no message. Not checked: whether JetBrains Client sends such a command after Replace.
+
+### The caret after a refused Undo (600)
+
+An Undo sends no guess of its own. When the user refuses it in the Clear Read-Only Status dialog, the answer has no change of the text but it has the caret, which the backend already moved to the change (`caretChange(69)` while Ideate's caret was at 8). `EditSession.sameEdit` took a request without a caret as equal to any answer, so the caret was dropped. It now compares the carets always, as `areChangesEquivalent` does (4.1). Checked live: the caret and the status bar are both at 3:17.

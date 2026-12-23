@@ -1454,8 +1454,7 @@ class EditSession(
         ?.carets
         ?.firstOrNull()
         ?.let { Triple(it.offset.offset, it.selection.start.offset, it.selection.end.offset) }
-    return edits(speculative) == edits(answer) &&
-      (lastCaret(speculative) == null || lastCaret(speculative) == lastCaret(answer))
+    return edits(speculative) == edits(answer) && lastCaret(speculative) == lastCaret(answer)
   }
 
   private fun snapshot() =

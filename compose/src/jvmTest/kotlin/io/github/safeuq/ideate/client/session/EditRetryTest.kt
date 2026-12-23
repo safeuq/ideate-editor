@@ -530,4 +530,46 @@ class EditRetryTest {
     assertEquals("xab", session.text)
     assertEquals(emptyList(), outOfStep)
   }
+
+  /** The backend moves the caret, without a change of the text. */
+  private fun caretMove(from: Int, to: Int): RdPatch {
+    val before = editor
+    editor =
+      RdEditorVersion(
+        before.caretModelVersion + 1,
+        document.hash,
+        VersionHashes.caret(1, to, to, to),
+      )
+    return RdPatch(
+      listOf(RdCaretStateChange(caretState(from, document), caretState(to, document), control)),
+      emptyList(),
+      listOf(RdPatchEditorVersion(before, control)),
+      listOf(RdPatchEditorVersion(editor, control)),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/600
+   *
+   * A refused Undo changes no text, but the backend already moved its caret to the change: the
+   * caret here follows.
+   */
+  @Test
+  fun aRefusedUndoMovesTheCaretLikeTheBackend() {
+    session.type('a')
+    session.response(1, insert(0, "a", 0, 1))
+    session.response(2, marker)
+    session.moveCaret(0)
+    session.response(3, caretMove(1, 0))
+    assertEquals(0, session.caret)
+    session.undo()
+    session.response(4, caretMove(0, 1))
+    assertEquals(1, session.caret)
+    assertEquals("a", session.text)
+    // The versions fit too: the next key is checked against them.
+    session.type('(')
+    session.response(5, insert(1, "()", 1, 2))
+    assertEquals("a()", session.text)
+    assertEquals(emptyList(), outOfStep)
+  }
 }
