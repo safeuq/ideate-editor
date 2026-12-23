@@ -5,7 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -20,7 +22,9 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -74,7 +78,15 @@ class ToolWindowDrag {
   var inset = Offset.Zero
     private set
 
+  /** The bar ⋯ would move to while it is dragged; null: it isn't. */
+  var moreSide by mutableStateOf<Side?>(null)
+    private set
+
+  val isActive
+    get() = window != null || moreSide != null
+
   var onDrop: (ToolWindow, ToolWindowDrop) -> Unit = { _, _ -> }
+  var onMoreDrop: (Side) -> Unit = {}
   var buttons = ToolWindowButtons(emptyMap(), emptyList())
   /** The open windows; their rectangles are in [windowBounds]. */
   var open: Map<Place, ToolWindow> = emptyMap()
@@ -82,6 +94,10 @@ class ToolWindowDrag {
   var panes: Rect? = null
   val windowBounds = mutableMapOf<String, Rect>()
   val buttonBounds = mutableMapOf<String, Rect>()
+  /** Where ⋯ is; null: it can't be dragged. */
+  var moreBounds: Rect? = null
+  /** The whole screen's width. */
+  var width = 0f
   val bars = mutableMapOf<Any, DropBar>()
 
   fun windowAt(position: Offset): ToolWindow? =
@@ -93,9 +109,17 @@ class ToolWindowDrag {
     this.inset = inset
   }
 
+  fun startMore(grab: Offset, inset: Offset) {
+    moreSide = buttons.moreSide
+    this.grab = grab
+    this.inset = inset
+  }
+
   fun move(position: Offset) {
-    val window = window ?: return
     pointer = position
+    // ToolWindowDragHelper.relocate: the half of the window the pointer is in.
+    if (moreSide != null) moreSide = if (position.x > width / 2) Side.RIGHT else Side.LEFT
+    val window = window ?: return
     drop = target(window, position)
   }
 
@@ -103,7 +127,9 @@ class ToolWindowDrag {
   fun finish() {
     val dragged = window
     val target = drop
+    val side = moreSide
     cancel()
+    if (side != null && side != buttons.moreSide) onMoreDrop(side)
     if (dragged != null && target != null) onDrop(dragged, target)
   }
 
@@ -111,6 +137,7 @@ class ToolWindowDrag {
   fun cancel() {
     window = null
     drop = null
+    moreSide = null
   }
 
   /** The panes as drop areas, or null while they aren't one. */
@@ -125,7 +152,17 @@ class ToolWindowDrag {
     val bar = bars.values.firstOrNull { it.bounds.contains(position) }
     if (bar != null) return barTarget(bar, window, position)
     val own = buttons.byPlace.entries.firstOrNull { window in it.value }?.key ?: window.place
-    return paneAreas()?.placeAt(position, own.side)?.let { ToolWindowDrop(it, null) }
+    val place = paneAreas()?.placeAt(position, own.side) ?: return null
+    // Last in its new group; on its own place it stays where it is among the buttons. The gap
+    // opens on the bar for a drop on the panes too (processDropButton).
+    val group = buttons.byPlace[place].orEmpty()
+    val before = group.getOrNull(group.indexOf(window) + 1).takeIf { place == own }
+    val foot = bars.values.any { place in it.foot }
+    val drawn = (group - window).let { if (foot) it.asReversed() else it }
+    val index =
+      if (before != null) drawn.indexOf(before) + (if (foot) 1 else 0)
+      else if (foot) 0 else drawn.size
+    return ToolWindowDrop(place, before, index)
   }
 
   // StripeV2.containsPoint: a side bar's upper half is its top buttons', the foot takes
@@ -172,6 +209,64 @@ internal fun Rect.toDp(density: Density) =
   )
 
 /**
+ * Follows the mouse from [down] until it is let go: past the dead zone [start] is called and the
+ * button's own click is off. [inRoot] turns this element's pixels into dp from the root.
+ */
+private suspend fun AwaitPointerEventScope.dragToolWindow(
+  drag: ToolWindowDrag,
+  down: PointerInputChange,
+  inRoot: (Offset) -> Offset,
+  start: () -> Unit,
+) {
+  var started = false
+  try {
+    while (true) {
+      val change =
+        awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+          ?: break
+      val position = inRoot(change.position)
+      if (!started && (position - inRoot(down.position)).getDistance() >= DRAG_DEAD_ZONE) {
+        started = true
+        start()
+      }
+      if (started) {
+        change.consume()
+        drag.move(position)
+      }
+      if (!change.pressed) {
+        if (started) drag.finish()
+        break
+      }
+    }
+  } finally {
+    if (started) drag.cancel()
+  }
+}
+
+/**
+ * Drags [window] by its header (`ide.tool.window.header.dnd`, on by default). The header's buttons
+ * and tabs take their own press, so a drag starts on the title or the free room only.
+ */
+internal fun Modifier.dragsWindow(drag: ToolWindowDrag, window: ToolWindow): Modifier = composed {
+  var origin by remember { mutableStateOf(Offset.Zero) }
+  val density = LocalDensity.current
+  onGloballyPositioned { origin = it.positionInRoot() / density.density }
+    .pointerInput(drag, window.id) {
+      awaitEachGesture {
+        val down = awaitFirstDown()
+        if (down.type != PointerType.Mouse || !currentEvent.buttons.isPrimaryPressed)
+          return@awaitEachGesture
+        dragToolWindow(drag, down, { origin + it / density.density }) {
+          // ToolWindowDragHelper.startDrag: a quarter of the picture.
+          val inset = pictureInset(vertical = true, mirrored = false)
+          val quarter = (Islands.stripeButtonLength - Islands.stripeHighlightTop * 2).value / 4
+          drag.start(window, inset + Offset(quarter, quarter), inset)
+        }
+      }
+    }
+}
+
+/**
  * Tells [drag] about this bar and starts drags of its buttons, before the buttons see the mouse.
  */
 internal fun Modifier.dragsButtons(
@@ -200,40 +295,20 @@ internal fun Modifier.dragsButtons(
           return@awaitEachGesture
         val bar = drag.bars[key]?.bounds?.topLeft ?: return@awaitEachGesture
         fun inRoot(position: Offset) = bar + position / density.density
-        val window = drag.windowAt(inRoot(down.position)) ?: return@awaitEachGesture
-        val button = drag.buttonBounds.getValue(window.id)
-        var started = false
-        try {
-          while (true) {
-            val change =
-              awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
-                ?: break
-            val position = inRoot(change.position)
-            // MouseDragHelper.DRAG_START_DEADZONE
-            if (!started && (position - inRoot(down.position)).getDistance() >= DRAG_DEAD_ZONE) {
-              started = true
-              drag.start(
-                window,
-                inRoot(down.position) - button.topLeft,
-                pictureInset(vertical, mirrored),
-              )
-            }
-            if (started) {
-              change.consume()
-              drag.move(position)
-            }
-            if (!change.pressed) {
-              if (started) drag.finish()
-              break
-            }
-          }
-        } finally {
-          if (started) drag.cancel()
-        }
+        val at = inRoot(down.position)
+        val inset = pictureInset(vertical, mirrored)
+        val window = drag.windowAt(at)
+        val more = drag.moreBounds?.takeIf { drag.buttons.more.isNotEmpty() && it.contains(at) }
+        if (window != null) {
+          val button = drag.buttonBounds.getValue(window.id)
+          dragToolWindow(drag, down, ::inRoot) { drag.start(window, at - button.topLeft, inset) }
+        } else if (more != null)
+          dragToolWindow(drag, down, ::inRoot) { drag.startMore(at - more.topLeft, inset) }
       }
     }
 }
 
+/** MouseDragHelper.DRAG_START_DEADZONE, and `ide.new.tool.window.start.drag.deadzone`. */
 private const val DRAG_DEAD_ZONE = 7f
 
 /** The highlight's place in the button: the picture is the button without its icon padding. */
@@ -250,7 +325,7 @@ private fun pictureInset(vertical: Boolean, mirrored: Boolean): Offset {
  */
 @Composable
 internal fun ToolWindowDragOverlay(drag: ToolWindowDrag) {
-  val window = drag.window ?: return
+  if (!drag.isActive) return
   val density = LocalDensity.current
   var origin by remember { mutableStateOf(Offset.Zero) }
   fun px(position: Offset) =
@@ -261,7 +336,9 @@ internal fun ToolWindowDragOverlay(drag: ToolWindowDrag) {
       )
     }
   Box(
-    Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() / density.density },
+    Modifier.fillMaxSize().onGloballyPositioned {
+      origin = it.positionInRoot() / density.density
+    },
   ) {
     val place = drag.drop?.place
     place
@@ -273,6 +350,15 @@ internal fun ToolWindowDragOverlay(drag: ToolWindowDrag) {
             .background(Islands.color("ToolWindow.DragAndDrop.areaBackground")),
         )
       }
+    // ⋯: the third of the window on its new side.
+    drag.moreSide?.let { side ->
+      Box(
+        Modifier.align(if (side == Side.LEFT) Alignment.CenterStart else Alignment.CenterEnd)
+          .fillMaxHeight()
+          .fillMaxWidth(1f / 3)
+          .background(Islands.color("ToolWindow.DragAndDrop.areaBackground")),
+      )
+    }
     val picture = Islands.stripeButtonLength - Islands.stripeHighlightTop * 2
     val at = drag.pointer - drag.grab + drag.inset
     Box(
@@ -282,7 +368,7 @@ internal fun ToolWindowDragOverlay(drag: ToolWindowDrag) {
         .background(Islands.color("ToolWindow.Button.DragAndDrop.buttonFloatingBackground")),
       contentAlignment = Alignment.Center,
     ) {
-      window.icon
+      (drag.window?.icon ?: MORE_ICON.takeIf { drag.moreSide != null })
         ?.let { LocalIcons.current.painter(stripeIconPath(it, tint = null)) }
         ?.let { Image(it, contentDescription = null, Modifier.size(Islands.stripeIcon)) }
     }

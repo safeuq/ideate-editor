@@ -33,9 +33,9 @@ data class BarSection(
 
 /**
  * A place for the dragged window: [place], in front of [before] in the side's order, or last there.
- * [index]: where the gap opens among the drawn buttons of its group, null for a drop on the panes.
+ * [index]: where the gap opens among the drawn buttons of its group.
  */
-data class ToolWindowDrop(val place: Place, val before: ToolWindow?, val index: Int? = null)
+data class ToolWindowDrop(val place: Place, val before: ToolWindow?, val index: Int)
 
 /**
  * The drop for a dragged button starting at [along], measured from the section's start. A button

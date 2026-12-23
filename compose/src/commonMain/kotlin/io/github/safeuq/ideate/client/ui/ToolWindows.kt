@@ -160,9 +160,13 @@ class ToolWindow(val id: String, val title: String, val icon: String?, val place
 
 /**
  * The bar buttons of each [Place], and the rest of the available windows behind the ⋯ button
- * ([more]).
+ * ([more]), which is on the [moreSide] bar, LEFT or RIGHT.
  */
-data class ToolWindowButtons(val byPlace: Map<Place, List<ToolWindow>>, val more: List<ToolWindow>)
+data class ToolWindowButtons(
+  val byPlace: Map<Place, List<ToolWindow>>,
+  val more: List<ToolWindow>,
+  val moreSide: Side = Side.LEFT,
+)
 
 /**
  * IntelliJ's new UI default layout (`DefaultToolWindowLayoutBuilderImpl.addPlatformDefaultsV2`):
@@ -259,6 +263,7 @@ fun toolWindowButtons(
   return ToolWindowButtons(
     byPlace = ordered.groupBy { it.place },
     more = more.sortedBy { it.title.lowercase() },
+    moreSide = saved?.moreSide ?: Side.LEFT,
   )
 }
 
@@ -340,13 +345,21 @@ fun SavedLayout?.groupingTabs(window: ToolWindow, grouped: Boolean): SavedLayout
   return base.copy(grouped = base.grouped + (window.id to grouped))
 }
 
+/** The layout after ⋯ was moved to the [side] bar (`ToolWindowManagerImpl.setMoreButtonSide`). */
+fun SavedLayout?.withMoreOn(side: Side): SavedLayout =
+  (this ?: SavedLayout(emptySet(), emptyMap(), emptyMap())).copy(moreSide = side)
+
 /**
- * The group ⋯ closes: the last one of the left stripe's top part that has buttons, e.g. LEFT_BOTTOM
+ * The group ⋯ closes: the last one of its side's top stripe that has buttons, e.g. LEFT_BOTTOM
  * (Structure) when it has any, else LEFT_TOP. ToolWindowToolbar.initMoreButton adds the More button
  * to the top stripe's parent, after every group of the top stripe.
  */
 fun ToolWindowButtons.morePlace(): Place =
-  if (byPlace[Place.LEFT_BOTTOM].isNullOrEmpty()) Place.LEFT_TOP else Place.LEFT_BOTTOM
+  Place.entries
+    .filter { it.side == moreSide }
+    .let { (first, second) ->
+      if (byPlace[second].isNullOrEmpty()) first else second
+    }
 
 /** The window's shape, which sets the rules of [ToolWindowState] (docs/mobile-layout.md). */
 enum class ScreenLayout {
@@ -563,10 +576,16 @@ fun ToolWindowBar(
 
   val density = LocalDensity.current
   val dragged = drag.window
-  val drop = drag.drop?.takeIf { it.index != null }
+  val drop = drag.drop
+  // The phone's one bar has all the places; ⋯ keeps its spot there.
+  val oneBar = Place.LEFT_TOP in top && Place.RIGHT_TOP in top
   val morePlace =
-    if (dragged == null) buttons.morePlace()
-    else buttons.copy(byPlace = buttons.byPlace.mapValues { it.value - dragged }).morePlace()
+    buttons
+      .copy(
+        byPlace = buttons.byPlace.mapValues { (_, windows) -> windows.filter { it != dragged } },
+        moreSide = if (oneBar) Side.LEFT else buttons.moreSide,
+      )
+      .morePlace()
 
   @Composable
   fun Groups(places: List<Place>, fromTheFoot: Boolean = false) {
@@ -609,7 +628,15 @@ fun ToolWindowBar(
         }
       }
       if (gapAt == group.size || empty) Gap(target = gapAt == group.size, empty)
-      if (withMore) MoreButton(buttons.more, onClick, vertical)
+      // While it is dragged, ⋯ keeps its room (MoreSquareStripeButton.paint).
+      if (withMore)
+        Box(
+          Modifier.alpha(if (drag.moreSide == null) 1f else 0f).onGloballyPositioned {
+            drag.moreBounds = it.boundsInRoot().toDp(density).takeUnless { oneBar }
+          },
+        ) {
+          MoreButton(buttons.more, onClick, vertical, mirrored)
+        }
     }
   }
 
@@ -660,10 +687,11 @@ private fun MoreButton(
   windows: List<ToolWindow>,
   onClick: (ToolWindow) -> Unit,
   vertical: Boolean,
+  mirrored: Boolean,
 ) {
   var shown by remember { mutableStateOf(false) }
   Box {
-    StripeButton("expui/general/moreHorizontal.svg", "More tool windows", shown, false, vertical) {
+    StripeButton(MORE_ICON, "More tool windows", shown, false, vertical, mirrored) {
       shown = true
     }
     if (shown)
@@ -674,34 +702,50 @@ private fun MoreButton(
           },
         beside = vertical,
         onDismiss = { shown = false },
+        mirrored = mirrored,
       )
   }
 }
 
+internal const val MORE_ICON = "expui/general/moreHorizontal.svg"
+
 /**
  * A menu under the composable it is placed in (a Box around the button), or [beside] it on the
- * right; moved up or left when there is no room.
+ * right ([mirrored]: on the left); moved up or left when there is no room.
  */
 @Composable
-internal fun DropDownMenu(entries: List<MenuEntry>, beside: Boolean, onDismiss: () -> Unit) {
+internal fun DropDownMenu(
+  entries: List<MenuEntry>,
+  beside: Boolean,
+  mirrored: Boolean = false,
+  onDismiss: () -> Unit,
+) {
   // Submenus beside their parent, except on a phone (ContextMenu's rule: under 600 dp).
   val windowSize = LocalWindowInfo.current.containerSize
   val phone =
     with(LocalDensity.current) { minOf(windowSize.width, windowSize.height).toDp() } <
       PHONE_SMALLEST_SIDE
-  AppPopup(DropDownPosition(beside), onDismissRequest = onDismiss) {
+  AppPopup(DropDownPosition(beside, mirrored), onDismissRequest = onDismiss) {
     Menu({ entries }, cascade = !phone, close = onDismiss)
   }
 }
 
-internal class DropDownPosition(private val beside: Boolean) : PopupPositionProvider {
+internal class DropDownPosition(
+  private val beside: Boolean,
+  private val mirrored: Boolean = false,
+) : PopupPositionProvider {
   override fun calculatePosition(
     anchorBounds: IntRect,
     windowSize: IntSize,
     layoutDirection: LayoutDirection,
     popupContentSize: IntSize,
   ): IntOffset {
-    val x = if (beside) anchorBounds.right else anchorBounds.left
+    val x =
+      when {
+        beside && mirrored -> anchorBounds.left - popupContentSize.width
+        beside -> anchorBounds.right
+        else -> anchorBounds.left
+      }
     var y = if (beside) anchorBounds.top else anchorBounds.bottom
     if (y + popupContentSize.height > windowSize.height)
       y = (if (beside) anchorBounds.bottom else anchorBounds.top) - popupContentSize.height
@@ -851,6 +895,8 @@ fun ToolWindowPanel(
    */
   headerLine: Boolean,
   modifier: Modifier = Modifier,
+  /** On the header's own row: the drag of the window by its header. */
+  headerModifier: Modifier = Modifier,
   /**
    * Null: no title, as in the cells of a split window after its first and for Project's views as
    * tabs (`HIDE_ID_LABEL`).
@@ -914,6 +960,7 @@ fun ToolWindowPanel(
     Row(
       Modifier.fillMaxWidth()
         .height(Islands.headerHeight)
+        .then(headerModifier)
         .pointerInput(onHeaderPress) {
           // Initial pass, never consumed: the buttons still get their click.
           awaitEachGesture {

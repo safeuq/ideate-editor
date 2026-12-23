@@ -1,12 +1,20 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.testing.assertScreenshot
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -39,25 +47,33 @@ class ToolWindowDragTest {
   private val terminal = window("Terminal", Place.BOTTOM_LEFT)
 
   private val clicks = mutableListOf<ToolWindow>()
+  private val moreDrops = mutableListOf<Side>()
   private val drops = mutableListOf<Pair<ToolWindow, ToolWindowDrop>>()
 
   /** A 400 high left bar: Project 1..41, Commit 41..81; Terminal 320..360, Version Control 360. */
-  private fun bar(check: ComposeUiTest.(ToolWindowDrag) -> Unit) {
+  private fun bar(
+    more: List<ToolWindow> = emptyList(),
+    check: ComposeUiTest.(ToolWindowDrag) -> Unit,
+  ) {
     val buttons =
       ToolWindowButtons(
         mapOf(
           Place.LEFT_TOP to listOf(project, commit),
           Place.BOTTOM_LEFT to listOf(versionControl, terminal),
         ),
-        emptyList(),
+        more,
       )
     val drag = ToolWindowDrag()
     drag.buttons = buttons
     drag.onDrop = { window, drop -> drops += window to drop }
+    drag.onMoreDrop = { moreDrops += it }
+    drag.width = 600f
     showUi(
       600,
       400,
       {
+        // The whole window takes the mouse, also with no drag shown.
+        Box(Modifier.fillMaxSize())
         ToolWindowBar(
           buttons,
           open = emptySet(),
@@ -68,6 +84,8 @@ class ToolWindowDragTest {
           foot = listOf(Place.BOTTOM_LEFT),
           drag = drag,
         )
+        // The header of Commit's open window, at 100..300.
+        Box(Modifier.offset(100.dp).size(200.dp, 40.dp).dragsWindow(drag, commit))
         ToolWindowDragOverlay(drag)
       },
     ) {
@@ -151,4 +169,63 @@ class ToolWindowDragTest {
     assertScreenshot("tool-window-drag", screen())
     screen().performMouseInput { release() }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/536
+   *
+   * A window is dragged by its header too. Let go on its own place it keeps its spot among the
+   * buttons: here Commit is still the last of Left Top, and Project's would stay in front of it.
+   */
+  @Test
+  fun aWindowIsDraggedByItsHeader() = bar { drag ->
+    dragTo(Offset(200f, 20f), Offset(20f, 390f))
+    // The lowest one is the first in the order.
+    assertEquals(commit to ToolWindowDrop(Place.BOTTOM_LEFT, versionControl, 2), drops.last())
+
+    drag.panes = Rect(41f, 0f, 600f, 400f)
+    dragTo(Offset(200f, 20f), Offset(200f, 40f))
+    assertEquals(commit to ToolWindowDrop(Place.LEFT_TOP, null, 1), drops.last())
+    dragTo(Offset(20f, 20f), Offset(200f, 40f))
+    assertEquals(project to ToolWindowDrop(Place.LEFT_TOP, commit, 0), drops.last())
+    // The panes' bottom area: last in the order is the highest at the foot.
+    dragTo(Offset(200f, 20f), Offset(200f, 390f))
+    assertEquals(commit to ToolWindowDrop(Place.LEFT_BOTTOM, null, 0), drops.last())
+    dragTo(Offset(200f, 20f), Offset(400f, 390f))
+    assertEquals(commit to ToolWindowDrop(Place.BOTTOM_RIGHT, null, 0), drops.last())
+    dragTo(Offset(20f, 380f), Offset(200f, 390f))
+    assertEquals(versionControl to ToolWindowDrop(Place.BOTTOM_LEFT, terminal, 1), drops.last())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/536
+   *
+   * Over the panes the gap opens on the bar too: with Project over its own area, Commit stays where
+   * it was and doesn't move up.
+   */
+  @Test
+  fun theGapOpensForThePanesToo() = bar { drag ->
+    drag.panes = Rect(41f, 0f, 600f, 400f)
+    val commitTop = onNodeWithContentDescription("Commit").getUnclippedBoundsInRoot().top
+    dragTo(Offset(20f, 20f), Offset(200f, 60f), release = false)
+    assertEquals(
+      commitTop,
+      onNodeWithContentDescription("Commit").getUnclippedBoundsInRoot().top,
+    )
+    screen().performMouseInput { release() }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/536
+   *
+   * ⋯ goes to the bar of the half it is let go in; in its own half nothing changes.
+   */
+  @Test
+  fun theMoreButtonGoesToTheOtherBar() =
+    bar(more = listOf(window("Database", Place.RIGHT_TOP))) {
+      dragTo(Offset(20f, 100f), Offset(200f, 200f))
+      assertEquals(emptyList(), moreDrops.toList())
+      dragTo(Offset(20f, 100f), Offset(400f, 200f))
+      assertEquals(listOf(Side.RIGHT), moreDrops.toList())
+      assertEquals(emptyList(), drops.toList())
+    }
 }

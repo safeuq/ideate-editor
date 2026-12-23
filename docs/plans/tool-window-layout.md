@@ -1076,3 +1076,32 @@ Taken from the source of 263.7307.200, because the inspector cannot drag:
   pane, Project let go over the editor. The saved file was right each time. Not checked live: the
   phone layouts, and the look during the drag, which a stored test picture shows.
 - Not in this part: the drag by a window's header, ⋯ (part 2) and touch (part 3).
+
+## Addendum 2026-12-23 12:56 IST: dragging a window by its header, and ⋯ (issue 536, part 2)
+
+From the source of 263.7307.200 (`ToolWindowDragHelper`), not measured:
+
+| What | Value | Where |
+|---|---|---|
+| Drag by the header | on by default | advanced setting `ide.tool.window.header.dnd` |
+| Distance before it starts | 7 | registry `ide.new.tool.window.start.drag.deadzone` |
+| Where the pointer holds the picture | a quarter of its width and height | `startDrag`, `initialOffset` |
+| ⋯: target | the left or right third of the window, by the half the pointer is in | `relocate` |
+| ⋯: its room on the bar | stays, empty, during the drag | `MoreSquareStripeButton.paint` |
+| ⋯: saved as | `<moreButton side="right" />` in the `ToolWindowManager` component, none for left | `ToolWindowManagerStateImpl` |
+
+- The header's buttons and tabs, and Project's view drop-down, take their own press, so a drag
+  starts on the title or the free room.
+- A window let go on its own place keeps its spot among the buttons.
+- ⋯ is only dragged between the two bars, so not on the phone layouts' one bar. There it keeps its
+  place, whatever side the file has. It is no target for other buttons in IntelliJ either.
+- Not done: IntelliJ leaves the top 14 of a bottom window's header to resizing
+  (`ide.new.tool.window.resize.area.height`); Ideate resizes on the line above the header. The
+  "Move to Right" menu on ⋯ (`MoreSquareStripeButton.createPopupGroup`).
+- For a drop on the panes the gap opens on the bar as well (`processDropButton`), which part 1 left
+  out. The window becomes the last of its new group. In IntelliJ the pointer's height decides there
+  too (`recomputeBounds` moves the button's rectangle into the stripe); Ideate doesn't copy that.
+- Checked live on a Mac, light and dark: Structure by its header to the lower left, ⋯ to the right
+  bar, its menu there (it opens to the left), Project by its button to the lower right and by its
+  header into the foot, Database from the right bar to the upper left. The saved file and the state
+  after a restart were right. Not checked live: the phone layouts.

@@ -339,7 +339,7 @@ fun ClientScreen(
         onGestureKey(event, true)
       }
       .onPreviewKeyEvent { event ->
-        if (drag.window != null && event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+        if (drag.isActive && event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
           drag.cancel()
           return@onPreviewKeyEvent true
         }
@@ -445,6 +445,7 @@ fun ClientScreen(
       key(open) { SettingsWindow(state, session, open, onClose = session::settingsWindowClosed) }
     }
     val layout = screenLayout(maxWidth.value, maxHeight.value)
+    val screenWidth = maxWidth.value
     // A phone, not a tablet: narrower than Android's tablet line (sw600dp), as in screenLayout.
     val phoneWidth = maxWidth.value < 600f
     var page by remember { mutableStateOf(Page.MIDDLE) }
@@ -611,6 +612,7 @@ fun ClientScreen(
             latestButtons.value,
             buttonsLayout?.grouped,
             buttonsLayout?.orders,
+            buttonsLayout?.moreSide,
             recent,
             page,
             showBottom,
@@ -630,6 +632,7 @@ fun ClientScreen(
               buttonsLayout?.hiddenButtons.orEmpty(),
               buttonsLayout?.grouped.orEmpty(),
               buttonsLayout?.orders.orEmpty(),
+              buttonsLayout?.moreSide,
             )
           val saved =
             if (layout == ScreenLayout.WIDE) wide.copy(recent = recent)
@@ -742,7 +745,9 @@ fun ClientScreen(
         moveWindow(window, drop.place, drop.before, show = true)
         touched(window)
       }
+      drag.onMoreDrop = { side -> buttonsLayout = buttonsLayout.withMoreOn(side) }
       if (layout != ScreenLayout.WIDE) drag.panes = null
+      drag.width = screenWidth
     }
 
     // Every shown window keeps its bar button from then on, however it was opened (⋯, a key, the
@@ -1023,6 +1028,7 @@ fun ClientScreen(
           panelModifier.island(LocalIslandRadius.current).onFocusChanged {
             if (it.hasFocus && cell != null) terminalSplits.focused(cell)
           },
+          headerModifier = Modifier.dragsWindow(drag, window),
           title =
             if (cell != null) window.title.takeIf { terminalSplits.isTopLeft(cell) }
             else if (views == null) window.title
@@ -2429,6 +2435,7 @@ internal fun savedLayout(
   hiddenButtons: Set<String> = emptySet(),
   grouped: Map<String, Boolean> = emptyMap(),
   orders: Map<String, Int> = emptyMap(),
+  moreSide: Side? = null,
 ): SavedLayout {
   val sideWeights = mutableMapOf<String, Float>()
   for (side in Side.entries) {
@@ -2447,6 +2454,7 @@ internal fun savedLayout(
     hiddenButtons = hiddenButtons,
     grouped = grouped,
     orders = orders,
+    moreSide = moreSide,
     places =
       neverListed +
         (buttons.byPlace.values.flatten() + buttons.more + windows.open.values).associate {

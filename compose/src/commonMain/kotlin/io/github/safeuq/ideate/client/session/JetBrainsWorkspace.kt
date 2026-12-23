@@ -98,6 +98,8 @@ data class SavedLayout(
   val windowWeights: Map<String, Float> = emptyMap(),
   /** Each window's button `order` among its anchor's windows, when 0 or more: `{"Commit": 0}`. */
   val orders: Map<String, Int> = emptyMap(),
+  /** The bar ⋯ is on, LEFT or RIGHT (`<moreButton side="right" />`); null saved: it stays. */
+  val moreSide: Side? = null,
   /** Windows whose bar button the user hid (`show_stripe_button="false"`): `{"Database"}`. */
   val hiddenButtons: Set<String> = emptySet(),
   /**
@@ -594,6 +596,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
               }
           }
           .toMap(),
+      moreSide =
+        if (component.children(MORE_BUTTON).firstOrNull()?.getAttribute("side") == "right")
+          Side.RIGHT
+        else Side.LEFT,
       hiddenButtons =
         windows
           .filter { it.getAttribute("show_stripe_button") == "false" }
@@ -737,6 +743,14 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     for (side in Side.entries) {
       val name = side.name.lowercase()
       layout.unifiedWeights[name]?.let { unified?.setAttribute(name, "$it") }
+    }
+    // ToolWindowManagerStateImpl.getState writes it only when it isn't the default, left.
+    layout.moreSide?.let { side ->
+      component.children(MORE_BUTTON).forEach { component.removeChild(it) }
+      if (side != Side.LEFT)
+        component
+          .append(document.createElement(MORE_BUTTON))
+          .setAttribute("side", side.name.lowercase())
     }
     if (layout.recent.isNotEmpty()) {
       val recent =
@@ -1492,6 +1506,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     }
     const val LAYOUT = "layoutV2"
     const val RECENT = "recentWindows"
+    const val MORE_BUTTON = "moreButton"
     const val IDEATE_LAYOUT = "IdeateToolWindowLayout"
     const val TEXT_EDITOR = "text-editor"
     const val URL_PREFIX = "cwm://"

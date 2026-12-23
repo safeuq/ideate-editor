@@ -2,6 +2,9 @@ package io.github.safeuq.ideate.client.session
 
 import io.github.safeuq.ideate.client.ui.Place
 import io.github.safeuq.ideate.client.ui.Side
+import io.github.safeuq.ideate.client.ui.morePlace
+import io.github.safeuq.ideate.client.ui.toolWindowButtons
+import io.github.safeuq.ideate.client.ui.withMoreOn
 import java.io.File
 import java.nio.file.Files
 import javax.xml.parsers.DocumentBuilderFactory
@@ -474,6 +477,33 @@ class JetBrainsWorkspaceTest {
     workspace.saveLayout(projectId, layout)
     assertEquals("1", windowInfo(root, "Project").getAttribute("order"))
     assertEquals("combo", windowInfo(root, "Project").getAttribute("content_ui"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/536
+   *
+   * The bar ⋯ is on is `<moreButton side="right" />`, left out for the left one, as
+   * `ToolWindowManagerStateImpl` writes it. A layout that says nothing leaves it.
+   */
+  @Test
+  fun theSideOfTheMoreButtonIsSaved() {
+    val root = rootWithLayoutSample()
+    val file = File(root, "workspace/3M6sfp1V.xml")
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    val layout = SavedLayout(emptySet(), emptyMap(), emptyMap())
+    assertEquals(Side.LEFT, workspace.readLayout(projectId)!!.moreSide)
+    workspace.saveLayout(projectId, layout.withMoreOn(Side.RIGHT))
+    assertTrue(Regex("""<moreButton side="right" ?/>""") in file.readText())
+    workspace.saveLayout(projectId, layout)
+    val saved = workspace.readLayout(projectId)!!
+    assertEquals(Side.RIGHT, saved.moreSide)
+
+    // Under the right bar's last group.
+    val buttons = toolWindowButtons(emptyList(), saved)
+    assertEquals(Place.RIGHT_TOP, buttons.copy(byPlace = emptyMap()).morePlace())
+
+    workspace.saveLayout(projectId, layout.withMoreOn(Side.LEFT))
+    assertTrue("moreButton" !in file.readText())
   }
 
   /**
