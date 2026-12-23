@@ -575,6 +575,8 @@ data class SessionState(
    * as a shortcut would, Ideate's own handler first ([foundActionTaken] clears it).
    */
   val chosenAction: String? = null,
+  /** How often the backend asked for the focus in the editor (`OpenWithFocusRequest`). */
+  val editorFocusRequests: Int = 0,
   /** The action whose "Keyboard Shortcut" dialog is open (Search Everywhere's Assign Shortcut). */
   val assignShortcut: String? = null,
   /** The Settings window, open while not null (row 157). */

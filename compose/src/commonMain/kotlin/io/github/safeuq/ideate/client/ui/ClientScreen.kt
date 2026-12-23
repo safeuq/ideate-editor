@@ -76,6 +76,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
@@ -349,6 +350,9 @@ fun ClientScreen(
     terminalFont = withContext(Dispatchers.IO) { session.terminalFont() }
     terminalOptions = withContext(Dispatchers.IO) { session.terminalOptions() }
   }
+  // The last press was a finger's; before any press too, so that a phone's keyboard stays closed.
+  // Compose's InputMode can't tell: a mouse click counts as Touch there.
+  var fingerPress by remember { mutableStateOf(true) }
   val drag = remember { ToolWindowDrag() }
   BoxWithConstraints(
     Modifier.fillMaxSize()
@@ -378,6 +382,15 @@ fun ClientScreen(
       // pointer events: the real mouse or touch screen, and also the agent MCP's injected clicks
       // and moves, so in an agent-driven run "at the mouse" is the agent's last point, on purpose.
       .trackPointer(session::pointerAt)
+      .pointerInput(Unit) {
+        awaitPointerEventScope {
+          while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.type == PointerEventType.Press)
+              fingerPress = event.changes.any { it.type == PointerType.Touch }
+          }
+        }
+      }
       .background(Islands.windowBackground)
       .drawBehind {
         val center = if (gradientCenter.isNaN()) 150.dp.toPx() else gradientCenter
@@ -867,8 +880,10 @@ fun ClientScreen(
       focusRequest = null
     }
     val editorFocus = remember { FocusRequester() }
+    var editorHadFocusLast by remember { mutableStateOf(false) }
     LaunchedEffect(editorFocusRequests) {
       if (editorFocusRequests == 0) return@LaunchedEffect
+      editorHadFocusLast = true
       // The root keeps the keys working where the editor is off screen (phone upright).
       if (!editorFocus.requestFocus()) rootFocus.requestFocus()
     }
@@ -954,10 +969,29 @@ fun ClientScreen(
       showBottom = false
     }
 
+    // A double click in a tool window also gives the editor the focus:
+    // EditSourceOnDoubleClickHandler
+    // → OpenSourceUtil.navigate(requestFocus = true). In a window the backend paints (Structure) it
+    // asks for the focus itself. Not a finger's double tap: the focus would open the soft keyboard.
+    LaunchedEffect(state.editorFocusRequests) {
+      if (state.editorFocusRequests > 0 && !fingerPress) editorFocusRequests++
+    }
+    fun onOpenedFromWindow() {
+      onNavigated()
+      if (!fingerPress) editorFocusRequests++
+    }
+
     // Which terminal has the keyboard, for the keyboard bar under the tool window bar.
     val terminalFocus = remember { TerminalFocus() }
     // Whether the editor island has the keyboard, for the keyboard bar's Undo and Redo.
     var editorFocused by remember { mutableStateOf(false) }
+    SideEffect { if (focusInScreen) editorHadFocusLast = editorFocused }
+    // A file opened anew has no editor for a moment, and the focus goes with the old one's: the new
+    // editor takes it, unless another view has it by then.
+    val shownEditor = state.editors.firstOrNull { it.path == state.selectedEditor }?.path
+    LaunchedEffect(shownEditor) {
+      if (shownEditor != null && editorHadFocusLast && !focusInScreen) editorFocusRequests++
+    }
     val terminalSplits = remember { TerminalSplits() }
 
     // Structure's folded rows, kept while the window hides and shows.
@@ -1144,7 +1178,7 @@ fun ClientScreen(
                 state,
                 session,
                 scroll,
-                onNavigated = ::onNavigated,
+                onNavigated = ::onOpenedFromWindow,
                 structureCollapsed = structureCollapsed,
                 onStructureCollapsedChange = { structureCollapsed = it },
                 problemsTab = problemsTab,

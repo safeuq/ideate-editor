@@ -264,3 +264,26 @@ already built. The change was not pushed.
 Left to try: when a shown window's `tabs` turn non-empty for the first time, send Hidden and then Active once,
 so the tracker copies the list again. That is a second visibility change that JetBrains Client never sends, so
 it needs a D entry agreed first, and a check that the backend does not drop and rebuild Structure's tree on it.
+
+## Addendum (2026-12-23, 17:28 IST): issue 359 part 1, a double click gives the editor the focus
+
+A double click on a row in Structure, Project, Packages or Problems moved the caret or opened the file, but the focus stayed in the tool window, so typing afterwards did nothing in the editor. JetBrains Client: `EditSourceOnDoubleClickHandler` → `OpenSourceUtil.navigate(requestFocus = true)`. There are two ways in Ideate:
+
+| Window | Who handles the double click | What Ideate does |
+|---|---|---|
+| Project, Packages, Problems (Ideate's own trees) | Ideate | `ClientScreen.onOpenedFromWindow` asks for the editor's focus |
+| Structure (painted by the backend) | the backend, which sends an `OpenWithFocusRequest` | `ClientSession.followOpenRequest` counts `SessionState.editorFocusRequests` up, and the screen follows it |
+
+The requests as traced on a live backend:
+
+| Cause | `requestFocus` | `selectAsCurrent` | Editor takes the focus |
+|---|---|---|---|
+| tab restored at connect | true | false | no |
+| click in Structure | false | true | no |
+| double click in Structure | true | true | yes |
+
+JetBrains Client doesn't look at what caused a request: `FrontendFileEditorHost` passes both flags to `openFile`, and `focusEditorOnComposite` only checks that the editor is still the shown one (or `forceFocus`). Ideate does the same.
+
+A file that had no tab yet: the backend's request waits for the tab (`backendFocusEditor`). For Ideate's own trees the old editor had the focus and lost it when it went away, so a newly shown editor takes the focus when the editor had it last and no other view has it by then.
+
+Not after a finger's press, in both ways (the type of the press; Compose's `InputMode` is no help, a mouse click sets it to Touch too): the editor's focus opens the soft keyboard, which would cover the text just shown. A single click leaves the focus where it was.

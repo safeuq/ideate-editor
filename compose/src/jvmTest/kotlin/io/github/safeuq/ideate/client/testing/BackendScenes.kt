@@ -363,7 +363,7 @@ private fun textControlModel(
  * solution's models through it, e.g. the composite scene for `RdProjectId("p-alpha")` finds the
  * solution [addSolution] made for "/work/alpha".
  */
-private fun IProtocol.solutionFor(projectId: RdProjectId): Solution =
+internal fun IProtocol.solutionFor(projectId: RdProjectId): Solution =
   requireNotNull(solutionModel.solutions.values.singleOrNull { it.projectId == projectId }) {
     "No solution for $projectId in solutionModel.solutions: call addSolution first"
   }
@@ -373,12 +373,25 @@ private fun IProtocol.solutionFor(projectId: RdProjectId): Solution =
  * `fileEditorsModel.backendDeferredComposites`, e.g. `addComposite(RdFileIdOld("file",
  * "Main.java"), RdFileEditorCompositeId(fileId, "c", 24, RdProjectId("p-alpha")))`. The entry comes
  * before the composite's model, as the backend sends it; [setCompositeEditor] sets the model
- * afterwards.
+ * afterwards. [requestFocus] and [selectAsCurrent] are true for a file the backend itself shows.
  */
-internal fun IProtocol.addComposite(fileId: RdFileId, compositeId: RdFileEditorCompositeId) {
+internal fun IProtocol.addComposite(
+  fileId: RdFileId,
+  compositeId: RdFileEditorCompositeId,
+  requestFocus: Boolean = false,
+  selectAsCurrent: Boolean = false,
+) {
   solutionFor(compositeId.projectId).fileEditorsModel.backendDeferredComposites[compositeId] =
     DeferredCompositeModel(
-      OpenWithFocusRequest(0, false, false, OpenModeModel.DEFAULT, false, false, false),
+      OpenWithFocusRequest(
+        0,
+        requestFocus,
+        selectAsCurrent,
+        OpenModeModel.DEFAULT,
+        false,
+        false,
+        false,
+      ),
       false,
     )
 }

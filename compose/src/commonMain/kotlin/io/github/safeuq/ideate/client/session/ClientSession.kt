@@ -106,6 +106,7 @@ import com.jetbrains.rd.ide.model.MarkupDocumentExtension
 import com.jetbrains.rd.ide.model.MarkupTextControlExtension
 import com.jetbrains.rd.ide.model.NavigatablesArrayTimestampModel
 import com.jetbrains.rd.ide.model.OffsetIconModel
+import com.jetbrains.rd.ide.model.OpenWithFocusRequest
 import com.jetbrains.rd.ide.model.OriginKind
 import com.jetbrains.rd.ide.model.PopupKindModel
 import com.jetbrains.rd.ide.model.ProjectFileIconModel
@@ -5078,8 +5079,7 @@ class ClientSession(
         deferred ->
         // The backend asks to show a file it opened for navigation (Go to Declaration into
         // another file): `selectAsCurrent` true. Files Ideate opens itself come with false.
-        if (deferred.openRequest.selectAsCurrent)
-          followBackendSelection(textEditorIdOf(compositeId))
+        followOpenRequest(compositeId, deferred.openRequest)
         log(
           "Deferred composite $compositeId: initialization required " +
             "${deferred.isInitializationRequired}",
@@ -5109,7 +5109,7 @@ class ClientSession(
             }
           // The same for a file that is already open.
           composite.openWithFocus.advise(compositeLifetime) { request ->
-            if (request.selectAsCurrent) followBackendSelection(textEditorIdOf(compositeId))
+            followOpenRequest(compositeId, request)
           }
           // A file the backend opened itself (e.g. from the Packages pane): ask the VFS for its
           // path.
@@ -6010,6 +6010,27 @@ class ClientSession(
   }
 
   /**
+   * `FrontendFileEditorHost`: opens the composite's file with the request's `requestFocus` and
+   * `selectAsCurrent`. A click in the Structure window the backend paints sends `requestFocus`
+   * false, a double click true (traced). The tabs restored at connect have it true with
+   * `selectAsCurrent` false: they stay in the background. JetBrains Client doesn't look at what
+   * caused the request (`focusEditorOnComposite`: only whether that editor is still the shown one).
+   */
+  private fun followOpenRequest(
+    compositeId: RdFileEditorCompositeId,
+    request: OpenWithFocusRequest,
+  ) {
+    if (!request.selectAsCurrent) return
+    val editorId = textEditorIdOf(compositeId)
+    if (request.requestFocus) backendFocusEditor = editorId
+    followBackendSelection(editorId)
+  }
+
+  private fun focusEditor() = mutableState.update {
+    it.copy(editorFocusRequests = it.editorFocusRequests + 1)
+  }
+
+  /**
    * The backend asked to show an editor (Go to Declaration into another file: an `openRequest` or
    * `openWithFocus` with `selectAsCurrent`, or a backend `selectionChanged`): show that tab and
    * tell the backend it is the selected, visible one, as [showEditor] does. A file the backend just
@@ -6026,6 +6047,9 @@ class ClientSession(
     pendingBackendSelection = null
     log("Backend showed $path")
     showEditor(path)
+    // Only now: the editor of a file just opened wasn't there to take the focus before.
+    if (backendFocusEditor?.compositeId == compositeId) focusEditor()
+    backendFocusEditor = null
   }
 
   /**
@@ -6169,6 +6193,7 @@ class ClientSession(
     if (deferred.openRequest.selectAsCurrent) {
       pendingBackendSelection = null
       showEditor(path)
+      if (deferred.openRequest.requestFocus) focusEditor()
     }
     compositeLifetime.onTermination {
       log("Diff tab $path closed")
@@ -6248,6 +6273,8 @@ class ClientSession(
 
   /** A backend selection whose file has no tab or path yet. */
   private var pendingBackendSelection: RdFileEditorId? = null
+  /** The editor the backend asked the focus for, until its tab shows. */
+  private var backendFocusEditor: RdFileEditorId? = null
 
   private fun createEditSession(
     controlLifetime: Lifetime,

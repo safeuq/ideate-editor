@@ -3,6 +3,9 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.ScrollAxisRange
@@ -12,10 +15,12 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
@@ -27,6 +32,8 @@ import io.github.safeuq.ideate.client.session.DebugState
 import io.github.safeuq.ideate.client.session.DebugTab
 import io.github.safeuq.ideate.client.session.DebugView
 import io.github.safeuq.ideate.client.session.ShowRequest
+import io.github.safeuq.ideate.client.session.StructureNode
+import io.github.safeuq.ideate.client.session.StructureTree
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.withDebug
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -41,6 +48,7 @@ import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -316,5 +324,136 @@ class PhoneScreenTest {
       val variables = boundsOfText("Variables are not available")
       assertTrue(variables.left < row.right, "variables at $variables, beside the frame at $row")
     }
+  }
+
+  /**
+   * Double clicks a method in Structure on a wide screen; true when the editor has the focus. With
+   * [byBackend] one click, then the focus request the backend sends for a window it paints. With
+   * [newTab] the shown file has no editor for a moment after it, as a file opened anew.
+   */
+  @OptIn(ExperimentalTestApi::class)
+  private fun editorFocusedAfterDoubleClick(
+    finger: Boolean,
+    byBackend: Boolean = false,
+    newTab: Boolean = false,
+  ): Boolean {
+    val session = session(listOf("Main.java"), text = "class A {\n  void hello() {}\n}\n")
+    val structure =
+      StructureTree(
+        session.state.value.selectedEditor,
+        listOf(
+          StructureNode(1, "Main.java", emptyList(), -1, listOf(1)),
+          StructureNode(2, "hello(): void", emptyList(), 17, emptyList()),
+        ),
+      )
+    var focused = false
+    var backendRequests by mutableStateOf(0)
+    var noEditor by mutableStateOf(false)
+    showUi(
+      1200,
+      800,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val state = session.state.collectAsState().value
+          ClientScreen(
+            state.copy(
+              editors = if (noEditor) emptyList() else state.editors,
+              editorFocusRequests = backendRequests,
+              structure = structure,
+              showRequest = ShowRequest(ToolWindow.STRUCTURE.id, 1),
+            ),
+            session,
+          )
+        }
+      },
+    ) {
+      waitUntil(timeoutMillis = 5_000) {
+        onAllNodesWithText("hello(): void").fetchSemanticsNodes().isNotEmpty()
+      }
+      val row = boundsOfText("hello(): void")
+      fun editorHasFocus() =
+        onRoot().fetchSemanticsNode().all().any {
+          it.config.getOrNull(SemanticsProperties.Focused) == true &&
+            it.boundsInRoot.left > row.right.value
+        }
+      onNodeWithText("hello(): void").performMouseInput { click() }
+      mainClock.advanceTimeBy(1_000)
+      waitForIdle()
+      assertFalse(editorHasFocus(), "a single click leaves the focus")
+      val node = onNodeWithText("hello(): void")
+      when {
+        byBackend -> {
+          if (finger) node.performTouchInput { click() } else node.performMouseInput { click() }
+          mainClock.advanceTimeBy(1_000)
+          backendRequests++
+          waitForIdle()
+        }
+        finger -> node.performTouchInput { doubleClick() }
+        else -> node.performMouseInput { doubleClick() }
+      }
+      mainClock.advanceTimeBy(1_000)
+      waitForIdle()
+      if (newTab) {
+        for (gone in listOf(true, false)) {
+          noEditor = gone
+          waitForIdle()
+          mainClock.advanceTimeBy(1_000)
+          waitForIdle()
+          if (gone) assertFalse(editorHasFocus(), "no editor, no focus")
+        }
+      }
+      focused = editorHasFocus()
+    }
+    return focused
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/359
+   *
+   * A double click in Structure gives the editor the focus, as in IntelliJ.
+   */
+  @Test
+  fun `a double click in Structure gives the editor the focus`() {
+    assertTrue(editorFocusedAfterDoubleClick(finger = false))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/359
+   *
+   * A finger's double tap doesn't: the focus would open the soft keyboard.
+   */
+  @Test
+  fun `a double tap by finger opens no keyboard`() {
+    assertFalse(editorFocusedAfterDoubleClick(finger = true))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/359
+   *
+   * A file opened anew has no editor at first: the focus went with the old one's and stayed away.
+   */
+  @Test
+  fun `a file opened anew gets the focus once its editor shows`() {
+    assertTrue(editorFocusedAfterDoubleClick(finger = false, newTab = true))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/359
+   *
+   * The backend's own request, for a window it paints: followed for the mouse.
+   */
+  @Test
+  fun `the backend's focus request gives the editor the focus`() {
+    assertTrue(editorFocusedAfterDoubleClick(finger = false, byBackend = true))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/359
+   *
+   * After a finger's press the backend's request opens no keyboard either.
+   */
+  @Test
+  fun `the backend's focus request opens no keyboard for a finger`() {
+    assertFalse(editorFocusedAfterDoubleClick(finger = true, byBackend = true))
   }
 }
