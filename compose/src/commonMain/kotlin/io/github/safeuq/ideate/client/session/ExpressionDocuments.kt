@@ -8,16 +8,19 @@ import kotlinx.serialization.json.put
 
 /**
  * The breakpoint fields that edit an expression on a backend document, with the `EvaluationMode`
- * each one asks for. The modes are the ones JetBrains Client sends
- * (docs/plans/breakpoint-expression-editor.md): the logpoint box and the "Evaluate and log" field
- * are multi-line editors (`CODE_FRAGMENT`), and the condition is one line (`EXPRESSION`).
+ * each one asks for (docs/plans/breakpoint-expression-editor.md). It becomes the mode of the saved
+ * expression, and the backend checks a `CODE_FRAGMENT` as statements: `total` alone is then "Not a
+ * statement" (issue 589).
  */
 enum class ExpressionField(
   val evaluationMode: String,
   /** `XBreakpointActionsPanel.LOG_EXPRESSION_HISTORY_ID`, `CONDITION_HISTORY_ID`. */
   val historyId: String,
 ) {
-  LOG("CODE_FRAGMENT", "breakpointLogExpression"),
+  /** The box above a logpoint's line (`XLogpointExpressionEditor`), several lines. */
+  LOGPOINT("CODE_FRAGMENT", "breakpointLogExpression"),
+  /** "Evaluate and log" (`XDebuggerExpressionComboBox`), of the same expression. */
+  LOG("EXPRESSION", "breakpointLogExpression"),
   CONDITION("EXPRESSION", "breakpointCondition"),
 }
 
@@ -55,6 +58,7 @@ object ExpressionDocuments {
     require(frontendDocumentId.isNotEmpty()) { "createDocument needs a frontend document id" }
     val current =
       when (field) {
+        ExpressionField.LOGPOINT,
         ExpressionField.LOG -> breakpoint.logExpression
         ExpressionField.CONDITION -> breakpoint.condition
       }
@@ -93,6 +97,7 @@ object ExpressionDocuments {
   /** The language of [breakpoint]'s expression other than [field]'s, e.g. `{"id":"JAVA"}`. */
   private fun otherLanguage(breakpoint: LineBreakpoint, field: ExpressionField): JsonElement? =
     when (field) {
+        ExpressionField.LOGPOINT,
         ExpressionField.LOG -> breakpoint.condition
         ExpressionField.CONDITION -> breakpoint.logExpression
       }

@@ -1228,6 +1228,7 @@ private fun PanelLocalView(
             paste = session::paste,
             pasteSimple = session::pasteSimple,
             copied = session::copied,
+            deleteToWord = session::deleteToWord,
           ),
           // Keys go to this editor's edit session while it has the focus, not to the Lux panel.
           modifier.reportsFocus(local.key, session::focusEmbedded),

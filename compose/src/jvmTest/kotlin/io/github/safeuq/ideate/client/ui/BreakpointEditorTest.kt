@@ -37,6 +37,8 @@ import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.ExpressionField
+import io.github.safeuq.ideate.client.session.Highlight
+import io.github.safeuq.ideate.client.session.HighlightInfo
 import io.github.safeuq.ideate.client.session.LineBreakpoint
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupItem
@@ -561,6 +563,7 @@ class BreakpointEditorTest {
           if (field == ExpressionField.CONDITION) recent else emptyList()
         },
         replaceExpression = { key, text -> use.replaced += key to text },
+        deleteToWord = { actionId, _, _ -> use.wordDeletes += actionId },
         closeBreakpointEditor = { use.saved += it },
       )
     val documents = mapOf("CONDITION" to document(ExpressionField.CONDITION, "a > 1"))
@@ -573,6 +576,7 @@ class BreakpointEditorTest {
   private class ExpressionUse {
     val keys = mutableListOf<EditorKey>()
     val replaced = mutableListOf<Pair<String, String>>()
+    val wordDeletes = mutableListOf<String>()
     val saved = mutableListOf<BreakpointSettings?>()
     var focused: String? = null
   }
@@ -641,6 +645,64 @@ class BreakpointEditorTest {
       waitForIdle()
       assertEquals(listOf("a > 1"), use.saved.map { it?.condition })
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/514
+   *
+   * The list of recent expressions opens with no row selected, as the client's: Enter chooses
+   * nothing, and Down goes to the newest expression.
+   */
+  @Test
+  fun theRecentExpressionsOpenWithNoneSelected() =
+    showWithHistory(listOf("b == 2", "c")) { use ->
+      onNodeWithContentDescription("Recent expressions").performClick()
+      waitForIdle()
+      onNodeWithText("b == 2").performKeyInput { pressKey(Key.Enter) }
+      waitForIdle()
+      assertEquals(emptyList(), use.replaced)
+      onNodeWithText("b == 2").performKeyInput {
+        pressKey(Key.DirectionDown)
+        pressKey(Key.Enter)
+      }
+      waitForIdle()
+      assertEquals(listOf("CONDITION" to "b == 2"), use.replaced)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/604
+   *
+   * Delete to Word Start (Option+Backspace, Ctrl+Backspace off the Mac) works in the field.
+   */
+  @Test
+  fun aFieldDeletesAWord() =
+    showWithHistory(emptyList()) { use ->
+      onNodeWithTag("conditionField").performKeyInput {
+        withKeyDown(Key.AltLeft) { pressKey(Key.Backspace) }
+        withKeyDown(Key.CtrlLeft) { pressKey(Key.Backspace) }
+      }
+      waitForIdle()
+      assertEquals(listOf("EditorDeleteToWordStart"), use.wordDeletes)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/514
+   *
+   * A field's red outline is for errors only, not for warnings or plain colours.
+   */
+  @Test
+  fun onlyAnErrorOutlinesTheField() {
+    fun highlight(severityId: String?) =
+      Highlight(
+        id = 1,
+        start = 0,
+        end = 1,
+        layer = 0,
+        style = TextStyle(),
+        info = severityId?.let { HighlightInfo(it, 0, null, null, null, null, false, false) },
+      )
+    assertEquals(false, hasError(listOf(highlight(null), highlight("WARNING"))))
+    assertEquals(true, hasError(listOf(highlight("WARNING"), highlight("ERROR"))))
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/503

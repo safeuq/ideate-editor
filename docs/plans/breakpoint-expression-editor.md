@@ -449,3 +449,31 @@ Known limits: the client's list and its expanded editor were not measured (its h
 Live check: `BreakpointBalloonLiveTest` picks an expression from the list, expands the field, adds a line, collapses it and saves. The backend's breakpoint then has both lines.
 
 Also fixed here: with both fields shown, the document that arrived second took the keys from the field that had them (its first focus event says "no focus"), so a new logpoint's Log field sometimes took no typing. Same in Lux panels' editors (`reportsFocus`). The breakpoint log lines leave the expressions out (`withoutExpressions`).
+
+## Addendum 2026-12-23 17:08 IST: the history list and the expanded editor, measured (#514), and the log field's mode (#589)
+
+Measured on JetBrains Client 263.7307.200 in the Breakpoints dialog, whose combo is 591 × 34 (the balloon's is 391 × 34, the same class):
+
+| Part | Value |
+|---|---|
+| List | 589 wide, starts at the combo's left; directly under it |
+| Rows | 24 high, UI font (Inter 13), text 8 from the left, plain colour (no syntax colours) |
+| Selection | none when it opens (`fillComboBox` sets the selected item to null) |
+| Most rows | 10 (`setMaximumRowCount`; from the sources, the history had 2) |
+| Expanded editor | at the combo's top left, as wide as the combo (591), 102 high with a border of 1 |
+| Its text | editor font 13, lines of 22, starts at x 3; long lines wrap, with an arrow at both ends |
+| Its collapse icon | not there: the sources add one, but it goes with the first, temporary document |
+| History line | 46 high, insets 8, 12, font 11.9, wraps after "the" |
+| Error | the combo's outline is red while its expression has an error |
+
+Changed in Ideate: the list opens with nothing selected, the expanded editor is as wide as its own field (it was always the balloon's
+385), and an error makes the field's outline red. The rows have the right height and font, but the list has 8 of space around them that
+the client's doesn't (#606). Ideate keeps the collapse icon (D49) and has no soft wraps (#602).
+
+Checked live on 2026-12-23: all of the above, and Delete to Word Start, which did nothing in these fields before (#604). Sometimes the
+backend doesn't analyse a field's text, and then there is no outline either (#605).
+
+`evaluationMode`: the table above has `CODE_FRAGMENT` for the dialog's log field. The sources say `EXPRESSION`
+(`XDebuggerExpressionComboBox`'s constructor), the logpoint box was on screen in that trace, so the call was most likely the box's. The mode
+is saved with the expression, and the backend's file for it comes from that saved mode, so `total` saved as `CODE_FRAGMENT` is
+"Not a statement". `ExpressionField.LOGPOINT` is the box, `LOG` the field.

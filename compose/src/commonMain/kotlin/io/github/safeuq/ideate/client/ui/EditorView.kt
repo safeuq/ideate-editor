@@ -3029,7 +3029,7 @@ fun EditorView(
               ) { availableWidth ->
                 val boxX = metrics.gutterWidth + indent * metrics.charWidth
                 val logEditorKey =
-                  expressionDocument(logpoint.id.toString(), ExpressionField.LOG, actions)
+                  expressionDocument(logpoint.id.toString(), ExpressionField.LOGPOINT, actions)
                 val logDocument = logEditorKey?.let(embeddedEditors::get)
                 with(density) {
                   LogpointBox(
@@ -3463,6 +3463,7 @@ fun EditorView(
                     editorKey,
                     document.text,
                     lookupShown = embeddedLookup?.path == editorKey,
+                    hasError = hasError(document.highlights),
                     lineHeight = with(density) { metrics.lineHeight.toDp() },
                     recentExpressions = { actions.recentExpressions(field) },
                     replaceText = { actions.replaceExpression(editorKey, it) },
@@ -4698,6 +4699,7 @@ internal fun ExpressionEditor(
       paste = actions.paste,
       pasteSimple = actions.pasteSimple,
       copied = actions.copied,
+      deleteToWord = actions.deleteToWord,
       complete = actions.complete,
       lookupKey = actions.lookupKey,
       chooseLookupItem = actions.chooseLookupItem,

@@ -54,6 +54,7 @@ import io.github.safeuq.ideate.client.session.BreakpointSettings
 import io.github.safeuq.ideate.client.session.Breakpoints
 import io.github.safeuq.ideate.client.session.ExpressionField
 import io.github.safeuq.ideate.client.session.FoldRegion
+import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.LineBreakpoint
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupRow
@@ -333,12 +334,15 @@ internal fun ExpressionComboBox(
   }
   val height = maxOf(FieldLook.height, editor.lineHeight)
   Box(
-    Modifier.width(width).height(height).fieldFrame(focused).onPreviewKeyEvent { event ->
-      val expandKey =
-        expands && event.key == Key.Enter && event.isShiftPressed && !editor.lookupShown
-      if (expandKey && event.type == KeyEventType.KeyDown) expanded = true
-      expandKey
-    },
+    Modifier.width(width)
+      .height(height)
+      .fieldFrame(focused, error = editor.hasError)
+      .onPreviewKeyEvent { event ->
+        val expandKey =
+          expands && event.key == Key.Enter && event.isShiftPressed && !editor.lookupShown
+        if (expandKey && event.type == KeyEventType.KeyDown) expanded = true
+        expandKey
+      },
   ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(height)) {
       // The text starts where the plain field's does: the editor has its own inset.
@@ -366,7 +370,7 @@ internal fun ExpressionComboBox(
     recent?.let { RecentExpressions(it, editor, width) { recent = null } }
     if (expanded)
       AppPopup(ExpandedPosition, onDismissRequest = { expanded = false }) {
-        ExpandedExpression(editor, { expanded = false }, onDone)
+        ExpandedExpression(editor, width, { expanded = false }, onDone)
       }
   }
 }
@@ -389,7 +393,11 @@ internal fun RecentExpressionsArrow(
           // An empty combo box opens no list.
           val texts = editor.recentExpressions().distinct()
           if (texts.isNotEmpty())
-            onOpen(PopupList(texts.map { PopupRow(null, oneLine(it)) }, listPopup = true))
+            onOpen(
+              PopupList(texts.map { PopupRow(null, oneLine(it)) }, listPopup = true)
+                // `fillComboBox` leaves the combo without a selected item.
+                .apply { selected = -1 },
+            )
         }
       },
     contentAlignment = Alignment.Center,
@@ -407,8 +415,6 @@ internal fun RecentExpressions(
   width: Dp,
   close: () -> Unit,
 ) =
-  // shortcut: the list's rows are in the UI font, the client's in the editor's; the client's
-  // list was not measured (its history was empty).
   AppPopup(DropDownPosition(beside = false), onDismissRequest = close) {
     ClientListPopupView(
       list,
@@ -444,6 +450,7 @@ private object ExpandedPosition : PopupPositionProvider {
 @Composable
 private fun ExpandedExpression(
   editor: BreakpointFieldEditor,
+  width: Dp,
   collapse: () -> Unit,
   onDone: () -> Unit,
 ) {
@@ -452,7 +459,7 @@ private fun ExpandedExpression(
   var historyIndex by remember { mutableStateOf(-1) }
   val background = Islands.color("TextField.background")
   Column(
-    Modifier.width(COMBO_WIDTH).popupContainer(8.dp).padding(1.dp).onPreviewKeyEvent { event ->
+    Modifier.width(width).popupContainer(8.dp).padding(1.dp).onPreviewKeyEvent { event ->
       val action: (() -> Unit)? =
         when {
           editor.lookupShown -> null
@@ -549,19 +556,25 @@ private val ARROW_WIDTH = 27.dp
 
 /**
  * A balloon field's backend document editor: its `embeddedEditors` [key], the document's [text],
- * whether its completion popup shows, its [lineHeight], its recent expressions (newest first) and
- * what puts one into it, and [content], drawn with the field's modifier on its background (ARGB),
- * [expanded][ExpandedExpression] or as one line.
+ * whether its completion popup shows, whether it [has an error][hasError], its [lineHeight], its
+ * recent expressions (newest first) and what puts one into it, and [content], drawn with the
+ * field's modifier on its background (ARGB), [expanded][ExpandedExpression] or as one line.
  */
 class BreakpointFieldEditor(
   val key: String,
   val text: String,
   val lookupShown: Boolean,
+  val hasError: Boolean,
   val lineHeight: Dp,
   val recentExpressions: () -> List<String>,
   val replaceText: (String) -> Unit,
   val content: @Composable (modifier: Modifier, background: Long, expanded: Boolean) -> Unit,
 )
+
+/** The combo's red outline shows (`XDebuggerExpressionComboBox`'s markup listener). */
+internal fun hasError(highlights: List<Highlight>) = highlights.any {
+  it.info?.severityId == "ERROR"
+}
 
 /** The client's text-less check box (28 wide) and its own label 33 from its left (issue 449). */
 private val BALLOON_LABEL_GAP = 9.dp

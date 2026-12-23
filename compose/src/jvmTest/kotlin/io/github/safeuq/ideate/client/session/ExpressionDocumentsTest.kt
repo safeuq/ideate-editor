@@ -35,7 +35,7 @@ class ExpressionDocumentsTest {
       ExpressionDocuments.createDocumentArgs(
         "8rginu2qkk8kps6rb0cu",
         logpoint,
-        ExpressionField.LOG,
+        ExpressionField.LOGPOINT,
         firstNonSpaceOffset = 122,
         fileId = fileId,
       )
@@ -48,6 +48,25 @@ class ExpressionDocumentsTest {
     )
     // The kernel sends the values in this order (XBreakpointApi.createDocument's parameters).
     assertEquals(CREATE_DOCUMENT_PARAMETERS, call.keys.toList())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/589
+   *
+   * "Evaluate and log" is an EXPRESSION, as `XDebuggerExpressionComboBox`: as a CODE_FRAGMENT the
+   * backend underlined `total` as "Not a statement".
+   */
+  @Test
+  fun evaluateAndLogIsAnExpression() {
+    val call =
+      ExpressionDocuments.createDocumentArgs(
+        "f",
+        logpoint,
+        ExpressionField.LOG,
+        firstNonSpaceOffset = 122,
+        fileId = fileId,
+      )
+    assertEquals(JsonPrimitive("EXPRESSION"), call["evaluationMode"])
   }
 
   /**
