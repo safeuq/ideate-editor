@@ -487,6 +487,12 @@ data class SessionState(
   val editors: List<EditorFile> = emptyList(),
   /** The project's line breakpoints (debugger API), by `XBreakpointId` JSON text. */
   val breakpoints: Map<String, LineBreakpoint> = emptyMap(),
+  /**
+   * The project's breakpoints of every type, by the same keys; [breakpoints] has those on lines.
+   */
+  val projectBreakpoints: Map<String, ProjectBreakpoint> = emptyMap(),
+  val breakpointTypes: List<BreakpointType> = emptyList(),
+  val breakpointsDialog: BreakpointsDialogState = BreakpointsDialogState(),
   /** The breakpoints (keys) whose logpoint "Log:" box shows ([Breakpoints.logpointBoxes]). */
   val logpointBoxes: Set<String> = emptySet(),
   /**

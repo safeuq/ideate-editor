@@ -277,6 +277,10 @@ fun ClientScreen(
           if (state.findInFiles == null) session.openFindInFiles()
           return true
         }
+        if (actionId == ClientSession.VIEW_BREAKPOINTS) {
+          session.viewBreakpoints()
+          return true
+        }
         if (actionId == "MainMenuButton.ShowMenu" && mainMenuButton && !IS_MAC) {
           openMainMenu(true)
           return true
@@ -412,6 +416,7 @@ fun ClientScreen(
           }
         }
       }
+    if (state.breakpointsDialog.open) BreakpointsDialog(state, session)
     state.projectClosing
       ?.takeIf { it.asks }
       ?.let { closing ->
@@ -1976,6 +1981,7 @@ private fun EditorIsland(
             closeBreakpointEditor = session::closeBreakpointEditor,
             saveLogpointExpression = session::saveLogpointExpression,
             openExpressionEditor = session::openExpressionEditor,
+            viewBreakpoints = session::viewBreakpoints,
             closeExpressionEditor = session::closeExpressionEditor,
             recentExpressions = session::recentExpressions,
             replaceExpression = session::replaceExpression,

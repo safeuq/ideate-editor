@@ -68,7 +68,7 @@ internal fun EvaluateField(tab: DebugTab, state: SessionState, session: ClientSe
   )
 }
 
-private fun expressionActions(session: ClientSession, onEnter: () -> Unit) =
+internal fun expressionActions(session: ClientSession, onEnter: () -> Unit) =
   EditorActions(
     type = session::type,
     key = { if (it == EditorKey.ENTER) onEnter() else session.key(it) },
@@ -82,11 +82,13 @@ private fun expressionActions(session: ClientSession, onEnter: () -> Unit) =
     pasteSimple = session::pasteSimple,
     copied = session::copied,
     focusEmbedded = session::focusEmbedded,
+    openExpressionEditor = session::openExpressionEditor,
+    closeExpressionEditor = session::closeExpressionEditor,
   )
 
 /** The one-line editor of the document [key]; null until the document is there. */
 @Composable
-private fun expressionField(
+internal fun expressionField(
   key: String?,
   state: SessionState,
   actions: EditorActions,

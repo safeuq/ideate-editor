@@ -259,6 +259,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -1972,6 +1973,7 @@ class ClientSession(
       val menus =
         MainMenuClientItems.merge(entries.filterIsInstance<SubMenu>().map(::withOwnItems))
           .map(::withCloseProject)
+          .map(::withViewBreakpoints)
       mutableState.update { it.copy(mainMenu = menus) }
     }
   }
@@ -2004,6 +2006,21 @@ class ClientSession(
         },
     )
   }
+
+  /** Run | View Breakpoints…, a greyed row of the client's own, made live. */
+  internal fun withViewBreakpoints(menu: SubMenu) =
+    menu.copy(
+      entries =
+        menu.entries.map { entry ->
+          if (entry !is MenuItem || entry.label != VIEW_BREAKPOINTS_LABEL) entry
+          else
+            entry.copy(
+              shortcut = ActionMenus.shortcutText(VIEW_BREAKPOINTS),
+              enabled = true,
+              onClick = { viewBreakpoints() },
+            )
+        },
+    )
 
   private fun withOwnItems(menu: SubMenu): SubMenu {
     val editor = mutableState.value.selectedEditor != null
@@ -2126,6 +2143,7 @@ class ClientSession(
       UNDO -> undo()
       REDO -> redo()
       FIND_IN_PATH -> openFindInFiles()
+      VIEW_BREAKPOINTS -> viewBreakpoints()
       else ->
         onRd {
           val context =
@@ -3559,6 +3577,7 @@ class ClientSession(
       interLineTypes = types
       mutableState.update { state ->
         state.copy(
+          breakpointTypes = ProjectBreakpoints.types(list),
           breakpoints =
             state.breakpoints.mapValues { (_, breakpoint) ->
               breakpoint.copy(supportsInterLinePlacement = breakpoint.typeId in types)
@@ -3573,7 +3592,7 @@ class ClientSession(
       log("Breakpoints: ${initial.size} at start ${withoutExpressions(set.json)}")
       // A new initial set (after a reconnect) replaces the old one: a breakpoint removed in between
       // must not stay drawn.
-      mutableState.update { it.copy(breakpoints = emptyMap()) }
+      mutableState.update { it.copy(breakpoints = emptyMap(), projectBreakpoints = emptyMap()) }
       initial.forEach { followBreakpoint(kernel, it.jsonObject, set) }
       val events =
         set.flow(set.json.jsonObject["breakpointEvents"])
@@ -3592,6 +3611,7 @@ class ClientSession(
             mutableState.update {
               it.copy(
                 breakpoints = it.breakpoints - key,
+                projectBreakpoints = it.projectBreakpoints - key,
                 breakpointEditor = it.breakpointEditor?.takeIf { editor -> editor.key != key },
               )
             }
@@ -3602,9 +3622,15 @@ class ClientSession(
             val icon = customIcon(json["customPresentation"])
             val sessionIcon = customIcon(json["currentSessionCustomPresentation"])
             mutableState.update { state ->
-              val current = state.breakpoints[key] ?: return@update state
-              val changed = current.copy(customIcon = icon, sessionIcon = sessionIcon)
-              state.copy(breakpoints = state.breakpoints + (key to changed))
+              val project = state.projectBreakpoints[key] ?: return@update state
+              val fields = project.fields.copy(customIcon = icon, sessionIcon = sessionIcon)
+              val changed =
+                state.breakpoints[key]?.copy(customIcon = icon, sessionIcon = sessionIcon)
+              state.copy(
+                breakpoints = Breakpoints.withState(state.breakpoints, key, changed),
+                projectBreakpoints =
+                  state.projectBreakpoints + (key to project.copy(fields = fields)),
+              )
             }
           }
         }
@@ -3798,6 +3824,13 @@ class ClientSession(
     var icon = customIcon(dto["initialCustomPresentation"])
     var sessionIcon = customIcon(dto["initialCurrentSessionCustomPresentation"])
     val typeId = dto["typeId"].toString()
+    val expressions = dto["editorsProviderDto"].let { it != null && it !is JsonNull }
+    fun projectBreakpoint(state: JsonObject) =
+      ProjectBreakpoints.fromState(id, state, icon, typeId, expressions)
+    val initial = projectBreakpoint(dto.getValue("initialState").jsonObject)
+    mutableState.update {
+      it.copy(projectBreakpoints = it.projectBreakpoints + (key to initial))
+    }
     Breakpoints.fromState(id, dto.getValue("initialState").jsonObject, icon, typeId, interLineTypes)
       ?.copy(sessionIcon = sessionIcon)
       ?.let { breakpoint ->
@@ -3808,7 +3841,7 @@ class ClientSession(
     breakpointStates[key] =
       kernel.collect(stateFlow) { state ->
         log("Breakpoint $key state ${withoutExpressions(state.json)}")
-        mutableState.value.breakpoints[key]?.let {
+        mutableState.value.projectBreakpoints[key]?.fields?.let {
           icon = it.customIcon ?: icon
           sessionIcon = it.sessionIcon
         }
@@ -3816,7 +3849,14 @@ class ClientSession(
           Breakpoints.fromState(id, state.json.jsonObject, icon, typeId, interLineTypes)
             ?.copy(sessionIcon = sessionIcon)
         mutableState.update {
-          it.copy(breakpoints = Breakpoints.withState(it.breakpoints, key, breakpoint))
+          it.copy(
+            breakpoints = Breakpoints.withState(it.breakpoints, key, breakpoint),
+            // One removed meanwhile stays out.
+            projectBreakpoints =
+              if (key in it.projectBreakpoints)
+                it.projectBreakpoints + (key to projectBreakpoint(state.json.jsonObject))
+              else it.projectBreakpoints,
+          )
         }
         refreshLogpointBoxes(kernel, emptySet())
       }
@@ -3859,7 +3899,7 @@ class ClientSession(
 
   /** The balloon's Enabled checkbox, sent at once as XLightBreakpointPropertiesPanel does. */
   fun setBreakpointEnabled(key: String, enabled: Boolean) = onRd {
-    val breakpoint = mutableState.value.breakpoints[key] ?: return@onRd
+    val breakpoint = mutableState.value.projectBreakpoints[key]?.fields ?: return@onRd
     val kernel = findKernel ?: return@onRd
     kernel.setBreakpoint("setEnabled", breakpoint.id, ++breakpointRequestId, JsonPrimitive(enabled))
   }
@@ -3870,10 +3910,52 @@ class ClientSession(
    */
   fun closeBreakpointEditor(settings: BreakpointSettings?) = onRd {
     val request = mutableState.value.breakpointEditor ?: return@onRd
+    // Before the balloon goes: that closes the documents the texts are read from.
+    settings?.let { saveBreakpoint(request.key, it) }
     mutableState.update { it.copy(breakpointEditor = null) }
-    val breakpoint = mutableState.value.breakpoints[request.key] ?: return@onRd
+  }
+
+  /**
+   * Opens the Breakpoints dialog, on [key]'s breakpoint if given: `ViewBreakpointsAction`, or the
+   * balloon's More, which saves the balloon's fields first.
+   */
+  fun viewBreakpoints(key: String? = null) = mutableState.update {
+    it.copy(breakpointsDialog = it.breakpointsDialog.copy(open = true, initial = key))
+  }
+
+  fun closeBreakpointsDialog() = mutableState.update {
+    it.copy(breakpointsDialog = it.breakpointsDialog.copy(open = false))
+  }
+
+  fun groupBreakpointsByFile(on: Boolean) = mutableState.update {
+    it.copy(breakpointsDialog = it.breakpointsDialog.copy(groupByFile = on))
+  }
+
+  /** Removes the breakpoints [keys], but none that are always there (`allowedToRemove`). */
+  fun removeBreakpoints(keys: List<String>) = onRd {
+    val kernel = findKernel ?: return@onRd log("No project kernel; no breakpoint removed")
+    val removed =
+      keys.mapNotNull(mutableState.value.projectBreakpoints::get).filter { !it.isDefault }
+    log("Breakpoints: remove ${removed.size}")
+    removed.forEach { removeBreakpoint(kernel, it.fields.id) }
+  }
+
+  /** FrontendXBreakpointManager.removeBreakpoint removes it locally first. */
+  private fun removeBreakpoint(kernel: SearchKernel, id: JsonElement) {
+    val key = id.toString()
+    mutableState.update {
+      it.copy(
+        breakpoints = it.breakpoints - key,
+        projectBreakpoints = it.projectBreakpoints - key,
+      )
+    }
+    kernel.removeBreakpoint(id)
+  }
+
+  /** Sends what [settings] change in breakpoint [key] (the panels' `saveProperties`). */
+  fun saveBreakpoint(key: String, settings: BreakpointSettings) = onRd {
+    val breakpoint = mutableState.value.projectBreakpoints[key]?.fields ?: return@onRd
     val kernel = findKernel ?: return@onRd log("No project kernel; breakpoint not saved")
-    if (settings == null) return@onRd
     // The documents' own text: the last keys may not have reached the balloon's fields yet.
     val editors = mutableState.value.embeddedEditors
     val saved =
@@ -3888,7 +3970,7 @@ class ClientSession(
     saveRecentExpression(ExpressionField.LOG.historyId, saved.logExpression, logExpression)
     Breakpoints.changes(breakpoint, saved, condition, logExpression).forEach { change ->
       // Without the value: an expression can hold private text.
-      log("Breakpoint ${request.key}: ${change.method}")
+      log("Breakpoint $key: ${change.method}")
       kernel.setBreakpoint(change.method, breakpoint.id, ++breakpointRequestId, change.value)
     }
   }
@@ -3898,11 +3980,8 @@ class ClientSession(
     when (click) {
       BreakpointClick.None -> Unit
       is BreakpointClick.Remove -> {
-        val key = click.breakpoint.id.toString()
-        log("Breakpoint: remove $key")
-        // FrontendXBreakpointManager.removeBreakpoint removes it locally first.
-        mutableState.update { it.copy(breakpoints = it.breakpoints - key) }
-        kernel.removeBreakpoint(click.breakpoint.id)
+        log("Breakpoint: remove ${click.breakpoint.id}")
+        removeBreakpoint(kernel, click.breakpoint.id)
       }
       is BreakpointClick.Install -> {
         val path = mutableState.value.selectedEditor ?: return@onRd
@@ -6677,6 +6756,9 @@ class ClientSession(
     const val REDO = "\$Redo"
     /** Find in Files, which Ideate draws itself (row 28). */
     const val FIND_IN_PATH = "FindInPath"
+    /** The Breakpoints dialog, which is the client's own too (`ViewBreakpointsAction`). */
+    const val VIEW_BREAKPOINTS = "ViewBreakpoints"
+    const val VIEW_BREAKPOINTS_LABEL = "View Breakpoints…"
 
     /** About two frames at 60 Hz. */
     const val MARKUP_DELAY_MS = 32L

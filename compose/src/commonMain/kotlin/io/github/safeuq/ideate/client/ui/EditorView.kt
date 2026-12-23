@@ -469,6 +469,8 @@ class EditorActions(
     (key: String, field: ExpressionField, onShown: (String) -> Unit) -> Unit =
     { _, _, _ ->
     },
+  /** Opens the Breakpoints dialog on this breakpoint (its key). */
+  val viewBreakpoints: (key: String) -> Unit = {},
   /** Closes a document [openExpressionEditor] showed, by its embedded editor key. */
   val closeExpressionEditor: (editorKey: String) -> Unit = {},
   /** A breakpoint field's recent expressions, newest first (ClientSession.recentExpressions). */
@@ -3389,6 +3391,10 @@ fun EditorView(
               request.logging,
               onEnabled = { actions.breakpointEnabled(request.key, it) },
               onDone = actions.closeBreakpointEditor,
+              onMore = {
+                actions.closeBreakpointEditor(it)
+                actions.viewBreakpoints(request.key)
+              },
               onChange = { latest[0] = it },
               expressionEditor = { field ->
                 val editorKey = expressionDocument(request.key, field, actions)
@@ -4655,7 +4661,7 @@ internal fun Modifier.reportsFocus(key: String, focusEmbedded: (String?) -> Unit
  * editor key once shown, else null. A document shown after the field went is closed at once.
  */
 @Composable
-private fun expressionDocument(
+internal fun expressionDocument(
   key: String,
   field: ExpressionField,
   actions: EditorActions,

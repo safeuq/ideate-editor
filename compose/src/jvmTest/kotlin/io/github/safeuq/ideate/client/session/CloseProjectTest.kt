@@ -456,6 +456,29 @@ class CloseProjectTest {
     assertEquals(listOf(RdProjectId("p-beta")), closed)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/538
+   *
+   * Run | View Breakpoints…, another greyed row of the client's own, is enabled and opens the
+   * Breakpoints dialog.
+   */
+  @Test
+  fun theMenuRowOpensTheBreakpointsDialog() {
+    val run =
+      io.github.safeuq.ideate.client.ui.SubMenu("Run", listOf(MenuItem("Toggle Breakpoint")))
+    val menu = MainMenuClientItems.merge(listOf(run)).single { it.label == "Run" }
+    open("/work/alpha", "/work/beta")
+    val session = fakeBackend.session("/work/beta").also { fakeBackend.settle() }
+    val item =
+      session.withViewBreakpoints(menu).entries.filterIsInstance<MenuItem>().single {
+        it.label == "View Breakpoints…"
+      }
+    assertTrue(item.enabled)
+    item.onClick()
+    fakeBackend.settle()
+    assertTrue(session.state.value.breakpointsDialog.open)
+  }
+
   private fun fileMenu() =
     io.github.safeuq.ideate.client.ui.SubMenu(
       "File",

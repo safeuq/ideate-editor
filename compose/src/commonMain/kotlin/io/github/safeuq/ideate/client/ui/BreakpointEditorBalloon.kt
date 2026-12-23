@@ -96,6 +96,7 @@ fun BreakpointEditorBalloon(
   onEnabled: (Boolean) -> Unit,
   onDone: (BreakpointSettings) -> Unit,
   modifier: Modifier = Modifier,
+  onMore: (BreakpointSettings) -> Unit = {},
   onChange: (BreakpointSettings) -> Unit = {},
   expressionEditor: @Composable (ExpressionField) -> BreakpointFieldEditor? = { null },
 ) {
@@ -240,8 +241,7 @@ fun BreakpointEditorBalloon(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Box(Modifier.width(DONE_LEFT)) {
-        // shortcut: More (the full Breakpoints dialog) is issue 444.
-        Link(IdeateBundle.message("breakpoint.editor.more"), onClick = {}, enabled = false)
+        Link(IdeateBundle.message("breakpoint.editor.more"), onClick = { onMore(settings) })
       }
       OutlinedButton(IdeateBundle.message("breakpoint.editor.done")) { onDone(settings) }
     }

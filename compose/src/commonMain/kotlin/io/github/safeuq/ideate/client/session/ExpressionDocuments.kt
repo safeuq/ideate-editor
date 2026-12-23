@@ -127,8 +127,14 @@ internal fun expressionJson(expression: RecentExpression) = buildJsonObject {
   put("mode", expression.mode)
 }
 
-private val EXPRESSION_TEXT = Regex("\"(expression|tooltipDescription)\":\"(?:[^\"\\\\]|\\\\.)*\"")
+private val PRIVATE_TEXT =
+  Regex(
+    "\"(expression|tooltipDescription|userDescription|group)\":\"(?:[^\"\\\\]|\\\\.)*\"",
+  )
 
-/** [json] for the log, its expressions' texts left out: they can hold private text. */
+/**
+ * [json] for the log without the texts of expressions and what the user wrote about a breakpoint:
+ * they can be private.
+ */
 internal fun withoutExpressions(json: JsonElement): String =
-  json.toString().replace(EXPRESSION_TEXT) { "\"${it.groupValues[1]}\":\"…\"" }.take(1500)
+  json.toString().replace(PRIVATE_TEXT) { "\"${it.groupValues[1]}\":\"…\"" }.take(1500)

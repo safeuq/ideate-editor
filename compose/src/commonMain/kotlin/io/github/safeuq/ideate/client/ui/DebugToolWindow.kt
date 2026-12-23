@@ -620,7 +620,7 @@ internal fun FrameList(
 }
 
 /** `CommonShortcuts.getDelete()`; a Mac's Delete key is Backspace. */
-private fun KeyEvent.isDelete() =
+internal fun KeyEvent.isDelete() =
   !hasModifiers() && (key == Key.Delete || IS_MAC && key == Key.Backspace)
 
 private fun KeyEvent.hasModifiers() =
@@ -816,8 +816,8 @@ private fun ThreadBox(
   Spacer(Modifier.fillMaxWidth().height(1.dp).background(Islands.toolbarSeparator))
 }
 
-/** Eight buttons, two lines and the insets: `7 + 2 × 26 + 7 + 5 × 26 + 7 + 26 + 7`. */
-private val DEBUG_TOOLBAR_WIDTH = 236.dp
+/** Nine buttons, two lines and the insets: `7 + 2 × 26 + 7 + 5 × 26 + 7 + 2 × 26 + 7`. */
+private val DEBUG_TOOLBAR_WIDTH = 262.dp
 
 /** Stop, Resume, Pause and the steps; each is there all the time and works when it can. */
 internal fun debugToolbar(
@@ -872,6 +872,12 @@ internal fun debugToolbar(
       onClick = { session.debugStepOut(tab.id) },
     ),
     MenuSeparator,
+    MenuItem(
+      IdeateBundle.message("debug.view.breakpoints"),
+      enabled = !disconnected,
+      iconPath = "expui/run/viewBreakpoints.svg",
+      onClick = { session.viewBreakpoints() },
+    ),
     MenuItem(
       IdeateBundle.message("debug.mute.breakpoints"),
       enabled = !disconnected,

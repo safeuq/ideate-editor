@@ -393,12 +393,24 @@ object Breakpoints {
     customIcon: String?,
     typeId: String = "",
     interLineTypes: Set<String> = emptySet(),
-  ): LineBreakpoint? {
-    val info = state["lineBreakpointInfo"] as? JsonObject ?: return null
+  ): LineBreakpoint? =
+    if (state["lineBreakpointInfo"] is JsonObject)
+      fields(id, state, customIcon, typeId, interLineTypes)
+    else null
+
+  /** [fromState] for a breakpoint of any type: without a line its path is empty, its line -1. */
+  internal fun fields(
+    id: JsonElement,
+    state: JsonObject,
+    customIcon: String?,
+    typeId: String,
+    interLineTypes: Set<String> = emptySet(),
+  ): LineBreakpoint {
+    val info = state["lineBreakpointInfo"] as? JsonObject
     return LineBreakpoint(
       id = id,
-      path = info.getValue("fileUrl").jsonPrimitive.content.removePrefix("file://"),
-      line = info.getValue("line").jsonPrimitive.int,
+      path = info?.getValue("fileUrl")?.jsonPrimitive?.content?.removePrefix("file://").orEmpty(),
+      line = info?.getValue("line")?.jsonPrimitive?.int ?: -1,
       enabled = state.getValue("enabled").jsonPrimitive.boolean,
       temporary = state.getValue("isTemporary").jsonPrimitive.boolean,
       customIcon = customIcon,
@@ -411,8 +423,8 @@ object Breakpoints {
       logExpressionEnabled = state["isLogExpressionEnabled"]?.jsonPrimitive?.boolean ?: true,
       logExpression = state["logExpression"] as? JsonObject,
       typeId = typeId,
-      placement = info["placement"]?.jsonPrimitive?.content ?: "ON_LINE",
-      fullLine = info["highlightingRange"].let { it == null || it is JsonNull },
+      placement = info?.get("placement")?.jsonPrimitive?.content ?: "ON_LINE",
+      fullLine = info?.get("highlightingRange").let { it == null || it is JsonNull },
       supportsInterLinePlacement = typeId in interLineTypes,
     )
   }
