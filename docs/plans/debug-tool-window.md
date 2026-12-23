@@ -437,3 +437,21 @@ last program has ended, and "Don't ask again" applies as for a debug tab.
 
 Leaving the last project still shows the backend's own question. Programs started with Run are not
 asked about: the backend draws that window (#543).
+
+## Addendum 2026-12-23 13:40 IST: plan for Copy Value and View (issue 532, items 1 and 2)
+
+| Part | JetBrains Client | Plan for Ideate |
+|---|---|---|
+| Copy Value | `AbstractXFetchValueAction`: on once the value is there. Without an evaluator, or one with `isShowValuePopup` false, it copies the raw value; otherwise it fetches the full text first | `DebugValue.raw` and `DebugValue.fullValue`; `DebugSessions.fullValue(id, row)`; one entry in the tree's right-click menu (`ProjectTreeView.onMenu`, `menuEntries`), also by long press |
+| The raw value | `XValuePresentationUtil.computeValueText`: the parts' texts, without quotes, escapes or shortening | the same, from the presentation's `parts`. Example: `"a\nb"` in the row is copied as `a`, line break, `b` |
+| View | `XValueFullValueEvaluatorEvent`: the evaluator's `linkText` after the value, as a link; a null evaluator takes it away | a link piece at the end of the row |
+| A click on it | `XValueApi.evaluateFullValue(id)`, a flow of `Evaluated(fullValue)` or `EvaluationError(errorMessage)`; the popup says "Evaluating…" until then | the same popup through `AppPopup`; the flow is cancelled when the popup closes |
+| The popup | `VisualizedTextPopupUtil`: half the frame's size, then as the user left it (`XDebugger.FullValuePopup`) | half the window's size; full width on a phone |
+| An evaluator without a popup | `HeadlessValueEvaluationCallback`: the result replaces the value in the row | asks the backend; the new presentation comes by itself where the backend sends one. To check live |
+
+**Privacy.** The full text goes to the popup or the clipboard only; the log names the failure's class.
+
+**Left for later:** the popup's tabs for JSON, XML and HTML (`TextValueVisualizer`, plugins of the client), its
+remembered size, and copying several rows (Ideate's tree selects one).
+
+**Measure first**, in JetBrains Client with the inspector: the link's colour and gap, the popup's font, insets and border.
