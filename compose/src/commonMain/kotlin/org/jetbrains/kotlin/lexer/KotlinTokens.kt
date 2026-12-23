@@ -1,0 +1,127 @@
+package org.jetbrains.kotlin.lexer
+
+import com.intellij.psi.tree.IElementType
+
+/**
+ * The tokens of [text] by JetBrains Client's own generated Kotlin lexer, `_JetLexer`, with their
+ * start and end. `KotlinLexer` itself isn't usable: it loads 389 classes, the Kotlin PSI among
+ * them, because the compiler's `KtTokens` refers to them. `_JetLexer` alone needs only the types
+ * below and the stand-ins in `com.intellij` (`kotlinLexerJar` in the root build script takes it
+ * from the client's Kotlin plugin). This is in the lexer's package because the class is
+ * package-private.
+ */
+internal fun kotlinTokens(text: String): List<Triple<IElementType, Int, Int>> {
+  val lexer = _JetLexer(null)
+  lexer.reset(text, 0, text.length, 0)
+  return generateSequence { lexer.advance() }
+    .map { Triple(it, lexer.getTokenStart(), lexer.getTokenEnd()) }
+    .toList()
+}
+
+open class KtToken(name: String) : IElementType(name)
+
+class KtSingleValueToken(name: String) : KtToken(name)
+
+open class KtKeywordToken(name: String) : KtToken(name)
+
+class KtModifierKeywordToken(name: String) : KtKeywordToken(name)
+
+/** The fields `_JetLexer` reads, each of the type it expects. */
+object KtTokens {
+  @JvmField val AND = KtSingleValueToken("AND")
+  @JvmField val ANDAND = KtSingleValueToken("ANDAND")
+  @JvmField val ARROW = KtSingleValueToken("ARROW")
+  @JvmField val AS_KEYWORD = KtKeywordToken("AS_KEYWORD")
+  @JvmField val AS_SAFE = KtToken("AS_SAFE")
+  @JvmField val AT = KtSingleValueToken("AT")
+  @JvmField val BLOCK_COMMENT = KtToken("BLOCK_COMMENT")
+  @JvmField val BREAK_KEYWORD = KtKeywordToken("BREAK_KEYWORD")
+  @JvmField val CHARACTER_LITERAL = KtToken("CHARACTER_LITERAL")
+  @JvmField val CLASS_KEYWORD = KtKeywordToken("CLASS_KEYWORD")
+  @JvmField val CLOSING_QUOTE = KtToken("CLOSING_QUOTE")
+  @JvmField val COLON = KtSingleValueToken("COLON")
+  @JvmField val COLONCOLON = KtSingleValueToken("COLONCOLON")
+  @JvmField val COMMA = KtSingleValueToken("COMMA")
+  @JvmField val CONTINUE_KEYWORD = KtKeywordToken("CONTINUE_KEYWORD")
+  @JvmField val DANGLING_NEWLINE = KtToken("DANGLING_NEWLINE")
+  @JvmField val DIV = KtSingleValueToken("DIV")
+  @JvmField val DIVEQ = KtSingleValueToken("DIVEQ")
+  @JvmField val DO_KEYWORD = KtKeywordToken("DO_KEYWORD")
+  @JvmField val DOC_COMMENT = IElementType("DOC_COMMENT")
+  @JvmField val DOT = KtSingleValueToken("DOT")
+  @JvmField val DOUBLE_ARROW = KtSingleValueToken("DOUBLE_ARROW")
+  @JvmField val DOUBLE_SEMICOLON = KtSingleValueToken("DOUBLE_SEMICOLON")
+  @JvmField val ELSE_KEYWORD = KtKeywordToken("ELSE_KEYWORD")
+  @JvmField val EOL_COMMENT = KtToken("EOL_COMMENT")
+  @JvmField val EQ = KtSingleValueToken("EQ")
+  @JvmField val EQEQ = KtSingleValueToken("EQEQ")
+  @JvmField val EQEQEQ = KtSingleValueToken("EQEQEQ")
+  @JvmField val ESCAPE_SEQUENCE = KtToken("ESCAPE_SEQUENCE")
+  @JvmField val EXCL = KtSingleValueToken("EXCL")
+  @JvmField val EXCLEQ = KtSingleValueToken("EXCLEQ")
+  @JvmField val EXCLEQEQEQ = KtSingleValueToken("EXCLEQEQEQ")
+  @JvmField val FALSE_KEYWORD = KtKeywordToken("FALSE_KEYWORD")
+  @JvmField val FIELD_IDENTIFIER = KtToken("FIELD_IDENTIFIER")
+  @JvmField val FLOAT_LITERAL = KtToken("FLOAT_LITERAL")
+  @JvmField val FOR_KEYWORD = KtKeywordToken("FOR_KEYWORD")
+  @JvmField val FUN_KEYWORD = KtModifierKeywordToken("FUN_KEYWORD")
+  @JvmField val GT = KtSingleValueToken("GT")
+  @JvmField val GTEQ = KtSingleValueToken("GTEQ")
+  @JvmField val HASH = KtSingleValueToken("HASH")
+  @JvmField val IDENTIFIER = KtToken("IDENTIFIER")
+  @JvmField val IF_KEYWORD = KtKeywordToken("IF_KEYWORD")
+  @JvmField val IN_KEYWORD = KtModifierKeywordToken("IN_KEYWORD")
+  @JvmField val INTEGER_LITERAL = KtToken("INTEGER_LITERAL")
+  @JvmField val INTERFACE_KEYWORD = KtKeywordToken("INTERFACE_KEYWORD")
+  @JvmField val INTERPOLATION_PREFIX = KtToken("INTERPOLATION_PREFIX")
+  @JvmField val IS_KEYWORD = KtKeywordToken("IS_KEYWORD")
+  @JvmField val LBRACE = KtSingleValueToken("LBRACE")
+  @JvmField val LBRACKET = KtSingleValueToken("LBRACKET")
+  @JvmField val LONG_TEMPLATE_ENTRY_END = KtToken("LONG_TEMPLATE_ENTRY_END")
+  @JvmField val LONG_TEMPLATE_ENTRY_START = KtToken("LONG_TEMPLATE_ENTRY_START")
+  @JvmField val LPAR = KtSingleValueToken("LPAR")
+  @JvmField val LT = KtSingleValueToken("LT")
+  @JvmField val LTEQ = KtSingleValueToken("LTEQ")
+  @JvmField val MINUS = KtSingleValueToken("MINUS")
+  @JvmField val MINUSEQ = KtSingleValueToken("MINUSEQ")
+  @JvmField val MINUSMINUS = KtSingleValueToken("MINUSMINUS")
+  @JvmField val MUL = KtSingleValueToken("MUL")
+  @JvmField val MULTEQ = KtSingleValueToken("MULTEQ")
+  @JvmField val NOT_IN = KtKeywordToken("NOT_IN")
+  @JvmField val NOT_IS = KtKeywordToken("NOT_IS")
+  @JvmField val NULL_KEYWORD = KtKeywordToken("NULL_KEYWORD")
+  @JvmField val OBJECT_KEYWORD = KtKeywordToken("OBJECT_KEYWORD")
+  @JvmField val OPEN_QUOTE = KtToken("OPEN_QUOTE")
+  @JvmField val OR = KtSingleValueToken("OR")
+  @JvmField val OROR = KtSingleValueToken("OROR")
+  @JvmField val PACKAGE_KEYWORD = KtKeywordToken("PACKAGE_KEYWORD")
+  @JvmField val PERC = KtSingleValueToken("PERC")
+  @JvmField val PERCEQ = KtSingleValueToken("PERCEQ")
+  @JvmField val PLUS = KtSingleValueToken("PLUS")
+  @JvmField val PLUSEQ = KtSingleValueToken("PLUSEQ")
+  @JvmField val PLUSPLUS = KtSingleValueToken("PLUSPLUS")
+  @JvmField val QUEST = KtSingleValueToken("QUEST")
+  @JvmField val RANGE = KtSingleValueToken("RANGE")
+  @JvmField val RANGE_UNTIL = KtSingleValueToken("RANGE_UNTIL")
+  @JvmField val RBRACE = KtSingleValueToken("RBRACE")
+  @JvmField val RBRACKET = KtSingleValueToken("RBRACKET")
+  @JvmField val REGULAR_STRING_PART = KtToken("REGULAR_STRING_PART")
+  @JvmField val RESERVED = KtToken("RESERVED")
+  @JvmField val RETURN_KEYWORD = KtKeywordToken("RETURN_KEYWORD")
+  @JvmField val RPAR = KtSingleValueToken("RPAR")
+  @JvmField val SEMICOLON = KtSingleValueToken("SEMICOLON")
+  @JvmField val SHEBANG_COMMENT = KtToken("SHEBANG_COMMENT")
+  @JvmField val SHORT_TEMPLATE_ENTRY_START = KtToken("SHORT_TEMPLATE_ENTRY_START")
+  @JvmField val SUPER_KEYWORD = KtKeywordToken("SUPER_KEYWORD")
+  @JvmField val THIS_KEYWORD = KtKeywordToken("THIS_KEYWORD")
+  @JvmField val THROW_KEYWORD = KtKeywordToken("THROW_KEYWORD")
+  @JvmField val TRUE_KEYWORD = KtKeywordToken("TRUE_KEYWORD")
+  @JvmField val TRY_KEYWORD = KtKeywordToken("TRY_KEYWORD")
+  @JvmField val TYPE_ALIAS_KEYWORD = KtKeywordToken("TYPE_ALIAS_KEYWORD")
+  @JvmField val TYPEOF_KEYWORD = KtKeywordToken("TYPEOF_KEYWORD")
+  @JvmField val VAL_KEYWORD = KtKeywordToken("VAL_KEYWORD")
+  @JvmField val VAR_KEYWORD = KtKeywordToken("VAR_KEYWORD")
+  @JvmField val WHEN_KEYWORD = KtKeywordToken("WHEN_KEYWORD")
+  @JvmField val WHILE_KEYWORD = KtKeywordToken("WHILE_KEYWORD")
+  @JvmField val WHITE_SPACE = IElementType("WHITE_SPACE")
+}

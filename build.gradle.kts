@@ -193,6 +193,29 @@ val sliceUtilJars by
   }
 
 /**
+ * JetBrains Client's generated Kotlin lexer, which colours Kotlin breakpoint expression fields: 3
+ * classes, 27 KB, of the 29 MB compiler jar. Ideate has the few types they use
+ * (org.jetbrains.kotlin.lexer.KotlinTokens in compose).
+ */
+val kotlinLexerJar by
+  tasks.registering(Jar::class) {
+    from(
+      zipTree(
+        "$jetbrainsClientLib/../plugins/Kotlin/lib/" +
+          "intellij.libraries.kotlinc.kotlin.compiler.common.jar",
+      ),
+    ) {
+      include(
+        "org/jetbrains/kotlin/lexer/_JetLexer.class",
+        "org/jetbrains/kotlin/lexer/_JetLexer\$State.class",
+        "org/jetbrains/kotlin/lexer/KotlinLexerException.class",
+      )
+    }
+    archiveFileName = "kotlin-lexer.jar"
+    destinationDirectory = layout.buildDirectory.dir("kotlin-lexer")
+  }
+
+/**
  * [protocolJars] as files for every module: from [jetbrainsClientLib], except util-8.jar and
  * util_rt.jar, which come cut down from sliceUtilJars.
  */
@@ -201,7 +224,7 @@ val protocolJarFiles by
     protocolJars.map { name ->
       if (name in SliceUtilJars.SLICED_JARS) sliceUtilJars.flatMap { it.outputDirectory.file(name) }
       else file("$jetbrainsClientLib/$name")
-    },
+    } + kotlinLexerJar.flatMap { it.archiveFile },
   )
 
 /**

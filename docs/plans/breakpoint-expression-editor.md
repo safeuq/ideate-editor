@@ -413,3 +413,13 @@ Condition and "Evaluate and log" now each edit their breakpoint's backend docume
 Live check (`BreakpointBalloonLiveTest`, own backend): in both fields, `1 + 2 > tot` plus completion offers `total`, Enter takes it, the next Enter saves. The backend's breakpoint then has `{"expression":"1 + 2 > total","language":null,…}` (null as in D16) with mode `EXPRESSION` for the condition and `CODE_FRAGMENT` for the log expression. A backend asks its user before a second client identity joins, so each live run needs a fresh backend.
 
 Left: the combo's history arrow and expand icon, and the balloon's own combo insets measured in JetBrains Client.
+
+## Addendum 2026-12-23 08:29 IST: Kotlin fields are coloured (#480)
+
+`KotlinExpressionColours` colours a `.kt`/`.kts` breakpoint's fields with JetBrains Client's own Kotlin lexer and `KotlinHighlighter`'s key table, as `JavaExpressionColours` does for Java.
+
+- **Which classes.** `KotlinLexer` can't be used as it is: its `KtTokens` refers to the Kotlin PSI, so one lexer loads 389 classes (measured with `-verbose:class`), and what it can reach is 3,000 classes, 13 MB. The generated scanner `_JetLexer` needs far less: itself, `_JetLexer$State`, `KotlinLexerException`, 96 `KtTokens` fields, `IElementType`, `TokenType.BAD_CHARACTER`, `FlexLexer` and `Stack`.
+- **What we ship.** `kotlinLexerJar` takes those 3 classes (27 KB, a 14 KB jar) out of the 29 MB `intellij.libraries.kotlinc.kotlin.compiler.common.jar`. The rest are small stand-ins in Ideate under the same names (`org/jetbrains/kotlin/lexer/KotlinTokens.kt`, `com/intellij/…`).
+- **When the client's version changes.** Each `KtTokens` field must have the type `_JetLexer` expects (`DOC_COMMENT` is an `IElementType`, not a `KtToken`); a wrong or missing one throws `NoSuchFieldError` only when that token is read. `KotlinExpressionColoursTest` lexes the keywords and signs for this reason.
+- **Left out.** `KotlinHighlightingLexer`'s two sub-lexers: KDoc tags, and escapes inside a character literal.
+- **Not checked live.** The test project has only Java.
