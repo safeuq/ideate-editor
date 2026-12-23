@@ -778,6 +778,7 @@ fun ToolWindowPanel(
 ) {
   val fonts = LocalClientFonts.current
   val scrolled = remember { mutableStateOf(false) }
+  val hiddenTabs = remember { HiddenHeaderTabs() }
   // The focus is somewhere in this window: IntelliJ's ToolWindow.isActive().
   var isActive by remember { mutableStateOf(false) }
   val hover = remember { MutableInteractionSource() }
@@ -788,7 +789,9 @@ fun ToolWindowPanel(
   // InternalDecoratorImpl.updateActiveAndHoverState: the header's buttons show while the window is
   // narrow, hovered, active or has its ⋮ menu open, and fade out otherwise.
   val buttonsAlpha =
-    headerButtonsAlpha(narrow || windowHovered || optionsShown || isActive || windowActive)
+    headerButtonsAlpha(
+      narrow || windowHovered || optionsShown || hiddenTabs.listShown || isActive || windowActive,
+    )
   Column(
     modifier
       .onFocusChanged { isActive = it.hasFocus }
@@ -841,31 +844,47 @@ fun ToolWindowPanel(
             if (title == null) Islands.untitledHeaderTabStart else Islands.headerTitleEndInset,
           ),
         )
-        Box(Modifier.weight(1f)) { headerContent(isActive, buttonsAlpha) }
-      } else Spacer(Modifier.weight(1f))
-      Row(Modifier.alpha(buttonsAlpha), verticalAlignment = Alignment.CenterVertically) {
-        HeaderEntryButtons(toolbarButtons)
-        actions.forEach { action ->
-          IconButton(action.iconPath, action.name, action.onClick, Modifier.padding(end = 2.dp))
-        }
-        if (options.isNotEmpty()) {
-          Box {
-            IconButton(
-              "expui/general/moreVertical.svg",
-              IdeateBundle.message("toolwindow.options"),
-              { optionsShown = true },
-              Modifier.padding(end = 2.dp),
-              selected = optionsShown,
-            )
-            if (optionsShown)
-              DropDownMenu(options, beside = false, onDismiss = { optionsShown = false })
+        Box(Modifier.weight(1f)) {
+          CompositionLocalProvider(LocalHiddenHeaderTabs provides hiddenTabs) {
+            headerContent(isActive, buttonsAlpha)
           }
         }
-        onHide?.let {
-          IconButton("expui/general/hide.svg", "Hide", it, Modifier.padding(end = 2.dp))
+      } else Spacer(Modifier.weight(1f))
+      // `ToolWindowHeader`'s toolbarPanel: hidden buttons leave their room to the tabs, except in a
+      // window at the bottom, where it is kept.
+      if (buttonsAlpha > 0f || window.place.side == Side.BOTTOM)
+        Row(
+          Modifier.alpha(buttonsAlpha).padding(end = 6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          if (hiddenTabs.indices.isNotEmpty())
+            IconButton(
+              "expui/general/chevronDownLarge.svg",
+              IdeateBundle.message("editor.tabs.show.hidden"),
+              { hiddenTabs.listShown = true },
+              Modifier.padding(end = 2.dp),
+            )
+          HeaderEntryButtons(toolbarButtons)
+          actions.forEach { action ->
+            IconButton(action.iconPath, action.name, action.onClick, Modifier.padding(end = 2.dp))
+          }
+          if (options.isNotEmpty()) {
+            Box {
+              IconButton(
+                "expui/general/moreVertical.svg",
+                IdeateBundle.message("toolwindow.options"),
+                { optionsShown = true },
+                Modifier.padding(end = 2.dp),
+                selected = optionsShown,
+              )
+              if (optionsShown)
+                DropDownMenu(options, beside = false, onDismiss = { optionsShown = false })
+            }
+          }
+          onHide?.let {
+            IconButton("expui/general/hide.svg", "Hide", it, Modifier.padding(end = 2.dp))
+          }
         }
-      }
-      Spacer(Modifier.width(6.dp))
     }
     if (headerLine || scrolled.value)
       Box(Modifier.fillMaxWidth().height(1.dp).background(Bars.headerBorder))

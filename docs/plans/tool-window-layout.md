@@ -975,3 +975,30 @@ Layout repairs one, once per project. Checked live in JetBrains Client 263.7307.
    project saved 32 windows; opened again, it still had all buttons and Project as a combo.
 3. Ideate then opened that project and saved: all 32 were still there; only Project's own line changed (`visible`,
    `weight`), because it was opened.
+
+## Addendum (2026-12-23 09:59 IST): a header's tabs use the hidden buttons' room (issue 515)
+
+Measured in JetBrains Client 263.7307.200 with the inspector: Project with Group Tabs off, header 344 wide, the
+first tab at x 4. Rules from `TabContentLayout.layout`, `ToolWindowHeader` and
+`InternalDecoratorImpl.updateActiveAndHoverState`.
+
+| | Pointer elsewhere | Pointer over the window |
+|---|---|---|
+| Room of the buttons | 0 | 209 (insets 12 and 8; six buttons of 26; separator 7), at x 135 |
+| Tabs shown | Project 67, Packages 84, Project Files 99, Production 90 of its 91 | Project 67 |
+| First button | none | Show Hidden Tabs, 26 × 24, `chevronDownLarge` |
+
+- While the tabs don't fit, the first one goes, unless it is the selected one; then the last one goes. Each counts
+  1 more than its width, which is why Production loses 1. A tab cut short ends in "…".
+- Only left and right windows give the hidden buttons' room to the tabs. A window at the bottom keeps it.
+- Show Hidden Tabs opens a list of the hidden tabs, first row selected, 6 after the last shown tab and under the
+  header. A row selects its tab. The buttons stay while the list is open.
+
+In Ideate: `headerTabWidths` and `HeaderTabRow` (`HeaderTabs.kt`), used by every header with tabs and by the
+Terminal's; `ToolWindowPanel` leaves the buttons out at alpha 0. The row no longer scrolls sideways.
+
+The list first opened at the window's top left: on the desktop a popup of a layout without a size got the anchor
+0, 0, because `boundsInWindow` is empty for it. `popupAnchor` (`WindowPopupHost.kt`) uses its position now.
+
+Checked live on macOS: header 367 wide, all three states, choosing Scratches and Consoles, and the Terminal at the
+bottom with one tab. Not checked live: a Terminal with more tabs than fit, a right window, Android.

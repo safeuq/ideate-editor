@@ -4,7 +4,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -15,15 +14,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -37,9 +37,11 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.ui.component.AppPopup
@@ -124,10 +126,12 @@ fun HeaderTab(
       val style = LocalClientFonts.current.label()
       BasicText(
         title,
-        Modifier.stringWidth(title, style),
+        // Shorter when the header has no room for the whole tab.
+        Modifier.weight(1f, fill = false).stringWidth(title, style),
         style = style,
         maxLines = 1,
         softWrap = false,
+        overflow = TextOverflow.Ellipsis,
       )
       if (onClose != null) {
         Spacer(Modifier.width(Islands.headerTabCloseGap - 2.dp))
@@ -228,10 +232,7 @@ fun HeaderTabs(tabs: HeaderTabList, isActive: Boolean, grouped: Boolean) {
     ComboHeaderTab(tabs.names, tabs.selected, tabs.onSelect)
     return
   }
-  Row(
-    Modifier.horizontalScroll(rememberScrollState()),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
+  HeaderTabRow(tabs.names, tabs.selected, tabs.onSelect) {
     tabs.names.forEachIndexed { index, name ->
       HeaderTab(
         name,
@@ -240,6 +241,113 @@ fun HeaderTabs(tabs: HeaderTabList, isActive: Boolean, grouped: Boolean) {
         onSelect = { tabs.onSelect(index) },
         onClose = if (tabs.closeable.getOrNull(index) == true) ({ tabs.onClose(index) }) else null,
       )
+    }
+  }
+}
+
+/**
+ * The tabs of a header that don't fit ([indices]), listed by its Show Hidden Tabs button
+ * (IntelliJ's `TabListAction`, `MorePopupAware`).
+ */
+class HiddenHeaderTabs {
+  var indices by mutableStateOf(emptyList<Int>())
+  var listShown by mutableStateOf(false)
+}
+
+/** The [HiddenHeaderTabs] of the tool window around; the tabs report to it. */
+val LocalHiddenHeaderTabs = staticCompositionLocalOf { HiddenHeaderTabs() }
+
+/** `TabContentLayout.MORE_ICON_BORDER`: from the last shown tab to the list of the hidden ones. */
+private val MORE_ICON_BORDER = 6.dp
+
+/**
+ * The widths `TabContentLayout.layout` gives tabs of the [preferred] widths in [room], 0 for a
+ * hidden one. While they don't fit, the first goes, or the last once the [selected] one is first;
+ * the selected one always stays. A tab that goes counts [extra] (1 dp) more than its width, so the
+ * last one left may not fit whole and is cut, e.g. Production to 90 of its 91.
+ */
+internal fun headerTabWidths(
+  preferred: List<Int>,
+  selected: Int,
+  room: Int,
+  extra: Int,
+): List<Int> {
+  var first = 0
+  var last = preferred.lastIndex
+  var required = preferred.sum()
+  while (required > room && first < last) {
+    required -= extra + if (first != selected) preferred[first++] else preferred[last--]
+  }
+  var used = 0
+  return preferred.mapIndexed { index, width ->
+    val given = if (index in first..last) minOf(width, room - used) else 0
+    used += given
+    given
+  }
+}
+
+/**
+ * The tabs of a header in the room there is ([headerTabWidths]); [tabs] has one element for each of
+ * [names]. The hidden ones are in the list of the header's Show Hidden Tabs button
+ * (`TabContentLayout.showMorePopup`).
+ */
+@Composable
+fun HeaderTabRow(
+  names: List<String>,
+  selected: Int,
+  onSelect: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+  tabs: @Composable () -> Unit,
+) {
+  val hidden = LocalHiddenHeaderTabs.current
+  DisposableEffect(hidden) { onDispose { hidden.indices = emptyList() } }
+  Layout(
+    contents =
+      listOf(
+        tabs,
+        {
+          Box {
+            if (hidden.listShown) {
+              val shown = remember { hidden.indices }
+              val close = { hidden.listShown = false }
+              AppPopup(DropDownPosition(beside = false), onDismissRequest = close) {
+                TerminalTabList(
+                  shown.mapNotNull(names::getOrNull),
+                  selected = 0,
+                  onSelect = { onSelect(shown[it]) },
+                  onClose = close,
+                )
+              }
+            }
+          }
+        },
+      ),
+    modifier,
+  ) { (tabMeasurables, listMeasurables), constraints ->
+    val widths =
+      headerTabWidths(
+        tabMeasurables.map { it.maxIntrinsicWidth(constraints.maxHeight) },
+        // `getContents()[0]` when none is selected.
+        selected.coerceAtLeast(0),
+        constraints.maxWidth,
+        extra = 1.dp.roundToPx(),
+      )
+    val indices = widths.indices.filter { widths[it] <= 0 }
+    if (hidden.indices != indices) hidden.indices = indices
+    val placeables =
+      tabMeasurables.zip(widths).mapNotNull { (tab, width) ->
+        if (width > 0) tab.measure(Constraints(width, width, 0, constraints.maxHeight)) else null
+      }
+    val list = listMeasurables.single().measure(Constraints())
+    val height = placeables.maxOfOrNull { it.height } ?: 0
+    val width = placeables.sumOf { it.width }
+    layout(width, height) {
+      var x = 0
+      for (tab in placeables) {
+        tab.place(x, 0)
+        x += tab.width
+      }
+      list.place(x + MORE_ICON_BORDER.roundToPx(), height)
     }
   }
 }

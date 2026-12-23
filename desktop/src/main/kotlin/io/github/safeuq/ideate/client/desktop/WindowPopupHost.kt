@@ -18,12 +18,16 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.round
+import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.PopupHost
@@ -83,14 +87,7 @@ class WindowPopupHost(
       content = {},
       modifier =
         Modifier.onGloballyPositioned { coordinates ->
-          val bounds = (coordinates.parentLayoutCoordinates ?: coordinates).boundsInWindow()
-          anchor =
-            IntRect(
-              bounds.left.roundToInt(),
-              bounds.top.roundToInt(),
-              bounds.right.roundToInt(),
-              bounds.bottom.roundToInt(),
-            )
+          anchor = popupAnchor(coordinates.parentLayoutCoordinates ?: coordinates)
         },
     ) { _, _ ->
       layout(0, 0) {}
@@ -175,6 +172,16 @@ class WindowPopupHost(
       dialog.bounds = popupBounds(owner, anchorInWindow, size, currentPosition)
     }
   }
+}
+
+/**
+ * The bounds of a popup's parent layout in its window's px. `boundsInWindow` is 0, 0 for a layout
+ * without a size, which still has a place (issue 515: the list of a header's hidden tabs).
+ */
+internal fun popupAnchor(parent: LayoutCoordinates): IntRect {
+  val bounds = parent.boundsInWindow()
+  return if (bounds.isEmpty) IntRect(parent.positionInWindow().round(), parent.size)
+  else bounds.roundToIntRect()
 }
 
 /**

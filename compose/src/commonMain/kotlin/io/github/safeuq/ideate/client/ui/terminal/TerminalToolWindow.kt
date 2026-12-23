@@ -1,11 +1,9 @@
 package io.github.safeuq.ideate.client.ui.terminal
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +35,7 @@ import io.github.safeuq.ideate.client.ui.ComboHeaderTab
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
 import io.github.safeuq.ideate.client.ui.DropDownPosition
 import io.github.safeuq.ideate.client.ui.HeaderTab
+import io.github.safeuq.ideate.client.ui.HeaderTabRow
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
@@ -109,14 +108,15 @@ fun TerminalHeaderTabs(
   var shells by remember { mutableStateOf<List<OpenShellAction>?>(null) }
   val scope = rememberCoroutineScope()
   Row(verticalAlignment = Alignment.CenterVertically) {
-    Row(
-      // A drop-down shortens its name to the room there is, which a scrolling row doesn't tell.
-      Modifier.weight(1f, fill = false)
-        .then(if (grouped) Modifier else Modifier.horizontalScroll(rememberScrollState())),
-      verticalAlignment = Alignment.CenterVertically,
+    val shown = if (grouped) listOfNotNull(selected) else tabs
+    HeaderTabRow(
+      shown.map { it.title },
+      shown.indexOf(selected),
+      { tabsState.selectedId = shown[it].id },
+      Modifier.weight(1f, fill = false),
     ) {
       val ids = tabs.map { it.id }
-      for (tab in if (grouped) listOfNotNull(selected) else tabs) {
+      for (tab in shown) {
         val rename = { _: String -> renaming = tab.id }.takeIf { session.canRenameTerminal(tab.id) }
         ContextMenuArea(
           entries = {
