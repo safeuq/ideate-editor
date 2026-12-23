@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
@@ -78,6 +80,7 @@ import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.textAdvance
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlin.math.ceil
 
@@ -291,7 +294,6 @@ private fun SettingsTreeView(
   // cache sizes them all), each in its own font (top level bold, line 762).
   val measurer = rememberTextMeasurer()
   val labelStyle = LocalClientFonts.current.label()
-  val density = LocalDensity.current
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val rows = remember(tree) { tree.visibleRows() }
     val scrollBar =
@@ -302,8 +304,11 @@ private fun SettingsTreeView(
           val level = depth - 1
           val style =
             if (level == 0) labelStyle.copy(fontWeight = FontWeight.SemiBold) else labelStyle
-          val text = measurer.measure(node.fragments.first().text, style, maxLines = 1)
-          settingsTreeRowWidth(level, with(density) { text.size.width.toDp() }, scrollBar)
+          settingsTreeRowWidth(
+            level,
+            measurer.settingsTreeTextWidth(node.fragments.first().text, style),
+            scrollBar,
+          )
         },
       )
     }
@@ -322,6 +327,14 @@ private fun SettingsTreeView(
 }
 
 /**
+ * A row's text (`MyRenderer.myTextLabel`): a `SimpleColoredComponent` with no side ipad, so the
+ * advance and the border's 1 each side, rounded up. E.g. "Build, Execution, Deployment" 184.3
+ * → 187.
+ */
+fun TextMeasurer.settingsTreeTextWidth(text: String, style: TextStyle): Dp =
+  ceil(textAdvance(text, style) + 2).dp
+
+/**
  * One row's width as SettingsTreeView.MyRenderer reports it (SettingsTreeView.java:827-846):
  * `getLeftMargin(level)` (3 + level × (11 + ICON_GAP 5)), then the renderer's preferred width: its
  * border 10 each side, the node icon slot 16 (the chevron, or an empty one as wide) and the
@@ -333,7 +346,7 @@ internal fun settingsTreeRowWidth(level: Int, text: Dp, scrollBar: Dp): Dp {
   // ponytail: no project icon slot (EAST, 4 + 16): Ideate doesn't know which pages are
   // project-level yet; add it with the icon.
   val leftMargin = (3 + level * (11 + 5)).dp
-  val renderer = 10.dp + 16.dp + 4.dp + ceil(text.value).dp + 10.dp
+  val renderer = 10.dp + 16.dp + 4.dp + text + 10.dp
   return min(leftMargin + renderer + scrollBar, 300.dp)
 }
 

@@ -1,15 +1,23 @@
 package io.github.safeuq.ideate.client.ui.theme
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.session.CaretBlinking
 import io.github.safeuq.ideate.client.session.EditorFont
@@ -159,6 +167,28 @@ fun ClientFonts.editor(color: Color = Islands.text) =
  */
 fun TextMeasurer.stringWidth(text: String, style: TextStyle): Int =
   textAdvance(text, style).roundToInt()
+
+/**
+ * Lays a one-line text out [TextMeasurer.stringWidth] wide, as a Swing label, where Compose's own
+ * width can be up to a dp more. The text itself is drawn as before; with less room than that it is
+ * laid out in the room there is, so its overflow still applies.
+ */
+@Composable
+fun Modifier.stringWidth(text: String, style: TextStyle): Modifier {
+  val measurer = rememberTextMeasurer()
+  val exact = style.copy(color = Color.Unspecified)
+  val width = remember(text, exact) { measurer.stringWidth(text, exact) }
+  return layout { measurable, constraints ->
+    val wanted = width.dp.roundToPx()
+    val fits = wanted <= constraints.maxWidth
+    val placeable =
+      measurable.measure(
+        if (fits) constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity) else constraints,
+      )
+    val laidOut = constraints.constrainWidth(if (fits) wanted else placeable.width)
+    layout(laidOut, placeable.height) { placeable.placeRelative(0, 0) }
+  }
+}
 
 /** The text's exact advance in dp, as `TextLayout.getAdvance` with fractional metrics. */
 fun TextMeasurer.textAdvance(text: String, style: TextStyle): Float =

@@ -107,7 +107,7 @@ class SettingsLookTest {
   @Test
   fun `tree minimum is the widest row as SettingsTreeView sizes it, 244 for this install`() {
     // "Build, Execution, Deployment", level 0, 187 wide, scroll bar showing.
-    assertEquals(244.dp, settingsTreeRowWidth(0, 186.4.dp, SettingsLook.treeScrollBar))
+    assertEquals(244.dp, settingsTreeRowWidth(0, 187.dp, SettingsLook.treeScrollBar))
     // A level 1 row: 16 further right; no scroll bar, none added.
     assertEquals(80.dp, settingsTreeRowWidth(1, 21.dp, 0.dp))
   }

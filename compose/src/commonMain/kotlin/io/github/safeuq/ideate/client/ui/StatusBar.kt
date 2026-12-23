@@ -38,9 +38,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -66,6 +67,7 @@ import io.github.safeuq.ideate.client.ui.component.IndeterminateHorizontalProgre
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.stringWidth
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 
 /**
@@ -313,10 +315,11 @@ private fun InlineProgressPanel(
   val fonts = LocalClientFonts.current
   val interaction = remember { MutableInteractionSource() }
   val hovered by interaction.collectIsHoveredAsState()
-  val measurements = counterMeasurements(progress.counterNumber, progress.counterText)
+  val measurer = rememberTextMeasurer()
+  val counterStyle = fonts.label()
   val spareRoom =
-    with(LocalDensity.current) {
-      counterSpareRoom(measurements.widestTextWidth, measurements.textWidth).toDp()
+    remember(progress.counterNumber, progress.counterText, counterStyle) {
+      measurer.counterSpareRoom(progress.counterNumber, progress.counterText, counterStyle).dp
     }
   Row(
     modifier
@@ -336,11 +339,7 @@ private fun InlineProgressPanel(
       }
       if (progress.indicatorVisible)
         ProgressIndicator(progress.indicator, withText, session, statusBarTextColor(hovered))
-      Counter(
-        progress.counterText,
-        measurements.textWidth,
-        statusBarTextColor(hovered),
-      )
+      Counter(progress.counterText, statusBarTextColor(hovered))
     }
     Spacer(Modifier.width(spareRoom))
   }
@@ -379,11 +378,14 @@ private fun ProgressIndicator(
  * text only. The spare alignment room is taken by a Spacer outside this composable.
  */
 @Composable
-private fun Counter(text: String, textWidth: Int, textColor: Color) {
+private fun Counter(text: String, textColor: Color) {
   val style = LocalClientFonts.current.label(textColor)
-  val density = LocalDensity.current
-  val width = with(density) { textWidth.toDp() }
-  BasicText(text, Modifier.padding(start = 4.dp).width(width), maxLines = 1, style = style)
+  BasicText(
+    text,
+    Modifier.padding(start = 4.dp).stringWidth(text, style),
+    maxLines = 1,
+    style = style,
+  )
 }
 
 @Composable
@@ -474,14 +476,11 @@ private fun Widget(widget: StatusWidget, session: ClientSession) {
       widget.iconPath?.let { Icon(it, null) }
       if (widget.iconPath != null && widget.text != null) Spacer(Modifier.width(4.dp))
       widget.text?.let {
-        BasicText(
-          it,
-          maxLines = 1,
-          style =
-            fonts
-              .label(if (hovered) Look.hoverText else Look.text)
-              .copy(fontSize = Islands.statusBarFontSize.sp),
-        )
+        val style =
+          fonts
+            .label(if (hovered) Look.hoverText else Look.text)
+            .copy(fontSize = Islands.statusBarFontSize.sp)
+        BasicText(it, Modifier.stringWidth(it, style), maxLines = 1, style = style)
       }
     }
   }
@@ -623,28 +622,14 @@ internal fun counterSpareRoom(widestTextWidth: Int, textWidth: Int): Int =
 internal fun statusBarTextColor(hovered: Boolean): Color =
   if (hovered) Look.hoverText else Look.text
 
-/** Result of measuring the counter's widest and real text widths. */
-private data class CounterMeasurements(val widestTextWidth: Int, val textWidth: Int)
-
-/** Measure the widest and real counter text widths once for this number and text. */
-@Composable
-private fun counterMeasurements(number: Int, text: String): CounterMeasurements {
-  val fonts = LocalClientFonts.current
-  val style = fonts.label(statusBarTextColor(false))
-  val measurer = rememberTextMeasurer()
-  return remember(number, text, style) {
-    val digits = number.toString().length
-    val range =
-      when (digits) {
-        1 -> 0..9
-        2 -> 10..99
-        3 -> 100..999
-        else -> null
-      }
-    val widestTextWidth =
-      range?.maxOf { measurer.measure("+$it", style).size.width }
-        ?: measurer.measure(text, style).size.width
-    val textWidth = measurer.measure(text, style).size.width
-    CounterMeasurements(widestTextWidth, textWidth)
-  }
+/** [counterSpareRoom] of [text] (e.g. "+1") against the widest "+N" with as many digits. */
+fun TextMeasurer.counterSpareRoom(number: Int, text: String, style: TextStyle): Int {
+  val widest =
+    when (number.toString().length) {
+      1 -> 0..9
+      2 -> 10..99
+      3 -> 100..999
+      else -> return 0
+    }.maxOf { stringWidth("+$it", style) }
+  return counterSpareRoom(widest, stringWidth(text, style))
 }

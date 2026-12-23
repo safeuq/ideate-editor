@@ -7,7 +7,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.ui.counterSpareRoom
 import io.github.safeuq.ideate.client.ui.popup.listPopupMinimumWidth
+import io.github.safeuq.ideate.client.ui.settingsTreeTextWidth
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.stringWidth
 import java.io.File
@@ -98,6 +101,45 @@ class StringWidthTest {
     for (density in listOf(1f, 2f)) {
       val measurer = TextMeasurer(createFontFamilyResolver(), Density(density), LayoutDirection.Ltr)
       assertEquals(108, measurer.listPopupMinimumWidth(fonts.label()), "density $density")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/501
+   *
+   * Settings' widest row, "Build, Execution, Deployment", has a 187 wide text in JetBrains Client,
+   * which makes the tree 244 with its scroll bar; the bare text is 184.3.
+   */
+  @Test
+  fun theSettingsTreesWidestTextIsTheClients() {
+    for (density in listOf(1f, 2f)) {
+      val measurer = TextMeasurer(createFontFamilyResolver(), Density(density), LayoutDirection.Ltr)
+      val topLevel = fonts.label().copy(fontWeight = FontWeight.SemiBold)
+      assertEquals(
+        187.dp,
+        measurer.settingsTreeTextWidth("Build, Execution, Deployment", topLevel),
+        "density $density",
+      )
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/501
+   *
+   * The counter's spare room is in whole dp at every density (`CounterLabel` measures with
+   * `FontMetrics.stringWidth`). By that rule, not measured: "+1" is 15 and the widest digit 17.
+   */
+  @Test
+  fun theCountersSpareRoomIsTheSameAtEveryDensity() {
+    for (density in listOf(1f, 2f, 2.625f)) {
+      val measurer = TextMeasurer(createFontFamilyResolver(), Density(density), LayoutDirection.Ltr)
+      assertEquals(
+        listOf(2, 2),
+        listOf(1 to "+1", 10 to "+10").map { (number, text) ->
+          measurer.counterSpareRoom(number, text, fonts.label())
+        },
+        "density $density",
+      )
     }
   }
 }
