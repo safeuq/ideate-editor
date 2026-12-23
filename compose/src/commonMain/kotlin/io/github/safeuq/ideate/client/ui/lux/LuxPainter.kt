@@ -84,6 +84,7 @@ import com.jetbrains.rd.ide.model.NamedColor
 import com.jetbrains.rd.ide.model.RgbaColor
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
 import io.github.safeuq.ideate.client.ui.theme.LafManager
+import io.github.safeuq.ideate.client.ui.theme.NO_KERNING
 import io.github.safeuq.ideate.client.ui.theme.ThemeKeys
 
 /**
@@ -240,6 +241,7 @@ class LuxPainter(
         fontFamily = if (name.contains("Mono", ignoreCase = true)) fonts.editor else fonts.ui,
         fontSize = size.sp,
         fontWeight = weight,
+        fontFeatureSettings = NO_KERNING,
         fontStyle = if (style and 2 != 0) FontStyle.Italic else FontStyle.Normal,
       )
     return when (val brush = brush()) {

@@ -22,9 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.TextFragment
@@ -39,7 +37,7 @@ import io.github.safeuq.ideate.client.ui.dialog.DialogStyle
 import io.github.safeuq.ideate.client.ui.dialog.DialogWrapper
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
-import io.github.safeuq.ideate.client.ui.theme.uiFontSize
+import io.github.safeuq.ideate.client.ui.theme.label
 
 /**
  * IntelliJ's folder chooser ("Open File or Project", `FileChooserDialogImpl`), for folders in
@@ -60,12 +58,7 @@ fun FolderChooser(
 ) {
   val fonts = LocalClientFonts.current
   val icons = LocalIcons.current
-  val text =
-    TextStyle(
-      color = Islands.text,
-      fontFamily = fonts.ui,
-      fontSize = uiFontSize.sp,
-    )
+  val text = fonts.label()
 
   // Folder contents by path, loaded through Termux when a folder is first expanded.
   val children = remember { mutableStateMapOf<String, List<Termux.Folder>>() }

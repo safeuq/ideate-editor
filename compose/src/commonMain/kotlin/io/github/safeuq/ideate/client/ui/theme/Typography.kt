@@ -87,12 +87,23 @@ var terminalFont by mutableStateOf(EditorFont(lineSpacing = 1f))
  */
 fun ligatureFeatures(on: Boolean): String? = if (on) null else "liga 0, calt 0"
 
+/**
+ * Kerning off, as Swing draws and measures text without `TextAttribute.KERNING`; Compose turns it
+ * on. E.g. Inter 13 "Text" is 28 wide in JetBrains Client, 26 with kerning.
+ */
+const val NO_KERNING = "kern 0"
+
 // IntelliJ's JBFont (platform/util/ui/src/com/intellij/util/ui/JBFont.java): every UI size is
 // label() plus or minus a few points, e.g. small() = label().lessOn(2) = 11 next to label()'s 13.
 
 /** `JBFont.label()`: the UI font at the user's size (Inter 13). */
 fun ClientFonts.label(color: Color = Islands.text) =
-  TextStyle(color = color, fontFamily = ui, fontSize = uiFontSize.sp)
+  TextStyle(
+    color = color,
+    fontFamily = ui,
+    fontSize = uiFontSize.sp,
+    fontFeatureSettings = NO_KERNING,
+  )
 
 /**
  * Swing's line box for UI text that wraps (row 171): lines [UiLineBox] apart, e.g. Inter 13 17
@@ -109,6 +120,7 @@ fun ClientFonts.uiWrappedText(
     fontFamily = ui,
     fontSize = size.sp,
     fontWeight = weight,
+    fontFeatureSettings = NO_KERNING,
     lineHeight = UiLineBox.of(size).height.sp,
     lineHeightStyle = UiLineBox.lineHeightStyle(size),
   )
@@ -153,5 +165,8 @@ fun TextMeasurer.textAdvance(text: String, style: TextStyle): Float =
   measure(text, style, density = EXACT_DENSITY).multiParagraph.maxIntrinsicWidth /
     EXACT_DENSITY.density
 
-/** A density high enough that each glyph's rounding to a pixel is below 0.01 dp. */
-private val EXACT_DENSITY = Density(64f)
+/**
+ * A density high enough that the glyphs' rounding to a pixel doesn't add up: at 64, "Project" came
+ * to 43.5 and rounded to 44, where its exact 43.49 is JetBrains Client's 43.
+ */
+private val EXACT_DENSITY = Density(512f)

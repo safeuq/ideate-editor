@@ -639,7 +639,7 @@ fun EditorView(
   // New UI: JBFont.regular() (getFontForText), not the editor font.
   val annotationStyle =
     remember(fonts, uiFontSize) {
-      TextStyle(fontFamily = fonts.ui, fontSize = uiFontSize.sp)
+      fonts.label(Color.Unspecified)
     }
   val annotationWidths =
     remember(file.annotations, annotationProviders, annotationStyle) {

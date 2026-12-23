@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.desktop
 
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.platform.registerSkikoComposeImplementation
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.createFontFamilyResolver
@@ -16,7 +18,13 @@ import kotlin.test.assertEquals
  * `stringWidth` gives Swing's `FontMetrics.stringWidth` with the real Inter files from the JBR
  * (Skiko renders here; :compose:jvmTest has no Skiko native library).
  */
+@OptIn(InternalComposeUiApi::class)
 class StringWidthTest {
+  init {
+    // The app and runComposeUiTest do this themselves; without it these tests fail when run alone.
+    registerSkikoComposeImplementation()
+  }
+
   private val fonts =
     DesktopResources.fonts(File(requireNotNull(System.getProperty("jetbrains.client.lib"))))
 
@@ -36,19 +44,60 @@ class StringWidthTest {
   }
 
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   * Bug: https://github.com/safeuq/ideate-editor/issues/501
+   *
+   * Labels as wide as JetBrains Client 263.7307.200 measured them (each label's preferred width
+   * less its insets). Swing doesn't kern: with kerning "Text" is 26, "Tests" 33, "Markdown" 64.
+   */
+  @Test
+  fun labelsAreAsWideAsJetBrainsClients() {
+    val measured =
+      mapOf(
+        // Search Everywhere's tabs and result row
+        "All" to 15,
+        "Classes" to 48,
+        "Files" to 28,
+        "Symbols" to 53,
+        "Actions" to 46,
+        "Text" to 28,
+        "src" to 19,
+        // Project's header tabs
+        "Project" to 43,
+        "Packages" to 60,
+        "Project Files" to 75,
+        "Production" to 67,
+        "Tests" to 34,
+        "Markdown" to 65,
+        "Open Files" to 65,
+        "Scratches and Consoles" to 149,
+        // the status bar and the Keyboard Shortcut dialog
+        "LF" to 15,
+        "1:1" to 16,
+        "UTF-8" to 40,
+        "Already assigned to:" to 125,
+      )
+    for (density in listOf(1f, 2f, 2.625f)) {
+      val measurer = TextMeasurer(createFontFamilyResolver(), Density(density), LayoutDirection.Ltr)
+      assertEquals(
+        measured,
+        measured.mapValues { measurer.stringWidth(it.key, fonts.label()) },
+        "density $density",
+      )
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/501
    *
    * A list popup is at least as wide as JBList's empty text "Nothing to show"
    * (`JBList.getPreferredSize`): JetBrains Client's Show List of Tabs with "Remote", "Remote (2)",
-   * "Remote (3)" was 108 wide while its widest row was 101. Ideate gets 107: Skia's advance of
-   * "Nothing to show" is 101.0, Swing's 101.157
-   * (https://github.com/safeuq/ideate-editor/issues/501).
+   * "Remote (3)" was 108 wide while its widest row was 101.
    */
   @Test
   fun aListPopupIsAtLeastItsEmptyTextWide() {
     for (density in listOf(1f, 2f)) {
       val measurer = TextMeasurer(createFontFamilyResolver(), Density(density), LayoutDirection.Ltr)
-      assertEquals(107, measurer.listPopupMinimumWidth(fonts.label()), "density $density")
+      assertEquals(108, measurer.listPopupMinimumWidth(fonts.label()), "density $density")
     }
   }
 }

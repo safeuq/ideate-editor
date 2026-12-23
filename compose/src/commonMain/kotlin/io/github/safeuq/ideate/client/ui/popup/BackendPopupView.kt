@@ -313,8 +313,7 @@ internal fun ClientListPopupView(
  * A list popup's least width: `JBList.getPreferredSize` takes the wider of the rows and its empty
  * text, "Nothing to show" (`StatusText`), a `SimpleColoredComponent` whose width is `ceil(advance +
  * ipad 2 + 2 + border 1 + 1)`. JetBrains Client's Show List of Tabs was 108 wide with 101-wide
- * rows. shortcut: this gives 107, as Skia's advance (101.0) is below Swing's (101.157); fix with
- * issue 501's text widths.
+ * rows.
  */
 fun TextMeasurer.listPopupMinimumWidth(style: TextStyle): Int =
   ceil(textAdvance(IdeateBundle.message("popup.list.empty.text"), style) + 6).toInt()
