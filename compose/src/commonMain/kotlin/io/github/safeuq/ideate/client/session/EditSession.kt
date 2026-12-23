@@ -76,6 +76,9 @@ private val EMPTY_PATCH = RdPatch(emptyList(), emptyList(), emptyList(), emptyLi
  */
 private const val BEYOND_RECOVERING = "changed beyond recovering"
 
+/** The backend's retry message when a patch's `expectedItemVersions` aren't its own. */
+private const val NOT_MATCHED = "not matched expected versions"
+
 /**
  * Ids of the client's commands, shared by all editors: negative and counting down, like JetBrains
  * Client's.
@@ -199,6 +202,8 @@ class EditSession(
   val isWritable: () -> Boolean = { true },
   /** An edit was refused because of [isWritable]; the text is unchanged. */
   private val refused: () -> Unit = {},
+  /** The backend answered an edit with success but its text didn't change; [outOfStep] follows. */
+  private val editLost: () -> Unit = {},
 ) {
   /**
    * [cutFrom]: an insertion can be what is left of a replacement whose unchanged part was cut off,
@@ -265,6 +270,8 @@ class EditSession(
     var action: Action?,
     /** How many backend patches and answers were applied when it was sent. */
     var sentAfter: Int,
+    /** Sent only to learn whether the backend took the edit before it; see [replace]. */
+    var checksEdit: Boolean,
   ) {
     /** Whether the backend already asked for it again (`RdRetryResponse`). */
     var retried = false
@@ -745,7 +752,7 @@ class EditSession(
         identity.projectId,
       )
     pending.addLast(
-      Pending(send(request), request, EMPTY_PATCH, snapshot(), null, null, applied),
+      Pending(send(request), request, EMPTY_PATCH, snapshot(), null, null, applied, false),
     )
   }
 
@@ -846,6 +853,10 @@ class EditSession(
       )
       return outOfStep("request #$requestId retried twice: $message")
     }
+    if (head.retried && head.checksEdit && message == NOT_MATCHED) {
+      editLost()
+      return outOfStep("the backend didn't take the edit before #$requestId")
+    }
     if (head.retried) {
       rebase(null, completesHead = true, resend = true)
       return runWhenAnswered()
@@ -893,6 +904,8 @@ class EditSession(
     }
     recovering = false
     applied++
+    // Replace in Files waits for its answer; there is none left to come.
+    runWhenAnswered()
   }
 
   // ---- Internals ----
@@ -966,6 +979,7 @@ class EditSession(
       if (action == null || action === done) {
         // Undo/redo, or the rest of the answered action: nothing local to redo.
         first.undoState = snapshot()
+        if (first.checksEdit) expectVersionNow(first)
         if (resend) {
           first.requestId = send(first.request)
           first.sentAfter = applied
@@ -989,6 +1003,7 @@ class EditSession(
       for (left in replayed.orEmpty()) {
         left.speculative = EMPTY_PATCH
         left.edit = null
+        left.checksEdit = false
         left.undoState = snapshot()
         if (resend) {
           left.requestId = send(left.request)
@@ -1029,6 +1044,12 @@ class EditSession(
    * The find bar's Replace and Replace All: a frontend command with no name sent as
    * RdApplyPatchRequest (feature-parity-plan.md, "what Replace sends"). [answered] runs once the
    * backend has taken or refused it, more than once if the edit was replayed.
+   *
+   * The answer to an RdApplyPatchRequest is success even when the document didn't take the change
+   * (docs/edit-protocol-backend.md 1.6), so an empty command that expects the version after the
+   * change follows it. The backend asks for that one again when its own version is another; when it
+   * does so twice, the change is lost ([editLost]). A typed key or an editor action needs no such
+   * check: its answer says what the backend did.
    */
   fun replace(
     offset: Int,
@@ -1038,20 +1059,22 @@ class EditSession(
     wholeTextReplaced: Boolean,
     answered: (() -> Unit)? = null,
   ) = perform {
-    edit(
-      offset,
-      oldText,
-      newText,
-      caretAfter,
-      "#",
-      "#",
-      null,
-      null,
-      splitReplacement = false,
-      wholeTextReplaced = wholeTextReplaced,
-    ) { patch ->
-      RdApplyPatchRequest(patch)
-    }
+    val edited =
+      edit(
+        offset,
+        oldText,
+        newText,
+        caretAfter,
+        "#",
+        "#",
+        null,
+        null,
+        splitReplacement = false,
+        wholeTextReplaced = wholeTextReplaced,
+      ) { patch ->
+        RdApplyPatchRequest(patch)
+      }
+    if (edited) sendTransparentMarker(checksEdit = true)
     answered?.let(::afterPendingEdits)
   }
 
@@ -1155,9 +1178,9 @@ class EditSession(
 
   /**
    * After every edit command JetBrains Client sends an empty transparent command; it advances the
-   * command chain.
+   * command chain. [checksEdit]: it also expects the document's version; see [replace].
    */
-  private fun sendTransparentMarker() {
+  private fun sendTransparentMarker(checksEdit: Boolean = false) {
     val commandId = commands.next()
     val meta = undoMeta()
     val patch =
@@ -1188,14 +1211,39 @@ class EditSession(
             ),
           ),
         features = emptyList(),
-        expectedItemVersions = listOf(commandVersion()),
+        expectedItemVersions =
+          listOfNotNull(
+            commandVersion(),
+            documentItemVersion(documentVersion).takeIf { checksEdit },
+          ),
         updatedItemVersions = emptyList(),
       )
     commands.finished(commandId)
-    submit(RdApplyPatchRequest(patch), patch, snapshot(), null)
+    submit(RdApplyPatchRequest(patch), patch, snapshot(), null, checksEdit)
   }
 
-  private fun submit(request: RdRequest, patch: RdPatch, before: Snapshot, edit: TextEdit?) {
+  /** An edit's check that stays queued while the text under it changed expects the version now. */
+  private fun expectVersionNow(check: Pending) {
+    val patch = (check.request as RdApplyPatchRequest).patch
+    check.request =
+      RdApplyPatchRequest(
+        RdPatch(
+          patch.changes,
+          patch.features,
+          patch.expectedItemVersions.filterNot { it is RdPatchDocumentVersion } +
+            documentItemVersion(documentVersion),
+          patch.updatedItemVersions,
+        ),
+      )
+  }
+
+  private fun submit(
+    request: RdRequest,
+    patch: RdPatch,
+    before: Snapshot,
+    edit: TextEdit?,
+    checksEdit: Boolean = false,
+  ) {
     // A text change is a new undo step on the backend, and it empties the redo stack.
     if (edit != null) editedSinceUndoSizes = true
     val again = replayed?.removeFirstOrNull()
@@ -1204,6 +1252,7 @@ class EditSession(
       again.speculative = patch
       again.undoState = before
       again.edit = edit
+      again.checksEdit = checksEdit
       if (resendReplayed) {
         again.requestId = send(request)
         again.sentAfter = applied
@@ -1216,7 +1265,9 @@ class EditSession(
     debug {
       "send #$requestId ${request::class.simpleName} ${describe(patch)} -> text ${text.length} chars, caret $caret ($selectionStart..$selectionEnd)"
     }
-    pending.addLast(Pending(requestId, request, patch, before, edit, currentAction, applied))
+    pending.addLast(
+      Pending(requestId, request, patch, before, edit, currentAction, applied, checksEdit),
+    )
   }
 
   /**

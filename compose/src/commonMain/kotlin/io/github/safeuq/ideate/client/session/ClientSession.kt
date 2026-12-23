@@ -4514,6 +4514,17 @@ class ClientSession(
     }
   }
 
+  /** The backend didn't take an edit; its text comes back ([recoverEditors]). */
+  private fun editLost(documentId: RdDocumentId) {
+    val name = pathOf(documentId).substringAfterLast('/')
+    mutableState.update {
+      it.copy(
+        notice =
+          Notice(IdeateBundle.message("editor.edit.lost", name), (it.notice?.serial ?: 0) + 1),
+      )
+    }
+  }
+
   fun closeReadOnlyHint() = onRd { mutableState.update { it.copy(readOnlyHint = null) } }
 
   private fun selectedEditSession(): EditSession? {
@@ -6359,6 +6370,7 @@ class ClientSession(
         log = ::log,
         isWritable = { documentFile(documentId)?.let { writable[it.backendId] } ?: true },
         refused = { editRefused(documentId) },
+        editLost = { editLost(documentId) },
       )
     editSessions[documentId] = session
     fetchWritable(documentId)

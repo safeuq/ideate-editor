@@ -19,6 +19,7 @@ import com.jetbrains.rd.ide.model.RdPatchCmdFinish
 import com.jetbrains.rd.ide.model.RdPatchCmdStart
 import com.jetbrains.rd.ide.model.RdPatchDocumentVersion
 import com.jetbrains.rd.ide.model.RdPatchEditorVersion
+import com.jetbrains.rd.ide.model.RdPatchItemVersion
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.RdRequest
 import com.jetbrains.rd.ide.model.RdResetDocumentChange
@@ -28,6 +29,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 /**
  * The find bar's Replace as JetBrains Client sends it (docs/feature-parity-plan.md, addendum "what
@@ -60,12 +62,18 @@ class EditReplaceTest {
       CommandChain(),
       { request -> (sent.size + 1L).also { sent += request } },
       changed = {},
-      outOfStep = {},
+      outOfStep = { outOfStep += it },
       isWritable = { writable },
       refused = { refusals++ },
+      editLost = { lostEdits++ },
     )
   private var writable = true
   private var refusals = 0
+  private var lostEdits = 0
+  private val outOfStep = mutableListOf<String>()
+
+  /** The answer to the empty command after an edit. */
+  private val noChange = RdPatch(emptyList(), emptyList(), emptyList(), emptyList())
 
   init {
     val text = "foo bar"
@@ -112,6 +120,7 @@ class EditReplaceTest {
     session.replace(4, "bar", "baz", 7, false) { texts += session.text }
     assertEquals(emptyList(), texts)
     session.failure(1)
+    session.response(2, noChange)
     assertEquals(listOf("foo bar"), texts)
   }
 
@@ -168,8 +177,7 @@ class EditReplaceTest {
     )
     assertEquals("foo baz", session.text)
     assertEquals(7, session.caret)
-    // No transparent marker after it: whether JetBrains Client sends one is checked live later.
-    val request = assertIs<RdApplyPatchRequest>(sent.single())
+    val request = assertIs<RdApplyPatchRequest>(sent.first())
     val changes = request.patch.changes
     assertEquals(5, changes.size)
     val start = assertIs<RdPatchCmdStart>(assertIs<RdCmdItem>(changes[0]).descriptor)
@@ -248,7 +256,67 @@ class EditReplaceTest {
     assertEquals("x bar", session.text)
     assertEquals(5, session.caret)
     val change =
-      assertIs<RdDocumentChange>(assertIs<RdApplyPatchRequest>(sent.single()).patch.changes[2])
+      assertIs<RdDocumentChange>(assertIs<RdApplyPatchRequest>(sent.first()).patch.changes[2])
     assertEquals(true, change.isWholeTextReplaced)
+  }
+
+  private fun versions(patch: RdPatchItemVersion?) = (patch as RdPatchDocumentVersion).version
+
+  private fun expected(request: RdRequest) =
+    versions(
+      assertIs<RdApplyPatchRequest>(request).patch.expectedItemVersions.single {
+        it is RdPatchDocumentVersion
+      },
+    )
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/603
+   *
+   * The backend answers a replacement with success though its text didn't change. The command after
+   * it expects the version after the change; asked for twice, the edit is lost, and the user hears.
+   */
+  @Test
+  fun aReplacementTheBackendDidntTakeIsFound() {
+    var answered = false
+    session.replace(4, "bar", "baz", 7, false) { answered = true }
+    val replacement = assertIs<RdApplyPatchRequest>(sent[0]).patch
+    assertEquals(
+      versions(replacement.updatedItemVersions.single { it is RdPatchDocumentVersion }),
+      expected(sent[1]),
+    )
+    session.response(1, replacement)
+    // Sent before that answer: only sent again. Then the first and the second real refusal.
+    session.retry(2, "not matched expected versions")
+    session.retry(3, "not matched expected versions")
+    assertEquals(0, lostEdits)
+    session.retry(4, "not matched expected versions")
+    assertEquals(1, lostEdits)
+    assertEquals(1, outOfStep.size)
+    session.dropPending()
+    session.recovered(null)
+    assertTrue(answered)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/603
+   *
+   * The backend refused the replacement openly: the command after it expects the old version, so
+   * nothing counts as lost.
+   */
+  @Test
+  fun aReplacementRefusedOpenlyIsntLost() {
+    session.replace(4, "bar", "baz", 7, false)
+    val before =
+      versions(
+        assertIs<RdApplyPatchRequest>(sent[0]).patch.expectedItemVersions.single {
+          it is RdPatchDocumentVersion
+        },
+      )
+    session.failure(1)
+    session.retry(2, "not matched expected versions")
+    assertEquals(before, expected(sent.last()))
+    session.response(3, noChange)
+    assertEquals("foo bar", session.text)
+    assertEquals(0, lostEdits)
   }
 }
