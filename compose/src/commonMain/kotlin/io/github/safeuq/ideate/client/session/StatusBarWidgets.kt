@@ -32,6 +32,10 @@ data class StatusWidget(
   val tooltip: String?,
 )
 
+/** The [StatusWidget.id]s that tell about the selected file. */
+internal val FILE_STATUS_WIDGETS =
+  setOf("Position", "LineSeparator", "Encoding", "CodeStyleStatusBarWidget", "ReadOnlyAttribute")
+
 /**
  * Follows `solution.statusBarModel.id2Widgets` as JetBrains Client's
  * `FrontendStatusBarModelListener` does and publishes the visible ones in IntelliJ's order (their

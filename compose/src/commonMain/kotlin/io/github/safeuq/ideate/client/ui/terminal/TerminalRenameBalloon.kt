@@ -52,6 +52,8 @@ internal fun TerminalRenameBalloon(
   initialName: String,
   onRename: (String) -> Unit,
   onClose: () -> Unit,
+  /** `RenameTerminalEditorTabAction`: the balloon is below the editor tab, not above. */
+  below: Boolean = false,
 ) {
   val fonts = LocalClientFonts.current
   // Swing's line box (Inter 13: 17 high, as JBLabel measured), not Compose's 16.
@@ -69,7 +71,7 @@ internal fun TerminalRenameBalloon(
       measurer.stringWidth(initialName, fonts.label()).dp + FIELD_INSETS * 2,
     )
   Column(
-    Modifier.dialogBalloon(Islands.color("Panel.background"), BORDER, pointerAtBottom = true)
+    Modifier.dialogBalloon(Islands.color("Panel.background"), BORDER, pointerAtBottom = !below)
       .width(width)
       .onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -111,6 +113,21 @@ private val FIELD_INSETS = 12.dp
 
 /** `fillDialogBalloonBuilder`'s border: `JBColor.DARK_GRAY` at alpha 75. */
 private val BORDER = Color(0x40, 0x40, 0x40, 75)
+
+/** `Balloon.Position.below` at `Point(width / 2, height)`: under the anchor's bottom centre. */
+internal object BelowAnchorCentre : PopupPositionProvider {
+  override fun calculatePosition(
+    anchorBounds: IntRect,
+    windowSize: IntSize,
+    layoutDirection: LayoutDirection,
+    popupContentSize: IntSize,
+  ): IntOffset =
+    windowSize.keep(
+      anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2,
+      anchorBounds.bottom,
+      popupContentSize,
+    )
+}
 
 /**
  * `Balloon.Position.above` at `Point(label.width / 2, 0)`: the pointer's tip at the anchor's top

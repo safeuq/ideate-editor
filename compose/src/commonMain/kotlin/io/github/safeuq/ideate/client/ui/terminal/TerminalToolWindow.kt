@@ -52,11 +52,22 @@ class TerminalTabsState {
 
   /** Show List of Tabs is open, under the selected tab; the tab menu and the shortcut open it. */
   var listOpen by mutableStateOf(false)
-  internal var knownIds = emptySet<String>()
+  /** The window's tabs, in order, when the selection was last settled. */
+  internal var knownIds = emptyList<String>()
+  /** The tabs selected so far, the latest first (`ContentManagerImpl.mySelectionHistory`). */
+  internal var history = emptyList<String>()
 
-  /** The selected tab; the newest one when none is (or the selected one closed). */
-  fun selected(tabs: List<TerminalTabState>) =
-    tabs.firstOrNull { it.id == selectedId } ?: tabs.lastOrNull()
+  /**
+   * The selected tab. When it is gone, the one `ContentManagerImpl.doRemoveContent` selects: the
+   * tab selected before it, else its left neighbour, else the first.
+   */
+  fun selected(tabs: List<TerminalTabState>): TerminalTabState? {
+    fun open(id: String?) = tabs.firstOrNull { it.id == id }
+    return open(selectedId)
+      ?: history.firstNotNullOfOrNull(::open)
+      ?: knownIds.takeWhile { it != selectedId }.asReversed().firstNotNullOfOrNull(::open)
+      ?: tabs.firstOrNull()
+  }
 }
 
 /**
@@ -77,7 +88,7 @@ fun TerminalHeaderTabs(
   windowGroup: List<MenuEntry>,
   onHide: () -> Unit,
 ) {
-  val tabs = state.terminals
+  val tabs = state.terminalWindowTabs
   val selected = tabsState.selected(tabs)
   val fonts = LocalClientFonts.current
   // The tab whose Rename Session balloon is open.
@@ -95,6 +106,10 @@ fun TerminalHeaderTabs(
         ids.forEach(session::closeTerminal)
         if (tabs.all { it.id in ids }) onHide()
       }
+      fun openInEditor(id: String) {
+        session.moveTerminalToEditor(id)
+        if (tabs.all { it.id == id }) onHide()
+      }
       val ids = tabs.map { it.id }
       for (tab in tabs) {
         val rename = { _: String -> renaming = tab.id }.takeIf { session.canRenameTerminal(tab.id) }
@@ -108,6 +123,7 @@ fun TerminalHeaderTabs(
               ::close,
               rename,
               showList = { tabsState.listOpen = true },
+              openInEditor = ::openInEditor,
             ) {
               tabsState.selectedId = it
             }
@@ -271,9 +287,13 @@ internal fun TerminalTabSelection(
     if (opened != null) tabsState.selectedId = opened.id
     else if (ids.none { it == tabsState.selectedId })
       tabsState.selectedId = new.firstOrNull()?.id ?: tabsState.selected(tabs)?.id
-    tabsState.knownIds = ids.toSet()
+    tabsState.knownIds = ids
   }
-  LaunchedEffect(tabsState.selectedId) { tabsState.selectedId?.let(onSelected) }
+  LaunchedEffect(tabsState.selectedId) {
+    val id = tabsState.selectedId ?: return@LaunchedEffect
+    tabsState.history = listOf(id) + (tabsState.history - id)
+    onSelected(id)
+  }
 }
 
 /**
@@ -290,7 +310,7 @@ fun TerminalToolWindow(
   onHide: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val tabs = state.terminals
+  val tabs = state.terminalWindowTabs
   TerminalTabSelection(tabs, tabsState, session::selectTerminal)
   // The bar button is there before the project is bound; once it is, each show restores the
   // stored tabs the first time and opens a tab when there is none (`onToolWindowShown`).
@@ -298,47 +318,82 @@ fun TerminalToolWindow(
     if (state.terminalsReady) session.terminalToolWindowShown()
   }
 
-  val selected = tabsState.selected(tabs)
+  val selected = tabsState.selected(tabs) ?: return
+  val currentTabs by rememberUpdatedState(tabs)
+  // Closing or moving the last tab hides the window, as from the header.
+  fun leaves(id: String) {
+    if (currentTabs.all { it.id == id }) onHide()
+  }
+  TerminalTabContent(
+    selected,
+    state,
+    session,
+    focus,
+    modifier,
+    closeTab = { id ->
+      session.closeTerminal(id)
+      leaves(id)
+    },
+    newTab = { session.openTerminal() },
+    showTabList = { (currentTabs.size > 1).also { if (it) tabsState.listOpen = true } },
+    openInEditor = { id ->
+      session.moveTerminalToEditor(id)
+      leaves(id)
+    },
+  )
+}
+
+/**
+ * One terminal [tab] with its keys and actions: the Terminal window's selected tab, or a terminal
+ * in the editor. There [newTab], [showTabList] and [openInEditor] are null: their actions need the
+ * tool window (`TerminalNewTabAction.update`), so their keys go on.
+ */
+@Composable
+internal fun TerminalTabContent(
+  tab: TerminalTabState,
+  state: SessionState,
+  session: ClientSession,
+  focus: TerminalFocus,
+  modifier: Modifier,
+  closeTab: (String) -> Unit,
+  newTab: (() -> Unit)? = null,
+  showTabList: (() -> Boolean)? = null,
+  openInEditor: ((String) -> Unit)? = null,
+) {
+  val scheme = state.scheme ?: return
+  val ready by rememberUpdatedState(state.terminalsReady)
   // Clipped to its own area: nothing of the terminal may draw over the header above it.
   Box(modifier.fillMaxSize().clipToBounds()) {
-    val scheme = state.scheme
-    if (selected != null && scheme != null)
-      // One view per tab, so a tab keeps its own scroll, selection and focus.
-      key(selected.id) {
-        val input =
-          remember(session, selected.id) {
-            TerminalKeyInput(
-              sendText = { text -> session.terminalText(selected.id, text) },
-              sendKey = { keyCode, modifiers ->
-                session.terminalKey(selected.id, keyCode, modifiers)
-              },
-            )
-          }
-        val tabCount by rememberUpdatedState(tabs.size)
-        val actions =
-          remember(session, selected.id) {
-            TerminalActions(
-              resize = { columns, rows -> session.resizeTerminal(selected.id, columns, rows) },
-              paste = { text -> session.pasteToTerminal(selected.id, text) },
-              clearBuffer = { session.clearTerminalBuffer(selected.id) },
-              followLink = { link -> session.followTerminalLink(selected.id, link) },
-              hoverLine = { line -> session.hoverTerminalLine(selected.id, line) },
-              mouseReport = { event, column, row, reporting ->
-                session.terminalMouseReport(selected.id, event, column, row, reporting)
-              },
-              linkMenu = { link, result -> session.terminalLinkMenu(selected.id, link, result) },
-              openFile = session::open,
-              newTab = { if (state.terminalsReady) session.openTerminal() },
-              showTabList = { (tabCount > 1).also { if (it) tabsState.listOpen = true } },
-              // As the header's ✕: closing the last tab hides the window.
-              closeTab = {
-                session.closeTerminal(selected.id)
-                if (tabs.size == 1) onHide()
-              },
-            )
-          }
-        TerminalView(selected, scheme, input, actions, focus, Modifier.fillMaxSize())
-      }
+    // One view per tab, so a tab keeps its own scroll, selection and focus.
+    key(tab.id) {
+      val input =
+        remember(session, tab.id) {
+          TerminalKeyInput(
+            sendText = { text -> session.terminalText(tab.id, text) },
+            sendKey = { keyCode, modifiers -> session.terminalKey(tab.id, keyCode, modifiers) },
+          )
+        }
+      val actions =
+        remember(session, tab.id) {
+          TerminalActions(
+            resize = { columns, rows -> session.resizeTerminal(tab.id, columns, rows) },
+            paste = { text -> session.pasteToTerminal(tab.id, text) },
+            clearBuffer = { session.clearTerminalBuffer(tab.id) },
+            followLink = { link -> session.followTerminalLink(tab.id, link) },
+            hoverLine = { line -> session.hoverTerminalLine(tab.id, line) },
+            mouseReport = { event, column, row, reporting ->
+              session.terminalMouseReport(tab.id, event, column, row, reporting)
+            },
+            linkMenu = { link, result -> session.terminalLinkMenu(tab.id, link, result) },
+            openFile = session::open,
+            newTab = newTab?.let { open -> { if (ready) open() } },
+            showTabList = showTabList ?: { false },
+            closeTab = { closeTab(tab.id) },
+            openInEditor = openInEditor?.let { move -> { move(tab.id) } },
+          )
+        }
+      TerminalView(tab, scheme, input, actions, focus, Modifier.fillMaxSize())
+    }
   }
 }
 
@@ -363,9 +418,9 @@ internal fun terminalGearMenu(openSettings: () -> Unit): List<MenuEntry> =
  * the terminal's `ToolWindowTabContextMenu` items (Rename Session, Open as Editor Tab) first.
  * [tabId] is the tab clicked; Select Next and Previous move from [selectedId], wrapping
  * (`NextTab`). [rename] opens Rename Session on the tab; null greys it out (a classic tab).
- * [showList] opens Show List of Tabs, which is only in the menu with two tabs or more. shortcut:
- * Open as Editor Tab and the splits are greyed out until their rows in terminal-parity.md are
- * built.
+ * [showList] opens Show List of Tabs, which is only in the menu with two tabs or more;
+ * [openInEditor] moves the tab to the editor. shortcut: the splits are greyed out until their row
+ * in terminal-parity.md is built.
  */
 internal fun terminalTabMenu(
   tabIds: List<String>,
@@ -375,6 +430,7 @@ internal fun terminalTabMenu(
   close: (List<String>) -> Unit,
   rename: ((String) -> Unit)? = null,
   showList: () -> Unit = {},
+  openInEditor: (String) -> Unit = {},
   select: (String) -> Unit,
 ): List<MenuEntry> {
   fun later(label: String) = MenuItem(label, enabled = false)
@@ -388,7 +444,12 @@ internal fun terminalTabMenu(
       enabled = rename != null,
       onClick = { rename?.invoke(tabId) },
     ),
-    later(IdeateBundle.message("terminal.tab.menu.open.in.editor")),
+    MenuItem(
+      IdeateBundle.message("terminal.tab.menu.open.in.editor"),
+      ActionMenus.shortcutText("MoveToolWindowTabToEditorAction"),
+      iconPath = "expui/general/openNewTab.svg",
+      onClick = { openInEditor(tabId) },
+    ),
     MenuSeparator,
     MenuItem(
       IdeateBundle.message("terminal.menu.close.tab"),
@@ -430,4 +491,40 @@ internal fun terminalTabMenu(
       .takeIf { tabIds.size > 1 },
     MenuSeparator,
   ) + windowGroup
+}
+
+/**
+ * The menu of a terminal's editor tab (`EditorTabPopupMenu` for a `ToolWindowEditorTabFile`):
+ * Rename Session (null [rename] greys it out, a classic tab) and Return to Tool Window, then the
+ * editor tabs' [closeGroup]. The items for a file (its paths, Select In, Open In) aren't there, and
+ * neither are Split Right and Down (`FORBID_TAB_SPLIT`).
+ */
+internal fun terminalEditorTabMenu(
+  closeGroup: List<MenuEntry>,
+  rename: (() -> Unit)?,
+  returnToToolWindow: () -> Unit,
+): List<MenuEntry> {
+  fun later(label: String) = MenuItem(label, enabled = false)
+  return listOf(
+    MenuItem(
+      IdeateBundle.message("terminal.tab.menu.rename"),
+      enabled = rename != null,
+      onClick = { rename?.invoke() },
+    ),
+    MenuItem(
+      IdeateBundle.message("terminal.tab.menu.return.to.tool.window"),
+      iconPath = "expui/general/openInToolWindow.svg",
+      onClick = returnToToolWindow,
+    ),
+    MenuSeparator,
+  ) +
+    closeGroup +
+    listOf(
+      MenuSeparator,
+      later(IdeateBundle.message("editor.tabs.split.move.right")),
+      later(IdeateBundle.message("editor.tabs.split.move.down")),
+      MenuSeparator,
+      later(IdeateBundle.message("editor.tabs.pin")),
+      later(IdeateBundle.message("editor.tabs.configure")),
+    )
 }

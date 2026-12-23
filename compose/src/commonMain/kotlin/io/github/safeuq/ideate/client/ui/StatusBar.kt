@@ -58,6 +58,7 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BackgroundTask
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.Crumb
+import io.github.safeuq.ideate.client.session.NO_CRUMB_NODE
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.StatusWidget
 import io.github.safeuq.ideate.client.ui.component.DeterminateHorizontalProgressBar
@@ -112,7 +113,7 @@ fun StatusBar(
         else if (info.isNotEmpty())
           Info(info, infoIsError, Modifier.widthIn(max = Look.narrowInfoWidth))
         // Position first, as the one widget a phone needs most; the rest after it.
-        val widgets = state.statusWidgets.sortedBy { if (it.id == "Position") 0 else 1 }
+        val widgets = state.shownStatusWidgets.sortedBy { if (it.id == "Position") 0 else 1 }
         for (widget in widgets) Widget(widget, session)
       }
     } else {
@@ -135,7 +136,7 @@ fun StatusBar(
             infoIsError,
             Modifier.padding(horizontal = Look.gap).widthIn(max = Look.infoMaxWidth),
           )
-        for (widget in state.statusWidgets) Widget(widget, session)
+        for (widget in state.shownStatusWidgets) Widget(widget, session)
       }
     }
     if (processesShown && tasks.isNotEmpty())
@@ -152,7 +153,7 @@ fun StatusBar(
  */
 @Composable
 fun EditorBreadcrumbs(state: SessionState, session: ClientSession, borderColor: Color) {
-  if (state.breadcrumbs.isEmpty()) return
+  if (state.shownBreadcrumbs.isEmpty()) return
   Column(Modifier.fillMaxWidth()) {
     EditorBorder(borderColor)
     Box(
@@ -184,7 +185,7 @@ internal fun EditorBorder(color: Color, modifier: Modifier = Modifier) {
  */
 @Composable
 private fun Breadcrumbs(state: SessionState, session: ClientSession, modifier: Modifier) {
-  val crumbs = state.breadcrumbs
+  val crumbs = state.shownBreadcrumbs
   if (crumbs.isEmpty()) return
   val scroll = rememberScrollState()
   LaunchedEffect(crumbs, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
@@ -206,7 +207,9 @@ private fun CrumbItem(crumb: Crumb, state: SessionState, session: ClientSession)
     Row(
       Modifier.background(if (hovered || open) Look.hover else Color.Transparent, Look.shape)
         .hoverable(interaction)
-        .clickable(interaction, indication = null) { session.openCrumb(crumb.nodeId) }
+        .clickable(interaction, indication = null, enabled = crumb.nodeId != NO_CRUMB_NODE) {
+          session.openCrumb(crumb.nodeId)
+        }
         .padding(horizontal = 4.dp, vertical = 2.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {

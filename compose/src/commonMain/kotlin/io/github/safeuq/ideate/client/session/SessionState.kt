@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.session
 import androidx.compose.ui.unit.DpOffset
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
+import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.SubMenu
 import kotlinx.serialization.Serializable
@@ -594,6 +595,32 @@ data class SessionState(
   /** The [embeddedEditors] key of the embedded editor with the focus; null for the selected tab. */
   val focusedEmbedded: String? = null,
 ) {
+  /**
+   * The status bar's breadcrumbs: for a terminal in the editor only its name, as JetBrains Client's
+   * status bar shows it; the backend has no path for it.
+   */
+  val shownBreadcrumbs: List<Crumb>
+    get() =
+      selectedTerminalEditor?.let {
+        listOf(Crumb(NO_CRUMB_NODE, it.name, null, canNavigate = false, inFile = false))
+      } ?: breadcrumbs
+
+  /**
+   * The status bar's widgets: without the file's own (its caret, encoding, …) while a terminal is
+   * selected in the editor, as in JetBrains Client.
+   */
+  val shownStatusWidgets: List<StatusWidget>
+    get() =
+      if (selectedTerminalEditor == null) statusWidgets
+      else statusWidgets.filterNot { it.id in FILE_STATUS_WIDGETS }
+
+  private val selectedTerminalEditor: EditorFile?
+    get() = editors.firstOrNull { it.path == selectedEditor && terminalIdOf(it.path) != null }
+
+  /** The Terminal window's tabs: the terminals that aren't in the editor. */
+  val terminalWindowTabs: List<TerminalTabState>
+    get() = terminals.filterNot { it.inEditor }
+
   /**
    * The editor Undo and Redo act on, as ClientSession.selectedEditSession picks it: the focused
    * embedded editor (a diff side, the commit message) while one has the focus, else the selected

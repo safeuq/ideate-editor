@@ -57,4 +57,46 @@ class TerminalTabSelectionTest {
     waitForIdle()
     assertEquals(listOf("first", "second"), selected.distinct())
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * `ContentManagerImpl.doRemoveContent`: when the selected tab goes, the one selected before it is
+   * next; with no such tab its left neighbour, and for the first tab the next one. Ideate took the
+   * last tab.
+   */
+  @Test
+  fun aGoneTabSelectsTheOneBeforeIt() = runDesktopComposeUiTest {
+    val tabsState = TerminalTabsState()
+    var tabs by mutableStateOf(listOf("a", "b", "c", "d").map { tab(it, restored = true) })
+    setContent { TerminalTabSelection(tabs, tabsState) {} }
+    waitForIdle()
+    assertEquals("a", tabsState.selectedId)
+    tabs = tabs.drop(1)
+    waitForIdle()
+    assertEquals("b", tabsState.selectedId)
+    tabsState.selectedId = "d"
+    waitForIdle()
+    tabs = tabs.dropLast(1)
+    waitForIdle()
+    assertEquals("b", tabsState.selectedId)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * A tab back from the editor is selected (`restoreContentToToolWindow`).
+   */
+  @Test
+  fun aReturnedTabIsSelected() = runDesktopComposeUiTest {
+    val tabsState = TerminalTabsState()
+    var tabs by mutableStateOf(listOf(tab("a"), tab("b")))
+    setContent { TerminalTabSelection(tabs, tabsState) {} }
+    waitForIdle()
+    tabs = listOf(tab("b"))
+    waitForIdle()
+    tabs = listOf(tab("b"), tab("a"))
+    waitForIdle()
+    assertEquals("a", tabsState.selectedId)
+  }
 }

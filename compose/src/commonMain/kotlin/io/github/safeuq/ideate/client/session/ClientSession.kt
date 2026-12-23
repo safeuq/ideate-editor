@@ -203,8 +203,12 @@ import io.github.safeuq.ideate.client.session.terminal.OpenShellAction
 import io.github.safeuq.ideate.client.session.terminal.TerminalFileUrl
 import io.github.safeuq.ideate.client.session.terminal.TerminalSessions
 import io.github.safeuq.ideate.client.session.terminal.TerminalStartupBackend
+import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabsStorage
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabsStorageMigration
+import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
+import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
+import io.github.safeuq.ideate.client.session.terminal.withTerminals
 import io.github.safeuq.ideate.client.ui.FloatingToolbar
 import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.IconJar
@@ -230,6 +234,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
@@ -654,6 +659,40 @@ class ClientSession(
   }
 
   fun closeTerminal(id: String) = onRd { checkNotNull(terminalSessions).close(id) }
+
+  /**
+   * Open as Editor Tab (`ToolWindowEditorTabTransferController.moveContentToEditor`): terminal [id]
+   * leaves the window for an editor tab after the selected one; its shell keeps running.
+   */
+  fun moveTerminalToEditor(id: String) = onRd {
+    val sessions = checkNotNull(terminalSessions)
+    // A restored tab that was never selected starts now that it shows.
+    sessions.select(id)
+    insertAfterSelected(terminalEditorPath(id))
+    sessions.moveToEditor(id)
+  }
+
+  /**
+   * Return to Tool Window (`moveContentToToolWindow`): the editor tab closes, and the terminal is
+   * the Terminal window's last tab, selected; the window opens when it was hidden.
+   */
+  fun moveTerminalToToolWindow(id: String) = onRd {
+    checkNotNull(terminalSessions).moveToToolWindow(id)
+    tabOrder -= terminalEditorPath(id)
+    showToolWindow("Terminal")
+  }
+
+  /**
+   * Edits the terminals and the editor tabs that follow them ([withTerminals]). When that changes
+   * the selected editor, the backend is told as for a click on the tab.
+   */
+  private fun editTerminals(edit: (List<TerminalTabState>) -> List<TerminalTabState>) {
+    val before = mutableState.value.selectedEditor
+    val selected = mutableState.updateAndGet { it.withTerminals(edit(it.terminals)) }.selectedEditor
+    if (selected == null || selected == before) return
+    if (terminalIdOf(selected) != null || before?.let(::terminalIdOf) != null)
+      selectEditor(selected)
+  }
 
   /** Whether Rename Session works on tab [id] (IJent tabs; see [TerminalSessions.renameTab]). */
   fun canRenameTerminal(id: String) = terminalSessions?.canRename(id) == true
@@ -1092,15 +1131,13 @@ class ClientSession(
    */
   fun closeEditor(path: String) = onRd {
     val before = mutableState.value
-    val index = before.editors.indexOfFirst { it.path == path }
-    if (index < 0) return@onRd
-    val next =
-      if (before.selectedEditor == path)
-        tabToSelectAfterClose(before.editors.map { it.path }, index)
-      else before.selectedEditor
-    mutableState.update { state ->
-      state.copy(editors = state.editors.filterNot { it.path == path }, selectedEditor = next)
+    if (before.editors.none { it.path == path }) return@onRd
+    // `ToolWindowEditorTabManager`: closing a terminal's editor tab ends the terminal, and the tab
+    // goes with it ([withTerminals]).
+    terminalIdOf(path)?.let {
+      return@onRd checkNotNull(terminalSessions).close(it)
     }
+    val next = mutableState.updateAndGet { it.withoutEditor(path) }.selectedEditor
     tabOrder -= path
     val compositeId = compositeIds.remove(path)
     if (compositeId != null) {
@@ -3973,7 +4010,7 @@ class ClientSession(
       val terminals =
         TerminalSessions(
           rdScheduler,
-          { edit -> mutableState.update { it.copy(terminals = edit(it.terminals)) } },
+          ::editTerminals,
           ::log,
           terminalSize,
           linksSession = { input, clicks, hovers, onOutput, onSession ->
@@ -5883,6 +5920,21 @@ internal fun findFileParams(path: String, url: String?): RdFindFileParams {
   val protocol = url?.substringBefore("://", "")?.takeIf { it.isNotEmpty() }
   return if (protocol == null) RdFindFileParams(null, path, false, false)
   else RdFindFileParams(RdFileIdOld(protocol, url.substringAfter("://")), null, false, false)
+}
+
+/**
+ * This state without [path]'s editor tab; when it was the selected one, the tab chosen by
+ * [tabToSelectAfterClose] is.
+ */
+internal fun SessionState.withoutEditor(path: String): SessionState {
+  val index = editors.indexOfFirst { it.path == path }
+  if (index < 0) return this
+  return copy(
+    editors = editors.filterIndexed { at, _ -> at != index },
+    selectedEditor =
+      if (selectedEditor == path) tabToSelectAfterClose(editors.map { it.path }, index)
+      else selectedEditor,
+  )
 }
 
 /**

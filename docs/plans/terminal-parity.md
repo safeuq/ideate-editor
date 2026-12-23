@@ -864,3 +864,33 @@ This replaces the three options in the 2026-12-21 17:34 addendum. Ideate has IJe
 **Tests:** output after a move keeps the tab in the editor; moving the only tab hides the window; Return to Tool Window selects the tab; closing the editor tab ends the shell; the shell's exit closes the editor tab; the next new tab is "Remote (2)".
 
 **Later, 10b:** the editor tab comes back in the editor after a restart (`TerminalToolWindowEditorTabPersistenceProvider`). Until then a moved tab stays in `TerminalTabsStorage` and comes back in the Terminal window.
+
+## Addendum (2026-12-23, 07:48 IST): 10a built, Open as Editor Tab and Return to Tool Window
+
+**Measured in the live JetBrains Client 263.7307.200** (tabs Remote, Remote (2), Remote (3); sizes in dp), next to Ideate:
+
+| What | JetBrains Client | Ideate |
+|---|---|---|
+| Open as Editor Tab on Remote | opens after the selected editor tab, selected, focused; the window stays and selects Remote (2) | same |
+| Moving the window's last tab | the window hides | same |
+| Return to Tool Window | the left neighbour editor is selected; the tab is the window's last, selected, focused | same |
+| Editor tab | Terminal icon, title, close box | same |
+| Rename Session | the balloon below the tab, centred | same |
+| Status bar | only the title, e.g. `Remote`; no caret, encoding or indent widgets | same |
+| Editor tab's menu | Rename Session, Return to Tool Window, then the file tab's items | same order; gaps below |
+
+**Bug found on the way:** when the selected tab goes, `ContentManagerImpl.doRemoveContent` selects the tab selected before it (`mySelectionHistory`), else the left neighbour, else the first. Ideate selected the last tab, for a closed tab too. `TerminalTabsState.selected()` now follows that rule.
+
+**Build:**
+- `session/terminal/TerminalEditorTab.kt`: the path is `tool-window-editor-tab://Terminal/<terminal id>`, e.g. `tool-window-editor-tab://Terminal/IjentSession#1`. `SessionState.withTerminals` opens, renames and removes the editor tabs from the terminals' `inEditor`.
+- `TerminalSessions.moveToEditor(id)` and `moveToToolWindow(id)`; `ClientSession.closeEditor` ends the terminal when the path is a terminal's.
+- `TerminalTabContent` draws the terminal in the window and in the editor.
+- `SessionState.shownBreadcrumbs` and `shownStatusWidgets` are what the status bar draws.
+
+**Known limit:** the terminal's scroll position and selection are lost on a move, because the view is made again. JetBrains Client moves the same component.
+
+**Not built, in JetBrains Client's editor tab menu:** Close All Read-Only, Open Tab in New Window, Bookmarks ▸, Open in Terminal. Greyed out in Ideate for every tab: Split and Move Right / Down, Pin Tab, Configure Editor Tabs….
+
+**Tests:** `TerminalEditorTabTest`, `IjentTerminalTest.outputKeepsAMovedTabInTheEditor`, `TerminalTabSelectionTest`, `TerminalTabMenuTest`.
+
+**Live (app24 and app25, Mac backend):** menu item and Alt+Shift+Enter, rename to `tests`, return, five tabs moved until the window hid, typing in the moved terminal, `exit` and Cmd+W each closing the editor tab, and the status bar for a file and for a terminal.

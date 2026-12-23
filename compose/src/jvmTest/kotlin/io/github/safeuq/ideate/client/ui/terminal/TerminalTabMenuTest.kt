@@ -50,7 +50,7 @@ class TerminalTabMenuTest {
     assertEquals(
       listOf(
         "Rename Session (off)",
-        "Open as Editor Tab (off)",
+        "Open as Editor Tab",
         "-",
         "Close Tab",
         "Close All Tabs",
@@ -130,5 +130,50 @@ class TerminalTabMenuTest {
       emptyList(),
       alone.filterIsInstance<MenuItem>().filter { it.label == "Show List of Tabs" },
     )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * Open as Editor Tab moves the tab clicked, not the selected one.
+   */
+  @Test
+  fun openAsEditorTabMovesTheTabClicked() {
+    val moved = mutableListOf<String>()
+    terminalTabMenu(ids, "b", "c", windowGroup, {}, openInEditor = { moved += it }) {}
+      .click("Open as Editor Tab")
+    assertEquals(listOf("b"), moved)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
+   * The editor tab's menu as measured in JetBrains Client: Rename Session and Return to Tool Window
+   * first, then the editor tabs' own items without the ones for a file (paths, Select In).
+   */
+  @Test
+  fun theEditorTabsMenuStartsWithTheTerminalsItems() {
+    var returned = 0
+    val entries = terminalEditorTabMenu(listOf(MenuItem("Close") {}), rename = null) { returned++ }
+    assertEquals(
+      listOf(
+        "Rename Session (off)",
+        "Return to Tool Window",
+        "-",
+        "Close",
+        "-",
+        "Split and Move Right (off)",
+        "Split and Move Down (off)",
+        "-",
+        "Pin Tab (off)",
+        "Configure Editor Tabs… (off)",
+      ),
+      entries.map {
+        if (it == MenuSeparator) "-"
+        else (it as MenuItem).let { item -> item.label + if (item.enabled) "" else " (off)" }
+      },
+    )
+    entries.click("Return to Tool Window")
+    assertEquals(1, returned)
   }
 }

@@ -64,6 +64,8 @@ data class TerminalTabState(
   @Transient val bells: Int = 0,
   /** A stored tab the restore brought back that hasn't been selected yet (a pending tab). */
   @Transient val restored: Boolean = false,
+  /** The tab shows in the editor (Open as Editor Tab), not in the Terminal window. */
+  val inEditor: Boolean = false,
 )
 
 /**

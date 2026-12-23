@@ -69,6 +69,8 @@ internal class TerminalSessions(
   private val requested = LinkedHashMap<String, TerminalSessionPersistedTab>()
   /** Restored tabs not selected yet, JetBrains Client's pending tabs (`getPendingTerminalTab`). */
   private val notStarted = ConcurrentHashMap.newKeySet<String>()
+  /** The tabs that show in the editor (Open as Editor Tab), by id. */
+  private val inEditor = ConcurrentHashMap.newKeySet<String>()
   @Volatile private var isTabsRestorePending = true
   /** Saving starts after the restore, so the empty window can't write over the stored tabs. */
   @Volatile private var persisting = false
@@ -253,7 +255,7 @@ internal class TerminalSessions(
       isTabsRestorePending = false
       // D21: the restore waits off the rd thread, not behind JetBrains Client's modal progress; an
       // empty window shows a waiting tab meanwhile, which stays as the new tab when none come back.
-      val waiting = if (tabs.isEmpty() && pending.isEmpty()) addTab() else null
+      val waiting = if (isWindowEmpty()) addTab() else null
       val restored = restoreTabs(replacing = waiting?.first)
       persisting = true
       if (waiting != null && !restored) {
@@ -261,7 +263,32 @@ internal class TerminalSessions(
       }
       requestSave()
     }
-    if (tabs.isEmpty() && pending.isEmpty()) open(lifetime)
+    if (isWindowEmpty()) open(lifetime)
+  }
+
+  /** No open or waiting tab in the Terminal window; the ones in the editor don't count. */
+  private fun isWindowEmpty() = (tabs.keys + pending.keys).all { it in inEditor }
+
+  /**
+   * Tab [id] shows in the editor from now on. shortcut: the view is made anew there, so its scroll
+   * position and selection are lost where JetBrains Client moves the component; keep them outside
+   * the view when that is missed.
+   */
+  fun moveToEditor(id: String) {
+    check(tabs.containsKey(id) || pending.containsKey(id)) { "No terminal tab $id" }
+    inEditor += id
+    change { current -> current.map { if (it.id == id) it.copy(inEditor = true) else it } }
+  }
+
+  /** Tab [id] is back in the Terminal window, as its last tab (`ContentManager.addContent`). */
+  fun moveToToolWindow(id: String) {
+    check(inEditor.remove(id)) { "Terminal tab $id isn't in the editor" }
+    synchronized(tabs) { requested.remove(id)?.let { requested[id] = it } }
+    change { current ->
+      val (moved, others) = current.partition { it.id == id }
+      others + moved.map { it.copy(inEditor = false, restored = false) }
+    }
+    requestSave()
   }
 
   /**
@@ -566,7 +593,9 @@ internal class TerminalSessions(
     tabs: List<TerminalTabState>,
     state: TerminalTabState,
   ): List<TerminalTabState> =
-    if (tabs.any { it.id == state.id }) tabs.map { if (it.id == state.id) state else it }
+    // A tab's snapshot doesn't know where the tab shows.
+    if (tabs.any { it.id == state.id })
+      tabs.map { if (it.id == state.id) state.copy(inEditor = state.id in inEditor) else it }
     // A late snapshot of a tab that is already gone must not bring it back.
     else if (this.tabs.containsKey(state.id)) tabs + state else tabs
 }

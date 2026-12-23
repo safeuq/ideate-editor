@@ -151,7 +151,8 @@ class TerminalActions(
   /** Paste this text, wrapped as the program asked for (bracketed paste, spec 2.6). */
   val paste: (String) -> Unit,
   val clearBuffer: () -> Unit,
-  val newTab: () -> Unit,
+  /** New Tab; null where it is off (a terminal in the editor), so the key goes on. */
+  val newTab: (() -> Unit)?,
   val closeTab: () -> Unit,
   /** Follow the link with this id (`handleHyperlinkClick`). */
   val followLink: (Long) -> Unit,
@@ -174,6 +175,8 @@ class TerminalActions(
   val openFile: (TerminalFileUrl) -> Unit = {},
   /** Show List of Tabs (`ShowContent`); false when it is off (one tab), so the key goes on. */
   val showTabList: () -> Boolean = { false },
+  /** Open as Editor Tab; null for a terminal in the editor. */
+  val openInEditor: (() -> Unit)? = null,
 )
 
 /** A cell: [row] counts from the first history line, [column] from the left. */
@@ -526,7 +529,8 @@ fun TerminalView(
       "Terminal.SelectAll" -> selectAll()
       "Terminal.ClearBuffer" -> actions.clearBuffer()
       "Terminal.Find" -> openFind()
-      "Terminal.NewTab" -> actions.newTab()
+      "Terminal.NewTab" -> actions.newTab?.invoke() ?: return false
+      "MoveToolWindowTabToEditorAction" -> actions.openInEditor?.invoke() ?: return false
       "Terminal.CloseTab" -> actions.closeTab()
       "ShowContent" -> if (!actions.showTabList()) return false
       // Off in the alternate screen (`isOutputModelEditor`): the key then goes to the program.

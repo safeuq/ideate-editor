@@ -108,18 +108,24 @@ import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.SettingsOpen
 import io.github.safeuq.ideate.client.session.StructureViews
 import io.github.safeuq.ideate.client.session.hasTabLabels
+import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
+import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
+import io.github.safeuq.ideate.client.ui.terminal.BelowAnchorCentre
 import io.github.safeuq.ideate.client.ui.terminal.EditorKeyBar
 import io.github.safeuq.ideate.client.ui.terminal.TerminalFocus
 import io.github.safeuq.ideate.client.ui.terminal.TerminalHeaderTabs
 import io.github.safeuq.ideate.client.ui.terminal.TerminalKeyBar
+import io.github.safeuq.ideate.client.ui.terminal.TerminalRenameBalloon
+import io.github.safeuq.ideate.client.ui.terminal.TerminalTabContent
 import io.github.safeuq.ideate.client.ui.terminal.TerminalTabsState
 import io.github.safeuq.ideate.client.ui.terminal.TerminalToolWindow
+import io.github.safeuq.ideate.client.ui.terminal.terminalEditorTabMenu
 import io.github.safeuq.ideate.client.ui.terminal.terminalGearMenu
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -833,7 +839,7 @@ fun ClientScreen(
           headerLineShown(
             bottom = window.place.side == Side.BOTTOM,
             tabCount =
-              if (window == ToolWindow.TERMINAL) state.terminals.size
+              if (window == ToolWindow.TERMINAL) state.terminalWindowTabs.size
               else
                 state.backendViews[window.id]
                   ?.takeIf { it.panel != null && it.hasTabLabels() }
@@ -1025,6 +1031,7 @@ fun ClientScreen(
         modifier.onFocusChanged { editorFocused = it.hasFocus },
         localClipboardEntries,
         editorFocus,
+        terminalFocus,
       )
 
     Column(Modifier.fillMaxSize()) {
@@ -1599,6 +1606,7 @@ private fun EditorIsland(
    * The editor's text area alone, not the tabs before it: where a hidden tool window's focus goes.
    */
   editorFocus: FocusRequester,
+  terminalFocus: TerminalFocus,
 ) {
   val fonts = LocalClientFonts.current
   // What the backend copies (ClipboardModel) goes to the system clipboard, as in JetBrains Client.
@@ -1622,7 +1630,21 @@ private fun EditorIsland(
       EditorBorder(Islands.underTabsBorder)
     val scheme = state.scheme
     val diff = selected?.let { state.diffs[it.path] }
-    if (diff != null && scheme != null) {
+    val terminalId = selected?.let { terminalIdOf(it.path) }
+    if (terminalId != null) {
+      state.terminals
+        .firstOrNull { it.id == terminalId }
+        ?.let { tab ->
+          TerminalTabContent(
+            tab,
+            state,
+            session,
+            terminalFocus,
+            Modifier.weight(1f).focusRequester(editorFocus),
+            closeTab = { session.closeEditor(selected.path) },
+          )
+        }
+    } else if (diff != null && scheme != null) {
       // The diff toolbar the backend paints (previous/next difference, viewer settings). Its panel
       // is sized by the frontend at the 42 dp it asks for (preferred 296 × 42): at 30 the paint was
       // cut at the bottom of the viewer buttons' box (row 69 live check).
@@ -1831,61 +1853,81 @@ private fun EditorTabs(
   val icons = LocalIcons.current
   val clipboard = LocalClipboardManager.current
 
+  // The terminal's editor tab whose Rename Session balloon is open.
+  var renaming by remember { mutableStateOf<String?>(null) }
+
   // IntelliJ's tab context menu (EditorTabPopupMenu); what Ideate can't do yet is greyed out.
   fun tabMenu(path: String, name: String): List<MenuEntry> {
     val paths = state.editors.map { it.path }
     val index = paths.indexOf(path)
     fun close(targets: List<String>) = targets.forEach(session::closeEditor)
-    return listOf(
-      MenuItem(IdeateBundle.message("editor.tabs.close"), shortcut("⌘W", "Ctrl+F4")) {
-        session.closeEditor(path)
-      },
-      MenuItem(IdeateBundle.message("editor.tabs.close.others"), enabled = paths.size > 1) {
-        session.selectEditor(path)
-        close(paths - path)
-      },
-      MenuItem(IdeateBundle.message("editor.tabs.close.all")) { close(paths) },
-      MenuItem(IdeateBundle.message("editor.tabs.close.left"), enabled = index > 0) {
-        close(paths.take(index))
-      },
-      MenuItem(IdeateBundle.message("editor.tabs.close.right"), enabled = index < paths.size - 1) {
-        close(paths.drop(index + 1))
-      },
-      MenuSeparator,
-      MenuItem(
-        IdeateBundle.message("editor.tabs.pin"),
-        enabled = false,
-        iconPath = "expui/general/pin.svg",
-      ),
-      MenuSeparator,
-      MenuItem(
-        IdeateBundle.message("editor.tabs.split.right"),
-        enabled = false,
-        iconPath = "expui/general/splitVertically.svg",
-      ),
-      MenuItem(
-        IdeateBundle.message("editor.tabs.split.down"),
-        enabled = false,
-        iconPath = "expui/general/splitHorizontally.svg",
-      ),
-      MenuItem(IdeateBundle.message("editor.tabs.split.move.right"), enabled = false),
-      MenuItem(IdeateBundle.message("editor.tabs.split.move.down"), enabled = false),
-      MenuSeparator,
-      MenuItem(IdeateBundle.message("editor.copy.absolute.path"), shortcut("⇧⌘C", "Ctrl+Shift+C")) {
-        clipboard.setText(AnnotatedString(path))
-      },
-      MenuItem(IdeateBundle.message("editor.copy.file.name")) {
-        clipboard.setText(AnnotatedString(name))
-      },
-      MenuItem(
-        IdeateBundle.message("editor.tabs.select.in"),
-        shortcut("⌥F1", "Alt+F1"),
-        enabled = false,
-      ),
-      SubMenu(IdeateBundle.message("editor.open.in"), emptyList(), enabled = false),
-      MenuSeparator,
-      MenuItem(IdeateBundle.message("editor.tabs.configure"), enabled = false),
-    )
+    val closeGroup =
+      listOf(
+        MenuItem(IdeateBundle.message("editor.tabs.close"), shortcut("⌘W", "Ctrl+F4")) {
+          session.closeEditor(path)
+        },
+        MenuItem(IdeateBundle.message("editor.tabs.close.others"), enabled = paths.size > 1) {
+          session.selectEditor(path)
+          close(paths - path)
+        },
+        MenuItem(IdeateBundle.message("editor.tabs.close.all")) { close(paths) },
+        MenuItem(IdeateBundle.message("editor.tabs.close.left"), enabled = index > 0) {
+          close(paths.take(index))
+        },
+        MenuItem(
+          IdeateBundle.message("editor.tabs.close.right"),
+          enabled = index < paths.size - 1,
+        ) {
+          close(paths.drop(index + 1))
+        },
+      )
+    terminalIdOf(path)?.let { id ->
+      return terminalEditorTabMenu(
+        closeGroup,
+        rename = { renaming = id }.takeIf { session.canRenameTerminal(id) },
+        returnToToolWindow = { session.moveTerminalToToolWindow(id) },
+      )
+    }
+    return closeGroup +
+      listOf(
+        MenuSeparator,
+        MenuItem(
+          IdeateBundle.message("editor.tabs.pin"),
+          enabled = false,
+          iconPath = "expui/general/pin.svg",
+        ),
+        MenuSeparator,
+        MenuItem(
+          IdeateBundle.message("editor.tabs.split.right"),
+          enabled = false,
+          iconPath = "expui/general/splitVertically.svg",
+        ),
+        MenuItem(
+          IdeateBundle.message("editor.tabs.split.down"),
+          enabled = false,
+          iconPath = "expui/general/splitHorizontally.svg",
+        ),
+        MenuItem(IdeateBundle.message("editor.tabs.split.move.right"), enabled = false),
+        MenuItem(IdeateBundle.message("editor.tabs.split.move.down"), enabled = false),
+        MenuSeparator,
+        MenuItem(
+          IdeateBundle.message("editor.copy.absolute.path"),
+          shortcut("⇧⌘C", "Ctrl+Shift+C"),
+        ) {
+          clipboard.setText(AnnotatedString(path))
+        },
+        MenuItem(IdeateBundle.message("editor.copy.file.name")) {
+          clipboard.setText(AnnotatedString(name))
+        },
+        MenuItem(
+          IdeateBundle.message("editor.tabs.select.in"),
+          shortcut("⌥F1", "Alt+F1"),
+          enabled = false,
+        ),
+        SubMenu(IdeateBundle.message("editor.open.in"), emptyList(), enabled = false),
+        MenuSeparator,
+        MenuItem(IdeateBundle.message("editor.tabs.configure"), enabled = false),
+      )
   }
 
   // IntelliJ's single-row tabs (ScrollableSingleRowLayout): one row that scrolls sideways, names on
@@ -1952,6 +1994,18 @@ private fun EditorTabs(
               else Modifier,
             ),
         ) {
+          val terminalId = terminalIdOf(editor.path)
+          if (terminalId != null && terminalId == renaming) {
+            val close = { renaming = null }
+            AppPopup(BelowAnchorCentre, onDismissRequest = close) {
+              TerminalRenameBalloon(
+                editor.name,
+                onRename = { session.renameTerminal(terminalId, it) },
+                onClose = close,
+                below = true,
+              )
+            }
+          }
           ContextMenuArea(entries = { tabMenu(editor.path, editor.name) }) {
             Box(
               Modifier.then(
@@ -2099,7 +2153,9 @@ class TabRowScroll {
 
 /** The file's icon from the Project tree, or the plain text icon. */
 internal fun fileIconPath(state: SessionState, path: String) =
-  state.tabIcons[path]
+  // `getTabPresentationFlow`: the Terminal window's icon.
+  terminalIdOf(path)?.let { ToolWindow.TERMINAL.icon }
+    ?: state.tabIcons[path]
     ?: state.tree.nodes.values.firstOrNull { it.path == path }?.iconPaths?.firstOrNull()
     ?: "expui/fileTypes/text.svg"
 

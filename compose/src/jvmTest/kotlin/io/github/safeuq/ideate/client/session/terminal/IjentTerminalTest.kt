@@ -123,6 +123,21 @@ class IjentTerminalTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
+   * Output after Open as Editor Tab leaves the tab in the editor: the tab's snapshots don't know
+   * where it is shown.
+   */
+  @Test
+  fun outputKeepsAMovedTabInTheEditor() {
+    val id = sessions.openIjent(channel, lifetime, options)
+    sessions.moveToEditor(id)
+    ijent.output("still here")
+    awaitTrue { tabs.get().single().screen.lines.firstOrNull()?.text == "still here" }
+    assertEquals(true, tabs.get().single().inEditor)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/492
+   *
    * The view sends its size once, while a restored or waiting tab hasn't started yet; that size is
    * what the tab's shell starts with, not 80 × 24 (seen live: lines wrapped at column 80 in a
    * 150-column view).

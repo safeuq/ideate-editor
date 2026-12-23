@@ -24,6 +24,9 @@ data class Crumb(
   val inFile: Boolean,
 )
 
+/** The [Crumb.nodeId] of a crumb the backend doesn't know (a terminal in the editor). */
+internal const val NO_CRUMB_NODE = -1L
+
 /**
  * The status bar's breadcrumbs from `solution.navigationBarModel`, as JetBrains Client's
  * `ThinClientNavBarModelExtension` asks for them: `getNavBarElements` with the selected editor's
