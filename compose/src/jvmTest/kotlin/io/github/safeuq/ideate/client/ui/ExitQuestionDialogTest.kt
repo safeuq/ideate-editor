@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 class ExitQuestionDialogTest {
   private val question =
     ExitQuestion(
-      "stopOrKeep",
+      "DefaultGatewayExitMsg",
       "Stop the IDE Backend or Keep It Running",
       "You are about to close the JetBrains Client. Do you also want to stop the IDE backend or " +
         "keep it running on the host?",
@@ -49,6 +49,27 @@ class ExitQuestionDialogTest {
       onNodeWithText("Close and Keep Running").performClick()
       waitForIdle()
       assertEquals(ExitAnswer.SECONDARY to true, answer)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/629
+   *
+   * On a phone held upright the three buttons don't fit side by side: the last one had no width at
+   * all, so there was no Cancel. It goes to a second row.
+   */
+  @Test
+  fun aPhoneShowsAllThreeButtons() {
+    var answer: ExitAnswer? = null
+    showUi(384, 700, { ExitQuestionDialog(question) { given, _ -> answer = given } }) {
+      for (label in listOf(question.primary, question.secondary!!, "Cancel")) {
+        val bounds = boundsOfText(label)
+        assertTrue(bounds.left > 0.dp && bounds.right < 384.dp, "$label: $bounds")
+        assertTrue(bounds.right - bounds.left > 30.dp, "$label: $bounds")
+      }
+      onNodeWithText("Cancel").performClick()
+      waitForIdle()
+      assertEquals(ExitAnswer.CANCEL, answer)
     }
   }
 

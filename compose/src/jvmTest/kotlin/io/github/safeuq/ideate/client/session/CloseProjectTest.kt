@@ -178,7 +178,7 @@ class CloseProjectTest {
     fakeBackend.settle()
     first.answerExit(ExitAnswer.PRIMARY, doNotAsk = true)
     fakeBackend.settle()
-    assertEquals("UNATTHSTCLNT_ON_CLOSEstopOrKeep=0", choices.text)
+    assertEquals("UNATTHSTCLNT_ON_CLOSEDefaultGatewayExitMsg=0", choices.text)
 
     fired.clear()
     val second = fakeBackend.session("/work/alpha", exitChoices = choices)
@@ -251,6 +251,27 @@ class CloseProjectTest {
     fakeBackend.settle()
     assertEquals(listOf("exitCall", "exitCall", "secondary"), fired)
     assertTrue(session.state.value.exited)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/629
+   *
+   * Quitting the app right after the question was answered for the window: it quits, and the
+   * backend isn't told twice.
+   */
+  @Test
+  fun quittingAfterTheAnswerAsksNothing() {
+    open("/work/alpha")
+    val session = fakeBackend.session("/work/alpha").also { fakeBackend.settle() }
+    session.exitApplication {}
+    fakeBackend.settle()
+    session.answerExit(ExitAnswer.PRIMARY, doNotAsk = false)
+    var quit = false
+    session.exitApplication { quit = true }
+    fakeBackend.settle()
+    assertTrue(quit)
+    assertEquals(listOf("exitCall", "primary"), fired)
+    assertTrue(session.stopsBackend)
   }
 
   private fun sessionWithRunningTerminals(vararg titles: String) =
@@ -366,34 +387,6 @@ class CloseProjectTest {
     )
     fakeBackend.settle()
     assertTrue(quit)
-    assertEquals(emptyList(), fired)
-  }
-
-  /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/492
-   *
-   * Android's Back asks about running terminals only; the backend isn't told of an exit.
-   */
-  @Test
-  fun backAsksOnlyAboutRunningTerminals() {
-    open("/work/alpha")
-    val session = sessionWithRunningTerminals("Local")
-    var left = 0
-    session.leaveByBack { left++ }
-    session.waitForTerminateQuestion()
-    assertEquals(0, left)
-    session.answerTerminate(
-      session.state.value.terminateQuestions.single(),
-      terminate = true,
-      doNotAsk = false,
-    )
-    fakeBackend.settle()
-    assertEquals(1, left)
-    session.runningTerminalsForTest = null
-    session.leaveByBack { left++ }
-    fakeBackend.settle()
-    assertEquals(2, left)
-    assertNull(session.state.value.exitQuestion)
     assertEquals(emptyList(), fired)
   }
 

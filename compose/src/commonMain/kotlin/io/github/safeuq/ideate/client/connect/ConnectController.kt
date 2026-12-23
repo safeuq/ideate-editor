@@ -388,16 +388,11 @@ class ConnectController(
     connected.exitApplication { main.launch { closeAndExit(exit) } }
   }
 
-  /** The editor window's close button: the questions of [quit], then [leave]. */
+  /** The editor window's close button and Android's Back: the questions of [quit], then [leave]. */
   fun closeEditorWindow() {
     val connected = connectedSession() ?: return leave()
-    connected.exitApplication { main.launch { leave() } }
-  }
-
-  /** Android's Back from the IDE screen: [leave], after the question about running terminals. */
-  internal fun back() {
-    val connected = connectedSession() ?: return leave()
-    connected.leaveByBack { main.launch { leave() } }
+    // Pressed twice, it may come twice; only the first still finds its session.
+    connected.exitApplication { main.launch { if (session === connected) leave() } }
   }
 
   /** The session shown, when it can still ask the user something. */
@@ -425,10 +420,12 @@ class ConnectController(
 
   /**
    * Ends this client's session, without a question, and shows the connect screen. The backend and
-   * its project keep running; the history entry reconnects. While disconnected, edits the backend
-   * hasn't confirmed end with the session: [lostEdits] names their files.
+   * its project keep running, and the history entry reconnects, unless the user's answer stopped
+   * the backend ([ClientSession.stopsBackend]). While disconnected, edits the backend hasn't
+   * confirmed end with the session: [lostEdits] names their files.
    */
   fun leave() {
+    val stopsBackend = session?.stopsBackend == true
     storingEdits?.cancel()
     keepUnconfirmedEdits { files -> main.launch { warnAboutLostEdits(files) } }
     opening = null
@@ -441,7 +438,7 @@ class ConnectController(
     pending = null
     stopSessions()
     endSession()
-    inform(IdeateBundle.message("connect.disconnected"))
+    if (!stopsBackend) inform(IdeateBundle.message("connect.disconnected"))
   }
 
   /** No session any more: the editor window closes, and there is nothing to restore later. */
@@ -1582,8 +1579,8 @@ private const val FORCE_MS = 15_000L
 
 /**
  * The editor window for [session]: the IDE screen, which paints its own background (with the
- * project tint) and takes [modifier] inside it. Back leaves the session; the platform then closes
- * this window, and the connections window is there again.
+ * project tint) and takes [modifier] inside it. Back does what the window's close button does; once
+ * the session has ended the platform closes this window, and the connections window is there again.
  */
 @Composable
 fun EditorApp(
@@ -1631,9 +1628,7 @@ fun EditorApp(
         if (it.done) controller.handOverFrom = null
       }
     }
-    // The backend keeps running; another project or connection can be opened from the
-    // connections window.
-    LocalBackHandler.current(true) { controller.back() }
+    LocalBackHandler.current(true) { controller.closeEditorWindow() }
     LaunchedEffect(current.connectionLost) {
       current.connectionLost?.let(controller::connectionLost)
     }

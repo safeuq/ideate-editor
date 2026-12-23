@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -212,9 +212,11 @@ internal fun DialogButtons(
   require(focused == null || focused in actions) { "The focused action must be one of the actions" }
   val shown = if (IS_MAC) actions.drop(1) + default else actions
   val focusRequester = remember { FocusRequester() }
-  Row(
+  // One row, as in IntelliJ; on a phone too narrow for it the last ones go to a second row.
+  FlowRow(
     modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.spacedBy(if (alert) 18.dp else 12.dp, Alignment.End),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     for (action in shown) {
       val sized =

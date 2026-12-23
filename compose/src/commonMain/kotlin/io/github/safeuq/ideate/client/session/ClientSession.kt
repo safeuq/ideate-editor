@@ -393,6 +393,15 @@ class ClientSession(
 
   /** Quits the app once the exit question lets it ([exitApplication]); null: only leaves. */
   private var quit: (() -> Unit)? = null
+
+  /** [exitApplication] is asking, or was answered yes; false again after a Cancel. */
+  private var exiting = false
+
+  /** The answer that ended the session also stops the backend ("Close and Stop"). */
+  @Volatile
+  var stopsBackend = false
+    private set
+
   /** The open project's backend Settings pages (row 157); null with no project. */
   var remoteSettings: RemoteSettings? = null
     private set
@@ -816,7 +825,13 @@ class ClientSession(
       return close()
     val find = runningTerminals() ?: return close()
     terminalThread("Terminal close check") {
-      val titles = find()
+      val titles =
+        try {
+          find()
+        } catch (failure: Exception) {
+          onRd(::cancelExit)
+          throw failure
+        }
       onRd {
         if (titles.isEmpty() || processClose() != ProcessClose.ASK) return@onRd close()
         afterTermination = close
@@ -848,7 +863,7 @@ class ClientSession(
       if (terminate) {
         terminationConfirmedNanos = System.nanoTime()
         close?.invoke()
-      } else quit = null
+      } else cancelExit()
       return@onRd
     }
     (if (terminate) question.onTerminate else question.onCancel).forEach(::closeNow)
@@ -2468,6 +2483,7 @@ class ClientSession(
    * again"); [answerExit] then tells the backend.
    */
   private fun askUserAboutClosing(last: Solution) {
+    if (mutableState.value.exitQuestion != null) return
     if (connection.disconnected.value) {
       log("No connection, so nobody to ask; leaving")
       return exit()
@@ -2517,8 +2533,8 @@ class ClientSession(
    * out of the app (docs/deviations.md D15).
    */
   private fun notifyHostAboutClientExit(answer: ExitAnswer) {
-    val model = exitModel ?: return
-    val info = model.exitCustomizationInfo.value ?: return
+    val model = exitModel ?: return cancelExit()
+    val info = model.exitCustomizationInfo.value ?: return cancelExit()
     val willExit =
       when (answer) {
         ExitAnswer.PRIMARY -> {
@@ -2536,7 +2552,14 @@ class ClientSession(
         ExitAnswer.CANCEL -> false
       }
     log("Exit answer $answer; leaving: $willExit")
-    if (willExit) exit() else quit = null
+    if (!willExit) return cancelExit()
+    stopsBackend = answer == ExitAnswer.PRIMARY && info.key == STOP_OR_KEEP_RUNNING
+    exit()
+  }
+
+  private fun cancelExit() {
+    quit = null
+    exiting = false
   }
 
   /** The backend knows: quits the app when that was asked for, else ends the session (D15). */
@@ -2551,21 +2574,18 @@ class ClientSession(
    * question about running terminals ([confirmTermination]), the backend's question, then [quit] on
    * the rd thread; Cancel keeps the app. The client asks for each open project until one answer
    * lets it go, so one question for the connection. With no connection there is nobody to ask, and
-   * [quit] runs at once.
+   * [quit] runs at once. Called again while it asks (Back pressed twice), it asks nothing more.
    */
   fun exitApplication(quit: () -> Unit) =
     onRdOr(dropped = quit) {
+      // Answered already, and the session is about to end.
+      if (exiting && this.quit == null) return@onRdOr quit()
       this.quit = quit
-      if (mutableState.value.exitQuestion != null) return@onRdOr
+      if (exiting || mutableState.value.exitQuestion != null) return@onRdOr
+      exiting = true
       val asked = solution ?: openSolutions.values.firstOrNull() ?: return@onRdOr exit()
       confirmTermination { askUserAboutClosing(asked) }
     }
-
-  /**
-   * Android's Back is to leave the session: [leave] runs on the rd thread, after the question when
-   * a terminal runs something. The backend's question isn't asked (docs/deviations.md D15).
-   */
-  fun leaveByBack(leave: () -> Unit) = onRdOr(dropped = leave) { confirmTermination(leave) }
 
   /**
    * Another project is wanted after the project widget's popup was used: a new session shows it.

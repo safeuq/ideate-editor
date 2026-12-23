@@ -197,3 +197,45 @@ The title, the buttons, the answers and any text without that name stay as the b
 ## Addendum 2026-12-23, 08:12 IST: "the" goes too (issue 491)
 
 The user's wording: "You are about to close Ideate. Do you also want to stop the IDE backend or keep it running on the host?" `withOwnName` now replaces "the JetBrains Client" as a whole, and "JetBrains Client" where it stands without "the". Same test.
+
+## Addendum (2026-12-23, 21:01 IST): Back asks too, and the message follows the answer (issue 629)
+
+| Left by | Answer | Ideate shows |
+|---|---|---|
+| Android's Back, the window's close button, Close Project | Close and Stop | the connect screen, no message |
+| the same | Close and Keep Running | "Disconnected. The backend keeps running; tap it under History to reconnect." |
+| the same | Cancel | the project |
+| the same, with an answer kept by "Don't ask again" | not asked | as for that answer |
+| the same, connection down or no question from the backend | not asked | the message: nothing stopped the backend |
+
+- **Which answer stops the backend.** The client isn't told; only the backend's provider knows. IntelliJ's own is
+  `DefaultGatewayExitCustomizationProvider` (`rememberId` = `DefaultGatewayExitMsg`), whose `primaryAction` stops it. So
+  `ClientSession.stopsBackend` is true for the primary answer to the question with that key, and for no other question.
+  The button's text isn't used.
+- **Two quick Backs** ask once (`ClientSession.exiting`). Back while the question is open closes it, which is Cancel.
+- **Lost edits** still show after every answer.
+- An editor window closed under desktop windowing (`EditorActivity.onDestroy`) still leaves without a question, as the
+  window is gone by then. The backend keeps running, so the message is right there.
+
+Live on the desktop, 2026-12-23: the close button with Cancel, twice quickly, Keep Running (message, backend still there)
+and Stop (no message, backend process gone); Close Project with Keep Running and Stop, the same.
+Tests: `LeaveProjectTest`.
+
+## Addendum (2026-12-23, 21:09 IST): Back on a phone, and the missing Cancel (issue 629)
+
+On a Galaxy S24+ (Android, upright, 415 dp wide) with a scratch backend:
+
+| Back pressed | Result |
+|---|---|
+| in the IDE screen | the question |
+| on the question | Cancel, the project stays |
+| twice quickly | one question |
+| on the Project page, with the main menu open, with Search Everywhere and its keyboard | closes that; no question |
+| then Close and Keep Running | the message; the backend still there |
+| then Close and Stop | no message; the backend's process gone |
+
+**Cancel was not there.** The three buttons need 442 and don't fit; a `Row` gives the last one no width. `DialogButtons` is
+a `FlowRow` now: one row where it fits, as IntelliJ, otherwise the last buttons go to a second row. Test:
+`ExitQuestionDialogTest.aPhoneShowsAllThreeButtons`.
+
+Not checked: Back under desktop windowing, a phone held sideways, a terminal that runs something on the phone.

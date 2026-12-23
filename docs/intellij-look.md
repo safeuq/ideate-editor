@@ -1387,3 +1387,8 @@ In Ideate, `TextMeasurer.stringWidth` and `Modifier.stringWidth` are the first r
 - `calcShownText` (`component/TextCut.kt`): it decides whether the drawn text fits, so it needs the drawn width. Swing's rounded one could cut the last letter.
 - The completion popup (`LookupPopup.kt`): it uses the editor font, and it doesn't open in a client window without focus, so its widths weren't measured.
 - Swing makes a menu item's even width odd (+1). Ideate's menus don't.
+
+## Addendum (2026-12-23, 21:01 IST): closing the editor window (issue 629)
+
+On the phone, Back does what the window's close button does: it asks first, and the answer can also stop the backend.
+"Leaves the session; the backend keeps running" in the table of the two windows holds for "Close and Keep Running".

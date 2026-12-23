@@ -371,3 +371,10 @@ nothing, this one "Join link has no jt (join token)".
 Still not seen: a link sent with the editor in front, when the task itself was started by
 `am start -n` (third row of that table). The test is now
 `AndroidWindowsTest.mainActivityIsSingleTopNotSingleTask`.
+
+## Addendum (2026-12-23, 21:01 IST): Back asks as the desktop's close button (issue 629)
+
+Replaces "Back" at the top and the first point of "leaving a session": Back from the IDE screen asks about running
+terminals, then the backend's "Stop the IDE Backend or Keep It Running". Cancel, or Back on the question, stays. Without a
+connection it leaves without the backend's question. Back still closes the keyboard, a popup or a dialog first, and goes
+from a tool window page to the editor. Details: [plans/close-project.md](plans/close-project.md).

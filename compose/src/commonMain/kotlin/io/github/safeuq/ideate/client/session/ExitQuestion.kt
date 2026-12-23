@@ -25,6 +25,12 @@ data class ExitQuestion(
 internal fun withOwnName(text: String): String =
   text.replace(Regex("(the )?JetBrains Client"), IdeateBundle.message("product.name"))
 
+/**
+ * `DefaultGatewayExitCustomizationProvider.rememberId`: IntelliJ's own question. Its primary action
+ * stops the backend, whether it was asked or not; another provider's may do anything.
+ */
+internal const val STOP_OR_KEEP_RUNNING = "DefaultGatewayExitMsg"
+
 /** The answers, numbered as `UnattendedHostClientApplicationListener.processDialogShowResult`. */
 enum class ExitAnswer(val code: Int) {
   PRIMARY(0),

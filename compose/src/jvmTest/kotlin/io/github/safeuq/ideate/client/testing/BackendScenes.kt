@@ -1047,11 +1047,12 @@ internal fun IProtocol.stopOrKeepRunningQuestion(
   solution: Solution,
   fired: MutableList<String>,
   exitSilently: Boolean = false,
+  key: String = "DefaultGatewayExitMsg",
 ) {
   val model = solution.gatewayCustomizationModel
   val info =
     GatewayExitCustomizationInfo(
-      "stopOrKeep",
+      key,
       "Stop the IDE Backend or Keep It Running",
       "You are about to close the JetBrains Client. Do you also want to stop the IDE backend or " +
         "keep it running on the host?",

@@ -1135,3 +1135,8 @@ The note above ("a mark is drawn too far left") and the issue were wrong: nobody
 - **Bar:** the search field took its 400 first, so in the 482 wide bar the Next arrow was squeezed and Close was missing. Now
   the arrows, the status and Close keep their size and the field takes the rest, at most 400. The editor's bar uses the
   same component, so a narrow editor (a phone) gains the same.
+
+## Addendum (2026-12-23, 21:01 IST): Android's Back asks the backend's question too (issue 629)
+
+In the table of 13:09 IST, "Android's Back from the IDE screen" is now as "Cmd+Q, the editor window's close button": the
+terminals' question, then the backend's.
