@@ -129,6 +129,7 @@ import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.ErrorStripe
+import io.github.safeuq.ideate.client.session.ExpressionField
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.Folding
 import io.github.safeuq.ideate.client.session.GutterArea
@@ -453,12 +454,15 @@ class EditorActions(
   val saveLogpointExpression: (key: String, text: String, editorKey: String?) -> Unit = { _, _, _ ->
   },
   /**
-   * Opens breakpoint [key]'s Log box document (ClientSession.openExpressionEditor); onShown gets
-   * its embedded editor key, e.g. `kernel:12`.
+   * Opens the document of breakpoint [key]'s [field] (ClientSession.openExpressionEditor); onShown
+   * gets its embedded editor key, e.g. `kernel:12`.
    */
-  val openLogpointEditor: (key: String, onShown: (String) -> Unit) -> Unit = { _, _ -> },
-  /** Closes a Log box document [openLogpointEditor] showed, by its embedded editor key. */
-  val closeLogpointEditor: (editorKey: String) -> Unit = {},
+  val openExpressionEditor:
+    (key: String, field: ExpressionField, onShown: (String) -> Unit) -> Unit =
+    { _, _, _ ->
+    },
+  /** Closes a document [openExpressionEditor] showed, by its embedded editor key. */
+  val closeExpressionEditor: (editorKey: String) -> Unit = {},
   /** An embedded editor took (its key) or lost (null) the focus (ClientSession.focusEmbedded). */
   val focusEmbedded: (editorKey: String?) -> Unit = {},
 )
@@ -2674,7 +2678,8 @@ fun EditorView(
                 showGutter,
               ) { availableWidth ->
                 val boxX = metrics.gutterWidth + indent * metrics.charWidth
-                val logEditorKey = logpointDocument(logpoint.id.toString(), actions)
+                val logEditorKey =
+                  expressionDocument(logpoint.id.toString(), ExpressionField.LOG, actions)
                 val logDocument = logEditorKey?.let(embeddedEditors::get)
                 with(density) {
                   LogpointBox(
@@ -2698,27 +2703,13 @@ fun EditorView(
                             actions.moveCaret(offset, offset)
                           },
                         ) { fieldModifier ->
-                          EditorView(
+                          ExpressionEditor(
+                            logEditorKey,
                             logDocument,
                             scheme,
-                            EditorActions(
-                              type = actions.type,
-                              key = actions.key,
-                              moveCaret = actions.moveCaret,
-                              undo = actions.undo,
-                              redo = actions.redo,
-                              paste = actions.paste,
-                              pasteSimple = actions.pasteSimple,
-                              copied = actions.copied,
-                              complete = actions.complete,
-                              lookupKey = actions.lookupKey,
-                              chooseLookupItem = actions.chooseLookupItem,
-                            ),
-                            fieldModifier.onFocusChanged { focus ->
-                              actions.focusEmbedded(if (focus.hasFocus) logEditorKey else null)
-                            },
-                            embeddedLookup?.takeIf { it.path == logEditorKey },
-                            kind = EditorKind.EMBEDDED,
+                            actions,
+                            embeddedLookup,
+                            fieldModifier,
                             hint = IdeateBundle.message("logpoint.placeholder"),
                             background = logpointFieldBackground(LafManager.currentTheme.isDark),
                           )
@@ -3093,6 +3084,28 @@ fun EditorView(
               onEnabled = { actions.breakpointEnabled(request.key, it) },
               onDone = actions.closeBreakpointEditor,
               onChange = { latest[0] = it },
+              expressionEditor = { field ->
+                val editorKey = expressionDocument(request.key, field, actions)
+                val document = editorKey?.let(embeddedEditors::get)
+                if (editorKey == null || document == null) null
+                else
+                  BreakpointFieldEditor(
+                    editorKey,
+                    document.text,
+                    lookupShown = embeddedLookup?.path == editorKey,
+                    lineHeight = with(density) { metrics.lineHeight.toDp() },
+                  ) { fieldModifier, fieldBackground ->
+                    ExpressionEditor(
+                      editorKey,
+                      document,
+                      scheme,
+                      actions,
+                      embeddedLookup,
+                      fieldModifier,
+                      background = fieldBackground,
+                    )
+                  }
+              },
             )
           }
         }
@@ -4221,28 +4234,71 @@ private data class BreakpointGhost(val line: Int, val at: Offset, val type: Brea
 private data class GhostAsk(val spot: BreakpointSpot, val shift: Boolean, val alt: Boolean)
 
 /**
- * Opens breakpoint [key]'s Log box document while the box shows and closes it when the box goes
- * (`XLogpointEditor` creates its `XLogpointExpressionEditor` with the box and disposes it with it);
- * the document's embedded editor key once shown, else null. A document shown after the box went is
- * closed at once.
+ * A breakpoint expression's backend document [document] (its embedded editor key [key]) as an
+ * embedded editor, for the Log box and the breakpoint balloon. Keys go to the document while it has
+ * the focus; [lookup] shows here only when it is this document's.
  */
 @Composable
-private fun logpointDocument(key: String, actions: EditorActions): String? {
-  var editorKey by remember(key) { mutableStateOf<String?>(null) }
-  DisposableEffect(key) {
+private fun ExpressionEditor(
+  key: String,
+  document: EditorFile,
+  scheme: EditorScheme,
+  actions: EditorActions,
+  lookup: Lookup?,
+  modifier: Modifier,
+  hint: String? = null,
+  background: Long? = null,
+) =
+  EditorView(
+    document,
+    scheme,
+    EditorActions(
+      type = actions.type,
+      key = actions.key,
+      moveCaret = actions.moveCaret,
+      undo = actions.undo,
+      redo = actions.redo,
+      paste = actions.paste,
+      pasteSimple = actions.pasteSimple,
+      copied = actions.copied,
+      complete = actions.complete,
+      lookupKey = actions.lookupKey,
+      chooseLookupItem = actions.chooseLookupItem,
+    ),
+    modifier.onFocusChanged { focus -> actions.focusEmbedded(if (focus.hasFocus) key else null) },
+    lookup?.takeIf { it.path == key },
+    kind = EditorKind.EMBEDDED,
+    hint = hint,
+    background = background,
+  )
+
+/**
+ * Opens the document of breakpoint [key]'s [field] while its field shows and closes it when the
+ * field goes (`XLogpointEditor` creates its `XLogpointExpressionEditor` with the box and disposes
+ * it with it; `XLightBreakpointPropertiesPanel.dispose` for the balloon's); the document's embedded
+ * editor key once shown, else null. A document shown after the field went is closed at once.
+ */
+@Composable
+private fun expressionDocument(
+  key: String,
+  field: ExpressionField,
+  actions: EditorActions,
+): String? {
+  var editorKey by remember(key, field) { mutableStateOf<String?>(null) }
+  DisposableEffect(key, field) {
     val lock = Any()
     var shownKey: String? = null
     var gone = false
-    actions.openLogpointEditor(key) { shown ->
+    actions.openExpressionEditor(key, field) { shown ->
       val keep = synchronized(lock) { (!gone).also { if (it) shownKey = shown } }
-      if (keep) editorKey = shown else actions.closeLogpointEditor(shown)
+      if (keep) editorKey = shown else actions.closeExpressionEditor(shown)
     }
     onDispose {
       synchronized(lock) {
           gone = true
           shownKey
         }
-        ?.let(actions.closeLogpointEditor)
+        ?.let(actions.closeExpressionEditor)
     }
   }
   return editorKey

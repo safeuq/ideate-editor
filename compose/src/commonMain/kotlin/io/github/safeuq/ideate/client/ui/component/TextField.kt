@@ -75,7 +75,6 @@ fun TextField(
   val fonts = LocalClientFonts.current
   val interaction = remember { MutableInteractionSource() }
   val focused by interaction.collectIsFocusedAsState()
-  val shape = RoundedCornerShape(FieldLook.radius)
   val height = FieldLook.height
   // The field keeps its own caret; text set from outside (a history entry, a cleared field) puts
   // the
@@ -109,33 +108,7 @@ fun TextField(
       modifier
         .fillMaxWidth()
         .heightIn(min = height, max = if (singleLine) height else maxHeight)
-        .drawBehind {
-          if (!focused || undecorated) return@drawBehind
-          // The border is 1 px; the focus ring adds 1 px outside it, 2 px of focus color in all.
-          val ring = 1.dp.toPx()
-          drawRoundRect(
-            if (error) Islands.textError else Islands.focusBorder,
-            topLeft = Offset(-ring / 2, -ring / 2),
-            size = Size(size.width + ring, size.height + ring),
-            cornerRadius = CornerRadius(FieldLook.radius.toPx() + ring / 2),
-            style = Stroke(ring),
-          )
-        }
-        .then(
-          if (undecorated) Modifier
-          else
-            Modifier.background(FieldLook.background, shape)
-              .border(
-                1.dp,
-                when {
-                  !enabled -> FieldLook.disabledBorder
-                  error -> Islands.textError
-                  focused -> Islands.focusBorder
-                  else -> Islands.controlBorder
-                },
-                shape,
-              ),
-        ),
+        .then(if (undecorated) Modifier else Modifier.fieldFrame(focused, enabled, error)),
     decorationBox = { inner ->
       Row(
         Modifier.padding(
@@ -159,8 +132,41 @@ fun TextField(
   )
 }
 
+/** A text field's background, border and focus ring, for [TextField] and embedded editors. */
+@Composable
+internal fun Modifier.fieldFrame(
+  focused: Boolean,
+  enabled: Boolean = true,
+  error: Boolean = false,
+): Modifier {
+  val shape = RoundedCornerShape(FieldLook.radius)
+  return drawBehind {
+      if (!focused) return@drawBehind
+      // The border is 1 px; the focus ring adds 1 px outside it, 2 px of focus color in all.
+      val ring = 1.dp.toPx()
+      drawRoundRect(
+        if (error) Islands.textError else Islands.focusBorder,
+        topLeft = Offset(-ring / 2, -ring / 2),
+        size = Size(size.width + ring, size.height + ring),
+        cornerRadius = CornerRadius(FieldLook.radius.toPx() + ring / 2),
+        style = Stroke(ring),
+      )
+    }
+    .background(FieldLook.background, shape)
+    .border(
+      1.dp,
+      when {
+        !enabled -> FieldLook.disabledBorder
+        error -> Islands.textError
+        focused -> Islands.focusBorder
+        else -> Islands.controlBorder
+      },
+      shape,
+    )
+}
+
 /** DarculaTextBorderNew and the Islands Dark theme (ManyIslandsDark.theme.json). */
-private object FieldLook {
+internal object FieldLook {
   val radius = 4.dp // Component.arc 8, an arc diameter
   val height // TextField.minimumSize 49,28; compact 49,24
     get() = Islands.byDensity(28.dp, 24.dp)

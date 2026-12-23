@@ -73,6 +73,10 @@ data class BreakpointSettings(
   val logExpressionEnabled: Boolean,
   val logExpression: String,
   val temporary: Boolean,
+  /** The condition's backend document editor (its `embeddedEditors` key); null: a plain field. */
+  val conditionEditor: String? = null,
+  /** The same for the log expression. */
+  val logExpressionEditor: String? = null,
 )
 
 /** The line-number menu's three add rows (AddLineBreakpointAction and its subclasses). */
@@ -564,13 +568,37 @@ object Breakpoints {
       }
 
   /**
+   * What a balloon field saves for [text]: [previous] if the text is unchanged, else [document]'s
+   * expression if it has caught up with the text, else one made of the text.
+   */
+  private fun expressionOf(
+    text: String,
+    previous: JsonObject?,
+    document: JsonObject?,
+  ): JsonElement =
+    when {
+      text.isBlank() -> JsonNull
+      previous != null && previous.text() == text -> previous
+      document != null && document.text() == text -> document
+      else -> expressionDto(text, previous ?: document)
+    }
+
+  /**
    * The setters closing the balloon sends, in the panels' saveProperties order, each only when its
    * value differs from [breakpoint] (FrontendXBreakpointProxy skips unchanged ones). A blank
-   * expression goes as null with its flag on.
+   * expression goes as null with its flag on. [conditionDocument] and [logExpressionDocument] are
+   * the fields' documents' latest `expressionFlow` values, sent as they are when their text is the
+   * field's (`XDebuggerExpressionComboBox.getExpression`).
    */
-  fun changes(breakpoint: LineBreakpoint, settings: BreakpointSettings): List<BreakpointChange> {
-    val condition = expressionDto(settings.condition, breakpoint.condition)
-    val logExpression = expressionDto(settings.logExpression, breakpoint.logExpression)
+  fun changes(
+    breakpoint: LineBreakpoint,
+    settings: BreakpointSettings,
+    conditionDocument: JsonObject? = null,
+    logExpressionDocument: JsonObject? = null,
+  ): List<BreakpointChange> {
+    val condition = expressionOf(settings.condition, breakpoint.condition, conditionDocument)
+    val logExpression =
+      expressionOf(settings.logExpression, breakpoint.logExpression, logExpressionDocument)
     val policy =
       when {
         !settings.suspend -> "NONE"

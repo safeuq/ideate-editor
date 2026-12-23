@@ -381,11 +381,11 @@ class LogpointGapTest {
         saveLogpointExpression = { breakpoint, text, editorKey ->
           saved += Triple(breakpoint, text, editorKey)
         },
-        openLogpointEditor = { breakpoint, onShown ->
+        openExpressionEditor = { breakpoint, _, onShown ->
           opened += breakpoint
           onShown("kernel:7")
         },
-        closeLogpointEditor = { closed += it },
+        closeExpressionEditor = { closed += it },
       )
     showUi(
       300,
@@ -436,7 +436,7 @@ class LogpointGapTest {
         undo = {},
         redo = {},
         breakpointClick = { clicks += it },
-        openLogpointEditor = { _, onShown -> show = onShown },
+        openExpressionEditor = { _, _, onShown -> show = onShown },
         focusEmbedded = { focusedEditors += it },
       )
     var added by mutableStateOf<AddedLogpointBox?>(null)
@@ -490,7 +490,7 @@ class LogpointGapTest {
         undo = {},
         redo = {},
         lookupKey = { keys += "lookup $it" },
-        openLogpointEditor = { _, onShown -> show = onShown },
+        openExpressionEditor = { _, _, onShown -> show = onShown },
       )
     var added by mutableStateOf<AddedLogpointBox?>(null)
     var lookup by mutableStateOf<Lookup?>(null)

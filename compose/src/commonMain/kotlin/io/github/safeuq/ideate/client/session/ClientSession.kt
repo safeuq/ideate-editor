@@ -2967,10 +2967,24 @@ class ClientSession(
     val breakpoint = mutableState.value.breakpoints[request.key] ?: return@onRd
     val kernel = findKernel ?: return@onRd log("No project kernel; breakpoint not saved")
     if (settings == null) return@onRd
-    Breakpoints.changes(breakpoint, settings).forEach { change ->
-      log("Breakpoint ${request.key}: ${change.method} ${change.value}")
-      kernel.setBreakpoint(change.method, breakpoint.id, ++breakpointRequestId, change.value)
-    }
+    // The documents' own text: the last keys may not have reached the balloon's fields yet.
+    val editors = mutableState.value.embeddedEditors
+    val saved =
+      settings.copy(
+        condition = settings.conditionEditor?.let(editors::get)?.text ?: settings.condition,
+        logExpression =
+          settings.logExpressionEditor?.let(editors::get)?.text ?: settings.logExpression,
+      )
+    Breakpoints.changes(
+        breakpoint,
+        saved,
+        settings.conditionEditor?.let(expressionEditors::expression),
+        settings.logExpressionEditor?.let(expressionEditors::expression),
+      )
+      .forEach { change ->
+        log("Breakpoint ${request.key}: ${change.method} ${change.value}")
+        kernel.setBreakpoint(change.method, breakpoint.id, ++breakpointRequestId, change.value)
+      }
   }
 
   fun breakpointClick(click: BreakpointClick) = onRd {

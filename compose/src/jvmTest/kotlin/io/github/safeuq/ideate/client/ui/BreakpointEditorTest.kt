@@ -2,6 +2,9 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
@@ -24,18 +27,27 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
+import io.github.safeuq.ideate.client.session.BreakpointChange
 import io.github.safeuq.ideate.client.session.BreakpointEditorRequest
 import io.github.safeuq.ideate.client.session.BreakpointSettings
+import io.github.safeuq.ideate.client.session.Breakpoints
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.ExpressionField
 import io.github.safeuq.ideate.client.session.LineBreakpoint
+import io.github.safeuq.ideate.client.session.Lookup
+import io.github.safeuq.ideate.client.session.LookupItem
+import io.github.safeuq.ideate.client.session.LookupKey
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * Bug: https://github.com/safeuq/ideate-editor/issues/321
@@ -307,5 +319,222 @@ class BreakpointEditorTest {
         assertEquals(8.dp + 4.dp + 33.dp, text.left - balloon.left, label)
       }
     }
+  }
+
+  private val file =
+    EditorFile(
+      "/Main.java",
+      "class Main {\n  int a;\n}\n",
+      emptyList(),
+      emptyList(),
+      editable = true,
+    )
+  private val scheme =
+    EditorScheme(
+      "Test",
+      listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22))),
+      listOf(emptyMap()),
+      emptyMap(),
+    )
+
+  /** The balloon in its editor, its fields on [documents] (`condition`, `log`). */
+  private fun showWithDocuments(
+    actions: EditorActions,
+    documents: () -> Map<String, EditorFile>,
+    lookup: () -> Lookup? = { null },
+    logging: Boolean = false,
+    open: () -> Boolean = { true },
+    test: androidx.compose.ui.test.ComposeUiTest.() -> Unit,
+  ) =
+    showUi(
+      600,
+      500,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file,
+            scheme,
+            actions,
+            Modifier.size(600.dp, 500.dp).testTag("editor"),
+            breakpoints = listOf(breakpoint),
+            breakpointEditor =
+              if (open()) BreakpointEditorRequest(breakpoint.id.toString(), logging) else null,
+            embeddedEditors = documents(),
+            embeddedLookup = lookup(),
+          )
+        }
+      },
+      test,
+    )
+
+  private fun document(field: ExpressionField, text: String) =
+    file.copy(path = field.name, text = text, caret = text.length)
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/444
+   *
+   * Each field edits its own backend document: opened when the field shows, its text and editor key
+   * saved by Done, closed when the balloon goes.
+   */
+  @Test
+  fun theFieldsEditTheirDocumentsAndDoneSavesTheirText() {
+    val opened = mutableListOf<ExpressionField>()
+    val closed = mutableListOf<String>()
+    val saved = mutableListOf<BreakpointSettings?>()
+    var open by mutableStateOf(true)
+    var documents by
+      mutableStateOf(
+        ExpressionField.entries.associate { it.name to document(it, "") },
+      )
+    val actions =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = { _, _ -> },
+        undo = {},
+        redo = {},
+        openExpressionEditor = { _, field, onShown ->
+          opened += field
+          onShown(field.name)
+        },
+        closeExpressionEditor = { closed += it },
+        closeBreakpointEditor = {
+          saved += it
+          open = false
+        },
+      )
+    showWithDocuments(actions, { documents }, open = { open }) {
+      waitForIdle()
+      assertEquals(listOf(ExpressionField.CONDITION), opened)
+      onNodeWithText("Suspend:").performClick()
+      waitForIdle()
+      assertEquals(listOf(ExpressionField.CONDITION, ExpressionField.LOG), opened)
+      documents =
+        mapOf(
+          "CONDITION" to document(ExpressionField.CONDITION, "a > 1"),
+          "LOG" to document(ExpressionField.LOG, "a + 2"),
+        )
+      waitForIdle()
+      onNodeWithText("Done").performClick()
+      waitForIdle()
+    }
+    val settings = requireNotNull(saved.single())
+    assertEquals("a > 1" to "a + 2", settings.condition to settings.logExpression)
+    assertEquals("CONDITION" to "LOG", settings.conditionEditor to settings.logExpressionEditor)
+    assertEquals(setOf("CONDITION", "LOG"), closed.toSet())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/444
+   *
+   * With the condition's completion popup open, Enter takes its item and the balloon stays
+   * (BreakpointEditor's doneAction is disabled); once it is gone, Enter is Done.
+   */
+  @Test
+  fun enterTakesTheFieldsLookupItemThenCloses() {
+    val lookupKeys = mutableListOf<LookupKey>()
+    val saved = mutableListOf<BreakpointSettings?>()
+    var lookup by mutableStateOf<Lookup?>(null)
+    val actions =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = { _, _ -> },
+        undo = {},
+        redo = {},
+        lookupKey = { lookupKeys += it },
+        openExpressionEditor = { _, field, onShown -> onShown(field.name) },
+        closeBreakpointEditor = { saved += it },
+      )
+    val documents = mapOf("CONDITION" to document(ExpressionField.CONDITION, "a.to"))
+    showWithDocuments(actions, { documents }, { lookup }) {
+      waitForIdle()
+      lookup =
+        Lookup(
+          "CONDITION",
+          listOf(LookupItem("1", "toString", "toString", "()", "String", null, false, false)),
+          0,
+          "to",
+          true,
+          null,
+        )
+      waitForIdle()
+      lookupKeys.clear()
+      onNodeWithTag("conditionField").performKeyInput { pressKey(Key.Enter) }
+      waitForIdle()
+      assertEquals(listOf(LookupKey.ACCEPT), lookupKeys)
+      assertEquals(0, saved.size)
+      lookup = null
+      waitForIdle()
+      onNodeWithTag("conditionField").performKeyInput { pressKey(Key.Enter) }
+      waitForIdle()
+      assertEquals(listOf("a.to"), saved.map { it?.condition })
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/444
+   *
+   * The balloon opens with the focus in the condition, or in the log expression for Add Logging
+   * Breakpoint (XLightBreakpointPropertiesPanel's focus listener), and the document that replaces
+   * the plain field keeps it.
+   */
+  @Test
+  fun theFocusStartsInTheFieldTheClientPicks() {
+    for ((logging, field) in listOf(false to "CONDITION", true to "LOG")) {
+      val focused = mutableListOf<String?>()
+      val shows = mutableMapOf<ExpressionField, (String) -> Unit>()
+      val actions =
+        EditorActions(
+          type = {},
+          key = {},
+          moveCaret = { _, _ -> },
+          undo = {},
+          redo = {},
+          openExpressionEditor = { _, opened, onShown -> shows[opened] = onShown },
+          focusEmbedded = { focused += it },
+        )
+      val documents = ExpressionField.entries.associate { it.name to document(it, "") }
+      showWithDocuments(actions, { documents }, logging = logging) {
+        waitForIdle()
+        shows.forEach { (opened, show) -> show(opened.name) }
+        waitForIdle()
+        assertEquals(field, focused.lastOrNull())
+      }
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/444
+   *
+   * A changed field saves its document's expression, language kept; one that has not caught up with
+   * the text is not used, and an unchanged field sends nothing.
+   */
+  @Test
+  fun aChangedFieldSavesItsDocumentsExpression() {
+    fun expression(text: String, mode: String) = buildJsonObject {
+      put("expression", text)
+      put("language", buildJsonObject { put("id", "JAVA") })
+      put("customInfo", JsonNull)
+      put("mode", mode)
+    }
+    val settings = Breakpoints.settingsOf(breakpoint)
+    val document = expression("a > 1", "EXPRESSION")
+    val typed = settings.copy(condition = "a > 1")
+    assertEquals(
+      listOf(BreakpointChange("setConditionExpression", document)),
+      Breakpoints.changes(breakpoint, typed, document),
+    )
+    val late = Breakpoints.changes(breakpoint, typed, expression("a >", "EXPRESSION")).single()
+    assertEquals(document, late.value)
+    val saved = breakpoint.copy(logExpression = expression("a", "EXPRESSION"))
+    assertEquals(
+      emptyList(),
+      Breakpoints.changes(
+        saved,
+        Breakpoints.settingsOf(saved),
+        logExpressionDocument = expression("a", "CODE_FRAGMENT"),
+      ),
+    )
   }
 }

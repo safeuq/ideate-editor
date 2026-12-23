@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,21 +18,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BreakpointSettings
 import io.github.safeuq.ideate.client.session.Breakpoints
+import io.github.safeuq.ideate.client.session.ExpressionField
 import io.github.safeuq.ideate.client.session.LineBreakpoint
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
+import io.github.safeuq.ideate.client.ui.component.FieldLook
 import io.github.safeuq.ideate.client.ui.component.Link
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
 import io.github.safeuq.ideate.client.ui.component.RadioButtonRow
 import io.github.safeuq.ideate.client.ui.component.TextField
+import io.github.safeuq.ideate.client.ui.component.fieldFrame
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -44,6 +54,12 @@ import io.github.safeuq.ideate.client.ui.theme.label
  * and Done. Done, Escape and Enter call [onDone] with the fields; [onChange] gets every change, so
  * a close from outside (a click outside, Escape with nothing focused) saves them too; [logging]
  * opens it as Add Logging Breakpoint ([Breakpoints.withLogging]).
+ *
+ * [expressionEditor] gives a field's backend document editor while it shows, null until the
+ * document comes (a plain text field then). Enter and Escape stay with the field while its
+ * completion popup shows (BreakpointEditor's doneAction is disabled with an active lookup). It
+ * opens with the focus in the condition, or in the log expression for a breakpoint that doesn't
+ * suspend or whose condition is off (XLightBreakpointPropertiesPanel's focus listener).
  */
 @Composable
 fun BreakpointEditorBalloon(
@@ -53,14 +69,34 @@ fun BreakpointEditorBalloon(
   onDone: (BreakpointSettings) -> Unit,
   modifier: Modifier = Modifier,
   onChange: (BreakpointSettings) -> Unit = {},
+  expressionEditor: @Composable (ExpressionField) -> BreakpointFieldEditor? = { null },
 ) {
   val fonts = LocalClientFonts.current
-  var settings by
+  var edited by
     remember(breakpoint.id) {
       val loaded = Breakpoints.settingsOf(breakpoint)
       mutableStateOf(if (logging) Breakpoints.withLogging(loaded) else loaded)
     }
-  var showActions by remember(breakpoint.id) { mutableStateOf(!settings.suspend) }
+  var showActions by remember(breakpoint.id) { mutableStateOf(!edited.suspend) }
+  val conditionEditor = expressionEditor(ExpressionField.CONDITION)
+  val logEditor = if (showActions) expressionEditor(ExpressionField.LOG) else null
+  // A field on a document has the document's text.
+  val settings =
+    edited.copy(
+      condition = conditionEditor?.text ?: edited.condition,
+      logExpression = logEditor?.text ?: edited.logExpression,
+      conditionEditor = conditionEditor?.key,
+      logExpressionEditor = logEditor?.key,
+    )
+  val lookupShown = conditionEditor?.lookupShown == true || logEditor?.lookupShown == true
+  val focusedField =
+    remember(breakpoint.id) {
+      when {
+        edited.suspend && edited.conditionEnabled -> ExpressionField.CONDITION
+        edited.logExpressionEnabled -> ExpressionField.LOG
+        else -> null
+      }
+    }
   SideEffect { onChange(settings) }
   val fill = Islands.color("Panel.background")
   val border = Islands.color("DebuggerPopup.borderColor")
@@ -68,7 +104,7 @@ fun BreakpointEditorBalloon(
     modifier
       .width(BREAKPOINT_BALLOON_WIDTH)
       .onPreviewKeyEvent { event ->
-        val closes = event.key == Key.Escape || event.key == Key.Enter
+        val closes = !lookupShown && (event.key == Key.Escape || event.key == Key.Enter)
         if (closes && event.type == KeyEventType.KeyDown) onDone(settings)
         closes
       }
@@ -85,7 +121,7 @@ fun BreakpointEditorBalloon(
         settings.enabled,
         labelGap = BALLOON_LABEL_GAP,
       ) {
-        settings = settings.copy(enabled = it)
+        edited = edited.copy(enabled = it)
         onEnabled(it)
       }
     }
@@ -100,7 +136,7 @@ fun BreakpointEditorBalloon(
         Modifier.padding(start = 4.dp),
         labelGap = BALLOON_LABEL_GAP,
       ) {
-        settings = settings.copy(suspend = it)
+        edited = edited.copy(suspend = it)
         if (!it) showActions = true
       }
       RadioButtonRow(
@@ -109,7 +145,7 @@ fun BreakpointEditorBalloon(
         Modifier.padding(start = 103.dp),
         enabled = settings.suspend,
       ) {
-        settings = settings.copy(suspendThread = false)
+        edited = edited.copy(suspendThread = false)
       }
       RadioButtonRow(
         IdeateBundle.message("breakpoint.editor.suspend.thread"),
@@ -117,7 +153,7 @@ fun BreakpointEditorBalloon(
         Modifier.padding(start = 155.dp),
         enabled = settings.suspend,
       ) {
-        settings = settings.copy(suspendThread = true)
+        edited = edited.copy(suspendThread = true)
       }
     }
     ExpressionRow(
@@ -125,8 +161,11 @@ fun BreakpointEditorBalloon(
       hasExpression = breakpoint.condition != null,
       checked = settings.conditionEnabled,
       text = settings.condition,
-      onChecked = { settings = settings.copy(conditionEnabled = it) },
-      onText = { settings = settings.copy(condition = it) },
+      onChecked = { edited = edited.copy(conditionEnabled = it) },
+      onText = { edited = edited.copy(condition = it) },
+      editor = conditionEditor,
+      takesFocus = focusedField == ExpressionField.CONDITION,
+      tag = "conditionField",
     )
     // shortcut: the logging rows' spacing was not measured (the client showed only the suspend
     // rows); they use the same 5 gap and 4 start.
@@ -138,10 +177,10 @@ fun BreakpointEditorBalloon(
       ) {
         BasicText(IdeateBundle.message("breakpoint.editor.log"), style = fonts.label())
         CheckboxRow(IdeateBundle.message("breakpoint.editor.log.message"), settings.logMessage) {
-          settings = settings.copy(logMessage = it)
+          edited = edited.copy(logMessage = it)
         }
         CheckboxRow(IdeateBundle.message("breakpoint.editor.log.stack"), settings.logStack) {
-          settings = settings.copy(logStack = it)
+          edited = edited.copy(logStack = it)
         }
       }
       ExpressionRow(
@@ -149,15 +188,18 @@ fun BreakpointEditorBalloon(
         hasExpression = breakpoint.logExpression != null,
         checked = settings.logExpressionEnabled,
         text = settings.logExpression,
-        onChecked = { settings = settings.copy(logExpressionEnabled = it) },
-        onText = { settings = settings.copy(logExpression = it) },
+        onChecked = { edited = edited.copy(logExpressionEnabled = it) },
+        onText = { edited = edited.copy(logExpression = it) },
+        editor = logEditor,
+        takesFocus = focusedField == ExpressionField.LOG,
+        tag = "logField",
       )
       CheckboxRow(
         IdeateBundle.message("breakpoint.editor.remove.once.hit"),
         settings.temporary,
         Modifier.padding(start = 4.dp),
       ) {
-        settings = settings.copy(temporary = it)
+        edited = edited.copy(temporary = it)
       }
     }
     // The client's five hidden rows before the buttons: 25 more than the gap.
@@ -184,11 +226,11 @@ private val DONE_LEFT = 105.dp
 
 /**
  * A condition or log expression: a checkbox once the breakpoint has an expression, else a plain
- * label (the panels' loadProperties `hideCheckbox`), and the expression under it.
+ * label (the panels' loadProperties `hideCheckbox`), and the expression under it: [editor], the
+ * breakpoint's backend document (XDebuggerExpressionComboBox), or a plain text field without one.
+ * The document replacing the plain field keeps the focus.
  *
- * shortcut: a one-line text field, not JetBrains Client's code editor (XDebuggerExpressionComboBox
- * with completion and highlighting); issue 444 brings that
- * (https://github.com/safeuq/ideate-editor/issues/444).
+ * shortcut: no history arrow and no expand icon (the client's combo has both).
  */
 @Composable
 private fun ExpressionRow(
@@ -198,7 +240,16 @@ private fun ExpressionRow(
   text: String,
   onChecked: (Boolean) -> Unit,
   onText: (String) -> Unit,
+  editor: BreakpointFieldEditor?,
+  takesFocus: Boolean,
+  tag: String,
 ) {
+  val fieldFocus = remember { FocusRequester() }
+  var focused by remember { mutableStateOf(takesFocus) }
+  val documentShown = editor != null
+  // Read before the plain field goes and loses the focus.
+  val focusedBefore = remember(documentShown) { focused }
+  LaunchedEffect(documentShown) { if (focusedBefore) fieldFocus.requestFocus() }
   // The client's label row (21, start 4, bottom 4), the gap, then the combo's 40 row with the field
   // at x 9 and y 6 inside its insets, 385 wide.
   Column(verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
@@ -210,10 +261,42 @@ private fun ExpressionRow(
       else BasicText(label, style = LocalClientFonts.current.label())
     }
     Box(Modifier.height(40.dp).padding(start = 9.dp, top = 6.dp)) {
-      TextField(text, onText, Modifier.width(385.dp))
+      val fieldModifier =
+        Modifier.testTag(tag).focusRequester(fieldFocus).onFocusChanged { focused = it.hasFocus }
+      if (editor == null) TextField(text, onText, fieldModifier.width(385.dp))
+      else
+        Box(
+          Modifier.width(385.dp)
+            .height(maxOf(FieldLook.height, editor.lineHeight))
+            .fieldFrame(focused)
+            // The text starts where the plain field's does: the editor has its own inset.
+            .padding(
+              start = FieldLook.horizontalPadding - EMBEDDED_EDITOR_INSET.dp,
+              end = FieldLook.horizontalPadding,
+            ),
+          contentAlignment = Alignment.CenterStart,
+        ) {
+          editor.content(
+            fieldModifier.fillMaxWidth().height(editor.lineHeight),
+            FieldLook.background.toArgb().toLong() and 0xFFFFFFFF,
+          )
+        }
     }
   }
 }
+
+/**
+ * A balloon field's backend document editor: its `embeddedEditors` [key], the document's [text],
+ * whether its completion popup shows, its [lineHeight], and [content], drawn with the field's
+ * modifier on its background (ARGB).
+ */
+class BreakpointFieldEditor(
+  val key: String,
+  val text: String,
+  val lookupShown: Boolean,
+  val lineHeight: Dp,
+  val content: @Composable (modifier: Modifier, background: Long) -> Unit,
+)
 
 /** The client's text-less check box (28 wide) and its own label 33 from its left (issue 449). */
 private val BALLOON_LABEL_GAP = 9.dp

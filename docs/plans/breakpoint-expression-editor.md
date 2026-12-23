@@ -399,3 +399,17 @@ The measurements table from af46f678 (row "Condition / Evaluate and log") alread
 - JetBrains Mono 13, line height 18 (not 22).
 
 Those numbers come from the dialog, which is 591 wide. The balloon's field is 385 wide (`ExpressionRow`), so scale the width only. Still to measure with the inspector before building: the balloon's combo insets, the arrow icon's look, and the history popup.
+
+## Addendum 2026-12-23 07:47 IST: the balloon's fields on backend documents (built)
+
+Condition and "Evaluate and log" now each edit their breakpoint's backend document, through the same path as the Log box.
+
+- **One path.** `EditorView`'s `expressionDocument(key, field, actions)` opens a field's document while the field shows and closes it when it goes. `ExpressionEditor` draws it, for the Log box and the balloon alike. "Evaluate and log" opens its document only once the logging rows show.
+- **Look.** `fieldFrame` (from `TextField`) gives the editor the text field's background, border and focus ring. The text starts where the plain field's does (9 in). The editor's line is 22 high, not the client's 18; it is centred in the field, so the text is on the same line as before.
+- **Enter and Escape.** They stay with the field while its completion popup shows (`BreakpointEditor`'s doneAction is disabled with an active lookup).
+- **Focus on opening** (`XLightBreakpointPropertiesPanel`'s focus listener): the condition; the log expression when the breakpoint doesn't suspend or its condition is off. The document keeps the focus when it replaces the plain field.
+- **Saving.** The session takes the documents' own text on close, so the last keys count. An unchanged field sends nothing. A changed one sends `expressionFlow`'s value when it has caught up with the text, else an expression made of the text with that value's language.
+
+Live check (`BreakpointBalloonLiveTest`, own backend): in both fields, `1 + 2 > tot` plus completion offers `total`, Enter takes it, the next Enter saves. The backend's breakpoint then has `{"expression":"1 + 2 > total","language":null,…}` (null as in D16) with mode `EXPRESSION` for the condition and `CODE_FRAGMENT` for the log expression. A backend asks its user before a second client identity joins, so each live run needs a fresh backend.
+
+Left: the combo's history arrow and expand icon, and the balloon's own combo insets measured in JetBrains Client.

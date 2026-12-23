@@ -96,7 +96,6 @@ import io.github.safeuq.ideate.client.session.BackendToolWindow
 import io.github.safeuq.ideate.client.session.ClientAction
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.ErrorStripe
-import io.github.safeuq.ideate.client.session.ExpressionField
 import io.github.safeuq.ideate.client.session.FRONTEND_ONLY_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.FocusedPane
 import io.github.safeuq.ideate.client.session.HeaderActions
@@ -1691,10 +1690,8 @@ private fun EditorIsland(
             breakpointEnabled = session::setBreakpointEnabled,
             closeBreakpointEditor = session::closeBreakpointEditor,
             saveLogpointExpression = session::saveLogpointExpression,
-            openLogpointEditor = { key, onShown ->
-              session.openExpressionEditor(key, ExpressionField.LOG, onShown)
-            },
-            closeLogpointEditor = session::closeExpressionEditor,
+            openExpressionEditor = session::openExpressionEditor,
+            closeExpressionEditor = session::closeExpressionEditor,
             focusEmbedded = session::focusEmbedded,
           )
         }
