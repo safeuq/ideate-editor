@@ -25,6 +25,8 @@ Example: carets at 10 (id 1) and 50 (id 2) → list `[id 1 @10, id 2 @50]`, prim
 - **Clone Caret Above/Below**: new carets from those furthest out in that direction; the opposite direction right after takes them away again (`CloneCaretActionHandler`, levels kept while the action repeats).
 - **Next / previous / all occurrences**: run on the client (`ActionRemoteBehaviorSpecification.Frontend`). With nothing selected, the first press selects the word and searches whole words from then on; always case-sensitive (`SelectOccurrencesActionHandler`).
 - At most 1000 carets (`editor.max.caret.count`).
+- **Copy** joins the selections of all carets with a line break, an empty one included. When no caret has a selection each one copies its line, and the text always ends with a line break. The places of the parts travel along inside IntelliJ only (`CaretStateTransferableData`).
+- **Paste** splits the text again, one part for each caret (`EditorCopyPasteHelperImpl.pasteTransferable`, `ClipboardTextPerCaretSplitter`), and puts the parts in from the top down.
 
 ## Who changes what (agreed with the soft wraps work, issue 602)
 
@@ -41,7 +43,7 @@ Example: carets at 10 (id 1) and 50 (id 2) → list `[id 1 @10, id 2 @50]`, prim
 3. **Moving**: Left, Right, Up, Down, Home, End, word, page, each with selection. The targets in EditorView.kt and HomeKey.kt become functions from one caret to one caret (with its own preferred column), run for each caret, then merged. A plain click leaves one caret.
 4. **Drawing** (after 601): carets and selections as lists in `EditorLine`; the caret row's band for every caret's row as in IntelliJ, to be measured first; scrolling follows the primary.
 5. **Adding and removing**: Clone Caret Above/Below, Add Selection for Next Occurrence, Unselect Occurrence, Select All Occurrences, Add or Remove Caret with the mouse (⌥⇧ click), Esc. The keymap already names them, so they become reachable here and not before.
-6. **Clipboard**: Copy joins the carets' texts with line breaks; Paste gives each caret its own part when the counts match, else all of it to each.
+6. **Clipboard**: Copy, Cut and Paste by the rules above. Text from elsewhere is split at its line breaks. A text of one part goes to every caret; with more parts, caret 1 gets part 1, caret 2 part 2, and so on, and carets without a part get nothing. Example: "a\nb" at three carets gives `a`, `b` and nothing.
 7. **Find bar**: "Select All Occurrences" (⌃⌘G) in its ⋮ menu turns on.
 
 ## Rules for every step
