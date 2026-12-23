@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -230,11 +231,11 @@ internal fun DialogButtons(
   if (focused != null) LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
 }
 
-/** The dialog's own frame: background, rounded corners and outline. */
+/** The dialog's own frame: background, rounded corners, also cut from the content, and outline. */
 internal fun Modifier.dialogFrame(
   background: Color = Islands.islandBackground,
   outline: Color = DialogLook.outline,
-) = background(background, DialogLook.shape).border(1.dp, outline, DialogLook.shape)
+) = clip(DialogLook.shape).background(background).border(1.dp, outline, DialogLook.shape)
 
 /**
  * Measured on IntelliJ's "Open File or Project" dialog (Islands Dark, macOS, 2x screenshot), in dp
