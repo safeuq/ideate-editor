@@ -162,6 +162,9 @@ fun SettingsWindow(
         session.recheckSettingsPage(it)
       }
     }
+  RecheckAfterPopups(state.luxDialogs.map { it.id } + state.backendPopups.map { it.id }) {
+    selectedId?.let(recheck::queue)
+  }
   val status = session.settingsStatus
   // The Keymap page's changes, kept while other pages are shown.
   val keymaps = remember { KeymapSchemes() }
@@ -547,6 +550,17 @@ private fun NarrowBanner(
     )
     Link(IdeateBundle.message("settings.revert.changes"), onRevert, enabled = revertEnabled)
   }
+}
+
+/**
+ * Runs [recheck] when one of the backend's popups or dialogs over the page opens or closes, for
+ * ConfigurableEditor.isPopupOverEditor (ConfigurableEditor.java:222): a choice in a combo's list is
+ * a press in the popup, which the page's own input ([rechecksPage]) doesn't show. [shown]: the ids
+ * of the open ones.
+ */
+@Composable
+internal fun RecheckAfterPopups(shown: List<Int>, recheck: () -> Unit) {
+  LaunchedEffect(shown) { recheck() }
 }
 
 /**

@@ -765,3 +765,22 @@ Example, a phone of 360 × 720 dp at density 2:
 The last `keepForDiff` image belongs to the panel (`LuxDialog.diffBase`), no longer to its `LuxPainter`. Turning a phone
 on a Settings page, or a new font size, makes a new painter; the backend doesn't send the whole image again. Example: Code
 Editing's two radio buttons were gone after turning, with `[lux] not drawn: diff image without a base` in the log.
+
+## Addendum (2026-12-23, 14:38 IST): popups while a dialog is open on Android (issues 564, 575, 576)
+
+On Android a dialog is a window over the activity's, so a popup opened from the main window is under it. Example: the list
+of a combo on Settings > Editor > Code Editing opened behind the Settings window and could not be used. `popupsInDialog`
+(`LuxDialogView.kt`) names the window that draws the backend's popups:
+
+| Open | The backend's popup windows (a combo's list) | `BackendPopups` and the backend's menu |
+|---|---|---|
+| a backend dialog | `LuxPopup` in that dialog | `BackendOverlays` in that dialog |
+| Settings | `LuxPopup` in the page (`LuxPaneView`'s `popups`) | `BackendOverlays` in the Settings window |
+| neither, or the desktop | `LuxOwnerlessPopup` | `BackendOverlays` over the screen |
+
+The places the backend gives count from the window's top left, and a dialog's window covers the screen, so
+`Modifier.overWindow` lays `BackendOverlays` out from there. Ideate's own combos and menus need nothing: they are composed
+inside the dialog they belong to.
+
+A choice in such a list is a press in the popup, not on the page. `RecheckAfterPopups` checks the page again when a popup or
+a dialog over it opens or closes, so Apply gets enabled (IntelliJ: `ConfigurableEditor.isPopupOverEditor`).
