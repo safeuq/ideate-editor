@@ -435,6 +435,48 @@ class JetBrainsWorkspaceTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/536
+   *
+   * A moved window's `order` is saved, also for a closed window the file didn't list, and read
+   * back. An entry that had order -1 keeps Project's drop-down, which a missing `content_ui` would
+   * now turn into tabs.
+   */
+  @Test
+  fun theOrderOfTheButtonsIsSaved() {
+    val root = rootWithLayoutSample()
+    val file = File(root, "workspace/3M6sfp1V.xml")
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    val places = mapOf("Bookmarks" to Place.LEFT_TOP, "Project" to Place.LEFT_TOP)
+    val layout =
+      SavedLayout(
+        visible = emptySet(),
+        unifiedWeights = emptyMap(),
+        sideWeights = emptyMap(),
+        places = places,
+        orders = mapOf("Bookmarks" to 0, "Project" to 1),
+      )
+    workspace.saveLayout(projectId, layout)
+    val orders = workspace.readLayout(projectId)!!.orders
+    assertEquals(layout.orders, orders.filterKeys { it in places })
+
+    // Run is in the file but not listed by the backend now: only its order changes.
+    val run = windowInfo(root, "Run")
+    workspace.saveLayout(projectId, layout.copy(orders = layout.orders + ("Run" to 7)))
+    assertEquals("7", windowInfo(root, "Run").getAttribute("order"))
+    assertEquals(run.getAttribute("anchor"), windowInfo(root, "Run").getAttribute("anchor"))
+    assertEquals(run.getAttribute("visible"), windowInfo(root, "Run").getAttribute("visible"))
+
+    file.writeText(
+      file.readText().replace(Regex("""<window_info [^>]*id="Project"[^>]*/>"""), ""),
+    )
+    workspace.saveLayout(projectId, layout.copy(visible = setOf("Project"), orders = emptyMap()))
+    assertEquals("-1", windowInfo(root, "Project").getAttribute("order"))
+    workspace.saveLayout(projectId, layout)
+    assertEquals("1", windowInfo(root, "Project").getAttribute("order"))
+    assertEquals("combo", windowInfo(root, "Project").getAttribute("content_ui"))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/482
    *
    * Group Tabs is `content_ui="combo"`, left out for tabs; a window nothing is known of keeps its

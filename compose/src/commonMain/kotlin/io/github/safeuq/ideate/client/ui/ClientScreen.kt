@@ -589,6 +589,7 @@ fun ClientScreen(
             weights,
             latestButtons.value,
             buttonsLayout?.grouped,
+            buttonsLayout?.orders,
             recent,
             page,
             showBottom,
@@ -607,6 +608,7 @@ fun ClientScreen(
               if (rememberSizeForEachWindow) windowWeights else emptyMap(),
               buttonsLayout?.hiddenButtons.orEmpty(),
               buttonsLayout?.grouped.orEmpty(),
+              buttonsLayout?.orders.orEmpty(),
             )
           val saved =
             if (layout == ScreenLayout.WIDE) wide.copy(recent = recent)
@@ -691,11 +693,10 @@ fun ClientScreen(
     // Move To: the window's button and the window go to [place]; open, it stays open there (in
     // place of a window open at that place, as IntelliJ shows one window per place). Saved as the
     // window's anchor and side_tool, as JetBrains Client's setSideToolAndAnchor stores it.
-    fun moveWindow(window: ToolWindow, place: Place) {
+    fun moveWindow(window: ToolWindow, place: Place, before: ToolWindow? = null) {
       val wasOpen = windows.isOpen(window)
       windows.close(window)
-      val base = buttonsLayout ?: SavedLayout(emptySet(), emptyMap(), emptyMap())
-      buttonsLayout = base.copy(places = base.places + (window.id to place))
+      buttonsLayout = buttonsLayout.moved(latestButtons.value, window, place, before)
       if (wasOpen) windows.open(ToolWindow(window.id, window.title, window.icon, place))
     }
 
@@ -2357,7 +2358,8 @@ private val MAIN_MENU_BUTTON_SWITCH = System.getenv("CLIENT_MAIN_MENU_BUTTON") =
  * Structure open, `leftSplit` 0.6 → `sideWeights = {"Project": 0.6, "Structure": 0.4}`.
  * [neverListed]: saved open windows the backend never listed, written closed. [windowWeights]: each
  * window's own width, empty unless "Remember size for each tool window" is on. [hiddenButtons]: the
- * windows without a bar button by the user's choice.
+ * windows without a bar button by the user's choice. [orders]: the buttons' order, as read from the
+ * file or set by a move ([moved]).
  */
 internal fun savedLayout(
   windows: ToolWindowState,
@@ -2367,6 +2369,7 @@ internal fun savedLayout(
   windowWeights: Map<String, Float> = emptyMap(),
   hiddenButtons: Set<String> = emptySet(),
   grouped: Map<String, Boolean> = emptyMap(),
+  orders: Map<String, Int> = emptyMap(),
 ): SavedLayout {
   val sideWeights = mutableMapOf<String, Float>()
   for (side in Side.entries) {
@@ -2384,6 +2387,7 @@ internal fun savedLayout(
     windowWeights = windowWeights,
     hiddenButtons = hiddenButtons,
     grouped = grouped,
+    orders = orders,
     places =
       neverListed +
         (buttons.byPlace.values.flatten() + buttons.more + windows.open.values).associate {

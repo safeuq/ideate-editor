@@ -5,6 +5,7 @@ import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import io.github.safeuq.ideate.client.ui.Place
 import io.github.safeuq.ideate.client.ui.Side
+import io.github.safeuq.ideate.client.ui.groupsTabs
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -682,6 +683,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
           id !in layout.visible &&
           id !in layout.windowWeights &&
           id !in layout.hiddenButtons &&
+          id !in layout.orders &&
           layout.grouped[id] != true
       )
         continue
@@ -712,6 +714,13 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       // WindowInfoImpl.isShowStripeButton: written only when it isn't the default, true.
       if (id in layout.hiddenButtons) window.setAttribute("show_stripe_button", "false")
       else window.removeAttribute("show_stripe_button")
+      // The first real order on an entry Ideate made: without content_ui it would now read as tabs.
+      layout.orders[id]?.let { order ->
+        val hadNoOrder = (window.getAttribute("order").toIntOrNull() ?: -1) < 0
+        if (hadNoOrder && !window.hasAttribute("content_ui") && layout.groupsTabs(id))
+          window.setAttribute("content_ui", "combo")
+        window.setAttribute("order", "$order")
+      }
       // WindowInfoImpl.contentUiType: written only when it isn't the default, TABBED. An entry with
       // order -1 needs it in words, as readLayout takes a missing one for unknown.
       layout.grouped[id]?.let {
@@ -721,6 +730,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         else window.removeAttribute("content_ui")
       }
     }
+    // A window the backend doesn't list now (Commit without version control) shares its side's
+    // order: a move shifts it too.
+    for ((id, order) in layout.orders) if (id !in layout.places)
+      stored[id]?.setAttribute("order", "$order")
     for (side in Side.entries) {
       val name = side.name.lowercase()
       layout.unifiedWeights[name]?.let { unified?.setAttribute(name, "$it") }

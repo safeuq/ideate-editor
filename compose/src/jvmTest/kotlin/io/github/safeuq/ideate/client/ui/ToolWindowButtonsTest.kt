@@ -87,6 +87,64 @@ class ToolWindowButtonsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/536
+   *
+   * A moved window goes in front of the given one or last, as `DesktopLayout.setAnchor`: the others
+   * of that side go up by one, also Learn, which has no button.
+   */
+  @Test
+  fun aMovedWindowTakesItsPlaceInTheOrder() {
+    val backend =
+      listOf(
+        BackendToolWindow("Commit", "Commit", null, "LEFT"),
+        BackendToolWindow("Structure", "Structure", null, "LEFT", split = true),
+        BackendToolWindow("Database", "Database", null, "RIGHT"),
+      )
+    val saved =
+      SavedLayout(
+        visible = emptySet(),
+        unifiedWeights = emptyMap(),
+        sideWeights = emptyMap(),
+        places =
+          mapOf(
+            "Project" to Place.LEFT_TOP,
+            "Learn" to Place.LEFT_TOP,
+            "Commit" to Place.LEFT_TOP,
+            "Structure" to Place.LEFT_BOTTOM,
+          ),
+        orders = mapOf("Project" to 0, "Learn" to 1, "Commit" to 2, "Structure" to 3),
+        hiddenButtons = setOf("Learn"),
+      )
+    val buttons = toolWindowButtons(backend, saved)
+    fun window(id: String) = buttons.byPlace.values.flatten().first { it.id == id }
+    fun ids(layout: SavedLayout, place: Place) =
+      toolWindowButtons(backend, layout).byPlace[place].orEmpty().map { it.id }
+
+    val reordered = saved.moved(buttons, window("Commit"), Place.LEFT_TOP, window("Project"))
+    assertEquals(
+      mapOf("Commit" to 0, "Project" to 1, "Learn" to 2, "Structure" to 3),
+      reordered.orders,
+    )
+    assertEquals(listOf("Commit", "Project"), ids(reordered, Place.LEFT_TOP))
+
+    // To the other side: Database has no order yet, so both get one.
+    val across = saved.moved(buttons, window("Commit"), Place.RIGHT_TOP, window("Database"))
+    assertEquals(listOf("Commit", "Database"), ids(across, Place.RIGHT_TOP))
+    assertEquals(listOf("Project"), ids(across, Place.LEFT_TOP))
+
+    // Move To: last of its half.
+    val last = saved.moved(buttons, window("Project"), Place.LEFT_BOTTOM)
+    assertEquals(listOf("Structure", "Project"), ids(last, Place.LEFT_BOTTOM))
+    // Without a file.
+    val bare = toolWindowButtons(backend)
+    val none: SavedLayout? = null
+    assertEquals(
+      listOf("Commit", "Project"),
+      ids(none.moved(bare, window("Commit"), Place.LEFT_TOP, window("Project")), Place.LEFT_TOP),
+    )
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/172
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/35

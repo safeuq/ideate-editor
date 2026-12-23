@@ -271,6 +271,37 @@ fun SavedLayout?.shown(window: ToolWindow): SavedLayout {
 }
 
 /**
+ * The layout after [window] moved to [place], in front of [before] or last there: Move To and a
+ * dragged button. As `DesktopLayout.setAnchor`, the windows of a side share one `order` over both
+ * halves, those after the moved one go up by one, and `normalizeOrder` numbers them from 0.
+ * Example: Project 0, Commit 1, Structure 2 (split); Commit in front of Project gives Commit 0,
+ * Project 1, Structure 2. Windows without a button keep their place in the order; [buttons] gives
+ * the shown ones that have no order yet.
+ */
+fun SavedLayout?.moved(
+  buttons: ToolWindowButtons,
+  window: ToolWindow,
+  place: Place,
+  before: ToolWindow? = null,
+): SavedLayout {
+  val base = this ?: SavedLayout(emptySet(), emptyMap(), emptyMap())
+  val ordered =
+    base.orders.keys.filter { base.places[it]?.side == place.side }.sortedBy { base.orders[it] }
+  val shown =
+    Place.entries
+      .filter { it.side == place.side }
+      .flatMap { buttons.byPlace[it].orEmpty() }
+      .map { it.id }
+  val side = ((ordered + shown).distinct() - window.id).toMutableList()
+  val at = before?.let { side.indexOf(it.id) } ?: -1
+  side.add(if (at < 0) side.size else at, window.id)
+  return base.copy(
+    places = base.places + (window.id to place),
+    orders = base.orders + side.withIndex().associate { (order, id) -> id to order },
+  )
+}
+
+/**
  * The layout after Remove from Sidebar on [window]: no bar button until it is shown again
  * ([shown]), as `ToolWindowManagerImpl.hideToolWindow(removeFromStripe = true)` sets
  * `isShowStripeButton = false`. The window is in ⋯ then. It also stops counting as open: an open
