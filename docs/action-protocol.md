@@ -549,3 +549,32 @@ Live, 2026-12-23: the Ports tab's + menu left open for 65 s, then a row chosen: 
 Console: the backend still answered for them 96 s after their ids came. Unused ids went back 10 s after the first answer.
 Not checked: a phone. Not registered: the actions the backend announces by itself (`registerActions`), which Ideate
 keeps for Search Everywhere and the keymap; none with a dynamic id has been seen there, but nobody looked for one.
+
+## Addendum (2026-12-24, 13:49 IST): a refused action keeps its place (issue 526)
+
+Type `a`, press Reformat Code, type `b` at once, and the backend refuses the action's run
+("Caret position was changed"):
+
+| | Sent again | Order on the backend |
+|---|---|---|
+| Before | `a`, `b`, then a new `update` for the action, then its run | `a`, `b`, Reformat Code |
+| Now | `a`, the action's run, `b` | `a`, Reformat Code, `b` |
+
+JetBrains Client holds edits and actions in one queue and sends what is pending again in that order
+(`FrontendAsyncRequestExecutorNew.resendPendingRequests`). Ideate has the edits in each editor's
+`EditSession` and the actions in `ActionMenus`; `ClientSession.resendInOrder` puts both back in the
+order of their request ids.
+
+- The action goes with the carets it had when it was pressed (`EditSession.actionTimestamps(beforeRequest)`),
+  not those after `b`.
+- There is no second `update`: its answer takes a few milliseconds, and later letters went first
+  meanwhile. The presentation of the first `update` is sent again.
+- The limits stay: 3 s after the first run (`REPEAT_MS`), `UPDATE_TRIES` in all.
+- An edit that is refused twice is given up, and its editor's later edits are replayed first; an
+  action then runs after them, at the carets of that time.
+
+Live (`ShortcutAfterTypingLiveTest`, now with a letter right after the shortcut; 40 lines, a fresh
+backend): 32 presses, one refused, each ran exactly once, and all 64 letters were there in the order
+they were typed.
+
+The wait of up to 3 s for the first answer (D31) is unchanged.

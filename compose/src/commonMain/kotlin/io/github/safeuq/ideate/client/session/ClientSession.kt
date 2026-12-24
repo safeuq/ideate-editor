@@ -3052,7 +3052,7 @@ class ClientSession(
         context,
         disabled = disabled,
         enabled = { answered(true) },
-        again = { context },
+        again = { _ -> context },
       )
     }
   }
@@ -5004,10 +5004,7 @@ class ClientSession(
         // The backend ignores requests sent with an older retry timestamp than its own.
         if (response is RdRetryResponse) retryTimestamp = response.retryTimestamp
         if (response is RdRetryResponse && actionMenus?.isRunning(response.requestId) == true) {
-          // The backend now drops every request sent with the older timestamp: the edits first,
-          // then the action, in the caret's new place.
-          editSessions.values.forEach { it.resendPending() }
-          actionMenus?.retry(response.requestId)
+          resendInOrder(response.requestId)
           continue
         }
         if (actionMenus?.response(response) == true) continue
@@ -5018,11 +5015,13 @@ class ClientSession(
             editSessions.values.toList().answered(session, response.requestId, response.patch)
           is RdRetryResponse -> {
             log("Request ${response.requestId} to be sent again: ${response.message}")
-            session.retry(response.requestId, response.message)
-            // The backend now drops every request sent with the older timestamp, other editors'
-            // too.
-            editSessions.values.filter { it !== session }.forEach { it.resendPending() }
-            actionMenus?.retry(response.requestId)
+            var resent = false
+            session.retry(response.requestId, response.message) {
+              resent = true
+              resendInOrder(response.requestId)
+            }
+            // Given up: the session sent its other edits again itself.
+            if (!resent) resendInOrder(response.requestId, sentAlready = session)
           }
           else -> {
             log("Request ${response.requestId} not applied: $response")
@@ -6840,6 +6839,17 @@ class ClientSession(
         recovering = false
       }
     }
+  }
+
+  /**
+   * The backend asked for request [refused] again and now drops every request sent with the older
+   * retry timestamp, other editors' too: the pending edits and the actions not run yet go again, in
+   * the order of the first time. The edits of [sentAlready] went before.
+   */
+  private fun resendInOrder(refused: Long, sentAlready: EditSession? = null) {
+    val edits = editSessions.values.filter { it !== sentAlready }.flatMap { it.resends() }
+    val actions = actionMenus?.repeats(refused, inPlace = sentAlready == null).orEmpty()
+    (edits + actions).sortedBy { (requestId, _) -> requestId }.forEach { (_, send) -> send() }
   }
 
   private fun sendRequest(request: RdRequest): Long {

@@ -1046,11 +1046,13 @@ class EditSession(
    * are then not the backend's, so every later Enter would be dropped the same way while typed
    * characters still land (pending row 99, docs/plans/typing-out-of-step.md). That is a failed
    * version check, so the backend's state is taken instead.
+   *
+   * [resend] sends the pending requests again when none of them is given up.
    */
-  fun retry(requestId: Long, message: String = "") {
+  fun retry(requestId: Long, message: String = "", resend: () -> Unit = ::resendPending) {
     val head = pending.firstOrNull() ?: return
     // A stale retry (not the oldest request, or something was applied since it went) only resends.
-    if (head.requestId != requestId || head.sentAfter != applied) return resendPending()
+    if (head.requestId != requestId || head.sentAfter != applied) return resend()
     if (head.retried && message.endsWith(BEYOND_RECOVERING)) {
       // The key is lost with the pending edits; always logged, so a sighting shows whose version
       // was wrong (row 99).
@@ -1070,15 +1072,19 @@ class EditSession(
       return runWhenAnswered()
     }
     head.retried = true
-    resendPending()
+    resend()
   }
 
   /** Sends every pending request again: the retry timestamp moved (here or for another editor). */
-  fun resendPending() {
-    for (request in pending) {
-      request.requestId = send(request.request)
-      request.sentAfter = applied
-    }
+  fun resendPending() = resends().forEach { (_, resend) -> resend() }
+
+  /** What [resendPending] does, by request id, for the caller to put between other requests. */
+  fun resends(): List<Pair<Long, () -> Unit>> = pending.map { request ->
+    request.requestId to
+      {
+        request.requestId = send(request.request)
+        request.sentAfter = applied
+      }
   }
 
   /** The editor's id in the rd protocol, as `getEditorStates` takes it. */
@@ -1893,13 +1899,16 @@ class EditSession(
     )
 
   /** The state the action is invoked in (caret before the action), as JetBrains Client sends it. */
-  fun actionTimestamps(): ActionTimestampSetModel {
-    val document = DocumentTimestampModel(identity.documentId, documentVersion)
+  fun actionTimestamps(beforeRequest: Long? = null): ActionTimestampSetModel {
+    val state =
+      beforeRequest?.let { id -> pending.firstOrNull { it.requestId > id } }?.undoState
+        ?: snapshot()
+    val document = DocumentTimestampModel(identity.documentId, state.version)
     return ActionTimestampSetModel(
       listOf(
         com.jetbrains.rd.ide.model.EditorTimestampModel(
           identity.editorId,
-          carets.map {
+          state.carets.map {
             CaretTimestampModel(
               RangeMarkerTimestampModel(
                 RdTextRange(it.selectionStart, it.selectionEnd),

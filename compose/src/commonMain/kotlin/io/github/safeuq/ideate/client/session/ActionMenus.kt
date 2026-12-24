@@ -67,8 +67,15 @@ internal class ActionMenus(
   /** Requests of chosen items, to log the backend's answer and then call [Running.done]. */
   private val running = mutableMapOf<Long, Running>()
 
-  /** [again] asks for the action once more, null when it isn't to be repeated. */
-  private class Running(val actionId: String, val done: () -> Unit, val again: (() -> Unit)?)
+  /**
+   * [again] gives what sends the action once more, as it was before the later request it is given
+   * (null: as it is now); null when it isn't to be repeated.
+   */
+  private class Running(
+    val actionId: String,
+    val done: () -> Unit,
+    val again: ((beforeRequest: Long?) -> () -> Unit)?,
+  )
 
   /**
    * Asks for [groupId]'s items in [place] and publishes them as menu number [serial]. The backend
@@ -221,16 +228,23 @@ internal class ActionMenus(
    * The backend asked for request [requestId] again (`RdRetryResponse`, e.g. "Caret position was
    * changed") and drops every later request sent with the older retry timestamp without an answer
    * (docs/edit-protocol-backend.md 2.5). So the runs from [requestId] on didn't happen: a
-   * shortcut's is asked for again. Earlier ones were processed, and repeating them would run them
-   * twice. The pending edits must have been sent again before this.
+   * shortcut's is sent again. Earlier ones were processed, and repeating them would run them twice.
+   *
+   * What sends each one again, by request id: the caller puts them between the pending edits, in
+   * the order of the first time (`FrontendAsyncRequestExecutorNew.resendPendingRequests`). With
+   * [inPlace] an action gets the carets it had there, else, when the edits were sent already, those
+   * of now.
    */
-  fun retry(requestId: Long) {
-    for (id in running.keys.filter { it >= requestId }.sorted()) {
-      val run = running.remove(id) ?: continue
-      log("${run.actionId} did not run: the backend asked for request $requestId again")
-      run.again?.invoke() ?: run.done()
-    }
-  }
+  fun repeats(requestId: Long, inPlace: Boolean): List<Pair<Long, () -> Unit>> =
+    running.keys
+      .filter { it >= requestId }
+      .sorted()
+      .map { id ->
+        val run = running.getValue(id)
+        running -= id
+        log("${run.actionId} did not run: the backend asked for request $requestId again")
+        id to (run.again?.invoke(id.takeIf { inPlace }) ?: run.done)
+      }
 
   /**
    * The children of [roots] and of every group under them (`AsyncActionsModel.getChildren`, the
@@ -346,6 +360,9 @@ internal class ActionMenus(
    * more when it gets to it late (`PatchEngineRetryException`: "The offset was changed beyond
    * recovering"), and answers Cancelled (issue 520). `update` runs nothing, so asking twice is
    * safe. The action doesn't run when [enabled] gives false: nobody waits for it any more.
+   *
+   * A refused run is sent again too, for at most [REPEAT_MS], without a new `update`: that would
+   * let letters typed meanwhile go first (issue 526). [again] gets the refused request's id then.
    */
   fun runAction(
     actionId: String,
@@ -355,7 +372,7 @@ internal class ActionMenus(
     done: () -> Unit = {},
     disabled: () -> Unit = {},
     enabled: () -> Boolean = { true },
-    again: (() -> ActionTimestampSetModel)? = null,
+    again: ((beforeRequest: Long?) -> ActionTimestampSetModel)? = null,
     triesLeft: Int = UPDATE_TRIES - 1,
   ) {
     val request =
@@ -369,7 +386,7 @@ internal class ActionMenus(
             return@advise runAction(
               actionId,
               place,
-              again(),
+              again(null),
               inputEvent,
               done,
               disabled,
@@ -383,23 +400,23 @@ internal class ActionMenus(
       if (presentation.isEnabled) {
         if (!enabled()) return@advise log("$actionId not run: its answer came too late")
         val since = System.nanoTime()
-        val repeat = again?.takeIf { triesLeft > 0 }
-        send(actionId, presentation, place, timestamps, done, inputEvent) {
-          if (repeat == null) done()
-          else
-            runAction(
-              actionId,
-              place,
-              repeat(),
-              inputEvent,
-              done,
-              // The key was answered already.
-              disabled = done,
-              enabled = { System.nanoTime() - since < REPEAT_MS * 1_000_000 },
-              repeat,
-              triesLeft - 1,
-            )
+        fun run(timestamps: ActionTimestampSetModel, triesLeft: Int) {
+          val repeat =
+            again
+              ?.takeIf { triesLeft > 0 }
+              ?.let { again ->
+                { beforeRequest: Long? ->
+                  val then = again(beforeRequest)
+                  val sendAgain = {
+                    if (System.nanoTime() - since < REPEAT_MS * 1_000_000) run(then, triesLeft - 1)
+                    else done()
+                  }
+                  sendAgain
+                }
+              }
+          send(actionId, presentation, place, timestamps, done, inputEvent, repeat)
         }
+        run(timestamps, triesLeft)
       } else {
         log("$actionId is disabled here")
         disabled()
@@ -414,7 +431,7 @@ internal class ActionMenus(
     timestamps: ActionTimestampSetModel,
     done: () -> Unit = {},
     inputEvent: InputEventModel? = null,
-    again: (() -> Unit)? = null,
+    again: ((beforeRequest: Long?) -> () -> Unit)? = null,
   ) {
     // The backend runs only an action whose presentation, as sent back, is enabled: the one the
     // menu showed, or the one `update` returned.

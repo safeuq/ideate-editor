@@ -15,9 +15,11 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
  */
 class ShortcutAfterTypingLiveTest {
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/520
+   * Bug: https://github.com/safeuq/ideate-editor/issues/520 and
+   * https://github.com/safeuq/ideate-editor/issues/526
    *
-   * A character, then Reformat Code 0, 20, 40 and 100 ms later: it runs every time, and once.
+   * A character, then Reformat Code 0, 20, 40 and 100 ms later, then a character at once: it runs
+   * every time, and once, and no character is lost.
    */
   @Test
   fun aShortcutRunsRightAfterTyping() {
@@ -50,6 +52,7 @@ class ShortcutAfterTypingLiveTest {
           val answer = CompletableFuture<Boolean>()
           session.runEditorAction("ReformatCode") { answer.complete(it) }
           val ran = answer.get(20, TimeUnit.SECONDS)
+          session.type('b')
           val waited = (System.nanoTime() - start) / 1_000_000
           println("[520] round $round, $delay ms after typing: ran $ran after $waited ms")
           Thread.sleep(300)
@@ -59,6 +62,10 @@ class ShortcutAfterTypingLiveTest {
           if (!ran || runs != 1) lost += "round $round, $delay ms: enabled $ran, ran $runs times"
         }
       }
+      val typed = "// " + "ab".repeat(ROUNDS * 4) + "\n"
+      val state = session.state.value
+      if (typed !in state.editors.single { it.path == state.selectedEditor }.text)
+        lost += "characters"
     } finally {
       File(System.getenv("DRIVER_OUT") ?: "build/driver")
         .apply { mkdirs() }

@@ -148,7 +148,7 @@ class ShortcutAfterTypingTest {
    *
    * The backend refuses the run ("Caret position was changed") and drops what was sent after it.
    * The typed letter goes out again before the action, both with the new retry timestamp, and the
-   * action is asked for at the caret after the letter. A success then ends it.
+   * action runs at the caret after the letter. A success then ends it.
    */
   @Test
   fun aRefusedRunIsRepeatedAfterThePendingEdits() {
@@ -163,10 +163,41 @@ class ShortcutAfterTypingTest {
     assertEquals(1, again.count { it.request is RdCallActionRequest })
     assertTrue(again.last().request is RdCallActionRequest, "The action went before the letter")
     assertEquals(List(again.size) { RdRetryTimestamp(1, 0) }, again.map { it.retryTimestamp })
-    assertEquals(4, caretOf(updates.last()))
+    assertEquals(4, caretOf((again.last().request as RdCallActionRequest).timestampSetModel))
     respond { RdSuccessResponse(null, runs.last().requestId) }
     assertEquals(2, runs.size)
     assertEquals(listOf(true), answers.toList())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/526
+   *
+   * A letter typed before the refusal came stays behind the action, which runs at the caret it was
+   * pressed at. Before, the letter went first.
+   */
+  @Test
+  fun aLetterTypedAfterARefusedRunStaysBehindIt() {
+    val session = session(failures = 0)
+    session.type('a')
+    press(session)
+    session.type('b')
+    fakeBackend.settle()
+    val sent = requests.toList()
+    val run = sent.indexOf(runs.single())
+    retry(runs.single().requestId)
+    val again = requests.drop(sent.size)
+    assertEquals(
+      sent.takeLast(again.size).map { it.request::class },
+      again.map { it.request::class },
+    )
+    val runAgain = again.indexOfFirst { it.request is RdCallActionRequest }
+    assertTrue(runAgain in 1 until again.lastIndex, "Not between the letters: $again")
+    assertEquals(sent.size - run, again.size - runAgain)
+    assertEquals(
+      4,
+      caretOf((again[runAgain].request as RdCallActionRequest).timestampSetModel),
+    )
+    assertEquals(1, updates.size)
   }
 
   /**
