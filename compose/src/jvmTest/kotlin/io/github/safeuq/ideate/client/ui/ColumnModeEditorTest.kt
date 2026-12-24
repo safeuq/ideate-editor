@@ -64,7 +64,7 @@ class ColumnModeEditorTest {
         undo = {},
         redo = {},
         moveCarets = { moved = it },
-        caretAction = { _, _ -> },
+        caretAction = { _, _, _ -> },
         placeCarets = { places = it },
         toggleColumnMode = { toggled++ },
         cloneCarets = { above, _, repeated -> cloned += above to repeated },

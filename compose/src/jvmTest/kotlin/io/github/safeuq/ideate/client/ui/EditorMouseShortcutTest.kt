@@ -48,7 +48,7 @@ class EditorMouseShortcutTest {
   private val ran = mutableListOf<String>()
   private val carets = mutableListOf<Pair<Int, Int?>>()
   private var enabled = true
-  private var caretAction: ((String, Int?) -> Unit)? = null
+  private var caretAction: ((String, Int?, Boolean) -> Unit)? = null
 
   @AfterTest
   fun reset() {
@@ -147,7 +147,7 @@ class EditorMouseShortcutTest {
   @Test
   fun `the keymap's click adds a caret`() {
     val added = mutableListOf<Pair<String, Int?>>()
-    caretAction = { actionId, offset -> added += actionId to offset }
+    caretAction = { actionId, offset, _ -> added += actionId to offset }
     showEditor("EditorAddOrRemoveCaret" to "alt shift button1") {
       click(listOf(Key.AltLeft, Key.ShiftLeft))
       click()

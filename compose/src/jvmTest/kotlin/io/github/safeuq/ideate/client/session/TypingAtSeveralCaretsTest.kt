@@ -46,6 +46,7 @@ class TypingAtSeveralCaretsTest {
   private val sent = mutableListOf<RdRequest>()
   private var writable = true
   private var refusals = 0
+  private var tooMany = 0
   private val session =
     EditSession(
       EditorIdentity(
@@ -65,6 +66,7 @@ class TypingAtSeveralCaretsTest {
       outOfStep = { error(it) },
       isWritable = { writable },
       refused = { refusals++ },
+      tooManyCarets = { tooMany++ },
     )
 
   /** Opens [text] with [carets]; the last one is the primary. */
@@ -270,7 +272,7 @@ class TypingAtSeveralCaretsTest {
   @Test
   fun occurrencesAreAddedOneByOne() {
     open("one two\nbone one\none", caret(3, 14))
-    fun press() = session.caretAction("SelectNextOccurrence")
+    fun press() = session.caretAction("SelectNextOccurrence", repeated = true)
     assertEquals(true, press())
     assertEquals(listOf(caret(3, 14, 13, 16)), session.carets)
     assertEquals(true, press())
@@ -285,6 +287,40 @@ class TypingAtSeveralCaretsTest {
     assertEquals(third, session.primary)
     session.caretAction("EditorEscape")
     assertEquals(listOf(caret(3, 14)), session.carets)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/622 — Find Next between two presses moves
+   * the caret, and the next press still looks for whole words; after another action it doesn't.
+   */
+  @Test fun wholeWordsAreKeptAfterFindNext() = occurrenceAfterFindNext(repeated = true, found = 13)
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/622 — see above. */
+  @Test fun wholeWordsEndWithAnotherAction() = occurrenceAfterFindNext(repeated = false, found = 9)
+
+  private fun occurrenceAfterFindNext(repeated: Boolean, found: Int) {
+    open("one two\nbone one\none", caret(3, 1))
+    session.caretAction("SelectNextOccurrence")
+    session.moveCaret(3, 0)
+    session.caretAction("SelectNextOccurrence", repeated = repeated)
+    assertEquals(found, session.primary.selectionStart)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/622 — over 1000 carets none is added, and
+   * the message comes once in ten seconds.
+   */
+  @Test
+  fun tooManyCaretsAreTold() {
+    open("a ".repeat(1001), caret(1, 0, 0, 1))
+    session.caretAction("SelectAllOccurrences")
+    assertEquals(1, session.carets.size)
+    assertEquals(1, tooMany)
+    session.selectRanges(List(1000) { it * 2..it * 2 })
+    assertEquals(1000, session.carets.size)
+    session.caretAction("EditorAddOrRemoveCaret", 2001)
+    assertEquals(1000, session.carets.size)
+    assertEquals(1, tooMany)
   }
 
   /**

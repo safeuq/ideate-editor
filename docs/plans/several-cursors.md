@@ -209,3 +209,17 @@ The answers take about 0.3 s each, but the screen doesn't wait for them.
 Addendum, 2026-12-24 13:31 IST: with the hints of issue 612 on main, a hint at a line's end is
 a stop of its own in column selection mode too: Right first passes it, then goes on behind the
 text; Left comes back the same way.
+
+Addendum, 2026-12-24 13:32 IST (issue 622), read in IntelliJ's sources:
+
+- **Too many carets** (`EditorUtil.checkMaxCarets`, `notifyMaxCarets`): every way to more than 1000
+  carets now says "Cannot create more than 1000 carets", at most once in ten seconds for a file:
+  ⌥⇧-click, Add Selection for Next Occurrence, Select All Occurrences and the find bar's (both add
+  none then), a rectangle and the pasted lines (the first 1000), and ⇧↑/⇧↓ in column selection mode.
+  Ideate shows it as its other notices, the client as a balloon.
+- **Find Next between two occurrences** (`SelectOccurrencesActionHandler.SELECT_ACTIONS`): Find Next
+  and Find Previous count as such an action, so the next press still looks for whole words. Before,
+  Ideate compared text and carets instead of the last action.
+- Add Selection for Next Occurrence also sets what Find Next looks for (`setFindNextModel`): the
+  selected text with its case, in whole words when the word was selected by the first press. An
+  open find bar keeps its own search, and a search in the bar replaces it.

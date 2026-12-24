@@ -3,21 +3,17 @@ package io.github.safeuq.ideate.client.session
 import com.jetbrains.rd.ide.model.RdCaretId
 import kotlin.math.abs
 
-/** `editor.max.caret.count`. shortcut: over it nothing happens, without the client's message. */
+/** `editor.max.caret.count`. */
 internal const val MAX_CARETS = 1000
 
 /**
  * The actions that add and remove carets, which JetBrains Client runs itself
  * (`ActionRemoteBehaviorSpecification.Frontend`); one for each editor.
  */
-internal class CaretActions {
-  /**
-   * What the last of these actions left (`isRepeatedActionInvocation`). shortcut: Find Next and
-   * Find Previous between two of them end it, which the client's don't.
-   */
+internal class CaretActions(private val tooManyCarets: () -> Unit = {}) {
+  /** What the last of these actions left. */
   private data class Last(
     val text: String,
-    val carets: List<EditorCaret>,
     val wholeWords: Boolean,
     val notFound: Boolean,
   )
@@ -31,6 +27,7 @@ internal class CaretActions {
   /**
    * [carets] after [actionId]; the newest is the primary one, before and after. [offset] is where
    * the mouse was clicked and [newest] the highest number an own caret of this editor ever had.
+   * [repeated]: the action before was one of [SELECT_ACTIONS] (`isRepeatedActionInvocation`).
    */
   fun run(
     actionId: String,
@@ -39,8 +36,9 @@ internal class CaretActions {
     carets: List<EditorCaret>,
     primary: EditorCaret,
     newest: Long,
+    repeated: Boolean,
   ): List<EditorCaret> {
-    val repeated = last?.takeIf { it.text == text && it.carets == carets }
+    val before = last?.takeIf { repeated && it.text == text }
     last = null
     fun new(number: Int, offset: Int, start: Int = offset, end: Int = offset) =
       EditorCaret(RdCaretId(true, newest + number), offset, start, end)
@@ -52,7 +50,7 @@ internal class CaretActions {
         val added = new(1, offset)
         when {
           there != null -> if (carets.size > 1) carets - there else carets
-          carets.size >= MAX_CARETS || carets.any { it.overlaps(added) } -> carets
+          isFull(carets) || carets.any { it.overlaps(added) } -> carets
           else -> carets + added
         }
       }
@@ -69,11 +67,11 @@ internal class CaretActions {
         }
       "UnselectPreviousOccurrence" -> {
         val after = if (carets.size > 1) carets - primary else listOf(primary.withoutSelection())
-        last = Last(text, after, repeated?.wholeWords == true, notFound = false)
+        last = Last(text, before?.wholeWords == true, notFound = false)
         after
       }
       "SelectNextOccurrence" -> {
-        var wholeWords = repeated?.wholeWords == true
+        var wholeWords = before?.wholeWords == true
         var notFound = false
         val after =
           if (!primary.hasSelection) {
@@ -81,18 +79,17 @@ internal class CaretActions {
             wholeWords = true
             carets - primary + primary.selecting(word)
           } else {
-            val fromTop = repeated?.notFound == true
+            val fromTop = before?.notFound == true
             val start = if (fromTop) 0 else primary.selectionEnd
             val found = nextOccurrence(text, primary, start, wholeWords)
             val added = found?.let {
               new(1, minOf(it.first + primary.shift, it.last + 1), it.first, it.last + 1)
             }
-            val adds =
-              added != null && carets.size < MAX_CARETS && carets.none { it.overlaps(added) }
+            val adds = added != null && !isFull(carets) && carets.none { it.overlaps(added) }
             notFound = added == null || (!adds && fromTop)
             if (added != null && adds) carets + added else carets
           }
-        last = Last(text, after.sortedBy { it.offset }, wholeWords, notFound)
+        last = Last(text, wholeWords, notFound)
         after
       }
       "SelectAllOccurrences" -> {
@@ -122,6 +119,7 @@ internal class CaretActions {
     carets: List<EditorCaret>,
     newest: Long,
   ): List<EditorCaret> {
+    if (ranges.size > MAX_CARETS) tooManyCarets()
     if (ranges.isEmpty() || ranges.size > MAX_CARETS) return carets
     val ids = ids(carets, newest)
     return ranges.mapIndexed { index, range ->
@@ -138,6 +136,7 @@ internal class CaretActions {
   /** The carets at [places], the last one the primary: `CaretModelImpl.setCaretsAndSelections`. */
   fun placing(places: List<CaretPlace>, carets: List<EditorCaret>, newest: Long) =
     ids(carets, newest).let { ids ->
+      if (places.size > MAX_CARETS) tooManyCarets()
       places.take(MAX_CARETS).mapIndexed { index, (offset, anchor, past, anchorPast) ->
         EditorCaret(
           ids(index),
@@ -173,7 +172,7 @@ internal class CaretActions {
     val after = carets.toMutableList()
     var number = newest
     for (caret in outermost) {
-      if (after.size >= MAX_CARETS) break
+      if (isFull(after)) break
       val added = clone(caret, RdCaretId(true, number + 1)) ?: continue
       if (after.any { it.overlaps(added) }) continue
       after += added
@@ -181,6 +180,13 @@ internal class CaretActions {
       number++
     }
     return after
+  }
+
+  /** `EditorUtil.checkMaxCarets`. */
+  private fun isFull(carets: List<EditorCaret>): Boolean {
+    if (carets.size < MAX_CARETS) return false
+    tooManyCarets()
+    return true
   }
 
   /** The ids of [carets], oldest first, then new ones. */
@@ -225,5 +231,16 @@ internal class CaretActions {
         !wholeWords || (!isWordPart(text, it - 1) && !isWordPart(text, it + wanted.length))
       }
       ?.let { it until it + wanted.length }
+  }
+
+  companion object {
+    /** `SelectOccurrencesActionHandler.SELECT_ACTIONS`. */
+    val SELECT_ACTIONS =
+      setOf(
+        "SelectNextOccurrence",
+        "UnselectPreviousOccurrence",
+        "FindNext",
+        "FindPrevious",
+      )
   }
 }

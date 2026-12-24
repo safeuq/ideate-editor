@@ -1882,10 +1882,10 @@ class ClientSession(
   }
 
   /** Adds or removes carets in the selected file ([EditSession.caretAction]). */
-  fun caretAction(actionId: String, offset: Int?) = onRd {
+  fun caretAction(actionId: String, offset: Int?, repeated: Boolean) = onRd {
     completion?.cancel()
     val session = selectedEditSession() ?: return@onRd
-    val found = session.caretAction(actionId, offset ?: session.caret)
+    val found = session.caretAction(actionId, offset ?: session.caret, repeated)
     mutableState.update { it.copy(notFoundHint = completionPath().takeIf { !found }) }
   }
 
@@ -4767,12 +4767,11 @@ class ClientSession(
   /** The backend didn't take an edit; its text comes back ([recoverEditors]). */
   private fun editLost(documentId: RdDocumentId) {
     val name = pathOf(documentId).substringAfterLast('/')
-    mutableState.update {
-      it.copy(
-        notice =
-          Notice(IdeateBundle.message("editor.edit.lost", name), (it.notice?.serial ?: 0) + 1),
-      )
-    }
+    showNotice(IdeateBundle.message("editor.edit.lost", name))
+  }
+
+  private fun showNotice(text: String) = mutableState.update {
+    it.copy(notice = Notice(text, (it.notice?.serial ?: 0) + 1))
   }
 
   fun closeReadOnlyHint() = onRd { mutableState.update { it.copy(readOnlyHint = null) } }
@@ -6786,6 +6785,7 @@ class ClientSession(
         isWritable = { documentFile(documentId)?.let { writable[it.backendId] } ?: true },
         refused = { editRefused(documentId) },
         editLost = { editLost(documentId) },
+        tooManyCarets = { showNotice(IdeateBundle.message("editor.max.carets.hint", MAX_CARETS)) },
       )
     editSessions[documentId] = session
     fetchWritable(documentId)

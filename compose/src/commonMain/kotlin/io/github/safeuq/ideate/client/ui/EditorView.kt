@@ -132,6 +132,7 @@ import io.github.safeuq.ideate.client.session.BreakpointHoverType
 import io.github.safeuq.ideate.client.session.BreakpointSettings
 import io.github.safeuq.ideate.client.session.BreakpointSpot
 import io.github.safeuq.ideate.client.session.Breakpoints
+import io.github.safeuq.ideate.client.session.CaretActions
 import io.github.safeuq.ideate.client.session.CaretPlace
 import io.github.safeuq.ideate.client.session.ChangeLines
 import io.github.safeuq.ideate.client.session.ChangeMarkers
@@ -504,7 +505,7 @@ class EditorActions(
   /** Every caret's new place, for an editor that can have several; null for one with one caret. */
   val moveCarets: ((List<EditorCaret>) -> Unit)? = null,
   /** Adds or removes carets (ClientSession.caretAction), null as for [moveCarets]. */
-  val caretAction: ((actionId: String, offset: Int?) -> Unit)? = null,
+  val caretAction: ((actionId: String, offset: Int?, repeated: Boolean) -> Unit)? = null,
   /** Deletes what a Cut at several carets just copied (ClientSession.cut). */
   val cutAtCarets: () -> Unit = {},
   /**
@@ -1751,7 +1752,6 @@ fun EditorView(
     keptColumns.settle(currentFile.carets)
     val target = move.offset.coerceIn(0, currentFile.text.length)
     keptColumns.moved(currentFile.primaryCaret.id, target, move)
-    lastAction.id = null
     val placeCarets = actions.placeCarets
     if (move.past > 0 && placeCarets != null)
       placeCarets(listOf(CaretPlace(target, anchor ?: target, move.past)))
@@ -1984,10 +1984,16 @@ fun EditorView(
         find.inSelection -> low
         else -> maxOf(now.selectionStart, now.selectionEnd)
       }
-    val index =
-      if (forward) currentIndex(ranges, high)
-      else ranges.indexOfLast { it.last + 1 <= low }.takeIf { it >= 0 } ?: ranges.lastIndex
-    showMatch(ranges[index])
+    showMatch(nextMatch(ranges, low, high, forward))
+  }
+
+  /** Find Next and Find Previous, which can go on from an occurrence ([lastOccurrence]). */
+  fun findNext(forward: Boolean) {
+    val occurrence = lastOccurrence.takeUnless { find.open } ?: return findStep(forward)
+    val now = currentFile
+    val ranges = (findAll(now.text, occurrence) as? FindResult.Matches)?.ranges.orEmpty()
+    if (ranges.isNotEmpty())
+      showMatch(nextMatch(ranges, now.selectionStart, now.selectionEnd, forward))
   }
 
   var refocusAfterFind by remember { mutableIntStateOf(0) }
@@ -2120,11 +2126,26 @@ fun EditorView(
    * moves, `$Copy` and `$SelectAll`. An edit in a read-only file is taken and does nothing, as
    * before keymaps.
    */
-  /** Adds or removes carets; false in an editor that has only one. */
-  fun caretAction(actionId: String, offset: Int? = null): Boolean {
+  /**
+   * Adds or removes carets; false in an editor that has only one. [repeated]: right after one of
+   * [CaretActions.SELECT_ACTIONS].
+   */
+  fun caretAction(actionId: String, offset: Int? = null, repeated: Boolean = false): Boolean {
     val run = actions.caretAction ?: return false
+    if (actionId == "SelectNextOccurrence") {
+      val now = currentFile
+      if (!repeated) lastAction.wholeWords = false
+      if (now.selectionStart < now.selectionEnd)
+        lastOccurrence =
+          FindOptions(
+            now.text.substring(now.selectionStart, now.selectionEnd),
+            matchCase = true,
+            wholeWords = lastAction.wholeWords,
+          )
+      else lastAction.wholeWords = true
+    }
     sentMoves.clear()
-    run(actionId, offset)
+    run(actionId, offset, repeated)
     return true
   }
 
@@ -2203,6 +2224,7 @@ fun EditorView(
 
   fun performEditorAction(actionId: String): Boolean {
     val repeatedClone = lastAction.id in CLONE_CARET_ACTIONS
+    val repeatedSelect = lastAction.id in CaretActions.SELECT_ACTIONS
     lastAction.id = actionId
     if (currentFile.columnMode && columnModeAction(actionId, repeatedClone)) return true
     if (
@@ -2472,7 +2494,7 @@ fun EditorView(
       "ExpandAllRegions" -> fold(Folding.all(folds, expanded = true))
       "SelectNextOccurrence",
       "UnselectPreviousOccurrence",
-      "SelectAllOccurrences" -> return caretAction(actionId)
+      "SelectAllOccurrences" -> return caretAction(actionId, repeated = repeatedSelect)
       "EditorToggleColumnMode" -> {
         sentMoves.clear()
         (actions.toggleColumnMode ?: return false)(lineColumns)
@@ -2485,8 +2507,8 @@ fun EditorView(
       "\$SelectAll" -> actions.moveCaret(file.text.length, 0)
       "Find" -> openFind(replace = false)
       "Replace" -> openFind(replace = file.editable && !readOnly)
-      "FindNext" -> findStep(forward = true)
-      "FindPrevious" -> findStep(forward = false)
+      "FindNext" -> findNext(forward = true)
+      "FindPrevious" -> findNext(forward = false)
       "NextDiff" -> return actions.nextDifference(true)
       "PreviousDiff" -> return actions.nextDifference(false)
       else -> {
@@ -2878,7 +2900,6 @@ fun EditorView(
     val placeCarets = actions.placeCarets
     if (currentFile.columnMode && placeCarets != null) {
       sentMoves.clear()
-      lastAction.id = null
       placeCarets(rectangle(anchorPlace(currentFile.carets.first()), linePlaceAt(position)))
     } else moveTo(placeAt(position), selectionAnchor())
   }
@@ -2969,7 +2990,6 @@ fun EditorView(
       if ((replaces || adds(ids)) && !ignored && target != last) {
         if (last == clicked) focusRequester.requestFocus()
         sentMoves.clear()
-        lastAction.id = null
         placeCarets(
           before +
             if (replaces || "EditorAddRectangularSelectionOnMouseDrag" in ids)
@@ -3221,7 +3241,10 @@ fun EditorView(
     val searchedFile = currentFile
     val result = withContext(Dispatchers.Default) { findIn(searchedFile, find) }
     find.result = result
-    if (options.query.isNotEmpty()) lastFindOptions = options
+    if (options.query.isNotEmpty()) {
+      lastFindOptions = options
+      lastOccurrence = null
+    }
     if (find.searched == options) return@LaunchedEffect
     // Between a replacement and the selection put back round it there is no scope to search in.
     if (find.inSelection && selectionLow == selectionHigh) return@LaunchedEffect
@@ -3517,6 +3540,7 @@ fun EditorView(
                     }
                     if (event.type == PointerEventType.Press) {
                       val stroke = mousePresses.pressed(event, viewConfiguration)
+                      lastAction.id = null
                       // A side button runs its action when pressed, the others when let go.
                       if (stroke != null && stroke.button > 3) {
                         change.consume()
@@ -4585,7 +4609,15 @@ private fun HintCloser(
 /** `EditorLastActionTracker`: the action before, null after typing or a mouse press. */
 private class LastAction {
   var id: String? = null
+
+  /** `SelectOccurrencesActionHandler.WHOLE_WORDS`. */
+  var wholeWords = false
 }
+
+/** The match after a selection that ends at [high], or before one that starts at [low]. */
+private fun nextMatch(ranges: List<IntRange>, low: Int, high: Int, forward: Boolean): IntRange =
+  if (forward) ranges[currentIndex(ranges, high)]
+  else ranges.lastOrNull { it.last + 1 <= low } ?: ranges.last()
 
 private const val RIGHT_BUTTON = 3
 

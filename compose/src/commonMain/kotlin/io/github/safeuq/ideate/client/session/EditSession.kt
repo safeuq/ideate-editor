@@ -65,6 +65,8 @@ import io.github.safeuq.ideate.client.ui.duplicatedLine
 import io.github.safeuq.ideate.client.ui.splitLineInsert
 import io.github.safeuq.ideate.client.ui.startNewLineInsert
 
+private const val MAX_CARETS_NOTIFY_INTERVAL_MS = 10_000
+
 private val DEBUG = System.getenv("CLIENT_EDIT_DEBUG") != null
 private const val CHOOSE_LOOKUP_ITEM = "#Choose Lookup Item"
 private val EMPTY_PATCH = RdPatch(emptyList(), emptyList(), emptyList(), emptyList())
@@ -208,6 +210,8 @@ class EditSession(
   private val refused: () -> Unit = {},
   /** The backend answered an edit with success but its text didn't change; [outOfStep] follows. */
   private val editLost: () -> Unit = {},
+  /** An action would have made more than [MAX_CARETS] carets. */
+  private val tooManyCarets: () -> Unit = {},
 ) {
   /**
    * [cutFrom]: an insertion can be what is left of a replacement whose unchanged part was cut off,
@@ -324,7 +328,17 @@ class EditSession(
   /** The highest number a caret had, on either side; a new one gets the next. */
   private var newestNumber = FIRST_CARET.number
 
-  private val caretActions = CaretActions()
+  private val caretActions = CaretActions(::notifyTooManyCarets)
+
+  private var tooManyCaretsTold: Long? = null
+
+  /** `EditorUtil.notifyMaxCarets`: once in ten seconds. */
+  private fun notifyTooManyCarets() {
+    val now = System.currentTimeMillis()
+    tooManyCaretsTold?.let { if (now - it < MAX_CARETS_NOTIFY_INTERVAL_MS) return }
+    tooManyCaretsTold = now
+    tooManyCarets()
+  }
 
   /** Column selection mode (`EditorEx.isColumnMode`), on this side only. */
   var columnMode = false
@@ -724,13 +738,15 @@ class EditSession(
     }
 
   /**
-   * Runs [actionId] of [CaretActions]; [offset] is where the mouse was clicked. False when it
-   * looked for one more occurrence and there is none.
+   * Runs [actionId] of [CaretActions]; [offset] is where the mouse was clicked, [repeated] whether
+   * the action before was one of [CaretActions.SELECT_ACTIONS]. False when it looked for one more
+   * occurrence and there is none.
    */
-  fun caretAction(actionId: String, offset: Int = caret): Boolean {
+  fun caretAction(actionId: String, offset: Int = caret, repeated: Boolean = false): Boolean {
     var found = true
     perform(atEveryCaret = true) {
-      val changed = caretActions.run(actionId, offset, text, carets, primary, newestNumber)
+      val changed =
+        caretActions.run(actionId, offset, text, carets, primary, newestNumber, repeated)
       found = !caretActions.notFound
       val kept = changed.find { it.id == primary.id && actionId == "EditorSwapSelectionBoundaries" }
       setCarets(changed, kept)

@@ -127,6 +127,12 @@ internal val recentReplacements = SearchHistory(size = 30)
 internal var lastFindOptions = FindOptions("")
 
 /**
+ * What Add Selection for Next Occurrence last looked for: Find Next goes on with it while the bar
+ * is closed (`FindManager.setFindNextModel`). Null after a search in the bar.
+ */
+internal var lastOccurrence: FindOptions? = null
+
+/**
  * IntelliJ's `SearchReplaceComponent`: the search field with Cc, W and .* inside it, the status
  * ("3/12", "0 results", or a bad pattern in red), ↑ ↓ and ✕. With [replace], a chevron before the
  * field shows the second row: the replace field with Aa inside it, Replace, Replace All, Exclude.

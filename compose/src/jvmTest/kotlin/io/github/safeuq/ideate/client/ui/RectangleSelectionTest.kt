@@ -56,7 +56,7 @@ class RectangleSelectionTest {
         moveCaret = { caret, _ -> clicked = caret },
         undo = {},
         redo = {},
-        caretAction = { _, _ -> },
+        caretAction = { _, _, _ -> },
         placeCarets = { places = it },
       )
     showUi(
