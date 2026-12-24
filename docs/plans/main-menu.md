@@ -542,3 +542,22 @@ Find Action and on the Keymap page. All three read one table, `MainMenuClientIte
 - **Select In… in a tab's menu** is live, for that tab's file. It stays grey while a terminal or a diff is selected: the
   list opens at the caret of the text editor on screen.
 - **Still grey although Ideate has a part of it:** Next Change and Previous Change, issue 760.
+
+## Addendum (2026-12-24, 23:53 IST): items the backend's answer has no state for (issue 776)
+
+The backend answers a group with its items (`children`) and their states (`presentations`). For a few items the state is
+missing. Ideate then used the state the action was registered with, which is enabled. Seen in the main menu of
+263.7307.200, without a paused program:
+
+| Item | In `presentations` | Registered flags | Flags when asked by id (`update`) |
+|---|---|---|---|
+| `Debugger.ThrowException` | no | 6275 (odd: enabled) | 2178 (even: grey) |
+| `Performance.DumpThreads` | no | 6275 | 2179 (enabled) |
+| `Debugger.ForceEarlyReturn` | yes, 2178 | not used | not asked |
+
+- **Now:** when all groups are in, `ActionMenus.expand` asks once, by id, for each shown item that still has no state. In the
+  main menu above that is two more requests after 87. An item whose own request fails keeps the registered state.
+- **Not while the groups come in:** many items get their state from a later group's answer. Asking at once cost dozens of
+  requests that weren't needed.
+- **JetBrains Client** doesn't use the registered state either: `FrontendActionUpdateInterceptor.updateAction` logs
+  a warning and returns `AnActionResult.IGNORED`. Why the backend leaves these two out was not found.

@@ -125,8 +125,17 @@ internal class ActionMenus(
     val started = System.nanoTime()
     val requested = mutableSetOf<String>()
     var pending = 0
+    var askedForRest = false
     fun finishIfDone() {
       if (pending != 0) return
+      val rest = menu.unanswered(groupId.removePrefix(COMPOSITE)).distinct()
+      if (rest.isNotEmpty() && !askedForRest) {
+        askedForRest = true
+        return updateAll(rest, place, timestamps, uiKind = uiKind) { answers ->
+          menu.presentations += answers
+          finishIfDone()
+        }
+      }
       val milliseconds = (System.nanoTime() - started) / 1_000_000
       log("Menu $groupId: ${requested.size} requests, $milliseconds ms")
       // Debug aid: CLIENT_MENU_DUMP=1 logs each item's action id, text and flags.
@@ -329,6 +338,7 @@ internal class ActionMenus(
     place: String,
     timestamps: ActionTimestampSetModel,
     isCurrent: () -> Boolean = { true },
+    uiKind: ActionUiKindModel = PopupKindModel(false, false),
     done: (Map<String, PresentationModel>) -> Unit,
   ) {
     val answers = mutableMapOf<String, PresentationModel>()
@@ -339,8 +349,7 @@ internal class ActionMenus(
       // A newer query replaced this one: send nothing more; done is never called.
       if (!isCurrent()) return
       val actionId = queue.removeFirstOrNull() ?: return
-      val request =
-        AsyncActionUpdateRequest(actionId, timestamps, place, PopupKindModel(false, false), null)
+      val request = AsyncActionUpdateRequest(actionId, timestamps, place, uiKind, null)
       model.update.start(lifetime, request).result.advise(lifetime) { result ->
         runCatching { result.unwrap() }
           .onSuccess { presentation -> presentation?.let { answers[actionId] = it } }
@@ -635,6 +644,21 @@ internal class MenuTree(
     response.presentations.forEach { presentations[it.id] = it.presentation }
     response.children.forEach { children[it.id] = it.children }
   }
+
+  /**
+   * The items shown under [groupId] whose state no answer had. The backend's answer for a group can
+   * leave some out: Run | Debugging Actions came without `Debugger.ThrowException`, whose
+   * registered state is enabled.
+   */
+  fun unanswered(groupId: String): List<String> =
+    children[groupId].orEmpty().filterIsInstance<ActionBaseModel>().flatMap { item ->
+      when {
+        item is GroupModel ->
+          if (presentationOf(item).isVisible) unanswered(item.actionId) else emptyList()
+        item.actionId in presentations -> emptyList()
+        else -> listOf(item.actionId)
+      }
+    }
 
   /** The state the backend computed in this context; the registered one when it sent none. */
   fun presentationOf(action: ActionBaseModel) = presentationOf(action, presentations)

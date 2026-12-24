@@ -145,6 +145,56 @@ class BackendMenuContextTest {
     assertEquals(true, isOn())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/776
+   *
+   * The backend's answer for a group can leave an item's state out: Throw Exception looked live
+   * without a paused program. Such an item is asked for by its id.
+   */
+  @Test
+  fun anItemTheAnswerHasNoStateForIsAskedFor() {
+    fun state(flags: Int) = PresentationModel(flags, "Throw Exception", null, null, null, false)
+    val asked = CopyOnWriteArrayList<String>()
+    fakeBackend.backend { protocol ->
+      protocol.addSolution(1, "/home/demo")
+      protocol.asyncActionsModel.expandGroup.set { request ->
+        val throwException =
+          ActionModel(
+            state(0x3),
+            emptyList(),
+            OwnerAccessRequirementsModel(),
+            ActionBehaviourSpecificationModel.BackendOnly,
+            false,
+            false,
+            false,
+            "Debugger.ThrowException",
+          )
+        AsyncActionGroupExpandResponse(
+          emptyList(),
+          listOf(
+            GroupIdAndChildrenModel(request.actionId, listOf(group("Run", flags = 0x13))),
+            GroupIdAndChildrenModel("Run", listOf(throwException)),
+          ),
+          emptyList(),
+        )
+      }
+      protocol.asyncActionsModel.update.set { request ->
+        asked += request.actionId
+        state(0x2)
+      }
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    asked.clear()
+    session.refreshMainMenu()
+    fakeBackend.settle()
+    val run = session.state.value.mainMenu.single { it.label == "Run" }
+    val item = run.entries.filterIsInstance<MenuItem>().single { it.label == "Throw Exception" }
+    assertEquals(false, item.enabled)
+    assertEquals(listOf("Debugger.ThrowException"), asked.distinct())
+  }
+
   private fun group(id: String, flags: Int = 0x882) =
     GroupModel(
       false,
