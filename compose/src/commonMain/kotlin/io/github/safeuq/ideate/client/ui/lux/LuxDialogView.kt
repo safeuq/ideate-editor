@@ -136,8 +136,17 @@ fun LuxDialogs(state: SessionState, session: ClientSession, overlays: @Composabl
   val top = windows.lastOrNull()
   val closePopup = closeDialogPopup(state, session, PopupOwner.LUX_DIALOG)
   for (dialog in windows) key(dialog.id) {
-    if (dialog === top) LuxDialogWindow(dialog, session, popups, closePopup, overlays)
-    else LuxDialogWindow(dialog, session, emptyList(), closePopup = null) {}
+    val isTop = dialog === top
+    // One call for both: another one would start with an empty picture as a second dialog opens or
+    // closes, and the backend only sends what changes.
+    LuxDialogWindow(
+      dialog,
+      session,
+      if (isTop) popups else emptyList(),
+      closePopup.takeIf { isTop },
+    ) {
+      if (isTop) overlays()
+    }
   }
   if (top == null && popupsInDialog(state) == null)
     for (popup in popups) key(popup.id) { LuxOwnerlessPopup(popup, session) }

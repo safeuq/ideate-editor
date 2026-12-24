@@ -803,3 +803,9 @@ The typed event of an AltGr or ⌥ character carries no Alt or Ctrl: a Swing fie
 alone. An Alt letter or digit (a–z, 0–9) stays a shortcut. Seen on macOS (`462:23`) and on the Redmi, whose key
 events came from `input keycombination` with a shift state (`9:5[]';{"`); the German rows are from
 `LuxPaneFocusTest` only.
+
+## 2026-12-24 15:58 IST: a dialog under another one lost its picture (issue 694)
+
+The backend paints a dialog whole once, when it opens, and then sends only the parts that change. So the client has to keep the picture for as long as the dialog is open.
+
+`LuxDialogs` called the window of the top dialog in one place and those of the dialogs below in another. When a second dialog opened or closed, Compose took the first one for a new window, with an empty picture. Example: Conflicts, then Resolve Manually, then Save and Close: only the rows that changed were there. There is one call now.
