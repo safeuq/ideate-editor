@@ -5,10 +5,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runDesktopComposeUiTest
+import io.github.safeuq.ideate.client.session.SplitTree
 import io.github.safeuq.ideate.client.session.terminal.TerminalScreen
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabOrigin
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabPlace
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
+import io.github.safeuq.ideate.client.ui.component.SplitTreeView
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -38,10 +40,10 @@ class TerminalSplitsTest {
     open(new, TerminalTabOrigin(id, TerminalTabPlace.DOWN))
 
   /** E.g. `[a b | [c / d]]`: `|` side by side, `/` one above the other. */
-  private fun shown(node: TerminalDecorator = splits.root): String =
+  private fun shown(node: SplitTree<TerminalCell> = splits.root): String =
     when (node) {
-      is TerminalCell -> node.ids.joinToString(" ")
-      is TerminalSplit ->
+      is SplitTree.Part -> node.part.ids.joinToString(" ")
+      is SplitTree.Split ->
         "[${shown(node.first)} ${if (node.stacked) "/" else "|"} ${shown(node.second)}]"
     }
 
@@ -57,7 +59,7 @@ class TerminalSplitsTest {
     open("b")
     splitRight("a", "c")
     assertEquals("[a b | c]", shown())
-    assertEquals(0.5f, (splits.root as TerminalSplit).proportion)
+    assertEquals(0.5f, (splits.root as SplitTree.Split).proportion)
     assertEquals(listOf("c"), splits.active.ids)
     splitDown("c", "d")
     assertEquals("[a b | [c / d]]", shown())
@@ -142,7 +144,7 @@ class TerminalSplitsTest {
     assertEquals("b", shown())
     close("b")
     assertEquals("", shown())
-    assertEquals(splits.root, splits.active)
+    assertEquals(splits.root, SplitTree.Part(splits.active))
   }
 
   /**
@@ -215,7 +217,7 @@ class TerminalSplitsTest {
     val home = splits.active
     home.tabsState.selectedId = "a"
     setContent {
-      TerminalDecoratorView(splits.root) { cell, modifier ->
+      SplitTreeView(splits.root, splits::moveDivider, terminalCellGap()) { cell, modifier ->
         val id = cell.tabsState.selectedId ?: cell.ids.first()
         splits.view(id).invoke {
           val number = remember { ++made }

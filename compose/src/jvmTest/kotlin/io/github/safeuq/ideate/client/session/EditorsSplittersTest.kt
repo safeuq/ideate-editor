@@ -1,0 +1,141 @@
+package io.github.safeuq.ideate.client.session
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+
+/** The editor area's windows, as `EditorsSplitters` and `EditorWindow` split and merge them. */
+class EditorsSplittersTest {
+  private val oneTwo = EditorsSplitters().open("one").open("two")
+
+  /** E.g. `[one *two | [*three / four*]]`: `|` side by side; the star is before a selected tab. */
+  private fun EditorsSplitters.shown(node: SplitTree<Int> = root): String =
+    when (node) {
+      is SplitTree.Part ->
+        window(node.part).let { window ->
+          val tabs = window.paths.joinToString(" ") { if (it == window.selected) "*$it" else it }
+          if (window.id == currentId) "($tabs)" else tabs
+        }
+      is SplitTree.Split ->
+        "[${shown(node.first)} ${if (node.stacked) "/" else "|"} ${shown(node.second)}]"
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * The new window has only the split file and the focus; a split of a window nests there.
+   */
+  @Test
+  fun aSplitShowsTheFileInAWindowOfItsOwn() {
+    val right = oneTwo.split(0, "two", stacked = false)
+    assertEquals("[one *two | (*two)]", right.shown())
+    assertEquals("[[one *two / (*one)] | *two]", right.split(0, "one", stacked = true).shown())
+    assertFailsWith<IllegalStateException> { EditorsSplitters().split(0, "one", stacked = false) }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * Split and Move takes the tab along, and the only tab can't leave.
+   */
+  @Test
+  fun splitAndMoveTakesTheTabAlong() {
+    assertEquals("[*one | (*two)]", oneTwo.splitAndMove(0, "two", stacked = false).shown())
+    val one = EditorsSplitters().open("one")
+    assertFailsWith<IllegalStateException> { one.splitAndMove(0, "one", stacked = false) }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * A file opens in the current window; one that is open only elsewhere is shown there.
+   */
+  @Test
+  fun aFileOpensInTheCurrentWindowUnlessItIsOpenElsewhere() {
+    val split = oneTwo.split(0, "two", stacked = false)
+    assertEquals("[one *two | (two *three)]", split.open("three").shown())
+    assertEquals("[(*one two) | *two]", split.open("one").shown())
+    assertEquals("[one *two | (*two)]", split.open("two").shown())
+    assertEquals("[one *two | (*two three)]", split.open("three", select = false).shown())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * Closing a window's last tab removes the window; its neighbour gets the room and the focus. The
+   * last window stays, empty.
+   */
+  @Test
+  fun aWindowGoesWithItsLastTab() {
+    val nested = oneTwo.split(0, "two", stacked = false).split(1, "one", stacked = true)
+    assertEquals("[one *two | [*two / (*one)]]", nested.shown())
+    assertEquals("[one *two | (*two)]", nested.closeTab(2, "one").shown())
+    assertEquals("[one *two | (*one)]", nested.closeTab(1, "two").shown())
+    assertEquals("()", EditorsSplitters().open("one").closeTab(0, "one").shown())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * A deleted file goes out of every window. One it leaves empty shows another open file.
+   */
+  @Test
+  fun aClosedFileGoesOutOfAllWindows() {
+    val split = oneTwo.split(0, "two", stacked = false)
+    assertEquals("[*one | (*one)]", split.closeFile("two").shown())
+    assertEquals("[*two | (*two)]", split.closeFile("one").shown())
+    val same = EditorsSplitters().open("one").split(0, "one", stacked = false)
+    assertEquals("()", same.closeFile("one").shown())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * Unsplit takes over the neighbours' other files, each right after the selected tab
+   * (`addComposite`), and keeps the tab that is shown. Unsplit All repeats it.
+   */
+  @Test
+  fun unsplitTakesOverTheOtherTabs() {
+    val split = oneTwo.split(0, "two", stacked = false).open("three").open("four")
+    assertEquals("[one *two | (two three *four)]", split.shown())
+    assertEquals("(one *two four three)", split.unsplit(0).shown())
+    assertEquals("(two three *four one)", split.unsplit(1).shown())
+    val nested = split.split(1, "five", stacked = true)
+    assertEquals("[one *two | (two three *four five)]", nested.unsplit(1).shown())
+    assertEquals("(two three *four one five)", nested.unsplitAll(1).shown())
+    assertFalse(nested.unsplitAll(1).inSplitter())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * Next and Previous Splitter go round; Open in Right Split uses the window that is there.
+   */
+  @Test
+  fun splittersInOrder() {
+    val split = oneTwo.split(0, "two", stacked = false).split(0, "one", stacked = true)
+    assertEquals(2, split.currentId)
+    assertEquals(1, split.moveToSplitter(forward = true).currentId)
+    assertEquals(0, split.moveToSplitter(forward = false).currentId)
+    assertEquals(0, split.setCurrentWindow(1).moveToSplitter(forward = true).currentId)
+    assertEquals("[one *two | (*three)]", oneTwo.openInRightSplit("three").shown())
+    val left = oneTwo.split(0, "two", stacked = false).setCurrentWindow(0)
+    assertEquals("[one *two | (two *three)]", left.openInRightSplit("three").shown())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * A divider is found by the windows beside it, so it moves on while others move too.
+   */
+  @Test
+  fun aDividerMovesAlone() {
+    val split = oneTwo.split(0, "two", stacked = false).split(1, "one", stacked = true)
+    val outer = split.root as SplitTree.Split
+    val moved = split.withProportion(outer.divider, 0.3f).withProportion(1 to 2, 0.7f)
+    val root = moved.root as SplitTree.Split
+    assertEquals(0.3f, root.proportion)
+    assertEquals(0.7f, (root.second as SplitTree.Split).proportion)
+  }
+}

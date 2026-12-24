@@ -129,6 +129,7 @@ import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SplitPane
+import io.github.safeuq.ideate.client.ui.component.SplitTreeView
 import io.github.safeuq.ideate.client.ui.component.ThreePanes
 import io.github.safeuq.ideate.client.ui.component.WindowKeys
 import io.github.safeuq.ideate.client.ui.component.allowedPaneSize
@@ -146,7 +147,6 @@ import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.terminal.BelowAnchorCentre
 import io.github.safeuq.ideate.client.ui.terminal.EditorKeyBar
 import io.github.safeuq.ideate.client.ui.terminal.TerminalCell
-import io.github.safeuq.ideate.client.ui.terminal.TerminalDecoratorView
 import io.github.safeuq.ideate.client.ui.terminal.TerminalFocus
 import io.github.safeuq.ideate.client.ui.terminal.TerminalHeaderTabs
 import io.github.safeuq.ideate.client.ui.terminal.TerminalKeyBar
@@ -155,6 +155,7 @@ import io.github.safeuq.ideate.client.ui.terminal.TerminalSplits
 import io.github.safeuq.ideate.client.ui.terminal.TerminalTabContent
 import io.github.safeuq.ideate.client.ui.terminal.TerminalToolWindow
 import io.github.safeuq.ideate.client.ui.terminal.TerminalWindowEffects
+import io.github.safeuq.ideate.client.ui.terminal.terminalCellGap
 import io.github.safeuq.ideate.client.ui.terminal.terminalEditorTabMenu
 import io.github.safeuq.ideate.client.ui.terminal.terminalGearMenu
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -1422,7 +1423,12 @@ fun ClientScreen(
             }
           }
       if (window == ToolWindow.TERMINAL) {
-        TerminalDecoratorView(terminalSplits.root, windowModifier) { cell, cellModifier ->
+        SplitTreeView(
+          terminalSplits.root,
+          terminalSplits::moveDivider,
+          terminalCellGap(),
+          windowModifier,
+        ) { cell, cellModifier ->
           Panel(cell, cellModifier)
         }
         TerminalWindowEffects(state, session, terminalSplits, onHide = { barClick(window) })
