@@ -4487,8 +4487,8 @@ class ClientSession(
     backendViews.selectTab(windowId, index)
   }
 
-  fun closeBackendTab(windowId: String, index: Int) = onRd {
-    backendViews.closeTab(windowId, index)
+  fun closeBackendTabs(windowId: String, indices: List<Int>, selected: Int?) = onRd {
+    backendViews.closeTabs(windowId, indices, selected)
   }
 
   fun resizeBackendPanel(windowId: String, x: Int, y: Int, width: Int, height: Int) = onRd {

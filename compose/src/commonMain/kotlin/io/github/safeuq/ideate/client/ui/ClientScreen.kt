@@ -940,7 +940,7 @@ fun ClientScreen(
       when {
         debugTab != null -> session.closeDebugTab(debugTab)
         view?.closeable?.getOrNull(view.selectedTab) == true ->
-          session.closeBackendTab(window.id, view.selectedTab)
+          session.closeBackendTabs(window.id, listOf(view.selectedTab), selected = null)
         else -> {
           closeWindow(window)
           return true
@@ -1154,7 +1154,10 @@ fun ClientScreen(
                 sessions.indexOfFirst { it.id == state.debug.selected },
                 sessions.map { true },
                 icons = sessions.map { HeaderTabIcon(it.iconPath, live = !it.stopped) },
-                onClose = { session.closeDebugTab(sessions[it].id) },
+                onClose = { closed, selected ->
+                  closed.forEach { session.closeDebugTab(sessions[it].id) }
+                  selected?.let { session.selectDebugTab(sessions[it].id) }
+                },
               ) {
                 session.selectDebugTab(sessions[it].id)
               }
@@ -1172,7 +1175,9 @@ fun ClientScreen(
                   view.tabs,
                   view.selectedTab,
                   view.closeable,
-                  onClose = { session.closeBackendTab(window.id, it) },
+                  onClose = { closed, selected ->
+                    session.closeBackendTabs(window.id, closed, selected)
+                  },
                 ) {
                   session.selectBackendTab(window.id, it)
                 }
@@ -1194,6 +1199,34 @@ fun ClientScreen(
           grouped = grouped.takeIf { window.id in hadSeveralTabs },
           onGroup = { manager.buttonsLayout = manager.buttonsLayout.groupingTabs(window, it) },
         )
+      // ToolWindowImpl's gear group: the window's own actions, then IntelliJ's for every window.
+      // They end a tab's menu too (`ToolWindowContentUi.showContextMenu`).
+      val gearRows =
+        when (window) {
+          ToolWindow.DOCUMENTATION ->
+            documentationGearMenu(
+              state.documentationOptions,
+              session::setDocumentationOptions,
+              adjustFontSize = { at ->
+                session.changeDocumentationWindow { it.withSlider(at) }
+              },
+              session::closeDocumentationWindow,
+            )
+          ToolWindow.TERMINAL ->
+            terminalGearMenu {
+              // TerminalUtil.TERMINAL_CONFIGURABLE_ID
+              session.openSettingsWindow(SettingsOpen("terminal"))
+            }
+          ToolWindow.NOTIFICATIONS -> notificationsGearMenu(session.notifications)
+          else -> emptyList()
+        } +
+          state.backendViews[window.id]
+            ?.header
+            ?.get(HeaderActions.GEAR)
+            ?.takeIf { it.isNotEmpty() }
+            ?.plus(MenuSeparator)
+            .orEmpty() +
+          windowGroup
       // The window, or one [cell] of a split Terminal window.
       @Composable
       fun Panel(cell: TerminalCell?, panelModifier: Modifier) {
@@ -1249,42 +1282,17 @@ fun ClientScreen(
             // Project's drop-down is its title.
             tabs
                 ?.takeIf { window != ToolWindow.PROJECT || !grouped }
-                ?.let { { isActive, _ -> HeaderTabs(it, isActive, grouped) } },
+                ?.let {
+                  { isActive, _ ->
+                    HeaderTabs(it, isActive, grouped, gearRows) { barClick(window) }
+                  }
+                },
           actions = headerActions(window, state, session),
           onHeaderPress = {
             if (cell == null) focus.windowRequest = window.id else terminalSplits.activate(cell)
           },
           windowActive = cell != null && focus.activeWindow == window.id,
-          // ToolWindowImpl's gear group: the window's own actions, then IntelliJ's for every
-          // window.
-          options =
-            if (!hasButtons) emptyList()
-            else
-              when (window) {
-                ToolWindow.DOCUMENTATION ->
-                  documentationGearMenu(
-                    state.documentationOptions,
-                    session::setDocumentationOptions,
-                    adjustFontSize = { at ->
-                      session.changeDocumentationWindow { it.withSlider(at) }
-                    },
-                    session::closeDocumentationWindow,
-                  )
-                ToolWindow.TERMINAL ->
-                  terminalGearMenu {
-                    // TerminalUtil.TERMINAL_CONFIGURABLE_ID
-                    session.openSettingsWindow(SettingsOpen("terminal"))
-                  }
-                ToolWindow.NOTIFICATIONS -> notificationsGearMenu(session.notifications)
-                else -> emptyList()
-              } +
-                state.backendViews[window.id]
-                  ?.header
-                  ?.get(HeaderActions.GEAR)
-                  ?.takeIf { it.isNotEmpty() }
-                  ?.plus(MenuSeparator)
-                  .orEmpty() +
-                windowGroup,
+          options = if (hasButtons) gearRows else emptyList(),
           titleButtons =
             if (window == ToolWindow.DOCUMENTATION)
               historyItems(state.documentationWindow, session::changeDocumentationWindow)

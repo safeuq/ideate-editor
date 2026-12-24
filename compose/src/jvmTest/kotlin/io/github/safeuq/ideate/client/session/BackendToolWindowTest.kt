@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.ide.model.uiautomation.BeLabel
+import com.jetbrains.ide.model.uiautomation.BeTab
 import com.jetbrains.ide.model.uiautomation.BeToolWindow
 import com.jetbrains.ide.model.uiautomation.BeToolWindowState
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -36,5 +38,50 @@ class BackendToolWindowTest {
     fakeBackend.settle()
     val request = session.state.value.showRequest
     assertEquals("Build" to false, request?.let { it.windowId to it.show }, "request $request")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/787
+   *
+   * Of the tabs A to D, B can't be closed. The selected tab stays when others are closed; when it
+   * goes itself, the one before it follows (`ContentManagerImpl.doRemoveContent`). Close Other Tabs
+   * names the tab to select.
+   */
+  @Test
+  fun closingTabsSelectsAsIntelliJDoes() {
+    lateinit var find: BeToolWindow
+    fakeBackend.backend { protocol ->
+      find = addToolWindow(protocol.addSolution(1, "/home/demo"), "Find")
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fun close(indices: List<Int>, shown: Int, selected: Int? = null): String {
+      fakeBackend.backend {
+        find.content.tabs.clear()
+        for (name in "ABCD") {
+          val label = BeLabel(false).also { it.text.value = "$name" }
+          find.content.tabs.add(BeTab(label, BeLabel(false), name != 'B'))
+        }
+        find.content.selectedIndex.set(shown)
+      }
+      fakeBackend.settle()
+      session.closeBackendTabs("Find", indices, selected)
+      fakeBackend.settle()
+      lateinit var left: String
+      fakeBackend.backend {
+        val names = find.content.tabs.map { it.tabName.text.value }
+        left = names.joinToString("") + " " + names[find.content.selectedIndex.valueOrNull!!]
+      }
+      fakeBackend.settle()
+      return left
+    }
+    assertEquals("BCD D", close(listOf(0), shown = 3))
+    assertEquals("ABD D", close(listOf(2), shown = 3))
+    assertEquals("ABC C", close(listOf(3), shown = 3))
+    assertEquals("BCD B", close(listOf(0), shown = 0))
+    assertEquals("B B", close(listOf(0, 2, 3), shown = 3))
+    assertEquals("BC C", close(listOf(0, 3), shown = 3, selected = 2))
+    assertEquals("ABCD A", close(listOf(1), shown = 0))
   }
 }

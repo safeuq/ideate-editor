@@ -86,3 +86,39 @@ On an entry with `order="-1"`, Group Tabs switched off is written as `content_ui
 gone. `tabs` is `ToolWindowContentUiType.TABBED`'s name: IntelliJ reads it and, as it is the default, leaves it out when
 it saves the file. Entries with a real order lose the attribute as before.
 Test: `JetBrainsWorkspaceTest.groupTabsStaysOffOnAnOldLayoutFile`.
+
+## Addendum (2026-12-25, 03:11 IST): the menu of a tab (issue 787)
+
+A right click on a tab opens a menu (`ToolWindowContentUi.showContextMenu`, `initContentActionGroup`). Measured in JetBrains
+Client 263.7307.200, a dash is a separator:
+
+| Window | Rows |
+|---|---|
+| Problems, three tabs, none can be closed | Close All (grey), Close Others (grey) - Pin Tab - Next, Previous, Show List of Tabs - Speed Search - Group Tabs, View Mode, Move to, Resize - Remove from Sidebar - Hide |
+| Find, one tab that can be closed | Close Tab, Close All, Close Others (grey) - Pin Tab - Next (grey), Previous (grey) - the window's own ⋮ rows - View Mode, Move to, Resize - Remove from Sidebar - Hide |
+
+The rules, from the sources. Example: tabs A, B, C, D, of which B can't be closed; C is clicked and D is selected.
+
+| Row | Shown | Live | Does | Example |
+|---|---|---|---|---|
+| Close Tab (`TabbedContentAction.CloseAction`) | the tab can be closed | always | closes the clicked tab | C goes |
+| Close All Tabs (`ToolWindowCloseAllTabsAction`) | always | a tab can be closed | closes the ones that can be | A, C, D go |
+| Close Other Tabs (`ToolWindowCloseOtherTabsAction`) | always | another tab can be closed | the same without the clicked one, then selects it | A, D go, C is selected |
+| Select Next and Previous Tab (`TabNavigationActionBase`) | always | two tabs or more | from the selected tab, and round at the ends | A or C |
+| Show List of Tabs (`ShowContentAction`) | two tabs or more | always | the list under the selected tab | |
+| Split rows | only the Terminal (`canSplitTabs`) | | | |
+
+In Ideate:
+- `headerTabMenu` (`HeaderTabs.kt`) makes the rows for every window's `HeaderTabList`. The ⋮ menu's rows follow. The
+  Terminal's own menu uses the same rows (`closeTabItems`, `selectTabItems`), so its Next and Previous are grey with one
+  tab now, and Close Other Tabs selects the clicked one.
+- With Group Tabs on, the menu is on the drop-down, for the selected tab.
+- `BackendToolWindowViews.closeTabs` closes the tabs, for ✕ and ⌘W too. The selected tab stays when others go; when it
+  goes itself, the one before it is selected (`ContentManagerImpl.doRemoveContent`). Before, closing A while D was
+  selected went to B. IntelliJ first takes the tab that was selected last; Ideate keeps no such history.
+- By touch, a long press on the tab opens the menu.
+- Pin Tab is left out (docs/deviations.md, D90; issue 802).
+- Project's title has no such menu while its views are one drop-down.
+
+Documentation's and Run's menus weren't measured. Tests: `HeaderTabMenuTest`, `TerminalTabMenuTest`,
+`BackendToolWindowTest`.

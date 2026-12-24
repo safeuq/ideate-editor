@@ -35,13 +35,17 @@ import io.github.safeuq.ideate.client.ui.ComboHeaderTab
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
 import io.github.safeuq.ideate.client.ui.DropDownPosition
 import io.github.safeuq.ideate.client.ui.HeaderTab
+import io.github.safeuq.ideate.client.ui.HeaderTabList
 import io.github.safeuq.ideate.client.ui.HeaderTabRow
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
+import io.github.safeuq.ideate.client.ui.TabListPopup
+import io.github.safeuq.ideate.client.ui.closeTabItems
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
+import io.github.safeuq.ideate.client.ui.selectTabItems
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlinx.coroutines.flow.StateFlow
@@ -162,17 +166,13 @@ fun TerminalHeaderTabs(
                 )
               }
             }
-            // `TabContentLayout.showContentPopup`: `showUnderneathOf` the selected tab.
             if (tabsState.listOpen && tab.id == selected?.id) {
-              val close = { tabsState.listOpen = false }
-              AppPopup(DropDownPosition(beside = false), onDismissRequest = close) {
-                TerminalTabList(
-                  tabs.map { it.title },
-                  tabs.indexOf(tab),
-                  onSelect = { tabsState.selectedId = tabs[it].id },
-                  onClose = close,
-                )
-              }
+              TabListPopup(
+                tabs.map { it.title },
+                tabs.indexOf(tab),
+                onSelect = { tabsState.selectedId = tabs[it].id },
+                onClose = { tabsState.listOpen = false },
+              )
             }
           }
         }
@@ -511,10 +511,18 @@ internal fun terminalTabMenu(
       iconPath = iconPath,
       onClick = { splitAction(actionId) },
     )
-  fun step(forward: Boolean) {
-    val from = tabIds.indexOf(selectedId ?: tabId).coerceAtLeast(0)
-    select(tabIds[(from + if (forward) 1 else -1).mod(tabIds.size)])
-  }
+  val tabs =
+    HeaderTabList(
+      tabIds,
+      tabIds.indexOf(selectedId ?: tabId),
+      tabIds.map { true },
+      onClose = { closed, selected ->
+        close(closed.map(tabIds::get))
+        selected?.let { select(tabIds[it]) }
+      },
+    ) {
+      select(tabIds[it])
+    }
   return listOfNotNull(
     MenuItem(
       IdeateBundle.message("terminal.tab.menu.rename"),
@@ -528,22 +536,7 @@ internal fun terminalTabMenu(
       onClick = { openInEditor(tabId) },
     ),
     MenuSeparator,
-    MenuItem(
-      IdeateBundle.message("terminal.menu.close.tab"),
-      ActionMenus.shortcutText("CloseActiveTab"),
-      onClick = { close(listOf(tabId)) },
-    ),
-    MenuItem(
-      IdeateBundle.message("terminal.tab.menu.close.all"),
-      ActionMenus.shortcutText("TW.CloseAllTabs"),
-      onClick = { close(tabIds) },
-    ),
-    MenuItem(
-      IdeateBundle.message("editor.tabs.close.others"),
-      ActionMenus.shortcutText("TW.CloseOtherTabs"),
-      enabled = tabIds.size > 1,
-      onClick = { close(tabIds - tabId) },
-    ),
+    *closeTabItems(tabs, tabIds.indexOf(tabId)).toTypedArray(),
     MenuSeparator,
     split(
       "TW.SplitRight",
@@ -562,22 +555,7 @@ internal fun terminalTabMenu(
     },
     split("TW.Unsplit", IdeateBundle.message("terminal.tab.menu.unsplit")).takeIf { canUnsplit },
     MenuSeparator,
-    MenuItem(
-      IdeateBundle.message("terminal.tab.menu.next"),
-      ActionMenus.shortcutText("NextTab"),
-      onClick = { step(true) },
-    ),
-    MenuItem(
-      IdeateBundle.message("terminal.tab.menu.previous"),
-      ActionMenus.shortcutText("PreviousTab"),
-      onClick = { step(false) },
-    ),
-    MenuItem(
-        IdeateBundle.message("terminal.tab.menu.list"),
-        ActionMenus.shortcutText("ShowContent"),
-        onClick = showList,
-      )
-      .takeIf { tabIds.size > 1 },
+    *selectTabItems(tabIds.size, tabs.selected, tabs.onSelect, showList).toTypedArray(),
     MenuSeparator,
   ) + windowGroup
 }

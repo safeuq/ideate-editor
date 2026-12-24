@@ -305,7 +305,7 @@ internal fun documentationTab(close: () -> Unit) =
     listOf("* " + IdeateBundle.message("toolwindow.stripe.documentation.v2")),
     selected = 0,
     listOf(true),
-    onClose = { close() },
+    onClose = { _, _ -> close() },
   ) {}
 
 /** `DocumentationToolWindowManager`'s `setAdditionalGearActions`, then `CloseAllAction`. */

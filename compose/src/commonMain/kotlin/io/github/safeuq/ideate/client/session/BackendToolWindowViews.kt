@@ -236,25 +236,31 @@ internal class BackendToolWindowViews(
   }
 
   /**
-   * The user closed tab [index] of [windowId]: removed from `BeTabbedControl.tabs`, an rd list the
-   * backend follows (`BeTab` has no close signal). A running process makes the backend ask in its
-   * own dialog (Terminate, Disconnect, Cancel). ponytail: after Cancel the backend keeps the run
-   * but doesn't give the tab back, so the client shows no tab until the next run or tab change.
+   * The user closed the tabs [indices] of [windowId]: removed from `BeTabbedControl.tabs`, an rd
+   * list the backend follows (`BeTab` has no close signal). A running process makes the backend ask
+   * in its own dialog (Terminate, Disconnect, Cancel). ponytail: after Cancel the backend keeps the
+   * run but doesn't give the tab back, so the client shows no tab until the next run or tab change.
    * `CloseContent` was disabled for every context we could build
    * (docs/terminal-and-consoles-spec.md 8.2 addendum); lift when a context works.
+   *
+   * Then [selected], an index from before, is selected; null: the tab that was, or the one before
+   * it when that is closed too (`ContentManagerImpl.doRemoveContent`). shortcut: IntelliJ first
+   * takes the tab selected last, add its history when someone misses it.
    */
-  fun closeTab(windowId: String, index: Int) {
+  fun closeTabs(windowId: String, indices: List<Int>, selected: Int?) {
     val content = models[windowId]?.content ?: return
     val tabs = content.tabs
-    val tab = tabs.getOrNull(index) ?: return
-    require(tab.isCloseable && models[windowId]?.canCloseContents == true) {
-      "Tab $index of $windowId is not closeable"
+    val closed = indices.mapNotNull(tabs::getOrNull)
+    require(closed.all { it.isCloseable } && models[windowId]?.canCloseContents == true) {
+      "Tabs $indices of $windowId are not all closeable"
     }
-    log("Closing tab $index (${tab.tabName.text.value}) of $windowId")
-    tabs.remove(tab)
-    // The backend builds a tab's content when it is selected and keeps the old index: select the
-    // neighbour as a tabbed control does, e.g. closing tab 1 of 2 selects tab 0.
-    if (tabs.isNotEmpty()) content.selectedIndex.set(index.coerceAtMost(tabs.size - 1))
+    log("Closing tabs $indices (${closed.map { it.tabName.text.value }}) of $windowId")
+    val shown = selected ?: content.selectedIndex.valueOrNull ?: 0
+    val before = shown - indices.count { it < shown }
+    closed.forEach { tabs.remove(it) }
+    // The backend builds a tab's content when it is selected and keeps the old index: tell it.
+    val next = if (shown in indices) before - 1 else before
+    if (tabs.isNotEmpty()) content.selectedIndex.set(next.coerceIn(0, tabs.size - 1))
   }
 
   /** The window's content area; see [LuxPanelHost.resize]. */

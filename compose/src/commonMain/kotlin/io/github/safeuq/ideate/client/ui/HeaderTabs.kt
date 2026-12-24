@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.terminal.TerminalTabList
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -239,9 +241,12 @@ class HeaderTabList(
   val selected: Int,
   val closeable: List<Boolean> = emptyList(),
   val icons: List<HeaderTabIcon> = emptyList(),
-  val onClose: (Int) -> Unit = {},
+  /** Closes these tabs, then selects the second argument, an index from before; null: as is. */
+  val onClose: (List<Int>, Int?) -> Unit = { _, _ -> },
   val onSelect: (Int) -> Unit,
-)
+) {
+  fun isCloseable(index: Int) = closeable.getOrNull(index) == true
+}
 
 /** A run's tab icon: its configuration's, with the green dot while the program is [live]. */
 data class HeaderTabIcon(val path: String?, val live: Boolean)
@@ -269,26 +274,140 @@ internal fun Modifier.iconBadge(color: Color?): Modifier =
 
 /**
  * The [tabs] of a tool window's header: a [HeaderTab] each (`TabContentLayout`), or [grouped] into
- * one [ComboHeaderTab] (`ComboContentLayout`).
+ * one [ComboHeaderTab] (`ComboContentLayout`). A right click on one opens [headerTabMenu], then
+ * [windowRows], the ⋮ menu's, and Hide, which only this menu has
+ * (`ToolWindowImpl.createPopupGroup`).
  */
 @Composable
-fun HeaderTabs(tabs: HeaderTabList, isActive: Boolean, grouped: Boolean) {
+fun HeaderTabs(
+  tabs: HeaderTabList,
+  isActive: Boolean,
+  grouped: Boolean,
+  windowRows: List<MenuEntry> = emptyList(),
+  onHide: () -> Unit = {},
+) {
+  var listShown by remember { mutableStateOf(false) }
+  @Composable
+  fun Tab(index: Int, tab: @Composable () -> Unit) =
+    ContextMenuArea(
+      entries = {
+        headerTabMenu(tabs, index) { listShown = true } +
+          windowRows +
+          MenuSeparator +
+          MenuItem(
+            IdeateBundle.message("toolwindow.button.hide"),
+            ActionMenus.shortcutText("HideActiveWindow"),
+            onClick = onHide,
+          )
+      },
+    ) {
+      tab()
+      if (listShown && index == tabs.selected) {
+        TabListPopup(tabs.names, tabs.selected, tabs.onSelect) { listShown = false }
+      }
+    }
   if (grouped) {
-    ComboHeaderTab(tabs.names, tabs.selected, tabs.onSelect)
+    Tab(tabs.selected) { ComboHeaderTab(tabs.names, tabs.selected, tabs.onSelect) }
     return
   }
   HeaderTabRow(tabs.names, tabs.selected, tabs.onSelect) {
     tabs.names.forEachIndexed { index, name ->
-      HeaderTab(
-        name,
-        isSelected = index == tabs.selected,
-        isActive = isActive,
-        onSelect = { tabs.onSelect(index) },
-        onClose = if (tabs.closeable.getOrNull(index) == true) ({ tabs.onClose(index) }) else null,
-        icon = tabs.icons.getOrNull(index),
-      )
+      Tab(index) {
+        HeaderTab(
+          name,
+          isSelected = index == tabs.selected,
+          isActive = isActive,
+          onSelect = { tabs.onSelect(index) },
+          onClose = if (tabs.isCloseable(index)) ({ tabs.onClose(listOf(index), null) }) else null,
+          icon = tabs.icons.getOrNull(index),
+        )
+      }
     }
   }
+}
+
+/** Show List of Tabs (`TabContentLayout.showContentPopup`: `showUnderneathOf` the selected tab). */
+@Composable
+internal fun TabListPopup(
+  names: List<String>,
+  selected: Int,
+  onSelect: (Int) -> Unit,
+  onClose: () -> Unit,
+) =
+  AppPopup(DropDownPosition(beside = false), onDismissRequest = onClose) {
+    TerminalTabList(names, selected, onSelect = onSelect, onClose = onClose)
+  }
+
+/**
+ * The menu of tab [index], as `ToolWindowContentUi.initContentActionGroup`, without Pin Tab
+ * (docs/deviations.md, D90).
+ */
+internal fun headerTabMenu(tabs: HeaderTabList, index: Int, showList: () -> Unit) =
+  closeTabItems(tabs, index) +
+    MenuSeparator +
+    selectTabItems(tabs.names.size, tabs.selected, tabs.onSelect, showList) +
+    MenuSeparator
+
+/**
+ * Close Tab, only for a tab that can be closed (`TabbedContentAction.CloseAction`), Close All
+ * (`ToolWindowCloseAllTabsAction`) and Close Others, which selects the clicked tab
+ * (`ToolWindowCloseOtherTabsAction`).
+ */
+internal fun closeTabItems(tabs: HeaderTabList, index: Int): List<MenuEntry> {
+  val closeable = tabs.names.indices.filter(tabs::isCloseable)
+  return listOfNotNull(
+    MenuItem(
+        IdeateBundle.message("terminal.menu.close.tab"),
+        ActionMenus.shortcutText("CloseActiveTab"),
+        onClick = { tabs.onClose(listOf(index), null) },
+      )
+      .takeIf { index in closeable },
+    MenuItem(
+      IdeateBundle.message("terminal.tab.menu.close.all"),
+      ActionMenus.shortcutText("TW.CloseAllTabs"),
+      enabled = closeable.isNotEmpty(),
+      onClick = { tabs.onClose(closeable, null) },
+    ),
+    MenuItem(
+      IdeateBundle.message("editor.tabs.close.others"),
+      ActionMenus.shortcutText("TW.CloseOtherTabs"),
+      enabled = (closeable - index).isNotEmpty(),
+      onClick = { tabs.onClose(closeable - index, index) },
+    ),
+  )
+}
+
+/**
+ * Select Next and Previous Tab from the [selected] one, wrapping (`TabNavigationActionBase`), and
+ * Show List of Tabs, only there with two tabs or more (`ShowContentAction`).
+ */
+internal fun selectTabItems(
+  count: Int,
+  selected: Int,
+  select: (Int) -> Unit,
+  showList: () -> Unit,
+): List<MenuEntry> {
+  fun step(by: Int) = select((selected.coerceAtLeast(0) + by).mod(count))
+  return listOfNotNull(
+    MenuItem(
+      IdeateBundle.message("terminal.tab.menu.next"),
+      ActionMenus.shortcutText("NextTab"),
+      enabled = count > 1,
+      onClick = { step(1) },
+    ),
+    MenuItem(
+      IdeateBundle.message("terminal.tab.menu.previous"),
+      ActionMenus.shortcutText("PreviousTab"),
+      enabled = count > 1,
+      onClick = { step(-1) },
+    ),
+    MenuItem(
+        IdeateBundle.message("terminal.tab.menu.list"),
+        ActionMenus.shortcutText("ShowContent"),
+        onClick = showList,
+      )
+      .takeIf { count > 1 },
+  )
 }
 
 /**
