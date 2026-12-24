@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.connect
 
+import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -47,12 +48,21 @@ class WindowBoundsStore(private val storage: StoredText) {
 
   fun saveProject(id: String, bounds: WindowBounds) = put(PROJECTS, id, bounds.toJson())
 
-  /** The place of the dialog [key] in [project]. */
-  fun dialog(project: String, key: String): WindowBounds? =
-    part(DIALOGS)["$project:$key"]?.toBounds()
+  /**
+   * The place of the dialog [key] in [project] at the zoom of now, or the one at 100 %
+   * (`WindowStateServiceImpl.getFor`): larger text needs a larger window.
+   */
+  fun dialog(project: String, key: String): WindowBounds? {
+    val dialogs = part(DIALOGS)
+    return (dialogs[zoomed("$project:$key")] ?: dialogs["$project:$key"])?.toBounds()
+  }
 
   fun saveDialog(project: String, key: String, bounds: WindowBounds) =
-    put(DIALOGS, "$project:$key", bounds.toJson())
+    put(DIALOGS, zoomed("$project:$key"), bounds.toJson())
+
+  /** E.g. `23888a6f-…:BreakpointsDialog.ideScale=125` (`withAppendedIdeScale`). */
+  private fun zoomed(key: String) =
+    if (IdeScale.percent == IdeScale.DEFAULT) key else "$key.ideScale=${IdeScale.percent}"
 
   /** The project [opened] is likely to show: the one it showed last. */
   fun expected(opened: OpenedAs): String? = part(OPENED)[opened.key]?.jsonPrimitive?.content

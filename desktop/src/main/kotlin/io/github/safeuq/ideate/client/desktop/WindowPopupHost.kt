@@ -31,6 +31,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -173,7 +174,9 @@ class WindowPopupHost(
     frame: PopupFrame?,
     content: @Composable () -> Unit,
   ) {
-    val locals = currentCompositionLocalContext
+    // Taken again at another zoom only: new ones compose the whole popup again.
+    val opened = currentCompositionLocalContext
+    val locals by rememberUpdatedState(remember(LocalDensity.current) { opened })
     val currentContent by rememberUpdatedState(content)
     val currentDismiss by rememberUpdatedState(onDismissRequest)
     val currentPosition by rememberUpdatedState(position)

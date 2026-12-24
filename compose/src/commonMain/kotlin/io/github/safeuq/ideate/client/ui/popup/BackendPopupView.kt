@@ -5,7 +5,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Canvas as GraphicsCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -54,8 +54,12 @@ import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
@@ -75,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -477,6 +482,37 @@ internal fun listKey(list: PopupList, event: KeyEvent, onChoose: (PopupRow) -> U
   return true
 }
 
+/**
+ * `ListPopupImpl.isMouseMoved`: Compose repeats the last mouse event after a layout. Its place in
+ * the window is the old one then, its place in the content isn't.
+ */
+internal class MouseMoves(
+  /** Runs when the mouse moved, with its place in the window; null: it left. */
+  private val onMoved: (Offset?) -> Unit = {},
+) {
+  private var last: IntOffset? = null
+  private var place: LayoutCoordinates? = null
+
+  /** Whether the last event moved the mouse. */
+  var moved = false
+    private set
+
+  /** On what contains everything that asks for [moved]. */
+  val modifier =
+    Modifier.onPlaced { place = it }
+      .pointerInput(this) {
+        awaitPointerEventScope {
+          while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val inWindow = place?.localToWindow(event.changes.first().position) ?: continue
+            moved = inWindow.round() != last
+            last = inWindow.round()
+            if (moved) onMoved(inWindow.takeIf { event.type != PointerEventType.Exit })
+          }
+        }
+      }
+}
+
 @Composable
 internal fun PopupListView(
   list: PopupList,
@@ -502,8 +538,9 @@ internal fun PopupListView(
   val density = LocalDensity.current
   val minimumWidth =
     remember(measurer, text, density) { measurer.listPopupMinimumWidth(text, density) }
+  val mouse = remember { MouseMoves() }
   // Both callers pad the list by Look.listInset; JBList's width is the popup's.
-  Column(Modifier.widthIn(min = minimumWidth.dp - Look.listInset * 2)) {
+  Column(Modifier.widthIn(min = minimumWidth.dp - Look.listInset * 2).then(mouse.modifier)) {
     // The typed text, where IntelliJ's AbstractPopup puts its speed search field: above the rows.
     if (list.filter.isNotEmpty())
       Row(
@@ -535,10 +572,27 @@ internal fun PopupListView(
       val inside = Look.rowInset.value.toInt()
       // In a list popup the row under the pointer is the selected one, as ListPopupImpl moves its
       // selection with the mouse: one highlight for hover, Up and Down.
+      // Only a moved mouse selects (ListPopupImpl.isMouseMoved): Compose repeats the last event
+      // when
+      // the rows change their place, e.g. after a zoom.
       val interaction = remember { MutableInteractionSource() }
-      val hovered by interaction.collectIsHoveredAsState()
-      if (list.listPopup)
-        LaunchedEffect(hovered) { if (hovered && row.enabled) list.selected = index }
+      val selectUnderMouse =
+        if (!list.listPopup || !row.enabled) Modifier
+        else
+          Modifier.pointerInput(list, index) {
+            awaitPointerEventScope {
+              while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.first()
+                if (
+                  change.type != PointerType.Touch &&
+                    event.type != PointerEventType.Exit &&
+                    mouse.moved
+                )
+                  list.selected = index
+              }
+            }
+          }
       Row(
         Modifier.fillMaxWidth()
           .then(
@@ -548,6 +602,7 @@ internal fun PopupListView(
             if (index == list.selected) Islands.selectionBackground else Color.Transparent,
             if (plain) RectangleShape else RoundedCornerShape(Look.selectionRadius),
           )
+          .then(selectUnderMouse)
           .clickable(interaction, indication = null, enabled = row.enabled) { onChoose(row) }
           .padding(
             start = (insets.left - inside).coerceAtLeast(0).dp,

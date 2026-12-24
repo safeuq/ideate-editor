@@ -2,10 +2,14 @@ package io.github.safeuq.ideate.client.ui.theme
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -18,10 +22,14 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -30,7 +38,12 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeysDown
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import com.jetbrains.rd.ide.model.LxEvent
 import com.jetbrains.rd.ide.model.LxKeyEvent
 import com.jetbrains.rd.ide.model.LxKeyEventType
@@ -45,6 +58,8 @@ import io.github.safeuq.ideate.client.session.InlineValue
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.session.OpenEditors
+import io.github.safeuq.ideate.client.session.PopupList
+import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.MemoryText
@@ -60,6 +75,7 @@ import io.github.safeuq.ideate.client.ui.Place
 import io.github.safeuq.ideate.client.ui.SubMenu
 import io.github.safeuq.ideate.client.ui.ToolWindow
 import io.github.safeuq.ideate.client.ui.ToolWindowState
+import io.github.safeuq.ideate.client.ui.ZoomedUnderPointer
 import io.github.safeuq.ideate.client.ui.dialog.DialogWindow
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
@@ -67,6 +83,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.lux.addLuxScreenListener
 import io.github.safeuq.ideate.client.ui.lux.luxScreenScale
+import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import java.nio.file.Files
 import kotlin.math.abs
 import kotlin.test.AfterTest
@@ -276,6 +293,91 @@ class IdeScaleTest {
       assertEquals(100, IdeScale.percent)
       zoomRow(session, 100)
       onAllNodesWithText("125%").fetchSemanticsNodes().let { assertEquals(0, it.size) }
+    }
+  }
+
+  /** The balloon names the new zoom and leads back; the list and a new window show none. */
+  @Test
+  fun aStepShowsTheZoomAndTheWayBack() {
+    val session = session()
+    IdeScale.perform("ZoomInIdeAction")
+    IdeScale.loadState(null)
+    screen(session) {
+      val balloon = onAllNodes(hasTestTag("ide-scale-indicator"))
+      balloon.assertCountEquals(0)
+      runOnIdle { IdeScale.zoomTo(125) }
+      waitForIdle()
+      balloon.assertCountEquals(0)
+      mainClock.autoAdvance = false
+      runOnIdle { IdeScale.perform("ZoomInIdeAction") }
+      mainClock.advanceTimeBy(500)
+      onNodeWithText("Zoom to 150%").assertExists()
+      // Stays while the pointer is on it, and goes once it has left.
+      balloon.onFirst().performMouseInput { moveTo(center) }
+      mainClock.advanceTimeBy(8_000)
+      balloon.assertCountEquals(1)
+      balloon.onFirst().performMouseInput { exit() }
+      mainClock.advanceTimeBy(1_500)
+      balloon.assertCountEquals(0)
+      runOnIdle { IdeScale.perform("ZoomOutIdeAction") }
+      mainClock.advanceTimeBy(500)
+      onNodeWithText("Reset to 100%").performMouseInput { click() }
+      mainClock.advanceTimeBy(500)
+      assertEquals(100, IdeScale.percent)
+      onNodeWithText("Zoom to 100%").assertExists()
+      onAllNodesWithText("Reset to 100%").assertCountEquals(0)
+      mainClock.advanceTimeBy(4_500)
+      balloon.assertCountEquals(0)
+    }
+  }
+
+  /** The list grows around the pointer: the row under it stays there. */
+  @Test
+  fun theListStaysUnderThePointer() {
+    val position = ZoomedUnderPointer()
+    val window = IntSize(1000, 800)
+    fun place(size: IntSize) =
+      position.calculatePosition(IntRect(IntOffset.Zero, window), window, LayoutDirection.Ltr, size)
+    val opened = place(IntSize(200, 300))
+    position.pointerAt(Offset(100f, 200f))
+    IdeScale.zoomTo(150)
+    assertEquals(opened - IntOffset(50, 100), place(IntSize(300, 450)))
+    // Measured twice for one zoom: no second step.
+    assertEquals(opened - IntOffset(50, 100), place(IntSize(300, 450)))
+    IdeScale.zoomTo(100)
+    assertEquals(opened, place(IntSize(200, 300)))
+  }
+
+  /**
+   * Rows that a zoom moves under a mouse that rests aren't selected, or the zoom flips for ever.
+   */
+  @Test
+  fun aRestingMouseSelectsNothing() {
+    val list = PopupList(List(5) { PopupRow(null, "Row $it") }, listPopup = true)
+    var top by mutableStateOf(0.dp)
+    showUi(
+      400,
+      600,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          Box(Modifier.offset(y = top)) { ClientListPopupView(list, onChoose = {}, onCancel = {}) }
+        }
+      },
+    ) {
+      val row = onNodeWithText("Row 2").getBoundsInRoot()
+      val mouse = with(density) { Offset(row.left.toPx() + 5, (row.top + row.height / 2).toPx()) }
+      onRoot().performMouseInput {
+        moveTo(mouse - Offset(1f, 0f))
+        moveTo(mouse)
+      }
+      waitForIdle()
+      assertEquals(2, list.selected)
+      top = row.height
+      waitForIdle()
+      assertEquals(2, list.selected)
+      onRoot().performMouseInput { moveTo(mouse + Offset(1f, 0f)) }
+      waitForIdle()
+      assertEquals(1, list.selected)
     }
   }
 

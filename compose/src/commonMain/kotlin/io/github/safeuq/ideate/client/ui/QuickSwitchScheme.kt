@@ -1,17 +1,28 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.round
+import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.keep
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
+import io.github.safeuq.ideate.client.ui.popup.MouseMoves
 import io.github.safeuq.ideate.client.ui.theme.HIGH_CONTRAST
 import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.LafManager
@@ -31,13 +42,47 @@ internal class SchemeStep(
 )
 
 /**
+ * In the middle of the window. After a zoom the row under the pointer is still under it, so the
+ * pointer doesn't select another one (`QuickChangeIdeScaleAction.PopupSession`).
+ */
+internal class ZoomedUnderPointer : PopupPositionProvider {
+  /** The pointer in the list; the list's place and the zoom when it was there. */
+  private class Seen(val pointer: Offset, val place: IntOffset, val factor: Float)
+
+  private var seen: Seen? = null
+  private var place = IntOffset.Zero
+
+  /** The pointer moved to [pointer] in the list, or left it: null. */
+  fun pointerAt(pointer: Offset?) {
+    seen = pointer?.let { Seen(it, place, IdeScale.factor) }
+  }
+
+  override fun calculatePosition(
+    anchorBounds: IntRect,
+    windowSize: IntSize,
+    layoutDirection: LayoutDirection,
+    popupContentSize: IntSize,
+  ): IntOffset {
+    val kept = seen?.let { it.place - (it.pointer * (IdeScale.factor / it.factor - 1)).round() }
+    return (kept?.let { windowSize.keep(it.x, it.y, popupContentSize) }
+        ?: CenteredInWindow.calculatePosition(
+          anchorBounds,
+          windowSize,
+          layoutDirection,
+          popupContentSize,
+        ))
+      .also { place = it }
+  }
+}
+
+/**
  * IntelliJ's `QuickChangeSchemesAction` (Quick Switch Scheme, ⌃`): a numbered list of what can be
  * switched, then the list of the chosen one, as each of its `QuickSwitchSchemeAction`s opens. Theme
  * (`QuickChangeLookAndFeel`) Keymap (`QuickChangeKeymapAction`) and Zoom only; the others and the
  * rows for plugins are left out (docs/plans/frontend-actions.md).
  */
-internal class QuickSwitchScheme(private val openKeymapSettings: () -> Unit) {
-  var step by mutableStateOf<SchemeStep?>(null)
+class QuickSwitchScheme(private val openKeymapSettings: () -> Unit) {
+  internal var step by mutableStateOf<SchemeStep?>(null)
     private set
 
   fun perform(actionId: String): Boolean {
@@ -153,20 +198,24 @@ internal class QuickSwitchScheme(private val openKeymapSettings: () -> Unit) {
 
 /** The open list of [host], in the middle of the window (`showCenteredInCurrentWindow`). */
 @Composable
-internal fun QuickSwitchSchemePopup(host: QuickSwitchScheme) {
+fun QuickSwitchSchemePopup(host: QuickSwitchScheme) {
   val step = host.step ?: return
   key(step) {
     LaunchedEffect(step.list.selected) {
       delay(PREVIEW_DELAY)
       step.preview?.invoke(step.list.selected)
     }
-    AppPopup(CenteredInWindow, onDismissRequest = host::close) {
-      ClientListPopupView(
-        step.list,
-        onChoose = host::choose,
-        onCancel = host::close,
-        title = step.title,
-      )
+    val position = remember { ZoomedUnderPointer() }
+    val mouse = remember { MouseMoves(position::pointerAt) }
+    AppPopup(position, onDismissRequest = host::close) {
+      Box(mouse.modifier) {
+        ClientListPopupView(
+          step.list,
+          onChoose = host::choose,
+          onCancel = host::close,
+          title = step.title,
+        )
+      }
     }
   }
 }

@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.connect
 
+import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -68,5 +69,33 @@ class WindowBoundsStoreTest {
     assertEquals(place.copy(x = 7), read.dialog("mac:alpha", "BreakpointsDialog"))
     assertNull(read.dialog("mac:beta", "BreakpointsDialog"))
     assertEquals(place, read.project("mac:alpha"))
+  }
+
+  /**
+   * A dialog has a place for each zoom, and starts with the one at 100 %. Saved again and again
+   * without a change it keeps its size.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/740
+   */
+  @Test
+  fun aDialogHasAPlaceForEachZoom() {
+    val store = WindowBoundsStore(Text())
+    val larger = place.copy(width = 1250, height = 1000)
+    try {
+      IdeScale.loadState(null)
+      store.saveDialog("mac:alpha", "BreakpointsDialog", place)
+      IdeScale.loadState("125")
+      assertEquals(place, store.dialog("mac:alpha", "BreakpointsDialog"))
+      store.saveDialog("mac:alpha", "BreakpointsDialog", larger)
+      repeat(3) {
+        val read = store.dialog("mac:alpha", "BreakpointsDialog")!!
+        store.saveDialog("mac:alpha", "BreakpointsDialog", read)
+      }
+      assertEquals(larger, store.dialog("mac:alpha", "BreakpointsDialog"))
+      IdeScale.loadState(null)
+      assertEquals(place, store.dialog("mac:alpha", "BreakpointsDialog"))
+    } finally {
+      IdeScale.loadState(null)
+    }
   }
 }

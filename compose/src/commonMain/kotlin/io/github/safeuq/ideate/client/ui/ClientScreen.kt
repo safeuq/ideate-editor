@@ -2014,6 +2014,7 @@ fun ClientScreen(
           }
       },
     )
+    IdeScaleIndicator()
     ToolWindowDragOverlay(drag)
     // A backend popup opened from the editor (a status bar widget's list) takes the keys; when the
     // last one closes they go back to the editor, as AWT gives the frame's focus back to the

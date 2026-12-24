@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -25,12 +26,16 @@ import kotlinx.coroutines.delay
 object IdeScale {
   /** `IdeScaleTransformer.Settings.ideScaleOptions`. */
   val STEPS = listOf(70, 80, 90, 100, 110, 125, 150, 175, 200)
-  private const val DEFAULT = 100
+  const val DEFAULT = 100
 
   /** Where the zoom goes after each change. Set once at startup. */
   var storage: StoredText? = null
 
   var percent by mutableStateOf(DEFAULT)
+    private set
+
+  /** Counts the zooms that show the indicator (`IdeScaleIndicatorManager.indicateIfChanged`). */
+  var indicated by mutableIntStateOf(0)
     private set
 
   /** 1.25 at 125 %. */
@@ -61,7 +66,10 @@ object IdeScale {
 
   /** Runs [actionId] if it is one of the three; at the last step its key does nothing. */
   fun perform(actionId: String): Boolean {
-    target(actionId)?.let(::zoomTo)
+    target(actionId)?.let {
+      zoomTo(it)
+      indicated++
+    }
     return isZoom(actionId)
   }
 

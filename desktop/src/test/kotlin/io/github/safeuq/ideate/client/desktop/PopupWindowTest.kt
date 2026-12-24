@@ -35,12 +35,16 @@ import io.github.safeuq.ideate.client.ui.IconProvider
 import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.MenuItem
+import io.github.safeuq.ideate.client.ui.QuickSwitchScheme
+import io.github.safeuq.ideate.client.ui.QuickSwitchSchemePopup
 import io.github.safeuq.ideate.client.ui.SubMenu
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.Menu
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
+import io.github.safeuq.ideate.client.ui.theme.IdeScale
+import io.github.safeuq.ideate.client.ui.theme.ZoomedWindow
 import java.awt.AWTEvent
 import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
@@ -70,6 +74,90 @@ import kotlin.test.assertTrue
  * scene draws popups on one canvas, so this opens real windows.
  */
 class PopupWindowTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/740
+   *
+   * A popup that is open while the zoom changes grows with its window: the Zoom list kept its size.
+   */
+  @Test
+  fun anOpenPopupIsZoomed() {
+    if (GraphicsEnvironment.isHeadless()) return
+    lateinit var frame: ComposeWindow
+    fun popupWidth(): Int {
+      Thread.sleep(800)
+      return ComposeWindowInput(frame).popupWindows().single().window.width
+    }
+    SwingUtilities.invokeAndWait {
+      frame = ComposeWindow()
+      frame.bounds = Rectangle(100, 100, 300, 200)
+      frame.setContent {
+        ZoomedWindow {
+          WindowPopupHost(frame).Show(PopupPlacement(IntOffset(0, 0), 0), null, false, null) {
+            Box(Modifier.size(100.dp))
+          }
+        }
+      }
+      frame.isVisible = true
+    }
+    try {
+      assertEquals(100, popupWidth())
+      SwingUtilities.invokeAndWait { IdeScale.zoomTo(150) }
+      assertEquals(150, popupWidth())
+    } finally {
+      SwingUtilities.invokeAndWait {
+        IdeScale.zoomTo(IdeScale.DEFAULT)
+        frame.dispose()
+      }
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/740
+   *
+   * The Zoom list grows around the pointer, so the row under it stays there.
+   */
+  @Test
+  fun theZoomListStaysUnderThePointer() {
+    if (GraphicsEnvironment.isHeadless()) return
+    lateinit var frame: ComposeWindow
+    val quickSwitch = QuickSwitchScheme {}
+    SwingUtilities.invokeAndWait {
+      quickSwitch.perform("SwitchIdeScaleAction")
+      frame = ComposeWindow()
+      frame.bounds = Rectangle(100, 100, 600, 600)
+      frame.setContent {
+        ZoomedWindow {
+          CompositionLocalProvider(LocalPopupHost provides WindowPopupHost(frame)) {
+            Box(Modifier.fillMaxSize()) { QuickSwitchSchemePopup(quickSwitch) }
+          }
+        }
+      }
+      frame.isVisible = true
+    }
+    try {
+      Thread.sleep(800)
+      val input = ComposeWindowInput(frame)
+      val popup = input.popupWindows().single().window
+      val opened = popup.bounds
+      // The row of 125 %.
+      val y = opened.height * 7 / 10
+      SwingUtilities.invokeAndWait {
+        input.move(40, y - 2, popup)
+        input.move(40, y, popup)
+      }
+      Thread.sleep(1_500)
+      val factor = IdeScale.factor
+      assertTrue(factor > 1, "zoomed to $factor")
+      assertEquals(opened.x - 40 * (factor - 1), popup.x.toFloat(), 1f)
+      assertEquals(opened.y - y * (factor - 1), popup.y.toFloat(), 1f)
+    } finally {
+      SwingUtilities.invokeAndWait {
+        IdeScale.zoomTo(IdeScale.DEFAULT)
+        frame.dispose()
+      }
+    }
+  }
+
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/76
    *

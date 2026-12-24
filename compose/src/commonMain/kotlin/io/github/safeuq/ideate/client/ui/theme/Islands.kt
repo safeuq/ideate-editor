@@ -96,6 +96,8 @@ object Islands {
       "ParameterInfo.disabledForeground" to { lightOrDark(0xFFA8A8A8, 0xFF777777) },
       // JBUI.CurrentTheme.Link.Foreground.SECONDARY
       "Link.secondaryForeground" to { lightOrDark(0xFF779DBD, 0xFF5676A0) },
+      // IdeScaleIndicatorManager (Darcula leaves it out)
+      "Editor.Toolbar.borderColor" to { lightOrDark(0xFFEBECF0, 0xFF43454A) },
       // XDebuggerUIConstants
       "Debugger.Variables.valueForeground" to { lightOrDark(0xFF800000, 0xFFFF8E8E) },
       "Debugger.Variables.changedValueForeground" to { lightOrDark(0xFF0000FF, 0xFF589DF6) },

@@ -51,3 +51,30 @@ editor kept its text at the size from before, while rows and hints moved: at 110
 - The balloon with the percentage and "Reset to 100%" after a step.
 - A size of its own for each dialog at each zoom.
 - The list stays under the pointer when a step changes its size.
+
+## Addendum 2026-12-25 02:17 IST: the second push
+
+- **Balloon** (`ui/IdeScaleIndicator.kt`): after Zoom In, Zoom Out and Reset, "Zoom to 125%" and the link "Reset to
+  100%" stand at the bottom of the project's window. At 100 % the link is left out. The balloon goes after 4 s; while the
+  pointer is on it, it is looked at again every second. The next step replaces it. The list shows none, since it shows
+  the steps itself.
+
+| Balloon, measured in IntelliJ in a frame of 1400 × 1000 | at 100 % | at 110 % |
+|---|---|---|
+| box | 116 × 39 | 238 × 40 |
+| space around the text | 14 at the sides, 11 above and below | the same |
+| gap between text and link | – | 18 |
+| box above the frame's bottom | 50 | 50 |
+| corners | 3 | 3 |
+
+- **Dialogs** (`WindowBoundsStore`): a dialog's place is kept for each zoom, e.g. `…:BreakpointsDialog` at 100 % and
+  `…:BreakpointsDialog.ideScale=125` at 125 %. A zoom without a place of its own starts with the one from 100 %. The
+  numbers are the screen's units, so a dialog doesn't grow from one start to the next.
+- **The list stays under the pointer** (`ZoomedUnderPointer` in `ui/QuickSwitchScheme.kt`): after a step the row the
+  pointer is on is still under it. Example: the pointer is at (100, 200) in the list and the zoom goes from 100 to
+  150 %; the list moves 50 to the left and 100 up. It never leaves the window.
+- **A popup that is open** while the zoom changes grows with its window. On the desktop each popup is a window of its
+  own and kept the zoom it was opened with, so the Zoom list stayed at 100 %. `WindowPopupHost` gives it the new one.
+- **Only a moved mouse selects a row** (`MouseMoves` in `ui/popup/BackendPopupView.kt`, as `ListPopupImpl.isMouseMoved`):
+  Compose repeats the last mouse event after a layout, with its old place in the window. The larger list has another row
+  at that place, so the zoom went from 150 to 125 % and back every 0.7 s while the mouse rested.
