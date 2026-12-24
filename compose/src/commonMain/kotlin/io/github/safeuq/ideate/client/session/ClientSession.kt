@@ -6617,11 +6617,16 @@ class ClientSession(
    * IntelliJ's tabs use `IconUtil.computeFileIcon(file, ICON_FLAG_READ_STATUS, project)`
    * (EditorsSplitters), e.g. the class icon for `Main.java`, which the file type alone can't tell.
    */
-  private fun fetchTabIcon(compositeLifetime: Lifetime, fileId: RdFileId, path: String) {
+  private fun fetchTabIcon(
+    compositeLifetime: Lifetime,
+    fileId: RdFileId,
+    path: String,
+    flags: Int = ICON_FLAG_READ_STATUS,
+  ) {
     val project = projectId ?: return
     val fileSystem = vfs ?: return
     fileSystem.getFileIcon
-      .start(compositeLifetime, RdFileIconParams(project, fileId, ICON_FLAG_READ_STATUS))
+      .start(compositeLifetime, RdFileIconParams(project, fileId, flags))
       .result
       .advise(compositeLifetime) { result ->
         val icon = runCatching { result.unwrap() }.getOrNull() ?: return@advise
@@ -6638,6 +6643,16 @@ class ClientSession(
               mutableState.update { it.copy(tabIcons = it.tabIcons + (path to readyPath)) }
           }
       }
+  }
+
+  /**
+   * Asks for the icon of the local file at [path], which needs no tab, as JetBrains Client's
+   * `ProtocolVirtualFileIconProvider` does when a row of the changes list is painted
+   * (`VcsUtil.getIcon`, no flags). The backend has none for a deleted file.
+   */
+  fun fetchFileIcon(path: String) = onRd {
+    if (path !in mutableState.value.tabIcons)
+      fetchTabIcon(lifetime, RdFileIdOld("file", path), path, flags = 0)
   }
 
   /**

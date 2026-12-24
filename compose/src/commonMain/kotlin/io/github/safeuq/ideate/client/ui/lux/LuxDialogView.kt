@@ -92,7 +92,9 @@ import io.github.safeuq.ideate.client.session.PanelChangesView
 import io.github.safeuq.ideate.client.session.PanelConsole
 import io.github.safeuq.ideate.client.session.PanelEditor
 import io.github.safeuq.ideate.client.session.PanelLocal
+import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.session.changes.ChangesView
 import io.github.safeuq.ideate.client.session.changes.changesTree
 import io.github.safeuq.ideate.client.ui.EditorActions
 import io.github.safeuq.ideate.client.ui.EditorTextTarget
@@ -1330,13 +1332,7 @@ private fun ChangesListView(state: SessionState, session: ClientSession, modifie
     onDispose { client.close() }
   }
   val view = state.changesView ?: return
-  val projectRoot = state.tree.children(null).firstOrNull()?.path
-  val tree =
-    remember(view, projectRoot) {
-      changesTree(view, projectRoot) { path ->
-        io.github.safeuq.ideate.client.ui.fileIconPath(state, path)
-      }
-    }
+  val tree = changesListTree(view, state)
   // The toolbar row and the list fill the bounds the backend gave the changes view, as
   // ChangesViewPanel puts its toolbar on top of the tree.
   Column(modifier) {
@@ -1365,7 +1361,21 @@ private fun ChangesListView(state: SessionState, session: ClientSession, modifie
         val paths = if (node.parentId == null) client.groupPaths(path) else listOf(path)
         client.setIncluded(paths, node.checked != true)
       },
+      onRowShown = { node ->
+        node.path?.takeIf { node.parentId != null }?.let(session::fetchFileIcon)
+      },
     )
+  }
+}
+
+/** The rows of [view]; a file's icon can come after its row (`ClientSession.fetchFileIcon`). */
+@Composable
+internal fun changesListTree(view: ChangesView, state: SessionState): ProjectTree {
+  val projectRoot = state.tree.children(null).firstOrNull()?.path
+  return remember(view, projectRoot, state.tabIcons, state.tree) {
+    changesTree(view, projectRoot) { path ->
+      io.github.safeuq.ideate.client.ui.fileIconPath(state, path)
+    }
   }
 }
 

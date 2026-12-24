@@ -5,6 +5,7 @@ import io.github.safeuq.ideate.client.kernel.SearchKernel
 import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
+import io.github.safeuq.ideate.client.session.compareFileNames
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonElement
@@ -59,18 +60,59 @@ data class ChangesView(
 
 const val GROUP_UNVERSIONED = "unversioned"
 
-/** `getChangeLists` JSON: `[{"name": "Changes", "id": "…", "isDefault": true, "changes": […]}]`. */
+/**
+ * The files' order in a list without folders, IntelliJ's `ChangesComparator` (flattened): by name,
+ * then by path, where folders come before files. Example: `A2.java`, `a10.java`, `B.java src/a`,
+ * `B.java`.
+ *
+ * shortcut: an unversioned folder counts as a file; it matters only beside a file of its name.
+ */
+private val FILE_ORDER =
+  Comparator<ChangedFile> { first, second -> compareFileNames(first.name, second.name) }
+    .then { first, second -> comparePaths(first.path, second.path) }
+
+private val ChangedFile.name
+  get() = path.substringAfterLast('/')
+
+/** `HierarchicalFilePathComparator.NATURAL`: compares the first part in which the paths differ. */
+private fun comparePaths(first: String, second: String): Int {
+  val start = first.lastIndexOf('/', first.commonPrefixWith(second, true).length - 1) + 1
+  val firstEnd = first.indexOf('/', start)
+  val secondEnd = second.indexOf('/', start)
+  if ((firstEnd < 0) != (secondEnd < 0)) return if (firstEnd < 0) 1 else -1
+  return compareFileNames(
+    first.substring(start, if (firstEnd < 0) first.length else firstEnd),
+    second.substring(start, if (secondEnd < 0) second.length else secondEnd),
+  )
+}
+
+/**
+ * `getChangeLists` JSON: `[{"name": "Changes", "id": "…", "isDefault": true, "changes": […]}]`. The
+ * default list comes first, the others by name (`ChangesBrowserChangeListNode`), and the files in
+ * [FILE_ORDER]: the backend sends them in no order.
+ */
 fun parseChangeLists(json: JsonElement): List<ChangeListGroup> =
-  json.jsonArray.map { element ->
-    val list = element.jsonObject
-    val id = list.text("id")
-    ChangeListGroup(
-      id = id,
-      name = list.text("name"),
-      isDefault = (list["isDefault"] as? JsonPrimitive)?.content == "true",
-      changes = list.getValue("changes").jsonArray.map { changeOf(it.jsonObject, id) },
+  json.jsonArray
+    .map { element ->
+      val list = element.jsonObject
+      val id = list.text("id")
+      ChangeListGroup(
+        id = id,
+        name = list.text("name"),
+        isDefault = (list["isDefault"] as? JsonPrimitive)?.content == "true",
+        changes =
+          list
+            .getValue("changes")
+            .jsonArray
+            .map { changeOf(it.jsonObject, id) }
+            .sortedWith(FILE_ORDER),
+      )
+    }
+    .sortedWith(
+      compareByDescending(ChangeListGroup::isDefault).then { first, second ->
+        compareFileNames(first.name, second.name)
+      },
     )
-  }
 
 /**
  * One `ChangeDto`: `{"type": "…ChangelistChangeDto", "beforeRevision": {"revisionString": "a1b2",
@@ -116,24 +158,27 @@ private fun changeOf(change: JsonObject, listId: String): ChangedFile {
 }
 
 /**
- * `getUnversionedFiles` JSON: `[{"virtualFileId": …, "path": "/p/a.txt", "isDirectory": false}]`.
+ * `getUnversionedFiles` JSON: `[{"virtualFileId": …, "path": "/p/a.txt", "isDirectory": false}]`,
+ * in [FILE_ORDER].
  */
 fun parseUnversioned(json: JsonElement): List<ChangedFile> =
-  json.jsonArray.map { element ->
-    val file = element.jsonObject
-    ChangedFile(
-      file.text("path"),
-      "UNKNOWN",
-      buildJsonObject {
-        put("type", "$RPC_PACKAGE.InclusionDto.File")
-        put("path", file)
-      },
-      buildJsonObject {
-        put("filePath", file)
-        put("changeId", JsonNull)
-      },
-    )
-  }
+  json.jsonArray
+    .map { element ->
+      val file = element.jsonObject
+      ChangedFile(
+        file.text("path"),
+        "UNKNOWN",
+        buildJsonObject {
+          put("type", "$RPC_PACKAGE.InclusionDto.File")
+          put("path", file)
+        },
+        buildJsonObject {
+          put("filePath", file)
+          put("changeId", JsonNull)
+        },
+      )
+    }
+    .sortedWith(FILE_ORDER)
 
 /**
  * The paths of an `InclusionChanged` event's `inclusionState`: a `Change` item's

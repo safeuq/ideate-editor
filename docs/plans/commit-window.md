@@ -407,3 +407,24 @@ Left out: right-aligning the popup for a right-anchored tool window (`showAutoPo
 ## Addendum (2026-12-24, 11:30 IST): Enter and Show Diff in the changes list (issue 636)
 
 Double click, Enter and Show Diff on a file show the list's one "Commit" diff preview, by `ChangesViewDiffApi.performDiffAction` instead of the backend's `Diff.ShowDiff`. F4 still opens the file. Details are in `diff-viewer.md`.
+
+## Addendum (2026-12-24, 16:20 IST): order and icons of the changes list (issues 639, 641)
+
+**Order.** The backend sends change lists and files in no order; `TreeModelBuilder` sorts them in the client. Files:
+`ChangesComparator` (flattened), by name with `FileNameComparator`, then by path with
+`HierarchicalFilePathComparator.NATURAL`. Lists: the default one first, the others by name. `parseChangeLists` and
+`parseUnversioned` do the same, so the diff preview's "1/3 files" and Compare Next File follow the order on screen.
+
+| | Example |
+|---|---|
+| Sent by the backend | `data.xml`, `Changed10.java`, `ChangedC.java`, `ChangedA.java`, `ChangedB.java` |
+| Shown | `Changed10.java`, `ChangedA.java`, `ChangedB.java`, `ChangedC.java`, `data.xml` |
+
+**Icons.** `ChangesBrowserNodeRenderer.setIcon` → `VcsUtil.getIcon` → `ProtocolVirtualFileIconProvider`, which asks
+the backend (`VfsModel.getFileIcon`, flags 0) when a row is painted. Ideate asks the same when a file's row comes on
+screen (`ClientSession.fetchFileIcon`), once per file, with `RdFileIdOld("file", path)`. The icon can come after the
+row, so the rows are built again when it does (`changesListTree`).
+
+**Left:** a deleted file has no icon on the backend. JetBrains Client then takes the one of the file type by the
+file's name (`FileTypeManager.getFileTypeByFileName`), from its own plugins. Ideate has no list of file types and
+shows the text icon.

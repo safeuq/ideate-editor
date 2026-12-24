@@ -23,6 +23,17 @@ internal fun naturalCompare(first: String?, second: String?): Int {
   )
 }
 
+/** IntelliJ's `FileNameComparator`: as [naturalCompare], with `-` before `_` and letters. */
+internal fun compareFileNames(first: String, second: String): Int =
+  naturalCompare(
+    first,
+    second,
+    first.length,
+    second.length,
+    ignoreCase = true,
+    likeFileNames = true,
+  )
+
 private fun naturalCompare(
   first: String,
   second: String,

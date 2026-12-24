@@ -178,6 +178,8 @@ fun ProjectTreeView(
   onRowPlaced: ((row: LayoutCoordinates, rendererX: Dp) -> Unit)? = null,
   /** A click on a row's [TreeNode.trailingLink], and the link's place in the window. */
   onTrailingLink: (TreeNode, Rect) -> Unit = { _, _ -> },
+  /** A row came on screen, e.g. to ask for its icon then, as IntelliJ's renderers do. */
+  onRowShown: ((TreeNode) -> Unit)? = null,
 ) {
   val rows = remember(tree) { tree.visibleRows() }
   val windowFocused = LocalWindowInfo.current.isWindowFocused
@@ -255,6 +257,7 @@ fun ProjectTreeView(
         .onPreviewKeyEvent { event -> event.type == KeyEventType.KeyDown && onKey(event.key) },
   ) {
     items(rows, key = { it.first.id }) { (node, depth) ->
+      if (onRowShown != null) LaunchedEffect(node.path) { onRowShown(node) }
       MenuArea(
         onMenu?.let { menu ->
           {

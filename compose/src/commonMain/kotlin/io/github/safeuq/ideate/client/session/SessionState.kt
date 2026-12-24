@@ -573,7 +573,10 @@ data class SessionState(
   val addedLogpointBox: AddedLogpointBox? = null,
   /** The open breakpoint editor balloon, if any. */
   val breakpointEditor: BreakpointEditorRequest? = null,
-  /** Each open file's tab icon from the backend, e.g. `/…/Main.java` to `nodes/class.svg`. */
+  /**
+   * The icons the backend gave for the open files and those shown in the changes list, e.g.
+   * `/…/Main.java` to `nodes/class.svg`.
+   */
   val tabIcons: Map<String, String> = emptyMap(),
   val selectedEditor: String? = null,
   /**

@@ -214,4 +214,32 @@ class ChangesViewClientTest {
     assertEquals(null, shown(null), "nothing selected")
     assertEquals(null, shown("list-2"), "an empty change list")
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/639
+   *
+   * Files are sorted by name, numbers by value, then by path with folders before files; the default
+   * list comes first and the others by name. The backend sends them in any order.
+   */
+  @Test
+  fun filesAndListsAreSortedAsIntelliJsChangesTreeSortsThem() {
+    fun path(path: String) = """{"virtualFileId": null, "path": "$path", "isDirectory": false}"""
+    fun list(name: String, isDefault: Boolean, vararg paths: String) =
+      """{"name": "$name", "id": "$name", "isDefault": $isDefault, "changes": [${paths.joinToString {
+        """{"type": "$RPC.ChangelistChangeDto", "beforeRevision": null, "afterRevision":
+          {"revisionString": "", "filePath": ${path(it)}}, "fileStatusId": "MODIFIED"}"""
+      }}]}"""
+    val sorted = listOf("/p/a2.java", "/p/A10.java", "/p/a/x/B.java", "/p/b/B.java", "/p/B.java")
+    val parsed =
+      parseChangeLists(
+        Json.parseToJsonElement(
+          "[${list("later", false)}, ${list("Early", false)}, " +
+            "${list("Work", true, *sorted.reversed().toTypedArray())}]",
+        ),
+      )
+    assertEquals(listOf("Work", "Early", "later"), parsed.map { it.name })
+    assertEquals(sorted, parsed.first().changes.map { it.path })
+    val files = sorted.reversed().joinToString(prefix = "[", postfix = "]") { path(it) }
+    assertEquals(sorted, parseUnversioned(Json.parseToJsonElement(files)).map { it.path })
+  }
 }

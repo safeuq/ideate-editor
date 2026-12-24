@@ -1,10 +1,16 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.codeWithMe.model.RdFileIconParams
+import com.jetbrains.codeWithMe.model.vfsModel
 import com.jetbrains.rd.ide.model.AsyncActionUpdateRequest
+import com.jetbrains.rd.ide.model.ImageIconModel
+import com.jetbrains.rd.ide.model.ImageIconModelId
+import com.jetbrains.rd.ide.model.RdFileIdOld
 import com.jetbrains.rd.ide.model.asyncActionsModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.ui.MenuItem
+import io.github.safeuq.ideate.client.ui.fileIconPath
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -61,5 +67,41 @@ class ChangesListActionsTest {
     val entries = listOf(item("Diff.ShowDiff"), item("Diff.ShowStandaloneDiff"))
     withDiffPreview(entries) { ran += "preview" }.forEach { (it as MenuItem).onClick() }
     assertEquals(listOf("preview", "backend Diff.ShowStandaloneDiff"), ran)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/641
+   *
+   * A file shown in the changes list gets its icon from the backend though it was never opened, and
+   * is asked for once.
+   */
+  @Test
+  fun aFileOfTheListGetsItsIconWithoutBeingOpened() {
+    val asks = CopyOnWriteArrayList<RdFileIconParams>()
+    fakeBackend.backend { protocol ->
+      protocol.vfsModel.getFileIcon.set { request ->
+        asks += request
+        ImageIconModel(
+          ImageIconModelId(1, "expui/nodes/class.svg", "com.intellij", ""),
+          16,
+          16,
+          2,
+          null,
+        )
+      }
+      protocol.addSolution(1, "/home/demo")
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    repeat(2) {
+      session.fetchFileIcon("/home/demo/Main.java")
+      fakeBackend.settle()
+    }
+    assertEquals(
+      RdFileIdOld("file", "/home/demo/Main.java") to 0,
+      asks.single().let { it.fileId to it.flags },
+    )
+    assertEquals("expui/nodes/class.svg", fileIconPath(session.state.value, "/home/demo/Main.java"))
   }
 }
