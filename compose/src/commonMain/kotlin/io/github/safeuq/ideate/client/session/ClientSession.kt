@@ -24,6 +24,7 @@ import com.jetbrains.codeWithMe.model.codeWithMeRunConfigurationsModel
 import com.jetbrains.codeWithMe.model.editorTabsModel
 import com.jetbrains.codeWithMe.model.navigationBarModel
 import com.jetbrains.codeWithMe.model.projectViewModel
+import com.jetbrains.codeWithMe.model.remoteSearchableOptions
 import com.jetbrains.codeWithMe.model.userFocusModel
 import com.jetbrains.codeWithMe.model.userPermissionModel
 import com.jetbrains.codeWithMe.model.vfsModel
@@ -2941,11 +2942,14 @@ class ClientSession(
   /**
    * Search Everywhere's Actions tab for [pattern]: the best [UPDATED_MATCHES] matches, updated by
    * the backend in the place `GoToAction` and the selected editor's context (else the project's),
-   * then matched and ordered again with that state. [answer] runs on the rd thread.
+   * then matched and ordered again with that state. [answer] runs on the rd thread; twice when the
+   * options of the Settings pages have to be asked for first ([withOptions], else they are used
+   * only when they are there).
    */
   internal fun searchActions(
     pattern: String,
     includeDisabled: Boolean,
+    withOptions: Boolean,
     isCurrent: () -> Boolean = { true },
     answer: (ActionResults) -> Unit,
   ) = onRd {
@@ -2964,19 +2968,40 @@ class ClientSession(
       val presentations =
         answers.filterKeys { it in candidates } +
           actionSearch.clientPresentations().filterKeys { it in candidates }
-      answer(
-        actionSearch.results(
-          pattern,
-          includeDisabled,
-          presentations,
-          groupPresentations = answers,
-          shortcutOf = { ActionMenus.shortcutText(it) },
-          iconPath = { icon -> iconPaths(icon).firstOrNull() },
-          settings = remoteSettings?.takeIf { it.isReady() }?.pages()?.roots.orEmpty(),
-        ),
-      )
+      fun answerWith(options: SearchableOptions?, isLoading: Boolean) =
+        answer(
+          actionSearch.results(
+            pattern,
+            includeDisabled,
+            presentations,
+            groupPresentations = answers,
+            shortcutOf = { ActionMenus.shortcutText(it) },
+            iconPath = { icon -> iconPaths(icon).firstOrNull() },
+            settings = remoteSettings?.takeIf { it.isReady() }?.pages()?.roots.orEmpty(),
+            options = options,
+            isLoading = isLoading,
+          ),
+        )
+      val loader = connection.searchableOptions
+      val protocol = luxProtocol
+      if (!withOptions || pattern.isBlank() || loader.options != null || protocol == null)
+        return@updateAll answerWith(loader.options, isLoading = false)
+      answerWith(null, isLoading = true)
+      loader.load(protocol.remoteSearchableOptions) { options ->
+        if (isCurrent()) answerWith(options, isLoading = false)
+      }
     }
   }
+
+  /**
+   * The options on all Settings pages, for the Settings window's search field: asked for with its
+   * first text. [done] gets null when there are none; it runs on the rd thread.
+   */
+  fun loadSearchableOptions(done: (SearchableOptions?) -> Unit) =
+    onRdOr({ done(null) }) {
+      val protocol = luxProtocol ?: return@onRdOr done(null)
+      connection.searchableOptions.load(protocol.remoteSearchableOptions, done)
+    }
 
   /** The dialog for [SessionState.assignShortcut] has closed. */
   fun assignShortcutClosed() = mutableState.update { it.copy(assignShortcut = null) }
@@ -5376,9 +5401,10 @@ class ClientSession(
               override fun search(
                 pattern: String,
                 includeDisabled: Boolean,
+                withOptions: Boolean,
                 isCurrent: () -> Boolean,
                 answer: (ActionResults) -> Unit,
-              ) = searchActions(pattern, includeDisabled, isCurrent, answer)
+              ) = searchActions(pattern, includeDisabled, withOptions, isCurrent, answer)
 
               // To the screen: Ideate's own handler for the id first, as a shortcut
               // (KeymapDispatcher.run); runFoundAction when none takes it.

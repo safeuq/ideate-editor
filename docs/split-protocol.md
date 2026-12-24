@@ -1120,3 +1120,7 @@ index above 0 (the backend may have seen index 0). Closed twice, the message is 
 A refusal, another certificate, or a port where nothing listens isn't tried again.
 
 Checked with the relay against a live backend: closed after 5.3 s, accepted 1.3 s later. Not checked again on Android.
+
+## Addendum (2026-12-24, 14:06 IST): the size of the searchable options
+
+The 20 MB for the `RemoteSearchableOptions.requestOptions` reply under "The heaviest rd messages" are log text. Measured at the connection for issue 597: the message has 23,113,997 bytes, which the connection's DEFLATE makes 4.2 MB on the wire (3.6 MB when asked for again). Ideate asks for it with the first search in the Settings (`docs/plans/search-everywhere-actions.md`).

@@ -5,8 +5,8 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcut
 
 /**
  * The Keymap page's search text, as `ActionsTreeUtil.createActionFilter` and `SearchUtil` match it:
- * the text as typed, or its words. The client's word stemmer and stop words are simpler here
- * (docs/deviations.md D39).
+ * the text as typed, or its words. The client's stop words are simpler here (docs/deviations.md
+ * D39).
  */
 internal class KeymapTextFilter(text: String) {
   private val typed = text.trim()
@@ -57,17 +57,8 @@ internal class KeymapTextFilter(text: String) {
 
     fun wordsOf(text: String) = WORD.findAll(text.lowercase()).map { it.value }.toList()
 
-    /** "Files" and "file" → "fil", "opening" → "open"; "string" stays, "str" has no vowel. */
-    fun stem(word: String): String {
-      fun String.without(ending: String) =
-        removeSuffix(ending).takeIf { rest ->
-          rest.length in SHORT..<length && rest.any { it in "aeiouy" }
-        }
-      val singular =
-        if (word.endsWith("ss")) word else word.without("es") ?: word.without("s") ?: word
-      val plain = singular.without("ing") ?: singular.without("ed") ?: singular
-      return plain.without("e") ?: plain
-    }
+    /** `SearchableOptionsRegistrarImpl.getProcessedWords`. */
+    fun stem(word: String): String = PorterStemmer.stem(word) ?: word
   }
 }
 

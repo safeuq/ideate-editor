@@ -143,6 +143,14 @@ class BackendConnection(
   /** The backend's dynamic action ids in use, by all projects shown here. */
   internal val actionRegistrar = FrontendRegistrar()
 
+  /** The options on the backend's Settings pages, for its searches. */
+  internal val searchableOptions =
+    SearchableOptionsProvider(
+      lifetime,
+      onRd = { action -> scheduler?.queueUnlessStopped(log) { action() } },
+      log = { log(it) },
+    )
+
   /** The ports the backend forwards to this machine, for the connection. */
   internal val portForwarding = ThinClientPortForwardingManager(log)
 

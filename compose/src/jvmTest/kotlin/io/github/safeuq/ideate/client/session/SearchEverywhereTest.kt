@@ -332,6 +332,7 @@ class SearchEverywhereTest {
         override fun search(
           pattern: String,
           includeDisabled: Boolean,
+          withOptions: Boolean,
           isCurrent: () -> Boolean,
           answer: (ActionResults) -> Unit,
         ) {
@@ -611,6 +612,7 @@ class SearchEverywhereTest {
         override fun search(
           pattern: String,
           includeDisabled: Boolean,
+          withOptions: Boolean,
           isCurrent: () -> Boolean,
           answer: (ActionResults) -> Unit,
         ) =
@@ -650,6 +652,7 @@ class SearchEverywhereTest {
         override fun search(
           pattern: String,
           includeDisabled: Boolean,
+          withOptions: Boolean,
           isCurrent: () -> Boolean,
           answer: (ActionResults) -> Unit,
         ) {
@@ -1160,6 +1163,7 @@ class SearchEverywhereTest {
     override fun search(
       pattern: String,
       includeDisabled: Boolean,
+      withOptions: Boolean,
       isCurrent: () -> Boolean,
       answer: (ActionResults) -> Unit,
     ) {
@@ -1171,6 +1175,35 @@ class SearchEverywhereTest {
     override fun assignShortcut(actionId: String) {}
 
     override fun openSettings(pageId: String, filter: String) {}
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/597
+   *
+   * While the options of the Settings pages are on their way the Actions tab shows what it has and
+   * goes on loading, without ticking "Include disabled actions"; the second answer keeps the
+   * selected row.
+   */
+  @Test
+  fun theActionsTabLoadsOnUntilTheSettingsOptionsAreHere() {
+    val actions = LateActions()
+    var popup: SearchPopup? = null
+    val search =
+      SearchEverywhere(TargetBackend(), {}, actions, update = { change -> popup = change(popup) })
+    search.open(SearchTab.ACTIONS)
+    search.query("inlay")
+    fun row(id: String, enabled: Boolean = true) =
+      ActionRow(id, id, null, null, null, null, enabled)
+    val disabled = listOf(row("Off", enabled = false))
+    actions.answer(ActionResults(disabled, true, autoIncluded = true, isLoading = true))
+    assertEquals(true, popup?.searching)
+    assertEquals(false, popup?.includeDisabled)
+    actions.answer(ActionResults(listOf(row("A"), row("B")), false, false, isLoading = true))
+    assertEquals(2, popup?.rows?.size)
+    popup = popup?.copy(selected = 1)
+    actions.answer(ActionResults(listOf(row("A"), row("Option"), row("B")), false, false))
+    assertEquals(false, popup?.searching)
+    assertEquals(2, popup?.selected)
   }
 
   /**

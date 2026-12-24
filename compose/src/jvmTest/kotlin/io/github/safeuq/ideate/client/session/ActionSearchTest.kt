@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.codeWithMe.model.SearchableOption
 import com.jetbrains.rd.ide.model.ActionBehaviourSpecificationModel
 import com.jetbrains.rd.ide.model.ActionModel
 import com.jetbrains.rd.ide.model.ActionReferenceModel
@@ -541,5 +542,35 @@ class ActionSearchTest {
         .rows
         .map { it.actionId },
     )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/597
+   *
+   * The options on the Settings pages come after the pages' names, each text once, with their page;
+   * the page to open is in the row's id.
+   */
+  @Test
+  fun settingsOptionsAreAmongTheRows() {
+    val pages = listOf(SettingsNode("inlay.hints", "Inlay Hints", 0, false, true))
+    val options =
+      SearchableOptions(
+        listOf(
+          SearchableOption("inlay", null, "Inlay Hints", "inlay.hints", "Inlay Hints"),
+          SearchableOption("inlay", null, "Show inlay &lt;Run&gt; popup", "advanced", "Advanced"),
+          SearchableOption(
+            "inlay",
+            "ActionManager",
+            "Toggle Inlay",
+            "preferences.keymap",
+            "Keymap",
+          ),
+          SearchableOption("inlay", null, "Inlay misuse", "Errors", "Inspections"),
+        ),
+      )
+    val rows = settingsRows(pages, options, "inlay")
+    assertEquals(listOf("Inlay Hints", "Show inlay <Run> popup"), rows.map { it.text })
+    assertEquals(listOf("Settings", "Settings > Advanced"), rows.map { it.location })
+    assertEquals(listOf("inlay.hints", "advanced"), rows.map { settingsPageOf(it.actionId) })
   }
 }

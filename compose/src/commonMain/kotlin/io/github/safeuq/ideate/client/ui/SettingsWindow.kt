@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +69,7 @@ import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.LatestAfterDelay
 import io.github.safeuq.ideate.client.session.OpenPage
 import io.github.safeuq.ideate.client.session.ProjectTree
+import io.github.safeuq.ideate.client.session.SearchableOptions
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.SettingsDialogState
 import io.github.safeuq.ideate.client.session.SettingsNode
@@ -125,6 +127,20 @@ fun SettingsWindow(
   var selectedId by remember { mutableStateOf<String?>(null) }
   var expanded by remember { mutableStateOf(emptySet<String>()) }
   var query by remember { mutableStateOf(open.filter.orEmpty()) }
+  // The options on the pages, for the search field: asked for with its first text.
+  var options by remember { mutableStateOf<SearchableOptions?>(null) }
+  var optionsLoading by remember { mutableStateOf(false) }
+  val pagesWithOptions =
+    remember(options, query) {
+      options?.takeIf { query.isNotBlank() }?.pagesWith(query).orEmpty()
+    }
+  // SettingsFilter.update colors the field then.
+  val nothingFound =
+    remember(roots, query, pagesWithOptions) {
+      roots?.let { SettingsTree.filter(it, query, pagesWithOptions).isEmpty() } ?: false
+    }
+  // The user typed; a text the window opens with keeps the page it opens on.
+  var queryTyped by remember { mutableStateOf(false) }
   var page by remember { mutableStateOf<OpenPage?>(null) }
   var proportion by remember { mutableFloatStateOf(SettingsDialogState.splitterProportion) }
   // The tree view's minimum width: only grows while the window is open (SettingsTreeView.java:838).
@@ -137,6 +153,21 @@ fun SettingsWindow(
     selectedId = id
     SettingsDialogState.selectedConfigurable(id)
     expanded = expanded + SettingsTree.path(all, id).dropLast(1).map { it.id }
+  }
+
+  LaunchedEffect(query.isBlank()) {
+    if (query.isBlank() || options != null || optionsLoading) return@LaunchedEffect
+    optionsLoading = true
+    session.loadSearchableOptions {
+      options = it
+      optionsLoading = false
+    }
+  }
+  LaunchedEffect(query, pagesWithOptions, roots) {
+    if (!queryTyped) return@LaunchedEffect
+    delay(SettingsLook.FILTER_DELAY_MS)
+    val page = SettingsTree.pageFor(roots.orEmpty(), query, pagesWithOptions, selectedId)
+    if (page != null && page != selectedId) select(page)
   }
 
   // close() ran (OK or Cancel); otherwise leaving the composition (the project closed, the screen
@@ -289,11 +320,24 @@ fun SettingsWindow(
         tree = {
           Column(Modifier.fillMaxSize()) {
             Box(Modifier.padding(SettingsLook.searchPadding)) {
-              SearchTextField(query, { query = it }, Modifier.fillMaxWidth())
+              SearchTextField(
+                query,
+                {
+                  query = it
+                  queryTyped = true
+                },
+                Modifier.fillMaxWidth(),
+                error = !optionsLoading && nothingFound,
+                trailing =
+                  if (optionsLoading) {
+                    { SpinningProgress(16.dp, Modifier.testTag("settings-options-loading")) }
+                  } else null,
+              )
             }
             SettingsTreeView(
               roots.orEmpty(),
               query,
+              pagesWithOptions,
               selectedId,
               expanded,
               onToggle = { id -> expanded = if (id in expanded) expanded - id else expanded + id },
@@ -461,6 +505,8 @@ internal fun SettingsPanes(
 internal fun SettingsTreeView(
   roots: List<SettingsNode>,
   query: String,
+  /** The ids of the pages with [query] in one of their options. */
+  pagesWithOptions: Set<String>,
   selectedId: String?,
   expanded: Set<String>,
   onToggle: (String) -> Unit,
@@ -470,7 +516,10 @@ internal fun SettingsTreeView(
   /** Each shown row's width as the client's renderer gives it, for [settingsTreeLeastWidth]. */
   onLeastWidth: (List<Dp>) -> Unit,
 ) {
-  val shown = remember(roots, query) { SettingsTree.filter(roots, query) }
+  val shown =
+    remember(roots, query, pagesWithOptions) {
+      SettingsTree.filter(roots, query, pagesWithOptions)
+    }
   val filtering = query.isNotBlank()
   val nodes = remember(shown) { mutableListOf<Pair<SettingsNode, TreeNode>>() }
   val tree =
@@ -847,6 +896,8 @@ internal object SettingsLook {
   val linkGap = 4.dp
   /** ConfigurableEditor's `DebouncedUpdates.forScope(…, 1000)`, ConfigurableEditor.java:69. */
   const val RECHECK_DELAY_MS = 1000L
+  /** `SettingsFilter.update`'s wait after a typed letter. */
+  const val FILTER_DELAY_MS = 100L
   /** LoadingLayerAnimator's `cycleDuration` 500, LoadingDecorator.kt:285. */
   const val LOADING_FADE_MS = 500
 }

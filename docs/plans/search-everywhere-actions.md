@@ -595,3 +595,27 @@ Not built: (b) and the switches (issue `597`). The client gets the backend's ind
 ## Addendum (2026-12-23, 17:00 IST): issue 599, when "Include disabled actions" ticks itself
 
 Seen live while checking 242: the box was ticked before anything was typed and stayed ticked. The Actions tab now follows the client through the same helpers the scopes use (`autoToggle`, `lastNotFound`, `autoToggleOff`): it ticks itself only for a typed text that finds nothing enabled (`SePopupContentPane`), goes off when the next text doesn't contain that one (`SeTabVm.lastNotFoundString`), and is left alone once the user has set it (`SeActionsFilterEditor.setEverywhere`).
+
+## Addendum (2026-12-24, 14:06 IST): issue 597, the options on the Settings pages
+
+Built: source (b) of the 242 addendum, for the Actions tab and the Settings window's search field.
+
+Measured with 263.7307.200 on a small Java project:
+
+| What | Value |
+|---|---|
+| The answer to `requestOptions` | 23,113,997 bytes, 123,143 records |
+| On the wire (the connection is compressed, `split-protocol.md`) | 4.2 MB the first time, 3.6 MB the second |
+| Time until it is here | 6.1 to 9.8 s on a backend just started, then 0.2 to 0.3 s |
+| Different options / words | 17,285 / 14,399 |
+| The biggest groups | Inspections 69,144 records, Keymap 12,681, Intentions 6,734, Plugins 5,192 |
+
+How it works:
+
+- `SearchableOptionsProvider`, one per connection: asks once, with the first search that needs it, and keeps the options and the word lists. After a failure the next search asks again.
+- `SearchableOptions`: a typed word finds the words that begin with it, or that have the same stem (`PorterStemmer`); all words must be on the page (Settings search) or in the option (Actions tab). The Actions tab leaves out inspections and the Keymap page's actions, as `ActionAsyncProvider.processOptions` does.
+- Actions tab: "Do not wrap one line comments" … "Settings > Java". It opens that page with the typed text in the search field. The tab answers twice while the options are loading; the second answer keeps the selected row, and "Include disabled actions" isn't ticked before it.
+- Settings search (`SettingsFilter`): a page stays when its name or an option on it matches; everything under a page whose name matches stays too. 100 ms after the last letter the selection moves, unless the shown page is a hit: to the first page with the text in its name, else to the first with it in an option. The field gets the red border of Ideate's other fields when nothing is found; IntelliJ colors its background (`LightColors.RED`).
+- The deliberate differences are D61 in `docs/deviations.md`.
+
+Not built: the switches for boolean options (`processTopHits`), and showing the found option on its page (the spotlight, choosing the right tab of a page such as Java's code style, the filter of the Advanced Settings page).

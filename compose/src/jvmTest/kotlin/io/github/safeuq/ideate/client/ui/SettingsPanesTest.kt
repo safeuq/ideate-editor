@@ -67,6 +67,7 @@ class SettingsPanesTest {
               SettingsTreeView(
                 nodes,
                 query = "",
+                pagesWithOptions = emptySet(),
                 selectedId = selected,
                 expanded = emptySet(),
                 onToggle = {},

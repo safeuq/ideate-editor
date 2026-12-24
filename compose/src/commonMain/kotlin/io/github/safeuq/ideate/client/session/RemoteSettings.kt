@@ -271,20 +271,46 @@ object SettingsTree {
   }
 
   /**
-   * The tree for the search field's [query], by page name only (phase 2: no search inside pages): a
-   * node stays when its name holds the query (ignoring case) or one of its children stays; it keeps
-   * only the children that stay. A blank query keeps everything. Example: "fold" keeps Editor ▸
-   * Code Folding.
+   * The tree for the search field's [query] (`SettingsFilter.shouldBeShowing`): a node stays when
+   * its name holds the query (ignoring case), with all its children, when an option on it does
+   * ([pagesWithOptions], the ids), or when one of its children stays. A blank query keeps
+   * everything. Example: "fold" keeps Editor ▸ Code Folding.
    */
-  fun filter(roots: List<SettingsNode>, query: String): List<SettingsNode> {
+  fun filter(
+    roots: List<SettingsNode>,
+    query: String,
+    pagesWithOptions: Set<String> = emptySet(),
+  ): List<SettingsNode> {
     val text = query.trim()
     if (text.isEmpty()) return roots
     return roots.mapNotNull { node ->
-      val children = filter(node.children, text)
-      if (children.isNotEmpty() || node.displayName.contains(text, ignoreCase = true))
-        node.copy(children = children)
+      if (node.isNamed(text)) return@mapNotNull node
+      val children = filter(node.children, text, pagesWithOptions)
+      if (children.isNotEmpty() || node.id in pagesWithOptions) node.copy(children = children)
       else null
     }
+  }
+
+  private fun SettingsNode.isNamed(text: String) = displayName.contains(text, ignoreCase = true)
+
+  /**
+   * The page to select for [query] (`SettingsFilter.update`): [current] when it has it, else the
+   * first page with it in its name, else the first with it in an option; null when there is none.
+   */
+  fun pageFor(
+    roots: List<SettingsNode>,
+    query: String,
+    pagesWithOptions: Set<String>,
+    current: String?,
+  ): String? {
+    val text = query.trim()
+    if (text.isEmpty()) return current
+    fun all(nodes: List<SettingsNode>): List<SettingsNode> = nodes.flatMap {
+      listOf(it) + all(it.children)
+    }
+    val (named, others) = all(roots).partition { it.isNamed(text) }
+    val hits = named + others.filter { it.id in pagesWithOptions && it.hasPage }
+    return (hits.firstOrNull { it.id == current } ?: hits.firstOrNull())?.id
   }
 
   /** IntelliJ's `preferences.lookFeel`, the page SettingsEditor selects when none was stored. */

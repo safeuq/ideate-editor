@@ -52,6 +52,25 @@ class SettingsWindowRulesTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/597
+   *
+   * A page with the text in an option stays, one with it in its name keeps its children. The page
+   * selected is the shown one when it fits, else one with the name, else one with an option.
+   */
+  @Test
+  fun theFilterFindsOptionsOnPages() {
+    val folding = setOf("editor.preferences.folding")
+    val shown = SettingsTree.filter(tree, "imports", folding)
+    assertEquals(folding.toList(), shown.single().children.single().children.map { it.id })
+    assertEquals(tree.filter { it.id == "editor" }, SettingsTree.filter(tree, "editor"))
+    fun page(query: String, current: String?) = SettingsTree.pageFor(tree, query, folding, current)
+    assertEquals("editor.preferences.folding", page("imports", "preferences.pluginManager"))
+    assertEquals("editor.preferences.import", page("import", "preferences.pluginManager"))
+    assertEquals("editor.preferences.folding", page("import", "editor.preferences.folding"))
+    assertEquals("preferences.pluginManager", page(" ", "preferences.pluginManager"))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/323
    *
    * A blank filter keeps everything and a name match keeps the row.

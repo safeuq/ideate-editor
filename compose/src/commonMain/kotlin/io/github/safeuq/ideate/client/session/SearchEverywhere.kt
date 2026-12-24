@@ -419,11 +419,14 @@ interface SearchBackend {
 interface ActionSearchBackend {
   /**
    * Searches [pattern]; [isCurrent] turns false once a newer query or tab replaced this one, and
-   * then no more backend updates are sent for it. [answer] gets the rows.
+   * then no more backend updates are sent for it. [withOptions]: the Settings pages' options too,
+   * which may have to be asked for. [answer] gets the rows, twice when they come later
+   * ([ActionResults.isLoading]).
    */
   fun search(
     pattern: String,
     includeDisabled: Boolean,
+    withOptions: Boolean,
     isCurrent: () -> Boolean,
     answer: (ActionResults) -> Unit,
   )
@@ -1032,7 +1035,7 @@ class SearchEverywhere(
     if (row is ActionItemRow && row.action.actionId.startsWith(SETTINGS_ID_PREFIX)) {
       // GotoActionAction.openOptionOrPerformAction: the typed text filters the page tree.
       close()
-      actions?.openSettings(row.action.actionId.removePrefix(SETTINGS_ID_PREFIX), current.query)
+      actions?.openSettings(settingsPageOf(row.action.actionId), current.query)
       return
     }
     if (row is ActionItemRow) {
@@ -1122,8 +1125,14 @@ class SearchEverywhere(
     update { popup -> popup.also { includeDisabled = it?.includeDisabled ?: false } }
     // The All tab has no check box: enabled actions only, each put in among the other rows by
     // weight, as `SeResultListModel` does (`shouldInsertAbove`), with no count limit.
-    actions.search(query, includeDisabled && !allTab, isCurrent = { generation == serial }) {
-      results ->
+    // The options of the Settings pages are only asked for here, not on the All tab, which nearly
+    // every search starts with (docs/deviations.md D61).
+    actions.search(
+      query,
+      includeDisabled && !allTab,
+      withOptions = !allTab,
+      isCurrent = { generation == serial },
+    ) { results ->
       if (generation != serial) return@search
       if (allTab) {
         val apply = {
@@ -1151,14 +1160,21 @@ class SearchEverywhere(
       }
       // Only disabled actions matched: ticked by itself for a typed text, unless the user has set
       // the check box (SePopupContentPane, SeActionsFilterEditor.autoToggle).
-      val ticked = results.autoIncluded && query.isNotEmpty() && SearchTab.ACTIONS !in autoToggleOff
+      val ticked =
+        results.autoIncluded &&
+          !results.isLoading &&
+          query.isNotEmpty() &&
+          SearchTab.ACTIONS !in autoToggleOff
       if (ticked) lastNotFound[SearchTab.ACTIONS] = query
       val shown = if (results.autoIncluded && !ticked) emptyList() else results.rows
       update { popup ->
+        // The second answer keeps the row the user moved to.
+        val moved = popup?.selected ?: 0
+        val selected = if (moved > 0) popup?.rows?.getOrNull(moved)?.uuid else null
         popup?.copy(
           rows = shown.map(::ActionItemRow),
-          selected = 0,
-          searching = false,
+          selected = shown.indexOfFirst { it.actionId == selected }.coerceAtLeast(0),
+          searching = results.isLoading,
           includeDisabled = includeDisabled || ticked,
         )
       }

@@ -285,7 +285,8 @@ internal class ActionSearch {
    * [search] as JetBrains Client's Actions tab: disabled actions are left out unless
    * [includeDisabled]; with nothing enabled left, it turns [includeDisabled] on by itself
    * (`SeActionsFilter.isAutoTogglePossible`), as [ActionResults.includeDisabled] tells. The pages
-   * of [settings] that match are among the rows ([settingsRows]).
+   * of [settings] that match are among the rows, and the [options] on them ([settingsRows]).
+   * [isLoading]: these come later.
    */
   fun results(
     pattern: String,
@@ -296,9 +297,11 @@ internal class ActionSearch {
     shortcutOf: (String) -> String? = { null },
     iconPath: (IconModel) -> String? = { null },
     settings: List<SettingsNode> = emptyList(),
+    options: SearchableOptions? = null,
+    isLoading: Boolean = false,
   ): ActionResults {
     val only = presentations.keys
-    val pages = settingsRows(settings, pattern)
+    val pages = settingsRows(settings, options, pattern)
     fun rows(withDisabled: Boolean) =
       (search(
           pattern,
@@ -314,12 +317,13 @@ internal class ActionSearch {
         .sortedByDescending(ActionRow::weight)
     val rows = rows(includeDisabled)
     if (includeDisabled || rows.isNotEmpty())
-      return ActionResults(rows, includeDisabled, autoIncluded = false)
+      return ActionResults(rows, includeDisabled, autoIncluded = false, isLoading)
     val withDisabled = rows(true)
     return ActionResults(
       withDisabled,
       withDisabled.isNotEmpty(),
       autoIncluded = withDisabled.isNotEmpty(),
+      isLoading,
     )
   }
 
@@ -466,6 +470,8 @@ data class ActionResults(
   val rows: List<ActionRow>,
   val includeDisabled: Boolean,
   val autoIncluded: Boolean,
+  /** More rows come in a second answer, once the options of the Settings pages are here. */
+  val isLoading: Boolean = false,
 )
 
 /**
@@ -715,26 +721,39 @@ internal fun compareWeights(first: MatchedAction, second: MatchedAction): Int {
 }
 
 /**
- * The Settings pages whose name matches [pattern] (`ActionAsyncProvider.processOptions` over
- * `GotoActionModel.getConfigurablesNames`), best first, e.g. "Live Templates" … "Settings". Each
- * name once; no groups, which have no page.
+ * The Settings pages whose name matches [pattern] and the [options] with its words
+ * (`ActionAsyncProvider.processOptions`), best first, e.g. "Live Templates" … "Settings" and "Show
+ * inlay Run to Cursor popup" … "Settings > Advanced Settings". Each text once; no groups, which
+ * have no page.
  */
-internal fun settingsRows(pages: List<SettingsNode>, pattern: String): List<ActionRow> {
+internal fun settingsRows(
+  pages: List<SettingsNode>,
+  options: SearchableOptions?,
+  pattern: String,
+): List<ActionRow> {
   if (pattern.isBlank()) return emptyList()
   val matcher = buildMatcher(pattern)
   val weightMatcher = buildWeightMatcher(pattern)
   fun all(nodes: List<SettingsNode>): List<SettingsNode> = nodes.flatMap {
     listOf(it) + all(it.children)
   }
-  return all(pages)
-    .filter { it.hasPage && matcher.matches(it.displayName) }
-    .distinctBy { it.displayName.trim() }
-    .map { page ->
-      val weight = calcElementWeight(page.displayName, pattern, weightMatcher)
+  val named =
+    all(pages)
+      .filter { it.hasPage && matcher.matches(it.displayName) }
+      .map { it.id to SettingsOption(it.id, it.displayName, it.displayName, null) }
+  // One page can have many rows, and a row's id is used once in the list.
+  val found =
+    options?.optionsWith(pattern).orEmpty().map { "${it.pageId}$SETTINGS_ID_END${it.hit}" to it }
+  return (named + found)
+    .distinctBy { (_, option) -> option.hit?.trim() }
+    .map { (id, option) ->
+      // GotoActionListCellRenderer.calcHit: no mnemonic sign (BundleBase.MNEMONIC_STRING).
+      val text = xmlUnescaped(option.hit.orEmpty()).replace(MNEMONIC, "").replace("  ", " ")
+      val weight = calcElementWeight(option.hit.orEmpty(), pattern, weightMatcher)
       ActionRow(
-        actionId = SETTINGS_ID_PREFIX + page.id,
-        text = page.displayName,
-        location = IdeateBundle.message("settings.title"),
+        actionId = SETTINGS_ID_PREFIX + id,
+        text = text,
+        location = settingsLocation(option),
         iconPath = null,
         shortcut = null,
         toggle = null,
@@ -743,10 +762,33 @@ internal fun settingsRows(pages: List<SettingsNode>, pattern: String): List<Acti
       )
     }
     .sortedWith(compareByDescending(ActionRow::weight).thenBy { it.text.length })
+    .take(MAX_SETTINGS_ROWS)
 }
 
-/** The id prefix of [settingsRows]; the page's own id follows. */
+/** `GotoActionModel.getGroupName`: "Settings", or "Settings > Inlay Hints" for one on that page. */
+private fun settingsLocation(option: SettingsOption): String {
+  val settings = IdeateBundle.message("settings.title")
+  val page = option.pageName?.takeIf { it != option.hit } ?: return settings
+  return "$settings > $page"
+}
+
+private fun xmlUnescaped(text: String) =
+  text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
+
+private const val MNEMONIC = "\u001B"
+
+/**
+ * shortcut: "a" alone fits thousands of options, and the All tab puts each row in its place one by
+ * one; more only when someone needs row 201.
+ */
+private const val MAX_SETTINGS_ROWS = 200
+
+/** The id prefix of [settingsRows]; the page's own id follows, up to [SETTINGS_ID_END]. */
 internal const val SETTINGS_ID_PREFIX = "ideate.settings:"
+private const val SETTINGS_ID_END = '\n'
+
+internal fun settingsPageOf(actionId: String) =
+  actionId.removePrefix(SETTINGS_ID_PREFIX).substringBefore(SETTINGS_ID_END)
 
 /** `ActionSearchUtil.SETTINGS_PENALTY`: a page goes below an action that matches as well. */
 private const val SETTINGS_PENALTY = 100
