@@ -318,7 +318,7 @@ class PortsTabTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/568
    *
-   * Forwarding this device's ports to the backend comes with 607.
+   * Both ways are offered, also this device's ports to the backend (issue 607).
    */
   @Test
   fun addOffersTheBackendsTwoWays() = ports {
@@ -326,7 +326,7 @@ class PortsTabTest {
     settle()
     onAllNodesWithText(DIRECT).assertCountEquals(1)
     onNodeWithText(DIRECT).assertIsEnabled()
-    onNodeWithText(REVERSE).assertIsNotEnabled()
+    onNodeWithText(REVERSE).assertIsEnabled()
   }
 
   /**

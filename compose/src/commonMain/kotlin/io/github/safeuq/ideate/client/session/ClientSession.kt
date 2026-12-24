@@ -3476,7 +3476,12 @@ class ClientSession(
   fun selectPanelTab(tab: PanelTab) = onRd { tab.control?.selectedIndex?.set(tab.index) }
 
   /** A click on [button] in the connection widget's popup, e.g. Save. */
-  fun clickPanelButton(button: PanelButton) = onRd { button.button.action.click.fire(Unit) }
+  fun clickPanelButton(button: PanelButton) = onRd {
+    // shortcut: any button there lets a denied port ask again, not only the Ports tab's Apply. It
+    // still needs a yes; tell them apart if a backend asks by itself after a Save.
+    connection.portForwarding.userAsksForPorts()
+    button.button.action.click.fire(Unit)
+  }
 
   /** A click on [link] there: the backend sends the address to open. */
   fun clickPanelLink(link: PanelLink) = onRd { link.link.action.click.fire(Unit) }
@@ -3499,13 +3504,7 @@ class ClientSession(
     val project = projectId ?: return@onRd log("No project yet; no menu")
     val context = ActionTimestampSetModel(listOf(ProjectTimestampModel(project)))
     actionMenus?.expand(groupId, CONNECTION_POPUP_PLACE, context) { entries ->
-      show(
-        entries.map {
-          // shortcut: forwarding from this device's ports is not built; goes away with 607.
-          if (it is MenuItem && "actionReverseForward" in it.id.orEmpty()) it.copy(enabled = false)
-          else it
-        },
-      )
+      show(entries)
     }
   }
 

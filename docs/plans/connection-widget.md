@@ -238,3 +238,42 @@ JetBrains Client greys out Apply while a new row's port is empty, Ideate doesn't
 
 Checked live against a scratch backend with a small web server on 18123: the page came back through 18124; a taken port; −;
 + after 55 s. Not checked: a click on the link (it opens the browser), a failed row, a phone.
+
+## Addendum (2026-12-24, 12:30 IST): a port of this device for the backend (issue 607)
+
+"Forward Local → Remote" is enabled. Example: a web server on this device's port 3000 is to be reached on the backend as
+port 8080.
+
+| Step | Who | What |
+|---|---|---|
+| Apply | backend | `askReverseForwardingConfirmation(3000)` (`PortForwardingManagerImpl.isForwardingConfirmed`) |
+| Allow | Ideate | keeps a yes for 3000 and answers true; a no makes the row fail (`DeclinedByUsers`) |
+| Forward | backend | listens on its 127.0.0.1:8080, then `ports` Add `{REVERSED, portNumber 3000}` |
+| | Ideate | takes the yes, `RdPortDestinationAttached` (`SocketWrapperForPort`) |
+| A program connects to 8080 | backend | `RdConnectionOpened` |
+| | Ideate | connects to 127.0.0.1:3000, `RdConnectionReady`, then bytes both ways |
+
+Read from the client's and the backend's classes (263.7307.200, decompiled):
+
+- **The row can't show a refusal by Ideate.** For this direction the backend sets the row's state from its own listener
+  (`handlePerClientTcpReversedForwarding`) and ignores `frontendPortStates`. So Ideate says itself which port it refuses
+  and why, until the user closes it, and ends each connection there at once.
+- **The backend asks only the controlling client**, and before each forward made through `createReversePort`.
+- **Saving is off.** `rdct.portForwarding.store.reverse.enabled` (client) and `portForwarding.store.reverse.enabled`
+  (backend) are false by default. Ideate never sends `allowPersistReversePorts`, so no forward comes back by itself.
+- **A connection from the forward's own socket is refused**, as in JetBrains Client: with the backend on the same machine
+  its listener can be the forwarded port itself.
+
+- **The question closes the popup.** On the desktop the popup is a window of its own: it lay over the question and kept the
+  keys, so Escape closed the popup and answered nothing.
+- **The end of the connection ends the forwards on the backend too.** Its listeners were gone after a new connection, and no
+  forward came back.
+- **A second question for a port whose question is open gets a no by itself.** The open one still counts. A question for
+  another port waits.
+
+What differs from JetBrains Client is D58.
+
+Checked live against a scratch backend with a small web server on 18200, forwarded as 18201: 5 MB down and up with the same
+checksum, eight downloads at once, −, Escape and adding it again, both sides on the same port (the connection ends at once),
+the end of Ideate and a new connection. The backend listens on 127.0.0.1 only. Not checked live: a port nobody listens on
+and a refusal (only a misbehaving backend causes one); both have tests. Not on a phone.

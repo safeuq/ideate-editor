@@ -1321,6 +1321,9 @@ fun ClientScreen(
       )
 
     val connectionOpen = remember { mutableStateOf(false) }
+    ReverseForwardingQuestions(session, state.connectionWidget?.name) {
+      connectionOpen.value = false
+    }
     Column(Modifier.fillMaxSize()) {
       MainToolbar(
         state.projectName,
