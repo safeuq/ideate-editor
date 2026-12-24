@@ -254,6 +254,13 @@ class SshController(
   var openAgain: () -> Unit = {}
     private set
 
+  /**
+   * Whether the last connected project's backend listens on another port now, so it was restarted.
+   * Gateway watches the backend's pid for this. Blocking; false when the host can't tell.
+   */
+  var backendMoved: () -> Boolean = { false }
+    private set
+
   val actions =
     SshActions(
       poll = { includeUnreachable -> if (includeUnreachable) refresh() else refreshReachable() },
@@ -850,22 +857,21 @@ class SshController(
         }
         checkNotNull(status)
         val link =
-          status.joinLink?.takeIf { it.isNotEmpty() }
-            ?: status.projects.firstOrNull { it.projectPath == projectPath }?.joinLink
-            ?: error("The backend for $projectPath has no join link")
+          joinLinkOf(status, projectPath) ?: error("The backend for $projectPath has no join link")
         if (
           otherClientConnected(wasRunning, status, projectPath) &&
             !ask(TAKE_OVER, IdeateBundle.message("connect.take.over"))
         )
           return@runCatching null
         // This computer's backend already listens on 127.0.0.1: its link is used as is.
-        if (isLocal) return@runCatching link to null
+        if (isLocal) return@runCatching Triple(link, null, { false })
         progress(IdeateBundle.message("ssh.progress.port.forwarding"))
         val joinLink = JoinLink.parse(link)
         val forward = sessions.getValue(entry.id).forward(joinLink.port, hostKeys = knownHostKey)
         synchronized(forwards) { forwards += forward }
         // Gateway's rewrite: same fragment, local loopback port.
-        "tcp://127.0.0.1:${forward.localPort}#" + link.substringAfter('#') to forward
+        val local = "tcp://127.0.0.1:${forward.localPort}#" + link.substringAfter('#')
+        Triple(local, forward) { hasMoved(entry, hostName, idePath, projectPath, joinLink.port) }
       }
       main.launch {
         if (run != openRun) return@launch
@@ -873,7 +879,8 @@ class SshController(
         result.fold(
           // null: the user kept the other client's session.
           onSuccess = { local ->
-            local?.let { (link, tunnel) ->
+            local?.let { (link, tunnel, moved) ->
+              backendMoved = moved
               openAgain = { openProject(entry, idePath, projectPath) }
               connect(link, projectPath, hostName, tunnel)
             }
@@ -889,6 +896,37 @@ class SshController(
       }
     }
   }
+
+  private fun joinLinkOf(status: HostStatus, projectPath: String) =
+    status.joinLink?.takeIf { it.isNotEmpty() }
+      ?: status.projects.firstOrNull { it.projectPath == projectPath }?.joinLink
+
+  private fun hasMoved(
+    entry: SshHostEntry,
+    hostName: String,
+    idePath: String,
+    projectPath: String,
+    port: Int,
+  ): Boolean =
+    try {
+      // Not [remoteFor]: nobody asked for this, so it must not ask for a password or a host key.
+      sessions[entry.id]
+        ?.takeUnless { it.isConnected }
+        ?.let { ended ->
+          val again = ended.reopen(knownHostKey)
+          sessions[entry.id] = again
+          remotes[entry.id] = setup.remoteHostFor(again)
+        }
+      remotes[entry.id]
+        ?.let { anyStatus(it, hostName, idePath, projectPath) }
+        ?.takeIf { it.isReady }
+        ?.let { joinLinkOf(it, projectPath) }
+        ?.let { JoinLink.parse(it).port != port } ?: false
+    } catch (failure: Exception) {
+      // The network is still down, or the answer can't be read: asked again later.
+      println("$hostName: can't ask for the backend of $projectPath: ${failure.javaClass.name}")
+      false
+    }
 
   /**
    * Gateway's `HostRunMethods.getAnyStatus`: a failed `status` (e.g. exit 3 with "Problems found

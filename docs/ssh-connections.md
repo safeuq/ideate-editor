@@ -796,3 +796,20 @@ Checked: `SshPortForwarderTest` and `RefusedTunnelTest` run a real `sshd` of the
 missing). `SshTunnelLiveTest`, against a live backend: the host away for 20 s while the user types; the same session
 went on over a new SSH connection, and the backend had the text once. Not tried: the SSH page itself, Android, a real
 network change.
+
+## Addendum (2026-12-24, 14:29 IST): a backend restarted on another port is followed (issue 540)
+
+While an SSH project's connection is down, `ConnectController.limitResume` asks the host for the project's backend every
+10 s (`SshController.backendMoved`, the `host-status` call that opening a project uses), only while the app is in front.
+
+| The host's answer | Ideate |
+|---|---|
+| the same port, e.g. 5990 | goes on resuming |
+| no backend, or no answer | goes on resuming: the backend may be starting |
+| another port, e.g. 5990 before and 5993 now | ends the session, names lost edits (D28), and opens the project again with the new link |
+
+The new process can't resume the old connection, so the project opens from the start. Gateway watches the backend's pid
+instead and points the forward at the new port. The question never asks the user for a password or a host key.
+
+Checked by `MovedBackendTest` with a real `sshd`, where the host's answers are made up. Not tried in the app with a real
+restarted backend. The page "This device" isn't covered (issue 683).

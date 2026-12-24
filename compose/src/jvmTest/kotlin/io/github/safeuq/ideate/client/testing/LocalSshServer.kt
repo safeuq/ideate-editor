@@ -1,7 +1,12 @@
 package io.github.safeuq.ideate.client.testing
 
+import io.github.safeuq.ideate.client.connect.SshSetup
 import io.github.safeuq.ideate.client.ssh.HostKeyCheck
 import io.github.safeuq.ideate.client.ssh.KnownHosts
+import io.github.safeuq.ideate.client.ssh.LoginMethod
+import io.github.safeuq.ideate.client.ssh.RemoteHost
+import io.github.safeuq.ideate.client.ssh.SecretNames
+import io.github.safeuq.ideate.client.ssh.SshHostEntry
 import io.github.safeuq.ideate.client.ssh.SshKeys
 import io.github.safeuq.ideate.client.ssh.SshLogin
 import io.github.safeuq.ideate.client.ssh.SshPortForwarder
@@ -30,7 +35,8 @@ internal class LocalSshServer : Closeable {
   // this socket listens on all addresses (issue 545).
   private val port = loopbackSocket().use { it.localPort }
   private val login = SshKeys.generateEd25519("Ideate test")
-  private val knownHosts = KnownHosts(MemoryText())
+  private val knownHostsText = MemoryText()
+  private val knownHosts = KnownHosts(knownHostsText)
   private var server: Process? = null
   private var forwarder: SshPortForwarder? = null
   private var session: SshSession? = null
@@ -97,6 +103,32 @@ internal class LocalSshServer : Closeable {
       knownHosts.check(host, port, key) == KnownHosts.Verdict.KNOWN
     }
     return opened.forward(remotePort, hostKeys = known).also { forwarder = it }
+  }
+
+  /** This server as a saved host of the SSH page, which [remoteHost] answers for. */
+  fun asHost(remoteHost: RemoteHost): Pair<SshHostEntry, SshSetup> {
+    // Trusts the host key.
+    forward(echo.localPort).close()
+    val entry =
+      SshHostEntry(
+        "test",
+        "127.0.0.1",
+        port,
+        System.getProperty("user.name"),
+        LoginMethod.KEY_FILE,
+      )
+    val secrets = MemorySecrets()
+    secrets.write(SecretNames.key(entry), login.privateKey)
+    return entry to
+      SshSetup(
+        hosts = MemoryText(),
+        knownHosts = knownHostsText,
+        hiddenProjects = MemoryText(),
+        secrets = secrets,
+        openSsh = { null },
+        remoteHostFor = { remoteHost },
+        deviceName = "desktop",
+      )
   }
 
   fun askOnce(port: Int, line: String) = Socket("127.0.0.1", port).use { it.ask(line) }

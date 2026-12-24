@@ -65,6 +65,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -427,6 +428,11 @@ class ConnectController(
    */
   fun leave() {
     val stopsBackend = session?.stopsBackend == true
+    endConnection()
+    if (!stopsBackend) inform(IdeateBundle.message("connect.disconnected"))
+  }
+
+  private fun endConnection() {
     keepUnconfirmedEdits { files -> main.launch { warnAboutLostEdits(files) } }
     opening = null
     wantedProject = null
@@ -438,7 +444,6 @@ class ConnectController(
     pending = null
     stopSessions()
     endSession()
-    if (!stopsBackend) inform(IdeateBundle.message("connect.disconnected"))
   }
 
   /** No session any more: the editor window closes, and there is nothing to restore later. */
@@ -650,12 +655,23 @@ class ConnectController(
 
   /**
    * The connection of [disconnected] is down and is being resumed, with no end as in JetBrains
-   * Client. An SSH connection gives up when the host refuses to take it back.
+   * Client. An SSH connection gives up when the host refuses to take it back. When the host says
+   * that the backend was restarted on another port, the project is opened again from the start: the
+   * new process can't resume the old connection.
    */
   internal suspend fun limitResume(disconnected: ClientSession) {
     val tunnel = attempt?.tunnel ?: return
-    tunnel.refusal.first { it != null }
-    disconnected.connection.giveUp()
+    while (true) {
+      val refusal = withTimeoutOrNull(MOVED_LOOK_MILLIS) { tunnel.refusal.first { it != null } }
+      if (refusal != null) return disconnected.connection.giveUp()
+      snapshotFlow { inForeground }.first { it }
+      val ssh = sshController ?: continue
+      if (withContext(Dispatchers.IO) { ssh.backendMoved() } && session === disconnected) {
+        println("The backend listens on another port: opening the project again")
+        endConnection()
+        return ssh.openAgain()
+      }
+    }
   }
 
   /** The project of the history entry that made this link connection, until it is shown. */
@@ -1610,6 +1626,9 @@ private fun LostEditsMessage(controller: ConnectController) {
  * its (empty) value: the status bar and breadcrumbs arrive a little after the project loads.
  */
 private const val SETTLE_MS = 2_000L
+
+/** How often an SSH host is asked for the backend while the connection is down. */
+private const val MOVED_LOOK_MILLIS = 10_000L
 
 /** How often the files with unconfirmed edits are looked at. */
 private const val UNCONFIRMED_EDITS_MILLIS = 1_000L
