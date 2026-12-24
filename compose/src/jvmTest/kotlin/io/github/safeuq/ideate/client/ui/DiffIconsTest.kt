@@ -176,6 +176,10 @@ class DiffIconsTest {
         }
       },
     ) {
+      // The session publishes highlighters once per 32 ms, on a timer that settle() doesn't see
+      // (issue 759): no icon is there to click before that.
+      waitUntil(timeoutMillis = 5_000) { session.state.value.diffIcons.size == 2 }
+      waitForIdle()
       fun ran(): List<String> {
         waitForIdle()
         fakeBackend.settle()
