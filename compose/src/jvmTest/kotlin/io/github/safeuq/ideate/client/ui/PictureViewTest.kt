@@ -11,6 +11,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.PictureFile
@@ -135,8 +137,51 @@ class PictureViewTest {
     waitUntil { onAllNodesWithText("Image not loaded").fetchSemanticsNodes().size == 1 }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/768
+   *
+   * Two fingers moved apart to twice their distance make the picture twice as large around the
+   * point between them, and one finger afterwards still moves it.
+   */
+  @Test
+  fun twoFingersZoomThePicture() = runComposeUiTest {
+    val place = PicturePlace()
+    setContent {
+      View(PictureFile.Loaded(ByteArray(3)), place) {
+        DecodedPicture(ImageBitmap(1, 1), 2000, 2000, "png")
+      }
+    }
+    waitUntil { onAllNodesWithText("2000x2000 PNG 3 B").fetchSemanticsNodes().size == 1 }
+    val zoom = place.zoom
+    onRoot().performTouchInput {
+      down(0, center - Offset(100f, 0f))
+      down(1, center + Offset(100f, 0f))
+      repeat(10) {
+        updatePointerBy(0, Offset(-10f, 0f))
+        updatePointerBy(1, Offset(10f, 0f))
+        move()
+      }
+      up(1)
+      up(0)
+    }
+    waitForIdle()
+    assertEquals(2 * zoom, place.zoom, 0.01f)
+    val corner = place.corner()
+    onRoot().performTouchInput {
+      down(center)
+      repeat(10) { moveBy(Offset(-10f, 0f)) }
+      up()
+    }
+    waitForIdle()
+    assertTrue(place.corner().x < corner.x)
+  }
+
   @Composable
-  private fun View(file: PictureFile, decoder: PictureDecoder) =
+  private fun View(
+    file: PictureFile,
+    place: PicturePlace = remember { PicturePlace() },
+    decoder: PictureDecoder,
+  ) =
     CompositionLocalProvider(LocalPictureDecoder provides decoder) {
       PictureView(
         file,
@@ -146,7 +191,7 @@ class PictureViewTest {
           listOf(mapOf("CARET_COLOR" to 0xFFFF0000)),
           emptyMap(),
         ),
-        remember { PicturePlace() },
+        place,
       )
     }
 }
