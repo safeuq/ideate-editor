@@ -2056,6 +2056,14 @@ private fun EditorIsland(
         session::diffFoldLabel,
         session::moveDiffCaret,
         session::diffSideFocused,
+        remember(session) {
+          DiffIconActions(
+            session::diffGutterAction,
+            session::gutterHover,
+            session::gutterTooltip,
+            session::clickDiffTick,
+          )
+        },
         editorFocus,
         editorPlaces.ofDiff(selected.path, diff.sides.map { it.key }),
         Modifier.fillMaxWidth().weight(1f),

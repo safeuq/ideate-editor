@@ -4,6 +4,7 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,14 +38,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.ide.model.TextControlId
 import io.github.safeuq.ideate.client.session.DiffCaret
@@ -57,6 +63,8 @@ import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.FoldRegion
+import io.github.safeuq.ideate.client.session.GutterIcon
+import io.github.safeuq.ideate.client.session.GutterIcons
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
@@ -65,6 +73,8 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.drop
 
 private val DIVIDER_WIDTH = 24.dp
@@ -85,6 +95,7 @@ internal fun DiffPanes(
   moveCaret: (key: String, offset: Int, anchor: Int) -> Unit,
   /** Tells the backend which side has the focus ([ClientSession.diffSideFocused]). */
   sideFocused: (key: String) -> Unit,
+  iconActions: DiffIconActions,
   /** Where the editor's focus goes: the side that had it last. */
   editorFocus: FocusRequester,
   place: DiffPlace,
@@ -163,7 +174,30 @@ internal fun DiffPanes(
       if (side.key in state.embeddedEditors) shown
       else highlightsWithMarks(shown, state.diffMarks[side.key])
     }
-  val gutterWidth = if (listStates.size == 2) diffGutterWidth(lineStarts[0].size) else 0f
+  val icons = diff.sides.map { state.diffIcons[it.key].orEmpty() }
+  val gutterSizes =
+    diff.sides.indices.map { side ->
+      val iconsOnARow =
+        remember(icons[side], visuals[side]) {
+          icons[side].groupingBy { visuals[side].visualRowOf(it.offset) }.eachCount()
+        }
+      diffGutterSize(
+        diff.unifiedLineNumbers?.let { listOf(it.maxLeft, it.maxRight) }
+          ?: listOf(lineStarts[side].size),
+        iconsOnARow.values.maxOrNull() ?: 0,
+      )
+    }
+  val gutterWidth = if (listStates.size == 2) gutterSizes[0].width else 0f
+  val doubleClickMillis = LocalViewConfiguration.current.doubleTapTimeoutMillis
+  // An arrow changes the file and its change goes away, so the next one's arrow can move under the
+  // pointer: the second half of a double click must not run that one.
+  val lastIconClick = remember { arrayOf<TimeMark?>(null) }
+  fun runIcon(key: String, actionId: String, point: IntOffset) {
+    if (lastIconClick[0]?.let { it.elapsedNow().inWholeMilliseconds < doubleClickMillis } == true)
+      return
+    lastIconClick[0] = TimeSource.Monotonic.markNow()
+    iconActions.run(key, actionId, point)
+  }
   Row(modifier) {
     diff.sides.forEachIndexed { index, side ->
       if (index == 1 && listStates.size == 2)
@@ -206,7 +240,8 @@ internal fun DiffPanes(
         },
       ) {
         // A title row on both sides when either has a title, so their lines start level.
-        if (hasTitles) DiffTitle(side)
+        if (hasTitles)
+          DiffTitle(side, gutterSizes[index], clickTick = { iconActions.clickTick(side.key) })
         if (file == null) return@Column
         val own = state.diffCarets[side.key]
         // Counted on from the text's own moves, so the first one of its own is a change, too.
@@ -273,6 +308,9 @@ internal fun DiffPanes(
             separators,
             isMirrored,
             setFoldsExpanded = { place.foldStates += it },
+            // The left side's are in its own gutter ([DiffGutter]).
+            if (isMirrored) emptyList() else icons[index],
+            DiffIconActions(::runIcon, iconActions.hover, iconActions.tooltip),
           )
           if (isMirrored)
             DiffGutter(
@@ -285,7 +323,14 @@ internal fun DiffPanes(
               separators,
               setFoldsExpanded = { place.foldStates += it },
               scheme,
-              gutterWidth,
+              gutterSizes[index],
+              icons[index],
+              iconActions,
+              clickIcon = { icon, point ->
+                GutterIcons.gutterClickAction(icon, rightButton = false)?.let {
+                  runIcon(side.key, it, point)
+                }
+              },
             )
         }
       }
@@ -297,11 +342,30 @@ internal fun DiffPanes(
  * The line over a side: an icon, the revision or "Current version", then the file's path in grey
  * (`DiffUtil.createTitle`, `FilePathDiffTitleCustomizer`). 37 dp with the insets 6, 6, 7, 6, as
  * measured in JetBrains Client; the texts are 17 high, 8 from the top.
+ *
+ * A side whose changes can be left out of the commit has a tick box for the whole file over its
+ * gutter's own (`LocalTrackerDiffUtil.ExcludeAllCheckboxPanel`), and its texts start after the
+ * icons' column.
  */
 @Composable
-private fun DiffTitle(side: DiffSide) {
+private fun DiffTitle(side: DiffSide, gutter: DiffGutterSize, clickTick: () -> Unit) {
   val fonts = LocalClientFonts.current
   Row(Modifier.fillMaxWidth().height(37.dp).padding(start = 6.dp, end = 6.dp)) {
+    side.tickIcon?.let { path ->
+      val iconAreaLeft = with(LocalDensity.current) { gutter.iconAreaLeft.toDp() }
+      Box(Modifier.width(iconAreaLeft + gutter.iconsAreaWidthDp.dp + 2.dp + 4.dp)) {
+        LocalIcons.current.painter(path)?.let {
+          Image(
+            it,
+            null,
+            Modifier.padding(start = iconAreaLeft + 2.dp - 6.dp, top = 14.dp)
+              .size(GUTTER_ICON_SIZE.dp)
+              .pointerHoverIcon(PointerIcon.Hand)
+              .clickable(interactionSource = null, indication = null, onClick = clickTick),
+          )
+        }
+      }
+    }
     side.titleIcon?.let { path ->
       Box(Modifier.padding(top = 6.dp).size(24.dp, 21.dp), Alignment.CenterStart) {
         LocalIcons.current.painter(path)?.let { Image(it, null, Modifier.size(16.dp)) }
@@ -364,7 +428,8 @@ internal fun shownSides(diff: DiffTab, state: SessionState): List<String> =
 
 /**
  * One read-only side: the main editor's gutter and line numbers, no typing; the caret and selection
- * live here, so text can be selected and copied. It never takes the editor's keys elsewhere.
+ * live here, so text can be selected and copied. It never takes the editor's keys elsewhere. Its
+ * gutter's icons work: a change's tick box, and the arrow that copies it to the other side.
  */
 @Composable
 private fun DiffSideEditor(
@@ -387,6 +452,8 @@ private fun DiffSideEditor(
   separators: FoldSeparators,
   isMirrored: Boolean,
   setFoldsExpanded: (Map<Long, Boolean>) -> Unit,
+  gutterIcons: List<GutterIcon>,
+  iconActions: DiffIconActions,
 ) {
   EditorView(
     EditorFile(
@@ -399,6 +466,7 @@ private fun DiffSideEditor(
       selectionEnd = selection.first,
       caretToShow = caretToShow,
       foldRegions = foldRegions,
+      gutterIcons = gutterIcons,
     ),
     scheme,
     EditorActions(
@@ -411,6 +479,9 @@ private fun DiffSideEditor(
       redo = {},
       nextDifference = nextDifference,
       setFoldsExpanded = setFoldsExpanded,
+      gutterAction = { actionId, point -> iconActions.run(key, actionId, point) },
+      gutterHover = iconActions.hover,
+      gutterTooltip = iconActions.tooltip,
     ),
     modifier,
     kind = EditorKind.DIFF_SIDE,

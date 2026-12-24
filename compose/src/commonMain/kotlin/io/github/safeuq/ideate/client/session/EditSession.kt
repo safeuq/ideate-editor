@@ -1933,14 +1933,26 @@ class EditSession(
           },
         ),
         *listOfNotNull(identity.fileEditorId?.let(::FileEditorTimestampModel)).toTypedArray(),
-        ProjectTimestampModel(identity.projectId),
-        *listOfNotNull(identity.fileId?.let(::VirtualFileTimestampModel)).toTypedArray(),
-        ControlTimestampModel(EditorComponentId(identity.editorId)),
-        *listOfNotNull(identity.fileId?.let { VirtualFileArrayTimestampModel(listOf(it)) })
-          .toTypedArray(),
+        *placeTimestamps(identity.editorId).toTypedArray(),
       ),
     )
   }
+
+  /**
+   * The same for [editorId], another editor of this document (a diff side of a file with a tab),
+   * without its carets: this session doesn't follow them, and the backend refuses a request whose
+   * caret isn't where its own is.
+   */
+  fun actionTimestampsOf(editorId: TextControlId) =
+    ActionTimestampSetModel(placeTimestamps(editorId))
+
+  private fun placeTimestamps(editorId: TextControlId) =
+    listOfNotNull(
+      ProjectTimestampModel(identity.projectId),
+      identity.fileId?.let(::VirtualFileTimestampModel),
+      ControlTimestampModel(EditorComponentId(editorId)),
+      identity.fileId?.let { VirtualFileArrayTimestampModel(listOf(it)) },
+    )
 }
 
 /**

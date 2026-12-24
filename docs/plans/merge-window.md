@@ -82,3 +82,13 @@ Issue 690 says left is the restored text and right the file as it is now. Intell
 4. The stacked layout, checked on a phone.
 
 Left out: Show Details, the comparison settings, import changes and AI resolve, and syntax colours that follow typing in Result, as the backend doesn't know this text.
+
+## Addendum 2026-12-24 15:57 IST: decisions
+
+| Question | Decision | By |
+|---|---|---|
+| A window of Ideate's own | yes, for issue 689 only; the backend's merges stay painted. It takes any three texts, so issue 697's frame could use it later | intellij-head |
+| The result is Ideate's own until Apply | yes, with a D entry. Apply compares again: if the file changed since the window opened, it is not overwritten but shown as a new round. Closing without Apply keeps the kept text | intellij-head |
+| A narrow window | the three texts stacked at full width: Local version, Result, Patched version, about 9 lines each, scrolled together, previous and next change below. While the keyboard is open only Result shows. Same panes and arrows as the wide window. With a D entry | the user, 2026-12-24 |
+| When it is narrow | by the window's width, not the device, so also for a narrow window on a tablet. The exact width goes into the layout table | intellij-head |
+| Which text is where | left Local version, right Patched version, as Unshelve | intellij-head |

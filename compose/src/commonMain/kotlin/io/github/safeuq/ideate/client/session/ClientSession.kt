@@ -35,6 +35,7 @@ import com.jetbrains.ide.model.popups.RdPopupMenuItemKind
 import com.jetbrains.ide.model.popups.RdPopupMenuModelBase
 import com.jetbrains.ide.model.popups.RdPopupMenuSessionParameters
 import com.jetbrains.ide.model.popups.RdScreenPositionPopupWindowContext
+import com.jetbrains.ide.model.uiautomation.BeButton
 import com.jetbrains.ide.model.uiautomation.BeContextIdTimestampModel
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BePoint
@@ -3761,11 +3762,36 @@ class ClientSession(
    */
   fun gutterAction(actionId: String, point: IntOffset) = onRd {
     val session = selectedEditSession() ?: return@onRd log("No editor; $actionId not run")
+    runGutterAction(actionId, point, session.actionTimestamps())
+  }
+
+  /**
+   * [gutterAction] in the diff side [key], whose highlighters only that side's editor has: the
+   * arrow that copies a change to the other side, a change's tick box.
+   */
+  fun diffGutterAction(key: String, actionId: String, point: IntOffset) = onRd {
+    val (documentId, sides) =
+      sideClaims.entries.firstOrNull { key in it.value }
+        ?: return@onRd log("No side $key; $actionId not run")
+    val session = editSessions[documentId] ?: return@onRd log("No text for $key; $actionId not run")
+    runGutterAction(
+      actionId,
+      point,
+      if (embeddedKeys[documentId] == key) session.actionTimestamps()
+      else session.actionTimestampsOf(sides.getValue(key).controlId),
+    )
+  }
+
+  private fun runGutterAction(
+    actionId: String,
+    point: IntOffset,
+    timestamps: ActionTimestampSetModel,
+  ) {
     log("Gutter click: $actionId at $point")
     actionMenus?.runAction(
       actionId,
       GUTTER_PLACE,
-      session.actionTimestamps(),
+      timestamps,
       // Without an input event NavigateAction fails ("parameter 'e' of navigateToImplementations
       // must not be null") and a two-target icon shows no list; with it the backend places the
       // list at the click (BePopupPositionScreenPointContext).
@@ -6688,6 +6714,12 @@ class ClientSession(
         }
         viewer.foldingSettings.advise(compositeLifetime) { refresh() }
       }
+      for ((key, tick) in DiffViewerTree.titleTicks(control)) {
+        if (diffTitleTicks.put(key, tick) === tick) continue
+        tick.content.icon.advise(compositeLifetime) { refresh() }
+        tick.visible.advise(compositeLifetime) { refresh() }
+        compositeLifetime.onTermination { diffTitleTicks -= key }
+      }
       // Row 96 logging: what the unified viewer's state holds, for the two-column gutter later.
       for (viewer in DiffViewerTree.unifiedViewers(control)) {
         viewer.foldingSettings.advise(compositeLifetime) { refresh() }
@@ -6792,7 +6824,9 @@ class ClientSession(
    * of their own. A document has one edit session: while one of them has it, the others show its
    * text ([publishDocument]); when that one closes, the next takes over.
    */
-  private val sideClaims = mutableMapOf<RdDocumentId, MutableMap<String, () -> Unit>>()
+  private val sideClaims = mutableMapOf<RdDocumentId, MutableMap<String, SideClaim>>()
+
+  private class SideClaim(val controlId: TextControlId, val claim: () -> Unit)
 
   /**
    * The diff toolbar's next and previous difference run in the backend: it moves the caret of that
@@ -6823,6 +6857,12 @@ class ClientSession(
    */
   fun diffSideFocused(key: String) = onRd { activateDiffSide[key]?.invoke() }
 
+  /** The tick boxes over the diff sides, by side key ([DiffViewerTree.titleTicks]). */
+  private val diffTitleTicks = mutableMapOf<String, BeButton>()
+
+  /** A click on the tick box over the diff side [key]. */
+  fun clickDiffTick(key: String) = onRd { diffTitleTicks[key]?.action?.click?.fire(Unit) }
+
   /**
    * The user moved the caret in the diff side [key]: the toolbar's next difference starts there.
    *
@@ -6835,7 +6875,7 @@ class ClientSession(
 
   /** Gives a preview or diff side of [documentId] its own edit session, if the file has no tab. */
   private fun claimForSide(documentId: RdDocumentId) {
-    if (documentId !in tabControls) sideClaims[documentId]?.values?.firstOrNull()?.invoke()
+    if (documentId !in tabControls) sideClaims[documentId]?.values?.firstOrNull()?.claim?.invoke()
   }
 
   /** The path may come after the preview: `document-92651` first, then `/p/src/Three.java`. */
@@ -6871,10 +6911,11 @@ class ClientSession(
     controlId: TextControlId,
     key: String,
   ) {
-    sideClaims.getOrPut(documentId) { mutableMapOf() }[key] = {
-      untabbedDocuments += documentId
-      claimDiffControl(controlLifetime, documentId, controlId)
-    }
+    sideClaims.getOrPut(documentId) { mutableMapOf() }[key] =
+      SideClaim(controlId) {
+        untabbedDocuments += documentId
+        claimDiffControl(controlLifetime, documentId, controlId)
+      }
     diffSideDocuments += documentId
     controlLifetime.onTermination {
       val left = sideClaims.getValue(documentId).also { it.remove(key) }
@@ -7143,6 +7184,7 @@ class ClientSession(
 
   /** The diff sides each document last gave marks to, so marks that went away are cleared. */
   private val diffMarkSides = mutableMapOf<RdDocumentId, Set<String>>()
+  private val diffIconSides = mutableMapOf<RdDocumentId, Set<String>>()
 
   private fun attachMarkup(
     markupLifetime: Lifetime,
@@ -7280,6 +7322,7 @@ class ClientSession(
           "${text.length}, ready ${session != null}"
       if (loggedDiffPublishes.add(line)) log(line)
     }
+    publishDiffIcons(documentId, entries)
     // A diff side over a file tab: the pane adds its own change marks to the tab's highlights.
     if (
       scheme != null &&
@@ -7409,6 +7452,14 @@ class ClientSession(
     }
     // A backend selection that came before this file's tab.
     pendingBackendSelection?.let(::followBackendSelection)
+  }
+
+  private fun publishDiffIcons(documentId: RdDocumentId, entries: Map<String, RawHighlight>) {
+    val icons = DiffMarks.iconsBySide(entries)
+    val gone = diffIconSides[documentId].orEmpty() - icons.keys
+    if (icons.isEmpty() && gone.isEmpty()) return
+    diffIconSides[documentId] = icons.keys
+    mutableState.update { it.copy(diffIcons = it.diffIcons - gone + icons) }
   }
 
   private fun publishDiffMarks(

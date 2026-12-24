@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.ide.model.uiautomation.BeButton
 import com.jetbrains.ide.model.uiautomation.BeContextActionBehavior
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeDynamicControlContainer
@@ -11,6 +12,7 @@ import com.jetbrains.ide.model.uiautomation.BeRichText
 import com.jetbrains.ide.model.uiautomation.BeStyleControl
 import com.jetbrains.ide.model.uiautomation.BeTextPanel
 import com.jetbrains.ide.model.uiautomation.BeneluxView
+import com.jetbrains.ide.model.uiautomation.ControlVisibility
 import com.jetbrains.rd.ide.model.BeDiffContentPanel
 import com.jetbrains.rd.ide.model.BeDiffFilePathLabel
 import com.jetbrains.rd.ide.model.BeDiffSplitter
@@ -74,6 +76,12 @@ object DiffViewerTree {
             controls.filterIsInstance<BeDiffFilePathLabel>().firstOrNull()?.displayedPath?.ifBlank {
               null
             },
+            controls
+              .filterIsInstance<BeButton>()
+              .firstOrNull {
+                (it.visible.valueOrNull ?: ControlVisibility.Visible) == ControlVisibility.Visible
+              }
+              ?.let { it.content.icon.value?.let(iconPath) },
           )
         }
         .toList()
@@ -85,6 +93,7 @@ object DiffViewerTree {
           editorId = id,
           titleIcon = titles.getOrNull(index)?.icon,
           path = titles.getOrNull(index)?.path,
+          tickIcon = titles.getOrNull(index)?.tickIcon,
         )
       },
       changes =
@@ -109,7 +118,36 @@ object DiffViewerTree {
     )
   }
 
-  private class PaneTitle(val text: String?, val icon: String?, val path: String?)
+  private class PaneTitle(
+    val text: String?,
+    val icon: String?,
+    val path: String?,
+    val tickIcon: String?,
+  )
+
+  /**
+   * The tick boxes in [content]'s pane titles (`LocalTrackerDiffUtil.ExcludeAllCheckboxPanel`), by
+   * side key: they include the file's changes in the commit, or take them out.
+   */
+  fun titleTicks(content: BeControl): Map<String, BeButton> {
+    val (ids, viewerContent) =
+      walk(content).firstNotNullOfOrNull {
+        when (it) {
+          is BeSideBySideDiffViewer -> listOf(it.editorId1, it.editorId2) to it.content
+          is BeUnifiedDiffViewer -> listOf(it.editorId) to it.content
+          else -> null
+        }
+      } ?: return emptyMap()
+    val panels = walk(viewerContent).filterIsInstance<BeDiffContentPanel>().toList()
+    return ids
+      .zip(panels)
+      .mapNotNull { (id, panel) ->
+        walk(panel.title).filterIsInstance<BeButton>().firstOrNull()?.let {
+          embeddedEditorKey(id) to it
+        }
+      }
+      .toMap()
+  }
 
   /** The two-side viewers in [content]: [read] runs again when their `mapping` changes. */
   fun sideBySideViewers(content: BeControl): List<BeSideBySideDiffViewer> =

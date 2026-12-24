@@ -778,3 +778,40 @@ Looked at on a tablet: all four rows, both sides scrolled from either side, a ta
 ## Addendum 2026-12-24 15:10 IST: issue 669, boxes around parts painted again
 
 At density 1.5 a thin line of the old colour stayed around a button or label the backend painted again. The clip of such a part can start on half a pixel, and Ideate cut that pixel in half. AWT puts a rectangular clip on whole pixels (`SunGraphics2D.validateCompClip`, `Region.clipRound`), and `LuxPainter` now does the same. Tested on a bitmap; not looked at on the tablet again yet.
+
+## Addendum 2026-12-24 15:57 IST: issue 650, the icons in the gutters; plan for typing (issues 649 and 609)
+
+### What the backend sends
+
+| Part | How it arrives | A click |
+|---|---|---|
+| the arrow of a change, `expui/diff/arrowRight.svg` on the left side, the revert arrow in Unified (`SimpleDiffChangeUi.createIconRenderer`) | `GutterMarkHighlighterModel` in that side's markup, with a left click action | `editor:LINE_MARKERS_AREA:gi=<id>:kd=LEFT_CLICK`, as for a tab's icons |
+| a change's tick box, `gutterCheckBox` (`LocalTrackerDiffUtil.createCheckboxToggle`) | the same, on the right side | the same |
+| the title's tick box (`LocalTrackerDiffUtil.ExcludeAllCheckboxPanel`) | a `BeButton` in the pane's title: empty, ticked or partly ticked by its icon | the button's own click signal |
+
+The ids change with every new comparison, so a click always uses the newest marks.
+
+- `DiffMarks.iconsBySide` sorts the icons by side. The right side's and Unified's are drawn by `EditorView` as in a tab, the left side's by `DiffGutter`, mirrored.
+- The title's tick box stands over the icons' column (`doLayout`: the column's left edge + 2, 2 above the bottom of its panel). Its height is worked out from the code, not measured in JetBrains Client.
+- A file that is open in a tab: the tab's session has the text, and its caret isn't the side's. With that caret in the request the backend answered "Task finished in Cancelled state" and nothing ran, when the diff was opened first and the tab after it. The request now names the side's editor and no caret (`EditSession.actionTimestampsOf`).
+- After an arrow the change goes away and the next change's arrow can stand at the same place. A second click within the double click time runs nothing (D64).
+
+| Tried on the desktop | Result |
+|---|---|
+| tick a change, tick the title | "2 differences, 1 included", then all; the title's box follows |
+| double click on an arrow | one change copied; the next arrow stood at the same place and didn't run |
+| open the file, Undo once | the change is back |
+| the tab opened after the diff, and before it | the tick box works in both |
+| Unified | a tick box works, the title's box is in line; the revert arrow was not clicked |
+
+Not looked at: by touch, a light theme, the tooltips on the left side, sizes beside JetBrains Client. The Commit window's tree doesn't show these ticks (issue 704).
+
+### Plan for typing in the diff (issue 649) and in Find's preview (609)
+
+Approved by intellij-head, 2026-12-24. Each step is its own push, with a test and a look at both directions: from the diff to the tab and from the tab to the diff.
+
+1. The arrows and tick boxes: this commit.
+2. Typing in the "Current version" side. The caret change is agreed with the session that has the editor's carets first. Several carets, wrapped rows and hints work as in a tab. To check: Local History, the VCS state, Save, a file that changes on disk meanwhile. A file that turns read-only while someone types refuses the letter as a tab does, and no text is lost silently. No keyboard in a side (668) and the focus after a tap (667) need another look then.
+3. Typing in Find's preview.
+
+Unified stays read-only for now; IntelliJ allows typing there on the local side. That gets an issue and an entry in `docs/deviations.md` with step 2. Also left out: Ctrl for "append", ticking single lines of a change, moving a change to another changelist.

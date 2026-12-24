@@ -482,6 +482,8 @@ data class DiffSide(
   val titleIcon: String? = null,
   /** The file's path in [title], shown in grey (`DiffFilePathLabel`). */
   val path: String? = null,
+  /** The icon of the tick box over the gutter that includes the whole file; null for none. */
+  val tickIcon: String? = null,
 )
 
 /**
@@ -595,6 +597,8 @@ data class SessionState(
    * tab's own highlights.
    */
   val diffMarks: Map<String, List<Highlight>> = emptyMap(),
+  /** Each diff side's own gutter icons by side key: the arrows and tick boxes of its changes. */
+  val diffIcons: Map<String, List<GutterIcon>> = emptyMap(),
   /**
    * Where the backend put the caret of a diff side that shows another control's text (a tab's or
    * another diff's), by side key.

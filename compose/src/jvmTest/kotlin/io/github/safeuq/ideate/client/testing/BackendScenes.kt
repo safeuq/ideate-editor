@@ -27,6 +27,7 @@ import com.jetbrains.ide.model.highlighterRegistration.IdeaEffectType
 import com.jetbrains.ide.model.highlighterRegistration.IdeaTextAttributes
 import com.jetbrains.ide.model.highlighterRegistration.IdeaTextAttributesKey
 import com.jetbrains.ide.model.highlighterRegistration.highlighterRegistrationHostModel
+import com.jetbrains.ide.model.popups.RdPopupMenuItemKind
 import com.jetbrains.ide.model.uiautomation.BeAlignment
 import com.jetbrains.ide.model.uiautomation.BeButton
 import com.jetbrains.ide.model.uiautomation.BeButtonStyle
@@ -80,6 +81,7 @@ import com.jetbrains.rd.ide.model.ActionIdAndPresentationModel
 import com.jetbrains.rd.ide.model.ActionModel
 import com.jetbrains.rd.ide.model.ActionReferenceModel
 import com.jetbrains.rd.ide.model.ActionTimestampSetModel
+import com.jetbrains.rd.ide.model.AlignmentModel
 import com.jetbrains.rd.ide.model.AsyncActionGroupExpandResponse
 import com.jetbrains.rd.ide.model.AsyncActionUpdateRequest
 import com.jetbrains.rd.ide.model.BackendControlCenterPanel
@@ -115,11 +117,15 @@ import com.jetbrains.rd.ide.model.GatewayClientBranding
 import com.jetbrains.rd.ide.model.GatewayExitCustomizationInfo
 import com.jetbrains.rd.ide.model.GatewayHostnameDisplayKind
 import com.jetbrains.rd.ide.model.GroupIdAndChildrenModel
+import com.jetbrains.rd.ide.model.GutterMarkHighlighterModel
+import com.jetbrains.rd.ide.model.GutterMarkRendererModel
 import com.jetbrains.rd.ide.model.HighlighterElement
 import com.jetbrains.rd.ide.model.HighlighterList
 import com.jetbrains.rd.ide.model.HighlighterModel
 import com.jetbrains.rd.ide.model.HintInlayHighlighterModel
 import com.jetbrains.rd.ide.model.IconModel
+import com.jetbrains.rd.ide.model.ImageIconModel
+import com.jetbrains.rd.ide.model.ImageIconModelId
 import com.jetbrains.rd.ide.model.InlayPlacement
 import com.jetbrains.rd.ide.model.InlayProperties
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
@@ -793,6 +799,50 @@ internal fun IProtocol.addDiffMark(
       end = end,
     )
   addHighlighter(documentId, mark)
+}
+
+/**
+ * The backend puts the icon [icon] with a left click action in the gutter at [start] of [text], the
+ * text of [documentId], which [openDocument] made with `withMarkup`; settle first, as for
+ * [addDiffMark].
+ */
+internal fun IProtocol.addGutterIcon(
+  documentId: RdDocumentId,
+  text: String,
+  id: Long,
+  start: Int,
+  icon: String,
+) {
+  addHighlighter(
+    documentId,
+    GutterMarkHighlighterModel(
+      GutterMarkRendererModel(
+        ImageIconModel(ImageIconModelId(1, icon, "", ""), 16, 16, 0, null),
+        emptyList(),
+        RdPopupMenuItemKind.Gutter,
+        false,
+        AlignmentModel.LEFT,
+        true,
+        PresentationModel(0x3, "", null, null, emptyList(), false),
+        null,
+        null,
+        null,
+      ),
+      null,
+      0,
+      true,
+      RdDocumentVersion(0, VersionHashes.reset(text)),
+      false,
+      false,
+      false,
+      null,
+      null,
+      id,
+      HighlighterProperties("", "", false, false, false, false),
+      start,
+      start,
+    ),
+  )
 }
 
 private fun IProtocol.addHighlighter(documentId: RdDocumentId, highlighter: HighlighterModel) {

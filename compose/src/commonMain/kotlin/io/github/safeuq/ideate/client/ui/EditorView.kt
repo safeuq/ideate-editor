@@ -227,7 +227,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * `EditorSettingsExternalizable.tooltipsDelay`: how long the pointer rests before a problem's text
  * shows.
  */
-private const val TOOLTIP_DELAY_MS = 500L
+internal const val TOOLTIP_DELAY_MS = 500L
 
 /** Editor geometry in px, following IntelliJ's `EditorView` and `EditorGutterLayout` (New UI). */
 private class EditorMetrics(

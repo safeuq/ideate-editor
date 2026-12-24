@@ -138,6 +138,17 @@ object DiffMarks {
   fun sideKeyOf(entryKey: String): String? =
     entryKey.takeIf { it.startsWith("diff:") }?.substring(5)?.substringBeforeLast(':')
 
+  /** The gutter icons of each diff side in [entries], by side key. */
+  internal fun iconsBySide(
+    entries: Map<String, ClientSession.RawHighlight>,
+  ): Map<String, List<GutterIcon>> =
+    entries.entries
+      .mapNotNull { (entryKey, highlight) ->
+        sideKeyOf(entryKey)?.let { side -> highlight.gutterIcon?.let { side to it } }
+      }
+      .groupBy({ it.first }, { it.second })
+      .mapValues { (_, icons) -> GutterIcons.ordered(icons).sortedBy { it.offset } }
+
   /** A document's highlights for its own tab or editor: none from a diff side's markup. */
   internal fun withoutDiffSides(
     entries: Map<String, ClientSession.RawHighlight>,
