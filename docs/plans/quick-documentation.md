@@ -129,3 +129,20 @@ Another font size fits the popup to its page again; only a link's page keeps the
 (`resizePopup` in popup.kt). When the popup goes without the mouse, e.g. with its page into the tool window, the next
 move starts afresh. In a live check, note that macOS reports the real pointer leaving a window that opens under it, which
 closes the popup like any leaving mouse: look for a `MOUSE_EXITED` that the agent didn't send.
+
+## Addendum (2026-12-25, 04:59 IST): the spaces of headings, tables and loose text (issue 779)
+
+Measured in JetBrains Client with text 13, from the middle of one line to the middle of the next, and matched to
+`JBHtmlPaneStyleSheetRulesProvider`:
+
+| | Rule | Example |
+|---|---|---|
+| Heading | `margin: 4px 0 0 0; padding: 6px 0 4px 0`: 10 above, 4 below | loose text to an `h2` 31, the `h2` to its text 25 |
+| Text without a `<p>` | no `line-height: 125%`: a line takes 18, a paragraph's 21 | the text right after a heading |
+| `td` | `padding: 6px 10px 4px 0` | 4 in from the text's edge |
+| `th` | no rule, so Swing's 3 on each side | 7 in from the text's edge |
+| Between cells | Swing's `cellspacing` of 2, and 4 around the table | row to row 27 |
+
+The sections (Since, Returns, …) have `border-spacing: 0` and stay as they were, and so do the tables of the Markdown
+preview (`TableView` with a grid). A list's rows and a `<p>` in a cell keep the 21 (`TextKind.ROW`). Not measured: loose
+text that goes over several lines.

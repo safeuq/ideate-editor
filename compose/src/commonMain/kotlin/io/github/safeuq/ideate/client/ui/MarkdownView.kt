@@ -275,6 +275,7 @@ private fun markdownText(scheme: EditorScheme, openLink: (String) -> Unit): Mark
           mapOf(
             TextKind.PARAGRAPH to text,
             TextKind.BARE to text,
+            TextKind.ROW to text,
             TextKind.HEADING_1 to heading(2.2f, 1.4f),
             TextKind.HEADING_2 to heading(1.8f, 1.2f),
             TextKind.HEADING_3 to heading(1.3f, 1f),
@@ -314,7 +315,8 @@ private fun MarkdownBlocks(
 private fun spaceAbove(before: DocBlock?, block: DocBlock, fontSize: Float): Dp =
   when {
     block is DocBlock.Item && before is DocBlock.Item -> 0.dp
-    block is DocBlock.Text && block.kind == TextKind.BARE && before == null -> 0.dp
+    block is DocBlock.Text && before == null && block.kind in listOf(TextKind.BARE, TextKind.ROW) ->
+      0.dp
     block is DocBlock.Text -> {
       val em = fontSize * (HEADING_SCALES[block.kind] ?: 0f)
       // `padding-top: 0.6em` of the three large headings.

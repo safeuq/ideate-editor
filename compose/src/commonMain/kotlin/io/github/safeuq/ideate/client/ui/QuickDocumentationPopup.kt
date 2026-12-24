@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -679,7 +680,8 @@ internal data class DocumentationText(
         TextKind.SECTION_TITLE -> label.copy(color = grey).withLine(TEXT_LINE)
         TextKind.EDGE,
         TextKind.PARAGRAPH,
-        TextKind.BARE -> label.withLine(TEXT_LINE)
+        TextKind.ROW -> label.withLine(TEXT_LINE)
+        TextKind.BARE -> label.withLine(BARE_LINE)
         // `h1` is 8 larger than the text, … `h6` 1.
         TextKind.HEADING_1 -> heading(8)
         TextKind.HEADING_2 -> heading(6)
@@ -777,7 +779,7 @@ private fun Block(block: DocBlock, look: DocumentationText, side: Dp) {
         BasicText(
           block.marker,
           Modifier.width(18.dp),
-          style = look.style(TextKind.BARE),
+          style = look.style(TextKind.ROW),
           softWrap = false,
         )
         Column(Modifier.weight(1f)) { Blocks(block.blocks, look, side = 0.dp) }
@@ -803,9 +805,18 @@ private fun Modifier.spaceOf(kind: TextKind) =
     TextKind.DEFINITION -> padding(vertical = 4.dp)
     TextKind.PARAGRAPH -> padding(top = 6.dp, bottom = 4.dp)
     TextKind.BARE,
+    TextKind.ROW,
     TextKind.SECTION_TITLE -> this
-    else -> padding(top = 8.dp, bottom = 4.dp)
+    // `h1, …, h6 { margin: 4px 0 0 0; padding: 6px 0 4px 0 }`
+    else -> padding(top = 10.dp, bottom = 4.dp)
   }
+
+/** `td { padding: 6px 10px 4px 0 }` of `JBHtmlPaneStyleSheetRulesProvider`. */
+private val dataCellSpace = PaddingValues(top = 6.dp, end = 10.dp, bottom = 4.dp)
+/** That style sheet has none for a `th`: Swing's own. */
+private val headingCellSpace = PaddingValues(3.dp)
+/** Swing's `cellspacing` between two cells; the table's edge is twice that away. */
+private val CELL_SPACING = 2.dp
 
 /**
  * The first column of a page's sections is as wide as its widest title; another table's columns
@@ -818,9 +829,11 @@ internal fun TableView(
   side: Dp,
   grid: Color? = null,
   cell: @Composable (DocCell) -> Unit = {
-    Blocks(it.blocks, look.copy(align = it.align), side = 0.dp)
+    val styles = look.styles + (TextKind.BARE to look.label)
+    Blocks(it.blocks, look.copy(align = it.align, styles = styles), side = 0.dp)
   },
 ) {
+  val isPlain = grid == null && !table.isSections
   val columns = table.rows.maxOf { it.size }
   // Where the grid's lines are, from the last layout: across, then down.
   var lines by remember { mutableStateOf(emptyList<Int>() to emptyList<Int>()) }
@@ -828,11 +841,19 @@ internal fun TableView(
     {
       for (row in table.rows) {
         for (column in 0 until columns) {
-          Column { row.getOrNull(column)?.let { cell(it) } }
+          val shown = row.getOrNull(column)
+          val space =
+            if (!isPlain) Modifier
+            else Modifier.padding(if (shown?.isHeading == true) headingCellSpace else dataCellSpace)
+          Column(space) { shown?.let { cell(it) } }
         }
       }
     },
-    if (grid == null) Modifier.padding(horizontal = side).padding(top = 2.dp, bottom = 3.dp)
+    if (isPlain)
+      Modifier.padding(horizontal = side)
+        .padding(start = CELL_SPACING * 2, top = CELL_SPACING * 2, end = CELL_SPACING * 2)
+        .padding(bottom = CELL_SPACING)
+    else if (grid == null) Modifier.padding(horizontal = side).padding(top = 2.dp, bottom = 3.dp)
     else
       Modifier.padding(horizontal = side).drawBehind {
         val (across, down) = lines
@@ -846,7 +867,7 @@ internal fun TableView(
     val line = if (grid == null) 0 else 1.dp.roundToPx()
     val padding = if (grid == null) 0 else 13.dp.roundToPx()
     val gap =
-      if (grid != null) line + 2 * padding else (if (table.isSections) 5.dp else 8.dp).roundToPx()
+      if (grid != null) line + 2 * padding else (if (isPlain) CELL_SPACING else 5.dp).roundToPx()
     val edge = if (grid == null) 0 else gap + line
     val room = (constraints.maxWidth - gap * (columns - 1) - edge).coerceAtLeast(columns)
     val wanted =
@@ -867,8 +888,8 @@ internal fun TableView(
       cell.measure(Constraints(maxWidth = widths[index % columns]))
     }
     val rows = placeables.chunked(columns)
-    val top = 6.dp.roundToPx() + line
-    val bottom = (if (grid == null) 4.dp else 6.dp).roundToPx()
+    val top = if (isPlain) 0 else 6.dp.roundToPx() + line
+    val bottom = (if (isPlain) CELL_SPACING else if (grid == null) 4.dp else 6.dp).roundToPx()
     val heights = rows.map { row -> row.maxOf { it.height } + top + bottom }
     if (grid != null)
       lines = heights.runningFold(0, Int::plus) to widths.map { it + gap }.runningFold(0, Int::plus)
@@ -1014,6 +1035,9 @@ private const val QUICK_DOCUMENTATION_ACTION = "QuickJavaDoc"
 private const val BACK_ACTION = "Back"
 private const val FORWARD_ACTION = "Forward"
 private const val TEXT_LINE = 21
+
+/** Text without a `<p>` has no `line-height: 125%`; measured in JetBrains Client. */
+private const val BARE_LINE = 18
 private const val CODE_LINE = 18
 private const val CODE_SCALE = 0.96f
 private const val CODE_SIDE = 4

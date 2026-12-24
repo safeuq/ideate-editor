@@ -68,7 +68,12 @@ private fun DocBlock.madeOf(source: IntRange?): DocBlock =
       is DocBlock.Rule -> this
     }
 
-internal data class DocCell(val blocks: List<DocBlock>, val align: TextAlign = TextAlign.Start)
+internal data class DocCell(
+  val blocks: List<DocBlock>,
+  val align: TextAlign = TextAlign.Start,
+  /** A `th`. */
+  val isHeading: Boolean = false,
+)
 
 internal enum class TextKind {
   /** `div.top` and `div.bottom`: the class or package. */
@@ -78,6 +83,8 @@ internal enum class TextKind {
   PARAGRAPH,
   /** Text with no `<p>` around it, e.g. after a code block: no space above and below. */
   BARE,
+  /** A list's row, and a `<p>` in a cell: a paragraph's lines without its space. */
+  ROW,
   SECTION_TITLE,
   HEADING_1,
   HEADING_2,
@@ -331,7 +338,11 @@ private class DocumentationReader(
     var number = list.attributes["start"]?.toIntOrNull() ?: 1
     return list.elements.map { item ->
       if (item.tag != "li") return@map DocBlock.Item("", block(item))
-      DocBlock.Item(if (list.tag == "ol") "${number++}." else "•", blocksOf(item), item.source)
+      DocBlock.Item(
+        if (list.tag == "ol") "${number++}." else "•",
+        blocksOf(item, kind = TextKind.ROW),
+        item.source,
+      )
     }
   }
 
@@ -352,6 +363,7 @@ private class DocumentationReader(
                     inCell(block).let { if (cell.tag == "th") inBold(it) else it }
                   },
                   alignOf(cell),
+                  isHeading = cell.tag == "th",
                 )
             }
         }
@@ -360,7 +372,7 @@ private class DocumentationReader(
 
   /** `td p { padding-top: 0; padding-bottom: 0; }`: the cell has the space. */
   private fun inCell(block: DocBlock): DocBlock =
-    if (block is DocBlock.Text && block.kind == TextKind.PARAGRAPH) block.copy(kind = TextKind.BARE)
+    if (block is DocBlock.Text && block.kind == TextKind.PARAGRAPH) block.copy(kind = TextKind.ROW)
     else block
 
   private fun alignOf(cell: Node): TextAlign =
