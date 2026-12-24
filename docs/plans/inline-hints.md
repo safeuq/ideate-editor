@@ -195,3 +195,7 @@ A finger has no Cmd or Ctrl, so a type hint's long-press menu starts with "Go to
 - `ContextMenuArea.onOpen` says whether a finger opened the menu. The editor's own `fingerPress` is one press behind at a right click, because the menu sees the press first.
 - What an action can be: `InlayActionHandler` has four implementations in IntelliJ 263.7307.200 (`psi.pointer.navigation.handler`, `java.fqn.class`, `kotlin.fqn.class`, `py.pseudo.keyword.pattern`), and all four navigate. Opening a shortened list is not an action but the tap itself (`HintPart.list`), so it gets no entry.
 - Checked on a phone (S24+), 15:10 IST: a long press on `Integer` in `forEach(Integer item ->` shows "Go to Declaration", the line, "Disable 'Lambda parameter types' Inlay Hints"; the entry opens `Integer.class` at its declaration.
+
+## Addendum 2026-12-24 23:57 IST: several hints at one place (issue 681)
+
+Ideate keeps moving all hints of one side around a typed blank: D81. `TypingBesideHintsTest.hintsOfOneSideStayTogetherAroundABlank` holds it.

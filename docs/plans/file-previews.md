@@ -108,3 +108,8 @@ IntelliJ has no phone, so this is a proposal, by the window's width.
 - 737 goes first; push 3 of 739 comes after its push 2. Their session writes when it is on main.
 - `EditorWindowView` gets one composable that draws a tab's editor; the `SplitPane` with the preview goes around it.
 - Layout and divider are kept beside the tab in `EditorWindow`. The switch sits in each window's tab row, left of the ⋮.
+
+## Addendum 2026-12-24 23:57 IST: table alignment, colours of code (issue 739)
+
+- A cell is on the side its column names (`:--`, `:-:`, `--:`). Without one, a heading is centred and other cells start at the left, as in IntelliJ's browser preview.
+- Code blocks: the backend's highlighters for the open `.md` file already colour the code inside a fence (seen in the editor with a Java fence). The preview can take them by offset in push 3, so no highlighter is needed in the client.

@@ -181,6 +181,19 @@ class TypingBesideHintsTest {
   }
 
   /**
+   * All hints of one side go to the other side of a blank, together and in their order (D81).
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/681
+   */
+  @Test
+  fun hintsOfOneSideStayTogetherAroundABlank() {
+    open("a:" to false, "b:" to false)
+    session.moveCaret(3)
+    assertEquals("of(<a:><b:>1)", shown().first)
+    assertEquals("of( <a:><b:>1)", type(' ').first)
+  }
+
+  /**
    * A finger could open a type hint's menu but not go to the type. The menu now starts with an
    * entry for the action of the part under the finger, with a line below it; it sends the event of
    * a Cmd-click. The backend still gets its own rows' numbers, and the next popup has only its
