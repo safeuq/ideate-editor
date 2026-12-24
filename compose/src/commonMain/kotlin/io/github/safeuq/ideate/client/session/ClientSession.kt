@@ -888,7 +888,12 @@ class ClientSession(
 
   /** What the Notifications tool window lists. */
   val notifications =
-    NotificationsModel(balloons) {
+    NotificationsModel(
+      balloons,
+      onSettings = { group ->
+        openSettingsWindow(SettingsOpen(SettingsTree.NOTIFICATIONS, option = group))
+      },
+    ) {
       val path = state.value.shownProject
       address()?.let { host -> path?.let { HostProject(host, it) } }
     }

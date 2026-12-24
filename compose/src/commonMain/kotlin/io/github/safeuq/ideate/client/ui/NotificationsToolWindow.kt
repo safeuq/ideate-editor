@@ -492,8 +492,8 @@ internal object LastPress {
 
 /**
  * The ⋯ of a balloon (`NotificationBalloonActionProvider.showMorePopup`) and of an entry
- * (`NotificationComponent.createPopupAction`). "Settings…" is left out until its page exists (issue
- * 750). With [isShown] false it stays only while its menu is open.
+ * (`NotificationComponent.createPopupAction`). "Settings…" is there for a group the page lists.
+ * With [isShown] false it stays only while its menu is open.
  */
 @Composable
 internal fun NotificationDots(
@@ -514,19 +514,29 @@ internal fun NotificationDots(
     )
     if (isOpen) {
       val project = model.project()
+      val settings =
+        if (balloon.groupId in model.groups.value)
+          listOf(
+            MenuItem(IdeateBundle.message("notification.settings.action.text")) {
+              model.onSettings(balloon.groupId)
+            },
+            MenuSeparator,
+          )
+        else emptyList()
       val menu =
-        listOfNotNull(
-          project?.let {
-            MenuItem(
-              IdeateBundle.message("notifications.toolwindow.dont.show.again.for.this.project"),
-            ) {
-              model.turnOff(balloon, it)
-            }
-          },
-          MenuItem(IdeateBundle.message("notifications.toolwindow.dont.show.again")) {
-            model.turnOff(balloon)
-          },
-        )
+        settings +
+          listOfNotNull(
+            project?.let {
+              MenuItem(
+                IdeateBundle.message("notifications.toolwindow.dont.show.again.for.this.project"),
+              ) {
+                model.turnOff(balloon, it)
+              }
+            },
+            MenuItem(IdeateBundle.message("notifications.toolwindow.dont.show.again")) {
+              model.turnOff(balloon)
+            },
+          )
       DropDownMenu(menu, beside = false) { isOpen = false }
     }
   }

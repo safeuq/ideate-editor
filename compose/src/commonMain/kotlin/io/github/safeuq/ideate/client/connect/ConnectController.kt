@@ -41,6 +41,7 @@ import io.github.safeuq.ideate.client.session.EditSession
 import io.github.safeuq.ideate.client.session.FileNow
 import io.github.safeuq.ideate.client.session.LostEdit
 import io.github.safeuq.ideate.client.session.NotificationBalloon
+import io.github.safeuq.ideate.client.session.NotificationsModel
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.OpenProject
 import io.github.safeuq.ideate.client.session.PutBack
@@ -991,7 +992,7 @@ class ConnectController(
 
   private fun putBackBalloon(shownSession: ClientSession, places: List<Pair<String, Int>>) =
     NotificationBalloon(
-      "Unconfirmed changes",
+      NotificationsModel.UNCONFIRMED_CHANGES,
       NotificationBalloon.Type.INFORMATION,
       title = "",
       content =

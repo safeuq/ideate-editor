@@ -172,3 +172,41 @@ A turned-off group gets neither a balloon nor an entry in the window: IntelliJ a
 Dark theme, a window of 1400x1000. The ⋯ shows on an entry under the mouse, with both rows. After "Don't Show Again For
 This Project" the next run gave no entry. The settings page listed "Build finished (project, 127.0.0.1)"; after Remove
 and OK the next run gave an entry again. Seen in tests only: the ⋯ of a balloon and of a suggestion, and by touch.
+
+## Addendum 2026-12-25 01:25 IST: the settings page (issue 750)
+
+Measured in JetBrains Client 263.7307.200, Settings 982x714, dark theme. Places are in the page's panel, in px.
+
+| Part | Place and size |
+|---|---|
+| "Display balloon notifications" | check box at 12,7; 25 high, the next check box 29 below |
+| List of groups | at 16; 386x213 with a 1 px frame; rows 24, selection rounded and 8 from the frame, text 16 from it |
+| "Popup type:" | 17 right of the list, level with its top; the combo box 6 right of the label, 133x28 as drawn |
+| "Show in tool window" | check box 44 below the top of the list |
+| "Don't ask again notifications:" | at 16; 21 or so below the list, its box about 7 below the label, down to the page's end |
+
+IntelliJ has the location's combo box and "Enable system notifications" above the list; Ideate leaves them out, so the
+list moves up (issue 791).
+
+| Setting | What it does (`NotificationsManagerImpl.showNotification`) |
+|---|---|
+| Display balloon notifications off | no balloons; entries come as before. Every popup type shows "No popup" and is disabled |
+| No popup | no balloon |
+| Balloon, Sticky balloon | 10 seconds, 5 minutes |
+| Tool window balloon | only for a group with a tool window; in Ideate an ordinary balloon (D63) |
+| Show in tool window off | no entry. With "No popup" too, the notification ends at once, on the backend as well |
+
+- `BackendNotificationsHost.ensureGroupModelIsSent` sends `NotificationGroup.getDisplayType` and `isLogByDefault`: the
+  group's default, not what the user set there. So Ideate's page starts with the defaults.
+- Kept as `notifications.json`, e.g. `{"settings":{"Compiler":{"displayType":"STICKY_BALLOON","isShouldLog":false}}}`.
+  A setting that equals the default isn't kept (`changeSettings`).
+- "Settings…" in the ⋯ menu opens the page with the notification's group selected (`enableSearch`).
+- Ideate's own groups in the list: "Unconfirmed changes" and "System shortcuts conflicts". Not in it, as they always
+  show: refused ports, and the balloons that show text which couldn't be put back.
+
+## Addendum 2026-12-25 01:31 IST: the settings page checked in the running app (issue 750)
+
+Dark and light theme, a window of 1400x1000. The page is as measured. Typing "build fin" selected "Build finished",
+whose default is No popup. With Sticky balloon and Apply, the next build gave a balloon. "Settings…" in its ⋯ menu opened
+the page with "Build finished" selected. Seen in tests only: balloons turned off, no entry, "Unconfirmed changes", the
+page on a phone's width.

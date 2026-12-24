@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.codeWithMe.model.RdNotificationDisplayType
+import com.jetbrains.codeWithMe.model.RdNotificationGroupModel
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +30,8 @@ data class NotificationEntry(
  */
 class NotificationsModel(
   private val layout: BalloonLayout,
+  /** Opens the settings of a group, by its id. */
+  val onSettings: (groupId: String) -> Unit = {},
   /** The project shown, for "Don't Show Again For This Project"; null: not known. */
   val project: () -> HostProject? = { null },
 ) {
@@ -35,14 +39,36 @@ class NotificationsModel(
   private val mutableEntries = MutableStateFlow<List<NotificationEntry>>(emptyList())
   val entries: StateFlow<List<NotificationEntry>> = mutableEntries.asStateFlow()
 
+  private val mutableGroups = MutableStateFlow(OWN_GROUPS)
+  /** The backend's notification groups and Ideate's own, by id. */
+  val groups: StateFlow<Map<String, RdNotificationGroupModel>> = mutableGroups.asStateFlow()
+
   /** What the window's Find field looks for; null: the field is hidden. */
   val query = MutableStateFlow<String?>(null)
 
-  /** One of Ideate's own notifications: its balloon and its entry. */
+  fun addGroup(group: RdNotificationGroupModel) = mutableGroups.update { it + (group.id to group) }
+
+  /** The backend's group goes; Ideate's own of that id is back. */
+  fun removeGroup(id: String) = mutableGroups.update { groups ->
+    OWN_GROUPS[id]?.let { groups + (id to it) } ?: (groups - id)
+  }
+
+  /**
+   * One of Ideate's own notifications: its balloon and its entry, as its group's settings say
+   * (`NotificationsManagerImpl.showNotification`). One of [ALWAYS_LISTED] always gets its entry.
+   */
   fun notify(balloon: NotificationBalloon) {
-    if (isTurnedOff(balloon.groupId)) return
-    layout.add(balloon)
-    add(balloon)
+    val isAlwaysListed = balloon.groupId in ALWAYS_LISTED
+    if (isTurnedOff(balloon.groupId)) {
+      if (isAlwaysListed) add(balloon)
+      return
+    }
+    val configuration = NotificationsConfiguration.state
+    val settings = groups.value[balloon.groupId]?.let(configuration::settingsOf)
+    if (settings != null) balloon.fadeoutMillis = fadeoutOf(settings.displayType, false)
+    if (configuration.showBalloons && settings?.displayType != RdNotificationDisplayType.NONE)
+      layout.add(balloon)
+    if (isAlwaysListed || settings?.isShouldLog != false) add(balloon)
   }
 
   fun add(
@@ -124,7 +150,23 @@ class NotificationsModel(
     before.filter { !it.isExpired && remaining(it) !== it }.forEach { it.balloon.onExpire() }
   }
 
-  private companion object {
-    const val LIMIT = 500
+  companion object {
+    private const val LIMIT = 500
+
+    /** Text the user typed is put back: that must not go by unseen. */
+    const val UNCONFIRMED_CHANGES = "Unconfirmed changes"
+    const val SHORTCUT_CONFLICTS = "System shortcuts conflicts"
+
+    /** Groups that get an entry in the window whatever their settings are. */
+    val ALWAYS_LISTED = setOf(UNCONFIRMED_CHANGES)
+
+    private val OWN_GROUPS =
+      listOf(
+          UNCONFIRMED_CHANGES to RdNotificationDisplayType.BALLOON,
+          SHORTCUT_CONFLICTS to RdNotificationDisplayType.STICKY_BALLOON,
+        )
+        .associate { (id, display) ->
+          id to RdNotificationGroupModel(id, display, true, null, false, id)
+        }
   }
 }

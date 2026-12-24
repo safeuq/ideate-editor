@@ -255,7 +255,7 @@ internal fun shortcutConflictBalloon(
     )
   balloon =
     NotificationBalloon(
-      "System shortcuts conflicts",
+      NotificationsModel.SHORTCUT_CONFLICTS,
       NotificationBalloon.Type.WARNING,
       IdeateBundle.message("notification.title.shortcuts.conflicts"),
       message.replace("&", "&amp;").replace("<", "&lt;"),

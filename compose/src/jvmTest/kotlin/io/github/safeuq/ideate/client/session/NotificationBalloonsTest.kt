@@ -304,4 +304,57 @@ class NotificationBalloonsTest {
       )
     }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/750
+   *
+   * The user's settings go before the group's own: a balloon that stays, no balloon, no entry. What
+   * gets neither ends on the backend, as in `NotificationsManagerImpl.showNotification`.
+   */
+  @Test
+  fun theUsersSettingsGoBeforeTheGroups() {
+    FakeBackend().use { fakeBackend ->
+      val session = fakeBackend.session("/work/alpha")
+      fakeBackend.settle()
+      val ids = listOf("Sticky", "Listed", "Nowhere")
+      fakeBackend.backend { protocol ->
+        for (id in ids) protocol.newNotificationsModel.notificationsGroups[id] =
+          RdNotificationGroupModel(id, RdNotificationDisplayType.BALLOON, true, null, false, id)
+      }
+      fakeBackend.settle()
+      val groups = session.notifications.groups.value
+      val chosen =
+        listOf(
+          NotificationSettings(RdNotificationDisplayType.STICKY_BALLOON, false),
+          NotificationSettings(RdNotificationDisplayType.NONE, true),
+          NotificationSettings(RdNotificationDisplayType.NONE, false),
+        )
+      try {
+        NotificationsConfiguration.apply(
+          ids.zip(chosen).fold(NotificationsState()) { state, (id, settings) ->
+            state.with(groups.getValue(id), settings)
+          },
+        )
+        val sent = ids.mapIndexed { index, id -> notification(id, id, time = 400L + index) }
+        fakeBackend.backend { protocol ->
+          sent.forEachIndexed { index, each ->
+            protocol.newNotificationsModel.notifications[index] = each
+          }
+        }
+        fakeBackend.settle()
+        val balloon = session.balloons.balloons.value.single().balloon
+        assertEquals("Sticky", balloon.title)
+        assertEquals(
+          fadeoutOf(RdNotificationDisplayType.STICKY_BALLOON, false),
+          balloon.fadeoutMillis,
+        )
+        assertEquals(
+          listOf("Listed"),
+          session.notifications.entries.value.map { it.balloon.title },
+        )
+      } finally {
+        NotificationsConfiguration.loadState(null)
+      }
+    }
+  }
 }

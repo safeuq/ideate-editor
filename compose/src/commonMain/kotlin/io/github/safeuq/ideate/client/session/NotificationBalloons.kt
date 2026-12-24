@@ -4,7 +4,6 @@ import com.jetbrains.codeWithMe.model.HyperLinkEvent
 import com.jetbrains.codeWithMe.model.NewNotificationModel
 import com.jetbrains.codeWithMe.model.NewNotificationsModel
 import com.jetbrains.codeWithMe.model.RdNotificationDisplayType
-import com.jetbrains.codeWithMe.model.RdNotificationGroupModel
 import com.jetbrains.ide.model.notifications.RdNotificationEntryType
 import com.jetbrains.rd.ide.model.ActionBaseModel
 import com.jetbrains.rd.ide.model.ActionRegistrationModel
@@ -32,7 +31,7 @@ class NotificationBalloon(
   val iconPath: String? = null,
   val actions: List<Action> = emptyList(),
   /** How long it stays; null: until it is closed. */
-  val fadeoutMillis: Long? = FADEOUT_MILLIS,
+  var fadeoutMillis: Long? = FADEOUT_MILLIS,
   /** A click on a link in the text, with its address as written. */
   val onLink: (String) -> Unit = {},
   /** The user closed it, or its time was over. */
@@ -109,12 +108,10 @@ internal class NotificationsHost(
   private val onRd: (() -> Unit) -> Unit,
   private val log: (String) -> Unit,
 ) {
-  private val groups = mutableMapOf<String, RdNotificationGroupModel>()
-
   fun bind(lifetime: Lifetime, model: NewNotificationsModel) {
     model.notificationsGroups.view(lifetime) { groupLifetime, id, group ->
-      groups[id] = group
-      groupLifetime.onTermination { groups.remove(id) }
+      notifications.addGroup(group)
+      groupLifetime.onTermination { notifications.removeGroup(id) }
     }
     var isReplay = true
     model.notifications.view(lifetime) { notificationLifetime, id, notification ->
@@ -140,15 +137,18 @@ internal class NotificationsHost(
   ) {
     if (!isShownProject(model.projectId) || model.isExpired.value) return
     if (notifications.isTurnedOff(model.notificationGroupId)) return
-    val group = groups[model.notificationGroupId]
-    val display = group?.displayType
-    val fadeout = fadeoutOf(display, model.suppressShowingPopup)
+    val group = notifications.groups.value[model.notificationGroupId]
+    val configuration = NotificationsConfiguration.state
+    val settings = group?.let(configuration::settingsOf) ?: NotificationSettings()
+    val display = settings.displayType
+    val fadeout =
+      fadeoutOf(display, model.suppressShowingPopup).takeIf { configuration.showBalloons }
     log(
       "Notification of ${model.notificationGroupId}: $display, suppressed " +
         "${model.suppressShowingPopup}, time ${model.timestamp}",
     )
     val isNew = isNew(model, connection, isReplay)
-    val isLogged = group?.isLogBeDefault != false
+    val isLogged = settings.isShouldLog
     if (!isLogged && fadeout == null) return onExpire()
     if (!isLogged && !isNew) return
     registerActions(model.actions)
@@ -222,7 +222,7 @@ private fun isNew(model: NewNotificationModel, connection: Any, isReplay: Boolea
  * How long a balloon of a group with [display] stays; null for none. TOOL_WINDOW is shown as an
  * ordinary balloon: Ideate has no balloon at a tool window's button (docs/deviations.md, D63).
  */
-internal fun fadeoutOf(display: RdNotificationDisplayType?, isSuppressed: Boolean): Long? =
+internal fun fadeoutOf(display: RdNotificationDisplayType, isSuppressed: Boolean): Long? =
   when {
     isSuppressed || display == RdNotificationDisplayType.NONE -> null
     display == RdNotificationDisplayType.STICKY_BALLOON -> NotificationBalloon.STICKY_FADEOUT_MILLIS

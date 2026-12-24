@@ -3,9 +3,6 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -85,6 +82,7 @@ import io.github.safeuq.ideate.client.session.onlyTaken
 import io.github.safeuq.ideate.client.session.withShortcut
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
+import io.github.safeuq.ideate.client.ui.component.ComboBox
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
@@ -92,7 +90,6 @@ import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.ShortcutKeyCaps
 import io.github.safeuq.ideate.client.ui.component.ShortcutTextField
 import io.github.safeuq.ideate.client.ui.component.TextField
-import io.github.safeuq.ideate.client.ui.component.fieldFrame
 import io.github.safeuq.ideate.client.ui.component.keyCap
 import io.github.safeuq.ideate.client.ui.component.keyCapElements
 import io.github.safeuq.ideate.client.ui.component.popupContainer
@@ -143,8 +140,6 @@ private object KeymapPageLook {
   val paddingTop = 11.dp
   /** Swing's 200 × 34 box, 28 high as drawn, with 3 of insets on each side. */
   val comboWidth = 194.dp
-  val comboHeight = 28.dp
-  val comboInset = 3.dp
   /** Under the combo box, where the client has its link; then the line, in 3 of room. */
   val separatorTop = 12.dp
   val separatorHeight = 3.dp
@@ -523,7 +518,7 @@ private fun KeymapNameField(
   TextField(
     edit.text,
     { edit.text = it },
-    Modifier.padding(KeymapPageLook.comboInset)
+    Modifier.padding(3.dp)
       .width(KeymapPageLook.comboWidth)
       .focusRequester(focus)
       .onFocusChanged {
@@ -623,60 +618,28 @@ private fun KeymapGear(keymaps: KeymapSchemes) {
 /** `KeymapSelector`'s combo box. */
 @Composable
 private fun KeymapComboBox(keymaps: KeymapSchemes, modifier: Modifier) {
-  val icons = LocalIcons.current
-  val interaction = remember { MutableInteractionSource() }
-  val focused by interaction.collectIsFocusedAsState()
-  var open by remember { mutableStateOf(false) }
-  Box(Modifier.padding(KeymapPageLook.comboInset)) {
-    Row(
-      Modifier.size(KeymapPageLook.comboWidth, KeymapPageLook.comboHeight.withLargerText())
-        .fieldFrame(focused = open || focused)
-        .padding(1.dp)
-        .background(Islands.color("ComboBox.nonEditableBackground"), RoundedCornerShape(3.dp))
-        .then(modifier)
-        .clickable(interaction, indication = null) { open = true }
-        .padding(start = 8.dp, end = 5.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      BasicText(
-        keymaps.selected.presentableName(),
-        Modifier.weight(1f),
-        style = LocalClientFonts.current.label().copy(fontWeight = weightOf(keymaps.selected)),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      icons.painter("expui/general/chevronDown.svg")?.let { Image(it, null, Modifier.size(16.dp)) }
-    }
-    if (open) {
-      val choices = remember { KeymapManager.popupKeymaps(all = keymaps.keymaps) }
-      val list = remember {
-        val rows = choices.map { keymap ->
-          val indent = if (keymap.canModify) KeymapPageLook.COPY_INDENT else 0
-          PopupRow(
-            null,
-            keymap.presentableName(),
-            insets = RowInsets(left = 16 + indent),
-            bold = !keymap.canModify,
-          )
-        }
-        PopupList(rows, listPopup = true).also {
-          it.selected = choices.indexOfFirst { keymap -> keymap.name == keymaps.selected.name }
-        }
-      }
-      AppPopup(DropDownPosition(beside = false), onDismissRequest = { open = false }) {
-        ClientListPopupView(
-          list,
-          onChoose = { row ->
-            keymaps.select(choices[list.rows.indexOf(row)])
-            open = false
-          },
-          onCancel = { open = false },
-          width = KeymapPageLook.listWidth,
-          maximumRows = KeymapPageLook.LIST_MAXIMUM_ROWS,
+  val choices = { KeymapManager.popupKeymaps(all = keymaps.keymaps) }
+  ComboBox(
+    keymaps.selected.presentableName(),
+    KeymapPageLook.comboWidth,
+    rows = {
+      choices().map { keymap ->
+        val indent = if (keymap.canModify) KeymapPageLook.COPY_INDENT else 0
+        PopupRow(
+          null,
+          keymap.presentableName(),
+          insets = RowInsets(left = 16 + indent),
+          bold = !keymap.canModify,
         )
       }
-    }
-  }
+    },
+    selected = { choices().indexOfFirst { it.name == keymaps.selected.name } },
+    onChoose = { keymaps.select(choices()[it]) },
+    modifier,
+    fontWeight = weightOf(keymaps.selected),
+    listWidth = KeymapPageLook.listWidth,
+    maximumRows = KeymapPageLook.LIST_MAXIMUM_ROWS,
+  )
 }
 
 /** SchemesCombo: a bundled keymap in bold. */

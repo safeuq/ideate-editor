@@ -30,6 +30,7 @@ import io.github.safeuq.ideate.client.session.DoNotAskNotifications
 import io.github.safeuq.ideate.client.session.FileStructurePopupState
 import io.github.safeuq.ideate.client.session.FullValuePopupState
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
+import io.github.safeuq.ideate.client.session.NotificationsConfiguration
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SearchSettings
 import io.github.safeuq.ideate.client.session.SettingsDialogState
@@ -165,6 +166,11 @@ class MainActivity : ComponentActivity() {
       val doNotAskText = preferenceText("connection", "doNotAskNotifications")
       DoNotAskNotifications.storage = doNotAskText
       DoNotAskNotifications.loadState(doNotAskText.read())
+    }
+    if (NotificationsConfiguration.storage == null) {
+      val notificationsText = preferenceText("ideate", "notifications.json")
+      NotificationsConfiguration.storage = notificationsText
+      NotificationsConfiguration.loadState(notificationsText.read())
     }
     val fonts = AndroidResources.fonts(this)
     val icons =

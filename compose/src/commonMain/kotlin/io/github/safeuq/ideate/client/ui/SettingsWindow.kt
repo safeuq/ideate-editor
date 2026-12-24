@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -71,8 +72,6 @@ import com.jetbrains.rd.ide.model.LxMouseEvent
 import com.jetbrains.rd.ide.model.LxMouseEventType
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientSession
-import io.github.safeuq.ideate.client.session.DoNotAskGroup
-import io.github.safeuq.ideate.client.session.DoNotAskNotifications
 import io.github.safeuq.ideate.client.session.LatestAfterDelay
 import io.github.safeuq.ideate.client.session.OpenPage
 import io.github.safeuq.ideate.client.session.ProjectTree
@@ -230,12 +229,7 @@ fun SettingsWindow(
     if (trustedDomainsModified()) trustedDomains?.let(TrustedDomains::replace)
     trustedDomains = null
   }
-  // The Notifications page's change: the groups to turn on again.
-  var turnedOn by remember { mutableStateOf(emptySet<DoNotAskGroup>()) }
-  fun applyTurnedOn() {
-    if (turnedOn.isNotEmpty()) DoNotAskNotifications.clearDoNotAsk(turnedOn)
-    turnedOn = emptySet()
-  }
+  val notifications = remember { NotificationsPageChanges() }
   var saveFailure by remember { mutableStateOf<String?>(null) }
 
   val selected = selectedId?.let { id -> roots?.let { SettingsTree.find(it, id) } }
@@ -263,7 +257,7 @@ fun SettingsWindow(
     if (ok && !applyKeymaps()) return
     if (ok) {
       applyTrustedDomains()
-      applyTurnedOn()
+      notifications.apply()
     }
     closed[0] = true
     SettingsDialogState.splitterProportion(proportion)
@@ -281,11 +275,11 @@ fun SettingsWindow(
           status.applyEnabled ||
             keymaps.isModified ||
             trustedDomainsModified() ||
-            turnedOn.isNotEmpty(),
+            notifications.isModified,
       ) {
         applyKeymaps()
         applyTrustedDomains()
-        applyTurnedOn()
+        notifications.apply()
         session.applySettingsPages()
       },
     )
@@ -379,7 +373,7 @@ fun SettingsWindow(
               when (selected?.id) {
                 SettingsTree.KEYMAP -> keymaps.isModified
                 SettingsTree.TRUSTED_DOMAINS -> trustedDomainsModified()
-                SettingsTree.NOTIFICATIONS -> turnedOn.isNotEmpty()
+                SettingsTree.NOTIFICATIONS -> notifications.isModified
                 else -> status.revertEnabled
               }
             val revert: () -> Unit =
@@ -388,9 +382,7 @@ fun SettingsWindow(
                 SettingsTree.TRUSTED_DOMAINS -> { ->
                   trustedDomains = null
                 }
-                SettingsTree.NOTIFICATIONS -> { ->
-                  turnedOn = emptySet()
-                }
+                SettingsTree.NOTIFICATIONS -> notifications::reset
                 else -> session::revertSettingsPage
               }
             if (narrow)
@@ -416,7 +408,11 @@ fun SettingsWindow(
                     trustedDomains = it
                   }
                 selected.id == SettingsTree.NOTIFICATIONS ->
-                  NotificationsPage(DoNotAskNotifications.groups - turnedOn) { turnedOn += it }
+                  NotificationsPage(
+                    session.notifications.groups.collectAsState().value.values,
+                    notifications,
+                    open.option,
+                  )
                 else ->
                   PageBody(page, state, session) { event ->
                     if (rechecksPage(event)) recheck.queue(selected.id)

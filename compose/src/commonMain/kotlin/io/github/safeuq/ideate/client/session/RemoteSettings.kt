@@ -52,6 +52,11 @@ data class SettingsOpen(
   val groupNames: List<String> = emptyList(),
   /** The default project's settings ("Settings for New Projects…"). */
   val defaultProject: Boolean = false,
+  /**
+   * What to select on a page of Ideate's own (`Configurable.enableSearch`), e.g. the notification
+   * group `Compiler`.
+   */
+  val option: String? = null,
 )
 
 /** [roots] in display order; [leftOut] the backend page ids not in the tree. */

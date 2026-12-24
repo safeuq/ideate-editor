@@ -46,6 +46,7 @@ import io.github.safeuq.ideate.client.session.DoNotAskNotifications
 import io.github.safeuq.ideate.client.session.FileStructurePopupState
 import io.github.safeuq.ideate.client.session.FullValuePopupState
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
+import io.github.safeuq.ideate.client.session.NotificationsConfiguration
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SearchSettings
 import io.github.safeuq.ideate.client.session.SettingsDialogState
@@ -193,6 +194,9 @@ fun main(arguments: Array<String>) {
   val doNotAskText = FileText(dataFolder.resolve("do-not-ask-notifications.json"))
   DoNotAskNotifications.storage = doNotAskText
   DoNotAskNotifications.loadState(doNotAskText.read())
+  val notificationsText = FileText(dataFolder.resolve("notifications.json"))
+  NotificationsConfiguration.storage = notificationsText
+  NotificationsConfiguration.loadState(notificationsText.read())
   val controller =
     ConnectController(
       history = ConnectionHistory(FileText(dataFolder.resolve("connection-history.json"))),

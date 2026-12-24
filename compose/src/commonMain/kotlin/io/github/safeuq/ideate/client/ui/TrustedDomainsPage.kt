@@ -42,6 +42,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.TrustedDomains
@@ -110,6 +111,8 @@ internal fun <T : Any> AddEditDeleteListPanel(
   onRemove: (T) -> Unit,
   onAdd: (() -> Unit)? = null,
   onEdit: ((T) -> Unit)? = null,
+  paddingTop: Dp = 11.dp,
+  titleHeight: Dp = 20.dp,
 ) {
   val fonts = LocalClientFonts.current
   val focus = remember { FocusRequester() }
@@ -126,10 +129,12 @@ internal fun <T : Any> AddEditDeleteListPanel(
     onRemove(removed)
   }
 
-  Column(Modifier.fillMaxSize().padding(start = 16.dp, top = 11.dp, end = 16.dp, bottom = 16.dp)) {
+  Column(
+    Modifier.fillMaxSize().padding(start = 16.dp, top = paddingTop, end = 16.dp, bottom = 16.dp),
+  ) {
     BasicText(
       title,
-      Modifier.heightIn(min = 20.dp),
+      Modifier.heightIn(min = titleHeight),
       style = fonts.label(),
     )
     Column(Modifier.fillMaxWidth().weight(1f).border(1.dp, Islands.borders).padding(1.dp)) {

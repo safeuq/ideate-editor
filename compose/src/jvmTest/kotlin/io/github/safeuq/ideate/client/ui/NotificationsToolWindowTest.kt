@@ -230,13 +230,14 @@ class NotificationsToolWindowTest {
     val everywhere = DoNotAskGroup("Vcs", "Version Control")
     val inAlpha =
       DoNotAskGroup("Compiler", "Compiler", HostProject("ssh:me@build.example", "/work/alpha"))
-    var groups by mutableStateOf(listOf(inAlpha, everywhere))
+    listOf(everywhere, inAlpha).forEach(DoNotAskNotifications::markDoNotAsk)
+    val changes = NotificationsPageChanges()
     showUi(
       600,
       400,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          NotificationsPage(groups) { groups -= it }
+          NotificationsPage(emptyList(), changes)
         }
       },
     ) {
@@ -245,7 +246,10 @@ class NotificationsToolWindowTest {
       waitForIdle()
       onNode(hasContentDescription("Remove")).performClick()
       waitForIdle()
-      assertEquals(listOf(everywhere), groups)
+      assertEquals(listOf(everywhere), changes.doNotAskGroups)
+      assertEquals(2, DoNotAskNotifications.groups.size)
+      changes.apply()
+      assertEquals(listOf(everywhere), DoNotAskNotifications.groups)
     }
   }
 
