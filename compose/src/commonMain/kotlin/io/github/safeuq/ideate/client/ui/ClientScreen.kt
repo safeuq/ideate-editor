@@ -129,6 +129,7 @@ import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.component.ThreePanes
+import io.github.safeuq.ideate.client.ui.component.WindowKeys
 import io.github.safeuq.ideate.client.ui.component.allowedPaneSize
 import io.github.safeuq.ideate.client.ui.component.paneGap
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcut
@@ -345,6 +346,17 @@ fun ClientScreen(
       if (state.search != null) return@onGestureKey false
       KeymapDispatcher.runGesture(event, beforeSoftKeyboard, rootKeys)
     }
+  val windowKeys =
+    WindowKeys(
+      // The root sees a key before the focused view: it takes only its own actions here (Go to
+      // Class, File, Symbol, the main menu), whichever keys the keymap gives them.
+      preview = {
+        switcher.host.onRootKey(it) ||
+          onGestureKey(it, false) ||
+          KeymapDispatcher.performOwn(it, rootKeys)
+      },
+      unhandled = { KeymapDispatcher.dispatch(it, rootKeys) },
+    )
   // "Waiting for second stroke" after the first stroke of a two-stroke shortcut.
   LaunchedEffect(KeymapDispatcher.waitingText) { KeymapDispatcher.waitingText?.let { notice = it } }
   // IdeKeyEventDispatcher's init (lines 160-170): after two seconds a wait still running resets
@@ -411,16 +423,11 @@ fun ClientScreen(
           drag.cancel()
           return@onPreviewKeyEvent true
         }
-        if (switcher.host.onRootKey(event)) return@onPreviewKeyEvent true
-        if (onGestureKey(event, false)) return@onPreviewKeyEvent true
-        // The root sees a key before the focused view: it takes only its own actions here (Go to
-        // Class, File, Symbol, the main menu), whichever keys the keymap gives them.
-        KeymapDispatcher.performOwn(event, rootKeys)
+        windowKeys.preview(event)
       }
       // A key no view took, or the root's own when it has the focus: the whole keymap.
       .onKeyEvent { event ->
-        KeymapDispatcher.dispatch(event, rootKeys) ||
-          (isFocusEditorKey(event) && toolWindowKeys.focusEditor())
+        windowKeys.unhandled(event) || (isFocusEditorKey(event) && toolWindowKeys.focusEditor())
       }
       // After the key handlers: they see the root's own events only as its parents.
       .onFocusChanged { focusInScreen = it.hasFocus && !it.isFocused }
@@ -481,7 +488,7 @@ fun ClientScreen(
           }
         }
       }
-    if (state.breakpointsDialog.open) BreakpointsDialog(state, session)
+    if (state.breakpointsDialog.open) BreakpointsDialog(state, session, windowKeys)
     state.projectClosing
       ?.takeIf { it.asks }
       ?.let { closing ->

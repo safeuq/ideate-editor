@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.ui.component
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.isCtrlPressed
@@ -18,6 +19,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import io.github.safeuq.ideate.client.connect.WindowBounds
 
 /**
  * Shows the app's menus and popups (docs/intellij-look.md section 24). The default is Compose's
@@ -60,13 +62,36 @@ class PopupFrame(
   val minimum: DpSize,
   val size: DpSize?,
   val movable: Boolean = pinned,
-  val onResized: (DpSize) -> Unit,
+  /** Set for a dialog, which is pinned and has a window like any other. */
+  val dialog: DialogFrame? = null,
+  val onResized: (DpSize) -> Unit = {},
 )
 
 /** A place that leaves only [mostHeight] px for a popup, which gets lower when it is higher. */
 interface RoomLimit {
   fun mostHeight(anchorBounds: IntRect, windowSize: IntSize): Int
 }
+
+/**
+ * A dialog that doesn't block the window it belongs to (`DialogWrapper.setModal(false)`). It is
+ * hidden while a dialog that blocks is open in that window (deviation D75, docs/deviations.md).
+ */
+class DialogFrame(
+  /** The least size the user can give it. */
+  val minimum: DpSize,
+  /** Where it was when it closed last; null: in the middle of its owner. */
+  val bounds: WindowBounds?,
+  val onClosed: (WindowBounds) -> Unit,
+  /** Another number brings the window to the front (`DialogWrapper.toFront`). */
+  val toFront: Int,
+  val keys: WindowKeys,
+)
+
+/**
+ * The main window's shortcuts, which work in a dialog that doesn't block it: [preview] before the
+ * focused view gets a key, [unhandled] for one no view took.
+ */
+class WindowKeys(val preview: (KeyEvent) -> Boolean, val unhandled: (KeyEvent) -> Boolean)
 
 /** Compose's own popup, drawn inside the window. */
 object WindowLayerPopupHost : PopupHost {

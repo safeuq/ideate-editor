@@ -4882,10 +4882,14 @@ class ClientSession(
 
   /**
    * Opens the Breakpoints dialog, on [key]'s breakpoint if given: `ViewBreakpointsAction`, or the
-   * balloon's More, which saves the balloon's fields first.
+   * balloon's More, which saves the balloon's fields first. One that is open comes to the front
+   * (`BreakpointsDialogFactory.selectInDialogShowing`).
    */
   fun viewBreakpoints(key: String? = null) = mutableState.update {
-    it.copy(breakpointsDialog = it.breakpointsDialog.copy(open = true, initial = key))
+    val dialog = it.breakpointsDialog
+    it.copy(
+      breakpointsDialog = dialog.copy(open = true, initial = key, asked = dialog.asked + 1),
+    )
   }
 
   fun closeBreakpointsDialog() = mutableState.update {
@@ -6004,7 +6008,13 @@ class ClientSession(
           remoteSettings = null
           shownSolutionLifetime = null
           kernelProjectId = null
-          mutableState.update { it.copy(welcomeProject = false) }
+          // `BreakpointsDialogFactory.projectClosingBeforeSave` closes the dialog too.
+          mutableState.update {
+            it.copy(
+              welcomeProject = false,
+              breakpointsDialog = it.breakpointsDialog.copy(open = false),
+            )
+          }
           // The tree's rows went with the project. A project opened again gets new rows, whose
           // ids can repeat the old ones: with the old sets kept, `expand` was never sent for them.
           pane = null

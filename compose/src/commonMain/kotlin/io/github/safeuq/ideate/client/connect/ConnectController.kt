@@ -30,6 +30,7 @@ import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.connection.WireStatus
 import io.github.safeuq.ideate.client.connection.isBackendRestart
 import io.github.safeuq.ideate.client.session.BackendConnection
+import io.github.safeuq.ideate.client.session.BreakpointsDialogState
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.EditSession
 import io.github.safeuq.ideate.client.session.LostEdit
@@ -2000,7 +2001,11 @@ fun EditorApp(
     // A session that broke clears its own state; keep showing what was there before.
     val state =
       if (current.connectionLost != null)
-        controller.lastShown?.takeIf { it.first === session }?.second ?: shown
+        controller.lastShown
+          ?.takeIf { it.first === session }
+          ?.second
+          // A window of its own would stay above the reconnect message.
+          ?.copy(breakpointsDialog = BreakpointsDialogState()) ?: shown
       else shown
     if (current.connectionLost == null && (source == null || incoming))
       controller.lastShown = session to shown

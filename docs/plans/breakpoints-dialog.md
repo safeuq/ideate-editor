@@ -116,3 +116,24 @@ Same backend and program as in section 6, breakpoints on lines 5 and 7.
 
 Checked live with four line breakpoints and one exception breakpoint, two of them switched off: the order is line 63,
 the exception, 59 (grey), 55, then both "Any exception" (grey). The description has a test only.
+
+## Addendum 2026-12-24 20:46 IST: a window of its own on the desktop (issue 588)
+
+| | JetBrains Client 263.7307.200 | Ideate before | Ideate now (desktop) |
+|---|---|---|---|
+| The editor behind it | usable (`setModal(false)`) | blocked | usable |
+| Size at first | 929 × 613 | 929 × 640 at most | 929 × 613 |
+| Least size | 461 × 476 | none | 461 × 476 |
+| Place and size later | per project, by the dimension key (`WindowStateService`) | always the middle | per project (`WindowBoundsStore.dialog`, key `BreakpointsDialog`) |
+| ⇧⌘F8 while it is open | selects the breakpoint, comes to the front (`selectInDialogShowing`) | not possible | the same |
+| The project closes | it closes (`projectClosingBeforeSave`) | stayed | it closes |
+| A blocking dialog opens | lies above it | lay above it | the window hides until that closes (D75) |
+
+- Its own dialogs (Edit Description) open inside it. The main window's shortcuts work in it, for keys no field takes.
+- When the connection is lost for good, the window closes. While Ideate still waits for the connection ("No connection"), it stays,
+  as the editor does.
+- On Android it blocks as before (D47).
+- Checked live on the desktop: typing in the editor beside it, moving, Add with the backend's class chooser and Cancel, Edit
+  Description, the shortcut twice, Escape, the same place after a restart of Ideate, and a backend that restarted. The project's
+  closing, the size limits and the focus going back have tests only.
+- Dialogs with windows of their own in general: issue 751.

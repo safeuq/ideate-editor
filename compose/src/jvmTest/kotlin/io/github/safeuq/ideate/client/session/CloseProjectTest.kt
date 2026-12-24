@@ -79,6 +79,30 @@ class CloseProjectTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/588
+   *
+   * The Breakpoints window goes with its project
+   * (`BreakpointsDialogFactory.projectClosingBeforeSave`); another project's closing leaves it.
+   */
+  @Test
+  fun theBreakpointsWindowGoesWithItsProject() {
+    open("/work/alpha", "/work/beta")
+    val session = fakeBackend.session("/work/alpha").also { fakeBackend.settle() }
+    session.viewBreakpoints()
+
+    session.closeProject("/work/beta")
+    fakeBackend.settle()
+    assertTrue(session.state.value.breakpointsDialog.open)
+
+    // Closing the last one would ask a question first.
+    fakeBackend.backend { it.addSolution(3, "/work/gamma") }
+    fakeBackend.settle()
+    session.closeProject("/work/alpha")
+    fakeBackend.settle()
+    assertFalse(session.state.value.breakpointsDialog.open)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/543
    *
    * Cancel in the backend's question about a running program keeps the project, and it can be

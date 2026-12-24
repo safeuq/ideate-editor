@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 
 /**
@@ -60,6 +61,12 @@ val LocalDialog =
       Dialog(onDismiss, properties) { LocalPopupHost.current.Content(content) }
     }
   }
+
+/**
+ * Where the project's dialogs with a window of their own were (`WindowStateService`). Null on
+ * Android, where a dialog has no such window.
+ */
+val LocalWindowBounds = staticCompositionLocalOf<WindowBoundsStore?> { null }
 
 val LocalEditorTextInput = staticCompositionLocalOf<(EditorTextTarget) -> Modifier> { { Modifier } }
 

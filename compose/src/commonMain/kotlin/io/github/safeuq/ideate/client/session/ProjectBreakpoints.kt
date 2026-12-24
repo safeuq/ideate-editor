@@ -65,6 +65,8 @@ data class BreakpointsDialogState(
   /** The breakpoint it opens on, by [ProjectBreakpoint.key]. */
   val initial: String? = null,
   val groupByFile: Boolean = false,
+  /** How often it was asked for: again while it is open brings it to the front. */
+  val asked: Int = 0,
 )
 
 /** A row of the dialog's tree: a group, or a breakpoint when [breakpoint] is set. */

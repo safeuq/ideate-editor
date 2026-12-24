@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
@@ -51,6 +52,7 @@ import io.github.safeuq.ideate.client.session.SwitcherPopupState
 import io.github.safeuq.ideate.client.session.TrustedDomains
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.ClientScreen
+import io.github.safeuq.ideate.client.ui.LocalWindowBounds
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcutDialogs
 import io.github.safeuq.ideate.client.ui.keymap.AbbreviationManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
@@ -280,16 +282,18 @@ fun main(arguments: Array<String>) {
         KeepsItsPlace(window, place, session) { shown ->
           shown.state.map { ShownProject(it.projectId, it.shownProject) }
         }
-        EditorApp(
-          controller,
-          session,
-          fonts,
-          awaitWindowPlace = { projectId ->
-            place.awaitPlace(projectId)
-            // The window takes its new size in one frame, and the screen is measured in the next.
-            repeat(2) { withFrameNanos {} }
-          },
-        )
+        CompositionLocalProvider(LocalWindowBounds provides windowBounds) {
+          EditorApp(
+            controller,
+            session,
+            fonts,
+            awaitWindowPlace = { projectId ->
+              place.awaitPlace(projectId)
+              // The window takes its new size in one frame, and the screen is measured in the next.
+              repeat(2) { withFrameNanos {} }
+            },
+          )
+        }
       }
     }
   }

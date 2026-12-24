@@ -56,4 +56,17 @@ class WindowBoundsStoreTest {
     assertEquals(place, store.project("project2"))
     assertEquals(place, store.project("project101"))
   }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/588 */
+  @Test
+  fun aDialogHasAPlacePerProject() {
+    val text = Text()
+    val store = WindowBoundsStore(text)
+    store.saveProject("mac:alpha", place)
+    store.saveDialog("mac:alpha", "BreakpointsDialog", place.copy(x = 7))
+    val read = WindowBoundsStore(Text(text.text))
+    assertEquals(place.copy(x = 7), read.dialog("mac:alpha", "BreakpointsDialog"))
+    assertNull(read.dialog("mac:beta", "BreakpointsDialog"))
+    assertEquals(place, read.project("mac:alpha"))
+  }
 }

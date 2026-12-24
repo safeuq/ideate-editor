@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.connect
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.test.onNodeWithText
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.session.ClientSession
@@ -13,6 +14,7 @@ import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.stopOrKeepRunningQuestion
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.LocalBackHandler
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -131,6 +133,29 @@ class LeaveProjectTest {
         assertNull(shownMessage())
       }
       assertEquals(listOf("exitCall", "exitCall"), fired)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/588
+   *
+   * The screen stays as it was while the connection is lost, but not the Breakpoints window: it
+   * would lie over the message.
+   */
+  @Test
+  fun theBreakpointsWindowClosesWithTheConnection() {
+    val session = open()
+    val title = IdeateBundle.message("breakpoints.dialog.title")
+    showUi(1200, 800, { EditorApp(controller, session, testFonts) }) {
+      session.viewBreakpoints()
+      settle()
+      waitForIdle()
+      onNodeWithText(title).assertExists()
+      fakeBackend.connection.connectionLost(IOException("gone")) {}
+      settle()
+      waitForIdle()
+      assertNotNull(session.state.value.connectionLost)
+      onNodeWithText(title).assertDoesNotExist()
     }
   }
 

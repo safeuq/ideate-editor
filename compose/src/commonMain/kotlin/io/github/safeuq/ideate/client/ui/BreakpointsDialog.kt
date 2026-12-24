@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +43,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BreakpointRow
@@ -64,11 +66,14 @@ import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
+import io.github.safeuq.ideate.client.ui.component.DialogFrame
 import io.github.safeuq.ideate.client.ui.component.FieldLook
 import io.github.safeuq.ideate.client.ui.component.IconButton
+import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.RadioButtonRow
 import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.component.TextField
+import io.github.safeuq.ideate.client.ui.component.WindowKeys
 import io.github.safeuq.ideate.client.ui.component.fieldFrame
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
 import io.github.safeuq.ideate.client.ui.dialog.DialogStyle
@@ -98,7 +103,7 @@ internal class BreakpointsDialogActions(
 )
 
 @Composable
-internal fun BreakpointsDialog(state: SessionState, session: ClientSession) {
+internal fun BreakpointsDialog(state: SessionState, session: ClientSession, keys: WindowKeys) {
   val actions =
     remember(session) {
       BreakpointsDialogActions(
@@ -117,7 +122,19 @@ internal fun BreakpointsDialog(state: SessionState, session: ClientSession) {
         close = session::closeBreakpointsDialog,
       )
     }
-  BreakpointsDialog(state, actions, session::filePreview) { breakpoint, field, onEnter ->
+  val places = LocalWindowBounds.current
+  val project = state.projectId
+  val bounds = remember { project?.let { places?.dialog(it, DIMENSION_KEY) } }
+  val window =
+    DialogFrame(
+      // Measured in JetBrains Client 263.7307, as the size below.
+      minimum = DpSize(461.dp, 476.dp),
+      bounds,
+      onClosed = { if (project != null) places?.saveDialog(project, DIMENSION_KEY, it) },
+      toFront = state.breakpointsDialog.asked,
+      keys,
+    )
+  BreakpointsDialog(state, actions, session::filePreview, window) { breakpoint, field, onEnter ->
     val editorActions = remember(session, onEnter) { expressionActions(session, onEnter) }
     val editor = expressionDocument(breakpoint.key, field, editorActions)
     expressionField(
@@ -140,6 +157,7 @@ internal fun BreakpointsDialog(
   actions: BreakpointsDialogActions,
   /** The file at a path that has no tab; null when it can't be read. */
   filePreview: suspend (path: String) -> EditorFile?,
+  window: DialogFrame? = null,
   /** The editor of a field on a document of the backend's; null: a plain field. */
   expressionEditor:
     @Composable
@@ -181,6 +199,8 @@ internal fun BreakpointsDialog(
     save()
     selected = key
   }
+  // Asked for again, on another breakpoint (`BreakpointsDialogFactory.selectInDialogShowing`).
+  LaunchedEffect(dialog.asked) { dialog.initial?.let(::select) }
   // The one just added gets the selection once it is in the tree.
   var added by remember { mutableStateOf<String?>(null) }
   LaunchedEffect(rows, added) {
@@ -206,12 +226,16 @@ internal fun BreakpointsDialog(
     listOf(DialogAction(IdeateBundle.message("breakpoint.editor.done")) { close() }),
     onCancel = { close() },
     width = 929.dp,
-    maxHeight = 640.dp,
+    maxHeight = 613.dp,
     contentPadding = PaddingValues(horizontal = 12.dp),
     scrollable = false,
     style = DialogStyle.NO_STYLE,
+    ownWindow = window,
   ) {
-    BoxWithConstraints(Modifier.fillMaxWidth().height(526.dp)) {
+    val isFramed = window != null && LocalPopupHost.current.framesPopups
+    BoxWithConstraints(
+      if (isFramed) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(526.dp),
+    ) {
       // One above the other where they don't fit side by side, as on a phone.
       val stacked = maxWidth < 640.dp
       var proportion by remember { mutableFloatStateOf(0.3f) }
@@ -303,10 +327,18 @@ internal fun BreakpointsDialog(
             }
         },
       )
+      // Over this dialog, in its window.
+      question?.invoke()
     }
   }
-  question?.invoke()
+  // The window can go with the dialog open: another project's tab, or the project closes. Last
+  // here,
+  // so that it runs before the fields let go of their documents.
+  DisposableEffect(Unit) { onDispose { save() } }
 }
+
+/** `BreakpointsDialog.getDimensionServiceKey`. */
+private const val DIMENSION_KEY = "BreakpointsDialog"
 
 /** The fields of the breakpoint [key] as last edited. */
 private class EditedBreakpoint(

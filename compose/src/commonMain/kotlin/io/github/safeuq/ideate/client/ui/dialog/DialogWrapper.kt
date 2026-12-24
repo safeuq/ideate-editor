@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -38,14 +39,20 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.ui.CenteredInWindow
 import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.LocalDialog
+import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.DefaultButton
+import io.github.safeuq.ideate.client.ui.component.DialogFrame
+import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
+import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.alertButtonWidth
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -68,6 +75,10 @@ class DialogAction(val label: String, val enabled: Boolean = true, val onClick: 
  * like the folder chooser, passes 0. A [scrollable] center scrolls when taller than [maxHeight];
  * one that fills the height with a weighted child (a tree) sets it false.
  *
+ * With [ownWindow] the dialog doesn't block (`setModal(false)`): on the desktop it has a window of
+ * its own, [width] by [maxHeight] at first, which the user moves by the title and resizes. On
+ * Android it blocks as any other.
+ *
  * Example: Gateway's "Connect to SSH", actions Check Connection and Continue (default) and Cancel;
  * `[Cancel] [Check Connection and Continue]` on a Mac.
  */
@@ -84,15 +95,31 @@ fun DialogWrapper(
   contentPadding: PaddingValues = PaddingValues(horizontal = DialogLook.sideInset),
   scrollable: Boolean = true,
   style: DialogStyle = DialogStyle.COMPACT,
+  ownWindow: DialogFrame? = null,
   content: @Composable ColumnScope.() -> Unit,
 ) {
-  DialogWindow(actions, onCancel, focusFrame = false) {
-    Column(modifier.width(width).heightIn(max = maxHeight).dialogFrame()) {
+  val isFramed = ownWindow != null && LocalPopupHost.current.framesPopups
+  val frame =
+    ownWindow
+      .takeIf { isFramed }
+      ?.let {
+        PopupFrame(
+          pinned = true,
+          titleHeight = DialogLook.titleHeight,
+          minimum = it.minimum,
+          size = DpSize(width, maxHeight),
+          dialog = it,
+        )
+      }
+  DialogWindow(actions, onCancel, focusFrame = false, frame = frame) {
+    val size =
+      if (isFramed) modifier.fillMaxSize() else modifier.width(width).heightIn(max = maxHeight)
+    Column(size.dialogFrame()) {
       DialogTitleBar(title)
       // A center panel with no inset of its own (the folder chooser) reaches both lines.
       val padded = contentPadding.calculateStartPadding(LayoutDirection.Ltr) > 0.dp
       Column(
-        Modifier.weight(1f, fill = false)
+        Modifier.weight(1f, fill = isFramed)
           .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
           .then(
             if (padded) Modifier.padding(vertical = DialogLook.contentVertical) else Modifier,
@@ -160,16 +187,24 @@ internal fun DialogWindow(
   focusFrame: Boolean,
   /** Closes the popup open over the dialog: a press outside the dialog and Back do only that. */
   closePopup: (() -> Unit)? = null,
+  /** Given for a dialog in a window of its own. */
+  frame: PopupFrame? = null,
   content: @Composable () -> Unit,
 ) {
   val focus = remember { FocusRequester() }
-  LocalDialog.current(
-    closePopup ?: onCancel,
-    DialogProperties(
-      usePlatformDefaultWidth = false,
-      dismissOnClickOutside = closePopup != null,
-    ),
-  ) {
+  val window: @Composable (@Composable () -> Unit) -> Unit = { framed ->
+    if (frame != null) AppPopup(CenteredInWindow, onCancel, frame = frame, content = framed)
+    else
+      LocalDialog.current(
+        closePopup ?: onCancel,
+        DialogProperties(
+          usePlatformDefaultWidth = false,
+          dismissOnClickOutside = closePopup != null,
+        ),
+        framed,
+      )
+  }
+  window {
     Box(
       Modifier.then(if (focusFrame) Modifier.focusRequester(focus).focusable() else Modifier)
         .onKeyEvent { event ->

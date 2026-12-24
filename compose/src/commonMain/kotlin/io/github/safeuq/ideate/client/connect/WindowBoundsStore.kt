@@ -32,9 +32,11 @@ data class OpenedAs(val address: String, val path: String?)
 
 /**
  * The windows' places, one JSON object in [storage]: the connections window's, each project's by
- * the backend's project id (IntelliJ: `RecentProjectMetaInfo.frame`), and the project each address
- * opened last, e.g. `{"connections": {"x": 464, …}, "projects": {"23888a6f-…:3MDuM4gn…": {"x": 164,
- * …}}, "opened": {"link:127.0.0.1:5990": "23888a6f-…:3MDuM4gn…"}}`. No links and no tokens.
+ * the backend's project id (IntelliJ: `RecentProjectMetaInfo.frame`), those of the project's
+ * dialogs (`WindowStateService` by `DialogWrapper.getDimensionServiceKey`), and the project each
+ * address opened last, e.g. `{"connections": {"x": 464, …}, "projects": {"23888a6f-…:3MDuM4gn…":
+ * {"x": 164, …}}, "opened": {"link:127.0.0.1:5990": "23888a6f-…:3MDuM4gn…"}}`. No links and no
+ * tokens.
  */
 class WindowBoundsStore(private val storage: StoredText) {
   var connections: WindowBounds?
@@ -44,6 +46,13 @@ class WindowBoundsStore(private val storage: StoredText) {
   fun project(id: String): WindowBounds? = part(PROJECTS)[id]?.toBounds()
 
   fun saveProject(id: String, bounds: WindowBounds) = put(PROJECTS, id, bounds.toJson())
+
+  /** The place of the dialog [key] in [project]. */
+  fun dialog(project: String, key: String): WindowBounds? =
+    part(DIALOGS)["$project:$key"]?.toBounds()
+
+  fun saveDialog(project: String, key: String, bounds: WindowBounds) =
+    put(DIALOGS, "$project:$key", bounds.toJson())
 
   /** The project [opened] is likely to show: the one it showed last. */
   fun expected(opened: OpenedAs): String? = part(OPENED)[opened.key]?.jsonPrimitive?.content
@@ -82,6 +91,7 @@ class WindowBoundsStore(private val storage: StoredText) {
   private companion object {
     const val CONNECTIONS = "connections"
     const val PROJECTS = "projects"
+    const val DIALOGS = "dialogs"
     const val OPENED = "opened"
     const val KEPT = 100
 

@@ -2,11 +2,13 @@ package io.github.safeuq.ideate.client.desktop
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalContext
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.currentCompositionLocalContext
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -35,8 +37,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.roundToIntRect
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.PopupPositionProvider
+import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.ui.DropDownPosition
+import io.github.safeuq.ideate.client.ui.LocalDialog
+import io.github.safeuq.ideate.client.ui.component.DialogFrame
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.PopupHost
@@ -87,6 +93,32 @@ class WindowPopupHost(
   /** The button of the popup that closed last because [owner] got the focus, and when, in ms. */
   private var closedByFocus: Pair<IntRect, Long>? = null
 
+  /** The dialogs open in [owner]'s own content; a [DialogFrame]'s window is hidden meanwhile. */
+  private var openDialogs by mutableIntStateOf(0)
+
+  /**
+   * The locals of [owner] itself, when its content runs with those of the window that opened it. A
+   * Compose `Dialog` is drawn in the window its (internal) scene local names, so it needs these.
+   */
+  private var ownerLocals: CompositionLocalContext? = null
+
+  /** [LocalDialog] of [owner]'s content. */
+  private val dialogInOwner:
+    @Composable
+    (onDismiss: () -> Unit, properties: DialogProperties, content: @Composable () -> Unit) -> Unit =
+    { onDismiss, properties, content ->
+      DisposableEffect(Unit) {
+        openDialogs++
+        onDispose { openDialogs-- }
+      }
+      val locals = currentCompositionLocalContext
+      CompositionLocalProvider(ownerLocals ?: locals) {
+        androidx.compose.ui.window.Dialog(onDismiss, properties) {
+          CompositionLocalProvider(locals) { Content(content) }
+        }
+      }
+    }
+
   /**
    * [owner]'s content. A plain left press on a button whose popup is open closes the popup and goes
    * no further, as IntelliJ's `StackingPopupDispatcherImpl.needStopFurtherEventProcessing`: the
@@ -113,7 +145,7 @@ class WindowPopupHost(
         },
       propagateMinConstraints = true,
     ) {
-      content()
+      CompositionLocalProvider(LocalDialog provides dialogInOwner, content = content)
     }
   }
 
@@ -176,7 +208,7 @@ class WindowPopupHost(
           isUndecorated = true
           isTransparent = true
           isResizable = false
-          type = Window.Type.POPUP
+          if (frame?.dialog == null) type = Window.Type.POPUP
           focusableWindowState = focusable
         }
       }
@@ -184,14 +216,16 @@ class WindowPopupHost(
       remember(dialog) {
         if (frame == null) null else FramedPopup(dialog, owner) { currentFrame!! }
       }
+    fun isHidden() = currentFrame?.dialog != null && openDialogs > 0
     DisposableEffect(dialog) {
       dialog.setContent(
-        onPreviewKeyEvent = { false },
+        onPreviewKeyEvent = { currentFrame?.dialog?.keys?.preview?.invoke(it) == true },
         onKeyEvent = { event ->
           // Escape closes the popup, as Compose's Popup does (dismissOnBackPress).
           val escape = event.type == KeyEventType.KeyDown && event.key == Key.Escape
           if (escape) currentDismiss?.invoke()
-          escape && currentDismiss != null
+          (escape && currentDismiss != null) ||
+            currentFrame?.dialog?.keys?.unhandled?.invoke(event) == true
         },
       ) {
         val childHost =
@@ -199,6 +233,7 @@ class WindowPopupHost(
             if (currentFrame?.pinned != true) currentDismiss?.invoke()
             closeParents()
           }
+        childHost.ownerLocals = currentCompositionLocalContext
         CompositionLocalProvider(locals) {
           CompositionLocalProvider(LocalPopupHost provides childHost) {
             val limit = screenArea(owner)
@@ -247,8 +282,13 @@ class WindowPopupHost(
       Toolkit.getDefaultToolkit().addAWTEventListener(pressListener, AWTEvent.MOUSE_EVENT_MASK)
       openPopups += buttonPopup
       dialog.setSize(1, 1)
-      dialog.isVisible = true
+      if (!isHidden()) dialog.isVisible = true
       onDispose {
+        if (dialog.width > 1)
+          currentFrame
+            ?.dialog
+            ?.onClosed
+            ?.invoke(WindowBounds(dialog.x, dialog.y, dialog.width, dialog.height))
         openPopups -= buttonPopup
         Toolkit.getDefaultToolkit().removeAWTEventListener(pressListener)
         dialog.removeWindowFocusListener(focusListener)
@@ -262,10 +302,33 @@ class WindowPopupHost(
       val anchorInWindow = anchor ?: return@LaunchedEffect
       val size = contentSize ?: return@LaunchedEffect
       if (framed?.staysInPlace() == true) return@LaunchedEffect
+      val place = framed?.place
+      if (place != null) {
+        dialog.bounds = place
+        return@LaunchedEffect
+      }
       val bounds = popupBounds(owner, anchorInWindow, size, currentPosition)
       if (bounds.height * owner.graphicsConfiguration.defaultTransform.scaleX < size.height - 1)
         framed?.openWith(bounds.size)
       dialog.bounds = bounds
+    }
+    // The focus comes back only to a window that had it, not away from the one the user is in.
+    var hadFocus by remember(dialog) { mutableStateOf(true) }
+    LaunchedEffect(dialog, isHidden()) {
+      if (dialog.isVisible != isHidden()) return@LaunchedEffect
+      if (dialog.isVisible) {
+        hadFocus = dialog.isFocused
+        dialog.isVisible = false
+      } else {
+        dialog.isAutoRequestFocus = hadFocus
+        dialog.isVisible = true
+        dialog.isAutoRequestFocus = true
+      }
+    }
+    val toFront = frame?.dialog?.toFront
+    val shownWith = remember(dialog) { toFront }
+    LaunchedEffect(dialog, toFront) {
+      if (toFront != shownWith && dialog.isVisible) dialog.toFront()
     }
   }
 }

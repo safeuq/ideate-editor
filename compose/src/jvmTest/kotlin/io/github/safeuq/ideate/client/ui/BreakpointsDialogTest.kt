@@ -78,6 +78,7 @@ class BreakpointsDialogTest {
   private val previews = mutableListOf<String>()
   private var readable = true
   private var closed = 0
+  private var shown by mutableStateOf(true)
   private var state by
     mutableStateOf(
       SessionState(
@@ -103,38 +104,40 @@ class BreakpointsDialogTest {
           LocalClientFonts provides testFonts,
           LocalDialog provides { _, _, dialog -> Box(Modifier.size(1000.dp, 700.dp)) { dialog() } },
         ) {
-          BreakpointsDialog(
-            state,
-            BreakpointsDialogActions(
-              enable = { _, _ -> },
-              save = { key, settings, master ->
-                saved += key to settings
-                masters += master
+          if (shown)
+            BreakpointsDialog(
+              state,
+              BreakpointsDialogActions(
+                enable = { _, _ -> },
+                save = { key, settings, master ->
+                  saved += key to settings
+                  masters += master
+                },
+                add = { typeId, onAdded ->
+                  added += typeId
+                  val new = breakpoint("new", 1)
+                  state =
+                    state.copy(projectBreakpoints = state.projectBreakpoints + (new.key to new))
+                  onAdded(new.key)
+                },
+                move = { keys, group -> moved += keys to group },
+                setDefaultGroup = { defaultGroup = it },
+                describe = { key, description -> described += key to description },
+                remove = { keys ->
+                  removed += keys
+                  state = state.copy(projectBreakpoints = state.projectBreakpoints - keys.toSet())
+                },
+                groupByFile = {},
+                show = {},
+                close = { closed++ },
+              ),
+              filePreview = {
+                previews += it
+                EditorFile(it, "one\ntwo", emptyList(), emptyList()).takeIf { readable }
               },
-              add = { typeId, onAdded ->
-                added += typeId
-                val new = breakpoint("new", 1)
-                state = state.copy(projectBreakpoints = state.projectBreakpoints + (new.key to new))
-                onAdded(new.key)
-              },
-              move = { keys, group -> moved += keys to group },
-              setDefaultGroup = { defaultGroup = it },
-              describe = { key, description -> described += key to description },
-              remove = { keys ->
-                removed += keys
-                state = state.copy(projectBreakpoints = state.projectBreakpoints - keys.toSet())
-              },
-              groupByFile = {},
-              show = {},
-              close = { closed++ },
-            ),
-            filePreview = {
-              previews += it
-              EditorFile(it, "one\ntwo", emptyList(), emptyList()).takeIf { readable }
-            },
-          ) { _, _, _ ->
-            null
-          }
+            ) { _, _, _ ->
+              null
+            }
         }
       },
       test,
@@ -165,6 +168,35 @@ class BreakpointsDialogTest {
     assertTrue(saved[1].second.temporary)
     assertEquals(false, saved[1].second.logStack)
     assertEquals(1, closed)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/588
+   *
+   * The dialog no longer blocks, so it can be asked for again on another breakpoint while open, and
+   * it can go without being closed (another project's tab): neither loses what was edited.
+   */
+  @Test
+  fun askedForAgainItSelectsTheBreakpointAndNothingEditedIsLost() {
+    state = state.copy(breakpointsDialog = state.breakpointsDialog.copy(initial = key("first")))
+    showDialog {
+      onNodeWithText("Stack trace").performClick()
+      waitForIdle()
+      state =
+        state.copy(
+          breakpointsDialog = state.breakpointsDialog.copy(initial = key("second"), asked = 1),
+        )
+      waitForIdle()
+      assertEquals(listOf(key("first")), saved.map { it.first })
+      assertTrue(saved[0].second.logStack)
+      onNodeWithText("Remove once hit").performClick()
+      waitForIdle()
+      shown = false
+      waitForIdle()
+    }
+    assertEquals(listOf(key("first"), key("second")), saved.map { it.first })
+    assertTrue(saved[1].second.temporary)
+    assertEquals(0, closed)
   }
 
   /**
@@ -211,8 +243,8 @@ class BreakpointsDialogTest {
       onNodeWithText("always").performClick()
       waitForIdle()
       onNodeWithContentDescription("Remove").assertIsNotEnabled()
+      assertEquals(listOf(key("second")), saved.map { it.first })
     }
-    assertEquals(listOf(key("second")), saved.map { it.first })
   }
 
   private fun type(id: String, title: String, canAdd: Boolean) =
