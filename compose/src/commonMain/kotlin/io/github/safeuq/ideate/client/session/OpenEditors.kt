@@ -150,6 +150,12 @@ class OpenEditors(
       override fun saveShowLibraryFrames(show: Boolean) =
         uiChoices.choose(SHOW_LIBRARY_FRAMES, show.toString())
 
+      override fun scrollToResults(projectId: String) =
+        uiChoices.choices()[SCROLL_TO_RESULTS]?.toBoolean() ?: workspace.scrollToResults(projectId)
+
+      override fun saveScrollToResults(scroll: Boolean) =
+        uiChoices.choose(SCROLL_TO_RESULTS, scroll.toString())
+
       override fun editorShown(projectId: String) = workspace.editorShown(projectId)
 
       override fun terminalFont(projectId: String) =
@@ -265,6 +271,11 @@ class OpenEditors(
     fun showLibraryFrames(projectId: String?): Boolean = false
 
     fun saveShowLibraryFrames(show: Boolean) {}
+
+    /** Scroll to Results During Typing ([JetBrainsWorkspace.scrollToResults]). */
+    fun scrollToResults(projectId: String): Boolean = true
+
+    fun saveScrollToResults(scroll: Boolean) {}
 
     /** Whether the editor shows the variables ([JetBrainsWorkspace.showValuesInline]). */
     fun showValuesInline(projectId: String): Boolean = true

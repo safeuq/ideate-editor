@@ -419,6 +419,7 @@ fun ClientScreen(
     uiFontSize = withContext(Dispatchers.IO) { session.uiFontSize() }
     stripeNames = withContext(Dispatchers.IO) { session.stripeNames() }
     caretBlinking = withContext(Dispatchers.IO) { session.caretBlinking() }
+    scrollToResults = withContext(Dispatchers.IO) { session.scrollToResults() }
     editorShown = withContext(Dispatchers.IO) { session.editorShown() }
     terminalFont = withContext(Dispatchers.IO) { session.terminalFont() }
     terminalOptions = withContext(Dispatchers.IO) { session.terminalOptions() }
@@ -2347,6 +2348,7 @@ private fun EditorIsland(
               )
             },
             replacedAll = session::showReplaced,
+            saveScrollToResults = session::saveScrollToResults,
           )
         }
       if (selected.path in state.editedWhileDisconnected)

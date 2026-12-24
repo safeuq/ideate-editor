@@ -7422,6 +7422,16 @@ class ClientSession(
     return savedEditors?.caretBlinking(id) ?: CaretBlinking()
   }
 
+  /** Scroll to Results During Typing in the find bar; on while no project is shown. */
+  fun scrollToResults(): Boolean {
+    val id = projectId?.value ?: return true
+    return savedEditors?.scrollToResults(id) != false
+  }
+
+  fun saveScrollToResults(scroll: Boolean) {
+    savedEditors?.saveScrollToResults(scroll)
+  }
+
   /** What editors show ([JetBrainsWorkspace.editorShown]); both shown while no project is shown. */
   fun editorShown(): EditorShown {
     val id = projectId?.value ?: return EditorShown()

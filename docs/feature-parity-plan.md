@@ -1122,3 +1122,11 @@ The Find window's preview (`UsagePreviewPanel`) comes as a `BeEditorImpl` in the
 - IntelliJ also removes the selection when the caret comes to a match; Ideate leaves it.
 - Left in issue 586: saving Scroll to Results During Typing, the New Line button, the shortcut in the empty field's
   "Search in selection" hint, the preview of the replacement.
+
+## Addendum (2026-12-25, 00:26 IST): Scroll to Results During Typing is kept (issue 586, third part)
+
+- It starts as JetBrains Client stored it: `SCROLL_TO_RESULTS_DURING_TYPING` of the component `FindSettings` in
+  `options/find.xml`, on when it isn't there. A choice made in Ideate goes to `ui-choices.properties`, e.g.
+  `SCROLL_TO_RESULTS_DURING_TYPING=false` (D24).
+- The main menu's row comes from the backend and would switch the backend's setting. With an editor on screen it is
+  Ideate's own item now, with its tick (`EditorView.withLocalClipboard`).

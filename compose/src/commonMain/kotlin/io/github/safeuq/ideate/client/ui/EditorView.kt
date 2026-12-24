@@ -509,6 +509,8 @@ class EditorActions(
   val replaceText: (TextChange, caretAfter: Int, wholeText: Boolean) -> Unit = { _, _, _ -> },
   /** Replace All replaced this many matches, for the status bar. */
   val replacedAll: (count: Int) -> Unit = {},
+  /** Keeps Scroll to Results During Typing for the next start. */
+  val saveScrollToResults: (Boolean) -> Unit = {},
   /** Every caret's new place, for an editor that can have several; null for one with one caret. */
   val moveCarets: ((List<EditorCaret>) -> Unit)? = null,
   /** Adds or removes carets (ClientSession.caretAction), null as for [moveCarets]. */
@@ -3164,6 +3166,9 @@ fun EditorView(
           "\$Paste",
           "EditorPaste" -> entry.copy(enabled = latest.file.editable, onClick = ::paste)
           "EditorPasteSimple" -> entry.copy(enabled = latest.file.editable, onClick = ::pasteSimple)
+          // In JetBrains Client a frontend action; the backend would switch its own setting.
+          "ToggleScrollToResultsDuringTypingAction" ->
+            scrollToResultsItem(actions.saveScrollToResults)
           // The main menu's rows ([MainMenuClientItems]).
           null ->
             when (entry.label) {
@@ -3274,6 +3279,7 @@ fun EditorView(
             ReplaceActions(::replaceCurrent, ::replaceEvery, ::excludeCurrent)
           else null,
         onToggleInSelection = ::toggleInSelection,
+        onScrollToResults = actions.saveScrollToResults,
         onSelectAll = actions.selectRanges?.let { select -> { selectAllMatches(select) } },
         noSelection = find.inSelection && selectionLow == selectionHigh,
       )

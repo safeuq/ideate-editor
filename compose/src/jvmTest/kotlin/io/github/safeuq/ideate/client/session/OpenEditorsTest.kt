@@ -115,6 +115,30 @@ class OpenEditorsTest {
   }
 
   /**
+   * Scroll to Results During Typing starts as JetBrains Client stored it; a choice made here goes
+   * to Ideate's own file.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/586
+   */
+  @Test
+  fun scrollToResultsIsKept() {
+    val root = Files.createTempDirectory("ideate").toFile()
+    val find = root.resolve("options").apply { mkdirs() }.resolve("find.xml")
+    val before =
+      """<application><component name="FindSettings">
+        <option name="SCROLL_TO_RESULTS_DURING_TYPING" value="false" /></component></application>"""
+    find.writeText(before)
+    val choices = MemoryText()
+    fun slot() =
+      OpenEditors(MemoryText(), JetBrainsWorkspace(emptyList(), root), choices).slot("link")
+    assertEquals(false, slot().scrollToResults("p1"))
+    slot().saveScrollToResults(true)
+    assertEquals(true, slot().scrollToResults("p1"))
+    assertEquals(before, find.readText())
+    assertEquals(true, OpenEditors(MemoryText(), workspace()).slot("link").scrollToResults("p1"))
+  }
+
+  /**
    * The names under the tool windows' icons start as JetBrains Client stored them; a choice made
    * here goes to Ideate's own file.
    *

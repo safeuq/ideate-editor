@@ -106,8 +106,6 @@ internal fun findIn(file: EditorFile, find: FindBarState): FindResult {
  * Scroll to Results During Typing (`FindSettings.isScrollToResultsDuringTyping`): off, typing a
  * query marks the matches and leaves the caret.
  */
-// shortcut: for this run only; IntelliJ keeps it in its settings, save it when Ideate has a place
-// for the editor's own settings.
 internal var scrollToResults by mutableStateOf(true)
 
 /** What the replace row's buttons do; a bar without them is find only (a read-only editor). */
@@ -149,6 +147,8 @@ internal fun FindBar(
   replace: ReplaceActions? = null,
   /** Search In Selection; the editor's bar has it, and with it the filter and ⋮ menus. */
   onToggleInSelection: (() -> Unit)? = null,
+  /** Scroll to Results During Typing was switched; the editor's bar saves it. */
+  onScrollToResults: (Boolean) -> Unit = {},
   /** Select All Occurrences; null in an editor with one caret. */
   onSelectAll: (() -> Unit)? = null,
   /** [FindBarState.inSelection] with nothing selected: the status says so. */
@@ -256,7 +256,7 @@ internal fun FindBar(
             FindMenu(
               "expui/general/moreVertical.svg",
               IdeateBundle.message("find.more"),
-              moreEntries(onSelectAll.takeIf { matchCount > 0 }),
+              moreEntries(onSelectAll.takeIf { matchCount > 0 }, onScrollToResults),
             )
           }
         }
@@ -523,7 +523,10 @@ internal fun contextEntries(
  * EditorSearchSession.createMoreGroup; what Ideate can't do yet is grey. The first item has the
  * shortcut of Find Usages (`FindAllAction.getShortcut`).
  */
-internal fun moreEntries(onSelectAll: (() -> Unit)?): List<MenuEntry> =
+internal fun moreEntries(
+  onSelectAll: (() -> Unit)?,
+  onScrollToResults: (Boolean) -> Unit,
+): List<MenuEntry> =
   listOf(
     MenuItem(
       IdeateBundle.message("find.open.in.window"),
@@ -538,10 +541,19 @@ internal fun moreEntries(onSelectAll: (() -> Unit)?): List<MenuEntry> =
       onClick = onSelectAll ?: {},
     ),
     MenuSeparator,
-    MenuItem(IdeateBundle.message("find.scroll.to.results"), checked = scrollToResults) {
-      scrollToResults = !scrollToResults
-    },
+    scrollToResultsItem(onScrollToResults),
   )
+
+/** Scroll to Results During Typing in the bar's ⋮ menu and in the main menu. */
+internal fun scrollToResultsItem(save: (Boolean) -> Unit) =
+  MenuItem(
+    IdeateBundle.message("find.scroll.to.results"),
+    ActionMenus.shortcutText("ToggleScrollToResultsDuringTypingAction"),
+    checked = scrollToResults,
+  ) {
+    scrollToResults = !scrollToResults
+    save(scrollToResults)
+  }
 
 private const val SELECT_ALL = "SelectAllOccurrences"
 

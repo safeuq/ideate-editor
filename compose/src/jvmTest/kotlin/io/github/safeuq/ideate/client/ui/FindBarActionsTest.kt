@@ -66,7 +66,7 @@ class FindBarActionsTest {
     assertEquals(own, inSelection())
     find.replaceOpen = true
     assertEquals(assertNotNull(ActionMenus.shortcutText("Replace")), inSelection())
-    val more = moreEntries(null).filterIsInstance<MenuItem>()
+    val more = moreEntries(null) {}.filterIsInstance<MenuItem>()
     assertEquals(
       listOf("FindUsages", "SelectAllOccurrences").map {
         assertNotNull(ActionMenus.shortcutText(it))
@@ -269,12 +269,21 @@ class FindBarActionsTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/586
    *
    * The main menu's Search In Selection is grey until the find bar is open, then it switches the
-   * bar's setting.
+   * bar's setting. Its Scroll to Results During Typing switches Ideate's setting and saves it.
    */
   @Test
   fun theMainMenuHasSearchInSelectionWhileTheBarIsOpen() {
     val file = EditorFile("/a.txt", "one two one", emptyList(), emptyList(), editable = true)
-    val actions = EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {})
+    val saved = mutableListOf<Boolean>()
+    val actions =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = { _, _ -> },
+        undo = {},
+        redo = {},
+        saveScrollToResults = { saved += it },
+      )
     val shownEditor = ShownEditor()
     val greyed = MenuItem("Search In Selection", enabled = false)
     fun row() = shownEditor.menu?.invoke(listOf(greyed))?.single() as MenuItem
@@ -305,6 +314,12 @@ class FindBarActionsTest {
       row().onClick()
       waitForIdle()
       assertEquals(true, row().checked)
+      val backends = MenuItem("Scroll", id = "ToggleScrollToResultsDuringTypingAction")
+      fun scrollRow() = shownEditor.menu?.invoke(listOf(backends))?.single() as MenuItem
+      assertEquals(true, scrollRow().checked)
+      scrollRow().onClick()
+      assertEquals(false to listOf(false), scrollRow().checked to saved.toList())
+      scrollRow().onClick()
     }
   }
 

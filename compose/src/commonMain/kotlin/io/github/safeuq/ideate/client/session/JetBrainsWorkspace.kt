@@ -1083,6 +1083,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       ?.firstOrNull { it.getAttribute("name") == SHOW_LIBRARY_FRAMES }
       ?.getAttribute("value") == "true"
 
+  /** `FindSettings.isScrollToResultsDuringTyping` in `options/find.xml`; on by default. */
+  fun scrollToResults(projectId: String): Boolean =
+    optionValue(projectId, "find.xml", "FindSettings", SCROLL_TO_RESULTS) != "false"
+
   fun caretBlinking(projectId: String): CaretBlinking {
     val blinking =
       optionValue(projectId, "editor.xml", "EditorSettings", "IS_CARET_BLINKING") != "false"
@@ -1890,6 +1894,7 @@ data class Whitespaces(
 /** `XDebugSessionTab3.VIEW_PROPORTION_KEY`. */
 internal const val DEBUG_FRAMES_PROPORTION = "debugger.layout.watches.defaultThreadsProportion"
 internal const val SHOW_LIBRARY_FRAMES = "showLibraryStackFrames"
+internal const val SCROLL_TO_RESULTS = "SCROLL_TO_RESULTS_DURING_TYPING"
 
 /**
  * IntelliJ's "Show Tool Window Names" (`UISettings.showToolWindowsNames`): the width of the left
