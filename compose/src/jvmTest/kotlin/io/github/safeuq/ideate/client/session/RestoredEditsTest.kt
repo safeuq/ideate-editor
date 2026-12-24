@@ -79,4 +79,22 @@ class RestoredEditsTest {
   fun theTextIsNotLogged() {
     assertFalse("secret" in Restored.Change(3, "secret", "secret").toString())
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/722
+   *
+   * Saving strips trailing spaces and may add the last line break: the edit is in the file, and is
+   * no conflict. Another text still is.
+   */
+  @Test
+  fun whatSavingChangesIsNoConflict() {
+    val base = "a\nb  \nc"
+    val result = "a x  \nb  \nc"
+    val hash = sha256(base)
+    for (saved in listOf("a x\nb  \nc", "a x\nb\nc\n", "a x  \nb  \nc\n")) assertEquals(
+      Restored.Already,
+      restoredEdits(saved, base, result, hash),
+    )
+    assertEquals(Restored.Conflict, restoredEdits("a y\nb  \nc", base, result, hash))
+  }
 }

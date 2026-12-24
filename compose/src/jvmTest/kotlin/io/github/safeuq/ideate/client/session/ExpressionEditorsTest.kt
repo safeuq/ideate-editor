@@ -266,13 +266,13 @@ class ExpressionEditorsTest {
     fakeBackend.settle()
     val session = fakeBackend.session("/home/demo")
     fakeBackend.settle()
-    fakeBackend.client { session.readFile(path, read::add) }
+    fakeBackend.client { session.readFile(path, onRead = read::add) }
     fakeBackend.settle()
     assertEquals("class A {\n}", read.single()?.text)
     assertEquals(RdFileIdNew(7, 7, 0), read.single()?.id)
     assertEquals(emptyList(), session.state.value.editors)
     present = false
-    fakeBackend.client { session.readFile(path, read::add) }
+    fakeBackend.client { session.readFile(path, onRead = read::add) }
     fakeBackend.settle()
     assertEquals(2, read.size)
     assertNull(read.last())

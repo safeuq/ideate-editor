@@ -62,9 +62,28 @@ internal fun restoredEdits(
   when {
     now == result -> Restored.Already
     now == base || sha256(now) == savedHash -> mergedEdits(now, now, result)
+    isSaved(now, result) -> Restored.Already
     mayMerge && savedHash == sha256(base) -> mergedEdits(now, base, result)
     else -> Restored.Conflict
   }
+
+/**
+ * Whether [now] is [text] as the backend may have saved it: without the trailing spaces of some
+ * lines (`TrailingSpacesStripper`), or with a line break added at the end.
+ */
+private fun isSaved(now: String, text: String): Boolean {
+  val lines = text.split('\n')
+  var savedLines = now.split('\n')
+  if (savedLines.size == lines.size + 1 && now.endsWith('\n')) savedLines = savedLines.dropLast(1)
+  return savedLines.size == lines.size &&
+    savedLines.zip(lines).all { (ours, theirs) ->
+      ours == theirs || ours == theirs.trimEnd(' ', '\t')
+    }
+}
+
+/** Whether [now] has the edits that made [result] of [base], whatever else changed. */
+internal fun hasEdits(now: String, base: String, result: String): Boolean =
+  isSaved(now, result) || mergedEdits(now, base, result) == Restored.Already
 
 /** What of [result]'s changes to [base] is missing in [now], by whole lines (`ByLineRt.merge`). */
 internal fun mergedEdits(now: String, base: String, result: String): Restored {

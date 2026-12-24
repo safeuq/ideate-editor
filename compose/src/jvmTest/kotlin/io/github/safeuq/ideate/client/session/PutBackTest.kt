@@ -1,16 +1,20 @@
 package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.codeWithMe.model.vfsModel
+import com.jetbrains.rd.ide.model.RdCallActionRequest
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
+import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdSaveAllRequest
 import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.addComposite
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.testing.recordActionCalls
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,6 +23,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /** What [ClientSession.putBack] opens (docs/plans/unconfirmed-edits.md). */
 class PutBackTest {
@@ -26,20 +33,25 @@ class PutBackTest {
   private val path = "/home/demo/Main.java"
   private lateinit var composite: RdFileEditorCompositeId
   @Volatile private var isAskedFor = false
+  @Volatile private var onDisk = ""
 
   @AfterTest fun closeBackend() = fakeBackend.close()
 
   private fun session(saved: String): ClientSession {
+    onDisk = saved
     fakeBackend.backend { protocol ->
       val project = protocol.addSolution(1, "/home/demo").projectId
       composite = protocol.answerFileOpen(project, path, 7, 1, saved.length.toLong())
       protocol.vfsModel.getContent.set { _ ->
         isAskedFor = true
-        saved.encodeToByteArray()
+        onDisk.encodeToByteArray()
       }
     }
     fakeBackend.settle()
-    return fakeBackend.session("/home/demo").also { fakeBackend.settle() }
+    return fakeBackend.session("/home/demo").also {
+      it.writeMillis = 20
+      fakeBackend.settle()
+    }
   }
 
   /**
@@ -92,33 +104,112 @@ class PutBackTest {
     }
   }
 
+  private fun open(text: String) {
+    fakeBackend.backend { protocol ->
+      protocol.addComposite(composite.fileId, composite)
+      protocol.openDocument(
+        composite.projectId,
+        path,
+        text,
+        fileId = composite.fileId,
+        withCaret = true,
+      )
+      protocol.setCompositeEditor(composite, 1)
+    }
+    fakeBackend.settle()
+  }
+
+  /** The backend tells of a save, which it does before it writes the file. */
+  private fun ClientSession.saved(text: String) {
+    val event = buildJsonObject {
+      put("fileId", virtualFileIdJson(composite.fileId as RdFileIdNew))
+      putJsonObject("savedVersion") {
+        put("value", 0)
+        put("hash", VersionHashes.reset(text))
+      }
+    }
+    fakeBackend.client { documentSaved(DocumentSaved(event)) }
+    fakeBackend.settle()
+  }
+
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/722
    *
-   * The backend is asked to save, and the wait ends only once the file on disk has the text.
+   * Only this file is saved, and the wait ends once the edits are on disk, whatever the user typed
+   * since. The backend's word that it saved is not enough: it comes before the write.
    */
   @Test
-  fun waitsUntilTheFileIsSaved() {
+  fun waitsUntilTheTextIsOnDisk() {
     val session = session("a")
-    val saves = AtomicInteger()
+    val calls = CopyOnWriteArrayList<RdCallActionRequest>()
+    val others = CopyOnWriteArrayList<Any>()
     fakeBackend.backend { protocol ->
+      protocol.recordActionCalls(calls)
       protocol.documentsOperationModel.requestResponseModel.requestsWithTime.advise(
         protocol.lifetime,
       ) { requests ->
-        if (requests.requests.any { it.request is RdSaveAllRequest }) saves.incrementAndGet()
+        others.addAll(requests.requests.map { it.request }.filterIsInstance<RdSaveAllRequest>())
       }
     }
+    open("a b")
+    session.type('c')
     runBlocking {
-      val waiting = async(Dispatchers.Default) { session.awaitSaved(path, "a b") }
+      val waiting = async(Dispatchers.Default) { session.awaitSaved(path, "a", "a b") }
       val deadline = System.nanoTime() + 10_000_000_000
-      while (saves.get() == 0 && System.nanoTime() < deadline) Thread.sleep(10)
-      fakeBackend.settle()
-      assertEquals(1, saves.get())
+      while (calls.isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
+      assertEquals(listOf("SaveDocument"), calls.map { it.actionId })
+      assertEquals(emptyList(), others.toList())
+      session.saved("a b")
+      Thread.sleep(300)
       assertTrue(waiting.isActive)
-      waiting.cancel()
-
-      fakeBackend.backend { it.vfsModel.getContent.set { _ -> "a b".encodeToByteArray() } }
-      withTimeout(10_000) { session.awaitSaved(path, "a b") }
+      onDisk = "a b"
+      session.saved("a b")
+      assertEquals(PutBack.Already, withTimeout(10_000) { waiting.await() })
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/722
+   *
+   * What the save made of the text counts too: the user took the edits out again and saved that.
+   */
+  @Test
+  fun theTextOfALaterSaveCounts() {
+    val session = session("a")
+    open("x")
+    runBlocking {
+      val waiting = async(Dispatchers.Default) { session.awaitSaved(path, "a", "a b") }
+      Thread.sleep(300)
+      assertTrue(waiting.isActive)
+      onDisk = "x"
+      session.saved("x")
+      assertEquals(PutBack.Already, withTimeout(10_000) { waiting.await() })
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/722
+   *
+   * The write failed after the backend told of the save, and it loaded the old text again: the kept
+   * copy was deleted, and the text was nowhere any more.
+   */
+  @Test
+  fun aFailedWriteIsNotASave() {
+    val session = session("a")
+    open("a")
+    fun awaitSaved() = runBlocking {
+      withTimeout(10_000) { session.awaitSaved(path, "a", "a b") }
+    }
+    assertEquals(PutBack.Refused, awaitSaved())
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/722 */
+  @Test
+  fun aSavedFileIsNotWaitedFor() {
+    val session = session("a b")
+    val outcome = runBlocking {
+      withTimeout(10_000) { session.awaitSaved(path, "a", "a b") }
+    }
+    assertEquals(PutBack.Already, outcome)
   }
 }

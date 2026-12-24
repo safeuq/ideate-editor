@@ -186,3 +186,28 @@ What the backend confirms is only in its memory until it saves, and its window i
 ## Addendum 2026-12-24 18:43 IST: a conflict opens the merge window
 
 A conflict no longer ends in the message: the merge window of issue 690 opens (D71, `docs/plans/merge-window.md`, "step 2"). The message names a conflict only after the user closed that window. The kept text goes when the file on disk has the result (`ClientSession.awaitSaved`), or when the user takes the file's side.
+
+## Addendum (2026-12-24, 19:27 IST): only the file on disk counts (issue 722)
+
+The backend's word that it saved (`afterDocumentSaved`) comes before the write: IntelliJ 263 writes files in the background (`AsyncableLocalFileSystemImpl`, `ContentWriteTask`). When the write fails, e.g. for a read-only file or a full disk, it only logs that and loads the old text again. The addendum of 18:46 took such a save for a good one, deleted the copy, and the text was nowhere any more.
+
+`ClientSession.awaitSaved` now has the backend save this one file (`SaveDocument`, not `RdSaveAllRequest`, which saved the user's other files too). It reads the file one second later and up to three times, again after each further save, each time with `forceVfsRefresh`: the backend compares with the real disk first. A refresh during the write changes nothing, as `getAttributes` answers for the text being written.
+
+| The file has | Then |
+|---|---|
+| the edits, whatever else changed; also without the trailing spaces or with the last line break that saving adds or takes | the copy goes |
+| the text that the saved document version had, e.g. the user changed the line again | the copy goes |
+| the same old text as the editor | the save failed: the copy stays, the message says so, and Restore tries again |
+| anything else, e.g. it isn't written yet | the copy stays, and the next save is looked at; else the next connection |
+
+Known limit: a write that takes longer than a second and then fails counts as done, since the backend answers with the text it is still writing.
+
+**Checked live over SSH:**
+
+| | Result |
+|---|---|
+| a normal file | on disk at 19:25:54, the copy gone at 19:25:55 |
+| `chmod 444` before the save, with the backend's file watcher stopped | "Cannot save" in the backend's log, the copy stays, the message says "the file is read-only" |
+| `chmod 644`, then Restore in that message | on disk at 19:27:25, the copy gone at 19:27:26 |
+
+The backend removing trailing spaces is only tested, not seen live: it leaves the caret's line alone.

@@ -290,6 +290,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -2420,7 +2421,7 @@ class ClientSession(
         return it
       }
     val read = CompletableDeferred<BackendFile?>()
-    onRdOr({ read.complete(null) }) { readFile(path, read::complete) }
+    onRdOr({ read.complete(null) }) { readFile(path, onRead = read::complete) }
     val text = (withTimeoutOrNull(PREVIEW_MS) { read.await() } ?: return null).text
     val scheme = mutableState.value.scheme ?: return null
     return EditorFile(
@@ -2431,7 +2432,7 @@ class ClientSession(
     )
   }
 
-  internal class BackendFile(val id: RdFileId, val text: String)
+  internal class BackendFile(val id: RdFileId, val text: String, val isWritable: Boolean)
 
   /**
    * The file at [path], which needs no tab, to [onRead]; null when it can't be read or is too large
@@ -2439,15 +2440,20 @@ class ClientSession(
    *
    * shortcut: the text as saved. JetBrains Client then binds the document
    * (`FrontendTextControlHost. bindEditor`), which brings changes the backend hasn't saved; do that
-   * if they matter here.
+   * if they matter here. With [fromDisk] the backend looks first whether the file changed on disk.
    */
-  internal fun readFile(path: String, onRead: (BackendFile?) -> Unit) {
+  internal fun readFile(
+    path: String,
+    fromDisk: Boolean = false,
+    onRead: (BackendFile?) -> Unit,
+  ) {
     val files = vfs ?: return onRead(null)
     // A breakpoint in a jar has the file's URL as its path.
     val url = tabUrls[path] ?: path.takeIf { "://" in it }
-    files.findFile.start(lifetime, findFileParams(path, url)).result.advise(lifetime) {
+    files.findFile.start(lifetime, findFileParams(path, url, fromDisk)).result.advise(lifetime) {
       val found = runCatching { it.unwrap() }.getOrNull()
-      val length = found?.properties?.length
+      val properties = found?.properties
+      val length = properties?.length
       if (length == null || length > MAX_PREVIEW_BYTES) onRead(null)
       else
         files.getContent.start(lifetime, found.id).result.advise(lifetime) { content ->
@@ -2455,7 +2461,7 @@ class ClientSession(
           // The backend only logs a file it can't read, and answers no bytes.
           if (bytes == null || (bytes.isEmpty() && length > 0)) onRead(null)
           // shortcut: always UTF-8; ask for the file's encoding if other ones matter.
-          else onRead(BackendFile(found.id, documentText(bytes)))
+          else onRead(BackendFile(found.id, documentText(bytes), properties.isWritable))
         }
     }
   }
@@ -2509,32 +2515,64 @@ class ClientSession(
     return done.await()
   }
 
-  /** Looks again whether the file at each path is saved ([awaitSaved]). */
-  private val savedChecks = mutableMapOf<String, () -> Unit>()
+  /** [WRITE_MS]; a test takes less. */
+  internal var writeMillis = WRITE_MS
+
+  /** Hears of each save of the file at a path ([awaitSaved]). */
+  private val awaitedSaves = mutableMapOf<String, (DocumentSaved) -> Unit>()
 
   /**
-   * Has the backend save its files and waits until the one at [path] has the text shown here, or
-   * [text] when it isn't open. It can take until a later save: the backend skips this one while a
-   * modal dialog is open, or when it doesn't save on switching to another application
-   * (`BackendSaveAllRequestProcessor`).
+   * Has the backend save the file at [path], and only that one (`SaveDocumentAction`), and waits
+   * until the edits that made [result] of [base] are on disk: [PutBack.Already]. Else they are gone
+   * from the backend's document too, with the reason.
+   *
+   * The backend tells of a save before it writes the file in the background
+   * (`AsyncableLocalFileSystemImpl`), and loads the old text again when that fails. So only the
+   * file itself counts, read a little later, and again at each further save.
+   *
+   * shortcut: a write that takes longer than [WRITE_MS] and fails then counts as done, as the
+   * backend answers with the text it is still writing; nothing tells the client of it.
    */
-  internal suspend fun awaitSaved(path: String, text: String) {
-    val saved = CompletableDeferred<Unit>()
-    val check = {
-      readFile(path) { file ->
-        val shown = editSessions.entries.firstOrNull { pathOf(it.key) == path }?.value
-        if (file != null && file.text == (shown?.text ?: text)) saved.complete(Unit)
-      }
+  internal suspend fun awaitSaved(path: String, base: String, result: String): PutBack {
+    // Each save with the text it wrote, if that version is known here. The first is no save at all.
+    val saves = Channel<Pair<DocumentSaved?, String?>>(Channel.UNLIMITED)
+    saves.trySend(null to null)
+    fun editor() = editSessions.entries.firstOrNull { pathOf(it.key) == path }?.value
+    fun textOf(save: DocumentSaved?) = save?.let {
+      editor()?.confirmedText(it.versionValue, it.versionHash)
     }
     onRd {
-      savedChecks[path] = check
-      check()
-      sendSaveAll()
+      awaitedSaves[path] = { save -> saves.trySend(save to textOf(save)) }
+      val editor = editor() ?: return@onRd
+      actionMenus?.runAction(
+        SAVE_DOCUMENT,
+        KEYBOARD_PLACE,
+        editor.actionTimestamps(),
+        disabled = { log("$SAVE_DOCUMENT is disabled") },
+      )
     }
     try {
-      saved.await()
+      for ((save, textThen) in saves) {
+        repeat(WRITE_CHECKS) {
+          delay(writeMillis)
+          val read = CompletableDeferred<Triple<BackendFile, String?, String?>?>()
+          onRd {
+            readFile(path, fromDisk = true) { file ->
+              // What saving itself changes can arrive after the word of the save.
+              val saved = textThen ?: textOf(save)
+              read.complete(file?.let { Triple(it, saved, editor()?.confirmedText) })
+            }
+          }
+          val (file, saved, inEditor) = read.await() ?: return@repeat
+          if (file.text == saved || hasEdits(file.text, base, result)) return PutBack.Already
+          // Nothing left to save: the backend has taken the old text again.
+          if (file.text == inEditor)
+            return if (file.isWritable) PutBack.Refused else PutBack.ReadOnly
+        }
+      }
+      error("The channel is never closed")
     } finally {
-      onRd { savedChecks.remove(path, check) }
+      onRd { awaitedSaves.remove(path) }
     }
   }
 
@@ -3779,11 +3817,11 @@ class ClientSession(
   fun settingsWindowClosed() = mutableState.update { it.copy(settings = null) }
 
   /** The backend saved a document of this connection (`FrontendDocumentSaveListener`). */
-  private fun documentSaved(saved: DocumentSaved) {
+  internal fun documentSaved(saved: DocumentSaved) {
     val path = saved.fileId?.let { documentPaths[it.backendId] } ?: return
     val editSession = editSessions.entries.firstOrNull { filePathOf(it.key) == path }?.value
     savedTexts.saved(path, editSession?.confirmedText(saved.versionValue, saved.versionHash))
-    savedChecks[path]?.invoke()
+    awaitedSaves[path]?.invoke(saved)
   }
 
   /**
@@ -7719,8 +7757,8 @@ class ClientSession(
    * [element] as it is in the text now, moved by the changes made since the document version it is
    * for: an edit can overtake it on the way (`HighlighterRangeRepairer.repair`).
    *
-   * shortcut: one for a version not here yet is taken as it is; JetBrains Client holds it back
-   * (`PatchEngineSynchronizationMarkupSuppressor`). Do so if colours are seen to jump.
+   * shortcut: issue 726, one for a version not here yet is taken as it is; JetBrains Client holds
+   * it back (`PatchEngineSynchronizationMarkupSuppressor`). Do so if colours are seen to jump.
    */
   private fun arrived(
     documentId: RdDocumentId,
@@ -8364,6 +8402,11 @@ class ClientSession(
     const val MOUSE_CLICKED = 500
 
     const val KEYBOARD_PLACE = "keyboard shortcut"
+    private const val SAVE_DOCUMENT = "SaveDocument"
+
+    /** How long the backend gets to write a file after it told of the save ([awaitSaved]). */
+    private const val WRITE_MS = 1_000L
+    private const val WRITE_CHECKS = 3
 
     /** `ActionPlaces.EDITOR_GUTTER`, where gutter icon actions run. */
     const val GUTTER_PLACE = "ICON_NAVIGATION"
@@ -8744,10 +8787,15 @@ internal fun vfsUrl(protocol: String, path: String): String? =
  * through the URL's file system, so a JDK class or a file in a jar is found), else by [path], which
  * the backend looks up on the local file system only.
  */
-internal fun findFileParams(path: String, url: String?): RdFindFileParams {
+internal fun findFileParams(
+  path: String,
+  url: String?,
+  forceVfsRefresh: Boolean = false,
+): RdFindFileParams {
   val protocol = url?.substringBefore("://", "")?.takeIf { it.isNotEmpty() }
-  return if (protocol == null) RdFindFileParams(null, path, false, false)
-  else RdFindFileParams(RdFileIdOld(protocol, url.substringAfter("://")), null, false, false)
+  return if (protocol == null) RdFindFileParams(null, path, false, forceVfsRefresh)
+  else
+    RdFindFileParams(RdFileIdOld(protocol, url.substringAfter("://")), null, false, forceVfsRefresh)
 }
 
 /**

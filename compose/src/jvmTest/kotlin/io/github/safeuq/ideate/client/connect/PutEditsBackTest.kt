@@ -1,11 +1,19 @@
 package io.github.safeuq.ideate.client.connect
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import com.intellij.diff.util.Side
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.session.LostEdit
 import io.github.safeuq.ideate.client.session.PutBack
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
@@ -23,15 +31,15 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 
 /** Kept edits and the connections they go back over (docs/plans/unconfirmed-edits.md). */
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, ExperimentalTestApi::class)
 class PutEditsBackTest {
   private val fakeBackend = FakeBackend()
   private val folder: File = Files.createTempDirectory("kept-edits").toFile()
   /** Each file asked for, and whether a merge was allowed. */
   private val asked = CopyOnWriteArrayList<Pair<String, Boolean>>()
   private var answer: suspend () -> PutBack = { PutBack.Done(3) }
-  /** Completed once the backend has saved the file. */
-  private var saved = CompletableDeferred(Unit)
+  /** Completed once the backend has saved the file, or failed to. */
+  private var saved = CompletableDeferred<PutBack>(PutBack.Already)
 
   @BeforeTest
   fun start() {
@@ -295,7 +303,7 @@ class PutEditsBackTest {
     assertEquals(1, stored().size)
     assertEquals(emptyMap(), controller.editsToDecide)
 
-    saved.complete(Unit)
+    saved.complete(PutBack.Already)
     waitUntil("deleted") { controller.keptEdits.isEmpty() }
     onMain {}
     assertEquals(emptyList(), stored())
@@ -315,6 +323,67 @@ class PutEditsBackTest {
   @Test
   fun theCopyOfWhatWasThereStaysUntilTheFileIsSaved() =
     theCopyStaysUntilTheFileIsSaved(PutBack.Already)
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/722
+   *
+   * The backend took the text but couldn't write the file: the user is asked again, and Restore
+   * puts the kept text back once more.
+   */
+  @Test
+  fun aFailedSaveIsAskedAboutAndRestoredAgain() {
+    val kept = edit("link:127.0.0.1:1")
+    keep(kept)
+    saved = CompletableDeferred(PutBack.ReadOnly)
+    val controller = controller()
+    controller.connect()
+    onMain { controller.restoreEdits() }
+    waitUntil("asked again") { controller.editsToDecide == mapOf(kept to PutBack.ReadOnly) }
+    onMain {}
+    assertEquals(listOf(kept), stored())
+    saved = CompletableDeferred(PutBack.Already)
+    onMain { controller.restoreEdits() }
+    waitUntil("deleted") { controller.keptEdits.isEmpty() }
+    onMain {}
+    assertEquals(2, asked.size)
+    assertEquals(emptyList(), stored())
+    controller.close()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/722
+   *
+   * The message said that Restore waits for the next connection to the project that was open.
+   */
+  @Test
+  fun theMessageKnowsTheProjectOnceItIsLoaded() {
+    keep(edit("link:127.0.0.1:1"))
+    val backend = FakeBackend()
+    val controller = controller()
+    controller.newSession = { link, _, _, _, _, _, _, onAccepted ->
+      onAccepted(ClientCertificate.create(link, "test"))
+      backend.session(null)
+    }
+    onMain { controller.connectLink("tcp://127.0.0.1:1#jt=e29d662f&fp=A7FD8A50", openFile = null) }
+    waitUntil("asked") { controller.session != null && controller.editsToDecide.size == 1 }
+    val note = IdeateBundle.message("connect.lost.edits.restore.later", "…/demo")
+    showUi(
+      1000,
+      700,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          LostEditsMessage(controller)
+        }
+      },
+    ) {
+      onNodeWithText(note).assertExists()
+      backend.backend { it.addSolution(1, "/work/demo").isLoaded.set(true) }
+      backend.settle()
+      waitUntil(timeoutMillis = 10_000) { onAllNodesWithText(note).fetchSemanticsNodes().isEmpty() }
+    }
+    controller.close()
+    backend.close()
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/722
@@ -388,7 +457,7 @@ class PutEditsBackTest {
     assertEquals(4, sent.size)
     assertEquals(emptyMap(), controller.editsToDecide)
     assertEquals("a d" to "a d e", stored().single().let { it.base to it.result })
-    saved.complete(Unit)
+    saved.complete(PutBack.Already)
     waitUntil("saved") { stored().isEmpty() }
     controller.close()
   }
@@ -512,7 +581,7 @@ class PutEditsBackTest {
     onMain { controller.leave() }
     assertEquals("a c" to "a b c", stored().single().let { it.base to it.result })
 
-    saved = CompletableDeferred(Unit)
+    saved = CompletableDeferred(PutBack.Already)
     controller.connectOverSsh()
     waitUntil("put back") { stored().isEmpty() }
     assertEquals(3, asked.size)

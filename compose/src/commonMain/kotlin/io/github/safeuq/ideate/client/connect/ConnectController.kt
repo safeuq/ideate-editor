@@ -737,17 +737,13 @@ class ConnectController(
         // Ends when each file is saved.
         coroutineScope {
           val done = mutableListOf<Pair<String, Int>>()
-          fun forgetOnceSaved(edit: KeptEdit) = launch {
-            awaitSaved(shownSession, edit)
-            forget(listOf(edit))
-          }
           try {
             for (edit in edits) {
               val outcome = putBack(shownSession, edit, edit.isSameMachine)
               when (outcome) {
-                PutBack.Already -> forgetOnceSaved(edit)
+                PutBack.Already -> launch { forgetOnceSaved(shownSession, edit) }
                 is PutBack.Done -> {
-                  forgetOnceSaved(edit)
+                  launch { forgetOnceSaved(shownSession, edit) }
                   done += edit.path to outcome.offset
                 }
                 is PutBack.Conflict -> showConflict(edit, outcome)
@@ -771,8 +767,14 @@ class ConnectController(
     }
 
   /** [ClientSession.awaitSaved]; a test passes its own. */
-  internal var awaitSaved: suspend (ClientSession, KeptEdit) -> Unit = { shownSession, edit ->
-    shownSession.awaitSaved(edit.path, edit.result)
+  internal var awaitSaved: suspend (ClientSession, KeptEdit) -> PutBack = { shownSession, edit ->
+    shownSession.awaitSaved(edit.path, edit.base, edit.result)
+  }
+
+  /** Asks about [edit] again if the backend couldn't save it and dropped it from its document. */
+  private suspend fun forgetOnceSaved(shownSession: ClientSession, edit: KeptEdit) {
+    val outcome = awaitSaved(shownSession, edit)
+    if (outcome == PutBack.Already) forget(listOf(edit)) else notPutBack(edit, outcome)
   }
 
   /** The edits the user merges into their files, the first one on the screen. */
@@ -829,8 +831,7 @@ class ConnectController(
           is PutBack.Done -> {
             merges = merges.filter { it.second !== work }
             puttingBack += merged
-            awaitSaved(shownSession, merged)
-            forget(listOf(merged))
+            forgetOnceSaved(shownSession, merged)
           }
           is PutBack.Conflict -> work.startAgain(outcome.now)
           PutBack.ReadOnly -> work.failure = IdeateBundle.message("merge.read.only")
@@ -1926,7 +1927,9 @@ fun ConnectApp(controller: ConnectController, fonts: ClientFonts, modifier: Modi
 }
 
 @Composable
-private fun LostEditsMessage(controller: ConnectController) {
+internal fun LostEditsMessage(controller: ConnectController) {
+  // Draws it again once the project is known ([ConnectController.restoredLaterIn]).
+  controller.session?.run { state.collectAsState().value.shownProject }
   val toDecide = controller.editsToDecide
   if (controller.lostEdits.isEmpty() && toDecide.isEmpty()) return
   val restorable = toDecide.filterValues { it !is PutBack.Conflict }.keys

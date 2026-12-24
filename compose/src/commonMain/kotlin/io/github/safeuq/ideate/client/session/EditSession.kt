@@ -531,12 +531,15 @@ class EditSession(
   private val oldestEdit
     get() = pending.firstOrNull { it.edits.isNotEmpty() }
 
+  /** The text the backend confirmed last. */
+  val confirmedText
+    get() = oldestEdit?.undoState?.text ?: text
+
   /** The text the backend confirmed last, if that is its document version [value]/[hash]. */
   fun confirmedText(value: Long?, hash: Long?): String? {
-    val undoState = oldestEdit?.undoState
-    val version = undoState?.version ?: documentVersion
+    val version = oldestEdit?.undoState?.version ?: documentVersion
     if (version.value.toLong() != value || version.hash != hash) return null
-    return undoState?.text ?: text
+    return confirmedText
   }
 
   /** The edits the backend hasn't confirmed, of the file at [path]; null without any. */
