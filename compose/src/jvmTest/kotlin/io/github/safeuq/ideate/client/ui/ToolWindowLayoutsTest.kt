@@ -2,6 +2,9 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -37,10 +40,12 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /** Bug: https://github.com/safeuq/ideate-editor/issues/731 — Window | Layouts on the screen. */
@@ -54,10 +59,15 @@ class ToolWindowLayoutsTest {
   private lateinit var session: ClientSession
   private lateinit var solution: Solution
 
+  /** At 0 the project's saved layout can be read; a test that sets 1 holds the read back. */
+  private var layoutRead = CountDownLatch(0)
+  private var projectKnown by mutableStateOf(true)
+
   @BeforeTest fun start() = manager.loadState(null)
 
   @AfterTest
   fun reset() {
+    layoutRead.countDown()
     fakeBackend.close()
     KeymapDispatcher.reset()
     KeymapManager.loadState(null)
@@ -75,15 +85,24 @@ class ToolWindowLayoutsTest {
 
         override fun write(text: String) = Unit
       }
-    session =
-      fakeBackend.session("/home/demo", savedEditors = OpenEditors(text, workspace).slot("link"))
+    val slot = OpenEditors(text, workspace).slot("link")
+    val heldSlot =
+      object : OpenEditors.Slot by slot {
+        override fun readLayout(projectId: String): SavedLayout? {
+          layoutRead.await()
+          return slot.readLayout(projectId)
+        }
+      }
+    session = fakeBackend.session("/home/demo", savedEditors = heldSlot)
     fakeBackend.settle()
     showUi(
       width,
       height,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          ClientScreen(session.state.collectAsState().value, session, windows = windows)
+          val state = session.state.collectAsState().value
+          val shown = if (projectKnown) state else state.copy(projectId = null)
+          ClientScreen(shown, session, windows = windows)
         }
       },
       check,
@@ -167,26 +186,45 @@ class ToolWindowLayoutsTest {
     )
   }
 
-  /** Chosen while the project's own layout still waits for its windows: it counts, not that one. */
-  @Test
-  fun aLayoutChosenWhileTheProjectsOwnIsRestored() {
-    save("Review", descriptor("Project", "RIGHT"))
+  /** The project's file is read on a real thread; the limit is only for a busy machine. */
+  private fun ComposeUiTest.awaitOpen(expected: Map<String, Place>) =
+    waitUntil(timeoutMillis = 60_000) { open() == expected }
+
+  private fun saveOwnLayout() =
     workspace.saveLayout(
       "p-demo",
       SavedLayout(
-        setOf("Project", "Build"),
+        setOf("Project"),
         emptyMap(),
         emptyMap(),
-        places = mapOf("Project" to Place.LEFT_TOP, "Build" to Place.BOTTOM_LEFT),
+        places = mapOf("Project" to Place.LEFT_TOP),
       ),
     )
+
+  /** Chosen before the project's own layout is read: it counts, not that one. */
+  @Test
+  fun aLayoutChosenWhileTheProjectsOwnIsRestored() {
+    save("Review", descriptor("Project", "RIGHT"))
+    saveOwnLayout()
+    layoutRead = CountDownLatch(1)
     screen {
-      runOnIdle { checkNotNull(KeymapDispatcher.windowActions).perform(LayoutsMenu.RESTORE) }
-      // The project's file is read on a real thread, then the wait for Build is on this clock.
-      waitUntil(timeoutMillis = 5_000) {
-        mainClock.advanceTimeBy(1_000)
-        open() == mapOf("Project" to Place.RIGHT_TOP)
-      }
+      run(LayoutsMenu.RESTORE)
+      assertNotEquals(mapOf("Project" to Place.RIGHT_TOP), open())
+      layoutRead.countDown()
+      awaitOpen(mapOf("Project" to Place.RIGHT_TOP))
+    }
+  }
+
+  /** Chosen before the backend named the project. */
+  @Test
+  fun aLayoutChosenBeforeTheProjectIsKnown() {
+    save("Review", descriptor("Project", "RIGHT"))
+    saveOwnLayout()
+    projectKnown = false
+    screen {
+      run(LayoutsMenu.RESTORE)
+      runOnIdle { projectKnown = true }
+      awaitOpen(mapOf("Project" to Place.RIGHT_TOP))
     }
   }
 
@@ -204,7 +242,7 @@ class ToolWindowLayoutsTest {
   fun aNewProjectStartsWithTheNamedLayout() {
     save("Review", descriptor("Structure", "RIGHT"))
     screen {
-      waitUntil(timeoutMillis = 5_000) { open() == mapOf("Structure" to Place.RIGHT_TOP) }
+      awaitOpen(mapOf("Structure" to Place.RIGHT_TOP))
     }
   }
 

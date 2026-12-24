@@ -693,9 +693,13 @@ fun ClientScreen(
         buttons,
       )
     }
+    // A layout of Window | Layouts asked for while the project's own is still on its way, which
+    // would replace it. Also before the project is known; a switch to another project drops it.
+    var isLayoutWanted by remember { mutableStateOf(false) }
     LaunchedEffect(state.projectId) {
       val projectId = state.projectId ?: return@LaunchedEffect
       if (layoutRestoredFor == projectId) return@LaunchedEffect
+      if (layoutRestoredFor != null) isLayoutWanted = false
       awaitWindowPlace(projectId)
       // The previous project's sides and order must not apply to this one while its file is read.
       buttonsLayout = null
@@ -1125,8 +1129,6 @@ fun ClientScreen(
       if (hadFocus != null && windows.open.values.none { it.id == hadFocus }) editorFocusRequests++
     }
     val isLayoutRestored = layoutRestoredFor != null && layoutRestoredFor == state.projectId
-    // Asked for while the project's own layout is still on its way, which would replace it.
-    var isLayoutWanted by remember(state.projectId) { mutableStateOf(false) }
     layoutActions.show = { if (isLayoutRestored) showActiveLayout() else isLayoutWanted = true }
     LaunchedEffect(isLayoutRestored, isLayoutWanted) {
       if (!isLayoutRestored || !isLayoutWanted) return@LaunchedEffect
