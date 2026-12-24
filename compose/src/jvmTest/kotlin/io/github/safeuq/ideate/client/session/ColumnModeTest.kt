@@ -176,6 +176,23 @@ class ColumnModeTest {
     check("01239\n0123\nab\n01239", "0:4 1:4 2:4 3:4")
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/660
+   *
+   * `DeleteToWordBoundaryHandler`: a selection behind a short line's end is one too, so only the
+   * caret moves there; Ideate and the backend took it for none and deleted "ab".
+   */
+  @Test
+  fun deleteToWordOfARectangleKeepsTheShortLine() {
+    open("0123456789\nab\n0123456789")
+    select(0, 4, 2, 8)
+    session.deleteToWord("EditorDeleteToWordStart", toStart = true, camelWords = false)
+    check("012389\nab\n012389", "0:4 1:4 2:4")
+    select(0, 3, 2, 5)
+    session.deleteToWord("EditorDeleteToWordEnd", toStart = false, camelWords = false)
+    check("0129\nab\n0129", "0:3 1:3 2:3")
+  }
+
   /** Bug: https://github.com/safeuq/ideate-editor/issues/610 — `DeleteAction.deleteCharAtCaret`. */
   @Test
   fun deleteAtTheOnlyCaretBehindALinesEndBringsTheNextLineThere() {

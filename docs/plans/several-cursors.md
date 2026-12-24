@@ -213,7 +213,7 @@ text; Left comes back the same way.
 Addendum, 2026-12-24 13:32 IST (issue 622), read in IntelliJ's sources:
 
 - **Too many carets** (`EditorUtil.checkMaxCarets`, `notifyMaxCarets`): every way to more than 1000
-  carets now says "Cannot create more than 1000 carets", at most once in ten seconds for a file:
+  carets now says "Cannot create more than 1,000 carets", at most once in ten seconds for a file:
   ⌥⇧-click, Add Selection for Next Occurrence, Select All Occurrences and the find bar's (both add
   none then), a rectangle and the pasted lines (the first 1000), and ⇧↑/⇧↓ in column selection mode.
   Ideate shows it as its other notices, the client as a balloon.
@@ -223,3 +223,15 @@ Addendum, 2026-12-24 13:32 IST (issue 622), read in IntelliJ's sources:
 - Add Selection for Next Occurrence also sets what Find Next looks for (`setFindNextModel`): the
   selected text with its case, in whole words when the word was selected by the first press. An
   open find bar keeps its own search, and a search in the bar replaces it.
+
+Addendum, 2026-12-24 13:36 IST (issue 660), Delete to Word in column selection mode, read in
+`DeleteToWordBoundaryHandler` and `EditorActionUtil.getRangeToWordStart`:
+
+- **A rectangle**: a selection behind a short line's end counts as a selection, so nothing is deleted
+  there and the caret goes to the rectangle's left edge. Ideate and the backend took it for none and
+  deleted the line's last word, or joined the next line. Such a deletion is now worked out in Ideate (D59).
+- **A caret without a selection behind the line's end**: IntelliJ has no rule for it. It deletes the
+  line's last word, or takes the next line up, as from the line's end. Ideate does the same.
+- Seen live with a rectangle over lines of 40, 12, 40, 2 ("ab") and 40 characters: Delete to Word keeps
+  "ab" and five lines. Tab, which the backend runs, puts its spaces at the end of "ab" instead of at the
+  caret's column; Enter breaks each line. Neither deletes other text.

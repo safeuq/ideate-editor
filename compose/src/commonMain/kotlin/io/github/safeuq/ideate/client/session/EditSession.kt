@@ -624,9 +624,17 @@ class EditSession(
             "#Delete to Word End in Different \"CamelHumps\" Mode"
           else -> error("Not a delete-to-word action: $actionId")
         }
-      deleteAtCarets(actionId, name) { caret ->
-        deleteToWordRange(text, caret, camelWords, toStart)
-      }
+      val range = { caret: Int -> deleteToWordRange(text, caret, camelWords, toStart) }
+      // The backend takes a selection behind the line's end for none and would delete a word.
+      if (carets.any { it.hasSelection && it.selectionStart == it.selectionEnd })
+        return@perform editColumns(name, name, null, RdDelGroupId()) { caret ->
+          if (caret.hasSelection) deleteSelection(caret)
+          else
+            range(caret.offset).let { (start, end) ->
+              CaretEdit(start, text.substring(start, end), "").takeIf { start < end }
+            }
+        }
+      deleteAtCarets(actionId, name, range)
     }
 
   /** Deletes each caret's selection, or [range] of a caret without one. */
