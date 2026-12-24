@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.android
 
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -159,6 +160,9 @@ class ShortcutsBeforeKeyboardTest {
     before = "say hel"
     assertFalse(connection.isMoved)
     before = "import java"
+    // Right after a letter the text may not show it yet (issue 796).
+    assertFalse(connection.isMoved)
+    SystemClock.sleep(200)
     assertTrue(connection.isMoved)
     // A shell can't be read.
     before = ""

@@ -908,3 +908,119 @@ Measured in JetBrains Client, Islands Dark, a Java file compared with its last c
 - The Unified viewer stays without one until it is measured.
 
 Looked at on the desktop in Islands Dark and Islands Light: both icons, the popup over each ("123 warnings", "Code analysis has been suspended"), the click that opens Problems, the old revision's colours, the marks under the icons and under the main editor's counter. Not looked at: Android, the Unified viewer, a click on a mark.
+
+## Addendum 2026-12-25 04:35 IST: typing in Unified (issue 796)
+
+The plan as it was before building; what was built follows below. Read in `UnifiedDiffViewer.java`, `GuardedBlocksImpl.java` and the split plugin's `UnifiedStateSync` and `RemoteUnifiedDiffViewer` (263.7307.200).
+
+**How IntelliJ does it.** The one editor holds a made-up text: every line of the local file (the "master" side), and the deleted lines of the old revision between them.
+
+| Edit in the made-up text | IntelliJ |
+|---|---|
+| in a line of the local file, unchanged or added | the same edit goes into the file at the matching line and column (`MyOnesideDocumentListener`) |
+| in a deleted line, also at its very start or end | nothing happens, no message (`createGuardedBlock`, greedy at both ends; `MyReadonlyFragmentModificationHandler` does nothing) |
+| a selection that touches a deleted line anywhere | the whole edit is refused, nothing is cut to size (`getRangeGuard`) |
+| Backspace at the start of the line below a deleted one | refused: the line break it would take touches the deleted line |
+| at the very end of the text | refused (an empty guarded block there, for the made-up last line break) |
+| Undo | the file's own undo (`UndoManager.ORIGINAL_DOCUMENT`) |
+
+Example, "10" changed to "100":
+
+    int a = 1;      file line 1, takes letters
+    int b = 10;     deleted, takes none
+    int b = 100;    file line 2, takes letters
+
+Select from "a" to "100" and press Delete: nothing happens. Select only inside "100": it goes.
+
+After each edit the lines are only shifted by the edit's line count, typing goes on, and a new comparison follows. That one replaces the whole made-up text (`myDocument.setText`). When the file changes elsewhere, e.g. in its tab or by Undo, typing is stopped until the new comparison.
+
+**What this means for Ideate**
+
+- The backend sends the edit on to the file, so Ideate types into the made-up document only.
+- The guards are checked only inside user actions (`startGuardedBlockChecking` in the typing, action, paste and completion handlers). Whether they are checked for an edit that a client sends is to be measured. Ideate must refuse such an edit itself either way, as an edit let through can't be matched to a file line.
+- The split code has no mention of guarded blocks, so the client probably isn't told of them. The deleted lines follow from `UnifiedDiffState`: a line with a number in the old revision and none in the file.
+- That state is null from an edit until the new comparison. Ideate keeps the last ranges and shifts them with its own edits, as IntelliJ does.
+
+**Risk.** The new comparison replaces the whole text while letters may still be unconfirmed. They must come back once, at the right place, and the caret must stay.
+
+**Steps**
+
+1. Measure, nothing built: what does the backend say for `isReadonly` in Unified; what does JetBrains Client do on a deleted line, with a selection across, and with fast typing over a new comparison (scratch project, own config paths).
+2. A function that turns the two line mappings into guarded ranges and answers whether an edit touches one, with the table above as its test.
+3. `EditSession` refuses through it, for every caret; `sideArrived` lets Unified be typed in.
+4. Fast typing over the new comparison, with a test that replays the replaced text between two letters. Then a cut connection: the made-up document has no path, so the letters must be kept for the file or the loss be said.
+5. Live on the desktop and by touch; D88 goes.
+
+If step 1 or 4 shows that letters get lost, it stops there and Unified stays read-only.
+
+**Head's additions.** Step 1 also: Enter at the end of a file line above a deleted one, a paste of several lines, Undo right after a new comparison, and several carets. Every way text changes goes through the one check: typing, Delete, Backspace, paste, cut, dragged text, overwrite mode, several carets, the soft keyboard's composed text. After a refused edit the soft keyboard gets the text again (issue 783). If the shifted ranges and the new line numbers differ, the backend's count; an unconfirmed letter that would land in a deleted line goes to the file's place by line and column. Agree with the owners of issue 660 and 737 before step 3.
+
+**Several carets, from the source (to be seen in step 1).** The guard throws at the first caret it meets in a deleted line, and `DefaultTypedHandler` catches that around the loop over all carets. So the carets before it keep their letter and the ones after it get none: neither "all refused" nor "only that one".
+
+**Also asks the guard first:** completion (`CodeCompletionHandlerBase`: no list in a deleted line), Cyclic Expand Word, and dropped text (`EditorImpl`, `EditorTransferHandler`).
+
+**Step 1, measured with JetBrains Client 263 (2026-12-25, 03:33 to 03:35 IST).** Scratch project, `ChangedA.java` in Unified, one deleted line. The file on disk was compared after each edit. Enter, Backspace and Delete were run as actions; "inserted" means text put in at the caret past the guard check.
+
+| Edit | Result |
+|---|---|
+| Enter in the deleted line, column 0 | nothing, no message |
+| Enter at column 0 of the line below it | works: the deleted line's guard ends before its line break |
+| Backspace at column 0 of the line below it | nothing |
+| Delete at the end of the line above it | nothing |
+| Enter at the end of the line above it | works; the new line is shown below the deleted one and the caret goes there |
+| a, b, "c / d / e", f inserted one straight after the other | all there, in order, caret after the f |
+| "P / Q / R" inserted at the end of the line above, then S and T at once | file has `P`, `Q`, `RST`; the caret moved from line 12 to line 14 with the new comparison |
+| X inserted inside a deleted line | the client takes it, the backend drops it: warning "UnifiedDiffViewer Debug Info" in its log, the deleted line as before, the file unchanged |
+| Delete with a selection from a file line into a deleted one | nothing, the selection stays |
+| Backspace with five carets, two of them in deleted lines | the three carets in file lines delete their letter, the two others do nothing, also those that come before a file line's caret |
+| Enter straight after that | one line split only: the new comparison leaves one caret |
+
+What follows:
+
+- The document isn't read-only for the client, so `isReadonly` doesn't tell deleted lines apart. Ideate has to refuse there itself: the backend loses a letter that gets through, though it doesn't harm the file.
+- Text inserted quickly over a new comparison wasn't lost, so the plan goes on to step 2.
+- Backspace asks for each caret on its own. For typing the source says something else (it stops at the first caret in a deleted line).
+
+Not measured: typed letters with several carets (the inspector can't press keys); Undo right after a new comparison (the inspector's Undo did nothing in this editor, twice, without a message). Both are to be looked at in step 4 or 5. For a moment after an edit both titles showed a lock and some of the file's line numbers were old.
+
+### What was built
+
+| Part | How |
+|---|---|
+| Which lines take no edit | `GuardedBlocks`, from `UnifiedDiffState`'s segments of the edited side |
+| Refusing | `EditSession` asks it for every edit and every caret; a refused edit changes nothing and says nothing |
+| A new comparison | It replaces the whole text. Letters on their way are repeated on the new text; those of a deleted line are dropped |
+| The new text comes about 2 ms before its lines | What is typed in between shows at once and is sent when the lines are here, or after 200 ms without them. Sent earlier, a letter at several carets was refused by the backend at all of them |
+| Undo | The letters of one word are one group (`RdStringGroupId`): the document has no file to name the group by |
+| Connection lost | `BeUnifiedDiffViewer.rightDocumentId` names the file. The text without the deleted lines and the made-up last line break is the file's text, so unconfirmed letters are kept and put back as those of a tab |
+| Connection lost between the text and its lines | No place in the file is sure: the letters are shown, not put back |
+
+Seen on the desktop with 0.15 s delay each way:
+
+| Done | Seen |
+|---|---|
+| a to z typed over several comparisons, Enter in the middle of typing | complete, in order |
+| Three carets, one in the deleted line, eight letters | complete in both file lines, all three carets stay |
+| Backspace and Delete against a deleted line | nothing |
+| Undo, Redo | one word goes and comes back; after a comparison only the letters since it |
+| Save | the file is the shown text without the deleted lines |
+| Connection cut, seven letters, Ideate started anew | the "Patch Conflict" window for the file, the letters in its line 12; after Accept Right they are on disk |
+| Connection cut, nine letters, connection back | the letters are there once, typing goes on |
+
+**Known limits**
+
+- After Redo the backend sends the caret, as in a file without a tab.
+- Replace All with a match in a deleted line is refused whole. IntelliJ wasn't measured there.
+- Not tried: the file changed by someone else while the connection was cut.
+
+### By touch, 2026-12-25 04:56 IST
+
+Seen on a Samsung tablet with Gboard's floating keyboard, Ideate in a window 413 dp wide:
+
+| Done | Seen |
+|---|---|
+| A tap on a line of the file | the soft keyboard opens, its letters arrive |
+| A tap on a deleted line | the keyboard goes away; the caret goes there, as in IntelliJ. The tap decides, not the caret, so typing never closes the keyboard by itself |
+| An arrow key into the deleted line with the keyboard open, `fgh` | the text takes nothing; about a second later the keyboard starts anew. Back in the file's line a space is only a space |
+
+The last case showed a fault every editor had: docs/edit-protocol.md, "Gboard corrects a word it typed letter by letter".

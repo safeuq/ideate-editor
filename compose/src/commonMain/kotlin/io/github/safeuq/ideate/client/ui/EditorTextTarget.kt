@@ -66,12 +66,22 @@ interface EditorTextTarget {
 class KeyboardText(private val target: () -> EditorTextTarget) {
   private var composing = ""
 
-  /** The text before the caret isn't the word being composed any more; a shell's is never known. */
+  /**
+   * The letters of the last word that came one by one. Gboard may still correct them at the next
+   * space: "fgh" by three deletions and "ggh ", wherever the caret is then.
+   */
+  private var typedWord = ""
+
+  /**
+   * The text before the caret isn't the word the keyboard works on any more: the caret moved, or
+   * the text refused the letters. A shell's text is never known.
+   */
   val isMoved: Boolean
     get() {
-      if (composing.isEmpty()) return false
+      val word = composing.ifEmpty { typedWord }
+      if (word.isEmpty()) return false
       val before = target().textBeforeCaret(RESUME_LOOK_BACK)
-      return before.isNotEmpty() && !before.endsWith(composing.takeLast(RESUME_LOOK_BACK))
+      return before.isNotEmpty() && !before.endsWith(word.takeLast(RESUME_LOOK_BACK))
     }
 
   fun commit(text: String) {
@@ -80,11 +90,19 @@ class KeyboardText(private val target: () -> EditorTextTarget) {
       composing = ""
       return
     }
+    typedWord = if (text.singleOrNull()?.isLetterOrDigit() == true) typedWord + text else ""
     add(text)
+  }
+
+  /** The keyboard deletes [count] characters before the caret. */
+  fun deleteBefore(count: Int) {
+    typedWord = typedWord.dropLast(count)
+    repeat(count) { target().backspace() }
   }
 
   fun setComposing(text: String) {
     if (composing.isEmpty()) composing = resumedWord(text)
+    typedWord = ""
     replaceComposing(text)
     composing = text
   }

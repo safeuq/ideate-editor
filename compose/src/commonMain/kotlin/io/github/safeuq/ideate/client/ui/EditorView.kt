@@ -1231,6 +1231,7 @@ fun EditorView(
   // The pointer handlers below live across recompositions; they must read the current text, not the
   // first one.
   latest.lines = lines
+  latest.unifiedLineNumbers = unifiedLineNumbers
   // Every line ↔ y goes through it (IntelliJ's EditorCoordinateMapper, issue 460).
   // Logpoints' block inlays (XLogpointEditor) above their rows; none on a line inside a fold.
   val logpointGaps =
@@ -3871,7 +3872,10 @@ fun EditorView(
                     val onBreakpoint =
                       !press.middlePress && breakpointAreaAt(position) != GutterArea.OTHER
                     if (!press.fingerPress || position.x >= metrics.gutterWidth) {
-                      focus.textClicked = true
+                      focus.textClicked =
+                        latest.unifiedLineNumbers?.let {
+                          it.right(latest.lines.lineOf(offsetAt(position))) != null
+                        } ?: true
                       focus.focusRequester.requestFocus()
                     }
                     // The icons area off an icon: a breakpoint, the caret stays (EditorImpl doesn't

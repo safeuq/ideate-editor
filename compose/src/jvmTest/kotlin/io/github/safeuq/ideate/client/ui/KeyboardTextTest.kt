@@ -2,6 +2,8 @@ package io.github.safeuq.ideate.client.ui
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * Bug: https://github.com/safeuq/ideate-editor/issues/15
@@ -115,6 +117,45 @@ class KeyboardTextTest {
     keyboard.setComposing("aaMain.java")
     keyboard.finishComposing()
     assertEquals("{Main.java}", recorder.edits.toString())
+  }
+
+  /**
+   * A deleted line of a Unified diff refuses the letters; the keyboard then has to start anew, or
+   * it corrects a word that isn't there and deletes the file's own text.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/796
+   */
+  @Test
+  fun `a refused letter is noticed and a typed one is not`() {
+    recorder.before = "int field = 11;"
+    keyboard.setComposing("h")
+    assertTrue(keyboard.isMoved, "the text didn't take the h")
+    recorder.before = "int field = 11;h"
+    assertFalse(keyboard.isMoved)
+  }
+
+  /**
+   * Gboard sends "fgh" letter by letter and corrects it at the space with three deletions; after an
+   * arrow key those hit the file's own text.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/796
+   */
+  @Test
+  fun `the caret leaving a word typed letter by letter is noticed`() {
+    recorder.before = "a = "
+    for (letter in "fgh") {
+      keyboard.commit(letter.toString())
+      recorder.before += letter
+      assertFalse(keyboard.isMoved)
+    }
+    recorder.before = "a = fg"
+    assertTrue(keyboard.isMoved, "an arrow key moved the caret")
+    keyboard.deleteBefore(1)
+    assertFalse(keyboard.isMoved, "the keyboard's own Backspace")
+    keyboard.commit(" ")
+    recorder.before = "somewhere else"
+    assertFalse(keyboard.isMoved, "the word is done")
+    assertEquals("fgh⌫ ", recorder.edits.toString())
   }
 
   @Test

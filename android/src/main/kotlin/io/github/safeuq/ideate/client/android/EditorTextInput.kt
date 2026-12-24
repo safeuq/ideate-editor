@@ -56,6 +56,9 @@ private const val MOVED_WAIT_MS = 200L
 /** Longer than Gboard needs for a letter on a tablet (up to 0.3 s, issue 795). */
 private const val LETTER_WAIT_MS = 1000L
 
+/** Long enough for a slow device to show a composed letter: a restart then would drop the next. */
+private const val REFUSED_WAIT_MS = 1000L
+
 private class EditorTextInputElement(private val target: EditorTextTarget) :
   ModifierNodeElement<EditorTextInputNode>() {
   override fun create() = EditorTextInputNode(target)
@@ -215,8 +218,19 @@ internal class EditorInputConnection(
   private var lettersWaiting = 0
   private var letterPressedAt = 0L
 
+  /**
+   * A letter refused in a deleted line of a Unified diff or a read-only file changes no text, so
+   * [EditorTextInputNode.restartWhenMoved] doesn't hear of it.
+   */
+  private val restartWhenRefused = Runnable { if (isMoved) restartInput() }
+
+  private var letterAt = 0L
+
+  /**
+   * Not right after a letter, which the text may not show yet; [restartWhenRefused] looks later.
+   */
   val isMoved
-    get() = keyboardText.isMoved
+    get() = SystemClock.uptimeMillis() - letterAt >= MOVED_WAIT_MS && keyboardText.isMoved
 
   fun letterPressed() {
     val now = SystemClock.uptimeMillis()
@@ -274,6 +288,7 @@ internal class EditorInputConnection(
     lettersArrived(text.length)
     if (isOld) return false
     keyboardText.commit(text.toString())
+    checkForRefusal()
     return true
   }
 
@@ -281,7 +296,14 @@ internal class EditorInputConnection(
     forgetLetters()
     if (isOld) return false
     keyboardText.setComposing(text.toString())
+    checkForRefusal()
     return true
+  }
+
+  private fun checkForRefusal() {
+    letterAt = SystemClock.uptimeMillis()
+    view.removeCallbacks(restartWhenRefused)
+    view.postDelayed(restartWhenRefused, REFUSED_WAIT_MS)
   }
 
   override fun finishComposingText(): Boolean {
@@ -291,7 +313,8 @@ internal class EditorInputConnection(
 
   override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
     if (isOld) return false
-    repeat(beforeLength) { target().backspace() }
+    keyboardText.deleteBefore(beforeLength)
+    checkForRefusal()
     repeat(afterLength) { target().delete() }
     return true
   }

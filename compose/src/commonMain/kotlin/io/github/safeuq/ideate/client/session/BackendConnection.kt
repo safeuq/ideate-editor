@@ -311,7 +311,11 @@ class BackendConnection(
     lifetime.onTermination { timer.cancel() }
   }
 
-  private fun unconfirmedFiles() = unconfirmedEdits.flatMap { it() }.distinctBy { it.path }
+  private fun unconfirmedFiles() =
+    unconfirmedEdits
+      .flatMap { it() }
+      // A tab and a Unified diff can both have some of the same file.
+      .distinctBy { it.path to it.oldestRequest }
 
   /**
    * The files with unconfirmed edits now, to [answer] on the rd thread; none once the connection

@@ -496,6 +496,22 @@ Measured with the rule on the tablet, keys sent in one call right after a tap be
 
 With the letters not yet written, the held Backspace is covered by the unit test only.
 
+**Addendum (2026-12-25 04:56 IST, issue 796): Gboard corrects a word it typed letter by letter.** For our editor Gboard sends
+each letter with `commitText`, not as composing text, and still corrects the word at the next space, with its own copy
+of the text and at the caret, wherever that is by then. Seen on a Samsung tablet, `fgh` typed before `dfghjk`, then the
+Right arrow, then a space:
+
+| Gboard sends | Text, `⎸` is the caret |
+|---|---|
+| `f`, `g`, `h` | `fgh⎸ dfghjk` |
+| the Right arrow | `fgh ⎸dfghjk` |
+| `deleteSurroundingText(3, 0)`, then `ggh` and a space | `fggh ⎸dfghjk`: the wrong three characters are gone |
+
+So `KeyboardText` keeps these letters too (`typedWord`). When the text before the caret no longer ends with them, the
+keyboard starts anew 0.2 s later, as for a composed word (issue 783); when the text refused them (a deleted line of a
+Unified diff), after a second. With that the same keys give a space and delete nothing, also after a tap elsewhere. A
+space within those 0.2 s still corrects at the wrong place.
+
 ## 14. Android: words from the keyboard are no paste (2026-12-25 03:49 IST, issue 808)
 
 Until now everything longer than one character went through the backend's paste ("Pasting from the Android soft keyboard"). A swiped word or a picked suggestion comes that way too, so it was written into `ClipboardModel.content` first and replaced what the user had copied there; the backend could also reformat it or add imports.

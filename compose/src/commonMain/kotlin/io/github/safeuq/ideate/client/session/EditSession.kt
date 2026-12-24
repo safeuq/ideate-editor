@@ -189,6 +189,14 @@ class EditorIdentity(
 private const val HISTORY_SIZE = 500
 
 /**
+ * How long typed letters wait for the lines of a Unified diff's new text ([EditSession.compared]).
+ */
+private const val LINES_WAIT_MS = 200L
+
+/** The id of a request that isn't sent yet; the backend's ids start at 1. */
+private const val HELD = 0L
+
+/**
  * Local-first editing of one open editor over IntelliJ's patch engine, the way JetBrains Client's
  * `FrontendAsyncRequestExecutorNew` does it (docs/edit-protocol-client.md). Each user action is
  * applied here first and sent with its local result as the speculative patch. When an answer
@@ -224,6 +232,8 @@ class EditSession(
   /** Whether the file indents with tabs (`EditorSettings.isUseTabCharacter`). */
   private val indentsWithTabs: () -> Boolean = { false },
   private val tabSize: () -> Int = { IndentGuides.TAB_SIZE },
+  /** Runs the block after so many milliseconds, on the thread the session is used on. */
+  private val later: (Long, () -> Unit) -> Unit = { _, _ -> },
 ) {
   /**
    * [cutFrom]: an insertion can be what is left of a replacement whose unchanged part was cut off,
@@ -656,9 +666,77 @@ class EditSession(
     return confirmedText
   }
 
-  /** The edits the backend hasn't confirmed, of the file at [path]; null without any. */
+  /** The deleted lines of a Unified diff in the text the backend confirmed last. */
+  private var confirmedGuards: GuardedBlocks? = null
+
+  /** What the backend's last comparison said: the text's version and the file's own lines in it. */
+  private var comparison: Pair<RdDocumentVersion, List<DiffChange>>? = null
+
+  /**
+   * The places that take no edit now. Null for a file, and in a Unified diff between a new text of
+   * the backend's comparison and the lines that go with it: the backend refuses an edit in a
+   * deleted line then.
+   */
+  private fun guardedBlocks(): GuardedBlocks? =
+    confirmedGuards?.movedBy(pending.flatMap { it.edits })
+
+  /** The backend compared a Unified diff's files: only [fileLines] of its text [version] change. */
+  fun compared(version: RdDocumentVersion, fileLines: List<DiffChange>) {
+    comparison = version to fileLines
+    val wereKnown = confirmedGuards != null
+    guardComparedText()
+    if (wereKnown || confirmedGuards == null) return
+    // The letters on their way were repeated on the new text without its deleted lines.
+    if (oldestEdit != null) rebase(null, completesHead = false, resend = false)
+    sendHeld()
+  }
+
+  /**
+   * The text whose deleted lines are still to come, about 2 ms after it. What is typed until then
+   * shows at once but isn't sent: at several carets the backend would refuse the letter at each of
+   * them because one is in a deleted line.
+   */
+  private var awaitsLinesOf: RdDocumentVersion? = null
+
+  /** Holds the requests until the lines are here, or for [LINES_WAIT_MS] if they don't come. */
+  private fun awaitLines() {
+    val version = documentVersion
+    awaitsLinesOf = version
+    later(LINES_WAIT_MS) {
+      if (awaitsLinesOf != version) return@later
+      log("No lines for the Unified diff's text $version")
+      sendHeld()
+    }
+  }
+
+  private fun sendHeld() {
+    awaitsLinesOf = null
+    for (request in pending) if (request.requestId == HELD) {
+      request.requestId = send(request.request)
+      request.sentAfter = applied
+    }
+  }
+
+  /** The request's id, or [HELD] while it waits for [sendHeld]. */
+  private fun sendOrHold(request: RdRequest): Long =
+    if (awaitsLinesOf == null) send(request) else HELD
+
+  /** The lines can come before the text they belong to or after it. */
+  private fun guardComparedText() {
+    val (version, fileLines) = comparison ?: return
+    val compared = confirmedText(version.value.toLong(), version.hash) ?: return
+    confirmedGuards = GuardedBlocks.of(compared, fileLines)
+  }
+
+  /**
+   * The edits the backend hasn't confirmed, of the file at [path]; null without any. For a Unified
+   * diff the texts are the file's, without the deleted lines, so the edits go back as those of a
+   * tab do. Without the lines of its text no place in the file is sure: then what was typed is only
+   * shown ([UnconfirmedFile.project] is null).
+   */
   fun unconfirmed(path: String, savedHash: String?, project: String?): UnconfirmedFile? {
     val oldest = oldestEdit ?: return null
+    if (comparison != null) return unconfirmedOfDiff(oldest, path, savedHash, project)
     val edits = lostEditsOf(path.substringAfterLast('/'), text, pending.flatMap { it.edits })
     return UnconfirmedFile(
       path,
@@ -666,6 +744,44 @@ class EditSession(
       edits,
       oldest.undoState.text,
       text,
+      savedHash,
+      project,
+    )
+  }
+
+  private fun unconfirmedOfDiff(
+    oldest: Pending,
+    path: String,
+    savedHash: String?,
+    project: String?,
+  ): UnconfirmedFile {
+    val name = path.substringAfterLast('/')
+    val edits = pending.flatMap { it.edits }
+    val before = oldest.undoState.text
+    var guards =
+      confirmedGuards
+        ?: return UnconfirmedFile(
+          path,
+          oldest.requestId,
+          lostEditsOf(name, text, edits),
+          before,
+          text,
+          savedHash,
+          project = null,
+        )
+    val base = guards.fileText(before)
+    val fileEdits = edits.map { edit ->
+      edit.copy(offset = guards.fileOffset(edit.offset)).also {
+        guards = guards.movedBy(listOf(edit))
+      }
+    }
+    val result = guards.fileText(text)
+    return UnconfirmedFile(
+      path,
+      oldest.requestId,
+      lostEditsOf(name, result, fileEdits),
+      base,
+      result,
       savedHash,
       project,
     )
@@ -684,13 +800,19 @@ class EditSession(
 
   // ---- User actions ----
 
+  /**
+   * One Undo takes back the letters of one group: IntelliJ's is the document (`TypedAction`). A
+   * Unified diff's has no file to name it by, so it gets a name of its own.
+   */
+  private fun typingGroup(): RdCmdGroupId =
+    identity.fileId?.let(::RdDocGroupId) ?: RdStringGroupId("Typing ${identity.editorId}")
+
   fun type(character: Char) {
     // The mode of the key press, also when the letter is replayed later.
     val inserts = insertMode
     perform(atEveryCaret = true) {
       if (editsColumns || !inserts) {
-        val group = identity.fileId?.let(::RdDocGroupId)
-        return@perform editHere("#", "#Typing", group, group) {
+        return@perform editHere("#", "#Typing", typingGroup(), typingGroup()) {
           if (inserts) replaceInColumns(it, character.toString()) else overwrite(it, character)
         }
       }
@@ -698,8 +820,8 @@ class EditSession(
         edit(
           "#",
           "#Typing",
-          identity.fileId?.let(::RdDocGroupId),
-          identity.fileId?.let(::RdDocGroupId),
+          typingGroup(),
+          typingGroup(),
           at = { replaceSelection(it, character.toString()) },
         ) { patch ->
           RdTypeKeyRequest(character, identity.editorId, patch)
@@ -1191,7 +1313,16 @@ class EditSession(
         identity.projectId,
       )
     pending.addLast(
-      Pending(send(request), request, EMPTY_PATCH, snapshot(), emptyList(), null, applied, false),
+      Pending(
+        sendOrHold(request),
+        request,
+        EMPTY_PATCH,
+        snapshot(),
+        emptyList(),
+        null,
+        applied,
+        false,
+      ),
     )
   }
 
@@ -1239,6 +1370,7 @@ class EditSession(
     if (patch != null && sameEdit(head.speculative, patch)) {
       // Confirmed: the local text is already right. Its versions are those after this edit, so
       // they are ours only when nothing later is pending; otherwise ours already went further.
+      confirmedGuards = confirmedGuards?.movedBy(head.edits)
       pending.removeFirst()
       actionTaken(head.action)
       if (pending.isEmpty()) takeVersions(patch)
@@ -1317,7 +1449,7 @@ class EditSession(
   fun resends(): List<Pair<Long, () -> Unit>> = pending.map { request ->
     request.requestId to
       {
-        request.requestId = send(request.request)
+        request.requestId = sendOrHold(request.request)
         request.sentAfter = applied
       }
   }
@@ -1350,6 +1482,7 @@ class EditSession(
       takeVersions(state.expectedItemVersions)
       val edits = state.changes.mapNotNull(::applyItem)
       takeVersions(state)
+      guardBackendText(state, edits)
       // The backend's caret move that put us out of step (a diff side's next difference) is
       // only applied here: count it, so the view centres it like any other backend move.
       if (caret != caretBefore) caretModel.backendCaretMoves++
@@ -1430,6 +1563,8 @@ class EditSession(
       replay(earlier.drop(1), resend, done = earlier.first().action)
       actionTaken(earlier.first().action)
     } else replay(earlier, resend, done = null)
+    // The lines were known before this text, so nothing waits for them.
+    if (awaitsLinesOf == null) sendHeld()
     if (rolledBack.isNotEmpty()) report(emptyList())
   }
 
@@ -1447,7 +1582,7 @@ class EditSession(
         first.undoState = snapshot()
         if (first.checksEdit) expectVersionNow(first)
         if (resend) {
-          first.requestId = send(first.request)
+          first.requestId = sendOrHold(first.request)
           first.sentAfter = applied
         }
         pending.addLast(first)
@@ -1472,7 +1607,7 @@ class EditSession(
         left.checksEdit = false
         left.undoState = snapshot()
         if (resend) {
-          left.requestId = send(left.request)
+          left.requestId = sendOrHold(left.request)
           left.sentAfter = applied
         }
         pending.addLast(left)
@@ -1705,6 +1840,8 @@ class EditSession(
    */
   fun drop(drop: TextDrop) = perform {
     if (drop.text != text || !drop.changes) return@perform
+    // Before the text is taken from its old place.
+    if (guardedBlocks()?.refuses(drop.to, drop.to) == true) return@perform
     val dragged = text.substring(drop.start, drop.end)
     val length = dragged.length
     val start = if (drop.copies || drop.to < drop.start) drop.to else drop.to - length
@@ -1791,6 +1928,10 @@ class EditSession(
    * change at one caret, from the first in the text to the last, each in the text and with the
    * places the changes before it left; null for none there. Then carets that meet become one.
    * [elsewhere]: changes in places without a caret, from the last in the text to the first.
+   *
+   * In a Unified diff's deleted lines nothing happens ([guardedBlocks]), as in IntelliJ, but the
+   * other carets still do their edit (D91). The backend would run a key at every caret and stop at
+   * the first refused one, so it gets the changes themselves then.
    */
   private fun edit(
     startName: String,
@@ -1812,6 +1953,12 @@ class EditSession(
     // The same as the document changes: what the other editors' carets see.
     val caretEdits = mutableListOf<TextEdit>()
     val moved = carets.toMutableList()
+    var guards = guardedBlocks()
+    fun isGuarded(change: CaretEdit) =
+      guards?.refuses(change.offset, change.offset + change.removed.length) == true
+    // Half of a command would double the text or lose it.
+    if (elsewhere.any(::isGuarded)) return false
+    var caretRefused = false
     fun make(change: CaretEdit): Boolean {
       if (textEdits.isEmpty() && !isWritable()) {
         refused()
@@ -1830,6 +1977,7 @@ class EditSession(
               text.getOrNull(change.offset - 1)?.isWhitespace() == true,
         )
       textEdits += textEdit
+      guards = guards?.movedBy(listOf(textEdit))
       caretEdits +=
         if (splitReplacement && textEdit.removedLength > 0 && textEdit.insertedLength > 0)
           listOf(
@@ -1843,6 +1991,10 @@ class EditSession(
     for (change in elsewhere) if (!make(change)) return false
     for (index in moved.indices) {
       val change = at(moved[index]) ?: continue
+      if (!change.movesOnly && isGuarded(change)) {
+        caretRefused = true
+        continue
+      }
       if (!change.movesOnly && !make(change)) return false
       moved[index] = EditorCaret(moved[index].id, change.caretAfter, past = change.pastAfter)
     }
@@ -1902,7 +2054,12 @@ class EditSession(
           patch.expectedItemVersions,
           patch.updatedItemVersions,
         )
-    submit(request(patch), expected, before, textEdits)
+    submit(
+      if (caretRefused) RdApplyPatchRequest(patch) else request(patch),
+      expected,
+      before,
+      textEdits,
+    )
     report(textEdits)
     return true
   }
@@ -1959,7 +2116,9 @@ class EditSession(
    * After every edit command JetBrains Client sends an empty transparent command; it advances the
    * command chain. [checksEdit]: it also expects the document's version; see [replace].
    */
-  private fun sendTransparentMarker(checksEdit: Boolean = false) {
+  private fun sendTransparentMarker(
+    checksEdit: Boolean = pending.lastOrNull()?.request is RdApplyPatchRequest,
+  ) {
     val commandId = commands.next()
     val meta = undoMeta()
     val patch =
@@ -2033,14 +2192,14 @@ class EditSession(
       again.edits = edits
       again.checksEdit = checksEdit
       if (resendReplayed) {
-        again.requestId = send(request)
+        again.requestId = sendOrHold(request)
         again.sentAfter = applied
       }
       pending.addLast(again)
       debug { "replayed #${again.requestId} ${describe(patch)}" }
       return
     }
-    val requestId = send(request)
+    val requestId = sendOrHold(request)
     debug {
       "send #$requestId ${request::class.simpleName} ${describe(patch)} -> text ${text.length} chars, caret $caret ($selectionStart..$selectionEnd)"
     }
@@ -2116,6 +2275,7 @@ class EditSession(
     // Compared before the listeners hear of it: one of them puts a saved caret back
     // (ClientSession.restoreCaret → moveCaret), which moves our editor version one step on.
     val matches = versionsMatch(patch.updatedItemVersions, "updated")
+    guardBackendText(patch, edits)
     report(edits)
     return matches
   }
@@ -2141,6 +2301,15 @@ class EditSession(
       }
     }
     return true
+  }
+
+  /** A comparison replaces the whole text; any other change moves the deleted lines. */
+  private fun guardBackendText(patch: RdPatch, edits: List<TextEdit>) {
+    val isNewText = edits.any { it.wholeText } || patch.changes.any { it is RdResetDocumentChange }
+    confirmedGuards = if (isNewText) null else confirmedGuards?.movedBy(edits)
+    guardComparedText()
+    if (confirmedGuards != null) awaitsLinesOf = null
+    else if (isNewText && comparison != null) awaitLines()
   }
 
   /** Applies [item]; the change of the text, if it is one, for [changed]. */
@@ -2230,12 +2399,16 @@ class EditSession(
     }
   }
 
-  /** Same document changes and same final carets: the backend did exactly what we did locally. */
+  /**
+   * Same changes of this document and same final carets: the backend did exactly what we did
+   * locally. An edit in a Unified diff is answered with the change of the file too.
+   */
   private fun sameEdit(speculative: RdPatch, answer: RdPatch): Boolean {
     fun edits(patch: RdPatch) =
-      patch.changes.filterIsInstance<RdDocumentChange>().map {
-        Triple(it.offset, it.oldText, it.newText)
-      }
+      patch.changes
+        .filterIsInstance<RdDocumentChange>()
+        .filter { it.documentId == identity.documentId }
+        .map { Triple(it.offset, it.oldText, it.newText) }
     // By editor: the backend tells of all editors of the document, in an order of its own.
     fun lastCarets(patch: RdPatch) =
       patch.changes

@@ -7,19 +7,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.DiffChange
 import io.github.safeuq.ideate.client.session.DiffSide
 import io.github.safeuq.ideate.client.session.DiffTab
+import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.boundsOfText
@@ -155,6 +159,65 @@ class DiffFocusTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/796
+   *
+   * In a Unified diff the soft keyboard opens for a line of the file and goes away with a tap on a
+   * deleted line, which takes no letters.
+   */
+  @Test
+  fun `the soft keyboard is there for the file's lines of a Unified diff only`() {
+    fakeBackend.backend { protocol ->
+      protocol.expectEditorSchemes()
+      val text = "int a = 1;\nint b = 10;\nint b = 100;\n"
+      protocol.openDocument(protocol.addSolution(1, "/home/demo").projectId, PATH, text)
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fakeBackend.backend { protocol -> protocol.sendEditorSchemes() }
+    fakeBackend.settle()
+    // Line 1, "int b = 10;", is the old revision's.
+    val numbers =
+      UnifiedLineNumbers(
+        left = listOf(DiffChange(0, 2, 0, 2)),
+        right = listOf(DiffChange(0, 1, 0, 1), DiffChange(2, 3, 1, 2)),
+      )
+    showUi(
+      1200,
+      800,
+      {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalEditorTextInput provides { Modifier.testTag("soft keyboard") },
+        ) {
+          val state = session.state.collectAsState().value
+          val file = state.editors.single().copy(editable = true)
+          val side = DiffSide("The file", "unified")
+          ClientScreen(
+            state.copy(
+              diffs = mapOf(file.path to DiffTab(listOf(side), unifiedLineNumbers = numbers)),
+              embeddedEditors = mapOf(side.key to file),
+            ),
+            session,
+          )
+        }
+      },
+    ) {
+      mainClock.advanceTimeBy(1_000)
+      waitForIdle()
+      val title = boundsOfText("The file")
+      fun tap(line: Int): Boolean {
+        val middle = title.bottom + FIRST_ROW_MIDDLE + ROW_HEIGHT * line
+        onRoot().performTouchInput { click(Offset(title.left.toPx() + 150, middle.toPx())) }
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        return onAllNodesWithTag("soft keyboard").fetchSemanticsNodes().isNotEmpty()
+      }
+      assertEquals(listOf(true, false, true), listOf(0, 1, 2).map(::tap))
+    }
+  }
+
   private fun ComposeUiTest.focusedSide(): String? {
     val right = boundsOfText("The right side").left
     val left = boundsOfText("The left side").left
@@ -173,5 +236,7 @@ class DiffFocusTest {
     const val PATH = "/home/demo/Main.java"
     /** A side starts this much before its title at most: the lock comes first. */
     val TITLE_ICON_ROOM = 40.dp
+    val FIRST_ROW_MIDDLE = 24.dp
+    val ROW_HEIGHT = 21.dp
   }
 }

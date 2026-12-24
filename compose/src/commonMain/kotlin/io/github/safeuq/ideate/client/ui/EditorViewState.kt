@@ -26,6 +26,7 @@ import io.github.safeuq.ideate.client.session.InlineHint
 import io.github.safeuq.ideate.client.session.LineAnnotation
 import io.github.safeuq.ideate.client.session.LineBreakpoint
 import io.github.safeuq.ideate.client.session.Lookup
+import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.session.VisualLines
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import kotlin.reflect.KProperty
@@ -275,8 +276,9 @@ internal class EditorCaretMemory(addedLogpointBox: AddedLogpointBox?) {
 /** The editor's focus, and what takes it or waits for it; kept when another file shows. */
 internal class EditorFocus(val focusRequester: FocusRequester) {
   /**
-   * The user clicked into the text. A diff side takes the focus by itself when the diff opens; the
-   * soft keyboard waits for this.
+   * The user clicked last into text that can be typed in. A diff side takes the focus by itself
+   * when the diff opens; the soft keyboard waits for this. A deleted line of a Unified diff takes
+   * no typing, so a click there closes the keyboard.
    */
   var textClicked by mutableStateOf(false)
   var focused by mutableStateOf(false)
@@ -319,6 +321,7 @@ internal class EditorLatest {
   }
 
   var lines by LatestState<DocumentLines>()
+  var unifiedLineNumbers by LatestState<UnifiedLineNumbers?>()
   var visual by LatestState<VisualLines>()
   var mapper by LatestState<EditorCoordinateMapper>()
   var rowGaps by LatestState<Map<Int, Int>>()

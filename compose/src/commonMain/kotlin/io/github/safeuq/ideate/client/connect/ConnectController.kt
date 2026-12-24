@@ -1064,7 +1064,7 @@ class ConnectController(
     if (storedLostEdits == null) return
     storingEdits?.cancel()
     storingEdits = main.launch {
-      var seen = emptyMap<String, Long>()
+      var seen = emptySet<Pair<String, Long>>()
       while (connection.lifetime.isAlive) {
         val answer = CompletableDeferred<List<UnconfirmedFile>>()
         connection.askUnconfirmedEdits { answer.complete(it) }
@@ -1072,10 +1072,10 @@ class ConnectController(
         val files = withTimeoutOrNull(UNCONFIRMED_EDITS_MILLIS) { answer.await() } ?: continue
         val atOnce = connection.disconnected.value || !inForeground
         keepEdits(
-          files.filter { atOnce || seen[it.path] == it.oldestRequest },
+          files.filter { atOnce || it.path to it.oldestRequest in seen },
           attempt?.address,
         )
-        seen = files.associate { it.path to it.oldestRequest }
+        seen = files.mapTo(mutableSetOf()) { it.path to it.oldestRequest }
         delay(UNCONFIRMED_EDITS_MILLIS)
       }
     }

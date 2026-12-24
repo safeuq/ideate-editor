@@ -859,7 +859,6 @@ class DiffTabTest {
     fakeBackend.backend { it.resetDocument(documentId, "class Other {}") }
     fakeBackend.settle()
     assertEquals("class Other {}", text(), "after an edit")
-    // Deviation D88: the backend lets it be edited, Ideate doesn't.
     fakeBackend.backend { protocol ->
       protocol.documentsOperationModel.documents[documentId]!!
         .textControls[unified]!!
@@ -868,7 +867,7 @@ class DiffTabTest {
     }
     fakeBackend.settle()
     assertEquals(
-      false,
+      true,
       session.state.value.embeddedEditors.getValue(embeddedEditorKey(unified)).editable,
     )
   }

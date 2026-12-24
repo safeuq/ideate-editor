@@ -214,6 +214,50 @@ class EditRetryTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/796
+   *
+   * In a Unified diff the backend answers a letter with the change of the file too. That is no
+   * other answer: taking it for one undid and repeated every letter still on its way.
+   */
+  @Test
+  fun aChangeOfAnotherDocumentIsNoDifferentAnswer() {
+    session.type('a')
+    session.type('b')
+    val answer = insert(0, "a", 0, 1)
+    val other = RdDocumentIdWithFileId(RdFileIdOld("file", "Other.java"))
+    val inFile =
+      answer.changes.filterIsInstance<RdDocumentChange>().single().let {
+        RdDocumentChange(
+          40,
+          40,
+          it.newText,
+          it.oldText,
+          it.modificationKind,
+          90,
+          null,
+          false,
+          other,
+          RdDocumentVersion(8, 8),
+          RdDocumentVersion(7, 7),
+          "",
+        )
+      }
+    edits.clear()
+    session.response(
+      1,
+      RdPatch(
+        listOf(inFile) + answer.changes,
+        emptyList(),
+        answer.expectedItemVersions,
+        answer.updatedItemVersions,
+      ),
+    )
+    assertEquals("ab", session.text)
+    assertEquals(emptyList(), edits)
+    assertTrue(outOfStep.isEmpty())
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/47
    *
    * An answer unlike the guess rebases: the pending edits are undone, it is applied with its

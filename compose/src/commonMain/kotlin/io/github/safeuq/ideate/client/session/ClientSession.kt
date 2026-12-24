@@ -199,6 +199,7 @@ import com.jetbrains.rd.ide.model.ToolWindowComponentId
 import com.jetbrains.rd.ide.model.ToolbarKindModel
 import com.jetbrains.rd.ide.model.TooltipProviderModel
 import com.jetbrains.rd.ide.model.UndoParametersDocumentExtension
+import com.jetbrains.rd.ide.model.UnifiedDiffState
 import com.jetbrains.rd.ide.model.VcsGutterMarkHighlighterModel
 import com.jetbrains.rd.ide.model.VcsGutterMarkerId
 import com.jetbrains.rd.ide.model.VirtualFileArrayTimestampModel
@@ -6504,7 +6505,7 @@ class ClientSession(
         // Files only: nothing tells a password field from the commit message box, both text
         // controls
         // of kind Unknown without a file.
-        filePathOf(documentId)?.let {
+        (filePathOf(documentId) ?: comparedPathOf(editSession))?.let {
           editSession.unconfirmed(it, savedTexts[it], state.value.shownProject)
         }
       }
@@ -8944,9 +8945,16 @@ class ClientSession(
           diffTickLocks.unlock(key)
         }
       }
-      // Row 96 logging: what the unified viewer's state holds, for the two-column gutter later.
       for (viewer in DiffViewerTree.unifiedViewers(control)) {
         viewer.foldingSettings.advise(compositeLifetime) { refresh() }
+        (viewer.rightDocumentId as? RdDocumentIdWithFileId)?.let {
+          comparedFiles[viewer.editorId] = it
+          namePathOf(it)
+        }
+        compositeLifetime.onTermination {
+          comparisons -= viewer.editorId
+          comparedFiles -= viewer.editorId
+        }
         viewer.state.advise(compositeLifetime) { state ->
           val unified = state ?: return@advise
           logOnce(
@@ -8954,6 +8962,8 @@ class ClientSession(
               " leftSegments ${unified.leftSegments.size} ${unified.leftSegments.map { "${it.start1}-${it.end1}/${it.start2}-${it.end2}" }}" +
               " rightSegments ${unified.rightSegments.size} ${unified.rightSegments.map { "${it.start1}-${it.end1}/${it.start2}-${it.end2}" }}",
           )
+          comparisons[viewer.editorId] = unified
+          passComparison(viewer.editorId)
           refresh()
         }
       }
@@ -9071,13 +9081,12 @@ class ClientSession(
     }
     if (editSessions[documentId] != null) createEditSession(controlLifetime, documentId, controlId)
     control.isReadonly.advise(controlLifetime) { isReadonly ->
-      // Deviation D88 (docs/deviations.md): a Unified diff's one editor has a made-up document of
-      // both files: typing there would have
-      // to be sorted into the file it belongs to (UnifiedDiffViewer.MyOnesideDocumentListener).
-      if (isReadonly || documentId !is RdDocumentIdWithFileId) editableSides -= key
+      // A Unified diff's one editor has a made-up document of both files; the backend sorts each
+      // edit into the file (UnifiedDiffViewer.MyOnesideDocumentListener).
+      if (isReadonly) editableSides -= key
       else {
         editableSides += key
-        namePathOf(documentId)
+        if (documentId is RdDocumentIdWithFileId) namePathOf(documentId)
       }
       if (key in sideClaims[documentId].orEmpty()) publishDocument(documentId)
     }
@@ -9274,7 +9283,8 @@ class ClientSession(
             moveExecutionPoint(documentId, edits)
             moveInlineWatches(documentId, edits)
             // The backend can't be the one who edits then.
-            disconnectedRequests.edited(pathOf(documentId))
+            val compared = editSessions[documentId]?.let(::comparedPathOf)
+            disconnectedRequests.edited(compared ?: pathOf(documentId))
             filePathOf(documentId)?.let(savedTexts::edited)
             if (!documentTexts[documentId].isNullOrEmpty())
               recentPlaces.textChanged(pathOf(documentId), edits)
@@ -9305,6 +9315,12 @@ class ClientSession(
         tooManyCarets = { showNotice(IdeateBundle.message("editor.max.carets.hint", MAX_CARETS)) },
         indentsWithTabs = { indentsWithTabs(mutableState.value.statusWidgets) },
         tabSize = { tabSizes[documentId] ?: IndentGuides.TAB_SIZE },
+        later = { millis, action ->
+          kotlinx.coroutines.CoroutineScope(ended + Dispatchers.Default).launch {
+            delay(millis)
+            onRd(action)
+          }
+        },
       )
     editSessions[documentId] = session
     // Before the patches: they have the carets of all the editors.
@@ -9314,7 +9330,37 @@ class ClientSession(
     fetchWritable(documentId)
     earlyPatches.remove(documentId)?.forEach(session::backendPatch)
     replayingEarlyPatches = false
+    passComparison(controlId)
     controlLifetime.onTermination { editorClosed(documentId, session, controlId) }
+  }
+
+  /** The last comparison of each Unified diff, by its editor. */
+  private val comparisons = mutableMapOf<TextControlId, UnifiedDiffState>()
+
+  /** The file each Unified diff shows on its right, by its editor. */
+  private val comparedFiles = mutableMapOf<TextControlId, RdDocumentIdWithFileId>()
+
+  /** The file a Unified diff's text is edited in; null for any other editor and an old revision. */
+  private fun comparedPathOf(session: EditSession): String? =
+    comparedFiles.entries
+      .firstOrNull { (editorId, _) ->
+        session.hasEditor(editorId) && comparisons[editorId]?.masterSide != RdDiffSide.LEFT
+      }
+      ?.let { filePathOf(it.value) }
+
+  /**
+   * Tells the editor which lines are the file's (`UnifiedDiffViewer.apply` guards the others). The
+   * comparison comes with the diff's window, the edit session with its text.
+   */
+  private fun passComparison(editorId: TextControlId) {
+    val compared = comparisons[editorId] ?: return
+    val session = editSessions.values.firstOrNull { it.hasEditor(editorId) } ?: return
+    val fileLines =
+      if (compared.masterSide == RdDiffSide.LEFT) compared.leftSegments else compared.rightSegments
+    session.compared(
+      compared.unifiedDocumentVersion,
+      fileLines.map { DiffChange(it.start1, it.end1, it.start2, it.end2) },
+    )
   }
 
   /** The document's session ends with its last editor. */
