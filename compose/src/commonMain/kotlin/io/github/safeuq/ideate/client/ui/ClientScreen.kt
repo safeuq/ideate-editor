@@ -1467,6 +1467,7 @@ fun ClientScreen(
         editorPlaces,
         tabRow,
         breadcrumbsFooter = layout == ScreenLayout.PORTRAIT,
+        stripsScroll = phoneWidth || layout == ScreenLayout.COMPACT,
         onToggleProblems = {
           problemsTab = ProblemsTab.FILE
           barClick(ToolWindow.PROBLEMS)
@@ -1611,6 +1612,7 @@ fun ClientScreen(
                   when {
                     bottomShown -> scrolls(Side.BOTTOM, dragX, down)
                     tabRow.contains(down) -> tabRow.canScroll(dragX)
+                    editorPlaces.stripScrollsAt(down, dragX) -> true
                     else -> editorScroll.canScroll(dragX) || editorPlaces.diffScrollsAt(down, dragX)
                   }
                 Page.RIGHT -> scrolls(Side.RIGHT, dragX, down)
@@ -2163,6 +2165,8 @@ private fun EditorIsland(
   tabRow: TabRowScroll,
   /** A phone held upright: the breadcrumbs under the editor, not in the status bar. */
   breadcrumbsFooter: Boolean,
+  /** The phone's layout, upright or sideways: a too wide strip scrolls ([EditorStrips]). */
+  stripsScroll: Boolean,
   /** A click on the problem counter at the editor's corner. */
   onToggleProblems: () -> Unit,
   modifier: Modifier,
@@ -2330,6 +2334,13 @@ private fun EditorIsland(
         }
       if (selected.path in state.editedWhileDisconnected)
         EditorNotificationPanel(IdeateBundle.message("editor.waiting.for.network"))
+      EditorStrips(
+        state.editorStrips[selected.path].orEmpty().filter { it.top },
+        state,
+        session,
+        stripsScroll,
+        editorPlaces,
+      )
       Box(
         Modifier.fillMaxWidth()
           .weight(1f)
@@ -2461,6 +2472,13 @@ private fun EditorIsland(
           },
         )
       }
+      EditorStrips(
+        state.editorStrips[selected.path].orEmpty().filterNot { it.top },
+        state,
+        session,
+        stripsScroll,
+        editorPlaces,
+      )
       if (breadcrumbsFooter)
         EditorBreadcrumbs(
           state,

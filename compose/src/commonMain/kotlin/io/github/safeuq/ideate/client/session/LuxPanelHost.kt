@@ -75,10 +75,18 @@ internal class LuxPanelHost(
   private val lifetime: Lifetime,
   luxId: Int,
   private val log: (String) -> Unit,
+  /**
+   * The UI gives the panel the size it asks for (`preferredSize`). The backend's window asks for
+   * the size it has whenever it is moved or shown (`LuxWindowPeer.setBounds`, `setVisible`), so it
+   * is moved and shown only once it has the panel's size: else two notes that asked for 431 x 81
+   * went back to the 347 x 39 of a window made for one.
+   */
+  showWhenSized: Boolean = false,
 ) {
   val surface = LuxDialog(luxId, false, true, true, "", 0, 0)
   private val locals = linkedMapOf<LxLocalComponentId, List<PanelLocal>>()
   private val hidden = mutableSetOf<LxLocalComponentId>()
+  private val showWhenSized = showWhenSized && panel.layoutSource == LuxLayoutSource.Frontend
 
   private fun publishLocals() {
     surface.locals = locals.filterKeys { it !in hidden }.values.flatten()
@@ -86,6 +94,10 @@ internal class LuxPanelHost(
 
   init {
     surface.focusable = panel.focusableOnFrontend
+    panel.preferredSize.advise(lifetime) {
+      surface.preferredHeight = it.height
+      surface.preferredWidth = it.width
+    }
     if (panel.layoutSource != LuxLayoutSource.Frontend)
       panel.preferredSize.advise(lifetime) { preferred ->
         panel.size.set(LuxDialogs.fitToScreen(preferred))
@@ -122,8 +134,10 @@ internal class LuxPanelHost(
     }
     if (panel.graphicsConfiguration.valueOrNull == null)
       panel.graphicsConfiguration.set(LuxDialogs.CONFIGURATION)
-    if (panel.position.valueOrNull == null) panel.position.set(LxPoint(0.0, 0.0))
-    panel.visible.set(true)
+    if (!this.showWhenSized) {
+      if (panel.position.valueOrNull == null) panel.position.set(LxPoint(0.0, 0.0))
+      panel.visible.set(true)
+    }
     // The panel may have been painted for an earlier connection (the backend keeps it), and then
     // nothing new arrives: ask for a frame, as LuxFrontendPanelAdapter.forceHostToRepaint does.
     panel.requestRepaint.start(lifetime, Unit)
@@ -177,8 +191,23 @@ internal class LuxPanelHost(
     if (!panel.isBound) return
     surface.x = x
     surface.y = y
-    panel.position.set(LxPoint(x.toDouble(), y.toDouble()))
-    if (panel.layoutSource == LuxLayoutSource.Frontend) panel.size.set(LxSize(width, height))
+    val size = LxSize(width, height)
+    if (showWhenSized && panel.size.valueOrNull != size) {
+      panel.size.set(size)
+      // The backend answers after it got the size.
+      panel.requestRepaint.start(lifetime, Unit).result.advise(lifetime) {
+        if (!panel.isBound || panel.size.valueOrNull != size) return@advise
+        place()
+        panel.visible.set(true)
+      }
+      return
+    }
+    place()
+    if (panel.layoutSource == LuxLayoutSource.Frontend) panel.size.set(size)
+  }
+
+  private fun place() {
+    panel.position.set(LxPoint(surface.x.toDouble(), surface.y.toDouble()))
   }
 
   /** Asks the backend to paint the panel again, whole. */

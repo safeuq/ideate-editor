@@ -604,6 +604,11 @@ data class SessionState(
   /** Diff tabs by their [EditorFile.path] in [editors], e.g. `diff:2:RdFileIdInMem(…)`. */
   val diffs: Map<String, DiffTab> = emptyMap(),
   /**
+   * What the backend shows over and under the text of a file, by [EditorFile.path], e.g. "Project
+   * JDK is not defined" with "Setup SDK".
+   */
+  val editorStrips: Map<String, List<EditorStrip>> = emptyMap(),
+  /**
    * Change marks of a diff side whose file has a tab, by side key: the pane draws them over the
    * tab's own highlights.
    */

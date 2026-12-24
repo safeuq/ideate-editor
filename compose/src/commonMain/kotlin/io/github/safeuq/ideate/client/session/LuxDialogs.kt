@@ -96,6 +96,10 @@ class LuxDialog(
    * window's console at `LxRect(0, 28, 900, 272)`; see [LuxPanelHost].
    */
   var locals by mutableStateOf(emptyList<PanelLocal>())
+  /** The height a panel asks for (`LxPanel.preferredSize`), e.g. 39 for a strip over an editor. */
+  var preferredHeight by mutableIntStateOf(0)
+  /** The width it asks for, e.g. 716: its whole text and its links. */
+  var preferredWidth by mutableIntStateOf(0)
   /** `LxPanel.focusableOnFrontend`: false for a panel that a press leaves without the focus. */
   var focusable by mutableStateOf(true)
   /** Bumped when [batches] gets more; the UI drains the queue then. */

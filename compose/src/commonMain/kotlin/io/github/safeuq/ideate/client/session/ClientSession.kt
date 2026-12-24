@@ -665,6 +665,27 @@ class ClientSession(
    * only.
    */
   private val diffPanels = mutableMapOf<String, MutableMap<Int, LuxPanelHost>>()
+
+  private val editorStrips =
+    EditorStrips(
+      { luxId -> luxProtocol?.luxModel?.components?.get(luxId) as? LxPanel },
+      ::log,
+      ::publishEditorStrips,
+    )
+
+  /** By path; a file with two composites shows the newest one's, as its edit session does. */
+  private fun publishEditorStrips() {
+    val byPath =
+      newestComposites.entries
+        .mapNotNull { (fileId, compositeId) ->
+          val path = (fileId as? RdFileIdNew)?.let { documentPaths[it.backendId] }
+          path?.let { it to editorStrips.of(compositeId) }
+        }
+        .filter { (_, strips) -> strips.isNotEmpty() }
+        .toMap()
+    mutableState.update { if (it.editorStrips == byPath) it else it.copy(editorStrips = byPath) }
+  }
+
   /** The untabbed documents with an edit session, by [embeddedEditorKey] of their text control. */
   private val embeddedKeys = mutableMapOf<RdDocumentId, String>()
   /**
@@ -4302,6 +4323,17 @@ class ClientSession(
     panelMouse.toSend(event)?.let { diffPanels[path]?.get(id)?.event(it) }
   }
 
+  /** The place and size of the strip [id] over or under a text; see [LuxPanelHost.resize]. */
+  fun resizeEditorStrip(id: Int, x: Int, y: Int, width: Int, height: Int) = onRd {
+    editorStrips.host(id)?.resize(x, y, width, height)
+  }
+
+  fun repaintEditorStrip(id: Int) = onRd { editorStrips.host(id)?.repaint() }
+
+  fun editorStripEvent(id: Int, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
+    panelMouse.toSend(event)?.let { editorStrips.event(id, it) }
+  }
+
   fun luxEvent(dialogId: Int, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
     panelMouse.toSend(event)?.let { luxDialogs?.send(dialogId, it) }
   }
@@ -6471,6 +6503,7 @@ class ClientSession(
         // control comes before the composite's model, so record the newest composite now: the edit
         // session built for that control must name it, or its file editor id is refused.
         newestComposites.recordComposite(compositeId.fileId, compositeId, compositeLifetime)
+        editorStrips.follow(compositeId, compositeLifetime)
         (compositeId.fileId as? RdFileIdNew)
           ?.let { documentPaths[it.backendId] }
           ?.let { path ->
@@ -6529,6 +6562,9 @@ class ClientSession(
           // No text editor in the model: nothing better than the guess, so sessions held for it go
           // on.
           if (textEditor == null) editSessions.values.forEach { it.fileEditorArrived(guessed) }
+          textEditor?.model?.topBottomComponentsUpdates?.advise(compositeLifetime) {
+            editorStrips.update(compositeId, compositeLifetime, it)
+          }
           textEditor?.id?.let { real ->
             if (real != guessed)
               log("Composite $compositeId: text editor index ${real.index}, not ${guessed.index}")
@@ -8635,6 +8671,7 @@ class ClientSession(
    */
   private fun nameDocument(backendId: Int, path: String) {
     documentPaths[backendId] = path
+    publishEditorStrips()
     sideClaims.keys.forEach(::publishPreviews)
     unnamedComposites.remove(backendId)?.let { compositeIds[path] = it }
     // Replace the placeholder at its index so the tab keeps its position.

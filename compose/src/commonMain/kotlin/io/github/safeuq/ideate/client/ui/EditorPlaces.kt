@@ -22,6 +22,13 @@ class EditorPlaces {
   private val byPath = mutableMapOf<String, EditorPlace>()
   private val diffs = mutableMapOf<String, DiffPlace>()
 
+  /** The strips on the screen that scroll sideways ([EditorStrips]). */
+  internal val strips = mutableListOf<TabRowScroll>()
+
+  internal fun stripScrollsAt(down: Offset, dragX: Float): Boolean = strips.any {
+    it.contains(down) && it.canScroll(dragX)
+  }
+
   internal fun of(path: String): EditorPlace = byPath.getOrPut(path) { EditorPlace() }
 
   /** The diff tab at [path] while it shows the sides [sideKeys]; another file starts anew. */
