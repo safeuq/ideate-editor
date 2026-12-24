@@ -1,6 +1,7 @@
 # Files with Text and Preview (issue 739)
 
-Written 2026-12-24 22:35 IST. Sources: intellij-community 263.7307.200. Built so far: the tab of a picture (push 1).
+Written 2026-12-24 22:35 IST. Sources: intellij-community 263.7307.200. Built so far: the tab of a picture (push 1); Markdown as blocks and
+its view, not shown anywhere yet (push 2).
 
 ## 1. Who makes the preview
 
