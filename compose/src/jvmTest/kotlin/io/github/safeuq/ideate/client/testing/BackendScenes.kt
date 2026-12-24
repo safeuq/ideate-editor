@@ -957,8 +957,16 @@ internal fun IProtocol.showBackendPopup(
   projectId: RdProjectId,
   content: BeControl,
   position: BePopupPositionContext?,
+  /** False for a tooltip. */
+  focused: Boolean = true,
 ): BeAbstractPopup =
-  showPopup(id, projectId, DefaultPopupContent(content, BeControlSizeCustom(200, 100)), position)
+  showPopup(
+    id,
+    projectId,
+    DefaultPopupContent(content, BeControlSizeCustom(200, 100)),
+    position,
+    focused,
+  )
 
 /**
  * The backend shows list popup [id] titled [title] with one row per [rows] text, as a `ListPopup`
@@ -984,11 +992,12 @@ private fun IProtocol.showPopup(
   projectId: RdProjectId,
   popupContent: BePopupContent,
   position: BePopupPositionContext?,
+  focused: Boolean = true,
 ): BeAbstractPopup {
   val settings =
     BeAbstractPopupSettings(
       "",
-      true,
+      focused,
       false,
       false,
       false,

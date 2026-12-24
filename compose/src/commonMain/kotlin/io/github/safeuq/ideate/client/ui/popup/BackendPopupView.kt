@@ -110,10 +110,29 @@ import kotlin.math.roundToInt
  * Escape, Back or a tap outside cancels.
  */
 @Composable
-fun BackendPopups(popups: List<BackendPopup>, session: ClientSession) {
-  val top = popups.lastOrNull() ?: return
+fun BackendPopups(
+  popups: List<BackendPopup>,
+  session: ClientSession,
+  modifier: Modifier = Modifier,
+) {
+  val top = popups.lastOrNull()
   // Back and a tap outside go to the newest popup, as Escape does in IntelliJ.
-  LocalBackHandler.current(true) { session.popupCancel(top) }
+  LocalBackHandler.current(top != null) { top?.let(session::popupCancel) }
+  val button = with(LocalDensity.current) { top?.button?.toPixels(this) }
+  // Also with no popup: Compose tells what is under the pointer that it left (Exit) when a layer
+  // comes in between, and the backend closes a tooltip on that (issue 672).
+  PopupLayer(
+    top?.cancelOnClickOutside ?: true,
+    { top?.let(session::popupCancel) },
+    button,
+    modifier,
+  ) {
+    if (top != null) PopupColumn(popups, session)
+  }
+}
+
+@Composable
+private fun PopupColumn(popups: List<BackendPopup>, session: ClientSession) {
   // A later popup (the name popup's error hint) shows under the earlier one, where IntelliJ puts
   // it.
   // A popup the backend placed next to something it paints (New ▾ under its button on the welcome
@@ -129,19 +148,15 @@ fun BackendPopups(popups: List<BackendPopup>, session: ClientSession) {
     if (sizesToContent(popups.map { it.items }))
       Modifier.width(IntrinsicSize.Max).widthIn(min = popups.maxOf { it.minimumWidth }.dp)
     else Modifier.widthIn(max = Look.width)
-  val button = with(LocalDensity.current) { top.button?.toPixels(this) }
-  PopupLayer(top.cancelOnClickOutside, onCancel = { session.popupCancel(top) }, button) {
-    Column(
-      if (opener != null) {
-        val y = if (first.aboveButton) opener.top else opener.bottom
-        Modifier.anchoredAt(opener.left.dp, y.dp, first.aboveButton).then(width)
-      } else if (anchor == null)
-        Modifier.padding(top = 48.dp, start = 16.dp, end = 16.dp).then(width)
-      else Modifier.anchoredAt(anchor.x.dp, anchor.y.dp).then(width),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-      popups.forEach { popup -> key(popup.id) { BackendPopupView(popup, session) } }
-    }
+  Column(
+    if (opener != null) {
+      val y = if (first.aboveButton) opener.top else opener.bottom
+      Modifier.anchoredAt(opener.left.dp, y.dp, first.aboveButton).then(width)
+    } else if (anchor == null) Modifier.padding(top = 48.dp, start = 16.dp, end = 16.dp).then(width)
+    else Modifier.anchoredAt(anchor.x.dp, anchor.y.dp).then(width),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    popups.forEach { popup -> key(popup.id) { BackendPopupView(popup, session) } }
   }
 }
 
@@ -168,7 +183,8 @@ private fun BackendPopupView(popup: BackendPopup, session: ClientSession) {
   // keyboard itself, as IntelliJ focuses its list (`isFocused`); otherwise Escape and the arrow
   // keys reach nothing.
   val popupFocus = remember { FocusRequester() }
-  if (popup.items.none { it is PopupTextField })
+  // One the backend shows without the focus (a tooltip) leaves the keyboard where it is.
+  if (popup.model.settings.isFocused && popup.items.none { it is PopupTextField })
     // Again when a submenu closes, so the first list's keys work.
     LaunchedEffect(popup.id, popup.submenu == null) {
       if (popup.submenu == null) runCatching { popupFocus.requestFocus() }
@@ -665,6 +681,11 @@ internal fun Modifier.anchoredAt(x: Dp, y: Dp, above: Boolean = false): Modifier
  * and the holder, which shares nothing, keeps it from the layer and the screen.
  *
  * Without [cancelOnClickOutside] the layer is modal: the screen under it takes no presses.
+ *
+ * Call it right beside the screen it covers, with [modifier] to fill the window from there: in a
+ * box of its own the layer shares with nothing, so a panel's button whose tooltip opens is told
+ * that the pointer left, the backend closes the tooltip and opens it again, over and over (issue
+ * 672).
  */
 @Composable
 fun PopupLayer(
@@ -672,17 +693,18 @@ fun PopupLayer(
   onCancel: () -> Unit,
   /** The button that opened the popup, window px: a press there closes it and is not a click. */
   button: IntRect? = null,
+  modifier: Modifier = Modifier,
   content: @Composable () -> Unit,
 ) {
   Box(
-    if (cancelOnClickOutside) Modifier.fillMaxSize().then(CancelOnPressElement(onCancel, button))
+    if (cancelOnClickOutside) modifier.fillMaxSize().then(CancelOnPressElement(onCancel, button))
     else
-      Modifier.fillMaxSize().clickable(
+      modifier.fillMaxSize().clickable(
         remember { MutableInteractionSource() },
         indication = null,
       ) {},
   )
-  Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { content() }
+  Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { content() }
 }
 
 /** [button] dp as px. */

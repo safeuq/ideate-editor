@@ -1691,17 +1691,16 @@ fun ClientScreen(
 
 /**
  * Over everything: the backend's BeControl popups (New ▸ File's name) and its own menu (a right
- * click in the Git log). [modifier] makes the box fill the window, whose top left their places
- * count from: the screen's, or [overWindow] in a dialog.
+ * click in the Git log). [modifier] makes them fill the window, whose top left their places count
+ * from: the screen's, or [overWindow] in a dialog.
  */
 @Composable
 internal fun BackendOverlays(state: SessionState, session: ClientSession, modifier: Modifier) {
   val popups = state.backendPopups.filterNot { it.atCaret }
   val menu = state.contextMenu?.takeIf { it.sentByBackend }
-  if (popups.isEmpty() && menu == null) return
-  Box(modifier) {
-    BackendPopups(popups, session)
-    menu?.let {
+  BackendPopups(popups, session, modifier) // no box around it, see PopupLayer
+  menu?.let {
+    Box(modifier) {
       val anchor =
         it.anchor?.let { with(LocalDensity.current) { Offset(it.x.toPx(), it.y.toPx()) } }
       MenuAt(anchor, { state.contextMenu?.entries }, close = session::closeBackendMenu)
