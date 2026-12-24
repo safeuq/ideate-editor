@@ -2,8 +2,9 @@ package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.codeWithMe.model.RemoteControlEditorColorScheme
 import com.jetbrains.codeWithMe.model.RemoteControlSession
+import com.jetbrains.codeWithMe.model.RemoteControlThemeInfo
+import com.jetbrains.codeWithMe.model.RemoteControlUiTheme
 import com.jetbrains.codeWithMe.model.codeWithMeUnattendedHostControlModel
-import com.jetbrains.rd.ide.model.RgbColor
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
@@ -21,28 +22,27 @@ class HostThemeTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/656
    *
-   * The backend paints its panels with the editor scheme of Ideate's theme, with the parent's
-   * colours in it. It gets each scheme once, though it sends its schemes again.
+   * Ideate sends its theme without an editor scheme. The backend would make it its current one and
+   * save its name over the scheme the user chose there.
    */
   @Test
-  fun theBackendGetsTheThemesEditorScheme() {
-    val sent = mutableListOf<RemoteControlEditorColorScheme>()
+  fun theThemeGoesOutWithoutAnEditorScheme() {
+    val themes = mutableListOf<RemoteControlThemeInfo>()
+    val schemes = mutableListOf<RemoteControlEditorColorScheme>()
     fakeBackend.backend { protocol ->
       protocol.addSolution(1, "/work/alpha")
       protocol.expectEditorSchemes()
       val remote = RemoteControlSession()
       protocol.codeWithMeUnattendedHostControlModel.session.set(remote)
-      remote.setHostEditorColorScheme.advise(Lifetime.Eternal) { sent += it }
+      remote.setHostTheme.advise(Lifetime.Eternal) { themes += it }
+      remote.setHostEditorColorScheme.advise(Lifetime.Eternal) { schemes += it }
     }
     fakeBackend.settle()
     fakeBackend.session("/work/alpha")
     fakeBackend.settle()
-    repeat(2) {
-      fakeBackend.backend { it.sendEditorSchemes() }
-      fakeBackend.settle()
-    }
-    assertEquals(listOf("Islands Dark" to true), sent.map { it.baseName to it.isDark })
-    val text = sent.single().textAttributesPairs.single { it.key == "TEXT" }
-    assertEquals(RgbColor(0x1E, 0x1F, 0x22), text.textAttributes.backgroundColor)
+    fakeBackend.backend { it.sendEditorSchemes() }
+    fakeBackend.settle()
+    assertEquals(listOf(null), themes.map { (it as RemoteControlUiTheme).editorColorScheme })
+    assertEquals(emptyList(), schemes)
   }
 }

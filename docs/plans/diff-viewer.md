@@ -748,3 +748,14 @@ Compared with JetBrains Client in Islands Light, the same file in both:
 - 655: `LuxEventSynchronizer.mousePressed` asks for the focus on every press, and Swing gives it only to a panel with `LxPanel.focusableOnFrontend`. Ideate gave it to every panel. A Settings page is focusable, and typing in its fields works as before.
 
 The rest of the diff in Islands Light looks like the client's by eye, except the old revision's field names (issue 659).
+
+## Addendum 2026-12-24 13:31 IST: issue 656 again, no editor scheme for the backend
+
+Commit 6fd6b50c sent the theme's editor scheme to the backend, and it is taken out again.
+
+| Saved on the backend, `colors.scheme.xml` | Before | After connecting with Islands Light, Save All and a stop |
+|---|---|---|
+| with the scheme sent (6fd6b50c) | High contrast | _@client_Light |
+| without it | High contrast | High contrast |
+
+`EditorColorsManagerImpl.getState` saves the current scheme's name, and `addNewTempEditorColorScheme` makes the client's scheme the current one. After a restart no scheme has that name, so `loadState` falls back to the default and the user's choice is gone. The dark edges in a light theme are back until there is a way that changes nothing on the backend.
