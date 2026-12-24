@@ -62,6 +62,9 @@ class EditorSplitsTest {
     KeymapManager.loadState(null)
   }
 
+  /** The status bar's text instead of the last log line, which has a time in it. */
+  private var statusText: String? = null
+
   /** One.java and Two.java open in one window, Two.java selected. */
   private fun screen(width: Int = 1200, height: Int = 700, check: ComposeUiTest.() -> Unit) {
     KeymapManager.loadState("""<active_keymap name="${Keymap.MAC_OS_X_10_5_PLUS_KEYMAP}" />""")
@@ -82,7 +85,8 @@ class EditorSplitsTest {
       height,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          ClientScreen(session.state.collectAsState().value, session, windows = windows)
+          val state = session.state.collectAsState().value.copy(failure = statusText)
+          ClientScreen(state, session, windows = windows)
         }
       },
       check,
@@ -280,12 +284,12 @@ class EditorSplitsTest {
    */
   @Test
   fun threeWindowsOnOneIsland() = screen {
+    statusText = "Status"
     clickEditor(0.5f)
     run(SplitActions.MOVE_RIGHT)
     run(SplitActions.SPLIT_DOWN)
     assertEquals("*One | *Two | (*Two)", shown())
-    // The status bar's last line begins with the time.
-    assertScreenshot("editor-splits-three", maxDifferent = 0.003)
+    assertScreenshot("editor-splits-three")
   }
 
   /**
