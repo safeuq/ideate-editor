@@ -81,4 +81,31 @@ class BreadcrumbsTest {
     val request = asked.single().toString()
     assertTrue("Main.java" in request && "Dummy.txt" !in request, request)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/816
+   *
+   * After the last tab is closed only the project is left, as in JetBrains Client.
+   */
+  @Test
+  fun aClosedFileLeavesTheProject() {
+    lateinit var solution: Solution
+    fakeBackend.backend { protocol ->
+      solution = protocol.addSolution(1, "/home/demo")
+      answerBreadcrumbs(solution, "demo", "Main.java")
+      protocol.openDocument(solution.projectId, "/home/demo/Main.java", "class A {}\n")
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fakeBackend.backend { solution.navigationBarModel.updateNavBar.fire(Unit) }
+    fakeBackend.settle()
+    assertEquals(listOf("demo", "Main.java"), session.state.value.shownBreadcrumbs.map { it.text })
+    fakeBackend.backend { answerBreadcrumbs(solution) }
+    val window = session.state.value.splitters.currentWindow
+    session.closeEditors(window.paths, window.id)
+    fakeBackend.settle()
+    assertEquals(null, session.state.value.selectedEditor)
+    assertEquals(listOf("demo"), session.state.value.shownBreadcrumbs.map { it.text })
+  }
 }

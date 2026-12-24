@@ -833,13 +833,13 @@ data class SessionState(
 ) {
   /**
    * The status bar's breadcrumbs: for a terminal in the editor only its name, as JetBrains Client's
-   * status bar shows it; the backend has no path for it.
+   * status bar shows it; the backend has no path for it. With no open file only the project.
    */
   val shownBreadcrumbs: List<Crumb>
     get() =
       selectedTerminalEditor?.let {
         listOf(Crumb(NO_CRUMB_NODE, it.name, null, canNavigate = false, inFile = false))
-      } ?: crumbBar?.crumbs ?: breadcrumbs
+      } ?: crumbBar?.crumbs ?: if (selectedEditor == null) breadcrumbs.take(1) else breadcrumbs
 
   /**
    * The status bar's widgets: without the file's own (its caret, encoding, …) while a terminal is

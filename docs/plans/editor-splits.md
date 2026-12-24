@@ -460,3 +460,18 @@ part before it (comment in `JetBrainsWorkspace.save`).
 
 JetBrains Client saves its tabs only on Exit, and asks twice: whether to keep the backend running, and
 then to share the experience.
+
+## Addendum (2026-12-25, 04:51 IST): a floating keyboard, no open file, and the kept file in JetBrains Client (815, 816)
+
+**815.** `SoftKeyboard.isOpen` asked how much room the keyboard takes at the bottom. Gboard floats over
+a free window and takes none (0 px), so an open keyboard counted as closed, and `giveFocus` closed it
+when the width changed. Android now asks `WindowInsets.isVisible(ime())` (`LocalSoftKeyboardOpen`).
+Seen on the tablet in a free window, 1800 px to 620 px wide and back: open stays open, closed stays
+closed, in the editor and in a diff's right side.
+
+**816.** With no open file the backend answers the breadcrumbs with nothing, which keeps the old ones
+(issue 206), so the closed file's path stayed. JetBrains Client shows only the project then
+(measured), and so does `shownBreadcrumbs` now.
+
+**The file saved since 811, opened in JetBrains Client:** four parts at their places and sizes, the
+terminal's tab with its icon, Notes.md in preview only.
