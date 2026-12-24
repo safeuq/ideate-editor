@@ -16,6 +16,8 @@ data class ProjectDetails(
   /** The project's own icons as [IconJar] paths, the first to try first; one may be broken. */
   val lightIcons: List<String> = emptyList(),
   val darkIcons: List<String> = emptyList(),
+  /** The project's folder no longer exists; nothing else is known then. */
+  val isGone: Boolean = false,
 )
 
 /**
@@ -25,6 +27,7 @@ data class ProjectDetails(
  */
 internal fun readProjectDetails(projectPath: String): ProjectDetails? {
   val project = Path.of(projectPath)
+  if (!Files.isDirectory(project)) return ProjectDetails(isGone = true)
   if (runCatching { Files.newDirectoryStream(project).close() }.isFailure) return null
   return ProjectDetails(
     name = readProjectName(project),

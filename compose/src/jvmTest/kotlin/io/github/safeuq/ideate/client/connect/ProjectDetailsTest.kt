@@ -53,6 +53,15 @@ class ProjectDetailsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/644
+   *
+   * A folder that no longer exists is gone.
+   */
+  @Test
+  fun aMissingFolderIsGone() =
+    assertEquals(ProjectDetails(isGone = true), readProjectDetails(work.resolve("moved").path))
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/633
    *
    * A folder that can't be read has no details, as after a "no" to macOS's question.

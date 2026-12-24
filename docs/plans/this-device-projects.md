@@ -134,3 +134,23 @@ The user's wish, on the desktop and on Android. The first table's other values s
 | ⋮ | on the selected row | the same; its 22 stay free while it is hidden |
 
 Example, 392 wide: a row goes from 8 to 384, ⋮ ends at 372, Stop at 346, Running at 320.
+
+## Addendum (2026-12-24, 17:05 IST): the check for a gone folder moved into the background (issue 644)
+
+The page's one shell command also ran `[ -d <folder> ]` for each project. On a network drive that no longer answers,
+that check can wait for minutes, and the whole list with it. IntelliJ checks each folder on a thread of its own, with a
+time limit (`RecentProjectPanel.FilePathChecker`).
+
+| Folder | Before | Now |
+|---|---|---|
+| there | listed | listed |
+| gone | left out by the shell command | left out by `recentProjectItems`: `readProjectDetails` finds it gone (`ProjectDetails.isGone`) |
+| doesn't answer | the list waited for it | listed after 0.5 s at most, without icon and branch; asked only once |
+| gone, but its backend runs | listed | listed, so that it can be stopped |
+
+- The list waits up to 0.5 s for the folders the first time (`FOLDER_ANSWER_MILLIS`). Otherwise every gone project would
+  show for a moment.
+- A project that only the backend's status files name is left out too now when its folder is gone (D57).
+- Hosts reached by SSH keep the check in the command (`ShellHost.leavesOutGoneFolders`): there it is one more round trip
+  otherwise. A dead drive on such a host still holds up that host's list.
+- Not tried with a real dead drive; the tests stand in a folder that doesn't answer.

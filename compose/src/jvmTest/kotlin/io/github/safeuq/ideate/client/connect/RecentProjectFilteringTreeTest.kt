@@ -295,6 +295,29 @@ class RecentProjectFilteringTreeTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/644
+   *
+   * A project whose folder is gone is left out, unless its backend still runs.
+   */
+  @Test
+  fun aGoneFolderIsLeftOut() {
+    val items =
+      recentProjectItems(
+        local.copy(
+          projects =
+            listOf(project("ledger"), project("notes"), project("payment").copy(running = true)),
+        ),
+        mapOf(
+          "/Users/me/work/ledger" to ProjectDetails(isGone = true),
+          "/Users/me/work/payment" to ProjectDetails(isGone = true),
+        ),
+        "",
+        actions,
+      )
+    assertEquals(listOf("notes", "payment"), items.map { it.name })
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/633
    *
    * The name: what the IDE keeps, else the project's own, else its folder's. Two projects of the

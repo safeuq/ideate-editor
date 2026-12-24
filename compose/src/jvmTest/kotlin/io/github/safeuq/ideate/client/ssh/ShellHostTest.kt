@@ -276,6 +276,11 @@ class ShellHostTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/146
    *
    * Lists the IDE's recent projects.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/644
+   *
+   * With `leavesOutGoneFolders = false` the script doesn't ask for the folders, so a gone one is
+   * listed too.
    */
   @Test
   fun listsTheIdesRecentProjects() {
@@ -307,6 +312,13 @@ class ShellHostTest {
     val expected = listOf(RecentProject(home.resolve("work/xtool").path, ide.path, 1000, false))
     assertEquals(expected, host.projectsAndIdes().recent)
     assertEquals(expected, host.recentProjects())
+
+    val withoutCheck = RemoteHosts.forCommands(::run, leavesOutGoneFolders = false)
+    val gone = RecentProject(home.resolve("work/gone").path, ide.path, 2000, false)
+    assertEquals(
+      (listOf(gone) + expected).toSet(),
+      withoutCheck.projectsAndIdes().recent.toSet(),
+    )
   }
 
   /**

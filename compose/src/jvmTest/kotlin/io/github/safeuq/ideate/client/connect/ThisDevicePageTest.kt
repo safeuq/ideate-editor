@@ -94,6 +94,19 @@ class ThisDevicePageTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/644
+   *
+   * The list comes with what the folders that answer have said, so a gone one never shows.
+   */
+  @Test
+  fun aGoneFolderIsKnownWhenTheListShows() =
+    withController({ ProjectDetails(isGone = true) }) { controller ->
+      controller.refresh()
+      waitUntil { controller.state.local?.projects == listOf(recent) }
+      assertEquals(true, controller.state.localDetails[recent.projectPath]?.isGone)
+    }
+
   private fun waitUntil(condition: () -> Boolean) {
     val deadline = System.currentTimeMillis() + 5_000
     while (!condition() && System.currentTimeMillis() < deadline) Thread.sleep(20)

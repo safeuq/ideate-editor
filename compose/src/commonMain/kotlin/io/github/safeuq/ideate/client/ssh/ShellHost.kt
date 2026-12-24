@@ -18,6 +18,11 @@ class ShellHost(
    * The system-wide Applications folder [INSTALLED_IDES] looks in on macOS; tests pass their own.
    */
   private val systemApplications: String = "/Applications",
+  /**
+   * False when the caller looks for gone project folders itself: a folder on a network drive that
+   * doesn't answer holds up the whole script here.
+   */
+  private val leavesOutGoneFolders: Boolean = true,
 ) : RemoteHost {
   private val homeDir by lazy {
     knownHome
@@ -68,6 +73,7 @@ class ShellHost(
           "($INSTALLED_IDES)\n($RECENT_STATUSES)\n($RECENT_IDE_PROJECTS)",
           remoteDevDir(),
           systemApplications,
+          folderCheck(),
         ),
       )
     val ides = ides(records)
@@ -84,11 +90,19 @@ class ShellHost(
   internal fun idesAndIdeHistory(): HostProjects {
     val records =
       records(
-        runScript("($INSTALLED_IDES)\n($RECENT_IDE_PROJECTS)", remoteDevDir(), systemApplications),
+        runScript(
+          "($INSTALLED_IDES)\n($RECENT_IDE_PROJECTS)",
+          remoteDevDir(),
+          systemApplications,
+          folderCheck(),
+        ),
       )
     val ides = ides(records)
     return HostProjects(ideHistory(records, ides), ides)
   }
+
+  /** `$3` of [RECENT_IDE_PROJECTS]. */
+  private fun folderCheck() = if (leavesOutGoneFolders) "check" else "skip"
 
   private fun ideHistory(records: List<Record>, ides: List<InstalledIde>): List<RecentProject> {
     val files = records.filter { it.marker == XML_RECORD }
@@ -275,7 +289,8 @@ exit 0"""
      * Support/JetBrains/<Product><Version>`, else
      * `${'$'}{XDG_CONFIG_HOME:-~/.config}/JetBrains/…`): a line `@@XML@@<tab>folder
      * name<tab>$HOME`, the file, then `@@GONE@@<tab>key` for each entry key whose folder no longer
-     * exists. The XML is parsed in Kotlin; `sed` only pulls out the keys.
+     * exists; none of those lines when `$3` is `skip`. The XML is parsed in Kotlin; `sed` only
+     * pulls out the keys.
      */
     internal const val RECENT_IDE_PROJECTS =
       """if [ "${'$'}(uname)" = Darwin ]; then config="${'$'}HOME/Library/Application Support/JetBrains"
@@ -286,6 +301,7 @@ for xml in "${'$'}config"/*/options/recentProjects.xml; do
   printf '@@XML@@\t%s\t%s\n' "${'$'}{folder##*/}" "${'$'}HOME"
   cat "${'$'}xml"
   printf '\n'
+  [ "${'$'}3" = skip ] && continue
   sed -n 's/.*<entry key="\([^"]*\)".*/\1/p' "${'$'}xml" | while IFS= read -r key; do
     case "${'$'}key" in
       '${'$'}USER_HOME${'$'}'*) path="${'$'}HOME${'$'}{key#'${'$'}USER_HOME${'$'}'}" ;;

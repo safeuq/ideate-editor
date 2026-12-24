@@ -93,17 +93,18 @@ internal fun recentProjectItems(
   search: String,
   actions: SshActions,
 ): List<RecentProjectItem> {
-  val names =
-    local.projects.associate { project ->
-      val fileName = project.projectPath.trimEnd('/').substringAfterLast('/')
-      project.projectPath to
-        (project.displayName
-          ?: project.customProjectName
-          ?: details[project.projectPath]?.name
-          ?: fileName.removeSuffix(".ipr"))
-    }
+  // A running project stays, so that it can be stopped.
+  val projects = local.projects.filter { it.running || details[it.projectPath]?.isGone != true }
+  val names = projects.associate { project ->
+    val fileName = project.projectPath.trimEnd('/').substringAfterLast('/')
+    project.projectPath to
+      (project.displayName
+        ?: project.customProjectName
+        ?: details[project.projectPath]?.name
+        ?: fileName.removeSuffix(".ipr"))
+  }
   val duplicates = getDuplicateProjectNames(names.values)
-  return local.projects.mapNotNull { project ->
+  return projects.mapNotNull { project ->
     val path = project.projectPath
     val ownName = names.getValue(path)
     val location = local.home?.let { locationRelativeToUserHome(path, it) } ?: path

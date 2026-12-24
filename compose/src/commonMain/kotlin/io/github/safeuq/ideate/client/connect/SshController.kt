@@ -36,9 +36,13 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import net.schmizz.sshj.userauth.UserAuthException
 
 /** What the platform gives the SSH page (docs/ssh-connections.md, "Design"). */
@@ -362,6 +366,13 @@ class SshController(
       main.launch {
         result.fold(
           onSuccess = { (projects, ides, home) ->
+            if (entry.id == LOCAL_HOST_ID) {
+              val reads = projects.mapNotNull { readDetails(it.projectPath) }
+              // Folders that are gone answer within this time, so they don't show for a moment.
+              withContext(Dispatchers.Default) {
+                withTimeoutOrNull(FOLDER_ANSWER_MILLIS) { reads.joinAll() }
+              }
+            }
             setHost(entry) {
               SshHostView(
                 entry,
@@ -372,7 +383,6 @@ class SshController(
                 home,
               )
             }
-            if (entry.id == LOCAL_HOST_ID) projects.forEach { readDetails(it.projectPath) }
           },
           onFailure = { failure ->
             setHost(entry) { it.copy(phase = phaseOf(failure), error = failure.message) }
@@ -388,17 +398,24 @@ class SshController(
    */
   private val detailsBeingRead = mutableSetOf<String>()
 
-  private fun readDetails(projectPath: String) {
-    if (!detailsBeingRead.add(projectPath)) return
+  /**
+   * The read, done when [SshPageState.localDetails] has its result; null while one is under way.
+   */
+  private fun readDetails(projectPath: String): Job? {
+    if (!detailsBeingRead.add(projectPath)) return null
+    val done = Job()
     work.execute {
       val details = runCatching { setup.projectDetails(projectPath) }
       main.launch {
-        val read = details.getOrNull() ?: return@launch
-        detailsBeingRead -= projectPath
-        if (state.localDetails[projectPath] != read)
-          state = state.copy(localDetails = state.localDetails + (projectPath to read))
+        details.getOrNull()?.let { read ->
+          detailsBeingRead -= projectPath
+          if (state.localDetails[projectPath] != read)
+            state = state.copy(localDetails = state.localDetails + (projectPath to read))
+        }
+        done.complete()
       }
     }
+    return done
   }
 
   private fun phaseOf(failure: Throwable) =
@@ -964,6 +981,8 @@ class SshController(
     /** The Termux page's words for the same question (ConnectController.termuxStatus). */
     val TAKE_OVER
       get() = IdeateBundle.message("connect.take.over.message")
+
+    const val FOLDER_ANSWER_MILLIS = 500L
 
     /** Termux's `intellij-backend start` waits up to 180 s; a phone backend can take that long. */
     const val START_TIMEOUT_MILLIS = 180_000L

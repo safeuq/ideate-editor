@@ -11,15 +11,28 @@ object RemoteHosts {
    */
   fun forSession(session: SshSession): RemoteHost = forCommands(session::execInLoginShell)
 
-  /** The same, for commands run some other way: this computer's `/bin/sh` (desktop LocalShell). */
-  fun forCommands(run: (String) -> ExecResult): RemoteHost {
+  /**
+   * The same, for commands run some other way: this computer's `/bin/sh` (desktop LocalShell),
+   * which passes false for [leavesOutGoneFolders] (see [ShellHost]).
+   */
+  fun forCommands(
+    run: (String) -> ExecResult,
+    leavesOutGoneFolders: Boolean = true,
+  ): RemoteHost {
     // One login shell for all of it: the OS, the RemoteDev folder and the worker (each login shell
     // costs about 0.3 to 2 s on a phone).
     val probe = ShellHost.records(run("sh -c ${shellQuote(PROBE)}"))
     fun field(marker: String) = probe.firstOrNull { it.marker == marker }?.fields?.firstOrNull()
     val os = HostOs.parse(requireNotNull(field("@@OS@@")) { "No uname from the host" })
     val remoteDevDir = requireNotNull(field("@@DIR@@")) { "No RemoteDev folder from the host" }
-    val shell = ShellHost(run, os, remoteDevDir, field("@@HOME@@"))
+    val shell =
+      ShellHost(
+        run,
+        os,
+        remoteDevDir,
+        field("@@HOME@@"),
+        leavesOutGoneFolders = leavesOutGoneFolders,
+      )
     return field("@@WORKER@@")?.let { WorkerHost(it, run, shell) } ?: shell
   }
 

@@ -201,7 +201,8 @@ fun main(arguments: Array<String>) {
               .getOrDefault("desktop"),
           // This device page: the same scripts, run by this computer's /bin/sh (none on Windows).
           localHost =
-            if (File("/bin/sh").canExecute()) ({ RemoteHosts.forCommands(LocalShell::run) })
+            if (File("/bin/sh").canExecute())
+              ({ RemoteHosts.forCommands(LocalShell::run, leavesOutGoneFolders = false) })
             else null,
         ),
     )
