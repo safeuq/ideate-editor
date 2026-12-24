@@ -767,6 +767,10 @@ data class SessionState(
   private val selectedTerminalEditor: EditorFile?
     get() = editors.firstOrNull { it.path == selectedEditor && terminalIdOf(it.path) != null }
 
+  /** Only the welcome project is open: no Close Project then (`CloseProjectAction.shouldShow`). */
+  val onlyWelcomeProject
+    get() = welcomeProject && openProjects.size <= 1
+
   /** The Terminal window's tabs: the terminals that aren't in the editor. */
   val terminalWindowTabs: List<TerminalTabState>
     get() = terminals.filterNot { it.inEditor }

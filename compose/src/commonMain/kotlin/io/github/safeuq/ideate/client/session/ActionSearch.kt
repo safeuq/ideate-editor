@@ -110,6 +110,12 @@ internal class ActionSearch {
 
   @Volatile private var clientGroups: Map<String, List<String>> = emptyMap()
 
+  /**
+   * While true only Ideate's own actions are found: the backend can't say which of its actions are
+   * enabled, nor run one.
+   */
+  @Volatile var disconnected = false
+
   fun isClientAction(actionId: String) = actionId in clientActions
 
   /** The client actions' presentations (disabled for the frontend-only ones), for [results]. */
@@ -119,11 +125,13 @@ internal class ActionSearch {
 
   /**
    * The backend's actions and Ideate's, without a disabled frontend-only row whose text the backend
-   * already has (e.g. "Close Project"): one row per action, as in JetBrains Client.
+   * already has: one row per action, as in JetBrains Client. An action Ideate runs itself is its
+   * own row, also when the backend registers the id (`CloseProject`), as the client's action wins.
    */
   private val allActions: List<ActionBaseModel>
     get() {
-      val backend = actions.values
+      if (disconnected) return clientActions.values.toList()
+      val backend = actions.values.filterNot { isClientAction(it.actionId) }
       val backendTexts = backend.mapTo(HashSet()) { sameText(it.presentation) }
       return backend +
         clientActions.values.filterNot {
@@ -508,7 +516,7 @@ internal const val FRONTEND_ONLY_ID_PREFIX = "ideate.frontendOnly:"
  * [MainMenuClientItems], which Ideate's main menu already shows greyed. The Actions tab lists them
  * disabled the same way, so they show with "Include disabled actions" (or when nothing enabled
  * matches). Grouped under their submenu, else their top-level menu. JetBrains Client runs them; a
- * handler in Ideate makes one an ordinary client action.
+ * handler in Ideate makes one an ordinary client action ([RUN_BY_IDEATE]).
  */
 internal val FRONTEND_ONLY_CLIENT_ACTIONS =
   MainMenuClientItems.ROWS.filter { it.kind == MainMenuClientItems.Kind.ITEM }
@@ -517,14 +525,23 @@ internal val FRONTEND_ONLY_CLIENT_ACTIONS =
     // "Search In Selection" sits in two submenus; one row, as one action.
     .distinctBy { it.label }
     .map {
+      val runnableId = RUN_BY_IDEATE[it.label]
       ClientAction(
-        "$FRONTEND_ONLY_ID_PREFIX${it.menu}/${it.parent}/${it.label}",
+        runnableId ?: "$FRONTEND_ONLY_ID_PREFIX${it.menu}/${it.parent}/${it.label}",
         it.label,
         null,
         it.parent.ifEmpty { it.menu },
-        enabled = false,
+        enabled = runnableId != null,
       )
     }
+
+/** The ids of the menu's client items that Ideate runs, by their text. */
+private val RUN_BY_IDEATE
+  get() =
+    mapOf(
+      ClientSession.CLOSE_PROJECT_LABEL to ClientSession.CLOSE_PROJECT,
+      ClientSession.VIEW_BREAKPOINTS_LABEL to ClientSession.VIEW_BREAKPOINTS,
+    )
 
 /**
  * The Go to actions Ideate opens Search Everywhere for (`rootKeys`), with IntelliJ's texts

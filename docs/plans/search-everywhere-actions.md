@@ -640,3 +640,20 @@ Find Action… and Text… are rows of the Actions tab, and Help | Find Action�
 **The Settings search field** (`SettingsSearch.preprocessEventForTextField`): Escape clears the text first and closes the window only when the field is empty; Up and Down move the tree's selection while the focus stays in the field. This replaces what the addendum above says about the red border: when nothing is found the field gets IntelliJ's background, `SearchField.errorBackground` (`LightColors.RED`), and keeps its normal border.
 
 Checked live on macOS: ⇧⌘A, ⌥⇧⌘E, Down, the background for "zzqqx", and Escape twice. Not checked on a device, nor the Help menu's item and double ⇧.
+
+## Addendum (2026-12-24, 14:29 IST): actions Ideate runs itself, and no connection (issue 539)
+
+`CloseProjectsActionBase` is an `ActionRemoteBehaviorSpecification.Frontend` action: the client runs it. Ideate can run
+Close Project and View Breakpoints…, but had them only as greyed "frontend only" rows (made live in the main menu), so the
+Actions tab hid them. They now have their real ids (`CloseProject`, `ViewBreakpoints`) and are enabled there and listed on
+the Keymap page. Such a row wins over a backend action with the same id.
+
+| Connection | "close pro" before | now |
+|---|---|---|
+| up | settings pages only | Close Project first |
+| down | nothing: the tab waited for the backend's `update` answers | Close Project first |
+
+While the connection is down only the client's actions are searched. After it comes back the backend's rows appear with the
+next letter typed. Live on the desktop, with the connection cut through a proxy: Close Project left the project, View
+Breakpoints… opened the dialog. The first fix for this issue (5cfd4d48) was tested without the list, so the empty tab wasn't
+noticed.

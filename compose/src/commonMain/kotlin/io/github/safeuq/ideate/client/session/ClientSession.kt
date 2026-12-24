@@ -2103,13 +2103,12 @@ class ClientSession(
     if (menu.id != FILE_MENU) return menu
     val state = mutableState.value
     val shown = state.shownProject
-    val hidden = state.welcomeProject && state.openProjects.size <= 1
     return menu.copy(
       entries =
         menu.entries.mapNotNull { entry ->
           when {
             entry !is MenuItem || entry.label != CLOSE_PROJECT_LABEL -> entry
-            hidden -> null
+            state.onlyWelcomeProject -> null
             else -> entry.copy(enabled = shown != null, onClick = { shown?.let(::closeProject) })
           }
         },
@@ -3000,7 +2999,8 @@ class ClientSession(
         )
       val loader = connection.searchableOptions
       val protocol = luxProtocol
-      if (!withOptions || pattern.isBlank() || loader.options != null || protocol == null)
+      val asks = withOptions && pattern.isNotBlank() && !actionSearch.disconnected
+      if (!asks || loader.options != null || protocol == null)
         return@updateAll answerWith(loader.options, isLoading = false)
       answerWith(null, isLoading = true)
       loader.load(protocol.remoteSearchableOptions) { options ->
@@ -3031,10 +3031,8 @@ class ClientSession(
    * `GotoActionAction.openOptionOrPerformAction`.
    */
   fun runFoundAction(actionId: String) = onRd {
-    // The backend registers its own CloseProject; JetBrains Client's ThinClientCloseProject runs.
-    // Without a
-    // connection only the client's own row is listed.
-    if (actionId == CLOSE_PROJECT || actionId == CLIENT_CLOSE_PROJECT) {
+    // JetBrains Client's ThinClientCloseProject runs, also when the backend registers its own.
+    if (actionId == CLOSE_PROJECT) {
       mutableState.value.shownProject?.let(::closeProject)
       return@onRd
     }
@@ -4898,6 +4896,7 @@ class ClientSession(
     connection.disconnected.advise(lifetime) { disconnected ->
       mutableState.update { it.copy(disconnected = disconnected) }
       disconnectedRequests.connectionChanged(disconnected)
+      actionSearch.disconnected = disconnected
     }
     connection.unconfirmedEdits(lifetime) {
       editSessions
@@ -7587,7 +7586,6 @@ class ClientSession(
     // The label of MainMenuClientItems' row and of the backend's CloseProject action.
     const val CLOSE_PROJECT_LABEL = "Close Project"
     const val CLOSE_PROJECT = "CloseProject"
-    const val CLIENT_CLOSE_PROJECT = "${FRONTEND_ONLY_ID_PREFIX}File//$CLOSE_PROJECT_LABEL"
     const val SHOW_SETTINGS = "ShowSettings"
     /** File's Project Structure…, which Settings… goes before (`FileMainSettingsGroup`). */
     const val SHOW_PROJECT_STRUCTURE = "ShowProjectStructureSettings"

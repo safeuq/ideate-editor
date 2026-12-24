@@ -207,8 +207,13 @@ class ActionSearchTest {
     assertEquals("Reset Font Size in All Editors", row.text)
     assertEquals(false, row.enabled)
     assertEquals(true, results.autoIncluded)
-    // "Close Project" is in MainMenuClientItems and the backend registers it here too.
-    assertEquals(listOf("Unrelated"), ids("close project", includeDisabled = true))
+    search.backendRegistered(
+      listOf(action("ResetFont", presentation("Reset Font Size in All Editors"))),
+    )
+    assertEquals(
+      listOf("ResetFont"),
+      ids("reset font size in all editors", includeDisabled = true),
+    )
   }
 
   /**
@@ -490,7 +495,7 @@ class ActionSearchTest {
       }
     }
     assertEquals(
-      listOf("Save All", "Own Action"),
+      listOf("Save All", "Close Project", "Own Action", "View Breakpoints…"),
       names(search.keymapTree(KeymapManager.activeKeymap)),
     )
   }

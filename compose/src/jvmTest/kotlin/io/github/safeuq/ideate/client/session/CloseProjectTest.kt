@@ -1,5 +1,9 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.rd.ide.model.ActionBehaviourSpecificationModel
+import com.jetbrains.rd.ide.model.ActionModel
+import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
+import com.jetbrains.rd.ide.model.PresentationModel
 import com.jetbrains.rd.ide.model.RdCallActionRequest
 import com.jetbrains.rd.ide.model.RdProjectId
 import io.github.safeuq.ideate.client.kernel.DebugApis
@@ -393,19 +397,42 @@ class CloseProjectTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/539
    *
-   * Without a connection Search Everywhere lists only the client's own Close Project row. It said
-   * that the action isn't supported, and the project stayed with no way back.
+   * Close Project, which the client runs, was missing on Search Everywhere's Actions tab, as a row
+   * that isn't supported. Without a connection the tab stayed empty: it waited for the backend.
    */
   @Test
-  fun theClientsOwnRowClosesWithoutAConnection() {
+  fun closeProjectIsFoundWithAndWithoutAConnection() {
     open("/work/alpha")
     val session = fakeBackend.session("/work/alpha").also { fakeBackend.settle() }
-    fakeBackend.connectionDown(true)
+    session.actionSearch.clientActionsShown(FRONTEND_ONLY_CLIENT_ACTIONS)
+    session.actionSearch.backendRegistered(
+      listOf(
+        ActionModel(
+          PresentationModel(0x3, "Close Project", null, null, null, false),
+          emptyList(),
+          OwnerAccessRequirementsModel(),
+          ActionBehaviourSpecificationModel.BackendOnly,
+          false,
+          false,
+          false,
+          "CloseProject",
+        ),
+      ),
+    )
+    for (down in listOf(false, true)) {
+      fakeBackend.connectionDown(down)
+      var found: ActionResults? = null
+      session.searchActions("close project", includeDisabled = false, withOptions = true) {
+        found = it
+      }
+      fakeBackend.settle()
 
-    session.runFoundAction("${FRONTEND_ONLY_ID_PREFIX}File//Close Project")
+      val row = assertNotNull(found, "no answer").rows.single()
+      assertEquals("Close Project", row.text)
+      assertTrue(row.enabled)
+    }
+    session.runFoundAction("CloseProject")
     fakeBackend.settle()
-
-    assertNull(session.state.value.notice)
     assertTrue(session.state.value.exited)
   }
 

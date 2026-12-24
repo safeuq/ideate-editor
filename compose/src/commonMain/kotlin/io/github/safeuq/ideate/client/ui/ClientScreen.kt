@@ -286,6 +286,10 @@ fun ClientScreen(
           session.viewBreakpoints()
           return true
         }
+        if (actionId == ClientSession.CLOSE_PROJECT) {
+          session.runFoundAction(actionId)
+          return true
+        }
         if (actionId == "MainMenuButton.ShowMenu" && mainMenuButton && !IS_MAC) {
           openMainMenu(true)
           return true
@@ -935,11 +939,15 @@ fun ClientScreen(
     // and Go to File and the like: in JetBrains Client they are frontend actions, which the backend
     // never registers.
     val allButtons = buttons.byPlace.values.flatten() + buttons.more
-    LaunchedEffect(allButtons) {
+    LaunchedEffect(allButtons, state.onlyWelcomeProject) {
       session.actionSearch.clientActionsShown(
         allButtons.map {
           ClientAction(activateToolWindowActionId(it.id), it.title, it.icon)
-        } + NAVIGATION_CLIENT_ACTIONS + FRONTEND_ONLY_CLIENT_ACTIONS,
+        } +
+          NAVIGATION_CLIENT_ACTIONS +
+          FRONTEND_ONLY_CLIENT_ACTIONS.filterNot {
+            state.onlyWelcomeProject && it.actionId == ClientSession.CLOSE_PROJECT
+          },
       )
     }
     // JetBrains Client's ActivateToolWindowAction, which runs on the frontend: the window that has
