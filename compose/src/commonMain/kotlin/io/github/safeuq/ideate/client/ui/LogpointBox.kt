@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -270,6 +271,8 @@ internal fun LogpointBox(
                 BasicText(
                   IdeateBundle.message("logpoint.placeholder"),
                   style = textStyle.copy(color = Islands.contextHelpForeground),
+                  overflow = TextOverflow.Ellipsis,
+                  maxLines = 1,
                 )
               }
               field()

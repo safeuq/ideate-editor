@@ -115,6 +115,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
@@ -3319,12 +3320,15 @@ fun EditorView(
                   }
                 }
                 drawContent()
+                // EditorPainter.paintPlaceholderText: one line, cut where the editor ends.
                 if (hint != null && latest.file.text.isEmpty())
                   drawText(
                     measurer,
                     hint,
                     topLeft = Offset(metrics.gutterWidth, metrics.caretTop),
                     style = textStyle.copy(color = hintColor),
+                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 1,
                   )
                 if (isMirrored)
                   scale(scaleX = -1f, scaleY = 1f) {

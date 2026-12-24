@@ -12,8 +12,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -33,6 +35,7 @@ import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 
@@ -46,12 +49,12 @@ class EvaluateFieldTest {
       emptyMap(),
     )
 
-  private fun at(document: String) =
+  private fun at(document: String, text: String = "total") =
     SessionState(
       scheme = scheme,
       evaluateEditor = document,
       embeddedEditors =
-        mapOf(document to EditorFile(document, "total", emptyList(), emptyList(), editable = true)),
+        mapOf(document to EditorFile(document, text, emptyList(), emptyList(), editable = true)),
     )
 
   /**
@@ -266,5 +269,38 @@ class EvaluateFieldTest {
     clicks.click(4)
     delay(400)
     assertEquals(listOf(4), edited)
+  }
+
+  /**
+   * On a phone's width the hint of the empty field went on in a second line, cut in half by the
+   * field's edge. It is one line, as in a wide field.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/733
+   */
+  @Test
+  fun theHintIsOneLine() {
+    val actions = EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {})
+    fun lowestDrawnRow(width: Int): Int {
+      var row = -1
+      showUi(
+        width,
+        100,
+        {
+          CompositionLocalProvider(LocalClientFonts provides testFonts) {
+            EvaluateField(at("first", text = ""), actions, { emptyList() }, { _, _ -> }) {}
+          }
+        },
+      ) {
+        val pixels = onNodeWithTag("evaluateField").captureToImage().toPixelMap()
+        row =
+          (0 until pixels.height).last { y ->
+            (0 until 100).any { x -> pixels[x, y] != pixels[0, y] }
+          }
+      }
+      return row
+    }
+    val oneLine = lowestDrawnRow(1200)
+    val narrow = lowestDrawnRow(300)
+    assertTrue(narrow <= oneLine, "Drawn down to row $narrow, one line ends at $oneLine")
   }
 }
