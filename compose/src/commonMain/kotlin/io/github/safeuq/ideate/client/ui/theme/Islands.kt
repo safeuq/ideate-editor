@@ -210,6 +210,19 @@ object Islands {
       "Notification.ToolWindow.warningBackground" to { lightOrDark(0xFFF9F78E, 0xFF5A5221) },
       // JBUI.CurrentTheme.IconBadge.SUCCESS (BadgeIconSupplier's live indicator in the New UI)
       "IconBadge.successBackground" to { lightOrDark(0xFF55A76A, 0xFF5FAD65) },
+      // JBUI.CurrentTheme.IconBadge.ERROR and INFORMATION (the Notifications button)
+      "IconBadge.errorBackground" to { lightOrDark(0xFFE55765, 0xFFDB5C5C) },
+      "IconBadge.infoBackground" to { lightOrDark(0xFF588CF3, 0xFF548AF7) },
+      // NotificationComponent.NEW_COLOR, NEW_HOVER_COLOR and HOVER_COLOR
+      "NotificationsToolwindow.newNotification.background" to
+        {
+          lightOrDark(0xFFE6EEF7, 0xFF45494A)
+        },
+      "NotificationsToolwindow.newNotification.hoverBackground" to
+        {
+          lightOrDark(0xFFE6EEF7, 0xFF45494A)
+        },
+      "NotificationsToolwindow.Notification.hoverBackground" to { color("ToolWindow.background") },
       // paintIslandAreaRaw: JBColor.namedColor("Island.borderColor", getMainBackgroundColor())
       "Island.borderColor" to { color("MainWindow.background") },
       // JBUI.CurrentTheme.ToolWindow.DragAndDrop and stripeSeparatorColor(dnd = true)

@@ -30,6 +30,7 @@ class NotificationBalloonsTest {
     suppressed: Boolean = false,
     time: Long = 0,
     actions: List<ActionRegistrationModel> = emptyList(),
+    isSuggestion: Boolean = false,
   ) =
     NewNotificationModel(
       null,
@@ -38,7 +39,7 @@ class NotificationBalloonsTest {
       RdNotificationEntryType.WARN,
       group,
       false,
-      false,
+      isSuggestion,
       false,
       suppressed,
       null,
@@ -176,6 +177,88 @@ class NotificationBalloonsTest {
       }
     assertEquals(listOf("At 201"), titles(201, refused = true))
     assertEquals(listOf("At 202"), titles(201, 202))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/687
+   *
+   * The window lists what its group logs, also without a balloon, newest first. What the user
+   * clears ends on the backend too, or it would come back with the next connection.
+   */
+  @Test
+  fun theWindowListsWhatIsLoggedAndClearingEndsItOnTheBackend() {
+    FakeBackend().use { fakeBackend ->
+      val session = fakeBackend.session("/work/alpha")
+      fakeBackend.settle()
+      val quiet = notification("Quiet", "Quiet title", time = 301)
+      val suggestion = notification("Logged", "A suggestion", time = 302, isSuggestion = true)
+      val ended = notification("Logged", "Ends there", time = 303)
+      val unlogged = notification("Unlogged", "Unlogged title", time = 304)
+      val nowhere = notification("Nowhere", "Nowhere title", time = 305)
+      fakeBackend.backend { protocol ->
+        val model = protocol.newNotificationsModel
+        fun group(id: String, display: RdNotificationDisplayType, isLogged: Boolean) {
+          model.notificationsGroups[id] =
+            RdNotificationGroupModel(id, display, isLogged, null, false, id)
+        }
+        group("Quiet", RdNotificationDisplayType.NONE, true)
+        group("Logged", RdNotificationDisplayType.BALLOON, true)
+        group("Unlogged", RdNotificationDisplayType.BALLOON, false)
+        group("Nowhere", RdNotificationDisplayType.NONE, false)
+        listOf(quiet, suggestion, ended, unlogged, nowhere).forEachIndexed { index, each ->
+          model.notifications[index] = each
+        }
+      }
+      fakeBackend.settle()
+      fun titles() = session.notifications.entries.value.map { it.balloon.title }
+      assertEquals(listOf("Ends there", "A suggestion", "Quiet title"), titles())
+      assertEquals(
+        listOf(false, true, false),
+        session.notifications.entries.value.map { it.isSuggestion },
+      )
+      fun left(): Set<Int> {
+        val ids = CopyOnWriteArrayList<Int>()
+        fakeBackend.backend { ids += it.newNotificationsModel.notifications.keys }
+        fakeBackend.settle()
+        return ids.toSet()
+      }
+      assertEquals(setOf(0, 1, 2, 3), left())
+
+      fakeBackend.backend { ended.isExpired.set(true) }
+      fakeBackend.settle()
+      assertEquals(3, session.notifications.entries.value.size)
+      assertTrue(session.notifications.entries.value.first().isExpired)
+
+      session.notifications.clearTimeline()
+      fakeBackend.settle()
+      assertEquals(listOf("A suggestion"), titles())
+      assertTrue(quiet.isExpired.value)
+      assertTrue(0 !in left() && 1 in left())
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/687
+   *
+   * What was seen before a reconnect is in the window again, but as read: no dot on the button.
+   */
+  @Test
+  fun aReconnectListsTheOldOnesAsRead() {
+    fun newOnes(vararg times: Long): List<Boolean> =
+      FakeBackend().use { fakeBackend ->
+        val session = fakeBackend.session("/work/alpha")
+        fakeBackend.settle()
+        fakeBackend.backend { protocol ->
+          times.forEachIndexed { index, time ->
+            protocol.newNotificationsModel.notifications[index] =
+              notification("Listed again", "Same title", time = time)
+          }
+        }
+        fakeBackend.settle()
+        session.notifications.entries.value.map { it.isNew }
+      }
+    assertEquals(listOf(true), newOnes(401))
+    assertEquals(listOf(true, false), newOnes(401, 402))
   }
 
   /**

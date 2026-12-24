@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -40,6 +41,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -123,6 +125,7 @@ internal fun NotificationBalloons(
           each.balloon,
           each.more,
           width,
+          { session.showToolWindow(ToolWindow.NOTIFICATIONS.id) },
           { session.balloons.remove(each.balloon) },
           {
             session.balloons.closeAll()
@@ -185,7 +188,7 @@ internal fun SystemShortcutsNotice(session: ClientSession) {
     withTimeoutOrNull(NAME_WAIT_MILLIS) { session.actionGroupsKnown.first { it } }
     val name =
       withContext(Dispatchers.Default) { session.actionSearch.placeOf(pressed.actionId)?.name }
-    session.balloons.add(
+    session.notifications.notify(
       shortcutConflictBalloon(
         pressed,
         name ?: pressed.actionId,
@@ -194,7 +197,7 @@ internal fun SystemShortcutsNotice(session: ClientSession) {
           else session.assignShortcut(pressed.actionId)
         },
         onChangeSystem = { uriHandler.openUri(MAC_KEYBOARD_SETTINGS) },
-        close = session.balloons::remove,
+        close = session.notifications::expire,
       ),
     )
     // Last: it ends this effect.
@@ -271,6 +274,7 @@ private fun Balloon(
   balloon: NotificationBalloon,
   more: Int,
   width: Dp,
+  onMore: () -> Unit,
   onClose: () -> Unit,
   onCloseAll: () -> Unit,
 ) {
@@ -281,8 +285,9 @@ private fun Balloon(
     balloon.onClosed()
   }
   val style = LocalClientFonts.current.label(Islands.notificationText)
-  val title = remember(balloon) { balloonText(balloon.title, balloon.onLink) }
-  val content = remember(balloon) { balloonText(balloon.content, balloon.onLink) }
+  val linkColor = Islands.notificationLink
+  val title = remember(balloon) { balloonText(balloon.title, linkColor, balloon.onLink) }
+  val content = remember(balloon) { balloonText(balloon.content, linkColor, balloon.onLink) }
   val hasTitle = title.isNotEmpty()
   val hasContent = content.isNotEmpty()
   val hasActions = balloon.actions.isNotEmpty()
@@ -389,7 +394,7 @@ private fun Balloon(
           }
         }
       }
-      if (more > 0) MoreRow(more)
+      if (more > 0) MoreRow(more, onMore)
     }
     CloseButton(
       onClose = {
@@ -446,12 +451,17 @@ private fun CloseButton(onClose: () -> Unit, onCloseAll: () -> Unit, modifier: M
   )
 }
 
-/** `createMergeAction`: the strip with "N more" under a balloon that took others' place. */
+/**
+ * `createMergeAction`: the strip with "N more" under a balloon that took others' place; a click
+ * opens the Notifications tool window (`ActionCenter.showLog`).
+ */
 @Composable
-private fun MoreRow(more: Int) {
+private fun MoreRow(more: Int, onClick: () -> Unit) {
   val line = Islands.notificationMoreLine
   Box(
     Modifier.fillMaxWidth()
+      .focusProperties { canFocus = false }
+      .clickable(onClick = onClick)
       .height(BalloonLook.moreHeight)
       .background(Islands.notificationMoreBackground)
       .drawBehind { drawRect(line, size = Size(size.width, 1.dp.toPx())) },
@@ -467,7 +477,7 @@ private fun MoreRow(more: Int) {
 }
 
 /** `NotificationsUtil.getIcon` for a notification without its own icon. */
-private fun iconOf(type: NotificationBalloon.Type): String =
+internal fun iconOf(type: NotificationBalloon.Type): String =
   when (type) {
     NotificationBalloon.Type.INFORMATION -> "expui/status/info.svg"
     NotificationBalloon.Type.WARNING -> "expui/status/warning.svg"
@@ -479,9 +489,13 @@ private fun iconOf(type: NotificationBalloon.Type): String =
  * loaded. `<p/>` is a line break, as in `NotificationsUtil.buildHtml`; longer than 10,000
  * characters it is cut, as there.
  */
-internal fun balloonText(html: String, onLink: (String) -> Unit): AnnotatedString {
+internal fun balloonText(
+  html: String,
+  linkColor: Color,
+  onLink: (String) -> Unit,
+): AnnotatedString {
   if (html.isEmpty()) return AnnotatedString("")
-  val style = TextLinkStyles(SpanStyle(Islands.notificationLink))
+  val style = TextLinkStyles(SpanStyle(linkColor))
   val text = htmlText(html.take(BalloonLook.TEXT_LIMIT).replace("<p/>", "<br>"))
   return text
     .mapAnnotations { range ->

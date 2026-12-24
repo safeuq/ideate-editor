@@ -34,7 +34,7 @@ class ToolWindowButtonsTest {
         Place.LEFT_BOTTOM to listOf("Structure"),
         // Terminal is the client's own window: always there, after the backend's bottom windows.
         Place.BOTTOM_LEFT to listOf("Version Control", "Problems View", "Terminal"),
-        Place.RIGHT_TOP to listOf("Database"),
+        Place.RIGHT_TOP to listOf("Notifications", "Database"),
       ),
       buttons.byPlace.mapValues { (_, group) -> group.map { it.id } },
     )
@@ -69,7 +69,7 @@ class ToolWindowButtonsTest {
       mapOf(
         Place.LEFT_TOP to listOf("Commit", "Project"),
         Place.BOTTOM_LEFT to listOf("Terminal"),
-        Place.RIGHT_TOP to listOf("Database"),
+        Place.RIGHT_TOP to listOf("Notifications", "Database"),
         Place.RIGHT_BOTTOM to listOf("Structure"),
       ),
       ids(toolWindowButtons(backend, saved)),
@@ -80,7 +80,7 @@ class ToolWindowButtonsTest {
         Place.LEFT_TOP to listOf("Project", "Commit"),
         Place.LEFT_BOTTOM to listOf("Structure"),
         Place.BOTTOM_LEFT to listOf("Terminal"),
-        Place.RIGHT_TOP to listOf("Database"),
+        Place.RIGHT_TOP to listOf("Notifications", "Database"),
       ),
       ids(toolWindowButtons(backend)),
     )
@@ -129,7 +129,7 @@ class ToolWindowButtonsTest {
 
     // To the other side: Database has no order yet, so both get one.
     val across = saved.moved(buttons, window("Commit"), Place.RIGHT_TOP, window("Database"))
-    assertEquals(listOf("Commit", "Database"), ids(across, Place.RIGHT_TOP))
+    assertEquals(listOf("Notifications", "Commit", "Database"), ids(across, Place.RIGHT_TOP))
     assertEquals(listOf("Project"), ids(across, Place.LEFT_TOP))
 
     // Move To: last of its half.
@@ -266,7 +266,7 @@ class ToolWindowButtonsTest {
       )
     val database = toolWindowButtons(backend, hidden).more.single { it.id == "Database" }
     assertEquals(
-      listOf("Database"),
+      listOf("Notifications", "Database"),
       toolWindowButtons(backend, hidden.shown(database)).byPlace[Place.RIGHT_TOP]?.map { it.id },
     )
   }

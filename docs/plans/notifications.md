@@ -76,3 +76,74 @@ line alone never led to a new session here; that case is still covered by `aReco
 
 The second balloon above isn't called "Built-in Server". It has no title; its text starts with "Cannot start built-in HTTP
 server on custom port".
+
+## Addendum (2026-12-24, 20:41 IST): the Notifications tool window (issue 687) and the ⋯ (issue 673), measured
+
+Seen in JetBrains Client 263.7307.200, dark theme, a window of 1400x1000. The client builds the window itself; it is
+not a part the backend paints.
+
+What the backend sends (`NewNotificationsModel`): for a group its display type, `isLogBeDefault`, tool window id, title
+and `hideFromSettings`; for a notification also `isImportant`, `isSuggestionType` and `isImportantSuggestion`. So
+both parts of the window, Suggestions and Timeline, can be filled. Not sent: the display id, the remind-later handler,
+the context help and the collapse direction.
+
+IntelliJ's classes (`com.intellij.notification`): `ApplicationNotificationsModel` (the list, unread, what goes into it),
+`NotificationsToolWindowFactory` and `IdeNotificationArea.getActionCenterNotificationIcon` (the button's icon),
+`impl/ui/NotificationsPanel.kt` (`NotificationsPanel`, `NotificationGroupComponent`, `NotificationComponent`,
+`SearchController`), `NotificationBalloonActionProvider` (the balloon's ⋯), `DoNotAskManagerImpl`, `ActionCenter.showLog`.
+
+| Part | Size or colour | From |
+|---|---|---|
+| Place | right, "Notifications", under the bell | seen |
+| Part's title row | "Timeline" Inter 12, 15 high, 8 above and below, 18 left; "Clear all" a link, 20 right | seen |
+| List | 8 left, 10 right, 10 between two entries, newest on top | seen |
+| Entry | border 10 above, left and below; 326 wide in a window 344 wide; 2 lines of text make it 54 high, 6 lines 122 | seen |
+| Icon | 16x16 at 10,10; the text starts 7 right of it | seen |
+| Text | Inter 13, lines of 17; beside it 88 for ⋯ (22x22, 10 right of it) and the time | seen |
+| Time | Inter 12, 3 from the top, 10 from the right, `Label.infoForeground`; "8:37 PM", "Yesterday", or the date | seen; the last two: source |
+| Actions | 16 between them | source |
+| Corner | `Notification.arc`, 12 by default (the arc, so a radius of 6) | source |
+| New entry | background `NotificationsToolwindow.newNotification.background` #212326; hovered `….newNotification.hoverBackground` #17FFFFFF | seen |
+| Read entry | no background; hovered `NotificationsToolwindow.Notification.hoverBackground` #212326 | seen; hovered: the colour only |
+| ⋯ of an entry | only while the pointer is over the entry | seen |
+| Its menu | 241x97: Settings…, line, Don't Show Again For This Project, Don't Show Again | seen |
+| The window's ⋮ | Find… (⌘F), line, Clear All Notifications, Mark All Notifications as Read, line, then the tool window's own rows (View Mode, Move to, Resize, Remove from Sidebar) | seen |
+| Empty | "Suggestions, events," and "and errors will appear here", centred, about 23 from line to line | seen |
+| Balloon's ⋯ | left of Close with 12 between the icons, the same menu | source |
+
+What was seen of its behaviour:
+
+- "Build completed successfully in 2 sec, 373 ms" (group Compiler, display type NONE) had no balloon, but an entry.
+- The balloon on screen went away when the window opened.
+- While the window is open an entry stays new. Closing the window makes all of them read: the bell loses its mark and the
+  entries their background.
+- A part without entries isn't shown. No suggestion came up, so that part is known from the source only.
+- The bell had a red mark for an unread error.
+
+## Addendum 2026-12-24 21:00 IST: the window is built (issue 687, first part)
+
+`NotificationsModel` holds the entries, `NotificationsToolWindow` draws them. `NotificationsHost` gives every logged
+notification to the model with one call.
+
+A correction: "closing says nothing to the backend" is true for a balloon only. When an entry ends in JetBrains Client,
+`ThinClientNotificationsHost.doSendExpirationEvents` sets `isExpired` and removes the notification from the map, so the
+backend forgets it. Ideate does the same. Example: 3 entries, "Clear all", then a new connection: none of the 3 is back.
+
+| What the user does | Suggestions | Timeline | On the backend |
+|---|---|---|---|
+| "Clear all" (Timeline's title) | stay | go | the Timeline's are gone |
+| Clear All Notifications (⋮) | go | go | all are gone |
+| Mark All Notifications as Read (⋮) | go | stay, read, their actions are off | all are gone |
+| Hide the window | stay, read | stay, read | nothing |
+
+- A notification of a group with neither balloon nor log ends at once, as in `NotificationsManagerImpl`.
+- After a reconnect the backend sends its notifications again. Those seen before are listed as read, without a balloon.
+- IntelliJ has no upper limit. Ideate keeps 500 entries and drops the oldest read one first, an unread one only when no
+  read one is left. A dropped entry isn't ended on the backend.
+- Left out until they exist: "Settings…" (issue 750), ⋯ of an entry (issue 673).
+
+## Addendum 2026-12-24 21:20 IST: checked in the running app (issue 687)
+
+Dark theme, a window of 1400x1000. "All files are up-to-date" gave the bell a dot and an entry. Hiding the window made
+the entries read and took the dot off. Find, "Clear all", the ⋮ menu and the empty text are as measured. Seen in tests
+only: "N more" on a balloon, a suggestion.

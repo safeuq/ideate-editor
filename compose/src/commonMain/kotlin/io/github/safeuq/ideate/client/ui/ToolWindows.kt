@@ -158,6 +158,14 @@ class ToolWindow(val id: String, val title: String, val icon: String?, val place
      */
     val PROBLEMS =
       ToolWindow("Problems View", "Problems", "expui/toolwindows/problems.svg", Place.BOTTOM_LEFT)
+    /** The frontend's own in JetBrains Client too; [NotificationsToolWindow] draws it. */
+    val NOTIFICATIONS =
+      ToolWindow(
+        "Notifications",
+        IdeateBundle.message("toolwindow.stripe.Notifications"),
+        "expui/toolwindows/notifications.svg",
+        Place.RIGHT_TOP,
+      )
   }
 }
 
@@ -224,7 +232,7 @@ fun toolWindowButtons(
   // Structure is the backend's when it lists it (Lux); otherwise Ideate's own tree, as JetBrains
   // Client registers its frontend Structure when the backend's mode is FALLBACK.
   val own =
-    listOf(ToolWindow.PROJECT, ToolWindow.TERMINAL) +
+    listOf(ToolWindow.PROJECT, ToolWindow.TERMINAL, ToolWindow.NOTIFICATIONS) +
       listOfNotNull(ToolWindow.STRUCTURE.takeUnless { structureIsLux(windows) })
   val available =
     (own +
@@ -526,8 +534,8 @@ fun ToolWindowBar(
   mirrored: Boolean = false,
   /** The id of the window that has the focus (IntelliJ's ToolWindow.isActive); null: none. */
   active: String? = null,
-  /** The id of the window whose program runs: its icon has the green dot. */
-  live: String? = null,
+  /** The dot on a window's icon by the window's id, e.g. green on Debug while a program runs. */
+  badges: Map<String, Color> = emptyMap(),
   drag: ToolWindowDrag = remember { ToolWindowDrag() },
 ) {
   @Composable
@@ -628,7 +636,7 @@ fun ToolWindowBar(
             window.id == active,
             vertical,
             mirrored,
-            live = window.id == live,
+            badge = badges[window.id],
           ) {
             onClick(window)
           }
@@ -781,7 +789,7 @@ private fun StripeButton(
   focused: Boolean,
   vertical: Boolean,
   mirrored: Boolean = false,
-  live: Boolean = false,
+  badge: Color? = null,
   onClick: () -> Unit,
 ) {
   val across = Islands.stripeButtonWidth
@@ -833,7 +841,7 @@ private fun StripeButton(
         Image(
           it,
           contentDescription = description,
-          modifier = Modifier.size(Islands.stripeIcon).liveBadge(live),
+          modifier = Modifier.size(Islands.stripeIcon).iconBadge(badge),
         )
       }
     }

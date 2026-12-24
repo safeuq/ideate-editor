@@ -1102,10 +1102,12 @@ fun ClientScreen(
           it != ToolWindow.PROJECT.id &&
             (it != ToolWindow.STRUCTURE.id || structureLux) &&
             it != ToolWindow.TERMINAL.id &&
+            it != ToolWindow.NOTIFICATIONS.id &&
             it != ToolWindow.PROBLEMS.id
         }
         .toSet()
     LaunchedEffect(backendShown) { session.setBackendToolWindowsShown(backendShown) }
+    val badges = toolWindowBadges(session, state.debug.running)
     // The backend asks for a window to show, e.g. Run when a run starts (IntelliJ's "Activate tool
     // window"), or to hide, e.g. Build when its last tab closed. The window's own button does the
     // opening.
@@ -1312,12 +1314,15 @@ fun ClientScreen(
           options =
             if (!hasButtons) emptyList()
             else
-              (if (window == ToolWindow.TERMINAL)
-                terminalGearMenu {
-                  // TerminalUtil.TERMINAL_CONFIGURABLE_ID
-                  session.openSettingsWindow(SettingsOpen("terminal"))
-                }
-              else emptyList()) +
+              when (window) {
+                ToolWindow.TERMINAL ->
+                  terminalGearMenu {
+                    // TerminalUtil.TERMINAL_CONFIGURABLE_ID
+                    session.openSettingsWindow(SettingsOpen("terminal"))
+                  }
+                ToolWindow.NOTIFICATIONS -> notificationsGearMenu(session.notifications)
+                else -> emptyList()
+              } +
                 state.backendViews[window.id]
                   ?.header
                   ?.get(HeaderActions.GEAR)
@@ -1612,7 +1617,7 @@ fun ClientScreen(
               windowInfo.isWindowFocused,
               Modifier.fillMaxWidth(),
               active = activeWindow,
-              live = DEBUG_WINDOW.takeIf { state.debug.running },
+              badges = badges,
               drag = drag,
             )
           }
@@ -1629,7 +1634,7 @@ fun ClientScreen(
               top = listOf(Place.LEFT_TOP, Place.LEFT_BOTTOM),
               foot = listOf(Place.BOTTOM_LEFT),
               active = activeWindow,
-              live = DEBUG_WINDOW.takeIf { state.debug.running },
+              badges = badges,
               drag = drag,
             )
             PanelLine(vertical = true)
@@ -1675,7 +1680,7 @@ fun ClientScreen(
               foot = listOf(Place.BOTTOM_RIGHT),
               mirrored = true,
               active = activeWindow,
-              live = DEBUG_WINDOW.takeIf { state.debug.running },
+              badges = badges,
               drag = drag,
             )
           }
@@ -1691,7 +1696,7 @@ fun ClientScreen(
               windowInfo.isWindowFocused,
               Modifier.fillMaxHeight(),
               active = activeWindow,
-              live = DEBUG_WINDOW.takeIf { state.debug.running },
+              badges = badges,
               drag = drag,
             )
             PanelLine(vertical = true)
@@ -1915,7 +1920,7 @@ private fun Modifier.island(radius: Dp) = drawBehind {
  * islands.
  */
 @Composable
-private fun PanelLine(vertical: Boolean) {
+internal fun PanelLine(vertical: Boolean) {
   if (Islands.panelLine == 0.dp) return
   val width = Islands.panelLineWidth()
   Box(
@@ -2032,6 +2037,7 @@ private fun ToolWindowContent(
       )
     window == ToolWindow.PROBLEMS ->
       ProblemsToolWindow(state, session, problemsTab, onNavigated, Modifier.fillMaxSize(), scroll)
+    window == ToolWindow.NOTIFICATIONS -> NotificationsToolWindow(session, Modifier.fillMaxSize())
     window.id == DEBUG_WINDOW ->
       DebugToolWindow(
         state,

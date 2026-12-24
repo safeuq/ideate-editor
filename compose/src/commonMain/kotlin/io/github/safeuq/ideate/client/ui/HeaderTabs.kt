@@ -253,14 +253,18 @@ data class HeaderTabIcon(val path: String?, val live: Boolean)
  * cut out of the icon round it.
  */
 internal fun Modifier.liveBadge(shown: Boolean): Modifier =
-  if (!shown) this
+  iconBadge(if (shown) Islands.color("IconBadge.successBackground") else null)
+
+/** The badge of [liveBadge] in [color] (`IconBadge`); null: none. */
+internal fun Modifier.iconBadge(color: Color?): Modifier =
+  if (color == null) this
   else
     graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
       drawContent()
       val side = size.minDimension
       val center = Offset(size.width * 16.5f / 20, size.height * 3.5f / 20)
       drawCircle(Color.Black, side * (3.5f + 1.5f) / 20, center, blendMode = BlendMode.Clear)
-      drawCircle(Islands.color("IconBadge.successBackground"), side * 3.5f / 20, center)
+      drawCircle(color, side * 3.5f / 20, center)
     }
 
 /**

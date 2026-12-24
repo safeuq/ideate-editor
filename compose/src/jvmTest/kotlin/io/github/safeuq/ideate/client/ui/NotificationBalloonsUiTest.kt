@@ -7,6 +7,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
@@ -161,6 +162,20 @@ class NotificationBalloonsUiTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/687
+   *
+   * "2 more" was only text; a click asks for the Notifications tool window.
+   */
+  @Test
+  fun nMoreOpensTheWindow() = show { session ->
+    repeat(3) { session.balloons.add(balloon("Same")) }
+    waitForIdle()
+    onNodeWithText("2 more").performClick()
+    waitForIdle()
+    assertEquals("Notifications", session.state.value.showRequest?.windowId)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/664
    *
    * A link tells its address and opens nothing itself; a picture isn't loaded.
@@ -169,7 +184,10 @@ class NotificationBalloonsUiTest {
   fun linksOnlyTellTheirAddress() {
     val clicked = mutableListOf<String>()
     val text =
-      balloonText("See <a href=\"#open\">this</a><p/><img src=\"http://x.example/a.png\">") {
+      balloonText(
+        "See <a href=\"#open\">this</a><p/><img src=\"http://x.example/a.png\">",
+        Color.Blue,
+      ) {
         clicked += it
       }
     val link = text.getLinkAnnotations(0, text.length).single().item as LinkAnnotation.Clickable

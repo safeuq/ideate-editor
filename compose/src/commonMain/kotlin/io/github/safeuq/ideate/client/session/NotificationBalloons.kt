@@ -85,14 +85,16 @@ class BalloonLayout {
 }
 
 /**
- * The backend's notifications as balloons: JetBrains Client's `ThinClientNotificationsHost`, and
- * `NotificationsManagerImpl.showNotificationInner` for which of them get one. Called on the
+ * The backend's notifications as balloons and as entries of the Notifications tool window:
+ * JetBrains Client's `ThinClientNotificationsHost`, and
+ * `NotificationsManagerImpl.showNotificationInner` for which of them get a balloon. Called on the
  * protocol thread. Titles and messages never go to the log.
  */
 internal class NotificationsHost(
   /** This connection; a reconnect makes another. */
   private val connection: Any,
   private val layout: BalloonLayout,
+  private val notifications: NotificationsModel,
   /** Whether a notification of this project (null: of none) belongs to this session. */
   private val isShownProject: (projectId: Any?) -> Boolean,
   private val iconPath: (IconModel) -> String?,
@@ -112,20 +114,38 @@ internal class NotificationsHost(
     }
     var isReplay = true
     model.notifications.view(lifetime) { notificationLifetime, id, notification ->
-      show(notificationLifetime, id, notification, isReplay)
+      show(notificationLifetime, id, notification, isReplay) {
+        // doSendExpirationEvents: without it a cleared one comes back after a reconnect.
+        onRd {
+          if (notificationLifetime.isAlive) {
+            notification.isExpired.set(true)
+            model.notifications.remove(id)
+          }
+        }
+      }
     }
     isReplay = false
   }
 
-  private fun show(lifetime: Lifetime, id: Int, model: NewNotificationModel, isReplay: Boolean) {
+  private fun show(
+    lifetime: Lifetime,
+    id: Int,
+    model: NewNotificationModel,
+    isReplay: Boolean,
+    onExpire: () -> Unit,
+  ) {
     if (!isShownProject(model.projectId) || model.isExpired.value) return
-    val display = groups[model.notificationGroupId]?.displayType
+    val group = groups[model.notificationGroupId]
+    val display = group?.displayType
     val fadeout = fadeoutOf(display, model.suppressShowingPopup)
     log(
       "Notification of ${model.notificationGroupId}: $display, suppressed " +
         "${model.suppressShowingPopup}, time ${model.timestamp}",
     )
-    if (fadeout == null || !isNew(model, connection, isReplay)) return
+    val isNew = isNew(model, connection, isReplay)
+    val isLogged = group?.isLogBeDefault != false
+    if (!isLogged && fadeout == null) return onExpire()
+    if (!isLogged && !isNew) return
     registerActions(model.actions)
     val balloon =
       NotificationBalloon(
@@ -153,11 +173,20 @@ internal class NotificationsHost(
           }
         },
       )
-    layout.add(balloon)
-    // Expired there, or removed: it closes here too. Closing it here says nothing to the backend,
-    // as in the client: BalloonImpl.hide(ok = true) doesn't expire the notification.
-    model.isExpired.advise(lifetime) { if (it) layout.remove(balloon) }
-    lifetime.onTermination { layout.remove(balloon) }
+    if (isLogged)
+      notifications.add(
+        balloon,
+        model.timestamp ?: System.currentTimeMillis(),
+        model.isSuggestionType,
+        model.isImportantSuggestion,
+        isNew,
+        onExpire,
+      )
+    if (fadeout != null && isNew) layout.add(balloon)
+    // Expired there, or removed: it is over here too. Closing the balloon says nothing to the
+    // backend, as in the client: BalloonImpl.hide(ok = true) doesn't expire the notification.
+    model.isExpired.advise(lifetime) { if (it) notifications.expire(balloon) }
+    lifetime.onTermination { notifications.expire(balloon) }
   }
 }
 

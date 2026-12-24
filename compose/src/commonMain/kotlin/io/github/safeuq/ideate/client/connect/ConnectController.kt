@@ -753,7 +753,8 @@ class ConnectController(
               }
             }
           } finally {
-            if (done.isNotEmpty()) shownSession.balloons.add(putBackBalloon(shownSession, done))
+            if (done.isNotEmpty())
+              shownSession.notifications.notify(putBackBalloon(shownSession, done))
           }
         }
       } finally {

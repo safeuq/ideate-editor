@@ -807,6 +807,9 @@ class ClientSession(
   /** The notifications on this project's screen. */
   val balloons = BalloonLayout()
 
+  /** What the Notifications tool window lists. */
+  val notifications = NotificationsModel(balloons)
+
   /** Shows tool window [windowId], the same request the backend's "activate tool window" makes. */
   fun showToolWindow(windowId: String) = mutableState.update {
     it.copy(showRequest = ShowRequest(windowId, (it.showRequest?.serial ?: 0) + 1))
@@ -5676,6 +5679,7 @@ class ClientSession(
     NotificationsHost(
         connection,
         balloons,
+        notifications,
         isShownProject = { it == null || it == projectId },
         iconPath = { icon -> iconPaths(icon).firstOrNull() },
         registerActions = connection.actionRegistrar::registerActions,
