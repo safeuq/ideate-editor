@@ -199,3 +199,15 @@ A finger has no Cmd or Ctrl, so a type hint's long-press menu starts with "Go to
 ## Addendum 2026-12-24 23:57 IST: several hints at one place (issue 681)
 
 Ideate keeps moving all hints of one side around a typed blank: D81. `TypingBesideHintsTest.hintsOfOneSideStayTogetherAroundABlank` holds it.
+
+## Addendum 2026-12-25 03:49 IST: a tap beside "2 usages" (issue 806)
+
+On Android, Compose gives every clickable part smaller than 48 dp the touches around it too (`ViewConfiguration.minimumTouchTargetSize`, used in `NodeCoordinator.hitTest`). "2 usages" is one line high, so a tap on the text above or below it opened the usages instead of setting the caret. On the desktop that size is 0, and a mouse never gets it.
+
+`ExactTouchBox` in `EditorView` sets it to 0 for everything in the editor's text area; nothing got larger. What it covers:
+
+| Part | Before |
+|---|---|
+| Code vision entries, the bulb, the rows between the parts of a diff | clickable parts of their own: took touches beside them |
+| Inlay hints, folded text, gutter icons with the run menu | found by their place in the editor's own hit test: were right |
+| A diff's gutters and title | stand beside the text, where the direct hit in the editor wins: were right |

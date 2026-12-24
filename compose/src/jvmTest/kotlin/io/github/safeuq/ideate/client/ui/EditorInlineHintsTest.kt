@@ -12,6 +12,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -30,6 +32,7 @@ import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -539,6 +542,70 @@ class EditorInlineHintsTest {
       }
       waitForIdle()
       assertEquals(text.indexOf("void"), carets.last())
+    }
+  }
+
+  /**
+   * A finger on the text right above "2 usages" sets the caret there. On a touch screen Compose
+   * gives everything smaller than 48 dp the touches beside it too, so the usages opened.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/806
+   */
+  @Test
+  fun aTapOnTheTextAboveACodeVisionEntrySetsTheCaret() {
+    val text = "class A {\n  void m() {}\n}\n"
+    val entry = CodeVisionEntry("usages", "2 usages")
+    val method =
+      Highlight(7, text.indexOf("void"), text.indexOf("()"), 0, TextStyle(), codeVision = entry)
+    var clicks = 0
+    val carets = mutableListOf<Int>()
+    val actions =
+      EditorActions(
+        {},
+        {},
+        { offset, _ -> carets += offset },
+        {},
+        {},
+        codeVisionClicked = { _, _, _ -> clicks++ },
+      )
+    showUi(
+      1000,
+      200,
+      {
+        val platform = LocalViewConfiguration.current
+        // As on Android.
+        val touchScreen =
+          object : ViewConfiguration by platform {
+            override val minimumTouchTargetSize = DpSize(48.dp, 48.dp)
+          }
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalViewConfiguration provides touchScreen,
+        ) {
+          EditorView(
+            EditorFile("/A.java", text, listOf(method), emptyList(), editable = true),
+            scheme,
+            actions,
+            Modifier.size(1000.dp, 200.dp).testTag("editor"),
+          )
+        }
+      },
+    ) {
+      val bounds = onNodeWithText("2 usages").fetchSemanticsNode().boundsInRoot
+      // The middle of the line above, and its lower edge.
+      for (above in listOf(rowHeight / 2f, 2f)) {
+        carets.clear()
+        onNodeWithTag("editor").performTouchInput {
+          click(Offset(bounds.left + 20 * density, bounds.top - above * density))
+        }
+        mainClock.advanceTimeBy(500)
+        waitForIdle()
+        assertEquals(0, clicks, "a tap $above above the entry")
+        assertTrue(carets.single() in 1..text.indexOf('\n'), "$carets")
+      }
+      onNodeWithText("2 usages").performTouchInput { click() }
+      waitForIdle()
+      assertEquals(1, clicks)
     }
   }
 

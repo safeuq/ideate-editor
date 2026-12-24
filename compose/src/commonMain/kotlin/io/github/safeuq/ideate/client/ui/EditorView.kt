@@ -42,6 +42,10 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -3343,7 +3347,7 @@ fun EditorView(
         focused = ok,
       )
     }
-    OwnMethodBox(Modifier.weight(1f)) {
+    ExactTouchBox(Modifier.weight(1f)) {
       ContextMenuArea(
         entries = {
           if (backendMenu == null) menu()
@@ -4867,6 +4871,25 @@ fun EditorView(
 @Composable
 private fun OwnMethodBox(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
   Box(modifier, content = content)
+}
+
+/**
+ * An [OwnMethodBox] in which a touch counts only where it is. Compose gives everything smaller than
+ * 48 dp on Android the touches beside it too, so a hint ("2 usages", 16 dp high) took the taps on
+ * the text above and below it.
+ */
+@Composable
+private fun ExactTouchBox(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
+  val platform = LocalViewConfiguration.current
+  val exact =
+    remember(platform) {
+      object : ViewConfiguration by platform {
+        override val minimumTouchTargetSize = DpSize.Zero
+      }
+    }
+  CompositionLocalProvider(LocalViewConfiguration provides exact) {
+    Box(modifier, content = content)
+  }
 }
 
 /** The same for a [Column]. */
