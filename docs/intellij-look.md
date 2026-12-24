@@ -1413,3 +1413,11 @@ On the phone, Back does what the window's close button does: it asks first, and 
 The sizes in section 19 are the first ones only. Both windows open where they were left; without a saved place the
 connections window is 800 × 650 a third from the top, and the editor window at most 1400 × 1000 in the middle of the
 screen (IntelliJ's default, not 1200 × 800 any more). See `docs/plans/window-bounds.md`.
+
+## Addendum 2026-12-24 19:20 IST: the caret row and the light bulb (issues 623, 713)
+
+- `IterationState.setAttributes` puts the caret row (layer 2000) over highlights of a lower layer and under the others,
+  whatever their colours. In a Markdown file `MARKDOWN_TEXT` comes once, at 1000, and lies under the row; a code span
+  comes twice, at 1000 and 3000, so its box stays visible on the caret's row.
+- The light bulb is drawn inside the editor, not as a popup: on a phone a popup stayed over the tool window that covers
+  the editor.

@@ -715,3 +715,10 @@ position. Keys: F4, on a Mac also ⌘↓, and Shift+F4.
 
 Not there yet: the menu for a right click in the popup's tree, "Create Renderer" (issue 701) and "Add as Inline Watch"
 (issue 582) in its bar.
+
+## Addendum 2026-12-24 19:20 IST: values come after "1 usage" (issue 703)
+
+A line's values and its "1 usage" are both after-line-end inlays in IntelliJ and stand side by side, the entries first:
+`{  1 usage  Author  value: 0`. Ideate drew both from the line's end. `EditorLine` now adds the entries' width
+(`CodeVisionBounds.widthsBehind`) and their margins (5 on each side, `InlineCodeVisionInlayRenderer`) to where the
+values start, so clicks and the width to scroll follow.
