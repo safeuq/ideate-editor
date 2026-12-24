@@ -147,6 +147,7 @@ import com.jetbrains.rd.ide.model.RdContentTabName
 import com.jetbrains.rd.ide.model.RdDocumentChangeBase
 import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
+import com.jetbrains.rd.ide.model.RdDocumentVersion
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileEditorId
 import com.jetbrains.rd.ide.model.RdFileId
@@ -2451,6 +2452,35 @@ class ClientSession(
     return done.await()
   }
 
+  /** Looks again whether the file at each path is saved ([awaitSaved]). */
+  private val savedChecks = mutableMapOf<String, () -> Unit>()
+
+  /**
+   * Has the backend save its files and waits until the one at [path] has the text shown here, or
+   * [text] when it isn't open. It can take until a later save: the backend skips this one while a
+   * modal dialog is open, or when it doesn't save on switching to another application
+   * (`BackendSaveAllRequestProcessor`).
+   */
+  internal suspend fun awaitSaved(path: String, text: String) {
+    val saved = CompletableDeferred<Unit>()
+    val check = {
+      readFile(path) { file ->
+        val shown = editSessions.entries.firstOrNull { pathOf(it.key) == path }?.value
+        if (file != null && file.text == (shown?.text ?: text)) saved.complete(Unit)
+      }
+    }
+    onRd {
+      savedChecks[path] = check
+      check()
+      sendSaveAll()
+    }
+    try {
+      saved.await()
+    } finally {
+      onRd { savedChecks.remove(path, check) }
+    }
+  }
+
   /** The Directory scope's first folder: the selected file's, else the project's. */
   fun findDirectory(): String {
     val file = mutableState.value.selectedEditor?.takeIf { it.startsWith("/") }
@@ -3696,6 +3726,7 @@ class ClientSession(
     val path = saved.fileId?.let { documentPaths[it.backendId] } ?: return
     val editSession = editSessions.entries.firstOrNull { filePathOf(it.key) == path }?.value
     savedTexts.saved(path, editSession?.confirmedText(saved.versionValue, saved.versionHash))
+    savedChecks[path]?.invoke()
   }
 
   /**
@@ -7472,31 +7503,51 @@ class ClientSession(
   /** Keeps highlighter ranges in place over local edits until the backend sends fresh ones. */
   private fun shiftHighlights(documentId: RdDocumentId, edits: List<EditSession.TextEdit>) {
     val highlights = documentHighlights[documentId] ?: return
-    for ((key, highlight) in highlights.entries.toList()) {
-      // FrontendInlayModelAdapter turns InlayModel.setConsiderCaretPositionOnDocumentUpdates off:
-      // at
-      // a hint, text goes behind `e1:` and before `: int`, whatever the caret's side. Blank text
-      // goes
-      // to the other side (FrontendInlayDocumentWatcher.documentChanged).
-      val hint = highlight.hint
-      // Every edit for every highlight, e.g. 3000 x 12000: no object per step.
-      var start = highlight.start
-      var end = highlight.end
-      for (edit in edits) {
-        if (
-          hint != null &&
-            start == edit.offset &&
-            (hint.relatesToPrecedingText || hint.atLineEnd) == edit.blank
-        )
-          continue
-        val newStart = edit.shiftedStart(start, end)
-        end = edit.shiftedEnd(start, end, newStart)
-        start = newStart
-      }
-      // As in IntelliJ, the icon belongs to its highlighter (RangeHighlighterImpl).
-      val gutterIcon = highlight.gutterIcon?.copy(offset = start)
-      highlights[key] = highlight.copy(start = start, end = end, gutterIcon = gutterIcon)
+    for ((key, highlight) in highlights.entries.toList()) highlights[key] = highlight.shifted(edits)
+  }
+
+  /**
+   * [element] as it is in the text now, moved by the changes made since the document version it is
+   * for: an edit can overtake it on the way (`HighlighterRangeRepairer.repair`).
+   *
+   * shortcut: one for a version not here yet is taken as it is; JetBrains Client holds it back
+   * (`PatchEngineSynchronizationMarkupSuppressor`). Do so if colours are seen to jump.
+   */
+  private fun arrived(
+    documentId: RdDocumentId,
+    element: HighlighterElement,
+    source: String,
+  ): RawHighlight {
+    val version = element.highlighter.documentVersion as? RdDocumentVersion
+    val edits = version?.let { editSessions[documentId]?.editsSince(it) }.orEmpty()
+    return element.toRaw(source).shifted(edits)
+  }
+
+  private fun RawHighlight.shifted(edits: List<EditSession.TextEdit>): RawHighlight {
+    if (edits.isEmpty()) return this
+    // FrontendInlayModelAdapter turns InlayModel.setConsiderCaretPositionOnDocumentUpdates off: at
+    // a hint, text goes behind `e1:` and before `: int`, whatever the caret's side. Blank text goes
+    // to the other side (FrontendInlayDocumentWatcher.documentChanged).
+    // Every edit for every highlight, e.g. 3000 x 12000: no object per step.
+    var newStart = start
+    var newEnd = end
+    for (edit in edits) {
+      if (
+        hint != null &&
+          newStart == edit.offset &&
+          (hint.relatesToPrecedingText || hint.atLineEnd) == edit.blank
+      )
+        continue
+      val shiftedStart = edit.shiftedStart(newStart, newEnd)
+      newEnd = edit.shiftedEnd(newStart, newEnd, shiftedStart)
+      newStart = shiftedStart
     }
+    // As in IntelliJ, the icon belongs to its highlighter (RangeHighlighterImpl).
+    return copy(
+      start = newStart,
+      end = newEnd,
+      gutterIcon = gutterIcon?.copy(offset = newStart),
+    )
   }
 
   /**
@@ -7584,7 +7635,7 @@ class ClientSession(
     var removedVisions = emptyList<RawHighlight>()
     markup.highlightersAdded.advise(markupLifetime) { list ->
       list.elements.forEach {
-        val added = it.toRaw(source)
+        val added = arrived(documentId, it, source)
         val same = removedVisions.firstOrNull { old -> old == added.copy(id = old.id) }
         if (same != null) removedVisions -= same
         highlights["$source:${it.highlighter.id}"] = same ?: added
@@ -7625,7 +7676,7 @@ class ClientSession(
     markup.highlightersUpdated.advise(markupLifetime) { list ->
       list.elements.forEach {
         val key = "$source:${it.highlighter.id}"
-        val changed = it.toRaw(source)
+        val changed = arrived(documentId, it, source)
         highlights[key] = changed.copy(id = highlights[key]?.id ?: changed.id)
       }
       publishMarkupLater(documentId)

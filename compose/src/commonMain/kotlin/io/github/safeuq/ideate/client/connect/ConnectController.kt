@@ -66,6 +66,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -695,7 +696,8 @@ class ConnectController(
 
   /**
    * Puts the kept edits of the project on screen back into its files, one after another, and says
-   * so in one notification. Nothing is deleted before the backend confirmed it.
+   * so in one notification. A kept edit is deleted once its text is on disk: until the backend
+   * saves the file, what it confirmed is only in its memory.
    */
   internal fun putEditsBack() {
     val shownSession = session ?: return
@@ -717,23 +719,33 @@ class ConnectController(
     keptEdits = keptEdits.map { if (it in waiting) it.copy(restore = false) else it }
     keepEdits()
     main.launch(putBackJobs) {
-      val done = mutableListOf<Pair<String, Int>>()
       try {
-        for (edit in edits) {
-          val outcome = putBack(shownSession, edit, edit.isSameMachine)
-          when (outcome) {
-            PutBack.Already -> forget(listOf(edit))
-            is PutBack.Done -> {
-              forget(listOf(edit))
-              done += edit.path to outcome.offset
+        // Ends when each file is saved.
+        coroutineScope {
+          val done = mutableListOf<Pair<String, Int>>()
+          fun forgetOnceSaved(edit: KeptEdit) = launch {
+            awaitSaved(shownSession, edit)
+            forget(listOf(edit))
+          }
+          try {
+            for (edit in edits) {
+              val outcome = putBack(shownSession, edit, edit.isSameMachine)
+              when (outcome) {
+                PutBack.Already -> forgetOnceSaved(edit)
+                is PutBack.Done -> {
+                  forgetOnceSaved(edit)
+                  done += edit.path to outcome.offset
+                }
+                is PutBack.Conflict -> showConflict(edit, outcome)
+                else -> notPutBack(edit, outcome)
+              }
             }
-            is PutBack.Conflict -> showConflict(edit, outcome)
-            else -> notPutBack(edit, outcome)
+          } finally {
+            if (done.isNotEmpty()) shownSession.balloons.add(putBackBalloon(shownSession, done))
           }
         }
       } finally {
         puttingBack -= edits.toSet()
-        if (done.isNotEmpty()) shownSession.balloons.add(putBackBalloon(shownSession, done))
       }
     }
   }
@@ -743,6 +755,11 @@ class ConnectController(
     { shownSession, edit, mayMerge ->
       shownSession.putBack(edit.path, edit.base, edit.result, edit.savedHash, mayMerge)
     }
+
+  /** [ClientSession.awaitSaved]; a test passes its own. */
+  internal var awaitSaved: suspend (ClientSession, KeptEdit) -> Unit = { shownSession, edit ->
+    shownSession.awaitSaved(edit.path, edit.result)
+  }
 
   /**
    * [edit] and the file's text now ([PutBack.Conflict.now]) changed the same places.
@@ -756,6 +773,7 @@ class ConnectController(
   private fun notPutBack(edit: KeptEdit, outcome: PutBack) {
     notPutBack += edit to outcome
     readEdits -= edit
+    puttingBack -= edit
   }
 
   private fun putBackBalloon(shownSession: ClientSession, places: List<Pair<String, Int>>) =
@@ -856,7 +874,8 @@ class ConnectController(
    * The connection of [disconnected] is down and is being resumed, with no end as in JetBrains
    * Client. An SSH connection gives up when the host refuses to take it back. When the host says
    * that the backend was restarted on another port, the project is opened again from the start: the
-   * new process can't resume the old connection.
+   * new process can't resume the old connection. Gateway watches the backend's pid on the host
+   * instead and points the forward at the new port ([SshController.backendMoved]).
    */
   internal suspend fun limitResume(disconnected: ClientSession) {
     val tunnel = attempt?.tunnel ?: return

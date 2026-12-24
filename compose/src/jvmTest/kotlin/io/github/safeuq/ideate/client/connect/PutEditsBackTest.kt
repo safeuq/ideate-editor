@@ -29,6 +29,8 @@ class PutEditsBackTest {
   /** Each file asked for, and whether a merge was allowed. */
   private val asked = CopyOnWriteArrayList<Pair<String, Boolean>>()
   private var answer: suspend () -> PutBack = { PutBack.Done(3) }
+  /** Completed once the backend has saved the file. */
+  private var saved = CompletableDeferred(Unit)
 
   @BeforeTest
   fun start() {
@@ -76,6 +78,7 @@ class PutEditsBackTest {
         asked += edit.path to mayMerge
         answer()
       }
+      controller.awaitSaved = { _, _ -> saved.await() }
     }
 
   /** Connects over a join link and, as the screen does, says that the project is loaded. */
@@ -273,6 +276,61 @@ class PutEditsBackTest {
     onMain { controller.leave() }
     waitUntil("asked again") { controller.editsToDecide.size == 1 }
     assertEquals(listOf(false), stored().map { it.restore })
+    controller.close()
+  }
+
+  /** [outcome]'s copy goes once its file is saved, not before. */
+  private fun theCopyStaysUntilTheFileIsSaved(outcome: PutBack) {
+    keep(edit("link:127.0.0.1:1"))
+    answer = { outcome }
+    saved = CompletableDeferred()
+    val controller = controller()
+    controller.connect()
+    onMain { controller.restoreEdits() }
+    waitUntil("asked") { asked.isNotEmpty() }
+    // Whenever the project's state changes the screen asks again: it must not go in twice.
+    repeat(3) { onMain { controller.putEditsBack() } }
+    assertEquals(1, asked.size)
+    assertEquals(1, stored().size)
+    assertEquals(emptyMap(), controller.editsToDecide)
+
+    saved.complete(Unit)
+    waitUntil("deleted") { controller.keptEdits.isEmpty() }
+    onMain {}
+    assertEquals(emptyList(), stored())
+    controller.close()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/722
+   *
+   * The backend confirmed the text and was killed before it saved: the text was nowhere any more.
+   */
+  @Test
+  fun theCopyOfWhatWentInStaysUntilTheFileIsSaved() =
+    theCopyStaysUntilTheFileIsSaved(PutBack.Done(3))
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/722 */
+  @Test
+  fun theCopyOfWhatWasThereStaysUntilTheFileIsSaved() =
+    theCopyStaysUntilTheFileIsSaved(PutBack.Already)
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/722
+   *
+   * The connection ends before the save: the copy is tried again at the next one.
+   */
+  @Test
+  fun anUnsavedEditGoesBackAgain() {
+    keep(edit("link:127.0.0.1:1"))
+    saved = CompletableDeferred()
+    val controller = controller()
+    controller.connect()
+    onMain { controller.restoreEdits() }
+    waitUntil("told") { controller.session!!.balloons.balloons.value.isNotEmpty() }
+    onMain { controller.leave() }
+    waitUntil("asked again") { controller.editsToDecide.size == 1 }
+    assertEquals(1, stored().size)
     controller.close()
   }
 }

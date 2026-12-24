@@ -180,6 +180,14 @@ class EditorIdentity(
 }
 
 /**
+ * How many changes [EditSession.editsSince] knows.
+ *
+ * shortcut: JetBrains Client keeps them all until the backend has confirmed them; raise it if
+ * highlighters come that late.
+ */
+private const val HISTORY_SIZE = 500
+
+/**
  * Local-first editing of one open editor over IntelliJ's patch engine, the way JetBrains Client's
  * `FrontendAsyncRequestExecutorNew` does it (docs/edit-protocol-client.md). Each user action is
  * applied here first and sent with its local result as the speculative patch. When an answer
@@ -315,10 +323,30 @@ class EditSession(
   /** The edits [rollBackPending] made, not reported yet. */
   private val rolledBack = mutableListOf<TextEdit>()
 
+  /** The document version when [changed] was last told. */
+  private var reportedVersion = RdDocumentVersion(-1, 0)
+
+  /**
+   * The last changes, each with the version it was made on, as JetBrains Client's `DocumentLog`.
+   */
+  private val history = ArrayDeque<Pair<RdDocumentVersion, List<TextEdit>>>()
+
+  /** The changes since [version]; none when it isn't known. */
+  fun editsSince(version: RdDocumentVersion): List<TextEdit> {
+    if (version == documentVersion) return emptyList()
+    val first = history.indexOfLast { it.first == version }
+    return if (first < 0) emptyList() else history.drop(first).flatMap { it.second }
+  }
+
   private fun report(edits: List<TextEdit>) {
     reportedText = text
     val all = rolledBack + edits
     rolledBack.clear()
+    if (all.isNotEmpty()) {
+      history += reportedVersion to all
+      if (history.size > HISTORY_SIZE) history.removeFirst()
+    }
+    reportedVersion = documentVersion
     changed(all)
   }
 

@@ -163,3 +163,22 @@ The rows without a question ran over a join link that was made to count as a sta
 There is no "Later": OK does that.
 
 Checked live too: Restore into a changed line, OK, the next start's message, OK there, the connect page's line, and Discard, which leaves no file.
+
+## Addendum (2026-12-24, 18:46 IST): the copy stays until the file is saved (issues 722, 723)
+
+What the backend confirms is only in its memory until it saves, and its window is never left, so it may not save for long. A put-back text whose backend died a moment later was gone: neither in the file nor in the store.
+
+| | Before | Now |
+|---|---|---|
+| the text goes back in | the copy is deleted when the backend confirms it | Ideate asks for a save (`RdSaveAllRequest`), and the copy is deleted when the file on disk has the text (`ClientSession.awaitSaved`) |
+| the backend doesn't save (a modal dialog is open, or it doesn't save on switching applications) | | the copy stays until a later save, and the next connection finds the text there or puts it back |
+
+**Colours after a put-back** (issue 723): a highlighter says which document version its places are for. One made before the backend had the edit came after it and was drawn at the old places. `ClientSession.arrived` moves it by the changes since, as `HighlighterRangeRepairer` does. One for a version that isn't here yet is taken as it is; JetBrains Client holds it back.
+
+**Checked live over SSH** with a scratch sshd on 127.0.0.1 and a scratch backend:
+
+| | Result |
+|---|---|
+| text typed while the backend was frozen, both killed, the project opened again | back in the file, one notification, the colours right; the copy was there until the file on disk had the text |
+| the same line changed on disk meanwhile | nothing goes in, the message says why, the copy stays after OK |
+| the backend restarted on another port with Ideate open (issue 540) | the project opens again by itself, 12 s after the kill |

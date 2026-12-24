@@ -257,4 +257,21 @@ class TypingBesideHintsTest {
     // The part has no action, or it was a right click.
     assertEquals(listOf("Disable Hints", "Settings"), menu(2, action = null).rows.map { it.text })
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/723
+   *
+   * A highlighter the backend made before it had the typed text comes after it: it moves by what
+   * was typed since, and one made for the text as it is now stays.
+   */
+  @Test
+  fun aHighlighterForAnOlderTextMoves() {
+    open()
+    type('x')
+    fakeBackend.backend { it.addHint(documentId, text, 1, 3, "e1:", relatesToPrecedingText = true) }
+    fakeBackend.settle()
+    Thread.sleep(300)
+    fakeBackend.settle()
+    assertEquals("xof(<e1:>1)", shown().first)
+  }
 }
