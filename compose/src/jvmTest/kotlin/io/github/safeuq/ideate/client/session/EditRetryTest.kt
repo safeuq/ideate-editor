@@ -434,7 +434,10 @@ class EditRetryTest {
   fun theSideAnInsertionWasCutFromIsPassedOn() {
     edits.clear()
     session.backendPatch(insert(0, "  ", 0, 2, RdTextModificationKind.RightSide))
-    assertEquals(listOf(EditSession.TextEdit(0, 0, 2, RdTextModificationKind.RightSide)), edits)
+    assertEquals(
+      listOf(EditSession.TextEdit(0, 0, 2, RdTextModificationKind.RightSide, blank = true)),
+      edits,
+    )
     assertEquals(emptyList(), outOfStep)
   }
 

@@ -64,7 +64,11 @@ class BigPatchTest {
     )
 
   private val twoChanges = patch(change(1, 9, 1), change(3, 8, 2))
-  private val twoEdits = listOf(EditSession.TextEdit(1, 2, 1), EditSession.TextEdit(3, 2, 1))
+  private val twoEdits =
+    listOf(
+      EditSession.TextEdit(1, 2, 1, blank = true),
+      EditSession.TextEdit(3, 2, 1, blank = true),
+    )
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/525

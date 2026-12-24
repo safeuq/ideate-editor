@@ -70,12 +70,14 @@ internal class KeptColumns {
   fun isBeforeWrap(caret: EditorCaret) =
     beforeWrap[caret.id] == caret.offset || justAdded(caret)?.beforeWrap == true
 
-  /** [EditorFile.hintsPassed] of the file drawn. */
-  var typed: Map<Int, Int> = emptyMap()
+  /** [EditorFile.typedAt] of the file drawn. */
+  var typedAt: Set<Int> = emptySet()
 
   /** [CaretMove.hintsPassed] of [caret]. */
   fun hintsPassed(caret: EditorCaret): Int? =
-    hintsPassed[caret.id]?.get(caret.offset) ?: justAdded(caret)?.hintsPassed ?: typed[caret.offset]
+    hintsPassed[caret.id]?.get(caret.offset)
+      ?: justAdded(caret)?.hintsPassed
+      ?: 0.takeIf { caret.offset in typedAt }
 
   /** The place [caret] was just added at; null for every other caret. */
   private fun justAdded(caret: EditorCaret) = added?.let { (move, newest) ->

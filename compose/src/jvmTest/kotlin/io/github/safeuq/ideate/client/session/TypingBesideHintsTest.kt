@@ -73,8 +73,8 @@ class TypingBesideHintsTest {
     fakeBackend.settle()
   }
 
-  /** The text with its hints in it, and the caret's side of those at its offset. */
-  private fun shown(): Pair<String, Int?> {
+  /** The text with its hints in it, and whether the caret is drawn before those at its offset. */
+  private fun shown(): Pair<String, Boolean> {
     val file = session.state.value.editors.single { it.path == path }
     val hints =
       file.highlights
@@ -86,10 +86,10 @@ class TypingBesideHintsTest {
       hints.foldRight(file.text) { hint, text ->
         text.replaceRange(hint.start, hint.start, "<${hint.hint?.text}>")
       }
-    return withHints to file.hintsPassed[file.caret]
+    return withHints to (file.caret in file.typedAt)
   }
 
-  private fun type(character: Char): Pair<String, Int?> {
+  private fun type(character: Char): Pair<String, Boolean> {
     session.type(character)
     fakeBackend.settle()
     return shown()
@@ -143,32 +143,28 @@ class TypingBesideHintsTest {
   }
 
   /**
-   * A caret at an offset with hints stands behind some of them: typed text pushes the others to the
-   * right and leaves these, and stands before every hint then. A change of the backend's while the
-   * text is not confirmed types it again, with the same outcome.
+   * The backend keeps `e1:` before the text typed there and `: int` behind it, whatever the caret's
+   * side, and sends no hint it finds in the right place: moved otherwise here, a hint would stay
+   * wrong. A blank goes to the hints' other side.
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/612
    */
   @Test
-  fun typedTextPushesOnlyTheHintsBehindTheCaret() {
+  fun typedTextGoesBetweenTheHintsAndABlankAroundThem() {
     open("e1:" to false, ": int" to true)
-    fun moveCaret(offset: Int, hintsPassed: Int?) {
-      session.hintsPassed(hintsPassed?.let { mapOf(offset to it) }.orEmpty())
-      session.moveCaret(offset)
-    }
-    assertEquals("of(<e1:><: int>1)" to null, shown())
-    // Before both, as after Left.
-    moveCaret(3, 0)
-    assertEquals("of(a<e1:><: int>1)" to 0, type('a'))
-    assertEquals("of(ab<e1:><: int>1)" to 0, type('b'))
+    session.moveCaret(3)
+    assertEquals("of(<e1:><: int>1)" to false, shown())
+    assertEquals("of(<e1:>a<: int>1)" to true, type('a'))
+    assertEquals("of(<e1:>ab<: int>1)" to true, type('b'))
     backendAppends(";")
-    assertEquals("of(ab<e1:><: int>1);" to 0, shown())
-    // Where a caret stands by its offset alone: between the two.
-    moveCaret(5, null)
-    assertEquals("of(ab<e1:>c<: int>1);" to 0, type('c'))
-    assertEquals("of(ab<e1:>cd<: int>1);" to 0, type('d'))
-    // Behind `: int`, as after Right.
-    moveCaret(7, 1)
-    assertEquals("of(ab<e1:>cd<: int>e1);" to 0, type('e'))
+    assertEquals("of(<e1:>ab<: int>1);" to true, shown())
+    assertEquals("of(<e1:>ab<: int> 1);" to true, type(' '))
+    session.moveCaret(3)
+    assertEquals("of( <e1:>ab<: int> 1);" to true, type(' '))
+    session.moveCaret(1)
+    fakeBackend.settle()
+    session.moveCaret(4)
+    fakeBackend.settle()
+    assertEquals("of( <e1:>ab<: int> 1);" to false, shown())
   }
 }

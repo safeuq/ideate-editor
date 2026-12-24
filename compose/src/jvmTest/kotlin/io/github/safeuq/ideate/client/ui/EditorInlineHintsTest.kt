@@ -494,7 +494,6 @@ class EditorInlineHintsTest {
         )
         .copy(caret = 2, selectionStart = 2, selectionEnd = 2, otherCarets = listOf(second))
     var file by mutableStateOf(shown)
-    var passed = emptyMap<Int, Int>()
     val actions =
       EditorActions(
         {},
@@ -510,7 +509,6 @@ class EditorInlineHintsTest {
         },
         {},
         {},
-        hintsPassed = { passed = it },
         moveCarets = { carets ->
           val primary = carets.first { it.id == file.caretId }
           file =
@@ -591,8 +589,6 @@ class EditorInlineHintsTest {
         assertEquals(3, file.caret)
         assertEquals(listOf(expected), drawn())
       }
-      // The session is told the side of every caret moved, for the text typed next.
-      assertEquals(mapOf(3 to 1), passed)
       // Behind text just typed there is no move: the file says that the caret is before the hint.
       file =
         file.copy(
@@ -601,7 +597,7 @@ class EditorInlineHintsTest {
           caret = 4,
           selectionStart = 4,
           selectionEnd = 4,
-          hintsPassed = mapOf(4 to 0),
+          typedAt = setOf(4),
         )
       waitForIdle()
       val typed = drawn().single()

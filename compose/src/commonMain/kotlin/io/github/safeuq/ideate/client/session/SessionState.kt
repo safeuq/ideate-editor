@@ -388,10 +388,10 @@ data class EditorFile(
   /** Text annotations (Git blame) of the open annotation providers, per line. */
   val annotations: List<LineAnnotation> = emptyList(),
   /**
-   * By offset, how many of the hints there a caret stands behind: known where text was just typed,
-   * for the view has not moved that caret itself.
+   * The carets' offsets where text was just typed: there a caret stands before every inline hint
+   * (`EditorModificationUtilEx.insertStringAtCaret`).
    */
-  @Transient val hintsPassed: Map<Int, Int> = emptyMap(),
+  @Transient val typedAt: Set<Int> = emptySet(),
   /** How [text] came out of the one before, if known: the view then doesn't read all of it. */
   @Transient val change: TextChange? = null,
 ) {

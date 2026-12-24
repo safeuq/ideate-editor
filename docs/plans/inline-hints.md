@@ -156,3 +156,20 @@ IntelliJ's code: `InlayModelImpl.beforeDocumentChange` and `INLINE_ELEMENTS_COMP
 Issue 661, found by this step's test: a backend change that arrives while typed text is unconfirmed takes the text back and types it again, but the highlights were not moved back (since e115015e). `EditSession.rollBackPending` now keeps its edits for the next report.
 
 Still open in issue 612: icons in hints, hints shown only while Ctrl is held.
+
+## Addendum 2026-12-24 14:05 IST: text typed at a hint, corrected (issue 612)
+
+The table of step 4 above is wrong for JetBrains Client: it describes IntelliJ without a backend. The constructor of `FrontendInlayModelAdapter` calls `InlayModel.setConsiderCaretPositionOnDocumentUpdates(false)`, so the caret's side doesn't count. `|` is the caret, `<...>` a hint:
+
+| Before | Type | After |
+|---|---|---|
+| `make(\|<size:>3)` | `1` | `make(<size:>1\|3)` |
+| `make(<size:>\|3)` | `1` | `make(<size:>1\|3)` |
+| `x\|<: int>` | `y` | `xy\|<: int>` |
+| `make(\|<size:>3)` | a space | `make( \|<size:>3)` |
+
+- Blank text (spaces, line breaks) goes to the hint's other side: `FrontendInlayDocumentWatcher.documentChanged`.
+- Seen with a backend, 13:58 IST: Ideate had moved `size:` behind the digit typed before it, and it stayed there. The backend sent nothing (logged), because its own hint had not moved; after a reconnect it was in the right place. So a hint placed otherwise here than there is never corrected.
+- The session no longer hears of the caret's side: `EditorActions.hintsPassed` is gone, and `EditorFile.typedAt` says where text was just typed. The limit named in step 4 is gone with it.
+- Not taken over: with several hints of one kind at one offset the client moves only one of them for a blank, Ideate all.
+- JetBrains Client sends the caret's side as `DocOffsetAndVirtualModel.logicalLeansForward` (`UtilKt.createModelCaret`); Ideate always sends false. No effect of it is known.

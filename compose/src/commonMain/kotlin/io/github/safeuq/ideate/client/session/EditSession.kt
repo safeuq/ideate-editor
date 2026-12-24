@@ -216,13 +216,15 @@ class EditSession(
   /**
    * [cutFrom]: an insertion can be what is left of a replacement whose unchanged part was cut off,
    * e.g. "\n " → "\n " sent as two spaces inserted after "\n ". `RightSide` says that text before
-   * the insertion was replaced too, `LeftSide` text after it.
+   * the insertion was replaced too, `LeftSide` text after it. [blank]: the text inserted is only
+   * spaces and line breaks.
    */
   data class TextEdit(
     val offset: Int,
     val removedLength: Int,
     val insertedLength: Int,
     val cutFrom: RdTextModificationKind = RdTextModificationKind.NotSpecified,
+    val blank: Boolean = false,
   ) {
     /**
      * Where the range [start]..[end] is after this edit, the way IntelliJ moves a non-greedy range
@@ -1445,7 +1447,13 @@ class EditSession(
         return false
       }
       documentChanges += documentChanges(change, splitReplacement, wholeTextReplaced)
-      val textEdit = TextEdit(change.offset, change.removed.length, change.inserted.length)
+      val textEdit =
+        TextEdit(
+          change.offset,
+          change.removed.length,
+          change.inserted.length,
+          blank = change.inserted.isBlank(),
+        )
       textEdits += textEdit
       for (other in moved.indices) moved[other] = moved[other].movedBy(textEdit)
       moved[index] = EditorCaret(moved[index].id, change.caretAfter, past = change.pastAfter)
@@ -1748,6 +1756,7 @@ class EditSession(
             // Only an insertion has a side, and a whole text has none (`applyDocumentChange`).
             if (item.oldText.isEmpty() && item.isWholeTextReplaced != true) item.modificationKind
             else RdTextModificationKind.NotSpecified,
+            blank = item.newText.isBlank(),
           )
         }
       is RdSelectionChangeBase ->
