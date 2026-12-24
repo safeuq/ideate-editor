@@ -6660,203 +6660,9 @@ class ClientSession(
       }
       expressionEditors.documentAdded(documentsModel.documents, documentId, document, projectId)
       document.textControls.view(documentLifetime) { controlLifetime, controlId, control ->
-        // Another open project's editor belongs to that project's session.
-        val shownId = projectId
-        if (shownId != null && controlId.projectId != shownId) {
-          // Its first text may have come before the editor did: take that back.
-          foreignDocuments += documentId
-          earlyPatches.remove(documentId)
-          documentTexts.remove(documentId)
-          val path = pathOf(documentId)
-          mutableState.update { state ->
-            state.copy(editors = state.editors.filterNot { it.path == path })
-          }
-          return@view
-        }
-        log("Text control for document $documentId: kind ${controlId.kind}")
-        val editor = ShownEditor(documentId, controlId)
-        if (
-          controlId.kind == TextControlLocation.Diff ||
-            controlId.kind == TextControlLocation.Preview
-        )
-          sideArrived(controlLifetime, documentId, controlId, control)
-        control.tabSize.advise(controlLifetime) { size ->
-          if (size > 0 && tabSizes.put(documentId, size) != size) publishMarkupLater(documentId)
-        }
-        when (controlId.kind) {
-          TextControlLocation.Console -> registerConsole(documentId, controlId)
-          // JetBrains Client opens an editor tab only for an EditorTab control (a file, e.g.
-          // Main.java). Others get no tab: the Commit window's message box comes as Unknown, with
-          // an in-memory document (RdFileIdInMem), seen 2026-12-01.
-          TextControlLocation.EditorTab -> {
-            // A diff control may have come first, for a file that wasn't open (Compare with Same
-            // Repository Version on a closed file), and marked the document tabless. Now the file
-            // is opened in a tab, so undo those marks before the tab gets its edit session.
-            val diffCameFirst = untabbedDocuments.remove(documentId)
-            // A side goes on beside the tab, with its focus.
-            embeddedKeys.remove(documentId)?.let { key ->
-              if (key in sideClaims[documentId].orEmpty()) return@let
-              if (focusedEmbedded == key) focusedEmbedded = null
-              mutableState.update { it.copy(embeddedEditors = it.embeddedEditors - key) }
-            }
-            // The Find window or a diff may still show the file when its tab closes. Registered
-            // before the
-            // tab's edit session, so it runs after that one is gone.
-            controlLifetime.onTermination { claimForSide(documentId) }
-            createEditSession(controlLifetime, documentId, controlId)
-            // The backend sends a document's full text once, when the document opens. If the diff
-            // opened it first and that text came before Ideate kept it, the tab's session has no
-            // text and version and can't edit: ask the backend for this one editor's state, once,
-            // as recoverEditors does for all of them.
-            if (diffCameFirst) {
-              log("Editor tab for $documentId after a diff: taking its state from the backend")
-              takeStateIfMissed(controlLifetime, documentId)
-            }
-          }
-          TextControlLocation.Preview -> {
-            previewArrived(controlLifetime, documentId, controlId, control)
-            return@view
-          }
-          else -> {
-            // A file with an editor tab (e.g. Main.java under Compare with Same Repository
-            // Version) gets a second control from the diff viewer. JetBrains Client never lets a
-            // diff side replace a file's tab, so this control gets no edit session and no
-            // visible range, only its own markup for the change marks (attachDiffMarkup) from a
-            // pane Ideate doesn't show. The diff viewer
-            // (row 69, docs/plans/diff-viewer.md) will give such a control its own pane.
-            if (document.textControls.keys.any { it.kind == TextControlLocation.EditorTab }) {
-              log(
-                "Text control ${controlId.kind} for document $documentId left alone: " +
-                  "the file has an editor tab",
-              )
-              // editSessions is keyed by document, so the diff pane shows the tab's own text.
-              if (controlId.kind == TextControlLocation.Diff) {
-                val key = embeddedEditorKey(controlId)
-                attachDiffMarkup(controlLifetime, documentId, control, key)
-                diffPairing.controlArrived(key) {
-                  addSideClaim(controlLifetime, documentId, controlId, key)
-                  publishDocument(documentId)
-                }
-                controlLifetime.onTermination { diffPairing.controlGone(key) }
-              }
-              return@view
-            }
-            // A diff side of a file that isn't open (Compare on a closed file, Show Diff): no
-            // tab and no edit session either. Its text keeps collecting in earlyPatches, so the
-            // file's tab, if the user opens it later, starts from the backend's first full text.
-            // A diff viewer that shows it gives it an edit session ([claimDiffControl]), which
-            // takes the collected patches.
-            if (controlId.kind == TextControlLocation.Diff) {
-              untabbedDocuments += documentId
-              log("Diff text control for document $documentId: waits for its diff viewer")
-              val key = embeddedEditorKey(controlId)
-              diffSideDocuments += documentId
-              // Another diff may show the same file.
-              controlLifetime.onTermination {
-                if (documentId !in sideClaims) diffSideDocuments -= documentId
-              }
-              attachDiffMarkup(controlLifetime, documentId, control, key)
-              diffPairing.controlArrived(key) {
-                addSideClaim(controlLifetime, documentId, controlId, key)
-                claimDiffControl(controlLifetime, documentId, controlId)
-              }
-              controlLifetime.onTermination { diffPairing.controlGone(key) }
-              return@view
-            }
-            untabbedDocuments += documentId
-            // The commit message box: documentId RdDocumentIdWithFileId(RdFileIdInMem), controlId
-            // KernelAwareTextControlId(kind Unknown). It gets an edit session but no tab.
-            log("Untabbed text control: document $documentId, control $controlId")
-            embeddedKeys[documentId] = embeddedEditorKey(controlId)
-            createEditSession(controlLifetime, documentId, controlId)
-            earlyPatches.remove(documentId)
-            val path = pathOf(documentId)
-            mutableState.update { state ->
-              val editors = state.editors.filterNot { it.path == path }
-              state.copy(
-                editors = editors,
-                selectedEditor =
-                  state.selectedEditor.takeIf { it != path } ?: editors.firstOrNull()?.path,
-              )
-            }
-          }
-        }
-        if (controlId.kind == TextControlLocation.EditorTab) {
-          parameterInfo.attach(controlLifetime, pathOf(documentId), control)
-          tabControls[editor] = control
-          svgTextArrived(pathOf(documentId))
-          controlLifetime.onTermination { tabControls.remove(editor, control) }
-          attachTextAnnotations(controlLifetime, documentId, control)
-        }
-        if (controlId.kind == TextControlLocation.EditorTab || documentId in consoles) {
-          // Only a change is sent, not the value from the file masks (docs/plans/soft-wraps.md).
-          control.editorSettings.properties.view(controlLifetime) { _, name, value ->
-            if (name == "myUseSoftWraps") {
-              softWrapChoices[editor] = value.toBoolean()
-              publishDocument(documentId)
-            }
-          }
-        }
-        val markupExtension =
-          control.extensions.filterIsInstance<MarkupTextControlExtension>().firstOrNull()
-            ?: return@view log("Editor has no markup extension; no highlighting")
-        // The client creates the editor's markup model; the backend then fills it with syntax
-        // highlighters.
-        val markup = MarkupExtensions.editorMarkup()
-        markupExtension.markup.set(markup)
-        attachMarkup(controlLifetime, documentId, markup, editor.source, editor)
-        consoles.kernelEditorId(documentId)?.let { id ->
-          consoleLinks[id] = markup.extensions.filterIsInstance<HyperlinkNavigateModel>().single()
-        }
-        // The backend runs code analysis (unused, method declarations, fields, errors) only for
-        // visible
-        // editors, and for their visible range. ponytail: reports the whole document as visible.
-        whenBackendReady(controlLifetime, control) {
-          control.visibleChangedFromFrontend.fire(true)
-          control.focusChangedFromFrontend.fire(true)
-        }
-        control.visibleRange.set(
-          VisibleRange(0, documentTexts[documentId]?.length ?: Int.MAX_VALUE, emptyList()),
-        )
+        textControlAdded(controlLifetime, documentId, document, controlId, control)
       }
-      documentLifetime.onTermination {
-        editSessions.remove(documentId)
-        foldEvents.keys.removeAll { it.documentId == documentId }
-        foldStates.keys.removeAll { it.documentId == documentId }
-        typedAt.remove(documentId)
-        softWrapChoices.keys.removeAll { it.documentId == documentId }
-        restoredIn.keys.removeAll { it.documentId == documentId }
-        scrollsRestored.keys.removeAll { it.documentId == documentId }
-        caretsMadeVisible.keys.removeAll { it.documentId == documentId }
-        loggedFolds.remove(documentId)
-        loggedVcsMarkers.remove(documentId)
-        foreignDocuments.remove(documentId)
-        val hadTab = !untabbedDocuments.remove(documentId)
-        // The backend takes a document away whose file it doesn't find.
-        previewTexts.remove(documentId)?.invoke(null)
-        embeddedKeys.remove(documentId)?.let { key ->
-          // The box ends while it has the focus (Commit hidden, a new commit panel): typing goes
-          // back to the main editor at once instead of waiting for a focus event.
-          if (focusedEmbedded == key) focusedEmbedded = null
-          mutableState.update { it.copy(embeddedEditors = it.embeddedEditors - key) }
-        }
-        earlyPatches.remove(documentId)
-        documentTexts.remove(documentId)
-        consoles.kernelEditorId(documentId)?.let { id ->
-          consoles.remove(documentId)
-          consoleLinks.remove(id)
-          mutableState.update { it.copy(consoles = it.consoles - id) }
-        }
-        documentHighlights.remove(documentId)
-        tabSizes.remove(documentId)
-        daemonStates.remove(documentId)
-        val path = pathOf(documentId)
-        // A tab of the same file that waits for its own document stays.
-        if (hadTab)
-          mutableState.update { state ->
-            state.copy(editors = state.editors.filterNot { it.path == path })
-          }
-      }
+      documentLifetime.onTermination { documentRemoved(documentId) }
     }
 
     // Fleet RPC rides on this rd model; completion uses it (docs/split-protocol.md, "Code
@@ -6879,425 +6685,6 @@ class ClientSession(
     }
     bindClipboard(protocol.clipboardModel)
     bindCodeVision(protocol.codeVisionSettingsModel)
-    fun bindSolution(
-      solutionLifetime: Lifetime,
-      newSolution: Solution,
-      description: RdCodeWithMeProject?,
-      hostPath: String?,
-    ) {
-      log("Project ${newSolution.projectId.value} ($hostPath) added")
-      projectId = newSolution.projectId
-      solution = newSolution
-      remoteSettings = luxProtocol?.let { protocol ->
-        RemoteSettings(protocol, newSolution.projectId, ::log)
-      }
-      shownSolutionLifetime = solutionLifetime
-      mutableState.update { it.copy(shownProject = hostPath) }
-      mutableState.update { it.copy(welcomeProject = isWelcomeProject(newSolution)) }
-      kernelProjectId = description?.kernelProjectId
-      // JetBrains Client sends its frame's place on screen and size as soon as the project's frame
-      // is there. Ideate's window has no place the backend could use, so (0, 0).
-      // Deviation D1 (docs/deviations.md): no frameSize; the backend keeps pixel widths on a
-      // resize, so saved tool window widths shrink on every restart (row 72).
-      newSolution.ideFrameSynchronizerModel.frameLocation.set(LxPoint(0.0, 0.0))
-      // The screen tells the focus on its first frame, before the project's model is here.
-      sendUserFocus()
-      // Its Project tree names it (the root row): IdeaHome, then smoke after This Window.
-      mutableState.update { it.copy(projectName = null) }
-      solutionLifetime.onTermination {
-        // Not when another project has taken over already (the welcome project's hand-over).
-        if (solution === newSolution) {
-          projectId = null
-          solution = null
-          remoteSettings = null
-          shownSolutionLifetime = null
-          kernelProjectId = null
-          // `BreakpointsDialogFactory.projectClosingBeforeSave` closes the dialog too.
-          mutableState.update {
-            it.copy(
-              welcomeProject = false,
-              breakpointsDialog = it.breakpointsDialog.copy(open = false),
-            )
-          }
-          // The tree's rows went with the project. A project opened again gets new rows, whose
-          // ids can repeat the old ones: with the old sets kept, `expand` was never sent for them.
-          pane = null
-          loadedChildren.clear()
-          mutableState.update { it.copy(tree = ProjectTree()) }
-          if (sharedConnection != null) projectClosed = true
-          // The shown project was closed: show another one still open, if any.
-          val remaining =
-            projectAfterShownClosed(
-              connection.lifetime.isAlive && lifetime.isAlive,
-              openSolutions.keys,
-              hostPath,
-            )
-          if (remaining != null) {
-            log("Shown project closed; switching to $remaining")
-            onProjectSwitch(remaining)
-          }
-        }
-      }
-      newSolution.solutionLifecycle.readyForExtsRegistration.set(true)
-      // Fleet RPC names projects by the kernel id, e.g. "m3nniruk9k7j4qsibjui", not by the rd
-      // project id.
-      val kernelProjectId = description?.kernelProjectId
-      if (kernelProjectId == null) {
-        log("Project has no kernel id; no completion")
-        connection.eelMachine.unavailable("the project has no kernel id")
-      } else {
-        completion =
-          Completion(
-            rpc,
-            { handler -> connection.completionResponses(solutionLifetime, handler) },
-            connection.completionCommands,
-            kernelProjectId,
-            editSessionFor = ::completionEditor,
-            publish = { lookup -> mutableState.update { it.copy(lookup = lookup) } },
-            log = ::log,
-            whenIconReady = { id, use ->
-              backendPopups?.whenIconReady(id) { icon -> iconPaths(icon).firstOrNull()?.let(use) }
-            },
-          )
-        solutionLifetime.onTermination { completion = null }
-        problemQuickFixes = ProblemQuickFixes(rpc, kernelProjectId, ::log)
-        solutionLifetime.onTermination { problemQuickFixes = null }
-        ProjectErrors(
-            rpc,
-            kernelProjectId,
-            { problems -> mutableState.update { it.copy(projectErrors = problems) } },
-            ::log,
-          )
-          .start()
-        // Search Everywhere: JetBrains' Fleet RPC client and Rhizome database next to FleetRpc.
-        val kernel =
-          startKernel(
-            protocol.fleetRpcModel,
-            solutionLifetime,
-            rdScheduler,
-            kernelProjectId,
-            dataContextBlob(protocol, newSolution.projectId),
-            ::log,
-          )
-        findKernel = kernel
-        connection.eelMachine.deploy(kernel)
-        startBreakpoints(kernel)
-        startDebugSessions(kernel, newSolution.projectId.value, solutionLifetime)
-        followDebugConsoles(newSolution, solutionLifetime)
-        if (connection.remoteTopicsOwner == null) takeRemoteTopics(kernel, solutionLifetime)
-        findProjectPath = hostPath
-        solutionLifetime.onTermination { findKernel = null }
-        recentFiles =
-          RecentFiles(
-            send = { kernel.updateRecentFiles(it) },
-            publish = { lists -> mutableState.update { it.copy(recentFiles = lists) } },
-          )
-        for (kind in RecentFileKind.entries) {
-          kernel.recentFileEvents(kind.name) { event ->
-            onRd { if (findKernel === kernel) recentFiles?.onEvent(kind, event) }
-          }
-        }
-        solutionLifetime.onTermination { recentFiles = null }
-        buildTrees =
-          BuildTrees(
-            kernel,
-            publish = { uid, tree ->
-              mutableState.update { it.copy(buildTrees = it.buildTrees + (uid to tree)) }
-            },
-          )
-        solutionLifetime.onTermination { buildTrees = null }
-        changesView =
-          ChangesViewClient(
-            kernel,
-            publish = { view -> mutableState.update { it.copy(changesView = view) } },
-            ::log,
-            selectionChanged = ::refreshChangesToolbar,
-            later = { delayMillis, action ->
-              markupTimer.schedule(action, delayMillis, TimeUnit.MILLISECONDS)
-            },
-          )
-        solutionLifetime.onTermination { changesView = null }
-        searchEverywhere =
-          SearchEverywhere(
-            kernel,
-            ::log,
-            object : ActionSearchBackend {
-              override fun search(
-                pattern: String,
-                includeDisabled: Boolean,
-                withOptions: Boolean,
-                isCurrent: () -> Boolean,
-                answer: (ActionResults) -> Unit,
-              ) = searchActions(pattern, includeDisabled, withOptions, isCurrent, answer)
-
-              // To the screen: Ideate's own handler for the id first, as a shortcut
-              // (KeymapDispatcher.run); runFoundAction when none takes it.
-              override fun run(actionId: String) = mutableState.update {
-                it.copy(chosenAction = actionId)
-              }
-
-              override fun assignShortcut(actionId: String) =
-                this@ClientSession.assignShortcut(actionId)
-
-              override fun openSettings(pageId: String, filter: String) =
-                openSettingsWindow(SettingsOpen(pageId, filter))
-            },
-          ) { change ->
-            mutableState.update { it.copy(search = change(it.search)) }
-          }
-        mutableState.update { it.copy(searchAvailable = true) }
-        solutionLifetime.onTermination {
-          searchEverywhere = null
-          closeFileStructure()
-          closeQuickDocumentation()
-          closeDocumentationWindow()
-          mutableState.update { it.copy(search = null, searchAvailable = false) }
-        }
-      }
-      newSolution.editorTabsModel
-      // Creates the diff viewers' extension, which registers its serializers
-      // (intellij.platform.vcs.protocol.split.generated.jar) before a composite whose editor is a
-      // DiffBeFileEditorModel arrives; without them that composite's model can't be read.
-      newSolution.diffViewersModel
-      // The same for the diff tab's BeControls (BeSideBySideDiffViewer, BeDiffSplitter, …):
-      // VcsModel
-      // registers their serializers. Without it they arrive as BeControl_Unknown (seen live).
-      newSolution.vcsModel
-      // The backend lists each open file's editor here; the client marks the one it shows as
-      // visible.
-      newSolution.fileEditorsModel.backendDeferredComposites.view(solutionLifetime) {
-        compositeLifetime,
-        compositeId,
-        deferred ->
-        // The backend asks to show a file it opened for navigation (Go to Declaration into
-        // another file): `selectAsCurrent` true. Files Ideate opens itself come with false.
-        followOpenRequest(compositeId, deferred.openRequest)
-        log(
-          "Deferred composite $compositeId: initialization required " +
-            "${deferred.isInitializationRequired}",
-        )
-        // What these two do at the composite's end runs after what [recordComposite] adds, so the
-        // file's other composite is known then.
-        editorStrips.follow(compositeId, compositeLifetime)
-        compositeLifetime.onTermination {
-          if (solutionLifetime.isAlive) {
-            compositeClosed(compositeId)
-            selectOtherComposite(compositeId)
-          }
-        }
-        // The backend can make a second composite for a file it already has one for (row 112:
-        // composite 24 at connect, then 29 when the file was opened again after a diff). Its text
-        // control comes before the composite's model, so record the newest composite now: the edit
-        // session built for that control must name it, or its file editor id is refused.
-        newestComposites.recordComposite(
-          compositeId.fileId,
-          compositeId,
-          compositeLifetime,
-          liveComposites,
-        )
-        (compositeId.fileId as? RdFileIdNew)
-          ?.let { documentPaths[it.backendId] }
-          ?.let { path ->
-            compositeIds.recordComposite(path, compositeId, compositeLifetime, liveComposites)
-          }
-        deferred.model.advise(compositeLifetime) { composite ->
-          log(
-            "Composite $compositeId model: editors " +
-              composite.editors.map {
-                "${it.id.providerId}#${it.id.index} ${it.model::class.simpleName}"
-              },
-          )
-          val diffEditor = composite.editors.firstOrNull { it.model is DiffBeFileEditorModel }
-          if (diffEditor != null)
-            openDiff(compositeLifetime, compositeId, deferred, composite, diffEditor)
-          // The same for an editor that is already open, e.g. the changes list's one diff preview
-          // (`EditorTabDiffPreview.previewFile`) when another change is double-clicked.
-          composite.openWithFocus.advise(compositeLifetime) { request ->
-            followOpenRequest(compositeId, request)
-          }
-          if (diffEditor != null) return@advise
-          // A file the backend opened itself (e.g. from the Packages pane): ask the VFS for its
-          // path.
-          (composite.fileId as? RdFileIdNew)?.let { fileId ->
-            val known = documentPaths[fileId.backendId]
-            if (known != null) {
-              compositeIds.recordComposite(known, compositeId, compositeLifetime, liveComposites)
-              fetchTabIcon(compositeLifetime, fileId, known)
-              openPicture(compositeLifetime, composite, known)
-            } else {
-              unnamedComposites[fileId.backendId] = compositeId
-              val unnamed = "document-${fileId.backendId}"
-              tabOrder -= unnamed
-              tabOrder.add(indexForNewTab(tabOrder, mutableState.value.selectedEditor), unnamed)
-              vfs
-                ?.findFile
-                ?.start(compositeLifetime, RdFindFileParams(fileId, null, false, false))
-                ?.result
-                ?.advise(compositeLifetime) { found ->
-                  found.unwrap()?.properties?.let { properties ->
-                    val path = properties.path
-                    vfsUrl(properties.protocol, path)?.let { tabUrls[path] = it }
-                    nameDocument(fileId.backendId, path)
-                    fetchTabIcon(compositeLifetime, fileId, path)
-                    openPicture(compositeLifetime, composite, path)
-                  }
-                }
-            }
-          }
-          // The backend's id for the text editor; its index is not always the composite's
-          // (row 101: Main.java's select with index 1 was refused for minutes, so Structure
-          // stayed on "Loading…").
-          val guessed = EditorIdentity.textEditorId(compositeId)
-          val textEditor =
-            composite.editors.firstOrNull {
-              it.id.providerId == EditorIdentity.TEXT_EDITOR_PROVIDER
-            }
-          // An SVG's text belongs to its picture editor, e.g. `images#5`: with the guess the
-          // backend refuses every editor action, e.g. Backspace.
-          val editorId =
-            textEditor?.id ?: composite.editors.firstOrNull { it.id.providerId == "images" }?.id
-          // Neither in the model: nothing better than the guess, so sessions held for it go on.
-          if (editorId == null) editSessions.values.forEach { it.fileEditorArrived(guessed) }
-          textEditor?.model?.topBottomComponentsUpdates?.advise(compositeLifetime) {
-            editorStrips.update(compositeId, compositeLifetime, it)
-          }
-          editorId?.let { real ->
-            if (real != guessed)
-              log("Composite $compositeId: text editor index ${real.index}, not ${guessed.index}")
-            textEditorIds[compositeId] = real
-            compositeLifetime.onTermination { textEditorIds.remove(compositeId) }
-            if (selectedEditorId == guessed) selectedEditorId = real
-            editSessions.values.forEach { it.fileEditorArrived(real) }
-          }
-          selectOtherComposite(selectedEditorId?.compositeId)
-          val selected = selectedEditorId?.takeIf { it.compositeId == compositeId }
-          composite.visible.set(selected != null || compositeId in visibleComposites())
-          // The selection sent when the file opened can come before the backend made this editor,
-          // and is then
-          // refused ("Attempt to select already gone editor", ~0.2 s early on the Mac backend); the
-          // backend then
-          // has no selected editor, which the Structure tool window needs. Now the editor exists:
-          // send it again. The run widget's "Current File" comes from the backend's selected files
-          // (IntelliJ's `ExecutorAction.getRunCurrentFileActionStatus` reads
-          // `FileEditorManager.getSelectedFiles()`), so it is asked again now; its earlier answer
-          // said "the editor is not in focus".
-          if (selected != null) {
-            newSolution.fileEditorsModel.selectionChanged.fire(
-              FileEditorManagerEventModel(OriginKind.Frontend, null, selected),
-            )
-            runToolbar?.refresh()
-          }
-        }
-      }
-      newSolution.fileEditorsModel.selectionChanged.advise(solutionLifetime) { event ->
-        if (event.origin == OriginKind.Backend) followBackendSelection(event.newEditorId)
-      }
-      createProjectView(solutionLifetime, newSolution)
-      projectViews.bind(solutionLifetime, newSolution.projectViewModel)
-      toolWindows.bind(solutionLifetime, newSolution)
-      backendViews.bind(solutionLifetime, newSolution)
-      statusWidgets.bind(solutionLifetime, newSolution)
-      runToolbar =
-        RunToolbar(
-            protocol.asyncActionsModel,
-            connection.actionRegistrar::registerActions,
-            { icon -> iconPaths(icon).firstOrNull() },
-            ::actionContext,
-            { buttons -> mutableState.update { it.copy(runButtons = buttons) } },
-            { selector -> mutableState.update { it.copy(runSelector = selector) } },
-            ::log,
-            { delayMillis, action ->
-              markupTimer.schedule({ onRd(action) }, delayMillis, TimeUnit.MILLISECONDS)
-            },
-          )
-          .also { it.bind(solutionLifetime, newSolution.codeWithMeRunConfigurationsModel) }
-      // The main menu follows the run state (Build, Run), as the run widget does.
-      newSolution.codeWithMeRunConfigurationsModel.executingConfigurations.advise(
-        solutionLifetime,
-      ) {
-        refreshMainMenu()
-      }
-      // The project is there: the first main menu.
-      refreshMainMenu()
-      projectWidget =
-        ProjectWidget(
-            protocol.asyncActionsModel,
-            newSolution.projectId,
-            connection.nextFactoryId(),
-            ::log,
-            { icon -> iconPaths(icon).firstOrNull() },
-            { id, use -> backendPopups?.whenIconReady(id, use) },
-            { look -> mutableState.update { it.copy(projectWidget = look) } },
-          )
-          .also {
-            it.bind(solutionLifetime)
-          }
-      solutionLifetime.onTermination { projectWidget = null }
-      ConnectionWidget(
-          link.remoteId ?: link.host,
-          { icon -> iconPaths(icon).firstOrNull() },
-          { look -> mutableState.update { it.copy(connectionWidget = look) } },
-          { mutableConnectionDetails.value = it },
-          connection.actionRegistrar::registerActions,
-        )
-        .bind(solutionLifetime, newSolution.gatewayCustomizationModel)
-      breadcrumbs.bind(solutionLifetime, newSolution.navigationBarModel, ::refreshBreadcrumbs)
-      // FrontendExternalSystemNotificationAwareHost: the Load Maven/Gradle Changes box.
-      newSolution.codeWithMeExternalSystemNotificationModel.isNotificationVisible.advise(
-        solutionLifetime,
-      ) { visible ->
-        projectRefreshVisible = visible
-        refreshFloatingToolbars()
-      }
-      solutionLifetime.onTermination {
-        projectRefreshVisible = false
-        mutableState.update { it.copy(floatingToolbars = emptyList()) }
-      }
-      bindStructure(solutionLifetime, newSolution)
-      bindUsages(solutionLifetime, newSolution)
-      val terminals =
-        TerminalSessions(
-          rdScheduler,
-          ::editTerminals,
-          ::log,
-          terminalSize,
-          linksSession = { input, clicks, hovers, onOutput, onSession ->
-            findKernel?.terminalHyperlinks(input, clicks, hovers, onOutput, onSession)
-          },
-          ijentMachine = { connection.eelMachine.outcome },
-          tabsStorage = terminalTabsStorage(newSolution.projectId.value) { rdMachineId },
-          rdMachineId = { rdMachineId },
-          editorTabsChanged = { onRd { saveEditorsSoon() } },
-          startupBackend =
-            TerminalStartupBackend(
-              projectOptions = { findKernel?.let { runBlocking { it.terminalProjectOptions() } } },
-              customizeExecOptions = { request ->
-                findKernel?.let { runBlocking { it.customizeTerminalExecOptions(request) } }
-              },
-              projectBasePath = {
-                ((newSolution.solutionOpenStrategy as? RdOpenSolution)?.description
-                    as? RdCodeWithMeProject)
-                  ?.hostProjectBasePath
-              },
-            ),
-        )
-      terminals.bind(solutionLifetime, newSolution)
-      terminalSessions = terminals
-      mutableState.update { it.copy(terminalsReady = true) }
-      solutionLifetime.onTermination {
-        if (terminalSessions === terminals) {
-          terminalSessions = null
-          mutableState.update { it.copy(terminalsReady = false) }
-        }
-      }
-      newSolution.isLoaded.advise(solutionLifetime) { loaded ->
-        if (!loaded) return@advise
-        reopenEditors()
-        if (initialFile != null) openFile(initialFile)
-        solutionLoaded = true
-        markLoaded()
-      }
-    }
     protocol.solutionModel.solutions.view(lifetime) { solutionLifetime, solutionKey, newSolution ->
       // The backend asks the client to close a project (e.g. the welcome project after This
       // Window): the client removes it from the map, as JetBrains Client's
@@ -7327,7 +6714,15 @@ class ClientSession(
         if (solution !== newSolution) switchTo(hostPath)
       }
       if (isShownProject(project, hostPath, showing = solution != null)) {
-        return@view bindSolution(solutionLifetime, newSolution, description, hostPath)
+        return@view bindSolution(
+          protocol,
+          rdScheduler,
+          rpc,
+          solutionLifetime,
+          newSolution,
+          description,
+          hostPath,
+        )
       }
       // A project opened from the welcome project in This Window: the backend adds it first, then
       // closes the welcome project (closeRequested). JetBrains Client moves its window over to it;
@@ -7339,12 +6734,672 @@ class ClientSession(
         )
         welcomeLifetime.onTermination {
           if (solutionLifetime.isAlive)
-            bindSolution(solutionLifetime, newSolution, description, hostPath)
+            bindSolution(
+              protocol,
+              rdScheduler,
+              rpc,
+              solutionLifetime,
+              newSolution,
+              description,
+              hostPath,
+            )
         }
         return@view
       }
       log("Project ${newSolution.projectId.value} ($hostPath) added; showing $project")
       switchTo(hostPath)
+    }
+  }
+
+  /** The backend added an editor ([control]) for [document]: a tab, a console, a diff side, … */
+  private fun textControlAdded(
+    controlLifetime: Lifetime,
+    documentId: RdDocumentId,
+    document: PatchEngineDocumentModel,
+    controlId: TextControlId,
+    control: TextControlModel,
+  ) {
+    // Another open project's editor belongs to that project's session.
+    val shownId = projectId
+    if (shownId != null && controlId.projectId != shownId) {
+      // Its first text may have come before the editor did: take that back.
+      foreignDocuments += documentId
+      earlyPatches.remove(documentId)
+      documentTexts.remove(documentId)
+      val path = pathOf(documentId)
+      mutableState.update { state ->
+        state.copy(editors = state.editors.filterNot { it.path == path })
+      }
+      return
+    }
+    log("Text control for document $documentId: kind ${controlId.kind}")
+    val editor = ShownEditor(documentId, controlId)
+    if (controlId.kind == TextControlLocation.Diff || controlId.kind == TextControlLocation.Preview)
+      sideArrived(controlLifetime, documentId, controlId, control)
+    control.tabSize.advise(controlLifetime) { size ->
+      if (size > 0 && tabSizes.put(documentId, size) != size) publishMarkupLater(documentId)
+    }
+    when (controlId.kind) {
+      TextControlLocation.Console -> registerConsole(documentId, controlId)
+      // JetBrains Client opens an editor tab only for an EditorTab control (a file, e.g.
+      // Main.java). Others get no tab: the Commit window's message box comes as Unknown, with
+      // an in-memory document (RdFileIdInMem), seen 2026-12-01.
+      TextControlLocation.EditorTab -> editorTabAdded(controlLifetime, documentId, controlId)
+      TextControlLocation.Preview -> {
+        previewArrived(controlLifetime, documentId, controlId, control)
+        return
+      }
+      else ->
+        if (!untabbedControlAdded(controlLifetime, documentId, document, controlId, control)) return
+    }
+    if (controlId.kind == TextControlLocation.EditorTab) {
+      parameterInfo.attach(controlLifetime, pathOf(documentId), control)
+      tabControls[editor] = control
+      svgTextArrived(pathOf(documentId))
+      controlLifetime.onTermination { tabControls.remove(editor, control) }
+      attachTextAnnotations(controlLifetime, documentId, control)
+    }
+    if (controlId.kind == TextControlLocation.EditorTab || documentId in consoles) {
+      // Only a change is sent, not the value from the file masks (docs/plans/soft-wraps.md).
+      control.editorSettings.properties.view(controlLifetime) { _, name, value ->
+        if (name == "myUseSoftWraps") {
+          softWrapChoices[editor] = value.toBoolean()
+          publishDocument(documentId)
+        }
+      }
+    }
+    val markupExtension =
+      control.extensions.filterIsInstance<MarkupTextControlExtension>().firstOrNull()
+        ?: return log("Editor has no markup extension; no highlighting")
+    // The client creates the editor's markup model; the backend then fills it with syntax
+    // highlighters.
+    val markup = MarkupExtensions.editorMarkup()
+    markupExtension.markup.set(markup)
+    attachMarkup(controlLifetime, documentId, markup, editor.source, editor)
+    consoles.kernelEditorId(documentId)?.let { id ->
+      consoleLinks[id] = markup.extensions.filterIsInstance<HyperlinkNavigateModel>().single()
+    }
+    // The backend runs code analysis (unused, method declarations, fields, errors) only for
+    // visible
+    // editors, and for their visible range. ponytail: reports the whole document as visible.
+    whenBackendReady(controlLifetime, control) {
+      control.visibleChangedFromFrontend.fire(true)
+      control.focusChangedFromFrontend.fire(true)
+    }
+    control.visibleRange.set(
+      VisibleRange(0, documentTexts[documentId]?.length ?: Int.MAX_VALUE, emptyList()),
+    )
+  }
+
+  private fun editorTabAdded(
+    controlLifetime: Lifetime,
+    documentId: RdDocumentId,
+    controlId: TextControlId,
+  ) {
+    // A diff control may have come first, for a file that wasn't open (Compare with Same
+    // Repository Version on a closed file), and marked the document tabless. Now the file
+    // is opened in a tab, so undo those marks before the tab gets its edit session.
+    val diffCameFirst = untabbedDocuments.remove(documentId)
+    // A side goes on beside the tab, with its focus.
+    embeddedKeys.remove(documentId)?.let { key ->
+      if (key in sideClaims[documentId].orEmpty()) return@let
+      if (focusedEmbedded == key) focusedEmbedded = null
+      mutableState.update { it.copy(embeddedEditors = it.embeddedEditors - key) }
+    }
+    // The Find window or a diff may still show the file when its tab closes. Registered
+    // before the
+    // tab's edit session, so it runs after that one is gone.
+    controlLifetime.onTermination { claimForSide(documentId) }
+    createEditSession(controlLifetime, documentId, controlId)
+    // The backend sends a document's full text once, when the document opens. If the diff
+    // opened it first and that text came before Ideate kept it, the tab's session has no
+    // text and version and can't edit: ask the backend for this one editor's state, once,
+    // as recoverEditors does for all of them.
+    if (diffCameFirst) {
+      log("Editor tab for $documentId after a diff: taking its state from the backend")
+      takeStateIfMissed(controlLifetime, documentId)
+    }
+  }
+
+  /** An editor without a tab, e.g. a diff side; false when its diff viewer takes care of it. */
+  private fun untabbedControlAdded(
+    controlLifetime: Lifetime,
+    documentId: RdDocumentId,
+    document: PatchEngineDocumentModel,
+    controlId: TextControlId,
+    control: TextControlModel,
+  ): Boolean {
+    // A file with an editor tab (e.g. Main.java under Compare with Same Repository
+    // Version) gets a second control from the diff viewer. JetBrains Client never lets a
+    // diff side replace a file's tab, so this control gets no edit session and no
+    // visible range, only its own markup for the change marks (attachDiffMarkup) from a
+    // pane Ideate doesn't show. The diff viewer
+    // (row 69, docs/plans/diff-viewer.md) will give such a control its own pane.
+    if (document.textControls.keys.any { it.kind == TextControlLocation.EditorTab }) {
+      log(
+        "Text control ${controlId.kind} for document $documentId left alone: " +
+          "the file has an editor tab",
+      )
+      // editSessions is keyed by document, so the diff pane shows the tab's own text.
+      if (controlId.kind == TextControlLocation.Diff) {
+        val key = embeddedEditorKey(controlId)
+        attachDiffMarkup(controlLifetime, documentId, control, key)
+        diffPairing.controlArrived(key) {
+          addSideClaim(controlLifetime, documentId, controlId, key)
+          publishDocument(documentId)
+        }
+        controlLifetime.onTermination { diffPairing.controlGone(key) }
+      }
+      return false
+    }
+    // A diff side of a file that isn't open (Compare on a closed file, Show Diff): no
+    // tab and no edit session either. Its text keeps collecting in earlyPatches, so the
+    // file's tab, if the user opens it later, starts from the backend's first full text.
+    // A diff viewer that shows it gives it an edit session ([claimDiffControl]), which
+    // takes the collected patches.
+    if (controlId.kind == TextControlLocation.Diff) {
+      untabbedDocuments += documentId
+      log("Diff text control for document $documentId: waits for its diff viewer")
+      val key = embeddedEditorKey(controlId)
+      diffSideDocuments += documentId
+      // Another diff may show the same file.
+      controlLifetime.onTermination {
+        if (documentId !in sideClaims) diffSideDocuments -= documentId
+      }
+      attachDiffMarkup(controlLifetime, documentId, control, key)
+      diffPairing.controlArrived(key) {
+        addSideClaim(controlLifetime, documentId, controlId, key)
+        claimDiffControl(controlLifetime, documentId, controlId)
+      }
+      controlLifetime.onTermination { diffPairing.controlGone(key) }
+      return false
+    }
+    untabbedDocuments += documentId
+    // The commit message box: documentId RdDocumentIdWithFileId(RdFileIdInMem), controlId
+    // KernelAwareTextControlId(kind Unknown). It gets an edit session but no tab.
+    log("Untabbed text control: document $documentId, control $controlId")
+    embeddedKeys[documentId] = embeddedEditorKey(controlId)
+    createEditSession(controlLifetime, documentId, controlId)
+    earlyPatches.remove(documentId)
+    val path = pathOf(documentId)
+    mutableState.update { state ->
+      val editors = state.editors.filterNot { it.path == path }
+      state.copy(
+        editors = editors,
+        selectedEditor = state.selectedEditor.takeIf { it != path } ?: editors.firstOrNull()?.path,
+      )
+    }
+    return true
+  }
+
+  private fun documentRemoved(documentId: RdDocumentId) {
+    editSessions.remove(documentId)
+    foldEvents.keys.removeAll { it.documentId == documentId }
+    foldStates.keys.removeAll { it.documentId == documentId }
+    typedAt.remove(documentId)
+    softWrapChoices.keys.removeAll { it.documentId == documentId }
+    restoredIn.keys.removeAll { it.documentId == documentId }
+    scrollsRestored.keys.removeAll { it.documentId == documentId }
+    caretsMadeVisible.keys.removeAll { it.documentId == documentId }
+    loggedFolds.remove(documentId)
+    loggedVcsMarkers.remove(documentId)
+    foreignDocuments.remove(documentId)
+    val hadTab = !untabbedDocuments.remove(documentId)
+    // The backend takes a document away whose file it doesn't find.
+    previewTexts.remove(documentId)?.invoke(null)
+    embeddedKeys.remove(documentId)?.let { key ->
+      // The box ends while it has the focus (Commit hidden, a new commit panel): typing goes
+      // back to the main editor at once instead of waiting for a focus event.
+      if (focusedEmbedded == key) focusedEmbedded = null
+      mutableState.update { it.copy(embeddedEditors = it.embeddedEditors - key) }
+    }
+    earlyPatches.remove(documentId)
+    documentTexts.remove(documentId)
+    consoles.kernelEditorId(documentId)?.let { id ->
+      consoles.remove(documentId)
+      consoleLinks.remove(id)
+      mutableState.update { it.copy(consoles = it.consoles - id) }
+    }
+    documentHighlights.remove(documentId)
+    tabSizes.remove(documentId)
+    daemonStates.remove(documentId)
+    val path = pathOf(documentId)
+    // A tab of the same file that waits for its own document stays.
+    if (hadTab)
+      mutableState.update { state ->
+        state.copy(editors = state.editors.filterNot { it.path == path })
+      }
+  }
+
+  /** Shows the project [newSolution]: everything of the session that hangs off it. */
+  private fun bindSolution(
+    protocol: IProtocol,
+    rdScheduler: IScheduler,
+    rpc: FleetRpc,
+    solutionLifetime: Lifetime,
+    newSolution: Solution,
+    description: RdCodeWithMeProject?,
+    hostPath: String?,
+  ) {
+    log("Project ${newSolution.projectId.value} ($hostPath) added")
+    projectId = newSolution.projectId
+    solution = newSolution
+    remoteSettings = luxProtocol?.let { protocol ->
+      RemoteSettings(protocol, newSolution.projectId, ::log)
+    }
+    shownSolutionLifetime = solutionLifetime
+    mutableState.update { it.copy(shownProject = hostPath) }
+    mutableState.update { it.copy(welcomeProject = isWelcomeProject(newSolution)) }
+    kernelProjectId = description?.kernelProjectId
+    // JetBrains Client sends its frame's place on screen and size as soon as the project's frame
+    // is there. Ideate's window has no place the backend could use, so (0, 0).
+    // Deviation D1 (docs/deviations.md): no frameSize; the backend keeps pixel widths on a
+    // resize, so saved tool window widths shrink on every restart (row 72).
+    newSolution.ideFrameSynchronizerModel.frameLocation.set(LxPoint(0.0, 0.0))
+    // The screen tells the focus on its first frame, before the project's model is here.
+    sendUserFocus()
+    // Its Project tree names it (the root row): IdeaHome, then smoke after This Window.
+    mutableState.update { it.copy(projectName = null) }
+    solutionLifetime.onTermination {
+      // Not when another project has taken over already (the welcome project's hand-over).
+      if (solution === newSolution) {
+        projectId = null
+        solution = null
+        remoteSettings = null
+        shownSolutionLifetime = null
+        kernelProjectId = null
+        // `BreakpointsDialogFactory.projectClosingBeforeSave` closes the dialog too.
+        mutableState.update {
+          it.copy(
+            welcomeProject = false,
+            breakpointsDialog = it.breakpointsDialog.copy(open = false),
+          )
+        }
+        // The tree's rows went with the project. A project opened again gets new rows, whose
+        // ids can repeat the old ones: with the old sets kept, `expand` was never sent for them.
+        pane = null
+        loadedChildren.clear()
+        mutableState.update { it.copy(tree = ProjectTree()) }
+        if (sharedConnection != null) projectClosed = true
+        // The shown project was closed: show another one still open, if any.
+        val remaining =
+          projectAfterShownClosed(
+            connection.lifetime.isAlive && lifetime.isAlive,
+            openSolutions.keys,
+            hostPath,
+          )
+        if (remaining != null) {
+          log("Shown project closed; switching to $remaining")
+          onProjectSwitch(remaining)
+        }
+      }
+    }
+    newSolution.solutionLifecycle.readyForExtsRegistration.set(true)
+    // Fleet RPC names projects by the kernel id, e.g. "m3nniruk9k7j4qsibjui", not by the rd
+    // project id.
+    val kernelProjectId = description?.kernelProjectId
+    if (kernelProjectId == null) {
+      log("Project has no kernel id; no completion")
+      connection.eelMachine.unavailable("the project has no kernel id")
+    } else {
+      completion =
+        Completion(
+          rpc,
+          { handler -> connection.completionResponses(solutionLifetime, handler) },
+          connection.completionCommands,
+          kernelProjectId,
+          editSessionFor = ::completionEditor,
+          publish = { lookup -> mutableState.update { it.copy(lookup = lookup) } },
+          log = ::log,
+          whenIconReady = { id, use ->
+            backendPopups?.whenIconReady(id) { icon -> iconPaths(icon).firstOrNull()?.let(use) }
+          },
+        )
+      solutionLifetime.onTermination { completion = null }
+      problemQuickFixes = ProblemQuickFixes(rpc, kernelProjectId, ::log)
+      solutionLifetime.onTermination { problemQuickFixes = null }
+      ProjectErrors(
+          rpc,
+          kernelProjectId,
+          { problems -> mutableState.update { it.copy(projectErrors = problems) } },
+          ::log,
+        )
+        .start()
+      // Search Everywhere: JetBrains' Fleet RPC client and Rhizome database next to FleetRpc.
+      val kernel =
+        startKernel(
+          protocol.fleetRpcModel,
+          solutionLifetime,
+          rdScheduler,
+          kernelProjectId,
+          dataContextBlob(protocol, newSolution.projectId),
+          ::log,
+        )
+      findKernel = kernel
+      connection.eelMachine.deploy(kernel)
+      startBreakpoints(kernel)
+      startDebugSessions(kernel, newSolution.projectId.value, solutionLifetime)
+      followDebugConsoles(newSolution, solutionLifetime)
+      if (connection.remoteTopicsOwner == null) takeRemoteTopics(kernel, solutionLifetime)
+      findProjectPath = hostPath
+      solutionLifetime.onTermination { findKernel = null }
+      recentFiles =
+        RecentFiles(
+          send = { kernel.updateRecentFiles(it) },
+          publish = { lists -> mutableState.update { it.copy(recentFiles = lists) } },
+        )
+      for (kind in RecentFileKind.entries) {
+        kernel.recentFileEvents(kind.name) { event ->
+          onRd { if (findKernel === kernel) recentFiles?.onEvent(kind, event) }
+        }
+      }
+      solutionLifetime.onTermination { recentFiles = null }
+      buildTrees =
+        BuildTrees(
+          kernel,
+          publish = { uid, tree ->
+            mutableState.update { it.copy(buildTrees = it.buildTrees + (uid to tree)) }
+          },
+        )
+      solutionLifetime.onTermination { buildTrees = null }
+      changesView =
+        ChangesViewClient(
+          kernel,
+          publish = { view -> mutableState.update { it.copy(changesView = view) } },
+          ::log,
+          selectionChanged = ::refreshChangesToolbar,
+          later = { delayMillis, action ->
+            markupTimer.schedule(action, delayMillis, TimeUnit.MILLISECONDS)
+          },
+        )
+      solutionLifetime.onTermination { changesView = null }
+      searchEverywhere =
+        SearchEverywhere(
+          kernel,
+          ::log,
+          object : ActionSearchBackend {
+            override fun search(
+              pattern: String,
+              includeDisabled: Boolean,
+              withOptions: Boolean,
+              isCurrent: () -> Boolean,
+              answer: (ActionResults) -> Unit,
+            ) = searchActions(pattern, includeDisabled, withOptions, isCurrent, answer)
+
+            // To the screen: Ideate's own handler for the id first, as a shortcut
+            // (KeymapDispatcher.run); runFoundAction when none takes it.
+            override fun run(actionId: String) = mutableState.update {
+              it.copy(chosenAction = actionId)
+            }
+
+            override fun assignShortcut(actionId: String) =
+              this@ClientSession.assignShortcut(actionId)
+
+            override fun openSettings(pageId: String, filter: String) =
+              openSettingsWindow(SettingsOpen(pageId, filter))
+          },
+        ) { change ->
+          mutableState.update { it.copy(search = change(it.search)) }
+        }
+      mutableState.update { it.copy(searchAvailable = true) }
+      solutionLifetime.onTermination {
+        searchEverywhere = null
+        closeFileStructure()
+        closeQuickDocumentation()
+        closeDocumentationWindow()
+        mutableState.update { it.copy(search = null, searchAvailable = false) }
+      }
+    }
+    newSolution.editorTabsModel
+    // Creates the diff viewers' extension, which registers its serializers
+    // (intellij.platform.vcs.protocol.split.generated.jar) before a composite whose editor is a
+    // DiffBeFileEditorModel arrives; without them that composite's model can't be read.
+    newSolution.diffViewersModel
+    // The same for the diff tab's BeControls (BeSideBySideDiffViewer, BeDiffSplitter, …):
+    // VcsModel
+    // registers their serializers. Without it they arrive as BeControl_Unknown (seen live).
+    newSolution.vcsModel
+    // The backend lists each open file's editor here; the client marks the one it shows as
+    // visible.
+    newSolution.fileEditorsModel.backendDeferredComposites.view(solutionLifetime) {
+      compositeLifetime,
+      compositeId,
+      deferred ->
+      // The backend asks to show a file it opened for navigation (Go to Declaration into
+      // another file): `selectAsCurrent` true. Files Ideate opens itself come with false.
+      followOpenRequest(compositeId, deferred.openRequest)
+      log(
+        "Deferred composite $compositeId: initialization required " +
+          "${deferred.isInitializationRequired}",
+      )
+      // What these two do at the composite's end runs after what [recordComposite] adds, so the
+      // file's other composite is known then.
+      editorStrips.follow(compositeId, compositeLifetime)
+      compositeLifetime.onTermination {
+        if (solutionLifetime.isAlive) {
+          compositeClosed(compositeId)
+          selectOtherComposite(compositeId)
+        }
+      }
+      // The backend can make a second composite for a file it already has one for (row 112:
+      // composite 24 at connect, then 29 when the file was opened again after a diff). Its text
+      // control comes before the composite's model, so record the newest composite now: the edit
+      // session built for that control must name it, or its file editor id is refused.
+      newestComposites.recordComposite(
+        compositeId.fileId,
+        compositeId,
+        compositeLifetime,
+        liveComposites,
+      )
+      (compositeId.fileId as? RdFileIdNew)
+        ?.let { documentPaths[it.backendId] }
+        ?.let { path ->
+          compositeIds.recordComposite(path, compositeId, compositeLifetime, liveComposites)
+        }
+      deferred.model.advise(compositeLifetime) { composite ->
+        log(
+          "Composite $compositeId model: editors " +
+            composite.editors.map {
+              "${it.id.providerId}#${it.id.index} ${it.model::class.simpleName}"
+            },
+        )
+        val diffEditor = composite.editors.firstOrNull { it.model is DiffBeFileEditorModel }
+        if (diffEditor != null)
+          openDiff(compositeLifetime, compositeId, deferred, composite, diffEditor)
+        // The same for an editor that is already open, e.g. the changes list's one diff preview
+        // (`EditorTabDiffPreview.previewFile`) when another change is double-clicked.
+        composite.openWithFocus.advise(compositeLifetime) { request ->
+          followOpenRequest(compositeId, request)
+        }
+        if (diffEditor != null) return@advise
+        // A file the backend opened itself (e.g. from the Packages pane): ask the VFS for its
+        // path.
+        (composite.fileId as? RdFileIdNew)?.let { fileId ->
+          val known = documentPaths[fileId.backendId]
+          if (known != null) {
+            compositeIds.recordComposite(known, compositeId, compositeLifetime, liveComposites)
+            fetchTabIcon(compositeLifetime, fileId, known)
+            openPicture(compositeLifetime, composite, known)
+          } else {
+            unnamedComposites[fileId.backendId] = compositeId
+            val unnamed = "document-${fileId.backendId}"
+            tabOrder -= unnamed
+            tabOrder.add(indexForNewTab(tabOrder, mutableState.value.selectedEditor), unnamed)
+            vfs
+              ?.findFile
+              ?.start(compositeLifetime, RdFindFileParams(fileId, null, false, false))
+              ?.result
+              ?.advise(compositeLifetime) { found ->
+                found.unwrap()?.properties?.let { properties ->
+                  val path = properties.path
+                  vfsUrl(properties.protocol, path)?.let { tabUrls[path] = it }
+                  nameDocument(fileId.backendId, path)
+                  fetchTabIcon(compositeLifetime, fileId, path)
+                  openPicture(compositeLifetime, composite, path)
+                }
+              }
+          }
+        }
+        // The backend's id for the text editor; its index is not always the composite's
+        // (row 101: Main.java's select with index 1 was refused for minutes, so Structure
+        // stayed on "Loading…").
+        val guessed = EditorIdentity.textEditorId(compositeId)
+        val textEditor =
+          composite.editors.firstOrNull {
+            it.id.providerId == EditorIdentity.TEXT_EDITOR_PROVIDER
+          }
+        // An SVG's text belongs to its picture editor, e.g. `images#5`: with the guess the
+        // backend refuses every editor action, e.g. Backspace.
+        val editorId =
+          textEditor?.id ?: composite.editors.firstOrNull { it.id.providerId == "images" }?.id
+        // Neither in the model: nothing better than the guess, so sessions held for it go on.
+        if (editorId == null) editSessions.values.forEach { it.fileEditorArrived(guessed) }
+        textEditor?.model?.topBottomComponentsUpdates?.advise(compositeLifetime) {
+          editorStrips.update(compositeId, compositeLifetime, it)
+        }
+        editorId?.let { real ->
+          if (real != guessed)
+            log("Composite $compositeId: text editor index ${real.index}, not ${guessed.index}")
+          textEditorIds[compositeId] = real
+          compositeLifetime.onTermination { textEditorIds.remove(compositeId) }
+          if (selectedEditorId == guessed) selectedEditorId = real
+          editSessions.values.forEach { it.fileEditorArrived(real) }
+        }
+        selectOtherComposite(selectedEditorId?.compositeId)
+        val selected = selectedEditorId?.takeIf { it.compositeId == compositeId }
+        composite.visible.set(selected != null || compositeId in visibleComposites())
+        // The selection sent when the file opened can come before the backend made this editor,
+        // and is then
+        // refused ("Attempt to select already gone editor", ~0.2 s early on the Mac backend); the
+        // backend then
+        // has no selected editor, which the Structure tool window needs. Now the editor exists:
+        // send it again. The run widget's "Current File" comes from the backend's selected files
+        // (IntelliJ's `ExecutorAction.getRunCurrentFileActionStatus` reads
+        // `FileEditorManager.getSelectedFiles()`), so it is asked again now; its earlier answer
+        // said "the editor is not in focus".
+        if (selected != null) {
+          newSolution.fileEditorsModel.selectionChanged.fire(
+            FileEditorManagerEventModel(OriginKind.Frontend, null, selected),
+          )
+          runToolbar?.refresh()
+        }
+      }
+    }
+    newSolution.fileEditorsModel.selectionChanged.advise(solutionLifetime) { event ->
+      if (event.origin == OriginKind.Backend) followBackendSelection(event.newEditorId)
+    }
+    createProjectView(solutionLifetime, newSolution)
+    projectViews.bind(solutionLifetime, newSolution.projectViewModel)
+    toolWindows.bind(solutionLifetime, newSolution)
+    backendViews.bind(solutionLifetime, newSolution)
+    statusWidgets.bind(solutionLifetime, newSolution)
+    runToolbar =
+      RunToolbar(
+          protocol.asyncActionsModel,
+          connection.actionRegistrar::registerActions,
+          { icon -> iconPaths(icon).firstOrNull() },
+          ::actionContext,
+          { buttons -> mutableState.update { it.copy(runButtons = buttons) } },
+          { selector -> mutableState.update { it.copy(runSelector = selector) } },
+          ::log,
+          { delayMillis, action ->
+            markupTimer.schedule({ onRd(action) }, delayMillis, TimeUnit.MILLISECONDS)
+          },
+        )
+        .also { it.bind(solutionLifetime, newSolution.codeWithMeRunConfigurationsModel) }
+    // The main menu follows the run state (Build, Run), as the run widget does.
+    newSolution.codeWithMeRunConfigurationsModel.executingConfigurations.advise(
+      solutionLifetime,
+    ) {
+      refreshMainMenu()
+    }
+    // The project is there: the first main menu.
+    refreshMainMenu()
+    projectWidget =
+      ProjectWidget(
+          protocol.asyncActionsModel,
+          newSolution.projectId,
+          connection.nextFactoryId(),
+          ::log,
+          { icon -> iconPaths(icon).firstOrNull() },
+          { id, use -> backendPopups?.whenIconReady(id, use) },
+          { look -> mutableState.update { it.copy(projectWidget = look) } },
+        )
+        .also {
+          it.bind(solutionLifetime)
+        }
+    solutionLifetime.onTermination { projectWidget = null }
+    ConnectionWidget(
+        link.remoteId ?: link.host,
+        { icon -> iconPaths(icon).firstOrNull() },
+        { look -> mutableState.update { it.copy(connectionWidget = look) } },
+        { mutableConnectionDetails.value = it },
+        connection.actionRegistrar::registerActions,
+      )
+      .bind(solutionLifetime, newSolution.gatewayCustomizationModel)
+    breadcrumbs.bind(solutionLifetime, newSolution.navigationBarModel, ::refreshBreadcrumbs)
+    // FrontendExternalSystemNotificationAwareHost: the Load Maven/Gradle Changes box.
+    newSolution.codeWithMeExternalSystemNotificationModel.isNotificationVisible.advise(
+      solutionLifetime,
+    ) { visible ->
+      projectRefreshVisible = visible
+      refreshFloatingToolbars()
+    }
+    solutionLifetime.onTermination {
+      projectRefreshVisible = false
+      mutableState.update { it.copy(floatingToolbars = emptyList()) }
+    }
+    bindStructure(solutionLifetime, newSolution)
+    bindUsages(solutionLifetime, newSolution)
+    bindTerminals(solutionLifetime, newSolution, rdScheduler)
+    newSolution.isLoaded.advise(solutionLifetime) { loaded ->
+      if (!loaded) return@advise
+      reopenEditors()
+      if (initialFile != null) openFile(initialFile)
+      solutionLoaded = true
+      markLoaded()
+    }
+  }
+
+  private fun bindTerminals(
+    solutionLifetime: Lifetime,
+    newSolution: Solution,
+    rdScheduler: IScheduler,
+  ) {
+    val terminals =
+      TerminalSessions(
+        rdScheduler,
+        ::editTerminals,
+        ::log,
+        terminalSize,
+        linksSession = { input, clicks, hovers, onOutput, onSession ->
+          findKernel?.terminalHyperlinks(input, clicks, hovers, onOutput, onSession)
+        },
+        ijentMachine = { connection.eelMachine.outcome },
+        tabsStorage = terminalTabsStorage(newSolution.projectId.value) { rdMachineId },
+        rdMachineId = { rdMachineId },
+        editorTabsChanged = { onRd { saveEditorsSoon() } },
+        startupBackend =
+          TerminalStartupBackend(
+            projectOptions = { findKernel?.let { runBlocking { it.terminalProjectOptions() } } },
+            customizeExecOptions = { request ->
+              findKernel?.let { runBlocking { it.customizeTerminalExecOptions(request) } }
+            },
+            projectBasePath = {
+              ((newSolution.solutionOpenStrategy as? RdOpenSolution)?.description
+                  as? RdCodeWithMeProject)
+                ?.hostProjectBasePath
+            },
+          ),
+      )
+    terminals.bind(solutionLifetime, newSolution)
+    terminalSessions = terminals
+    mutableState.update { it.copy(terminalsReady = true) }
+    solutionLifetime.onTermination {
+      if (terminalSessions === terminals) {
+        terminalSessions = null
+        mutableState.update { it.copy(terminalsReady = false) }
+      }
     }
   }
 
