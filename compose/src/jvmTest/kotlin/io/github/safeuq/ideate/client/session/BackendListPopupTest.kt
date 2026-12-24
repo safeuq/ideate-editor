@@ -282,15 +282,17 @@ class BackendListPopupTest {
     fakeBackend.settle()
     val session = fakeBackend.session("/home/demo")
     fakeBackend.settle()
-    val navigate = MainMenuClientItems.merge(listOf(SubMenu("Navigate", listOf(MenuItem("Text…")))))
     val row =
       session
-        .withGoToLine(navigate.single { it.label == "Navigate" })
+        .withClientRows(listOf(SubMenu("Navigate", listOf(MenuItem("Text…")))))
+        .single { it.label == "Navigate" }
         .entries
         .filterIsInstance<MenuItem>()
         .single { it.label == "Line:Column…" }
     assertEquals(false, row.enabled)
     row.onClick()
+    assertEquals(ClientSession.GOTO_LINE, session.state.value.chosenAction)
+    session.goToLine()
     fakeBackend.settle()
     assertEquals(1, clicks.size)
   }

@@ -38,7 +38,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
@@ -250,14 +249,12 @@ fun ClientScreen(
   val projectColor = state.projectName?.let(::projectGradientColor)
   // The main menu with the selected editor's own Cut, Copy and Paste (EditorView sets it while it
   // shows a main editor); the backend's items stay as they are without one.
-  val localClipboardEntries = remember {
-    mutableStateOf<((List<MenuEntry>) -> List<MenuEntry>)?>(null)
-  }
+  val editorOnScreen = remember { ShownEditor() }
   // Worked out where a menu is built, not here: the editor changes its part at each composition,
   // and
   // that would compose the whole screen a second time.
   val backendMenu = state.mainMenu
-  val mainMenu = { localClipboardEntries.value?.invoke(backendMenu) ?: backendMenu }
+  val mainMenu = { editorOnScreen.menu?.invoke(backendMenu) ?: backendMenu }
   val mainMenuBar = LocalMainMenuBar.current
   // The three-line button where there is no system menu bar. CLIENT_MAIN_MENU_BUTTON=1 shows it on
   // a Mac too, the only way to see it there.
@@ -277,7 +274,12 @@ fun ClientScreen(
     QuickSwitchScheme { session.openSettingsWindow(SettingsOpen(SettingsTree.KEYMAP)) }
   }
   val selectIn = remember {
-    SelectIn({ session.state.value }, { switcher.openWindow(it) }, session::selectOpenedFile)
+    SelectIn(
+      { session.state.value },
+      { switcher.openWindow(it) },
+      session::selectOpenedFile,
+      session::selectEditor,
+    )
   }
   // The window's own actions for the keymap's keys; any other goes to the backend in the project's
   // context (IntelliJ runs it with the focused component's data, here none).
@@ -340,14 +342,15 @@ fun ClientScreen(
       override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) =
         session.runWindowAction(actionId, answered)
     }
-  // An action chosen in Search Everywhere's Actions tab, run once the popup has closed (so Go to
-  // File
-  // can open it again): Ideate's own handler first, as KeymapDispatcher.run, else the backend.
+  // An action chosen in the main menu or in Search Everywhere's Actions tab, run once the popup has
+  // closed (so Go to File can open it again): Ideate's own handler first, as KeymapDispatcher.run,
+  // then the editor's, which has no focus now, else the backend.
   LaunchedEffect(state.chosenAction) {
     val actionId = state.chosenAction ?: return@LaunchedEffect
     session.foundActionTaken()
     switcher.host.noKeys()
-    if (!rootKeys.perform(actionId)) session.runFoundAction(actionId)
+    if (!rootKeys.perform(actionId) && editorOnScreen.perform?.invoke(actionId) != true)
+      session.runFoundAction(actionId)
   }
   // Called by both key modifiers below; true when the event completes a keymap double-click
   // gesture and its action ran.
@@ -418,12 +421,15 @@ fun ClientScreen(
     // Only now, so that a size chosen meanwhile isn't overwritten by the one just read.
     snapshotFlow { chosenEditorFontSize }
       .filterNotNull()
-      .collect { size ->
-        consoleFont =
+      .collect { chosen ->
+        val (editor, console) =
           withContext(Dispatchers.IO) {
-            session.saveEditorFontSize(size)
-            session.consoleFont()
+            session.saveEditorFontSize(chosen.size)
+            session.editorFont() to session.consoleFont()
           }
+        // Not over a size chosen meanwhile.
+        if (chosen == chosenEditorFontSize && chosen.size == null) editorFont = editor
+        consoleFont = console
       }
   }
   // The last press was a finger's; before any press too, so that a phone's keyboard stays closed.
@@ -1466,7 +1472,7 @@ fun ClientScreen(
           barClick(ToolWindow.PROBLEMS)
         },
         modifier.onFocusChanged { editorFocused = it.hasFocus },
-        localClipboardEntries,
+        editorOnScreen,
         editorFocus,
         terminalFocus,
         selectIn,
@@ -2160,8 +2166,8 @@ private fun EditorIsland(
   /** A click on the problem counter at the editor's corner. */
   onToggleProblems: () -> Unit,
   modifier: Modifier,
-  /** Set by the editor to its Cut, Copy and Paste mapping for the main menu. */
-  localClipboardEntries: MutableState<((List<MenuEntry>) -> List<MenuEntry>)?>,
+  /** Set by the editor. */
+  editorOnScreen: ShownEditor,
   /**
    * The editor's text area alone, not the tabs before it: where a hidden tool window's focus goes.
    */
@@ -2179,7 +2185,7 @@ private fun EditorIsland(
   var focused by remember { mutableStateOf(false) }
   Column(modifier.onFocusChanged { focused = it.hasFocus }.island(LocalIslandRadius.current)) {
     val selected = state.editors.firstOrNull { it.path == state.selectedEditor }
-    EditorTabs(state, session, tabRow, focused)
+    EditorTabs(state, session, tabRow, focused, selectIn)
     // JBEditorTabsBorder in the new UI: a line under the tab row in
     // EditorTabs.underTabsBorderColor. Not while sticky lines show at the editor's top (user
     // request): their panel starts right there.
@@ -2379,7 +2385,7 @@ private fun EditorIsland(
               }
           },
           onStickyShown = { stickyShown = it },
-          localClipboardEntries = localClipboardEntries,
+          shownEditor = editorOnScreen,
           caretPopup =
             state.backendPopups
               .filter { it.atCaret }
@@ -2505,6 +2511,7 @@ private fun EditorTabs(
   tabRow: TabRowScroll,
   /** The focus is in this editor window: the selected tab in its active colours. */
   focused: Boolean,
+  selectIn: SelectIn,
 ) {
   if (state.editors.isEmpty()) return
   val fonts = LocalClientFonts.current
@@ -2580,8 +2587,11 @@ private fun EditorTabs(
         MenuItem(
           IdeateBundle.message("editor.tabs.select.in"),
           shortcut("⌥F1", "Alt+F1"),
-          enabled = false,
-        ),
+          // The list opens at the caret of the text editor on screen.
+          enabled = path !in state.diffs && state.selectedTextFile != null,
+        ) {
+          selectIn.open(path)
+        },
         SubMenu(IdeateBundle.message("editor.open.in"), emptyList(), enabled = false),
         MenuSeparator,
         MenuItem(IdeateBundle.message("editor.tabs.configure"), enabled = false),

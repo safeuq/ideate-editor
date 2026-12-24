@@ -38,7 +38,7 @@ private val NOT_IN_OTHER = listOf("GenerateGroup", "NewGroup", "ChangeScheme")
  * actions are under Other there too. [inheritedFrom] names the action another one borrows its
  * shortcuts from. [children] are the groups' children as `childrenOf` read them, [actions] every
  * registered action, and [shown] says which may be there (`wrapFilter`). [menuGroups] names the
- * main menu's group of an action that only Ideate has, e.g. `GotoFile → Navigate`.
+ * main menu's group, at any depth, of an action that only Ideate has, e.g. `GotoFile → Navigate`.
  */
 internal fun keymapTree(
   children: Map<String, List<ActionRegistrationModel>>,
@@ -94,11 +94,16 @@ internal fun keymapTree(
       .filter { it !in children && actions[it] !is GroupBaseModel && shown(it) }
       .sorted()
       .map(::actionRow)
+  fun withOwn(group: KeymapTreeRow.Group): KeymapTreeRow.Group {
+    val own = menuGroups.filter { (id, name) -> name == group.name && shown(id) }.keys
+    return group.copy(
+      children =
+        group.children.map { if (it is KeymapTreeRow.Group) withOwn(it) else it } +
+          own.sorted().map(::actionRow),
+    )
+  }
   val menu =
-    rows(MAIN_MENU, emptyList(), shown).filterIsInstance<KeymapTreeRow.Group>().map { group ->
-      val own = menuGroups.filter { (id, name) -> name == group.name && shown(id) }.keys
-      group.copy(children = group.children + own.sorted().map(::actionRow))
-    }
+    rows(MAIN_MENU, emptyList(), shown).filterIsInstance<KeymapTreeRow.Group>().map(::withOwn)
   val intentions =
     actions.keys.filter { it.startsWith(INTENTION_PREFIX) && shown(it) }.sorted().map(::actionRow)
   // ExternalSystemKeymapExtension.createGroup passes on a null filter, so the actions that borrow

@@ -17,6 +17,8 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** The Actions tab's matching and order, as JetBrains Client's ActionAsyncProvider. */
 class ActionSearchTest {
@@ -202,17 +204,17 @@ class ActionSearchTest {
   fun `frontend-only client actions show disabled, and not twice when the backend has the same text`() {
     search.clientActionsShown(FRONTEND_ONLY_CLIENT_ACTIONS)
     val results =
-      search.results("reset font", includeDisabled = false, search.clientPresentations())
+      search.results("recent loc", includeDisabled = false, search.clientPresentations())
     val row = results.rows.first()
-    assertEquals("Reset Font Size in All Editors", row.text)
+    assertEquals("Recent Locations", row.text)
     assertEquals(false, row.enabled)
     assertEquals(true, results.autoIncluded)
     search.backendRegistered(
-      listOf(action("ResetFont", presentation("Reset Font Size in All Editors"))),
+      listOf(action("BackendLocations", presentation("Recent Locations"))),
     )
     assertEquals(
-      listOf("ResetFont"),
-      ids("reset font size in all editors", includeDisabled = true),
+      listOf("BackendLocations"),
+      ids("recent locations", includeDisabled = true),
     )
   }
 
@@ -464,6 +466,30 @@ class ActionSearchTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/758
+   *
+   * The editor's own actions are found, with IntelliJ's id, and disabled while no editor shows.
+   */
+  @Test
+  fun `the editor's own actions are found`() {
+    search.clientActionsShown(FRONTEND_ONLY_CLIENT_ACTIONS)
+    fun rows(state: SessionState) =
+      search
+        .results(
+          "reset font",
+          includeDisabled = false,
+          search.clientPresentations { MainMenuClientItems.isOn(it, state) },
+        )
+        .rows
+        .map { it.actionId to it.enabled }
+    assertEquals(
+      listOf("EditorResetFontSizeGlobal" to true),
+      rows(SessionState(selectedEditor = "/a.txt")),
+    )
+    assertEquals(listOf("EditorResetFontSizeGlobal" to false), rows(SessionState()))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/553
    *
    * The Keymap page's tree has none of the rows Ideate can't run, whose id would be their name.
@@ -475,7 +501,9 @@ class ActionSearchTest {
       listOf(
         group("MainMenu", "", popup = false),
         group("FileMenu", "_File", popup = true),
+        group("FoldingGroup", "Folding", popup = true),
         action("SaveAll", presentation("_Save All")),
+        action("CollapseDocComments", presentation("Collapse Doc Comments")),
       ),
     )
     search.clientActionsShown(
@@ -484,7 +512,8 @@ class ActionSearchTest {
     search.groupsRead(
       mapOf(
         "MainMenu" to listOf(ActionReferenceModel("FileMenu")),
-        "FileMenu" to listOf(ActionReferenceModel("SaveAll")),
+        "FileMenu" to listOf(ActionReferenceModel("SaveAll"), ActionReferenceModel("FoldingGroup")),
+        "FoldingGroup" to listOf(ActionReferenceModel("CollapseDocComments")),
       ),
     )
     fun names(rows: List<KeymapTreeRow>): List<String> = rows.flatMap {
@@ -494,10 +523,21 @@ class ActionSearchTest {
         KeymapTreeRow.Separator -> emptyList()
       }
     }
+    val tree = search.keymapTree(KeymapManager.activeKeymap)
+    val names = names(tree)
     assertEquals(
-      listOf("Save All", "Close Project", "Own Action", "View Breakpoints…"),
-      names(search.keymapTree(KeymapManager.activeKeymap)),
+      listOf(
+        "Save All",
+        "Collapse Doc Comments",
+        "Collapse All",
+        "Collapse",
+        "Collapse Recursively",
+      ),
+      names.take(5),
     )
+    assertTrue(names.containsAll(listOf("Close Project", "Own Action", "View Breakpoints…")))
+    assertEquals(emptyList(), names.filter { it.startsWith(FRONTEND_ONLY_ID_PREFIX) })
+    assertFalse("Recent Locations" in names)
   }
 
   private fun page(

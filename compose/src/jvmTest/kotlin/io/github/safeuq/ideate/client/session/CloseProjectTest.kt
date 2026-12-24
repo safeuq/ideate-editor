@@ -512,12 +512,12 @@ class CloseProjectTest {
    */
   @Test
   fun theMenuRowClosesTheShownProject() {
-    val menu = MainMenuClientItems.merge(listOf(fileMenu()))
     open("/work/alpha", "/work/beta")
     val session = fakeBackend.session("/work/beta").also { fakeBackend.settle() }
     val item =
       session
-        .withCloseProject(menu.single { it.label == "File" })
+        .withClientRows(listOf(fileMenu()))
+        .single { it.label == "File" }
         .entries
         .filterIsInstance<MenuItem>()
         .single {
@@ -525,6 +525,7 @@ class CloseProjectTest {
         }
     assertTrue(item.enabled)
     item.onClick()
+    session.runFoundAction(checkNotNull(session.state.value.chosenAction))
     fakeBackend.settle()
     assertEquals(listOf(RdProjectId("p-beta")), closed)
   }
@@ -532,24 +533,27 @@ class CloseProjectTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/538
    *
-   * Run | View Breakpoints…, another greyed row of the client's own, is enabled and opens the
-   * Breakpoints dialog.
+   * Run | View Breakpoints…, another row of the client's own, is enabled and runs the action, which
+   * opens the Breakpoints dialog.
    */
   @Test
   fun theMenuRowOpensTheBreakpointsDialog() {
     val run =
       io.github.safeuq.ideate.client.ui.SubMenu("Run", listOf(MenuItem("Toggle Breakpoint")))
-    val menu = MainMenuClientItems.merge(listOf(run)).single { it.label == "Run" }
     open("/work/alpha", "/work/beta")
     val session = fakeBackend.session("/work/beta").also { fakeBackend.settle() }
     val item =
-      session.withViewBreakpoints(menu).entries.filterIsInstance<MenuItem>().single {
-        it.label == "View Breakpoints…"
-      }
+      session
+        .withClientRows(listOf(run))
+        .single { it.label == "Run" }
+        .entries
+        .filterIsInstance<MenuItem>()
+        .single {
+          it.label == "View Breakpoints…"
+        }
     assertTrue(item.enabled)
     item.onClick()
-    fakeBackend.settle()
-    assertTrue(session.state.value.breakpointsDialog.open)
+    assertEquals(ClientSession.VIEW_BREAKPOINTS, session.state.value.chosenAction)
   }
 
   private fun fileMenu() =

@@ -115,8 +115,8 @@ class OpenEditors(
 
       override fun editorFont(projectId: String) = workspace.editorFont(projectId, chosenFontSize())
 
-      override fun saveEditorFontSize(size: Float) =
-        uiChoices.choose(EDITOR_FONT_SIZE, size.toString())
+      override fun saveEditorFontSize(size: Float?) =
+        uiChoices.choose(EDITOR_FONT_SIZE, size?.toString())
 
       private fun chosenFontSize() = uiChoices.choices()[EDITOR_FONT_SIZE]?.toFloatOrNull()
 
@@ -235,8 +235,8 @@ class OpenEditors(
     /** The editor's font size and line spacing ([JetBrainsWorkspace.editorFont]). */
     fun editorFont(projectId: String): EditorFont = EditorFont()
 
-    /** Keeps the size chosen in Ideate for all editors; it goes before the file's. */
-    fun saveEditorFontSize(size: Float) {}
+    /** Keeps the size chosen in Ideate for all editors; it goes before the file's. Null: none. */
+    fun saveEditorFontSize(size: Float?) {}
 
     /** The console's font size and line spacing ([JetBrainsWorkspace.consoleFont]). */
     fun consoleFont(projectId: String): EditorFont = EditorFont()

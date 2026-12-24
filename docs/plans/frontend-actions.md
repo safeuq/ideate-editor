@@ -168,3 +168,12 @@ Seen live: with the scope Tests chosen, which has no row for the file, the backe
 the file there and answers "found", but the header still says Tests. The protocol can't tell the client the new scope
 (`RdProjectViewBePane.setSubId` only goes to the backend), and JetBrains Client's `ThinClientProjectViewPaneOnBeControl`
 reads nothing else, so its header should stay behind too; not checked there.
+
+## Addendum (2026-12-24, 22:24 IST): Reset Font Size in All Editors, and the menu rows (issue 758)
+
+`EditorResetFontSizeGlobal` (no key in IntelliJ's keymaps) removes the size kept for all editors: the line `FONT_SIZE_2D=17.0` in
+`ui-choices.properties` goes away, and the size in the JetBrains folder's `editor-font.xml` applies again, or IntelliJ's
+default of 13. It doesn't keep the number 13. The row is in the View menu and in Find Action, so it works by touch, too.
+
+Find Action lists the editor's own actions now (issue 735), and the main menu runs them: see the addendum of main-menu.md
+with the same date.

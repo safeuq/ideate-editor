@@ -44,7 +44,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -212,6 +211,7 @@ import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
 import io.github.safeuq.ideate.client.ui.theme.ligatures
 import io.github.safeuq.ideate.client.ui.theme.lineNumberFontSizeDelta
+import io.github.safeuq.ideate.client.ui.theme.resetEditorFontSize
 import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlin.math.abs
@@ -578,7 +578,7 @@ fun EditorView(
    * Set to [withLocalClipboard] while this editor shows, so the main menu's Cut, Copy and Paste are
    * Ideate's own too; back to null when it goes.
    */
-  localClipboardEntries: MutableState<((List<MenuEntry>) -> List<MenuEntry>)?>? = null,
+  shownEditor: ShownEditor? = null,
   /** Grey text shown while the document is empty, e.g. "Commit Message" in the Commit window. */
   hint: String? = null,
   /** The scroll state, when the caller owns it (a diff side, scrolled with the other side). */
@@ -2395,6 +2395,7 @@ fun EditorView(
         fold(Folding.toLevel(folds, EXPAND_ALL_TO_LEVEL.getValue(actionId), null, lines::lineOf))
       "EditorIncreaseFontSizeGlobal" -> changeEditorFontSize(fontFor(isConsole).size + 1)
       "EditorDecreaseFontSizeGlobal" -> changeEditorFontSize(fontFor(isConsole).size - 1)
+      "EditorResetFontSizeGlobal" -> resetEditorFontSize()
       "EditorAddCaretPerSelectedLine",
       "SelectNextOccurrence",
       "UnselectPreviousOccurrence",
@@ -3116,10 +3117,17 @@ fun EditorView(
   }
 
   latest.localClipboard = ::withLocalClipboard
-  if (localClipboardEntries != null)
-    DisposableEffect(localClipboardEntries) {
-      localClipboardEntries.value = { entries -> latest.localClipboard(entries) }
-      onDispose { localClipboardEntries.value = null }
+  // Not `::performEditorAction`: such references are equal whatever they captured, so the state
+  // would keep the first one, with the first text.
+  latest.perform = { performEditorAction(it) }
+  if (shownEditor != null)
+    DisposableEffect(shownEditor) {
+      shownEditor.menu = { entries -> latest.localClipboard(entries) }
+      shownEditor.perform = { actionId -> latest.perform(actionId) }
+      onDispose {
+        shownEditor.menu = null
+        shownEditor.perform = null
+      }
     }
 
   // IntelliJ's console color key; schemes without it use the editor's background.

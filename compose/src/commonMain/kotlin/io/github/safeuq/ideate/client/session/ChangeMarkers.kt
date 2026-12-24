@@ -34,8 +34,6 @@ object ChangeMarkers {
   const val DELETED: Byte = 3
 
   /** The popup toolbar's actions, as `FrontendVcsGutterMarkRenderer.showHintAt` lists them. */
-  const val PREVIOUS_ACTION = "VcsShowPrevChangeMarker"
-  const val NEXT_ACTION = "VcsShowNextChangeMarker"
   const val ROLLBACK_ACTION = "Vcs.RollbackChangedLines"
   const val SHOW_DIFF_ACTION = "Vcs.ShowDiffChangedLines"
 

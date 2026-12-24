@@ -118,10 +118,15 @@ internal class ActionSearch {
 
   fun isClientAction(actionId: String) = actionId in clientActions
 
-  /** The client actions' presentations (disabled for the frontend-only ones), for [results]. */
-  fun clientPresentations(): Map<String, PresentationModel> = clientActions.mapValues {
-    it.value.presentation
-  }
+  /**
+   * The client actions' presentations, for [results]: disabled for the ones Ideate can't run and
+   * for those [isOn] says are off now.
+   */
+  fun clientPresentations(isOn: (actionId: String) -> Boolean = { true }) =
+    clientActions.mapValues { (id, action) ->
+      val shown = action.presentation
+      if (isOn(id)) shown else PresentationModel(VISIBLE_ONLY, shown.text, null, null, null, false)
+    }
 
   /**
    * The backend's actions and Ideate's, without a disabled frontend-only row whose text the backend
@@ -511,46 +516,6 @@ data class ClientAction(
 internal const val FRONTEND_ONLY_ID_PREFIX = "ideate.frontendOnly:"
 
 /**
- * JetBrains Client's frontend actions that the backend never registers and Ideate has no handler
- * for, e.g. "Reset Font Size in All Editors" (row 92): the main menu items of
- * [MainMenuClientItems], which Ideate's main menu already shows greyed. The Actions tab lists them
- * disabled the same way, so they show with "Include disabled actions" (or when nothing enabled
- * matches). Grouped under their submenu, else their top-level menu. JetBrains Client runs them; a
- * handler in Ideate makes one an ordinary client action ([RUN_BY_IDEATE]).
- */
-internal val FRONTEND_ONLY_CLIENT_ACTIONS =
-  MainMenuClientItems.ROWS.filter { it.kind == MainMenuClientItems.Kind.ITEM }
-    // Ideate has them (NAVIGATION_CLIENT_ACTIONS).
-    .filter {
-      it.label != IdeateBundle.message("action.find.action") &&
-        it.label != ClientSession.GOTO_LINE_LABEL &&
-        it.label != ClientSession.FILE_STRUCTURE_LABEL &&
-        it.label != ClientSession.QUICK_DOCUMENTATION_LABEL &&
-        it.label != ClientSession.RECENT_FILES_LABEL &&
-        it.label != ClientSession.RECENT_CHANGED_FILES_LABEL
-    }
-    // "Search In Selection" sits in two submenus; one row, as one action.
-    .distinctBy { it.label }
-    .map {
-      val runnableId = RUN_BY_IDEATE[it.label]
-      ClientAction(
-        runnableId ?: "$FRONTEND_ONLY_ID_PREFIX${it.menu}/${it.parent}/${it.label}",
-        it.label,
-        null,
-        it.parent.ifEmpty { it.menu },
-        enabled = runnableId != null,
-      )
-    }
-
-/** The ids of the menu's client items that Ideate runs, by their text. */
-private val RUN_BY_IDEATE
-  get() =
-    mapOf(
-      ClientSession.CLOSE_PROJECT_LABEL to ClientSession.CLOSE_PROJECT,
-      ClientSession.VIEW_BREAKPOINTS_LABEL to ClientSession.VIEW_BREAKPOINTS,
-    )
-
-/**
  * The Go to actions Ideate runs itself (`rootKeys`), most in Search Everywhere, with IntelliJ's
  * texts (ActionsBundle) in their menu. They are frontend actions in JetBrains Client, so the
  * backend doesn't register them.
@@ -648,6 +613,30 @@ val NAVIGATION_CLIENT_ACTIONS =
       IdeateBundle.message("action.group.active.tool.window"),
     ),
   )
+
+/**
+ * JetBrains Client's frontend actions that the backend never registers: the main menu items of
+ * [MainMenuClientItems], without those of [NAVIGATION_CLIENT_ACTIONS]. Grouped under their submenu,
+ * else their top-level menu. One Ideate has no handler for is disabled and has an id of its own, so
+ * it shows with "Include disabled actions" (or when nothing enabled matches).
+ */
+internal val FRONTEND_ONLY_CLIENT_ACTIONS =
+  MainMenuClientItems.ROWS.filter { row ->
+      row.kind == MainMenuClientItems.Kind.ITEM &&
+        NAVIGATION_CLIENT_ACTIONS.none { it.actionId == row.actionId }
+    }
+    // "Search In Selection" sits in two submenus; one row, as one action.
+    .distinctBy { it.label }
+    .map { row ->
+      ClientAction(
+        row.actionId?.takeIf { row.on != null }
+          ?: "$FRONTEND_ONLY_ID_PREFIX${row.menu}/${row.parent}/${row.label}",
+        row.label,
+        null,
+        row.parent.ifEmpty { row.menu },
+        enabled = row.on != null,
+      )
+    }
 
 /** `Presentation`'s IS_ENABLED and IS_VISIBLE flags. */
 private const val ENABLED_AND_VISIBLE = 0x3

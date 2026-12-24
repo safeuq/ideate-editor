@@ -86,7 +86,7 @@ class MissingActionsTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/676
    *
    * No action on the list is named anywhere else in the code, so none has a handler. TerminalView
-   * only lists the ids a terminal leaves to the window.
+   * only lists the ids a terminal leaves to the window, and the main menu's table has its own test.
    */
   @Test
   fun aMissingActionHasNoHandler() {
@@ -94,7 +94,9 @@ class MissingActionsTest {
       File("src/commonMain/kotlin")
         .walk()
         .filter { it.extension == "kt" }
-        .filterNot { it.name in setOf("MissingActions.kt", "TerminalView.kt") }
+        .filterNot {
+          it.name in setOf("MainMenuClientItems.kt", "MissingActions.kt", "TerminalView.kt")
+        }
         .associate { it.name to it.readText() }
     assertTrue(sources.size > 100, "Only ${sources.size} files")
     val handled =

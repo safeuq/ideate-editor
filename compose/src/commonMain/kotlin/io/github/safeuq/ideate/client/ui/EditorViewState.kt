@@ -283,6 +283,16 @@ internal class EditorLatest {
   var areRowsKnown by LatestState<Boolean>()
   var mouseContext by LatestState<KeyContext>()
   var localClipboard by LatestState<(List<MenuEntry>) -> List<MenuEntry>>()
+  var perform by LatestState<(String) -> Boolean>()
+}
+
+/** The main editor on screen, for the main menu and Find Action; empty while there is none. */
+class ShownEditor {
+  /** Puts the editor's own Cut, Copy and Paste into the backend's main menu. */
+  var menu by mutableStateOf<((List<MenuEntry>) -> List<MenuEntry>)?>(null)
+
+  /** Runs an action the editor has, e.g. `ExpandAllRegions`; false for any other. */
+  var perform: ((actionId: String) -> Boolean)? = null
 }
 
 /** A state that each composition sets before anything reads it. */

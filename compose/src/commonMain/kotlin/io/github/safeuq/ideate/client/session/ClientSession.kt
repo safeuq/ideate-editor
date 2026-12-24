@@ -305,6 +305,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -1513,8 +1514,7 @@ class ClientSession(
    * the selected session is paused and took it.
    */
   fun debugAction(actionId: String): Boolean {
-    val current = mutableState.value.takeIf { !it.disconnected } ?: return false
-    val tab = current.debug.selectedTab?.takeIf { it.paused } ?: return false
+    val tab = mutableState.value.pausedTab ?: return false
     when (actionId) {
       "Resume" -> debugResume(tab.id)
       "StepInto" -> debugStepInto(tab.id)
@@ -1728,9 +1728,25 @@ class ClientSession(
   private var selectedEditorId: RdFileEditorId? = null
 
   fun start() {
+    kotlinx.coroutines.CoroutineScope(ended + Dispatchers.Default).launch { followClientRows() }
     thread(name = "client-session-connect", isDaemon = true) {
       runCatching { connect() }.onFailure { failure -> fail(failure, connectionLost = true) }
     }
+  }
+
+  /**
+   * The main menu's own rows follow the state, e.g. Step Over once the debugger pauses: macOS shows
+   * the menu as it was last published, and nothing asks for a new one then.
+   */
+  private suspend fun followClientRows() {
+    state
+      .map { current -> MainMenuClientItems.ROWS.map { it.on?.test?.invoke(current) } }
+      .distinctUntilChanged()
+      .collect {
+        mutableState.update {
+          if (it.mainMenu.isEmpty()) it else it.copy(mainMenu = withClientRows(it.mainMenu, it))
+        }
+      }
   }
 
   /** Cancelled by [stop]: what waits on this session ends with it (row 127). */
@@ -1800,14 +1816,14 @@ class ClientSession(
   }
 
   /**
-   * The Project header's Select Opened File: the backend expands its tree down to the selected
-   * editor's file and answers that row's id (`expandByPath` with the plain path, as JetBrains
-   * Client's `ThinClientProjectViewPaneBinding.select` does for a file it has no id for). The rows
-   * on the way arrive before the answer; Ideate opens them and selects the file's row. In a pane
-   * the backend draws (Packages, Scopes) the backend selects the row itself.
+   * The Project header's Select Opened File: the backend expands its tree down to [file], else the
+   * selected editor's file, and answers that row's id (`expandByPath` with the plain path, as
+   * JetBrains Client's `ThinClientProjectViewPaneBinding.select` does for a file it has no id for).
+   * The rows on the way arrive before the answer; Ideate opens them and selects the file's row. In
+   * a pane the backend draws (Packages, Scopes) the backend selects the row itself.
    */
-  fun selectOpenedFile() = onRd {
-    val path = mutableState.value.selectedEditor ?: return@onRd
+  fun selectOpenedFile(file: String? = null) = onRd {
+    val path = file ?: mutableState.value.selectedEditor ?: return@onRd
     if (!projectViews.selectFile(lifetime, path) { selectInProjectPane(path) })
       selectInProjectPane(path)
   }
@@ -2400,16 +2416,37 @@ class ClientSession(
       onItem = ::runMainMenuAction,
       shownActions = ActionMenus.MAIN_MENU_SHOWN_ACTIONS,
     ) { entries ->
-      val menus =
-        MainMenuClientItems.merge(entries.filterIsInstance<SubMenu>().map(::withOwnItems))
-          .map(::withCloseProject)
-          .map(::withViewBreakpoints)
-          .map(::withFindAction)
-          .map(::withGoToLine)
-          .map(::withFileStructure)
-          .map(::withQuickDocumentation)
-          .map(::withRecentFiles)
-      mutableState.update { it.copy(mainMenu = menus) }
+      val menus = entries.filterIsInstance<SubMenu>().map(::withOwnItems)
+      mutableState.update { it.copy(mainMenu = withClientRows(menus, it)) }
+    }
+  }
+
+  /**
+   * [menus] with the rows of [MainMenuClientItems]: one Ideate runs goes through
+   * [SessionState.chosenAction], as a row of Find Action does. Close Project is hidden for the
+   * welcome project when it is the only one, as `CloseProjectAction.shouldShow`.
+   */
+  internal fun withClientRows(
+    menus: List<SubMenu>,
+    state: SessionState = mutableState.value,
+  ): List<SubMenu> {
+    val merged =
+      MainMenuClientItems.merge(menus) { row ->
+        val actionId = row.actionId
+        val on = row.on
+        if (actionId == null || on == null) null
+        else
+          MenuItem(row.label, ActionMenus.shortcutText(actionId), enabled = on.test(state)) {
+            mutableState.update { it.copy(chosenAction = actionId) }
+          }
+      }
+    if (!state.onlyWelcomeProject) return merged
+    return merged.map { menu ->
+      if (menu.id != FILE_MENU) menu
+      else
+        menu.copy(
+          entries = menu.entries.filterNot { it is MenuItem && it.label == CLOSE_PROJECT_LABEL },
+        )
     }
   }
 
@@ -2419,103 +2456,6 @@ class ClientSession(
    * Search Everywhere, Class…, File… and Symbol…, which JetBrains Client adds from its own actions
    * (the backend's `GoToTargetEx` is empty), when Search Everywhere is there.
    */
-  /**
-   * File | Close Project, which JetBrains Client adds from its own `ThinClientCloseProject` (the
-   * table's greyed row, made live): [closeProject] on the shown project. Hidden for the welcome
-   * project when it is the only one, as `CloseProjectAction.shouldShow`. No shortcut: no IntelliJ
-   * keymap has one.
-   */
-  internal fun withCloseProject(menu: SubMenu): SubMenu {
-    if (menu.id != FILE_MENU) return menu
-    val state = mutableState.value
-    val shown = state.shownProject
-    return menu.copy(
-      entries =
-        menu.entries.mapNotNull { entry ->
-          when {
-            entry !is MenuItem || entry.label != CLOSE_PROJECT_LABEL -> entry
-            state.onlyWelcomeProject -> null
-            else -> entry.copy(enabled = shown != null, onClick = { shown?.let(::closeProject) })
-          }
-        },
-    )
-  }
-
-  /** Run | View Breakpoints…, a greyed row of the client's own, made live. */
-  internal fun withViewBreakpoints(menu: SubMenu) =
-    menu.withLive(VIEW_BREAKPOINTS_LABEL, VIEW_BREAKPOINTS) { viewBreakpoints() }
-
-  /** Navigate | Line:Column…, a greyed row of the client's own, made live. */
-  internal fun withGoToLine(menu: SubMenu) =
-    menu.withLive(
-      GOTO_LINE_LABEL,
-      GOTO_LINE,
-      enabled = mutableState.value.selectedEditor != null,
-      ::goToLine,
-    )
-
-  /**
-   * Navigate | File Structure, a greyed row of the client's own, made live: [openFileStructure].
-   */
-  internal fun withFileStructure(menu: SubMenu) =
-    menu.withLive(
-      FILE_STRUCTURE_LABEL,
-      FILE_STRUCTURE,
-      enabled = mutableState.value.selectedEditor != null,
-    ) {
-      mutableState.update { it.copy(chosenAction = FILE_STRUCTURE) }
-    }
-
-  /** View | Quick Documentation, a greyed row of the client's own, made live. */
-  internal fun withQuickDocumentation(menu: SubMenu) =
-    menu.withLive(
-      QUICK_DOCUMENTATION_LABEL,
-      QUICK_DOCUMENTATION,
-      enabled = mutableState.value.selectedEditor != null,
-    ) {
-      mutableState.update { it.copy(chosenAction = QUICK_DOCUMENTATION) }
-    }
-
-  /** View | Recent Files and Recently Changed Files, greyed rows of the client's own, made live. */
-  internal fun withRecentFiles(menu: SubMenu) =
-    menu
-      .withLive(RECENT_FILES_LABEL, RECENT_FILES) {
-        mutableState.update { it.copy(chosenAction = RECENT_FILES) }
-      }
-      .withLive(RECENT_CHANGED_FILES_LABEL, RECENT_CHANGED_FILES) {
-        mutableState.update { it.copy(chosenAction = RECENT_CHANGED_FILES) }
-      }
-
-  /** Help | Find Action…, a greyed row of the client's own, made live. */
-  internal fun withFindAction(menu: SubMenu) =
-    menu.withLive(
-      IdeateBundle.message("action.find.action"),
-      "GotoAction",
-      enabled = mutableState.value.searchAvailable,
-    ) {
-      searchEverywhere?.open(SearchTab.ACTIONS)
-    }
-
-  /** The greyed row [label] runs [onClick] and shows the keys of [actionId]. */
-  private fun SubMenu.withLive(
-    label: String,
-    actionId: String,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-  ) =
-    copy(
-      entries =
-        entries.map { entry ->
-          if (entry !is MenuItem || entry.label != label) entry
-          else
-            entry.copy(
-              shortcut = ActionMenus.shortcutText(actionId),
-              enabled = enabled,
-              onClick = onClick,
-            )
-        },
-    )
-
   private fun withOwnItems(menu: SubMenu): SubMenu {
     val editor = mutableState.value.selectedEditor != null
     fun local(entries: List<MenuEntry>): List<MenuEntry> = entries.map { entry ->
@@ -3702,7 +3642,9 @@ class ClientSession(
       if (!isCurrent()) return@updateAll
       val presentations =
         answers.filterKeys { it in candidates } +
-          actionSearch.clientPresentations().filterKeys { it in candidates }
+          actionSearch
+            .clientPresentations { MainMenuClientItems.isOn(it, mutableState.value) }
+            .filterKeys { it in candidates }
       fun answerWith(options: SearchableOptions?, isLoading: Boolean) =
         answer(
           actionSearch.results(
@@ -7203,8 +7145,11 @@ class ClientSession(
     return savedEditors?.editorFont(id) ?: EditorFont()
   }
 
-  /** Keeps the size chosen for all editors; [editorFont] gives it from then on. */
-  fun saveEditorFontSize(size: Float) {
+  /**
+   * Keeps the size chosen for all editors; [editorFont] gives it from then on. Null removes it, so
+   * that the size of the JetBrains folder, or IntelliJ's default, applies again.
+   */
+  fun saveEditorFontSize(size: Float?) {
     savedEditors?.saveEditorFontSize(size)
   }
 
@@ -9000,9 +8945,8 @@ class ClientSession(
     const val FIND_IN_PATH = "FindInPath"
     /** The Breakpoints dialog, which is the client's own too (`ViewBreakpointsAction`). */
     const val VIEW_BREAKPOINTS = "ViewBreakpoints"
-    /** Go to Line:Column (⌘L), and its row in the Navigate menu. */
+    /** Go to Line:Column (⌘L). */
     const val GOTO_LINE = "GotoLine"
-    const val GOTO_LINE_LABEL = "Line:Column…"
     /** File Structure (⌘F12), and its row in the Navigate menu. */
     const val FILE_STRUCTURE = "FileStructurePopup"
     const val FILE_STRUCTURE_LABEL = "File Structure"
@@ -9020,7 +8964,6 @@ class ClientSession(
     private const val EDITED_PAUSE_MS = 3_000L
     /** `DEFAULT_UI_RESPONSE_TIMEOUT`: how long the popup waits for its first page. */
     private const val DOCUMENTATION_WAIT_MS = 300L
-    const val VIEW_BREAKPOINTS_LABEL = "View Breakpoints…"
     const val REPLACE_IN_PATH = "ReplaceInPath"
 
     /** How long Replace in Files waits for a file to open. */

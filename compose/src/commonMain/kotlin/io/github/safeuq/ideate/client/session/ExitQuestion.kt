@@ -78,7 +78,9 @@ internal fun StoredText?.choices(): Map<String, String> =
     .filter { '=' in it }
     .associate { it.substringBefore('=') to it.substringAfter('=') }
 
-internal fun StoredText?.choose(name: String, value: String) {
+/** Keeps [value] under [name]; null removes the line. */
+internal fun StoredText?.choose(name: String, value: String?) {
   this ?: return
-  write((choices() + (name to value)).entries.joinToString("\n") { "${it.key}=${it.value}" })
+  val kept = if (value == null) choices() - name else choices() + (name to value)
+  write(kept.entries.joinToString("\n") { "${it.key}=${it.value}" })
 }

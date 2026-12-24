@@ -51,8 +51,13 @@ var ligatures by mutableStateOf(Ligatures())
  */
 var editorFont by mutableStateOf(EditorFont())
 
-/** A size chosen with [changeEditorFontSize]; `ClientScreen` keeps it for the next start. */
-var chosenEditorFontSize by mutableStateOf<Float?>(null)
+/**
+ * The size for all editors, chosen with [changeEditorFontSize]; null after [resetEditorFontSize].
+ */
+data class ChosenFontSize(val size: Float?)
+
+/** The last choice, null before the first; `ClientScreen` keeps it for the next start. */
+var chosenEditorFontSize by mutableStateOf<ChosenFontSize?>(null)
   private set
 
 /**
@@ -62,7 +67,15 @@ var chosenEditorFontSize by mutableStateOf<Float?>(null)
 fun changeEditorFontSize(size: Float) {
   if (size !in 8f..40f) return
   editorFont = editorFont.copy(size = size)
-  chosenEditorFontSize = size
+  chosenEditorFontSize = ChosenFontSize(size)
+}
+
+/**
+ * `ResetFontSizeAction` for all editors. `ClientScreen` removes the kept size and reads the fonts
+ * again, so the size in the JetBrains folder applies, or IntelliJ's default.
+ */
+fun resetEditorFontSize() {
+  chosenEditorFontSize = ChosenFontSize(null)
 }
 
 /**

@@ -6,7 +6,10 @@ import com.jetbrains.ide.model.uiautomation.BePosition
 import com.jetbrains.ide.model.uiautomation.BeTab
 import com.jetbrains.ide.model.uiautomation.BeneluxView
 import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
+import com.jetbrains.rd.framework.impl.RdTask
 import com.jetbrains.rd.ide.model.ActionBehaviourSpecificationModel
+import com.jetbrains.rd.ide.model.ActionIdAndPresentationModel
+import com.jetbrains.rd.ide.model.ActionModel
 import com.jetbrains.rd.ide.model.ActionReferenceModel
 import com.jetbrains.rd.ide.model.AsyncActionGroupExpandResponse
 import com.jetbrains.rd.ide.model.BeActionMenu
@@ -15,11 +18,14 @@ import com.jetbrains.rd.ide.model.GroupIdAndChildrenModel
 import com.jetbrains.rd.ide.model.GroupModel
 import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
+import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.asyncActionsModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addLuxPanel
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.addToolWindow
+import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.ui.MenuItem
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -76,10 +82,73 @@ class BackendMenuContextTest {
     assertEquals(listOf(42), contextIds)
   }
 
-  private fun group(id: String) =
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/758
+   *
+   * macOS shows the menu as last published, so the client's own rows follow the state without a new
+   * answer from the backend: it gives one here, before a file is open, and none after that.
+   */
+  @Test
+  fun theMenusOwnRowsFollowTheState() {
+    var answered = false
+    lateinit var projectId: RdProjectId
+    val open = PresentationModel(0x3, "Class…", null, null, emptyList(), false)
+    val answer =
+      AsyncActionGroupExpandResponse(
+        listOf(ActionIdAndPresentationModel("GotoClass", open)),
+        listOf(
+          GroupIdAndChildrenModel("MainMenu", listOf(group("Navigate", flags = 0x13))),
+          GroupIdAndChildrenModel(
+            "Navigate",
+            listOf(
+              ActionModel(
+                open,
+                emptyList(),
+                OwnerAccessRequirementsModel(),
+                ActionBehaviourSpecificationModel.BackendOnly,
+                false,
+                false,
+                false,
+                "GotoClass",
+              ),
+            ),
+          ),
+        ),
+        emptyList(),
+      )
+    fakeBackend.backend { protocol ->
+      projectId = protocol.addSolution(1, "/home/demo").projectId
+      protocol.asyncActionsModel.expandGroup.set { _, request ->
+        RdTask<AsyncActionGroupExpandResponse?>().also {
+          if (request.actionId == "MainMenu" && !answered) {
+            answered = true
+            it.set(answer)
+          }
+        }
+      }
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fun isOn(): Boolean {
+      val menu = session.state.value.mainMenu.single { it.label == "Navigate" }
+      return menu.entries.filterIsInstance<MenuItem>().single { it.label == "Line:Column…" }.enabled
+    }
+    session.refreshMainMenu()
+    fakeBackend.settle()
+    assertEquals(false, isOn())
+    fakeBackend.backend { protocol ->
+      protocol.openDocument(projectId, "/home/demo/A.java", "class A {}\n")
+    }
+    val end = System.nanoTime() + 5_000_000_000
+    while (!isOn() && System.nanoTime() < end) fakeBackend.settle()
+    assertEquals(true, isOn())
+  }
+
+  private fun group(id: String, flags: Int = 0x882) =
     GroupModel(
       false,
-      PresentationModel(0x882, id, null, null, emptyList(), false),
+      PresentationModel(flags, id, null, null, emptyList(), false),
       emptyList(),
       OwnerAccessRequirementsModel(),
       ActionBehaviourSpecificationModel.BackendOnly,

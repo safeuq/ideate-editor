@@ -2,12 +2,15 @@ package io.github.safeuq.ideate.client.session
 
 import io.github.safeuq.ideate.client.session.MainMenuClientItems.Kind
 import io.github.safeuq.ideate.client.session.MainMenuClientItems.Row
+import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.SubMenu
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class MainMenuClientItemsTest {
   private fun labels(entries: List<MenuEntry>) = entries.map {
@@ -86,6 +89,65 @@ class MainMenuClientItemsTest {
     val merged = MainMenuClientItems.merge(menus, listOf(Row("Edit", "", "Delete", Kind.ITEM, "")))
     assertEquals(listOf("Delete", "Find"), labels(merged[0].entries))
     assertEquals(true, (merged[0].entries[0] as MenuItem).enabled)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/758
+   *
+   * A row is live exactly when Ideate has its action. When this fails for an action just written,
+   * give its row in the table an `On`.
+   */
+  @Test
+  fun `a row is grey only when Ideate has no such action`() {
+    val sources =
+      File("src/commonMain/kotlin")
+        .walk()
+        .filter { it.extension == "kt" }
+        // They name the ids without running them.
+        .filterNot {
+          it.name in setOf("MainMenuClientItems.kt", "MissingActions.kt", "TerminalView.kt")
+        }
+        .map { it.readText() }
+        .toList()
+    assertTrue(sources.size > 100, "Only ${sources.size} files")
+    val items = MainMenuClientItems.ROWS.filter { it.kind == Kind.ITEM }
+    fun isHandled(row: Row) =
+      row.actionId?.replace("$", "\\$")?.let { id -> sources.any { "\"$id\"" in it } } == true
+    assertEquals(
+      emptyList(),
+      items.filter { it.on == null && isHandled(it) }.map { it.actionId },
+      "Greyed although Ideate has the action",
+    )
+    assertEquals(
+      emptyList(),
+      items.filter { it.on != null && !isHandled(it) }.map { it.actionId },
+      "Live without a handler",
+    )
+    assertEquals(
+      listOf("DDL Data Source", "Log in to Qodana…"),
+      items.filter { it.actionId == null }.map { it.label },
+      "Rows without an id, which this test can't check",
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/758
+   *
+   * The editor's rows are on with a text file, the debugger's while the session is paused.
+   */
+  @Test
+  fun `a live row is on when IntelliJ enables it`() {
+    fun on(state: SessionState) =
+      MainMenuClientItems.ROWS.filter { it.on?.test?.invoke(state) == true }.map { it.actionId }
+    assertEquals(emptyList(), on(SessionState()))
+    val file = SessionState(selectedEditor = "/a.txt")
+    assertTrue("ExpandAllRegions" in on(file) && "GotoLine" in on(file))
+    assertFalse("StepInto" in on(file))
+    val terminal = SessionState(selectedEditor = terminalEditorPath("1"))
+    assertTrue("GotoLine" in on(terminal))
+    assertFalse("ExpandAllRegions" in on(terminal))
+    assertFalse(MainMenuClientItems.isOn("Find", terminal))
+    assertTrue(MainMenuClientItems.isOn("ReformatCode", terminal))
   }
 
   /**

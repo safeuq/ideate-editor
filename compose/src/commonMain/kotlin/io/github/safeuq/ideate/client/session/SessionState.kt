@@ -788,6 +788,14 @@ data class SessionState(
   private val selectedTerminalEditor: EditorFile?
     get() = editors.firstOrNull { it.path == selectedEditor && terminalIdOf(it.path) != null }
 
+  /** The selected editor's file, when it shows as text: not a diff or a terminal. */
+  val selectedTextFile: String?
+    get() = selectedEditor?.takeIf { terminalIdOf(it) == null && it !in diffs }
+
+  /** The selected debug session, while it is paused and the backend can be asked. */
+  val pausedTab: DebugTab?
+    get() = debug.selectedTab?.takeIf { it.paused && !disconnected }
+
   /** Only the welcome project is open: no Close Project then (`CloseProjectAction.shouldShow`). */
   val onlyWelcomeProject
     get() = welcomeProject && openProjects.size <= 1

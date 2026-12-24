@@ -52,7 +52,7 @@ class ColumnModeEditorTest {
   private var moved = emptyList<EditorCaret>()
   private val cloned = mutableListOf<Pair<Boolean, Boolean>>()
   private var toggled = 0
-  private val mainMenuEntries = mutableStateOf<((List<MenuEntry>) -> List<MenuEntry>)?>(null)
+  private val shownEditor = ShownEditor()
 
   private fun showEditor(check: ComposeUiTest.() -> Unit) {
     file = EditorFile("/a.txt", LINES, emptyList(), emptyList(), editable = true, columnMode = true)
@@ -80,7 +80,7 @@ class ColumnModeEditorTest {
             actions,
             Modifier.size(400.dp, 240.dp).testTag("editor"),
             backendMenu = { BACKEND_MENU },
-            localClipboardEntries = mainMenuEntries,
+            shownEditor = shownEditor,
           )
         }
       },
@@ -288,10 +288,24 @@ class ColumnModeEditorTest {
     waitForIdle()
     assertEquals(1, toggled)
     val greyed = MenuItem("Column Selection Mode", enabled = false)
-    val row = mainMenuEntries.value?.invoke(listOf(greyed))?.single() as MenuItem
+    val row = shownEditor.menu?.invoke(listOf(greyed))?.single() as MenuItem
     assertEquals(true to true, row.enabled to row.checked)
     row.onClick()
     assertEquals(2, toggled)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/758
+   *
+   * An action from the main menu acts on the text as it is now, not as it was when the file opened.
+   */
+  @Test
+  fun `an action from the main menu sees the current text`() = showEditor {
+    file = file.copy(text = LINES + "more", columnMode = false)
+    waitForIdle()
+    assertEquals(true, shownEditor.perform?.invoke("\$SelectAll"))
+    assertEquals(CaretPlace(LINES.length + 4, 0), places.single())
+    assertEquals(false, shownEditor.perform?.invoke("ReformatCode"))
   }
 
   private companion object {

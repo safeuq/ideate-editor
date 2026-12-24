@@ -512,3 +512,33 @@ the submenu closes; open the menu near the window's right edge: the submenu show
 main menu button (`CLIENT_MAIN_MENU_BUTTON=1`) ▸ File ▸ New: three levels side by side; choose an
 item: all close. On the phone or with a long press: the in-place form with the back row, as today.
 Before/After entry on the shared page.
+
+## Addendum (2026-12-24, 22:24 IST): the client's own items work (issue 758)
+
+Section 3 greyed all of JetBrains Client's own items. Now every one whose action Ideate has is live, in the main menu, in
+Find Action and on the Keymap page. All three read one table, `MainMenuClientItems.ROWS`, where a row has two new fields:
+
+| Field | Example | Meaning |
+|---|---|---|
+| `actionId` | `ExpandAllRegions` | IntelliJ's id. Null for DDL Data Source and Log in to Qodana…, whose ids were not found |
+| `on` | `On.EDITOR` | when the row is enabled. Null: Ideate can't run it, the row is always grey |
+
+| `On` | Enabled when | Example |
+|---|---|---|
+| `PROJECT` | a project shows | Find in Files…, Recent Files |
+| `SEARCH` | Search Everywhere can open | Text…, Find Action… |
+| `FILE` | any editor tab is selected | Line:Column…, File Structure |
+| `EDITOR` | a text editor is selected, no terminal or diff | Find…, Collapse All, Select In… |
+| `PAUSED` | the debugger is paused | Step Into, Evaluate Expression… |
+| `STEP_OVER`, `STEP_OUT`, `RUN_TO_CURSOR` | paused, and the session says it can | Step Over, Step Out, Run to Cursor |
+
+- **A new action can't be forgotten:** MainMenuClientItemsTest looks for each id in the sources. A row without `on` whose
+  id is handled somewhere fails, and so does a row with `on` that nothing handles.
+- **How a row runs:** it sets `SessionState.chosenAction`, as a row of Find Action does. `ClientScreen` tries its own
+  handlers, then the editor on screen (`ShownEditor`, because the editor has no focus while a menu or popup is open), then the
+  backend.
+- **The rows follow the state** (`ClientSession.followClientRows`): macOS shows the menu as it was last published, and
+  nothing asked for a new one when the debugger paused.
+- **Select In… in a tab's menu** is live, for that tab's file. It stays grey while a terminal or a diff is selected: the
+  list opens at the caret of the text editor on screen.
+- **Still grey although Ideate has a part of it:** Next Change and Previous Change, issue 760.

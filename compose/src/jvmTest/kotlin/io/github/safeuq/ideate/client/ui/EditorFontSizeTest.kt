@@ -23,6 +23,9 @@ import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.MemoryText
 import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.expectEditorSchemes
+import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
@@ -140,5 +143,70 @@ class EditorFontSizeTest {
     assertEquals(17f, slot().consoleFont("p1").size)
     assertEquals(17f, slot().terminalFont("p1").size)
     assertEquals(before, settings.readText())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/758
+   *
+   * The main menu's rows act on the editor, which has no focus then. Reset removes the kept size,
+   * so the one in `editor-font.xml` applies again.
+   */
+  @Test
+  fun theMenuRowsChangeAndResetTheSize() {
+    val root = Files.createTempDirectory("ideate").toFile()
+    root
+      .resolve("options/editor-font.xml")
+      .apply { parentFile.mkdirs() }
+      .writeText(
+        """<application><component name="DefaultFont"><option name="FONT_SIZE" value="16" />
+        </component></application>""",
+      )
+    val choices = MemoryText()
+    choices.write("OTHER=kept")
+    val slot =
+      OpenEditors(MemoryText(), JetBrainsWorkspace(emptyList(), root), choices).slot("link")
+    val fakeBackend = FakeBackend()
+    try {
+      fakeBackend.backend { protocol ->
+        protocol.expectEditorSchemes()
+        val solution = protocol.addSolution(1, "/home/demo")
+        protocol.openDocument(solution.projectId, "/home/demo/A.java", "class A {}\n")
+      }
+      fakeBackend.settle()
+      val session = fakeBackend.session("/home/demo", savedEditors = slot)
+      fakeBackend.settle()
+      fakeBackend.backend { protocol -> protocol.sendEditorSchemes() }
+      fakeBackend.settle()
+      showUi(
+        1200,
+        900,
+        {
+          CompositionLocalProvider(LocalClientFonts provides testFonts) {
+            ClientScreen(session.state.collectAsState().value, session)
+          }
+        },
+      ) {
+        fun choose(label: String) {
+          val menus = session.withClientRows(listOf(SubMenu("View", emptyList())))
+          val row =
+            menus.first().entries.filterIsInstance<MenuItem>().single {
+              it.label == label
+            }
+          assertEquals(true, row.enabled)
+          runOnIdle { row.onClick() }
+          waitForIdle()
+        }
+        waitUntil { editorFont.size == 16f }
+        choose("Increase Font Size in All Editors")
+        waitUntil { consoleFont.size == 17f }
+        assertEquals(17f, editorFont.size)
+        choose("Reset Font Size in All Editors")
+        waitUntil { consoleFont.size == 16f }
+        assertEquals(16f, editorFont.size)
+        assertEquals("OTHER=kept", choices.read())
+      }
+    } finally {
+      fakeBackend.close()
+    }
   }
 }

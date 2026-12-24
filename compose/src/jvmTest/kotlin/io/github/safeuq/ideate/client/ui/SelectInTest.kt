@@ -7,13 +7,18 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.withKeysDown
 import com.jetbrains.codeWithMe.model.RdProjectViewBePane
 import com.jetbrains.codeWithMe.model.projectViewModel
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addProjectPane
 import io.github.safeuq.ideate.client.testing.addSolution
@@ -159,6 +164,46 @@ class SelectInTest {
       assertEquals(false, isOpen())
       assertNull(session.activeToolWindow)
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/758
+   *
+   * The row in a tab's menu was always greyed.
+   */
+  @Test
+  fun theTabsMenuOpensTheList() =
+    screen("/home/demo/A.java") {
+      press(Key.Escape)
+      val tab = checkNotNull(session.state.value.selectedEditor).substringAfterLast('/')
+      onAllNodesWithText(tab, useUnmergedTree = true).onFirst().performMouseInput { rightClick() }
+      waitForIdle()
+      onAllNodesWithText("Select In…", useUnmergedTree = true).onFirst().performClick()
+      waitForIdle()
+      assertEquals(true, isOpen())
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/758
+   *
+   * For another tab than the selected one: Project View shows that tab's file, and File Structure,
+   * which follows the editor, selects the tab first.
+   */
+  @Test
+  fun theFileOfAnotherTabIsSelected() {
+    val calls = mutableListOf<String>()
+    val selectIn =
+      SelectIn(
+        { SessionState(selectedEditor = "/a.txt") },
+        { calls += it.id },
+        { calls += "project $it" },
+        { calls += "editor $it" },
+      )
+    for (row in 0..1) {
+      selectIn.open("/b.txt")
+      selectIn.choose(checkNotNull(selectIn.list).rows[row])
+    }
+    assertEquals(listOf("Project", "project /b.txt", "editor /b.txt", "Structure"), calls)
+  }
 
   /** `SelectInContextImpl.createContext` has no file: no list. */
   @Test fun noListWithoutAFile() = screen(null) { assertEquals(false, isOpen()) }
