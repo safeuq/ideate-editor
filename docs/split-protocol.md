@@ -756,7 +756,7 @@ has no lexer or PSI:
 - shifted left by `EditorPainter.getIndentGuideShift` = −round(5 × 12 / 13) / 2 = 2 px;
 - in `SELECTED_INDENT_GUIDE` when the caret is on that column inside the block (`IndentsModelImpl.getCaretIndentGuide`).
 
-Tab size is IntelliJ's default 4, because the client doesn't get the file's code style. Folded regions don't hide
+The tab size is the editor's own (`TextControlModel.tabSize`), and 4 until the backend has sent it. Folded regions don't hide
 guides, since folding isn't drawn yet.
 
 ### Markup of a large file arrives one highlighter at a time
@@ -781,6 +781,23 @@ Measured with `dumpsys gfxinfo`, 12 flings on the emulator during the highlight 
 
 The Settings app on the same emulator measures 16 / 18 ms. Once the stream had ended, our editor measured
 17 / 23 ms with 2 slow UI-thread frames out of 493. The rest is drawing on the emulator's GPU.
+
+
+**Tabs (issue 799).** The client draws a tab up to the next stop, as `TabFragment` and `EditorUtil.nextTabStop` do. The
+stop is a place in pixels from the line's left edge, so a wide character before the tab counts with its real width.
+Measured in JetBrains Client 263.7307.200 with a tab size of 4:
+
+| Line | Text before the tab ends at | `//` starts at column |
+|---|---|---|
+| `⇥⇥int c = 1;⇥// one` | 18 | 20 |
+| `⇥⇥int dd = 2;⇥// two` | 19 | 20 |
+| `⇥⇥int long1 = 3;⇥// three` | 22 | 24 |
+
+`ui/MeasuredRow.kt` puts a placeholder of that width in the row's text, as Compose can't set a tab size. Offsets stay the
+document's. Every editor is drawn this way, also the sides of a diff and of a merge. A console is an editor
+too: `ConsoleViewUtil.setupConsoleEditor` sets no tab size, so it has the project's general one. The terminal has its own
+drawing. Two limits: a tab behind an inline hint in the middle of a line doesn't count the hint's
+width, and with a tab in the middle of the longest line one can scroll a few columns further than needed.
 
 ## The Android app (step 5)
 

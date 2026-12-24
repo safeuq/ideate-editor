@@ -223,6 +223,7 @@ class EditSession(
   private val tooManyCarets: () -> Unit = {},
   /** Whether the file indents with tabs (`EditorSettings.isUseTabCharacter`). */
   private val indentsWithTabs: () -> Boolean = { false },
+  private val tabSize: () -> Int = { IndentGuides.TAB_SIZE },
 ) {
   /**
    * [cutFrom]: an insertion can be what is left of a replacement whose unchanged part was cut off,
@@ -1532,7 +1533,7 @@ class EditSession(
     val isLineEmpty = caret.selectionEnd < text.length && (start == 0 || text[start - 1] == '\n')
     if (caret.startPast == 0 || !isLineEmpty || !indentsWithTabs())
       return " ".repeat(caret.startPast)
-    val tabSize = IndentGuides.TAB_SIZE
+    val tabSize = tabSize()
     return "\t".repeat(caret.startPast / tabSize) + " ".repeat(caret.startPast % tabSize)
   }
 

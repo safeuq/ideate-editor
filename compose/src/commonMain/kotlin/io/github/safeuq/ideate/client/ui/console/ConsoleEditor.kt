@@ -66,6 +66,7 @@ fun ConsoleEditor(
       selectionStart = selection.second,
       selectionEnd = selection.first,
       softWrap = console.softWrap,
+      tabSize = console.tabSize,
     )
   EditorView(
     file,

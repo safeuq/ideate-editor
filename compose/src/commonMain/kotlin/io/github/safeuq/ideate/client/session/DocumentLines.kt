@@ -70,6 +70,7 @@ private constructor(
   val starts: IntArray,
   /** How many wide characters ([isWide]) each line has. */
   private val wideCounts: IntArray,
+  private val tabCounts: IntArray,
 ) {
   val count
     get() = starts.size
@@ -81,17 +82,22 @@ private constructor(
 
   fun text(line: Int) = text.substring(starts[line], end(line))
 
-  /** The width of [line] in columns, where a wide character takes [wideColumns]. */
-  fun columns(line: Int, wideColumns: Float): Int {
-    val length = end(line) - starts[line]
+  /**
+   * The width of [line] in columns, where a wide character takes [wideColumns] and a tab [tabSize].
+   *
+   * shortcut: a tab in the middle of a line is often narrower, so such a line comes out a few
+   * columns too wide; count its stops when the room behind the longest line looks wrong.
+   */
+  fun columns(line: Int, wideColumns: Float, tabSize: Int = 1): Int {
+    val length = end(line) - starts[line] + tabCounts[line] * (tabSize - 1).coerceAtLeast(0)
     val wide = wideCounts[line]
     return if (wide == 0) length else length + ceil(wide * (wideColumns - 1f)).toInt()
   }
 
   /** The most [columns] of a line. */
-  fun longest(wideColumns: Float): Int {
+  fun longest(wideColumns: Float, tabSize: Int = 1): Int {
     var longest = 0
-    for (line in starts.indices) longest = maxOf(longest, columns(line, wideColumns))
+    for (line in starts.indices) longest = maxOf(longest, columns(line, wideColumns, tabSize))
     return longest
   }
 
@@ -104,14 +110,18 @@ private constructor(
     val kept = count - last - 1
     val newStarts = IntArray(first + read.count + kept)
     val newWide = IntArray(newStarts.size)
+    val newTabs = IntArray(newStarts.size)
     starts.copyInto(newStarts, 0, 0, first)
     wideCounts.copyInto(newWide, 0, 0, first)
+    tabCounts.copyInto(newTabs, 0, 0, first)
     read.starts.copyInto(newStarts, first)
     read.wideCounts.copyInto(newWide, first)
+    read.tabCounts.copyInto(newTabs, first)
     for (line in 0 until kept) newStarts[first + read.count + line] =
       starts[last + 1 + line] + moved
     wideCounts.copyInto(newWide, first + read.count, last + 1)
-    return DocumentLines(after, newStarts, newWide)
+    tabCounts.copyInto(newTabs, first + read.count, last + 1)
+    return DocumentLines(after, newStarts, newWide, newTabs)
   }
 
   companion object {
@@ -134,14 +144,15 @@ private constructor(
       for (index in from until to) if (text[index] == '\n') count++
       val starts = IntArray(count)
       val wideCounts = IntArray(count)
+      val tabCounts = IntArray(count)
       var line = 0
       starts[0] = from
       for (index in from until to) {
         val character = text[index]
         if (character == '\n') starts[++line] = index + 1
-        else if (isWide(character)) wideCounts[line]++
+        else if (character == '\t') tabCounts[line]++ else if (isWide(character)) wideCounts[line]++
       }
-      return DocumentLines(text, starts, wideCounts)
+      return DocumentLines(text, starts, wideCounts, tabCounts)
     }
   }
 }

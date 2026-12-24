@@ -86,6 +86,7 @@ data class SoftWrapSettings(
  *   press in a large file wraps one line
  * @param wideWidth the width of a Chinese, Japanese or Korean character, which comes from another
  *   font; measured only for a text that has one
+ * @param tabSize 0 takes a tab as one column wide
  * @param change what made [text] out of [previous]'s text, if known ([DocumentLines.of])
  */
 class SoftWraps(
@@ -98,6 +99,7 @@ class SoftWraps(
   previous: SoftWraps? = null,
   private val wideWidth: Lazy<Float>? = null,
   change: TextChange? = null,
+  private val tabSize: Int = 0,
 ) {
   private val maxWidthAtWrap = visibleWidth - signWidth
   // Sorted arrays: a lookup in a map for every character takes longer than the wrapping.
@@ -123,6 +125,7 @@ class SoftWraps(
           it.charWidth == charWidth &&
           it.signWidth == signWidth &&
           it.wideWidth === wideWidth &&
+          it.tabSize == tabSize &&
           it.customIndent == customIndent
       }
       ?.let { Unchanged(it, DocumentLines.changeFrom(it.text, text, change)) }
@@ -132,6 +135,9 @@ class SoftWraps(
     unchanged?.takeIf { !it.hadWide }?.let { hasWide(it.changed) } ?: hasWide(text.indices)
 
   private fun hasWide(range: IntRange) = range.any { isWide(text[it]) }
+
+  /** The most a character takes that isn't wide: with a tab in the text its full size. */
+  private val widestPlain = if (tabSize > 1 && '\t' in text) tabSize * charWidth else charWidth
 
   /** The width of the characters in [start, end). */
   private fun width(start: Int, end: Int): Float =
@@ -194,7 +200,7 @@ class SoftWraps(
   private fun of(row: VisualLines.Row): List<SoftWrap> {
     val firstHint = firstHint(row.start)
     val hasHints = firstHint < hintOffsets.size && hintOffsets[firstHint] <= row.end
-    if (!hasHints && !hasWide && row.length * charWidth <= visibleWidth) return emptyList()
+    if (!hasHints && !hasWide && row.length * widestPlain <= visibleWidth) return emptyList()
     val wraps = unchanged?.of(row) ?: wrap(row, firstHint)
     wrapped[row.start] = WrappedLine(row, wraps)
     return wraps
@@ -241,7 +247,11 @@ class SoftWraps(
       }
       x +=
         if (fold != null) fold.placeholder.length * charWidth
-        else width(offset, end) + hintWidth(offset)
+        else {
+          val hintBefore = hintWidth(offset)
+          if (text[offset] == '\t') nextTabStop(x + hintBefore, charWidth, tabSize) - x
+          else width(offset, end) + hintBefore
+        }
       if (end == lineEnd) x += hintWidth(end)
       if (minWrap < 0 || x <= maxWidthAtWrap && fold != null) {
         minWrap = end

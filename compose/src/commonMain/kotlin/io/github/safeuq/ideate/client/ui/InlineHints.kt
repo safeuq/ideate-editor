@@ -9,10 +9,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.unit.Density
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.HintPart
 import io.github.safeuq.ideate.client.session.InlineHint
@@ -144,17 +146,32 @@ internal class RowColumns(private val charWidth: Float, private val layout: Text
     if (layout == null || x < 0f) return x / charWidth
     val end = x(length)
     if (x >= end) return length + (x - end) / charWidth
-    val nearest = layout.getOffsetForPosition(Offset(x, 0f))
+    var nearest = layout.getOffsetForPosition(Offset(x, 0f))
+    // In the middle of a line the layout gives a tab's left end for all of its width.
+    val text = layout.layoutInput.text
+    if (text[nearest.coerceAtMost(length - 1)] == '\t' && x >= (x(nearest) + x(nearest + 1)) / 2)
+      nearest++
+    else if (nearest > 0 && text[nearest - 1] == '\t' && x < (x(nearest - 1) + x(nearest)) / 2)
+      nearest--
     // Under a half, so that rounding never ends between the two halves of a surrogate pair.
     return nearest + ((x - x(nearest)) / charWidth).coerceIn(-0.49f, 0.49f)
   }
 
   companion object {
     /** shortcut: without the row's bold and italic parts; add them when their widths differ. */
-    fun of(text: String, charWidth: Float, measurer: TextMeasurer, style: TextStyle) =
+    fun of(
+      text: String,
+      charWidth: Float,
+      measurer: TextMeasurer,
+      style: TextStyle,
+      tabSize: Int,
+      density: Density,
+      indent: Float = 0f,
+    ) =
       RowColumns(
         charWidth,
-        if (text.all { it in ' '..'~' }) null else measurer.measure(text, style, softWrap = false),
+        if (text.isPlain()) null
+        else measurer.measureRow(AnnotatedString(text), style, charWidth, tabSize, density, indent),
       )
   }
 }

@@ -4406,6 +4406,8 @@ class ClientSession(
       }
   }
 
+  /** [EditorFile.tabSize], as the backend sent it for a document's editors. */
+  private val tabSizes = mutableMapOf<RdDocumentId, Int>()
   /** The text controls of the editors in tabs, e.g. for their `altEnterModel`. */
   private val tabControls = mutableMapOf<ShownEditor, TextControlModel>()
 
@@ -6676,6 +6678,9 @@ class ClientSession(
             controlId.kind == TextControlLocation.Preview
         )
           sideArrived(controlLifetime, documentId, controlId, control)
+        control.tabSize.advise(controlLifetime) { size ->
+          if (size > 0 && tabSizes.put(documentId, size) != size) publishMarkupLater(documentId)
+        }
         when (controlId.kind) {
           TextControlLocation.Console -> registerConsole(documentId, controlId)
           // JetBrains Client opens an editor tab only for an EditorTab control (a file, e.g.
@@ -6839,6 +6844,7 @@ class ClientSession(
           mutableState.update { it.copy(consoles = it.consoles - id) }
         }
         documentHighlights.remove(documentId)
+        tabSizes.remove(documentId)
         daemonStates.remove(documentId)
         val path = pathOf(documentId)
         // A tab of the same file that waits for its own document stays.
@@ -9026,6 +9032,7 @@ class ClientSession(
         editLost = { editLost(documentId) },
         tooManyCarets = { showNotice(IdeateBundle.message("editor.max.carets.hint", MAX_CARETS)) },
         indentsWithTabs = { indentsWithTabs(mutableState.value.statusWidgets) },
+        tabSize = { tabSizes[documentId] ?: IndentGuides.TAB_SIZE },
       )
     editSessions[documentId] = session
     // Before the patches: they have the carets of all the editors.
@@ -9462,6 +9469,7 @@ class ClientSession(
             comments.binarySearchBy(offset) { it.first }.let { if (it >= 0) it else -it - 2 }
           index >= 0 && offset <= comments[index].last
         },
+        tabSizes[documentId] ?: IndentGuides.TAB_SIZE,
       )
     val gutterIcons = GutterIcons.ordered(raw.mapNotNull { it.gutterIcon }).sortedBy { it.offset }
     val stickyRanges =
@@ -9493,6 +9501,7 @@ class ClientSession(
           annotations = resolveAnnotations(documentId, text, scheme),
           typedAt = typedAt[documentId].orEmpty(),
           change = session?.change,
+          tabSize = tabSizes[documentId] ?: IndentGuides.TAB_SIZE,
         )
         .inEditor(documentId, session, raw)
     // Debug aid: CLIENT_HIGHLIGHT_DUMP=<file> writes every highlight with its keys and covered
@@ -9626,7 +9635,13 @@ class ClientSession(
           .filter { it.start in 0..it.end && it.end <= text.length }
           .map { it.toHighlight(scheme) }
           .sortedWith(compareBy({ it.layer }, { it.start }))
-    val console = ConsoleText(text, highlights, softWrapChoices[shownEditor(documentId)])
+    val console =
+      ConsoleText(
+        text,
+        highlights,
+        softWrapChoices[shownEditor(documentId)],
+        tabSizes[documentId] ?: IndentGuides.TAB_SIZE,
+      )
     mutableState.update { it.copy(consoles = it.consoles + (id to console)) }
   }
 

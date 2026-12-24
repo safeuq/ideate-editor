@@ -72,8 +72,10 @@ class ColumnModeTest {
       isWritable = { writable },
       refused = { refusals++ },
       indentsWithTabs = { indentsWithTabs },
+      tabSize = { tabSize },
     )
   private var indentsWithTabs = false
+  private var tabSize = 4
   private val columns =
     object : LineColumns {
       override fun columnOf(line: String, index: Int) =
@@ -158,6 +160,21 @@ class ColumnModeTest {
     select(0, 6, 2, 6)
     session.type('x')
     check("ab    x\n\t  x\n      x", "0:7 1:7 2:7")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/799
+   *
+   * A tab counts as many columns as in the file's editor.
+   */
+  @Test
+  fun anEmptyLineIsFilledWithTabsOfTheFilesSize() {
+    indentsWithTabs = true
+    tabSize = 3
+    open("ab\n\n")
+    select(0, 7, 1, 7)
+    session.type('x')
+    assertEquals("ab     x\n\t\t x\n", session.text)
   }
 
   /**

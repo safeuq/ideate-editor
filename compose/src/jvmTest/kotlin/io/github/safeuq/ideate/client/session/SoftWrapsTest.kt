@@ -259,4 +259,19 @@ class SoftWrapsTest {
     assertEquals(listOf(0, 1, last), (0..2).map(visual::rowOfLine))
     assertEquals(listOf(0, last - 1, last), (0..2).map(visual::lastRowOfLine))
   }
+
+  /**
+   * A tab takes the room up to its stop: three of them and "ab" are 14 wide, not 5.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/799
+   */
+  @Test
+  fun aTabTakesTheRoomUpToItsStop() {
+    fun rows(text: String) =
+      SoftWraps(text, 13f, 1f, 1f, tabSize = 4).rows(intArrayOf(0), emptyList()).texts(text)
+    assertEquals(listOf("\t\ta b"), rows("\t\ta b"))
+    assertEquals(2, rows("\t\t\tab").size)
+    // Behind three characters a tab is one wide.
+    assertEquals(listOf("abc\tabc\tabc\t"), rows("abc\tabc\tabc\t"))
+  }
 }

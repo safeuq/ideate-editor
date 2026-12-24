@@ -308,6 +308,8 @@ data class ConsoleText(
   val highlights: List<Highlight>,
   /** As [EditorFile.softWrap], from the button in the console's toolbar. */
   val softWrap: Boolean? = null,
+  /** As [EditorFile.tabSize]: `ConsoleViewUtil` sets none, so it is the project's general one. */
+  val tabSize: Int = IndentGuides.TAB_SIZE,
 )
 
 /** What an editor shows, as IntelliJ's `EditorKind`: a file's text, or a console's output. */
@@ -351,6 +353,8 @@ data class EditorFile(
   val changeMarkers: List<ChangeMarker> = emptyList(),
   /** The code fold regions, with their expanded state here. */
   val foldRegions: List<FoldRegion> = emptyList(),
+  /** How many columns apart the tab stops are (`EditorSettings.getTabSize`). */
+  val tabSize: Int = IndentGuides.TAB_SIZE,
   /** What the user chose with "Soft-Wrap" for this editor; null follows [SoftWrapSettings]. */
   val softWrap: Boolean? = null,
   val caret: Int = 0,

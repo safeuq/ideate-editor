@@ -683,6 +683,7 @@ fun EditorView(
     remember(file.path, file.text) {
       DocumentLines.of(file.text, lastLines[0], file.change).also { lastLines[0] = it }
     }
+  val tabSize = file.tabSize
   // Code folding (row 155 group D): the document's lines as visual rows. The list's items are
   // rows; a collapsed region's lines are one row.
   val folds =
@@ -958,6 +959,7 @@ fun EditorView(
       editorShown.softWraps.indent,
       hintWidths,
       wideWidth,
+      tabSize,
     ) {
       if (wrapWidth == 0f) {
         lastWraps[0] = null
@@ -974,6 +976,7 @@ fun EditorView(
             lastWraps[0],
             wideWidth,
             file.change,
+            tabSize,
           )
         lastWraps[0] = wraps
         wraps.rows(lines.starts, folds)
@@ -1130,6 +1133,9 @@ fun EditorView(
       metrics.charWidth,
       measurer,
       textStyle,
+      latest.file.tabSize,
+      density,
+      wrapIndent(row),
     )
   /**
    * The x (px, from the text's left edge) of a caret at [column] of [row], [CaretMove.hintsPassed].
@@ -1558,6 +1564,7 @@ fun EditorView(
     remember(
       metrics.charWidth,
       wideWidth,
+      tabSize,
       inlineValues.values,
       lines,
       if (isWrapped) visual else null,
@@ -1577,7 +1584,7 @@ fun EditorView(
               values.sumOf {
                 inlineText(it).length + INLINE_VALUE_GAP + if (it.isWatch) INLINE_ICON_GAP else 0
               } + ceil(vision / metrics.charWidth).toInt()
-            if (!isWrapped) lines.columns(line, wideColumns) + texts
+            if (!isWrapped) lines.columns(line, wideColumns, tabSize) + texts
             else {
               val row = visual.row(visual.lastRowOfLine(line))
               ceil((row.wrap?.indent ?: 0f) / metrics.charWidth).toInt() + row.length + texts
@@ -1587,20 +1594,26 @@ fun EditorView(
       val withCarets =
         carets
           .filter { it.past > 0 }
-          .maxOfOrNull { visual.columnOf(visual.visualRowOf(it.offset), it.offset) + it.past }
+          .maxOfOrNull {
+            val row = visual.visualRowOf(it.offset)
+            val x = columnsOf(row).x(visual.columnOf(row, it.offset) + it.past)
+            ceil(x / metrics.charWidth).toInt()
+          }
       // A wrapped line fits; only what stands after it can reach further.
-      val longest = if (isWrapped) 0 else lines.longest(wideColumns)
+      val longest = if (isWrapped) 0 else lines.longest(wideColumns, tabSize)
       maxOf(longest, withValues ?: 0, withCarets ?: 0)
     }
   // In px, what the hints add to the longest line. 0 or less: a longer line without hints
   // decides.
   val widestHints =
-    remember(hintsByRow, visual, longestWithValues, metrics) {
+    remember(hintsByRow, visual, longestWithValues, metrics, tabSize) {
       if (isWrapped) 0f
       else
         hintsByRow.maxOfOrNull { (row, hints) ->
           val end = visual.columnOf(row, visual.row(row).end)
-          hints.textShift(end) - (longestWithValues - end) * metrics.charWidth
+          val tabs = visual.text(row, file.text).count { it == '\t' }
+          val columns = end + tabs * (tabSize - 1).coerceAtLeast(0)
+          hints.textShift(end) - (longestWithValues - columns) * metrics.charWidth
         } ?: 0f
     }
   LaunchedEffect(longestWithValues, widestHints, viewport.width, metrics) {
@@ -2066,8 +2079,8 @@ fun EditorView(
   /** The columns of a whole document line, without hints and wraps. */
   val uncachedMeasurer = rememberTextMeasurer(cacheSize = 0)
   val lineColumns =
-    remember(metrics.charWidth, uncachedMeasurer, textStyle) {
-      MeasuredColumns(metrics.charWidth, uncachedMeasurer, textStyle)
+    remember(metrics.charWidth, uncachedMeasurer, textStyle, tabSize, density) {
+      MeasuredColumns(metrics.charWidth, uncachedMeasurer, textStyle, tabSize, density)
     }
 
   fun linePlaceOf(offset: Int, past: Int = 0): LinePlace =
@@ -2316,9 +2329,8 @@ fun EditorView(
       // The caret keeps its visual column (moveToVisualPosition with the caret's column).
       moveEach(extend) {
         val from = memory.keptColumns.rowOf(it, visual)
-        // How many columns further right the text of a row after a soft wrap starts.
-        fun indent(row: Int) = (wrapIndent(row) / metrics.charWidth).roundToInt()
-        val column = visual.columnOf(from, it.offset) + indent(from) - indent(target)
+        val x = wrapIndent(from) + columnsOf(from).x(visual.columnOf(from, it.offset))
+        val column = columnsOf(target).at(x - wrapIndent(target)).roundToInt()
         val offset = visual.offsetAt(target, maxOf(0, column))
         CaretMove(offset, beforeWrap = visual.isBeforeWrap(target, offset))
       }
@@ -4035,7 +4047,7 @@ fun EditorView(
                 metrics,
                 showGutter,
               ) { availableWidth ->
-                val boxX = metrics.gutterWidth + indent * metrics.charWidth
+                val boxX = metrics.gutterWidth + columnsOf(row).x(indent)
                 val logEditorKey =
                   expressionDocument(logpoint.id.toString(), ExpressionField.LOGPOINT, actions)
                 val logDocument = logEditorKey?.let(embeddedEditors::get)
@@ -4126,6 +4138,7 @@ fun EditorView(
               mapper = mapper,
               measurer = measurer,
               textStyle = textStyle,
+              tabSize = tabSize,
               lineNumberStyle = lineNumberStyle,
               unifiedLineNumbers = unifiedLineNumbers,
               // EditorUtil.isBlockLikeCaret: overwrite mode shows the other shape.
@@ -4302,6 +4315,7 @@ fun EditorView(
                     mapper = mapper,
                     measurer = measurer,
                     textStyle = textStyle,
+                    tabSize = tabSize,
                     lineNumberStyle = lineNumberStyle,
                     unifiedLineNumbers = unifiedLineNumbers,
                     isCaretLine = false,
@@ -4704,7 +4718,16 @@ fun EditorView(
               lines,
               scheme,
               metrics,
-              { RowColumns.of(lines.text(it), metrics.charWidth, measurer, textStyle) },
+              {
+                RowColumns.of(
+                  lines.text(it),
+                  metrics.charWidth,
+                  measurer,
+                  textStyle,
+                  tabSize,
+                  density,
+                )
+              },
               firstLine,
               shownLines,
               width,
@@ -4758,7 +4781,8 @@ fun EditorView(
           val shift =
             if (inlineValues.runToCursor.actions == null) 0f
             else with(density) { RunToCursorButton.BULB_SHIFT.dp.toPx() }
-          val roomLeft = shift == 0f && indent * metrics.charWidth - scroll.x > icon + 2 * border
+          val textLeft = columnsOf(visual.visualRowOf(lines.starts[caretLine])).x(indent)
+          val roomLeft = shift == 0f && textLeft - scroll.x > icon + 2 * border
           // A logpoint's box (a block inlay) sits in the item above the line's text.
           val inlay = (rowGaps[caretRow] ?: 0).toFloat()
           val y = bulbTop(item.offset + inlay, metrics.lineHeight, roomLeft, icon, border, inlay)
@@ -5065,6 +5089,8 @@ private fun EditorLine(
   mapper: EditorCoordinateMapper,
   measurer: TextMeasurer,
   textStyle: TextStyle,
+  /** [EditorFile.tabSize]. */
+  tabSize: Int,
   lineNumberStyle: TextStyle,
   unifiedLineNumbers: UnifiedLineNumbers?,
   /** The primary caret is in the line this row is of, or a part of. */
@@ -5172,8 +5198,15 @@ private fun EditorLine(
         }
     }
   val layout =
-    remember(annotated, textStyle, measurer) {
-      measurer.measure(annotated, textStyle, softWrap = false)
+    remember(annotated, textStyle, measurer, metrics.charWidth, tabSize, density, rowPart) {
+      measurer.measureRow(
+        annotated,
+        textStyle,
+        metrics.charWidth,
+        tabSize,
+        density,
+        rowPart?.wrap?.indent ?: 0f,
+      )
     }
   val inlineLayouts =
     remember(inlineValues, hoveredInlineValue, isExecutionLine, scheme, textStyle, measurer) {

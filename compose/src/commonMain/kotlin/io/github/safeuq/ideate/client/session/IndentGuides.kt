@@ -13,7 +13,7 @@ package io.github.safeuq.ideate.client.session
  * block's start" hint, is not computed.
  */
 object IndentGuides {
-  /** IntelliJ's default; the client doesn't get the file's code style. */
+  /** IntelliJ's default, until the backend has sent the editor's own (`TextControlModel`). */
   const val TAB_SIZE = 4
 
   fun compute(

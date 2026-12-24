@@ -106,4 +106,19 @@ class DocumentLinesTest {
     val same = TextChange.between(text, text)
     assertEquals(listOf(0, 0), listOf(same.removedLength, same.insertedLength))
   }
+
+  /**
+   * The width of the longest line counts its tabs, also after an edit of another line.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/799
+   */
+  @Test
+  fun tabsCountForTheLongestLine() {
+    val before = "ab\n\t\tcd\nabcdefg"
+    val lines = DocumentLines.of(before)
+    assertEquals(10, lines.longest(2f, tabSize = 4))
+    val edited = DocumentLines.of("a\n\t\tcd\nabcdefg", lines, TextChange(before, 1, 1, 0))
+    assertEquals(10, edited.longest(2f, tabSize = 4))
+    assertEquals(18, edited.longest(2f, tabSize = 8))
+  }
 }
