@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import io.github.safeuq.ideate.client.session.DiffFolding
+import io.github.safeuq.ideate.client.session.FoldRegion
+import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.VisualLines
 
 /**
@@ -61,7 +63,31 @@ internal class EditorPlace {
   var caretRow: ClosedFloatingPointRange<Float>? by mutableStateOf(null)
 }
 
-internal class ShownRows(val text: String, val visual: VisualLines)
+/** What the rows were made of when they were last shown. */
+internal class ShownRows(
+  val text: String,
+  val caret: Int,
+  val folds: List<FoldRegion>,
+  val visual: VisualLines,
+  val visions: Map<Int, List<Highlight>>,
+  val mapper: EditorCoordinateMapper,
+) {
+  /** Folds or code vision came, went, opened or closed: more than typing changes by itself. */
+  fun hasOtherFoldsOrVisionsThan(other: ShownRows): Boolean =
+    folds.collapsed() != other.folds.collapsed() || visions.ids() != other.visions.ids()
+
+  /** Where [offset] is in [newText]; an offset in the changed part goes to its start. */
+  fun offsetIn(newText: String, offset: Int): Int {
+    val start = text.commonPrefixWith(newText).length
+    if (offset <= start) return offset
+    val sameAtEnd = text.drop(start).commonSuffixWith(newText.drop(start)).length
+    return if (offset >= text.length - sameAtEnd) offset + newText.length - text.length else start
+  }
+
+  private fun List<FoldRegion>.collapsed() = filterNot { it.expanded }.mapTo(HashSet()) { it.id }
+
+  private fun Map<Int, List<Highlight>>.ids() = values.flatten().mapTo(HashSet()) { it.id }
+}
 
 internal data class FollowedCaret(val row: Int, val offset: Int, val isBeforeWrap: Boolean)
 

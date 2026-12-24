@@ -1303,10 +1303,12 @@ fun EditorView(
   }
 
   // The view stays where it is when the rows change because of soft wraps (a new width, "Soft-Wrap"
-  // switched) or folds (the imports of a file just opened): the caret's row if it is in the view,
-  // else the top one (EditorScrollingPositionKeeper, which FoldingModelImpl uses too). A view built
-  // anew keeps the top one (a phone turned). Its first layout doesn't know the width yet and has
-  // fewer rows, so the list's own place is lost there.
+  // switched) or folds (the imports of a file just opened), or when code vision comes or goes above
+  // lines, also while the user types: the caret's row if it is in the view. Else the top row
+  // (EditorScrollingPositionKeeper, which FoldingModelImpl uses too), or the middle one when only
+  // code vision changed (CodeVisionVisualVerticalPositionKeeper). A view built anew keeps the top
+  // one (a phone turned). Its first layout doesn't know the width yet and has fewer rows, so the
+  // list's own place is lost there.
   val placeAtStart =
     remember(listState) {
       arrayOf<Pair<Int, Int>?>(
@@ -1317,22 +1319,36 @@ fun EditorView(
     if (isWrapped && wrapWidth == 0f) return@SideEffect
     val rowsBefore = place.rows
     val atStart = placeAtStart[0]
-    place.rows = ShownRows(file.text, visual)
+    val rows = ShownRows(file.text, caret, folds, visual, visionsAbove, mapper)
+    place.rows = rows
     placeAtStart[0] = null
-    if (rowsBefore == null || rowsBefore.visual === visual || rowsBefore.text != file.text)
+    if (rowsBefore == null) return@SideEffect
+    val isTextSame = rowsBefore.text == file.text
+    if (rowsBefore.visual === visual && rowsBefore.visions.keys == visionsAbove.keys)
       return@SideEffect
+    if (!isTextSame && !rows.hasOtherFoldsOrVisionsThan(rowsBefore)) return@SideEffect
     val before = rowsBefore.visual
     val (top, topOffset) =
       atStart ?: (listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset)
     if (top >= before.rowCount) return@SideEffect
-    val caretBefore = before.visualRowOf(caret)
-    val isCaretShown =
-      atStart == null && listState.layoutInfo.visibleItemsInfo.any { it.index == caretBefore }
-    val kept = if (isCaretShown) caretBefore else top
-    val offset = if (isCaretShown) caret else before.row(top).start
-    val target = visual.visualRowOf(offset) - (kept - top)
-    if (target != listState.firstVisibleItemIndex)
-      listState.requestScrollToItem(maxOf(0, target), if (target < 0) 0 else topOffset)
+    // Typing moves the caret itself: its old place is the one that stays.
+    val caretBefore = if (isTextSame) caret else rowsBefore.caret
+    val shown = listState.layoutInfo.visibleItemsInfo
+    val isCaretShown = atStart == null && shown.any { it.index == before.visualRowOf(caretBefore) }
+    val kept =
+      when {
+        isCaretShown -> caretBefore
+        before === visual && shown.isNotEmpty() -> before.row(shown[shown.size / 2].index).start
+        else -> before.row(top).start
+      }
+    val fromTop =
+      rowsBefore.mapper.visualLineToY(before.visualRowOf(kept)) -
+        rowsBefore.mapper.scrollY(top, topOffset)
+    val keptNow = if (isTextSame) kept else rowsBefore.offsetIn(file.text, kept)
+    val (row, offset) =
+      mapper.scrollPosition(mapper.visualLineToY(visual.visualRowOf(keptNow)) - fromTop)
+    if (row != listState.firstVisibleItemIndex || offset != listState.firstVisibleItemScrollOffset)
+      listState.requestScrollToItem(row, offset)
   }
 
   // The caret was put back (a reopened file) or the backend moved it (navigation, e.g. a symbol
@@ -1427,8 +1443,9 @@ fun EditorView(
     if (readOnly || !focus.focused || viewportHeight == 0) return@LaunchedEffect
     if (caret == memory.caretLeftOutOfView) return@LaunchedEffect
     memory.caretLeftOutOfView = -1
-    // The rows of a new width are laid out first.
-    if (isWrapped) withFrameNanos {}
+    // The rows of a new width are laid out first, and the view is put back to its place first: this
+    // effect can start before the SideEffect above.
+    if (isWrapped || place.rows?.visual !== visual) withFrameNanos {}
     val heightBefore = memory.heightFollowed
     memory.heightFollowed = viewportHeight
     val isMoved = place.caretFollowed != caretNow
@@ -1443,6 +1460,8 @@ fun EditorView(
         mapper.scrollY(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
     val wasInView = caretTop >= 0 && caretTop + mapper.lineHeight <= heightBefore
     if (!isMoved && !wasInView) return@LaunchedEffect
+    // Rows that changed may still be to be laid out, so the layout can't tell this.
+    if (caretTop >= 0 && caretTop + mapper.lineHeight <= viewportHeight) return@LaunchedEffect
     val layout = listState.layoutInfo
     val item = layout.visibleItemsInfo.firstOrNull { it.index == caretRow }
     val lineHeight = mapper.lineHeight
@@ -1464,25 +1483,6 @@ fun EditorView(
 
   // A console follows its output while the view is at the end (IntelliJ's caret-at-end scrolling);
   // scrolled up to read, it stays where it is. Read once a scroll ends, not on every layout, since
-  // The caret's line, or the middle one when the caret is not in the view, stays where it is when
-  // entries appear or go above the lines before it (CodeVisionVisualVerticalPositionKeeper).
-  val visionsShown = remember(listState) { arrayOf<Pair<VisualLines, Set<Int>>?>(null) }
-  SideEffect {
-    val before = visionsShown[0]
-    visionsShown[0] = visual to visionsAbove.keys
-    if (before == null || before.first !== visual || before.second == visionsAbove.keys)
-      return@SideEffect
-    val shown = listState.layoutInfo.visibleItemsInfo
-    if (shown.isEmpty()) return@SideEffect
-    val caretRow = visual.visualRowOf(caret)
-    val kept = if (shown.any { it.index == caretRow }) caretRow else shown[shown.size / 2].index
-    val top = listState.firstVisibleItemIndex
-    val more = (top..kept).count { it in visionsAbove } - (top..kept).count { it in before.second }
-    if (more == 0) return@SideEffect
-    val moved = more * metrics.lineHeight.roundToInt()
-    listState.requestScrollToItem(top, listState.firstVisibleItemScrollOffset + moved)
-  }
-
   // new lines make the view "not at the end" until it has scrolled down to them.
   var atEnd by remember { mutableStateOf(true) }
   if (isConsole) {

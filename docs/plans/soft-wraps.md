@@ -287,3 +287,35 @@ IntelliJ keeps the view in both cases. `FoldingModelImpl` saves and restores the
 text is the same. The rule is the one above: the caret's row stays in place if it is in the view, else the top row.
 
 Tests: `FoldsKeepThePlaceTest`.
+
+## Addendum 2026-12-24 17:34 IST: the view also stays while the user types (issue 712)
+
+Seen live: right after a start, while typing, the caret's line jumped to the top of the view.
+
+`TypingWhileAFileLoadsTest` plays a typed letter, the folding of 49 import lines and three code vision entries in every
+order and every grouping into frames, with and without focus: 48 cases.
+
+| Version | Cases in which the caret's line moved |
+|---|---|
+| before issue 679 | 48 |
+| with issue 679 | 38, e.g. a letter and the fold in one frame, with focus: from 286 px to 0 |
+| now | 0 |
+
+Causes:
+
+- The view was not kept when the text changed in the same frame as the folds, and code vision was not kept when the rows
+  changed in the same frame. IntelliJ can't have this case: it puts the keeper around each change by itself.
+- The code that follows the caret read the list's layout, which still had the old rows. It took the caret's line for one
+  out of the view and scrolled it to an edge.
+
+Now:
+
+- One `SideEffect` in `EditorView` keeps the place for wraps, folds and code vision. It compares pixels through
+  `EditorCoordinateMapper`. When the text changed too, the place is carried over to the new text
+  (`ShownRows.offsetIn`). Typing alone still doesn't scroll through it.
+- If the caret's line is in the view, it stays. Else the first line stays; when only code vision changed, the middle one,
+  as in `CodeVisionVisualVerticalPositionKeeper`.
+- Following the caret waits for that, and does nothing when the caret's line is in the view by the new rows.
+
+Tests: `TypingWhileAFileLoadsTest` (the 48 cases, and 48 with the caret out of view), `FoldsKeepThePlaceTest`,
+`SoftWrappedEditorTest`.
