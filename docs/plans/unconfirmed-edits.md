@@ -70,3 +70,34 @@ The comparison is IntelliJ's own, from `intellij.platform.util.diff.jar` (562 KB
 Before step 1, issue 693 (save when leaving Ideate): it makes the case in question 2 rare, and is what JetBrains Client does.
 
 Decided by intellij-head, 2026-12-24: 693 first, the limits, opening the tab, the merge without a question, "Restore" for join links.
+
+## Addendum (2026-12-24, 15:22 IST): reading a file without a tab
+
+`VfsModel.findFile` and `getContent` read a file without opening it, as Find in Files' preview does. From the backend's code (`BackendVirtualFileSystemHost.contentsToByteArrayDecompileIfNeeded` → `VirtualFile.contentsToByteArray`), not tried live:
+
+- **It is the saved file, never the backend's unsaved document.** With `a b` typed and only `a` saved, it answers `a`.
+- **An error looks like an empty file:** when reading fails, the backend logs a warning and answers no bytes. So an empty answer decides nothing.
+- It answers bytes: the encoding and `\r\n` have to be turned into the document's text before comparing.
+
+What it may decide:
+
+| Answer | Meaning |
+|---|---|
+| is the result | the edits are saved; the kept copy is deleted, and no tab is opened |
+| anything else | open the tab and compare the document's text, which can be newer |
+
+The hash row can't be answered by it alone: when only Ideate ended, the backend still runs, the file is as last saved, and the unsaved document already has the confirmed text or even the edits.
+
+It is the way to get that hash, though: read after the file's first edit and again after each save, it is the saved text. The saved version in the patches is then not needed. Runtime's shared loader (issue 596) is used for the reading.
+
+## Addendum (2026-12-24, 15:35 IST): what is on disk after a kill, measured (issue 693)
+
+Scratch backend 263.7307, `Main.java`, text typed in Ideate on the desktop, confirmed by the backend:
+
+| Moment | On disk without 693 | With 693 |
+|---|---|---|
+| 22 s after typing | nothing | nothing |
+| Ideate is left (`RdSaveAllRequest`) | nothing | the text |
+| more typed, 3 s later `kill -9` of the backend | nothing, and no message | the text up to the leave |
+
+So question 2 is a real case: the file was older than the confirmed text, and nothing told the user. 693 makes it smaller, not impossible: what was typed since the last leave is still only in the backend's memory. The hash row stays needed.

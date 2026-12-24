@@ -21,6 +21,7 @@ import io.github.safeuq.ideate.client.connect.SshSetup
 import io.github.safeuq.ideate.client.connect.StoredFolder
 import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.connect.WindowBoundsStore
+import io.github.safeuq.ideate.client.desktop.ApplicationDeactivation
 import io.github.safeuq.ideate.client.desktop.ComponentGallery
 import io.github.safeuq.ideate.client.desktop.DesktopOpenSshFiles
 import io.github.safeuq.ideate.client.desktop.DesktopResources
@@ -212,6 +213,7 @@ fun main(arguments: Array<String>) {
     }
   }
   val windowBounds = WindowBoundsStore(FileText(dataFolder.resolve("window-bounds.json")))
+  ApplicationDeactivation(controller::saveAllDocuments).install()
   application {
     // Cmd+Q and the app menu's Quit, as MacOSApplicationProvider: macOS's own quit is cancelled and
     // the app exits by itself, after the exit question. Without it AWT ends the process at once.

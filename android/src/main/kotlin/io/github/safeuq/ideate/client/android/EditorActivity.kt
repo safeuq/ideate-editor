@@ -68,6 +68,7 @@ internal object IdeateProcess {
   /** A dropped connection is retried only while one of the two activities is on screen. */
   fun started(change: Int) {
     started += change
+    if (started == 0) controller?.saveAllDocuments()
     controller?.inForeground = started > 0
   }
 }

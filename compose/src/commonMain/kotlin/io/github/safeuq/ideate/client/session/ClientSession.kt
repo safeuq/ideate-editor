@@ -158,6 +158,7 @@ import com.jetbrains.rd.ide.model.RdRequests
 import com.jetbrains.rd.ide.model.RdResetDocumentChange
 import com.jetbrains.rd.ide.model.RdRetryResponse
 import com.jetbrains.rd.ide.model.RdRetryTimestamp
+import com.jetbrains.rd.ide.model.RdSaveAllRequest
 import com.jetbrains.rd.ide.model.RdSelectionChangeBase
 import com.jetbrains.rd.ide.model.RdShowUsagesSession
 import com.jetbrains.rd.ide.model.RdSuccessResponse
@@ -1617,6 +1618,19 @@ class ClientSession(
     sendUserFocus()
   }
 
+  /**
+   * The user leaves Ideate: the backend saves its files, as for JetBrains Client's
+   * `FrontendSaveAllDocumentsListener` (`SaveAndSyncHandlerImpl.applicationDeactivated`). It does
+   * so unless "Save files when switching to a different application" is off or a modal dialog is
+   * open.
+   */
+  fun saveAllDocuments() = onRd { sendSaveAll() }
+
+  // shortcut: not sent again when the backend drops requests for a retry; the next leave saves.
+  private fun sendSaveAll() {
+    if (requestResponse != null) sendRequest(RdSaveAllRequest())
+  }
+
   private var frameFocused = false
   private var focusedToolWindow: RdActiveToolWindow? = null
 
@@ -2635,6 +2649,7 @@ class ClientSession(
   private fun notifyHostAboutClientExit(answer: ExitAnswer) {
     val model = exitModel ?: return cancelExit()
     val info = model.exitCustomizationInfo.value ?: return cancelExit()
+    if (answer != ExitAnswer.CANCEL) sendSaveAll()
     val willExit =
       when (answer) {
         ExitAnswer.PRIMARY -> {

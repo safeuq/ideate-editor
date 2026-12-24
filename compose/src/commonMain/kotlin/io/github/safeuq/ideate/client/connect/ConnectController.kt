@@ -376,6 +376,11 @@ class ConnectController(
     connect(ConnectionKind.LINK, text, project = null, openFile, identity)
   }
 
+  /** The user switched to another app: see [ClientSession.saveAllDocuments]. */
+  fun saveAllDocuments() {
+    session?.saveAllDocuments()
+  }
+
   fun close() {
     pending?.stop()
     stopSessions()
