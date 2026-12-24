@@ -160,7 +160,7 @@ fun MainToolbar(
   /** The project widget was pressed; [bounds]: its place in the window, dp. */
   onProject: (bounds: IntRect) -> Unit = {},
   /** The main menu for the three-line button first in the row; null: no button (macOS). */
-  mainMenu: List<MenuEntry>? = null,
+  mainMenu: (() -> List<MenuEntry>)? = null,
   /** Whether the main menu's popup is open; held by the caller for the Alt+\\ shortcut. */
   mainMenuOpen: Boolean = false,
   /** Opens or closes the main menu's popup. */

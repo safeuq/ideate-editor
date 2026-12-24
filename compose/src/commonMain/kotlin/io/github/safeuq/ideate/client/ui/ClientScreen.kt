@@ -243,7 +243,11 @@ fun ClientScreen(
   val localClipboardEntries = remember {
     mutableStateOf<((List<MenuEntry>) -> List<MenuEntry>)?>(null)
   }
-  val mainMenu = localClipboardEntries.value?.invoke(state.mainMenu) ?: state.mainMenu
+  // Worked out where a menu is built, not here: the editor changes its part at each composition,
+  // and
+  // that would compose the whole screen a second time.
+  val backendMenu = state.mainMenu
+  val mainMenu = { localClipboardEntries.value?.invoke(backendMenu) ?: backendMenu }
   val mainMenuBar = LocalMainMenuBar.current
   // The three-line button where there is no system menu bar. CLIENT_MAIN_MENU_BUTTON=1 shows it on
   // a Mac too, the only way to see it there.
@@ -253,7 +257,7 @@ fun ClientScreen(
     if (open) session.refreshMainMenu()
     mainMenuOpen = open
   }
-  mainMenuBar?.invoke(mainMenu, session::refreshMainMenu, session::showSettings)
+  if (mainMenuBar != null) SystemMainMenu(mainMenuBar, mainMenu, session)
   // The tool windows' Activate…ToolWindow keys (Alt+F12 Terminal, ⌘1 Project, …), set below where
   // the windows are laid out.
   val toolWindowKeys = remember { ToolWindowKeys() }
@@ -1981,6 +1985,14 @@ private fun BackendToolWindowContent(
     )
   }
 }
+
+/** The system's menu bar (macOS), a function of its own so that only it follows [menus]. */
+@Composable
+private fun SystemMainMenu(
+  bar: @Composable (List<MenuEntry>, () -> Unit, () -> Unit) -> Unit,
+  menus: () -> List<MenuEntry>,
+  session: ClientSession,
+) = bar(menus(), session::refreshMainMenu, session::showSettings)
 
 @Composable
 private fun EditorIsland(

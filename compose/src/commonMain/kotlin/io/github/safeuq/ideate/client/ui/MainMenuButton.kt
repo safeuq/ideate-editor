@@ -19,7 +19,7 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
  */
 @Composable
 fun MainMenuButton(
-  menus: List<MenuEntry>,
+  menus: () -> List<MenuEntry>,
   open: Boolean,
   onOpenChange: (Boolean) -> Unit,
   control: Modifier,
@@ -35,7 +35,8 @@ fun MainMenuButton(
     )
     // While [menus] is empty the button stays open with no popup and no spinner, as IntelliJ
     // shows none for the menu bar's menus; the menu appears when they arrive.
-    if (open && menus.isNotEmpty()) DropDownMenu(menus, beside = false) { onOpenChange(false) }
+    val shown = if (open) menus() else emptyList()
+    if (shown.isNotEmpty()) DropDownMenu(shown, beside = false) { onOpenChange(false) }
   }
 }
 
