@@ -69,3 +69,8 @@ macOS: ⌘E, the box, search, Enter without a match, Delete, ⇧Enter's notice, 
 released, also released before the popup had the focus. Android 15 phone: Ctrl+E, Ctrl+Tab, View | Recently Changed Files. The
 keys there were sent with `adb shell input keycombination`; Ctrl+Tab reached Ideate. A real keyboard, and a Samsung tablet,
 weren't tried.
+
+## Addendum (2026-12-24, 19:34 IST): Samsung tablet
+
+SM-P619: Ctrl+Tab switched to the previous file and Ctrl+E opened the popup, so neither Android nor One UI takes the keys. Sent
+with adb again; a real keyboard is still open.

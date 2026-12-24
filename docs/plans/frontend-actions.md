@@ -56,3 +56,23 @@ F1 (and ⌃J) opens the page at the caret, also from View | Quick Documentation 
 ⌘E and ⌃Tab open one popup, also from View | Recent Files and View | Recently Changed Files:
 `docs/plans/recent-files.md`. `SwitcherIterateItems` and `SwitcherRecentEditedChangedToggleCheckBox` work in it.
 `RecentLocations` stays on the list and shows the notice: issue 724.
+
+## Addendum (2026-12-24, 19:46 IST): the tool window keys are built
+
+`ToolWindowActions.kt` names them, `runToolWindowAction` in ClientScreen.kt runs them, each after its IntelliJ class:
+
+| Action | What it does | Off when |
+|---|---|---|
+| `HideActiveWindow` | hides the window with the focus, or the last one used, also from the editor | that window is hidden |
+| `HideAllWindows` | hides all; pressed again with none open, the same ones come back with their places and sizes | nothing was hidden |
+| `JumpToLastWindow` | opens or focuses the last one used | the terminal has the focus: F12 goes to the shell |
+| `MaximizeToolWindow` | full size and back | no tool window has the focus |
+| `ResizeToolWindow…` | one step of Resize ▸ Stretch to …; Left and Right for side windows, Up and Down for bottom ones | no tool window has the focus |
+| `FocusEditor` Esc | gives the editor the focus when no view took the key | the editor has it |
+
+The Resize menu now shows these shortcuts. The first three are in Search Everywhere. A window that its key opened, such as
+⌘1 for a hidden Project, didn't take the focus; it does now.
+
+Different from IntelliJ: what `HideAllWindows` hid is forgotten when the project closes (IntelliJ keeps it in the workspace
+file), and the resize keys don't fall back to the last used window when nothing has the focus. `RestoreDefaultLayout` ⇧F12
+stays on the list: it needs named layouts, which have their own issue.

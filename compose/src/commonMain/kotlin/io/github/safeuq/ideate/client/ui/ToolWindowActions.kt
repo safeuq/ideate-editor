@@ -1,0 +1,57 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.type
+import io.github.safeuq.ideate.client.session.SavedLayout
+import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
+import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
+
+/**
+ * IntelliJ's actions on the tool window in use, frontend actions in JetBrains Client: the menu
+ * Window | Active Tool Window. ClientScreen runs them.
+ */
+internal enum class ToolWindowAction(val actionId: String) {
+  /** `HideToolWindowAction` */
+  HIDE_ACTIVE("HideActiveWindow"),
+  /** `HideAllToolWindowsAction` */
+  HIDE_ALL("HideAllWindows"),
+  /** `JumpToLastWindowAction` */
+  JUMP_TO_LAST("JumpToLastWindow"),
+  /** `MaximizeToolWindowAction` */
+  MAXIMIZE("MaximizeToolWindow"),
+  RESIZE_LEFT("ResizeToolWindowLeft"),
+  RESIZE_RIGHT("ResizeToolWindowRight"),
+  RESIZE_UP("ResizeToolWindowUp"),
+  RESIZE_DOWN("ResizeToolWindowDown");
+
+  /**
+   * Whether this makes a window on [side] larger, as `ResizeToolWindowAction.stretch`: "Stretch to
+   * Left" makes the left window smaller and the right one larger. Null: disabled there, e.g. to the
+   * top for a window at the side.
+   */
+  fun grows(side: Side): Boolean? =
+    when (this) {
+      RESIZE_LEFT -> if (side == Side.BOTTOM) null else side == Side.RIGHT
+      RESIZE_RIGHT -> if (side == Side.BOTTOM) null else side == Side.LEFT
+      RESIZE_UP -> true.takeIf { side == Side.BOTTOM }
+      RESIZE_DOWN -> false.takeIf { side == Side.BOTTOM }
+      else -> null
+    }
+
+  companion object {
+    fun of(actionId: String) = entries.firstOrNull { it.actionId == actionId }
+  }
+}
+
+/** `ToolWindowManagerEx.layoutToRestoreLater`: the open windows, their places and the sizes. */
+internal class HiddenLayout(
+  val open: List<ToolWindow>,
+  val buttonsLayout: SavedLayout?,
+  val weights: PaneWeights,
+)
+
+/** Whether [event] presses the keymap's `FocusEditor`, Escape in IntelliJ's keymaps. */
+internal fun isFocusEditorKey(event: KeyEvent): Boolean =
+  event.type == KeyEventType.KeyDown &&
+    keyStrokeOf(event)?.let { "FocusEditor" in KeymapShortcuts.actionIdsFor(it) } == true

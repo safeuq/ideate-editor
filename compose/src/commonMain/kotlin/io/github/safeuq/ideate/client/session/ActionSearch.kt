@@ -629,6 +629,24 @@ val NAVIGATION_CLIENT_ACTIONS =
       null,
       IdeateBundle.message("action.group.view"),
     ),
+    ClientAction(
+      "HideActiveWindow",
+      IdeateBundle.message("action.hide.active.window"),
+      null,
+      IdeateBundle.message("action.group.active.tool.window"),
+    ),
+    ClientAction(
+      "HideAllWindows",
+      IdeateBundle.message("action.hide.all.windows"),
+      null,
+      IdeateBundle.message("action.group.active.tool.window"),
+    ),
+    ClientAction(
+      "JumpToLastWindow",
+      IdeateBundle.message("action.jump.to.last.window"),
+      null,
+      IdeateBundle.message("action.group.active.tool.window"),
+    ),
   )
 
 /** `Presentation`'s IS_ENABLED and IS_VISIBLE flags. */

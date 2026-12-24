@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.BackendToolWindow
 import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.ui.component.AppPopup
@@ -1499,32 +1500,49 @@ fun moveToMenu(current: Place, onMove: (Place) -> Unit): SubMenu =
  * [onStretch] gets true when the window grows: on the left, Stretch to Right; on the right, Stretch
  * to Left; at the bottom, Stretch to Top.
  */
-// ponytail: no shortcuts shown (IntelliJ shows ⌃⌥⇧ arrows), as Ideate doesn't bind those keys.
 fun resizeMenu(
   side: Side,
   maximized: Boolean,
   onStretch: (grow: Boolean) -> Unit,
   onMaximize: () -> Unit,
 ): SubMenu {
+  fun shortcutOf(action: ToolWindowAction) = ActionMenus.shortcutText(action.actionId)
   val sideways = side != Side.BOTTOM
   return SubMenu(
     IdeateBundle.message("toolwindow.resize"),
     listOf(
-      MenuItem(IdeateBundle.message("toolwindow.resize.stretch.left"), enabled = sideways) {
+      MenuItem(
+        IdeateBundle.message("toolwindow.resize.stretch.left"),
+        shortcut = shortcutOf(ToolWindowAction.RESIZE_LEFT),
+        enabled = sideways,
+      ) {
         onStretch(side == Side.RIGHT)
       },
-      MenuItem(IdeateBundle.message("toolwindow.resize.stretch.right"), enabled = sideways) {
+      MenuItem(
+        IdeateBundle.message("toolwindow.resize.stretch.right"),
+        shortcut = shortcutOf(ToolWindowAction.RESIZE_RIGHT),
+        enabled = sideways,
+      ) {
         onStretch(side == Side.LEFT)
       },
-      MenuItem(IdeateBundle.message("toolwindow.resize.stretch.top"), enabled = !sideways) {
+      MenuItem(
+        IdeateBundle.message("toolwindow.resize.stretch.top"),
+        shortcut = shortcutOf(ToolWindowAction.RESIZE_UP),
+        enabled = !sideways,
+      ) {
         onStretch(true)
       },
-      MenuItem(IdeateBundle.message("toolwindow.resize.stretch.bottom"), enabled = !sideways) {
+      MenuItem(
+        IdeateBundle.message("toolwindow.resize.stretch.bottom"),
+        shortcut = shortcutOf(ToolWindowAction.RESIZE_DOWN),
+        enabled = !sideways,
+      ) {
         onStretch(false)
       },
       MenuItem(
         if (maximized) IdeateBundle.message("toolwindow.resize.restore")
         else IdeateBundle.message("toolwindow.resize.maximize"),
+        shortcut = shortcutOf(ToolWindowAction.MAXIMIZE),
         checked = maximized,
         onClick = onMaximize,
       ),

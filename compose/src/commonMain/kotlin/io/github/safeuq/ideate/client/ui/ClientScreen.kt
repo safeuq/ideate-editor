@@ -171,6 +171,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -401,7 +402,10 @@ fun ClientScreen(
         KeymapDispatcher.performOwn(event, rootKeys)
       }
       // A key no view took, or the root's own when it has the focus: the whole keymap.
-      .onKeyEvent { event -> KeymapDispatcher.dispatch(event, rootKeys) }
+      .onKeyEvent { event ->
+        KeymapDispatcher.dispatch(event, rootKeys) ||
+          (isFocusEditorKey(event) && toolWindowKeys.focusEditor())
+      }
       // After the key handlers: they see the root's own events only as its parents.
       .onFocusChanged { focusInScreen = it.hasFocus && !it.isFocused }
       .focusRequester(rootFocus)
@@ -554,6 +558,8 @@ fun ClientScreen(
     var buttonsLayout by remember { mutableStateOf<SavedLayout?>(null) }
     // The window Resize ▸ Maximize Tool Window maximized, with its size before, in dp.
     var maximized by remember { mutableStateOf<Pair<String, Float>?>(null) }
+    // What Hide All Tool Windows hid, until its key brings it back; one per project.
+    var hiddenLayout by remember(state.projectId) { mutableStateOf<HiddenLayout?>(null) }
     // A "W" in the label font: IntelliJ's stretch step (WindowAction.getPreferredDelta), in px.
     val letterW = rememberTextMeasurer().measure("W", LocalClientFonts.current.label()).size
     val buttons =
@@ -947,11 +953,13 @@ fun ClientScreen(
       session.setActiveToolWindow(activeWindow, activeContentName)
     }
     // Each window on screen's focus, by id; a window that comes on screen takes it once composed.
-    val windowFocus = remember { mutableMapOf<String, FocusRequester>() }
+    val windowFocus = remember { mutableStateMapOf<String, FocusRequester>() }
     var focusRequest by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(focusRequest) {
       val id = focusRequest ?: return@LaunchedEffect
-      windowFocus[id]?.requestFocus()
+      // A window that just opened is composed only when the panes are laid out, after this started.
+      withTimeoutOrNull(FOCUS_WAIT_MS) { snapshotFlow { windowFocus[id] }.filterNotNull().first() }
+        ?.requestFocus()
       focusRequest = null
     }
     val editorFocus = remember { FocusRequester() }
@@ -977,14 +985,63 @@ fun ClientScreen(
           },
       )
     }
+    // HideAllToolWindowsAction: hides every open window; with none on screen, the ones it hid last
+    // open again (`layoutToRestoreLater`, places and sizes too).
+    // shortcut: kept while the project is on screen; IntelliJ also writes it to the workspace file.
+    fun hideOrRestoreAll(): Boolean {
+      if (shown.isEmpty()) {
+        val hidden = hiddenLayout ?: return false
+        hiddenLayout = null
+        buttonsLayout = hidden.buttonsLayout
+        weights = hidden.weights
+        windows.open.clear()
+        hidden.open.filter { it in buttons.all }.forEach(windows::open)
+        return true
+      }
+      hiddenLayout = HiddenLayout(windows.open.values.toList(), buttonsLayout, weights)
+      windows.open.values.toList().forEach(::closeWindow)
+      editorFocusRequests++
+      return true
+    }
+    // The keys of IntelliJ's Window | Active Tool Window, each as its action class. False: disabled
+    // now, so the key goes on to the focused view.
+    fun runToolWindowAction(action: ToolWindowAction): Boolean {
+      val active = buttons.all.firstOrNull { it.id == activeWindow }
+      // `lastActiveToolWindowId`: the first of the used windows that is available.
+      val lastActive =
+        active ?: recent.firstNotNullOfOrNull { id -> buttons.all.firstOrNull { it.id == id } }
+      when (action) {
+        ToolWindowAction.HIDE_ACTIVE ->
+          closeWindow(lastActive?.takeIf { it in shown } ?: return false)
+        ToolWindowAction.HIDE_ALL -> return hideOrRestoreAll()
+        ToolWindowAction.JUMP_TO_LAST -> {
+          // Not one of the actions the terminal leaves to the window: F12 is the shell's.
+          if (lastActive == null || activeWindow == ToolWindow.TERMINAL.id) return false
+          if (lastActive in shown) touched(lastActive) else barClick(lastActive)
+          focusRequest = lastActive.id
+        }
+        ToolWindowAction.MAXIMIZE -> toggleMaximized(active ?: return false)
+        else -> {
+          val window = active ?: return false
+          stretch(window, action.grows(current(window).place.side) ?: return false)
+        }
+      }
+      return true
+    }
+    // EditorsSplitters' ACTIVATE_EDITOR_ON_ESCAPE_HANDLER: Escape no view took.
+    toolWindowKeys.focusEditor = {
+      if (activeWindow != null) editorFocusRequests++
+      activeWindow != null
+    }
     // JetBrains Client's ActivateToolWindowAction, which runs on the frontend: the window that has
     // the focus hides and the focus goes back to the editor (hideToolWindow, moveFocus = true); any
     // other window opens, shows and takes the focus (activateToolWindow, autoFocusContents).
     toolWindowKeys.activate = activate@{ actionId ->
+      val toolWindowAction = ToolWindowAction.of(actionId)
+      if (toolWindowAction != null) return@activate runToolWindowAction(toolWindowAction)
       val window =
-        (buttons.byPlace.values.flatten() + buttons.more).firstOrNull {
-          activateToolWindowActionId(it.id) == actionId
-        } ?: return@activate false
+        buttons.all.firstOrNull { activateToolWindowActionId(it.id) == actionId }
+          ?: return@activate false
       if (activeWindow == window.id) {
         closeWindow(window)
         activeWindow = null
@@ -2868,6 +2925,9 @@ private fun PaneWeights.width(side: Side) =
 /** How long the layout restore waits for the backend's tool windows to be listed. */
 private const val LAYOUT_WAIT_MS = 5000L
 
+/** How long a tool window that was opened may take to come on screen and still get the focus. */
+private const val FOCUS_WAIT_MS = 1_000L
+
 private fun PaneWeights.split(side: Side) =
   when (side) {
     Side.LEFT -> leftSplit
@@ -2920,6 +2980,9 @@ private fun SavedLayout.toPaneWeights(
 private class ToolWindowKeys {
   /** Runs one; false when [actionId] is not one of the bar's windows. */
   var activate: (actionId: String) -> Boolean = { false }
+
+  /** Gives the editor the focus a tool window has; false when none has it. */
+  var focusEditor: () -> Boolean = { false }
 }
 
 /**
