@@ -746,3 +746,25 @@ values start, so clicks and the width to scroll follow.
 - Checked in the running app: pause, resume, Evaluate, move down, duplicate. Copy and Paste only by
   test, as they use the computer's clipboard.
 - Still open: inline watches, dragging a value into the watches, New Watch… while the program runs.
+
+## Addendum 2026-12-24 19:42 IST: how inline watches work in IntelliJ (`#582`, second part, not built yet)
+
+Read in the sources of 263.7307.200, `platform/xdebugger-impl`; not looked at in a running IntelliJ.
+
+| Part | IntelliJ | Class |
+|---|---|---|
+| What it is | an expression, a file and a line; it belongs to the project, not to a run configuration | `InlineWatch` |
+| Stored as | `<inline-watch fileUrl="…" line="9"><watch expression="total * 2" language="JAVA" /></inline-watch>` in `watches-manager`, after the configurations; the line counts from 0 | `InlineWatchState` |
+| In the tree | a group "Inline Watches", the very first row, only while there is one; its children are the inline watches | `InlineWatchesRootNode` |
+| A row | like a watch's, then a link " Watches.java:10" that opens the line | `InlineWatchNodeImpl.getLink` |
+| Evaluated | at each stop, if the program stands in the watch's file; else the row has its name and no value | `XInlineWatchValue.computePresentation` |
+| In the editor | behind its line, next to the variables' values, while values show inline | `InlineWatchNodeImpl.shouldUpdateInlineDebuggerData` |
+| Line moves | with the text, 300 ms after a change; a watch whose place is gone is removed | `XDebuggerWatchesManagerImpl.updateInlines` |
+| Adding | a field at the caret; Enter adds the watch, an empty field adds none | `InlineWatchInplaceEditor` |
+| Editing | the watch is taken away and the field has its expression; Escape puts it back | `InlineWatchInplaceEditor.cancelEditing` |
+| Pop-up | "Add as Inline Watch"; for an inline watch's own value "Edit Watch Expression" | `XDebuggerTreeInlayPopup`, `XDebuggerTextInlayPopup` |
+
+Moving a watch up or down leaves the group out: the first watch below it can't go above it.
+
+Ideate keeps stored inline watches as they are (`JetBrainsWorkspace.saveWatches`) and doesn't show them. Steps:
+read and save them, the group and its values, the values behind the lines, then the field in the editor and the links.
