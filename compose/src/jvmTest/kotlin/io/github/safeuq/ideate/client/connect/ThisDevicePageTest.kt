@@ -123,6 +123,7 @@ class ThisDevicePageTest {
       check(controller)
     } finally {
       controller.close()
+      waitForBackgroundWork()
       Dispatchers.resetMain()
     }
   }

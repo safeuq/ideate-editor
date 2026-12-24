@@ -106,3 +106,15 @@ internal fun sshActions(
     cancelProgress = {},
     dismissMessage = {},
   )
+
+/**
+ * Waits for the threads of a closed [SshController]: one that still reads a project's files would
+ * go to `Dispatchers.Main` after the test took it away, and fail whichever test comes next.
+ */
+internal fun waitForBackgroundWork() {
+  val deadline = System.currentTimeMillis() + 5_000
+  while (Thread.getAllStackTraces().keys.any { it.name == "ssh" }) {
+    check(System.currentTimeMillis() < deadline) { "SshController's threads didn't end" }
+    Thread.sleep(10)
+  }
+}
