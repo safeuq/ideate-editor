@@ -396,6 +396,36 @@ class PortsTabTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/617
+   *
+   * The backend checks a port only when asked to: when its cell opens and after each change. The
+   * check of the empty port is what disables Apply.
+   */
+  @Test
+  fun anOpenedCellAsksForTheCheck() = ports {
+    val port = Port("Port is not forwarded yet.")
+    val checked = mutableListOf<String>()
+    fakeBackend.backend {
+      root.children.add(port.line)
+    }
+    settle()
+    fakeBackend.backend { protocol ->
+      port.from.revalidate.advise(protocol.lifetime) {
+        checked += port.from.text.value
+        save.enabled.set(port.from.text.value.isNotEmpty())
+      }
+      port.line.isSelected.set(true)
+    }
+    settle()
+    fakeBackend.backend { assertEquals(listOf(""), checked) }
+    onNodeWithText("Apply").assertIsNotEnabled()
+    onAllNodes(hasSetTextAction())[0].performTextInput("18123")
+    settle()
+    fakeBackend.backend { assertEquals(listOf("", "18123"), checked) }
+    onNodeWithText("Apply").assertIsEnabled()
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/568
    *
    * Delete removes the backend's selected row, so only one may be selected.

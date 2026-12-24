@@ -31,6 +31,7 @@ import com.jetbrains.ide.model.uiautomation.BeneluxView
 import com.jetbrains.ide.model.uiautomation.DialogResult
 import com.jetbrains.ide.model.uiautomation.UIElementId
 import com.jetbrains.ide.model.uiautomation.ValidationStates
+import com.jetbrains.ide.model.uiautomation.ValidationTrigger
 import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
 import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.ide.model.ActionPopupContent
@@ -676,11 +677,13 @@ internal class BackendPopups(
   }
 
   /**
-   * The user typed into [field]: the backend's text box gets it (`updateSourceTrigger`
-   * TextChanged).
+   * The user typed into [field]: the backend's text box gets it (`updateSourceTrigger` TextChanged)
+   * and checks it, as `TextBoxControlJb.init` asks for on every change and when the field opens.
+   * With the text it already has only the check runs, e.g. "Invalid port" for "".
    */
   fun type(field: PopupTextField, text: String) {
     if (field.box.text.value != text) field.box.text.set(text)
+    field.box.revalidate.fire(ValidationTrigger.ValueChanged)
   }
 
   /** A tap on [row]: it becomes the list's selected row, as a click selects it in IntelliJ. */

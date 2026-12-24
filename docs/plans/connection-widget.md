@@ -277,3 +277,23 @@ Checked live against a scratch backend with a small web server on 18200, forward
 checksum, eight downloads at once, −, Escape and adding it again, both sides on the same port (the connection ends at once),
 the end of Ideate and a new connection. The backend listens on 127.0.0.1 only. Not checked live: a port nobody listens on
 and a refusal (only a misbehaving backend causes one); both have tests. Not on a phone.
+
+## Addendum (2026-12-24, 12:55 IST): the backend checks a field when asked (issue 617)
+
+A text box has the signal `BeTextBox.revalidate`. JetBrains Client fires it with `ValueChanged` when the field's editor opens
+(`TextBoxControlJb.init` follows `enabled`, which answers at once) and after each change. It sends no text on opening, so the
+guess in the issue was wrong. For a new row in Ports:
+
+| Step | Client sends | Backend answers |
+|---|---|---|
+| the port's cell opens, "" | `revalidate(ValueChanged)` | "Invalid port", Apply `enabled = false` |
+| 18123 typed | `text = "18123"`, `revalidate(ValueChanged)` | check passed, Apply `enabled = true` |
+
+Backend side: `ForwardedPortUiData.validatePortString`, then `PortForwardingGatewayTab` sets the button from
+`hasNoInputErrors`. Ideate never fired the signal; now a cell does when it gets the focus, and every backend text field does
+on a change. A field outside a table (New File's name, the maximum heap size) doesn't fire it when it opens, which JetBrains
+Client does.
+
+Checked live against a scratch backend: Apply is greyed out for the new row, enabled after 18123 and greyed out again when the
+port is cleared; the empty field is red with "Invalid port". Not checked: whether other fields of the backend look different
+now that a change asks for the check.

@@ -542,7 +542,11 @@ private fun PanelCellField(
       Modifier.fillMaxSize()
         .focusRequester(requester)
         .onFocusChanged {
-          if (it.isFocused && !focused) onFocus()
+          if (it.isFocused && !focused) {
+            onFocus()
+            // The cell's editor opens: the backend checks the port, so an empty one disables Apply.
+            client.onType(field, field.text)
+          }
           focused = it.isFocused
         }
         .background(if (focused) Islands.color("TextField.background") else Color.Transparent)
