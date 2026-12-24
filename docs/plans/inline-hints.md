@@ -173,3 +173,15 @@ The table of step 4 above is wrong for JetBrains Client: it describes IntelliJ w
 - The session no longer hears of the caret's side: `EditorActions.hintsPassed` is gone, and `EditorFile.typedAt` says where text was just typed. The limit named in step 4 is gone with it.
 - Not taken over: with several hints of one kind at one offset the client moves only one of them for a blank, Ideate all.
 - JetBrains Client sends the caret's side as `DocOffsetAndVirtualModel.logicalLeansForward` (`UtilKt.createModelCaret`); Ideate always sends false. No effect of it is known.
+
+## Addendum 2026-12-24 14:15 IST: icons and push-to-hint need nothing (issue 612)
+
+Read in IntelliJ 263.7307.200; an IntelliJ backend sends neither:
+
+| Left open above | What the backend sends |
+|---|---|
+| Icon of a plain hint (`HintInlayHighlighterModel.icon`) | always null: `BackendHintInlayModelCreator.createModel` |
+| Icon in a declarative hint (`InlayTags.ICON_TAG`) | never: `PresentationTreeBuilderImpl.icon` and its reader in `PresentationEntryBuilder` are commented out |
+| Hints shown only while Ctrl is held (`InlayProperties.inPushToHintMode`) | always false, same `createModel`; IntelliJ's own sources have no push-to-hint |
+
+JetBrains Client has code for both, most likely for Rider's backend. So nothing of issue 612 is left to build; a long press and a tap beside the menu are still to be checked on a touch device.
