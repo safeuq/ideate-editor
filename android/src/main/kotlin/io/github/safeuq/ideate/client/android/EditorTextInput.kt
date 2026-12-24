@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.android
 
+import android.os.SystemClock
 import android.text.InputType
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.View
@@ -14,6 +15,7 @@ import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyInputModifierNode
 import androidx.compose.ui.input.key.SoftKeyboardInterceptionModifierNode
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -47,6 +49,9 @@ fun editorTextInput(target: EditorTextTarget): Modifier =
 
 private const val MOVED_WAIT_MS = 200L
 
+/** Longer than Gboard needs for a letter on a tablet (up to 0.3 s, issue 795). */
+private const val LETTER_WAIT_MS = 1000L
+
 private class EditorTextInputElement(private val target: EditorTextTarget) :
   ModifierNodeElement<EditorTextInputNode>() {
   override fun create() = EditorTextInputNode(target)
@@ -67,6 +72,7 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
   PlatformTextInputModifierNode,
   PointerInputModifierNode,
   SoftKeyboardInterceptionModifierNode,
+  KeyInputModifierNode,
   CompositionLocalConsumerModifierNode {
   private var session: Job? = null
   private var pressedAt: Offset? = null
@@ -85,6 +91,7 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
     if (focusState.isFocused == (session != null)) return
     session?.cancel()
     session = null
+    connection = null
     if (focusState.isFocused) startSession()
   }
 
@@ -96,7 +103,10 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
     if (pass != PointerEventPass.Main || session == null) return
     val change = pointerEvent.changes.firstOrNull() ?: return
     when (pointerEvent.type) {
-      PointerEventType.Press -> pressedAt = change.position
+      PointerEventType.Press -> {
+        pressedAt = change.position
+        connection?.forgetLetters()
+      }
       PointerEventType.Release -> {
         val start = pressedAt ?: return
         pressedAt = null
@@ -121,11 +131,27 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
    */
   override fun onInterceptKeyBeforeSoftKeyboard(event: KeyEvent): Boolean {
     val key = event.nativeKeyEvent
-    if (!isShortcut(key.keyCode, key.metaState, key.unicodeChar)) return false
+    if (!isShortcut(key.keyCode, key.metaState, key.unicodeChar)) {
+      // Not Ctrl+Space, which types nothing.
+      val types = key.unicodeChar > 0 && !key.isCtrlPressed
+      if (types && key.action == AndroidKeyEvent.ACTION_DOWN) connection?.letterPressed()
+      return false
+    }
     // The whole window, so that a key no view takes still reaches the activity.
     currentValueOf(LocalView).rootView.dispatchKeyEvent(key)
     return true
   }
+
+  /** A letter the keyboard app didn't keep: it reaches the views as a key. */
+  override fun onPreKeyEvent(event: KeyEvent): Boolean {
+    val key = event.nativeKeyEvent
+    if (key.action == AndroidKeyEvent.ACTION_DOWN && key.unicodeChar > 0) {
+      connection?.lettersArrived(1)
+    }
+    return false
+  }
+
+  override fun onKeyEvent(event: KeyEvent) = false
 
   override fun onCancelPointerInput() {
     pressedAt = null
@@ -183,12 +209,49 @@ internal class EditorInputConnection(
   private val keyboardText = KeyboardText(target)
   private var isOld = false
 
+  /** Letters of a hardware keyboard that the keyboard app got and hasn't handed over yet. */
+  private var lettersWaiting = 0
+  private var letterPressedAt = 0L
+
   val isMoved
     get() = keyboardText.isMoved
+
+  fun letterPressed() {
+    val now = SystemClock.uptimeMillis()
+    // An older one won't come any more (a language that composes, for example).
+    if (now - letterPressedAt >= LETTER_WAIT_MS) forgetLetters()
+    lettersWaiting++
+    letterPressedAt = now
+  }
+
+  /** Counted twice is harmless: a Backspace then deletes, as without the count. */
+  fun lettersArrived(count: Int) {
+    lettersWaiting = maxOf(0, lettersWaiting - count)
+  }
+
+  fun forgetLetters() {
+    lettersWaiting = 0
+  }
+
+  /**
+   * A Backspace for a letter Gboard still has: it takes the letter back itself and sends the key on
+   * as well, before the letters left. The key would delete what was in the file (issue 795).
+   */
+  override fun sendKeyEvent(event: AndroidKeyEvent): Boolean {
+    if (event.action == AndroidKeyEvent.ACTION_DOWN) {
+      if (event.keyCode == AndroidKeyEvent.KEYCODE_DEL && lettersWaiting > 0) {
+        val isWaiting = SystemClock.uptimeMillis() - letterPressedAt < LETTER_WAIT_MS
+        lettersArrived(1)
+        if (isWaiting) return true
+      } else if (event.unicodeChar > 0) lettersArrived(1)
+    }
+    return super.sendKeyEvent(event)
+  }
 
   fun restartInput() {
     if (isOld) return
     isOld = true
+    forgetLetters()
     // Posted: not from inside one of the keyboard's calls.
     view.post {
       view.context.getSystemService(InputMethodManager::class.java)?.restartInput(view)
@@ -206,12 +269,14 @@ internal class EditorInputConnection(
   }
 
   override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
+    lettersArrived(text.length)
     if (isOld) return false
     keyboardText.commit(text.toString())
     return true
   }
 
   override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
+    forgetLetters()
     if (isOld) return false
     keyboardText.setComposing(text.toString())
     return true

@@ -470,3 +470,28 @@ An Escape no view took made Compose leave the editor, and its shortcuts were "di
 784). It now ends at the window's root, beside the Back key's rule (`backKeyToActivity`).
 
 Tests: `ShortcutsBeforeKeyboardTest`.
+
+**Addendum (2026-12-25 03:44 IST, issue 795): Backspace right after the first letters.** Gboard hands a letter of a
+hardware keyboard over late, up to about 0.3 s after a tap. A Backspace in that time does two things: Gboard takes
+back one of the letters it still has, and it also sends the Backspace on as a key (`sendKeyEvent`), before it writes the
+letters left. So `z z Backspace` behind `http:` gave `httpz//` and not `http:z//`: the `:` was deleted.
+
+Rule: `EditorInputConnection` counts the letters the keyboard app got and hasn't written yet. While there are any, a
+Backspace from `sendKeyEvent` is dropped and takes one off the count. The count goes to 0 with a tap, a new connection
+(the focus), `restartInput`, a composed text, and 1 s after the last letter, so a letter that never comes (a dead key)
+can't stop Backspace for longer.
+
+Measured with the rule on the tablet, keys sent in one call right after a tap behind `http:`:
+
+| Keys | Result |
+|---|---|
+| z z Backspace | one z is left, the `:` stays |
+| z z and 3 Backspaces | both z and the `:` are gone, nothing more |
+| z z z and 2 Backspaces | one z is left |
+| z Backspace | nothing changed |
+| z z Enter | both z, then the line break: Gboard writes the letters first |
+| z z Left | both z, the caret between them: the same |
+| Backspace held after z z | both z gone, one for the press and one for the repeat |
+| Alt+E A, Alt+C (US layout) | `á`, `ç` |
+
+With the letters not yet written, the held Backspace is covered by the unit test only.

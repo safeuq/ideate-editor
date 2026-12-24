@@ -4,6 +4,7 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.focusable
@@ -17,6 +18,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onKeyEvent
 import io.github.safeuq.ideate.client.ui.EditorTextTarget
+import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -79,7 +81,7 @@ class ShortcutsBeforeKeyboardTest {
   fun aShortcutReachesTheEditorWithoutTheKeyboardApp() {
     val seen = mutableListOf<Int>()
     var focused = false
-    val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+    val activity = newActivity()
     activity.setContent {
       val requester = remember { FocusRequester() }
       Box(
@@ -94,14 +96,22 @@ class ShortcutsBeforeKeyboardTest {
     }
     idleUntil { focused }
     val view = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
-    fun beforeKeyboard(code: Int, meta: Int) =
-      (view as ViewGroup).getChildAt(0).dispatchKeyEventPreIme(key(code, meta))
+    val composeView = (view as ViewGroup).getChildAt(0)
+    val connection = checkNotNull(composeView.onCreateInputConnection(EditorInfo()))
+    fun beforeKeyboard(code: Int, meta: Int) = composeView.dispatchKeyEventPreIme(key(code, meta))
 
     assertTrue(beforeKeyboard(KeyEvent.KEYCODE_Z, CTRL))
     assertEquals(listOf(KeyEvent.KEYCODE_Z), seen)
     assertFalse(beforeKeyboard(KeyEvent.KEYCODE_Z, 0))
     assertFalse(beforeKeyboard(KeyEvent.KEYCODE_SPACE, CTRL))
     assertEquals(listOf(KeyEvent.KEYCODE_Z), seen)
+    // The keyboard app has one letter now: a Backspace it sends on is for that one (issue 795).
+    assertTrue(connection.sendKeyEvent(key(KeyEvent.KEYCODE_DEL, 0)))
+    assertFalse(connection.sendKeyEvent(key(KeyEvent.KEYCODE_DEL, 0)))
+    // A keyboard app that keeps no letter: it comes to the views, and Backspace is for the text.
+    assertFalse(beforeKeyboard(KeyEvent.KEYCODE_Z, 0))
+    composeView.dispatchKeyEvent(key(KeyEvent.KEYCODE_Z, 0))
+    assertFalse(connection.sendKeyEvent(key(KeyEvent.KEYCODE_DEL, 0)))
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/783 */
@@ -153,6 +163,55 @@ class ShortcutsBeforeKeyboardTest {
     // A shell can't be read.
     before = ""
     assertFalse(connection.isMoved)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/795
+   *
+   * Gboard's calls on the tablet for a hardware `z`, `z`, Backspace right after a tap: it takes one
+   * `z` back itself, sends the Backspace on as a key, and only then hands over the other `z`. The
+   * key deleted the `:` of `http:`.
+   */
+  @Test
+  fun aBackspaceForLettersTheKeyboardAppStillHasDeletesNothing() {
+    val connection = EditorInputConnection(View(newActivity())) { target }
+    // `BaseInputConnection.sendKeyEvent` answers false for a key it gives to the view.
+    fun backspaceDeletes() = !connection.sendKeyEvent(key(KeyEvent.KEYCODE_DEL, 0))
+    fun press(letters: Int) = repeat(letters) { connection.letterPressed() }
+
+    press(2)
+    assertFalse(backspaceDeletes())
+    connection.commitText("z", 1)
+    assertEquals(listOf("z"), written)
+    assertTrue(backspaceDeletes(), "all letters are in the text")
+
+    // z, z and a held Backspace: one for each letter, the third one is for the text.
+    press(2)
+    assertEquals(listOf(false, false, true, true), List(4) { backspaceDeletes() })
+
+    press(2)
+    connection.commitText("zz", 1)
+    assertTrue(backspaceDeletes(), "both letters came as one text")
+
+    press(1)
+    connection.setComposingText("z", 1)
+    assertTrue(backspaceDeletes(), "a keyboard app that composes")
+
+    press(1)
+    connection.sendKeyEvent(key(KeyEvent.KEYCODE_Z, 0))
+    assertTrue(backspaceDeletes(), "a keyboard app that sends the letter on as a key")
+
+    press(1)
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+    assertTrue(backspaceDeletes(), "a letter that never came")
+
+    press(1)
+    connection.forgetLetters()
+    assertTrue(backspaceDeletes(), "a tap in between")
+
+    press(1)
+    connection.restartInput()
+    assertTrue(backspaceDeletes(), "the keyboard's copy was started anew")
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/784 */
