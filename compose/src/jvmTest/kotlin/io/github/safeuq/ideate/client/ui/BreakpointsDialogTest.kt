@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -19,10 +20,13 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
@@ -142,6 +146,25 @@ class BreakpointsDialogTest {
       },
       test,
     )
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/757
+   *
+   * The tree has the focus from the start: Down goes to the next breakpoint without a click.
+   */
+  @Test
+  fun theArrowKeysWorkFromTheStart() {
+    state = state.copy(breakpointsDialog = state.breakpointsDialog.copy(initial = key("first")))
+    showDialog {
+      onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+      waitForIdle()
+      onNodeWithText("Remove once hit").performClick()
+      waitForIdle()
+      onNodeWithText("Done").performClick()
+      waitForIdle()
+    }
+    assertEquals(listOf(key("first"), key("second")), saved.map { it.first })
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/538

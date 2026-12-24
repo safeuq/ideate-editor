@@ -527,6 +527,9 @@ private fun BreakpointTree(
   modifier: Modifier,
 ) {
   var menuRow by remember { mutableStateOf<String?>(null) }
+  // The tree is the dialog's first control (`BreakpointsDialog.getPreferredFocusedComponent`).
+  val focus = remember { FocusRequester() }
+  LaunchedEffect(Unit) { focus.requestFocus() }
   // A row keeps its number while others come and go.
   val numbers = remember { mutableMapOf<String, Int>() }
   fun number(key: String) = numbers.getOrPut(key) { numbers.size }
@@ -567,7 +570,7 @@ private fun BreakpointTree(
     },
     onSelect = { node -> byNumber[node.id]?.let(onSelect) },
     onOpen = { node -> byNumber[node.id]?.let(onEnter) },
-    modifier = modifier,
+    modifier = modifier.focusRequester(focus),
     onMenu = { node -> menuRow = byNumber[node.id]?.key },
     menuEntries = { rows.firstOrNull { it.key == menuRow }?.let(menu) },
     onCheck = { node -> byNumber[node.id]?.let(onCheck) },
