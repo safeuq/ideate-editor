@@ -7079,9 +7079,22 @@ class ClientSession(
 
   /** [path]'s open request ended, opened or not. */
   private fun finishedOpening(path: String) {
+    val isReopened = path in reopening
     reopening -= path
+    if (isReopened) selectFirstTabWithoutSelection()
     saveEditors()
     markLoaded()
+  }
+
+  /**
+   * The remembered selected tab can be of a file that is gone: the first tab takes its place, as in
+   * `FileEditorManagerImpl.openTabsOnStartup`. Without it the screen shows a tab the backend takes
+   * for hidden: it doesn't analyse the file and does none of its editor's actions, e.g. Debug.
+   */
+  private fun selectFirstTabWithoutSelection() {
+    if (reopening.isNotEmpty() || opening.containsValue(true) || selectedEditorId != null) return
+    if (mutableState.value.selectedEditor?.let(::terminalIdOf) != null) return
+    tabOrder.firstOrNull { it in compositeIds }?.let(::showEditor)
   }
 
   private var solutionLoaded = false

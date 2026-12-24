@@ -950,7 +950,8 @@ internal fun IProtocol.addHint(
  * The backend answers the client opening [path] (e.g. "/home/demo/Main.java"), as for a tap in the
  * Project tree: the VFS's `findFile` gives the file id `RdFileIdNew(backendId)`, and
  * `requestComposite` gives composite [index] and adds it to `backendDeferredComposites`, with no
- * model yet ([setCompositeEditor] sends it). Returns the composite's id.
+ * model yet ([setCompositeEditor] sends it). The file at [missing] is gone. Returns the composite's
+ * id.
  */
 internal fun IProtocol.answerFileOpen(
   projectId: RdProjectId,
@@ -958,6 +959,7 @@ internal fun IProtocol.answerFileOpen(
   backendId: Int,
   index: Int,
   length: Long = 0,
+  missing: String? = null,
 ): RdFileEditorCompositeId {
   val fileId = RdFileIdNew(backendId, backendId, 0)
   val compositeId = RdFileEditorCompositeId(fileId, "c", index, projectId)
@@ -976,7 +978,9 @@ internal fun IProtocol.answerFileOpen(
       fileType,
       false,
     )
-  vfsModel.findFile.set { _ -> RdFileSnapshot(fileId, properties) }
+  vfsModel.findFile.set { file ->
+    if (missing != null && file.path == missing) null else RdFileSnapshot(fileId, properties)
+  }
   solutionFor(projectId).fileEditorsModel.requestComposite.set { _ ->
     addComposite(fileId, compositeId)
     SuccessfulRequestComposite(compositeId)

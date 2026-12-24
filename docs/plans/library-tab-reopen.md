@@ -52,3 +52,27 @@ A per-document dump of the highlights (the `CLIENT_HIGHLIGHT_DUMP` debug switch,
 Checked live after both fixes: the reopened String.java shows the green check and is scrolled to line 142, as in JetBrains Client, and its entry now saves `relative-caret-position="220"`. Reader Mode, which the client turns on for library sources, is a separate matter and wasn't looked at here.
 
 Found on the way: when a malformed link is in the field, the connect error shows the whole join link, token included. That is issue 466.
+
+## Addendum 2026-12-24, 19:47 IST: the remembered selected tab's file is gone (issue 729)
+
+Seen once: after connecting, the tab on the screen stayed "Paused…", had no run icons, and Debug did nothing.
+The backend's log: `Action is not performed because target component is not showing`.
+
+**Cause.** The tab that was selected last time was of a file deleted since. `findFile` has no answer for it, so
+nothing was selected for the backend (`selectionChanged`, the composite's `visible`). The screen showed the first
+tab whose text came, and the backend took that tab for hidden.
+
+Read in one log with 26 starts, 20 of which reopened tabs:
+
+- One start had a remembered tab whose file was gone, and that is the one that failed. Choosing another tab and
+  this one again helped, because that selects a tab for the backend.
+- "User focus: none" before the editor is there isn't the cause: at least 8 starts had that order and were analysed.
+- The start at 17:15 also stayed paused, for its 71 s after reopening, with no file gone. It was a test of closing a
+  project while the backend asked about a running program; the open question may be the reason, not checked.
+
+**Now** the first tab that opened is selected once every remembered tab has its answer
+(`ClientSession.selectFirstTabWithoutSelection`), as in IntelliJ (`FileEditorManagerImpl.openTabsOnStartup`:
+`tabToSelect ?: tabs.first()`). Test: `MissingTabTest`.
+
+Checked live at 19:49 IST with the remembered selected tab set to a file that doesn't exist: `ManyImports.java`, the
+first tab, was shown and analysed, and Debug started the program.
