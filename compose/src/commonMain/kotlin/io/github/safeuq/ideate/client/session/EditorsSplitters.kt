@@ -294,5 +294,9 @@ internal class SettledState(private val flow: MutableStateFlow<SessionState>) :
         after.splitters === before.splitters
     )
       after
-    else after.settled()
+    else
+      after.settled().let { settled ->
+        val previews = settled.previewLayouts.following(settled.splitters)
+        if (previews == settled.previewLayouts) settled else settled.copy(previewLayouts = previews)
+      }
 }

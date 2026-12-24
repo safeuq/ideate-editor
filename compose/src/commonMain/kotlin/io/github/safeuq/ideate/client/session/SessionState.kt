@@ -424,6 +424,9 @@ sealed interface PictureFile {
 
   class Loaded(val data: ByteArray) : PictureFile
 
+  /** The text of an SVG as its editor has it. */
+  data class Svg(val text: String) : PictureFile
+
   /** Over the limit for one file; [length] in bytes. */
   data class TooLarge(val length: Long) : PictureFile
 
@@ -586,6 +589,9 @@ data class SessionState(
    * [editors], with that editor's carets and folds.
    */
   val windowEditors: Map<EditorTab, EditorFile> = emptyMap(),
+  /** The tabs whose file has a preview, once the user chose a layout ([previewOf]). */
+  val previewLayouts: Map<EditorTab, TabPreview> = emptyMap(),
+  val previewDefaults: PreviewDefaults = PreviewDefaults(),
   /** The project's line breakpoints (debugger API), by `XBreakpointId` JSON text. */
   val breakpoints: Map<String, LineBreakpoint> = emptyMap(),
   /**

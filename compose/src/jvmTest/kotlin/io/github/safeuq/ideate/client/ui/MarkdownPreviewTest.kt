@@ -126,6 +126,30 @@ class MarkdownPreviewTest {
     assertTrue(projectFile("a.png", "C:/work/demo/notes.md", "C:/work/demo") != null)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/739
+   *
+   * Each fence knows where its code starts, also the second of two equal ones; code written
+   * otherwise in the file (in a quote) has no place.
+   */
+  @Test
+  fun aFenceKnowsItsPlace() {
+    val text = "```\na\n```\n\n> ```\n> q\n> r\n> ```\n\n```\na\n```\n"
+    fun codes(blocks: List<DocBlock>): List<DocBlock.Code> = blocks.flatMap {
+      when (it) {
+        is DocBlock.Code -> listOf(it)
+        is DocBlock.Item -> codes(it.blocks)
+        is DocBlock.Quote -> codes(it.blocks)
+        else -> emptyList()
+      }
+    }
+    val second = text.lastIndexOf("a\n")
+    assertEquals(
+      listOf("a" to 4, "q\nr" to null, "a" to second),
+      codes(blocks(text)).map { it.text to it.start },
+    )
+  }
+
   private companion object {
     const val FILE = "/work/demo/docs/notes.md"
   }

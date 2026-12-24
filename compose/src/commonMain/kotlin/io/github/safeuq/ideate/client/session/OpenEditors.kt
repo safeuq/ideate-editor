@@ -141,6 +141,29 @@ class OpenEditors(
       override fun saveDebugFramesProportion(proportion: Float) =
         uiChoices.choose(DEBUG_FRAMES_PROPORTION, proportion.toString())
 
+      override fun previewDefaults(): PreviewDefaults {
+        val chosen = uiChoices.choices()
+        val none = TabPreview()
+        return PreviewDefaults(
+          PreviewKind.entries.associateWith {
+            TabPreview(
+              PreviewLayout.of(chosen[it.key]) ?: none.wide,
+              PreviewLayout.of(chosen[it.key + NARROW]) ?: none.narrow,
+            )
+          },
+          chosen[PREVIEW_PROPORTION]?.toFloatOrNull()?.takeIf { it > 0 && it < 1 }
+            ?: PreviewDefaults().proportion,
+        )
+      }
+
+      override fun savePreviewDefaults(defaults: PreviewDefaults) {
+        for ((kind, preview) in defaults.layouts) {
+          uiChoices.choose(kind.key, preview.wide.id)
+          uiChoices.choose(kind.key + NARROW, preview.narrow.id)
+        }
+        uiChoices.choose(PREVIEW_PROPORTION, defaults.proportion.toString())
+      }
+
       override fun showLibraryFrames(projectId: String?) =
         uiChoices.choices()[SHOW_LIBRARY_FRAMES]?.toBoolean()
           ?: (projectId != null && workspace.showLibraryFrames(projectId))
@@ -284,6 +307,11 @@ class OpenEditors(
 
     fun saveDebugFramesProportion(proportion: Float) {}
 
+    /** What a file with a preview starts with. */
+    fun previewDefaults(): PreviewDefaults = PreviewDefaults()
+
+    fun savePreviewDefaults(defaults: PreviewDefaults) {}
+
     /** Whether the frame list has the libraries' ([JetBrainsWorkspace.showLibraryFrames]). */
     fun showLibraryFrames(projectId: String?): Boolean = false
 
@@ -361,3 +389,7 @@ class OpenEditors(
 
   private fun all(): JsonObject = Json.parseToJsonElement(storage.read() ?: "{}").jsonObject
 }
+
+/** The layout of a narrow window, which IntelliJ doesn't have. */
+private const val NARROW = ".narrow"
+private const val PREVIEW_PROPORTION = "TextEditorWithPreview.SplitterProportionKey"

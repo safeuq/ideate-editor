@@ -206,12 +206,21 @@ class FakeBackendTest {
    * the action is held until `FileEditorCompositeModel.editors` gives #2, then goes out
    * naming #2; #3 never appears.
    */
-  @Test
-  fun actionsWaitForTheFileEditorId() {
+  @Test fun actionsWaitForTheFileEditorId() = actionNames("Main.java", "text-editor")
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/739
+   *
+   * An SVG has no text editor of its own, only `images#2`. With the guess `text-editor#3` the
+   * backend refused Backspace in it, and the text came back.
+   */
+  @Test fun actionsInAnSvgNameItsPictureEditor() = actionNames("circle.svg", "images")
+
+  private fun actionNames(fileName: String, provider: String) {
     val projectId = RdProjectId("p-alpha")
-    val fileId = RdFileIdOld("file", "Main.java")
+    val fileId = RdFileIdOld("file", fileName)
     fun composite(index: Int) = RdFileEditorCompositeId(fileId, "c", index, projectId)
-    val backendEditorId = RdFileEditorId(composite(3), "text-editor", 2)
+    val backendEditorId = RdFileEditorId(composite(3), provider, 2)
 
     fakeBackend.backend { protocol -> protocol.addSolution(1, "/work/alpha") }
     fakeBackend.settle()
@@ -228,7 +237,7 @@ class FakeBackendTest {
         requests += it.requests.map { holder -> holder.request }
       }
       protocol.addComposite(fileId, composite(3))
-      protocol.openDocument(projectId, "/demo/Main.java", "class Main {}")
+      protocol.openDocument(projectId, "/demo/$fileName", "class Main {}")
     }
     fakeBackend.settle()
 
@@ -240,12 +249,12 @@ class FakeBackendTest {
       "The caret move went out before the composite's model named its text editor",
     )
 
-    fakeBackend.backend { protocol -> protocol.setCompositeEditor(composite(3), 2) }
+    fakeBackend.backend { protocol -> protocol.setCompositeEditor(composite(3), 2, provider) }
     fakeBackend.settle()
     assertEquals(
       listOf(backendEditorId),
       namedEditorIds(requests),
-      "The held caret move must go out naming the model's text-editor#2; #3 is only the guess",
+      "The held caret move must go out naming the model's $provider#2; #3 is only the guess",
     )
   }
 

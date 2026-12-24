@@ -56,6 +56,7 @@ import com.jetbrains.rd.ide.model.BackendDaemonStateEnum
 import com.jetbrains.rd.ide.model.BackgroundType
 import com.jetbrains.rd.ide.model.BadgeIconModel
 import com.jetbrains.rd.ide.model.BeActionMenu
+import com.jetbrains.rd.ide.model.BeFileEditorModel
 import com.jetbrains.rd.ide.model.BePopupPositionDirectTransferContext
 import com.jetbrains.rd.ide.model.BorderType
 import com.jetbrains.rd.ide.model.BrowseMode
@@ -401,6 +402,7 @@ class ClientSession(
       MutableStateFlow(
         SessionState(
           documentationOptions = savedEditors?.documentationOptions() ?: DocumentationOptions(),
+          previewDefaults = savedEditors?.previewDefaults() ?: PreviewDefaults(),
         ),
       ),
     )
@@ -2893,6 +2895,10 @@ class ClientSession(
       )
     }
 
+  /** [readPicture] for a Markdown preview. */
+  fun readPreviewPicture(path: String, onRead: (PictureFile) -> Unit) =
+    onRdOr({ onRead(PictureFile.Unreadable) }) { readPicture(path, onRead) }
+
   /** Who waits for the text of a document [readShownFile] added. */
   private val previewTexts = mutableMapOf<RdDocumentId, (String?) -> Unit>()
 
@@ -4370,6 +4376,11 @@ class ClientSession(
 
   /** The text controls of the editors in tabs, e.g. for their `altEnterModel`. */
   private val tabControls = mutableMapOf<ShownEditor, TextControlModel>()
+
+  /** The backend's editor of an SVG; [panel] holds its text and picture there. */
+  private class SvgEditor(val path: String, val panel: LxPanel?)
+
+  private val svgEditors = mutableMapOf<RdFileEditorCompositeId, SvgEditor>()
   /** The last bulb request; a new one ends it, as each caret stop asks again. */
   private val bulbRequests = SequentialLifetimes(lifetime)
 
@@ -6709,6 +6720,7 @@ class ClientSession(
         if (controlId.kind == TextControlLocation.EditorTab) {
           parameterInfo.attach(controlLifetime, pathOf(documentId), control)
           tabControls[editor] = control
+          svgTextArrived(pathOf(documentId))
           controlLifetime.onTermination { tabControls.remove(editor, control) }
           attachTextAnnotations(controlLifetime, documentId, control)
         }
@@ -7077,13 +7089,16 @@ class ClientSession(
             composite.editors.firstOrNull {
               it.id.providerId == EditorIdentity.TEXT_EDITOR_PROVIDER
             }
-          // No text editor in the model: nothing better than the guess, so sessions held for it go
-          // on.
-          if (textEditor == null) editSessions.values.forEach { it.fileEditorArrived(guessed) }
+          // An SVG's text belongs to its picture editor, e.g. `images#5`: with the guess the
+          // backend refuses every editor action, e.g. Backspace.
+          val editorId =
+            textEditor?.id ?: composite.editors.firstOrNull { it.id.providerId == "images" }?.id
+          // Neither in the model: nothing better than the guess, so sessions held for it go on.
+          if (editorId == null) editSessions.values.forEach { it.fileEditorArrived(guessed) }
           textEditor?.model?.topBottomComponentsUpdates?.advise(compositeLifetime) {
             editorStrips.update(compositeId, compositeLifetime, it)
           }
-          textEditor?.id?.let { real ->
+          editorId?.let { real ->
             if (real != guessed)
               log("Composite $compositeId: text editor index ${real.index}, not ${guessed.index}")
             textEditorIds[compositeId] = real
@@ -8171,13 +8186,18 @@ class ClientSession(
     saveEditors()
   }
 
-  /** The selected tab of each window; the current window's first. */
+  /**
+   * The selected tab of each window; the current window's first. Also an SVG without its text: the
+   * backend makes that only while the editor is seen, so a tab that comes back unselected would be
+   * missing (issue 773).
+   */
   private fun visibleComposites(): Set<RdFileEditorCompositeId> {
     val splitters = mutableState.value.splitters
     return setOfNotNull(selectedEditorId?.compositeId) +
       (splitters.orderedWindows - splitters.currentWindow).mapNotNull { window ->
         window.selected?.let { windowComposites[EditorTab(window.id, it)] ?: compositeIds[it] }
-      }
+      } +
+      svgEditors.filterValues { missesText(it.path) }.keys
   }
 
   private fun showComposites() {
@@ -8202,6 +8222,19 @@ class ClientSession(
   fun moveSplitDivider(divider: Pair<Int, Int>, proportion: Float) = mutableState.update {
     it.copy(splitters = it.splitters.withProportion(divider, proportion))
   }
+
+  /** A button of the text and preview switch. */
+  fun choosePreviewLayout(tab: EditorTab, layout: PreviewLayout, isNarrow: Boolean) {
+    mutableState.update { it.withPreviewLayout(tab, layout, isNarrow) }
+    savePreviewDefaults()
+  }
+
+  /** The divider between text and preview was dragged; [savePreviewDefaults] once it rests. */
+  fun movePreviewDivider(proportion: Float) = mutableState.update {
+    it.copy(previewDefaults = it.previewDefaults.copy(proportion = proportion))
+  }
+
+  fun savePreviewDefaults() = savedEditors?.savePreviewDefaults(mutableState.value.previewDefaults)
 
   fun unsplit(window: Int) = onRd { changeWindows { it.unsplit(window) } }
 
@@ -8438,6 +8471,38 @@ class ClientSession(
   }
 
   /**
+   * The backend keeps an SVG's text and picture together in a panel (`LuxHostPanelDialog`) and runs
+   * no editor action, e.g. Backspace, in a text that isn't showing. Ideate draws both itself, so
+   * the panel gets no size and nothing is painted for it.
+   */
+  private fun addSvgEditor(
+    compositeLifetime: Lifetime,
+    editor: FileEditorIdAndModel,
+    path: String,
+  ) {
+    val view = (editor.model as? BeFileEditorModel)?.content as? BeneluxView
+    val panel = view?.let { luxProtocol?.luxModel?.components?.get(it.luxId) as? LxPanel }
+    if (panel == null) log("SVG: no panel for its editor, so its keys may do nothing")
+    val compositeId = editor.id.compositeId
+    svgEditors[compositeId] = SvgEditor(path, panel)
+    compositeLifetime.onTermination { svgEditors.remove(compositeId) }
+    svgTextArrived(path)
+  }
+
+  /** Shows the panels of the SVG at [path] once all its editors have their text. */
+  private fun svgTextArrived(path: String) = onRd {
+    val editors = svgEditors.values.filter { it.path == path }
+    if (editors.isEmpty()) return@onRd
+    showComposites()
+    if (!missesText(path)) editors.forEach { it.panel?.visible?.set(true) }
+  }
+
+  /** Each editor window that shows the SVG has an editor and a text of its own. */
+  private fun missesText(path: String): Boolean =
+    tabControls.keys.count { pathOf(it.documentId) == path } <
+      svgEditors.values.count { it.path == path }
+
+  /**
    * The tab of a picture (`ImageFileEditorProvider`): the backend sends an editor without content
    * and no text control, so the client reads the file and paints it itself. An SVG has a text
    * control and opens as text.
@@ -8451,7 +8516,10 @@ class ClientSession(
     path: String,
   ) {
     val editor = composite.editors.singleOrNull { it.id.providerId == "images" } ?: return
-    if (path.endsWith(".svg", ignoreCase = true)) return
+    if (PreviewKind.of(path) == PreviewKind.SVG) {
+      addSvgEditor(compositeLifetime, editor, path)
+      return
+    }
     val compositeId = editor.id.compositeId
     pictureEditorIds[path] = editor.id
     val shown = mutableState.updateAndGet { it.withPicture(path, ::tabIndex) }.selectedEditor

@@ -2,8 +2,10 @@ package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.codeWithMe.model.navigationBarModel
 import com.jetbrains.codeWithMe.model.vfsModel
+import com.jetbrains.ide.model.uiautomation.BeneluxView
 import com.jetbrains.rd.ide.model.ActionTimestampSetModel
 import com.jetbrains.rd.ide.model.FileEditorTimestampModel
+import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileEditorId
 import com.jetbrains.rd.ide.model.RdProjectId
@@ -11,9 +13,12 @@ import com.jetbrains.rd.ide.model.VirtualFileTimestampModel
 import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.addComposite
+import io.github.safeuq.ideate.client.testing.addLuxPanel
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerBreadcrumbs
 import io.github.safeuq.ideate.client.testing.answerFileOpen
+import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.solutionFor
 import java.util.concurrent.CopyOnWriteArrayList
@@ -23,6 +28,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -115,6 +121,51 @@ class PictureTabTest {
   fun anSvgIsNoPictureTab() {
     val path = "/work/alpha/circle.svg"
     assertFalse(path in openPicture(path).state.value.pictures)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/773
+   *
+   * An SVG that comes back in the background after a restart is seen by the backend until its text
+   * has come, or the file would have no tab. Only then its panel is shown: earlier the text never
+   * comes, and without it the backend refuses Backspace. The panel gets no size, so that nothing is
+   * painted for it.
+   */
+  @Test
+  fun anSvgInTheBackgroundIsSeenUntilItsTextComes() {
+    val path = "/work/alpha/circle.svg"
+    val session = openPicture("/work/alpha/one.png")
+    lateinit var composite: RdFileEditorCompositeId
+    lateinit var panel: LxPanel
+    val seen = CopyOnWriteArrayList<Boolean>()
+    val shown = CopyOnWriteArrayList<Boolean>()
+    fakeBackend.backend {
+      composite = it.answerFileOpen(projectId, path, backendId = 8, index = 2)
+      it.addComposite(composite.fileId, composite)
+      it
+        .solutionFor(projectId)
+        .fileEditorsModel
+        .backendDeferredComposites[composite]!!
+        .model
+        .advise(Lifetime.Eternal) { model ->
+          model.visible.advise(Lifetime.Eternal) { v -> seen += v }
+        }
+      panel = it.addLuxPanel(5)
+      panel.visible.advise(Lifetime.Eternal) { v -> shown += v }
+    }
+    fakeBackend.settle()
+    fakeBackend.backend { it.setCompositeEditor(composite, 2, "images", BeneluxView(5)) }
+    fakeBackend.settle()
+    assertEquals("/work/alpha/one.png", session.state.value.selectedEditor)
+    assertEquals(true, seen.last(), "$seen")
+    assertFalse(true in shown, "The panel was shown before its text came: $shown")
+
+    fakeBackend.backend { it.openDocument(projectId, path, "<svg/>", fileId = composite.fileId) }
+    fakeBackend.settle()
+    assertEquals("/work/alpha/one.png", session.state.value.selectedEditor)
+    assertEquals(false, seen.last(), "$seen")
+    assertEquals(true, shown.last(), "$shown")
+    fakeBackend.backend { assertNull(panel.size.valueOrNull) }
   }
 
   /**

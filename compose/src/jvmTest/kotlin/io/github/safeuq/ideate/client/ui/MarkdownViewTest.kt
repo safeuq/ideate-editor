@@ -21,6 +21,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.PictureFile
 import io.github.safeuq.ideate.client.session.TextStyle
 import kotlin.test.Test
@@ -34,7 +35,11 @@ class MarkdownViewTest {
   private val opened = mutableListOf<String>()
   private val browsed = mutableListOf<String>()
 
-  private fun ComposeUiTest.show(text: String, picture: PictureFile = PictureFile.Unreadable) {
+  private fun ComposeUiTest.show(
+    text: String,
+    picture: PictureFile = PictureFile.Unreadable,
+    highlights: List<Highlight> = emptyList(),
+  ) {
     val files =
       PreviewFiles(
         "/work/demo",
@@ -59,7 +64,7 @@ class MarkdownViewTest {
             DecodedPicture(ImageBitmap(40, 20), 40, 20, "PNG")
           },
       ) {
-        MarkdownView(text, "/work/demo/docs/notes.md", SCHEME, files)
+        MarkdownView(text, "/work/demo/docs/notes.md", SCHEME, files, highlights)
       }
     }
   }
@@ -132,6 +137,28 @@ class MarkdownViewTest {
     val input = layouts.single().layoutInput
     val run = input.text.spanStyles.map { it.item.fontSize }.lastOrNull { it.isSp }
     return (run ?: input.style.fontSize).value
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/739
+   *
+   * The code in a fence has the editor's colours, which are placed by the file's offsets.
+   */
+  @Test
+  fun codeHasTheEditorsColours() = runComposeUiTest {
+    val text = "text\n\n```java\nint a;\n```\n"
+    val start = text.indexOf("int")
+    val style = TextStyle(foreground = 0xFF112233)
+    show(text, highlights = listOf(Highlight(1, start, start + 3, 0, style)))
+    val layouts = mutableListOf<TextLayoutResult>()
+    shownText("int a;").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+      it(layouts)
+    }
+    val colours = layouts.single().layoutInput.text.spanStyles
+    assertEquals(
+      listOf(Triple(0, 3, Color(0xFF112233))),
+      colours.map { Triple(it.start, it.end, it.item.color) },
+    )
   }
 
   private fun loaded(size: Int) = PictureFile.Loaded(ByteArray(size))

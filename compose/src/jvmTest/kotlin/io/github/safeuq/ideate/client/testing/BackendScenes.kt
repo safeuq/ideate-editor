@@ -463,6 +463,8 @@ internal fun IProtocol.setCompositeEditor(
   index: Int,
   /** "images" for a picture. */
   provider: String = EditorIdentity.TEXT_EDITOR_PROVIDER,
+  /** A `BeneluxView` for an SVG. */
+  content: BeControl = BeLabel(false),
 ) {
   val deferred =
     requireNotNull(
@@ -478,7 +480,7 @@ internal fun IProtocol.setCompositeEditor(
         FileEditorIdAndModel(
           editorId,
           DefaultFileEditorModel(
-            BeLabel(false),
+            content,
             FileEditorProviderModel(provider, FileEditorPolicyKind.NONE),
           ),
         ),

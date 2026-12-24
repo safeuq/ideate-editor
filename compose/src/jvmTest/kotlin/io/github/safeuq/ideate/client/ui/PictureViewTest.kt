@@ -10,7 +10,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
@@ -19,6 +21,7 @@ import io.github.safeuq.ideate.client.session.PictureFile
 import io.github.safeuq.ideate.client.session.TextStyle
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** The zoom and the info text of a picture's tab, as in IntelliJ's `ImageEditorUI`. */
@@ -174,6 +177,45 @@ class PictureViewTest {
     }
     waitForIdle()
     assertTrue(place.corner().x < corner.x)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/739
+   *
+   * The picture of an SVG follows its text after a short pause; half-typed XML keeps the last good
+   * picture, and an SVG that never was good says so.
+   */
+  @Test
+  fun anSvgFollowsItsText() = runComposeUiTest {
+    val drawn = mutableListOf<String>()
+    val decoder =
+      object : PictureDecoder {
+        override fun decode(data: ByteArray): DecodedPicture? = error("not an SVG's")
+
+        override fun decodeSvg(text: String): DecodedPicture? {
+          drawn += text
+          return text.toIntOrNull()?.let { DecodedPicture(ImageBitmap(it, it), it, it, SVG_FORMAT) }
+        }
+      }
+    var text by mutableStateOf("<")
+    val place = PicturePlace()
+    setContent { View(PictureFile.Svg(text), place, decoder) }
+    val problem = hasText("This SVG can't be drawn", substring = true)
+    waitUntil(timeoutMillis = 5_000) { onAllNodes(problem).fetchSemanticsNodes().isNotEmpty() }
+    text = "20"
+    waitUntil(timeoutMillis = 5_000) { onAllNodes(problem).fetchSemanticsNodes().isEmpty() }
+    onNodeWithText("20x20 SVG", substring = true).assertExists()
+    mainClock.autoAdvance = false
+    text = "3"
+    mainClock.advanceTimeBy(PREVIEW_DELAY_MS / 2)
+    text = "30<"
+    mainClock.advanceTimeBy(PREVIEW_DELAY_MS * 2)
+    mainClock.autoAdvance = true
+    waitUntil(timeoutMillis = 5_000) { "30<" in drawn }
+    waitForIdle()
+    assertFalse("3" in drawn)
+    onNodeWithText("20x20 SVG", substring = true).assertExists()
+    onNode(problem).assertDoesNotExist()
   }
 
   @Composable

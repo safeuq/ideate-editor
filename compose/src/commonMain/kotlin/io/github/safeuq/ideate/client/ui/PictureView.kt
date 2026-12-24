@@ -65,6 +65,7 @@ import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlin.math.ceil
 import kotlin.math.pow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -76,11 +77,23 @@ class DecodedPicture(
   val width: Int,
   val height: Int,
   val format: String,
-)
+) {
+  fun hasSizeOf(other: DecodedPicture?) = other?.width == width && other.height == height
+}
 
 fun interface PictureDecoder {
   fun decode(data: ByteArray): DecodedPicture?
+
+  /** The SVG [text], drawn at [svgScale]. Nothing it names is loaded, only what is in it. */
+  fun decodeSvg(text: String): DecodedPicture? = null
 }
+
+/**
+ * How many pixels per unit an SVG of this size is drawn with, so that it is sharp when zoomed.
+ *
+ * shortcut: up to 2048 pixels a side, blurred beyond; draw only the part in view if that matters.
+ */
+fun svgScale(width: Float, height: Float): Float = minOf(2048 / maxOf(width, height), 32f)
 
 /**
  * Every how many pixels to read, a power of two, so that a phone's memory holds the picture: 1 up
@@ -238,20 +251,38 @@ internal fun PictureView(
   modifier: Modifier = Modifier,
 ) {
   val decoder = LocalPictureDecoder.current
-  var picture by remember(file) { mutableStateOf<DecodedPicture?>(null) }
-  var isBroken by remember(file) { mutableStateOf(false) }
-  LaunchedEffect(file) {
-    if (file !is PictureFile.Loaded) return@LaunchedEffect
+  // The last picture stays while the text of an SVG changes.
+  var picture by remember(place) { mutableStateOf<DecodedPicture?>(null) }
+  var isBroken by remember(place) { mutableStateOf(false) }
+  LaunchedEffect(place, file) {
+    if (file is PictureFile.Svg && (picture != null || isBroken)) delay(PREVIEW_DELAY_MS)
+    val decode: () -> DecodedPicture? =
+      when (file) {
+        is PictureFile.Loaded -> ({ decoder.decode(file.data) })
+        is PictureFile.Svg -> ({ decoder.decodeSvg(file.text) })
+        else -> return@LaunchedEffect
+      }
     // Off the UI thread. A broken picture or one with no memory left for it is only not shown.
-    val decoded =
-      withContext(Dispatchers.Default) { runCatching { decoder.decode(file.data) }.getOrNull() }
-    decoded?.let { place.show(it.width, it.height) }
+    val decoded = withContext(Dispatchers.Default) { runCatching(decode).getOrNull() }
+    // Half-typed XML: the last good picture stays.
+    if (decoded == null && picture != null && file is PictureFile.Svg) return@LaunchedEffect
+    decoded?.let { if (!it.hasSizeOf(picture)) place.show(it.width, it.height) }
     picture = decoded
     isBroken = decoded == null
   }
   val background = scheme.color("PREVIEW_BACKGROUND") ?: scheme.background
   Column(modifier.fillMaxWidth().background(Color(background)).focusable()) {
-    PictureBar(place, picture, (file as? PictureFile.Loaded)?.data)
+    PictureBar(
+      place,
+      picture,
+      remember(file) {
+        when (file) {
+          is PictureFile.Loaded -> file.data
+          is PictureFile.Svg -> file.text.encodeToByteArray()
+          else -> null
+        }
+      },
+    )
     val problem =
       when {
         file is PictureFile.TooLarge ->
@@ -260,6 +291,7 @@ internal fun PictureView(
             StringUtilRt.formatFileSize(file.length),
             StringUtilRt.formatFileSize(MAX_PREVIEW_BYTES),
           )
+        file is PictureFile.Svg && isBroken -> IdeateBundle.message("picture.svg.not.drawn")
         file is PictureFile.Unreadable || isBroken -> IdeateBundle.message("picture.not.loaded")
         else -> null
       }
@@ -396,13 +428,19 @@ private fun PictureCanvas(picture: DecodedPicture, place: PicturePlace) {
         dstSize = size,
         // Larger than it is, each pixel stays a square.
         filterQuality =
-          if (size.width > picture.width && size.height > picture.height) FilterQuality.None
+          if (size.width > picture.image.width && size.height > picture.image.height)
+            if (picture.format == SVG_FORMAT) FilterQuality.Medium else FilterQuality.None
           else FilterQuality.Medium,
       )
       if (place.grid && place.zoom >= GRID_FROM_ZOOM) drawGrid(picture, zoom, corner)
     }
   }
 }
+
+const val SVG_FORMAT = "SVG"
+
+/** `ImageFileEditorProvider`: a preview follows its text once the typing rests for this long. */
+internal const val PREVIEW_DELAY_MS = 500L
 
 /** `GridOptions.DEFAULT_LINE_ZOOM_FACTOR`. */
 private const val GRID_FROM_ZOOM = 3

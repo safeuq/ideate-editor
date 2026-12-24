@@ -13,7 +13,11 @@ internal sealed interface DocBlock {
   data class Text(val runs: List<DocRun>, val kind: TextKind) : DocBlock
 
   /** `<pre><code>` or `<blockquote><pre>`. */
-  data class Code(val text: String) : DocBlock
+  data class Code(
+    val text: String,
+    /** Where it starts in the Markdown file it is from. */
+    val start: Int? = null,
+  ) : DocBlock
 
   data object Rule : DocBlock
 

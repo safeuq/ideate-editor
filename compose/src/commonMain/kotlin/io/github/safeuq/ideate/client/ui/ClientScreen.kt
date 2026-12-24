@@ -112,6 +112,7 @@ import io.github.safeuq.ideate.client.session.ClientAction
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DEBUG_WINDOW
 import io.github.safeuq.ideate.client.session.DOCUMENTATION_WINDOW
+import io.github.safeuq.ideate.client.session.EditorTab
 import io.github.safeuq.ideate.client.session.EditorWindow
 import io.github.safeuq.ideate.client.session.ErrorStripe
 import io.github.safeuq.ideate.client.session.FRONTEND_ONLY_CLIENT_ACTIONS
@@ -136,6 +137,7 @@ import io.github.safeuq.ideate.client.session.ToolWindowDefaultLayoutManager
 import io.github.safeuq.ideate.client.session.WatchPlace
 import io.github.safeuq.ideate.client.session.editorIn
 import io.github.safeuq.ideate.client.session.hasTabLabels
+import io.github.safeuq.ideate.client.session.previewOf
 import io.github.safeuq.ideate.client.session.searchTabOf
 import io.github.safeuq.ideate.client.session.stripsIn
 import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
@@ -2385,6 +2387,8 @@ private fun EditorIsland(
         windowState,
         state,
         session,
+        isPhoneWidth,
+        isCrowded = only != null,
         breadcrumbsFooter,
         stripsScroll,
         onToggleProblems,
@@ -2432,6 +2436,9 @@ private fun EditorWindowView(
   windowState: EditorWindowState,
   state: SessionState,
   session: ClientSession,
+  isPhoneWidth: Boolean,
+  /** The soft keyboard is open and leaves no room for two. */
+  isCrowded: Boolean,
   breadcrumbsFooter: Boolean,
   stripsScroll: Boolean,
   onToggleProblems: () -> Unit,
@@ -2456,7 +2463,7 @@ private fun EditorWindowView(
       }
       .onPressBelow(if (window.paths.isEmpty()) 0.dp else Islands.tabRowHeight, select),
   ) {
-    EditorTabs(window, state, session, windowState.tabRow, focused, selectIn)
+    EditorTabs(window, state, session, windowState.tabRow, focused, isPhoneWidth, selectIn)
     // JBEditorTabsBorder in the new UI: a line under the tab row in
     // EditorTabs.underTabsBorderColor. Not while sticky lines show at the editor's top (user
     // request): their panel starts right there.
@@ -2653,130 +2660,145 @@ private fun EditorWindowView(
       ) {
         // Not `state` in the callback: the editor would run again at every change.
         val contextMenu = state.contextMenu
-        EditorView(
-          selected,
-          scheme,
-          actions,
-          Modifier.fillMaxSize().focusRequester(editorFocus).onFocusChanged {
-            if (it.hasFocus) session.paneFocused(FocusedPane.EDITOR)
-          },
-          state.lookup?.takeIf { isCurrent && it.path == selected.path },
-          state.usages?.takeIf { isCurrent && it.path == selected.path },
-          windowState.scroll,
-          places = editorPlaces,
-          parameterInfo = state.parameterInfo?.takeIf { isCurrent && it.path == selected.path },
-          closeReadOnlyHint =
-            session::closeReadOnlyHint.takeIf { isCurrent && state.readOnlyHint == selected.path },
-          closeNotFoundHint =
-            session::closeNotFoundHint.takeIf { isCurrent && state.notFoundHint == selected.path },
-          backendMenu = {
-            val debugged = session.state.value.debug.selectedTab?.takeIf { it.paused }
-            if (debugged == null) contextMenu?.entries
-            else
-              contextMenu?.withDebugItems(debugged.canRunToCursor, { session.debugAction(it) }) {
-                inline ->
-                session.addWatchFromEditor(selected.path, inline)
-              }
-          },
-          onStickyShown = { stickyShown = it },
-          shownEditor = windowState.shownEditor,
-          caretPopup =
-            if (!isCurrent) null
-            else
-              state.backendPopups
-                .filter { it.atCaret }
-                .takeIf { it.isNotEmpty() }
-                ?.let { popups ->
-                  { io.github.safeuq.ideate.client.ui.popup.CaretBackendPopups(popups, session) }
+        TextEditorWithPreviewView(
+          EditorTab(window.id, selected.path),
+          state,
+          session,
+          editorPlaces,
+          isPhoneWidth,
+          isCrowded,
+          editorFocus,
+        ) {
+          EditorView(
+            selected,
+            scheme,
+            actions,
+            Modifier.fillMaxSize().focusRequester(editorFocus).onFocusChanged {
+              if (it.hasFocus) session.paneFocused(FocusedPane.EDITOR)
+            },
+            state.lookup?.takeIf { isCurrent && it.path == selected.path },
+            state.usages?.takeIf { isCurrent && it.path == selected.path },
+            windowState.scroll,
+            places = editorPlaces,
+            parameterInfo = state.parameterInfo?.takeIf { isCurrent && it.path == selected.path },
+            closeReadOnlyHint =
+              session::closeReadOnlyHint.takeIf {
+                isCurrent && state.readOnlyHint == selected.path
+              },
+            closeNotFoundHint =
+              session::closeNotFoundHint.takeIf {
+                isCurrent && state.notFoundHint == selected.path
+              },
+            backendMenu = {
+              val debugged = session.state.value.debug.selectedTab?.takeIf { it.paused }
+              if (debugged == null) contextMenu?.entries
+              else
+                contextMenu?.withDebugItems(debugged.canRunToCursor, { session.debugAction(it) }) {
+                  inline ->
+                  session.addWatchFromEditor(selected.path, inline)
                 }
-                ?: selectIn.list?.let { list ->
-                  {
-                    ClientListPopupView(
-                      list,
-                      onChoose = selectIn::choose,
-                      onCancel = selectIn::close,
-                      title = IdeateBundle.message("select.in.title"),
-                    )
+            },
+            onStickyShown = { stickyShown = it },
+            shownEditor = windowState.shownEditor,
+            caretPopup =
+              if (!isCurrent) null
+              else
+                state.backendPopups
+                  .filter { it.atCaret }
+                  .takeIf { it.isNotEmpty() }
+                  ?.let { popups ->
+                    { io.github.safeuq.ideate.client.ui.popup.CaretBackendPopups(popups, session) }
                   }
-                }
-                ?: state.quickDocumentation
-                  ?.takeIf { it.path == selected.path && !it.isHover }
-                  ?.let { documentation ->
+                  ?: selectIn.list?.let { list ->
                     {
-                      QuickDocumentationPopup(
-                        documentation,
-                        state.scheme,
-                        session::changeDocumentation,
-                        openLink = { session.openDocumentationLink(it) },
-                        state.documentationOptions,
-                        session::setDocumentationOptions,
-                        openWindow = session::moveDocumentationToWindow,
+                      ClientListPopupView(
+                        list,
+                        onChoose = selectIn::choose,
+                        onCancel = selectIn::close,
+                        title = IdeateBundle.message("select.in.title"),
                       )
                     }
-                  },
-          onCaretPopupDismiss = {
-            // Not `state`: the editor would run again at every change.
-            val popup = session.state.value.backendPopups.lastOrNull { it.atCaret }
-            if (popup != null) session.popupCancel(popup)
-            else if (selectIn.list != null) selectIn.close() else session.closeQuickDocumentation()
-          },
-          hoverDocumentation =
-            state.quickDocumentation
-              ?.takeIf { it.path == selected.path && it.isHover }
-              ?.let { documentation ->
-                { isJoint ->
-                  HoverDocumentation(
-                    documentation,
-                    isJoint,
-                    state.scheme,
-                    session::changeDocumentation,
-                    openLink = { session.openDocumentationLink(it) },
-                    state.documentationOptions,
-                    session::setDocumentationOptions,
-                    openWindow = session::moveDocumentationToWindow,
-                  )
+                  }
+                  ?: state.quickDocumentation
+                    ?.takeIf { it.path == selected.path && !it.isHover }
+                    ?.let { documentation ->
+                      {
+                        QuickDocumentationPopup(
+                          documentation,
+                          state.scheme,
+                          session::changeDocumentation,
+                          openLink = { session.openDocumentationLink(it) },
+                          state.documentationOptions,
+                          session::setDocumentationOptions,
+                          openWindow = session::moveDocumentationToWindow,
+                        )
+                      }
+                    },
+            onCaretPopupDismiss = {
+              // Not `state`: the editor would run again at every change.
+              val popup = session.state.value.backendPopups.lastOrNull { it.atCaret }
+              if (popup != null) session.popupCancel(popup)
+              else if (selectIn.list != null) selectIn.close()
+              else session.closeQuickDocumentation()
+            },
+            hoverDocumentation =
+              state.quickDocumentation
+                ?.takeIf { it.path == selected.path && it.isHover }
+                ?.let { documentation ->
+                  { isJoint ->
+                    HoverDocumentation(
+                      documentation,
+                      isJoint,
+                      state.scheme,
+                      session::changeDocumentation,
+                      openLink = { session.openDocumentationLink(it) },
+                      state.documentationOptions,
+                      session::setDocumentationOptions,
+                      openWindow = session::moveDocumentationToWindow,
+                    )
+                  }
+                },
+            breakpoints =
+              state.debug.selectedTab.let { tab ->
+                remember(state.breakpoints, selected.path, tab?.stopped, tab?.muted) {
+                  state.breakpoints.values
+                    .filter { it.path == selected.path }
+                    .map { Breakpoints.inSession(it, tab) }
                 }
               },
-          breakpoints =
-            state.debug.selectedTab.let { tab ->
-              remember(state.breakpoints, selected.path, tab?.stopped, tab?.muted) {
-                state.breakpoints.values
-                  .filter { it.path == selected.path }
-                  .map { Breakpoints.inSession(it, tab) }
-              }
+            executionPoint = state.executionPoint?.takeIf { it.path == selected.path },
+            inlineValues = inlineValues(state, selected.path, session),
+            codeVision = state.codeVision,
+            breakpointEditor = state.breakpointEditor.takeIf { isCurrent },
+            logpointBoxes = state.logpointBoxes,
+            addedLogpointBox = state.addedLogpointBox,
+            isCurrentWindow = isCurrent,
+            embeddedEditors = state.embeddedEditors,
+            embeddedLookup = state.lookup?.takeIf { isCurrent && it.path in state.embeddedEditors },
+            openPaths = remember(window.paths) { window.paths.toSet() },
+            topEndOverlay = {
+              InspectionsWidget(
+                selected.path,
+                remember(selected.highlights, state.severities) {
+                  ProblemsView.statusItems(selected.highlights, state.severities)
+                },
+                selected.daemon,
+                onToggleProblems,
+                session::runEditorAction,
+                // Over the editor's top right corner, left of the scrollbar's marks strip.
+                Modifier.padding(end = ErrorStripe.THICKNESS.dp),
+              )
+              EditorFloatingToolbars(
+                state.floatingToolbars.filter { isCurrent && it.path == selected.path },
+                editorPointerMoves,
+                editorEscapes,
+                // EditorFloatingToolbar: 20 from the pane's layout plus FlowLayout's 20 gap.
+                Modifier.padding(top = 40.dp, end = ErrorStripe.THICKNESS.dp + 40.dp),
+                editorPointer,
+              )
             },
-          executionPoint = state.executionPoint?.takeIf { it.path == selected.path },
-          inlineValues = inlineValues(state, selected.path, session),
-          codeVision = state.codeVision,
-          breakpointEditor = state.breakpointEditor.takeIf { isCurrent },
-          logpointBoxes = state.logpointBoxes,
-          addedLogpointBox = state.addedLogpointBox,
-          isCurrentWindow = isCurrent,
-          embeddedEditors = state.embeddedEditors,
-          embeddedLookup = state.lookup?.takeIf { isCurrent && it.path in state.embeddedEditors },
-          openPaths = remember(window.paths) { window.paths.toSet() },
-          topEndOverlay = {
-            InspectionsWidget(
-              selected.path,
-              remember(selected.highlights, state.severities) {
-                ProblemsView.statusItems(selected.highlights, state.severities)
-              },
-              selected.daemon,
-              onToggleProblems,
-              session::runEditorAction,
-              // Over the editor's top right corner, left of the scrollbar's marks strip.
-              Modifier.padding(end = ErrorStripe.THICKNESS.dp),
-            )
-            EditorFloatingToolbars(
-              state.floatingToolbars.filter { isCurrent && it.path == selected.path },
-              editorPointerMoves,
-              editorEscapes,
-              // EditorFloatingToolbar: 20 from the pane's layout plus FlowLayout's 20 gap.
-              Modifier.padding(top = 40.dp, end = ErrorStripe.THICKNESS.dp + 40.dp),
-              editorPointer,
-            )
-          },
-        )
+          )
+        }
       }
       EditorStrips(
         state.stripsIn(window.id, selected.path).filterNot { it.top },
@@ -2836,6 +2858,7 @@ private fun EditorTabs(
   tabRow: TabRowScroll,
   /** The focus is in this editor window: the selected tab in its active colours. */
   focused: Boolean,
+  isPhoneWidth: Boolean,
   selectIn: SelectIn,
 ) {
   val editors = window.paths.mapNotNull { state.editorIn(window.id, it) }
@@ -3136,6 +3159,12 @@ private fun EditorTabs(
         }
       }
     }
+    val tab = window.selected?.let { EditorTab(window.id, it) }
+    val preview = tab?.let(state::previewOf)
+    if (preview != null)
+      PreviewLayoutSwitch(preview, isPhoneWidth) {
+        session.choosePreviewLayout(tab, it, isPhoneWidth)
+      }
   }
 }
 

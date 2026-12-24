@@ -113,3 +113,30 @@ IntelliJ has no phone, so this is a proposal, by the window's width.
 
 - A cell is on the side its column names (`:--`, `:-:`, `--:`). Without one, a heading is centred and other cells start at the left, as in IntelliJ's browser preview.
 - Code blocks: the backend's highlighters for the open `.md` file already colour the code inside a fence (seen in the editor with a Java fence). The preview can take them by offset in push 3, so no highlighter is needed in the client.
+
+## Addendum 2026-12-25 02:08 IST: the text beside its preview, SVG (issue 739 push 3, issue 773)
+
+**Structure.** `session/TextEditorWithPreview.kt` holds the layout (Editor, Editor and Preview, Preview, and the direction of
+the split) per editor window and path, once for wide windows and once for those under 600 dp. The layout chosen last is the
+start for the next file of that kind. `ui/TextEditorWithPreview.kt` draws the buttons and the split. As in IntelliJ, one place
+of the divider serves all files, and a second click on "Editor and Preview" turns the split.
+
+**SVG in the backend.** Its text and its picture sit together in one panel (`LxPanel`, the content of the file's editor).
+`ActionManagerImpl` runs no action in a component that isn't showing. So Backspace, Enter and Undo in the text were refused
+until the panel was visible (773). The order matters:
+
+| What was tried | Result |
+|---|---|
+| panel never visible | the text shows, Backspace is refused |
+| panel visible as soon as it comes | the text control never comes, the file has no tab |
+| file in the background, never shown | the text control never comes |
+| file's composite visible until the text control is there, then the panel visible | text, tab and keys work, also in the background and after closing and reopening |
+
+**What can't be drawn.** An SVG is drawn up to 2048 pixels a side: 900000 x 900000 opened on the tablet. Nothing it names is
+loaded (D80). A file with XML entities of its own isn't drawn on either platform (D85); AndroidSVG with entities turned off
+painted a red square black. While typing, the last good picture stays, and a new one comes 500 ms after the last change.
+
+**Not limited:** an SVG that nests `<use>` many times can keep one background thread busy.
+
+**Seen on the tablet (SM-P619, window 413 dp wide and full width):** both kinds start with the text in the narrow window, the
+split is one above the other there and side by side at full width. The narrow window's choice was still there after a restart.

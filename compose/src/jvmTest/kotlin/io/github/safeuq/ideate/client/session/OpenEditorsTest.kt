@@ -115,6 +115,27 @@ class OpenEditorsTest {
   }
 
   /**
+   * The layouts and the divider of files with a preview go to Ideate's own file.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/739
+   */
+  @Test
+  fun previewLayoutsAreKept() {
+    val choices = MemoryText()
+    fun slot() = OpenEditors(MemoryText(), workspace(), choices).slot("link")
+    assertEquals(PreviewDefaults().proportion, slot().previewDefaults().proportion)
+    val markdown = TabPreview(PreviewLayout.PREVIEW, PreviewLayout.EDITOR_AND_PREVIEW)
+    slot().savePreviewDefaults(PreviewDefaults(mapOf(PreviewKind.MARKDOWN to markdown), 0.3f))
+    assertEquals(
+      PreviewDefaults(
+        mapOf(PreviewKind.MARKDOWN to markdown, PreviewKind.SVG to TabPreview()),
+        0.3f,
+      ),
+      slot().previewDefaults(),
+    )
+  }
+
+  /**
    * Scroll to Results During Typing starts as JetBrains Client stored it; a choice made here goes
    * to Ideate's own file.
    *

@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -39,12 +40,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.PictureFile
+import io.github.safeuq.ideate.client.session.PreviewKind
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.editorFont
 import kotlin.math.pow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -68,14 +72,21 @@ internal fun MarkdownView(
   file: String,
   scheme: EditorScheme,
   files: PreviewFiles,
+  /** The editor's, for the colours of the code in fences. */
+  highlights: List<Highlight>,
   modifier: Modifier = Modifier,
 ) {
   val pictureText = IdeateBundle.message("documentation.picture")
-  var blocks by remember(file) { mutableStateOf(emptyList<DocBlock>()) }
+  var page by remember(file) { mutableStateOf<MarkdownPage?>(null) }
   LaunchedEffect(text, file) {
-    blocks =
+    if (page != null) delay(PREVIEW_DELAY_MS)
+    val blocks =
       withContext(Dispatchers.Default) { markdownBlocks(text, file, files.project, pictureText) }
+    page = MarkdownPage(text, blocks)
   }
+  // While the text is ahead of the page, its colours are for other places.
+  val colours = remember(file) { arrayOf(emptyList<Highlight>()) }
+  if (page?.text == text) colours[0] = highlights
   val browser = LocalUriHandler.current
   val look =
     markdownText(scheme) { address ->
@@ -90,7 +101,7 @@ internal fun MarkdownView(
           .padding(horizontal = (look.fontSize * 2).dp)
           .padding(bottom = BLOCK_SPACE),
       ) {
-        MarkdownBlocks(blocks, look, files)
+        MarkdownBlocks(page?.blocks.orEmpty(), look.copy(colours = colours[0]), files)
       }
     }
   }
@@ -100,11 +111,14 @@ internal fun isWebAddress(address: String): Boolean =
   address.startsWith("http://", ignoreCase = true) ||
     address.startsWith("https://", ignoreCase = true)
 
+private class MarkdownPage(val text: String, val blocks: List<DocBlock>)
+
 private data class MarkdownText(
   val fontSize: Float,
   val texts: DocumentationText,
   val codeBackground: Color,
   val rule: Color,
+  val colours: List<Highlight> = emptyList(),
 )
 
 @Composable
@@ -195,8 +209,6 @@ private fun MarkdownBlock(
   when (block) {
     is DocBlock.Text -> TextView(block, look.texts, Modifier)
     is DocBlock.Code ->
-      // shortcut: one colour; IntelliJ colours a fence by its language, which the client would have
-      // to lex.
       Box(
         Modifier.fillMaxWidth()
           .background(look.codeBackground, RoundedCornerShape(3.dp))
@@ -204,7 +216,10 @@ private fun MarkdownBlock(
           .padding(16.dp),
       ) {
         BasicText(
-          block.text,
+          remember(block, look.colours) {
+            val inCode = look.colours.filter { it.info == null }
+            block.start?.let { styledLine(block.text, it, inCode) } ?: AnnotatedString(block.text)
+          },
           style =
             look.texts.label.copy(
               fontFamily = look.texts.code.fontFamily,
@@ -277,7 +292,14 @@ private fun MarkdownPicture(block: DocBlock.Picture, look: MarkdownText, files: 
     produceState<DecodedPicture?>(null, file) {
       val data = (file as? PictureFile.Loaded)?.data
       value = data?.let {
-        withContext(Dispatchers.Default) { runCatching { decoder.decode(it) }.getOrNull() }
+        withContext(Dispatchers.Default) {
+          runCatching {
+            if (PreviewKind.of(block.path) == PreviewKind.SVG)
+              decoder.decodeSvg(it.decodeToString())
+            else decoder.decode(it)
+          }
+            .getOrNull()
+        }
       }
     }
   val shown = picture
