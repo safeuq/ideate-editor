@@ -342,4 +342,28 @@ class EditSessionTwoEditorsTest {
     val request = sent.filterIsInstance<RdUndoRedoRequest>().single()
     assertEquals(composite(2), checkNotNull(request.fileEditorId?.id).compositeId)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/736
+   *
+   * Overwrite mode belongs to one editor. A letter typed in it is still one when a change of the
+   * backend comes under it after the mode was turned off.
+   */
+  @Test
+  fun overwriteModeIsTheEditorsOwn() {
+    open()
+    moveCaret(left, 4)
+    moveCaret(right, 1)
+    session.toggleInsertMode()
+    session.type('x')
+    assertEquals("oxe two", session.text)
+    session.toggleInsertMode()
+    session.backendPatch(typed(left, "!"))
+    assertEquals("oxe !two", session.text)
+    session.toggleInsertMode()
+    session.select(left)
+    assertTrue(session.insertMode)
+    session.select(right)
+    assertFalse(session.insertMode)
+  }
 }

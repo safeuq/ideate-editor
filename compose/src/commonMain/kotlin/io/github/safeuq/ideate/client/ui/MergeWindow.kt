@@ -622,6 +622,7 @@ private fun ResultPane(
       anchorPast = primary.anchorPast,
       otherCarets = session.carets - primary,
       columnMode = session.columnMode,
+      insertMode = session.insertMode,
       editable = true,
       caretToShow = round.caretToShow,
       canUndo = round.model.canUndo,
@@ -661,6 +662,7 @@ private fun ResultPane(
         selectRanges = { editor.act { selectRanges(it) } },
         placeCarets = { editor.act { placeCarets(it) } },
         toggleColumnMode = { editor.act { toggleColumnMode(it) } },
+        toggleInsertMode = { editor.act { toggleInsertMode() } },
         cloneCarets = { above, times, repeated ->
           editor.act { cloneCarets(above, times, repeated) }
         },

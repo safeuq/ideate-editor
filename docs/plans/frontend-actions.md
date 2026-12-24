@@ -197,3 +197,27 @@ Switch list has the row Zoom now. See [zoom-ide.md](zoom-ide.md).
 
 ⇧F12 restores the current named layout (issue 731); see the last addendum of
 [tool-window-layout.md](tool-window-layout.md).
+
+## Addendum (2026-12-25, 02:07 IST): Toggle Insert/Overwrite (issue 736)
+
+`EditorToggleInsertState` (Insert) works and is off the list. The mode belongs to one editor, as `EditorEx.isInsertMode`: the
+same file in the other half of a split keeps its own, and a file opened again starts with insert mode. What it does, with
+"abcd" and the caret before the "b":
+
+| Key | Result | IntelliJ |
+|---|---|---|
+| x | "axcd"; at the end of a line the letter is added and the line break stays | `EditorModificationUtilEx.insertStringAtCaret` |
+| x with "bc" selected | "ax": the selection goes, and the character after it too | the same |
+| Enter | the caret goes to the next line's start; behind the last line there is a new one | `EnterAction.insertNewLineAtCaret` |
+| Backspace, Delete, Tab, paste | as in insert mode | `BackspaceAction`, `TabAction`, `EditorCopyPasteHelperImpl` |
+
+An emoji of one code point or a tab is one character. The caret has the other shape while the mode is on: a block, or a bar
+if "Use block caret" is set (`EditorUtil.isBlockLikeCaret`). How the changes are sent: deviation D87.
+
+Not copied: with text after the caret in a line comment, `EnterInLineCommentHandler` puts a second `//` before that text
+although the caret then only moves to the next line.
+
+**Android.** The soft keyboard has no Insert key, so the mode comes only from a hardware keyboard or from Find Action, which
+also turns it off again. A letter the keyboard sends alone follows the mode. Text it sends at once is pasted and so
+inserted: a swiped word, a suggestion or a clip (`KeyboardText`). When it corrects a word, Backspace deletes the end of
+the word first; what the letters had replaced doesn't come back.

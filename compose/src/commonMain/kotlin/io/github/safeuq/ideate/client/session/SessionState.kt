@@ -365,6 +365,8 @@ data class EditorFile(
   @Transient val otherCarets: List<EditorCaret> = emptyList(),
   /** Column selection mode (`EditorEx.isColumnMode`). */
   @Transient val columnMode: Boolean = false,
+  /** False in overwrite mode (`EditorEx.isInsertMode`). */
+  @Transient val insertMode: Boolean = true,
   /**
    * False until the backend has sent the document's version and the editor's caret, or while
    * catching up with it.

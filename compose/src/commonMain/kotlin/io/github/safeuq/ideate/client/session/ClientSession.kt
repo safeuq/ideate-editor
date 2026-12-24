@@ -2392,6 +2392,12 @@ class ClientSession(
     // Refused there with the hint; no completion for a character that isn't in the text.
     if (!session.isWritable()) return@onRd session.type(character)
     mutableState.value.selectedEditor?.let(::editedSoon)
+    // LookupTypedHandler takes no letters in overwrite mode; the change in the text closes the
+    // list.
+    if (!session.insertMode) {
+      completion?.cancel()
+      return@onRd session.type(character)
+    }
     // While the completion popup is open, identifier letters narrow it down.
     if (completion?.typed(session, character) != true) {
       session.type(character)
@@ -2510,6 +2516,9 @@ class ClientSession(
     completion?.cancel()
     selectedEditSession()?.toggleColumnMode(columns)
   }
+
+  /** Insert or overwrite in the selected file ([EditSession.toggleInsertMode]). */
+  fun toggleInsertMode() = onRd { selectedEditSession()?.toggleInsertMode() }
 
   /** More carets above or below, or fewer ([EditSession.cloneCarets]). */
   fun cloneCarets(above: Boolean, times: Int, repeated: Boolean) = onRd {
@@ -9337,6 +9346,7 @@ class ClientSession(
       caretPast = session?.primary?.past ?: 0,
       anchorPast = session?.primary?.anchorPast ?: 0,
       columnMode = session?.columnMode == true,
+      insertMode = session?.insertMode != false,
       otherCarets = session?.run { carets - primary }.orEmpty(),
       caretToShow = caretToShow,
       caretFromTop = scrollsRestored[path]?.takeIf { it.first == caretToShow }?.second,

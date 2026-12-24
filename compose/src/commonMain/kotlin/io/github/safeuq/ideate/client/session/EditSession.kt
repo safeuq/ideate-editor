@@ -456,6 +456,15 @@ class EditSession(
       caretModel.columnMode = value
     }
 
+  val insertMode
+    get() = caretModel.insertMode
+
+  /** `ToggleInsertStateAction`. */
+  fun toggleInsertMode() {
+    caretModel.insertMode = !insertMode
+    report(emptyList())
+  }
+
   /**
    * Whether typing, Backspace, Delete and Paste go to the backend as finished changes (D59). It
    * knows neither [columnMode] nor carets behind a line's end, and would delete other text.
@@ -644,12 +653,14 @@ class EditSession(
 
   // ---- User actions ----
 
-  fun type(character: Char) =
+  fun type(character: Char) {
+    // The mode of the key press, also when the letter is replayed later.
+    val inserts = insertMode
     perform(atEveryCaret = true) {
-      if (editsColumns) {
+      if (editsColumns || !inserts) {
         val group = identity.fileId?.let(::RdDocGroupId)
-        return@perform editColumns("#", "#Typing", group, group) {
-          replaceInColumns(it, character.toString())
+        return@perform editHere("#", "#Typing", group, group) {
+          if (inserts) replaceInColumns(it, character.toString()) else overwrite(it, character)
         }
       }
       val typed =
@@ -664,9 +675,15 @@ class EditSession(
         }
       if (typed) sendTransparentMarker()
     }
+  }
 
-  fun enter() =
+  fun enter() {
+    val inserts = insertMode
     perform(atEveryCaret = true) {
+      if (!inserts) {
+        if (!isWritable()) return@perform refused()
+        return@perform editHere("#Enter", "#Typing", null, null, ::toNextLine)
+      }
       editorAction("EditorEnter", "#Enter", "#Typing", null) { caret ->
         val offset = caret.selectionStart
         val lineStart = text.lastIndexOf('\n', offset - 1) + 1
@@ -674,6 +691,7 @@ class EditSession(
         replaceSelection(caret, "\n" + indent)
       }
     }
+  }
 
   /**
    * Pastes [text] the way JetBrains Client does (docs/edit-protocol.md, "Paste"): the backend's
@@ -688,7 +706,7 @@ class EditSession(
       if (columnMode && carets.size == 1) addCaretsToPaste(text)
       val parts = pastedParts(text, carets.size).iterator()
       if (editsColumns)
-        return@perform editColumns("Paste", "Paste", null, null) { caret ->
+        return@perform editHere("Paste", "Paste", null, null) { caret ->
           val part = parts.next()
           if (part.isEmpty() && !caret.hasSelection) null else replaceInColumns(caret, part)
         }
@@ -731,7 +749,7 @@ class EditSession(
   fun backspace() =
     perform(atEveryCaret = true) {
       if (editsColumns)
-        return@perform editColumns(
+        return@perform editHere(
           "#Backspace",
           "#Backspace",
           null,
@@ -745,7 +763,7 @@ class EditSession(
     perform(atEveryCaret = true) {
       if (editsColumns) {
         val several = carets.size > 1
-        return@perform editColumns("#Delete", "#Delete", null, RdDelGroupId()) {
+        return@perform editHere("#Delete", "#Delete", null, RdDelGroupId()) {
           deleteInColumns(it, several)
         }
       }
@@ -772,7 +790,7 @@ class EditSession(
       val range = { caret: Int -> deleteToWordRange(text, caret, camelWords, toStart) }
       // The backend takes a selection behind the line's end for none and would delete a word.
       if (carets.any { it.hasSelection && it.selectionStart == it.selectionEnd })
-        return@perform editColumns(name, name, null, RdDelGroupId()) { caret ->
+        return@perform editHere(name, name, null, RdDelGroupId()) { caret ->
           if (caret.hasSelection) deleteSelection(caret)
           else
             range(caret.offset).let { (start, end) ->
@@ -1417,10 +1435,11 @@ class EditSession(
   )
 
   /**
-   * An edit in column selection mode, worked out here with IntelliJ's rules for it and sent as
-   * [replace] is: finished, with the empty command after it that asks for its check.
+   * An edit in column selection or overwrite mode, which the backend doesn't know: worked out here
+   * with IntelliJ's rules and sent as [replace] is, finished, with the empty command after it that
+   * asks for its check.
    */
-  private fun editColumns(
+  private fun editHere(
     startName: String,
     finishName: String,
     startGroup: RdCmdGroupId?,
@@ -1454,6 +1473,46 @@ class EditSession(
   private fun replaceInColumns(caret: EditorCaret, inserted: String): CaretEdit =
     if (inserted.isEmpty()) deleteSelection(caret)
     else replaceSelection(caret, " ".repeat(caret.startPast) + inserted)
+
+  /**
+   * `EditorModificationUtilEx.insertStringAtCaret` in overwrite mode: the selection goes, and the
+   * character after it unless the line ends there. The second half of a surrogate pair only joins
+   * the first, which took the character's place.
+   */
+  private fun overwrite(caret: EditorCaret, character: Char): CaretEdit {
+    val start = caret.selectionStart
+    val end = caret.selectionEnd
+    val joins = character.isLowSurrogate() && text.getOrNull(start - 1)?.isHighSurrogate() == true
+    val atLineEnd = end == text.length || text[end] == '\n'
+    val overwritten = if (joins || atLineEnd) end else Character.offsetByCodePoints(text, end, 1)
+    return CaretEdit(
+      start,
+      text.substring(start, overwritten),
+      " ".repeat(caret.startPast) + character,
+    )
+  }
+
+  /**
+   * `EnterAction.insertNewLineAtCaret` in overwrite mode: the selection goes and the caret moves to
+   * the next line's start. Only the last line gets a new one after it.
+   */
+  private fun toNextLine(caret: EditorCaret): CaretEdit {
+    val start = caret.selectionStart
+    val selected = text.substring(start, caret.selectionEnd)
+    // An empty document has no line at all (`Document.getLineCount`).
+    if (selected.length == text.length) return deleteSelection(caret)
+    val lineEnd = text.indexOf('\n', caret.selectionEnd)
+    if (lineEnd >= 0)
+      return CaretEdit(
+        start,
+        selected,
+        "",
+        caretAfter = lineEnd + 1 - selected.length,
+        movesOnly = selected.isEmpty(),
+      )
+    if (selected.isEmpty()) return CaretEdit(text.length, "", "\n")
+    return CaretEdit(start, text.substring(start), text.substring(caret.selectionEnd) + "\n")
+  }
 
   /** `BackspaceAction.doBackSpaceAtCaret`: behind the line's end only the caret moves. */
   private fun backspaceInColumns(caret: EditorCaret): CaretEdit? {

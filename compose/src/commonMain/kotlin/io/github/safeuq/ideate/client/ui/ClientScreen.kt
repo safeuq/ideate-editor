@@ -2593,6 +2593,7 @@ private fun EditorWindowView(
             selectRanges = session::selectRanges,
             placeCarets = session::placeCarets,
             toggleColumnMode = session::toggleColumnMode,
+            toggleInsertMode = session::toggleInsertMode,
             cloneCarets = session::cloneCarets,
             hintClicked = session::hintClicked,
             hintMenu = session::hintMenu,

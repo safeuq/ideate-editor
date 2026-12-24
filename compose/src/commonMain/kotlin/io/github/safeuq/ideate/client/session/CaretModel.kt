@@ -39,6 +39,9 @@ internal class CaretModel(val identity: EditorIdentity) {
   /** Column selection mode (`EditorEx.isColumnMode`), on this side only. */
   var columnMode = false
 
+  /** Typing inserts; false: it overwrites (`EditorEx.isInsertMode`), on this side only. */
+  var insertMode = true
+
   /** The columns as this editor draws them, from when [columnMode] was turned on. */
   var lineColumns: LineColumns? = null
 

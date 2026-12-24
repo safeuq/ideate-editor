@@ -13,5 +13,4 @@ internal val MISSING_ACTIONS: Map<String, String> = buildMap {
   put("PreviousEditorTab", "Select Previous Tab in Multi-Editor File")
   put("OpenInRightSplit", "Open in Right Split")
   put("EditSourceInNewWindow", "Open Tab in New Window")
-  put("EditorToggleInsertState", "Toggle Insert/Overwrite")
 }

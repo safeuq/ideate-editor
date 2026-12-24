@@ -529,6 +529,8 @@ class EditorActions(
   val placeCarets: ((List<CaretPlace>) -> Unit)? = null,
   /** Column selection mode on or off (ClientSession.toggleColumnMode); null as [moveCarets]. */
   val toggleColumnMode: ((LineColumns) -> Unit)? = null,
+  /** Insert or overwrite (ClientSession.toggleInsertMode); null where nothing is typed. */
+  val toggleInsertMode: (() -> Unit)? = null,
   /** More carets above or below in that mode, or fewer (ClientSession.cloneCarets). */
   val cloneCarets: (above: Boolean, times: Int, repeated: Boolean) -> Unit = { _, _, _ -> },
   /**
@@ -2492,6 +2494,7 @@ fun EditorView(
         memory.sentMoves.clear()
         (actions.toggleColumnMode ?: return false)(lineColumns)
       }
+      "EditorToggleInsertState" -> (actions.toggleInsertMode ?: return false)()
       "EditorTextStart" -> moveTo(0, false)
       "EditorTextStartWithSelection" -> moveTo(0, true)
       "EditorTextEnd" -> moveTo(file.text.length, false)
@@ -4112,7 +4115,8 @@ fun EditorView(
               textStyle = textStyle,
               lineNumberStyle = lineNumberStyle,
               unifiedLineNumbers = unifiedLineNumbers,
-              blockCaret = editorShown.blockCaret,
+              // EditorUtil.isBlockLikeCaret: overwrite mode shows the other shape.
+              blockCaret = editorShown.blockCaret == file.insertMode,
               displayedNumber =
                 if (!isWrapped) displayedLineNumber(editorShown.lineNumeration, row, caretRow, line)
                 else

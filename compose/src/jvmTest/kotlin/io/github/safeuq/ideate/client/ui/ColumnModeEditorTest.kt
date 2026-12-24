@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
@@ -44,7 +45,13 @@ class ColumnModeEditorTest {
     EditorScheme(
       "Test",
       listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22))),
-      listOf(mapOf("CARET_ROW_COLOR" to 0xFF1E1F22, "SELECTION_BACKGROUND" to 0xFF00FF00)),
+      listOf(
+        mapOf(
+          "CARET_ROW_COLOR" to 0xFF1E1F22,
+          "SELECTION_BACKGROUND" to 0xFF00FF00,
+          "CARET_COLOR" to 0xFFFF0000,
+        ),
+      ),
       emptyMap(),
     )
   private var file by mutableStateOf(EditorFile("/a.txt", LINES, emptyList(), emptyList()))
@@ -52,6 +59,7 @@ class ColumnModeEditorTest {
   private var moved = emptyList<EditorCaret>()
   private val cloned = mutableListOf<Pair<Boolean, Boolean>>()
   private var toggled = 0
+  private var overwriteToggled = 0
   private val shownEditor = ShownEditor()
 
   private fun showEditor(check: ComposeUiTest.() -> Unit) {
@@ -67,6 +75,7 @@ class ColumnModeEditorTest {
         caretAction = { _, _, _ -> },
         placeCarets = { places = it },
         toggleColumnMode = { toggled++ },
+        toggleInsertMode = { overwriteToggled++ },
         cloneCarets = { above, _, repeated -> cloned += above to repeated },
       )
     showUi(
@@ -306,6 +315,31 @@ class ColumnModeEditorTest {
     assertEquals(true, shownEditor.perform?.invoke("\$SelectAll"))
     assertEquals(CaretPlace(LINES.length + 4, 0), places.single())
     assertEquals(false, shownEditor.perform?.invoke("ReformatCode"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/736
+   *
+   * Insert turns overwrite mode on, which shows a block for the caret
+   * (`EditorUtil.isBlockLikeCaret`).
+   */
+  @Test
+  fun `insert turns overwrite mode on and the caret is a block`() = showEditor {
+    file = file.copy(columnMode = false)
+    click(120, ROW)
+    press(Key.Insert)
+    assertEquals(1, overwriteToggled)
+    fun caretWidth(): Int {
+      val pixels = onNodeWithTag("editor").captureToImage().toPixelMap()
+      return (0 until pixels.width).count { x ->
+        (0 until pixels.height).any { pixels[x, it] == Color.Red }
+      }
+    }
+    val bar = caretWidth()
+    file = file.copy(insertMode = false)
+    waitForIdle()
+    val block = caretWidth()
+    assertTrue(bar in 1 until block, "bar $bar, block $block")
   }
 
   private companion object {
