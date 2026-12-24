@@ -19,8 +19,10 @@ import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -46,7 +48,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,7 +61,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -215,7 +215,6 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -230,7 +229,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal const val TOOLTIP_DELAY_MS = 500L
 
 /** Editor geometry in px, following IntelliJ's `EditorView` and `EditorGutterLayout` (New UI). */
-private class EditorMetrics(
+internal class EditorMetrics(
   val lineHeight: Float,
   val baseline: Float,
   val caretTop: Float,
@@ -540,7 +539,7 @@ class EditorActions(
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
-private data class ChangePopupState(
+internal data class ChangePopupState(
   val range: ChangeLines,
   val top: Float,
   val oldText: String? = null,
@@ -635,8 +634,9 @@ fun EditorView(
       if (kind != EditorKind.MAIN_EDITOR && kind != EditorKind.PREVIEW) emptyMap()
       else breakpoints.associateBy { it.line }
     }
-  val currentBreakpoints by rememberUpdatedState(breakpointsByLine)
-  val currentBreakpointList by rememberUpdatedState(breakpoints)
+  val latest = remember { EditorLatest() }
+  latest.breakpoints = breakpointsByLine
+  latest.breakpointList = breakpoints
   // A console and a diff side: no caret, no typing; text can be selected and copied.
   val readOnly = isConsole || kind == EditorKind.DIFF_SIDE || kind == EditorKind.PREVIEW
   // IntelliJ's hint grey for an empty EditorTextField (Component.infoForeground), from the theme.
@@ -702,7 +702,7 @@ fun EditorView(
           annotationProviders.map { id -> list.firstOrNull { it.providerId == id } }
         }
     }
-  val currentAnnotationsByLine by rememberUpdatedState(annotationsByLine)
+  latest.annotationsByLine = annotationsByLine
   // New UI: JBFont.regular() (getFontForText), not the editor font.
   val annotationStyle =
     remember(fonts, uiFontSize) {
@@ -962,7 +962,7 @@ fun EditorView(
       gutterIconsShown(editorShown.gutterIcons, file.gutterIcons) { visual.visualRowOf(it) }
     }
   // Read by the pointer handlers, which restart only on a new file or new metrics.
-  val currentGutterIcons by rememberUpdatedState(gutterIconsByLine)
+  latest.gutterIcons = gutterIconsByLine
   // VCS change markers (modified, added, deleted lines), only in a file's own editor.
   val changeRanges =
     remember(file.changeMarkers, lines, visual, kind) {
@@ -972,7 +972,7 @@ fun EditorView(
           .map { visual.rowRange(ChangeMarkers.lines(it, lines::lineOf)) }
           .sortedBy { it.line1 }
     }
-  val currentChangeRanges by rememberUpdatedState(changeRanges)
+  latest.changeRanges = changeRanges
   val changeRangesByLine =
     remember(changeRanges) {
       buildMap<Int, MutableList<ChangeLines>> {
@@ -981,144 +981,15 @@ fun EditorView(
         }
       }
     }
-  // The marker under the mouse pointer (hand, drawn wider) and the change popup.
-  var hoveredChange by remember(file.path) { mutableStateOf<Long?>(null) }
-  var changePopup by remember(file.path) { mutableStateOf<ChangePopupState?>(null) }
+  val hover = remember(file.path) { EditorHover() }
+  val press = remember { EditorPress() }
   val hintsByRow =
     remember(sentHints, visual, metrics, hintTexts) {
       RowHints.byRow(sentHints, visual, ::placedHint)
     }
   // The symbol under the pointer while ⌘ (Ctrl) is held, drawn as IntelliJ's CTRL_CLICKABLE.
   var link by remember(file.path, file.text) { mutableStateOf<IntRange?>(null) }
-  // Over a link of the text that a plain click follows (a console's): the hand.
-  var overTextLink by remember { mutableStateOf(false) }
-  // The mouse over the gutter: IntelliJ shows the arrow there and the I-beam over the text.
-  var overGutter by remember { mutableStateOf(false) }
-  // Over a gutter icon that does something on a click: the hand.
-  var overGutterIcon by remember { mutableStateOf(false) }
-  // A left click on a gutter icon opened its popup group here (px in the editor).
-  var gutterMenuAnchor by remember { mutableStateOf<Offset?>(null) }
-  // The editor's top-left in the window (px), for a gutter click's point.
-  var editorOrigin by remember { mutableStateOf(Offset.Zero) }
-  // The gutter icon under the pointer and the pointer's place; its tooltip once the backend
-  // answered (EditorGutterComponentImpl.computeTooltipInBackground), after TOOLTIP_DELAY_MS.
-  var hoveredGutterIcon by remember(file.path) { mutableStateOf<Pair<GutterIcon, Offset>?>(null) }
-  var gutterTooltip by remember(file.path) { mutableStateOf<Pair<Offset, String>?>(null) }
-  // The last press was a middle click or Alt+left click (invokeGutterAction's middle action).
-  var middlePress by remember { mutableStateOf(false) }
-  var fingerPress by remember { mutableStateOf(false) }
-  var shiftPress by remember { mutableStateOf(false) }
-  var controlPress by remember { mutableStateOf(false) }
-  val mousePresses = remember { MousePresses() }
-  // A click on this icon ran its action or opened its menu: no tooltip until the pointer leaves it.
-  var tooltipHiddenFor by remember(file.path) { mutableStateOf<Long?>(null) }
-  // The line whose number the pointer is over when it takes a breakpoint, and the tooltip's place:
-  // JetBrains Client's ghost breakpoint (BreakpointPromoterEditorListener) and its "Add Breakpoint"
-  // tooltip after TOOLTIP_DELAY_MS.
-  // Between the lines it is the logpoint's ghost and "Add Logpoint"
-  // (XLogpointInterLineConfigurationProvider).
-  var breakpointGhost by remember(file.path) { mutableStateOf<BreakpointGhost?>(null) }
-  val ghostLineHasBreakpoint = breakpointGhost?.let { breakpointsByLine[it.line] } != null
-  LaunchedEffect(breakpointGhost, ghostLineHasBreakpoint) {
-    val ghost = breakpointGhost ?: return@LaunchedEffect
-    val position = ghost.at
-    val interLine = ghost.type == BreakpointHoverType.INTER_LINE_ONLY
-    // A line with a breakpoint shows that breakpoint, not the ghost; the inter-line ghost shows
-    // over it.
-    if (ghostLineHasBreakpoint && !interLine) return@LaunchedEffect
-    val tooltip =
-      if (interLine) IdeateBundle.message("logpoint.add")
-      else IdeateBundle.message("breakpoint.add")
-    try {
-      delay(TOOLTIP_DELAY_MS)
-      gutterTooltip = position to tooltip
-      awaitCancellation()
-    } finally {
-      if (gutterTooltip?.second == tooltip) gutterTooltip = null
-    }
-  }
-  LaunchedEffect(hoveredGutterIcon?.first?.id) {
-    gutterTooltip = null
-    val (icon, position) = hoveredGutterIcon ?: return@LaunchedEffect
-    actions.gutterHover(icon, true)
-    try {
-      delay(TOOLTIP_DELAY_MS)
-      actions.gutterTooltip(icon) { text ->
-        if (text != null && hoveredGutterIcon?.first?.id == icon.id && tooltipHiddenFor != icon.id)
-          gutterTooltip = position to text
-      }
-      awaitCancellation()
-    } finally {
-      actions.gutterHover(icon, false)
-    }
-  }
-  // The hint under the mouse pointer (InlayMouseMotionListener.inlayUnderCursor), the pointer's
-  // place when it came there, its tooltip, and its action while ⌘ (Ctrl) is held.
-  var hoveredHint by remember(file.path) { mutableStateOf<Pair<PlacedHint, Offset>?>(null) }
-  var hintTooltip by remember(file.path) { mutableStateOf<Pair<Offset, String>?>(null) }
-  var hintLink by remember(file.path) { mutableStateOf<HoveredHint?>(null) }
-  LaunchedEffect(hoveredHint?.first?.id) {
-    hintTooltip = null
-    val (placed, position) = hoveredHint ?: return@LaunchedEffect
-    if (placed.hint.kind == InlineHint.Kind.DECLARATIVE)
-      hintTooltip = placed.hint.tooltip?.takeIf { it.isNotBlank() }?.let { position to it }
-    else
-      actions.hintTooltip(placed.hint, placed.id) { text ->
-        if (text != null && hoveredHint?.first?.id == placed.id) hintTooltip = position to text
-      }
-  }
-  // The text annotation under the pointer and its tooltip's place; the tooltip after
-  // TOOLTIP_DELAY_MS, in the gutter icon's tooltip.
-  var hoveredAnnotation by
-    remember(file.path) { mutableStateOf<Pair<LineAnnotation, Offset>?>(null) }
-  LaunchedEffect(hoveredAnnotation?.first) {
-    val (annotation, position) = hoveredAnnotation ?: return@LaunchedEffect
-    val tooltip = annotation.tooltip?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
-    try {
-      delay(TOOLTIP_DELAY_MS)
-      gutterTooltip = position to tooltip
-      awaitCancellation()
-    } finally {
-      if (gutterTooltip?.second == tooltip) gutterTooltip = null
-    }
-  }
-  // The problems under the resting mouse pointer and where the pointer is; shown after
-  // TOOLTIP_DELAY_MS. List of highlights at the offset, most severe first.
-  var hovered by remember(file.path) { mutableStateOf<Pair<List<Highlight>, Offset>?>(null) }
-  var hoverShown by remember(file.path) { mutableStateOf<Pair<List<Highlight>, Offset>?>(null) }
-  // The pointer is over the popup: keep it, so its fix link can be clicked.
-  var overHoverPopup by remember(file.path) { mutableStateOf(false) }
-  LaunchedEffect(hovered?.first?.map { it.id }, overHoverPopup) {
-    if (overHoverPopup) return@LaunchedEffect
-    val resting = hovered
-    if (resting == null) {
-      // Time to move the pointer from the problem down into the popup.
-      delay(HOVER_HIDE_DELAY_MS)
-      hoverShown = null
-      return@LaunchedEffect
-    }
-    if (resting.first.map { it.id }.toSet() == hoverShown?.first?.map { it.id }?.toSet())
-      return@LaunchedEffect
-    hoverShown = null
-    delay(TOOLTIP_DELAY_MS)
-    hoverShown = resting
-  }
-  // The pointer over the scrollbar stripe at a line out of view, and the pointer's y: IntelliJ
-  // shows that part of the file (EditorMarkupModelImpl.showToolTipByMouseMove →
-  // EditorFragmentRenderer), the first time after 300 ms, then following the pointer at once.
-  var stripeLine by remember(file.path) { mutableStateOf<Pair<Int, Float>?>(null) }
-  var stripeShown by remember(file.path) { mutableStateOf<Pair<Int, Float>?>(null) }
-  // The pointer on the stripe near marks of lines in view: their problems' texts, and the y of the
-  // nearest mark's middle (showToolTipByMouseMove's second half, getNearestRangeHighlighter).
-  var stripeMarks by remember(file.path) { mutableStateOf<Pair<List<Highlight>, Float>?>(null) }
-  LaunchedEffect(stripeLine != null) {
-    if (stripeLine == null) {
-      stripeShown = null
-      return@LaunchedEffect
-    }
-    delay(FRAGMENT_DELAY_MS)
-    snapshotFlow { stripeLine }.collect { stripeShown = it }
-  }
+  hover.Effects(actions, breakpointsByLine)
   val linkStyle =
     remember(scheme) {
       scheme.style(listOf(listOf("CTRL_CLICKABLE"))).let {
@@ -1210,14 +1081,14 @@ fun EditorView(
         }
     }
   // The mouse handlers outlive a composition.
-  val currentHints by rememberUpdatedState(hintsByRow)
-  val currentVisual by rememberUpdatedState(visual)
-  val currentFile by rememberUpdatedState(file)
+  latest.hints = hintsByRow
+  latest.visual = visual
+  latest.file = file
   /** How far (px) [row] is moved right as the part of a line after a soft wrap. */
-  fun wrapIndent(row: Int): Float = currentVisual.rows.getOrNull(row)?.wrap?.indent ?: 0f
+  fun wrapIndent(row: Int): Float = latest.visual.rows.getOrNull(row)?.wrap?.indent ?: 0f
   fun columnsOf(row: Int): RowColumns =
     RowColumns.of(
-      currentVisual.text(row, currentFile.text),
+      latest.visual.text(row, latest.file.text),
       metrics.charWidth,
       measurer,
       textStyle,
@@ -1228,13 +1099,13 @@ fun EditorView(
   fun caretX(row: Int, column: Int, hintsPassed: Int? = null): Float =
     wrapIndent(row) +
       columnsOf(row).x(column) +
-      (currentHints[row]?.caretShift(column, hintsPassed) ?: 0f)
+      (latest.hints[row]?.caretShift(column, hintsPassed) ?: 0f)
   /** [CaretMove.hintsPassed] of a caret put at [x] px from the text's left edge. */
   fun hintsPassedAt(row: Int, column: Int, x: Float): Int? =
-    currentHints[row]?.passedAt(column, x - wrapIndent(row), columnsOf(row))
+    latest.hints[row]?.passedAt(column, x - wrapIndent(row), columnsOf(row))
   /** The column of [row] at [x] px from the text's left edge, with its fraction. */
   fun columnAtTextX(row: Int, x: Float): Float =
-    (currentHints[row] ?: RowHints.NONE).columnAt(x - wrapIndent(row), columnsOf(row))
+    (latest.hints[row] ?: RowHints.NONE).columnAt(x - wrapIndent(row), columnsOf(row))
   /** The column of [row] at [x] px in the editor, with its fraction. */
   fun columnAt(row: Int, x: Float): Float = columnAtTextX(row, x - metrics.gutterWidth + scroll.x)
   // IndentGuideRenderer: a guide is drawn on the lines after its start line and before its end
@@ -1258,10 +1129,8 @@ fun EditorView(
   // moving up and down, and the drag start, live here.
   val caret = file.caret
   val carets = remember(file) { file.carets }
-  val keptColumns = remember(file.path) { KeptColumns() }
-  keptColumns.typedAt = file.typedAt
-  val sentMoves = remember(file.path) { SentMoves() }
-  val lastAction = remember(file.path) { LastAction() }
+  val memory = remember(file.path) { EditorCaretMemory(addedLogpointBox) }
+  memory.keptColumns.typedAt = file.typedAt
   // ParameterInfoController closes the hint when the caret leaves the call's argument range. The
   // backend widens the range as you type inside it; the wait lets that update arrive first.
   LaunchedEffect(caret, parameterInfo?.from, parameterInfo?.to) {
@@ -1270,38 +1139,26 @@ fun EditorView(
     delay(PARAMETER_INFO_CLOSE_DELAY_MILLIS)
     actions.closeParameterInfo()
   }
-  // IntelliJ's light bulb (IntentionHintComponent). JetBrains Client asks for it about 280 ms
-  // after each caret stop; it is asked again when the text or the problems change.
-  var bulb by remember(file.path) { mutableStateOf<String?>(null) }
-  var focused by remember { mutableStateOf(false) }
-  // Focus in a child (the logpoint box's field): its keys are not the editor's.
-  var focusInChild by remember { mutableStateOf(false) }
+  val focus = remember { EditorFocus() }
   // IntentionsUIImpl.update: only the editor that has the focus (not a Log box in it) shows one.
-  val ownsFocus = focused && !focusInChild
-  LaunchedEffect(caret) { bulb = null }
+  val ownsFocus = focus.focused && !focus.focusInChild
+  LaunchedEffect(caret) { memory.bulb = null }
   LaunchedEffect(caret, file.text, file.highlights, ownsFocus) {
     if (readOnly || !ownsFocus) return@LaunchedEffect
     delay(BULB_DELAY_MILLIS)
-    actions.bulbAt(caret) { bulb = it }
+    actions.bulbAt(caret) { memory.bulb = it }
   }
-  var dragAnchor by remember(file.path) { mutableIntStateOf(0) }
   // The lines with a logpoint box above them, and the box an arrow key moves the caret into.
   val logpointBoxLines =
     remember(breakpointsByLine, logpointBoxes) {
       breakpointsByLine.filterValues { it.id.toString() in logpointBoxes }.keys
     }
-  var logpointFocus by remember { mutableStateOf<LogpointArrows.IntoBox?>(null) }
-  // A box opened while this file shows takes focus (createEditorsForOpenEditors(true)); the value
-  // already there when the view opened is an old one (editorOpened: no focus).
-  val shownAdded = remember(file.path) { mutableStateOf(addedLogpointBox) }
   LaunchedEffect(addedLogpointBox) {
-    if (addedLogpointBox == shownAdded.value) return@LaunchedEffect
-    shownAdded.value = addedLogpointBox
+    if (addedLogpointBox == memory.shownAdded) return@LaunchedEffect
+    memory.shownAdded = addedLogpointBox
     val line = breakpoints.firstOrNull { it.id.toString() == addedLogpointBox?.key }?.line
-    if (line != null) logpointFocus = LogpointArrows.IntoBox(line, 0)
+    if (line != null) focus.logpointFocus = LogpointArrows.IntoBox(line, 0)
   }
-  var caretOn by remember { mutableStateOf(true) }
-  val focusRequester = remember { FocusRequester() }
   // Each file keeps its own scroll position, as each of IntelliJ's tabs does.
   val ownPlaces = remember { EditorPlaces() }
   val place = (places ?: ownPlaces).of(file.path)
@@ -1315,7 +1172,7 @@ fun EditorView(
   val stickyScroll = rememberCoroutineScope()
   // The pointer handlers below live across recompositions; they must read the current text, not the
   // first one.
-  val currentLines by rememberUpdatedState(lines)
+  latest.lines = lines
   // Every line ↔ y goes through it (IntelliJ's EditorCoordinateMapper, issue 460).
   // Logpoints' block inlays (XLogpointEditor) above their rows; none on a line inside a fold.
   val logpointGaps =
@@ -1353,12 +1210,12 @@ fun EditorView(
         (logpointGaps[row] ?: 0) + vision
       }
     }
-  val currentRowGaps by rememberUpdatedState(rowGaps)
+  latest.rowGaps = rowGaps
   // The inter-line ghost opens a gap: the number above moves up and the one below down, 300 ms
   // EASE_IN_OUT both ways; another gap starts from 0 (EditorGutterComponentImpl
   // .updateInterLineShiftState → InterLineShiftAnimationImpl.startShift / stopShift).
   val interLineTarget =
-    breakpointGhost
+    hover.breakpointGhost
       ?.takeIf { it.type == BreakpointHoverType.INTER_LINE_ONLY && it.line < lines.starts.size }
       ?.let { ghost ->
         val rowBelow = visual.visualRowOf(lines.starts[ghost.line])
@@ -1387,12 +1244,12 @@ fun EditorView(
     remember(breakpoints) {
       breakpoints.filter { it.placement == "INTER_LINE" }.mapTo(HashSet()) { it.line }
     }
-  val currentInterLineLines by rememberUpdatedState(interLineLines)
+  latest.interLineLines = interLineLines
   val mapper =
     remember(metrics.lineHeight, visual.rowCount, rowGaps) {
       EditorCoordinateMapper(metrics.lineHeight.roundToInt(), visual.rowCount, rowGaps)
     }
-  val currentMapper by rememberUpdatedState(mapper)
+  latest.mapper = mapper
   /**
    * The [entries] above the text of [row], or behind it, [left] px from the text's left edge
    * (`BlockCodeVisionInlayRenderer`, `InlineCodeVisionInlayRenderer`).
@@ -1417,10 +1274,10 @@ fun EditorView(
         codeVision.names,
         visionBounds,
         { entry, place, action ->
-          val y = currentMapper.visualLineToY(row) - if (above) height else 0
+          val y = latest.mapper.visualLineToY(row) - if (above) height else 0
           val point = Offset(left + place.x, y + place.y) / density.density
           // Up, Down, Enter and Escape for the list a click may open.
-          focusRequester.requestFocus()
+          focus.focusRequester.requestFocus()
           actions.codeVisionClicked(
             entry,
             IntOffset(point.x.roundToInt(), point.y.roundToInt()),
@@ -1440,26 +1297,28 @@ fun EditorView(
           .wrapContentWidth(Alignment.Start, unbounded = true),
       )
     }
-  val currentFoldAnchors by rememberUpdatedState(foldAnchors)
-  val currentLookup by rememberUpdatedState(lookup)
+  latest.foldAnchors = foldAnchors
+  latest.lookup = lookup
 
   // IntelliJ hides the completion popup when the editor stops showing (LookupImpl's hideNotify).
   // The
   // popup is a window of its own, so on a phone held upright it would float over the tool window
   // page the pager slid to; the editor loses focus then, and with it the popup. Tapping a popup row
   // doesn't take focus, so choosing an item still works.
-  LaunchedEffect(focused) { if (!focused && lookup != null) actions.lookupKey(LookupKey.CANCEL) }
+  LaunchedEffect(focus.focused) {
+    if (!focus.focused && lookup != null) actions.lookupKey(LookupKey.CANCEL)
+  }
 
   // A step over a hint or a wrap moves the caret too, but not its offset.
-  LaunchedEffect(carets, keptColumns.sides, focused, caretBlinking) {
-    caretOn = true
+  LaunchedEffect(carets, memory.keptColumns.sides, focus.focused, caretBlinking) {
+    focus.caretOn = true
     // Caret blinking off (IS_CARET_BLINKING): the caret stays on, no loop
     // (EditorSettingsExternalizable.java:80).
     if (!caretBlinking.blinking) return@LaunchedEffect
-    while (focused) {
+    while (focus.focused) {
       delay(caretBlinking.periodMillis)
       // Blinking off: the caret stays on (caretOnAfter); on: it toggles.
-      caretOn = caretOnAfter(caretBlinking.blinking, caretOn)
+      focus.caretOn = caretOnAfter(caretBlinking.blinking, focus.caretOn)
     }
   }
 
@@ -1501,14 +1360,14 @@ fun EditorView(
   // chosen in Search Everywhere): centre its line, as IntelliJ's navigation does. The backend sends
   // no scroll message for it. A reopened file with a saved scroll position puts the caret line
   // back that far below the top instead.
-  val areRowsKnown by rememberUpdatedState(!isWrapped || wrapWidth > 0f)
+  latest.areRowsKnown = !isWrapped || wrapWidth > 0f
   LaunchedEffect(file.path, file.caretToShow) {
     if (file.caretToShow == 0) return@LaunchedEffect
     // Shown before this view was built, or before another tab was selected.
     if (places != null && place.caretShown == file.caretToShow) return@LaunchedEffect
     // A file opened by the navigation itself has no layout yet.
     val height = snapshotFlow {
-      if (areRowsKnown) listState.layoutInfo.viewportSize.height else 0
+      if (latest.areRowsKnown) listState.layoutInfo.viewportSize.height else 0
     }
       .first { it > 0 }
     place.caretShown = file.caretToShow
@@ -1516,7 +1375,7 @@ fun EditorView(
     val lineHeight = mapper.lineHeight
     val fromTop = file.caretFromTop
     if (file.caretMakeVisible) {
-      val row = currentVisual.visualRowOf(caret)
+      val row = latest.visual.visualRowOf(caret)
       val layout = listState.layoutInfo
       val shown = layout.visibleItemsInfo.firstOrNull { it.index == row }
       if (
@@ -1530,11 +1389,11 @@ fun EditorView(
     // which lays out at once, throws.
     if (fromTop == null) {
       listState.requestScrollToItem(
-        maxOf(0, currentVisual.visualRowOf(caret) - height / lineHeight / 2),
+        maxOf(0, latest.visual.visualRowOf(caret) - height / lineHeight / 2),
       )
     } else {
       val (row, offset) =
-        restoredScroll(currentVisual.visualRowOf(caret), fromTop * density.density, lineHeight)
+        restoredScroll(latest.visual.visualRowOf(caret), fromTop * density.density, lineHeight)
       listState.requestScrollToItem(row, offset)
     }
   }
@@ -1545,8 +1404,8 @@ fun EditorView(
     snapshotFlow {
       if (listState.layoutInfo.visibleItemsInfo.isEmpty()) return@snapshotFlow null
       val caretTop =
-        currentMapper.visualLineToY(currentVisual.visualRowOf(currentFile.caret)) -
-          currentMapper.scrollY(
+        latest.mapper.visualLineToY(latest.visual.visualRowOf(latest.file.caret)) -
+          latest.mapper.scrollY(
             listState.firstVisibleItemIndex,
             listState.firstVisibleItemScrollOffset,
           )
@@ -1554,7 +1413,7 @@ fun EditorView(
     }
       .collect { fromTop ->
         place.caretRow =
-          fromTop?.let { it * density.density }?.let { it..(it + currentMapper.lineHeight) }
+          fromTop?.let { it * density.density }?.let { it..(it + latest.mapper.lineHeight) }
         if (fromTop != null && !readOnly) actions.caretFromTop(file.path, fromTop)
       }
   }
@@ -1563,16 +1422,16 @@ fun EditorView(
   // shorter
   // (on Android the soft keyboard takes the lower half of the screen).
   val caretLine = lines.lineOf(caret)
-  val isBeforeWrap = keptColumns.isBeforeWrap(file.primaryCaret)
+  val isBeforeWrap = memory.keptColumns.isBeforeWrap(file.primaryCaret)
   val caretRow = visual.visualRowOf(caret, isBeforeWrap)
   val caretsByRow =
-    remember(carets, visual, keptColumns.sides) {
-      carets.groupBy { keptColumns.rowOf(it, visual) }
+    remember(carets, visual, memory.keptColumns.sides) {
+      carets.groupBy { memory.keptColumns.rowOf(it, visual) }
     }
   // The caret's column in the drawn row: past a placeholder on a folded row it differs from the
   // offset in the line.
   val caretColumn = visual.columnOf(caretRow, caret)
-  val caretHintsPassed = keptColumns.hintsPassed(file.primaryCaret)
+  val caretHintsPassed = memory.keptColumns.hintsPassed(file.primaryCaret)
   // IntelliJ expands a collapsed region the caret moves into (FoldingModelImpl's caret listener).
   LaunchedEffect(carets, folds) {
     if (!readOnly)
@@ -1583,19 +1442,16 @@ fun EditorView(
   // By the rows without soft wraps: a caret out of view isn't followed when only the wraps change.
   val followedRow = if (isWrapped) unwrapped.value.visualRowOf(caret) else caretRow
   val viewportHeight = viewport.height
-  // The primary caret after the find bar's Select All Occurrences, which doesn't scroll to it.
-  var caretLeftOutOfView by remember(file.path) { mutableIntStateOf(-1) }
-  val heightFollowed = remember(file.path) { mutableIntStateOf(0) }
-  LaunchedEffect(followedRow, caret, isBeforeWrap, viewportHeight, focused) {
+  LaunchedEffect(followedRow, caret, isBeforeWrap, viewportHeight, focus.focused) {
     val caretNow = FollowedCaret(followedRow, caret, isBeforeWrap)
     if (place.caretFollowed == null) place.caretFollowed = caretNow
-    if (readOnly || !focused || viewportHeight == 0) return@LaunchedEffect
-    if (caret == caretLeftOutOfView) return@LaunchedEffect
-    caretLeftOutOfView = -1
+    if (readOnly || !focus.focused || viewportHeight == 0) return@LaunchedEffect
+    if (caret == memory.caretLeftOutOfView) return@LaunchedEffect
+    memory.caretLeftOutOfView = -1
     // The rows of a new width are laid out first.
     if (isWrapped) withFrameNanos {}
-    val heightBefore = heightFollowed.intValue
-    heightFollowed.intValue = viewportHeight
+    val heightBefore = memory.heightFollowed
+    memory.heightFollowed = viewportHeight
     val isMoved = place.caretFollowed != caretNow
     place.caretFollowed = caretNow
     // The scroll above to a caret put back or moved by the backend may still be to be laid out.
@@ -1713,8 +1569,8 @@ fun EditorView(
   // Once the editor is gone (its last tab closed), nothing is left to scroll: the phone's page
   // swiper, which asks this scroll before it turns a page, must not keep the old line's room.
   DisposableEffect(scroll) { onDispose { scroll.fit(0f, 0f) } }
-  LaunchedEffect(caret, caretHintsPassed, file.caretPast, viewport.width, focused) {
-    if (readOnly || !focused || viewport.width == 0) return@LaunchedEffect
+  LaunchedEffect(caret, caretHintsPassed, file.caretPast, viewport.width, focus.focused) {
+    if (readOnly || !focus.focused || viewport.width == 0) return@LaunchedEffect
     val caretX = caretX(caretRow, caretColumn + file.caretPast, caretHintsPassed)
     val textWidth = viewport.width - metrics.gutterWidth
     scroll.x =
@@ -1745,12 +1601,12 @@ fun EditorView(
       }
     }
 
-  val currentSearchHighlights by rememberUpdatedState(searchHighlights)
+  latest.searchHighlights = searchHighlights
   fun errorStripeSpots(trackHeight: Float, minMarkHeight: Float) =
     ErrorStripe.spots(
-      currentFile.highlights + currentSearchHighlights,
-      { currentVisual.visualRowOf(it) },
-      currentMapper,
+      latest.file.highlights + latest.searchHighlights,
+      { latest.visual.visualRowOf(it) },
+      latest.mapper,
       trackHeight,
       minMarkHeight,
     )
@@ -1758,14 +1614,14 @@ fun EditorView(
   /**
    * The end of the selection that stays when it is extended; the caret when nothing is selected.
    */
-  fun selectionAnchor(): Int = currentFile.primaryCaret.anchor
+  fun selectionAnchor(): Int = latest.file.primaryCaret.anchor
 
   /** Moves the primary caret; it is the only one left then. */
   fun moveTo(move: CaretMove, anchor: Int?) {
-    sentMoves.clear()
-    keptColumns.settle(currentFile.carets)
-    val target = move.offset.coerceIn(0, currentFile.text.length)
-    keptColumns.moved(currentFile.primaryCaret.id, target, move)
+    memory.sentMoves.clear()
+    memory.keptColumns.settle(latest.file.carets)
+    val target = move.offset.coerceIn(0, latest.file.text.length)
+    memory.keptColumns.moved(latest.file.primaryCaret.id, target, move)
     val placeCarets = actions.placeCarets
     if (move.past > 0 && placeCarets != null)
       placeCarets(listOf(CaretPlace(target, anchor ?: target, move.past)))
@@ -1777,16 +1633,16 @@ fun EditorView(
 
   /** Moves every caret, as `EditorActionHandler.ForEachCaret` does. */
   fun moveEach(extend: Boolean, move: (EditorCaret) -> CaretMove) {
-    val now = currentFile
+    val now = latest.file
     val moveCarets = actions.moveCarets
     val shown = if (moveCarets == null) listOf(now.primaryCaret) else now.carets
-    keptColumns.settle(shown)
+    memory.keptColumns.settle(shown)
     val moved =
-      sentMoves.latest(shown, now.text).map { caret ->
+      memory.sentMoves.latest(shown, now.text).map { caret ->
         val to = move(caret)
         val target = to.offset.coerceIn(0, now.text.length)
         val anchor = if (extend) caret.anchor else target
-        keptColumns.moved(caret.id, target, to)
+        memory.keptColumns.moved(caret.id, target, to)
         EditorCaret(
           caret.id,
           target,
@@ -1796,7 +1652,7 @@ fun EditorView(
           if (extend) caret.anchorPast else to.past,
         )
       }
-    sentMoves.sent(moved)
+    memory.sentMoves.sent(moved)
     if (moveCarets != null && (moved.size > 1 || now.columnMode)) moveCarets(moved)
     else moved.single().let { actions.moveCaret(it.offset, it.anchor) }
   }
@@ -1806,7 +1662,7 @@ fun EditorView(
    * ([Folding.caretAfterCollapse]), so the caret effect does not expand it again.
    */
   fun foldKeepingCaret(changes: Map<Long, Boolean>) {
-    val now = currentFile
+    val now = latest.file
     fun after(caret: EditorCaret) =
       Folding.caretAfterCollapse(now.foldRegions, changes, caret.offset)
     if (now.carets.any { after(it) != null })
@@ -1827,7 +1683,7 @@ fun EditorView(
         character != 0xFFFF &&
         Character.getType(character) != Character.PRIVATE_USE.toInt()
     if (!file.editable || event.isMetaPressed || event.isCtrlPressed || !isText) return false
-    lastAction.id = null
+    memory.lastAction.id = null
     actions.type(character.toChar())
     return true
   }
@@ -1835,7 +1691,7 @@ fun EditorView(
   val clipboard = LocalClipboardManager.current
 
   fun copy() {
-    val copiedText = copiedText(currentFile.text, currentFile.carets)
+    val copiedText = copiedText(latest.file.text, latest.file.carets)
     if (copiedText.isEmpty()) return
     clipboard.setText(AnnotatedString(copiedText))
     actions.copied(copiedText)
@@ -1850,9 +1706,9 @@ fun EditorView(
   }
 
   fun cut() {
-    val now = currentFile
+    val now = latest.file
     copy()
-    sentMoves.clear()
+    memory.sentMoves.clear()
     val primary = now.primaryCaret
     if (now.otherCarets.isNotEmpty() || primary.past > 0 || primary.anchorPast > 0)
       return actions.cutAtCarets()
@@ -1870,60 +1726,60 @@ fun EditorView(
   val keyboardTarget =
     object : EditorTextTarget {
       override fun type(character: Char) {
-        if (currentFile.editable) actions.type(character)
+        if (latest.file.editable) actions.type(character)
       }
 
       // Like a hardware Enter: with the completion popup open it takes the selected item.
       override fun enter() {
-        if (currentLookup != null) actions.lookupKey(LookupKey.ACCEPT)
-        else if (currentFile.editable) actions.key(EditorKey.ENTER)
+        if (latest.lookup != null) actions.lookupKey(LookupKey.ACCEPT)
+        else if (latest.file.editable) actions.key(EditorKey.ENTER)
       }
 
       override fun backspace() {
-        if (currentFile.editable) actions.key(EditorKey.BACKSPACE)
+        if (latest.file.editable) actions.key(EditorKey.BACKSPACE)
       }
 
       override fun delete() {
-        if (currentFile.editable) actions.key(EditorKey.DELETE)
+        if (latest.file.editable) actions.key(EditorKey.DELETE)
       }
 
       override fun paste(text: String) {
-        if (currentFile.editable && text.isNotEmpty()) actions.paste(text)
+        if (latest.file.editable && text.isNotEmpty()) actions.paste(text)
       }
 
       override fun pasteClipboard() {
-        if (currentFile.editable) pasteFromClipboard()
+        if (latest.file.editable) pasteFromClipboard()
       }
 
       override fun copy() = copySelection()
 
       override fun cut() {
-        if (currentFile.editable) cutSelection()
+        if (latest.file.editable) cutSelection()
       }
 
-      override fun selectAll() = actions.moveCaret(currentFile.text.length, 0)
+      override fun selectAll() = actions.moveCaret(latest.file.text.length, 0)
 
       override fun undo() = actions.undo()
 
       override fun redo() = actions.redo()
 
       override fun textBeforeCaret(count: Int): String {
-        val caretNow = currentFile.caret
-        return currentFile.text.substring(maxOf(0, caretNow - count), caretNow)
+        val caretNow = latest.file.caret
+        return latest.file.text.substring(maxOf(0, caretNow - count), caretNow)
       }
 
       override fun textAfterCaret(count: Int): String {
-        val caretNow = currentFile.caret
-        return currentFile.text.substring(
+        val caretNow = latest.file.caret
+        return latest.file.text.substring(
           caretNow,
-          minOf(currentFile.text.length, caretNow + count),
+          minOf(latest.file.text.length, caretNow + count),
         )
       }
 
       override fun selectedText(): String {
-        val start = minOf(currentFile.selectionStart, currentFile.selectionEnd)
-        val end = maxOf(currentFile.selectionStart, currentFile.selectionEnd)
-        return currentFile.text.substring(start, end)
+        val start = minOf(latest.file.selectionStart, latest.file.selectionEnd)
+        val end = maxOf(latest.file.selectionStart, latest.file.selectionEnd)
+        return latest.file.text.substring(start, end)
       }
     }
 
@@ -1934,7 +1790,7 @@ fun EditorView(
   fun showMatch(range: IntRange) {
     if (find.inSelection) find.scopedMatch = range
     else actions.moveCaret(range.last + 1, range.first)
-    val row = currentVisual.visualRowOf(range.first)
+    val row = latest.visual.visualRowOf(range.first)
     val layout = listState.layoutInfo
     val item = layout.visibleItemsInfo.firstOrNull { it.index == row }
     if (
@@ -1946,7 +1802,7 @@ fun EditorView(
       stickyScroll.launch { listState.scrollToItem(maxOf(0, row - shown / 2)) }
     }
     val (startX, endX) =
-      matchXs(currentVisual, row, range, columnsOf(row), currentHints[row] ?: RowHints.NONE)
+      matchXs(latest.visual, row, range, columnsOf(row), latest.hints[row] ?: RowHints.NONE)
     scroll.x =
       sidewaysScrollToShow(
         scroll.x,
@@ -1963,7 +1819,7 @@ fun EditorView(
    * several lines selected searches in them for a new query (`FindUtil.configureFindModel`).
    */
   fun openFind(replace: Boolean) {
-    val now = currentFile
+    val now = latest.file
     val low = minOf(now.selectionStart, now.selectionEnd)
     val high = maxOf(now.selectionStart, now.selectionEnd)
     val selected = now.text.substring(low, high)
@@ -1985,7 +1841,7 @@ fun EditorView(
    */
   fun findStep(forward: Boolean) {
     if (find.options.query.isEmpty()) find.options = lastFindOptions
-    val now = currentFile
+    val now = latest.file
     val result = findIn(now, find)
     find.result = result
     val ranges = (result as? FindResult.Matches)?.ranges ?: return
@@ -2004,44 +1860,39 @@ fun EditorView(
   /** Find Next and Find Previous, which can go on from an occurrence ([lastOccurrence]). */
   fun findNext(forward: Boolean) {
     val occurrence = lastOccurrence.takeUnless { find.open } ?: return findStep(forward)
-    val now = currentFile
+    val now = latest.file
     val ranges = (findAll(now.text, occurrence) as? FindResult.Matches)?.ranges.orEmpty()
     if (ranges.isNotEmpty())
       showMatch(nextMatch(ranges, now.selectionStart, now.selectionEnd, forward))
   }
-
-  var refocusAfterFind by remember { mutableIntStateOf(0) }
 
   /**
    * EditorSearchSession.selectAllOccurrences and `close`: a caret at every match. The view stays,
    * or shows the next match when typing the query didn't (Scroll to Results During Typing off).
    */
   fun selectAllMatches(select: (List<IntRange>) -> Unit) {
-    val now = currentFile
+    val now = latest.file
     val ranges = (findIn(now, find) as? FindResult.Matches)?.ranges.orEmpty()
     if (ranges.isEmpty()) return
-    sentMoves.clear()
-    caretLeftOutOfView = ranges.last().last + 1
+    memory.sentMoves.clear()
+    memory.caretLeftOutOfView = ranges.last().last + 1
     select(ranges)
     val next = ranges.firstOrNull { it.last + 1 >= now.caret }
     if (!scrollToResults && next != null) {
-      val row = currentVisual.visualRowOf(next.last + 1)
+      val row = latest.visual.visualRowOf(next.last + 1)
       val shown = listState.layoutInfo.visibleItemsInfo.size
       stickyScroll.launch { listState.scrollToItem(maxOf(0, row - shown / 2)) }
     }
     find.open = false
-    refocusAfterFind++
+    focus.refocusAfterFind++
   }
-
-  /** A replacement template with an error, e.g. "No group 2": Replace Error's message. */
-  var replaceError by remember { mutableStateOf<String?>(null) }
 
   /**
    * Replace: LivePreviewController.performReplace on the selected match, then the next one. With no
    * match selected (the caret was moved by hand) it only selects the next match.
    */
   fun replaceCurrent() {
-    val now = currentFile
+    val now = latest.file
     if (!now.editable) return
     val low = minOf(now.selectionStart, now.selectionEnd)
     val high = maxOf(now.selectionStart, now.selectionEnd)
@@ -2056,7 +1907,7 @@ fun EditorView(
       ) {
         is Replacement.Text -> built.value
         is Replacement.Malformed -> {
-          replaceError = built.message
+          focus.replaceError = built.message
           return
         }
       }
@@ -2077,7 +1928,7 @@ fun EditorView(
 
   /** Replace All: FindUtil.doReplace over every match that isn't excluded, as one change. */
   fun replaceEvery() {
-    val now = currentFile
+    val now = latest.file
     if (!now.editable) return
     val ranges = (findIn(now, find) as? FindResult.Matches)?.ranges.orEmpty()
     val excluded = movedRanges(find.excluded, find.excludedIn, now.text)
@@ -2089,7 +1940,7 @@ fun EditorView(
         ) {
           is Replacement.Text -> range to built.value
           is Replacement.Malformed -> {
-            replaceError = built.message
+            focus.replaceError = built.message
             return
           }
         }
@@ -2106,7 +1957,7 @@ fun EditorView(
 
   /** ExcludeAction.onClick: excludes the selected match, or takes it back in, and goes on. */
   fun excludeCurrent() {
-    val now = currentFile
+    val now = latest.file
     val low = minOf(now.selectionStart, now.selectionEnd)
     val high = maxOf(now.selectionStart, now.selectionEnd)
     val range = find.currentRange(low, high) ?: return
@@ -2125,7 +1976,7 @@ fun EditorView(
     find.scopedMatch = null
     find.searched = null
     if (!find.inSelection) return
-    val text = currentFile.text
+    val text = latest.file.text
     val start = find.startSelection?.takeIf { it.last < text.length }
     if (start != null && text.substring(start) == find.options.query)
       find.options = find.options.copy(query = "")
@@ -2147,18 +1998,18 @@ fun EditorView(
   fun caretAction(actionId: String, offset: Int? = null, repeated: Boolean = false): Boolean {
     val run = actions.caretAction ?: return false
     if (actionId == "SelectNextOccurrence") {
-      val now = currentFile
-      if (!repeated) lastAction.wholeWords = false
+      val now = latest.file
+      if (!repeated) memory.lastAction.wholeWords = false
       if (now.selectionStart < now.selectionEnd)
         lastOccurrence =
           FindOptions(
             now.text.substring(now.selectionStart, now.selectionEnd),
             matchCase = true,
-            wholeWords = lastAction.wholeWords,
+            wholeWords = memory.lastAction.wholeWords,
           )
-      else lastAction.wholeWords = true
+      else memory.lastAction.wholeWords = true
     }
-    sentMoves.clear()
+    memory.sentMoves.clear()
     run(actionId, offset, repeated)
     return true
   }
@@ -2171,12 +2022,12 @@ fun EditorView(
     }
 
   fun linePlaceOf(offset: Int, past: Int = 0): LinePlace =
-    currentLines.placeOf(TextPlace(offset, past), lineColumns)
+    latest.lines.placeOf(TextPlace(offset, past), lineColumns)
 
   /** The carets of the rectangle between [start] and [end]. */
   fun rectangle(start: LinePlace, end: LinePlace): List<CaretPlace> {
-    val lines = currentLines
-    val columnMode = currentFile.columnMode
+    val lines = latest.lines
+    val columnMode = latest.file.columnMode
     return blockSelection(start, end, columnMode) { lines.at(it, lineColumns, columnMode) }
   }
 
@@ -2185,16 +2036,16 @@ fun EditorView(
 
   /** What an action does only in column selection mode; false: the same as always. */
   fun columnModeAction(actionId: String, repeatedClone: Boolean): Boolean {
-    val carets = currentFile.carets
+    val carets = latest.file.carets
     // MoveCaretUpOrDownWithSelectionHandler, PageUpWithSelectionAction, PageDownWithSelectionAction
     fun clone(above: Boolean, times: Int = 1) {
-      sentMoves.clear()
+      memory.sentMoves.clear()
       actions.cloneCarets(above, times, repeatedClone)
     }
     // TextStartWithSelectionAction, TextEndWithSelectionAction.
     fun selectTo(place: LinePlace) {
-      val from = if (carets.first().id == currentFile.caretId) carets.last() else carets.first()
-      sentMoves.clear()
+      val from = if (carets.first().id == latest.file.caretId) carets.last() else carets.first()
+      memory.sentMoves.clear()
       actions.placeCarets?.invoke(rectangle(anchorPlace(from), place))
     }
     val pageRows = (viewport.height / metrics.lineHeight).toInt()
@@ -2206,7 +2057,7 @@ fun EditorView(
       "EditorPageUpWithSelection" -> clone(above = true, pageRows)
       "EditorPageDownWithSelection" -> clone(above = false, pageRows)
       "EditorTextStartWithSelection" -> selectTo(LinePlace(0, 0))
-      "EditorTextEndWithSelection" -> selectTo(linePlaceOf(currentFile.text.length))
+      "EditorTextEndWithSelection" -> selectTo(linePlaceOf(latest.file.text.length))
       else -> return false
     }
     return true
@@ -2215,11 +2066,12 @@ fun EditorView(
   /** ← and → with virtual space (`CaretImpl.moveCaretRelatively`); null: as always. */
   // The hints at the line's end come first.
   fun virtualSideMove(caret: EditorCaret, right: Boolean, extend: Boolean): CaretMove? {
-    val atLineEnd = currentFile.text.getOrElse(caret.offset) { '\n' } == '\n'
-    val row = currentVisual.visualRowOf(caret.offset)
-    val column = currentVisual.columnOf(row, caret.offset)
-    val hints = currentHints[row]?.stopsAt(column) ?: 0
-    val passed = keptColumns.hintsPassed(caret) ?: currentHints[row]?.passedByDefault(column) ?: 0
+    val atLineEnd = latest.file.text.getOrElse(caret.offset) { '\n' } == '\n'
+    val row = latest.visual.visualRowOf(caret.offset)
+    val column = latest.visual.columnOf(row, caret.offset)
+    val hints = latest.hints[row]?.stopsAt(column) ?: 0
+    val passed =
+      memory.keptColumns.hintsPassed(caret) ?: latest.hints[row]?.passedByDefault(column) ?: 0
     return when {
       caret.hasSelection && !extend ->
         if (right) CaretMove(caret.selectionEnd, past = caret.endPast)
@@ -2237,12 +2089,12 @@ fun EditorView(
   }
 
   fun performEditorAction(actionId: String): Boolean {
-    val repeatedClone = lastAction.id in CLONE_CARET_ACTIONS
-    val repeatedSelect = lastAction.id in CaretActions.SELECT_ACTIONS
-    lastAction.id = actionId
-    if (currentFile.columnMode && columnModeAction(actionId, repeatedClone)) return true
+    val repeatedClone = memory.lastAction.id in CLONE_CARET_ACTIONS
+    val repeatedSelect = memory.lastAction.id in CaretActions.SELECT_ACTIONS
+    memory.lastAction.id = actionId
+    if (latest.file.columnMode && columnModeAction(actionId, repeatedClone)) return true
     if (
-      (currentFile.otherCarets.isNotEmpty() || currentFile.caretPast != currentFile.anchorPast) &&
+      (latest.file.otherCarets.isNotEmpty() || latest.file.caretPast != latest.file.anchorPast) &&
         actionId in setOf("EditorEscape", "EditorSwapSelectionBoundaries") &&
         caretAction(actionId)
     )
@@ -2250,48 +2102,48 @@ fun EditorView(
     // The logpoint actions are the client's own (intellij.debugger.logpoints.frontend).
     if (kind == EditorKind.MAIN_EDITOR && actionId == "AddLogpoint") {
       val selection =
-        currentFile.text.substring(
-          minOf(currentFile.selectionStart, currentFile.selectionEnd),
-          maxOf(currentFile.selectionStart, currentFile.selectionEnd),
+        latest.file.text.substring(
+          minOf(latest.file.selectionStart, latest.file.selectionEnd),
+          maxOf(latest.file.selectionStart, latest.file.selectionEnd),
         )
       actions.breakpointClick(
-        Breakpoints.addLogpoint(lines.lineOf(caret), currentBreakpointList, selection),
+        Breakpoints.addLogpoint(lines.lineOf(caret), latest.breakpointList, selection),
       )
       return true
     }
     if (kind == EditorKind.MAIN_EDITOR && actionId == "EditLogpoint") {
       // isEnabled: only with a logpoint above the caret's line.
-      val logpoint = Breakpoints.logpointAt(lines.lineOf(caret), currentBreakpointList)
+      val logpoint = Breakpoints.logpointAt(lines.lineOf(caret), latest.breakpointList)
       logpoint?.let { actions.editBreakpoint(it.id.toString()) }
       return logpoint != null
     }
     LogpointArrows.intoBox(
         actionId,
-        currentFile.text,
+        latest.file.text,
         caret,
-        currentFile.selectionStart != currentFile.selectionEnd,
+        latest.file.selectionStart != latest.file.selectionEnd,
         logpointBoxLines,
       )
       ?.let {
-        logpointFocus = it
+        focus.logpointFocus = it
         return true
       }
     val line = lines.lineOf(caret)
     // Up and down go by visual rows: a collapsed region is one row.
-    val row = keptColumns.rowOf(currentFile.primaryCaret, visual)
+    val row = memory.keptColumns.rowOf(latest.file.primaryCaret, visual)
     val geometry =
       RowGeometry(::caretX, { row, x -> columnAtTextX(row, x).roundToInt() }, ::hintsPassedAt)
     // Column selection mode has virtual space, so every column can be reached on every line and
     // none has to be kept.
     fun aimedX(caret: EditorCaret) =
-      if (!currentFile.columnMode) keptColumns.of(caret, visual, geometry)
+      if (!latest.file.columnMode) memory.keptColumns.of(caret, visual, geometry)
       else {
-        val caretRow = keptColumns.rowOf(caret, visual)
+        val caretRow = memory.keptColumns.rowOf(caret, visual)
         val column = visual.columnOf(caretRow, caret.offset) + caret.past
-        caretX(caretRow, column, keptColumns.hintsPassed(caret).takeIf { caret.past == 0 })
+        caretX(caretRow, column, memory.keptColumns.hintsPassed(caret).takeIf { caret.past == 0 })
       }
     fun CaretMove.withVirtualSpace(): CaretMove {
-      if (!currentFile.columnMode || keptX == null || beforeWrap) return this
+      if (!latest.file.columnMode || keptX == null || beforeWrap) return this
       val reachedRow = visual.visualRowOf(offset)
       val reached = visual.row(reachedRow)
       if (offset != reached.end) return this
@@ -2310,7 +2162,7 @@ fun EditorView(
             if (extend) it.offset else it.selectionEnd,
             aimedX(it),
             upward,
-            keptColumns.isBeforeWrap(it),
+            memory.keptColumns.isBeforeWrap(it),
             geometry,
           )
           .withVirtualSpace()
@@ -2329,7 +2181,7 @@ fun EditorView(
       stickyScroll.launch {
         listState.scrollToItem(move.firstVisibleRow)
         moveEach(extend) {
-          val from = keptColumns.rowOf(it, visual)
+          val from = memory.keptColumns.rowOf(it, visual)
           val to = pageMove(from, visual.rowCount, move.firstVisibleRow, pageRows, down).caretRow
           rowMove(visual, to, aimedX(it), geometry).withVirtualSpace()
         }
@@ -2349,7 +2201,7 @@ fun EditorView(
         if (bottom) pageBottomRow(scrollY, height, mapper) else pageTopRow(scrollY, height, mapper)
       // The caret keeps its visual column (moveToVisualPosition with the caret's column).
       moveEach(extend) {
-        val from = keptColumns.rowOf(it, visual)
+        val from = memory.keptColumns.rowOf(it, visual)
         // How many columns further right the text of a row after a soft wrap starts.
         fun indent(row: Int) = (wrapIndent(row) / metrics.charWidth).roundToInt()
         val column = visual.columnOf(from, it.offset) + indent(from) - indent(target)
@@ -2382,7 +2234,7 @@ fun EditorView(
     // IntelliJ's smart Home (EditorActionUtil.moveCaretToLineStart, in HomeKey.kt).
     fun lineStart(extend: Boolean) =
       moveEach(extend) {
-        val shownRow = visual.row(keptColumns.rowOf(it, visual))
+        val shownRow = visual.row(memory.keptColumns.rowOf(it, visual))
         val isWrappedRow = shownRow.wrap != null
         // moveCaretToStartOfSoftWrappedLine: first the row's own start.
         // shortcut: the place left of the row's indent, where IntelliJ stops in between, is left
@@ -2406,37 +2258,43 @@ fun EditorView(
       moveEach(extend) {
         val lineStartOf = { offset: Int -> lines.starts[lines.lineOf(offset)] }
         val move =
-          lineEndMove(visual, file.text, lineStartOf, keptColumns.rowOf(it, visual), it.offset)
+          lineEndMove(
+            visual,
+            file.text,
+            lineStartOf,
+            memory.keptColumns.rowOf(it, visual),
+            it.offset,
+          )
         // Behind the hints there: the last column of the row.
         val endRow = visual.visualRowOf(move.offset, move.beforeWrap)
-        val stops = currentHints[endRow]?.stopsAt(visual.columnOf(endRow, move.offset)) ?: 0
+        val stops = latest.hints[endRow]?.stopsAt(visual.columnOf(endRow, move.offset)) ?: 0
         if (stops > 0) move.copy(hintsPassed = stops) else move
       }
     // IntelliJ's Left/Right (MoveCaretLeftOrRightHandler): with the caret inside the selection, the
     // arrow goes to its edge.
     fun leftOrRight(right: Boolean, extend: Boolean = false) =
       moveEach(extend) {
-        if (currentFile.columnMode)
+        if (latest.file.columnMode)
           virtualSideMove(it, right, extend)?.let { move ->
             return@moveEach move
           }
         val edge =
           if (extend) null
           else leftRightTarget(it.offset, it.selectionStart, it.selectionEnd, right)
-        val beforeWrap = keptColumns.isBeforeWrap(it)
+        val beforeWrap = memory.keptColumns.isBeforeWrap(it)
         fun hintsAt(offset: Int): Int {
           val hintsRow = visual.visualRowOf(offset)
-          return currentHints[hintsRow]?.stopsAt(visual.columnOf(hintsRow, offset)) ?: 0
+          return latest.hints[hintsRow]?.stopsAt(visual.columnOf(hintsRow, offset)) ?: 0
         }
         when {
-          edge == it.offset -> CaretMove(edge, hintsPassed = keptColumns.hintsPassed(it))
+          edge == it.offset -> CaretMove(edge, hintsPassed = memory.keptColumns.hintsPassed(it))
           edge != null -> CaretMove(edge)
           extend -> sideMoveSelecting(visual, it, beforeWrap, right, ::hintsAt)
           else -> {
             val hintsRow = visual.visualRowOf(it.offset)
             val passed =
-              keptColumns.hintsPassed(it)
-                ?: currentHints[hintsRow]?.passedByDefault(visual.columnOf(hintsRow, it.offset))
+              memory.keptColumns.hintsPassed(it)
+                ?: latest.hints[hintsRow]?.passedByDefault(visual.columnOf(hintsRow, it.offset))
                 ?: 0
             sideMove(visual, it.offset, beforeWrap, right, passed, ::hintsAt)
           }
@@ -2475,7 +2333,7 @@ fun EditorView(
       // caret goes to the other end of the selection and the old caret becomes the anchor, so the
       // same range stays selected.
       "EditorSwapSelectionBoundaries" ->
-        swappedCaret(caret, currentFile.selectionStart, currentFile.selectionEnd)?.let {
+        swappedCaret(caret, latest.file.selectionStart, latest.file.selectionEnd)?.let {
           actions.moveCaret(it, caret)
         }
       // EditorEscape (EscapeAction.java:27-57): the selection drops and the caret stays; not an
@@ -2483,7 +2341,7 @@ fun EditorView(
       // to the backend. The change popup, usages, Parameter Info and the lookup take Escape
       // before the keymap; this branch only runs when none of those is open.
       "EditorEscape" ->
-        escapeCaret(caret, currentFile.selectionStart, currentFile.selectionEnd)?.let {
+        escapeCaret(caret, latest.file.selectionStart, latest.file.selectionEnd)?.let {
           actions.moveCaret(it, it)
         } ?: return false
       "EditorLineStart" -> lineStart(false)
@@ -2510,7 +2368,7 @@ fun EditorView(
       "UnselectPreviousOccurrence",
       "SelectAllOccurrences" -> return caretAction(actionId, repeated = repeatedSelect)
       "EditorToggleColumnMode" -> {
-        sentMoves.clear()
+        memory.sentMoves.clear()
         (actions.toggleColumnMode ?: return false)(lineColumns)
       }
       "EditorTextStart" -> moveTo(0, false)
@@ -2550,7 +2408,7 @@ fun EditorView(
           // to the backend.
           "EditorDuplicate" -> {
             if (
-              currentFile.selectionStart != currentFile.selectionEnd ||
+              latest.file.selectionStart != latest.file.selectionEnd ||
                 duplicatedLine(file.text, caret, folds) == null
             )
               return false
@@ -2564,8 +2422,8 @@ fun EditorView(
               deletedLines(
                 file.text,
                 caret,
-                currentFile.selectionStart,
-                currentFile.selectionEnd,
+                latest.file.selectionStart,
+                latest.file.selectionEnd,
                 folds,
               ) == null
             )
@@ -2577,7 +2435,7 @@ fun EditorView(
           // EditorSplitLine (SplitLineAction.executeWriteAction): a selection goes to the
           // backend, whose Enter handler would delete it and whose caret markers we lack.
           "EditorSplitLine" -> {
-            if (currentFile.selectionStart != currentFile.selectionEnd) return false
+            if (latest.file.selectionStart != latest.file.selectionEnd) return false
             if (editable) actions.splitLine()
           }
           "\$Cut" -> if (editable) cut()
@@ -2610,11 +2468,11 @@ fun EditorView(
     // Typing on in a read-only file shows it again.
     if (key !in MODIFIER_KEYS) {
       closeReadOnlyHint?.invoke()
-      hintTooltip = null
+      hover.hintTooltip = null
     }
     // The change popup is a hint: Escape in the editor closes it.
-    if (key == Key.Escape && changePopup != null) {
-      changePopup = null
+    if (key == Key.Escape && hover.changePopup != null) {
+      hover.changePopup = null
       return true
     }
     if (usages != null) {
@@ -2657,7 +2515,7 @@ fun EditorView(
     return KeymapDispatcher.dispatch(event, keyContext) || typeCharacter(event)
   }
   // The mouse handlers outlive a composition.
-  val mouseContext by rememberUpdatedState(keyContext)
+  latest.mouseContext = keyContext
 
   /** The hint under [position] and the px from its left edge; null at once in a row without. */
   fun hintAt(position: Offset): Pair<PlacedHint, Float>? {
@@ -2667,7 +2525,7 @@ fun EditorView(
         // The line is at the bottom of its item, under a logpoint's gap.
         position.y >= it.offset + it.size - metrics.lineHeight && position.y < it.offset + it.size
       } ?: return null
-    val hints = currentHints[item.index] ?: return null
+    val hints = latest.hints[item.index] ?: return null
     val x = position.x - metrics.gutterWidth + scroll.x - wrapIndent(item.index)
     return hints.hintAt(x, columnsOf(item.index))
   }
@@ -2681,7 +2539,7 @@ fun EditorView(
     // EditorUtil.isPointOverText.
     if (hintAt(position) != null) return false
     val column = columnAt(item.index, position.x)
-    return column >= 0 && column < currentVisual.text(item.index, currentFile.text).length
+    return column >= 0 && column < latest.visual.text(item.index, latest.file.text).length
   }
 
   /**
@@ -2694,7 +2552,7 @@ fun EditorView(
       listState.layoutInfo.visibleItemsInfo.firstOrNull {
         position.y >= it.offset && position.y < it.offset + it.size
       } ?: return null
-    val icons = currentGutterIcons[item.index] ?: return null
+    val icons = latest.gutterIcons[item.index] ?: return null
     val lefts = metrics.iconLefts(icons, density.density).map { it / density.density }
     val index =
       GutterIcons.iconIndexAt(
@@ -2718,7 +2576,7 @@ fun EditorView(
         position.y >= it.offset && position.y < it.offset + it.size
       } ?: return null
     val annotation =
-      currentAnnotationsByLine[currentVisual.lineOfRow(item.index)]?.getOrNull(column)
+      latest.annotationsByLine[latest.visual.lineOfRow(item.index)]?.getOrNull(column)
         ?: return null
     return annotation to
       Offset(columns.lefts[column] + columns.widths[column], item.offset.toFloat())
@@ -2735,8 +2593,8 @@ fun EditorView(
     val left = metrics.gutterWidth - FOLDING_AREA_FROM_RIGHT * density.density
     if (position.x < left || position.x >= left + FOLDING_AREA_WIDTH * density.density) return null
     val row = rowAt(position) ?: return null
-    return currentFoldAnchors[currentVisual.lineOfRow(row)]?.takeIf {
-      currentVisual.visualRowOf(it.start) == row
+    return latest.foldAnchors[latest.visual.lineOfRow(row)]?.takeIf {
+      latest.visual.visualRowOf(it.start) == row
     }
   }
 
@@ -2745,7 +2603,7 @@ fun EditorView(
     val row = rowAt(position) ?: return null
     val column = columnAt(row, position.x)
     if (column < 0) return null
-    return currentVisual.placeholderAt(row, column.toInt())
+    return latest.visual.placeholderAt(row, column.toInt())
   }
 
   /**
@@ -2753,13 +2611,13 @@ fun EditorView(
    * gutter's last 8 + 1 before its edge) and `isBlockUnderY`.
    */
   fun changeAt(position: Offset): ChangeLines? {
-    if (!showGutter || currentChangeRanges.isEmpty()) return null
+    if (!showGutter || latest.changeRanges.isEmpty()) return null
     val areaLeft = metrics.gutterWidth - ChangeMarkers.AREA_FROM_RIGHT * density.density
     if (position.x <= areaLeft || position.x > areaLeft + 8 * density.density) return null
     val first = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return null
     // The ranges are in visual rows (VisualLines.rowRange).
-    val y = currentMapper.scrollY(first.index, -first.offset) + position.y
-    return ChangeMarkers.at(currentChangeRanges, y, currentMapper)
+    val y = latest.mapper.scrollY(first.index, -first.offset) + position.y
+    return ChangeMarkers.at(latest.changeRanges, y, latest.mapper)
   }
 
   /**
@@ -2769,19 +2627,19 @@ fun EditorView(
    * (`LineStatusActionBase`, which take the range at the caret) act on it.
    */
   fun showChange(range: ChangeLines, top: Float) {
-    changePopup = ChangePopupState(range, top)
+    hover.changePopup = ChangePopupState(range, top)
     val offset =
-      currentLines.starts[currentVisual.lineOfRow(range.line1).coerceAtMost(currentLines.count - 1)]
+      latest.lines.starts[latest.visual.lineOfRow(range.line1).coerceAtMost(latest.lines.count - 1)]
     actions.moveCaret(offset, offset)
     if (range.hasOldText) {
       actions.changeMarkerOldContent(range.marker.id) { text ->
-        changePopup = changePopup?.takeIf { it.range == range }?.copy(oldText = text)
+        hover.changePopup = hover.changePopup?.takeIf { it.range == range }?.copy(oldText = text)
       }
     }
     actions.changeMarkerActionsEnabled(
       listOf(ChangeMarkers.ROLLBACK_ACTION, ChangeMarkers.SHOW_DIFF_ACTION),
     ) { enabled ->
-      changePopup = changePopup?.takeIf { it.range == range }?.copy(enabled = enabled)
+      hover.changePopup = hover.changePopup?.takeIf { it.range == range }?.copy(enabled = enabled)
     }
   }
 
@@ -2789,8 +2647,8 @@ fun EditorView(
   fun showChangeAt(range: ChangeLines) {
     val first = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return
     val top =
-      (currentMapper.visualLineToYRange(range.line1)[1] -
-          currentMapper.scrollY(first.index, -first.offset))
+      (latest.mapper.visualLineToYRange(range.line1)[1] -
+          latest.mapper.scrollY(first.index, -first.offset))
         .toFloat()
     showChange(range, top)
   }
@@ -2838,29 +2696,29 @@ fun EditorView(
     val visible = listState.layoutInfo.visibleItemsInfo
     fun rowAt(y: Float) = visible.firstOrNull { y >= it.offset && y < it.offset + it.size }
     val item = rowAt(position.y) ?: return null
-    val line = currentVisual.lineOfRow(item.index)
-    val textTop = item.offset + (currentRowGaps[item.index] ?: 0)
+    val line = latest.visual.lineOfRow(item.index)
+    val textTop = item.offset + (latest.rowGaps[item.index] ?: 0)
     val below = rowAt(position.y + metrics.lineHeight)
     val shift = modifiers?.isShiftPressed == true
     val onlyShift = modifiers?.isOnlyShift == true
     return Breakpoints.spotAt(
       y = position.y - textTop,
       line = line,
-      lineCount = currentLines.count,
+      lineCount = latest.lines.count,
       lineHeight = metrics.lineHeight,
       ascent = metrics.baseline,
-      extraSpaceBelow = below?.let { currentRowGaps[it.index] }?.toFloat() ?: 0f,
+      extraSpaceBelow = below?.let { latest.rowGaps[it.index] }?.toFloat() ?: 0f,
       onlyShift = onlyShift,
       onLineModifier =
         onLine ||
           if (IS_MAC) modifiers?.isMetaPressed == true else modifiers?.isCtrlPressed == true,
-      interLineAvailable = { it !in currentInterLineLines },
+      interLineAvailable = { it !in latest.interLineLines },
     )
   }
 
   /** [position] in the editor (px) as a point in the window (dp). */
   fun windowPoint(position: Offset): IntOffset =
-    ((editorOrigin + position) / density.density).let {
+    ((press.editorOrigin + position) / density.density).let {
       IntOffset(it.x.roundToInt(), it.y.roundToInt())
     }
 
@@ -2868,9 +2726,9 @@ fun EditorView(
   fun placeAt(position: Offset): CaretMove {
     val visible = listState.layoutInfo.visibleItemsInfo
     val item = visible.firstOrNull { position.y >= it.offset && position.y < it.offset + it.size }
-    val line = item?.index ?: if (position.y < 0) 0 else currentVisual.rowCount - 1
+    val line = item?.index ?: if (position.y < 0) 0 else latest.visual.rowCount - 1
     val column = columnAt(line, position.x).roundToInt().coerceAtLeast(0)
-    val offset = currentVisual.offsetAt(line, column)
+    val offset = latest.visual.offsetAt(line, column)
     if (System.getenv("CLIENT_EDIT_DEBUG") != null)
       println(
         "[edit] pointer $position -> line ${line + 1} column $column offset $offset (first visible item offset ${visible.firstOrNull()?.offset})",
@@ -2878,8 +2736,8 @@ fun EditorView(
     val textX = position.x - metrics.gutterWidth + scroll.x
     return CaretMove(
       offset,
-      beforeWrap = currentVisual.isBeforeWrap(line, offset),
-      hintsPassed = hintsPassedAt(line, currentVisual.columnOf(line, offset), textX),
+      beforeWrap = latest.visual.isBeforeWrap(line, offset),
+      hintsPassed = hintsPassedAt(line, latest.visual.columnOf(line, offset), textX),
     )
   }
 
@@ -2892,17 +2750,17 @@ fun EditorView(
   fun linePlaceAt(position: Offset): LinePlace {
     val caret = placeAt(position)
     val place = linePlaceOf(caret.offset)
-    val row = currentVisual.visualRowOf(caret.offset, caret.beforeWrap)
+    val row = latest.visual.visualRowOf(caret.offset, caret.beforeWrap)
     // The room behind a row that goes on in the next one is no place of its own.
-    if (caret.offset != currentVisual.row(row).end || caret.beforeWrap) return place
-    val past = columnAt(row, position.x).roundToInt() - currentVisual.row(row).length
+    if (caret.offset != latest.visual.row(row).end || caret.beforeWrap) return place
+    val past = columnAt(row, position.x).roundToInt() - latest.visual.row(row).length
     return place.copy(column = place.column + maxOf(0, past))
   }
 
   /** [placeAt] for a click, which in column selection mode can be behind the line's end. */
   fun clickedPlaceAt(position: Offset): CaretMove {
     val place = placeAt(position)
-    if (!currentFile.columnMode) return place
+    if (!latest.file.columnMode) return place
     return place.copy(past = linePlaceAt(position).column - linePlaceOf(place.offset).column)
   }
 
@@ -2912,9 +2770,9 @@ fun EditorView(
    */
   fun extendTo(position: Offset) {
     val placeCarets = actions.placeCarets
-    if (currentFile.columnMode && placeCarets != null) {
-      sentMoves.clear()
-      placeCarets(rectangle(anchorPlace(currentFile.carets.first()), linePlaceAt(position)))
+    if (latest.file.columnMode && placeCarets != null) {
+      memory.sentMoves.clear()
+      placeCarets(rectangle(anchorPlace(latest.file.carets.first()), linePlaceAt(position)))
     } else moveTo(placeAt(position), selectionAnchor())
   }
 
@@ -2929,7 +2787,7 @@ fun EditorView(
       val switched = switchedLists[placed.id].orEmpty()
       switchedLists[placed.id] = if (list in switched) switched - list else switched + list
     }
-    if (part.action == null || !controlPress) return false
+    if (part.action == null || !press.controlPress) return false
     actions.hintClicked(placed.hint, placed.id, part.action, windowPoint(position))
     return true
   }
@@ -2939,15 +2797,15 @@ fun EditorView(
    * for the click just made there. False without an enabled one, and the click goes on as usual.
    */
   fun runMouseShortcut(position: Offset): Boolean {
-    val stroke = mousePresses.stroke ?: return false
+    val stroke = press.mousePresses.stroke ?: return false
     if (position.x < metrics.gutterWidth) return false
     val place = placeAt(position)
     if (
       "EditorAddOrRemoveCaret" in KeymapShortcuts.mouseActionIds(stroke) &&
         caretAction("EditorAddOrRemoveCaret", place.offset)
     ) {
-      keptColumns.adding(place, currentFile.carets)
-      focusRequester.requestFocus()
+      memory.keptColumns.adding(place, latest.file.carets)
+      focus.focusRequester.requestFocus()
       return true
     }
     val placeCarets = actions.placeCarets
@@ -2955,15 +2813,15 @@ fun EditorView(
       "EditorCreateRectangularSelection" in KeymapShortcuts.mouseActionIds(stroke) &&
         placeCarets != null
     ) {
-      sentMoves.clear()
-      placeCarets(rectangle(anchorPlace(currentFile.carets.first()), linePlaceAt(position)))
-      focusRequester.requestFocus()
+      memory.sentMoves.clear()
+      placeCarets(rectangle(anchorPlace(latest.file.carets.first()), linePlaceAt(position)))
+      focus.focusRequester.requestFocus()
       return true
     }
     if (KeymapDispatcher.mouseActionIds(stroke).isEmpty()) return false
-    focusRequester.requestFocus()
+    focus.focusRequester.requestFocus()
     moveTo(place, anchor = null)
-    return KeymapDispatcher.dispatch(stroke, mouseContext)
+    return KeymapDispatcher.dispatch(stroke, latest.mouseContext)
   }
 
   /**
@@ -2975,7 +2833,7 @@ fun EditorView(
    */
   fun caretsDrag(down: Offset): (position: Offset, modifiers: Int) -> Boolean {
     val placeCarets = actions.placeCarets
-    val button = mousePresses.stroke?.button
+    val button = press.mousePresses.stroke?.button
     if (placeCarets == null || button == null || down.x < metrics.gutterWidth) {
       return { _, _ -> false }
     }
@@ -2983,16 +2841,16 @@ fun EditorView(
     fun adds(ids: Collection<String>) =
       "EditorAddOrRemoveCaret" in ids || "EditorAddRectangularSelectionOnMouseDrag" in ids
     val pressedOffset = offsetAt(down)
-    val pressModifiers = checkNotNull(mousePresses.stroke).modifiers
+    val pressModifiers = checkNotNull(press.mousePresses.stroke).modifiers
     val before =
       if (adds(idsWith(pressModifiers)))
-        currentFile.carets.map { CaretPlace(it.offset, it.anchor, it.past, it.anchorPast) }
+        latest.file.carets.map { CaretPlace(it.offset, it.anchor, it.past, it.anchorPast) }
       else emptyList()
-    val columnMode = currentFile.columnMode && button != RIGHT_BUTTON && before.isEmpty()
+    val columnMode = latest.file.columnMode && button != RIGHT_BUTTON && before.isEmpty()
     val clicked = linePlaceAt(down)
     val pressed =
       if (columnMode && pressModifiers == KeyStrokeText.SHIFT)
-        anchorPlace(currentFile.carets.first())
+        anchorPlace(latest.file.carets.first())
       else clicked
     var last = clicked
     return { position, modifiers ->
@@ -3002,8 +2860,8 @@ fun EditorView(
       // A drag after the press on a caret, which takes that one away, is ignored.
       val ignored = !replaces && before.any { it.offset == pressedOffset }
       if ((replaces || adds(ids)) && !ignored && target != last) {
-        if (last == clicked) focusRequester.requestFocus()
-        sentMoves.clear()
+        if (last == clicked) focus.focusRequester.requestFocus()
+        memory.sentMoves.clear()
         placeCarets(
           before +
             if (replaces || "EditorAddRectangularSelectionOnMouseDrag" in ids)
@@ -3024,7 +2882,7 @@ fun EditorView(
     if (actions.followLink == null || position.x < metrics.gutterWidth || !overText(position))
       return null
     val offset = offsetAt(position)
-    return currentFile.highlights
+    return latest.file.highlights
       .asReversed()
       .filter { it.link && offset >= it.start && offset < it.end }
       .minWithOrNull(compareBy({ it.end - it.start }, { it.start }))
@@ -3041,10 +2899,10 @@ fun EditorView(
     modifiers: PointerKeyboardModifiers? = null,
     onLine: Boolean = false,
   ) {
-    val line = currentLines.lineOf(offsetAt(position))
+    val line = latest.lines.lineOf(offsetAt(position))
     val area = breakpointAreaAt(position)
     val spot = breakpointSpotAt(position, modifiers, onLine)
-    val existing = currentBreakpoints[line]
+    val existing = latest.breakpoints[line]
     // A logpoint's icon on its block inlay: a click on it removes it, as on any breakpoint icon.
     val onLogpointIcon = spot == null && existing != null && existing.placement == "INTER_LINE"
     actions.breakpointClick(
@@ -3053,7 +2911,7 @@ fun EditorView(
         Breakpoints.click(
           area,
           spot?.line ?: line,
-          if (spot?.betweenLines == true) null else currentBreakpoints[spot?.line ?: line],
+          if (spot?.betweenLines == true) null else latest.breakpoints[spot?.line ?: line],
           betweenLines = spot?.betweenLines == true,
           shift = modifiers?.isShiftPressed == true,
           alt = modifiers?.isAltPressed == true,
@@ -3069,13 +2927,13 @@ fun EditorView(
     MenuItem(
       IdeateBundle.message("editor.menu.column.selection"),
       keymapShortcut("EditorToggleColumnMode"),
-      checked = currentFile.columnMode,
+      checked = latest.file.columnMode,
     ) {
       performEditorAction("EditorToggleColumnMode")
     }
 
   fun menu(): List<MenuEntry> {
-    val current = currentFile
+    val current = latest.file
     val hasSelection = current.selectionStart != current.selectionEnd
     if (readOnly)
       return listOf(
@@ -3195,12 +3053,12 @@ fun EditorView(
       is MenuItem ->
         when (entry.id) {
           "\$Cut",
-          "EditorCut" -> entry.copy(enabled = currentFile.editable, onClick = ::cut)
+          "EditorCut" -> entry.copy(enabled = latest.file.editable, onClick = ::cut)
           "\$Copy",
           "EditorCopy" -> entry.copy(enabled = true, onClick = ::copy)
           "\$Paste",
-          "EditorPaste" -> entry.copy(enabled = currentFile.editable, onClick = ::paste)
-          "EditorPasteSimple" -> entry.copy(enabled = currentFile.editable, onClick = ::pasteSimple)
+          "EditorPaste" -> entry.copy(enabled = latest.file.editable, onClick = ::paste)
+          "EditorPasteSimple" -> entry.copy(enabled = latest.file.editable, onClick = ::pasteSimple)
           // The main menu's row for it ([MainMenuClientItems]).
           null -> if (entry.label == columnModeItem().label) columnModeItem() else entry
           else -> entry
@@ -3221,10 +3079,10 @@ fun EditorView(
     else entries.take(above + 1) + columnModeItem() + entries.drop(above + 1)
   }
 
-  val currentLocalClipboard by rememberUpdatedState(::withLocalClipboard)
+  latest.localClipboard = ::withLocalClipboard
   if (localClipboardEntries != null)
     DisposableEffect(localClipboardEntries) {
-      localClipboardEntries.value = { entries -> currentLocalClipboard(entries) }
+      localClipboardEntries.value = { entries -> latest.localClipboard(entries) }
       onDispose { localClipboardEntries.value = null }
     }
 
@@ -3243,16 +3101,16 @@ fun EditorView(
     if (!find.open) return@LaunchedEffect
     find.startSelection =
       find.startSelection?.let {
-        movedRanges(setOf(it), find.excludedIn, currentFile.text).singleOrNull()
+        movedRanges(setOf(it), find.excludedIn, latest.file.text).singleOrNull()
       }
-    find.excluded = movedRanges(find.excluded, find.excludedIn, currentFile.text)
-    find.excludedIn = currentFile.text
+    find.excluded = movedRanges(find.excluded, find.excludedIn, latest.file.text)
+    find.excludedIn = latest.file.text
     // At once after ⌘F and Replace, which select a match.
     if (find.searched != null) delay(100)
     val options = find.options
     // Off the UI thread over the text as it is now; the rest stays on the UI thread. A tab or bar
     // closed meanwhile cancels this effect, and withContext then throws instead of returning.
-    val searchedFile = currentFile
+    val searchedFile = latest.file
     val result = withContext(Dispatchers.Default) { findIn(searchedFile, find) }
     find.result = result
     if (options.query.isNotEmpty()) {
@@ -3270,9 +3128,11 @@ fun EditorView(
 
   // Esc in the find bar: the editor takes the focus back once the bar has left the layout (asked
   // while the focused field is still there, the request is lost).
-  LaunchedEffect(refocusAfterFind) { if (refocusAfterFind > 0) focusRequester.requestFocus() }
+  LaunchedEffect(focus.refocusAfterFind) {
+    if (focus.refocusAfterFind > 0) focus.focusRequester.requestFocus()
+  }
 
-  Column(modifier) {
+  OwnMethodColumn(modifier) {
     if (find.open)
       FindBar(
         find,
@@ -3281,7 +3141,7 @@ fun EditorView(
         onStep = ::findStep,
         onClose = {
           find.open = false
-          refocusAfterFind++
+          focus.refocusAfterFind++
         },
         replace =
           if (file.editable && !readOnly)
@@ -3291,18 +3151,18 @@ fun EditorView(
         onSelectAll = actions.selectRanges?.let { select -> { selectAllMatches(select) } },
         noSelection = find.inSelection && selectionLow == selectionHigh,
       )
-    replaceError?.let { message ->
-      val ok = DialogAction(IdeateBundle.message("dialog.ok")) { replaceError = null }
+    focus.replaceError?.let { message ->
+      val ok = DialogAction(IdeateBundle.message("dialog.ok")) { focus.replaceError = null }
       MessageDialog(
         title = IdeateBundle.message("find.replace.error"),
         message = message,
         kind = MessageKind.ERROR,
         actions = listOf(ok),
-        onCancel = { replaceError = null },
+        onCancel = { focus.replaceError = null },
         focused = ok,
       )
     }
-    Box(Modifier.weight(1f)) {
+    OwnMethodBox(Modifier.weight(1f)) {
       ContextMenuArea(
         entries = {
           if (backendMenu == null) menu()
@@ -3312,20 +3172,20 @@ fun EditorView(
           Modifier.fillMaxSize()
             .onSizeChanged { viewport = it }
             .onGloballyPositioned {
-              editorOrigin = it.positionInWindow()
-              place.top = editorOrigin.y
+              press.editorOrigin = it.positionInWindow()
+              place.top = press.editorOrigin.y
             },
         // In the gutter the menu (an icon's group or IntelliJ's gutter menu) shows at
         // gutterMenuAnchor, at the press point also on touch; the editor's menu shows here.
         opensMenu = { position ->
-          !visionBounds.contain(editorOrigin + position) &&
+          !visionBounds.contain(press.editorOrigin + position) &&
             rightClickAt(position) == GutterIcons.RightClick.EDITOR_MENU &&
             hintAt(position)?.first?.hint?.kind != InlineHint.Kind.DECLARATIVE
         },
         // Like IntelliJ: a right click outside the selection moves the caret there first.
         onOpen = onOpen@{ position, byTouch ->
             // The entry opens its own menu.
-            if (visionBounds.contain(editorOrigin + position)) return@onOpen
+            if (visionBounds.contain(press.editorOrigin + position)) return@onOpen
             val icon = gutterIconAt(position)
             // The annotation column has its own menu (IntelliJ's ANNOTATIONS_AREA popup).
             if (metrics.annotationColumns.columnAt(position.x) != null) {
@@ -3335,7 +3195,7 @@ fun EditorView(
             // A breakpoint's right-click action is its editor balloon
             // (EditBreakpointAction.ContextAction).
             if (breakpointAreaAt(position) == GutterArea.LINE_NUMBERS) {
-              currentBreakpoints[currentLines.lineOf(offsetAt(position))]?.let {
+              latest.breakpoints[latest.lines.lineOf(offsetAt(position))]?.let {
                 actions.editBreakpoint(it.id.toString())
                 return@onOpen
               }
@@ -3347,20 +3207,20 @@ fun EditorView(
                 }
               GutterIcons.RightClick.ICON_MENU -> {
                 actions.gutterMenu(GutterIcons.gutterActionId(GutterIcons.POPUP_GROUP, icon!!.id))
-                gutterMenuAnchor = position
+                press.gutterMenuAnchor = position
               }
               GutterIcons.RightClick.NOTHING -> {}
               GutterIcons.RightClick.GUTTER_MENU -> {
                 actions.gutterAreaMenu(
                   breakpointAreaAt(position),
-                  currentLines.lineOf(offsetAt(position)),
+                  latest.lines.lineOf(offsetAt(position)),
                 )
-                gutterMenuAnchor = position
+                press.gutterMenuAnchor = position
               }
               GutterIcons.RightClick.EDITOR_MENU -> {
                 val place = clickedPlaceAt(position)
                 val offset = place.offset
-                val current = currentFile
+                val current = latest.file
                 val start = minOf(current.selectionStart, current.selectionEnd)
                 val end = maxOf(current.selectionStart, current.selectionEnd)
                 if (start == end || offset !in start..end) moveTo(place, anchor = null)
@@ -3377,14 +3237,14 @@ fun EditorView(
               }
             }
             if (icon != null) {
-              tooltipHiddenFor = icon.id
-              gutterTooltip = null
+              hover.tooltipHiddenFor = icon.id
+              hover.gutterTooltip = null
             }
           },
       ) {
-        gutterMenuAnchor?.let { anchor ->
+        press.gutterMenuAnchor?.let { anchor ->
           MenuAt(anchor, { backendMenu?.invoke() }, atAnchorOnPhone = true) {
-            gutterMenuAnchor = null
+            press.gutterMenuAnchor = null
           }
         }
         val breakpointBackground =
@@ -3452,7 +3312,7 @@ fun EditorView(
                   }
                 }
                 drawContent()
-                if (hint != null && currentFile.text.isEmpty())
+                if (hint != null && latest.file.text.isEmpty())
                   drawText(
                     measurer,
                     hint,
@@ -3483,10 +3343,10 @@ fun EditorView(
                   errorStripeSpots(size.height, ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()),
                 )
               }
-              .focusRequester(focusRequester)
+              .focusRequester(focus.focusRequester)
               .onFocusChanged {
-                focused = it.hasFocus
-                focusInChild = it.hasFocus && !it.isFocused
+                focus.focused = it.hasFocus
+                focus.focusInChild = it.hasFocus && !it.isFocused
               }
               // No keyboard on a phone where nothing can be typed.
               .then(
@@ -3495,11 +3355,11 @@ fun EditorView(
               )
               .focusable()
               .onPreviewKeyEvent { event ->
-                if (focusInChild) return@onPreviewKeyEvent false
+                if (focus.focusInChild) return@onPreviewKeyEvent false
                 // Letting go of ⌘ (Ctrl) drops the underline, as in IntelliJ.
                 if (event.type == KeyEventType.KeyUp && !showsLink(modifiersOf(event))) {
                   link = null
-                  hintLink = null
+                  hover.hintLink = null
                 }
                 event.type == KeyEventType.KeyDown && onKey(event)
               }
@@ -3507,12 +3367,12 @@ fun EditorView(
                 editorPointerIcon(
                   hand =
                     link != null ||
-                      hintLink != null ||
-                      overTextLink ||
-                      overGutterIcon ||
-                      hoveredChange != null ||
-                      breakpointGhost != null,
-                  overGutter = overGutter,
+                      hover.hintLink != null ||
+                      press.overTextLink ||
+                      press.overGutterIcon ||
+                      hover.hoveredChange != null ||
+                      hover.breakpointGhost != null,
+                  overGutter = press.overGutter,
                 ),
               )
               .pointerInput(file.path, metrics) {
@@ -3526,57 +3386,62 @@ fun EditorView(
                   while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.first()
-                    overGutter = change.position.x < metrics.gutterWidth
-                    overTextLink =
+                    press.overGutter = change.position.x < metrics.gutterWidth
+                    press.overTextLink =
                       event.type != PointerEventType.Exit && textLinkAt(change.position) != null
-                    hoveredChange =
+                    hover.hoveredChange =
                       if (event.type == PointerEventType.Exit) null
                       else changeAt(change.position)?.marker?.id
-                    val iconUnder = if (overGutter) gutterIconHit(change.position) else null
+                    val iconUnder = if (press.overGutter) gutterIconHit(change.position) else null
                     val annotationUnder =
-                      if (overGutter && event.type != PointerEventType.Exit)
+                      if (press.overGutter && event.type != PointerEventType.Exit)
                         annotationHit(change.position)
                       else null
-                    if (annotationUnder?.first != hoveredAnnotation?.first) {
-                      hoveredAnnotation = annotationUnder
+                    if (annotationUnder?.first != hover.hoveredAnnotation?.first) {
+                      hover.hoveredAnnotation = annotationUnder
                     }
                     // TextAnnotationGutterProvider.getCursor: the hand (ThinClient's provider).
-                    overGutterIcon =
+                    press.overGutterIcon =
                       iconUnder?.first?.let(GutterIcons::showsHand) == true ||
                         annotationUnder != null
-                    tooltipHiddenFor =
-                      GutterIcons.tooltipHiddenAfterMove(tooltipHiddenFor, iconUnder?.first?.id)
+                    hover.tooltipHiddenFor =
+                      GutterIcons.tooltipHiddenAfterMove(
+                        hover.tooltipHiddenFor,
+                        iconUnder?.first?.id,
+                      )
                     if (
                       (event.type == PointerEventType.Move ||
                         event.type == PointerEventType.Exit) &&
-                        iconUnder?.first?.id != hoveredGutterIcon?.first?.id
+                        iconUnder?.first?.id != hover.hoveredGutterIcon?.first?.id
                     ) {
-                      hoveredGutterIcon = iconUnder
+                      hover.hoveredGutterIcon = iconUnder
                     }
                     if (event.type == PointerEventType.Scroll) {
-                      wheelStrokeOf(event)?.let { KeymapDispatcher.dispatch(it, mouseContext) }
+                      wheelStrokeOf(event)?.let {
+                        KeymapDispatcher.dispatch(it, latest.mouseContext)
+                      }
                     }
                     // detectTapGestures below has the left button only.
                     if (
                       event.type == PointerEventType.Release &&
-                        (mousePresses.stroke?.button ?: 1) in 2..3 &&
-                        mousePresses.isClick(change.position, viewConfiguration)
+                        (press.mousePresses.stroke?.button ?: 1) in 2..3 &&
+                        press.mousePresses.isClick(change.position, viewConfiguration)
                     ) {
                       runMouseShortcut(change.position)
                     }
                     if (event.type == PointerEventType.Press) {
-                      val stroke = mousePresses.pressed(event, viewConfiguration)
-                      lastAction.id = null
+                      val stroke = press.mousePresses.pressed(event, viewConfiguration)
+                      memory.lastAction.id = null
                       // A side button runs its action when pressed, the others when let go.
                       if (stroke != null && stroke.button > 3) {
                         change.consume()
-                        KeymapDispatcher.dispatch(stroke, mouseContext)
+                        KeymapDispatcher.dispatch(stroke, latest.mouseContext)
                         continue
                       }
-                      fingerPress = change.type == PointerType.Touch
-                      shiftPress = event.keyboardModifiers.isOnlyShift
-                      controlPress = event.keyboardModifiers.runsHintAction
-                      middlePress =
+                      press.fingerPress = change.type == PointerType.Touch
+                      press.shiftPress = event.keyboardModifiers.isOnlyShift
+                      press.controlPress = event.keyboardModifiers.runsHintAction
+                      press.middlePress =
                         event.buttons.isTertiaryPressed ||
                           (event.buttons.isPrimaryPressed && event.keyboardModifiers.isAltPressed)
                     }
@@ -3607,7 +3472,7 @@ fun EditorView(
                       else null
                     if (ghostAsk != ghostAsked) {
                       ghostAsked = ghostAsk
-                      breakpointGhost = null
+                      hover.breakpointGhost = null
                       if (ghostAsk != null) {
                         val at = change.position
                         actions.lineTakesBreakpoint(ghostAsk.spot.line) { types ->
@@ -3619,7 +3484,7 @@ fun EditorView(
                                 ghostAsk.shift,
                                 ghostAsk.alt,
                               )
-                            breakpointGhost = BreakpointGhost(ghostAsk.spot.line, at, type)
+                            hover.breakpointGhost = BreakpointGhost(ghostAsk.spot.line, at, type)
                           }
                         }
                       }
@@ -3631,14 +3496,14 @@ fun EditorView(
                           change.type == PointerType.Mouse &&
                           !leftEditor &&
                           change.position.x >= size.width - ErrorStripe.THICKNESS.dp.toPx() &&
-                          currentLines.count > 0
+                          latest.lines.count > 0
                       var fragment: Pair<Int, Float>? = null
                       var marks: Pair<List<Highlight>, Float>? = null
                       if (onStripe) {
                         val y = change.position.y
-                        val lineRow = ErrorStripe.lineAt(y, currentMapper, size.height.toFloat())
+                        val lineRow = ErrorStripe.lineAt(y, latest.mapper, size.height.toFloat())
                         val visible = listState.layoutInfo.visibleItemsInfo
-                        val line = currentVisual.lineOfRow(lineRow)
+                        val line = latest.visual.lineOfRow(lineRow)
                         val outOfView =
                           lineRow < (visible.firstOrNull()?.index ?: 0) ||
                             lineRow > (visible.lastOrNull()?.index ?: 0)
@@ -3651,7 +3516,7 @@ fun EditorView(
                             val highlights =
                               ErrorStripe.near(spots, y, minMarkHeight)
                                 .mapNotNull { spot ->
-                                  currentFile.highlights.firstOrNull {
+                                  latest.file.highlights.firstOrNull {
                                     it.start == spot.offset && it.errorStripeColor == spot.color
                                   }
                                 }
@@ -3660,28 +3525,28 @@ fun EditorView(
                           }
                         }
                       }
-                      stripeLine = fragment
-                      stripeMarks = marks
+                      hover.stripeLine = fragment
+                      hover.stripeMarks = marks
                     }
-                    hovered =
+                    hover.hovered =
                       if (
                         change.type != PointerType.Mouse ||
                           event.type != PointerEventType.Move ||
-                          overGutter ||
+                          press.overGutter ||
                           !overText(change.position)
                       )
                         null
                       else
-                        ProblemsView.problemsAt(currentFile.highlights, offsetAt(change.position))
+                        ProblemsView.problemsAt(latest.file.highlights, offsetAt(change.position))
                           .takeIf { it.isNotEmpty() }
                           ?.let { it to change.position }
                     val hint =
                       if (change.type != PointerType.Mouse || event.type == PointerEventType.Exit)
                         null
                       else hintAt(change.position)
-                    if (hint?.first?.id != hoveredHint?.first?.id)
-                      hoveredHint = hint?.let { it.first to change.position }
-                    hintLink =
+                    if (hint?.first?.id != hover.hoveredHint?.first?.id)
+                      hover.hoveredHint = hint?.let { it.first to change.position }
+                    hover.hintLink =
                       hint
                         ?.takeIf { modifiers.runsHintAction }
                         ?.let { (placed, x) ->
@@ -3720,10 +3585,10 @@ fun EditorView(
                     if (stoppedScroll) return@detectTapGestures
                     // A click on a change marker shows its popup under the clicked line
                     // (LineStatusMarkerPopupService.showPopupAt); any other click closes it.
-                    changePopup = null
+                    hover.changePopup = null
                     if (clickHint(position)) {
                       // The press moves the caret first (EditorImpl), then the hint gets its click.
-                      focusRequester.requestFocus()
+                      focus.focusRequester.requestFocus()
                       moveTo(clickedPlaceAt(position), anchor = null)
                       return@detectTapGestures
                     }
@@ -3732,8 +3597,8 @@ fun EditorView(
                     // EditorGutterComponentImpl's click on the ANNOTATIONS_AREA (doAction).
                     val annotation = annotationHit(position)?.first
                     if (annotation != null) {
-                      hoveredAnnotation = null
-                      gutterTooltip = null
+                      hover.hoveredAnnotation = null
+                      hover.gutterTooltip = null
                       actions.annotationAction(annotation.providerId, annotation.line)
                       return@detectTapGestures
                     }
@@ -3741,7 +3606,7 @@ fun EditorView(
                     val foldTarget = foldAnchorAt(position) ?: placeholderAt(position)
                     if (foldTarget != null) {
                       foldKeepingCaret(
-                        Folding.toggle(currentFile.foldRegions, foldTarget, !foldTarget.expanded),
+                        Folding.toggle(latest.file.foldRegions, foldTarget, !foldTarget.expanded),
                       )
                       return@detectTapGestures
                     }
@@ -3751,21 +3616,21 @@ fun EditorView(
                         listState.layoutInfo.visibleItemsInfo.firstOrNull {
                           position.y >= it.offset && position.y < it.offset + it.size
                         }
-                      focusRequester.requestFocus()
+                      focus.focusRequester.requestFocus()
                       showChange(changed, (item?.let { it.offset + it.size } ?: 0).toFloat())
                       return@detectTapGestures
                     }
                     // A press focuses the editor, in the gutter too (EditorImpl.MyMouseAdapter); a
                     // finger's in the gutter doesn't, as the keyboard would cover the code (D41).
                     val onBreakpoint =
-                      !middlePress && breakpointAreaAt(position) != GutterArea.OTHER
-                    if (!fingerPress || !onBreakpoint && gutterIconAt(position) == null)
-                      focusRequester.requestFocus()
+                      !press.middlePress && breakpointAreaAt(position) != GutterArea.OTHER
+                    if (!press.fingerPress || !onBreakpoint && gutterIconAt(position) == null)
+                      focus.focusRequester.requestFocus()
                     // The icons area off an icon: a breakpoint, the caret stays (EditorImpl doesn't
                     // move it in the line markers area). A finger on a line number too; the mouse
                     // has its own handler there, which takes the press.
                     if (onBreakpoint) {
-                      breakpointClickAt(position, onLine = fingerPress)
+                      breakpointClickAt(position, onLine = press.fingerPress)
                       return@detectTapGestures
                     }
                     // A click on a scrollbar mark (EditorMarkupModelImpl.doClick): the caret goes
@@ -3786,7 +3651,7 @@ fun EditorView(
                       val linesInView = (size.height / metrics.lineHeight).toInt()
                       stickyScroll.launch {
                         listState.scrollToItem(
-                          maxOf(0, currentVisual.visualRowOf(mark.offset) - linesInView / 2),
+                          maxOf(0, latest.visual.visualRowOf(mark.offset) - linesInView / 2),
                         )
                       }
                       return@detectTapGestures
@@ -3794,7 +3659,7 @@ fun EditorView(
                     // A gutter icon's left click runs its action; the caret stays (JetBrains
                     // Client).
                     val icon = gutterIconAt(position)
-                    if (icon != null && middlePress) {
+                    if (icon != null && press.middlePress) {
                       GutterIcons.middleClickAction(icon)?.let {
                         actions.gutterAction(it, windowPoint(position))
                       }
@@ -3804,16 +3669,16 @@ fun EditorView(
                       val action = GutterIcons.gutterClickAction(icon, rightButton = false)
                       if (action?.endsWith(GutterIcons.POPUP_GROUP) == true) {
                         actions.gutterMenu(action)
-                        gutterMenuAnchor = position
+                        press.gutterMenuAnchor = position
                       } else action?.let { actions.gutterAction(it, windowPoint(position)) }
                       if (action != null) {
-                        tooltipHiddenFor = icon.id
-                        gutterTooltip = null
+                        hover.tooltipHiddenFor = icon.id
+                        hover.gutterTooltip = null
                       }
                       return@detectTapGestures
                     }
                     // Shift alone extends the selection (EditorImpl.processMousePressed).
-                    if (shiftPress) extendTo(position)
+                    if (press.shiftPress) extendTo(position)
                     else moveTo(clickedPlaceAt(position), anchor = null)
                     textLinkAt(position)?.let { actions.followLink?.invoke(it.id) }
                   },
@@ -3842,20 +3707,20 @@ fun EditorView(
                     // A click on a line number selects the line, a drag line by line, ⇧-click
                     // from the selection's anchor line (EditorImpl, LINE_NUMBERS_AREA).
                     down.consume()
-                    focusRequester.requestFocus()
-                    val now = currentFile
+                    focus.focusRequester.requestFocus()
+                    val now = latest.file
                     val anchorOffset =
                       if (now.selectionStart == now.caret) now.selectionEnd else now.selectionStart
                     val pressLine =
-                      if (modifiers.isShiftPressed) currentLines.lineOf(anchorOffset)
-                      else currentLines.lineOf(offsetAt(down.position))
+                      if (modifiers.isShiftPressed) latest.lines.lineOf(anchorOffset)
+                      else latest.lines.lineOf(offsetAt(down.position))
                     fun selectTo(position: Offset) {
                       val (from, to) =
                         GutterIcons.lineNumberSelection(
                           pressLine,
-                          currentLines.lineOf(offsetAt(position)),
-                          currentLines.starts.asList(),
-                          currentFile.text.length,
+                          latest.lines.lineOf(offsetAt(position)),
+                          latest.lines.starts.asList(),
+                          latest.file.text.length,
                         )
                       actions.moveCaret(to, from)
                     }
@@ -3882,13 +3747,13 @@ fun EditorView(
                     }
                     return@awaitEachGesture
                   }
-                  dragAnchor =
+                  memory.dragAnchor =
                     if (modifiers.isOnlyShift) selectionAnchor() else offsetAt(down.position)
                   drag(down.id) { change ->
                     change.consume()
                     val held = modifiersOf(currentEvent.keyboardModifiers)
                     if (!selectCarets(change.position, held)) {
-                      moveTo(placeAt(change.position), dragAnchor)
+                      moveTo(placeAt(change.position), memory.dragAnchor)
                     }
                   }
                 }
@@ -3993,17 +3858,17 @@ fun EditorView(
                           )
                         },
                     onEscape = { remove ->
-                      focusRequester.requestFocus()
+                      focus.focusRequester.requestFocus()
                       if (remove) actions.breakpointClick(BreakpointClick.Remove(logpoint))
                     },
-                    focusRequest = logpointFocus?.takeIf { it.line == logpoint.line }?.column,
-                    onFocusTaken = { logpointFocus = null },
+                    focusRequest = focus.logpointFocus?.takeIf { it.line == logpoint.line }?.column,
+                    onFocusTaken = { focus.logpointFocus = null },
                     onArrow = { key, fieldCaret, length ->
                       val target =
                         LogpointArrows.outOfBox(key, fieldCaret, length, file.text, logpoint.line)
                       if (target != null) {
                         moveTo(target, false)
-                        focusRequester.requestFocus()
+                        focus.focusRequester.requestFocus()
                       }
                       target != null
                     },
@@ -4040,7 +3905,7 @@ fun EditorView(
               annotations = if (startsLine) annotationsByLine[line].orEmpty() else emptyList(),
               annotationStyle = annotationStyle,
               row = row,
-              hoveredChange = hoveredChange,
+              hoveredChange = hover.hoveredChange,
               scheme = scheme,
               metrics = metrics,
               mapper = mapper,
@@ -4068,7 +3933,7 @@ fun EditorView(
               caretRowShown = caretRowShown,
               isCaretLine = caretInRows && caretLine in visualRow.firstLine..visualRow.lastLine,
               caretColumns =
-                if (!readOnly && focused && !focusInChild && caretOn)
+                if (!readOnly && focus.focused && !focus.focusInChild && focus.caretOn)
                   caretsByRow[row]?.map { visualRow.columnOf(it.offset) + it.past }.orEmpty()
                 else emptyList(),
               hintsPassed =
@@ -4077,7 +3942,9 @@ fun EditorView(
                   caretsByRow[row]
                     .orEmpty()
                     .mapNotNull { caret ->
-                      keptColumns.hintsPassed(caret)?.let { visualRow.columnOf(caret.offset) to it }
+                      memory.keptColumns.hintsPassed(caret)?.let {
+                        visualRow.columnOf(caret.offset) to it
+                      }
                     }
                     .toMap(),
               showGutter = showGutter,
@@ -4086,10 +3953,11 @@ fun EditorView(
               scroll = scroll,
               rowPart = visualRow.takeIf { it.isFolded || it.wrap != null || it.endsWithWrap },
               foldAnchor = foldAnchors[line]?.takeIf { visual.visualRowOf(it.start) == row },
-              foldAnchorShown = foldIconsShown(overGutter, editorShown.foldingOutlineOnlyOnHover),
+              foldAnchorShown =
+                foldIconsShown(press.overGutter, editorShown.foldingOutlineOnlyOnHover),
               hints = hintsByRow[row] ?: RowHints.NONE,
               hintLink =
-                hintLink?.takeIf { link ->
+                hover.hintLink?.takeIf { link ->
                   hintsByRow[row]?.hints.orEmpty().any { it.id == link.id }
                 },
               linkColor = Color(linkStyle.foreground ?: scheme.foreground),
@@ -4098,7 +3966,8 @@ fun EditorView(
                 else inlineValues[visualRow.lastLine].orEmpty(),
               isExecutionLine = executionPoint?.line == visualRow.lastLine,
               breakpoint = breakpointsByLine[line].takeIf { startsLine },
-              breakpointGhost = breakpointGhost?.takeIf { startsLine && it.line == line }?.type,
+              breakpointGhost =
+                hover.breakpointGhost?.takeIf { startsLine && it.line == line }?.type,
               wrapSignWidth = wrapSignWidth,
               logpointGap = logpointGap,
               gutterShift = {
@@ -4162,11 +4031,11 @@ fun EditorView(
           // Dark schemes: a shadow of 0.25 line heights, black at alpha 32 fading out.
           val shadowHeight = (metrics.lineHeight * 0.25f).toInt().toFloat()
           with(density) {
-            Box(Modifier.fillMaxWidth().height(sticky.height.toDp()).clipToBounds()) {
+            OwnMethodBox(Modifier.fillMaxWidth().height(sticky.height.toDp()).clipToBounds()) {
               sticky.lines.forEachIndexed { row, pinned ->
                 val line = pinned.scope.primaryLine
                 val pinnedLine = visual.lineOfRow(line)
-                Box(
+                OwnMethodBox(
                   Modifier.offset(y = pinned.y.toDp())
                     .fillMaxWidth()
                     .height(metrics.lineHeight.toDp())
@@ -4185,9 +4054,9 @@ fun EditorView(
                           // Focus only once the session has the new caret: gaining focus scrolls to
                           // the caret, which would still be the old one.
                           withTimeoutOrNull(1_000) {
-                            snapshotFlow { currentFile.caret }.first { it == target }
+                            snapshotFlow { latest.file.caret }.first { it == target }
                           }
-                          focusRequester.requestFocus()
+                          focus.focusRequester.requestFocus()
                         }
                       }
                     },
@@ -4297,12 +4166,12 @@ fun EditorView(
             above = false,
           )
         // PresentationFactory.showTooltip: over the hint's line, at the pointer.
-        hintTooltip?.let { (position, text) ->
+        hover.hintTooltip?.let { (position, text) ->
           val item =
             listState.layoutInfo.visibleItemsInfo.firstOrNull {
               position.y >= it.offset && position.y < it.offset + it.size
             } ?: return@let
-          HintCloser(listState, scroll, file.text) { hintTooltip = null }
+          HintCloser(listState, scroll, file.text) { hover.hintTooltip = null }
           AppPopup(
             PopupPlacement(
               IntOffset(position.x.roundToInt(), item.offset),
@@ -4315,7 +4184,7 @@ fun EditorView(
           }
         }
         // Problems' texts under the line the pointer rests on — all of them, most severe first.
-        hoverShown?.let { (highlights, position) ->
+        hover.hoverShown?.let { (highlights, position) ->
           val item =
             listState.layoutInfo.visibleItemsInfo.firstOrNull {
               position.y >= it.offset && position.y < it.offset + it.size
@@ -4335,24 +4204,24 @@ fun EditorView(
               texts,
               fix,
               onFix = { actionId ->
-                hoverShown = null
-                overHoverPopup = false
+                hover.hoverShown = null
+                hover.overHoverPopup = false
                 actions.moveCaret(first.start, first.start)
                 actions.runAction(actionId) { true }
               },
               onMoreActions = {
-                hoverShown = null
-                overHoverPopup = false
+                hover.hoverShown = null
+                hover.overHoverPopup = false
                 actions.moveCaret(first.start, first.start)
                 actions.runAction("ShowIntentionActions") { true }
               },
-              onPointerOver = { overHoverPopup = it },
+              onPointerOver = { hover.overHoverPopup = it },
             )
           }
         }
         // A gutter icon's tooltip, right of the icon, its top at the line's top (showToolTip's
         // atRight).
-        changePopup?.let { popup ->
+        hover.changePopup?.let { popup ->
           val range = popup.range
           val previous = ChangeMarkers.previous(changeRanges, range.line1)
           val next = ChangeMarkers.next(changeRanges, range.line1)
@@ -4370,7 +4239,7 @@ fun EditorView(
                 "Rollback Lines",
                 ChangeMarkers.ROLLBACK_ACTION in popup.enabled,
               ) {
-                changePopup = null
+                hover.changePopup = null
                 actions.changeMarkerAction(ChangeMarkers.ROLLBACK_ACTION)
               },
               ChangePopupButton(
@@ -4378,7 +4247,7 @@ fun EditorView(
                 "Show Diff",
                 ChangeMarkers.SHOW_DIFF_ACTION in popup.enabled,
               ) {
-                changePopup = null
+                hover.changePopup = null
                 actions.changeMarkerAction(ChangeMarkers.SHOW_DIFF_ACTION)
               },
               // CopyLineStatusRangeAction (IntelliJ's own popup; the client leaves it out).
@@ -4472,7 +4341,7 @@ fun EditorView(
             )
           }
         }
-        gutterTooltip?.let { (position, text) ->
+        hover.gutterTooltip?.let { (position, text) ->
           AppPopup(
             PopupPlacement(
               IntOffset(position.x.roundToInt(), position.y.roundToInt()),
@@ -4483,7 +4352,7 @@ fun EditorView(
             StripeMarksTooltip(listOf(htmlText(text)))
           }
         }
-        stripeShown?.let { (line, y) ->
+        hover.stripeShown?.let { (line, y) ->
           // EditorFragmentRenderer: from PREVIEW_LINES above the line, at most 2 × PREVIEW_LINES
           // lines, left of the stripe, centred on the pointer.
           val firstLine = maxOf(0, line - FRAGMENT_LINES)
@@ -4509,7 +4378,7 @@ fun EditorView(
             )
           }
         }
-        stripeMarks?.let { (highlights, y) ->
+        hover.stripeMarks?.let { (highlights, y) ->
           val texts = highlights.mapNotNull { highlight ->
             val info = highlight.info ?: return@mapNotNull null
             info.toolTip?.let(::htmlText)
@@ -4540,7 +4409,7 @@ fun EditorView(
         }
         // IntentionHintComponent.getPositionMultiLine: at the text area's left, 6 dp in (the
         // panel's border); the line's top and height give the icon's top ([bulbTop]).
-        bulb?.let { path ->
+        memory.bulb?.let { path ->
           val item =
             listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow } ?: return@let
           val text = lines.text(caretLine)
@@ -4608,6 +4477,22 @@ fun EditorView(
   }
 }
 
+/**
+ * A [Box] whose [content] is a method of its own. Compose's Box is inline: each one, with its
+ * content, adds about 20 registers to the function around it (EditorViewState.kt says why they
+ * count).
+ */
+@Composable
+private fun OwnMethodBox(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
+  Box(modifier, content = content)
+}
+
+/** The same for a [Column]. */
+@Composable
+private fun OwnMethodColumn(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+  Column(modifier, content = content)
+}
+
 /** `DeclarativeInlayEditorMouseListener.isControlDown`: Ctrl, on a Mac ⌘ too. */
 private val PointerKeyboardModifiers.runsHintAction
   get() = isCtrlPressed || IS_MAC && isMetaPressed
@@ -4633,7 +4518,7 @@ private fun HintCloser(
 }
 
 /** `EditorLastActionTracker`: the action before, null after typing or a mouse press. */
-private class LastAction {
+internal class LastAction {
   var id: String? = null
 
   /** `SelectOccurrencesActionHandler.WHOLE_WORDS`. */
@@ -5581,7 +5466,7 @@ internal fun bulbTop(
 internal const val BULB_DELAY_MILLIS = 280L
 
 /** How long the problem popup stays after the pointer leaves the problem (into the popup). */
-private const val HOVER_HIDE_DELAY_MS = 300L
+internal const val HOVER_HIDE_DELAY_MS = 300L
 
 /**
  * IntelliJ's problem popup (`DaemonTooltipWithActionRenderer`): all problem texts at the pointer,
@@ -5658,7 +5543,7 @@ private fun HoverLink(text: String, shortcut: String, style: TextStyle, onClick:
 private const val FRAGMENT_LINES = 5
 
 /** `EditorFragmentRenderer.show`: the first fragment waits this long, later ones don't. */
-private const val FRAGMENT_DELAY_MS = 300L
+internal const val FRAGMENT_DELAY_MS = 300L
 
 /**
  * IntelliJ's editor fragment (`EditorFragmentPreviewPanel`): [shownLines] lines of [file] from
@@ -5858,7 +5743,7 @@ internal fun restoredScroll(caretRow: Int, fromTopPx: Float, lineHeight: Int): P
 /** The hover ghost's [line], the pointer's place [at] (for its tooltip) and its [type]. */
 private const val INTER_LINE_SHIFT_MS = 300
 
-private data class BreakpointGhost(val line: Int, val at: Offset, val type: BreakpointHoverType)
+internal data class BreakpointGhost(val line: Int, val at: Offset, val type: BreakpointHoverType)
 
 /** What the ghost was last asked for: the [spot] and the modifiers that pick its type. */
 private data class GhostAsk(val spot: BreakpointSpot, val shift: Boolean, val alt: Boolean)

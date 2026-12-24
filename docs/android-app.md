@@ -444,3 +444,20 @@ Without rules Android copies every preferences file to the user's cloud backup a
   `BackupAgent.isFileEligibleForRestore` (Android 14 and 15 sources) checks the installed app's rules.
 
 Tried with unit tests on the merged manifest and the rules, not with a real backup.
+
+## Addendum 2026-12-24 16:19 IST: no method above 255 registers (issue 706)
+
+The app stopped with a `VerifyError` as soon as a file opened, after a small change to `EditorView`: "copy-reference
+v0<-v265 type=BooleanConstant". The function had about 305 registers in the dex file. Above 255 the Android compiler (D8
+9.3.16, part of the Android Gradle plugin 9.3.0) has to move values between registers, and it put the parameter
+`topEndOverlay` and a constant `true` into the same one. Android checks a class when it is first used and refuses it
+then. The desktop, the tests and the Android build show nothing of it. D8 9.5.39, 9.6.3 and 9.7.0-alpha04 don't make the
+mistake on the same class; that doesn't prove that they can't.
+
+So no method of Ideate's own classes may have more than 255 registers. The full check before a push reads them from the
+APK's dex files (`dexdump`) and names each method over the limit. `EditorView` has 201 now. What helped:
+
+| Cause | Registers | Remedy |
+|---|---|---|
+| Each local variable keeps its register to the end of the function | 1 each | `EditorViewState.kt`: the states in groups (`EditorHover`, `EditorPress`, `EditorCaretMemory`, `EditorFocus`, `EditorLatest`) |
+| Compose's `Box` and `Column` are inline | about 20 for each nested one | `OwnMethodBox`, `OwnMethodColumn`: the content is a method of its own |
