@@ -2006,6 +2006,163 @@ class JetBrainsWorkspaceTest {
     assertEquals(tabs - tabs[1], workspace.readTabs(projectId))
   }
 
+  private val workspaceName = "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml"
+
+  /** `Terminal`'s and another tool window's stored editor tab address, with an icon. */
+  private fun toolWindowUrl(window: String, title: String) =
+    "tool-window-editor-tab://" +
+      listOf("5c1f0a7b", window, "$window#1", title, "icon").joinToString("/") {
+        java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(it.toByteArray())
+      }
+
+  /** A half with a terminal, another tool window's tab, a file, and things nobody knows. */
+  private val leafWithUnknownParts =
+    """<leaf SIDE_TABS_SIZE_LIMIT_KEY="-1" unknown="leaf"><other kept="yes" /><file excluded-from-tab-limit="true" unknown="file"><entry file="${toolWindowUrl("Terminal", "Remote")}" managing-fs="-1"><provider editor-type-id="ToolWindowEditorTabFileEditor" selected="true"><state><TerminalSessionPersistedTab name="Remote" isUserDefinedName="false" unknown="tab"><option name="unknown" value="option" /></TerminalSessionPersistedTab></state></provider></entry><tab><![CDATA[{"tabTitle":"Remote","icon":[1,2]}]]></tab></file><file><entry file="${toolWindowUrl("Run", "Main")}" managing-fs="-1"><provider editor-type-id="ToolWindowEditorTabFileEditor" selected="true"><state><Run /></state></provider></entry></file><file current-in-tab="true"><entry file="cwm:///p/Other.java"><provider editor-type-id="text-editor" selected="true" /></entry></file></leaf>"""
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/811
+   *
+   * What Ideate doesn't know in a half stays as it was: a terminal's icon and flags, another tool
+   * window's tab at its place, unknown attributes and elements. Before, a terminal's `<file>` was
+   * written anew, and the rest was gone.
+   */
+  @Test
+  fun savingKeepsWhatIdeateDoesNotKnowInAHalf() {
+    val root = rootWithSample()
+    val file = File(root, workspaceName)
+    splitSample(file, leafWithUnknownParts)
+    file.writeText(
+      file
+        .readText()
+        .replace("<splitter ", """<splitter unknown="splitter" """)
+        .replace("<split-second>", """<split-second unknown="half">"""),
+    )
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    // One save gives the file its own form (the current part, the project's hash).
+    workspace.save(projectId, checkNotNull(workspace.read(projectId)))
+    val split = checkNotNull(workspace.read(projectId))
+    assertEquals(
+      listOf("tool-window-editor-tab://Terminal/Terminal#1", "/p/Other.java"),
+      split.parts()[1].tabs.map { it.path },
+    )
+    val saved = file.readText()
+    val stored = xml(file)
+    val half = stored.all("leaf")[1]
+    assertEquals("leaf", half.getAttribute("unknown"))
+    assertEquals("yes", half.all("other").single().getAttribute("kept"))
+    assertEquals("splitter", stored.all("splitter").single().getAttribute("unknown"))
+    assertEquals("half", stored.all("split-second").single().getAttribute("unknown"))
+    val (terminal, run) = half.all("file")
+    assertEquals(3, half.all("file").size)
+    assertEquals("true", terminal.getAttribute("excluded-from-tab-limit"))
+    assertEquals("file", terminal.getAttribute("unknown"))
+    val address = terminal.all("entry").single().getAttribute("file")
+    assertEquals(
+      toolWindowUrl("Terminal", "Remote").substringAfter("//").substringAfter('/'),
+      address.substringAfter("//").substringAfter('/'),
+    )
+    assertEquals("""{"tabTitle":"Remote","icon":[1,2]}""", terminal.all("tab").single().textContent)
+    val tab = terminal.all("TerminalSessionPersistedTab").single()
+    assertEquals(
+      "false" to "tab",
+      tab.getAttribute("isUserDefinedName") to tab.getAttribute("unknown"),
+    )
+    assertEquals(toolWindowUrl("Run", "Main"), run.all("entry").single().getAttribute("file"))
+    workspace.save(projectId, split)
+    assertEquals(saved, file.readText())
+
+    file.writeText(
+      saved.replace(
+        "</project>",
+        """<component name="TerminalTabsStorage"><option name="tabs"><TerminalSessionPersistedTab name="Remote" unknown="stored" /></option><other kept="yes" /></component></project>""",
+      ),
+    )
+    workspace.saveTerminalTabs(
+      projectId,
+      listOf(TerminalSessionPersistedTab("new")) + workspace.readTerminalTabs(projectId),
+    )
+    val storage =
+      xml(file).all("component").single { it.getAttribute("name") == "TerminalTabsStorage" }
+    assertEquals(
+      listOf("", "stored"),
+      storage.all("TerminalSessionPersistedTab").map { it.getAttribute("unknown") },
+    )
+    workspace.saveTerminalTabs(projectId, emptyList())
+    assertEquals(2, xml(file).all("other").size)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/811
+   *
+   * A terminal with a new name keeps the rest of its tab, and what Ideate doesn't know moves along
+   * when its half is closed; a closed terminal's tab doesn't stay.
+   */
+  @Test
+  fun aChangedTerminalKeepsTheRestOfItsTab() {
+    val root = rootWithSample()
+    val file = File(root, workspaceName)
+    splitSample(file, leafWithUnknownParts)
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    val split = workspace.read(projectId) as SplitTree.Split
+    val tabs = split.parts()[1].tabs
+    val record = TerminalSessionPersistedTab("vim", isUserDefinedName = true, processType = "SHELL")
+    val renamed = tabs[0].copy(terminal = WorkspaceTerminal("vim", record))
+    val changed = split.copy(second = SplitTree.Part(WorkspaceWindow(listOf(renamed, tabs[1]))))
+    workspace.save(projectId, changed)
+    assertEquals(changed, workspace.read(projectId))
+    val terminal = xml(file).all("leaf")[1].all("file").first()
+    assertEquals("""{"tabTitle":"vim","icon":[1,2]}""", terminal.all("tab").single().textContent)
+    assertEquals(
+      toolWindowUrl("Terminal", "vim").substringAfterLast('/'),
+      terminal.all("entry").single().getAttribute("file").substringAfterLast('/'),
+    )
+    val tab = terminal.all("TerminalSessionPersistedTab").single()
+    assertEquals("tab", tab.getAttribute("unknown"))
+    assertEquals("option", tab.all("option").single().getAttribute("value"))
+
+    workspace.save(projectId, changed.first)
+    val files = xml(file).all("entry").map { it.getAttribute("file") }
+    assertEquals(1, files.count { it == toolWindowUrl("Run", "Main") })
+    assertEquals(1, files.count { it.startsWith("tool-window-editor-tab") })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/812
+   *
+   * A workspace file that can't be read, e.g. cut off, is like one without tabs, and saving leaves
+   * it as it is (`FileBasedStorage.blockSaving`); once it can be read again, saving goes on. An
+   * empty one is written anew.
+   */
+  @Test
+  fun aFileThatCantBeReadIsLeftAsItWas() {
+    val root = rootWithSample()
+    val file = File(root, workspaceName)
+    val whole = file.readText()
+    val cutOff = whole.take(whole.length / 2)
+    file.writeText(cutOff)
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    val tabs = listOf(WorkspaceTab("/p/A.java", current = true))
+    assertEquals(null, workspace.read(projectId))
+    assertEquals(emptyList(), workspace.readTerminalTabs(projectId))
+    workspace.save(projectId, tabs)
+    workspace.saveTerminalTabs(projectId, listOf(TerminalSessionPersistedTab("Remote")))
+    assertEquals(cutOff, file.readText())
+    for (readable in listOf(whole, "")) {
+      file.writeText(readable)
+      workspace.save(projectId, tabs)
+      assertEquals(tabs, workspace.readTabs(projectId))
+    }
+
+    val project = File(root, "$projectFolder/.idea/workspace.xml")
+    val before = checkNotNull(File(root, "workspace").listFiles()).toSet()
+    project.writeText("<project")
+    assertEquals(null, workspace.read(projectId))
+    workspace.save(projectId, tabs)
+    workspace.saveProjectProperty(projectId, "key", "value")
+    assertEquals("<project", project.readText())
+    assertEquals(before, checkNotNull(File(root, "workspace").listFiles()).toSet())
+  }
+
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *

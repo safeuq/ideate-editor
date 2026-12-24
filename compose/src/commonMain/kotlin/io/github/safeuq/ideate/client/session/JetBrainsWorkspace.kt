@@ -7,10 +7,12 @@ import io.github.safeuq.ideate.client.ui.Place
 import io.github.safeuq.ideate.client.ui.Side
 import io.github.safeuq.ideate.client.ui.groupsTabs
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
 import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.parsers.SAXParserFactory
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -28,6 +30,7 @@ import org.w3c.dom.Node
 import org.w3c.dom.Text
 import org.w3c.dom.UserDataHandler
 import org.xml.sax.Attributes
+import org.xml.sax.SAXException
 import org.xml.sax.ext.LexicalHandler
 import org.xml.sax.helpers.DefaultHandler
 
@@ -206,6 +209,9 @@ data class InlineWatchField(
  * `projects` folder, else [ownRoot].
  */
 class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRoot: File) {
+  /** The files that couldn't be read: they aren't written (`FileBasedStorage.blockSaving`). */
+  private val unreadable: MutableSet<File> = ConcurrentHashMap.newKeySet()
+
   /**
    * [projectId]'s tabs in order, for each part of a split editor area; null when no tabs were ever
    * saved for it.
@@ -261,28 +267,29 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   @Synchronized
   fun save(projectId: String, tabs: SplitTree<WorkspaceWindow>) {
     val root = rootFor(projectId)
-    val workspaceFile =
-      workspaceFile(root, checkNotNull(workspaceId(root, projectId, create = true)))
+    val workspaceFile = workspaceFile(root, workspaceId(root, projectId, create = true) ?: return)
     val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
     val component =
       document.documentElement.component(EDITOR_MANAGER)
         ?: document.documentElement.append(document.createElement("component")).apply {
           setAttribute("name", EDITOR_MANAGER)
         }
-    val stored = leaves(component)?.parts().orEmpty()
-    val files = stored.map { leaf ->
-      leaf.children("file").associateBy { it.children("entry").firstOrNull()?.getAttribute("file") }
+    val all = leaves(component)?.parts().orEmpty()
+    // The parts [read] gives, in its order.
+    val stored = all.filter { leaf -> leaf.children("file").any { readTab(it) != null } }
+    val files = stored.map { leaf -> leaf.children("file").associateBy { readTab(it)?.path } }
+    // Tabs Ideate can't show stay in their part, or go to the one before when theirs isn't there.
+    // shortcut: a half with only such tabs is lost, its tabs aren't; when Ideate shows every kind.
+    val lastPart = tabs.parts().lastIndex
+    val unknown = all.groupBy {
+      all.take(all.indexOf(it) + 1).count(stored::contains).minus(1).coerceIn(0, lastPart)
     }
     val locationHash = locationHash(root, projectId)
-    for (old in component.children("splitter") + component.children("leaf")) component.removeChild(
-      old,
-    )
     var index = 0
     val leaves = tabs.map { window ->
       val own = index++
       // Without its files, and without the fingerprint: IntelliJ works that out again.
-      val leaf =
-        stored.getOrNull(own)?.cloneNode(false) as Element? ?: document.createElement("leaf")
+      val leaf = stored.getOrNull(own)?.without("file") ?: document.createElement("leaf")
       leaf.removeAttribute("ideFingerprint")
       // IntelliJ doesn't keep which part was the current one.
       if (window.isCurrent && tabs is SplitTree.Split) leaf.setAttribute(CURRENT_ATTRIBUTE, "true")
@@ -298,30 +305,56 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       for (tab in once) {
         // What is stored in another part, e.g. the pinned state, goes along with a moved tab. A
         // copy: a tab can be in two parts, and Android's DOM crashes on an element appended twice.
-        val url = URL_PREFIX + tab.path
-        val before = files.getOrNull(own)?.get(url) ?: files.firstNotNullOfOrNull { it[url] }
+        val before =
+          (files.getOrNull(own)?.get(tab.path) ?: files.firstNotNullOfOrNull { it[tab.path] })
+            ?.cloneNode(true) as Element?
         leaf.append(
-          tab.terminal?.let { terminalFile(document, locationHash, tab, it) }
-            ?: updated(document, before?.cloneNode(true) as Element?, tab),
+          tab.terminal?.let { terminalFile(document, before, locationHash, tab, it) }
+            ?: updated(document, before, tab),
         )
+      }
+      for (old in unknown[own].orEmpty()) old.children("file").forEachIndexed { place, file ->
+        if (readTab(file) == null)
+          leaf.insertBefore(file.cloneNode(true), leaf.children("file").getOrNull(place))
       }
       leaf
     }
-    component.append(splitter(document, leaves))
+    val area = splitter(document, leaves, component)
+    for (old in component.children("splitter") + component.children("leaf")) component.removeChild(
+      old,
+    )
+    component.append(area)
     write(workspaceFile, document)
   }
 
-  /** `EditorsSplitters.writePanel`. */
-  private fun splitter(document: Document, leaves: SplitTree<Element>): Element =
-    when (leaves) {
-      is SplitTree.Part -> leaves.part
-      is SplitTree.Split ->
-        document.createElement("splitter").apply {
-          setAttribute("split-orientation", if (leaves.stacked) "vertical" else "horizontal")
-          setAttribute("split-proportion", "${leaves.proportion}")
-          append(document.createElement("split-first")).append(splitter(document, leaves.first))
-          append(document.createElement("split-second")).append(splitter(document, leaves.second))
-        }
+  /**
+   * `EditorsSplitters.writePanel`; what else the split at the same place under [stored] has is
+   * kept.
+   */
+  private fun splitter(
+    document: Document,
+    leaves: SplitTree<Element>,
+    stored: Element?,
+  ): Element {
+    if (leaves !is SplitTree.Split) return (leaves as SplitTree.Part).part
+    val before = stored?.children("splitter")?.firstOrNull()
+    val splitter =
+      before?.without("split-first", "split-second") ?: document.createElement("splitter")
+    splitter.setAttribute("split-orientation", if (leaves.stacked) "vertical" else "horizontal")
+    splitter.setAttribute("split-proportion", "${leaves.proportion}")
+    for ((name, part) in listOf("split-first" to leaves.first, "split-second" to leaves.second)) {
+      val half = before?.children(name)?.firstOrNull()
+      splitter
+        .append(half?.without("splitter", "leaf") ?: document.createElement(name))
+        .append(splitter(document, part, half))
+    }
+    return splitter
+  }
+
+  /** A copy without the children called [names]. */
+  private fun Element.without(vararg names: String): Element =
+    (cloneNode(true) as Element).also { copy ->
+      for (name in names) copy.children(name).forEach(copy::removeChild)
     }
 
   /**
@@ -368,8 +401,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   @Synchronized
   fun saveProblemsOptions(projectId: String, options: ProblemsOptions) {
     val root = rootFor(projectId)
-    val workspaceFile =
-      workspaceFile(root, checkNotNull(workspaceId(root, projectId, create = true)))
+    val workspaceFile = workspaceFile(root, workspaceId(root, projectId, create = true) ?: return)
     val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
     val component =
       document.documentElement.component(PROBLEMS_STATE)
@@ -422,8 +454,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   @Synchronized
   fun saveStructureTab(projectId: String, tab: String) {
     val root = rootFor(projectId)
-    val workspaceFile =
-      workspaceFile(root, checkNotNull(workspaceId(root, projectId, create = true)))
+    val workspaceFile = workspaceFile(root, workspaceId(root, projectId, create = true) ?: return)
     val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
     val component =
       document.documentElement.component(STRUCTURE_STATE)
@@ -473,8 +504,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     if (text.isBlank() || text.length > MAX_EXPRESSION_LENGTH || NOT_IN_XML.containsMatchIn(text))
       return
     val root = rootFor(projectId)
-    val workspaceFile =
-      workspaceFile(root, checkNotNull(workspaceId(root, projectId, create = true)))
+    val workspaceFile = workspaceFile(root, workspaceId(root, projectId, create = true) ?: return)
     val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
     val component =
       document.documentElement.component(DEBUGGER_HISTORY)
@@ -607,8 +637,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
 
   private fun changeWatchesManager(projectId: String, change: (Element) -> Unit) {
     val root = rootFor(projectId)
-    val workspaceFile =
-      workspaceFile(root, checkNotNull(workspaceId(root, projectId, create = true)))
+    val workspaceFile = workspaceFile(root, workspaceId(root, projectId, create = true) ?: return)
     val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
     val component =
       document.documentElement.component(DEBUGGER_MANAGER)
@@ -688,12 +717,12 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   @Synchronized
   fun saveTerminalTabs(projectId: String, tabs: List<TerminalSessionPersistedTab>) {
     val root = rootFor(projectId)
-    val workspaceFile =
-      workspaceFile(root, checkNotNull(workspaceId(root, projectId, create = true)))
+    val workspaceFile = workspaceFile(root, workspaceId(root, projectId, create = true) ?: return)
     val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
     val existing = document.documentElement.component(TERMINAL_TABS)
     if (tabs.isEmpty()) {
-      existing?.let(document.documentElement::removeChild)
+      existing?.options(TABS)?.let(existing::removeChild)
+      if (existing?.hasChildNodes() == false) document.documentElement.removeChild(existing)
       return write(workspaceFile, document)
     }
     val component =
@@ -701,16 +730,34 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         ?: document.documentElement.append(document.createElement("component")).apply {
           setAttribute("name", TERMINAL_TABS)
         }
-    while (component.hasChildNodes()) component.removeChild(component.firstChild)
+    val before = component.options(TABS)
+    before?.let(component::removeChild)
+    val stored = before?.children(PERSISTED_TAB).orEmpty()
     val list =
       component.append(document.createElement("option")).apply { setAttribute("name", TABS) }
-    for (tab in tabs) writePersistedTab(list, tab)
+    for (tab in tabs) writePersistedTab(
+      list,
+      tab,
+      stored.firstOrNull { readPersistedTab(it) == tab },
+    )
     write(workspaceFile, document)
   }
 
-  private fun writePersistedTab(parent: Element, tab: TerminalSessionPersistedTab) {
+  /** Adds [tab] to [parent]; what else [stored], its entry until now, has is kept. */
+  private fun writePersistedTab(
+    parent: Element,
+    tab: TerminalSessionPersistedTab,
+    stored: Element?,
+  ) {
     val document = parent.ownerDocument
-    val element = parent.append(document.createElement(PERSISTED_TAB))
+    val element =
+      parent.append(stored?.cloneNode(true) as Element? ?: document.createElement(PERSISTED_TAB))
+    if (stored != null && readPersistedTab(stored) == tab) return
+    for (name in listOf("name", "isUserDefinedName", "workingDirectory", "processType")) element
+      .removeAttribute(name)
+    for (name in listOf("shellCommand", "envVariables")) element
+      .options(name)
+      ?.let(element::removeChild)
     fun option(name: String) =
       element.append(document.createElement("option")).apply { setAttribute("name", name) }
     tab.name?.let { element.setAttribute("name", it) }
@@ -902,8 +949,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   @Synchronized
   fun saveLayout(projectId: String, layout: SavedLayout) {
     val root = rootFor(projectId)
-    val workspaceFile =
-      workspaceFile(root, checkNotNull(workspaceId(root, projectId, create = true)))
+    val workspaceFile = workspaceFile(root, workspaceId(root, projectId, create = true) ?: return)
     val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
     val component =
       document.documentElement.component(WINDOW_MANAGER)
@@ -1474,7 +1520,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       ?: ownRoot
   }
 
-  /** The project's id in `.idea/workspace.xml`; [create] writes it when there is none. */
+  /**
+   * The project's id in `.idea/workspace.xml`; [create] writes it when there is none. Null with
+   * [create] too when that file can't be read: the id may be in it.
+   */
   private fun workspaceId(root: File, projectId: String, create: Boolean): String? {
     val file = File(root, "projects/${sha1(projectId)}/.idea/workspace.xml")
     val document = if (file.isFile) parse(file) else newDocument()
@@ -1485,7 +1534,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       ?.let {
         return it
       }
-    if (!create) return null
+    if (!create || file in unreadable) return null
     val id = "3" + String(CharArray(26) { ID_ALPHABET[random.nextInt(ID_ALPHABET.length)] })
     document.documentElement.append(document.createElement("component")).apply {
       setAttribute("name", PROJECT_ID)
@@ -1567,27 +1616,72 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     )
   }
 
-  /** The `<file>` [readTerminal] reads, as `writeFileEntry` writes it. */
+  /**
+   * The `<file>` [readTerminal] reads, as `writeFileEntry` writes it: [stored] with the terminal
+   * put in, e.g. its icon kept; a new one when there is none.
+   */
   private fun terminalFile(
     document: Document,
+    stored: Element?,
     locationHash: String,
     tab: WorkspaceTab,
     terminal: WorkspaceTerminal,
   ): Element {
     val id = checkNotNull(terminalIdOf(tab.path)) { "Not a terminal's editor tab: ${tab.path}" }
-    val path = PersistentToolWindowEditorTabPath(locationHash, TERMINAL_WINDOW, id, terminal.title)
-    val file = document.createElement("file")
+    val file = stored ?: newTerminalFile(document)
     if (tab.pinned) file.setAttribute("pinned", "true")
     if (tab.current) file.setAttribute("current-in-tab", "true")
-    val entry = file.append(document.createElement("entry"))
+    else file.removeAttribute("current-in-tab")
+    val entry = file.children("entry").first()
+    val before =
+      PersistentToolWindowEditorTabPath.parse(
+        entry.getAttribute("file").removePrefix(TOOL_WINDOW_TAB_PREFIX),
+      )
+    val path =
+      PersistentToolWindowEditorTabPath(
+        locationHash,
+        TERMINAL_WINDOW,
+        id,
+        terminal.title,
+        before?.icon.orEmpty(),
+      )
     entry.setAttribute("file", TOOL_WINDOW_TAB_PREFIX + path)
-    val provider = entry.append(document.createElement("provider"))
-    provider.setAttribute("selected", "true")
-    provider.setAttribute("editor-type-id", TOOL_WINDOW_TAB_EDITOR)
-    writePersistedTab(provider.append(document.createElement("state")), terminal.tab)
-    val title = buildJsonObject { put("tabTitle", terminal.title) }
-    file.append(document.createElement("tab")).append(document.createCDATASection("$title"))
+    val provider =
+      entry.children("provider").first {
+        it.getAttribute("editor-type-id") == TOOL_WINDOW_TAB_EDITOR
+      }
+    val state = checkNotNull(provider.stateChild("state", create = true))
+    val record = state.children(PERSISTED_TAB).firstOrNull()
+    record?.let(state::removeChild)
+    writePersistedTab(state, terminal.tab, record)
+    putTitle(file, terminal.title)
     return file
+  }
+
+  private fun newTerminalFile(document: Document): Element {
+    val file = document.createElement("file")
+    file.setAttribute("excluded-from-tab-limit", "true")
+    file.append(document.createElement("entry")).append(document.createElement("provider")).apply {
+      setAttribute("selected", "true")
+      setAttribute("editor-type-id", TOOL_WINDOW_TAB_EDITOR)
+    }
+    return file
+  }
+
+  /** Puts [title] into [file]'s `FileEntryTab`, whose colour and icon stay. */
+  private fun putTitle(file: Element, title: String) {
+    val tab = checkNotNull(file.stateChild("tab", create = true))
+    val details = runCatching {
+      Json.parseToJsonElement(tab.textContent).jsonObject
+    }
+      .getOrNull()
+      .orEmpty()
+    val value = JsonPrimitive(title)
+    if (details["tabTitle"] == value) return
+    while (tab.hasChildNodes()) tab.removeChild(tab.firstChild)
+    tab.append(
+      file.ownerDocument.createCDATASection("${JsonObject(details + ("tabTitle" to value))}"),
+    )
   }
 
   /**
@@ -1701,8 +1795,29 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * way, but its `NamedNodeMap` then iterates them alphabetically, so everything written from the
    * DOM came out with sorted attributes. Whitespace-only text between elements is dropped, and
    * CDATA sections are kept through the `LexicalHandler`.
+   *
+   * A file that can't be read is like an empty one, but [write] leaves it as it is; an empty one is
+   * written anew (`FileBasedStorage.loadLocalData` and `processReadException`).
    */
   private fun parse(file: File): Document {
+    val document =
+      try {
+        if (file.length() == 0L) newDocument() else parseText(file)
+      } catch (failure: SAXException) {
+        return unreadable(file, failure)
+      } catch (failure: IOException) {
+        return unreadable(file, failure)
+      }
+    unreadable -= file
+    return document
+  }
+
+  private fun unreadable(file: File, failure: Exception): Document {
+    if (unreadable.add(file)) println("Can't read ${file.name}, so it isn't saved: $failure")
+    return newDocument()
+  }
+
+  private fun parseText(file: File): Document {
     val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument()
     val handler = DomBuilder(document)
     // The parser only calls the LexicalHandler methods when it is told to (CDATA, comments).
@@ -1815,6 +1930,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * the attributes and ended the file with a newline.
    */
   private fun write(file: File, document: Document) {
+    if (file in unreadable && file.isFile) return
     file.parentFile.mkdirs()
     val temporary = File(file.parentFile, "${file.name}.tmp")
     temporary.outputStream().bufferedWriter(Charsets.UTF_8).use { writer ->

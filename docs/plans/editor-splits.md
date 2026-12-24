@@ -423,3 +423,40 @@ restart. ⌘W in the Run window closes its tab, and the halves stay (786).
 
 **Not checked live:** the saved file opened in JetBrains Client, a new session while the app stays
 open (`HandOverTest` covers it), a phone or tablet, ⌘W in Debug.
+
+## Addendum (2026-12-25, 04:05 IST): the saved file in JetBrains Client, and back (811, 812)
+
+One file, opened in turn by a scratch JetBrains Client and by Ideate: four parts, two of them nested,
+Two.java in more than one part, a terminal in the editor, Notes.md in preview only.
+
+**Ideate's file in JetBrains Client.** Parts, nesting, proportions and tabs are right, and
+`ideate-current` does no harm. Two things looked different, and neither comes from Ideate:
+
+| Seen | Why |
+|---|---|
+| Notes.md shows text and preview | JetBrains Client uses the layout chosen last (`lastUsed`), not the tab's `split_layout`; the same with its own file |
+| The terminal is selected instead of Main.java | JetBrains Client had stored an old `file-id` for Main.java, which Ideate keeps; with the right id Main.java is selected |
+
+**JetBrains Client's file in Ideate.** All four parts come back as they were.
+
+**What Ideate dropped (811).** A terminal's `<file>` was written anew, so `excluded-from-tab-limit`,
+`managing-fs`, `isUserDefinedName`, the colour and icon in `<tab>` and the icon at the end of its
+address were gone, and JetBrains Client showed the tab without an icon. Another tool window's tab was
+removed. Now `terminalFile` changes the stored `<file>`; `save` keeps each tab it can't show at its
+place, and the unknown attributes and elements of `<leaf>`, `<splitter>`, `<split-first>`,
+`<split-second>`, `TerminalSessionPersistedTab` and `TerminalTabsStorage`. Saving JetBrains Client's
+own file now changes only `ideFingerprint` (IntelliJ works it out again), `ideate-current` and the
+carets.
+
+**A file that can't be read (812).** The exception reached the session. `parse` now does what
+`FileBasedStorage.processReadException` does: the project opens as if nothing was saved, and `write`
+leaves the file as it is (`blockSaving`). An empty file is written anew. The same goes for
+`.idea/workspace.xml` with the project's id. Seen live with a file cut off in the middle: the project
+opened, and the file was the same afterwards, byte for byte. IntelliJ also shows a notification;
+Ideate only writes a line to its log.
+
+**Known limit.** A half that has only tabs Ideate can't show isn't kept as a half: its tabs go to the
+part before it (comment in `JetBrainsWorkspace.save`).
+
+JetBrains Client saves its tabs only on Exit, and asks twice: whether to keep the backend running, and
+then to share the experience.

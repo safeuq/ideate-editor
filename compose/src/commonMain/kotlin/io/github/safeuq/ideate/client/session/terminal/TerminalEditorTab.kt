@@ -29,14 +29,13 @@ internal class PersistentToolWindowEditorTabPath(
   val toolWindowId: String,
   val persistenceId: String,
   val name: String,
+  /** As it is stored, e.g. `Cjljb20…`; Ideate only keeps it. */
+  val icon: String = "",
 ) {
-  /**
-   * Without an icon: JetBrains Client then shows the Terminal window's once the tab has started.
-   */
   override fun toString(): String =
-    listOf(projectLocationHash, toolWindowId, persistenceId, name, "").joinToString("/") {
-      Base64.getUrlEncoder().withoutPadding().encodeToString(it.toByteArray())
-    }
+    listOf(projectLocationHash, toolWindowId, persistenceId, name).joinToString("") {
+      Base64.getUrlEncoder().withoutPadding().encodeToString(it.toByteArray()) + "/"
+    } + icon
 
   companion object {
     fun parse(path: String): PersistentToolWindowEditorTabPath? {
@@ -45,7 +44,7 @@ internal class PersistentToolWindowEditorTabPath(
       return try {
         val (hash, window, id, name) =
           segments.take(4).map { String(Base64.getUrlDecoder().decode(it)) }
-        PersistentToolWindowEditorTabPath(hash, window, id, name)
+        PersistentToolWindowEditorTabPath(hash, window, id, name, segments.getOrNull(4).orEmpty())
       } catch (_: IllegalArgumentException) {
         null // not base64url: the file isn't ours to trust
       }
