@@ -880,15 +880,16 @@ class SshController(
             !ask(TAKE_OVER, IdeateBundle.message("connect.take.over"))
         )
           return@runCatching null
-        // This computer's backend already listens on 127.0.0.1: its link is used as is.
-        if (isLocal) return@runCatching Triple(link, null, { false })
-        progress(IdeateBundle.message("ssh.progress.port.forwarding"))
         val joinLink = JoinLink.parse(link)
+        val moved = { hasMoved(entry, hostName, idePath, projectPath, joinLink.port) }
+        // This computer's backend already listens on 127.0.0.1: its link is used as is.
+        if (isLocal) return@runCatching Triple(link, null, moved)
+        progress(IdeateBundle.message("ssh.progress.port.forwarding"))
         val forward = sessions.getValue(entry.id).forward(joinLink.port, hostKeys = knownHostKey)
         synchronized(forwards) { forwards += forward }
         // Gateway's rewrite: same fragment, local loopback port.
         val local = "tcp://127.0.0.1:${forward.localPort}#" + link.substringAfter('#')
-        Triple(local, forward) { hasMoved(entry, hostName, idePath, projectPath, joinLink.port) }
+        Triple(local, forward, moved)
       }
       main.launch {
         if (run != openRun) return@launch

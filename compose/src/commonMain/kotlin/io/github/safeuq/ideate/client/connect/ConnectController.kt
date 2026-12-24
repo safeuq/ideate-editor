@@ -72,6 +72,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -961,12 +962,18 @@ class ConnectController(
    * Client. An SSH connection gives up when the host refuses to take it back. When the host says
    * that the backend was restarted on another port, the project is opened again from the start: the
    * new process can't resume the old connection. Gateway watches the backend's pid on the host
-   * instead and points the forward at the new port ([SshController.backendMoved]).
+   * instead and points the forward at the new port ([SshController.backendMoved]). A project of
+   * This device has no tunnel, but this computer is asked the same way.
    */
   internal suspend fun limitResume(disconnected: ClientSession) {
-    val tunnel = attempt?.tunnel ?: return
+    // A link names no host to ask. Termux isn't asked: the command would start it again after the
+    // user has ended it.
+    val current = attempt?.takeIf { it.kind == ConnectionKind.SSH } ?: return
     while (true) {
-      val refusal = withTimeoutOrNull(MOVED_LOOK_MILLIS) { tunnel.refusal.first { it != null } }
+      val refusal =
+        withTimeoutOrNull(MOVED_LOOK_MILLIS) {
+          current.tunnel?.refusal?.first { it != null } ?: awaitCancellation()
+        }
       if (refusal != null) return disconnected.connection.giveUp()
       snapshotFlow { inForeground }.first { it }
       val ssh = sshController ?: continue

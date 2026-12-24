@@ -813,3 +813,21 @@ instead and points the forward at the new port. The question never asks the user
 
 Checked by `MovedBackendTest` with a real `sshd`, where the host's answers are made up. Not tried in the app with a real
 restarted backend. The page "This device" isn't covered (issue 683).
+
+## Addendum (2026-12-24, 21:22 IST): the same for This device (issue 683)
+
+A project opened from "This device" on the desktop has no tunnel, and the question for the port was never asked. Now
+`limitResume` asks this computer every 10 s, with the same three outcomes as in the table above.
+
+| Connection | Asked for the backend's new port |
+|---|---|
+| SSH host | yes (issue 540) |
+| This device on the desktop | yes, by running the same commands in this computer's shell |
+| Termux on Android | no: `RUN_COMMAND` starts Termux when it isn't running, so the question would bring it back after the user has ended it |
+| a join link | no: it names no host to ask |
+
+The way out with Termux: close the project and open it again from "This device". That always runs
+`intellij-backend status --json` first (`ConnectController.termuxStatus`) and connects with the link the backend has now;
+a saved identity counts only for the same port (`joinTermux`).
+
+Checked by `MovedBackendTest` with made-up answers; not tried in the app with a real backend.
