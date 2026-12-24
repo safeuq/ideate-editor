@@ -1156,3 +1156,35 @@ How it works:
 Different from JetBrains Client: a long line in a search that also has a line break wraps; IntelliJ's scrolls sideways.
 
 Left in issue 586: the replacement preview, and New Line in Find in Files' fields (`FindPopupPanel` has it too).
+
+## Addendum (2026-12-25, 00:55 IST): the replacement's preview, and New Line in Find in Files (issue 586, last part)
+
+With the replace row open and Regex on, a balloon under the current match shows what it would become
+(`LivePreview.showReplacementPreview`). Example: search `(val)ue`, replace `$1_new`: the balloon has `val_new`.
+
+| Replace field | Balloon |
+|---|---|
+| `$1_new` | `val_new` |
+| `plain` | none: the result is the field's own text (`ide.find.show.replacement.hint.for.simple.regexp` is off) |
+| empty | none, for the same reason |
+| `\l` (makes an empty text) | `<empty string>` in the UI font |
+| `$2` (no such group) | none |
+
+Measured in JetBrains Client 263.7307.200 with the inspector before building, without its shadow:
+
+| Case | Text | Balloon with its pointer | Ideate |
+|---|---|---|---|
+| one line, `val_new` | 55 × 30, baseline 20 | 81 × 60 | the same |
+| two lines, `val` and `    new one` | 86 × 48, lines 18 apart | 112 × 78 | the same |
+| `<empty string>` | 95 × 17 | 121 × 47 | the same |
+
+- The pointer is 10 high and 14 wide, the corners 4. Its tip is halfway between the x of the match's start and end, at
+  the bottom of the match's last line. Colour `IdeTooltipManager.GRAPHITE_COLOR` (100, 100, 100, 230), text gray 200 in
+  a dark theme and 240 in a light one.
+- It is there while the match's start is in view (`SearchResults.insideVisibleArea`), and only for a search that is up
+  to date with the text and the options (`FindBarState.resultIn`, `searched`).
+- At most 500 characters, a tab as 4 spaces (`UsagePreviewPanel.createPreviewHtml`).
+- Different from JetBrains Client: no soft shadow round it, as with the breakpoint's balloon (`dialogBalloon`).
+
+Find in Files and Replace in Files have New Line in both fields (`FindPopupPanel` uses `SearchTextArea` too): the button
+and ⇧⌘Enter, which opened the Find window before. A match over a line's end is found, shown and replaced.

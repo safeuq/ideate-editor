@@ -1882,6 +1882,7 @@ fun EditorView(
     val now = latest.file
     val result = findIn(now, find)
     find.result = result
+    find.resultIn = now.text
     val ranges = (result as? FindResult.Matches)?.ranges ?: return
     if (ranges.isEmpty()) return
     val from = find.current.takeIf { find.inSelection }
@@ -3239,6 +3240,7 @@ fun EditorView(
     val searchedFile = latest.file
     val result = withContext(Dispatchers.Default) { findIn(searchedFile, find) }
     find.result = result
+    find.resultIn = searchedFile.text
     if (options.query.isNotEmpty()) {
       lastFindOptions = options
       lastOccurrence = null
@@ -4288,6 +4290,46 @@ fun EditorView(
             )
           }
         }
+        // ReplacementBalloonPositionTracker: under the match's last line, halfway between the x of
+        // its start and its end, while its start is in view (SearchResults.insideVisibleArea).
+        @Composable
+        fun CurrentReplacement() {
+          if (!file.editable || readOnly) return
+          val replacement =
+            remember(
+              find.current,
+              find.open,
+              find.replaceOpen,
+              find.options,
+              find.searched,
+              find.result,
+              find.resultIn,
+              find.replacement,
+              find.preserveCase,
+              file.text,
+            ) {
+              replacementPreview(find, file.text)
+            } ?: return
+          val match = find.current ?: return
+          val items = listState.layoutInfo.visibleItemsInfo
+          val startRow = visual.visualRowOf(match.first)
+          val endRow = visual.visualRowOf(match.last + 1)
+          val startItem = items.firstOrNull { it.index == startRow } ?: return
+          val startX = caretX(startRow, visual.columnOf(startRow, match.first)) - scroll.x
+          if (startItem.offset < 0 || startX < 0 || metrics.gutterWidth + startX >= viewport.width)
+            return
+          val endX = caretX(endRow, visual.columnOf(endRow, match.last + 1)) - scroll.x
+          val endItem = items.firstOrNull { it.index == endRow }
+          ReplacementPreview(
+            replacement,
+            IntOffset(
+              (metrics.gutterWidth + (startX + endX) / 2).roundToInt(),
+              endItem?.let { it.offset + it.size } ?: viewport.height,
+            ),
+            textStyle,
+          )
+        }
+        CurrentReplacement()
         // The completion popup sits under the caret line, its item text lined up with the first
         // letter
         // of the prefix.

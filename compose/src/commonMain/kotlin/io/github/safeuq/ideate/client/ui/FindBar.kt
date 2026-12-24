@@ -58,12 +58,14 @@ class FindBarState {
   var open by mutableStateOf(false)
   var options by mutableStateOf(FindOptions(""))
   var result by mutableStateOf<FindResult>(FindResult.Matches(emptyList()))
+  /** The text [result] is about. */
+  var resultIn by mutableStateOf("")
   /** Bumped by ⌘F: the field takes the focus again. */
   var focusRequests by mutableIntStateOf(0)
   /** Where the search started: while typing, the first match at or after it is selected. */
   var origin = 0
   /** The options the first match was last selected for; a document change keeps the selection. */
-  var searched: FindOptions? = null
+  var searched by mutableStateOf<FindOptions?>(null)
   /** `FindModel.isReplaceState`: the bar has its replace row. */
   var replaceOpen by mutableStateOf(false)
   var replacement by mutableStateOf("")

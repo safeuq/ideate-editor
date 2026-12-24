@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.text.TextRange
@@ -42,6 +43,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -340,6 +342,92 @@ class FindBarActionsTest {
       waitForIdle()
       assertEquals("\none two\n", file.text)
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/586
+   *
+   * With Regex on, what the current match would become is shown under it, unless that is the
+   * replace field's text itself.
+   */
+  @Test
+  fun theReplacementIsShownUnderTheMatch() {
+    lastFindOptions = FindOptions("value")
+    var file by
+      mutableStateOf(
+        EditorFile("/a.txt", "a value\n\n\n\n", emptyList(), emptyList(), editable = true),
+      )
+    val actions =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = { caret, anchor ->
+          file =
+            file.copy(
+              caret = caret,
+              selectionStart = minOf(caret, anchor),
+              selectionEnd = maxOf(caret, anchor),
+            )
+        },
+        undo = {},
+        redo = {},
+      )
+    showUi(
+      900,
+      240,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(file, SCHEME, actions, Modifier.size(900.dp, 240.dp).testTag("editor"))
+        }
+      },
+    ) {
+      onNodeWithTag("editor").performMouseInput { click(Offset(300.dp.toPx(), 10.dp.toPx())) }
+      waitForIdle()
+      file = file.copy(caret = 0, selectionStart = 0, selectionEnd = 0)
+      waitForIdle()
+      onNodeWithTag("editor").performKeyInput {
+        withKeyDown(Key.MetaLeft) { pressKey(Key.R) }
+      }
+      waitUntil(timeoutMillis = 5_000) { file.selectionStart < file.selectionEnd }
+      waitForIdle()
+      fun replaceField() = onAllNodes(hasSetTextAction()).onLast()
+      fun shown(text: String) = onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+      fun toggleRegex() {
+        onNodeWithContentDescription(IdeateBundle.message("search.everywhere.regex")).performClick()
+        waitForIdle()
+      }
+      toggleRegex()
+      // An empty replace field is what an empty replacement is.
+      assertFalse(shown("<empty string>"))
+      replaceField().performTextReplacement("\$0_new")
+      waitForIdle()
+      waitUntil(timeoutMillis = 5_000) { shown("value_new") }
+      replaceField().performTextReplacement("\$1")
+      waitForIdle()
+      assertFalse(shown("value_new"))
+      replaceField().performTextReplacement("\\l")
+      waitForIdle()
+      waitUntil(timeoutMillis = 5_000) { shown("<empty string>") }
+      replaceField().performTextReplacement("plain")
+      waitForIdle()
+      assertEquals(1, onAllNodesWithText("plain").fetchSemanticsNodes().size)
+      replaceField().performTextReplacement("\$0_new")
+      waitForIdle()
+      toggleRegex()
+      assertFalse(shown("value_new"))
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/586
+   *
+   * The preview shows at most 500 characters, and a tab as four spaces.
+   */
+  @Test
+  fun aLongReplacementIsCut() {
+    assertEquals("a".repeat(499) + "…", previewText("a".repeat(501)))
+    assertEquals("a".repeat(500), previewText("a".repeat(500)))
+    assertEquals("    a", previewText("\ta"))
   }
 
   /**

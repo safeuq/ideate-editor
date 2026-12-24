@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -14,20 +15,34 @@ import androidx.compose.ui.unit.dp
  * a 1 px [border], `DIALOG_ARC` corners and a top/bottom pointer, then the content panel's insets
  * (8 on the sides, 5 plus the pointer at its end, both measured). [pointerAtBottom] is
  * `Balloon.Position.above` (the rename balloon over a tab), else `below` (the breakpoint editor
- * under its line).
+ * under its line). A plain balloon has a smaller pointer and [arc]; [pointerX] is the pointer's tip
+ * in px, null for the middle.
  */
-internal fun Modifier.dialogBalloon(fill: Color, border: Color, pointerAtBottom: Boolean = false) =
-  drawBehind {
-    val shape =
-      balloonShape(POINTER_LENGTH.toPx(), POINTER_WIDTH.toPx(), ARC.toPx(), pointerAtBottom)
-    drawPath(shape, fill)
-    drawPath(shape, border, style = Stroke(1.dp.toPx()))
-  }
+internal fun Modifier.dialogBalloon(
+  fill: Color,
+  border: Color,
+  pointerAtBottom: Boolean = false,
+  pointerLength: Dp = POINTER_LENGTH,
+  pointerWidth: Dp = POINTER_WIDTH,
+  arc: Dp = ARC,
+  pointerX: Float? = null,
+) = drawBehind {
+  val shape =
+    balloonShape(
+      pointerLength.toPx(),
+      pointerWidth.toPx(),
+      arc.toPx(),
+      pointerAtBottom,
+      pointerX ?: (size.width / 2),
+    )
+  drawPath(shape, fill)
+  drawPath(shape, border, style = Stroke(1.dp.toPx()))
+}
   .padding(
     start = 8.dp,
-    top = if (pointerAtBottom) 5.dp else POINTER_LENGTH + 5.dp,
+    top = if (pointerAtBottom) 5.dp else pointerLength + 5.dp,
     end = 8.dp,
-    bottom = if (pointerAtBottom) POINTER_LENGTH + 5.dp else 5.dp,
+    bottom = if (pointerAtBottom) pointerLength + 5.dp else 5.dp,
   )
 
 /** `BalloonImpl.DIALOG_TOPBOTTOM_POINTER_LENGTH` and `_WIDTH`, and `DIALOG_ARC`. */
@@ -37,18 +52,21 @@ private val ARC = 6.dp
 
 /**
  * The balloon's outline (`BalloonImpl.Below.getPointingShape`, and `Above`'s mirror of it): the
- * pointer's tip at the top centre, or the bottom centre with [pointerAtBottom], and the body with
- * quadratic corners of [arc].
+ * pointer's tip at [pointerX] on the top, or on the bottom with [pointerAtBottom], and the body
+ * with quadratic corners of [arc].
  */
 private fun DrawScope.balloonShape(
   pointerLength: Float,
   pointerWidth: Float,
   arc: Float,
   pointerAtBottom: Boolean,
+  pointerX: Float,
 ) =
   Path().apply {
     val right = size.width
-    val centre = right / 2
+    // The pointer starts after the corner's curve.
+    val side = minOf(arc + pointerWidth / 2, right / 2)
+    val centre = pointerX.coerceIn(side, right - side)
     val top = if (pointerAtBottom) 0f else pointerLength
     val bottom = if (pointerAtBottom) size.height - pointerLength else size.height
     moveTo(arc, top)
