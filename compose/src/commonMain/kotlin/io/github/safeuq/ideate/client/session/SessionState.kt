@@ -169,6 +169,8 @@ data class Highlight(
   val link: Boolean = false,
   /** A hint shown at [start] (the range is empty), in [style]'s colours; null for the others. */
   val hint: InlineHint? = null,
+  /** An entry shown above the line of [start], or after it ([CodeVisionLayout]). */
+  val codeVision: CodeVisionEntry? = null,
 )
 
 /**
@@ -499,6 +501,8 @@ data class SessionState(
   val connectionLost: String? = null,
   /** The connection is down and is being resumed; the session goes on. */
   val disconnected: Boolean = false,
+  /** Where Code Vision entries go in every editor. */
+  val codeVision: CodeVisionLayout = CodeVisionLayout(),
   /**
    * The files whose editors warn that edits might be lost ([FrontendDisconnectedRequestListener]).
    */

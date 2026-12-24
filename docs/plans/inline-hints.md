@@ -92,3 +92,26 @@ Still open in issue 612:
 - icons in hints;
 - the arrow keys stepping over a hint;
 - hints shown only while Ctrl is held.
+
+## Addendum 2026-12-24 12:45 IST: hints above a line, Code Vision (issue 612, step 2)
+
+"2 usages" or an author above a method. IntelliJ's classes: `EditorCodeVisionContext` (groups the entries by line), `CodeVisionHost.getAnchorForProvider` (place), `CodeVisionListPainter` and `BlockCodeVisionInlayRenderer` (drawing), `CodeVisionInlayRendererBase` (mouse), `CodeVisionContextPopup` (menu), `FrontendCodeVisionHandler` (what JetBrains Client sends). In Ideate: `session/CodeVisions.kt` (data and place) and `ui/CodeVisionView.kt` (drawing and mouse).
+
+| What | Value |
+|---|---|
+| Data | an ordinary highlighter with `CodeVisionHighlighterModel.codeVisionEntry`, e.g. provider `java.references`, text `1 usage` |
+| Place | the group's position, else the provider's, else the default one: `Top` is a row above, `Right` is after the line's end. A new backend for Java sends `Right` |
+| How many | at most 5 above and 5 after a line (from the backend's settings) |
+| Row above | one line height, starts at the line's first character that isn't blank |
+| After the line | 5 dp behind the last character; for a wrapped line behind its last row |
+| Text | UI font, editor font size - 1, colour `INLAY_TEXT_WITHOUT_BACKGROUND`; the gap between two entries is that font size |
+| Under the mouse | `Link.activeForeground`, underlined, hand cursor; the tooltip after 1000 ms |
+| Click | `TextControlModel.codeVisionModel.clicked` when the provider has `useClickInfoEvents`, else `provider.clicked`. On `1 usage` the backend goes to it |
+| Right click, long press | the entry's own actions, "Hide `Code Vision: Usages` Inlay Hints" (`!Hide`), "Hide All `Code Vision` Inlay Hints" (`!HideAll`), "Configure…" (opens the page `inlay.hints` in the client) |
+
+- The row above shares its room with a logpoint's "Log:" box (`rowGaps` in `EditorView`), so clicks, the caret's Up and Down, the breakpoint spots and the bulb know it.
+- When entries appear or go, the caret's line stays where it is in the view, or the middle line when the caret isn't in the view (`CodeVisionVisualVerticalPositionKeeper`).
+- A line inside a collapsed region shows no entries.
+- Left out: the "more" entry (off by default in IntelliJ, `editor.codeVision.more.inlay`), selecting the provider's row on the settings page, the mouse position in `provider.clicked` (`ClickPosition`, sent as null).
+
+Still open in issue 612: icons in hints, the arrow keys stepping over a hint, hints shown only while Ctrl is held.

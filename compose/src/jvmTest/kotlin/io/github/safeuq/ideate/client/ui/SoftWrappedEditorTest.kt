@@ -16,12 +16,14 @@ import androidx.compose.ui.test.ScrollWheel
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performMultiModalInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.ide.model.RdCaretId
+import io.github.safeuq.ideate.client.session.CodeVisionEntry
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.FoldRegion
@@ -421,6 +423,63 @@ class SoftWrappedEditorTest {
     }
     assertTrue(fits in 11..44, "the longest line that fits has $fits characters")
   }
+
+  private fun usages(id: Long, offset: Int, text: String) =
+    Highlight(id, offset, offset + 1, 0, TextStyle(), codeVision = CodeVisionEntry("usages", text))
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/612 — an entry above a wrapped line stands
+   * over its first row; clicks below it find the rows, and Up and Down go past it as if it were not
+   * there.
+   */
+  @Test
+  fun anEntryAboveAWrappedLineTakesNoRowOfTheText() {
+    val places = { ui: ComposeUiTest ->
+      val found = mutableListOf(ui.clickRow(0, atEnd = false))
+      while (found.last() < file.text.length && found.size < 20) {
+        ui.press(Key.DirectionDown)
+        found += file.caret
+      }
+      while (file.caret > 0 && found.size < 40) {
+        ui.press(Key.DirectionUp)
+        found += file.caret
+      }
+      found
+    }
+    val text = "one\n" + "word ".repeat(18) + "\nlast"
+    showEditor(text) {
+      val rows = listOf(clickRow(1, atEnd = false), clickRow(2, atEnd = false))
+      val without = places(this)
+      file = file.copy(highlights = listOf(usages(1, 4, "2 usages")))
+      waitForIdle()
+      val top = onNodeWithText("2 usages").fetchSemanticsNode().boundsInRoot.top
+      assertEquals(rowHeight.dp.value * density.density, top, 1f)
+      assertEquals(rows, listOf(clickRow(2, atEnd = false), clickRow(3, atEnd = false)))
+      assertEquals(without, places(this))
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/612 — the caret's line stays where it is
+   * when entries appear above it, and when they go again.
+   */
+  @Test
+  fun theCaretsLineStaysWhenEntriesAppear() =
+    showEditor((0 until 200).joinToString("\n") { "line $it" }, "/A.java") {
+      onNodeWithTag("editor").performMouseInput { scroll(40f) }
+      waitForIdle()
+      val caret = clickRow(4, atEnd = false)
+      val line = file.text.take(caret).count { it == '\n' }
+      val starts = file.text.lines().runningFold(0) { start, text -> start + text.length + 1 }
+      val entries = listOf(line - 1, line).map { usages(it.toLong(), starts[it], "usages of $it") }
+      file = file.copy(highlights = entries)
+      waitForIdle()
+      onNodeWithText("usages of $line").assertExists()
+      assertEquals(caret, clickRow(4, atEnd = false))
+      file = file.copy(highlights = emptyList())
+      waitForIdle()
+      assertEquals(caret, clickRow(4, atEnd = false))
+    }
 
   private companion object {
     const val WIDTH = 300

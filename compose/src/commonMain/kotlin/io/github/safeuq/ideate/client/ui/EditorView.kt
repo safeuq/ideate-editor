@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -96,6 +97,7 @@ import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
@@ -112,6 +114,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -131,6 +134,7 @@ import io.github.safeuq.ideate.client.session.Breakpoints
 import io.github.safeuq.ideate.client.session.CaretPlace
 import io.github.safeuq.ideate.client.session.ChangeLines
 import io.github.safeuq.ideate.client.session.ChangeMarkers
+import io.github.safeuq.ideate.client.session.CodeVisionLayout
 import io.github.safeuq.ideate.client.session.DocumentLines
 import io.github.safeuq.ideate.client.session.EditorCaret
 import io.github.safeuq.ideate.client.session.EditorFile
@@ -505,6 +509,11 @@ class EditorActions(
    * of a node of its tree, or null for the hint's menu.
    */
   val hintClicked: (InlineHint, Long, action: Int?, IntOffset) -> Unit = { _, _, _, _ -> },
+  /**
+   * A click on this Code Vision entry at this point of the editor's content in dp, or with an
+   * action on that row of its menu.
+   */
+  val codeVisionClicked: (Highlight, IntOffset, actionId: String?) -> Unit = { _, _, _ -> },
   /** The tooltip text of a hint that came without one; null for none. */
   val hintTooltip: (InlineHint, Long, (String?) -> Unit) -> Unit = { _, _, found -> found(null) },
 )
@@ -590,6 +599,8 @@ fun EditorView(
   closeReadOnlyHint: (() -> Unit)? = null,
   /** The same for "Not found" of Add Selection for Next Occurrence. */
   closeNotFoundHint: (() -> Unit)? = null,
+  /** Where the file's Code Vision entries go. */
+  codeVision: CodeVisionLayout = CodeVisionLayout(),
 ) {
   val isConsole = kind == EditorKind.CONSOLE
   // Breakpoints only in the main editor and a preview (IntelliJ: not in diff or console editors).
@@ -1279,7 +1290,32 @@ fun EditorView(
           row to LogpointBoxLayout.inlayHeight(metrics.lineHeight.roundToInt(), density.density)
         }
     }
-  val currentLogpointGaps by rememberUpdatedState(logpointGaps)
+  // Code Vision: the entries above a line's first row, and those behind its last; none for a line
+  // inside a fold.
+  val (visionsAbove, visionsAfter) =
+    remember(file.highlights, codeVision, visual) {
+      val above = HashMap<Int, List<Highlight>>()
+      val after = HashMap<Int, List<Highlight>>()
+      for ((line, entries) in
+        file.highlights.filter { it.codeVision != null }.groupBy { lines.lineOf(it.start) }) {
+        val row = visual.visualRowOf(lines.starts[line])
+        if (visual.lineOfRow(row) != line) continue
+        val (first, second) = codeVision.ofLine(entries)
+        if (first.isNotEmpty()) above[row] = first
+        if (second.isNotEmpty()) after[visual.lastRowOfLine(line)] = second
+      }
+      above to after
+    }
+  val visionBounds = remember { CodeVisionBounds() }
+  // What stands above a row, both kinds together.
+  val rowGaps =
+    remember(logpointGaps, visionsAbove, metrics.lineHeight) {
+      (logpointGaps.keys + visionsAbove.keys).associateWith { row ->
+        val vision = if (row in visionsAbove) metrics.lineHeight.roundToInt() else 0
+        (logpointGaps[row] ?: 0) + vision
+      }
+    }
+  val currentRowGaps by rememberUpdatedState(rowGaps)
   // The inter-line ghost opens a gap: the number above moves up and the one below down, 300 ms
   // EASE_IN_OUT both ways; another gap starts from 0 (EditorGutterComponentImpl
   // .updateInterLineShiftState → InterLineShiftAnimationImpl.startShift / stopShift).
@@ -1288,7 +1324,7 @@ fun EditorView(
       ?.takeIf { it.type == BreakpointHoverType.INTER_LINE_ONLY && it.line < lines.starts.size }
       ?.let { ghost ->
         val rowBelow = visual.visualRowOf(lines.starts[ghost.line])
-        val extraSpace = (logpointGaps[rowBelow] ?: 0).toFloat()
+        val extraSpace = (rowGaps[rowBelow] ?: 0).toFloat()
         InterLineShift(
           rowBelow,
           Breakpoints.interLineShift(metrics.lineHeight, metrics.baseline, extraSpace),
@@ -1315,10 +1351,55 @@ fun EditorView(
     }
   val currentInterLineLines by rememberUpdatedState(interLineLines)
   val mapper =
-    remember(metrics.lineHeight, visual.rowCount, logpointGaps) {
-      EditorCoordinateMapper(metrics.lineHeight.roundToInt(), visual.rowCount, logpointGaps)
+    remember(metrics.lineHeight, visual.rowCount, rowGaps) {
+      EditorCoordinateMapper(metrics.lineHeight.roundToInt(), visual.rowCount, rowGaps)
     }
   val currentMapper by rememberUpdatedState(mapper)
+  /**
+   * The [entries] above the text of [row], or behind it, [left] px from the text's left edge
+   * (`BlockCodeVisionInlayRenderer`, `InlineCodeVisionInlayRenderer`).
+   */
+  val visionRow:
+    @Composable
+    (row: Int, entries: List<Highlight>, left: Float, above: Boolean) -> Unit =
+    { row, entries, left, above ->
+      val style =
+        CodeVisionStyle(
+          Color(
+            scheme.style(listOf(listOf("INLAY_TEXT_WITHOUT_BACKGROUND"))).foreground
+              ?: scheme.foreground,
+          ),
+          maxOf(1f, font.size - 1f),
+          metrics.baseline,
+        )
+      val height = metrics.lineHeight.roundToInt()
+      CodeVisionRow(
+        entries,
+        style,
+        codeVision.names,
+        visionBounds,
+        { entry, action ->
+          val y = currentMapper.visualLineToY(row) - if (above) height else 0
+          val point = Offset(left, y.toFloat()) / density.density
+          actions.codeVisionClicked(
+            entry,
+            IntOffset(point.x.roundToInt(), point.y.roundToInt()),
+            action,
+          )
+        },
+        Modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
+            // Behind the text: over the row just drawn, without a height of its own.
+            layout(placeable.width, if (above) height else 0) {
+              placeable.place(0, if (above) 0 else -height)
+            }
+          }
+          .padding(start = with(density) { metrics.gutterWidth.toDp() })
+          .clipToBounds()
+          .offset { IntOffset((left - scroll.x).roundToInt(), 0) }
+          .wrapContentWidth(Alignment.Start, unbounded = true),
+      )
+    }
   val currentFoldAnchors by rememberUpdatedState(foldAnchors)
   val currentLookup by rememberUpdatedState(lookup)
 
@@ -1498,6 +1579,25 @@ fun EditorView(
 
   // A console follows its output while the view is at the end (IntelliJ's caret-at-end scrolling);
   // scrolled up to read, it stays where it is. Read once a scroll ends, not on every layout, since
+  // The caret's line, or the middle one when the caret is not in the view, stays where it is when
+  // entries appear or go above the lines before it (CodeVisionVisualVerticalPositionKeeper).
+  val visionsShown = remember(listState) { arrayOf<Pair<VisualLines, Set<Int>>?>(null) }
+  SideEffect {
+    val before = visionsShown[0]
+    visionsShown[0] = visual to visionsAbove.keys
+    if (before == null || before.first !== visual || before.second == visionsAbove.keys)
+      return@SideEffect
+    val shown = listState.layoutInfo.visibleItemsInfo
+    if (shown.isEmpty()) return@SideEffect
+    val caretRow = visual.visualRowOf(caret)
+    val kept = if (shown.any { it.index == caretRow }) caretRow else shown[shown.size / 2].index
+    val top = listState.firstVisibleItemIndex
+    val more = (top..kept).count { it in visionsAbove } - (top..kept).count { it in before.second }
+    if (more == 0) return@SideEffect
+    val moved = more * metrics.lineHeight.roundToInt()
+    listState.requestScrollToItem(top, listState.firstVisibleItemScrollOffset + moved)
+  }
+
   // new lines make the view "not at the end" until it has scrolled down to them.
   var atEnd by remember { mutableStateOf(true) }
   if (isConsole) {
@@ -2522,7 +2622,7 @@ fun EditorView(
     fun rowAt(y: Float) = visible.firstOrNull { y >= it.offset && y < it.offset + it.size }
     val item = rowAt(position.y) ?: return null
     val line = currentVisual.lineOfRow(item.index)
-    val textTop = item.offset + (currentLogpointGaps[item.index] ?: 0)
+    val textTop = item.offset + (currentRowGaps[item.index] ?: 0)
     val below = rowAt(position.y + metrics.lineHeight)
     val shift = modifiers?.isShiftPressed == true
     val onlyShift = modifiers?.isOnlyShift == true
@@ -2532,7 +2632,7 @@ fun EditorView(
       lineCount = currentLines.count,
       lineHeight = metrics.lineHeight,
       ascent = metrics.baseline,
-      extraSpaceBelow = below?.let { currentLogpointGaps[it.index] }?.toFloat() ?: 0f,
+      extraSpaceBelow = below?.let { currentRowGaps[it.index] }?.toFloat() ?: 0f,
       onlyShift = onlyShift,
       onLineModifier =
         onLine ||
@@ -2965,11 +3065,14 @@ fun EditorView(
         // In the gutter the menu (an icon's group or IntelliJ's gutter menu) shows at
         // gutterMenuAnchor, at the press point also on touch; the editor's menu shows here.
         opensMenu = { position ->
-          rightClickAt(position) == GutterIcons.RightClick.EDITOR_MENU &&
+          !visionBounds.contain(editorOrigin + position) &&
+            rightClickAt(position) == GutterIcons.RightClick.EDITOR_MENU &&
             hintAt(position)?.first?.hint?.kind != InlineHint.Kind.DECLARATIVE
         },
         // Like IntelliJ: a right click outside the selection moves the caret there first.
         onOpen = onOpen@{ position ->
+            // The entry opens its own menu.
+            if (visionBounds.contain(editorOrigin + position)) return@onOpen
             val icon = gutterIconAt(position)
             // The annotation column has its own menu (IntelliJ's ANNOTATIONS_AREA popup).
             if (metrics.annotationColumns.columnAt(position.x) != null) {
@@ -3639,6 +3742,10 @@ fun EditorView(
                 }
               }
             }
+            visionsAbove[row]?.let { entries ->
+              val indent = lines.text(line).indexOfFirst { it != ' ' && it != '\t' }
+              visionRow(row, entries, columnsOf(row).x(maxOf(0, indent)), true)
+            }
             EditorLine(
               line = line,
               lines = lines,
@@ -3709,6 +3816,12 @@ fun EditorView(
                 } ?: 0f
               },
             )
+            visionsAfter[row]?.let { entries ->
+              val end = visual.columnOf(row, visualRow.end)
+              val hints = hintsByRow[row] ?: RowHints.NONE
+              val left = wrapIndent(row) + columnsOf(row).x(end) + hints.textShift(end)
+              visionRow(row, entries, left + 5 * density.density, false)
+            }
           }
         }
         // Sticky lines (IntelliJ's StickyLinesPanel): the start lines of the scopes the top of the
@@ -4146,7 +4259,7 @@ fun EditorView(
           val icon = with(density) { 16.dp.toPx() }
           val roomLeft = indent * metrics.charWidth - scroll.x > icon + 2 * border
           // A logpoint's box (a block inlay) sits in the item above the line's text.
-          val inlay = (logpointGaps[caretRow] ?: 0).toFloat()
+          val inlay = (rowGaps[caretRow] ?: 0).toFloat()
           val y = bulbTop(item.offset + inlay, metrics.lineHeight, roomLeft, icon, border, inlay)
           AppPopup(
             PopupPlacement(
@@ -5343,7 +5456,7 @@ private fun InformationHint(
  * text, a line between them, in the same box as the text hover's.
  */
 @Composable
-private fun StripeMarksTooltip(texts: List<AnnotatedString>) {
+internal fun StripeMarksTooltip(texts: List<AnnotatedString>) {
   val style = LocalClientFonts.current.label()
   Column(
     Modifier.tooltipBox(Islands.tooltipBackground, Islands.tooltipBackground)

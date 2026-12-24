@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -16,15 +17,20 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.MouseButton
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performMultiModalInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.CodeVisionEntry
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.FoldRegion
@@ -314,6 +320,121 @@ class EditorInlineHintsTest {
       click(onList, MouseButton.Secondary)
       assertEquals(listOf(1, null), clicks)
       assertEquals(0, editorMenus)
+    }
+  }
+
+  /**
+   * By touch: a long press on a hint asks for its own menu, not the editor's, and a tap outside
+   * closes the popup at the caret (that menu, Alt+Enter's list).
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/612
+   */
+  @Test
+  fun aLongPressOpensAHintsMenuAndATapOutsideClosesIt() {
+    val hint = InlineHint("Integer", InlineHint.Kind.DECLARATIVE)
+    var menu by mutableStateOf(false)
+    var editorMenus = 0
+    val actions =
+      EditorActions(
+        {},
+        {},
+        { _, _ -> },
+        {},
+        {},
+        openMenu = { editorMenus++ },
+        hintClicked = { _, _, _, _ -> menu = true },
+      )
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            EditorFile(
+              "/A.java",
+              "of(M);\n\n\n\n\n\n",
+              listOf(highlight(3, hint)),
+              emptyList(),
+              editable = true,
+            ),
+            scheme,
+            actions,
+            Modifier.size(300.dp, 200.dp).testTag("editor"),
+            caretPopup = if (menu) ({ Box(Modifier.size(60.dp, 40.dp).testTag("menu")) }) else null,
+            onCaretPopupDismiss = { menu = false },
+          )
+        }
+      },
+    ) {
+      val onHint = columns("editor", isBox).average().toFloat()
+      onNodeWithTag("editor").performTouchInput { longClick(Offset(onHint, 10 * density)) }
+      waitForIdle()
+      onNodeWithTag("menu").assertExists()
+      assertEquals(0, editorMenus)
+      onNodeWithTag("editor").performTouchInput { click(Offset(250 * density, 180 * density)) }
+      waitForIdle()
+      onNodeWithTag("menu").assertDoesNotExist()
+    }
+  }
+
+  /**
+   * "2 usages" stands in a row of its own above the method. A click runs it and moves no caret, a
+   * right click opens its menu instead of the editor's, and a click on the method's line still
+   * finds that line.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/612
+   */
+  @Test
+  fun aCodeVisionEntryStandsAboveItsLineAndIsClicked() {
+    val entry =
+      CodeVisionEntry("usages", "2 usages", actions = listOf(CodeVisionEntry.Action("Own", "own")))
+    val text = "class A {\n  void m() {}\n}\n"
+    val method =
+      Highlight(7, text.indexOf("void"), text.indexOf("()"), 0, TextStyle(), codeVision = entry)
+    val clicks = mutableListOf<Pair<Long, String?>>()
+    val carets = mutableListOf<Int>()
+    var editorMenus = 0
+    val actions =
+      EditorActions(
+        {},
+        {},
+        { offset, _ -> carets += offset },
+        {},
+        {},
+        openMenu = { editorMenus++ },
+        codeVisionClicked = { highlight, _, action -> clicks += highlight.id to action },
+      )
+    showUi(
+      400,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            EditorFile("/A.java", text, listOf(method), emptyList(), editable = true),
+            scheme,
+            actions,
+            Modifier.size(400.dp, 200.dp).testTag("editor"),
+          )
+        }
+      },
+    ) {
+      val bounds = onNodeWithText("2 usages").fetchSemanticsNode().boundsInRoot
+      onNodeWithText("2 usages").performMouseInput { click() }
+      waitForIdle()
+      assertEquals(listOf<Pair<Long, String?>>(7L to null), clicks)
+      assertEquals(emptyList(), carets)
+      onNodeWithText("2 usages").performMouseInput { rightClick() }
+      waitForIdle()
+      assertEquals(0, editorMenus)
+      onNodeWithText("Own").performMouseInput { click() }
+      waitForIdle()
+      assertEquals(7L to "own", clicks.last())
+      // The method's line is the one below the entry's row.
+      onNodeWithTag("editor").performMouseInput {
+        click(Offset(bounds.left + 2, bounds.bottom + 6 * density))
+      }
+      waitForIdle()
+      assertEquals(text.indexOf("void"), carets.last())
     }
   }
 }

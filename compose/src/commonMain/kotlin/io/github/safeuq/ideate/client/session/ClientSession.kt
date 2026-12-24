@@ -50,9 +50,15 @@ import com.jetbrains.rd.ide.model.BadgeIconModel
 import com.jetbrains.rd.ide.model.BeActionMenu
 import com.jetbrains.rd.ide.model.BePopupPositionDirectTransferContext
 import com.jetbrains.rd.ide.model.BrowseMode
+import com.jetbrains.rd.ide.model.ClickInfo
 import com.jetbrains.rd.ide.model.ClipboardContent
 import com.jetbrains.rd.ide.model.ClipboardModel
 import com.jetbrains.rd.ide.model.CodeFoldingEventsModel
+import com.jetbrains.rd.ide.model.CodeVisionAnchorKind
+import com.jetbrains.rd.ide.model.CodeVisionExtraActionClickedArguments
+import com.jetbrains.rd.ide.model.CodeVisionHighlighterModel
+import com.jetbrains.rd.ide.model.CodeVisionProviderClickedArguments
+import com.jetbrains.rd.ide.model.CodeVisionSettingsModel
 import com.jetbrains.rd.ide.model.ColorizedIconModel
 import com.jetbrains.rd.ide.model.ComponentRect
 import com.jetbrains.rd.ide.model.CompositionIconModel
@@ -101,6 +107,7 @@ import com.jetbrains.rd.ide.model.IconWithOverlayModel
 import com.jetbrains.rd.ide.model.ImageIconModel
 import com.jetbrains.rd.ide.model.IndicatorIconModel
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.LensPoint
 import com.jetbrains.rd.ide.model.LineAnnotationStateModel
 import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxPoint
@@ -171,6 +178,8 @@ import com.jetbrains.rd.ide.model.altEnterModel
 import com.jetbrains.rd.ide.model.asyncActionsModel
 import com.jetbrains.rd.ide.model.clipboardModel
 import com.jetbrains.rd.ide.model.codeStructureTreeModel
+import com.jetbrains.rd.ide.model.codeVisionModel
+import com.jetbrains.rd.ide.model.codeVisionSettingsModel
 import com.jetbrains.rd.ide.model.debuggerConsoleInfoModel
 import com.jetbrains.rd.ide.model.diffViewer.DiffBeFileEditorModel
 import com.jetbrains.rd.ide.model.diffViewer.diffViewersModel
@@ -4549,6 +4558,61 @@ class ClientSession(
     )
   }
 
+  /**
+   * A click on the Code Vision entry [entry], or with [actionId] on that row of its menu, as
+   * `FrontendCodeVisionHandler.handleLensClick` and `handleLensExtraAction`. [point] is where in
+   * the editor's content the click was.
+   */
+  fun codeVisionClicked(highlight: Highlight, point: IntOffset, actionId: String?) = onRd {
+    val entry = highlight.codeVision ?: return@onRd
+    // shortcut: opens the page without selecting the provider's row, until a page can be told to.
+    if (actionId == CodeVisionEntry.SETTINGS)
+      return@onRd openSettingsWindow(SettingsOpen("inlay.hints"))
+    val path = mutableState.value.selectedEditor
+    val (documentId, control) =
+      tabControls.entries.firstOrNull { pathOf(it.key) == path }?.toPair()
+        ?: return@onRd log("Code Vision: no editor for the click")
+    val provider = codeVisionSettings?.providers?.get(entry.providerId)
+    if (provider == null) return@onRd log("Code Vision: no provider ${entry.providerId}")
+    log("Code Vision ${entry.providerId}: ${actionId ?: "click"}")
+    val range = RdTextRange(highlight.start, highlight.end)
+    when {
+      provider.useClickInfoEvents ->
+        control.codeVisionModel.clicked.fire(
+          ClickInfo(entry.providerId, range, LensPoint(point.x, point.y), actionId),
+        )
+      actionId != null ->
+        provider.extraActionClicked.fire(
+          CodeVisionExtraActionClickedArguments(documentId, range, actionId),
+        )
+      else -> provider.clicked.fire(CodeVisionProviderClickedArguments(documentId, range, null))
+    }
+  }
+
+  /** Null until the connection is up. */
+  private var codeVisionSettings: CodeVisionSettingsModel? = null
+
+  /** Keeps [SessionState.codeVision] as the backend's settings and providers are. */
+  private fun bindCodeVision(settings: CodeVisionSettingsModel) {
+    codeVisionSettings = settings
+    fun publish() {
+      val layout =
+        CodeVisionLayout.of(
+          settings.providers.toMap(),
+          settings.codeVisionGroupToPosition.toMap(),
+          settings.defaultPosition.valueOrNull ?: CodeVisionAnchorKind.Top,
+          settings.visibleMetricsAboveDeclarationCount.valueOrNull ?: 5,
+          settings.visibleMetricsNextToDeclarationCount.valueOrNull ?: 5,
+        )
+      mutableState.update { it.copy(codeVision = layout) }
+    }
+    settings.providers.advise(lifetime) { publish() }
+    settings.codeVisionGroupToPosition.advise(lifetime) { publish() }
+    settings.defaultPosition.advise(lifetime) { publish() }
+    settings.visibleMetricsAboveDeclarationCount.advise(lifetime) { publish() }
+    settings.visibleMetricsNextToDeclarationCount.advise(lifetime) { publish() }
+  }
+
   private fun requestTooltip(
     markupKey: String,
     providerKey: String,
@@ -5156,6 +5220,7 @@ class ClientSession(
       snapshot.properties?.let { writable[fileId.backendId] = it.isWritable }
     }
     bindClipboard(protocol.clipboardModel)
+    bindCodeVision(protocol.codeVisionSettingsModel)
     fun bindSolution(
       solutionLifetime: Lifetime,
       newSolution: Solution,
@@ -7166,6 +7231,8 @@ class ClientSession(
     val link: Boolean = false,
     /** See [Highlight.hint]. */
     val hint: InlineHint? = null,
+    /** See [Highlight.codeVision]. */
+    val codeVision: CodeVisionEntry? = null,
   ) {
     fun toHighlight(scheme: EditorScheme): Highlight {
       val style = (if (scheme.isDark) darkStyle else lightStyle) ?: scheme.style(keyChains)
@@ -7189,6 +7256,7 @@ class ClientSession(
         editorMarkup = editorMarkup,
         link = link,
         hint = hint,
+        codeVision = codeVision,
       )
     }
   }
@@ -7502,6 +7570,8 @@ class ClientSession(
         },
         link = model is HyperlinkHighlighterModel,
         hint = sentHint?.hint,
+        codeVision =
+          (model as? CodeVisionHighlighterModel)?.let { CodeVisionEntry.of(it, ::iconPaths) },
       )
     }
 
