@@ -80,6 +80,7 @@ docs/           all documentation (below)
 | [`plans/merge-window.md`](docs/plans/merge-window.md) | plan for a merge window with three texts (issue 690): what the backend sends when it opens one, what Ideate shows today, IntelliJ's classes for each part, the layout on a phone |
 | [`plans/recent-files.md`](docs/plans/recent-files.md) | Recent Files and Switcher (issue 676): the backend's calls, the popup's rules and measured sizes, what is left out |
 | [`plans/editor-strips.md`](docs/plans/editor-strips.md) | the notes over and under an editor (issue 752), e.g. "JDK is missing" with its link: what the backend sends, IntelliJ's classes, measured sizes, how a phone shows them, what is left out |
+| [`plans/editor-splits.md`](docs/plans/editor-splits.md) | editor splits (issue 737): who owns them in JetBrains Client, IntelliJ's rules, one file in two windows, measured layout, phone and tablet, the four pushes |
 | [`mcp/setup.md`](docs/mcp/setup.md) | set up the two MCP servers that let an agent see and drive the running desktop app (Compose Hot Reload's, and Ideate's own for clicks at points) |
 
 Every finding goes into the matching doc in the same commit as the work; a new doc gets a row above.

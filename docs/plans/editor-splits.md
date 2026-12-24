@@ -1,0 +1,244 @@
+# Editor splits (issue 737)
+
+Written 2026-12-24, 22:30 IST. Sources: intellij-community 263.7307.200 and the decompiled
+`frontend.split.jar` / backend split classes. Nothing is built yet.
+
+Split Right, Split Down, Open in Right Split (⇧Enter), moving a tab to the other side, Unsplit, the divider, and the
+focus between the parts.
+
+## 1. Who owns the splits
+
+**The client.** JetBrains Client runs IntelliJ's own classes for this, in `com.intellij.openapi.fileEditor.impl`:
+
+| Class | What it holds |
+|---|---|
+| `FileEditorManagerImpl` | opens and closes files; decides which window a file opens in |
+| `EditorsSplitters` | the tree of windows, `currentWindow` (follows the focus), saving and reading the tree |
+| `EditorWindow` | one part: its tabs, its selected tab; `split`, `unsplit`, `closeFile`, `siblings` |
+| `FrontendFileEditorHost` | joins those with the backend's list of open editors |
+
+No window, split or divider goes over the protocol. What goes over it is one entry per open editor, a **composite**
+(`RdFileEditorCompositeId(fileId, clientId, index, projectId)`). Example with Main.java in both halves and One.java in
+the right one:
+
+| Window | Tab | Composite |
+|---|---|---|
+| left | Main.java | `(Main.java, index = 1)` |
+| right | Main.java | `(Main.java, index = 4)` |
+| right | One.java | `(One.java, index = 2)` |
+
+| Message | Direction | With splits |
+|---|---|---|
+| `requestComposite(fileId, url)` | client → backend | asked once **per window**. `GuestFileEditorManager.doOpenInEdt` reuses a composite only with `reuseOpen`, which this call doesn't set, so a second request for Main.java gives index 4 beside index 1 |
+| `selectionChanged(old, new)` | both | one selected editor for the whole client: the selected tab of the current window |
+| `composite.visible` | client → backend | true for the selected tab of **every** window, so two or more are true |
+| removing the entry from `backendDeferredComposites` | client → backend | closes that one editor, not the file's other one |
+| `OpenWithFocusRequest.openMode` | backend → client | `NEW_WINDOW` or `RIGHT_SPLIT`: the only word about splits on the wire. The backend uses it when *its* code opens something in a right split |
+
+So the backend needs nothing new. All split actions are `ActionRemoteBehaviorSpecification.Frontend`.
+
+## 2. IntelliJ's rules
+
+- **Split** (`EditorWindow.split`): the window becomes a splitter, half and half; the old window is first, the new one
+  second. The new one has only the selected file, with the same caret and scroll place, pinned if it was pinned. The new
+  window has the focus. The divider stays between 0.1 and 0.9.
+- **Split and Move**: the tab closes on this side first. Needs two tabs; hidden in the menu otherwise.
+- **Opening a file** goes to the current window. If it isn't open there but in another window, that window becomes the
+  current one (`getOrCreateCurrentWindow`, `getWindowToOpen`). The advanced setting "Open files in the inactive
+  splitter" is off by default and Ideate doesn't have it.
+- **Open in Right Split** (`openInRightSplit`): into the window on the right if there is one
+  (`findRightSplitWindow`), else into a new right split.
+- **Closing the last tab** of a window removes the window; its neighbour takes the room and the focus.
+- **Unsplit** (`unsplit`): the tabs of the windows beside it come over, except files already open here; the selected tab
+  stays. **Unsplit All** repeats that, and is in the tab's menu only with more than two windows.
+- **Next/Previous Splitter**: the windows in tree order, round and round. ⌥Tab and ⌥⇧Tab on macOS.
+- **Move to Opposite Group / Open in Opposite Group**: only with exactly one neighbour.
+- **Saving**: `FileEditorManager` in the workspace file, `<splitter split-orientation split-proportion>` with
+  `<split-first>` and `<split-second>` around the `<leaf>`s.
+
+The tab's menu (`EditorTabPopupMenu`): Split Right, Split and Move Right, Split Down, Split and Move Down, Move to
+Opposite Group, Open in Opposite Group, Change Splitter Orientation, Unsplit, Unsplit All. Those that are off are hidden.
+Ideate's menu has the first four greyed out and in another order; it takes this order.
+
+Keys: Open in Right Split ⇧Enter and Alt+double click; Next/Previous Splitter ⌥Tab/⌥⇧Tab (macOS). The others have none.
+The Window > Editor Tabs submenu has the same actions, plus Stretch Editor to Top/Left/Bottom/Right (50 px a step) and
+Maximize Editor / Normalize Splits.
+
+## 3. What of ours assumes one editor area
+
+**Stays as it is.** `SessionState.selectedEditor` keeps its meaning, "the file selected in the current window", as
+`FileEditorManager.getSelectedEditor()` does. Its 78 readers then need no change: actions, menus, Select In, Structure,
+Problems, status bar, breadcrumbs, completion, undo, the merge window's put-back (it works on a document, not a tab).
+`SessionState.editors` stays the list of open files, each once.
+
+**Changes:**
+
+| What | Today | Then |
+|---|---|---|
+| `ClientSession.compositeIds` (path → composite) | one per path | one per window and path |
+| `ClientSession.newestComposites` | the newest composite of a file names a new text control | the composite whose index is the text control's `tabIndex`; the newest only if none matches |
+| `ClientSession.showEditor` | `visible` for one composite | `visible` for each window's selected one |
+| `ClientSession.closeNow`, `closeEditors` | by path | by window and path; the file's text goes when its last tab goes |
+| `ClientSession.openFile` | one tab list, `tabOrder` | the window the rules in 2 give, and that window's tabs |
+| `followOpenRequest` | ignores `openMode` | `RIGHT_SPLIT` → `openInRightSplit` |
+| `EditSession` | one document with one editor's carets | one document with one caret model per editor (see 4) |
+| `tabControls`, folds, soft wraps, restored caret and scroll place, the editor's own markup | by document or path | by editor: IntelliJ has them in the `Editor`. The document's markup (errors, colours) stays by document |
+| `EditorPlaces` (scroll places) | by path | by window and path |
+| `EditorView`'s find bars | in the view, by path | nothing to do: each window has its own view |
+| `EditorArea` in ClientScreen.kt | one column: tabs, line, strips, editor | the same column once per window |
+| the strip "waiting for the network" and issue 752's strips | in that column | come along with it, once per window, as in IntelliJ (they belong to the composite) |
+| `editorFocus`, the last focused part | one `FocusRequester` | one per window; "the editor" is the current window |
+| `TabRowScroll` (the phone's page swipe asks it) | one | one per window |
+| Recent Files, Switcher | tab order | unchanged; ⇧Enter and Alt+double click added |
+| Saved tabs (`JetBrainsWorkspace`) | the first `<leaf>` only | the whole tree |
+| `SavedScreen`, `HandOver` | editors and the selected one | also the tree, so the split is there at once after a reconnect or a restart |
+| Diff tabs, terminal tabs | in the tab list | the same, in any window. A terminal and a diff can't be in two windows at once, so Split Right is off for them and Split and Move works |
+
+There is no preview tab in Ideate yet, so nothing to change there. When it comes, it is one per window.
+
+`JetBrainsWorkspace` today: a project split in an installed JetBrains Client shows only its first half in Ideate, and
+the other half stays in the file untouched. That ends with push 3.
+
+## 4. One file in two windows
+
+This is the main work, since Split Right always starts with it.
+
+In IntelliJ there is one `Document` and two `Editor`s; each has its own caret, selection, folds and scroll place. Ours has
+`EditSession`, which is both the document and the one editor's carets.
+
+**Way 1, chosen: `EditSession` stays one per document and gets one `CaretModel` per editor.** `carets`, `primaryCaret`,
+`editorVersion`, `columnMode` and `lineColumns` move into the class `CaretModel(identity)`; the session knows the one that
+has the focus and types there. A change of the text moves the carets of all of them (`EditorCaret.movedBy`, which is
+there). `Snapshot` keeps all of them, so taking a pending edit back restores both. `concerns`, `versionsMatch`,
+`applyItem` and `takeVersions` look the caret model up by `editorId` instead of comparing with the one.
+
+**Way 2, not chosen:** what diff sides do now (`sideClaims`): one view has the edit session, the others only show its text,
+and the session goes over to the view that gets the focus. It needs no change in `EditSession`, but each change of window
+would have to ask the backend for the editor's state (`getEditorStates`) and hold typing until it answers. On a phone's
+network that is felt at every switch, and a side without the session tells the backend nothing about its caret.
+
+A diff side of a file with a tab could later use way 1 too. Not part of this issue.
+
+**To settle first, with a trace on the scratch backend and before any window is drawn** (push 1's first step):
+
+1. Do two composites of one file make the backend cancel all action updates? Our notes say so (`OpenFileTwiceTest`,
+   debug-tool-window.md), but JetBrains Client has two composites for every Split Right. In one of the two
+   cases we saw, a composite was recorded wrongly on our side (typing-out-of-step.md, row 112); the other (issue 508) was
+   avoided, not explained. I expect the cause to be ours, e.g. the action's data naming an editor that isn't the
+   selected one.
+2. Does the second composite bring its own text control on the same document id? Expected: yes.
+3. When text is typed in one editor, does the backend's patch also have the other editor's caret, and does that editor's
+   version go one step on? This decides what our own patch must say about it.
+
+If 1 turns out to be the backend's doing after all, work stops there and the trace goes to intellij-head.
+
+## 5. The parts to build it from
+
+- **`session/EditorsSplitters.kt`** (new, KDoc names IntelliJ's class): `EditorWindow(id, paths, selected)`,
+  `EditorSplitter(stacked, first, second, proportion)`, `EditorsSplitters(root, currentWindow)` with `split`,
+  `closeFile`, `unsplit`, `unsplitAll`, `openInRightSplit`, `siblings`, `orderedWindows`, `nextWindow`,
+  `changeOrientation`. Unchangeable values in `SessionState.splitters`, since the session changes them on its own thread
+  and `SavedScreen` writes them out. No Compose in it, so the rules in 2 are tested without a screen.
+- **The tree itself** exists for the terminal (`TerminalSplits`: `parentOf`, `replace`, `cellsOf`, next and previous). It
+  is made of Compose state and lives in the view. I take the three tree functions out of it into one small generic
+  `SplitTree`, used by both, rather than writing them a second time.
+- **The divider** is `SplitPane`, as in the terminal, with `gap` 1 and the colour `EditorPane.splitBorder`.
+- **`EditorArea`** becomes `EditorsSplittersView` (walks the tree) and `EditorWindowView` (today's column). This also takes
+  registers out of ClientScreen (issue 754). Each window's view is movable content, so a tab keeps its scroll place and
+  selection when the tree changes, as the terminal's do.
+
+## 6. Layout
+
+Measured with the inspector in JetBrains Client 263, Islands Dark, window 1400 × 1000, Main.java split right, then the
+left half split down. All sizes in dp.
+
+| Part | Measured |
+|---|---|
+| The island | one island around all windows. `EditorsSplitters` has 2 on each side, as with one window; the parts have no island, gap or round corners of their own |
+| Room inside | 892 × 390 |
+| Split Right | left 0–446, divider 446–447, right 447–892 (445 wide) |
+| Split Down in the left half | upper 0–195, divider 195–196, lower 196–390 (194 high). The divider goes only through its own half |
+| Divider (`OnePixelDivider`) | 1, `EditorPane.splitBorder` = `#26282C`, the same value as `Borders.color`. Full height, also between the tab rows |
+| Tab row of each part | the same as today: 42 high, first tab at x 3, y 1, 41 high; its own ⋮ (26 wide, 6 from the part's right edge) |
+| Strips ("Module JDK is not defined") | in each part, 39 high |
+| Inspections widget, scroll bar, sticky lines | in each part |
+| New part | only the split file's tab. The caret's line (10 of 10) is in view in the lower one, and stays in view in the upper one, which got lower |
+| Tab of the part with the focus | `EditorTabs.underlinedTabBackground` `#233558`, border `EditorTabs.underlinedBorderColor` `#2E4D89` |
+| Selected tab of the other parts | `EditorTabs.inactiveUnderlinedTabBackground` `#26282C`, border `#40434A`; Ideate has this look for an editor without the focus |
+
+The scratch client's window was in the background, so while split all its tabs had the second look. The first look was
+seen after Unsplit All, which also showed the order: this window's tab first, then One.java and Remote.
+
+The tab's menu while split (right click on One.java, not the selected tab), from the split part on: Split Right, Split
+and Move Right, Split Down, Split and Move Down, Move to Opposite Group, Open in Opposite Group, Change Splitter
+Orientation, Unsplit; then a line, Pin Tab, Open Tab in New Window ⇧F4, Configure Editor Tabs…. No Unsplit All with two
+parts. Only Split Right and Split Down have an icon.
+
+## 7. Phone and tablet
+
+IntelliJ has no phone, so this is ours. By the window's width, not the device, as everywhere in Ideate.
+
+| Window | Example | What shows |
+|---|---|---|
+| 600 dp and wider | tablet upright (800), phone sideways, desktop | as on the desktop, both kinds of split |
+| narrower than 600 dp | phone upright (393) | left and right parts are drawn one above the other, as issue 271 asks for tool windows. The tree itself doesn't change: turned sideways, they are side by side again |
+| the soft keyboard is open and less than 300 dp are left for the editors | phone, either way | only the current window; the others come back with the keyboard gone |
+
+- Split Right, Split Down and the rest are in the tab's menu (long press), the same on every device. On an upright phone
+  "Split Right" keeps its name.
+- A finger drags the divider as in every other `SplitPane`.
+- A tap in a part makes it the current one.
+- The page swipe of an upright phone (editor ↔ tool window) starts as before outside the tab rows, now of any part.
+
+Like the other phone layouts, these are additions and need no D entry.
+
+## 8. Pushes
+
+Each is useful alone. In each: tests first, a live check, then land.sh.
+
+| | What | What the user has then |
+|---|---|---|
+| 1 | The trace of 4. `CaretModel` inside `EditSession`; composites, folds, soft wraps and markup by editor. No new screen | nothing new to see. A test types in one editor of a file and finds the other's caret moved |
+| 2 | `EditorsSplitters`, the view, Split Right, Split Down, Split and Move, Unsplit, Unsplit All, Next/Previous Splitter, the divider, closing the last tab; the tab's menu and Window > Editor Tabs; phone layout | splits, until Ideate is closed |
+| 3 | Saving and reading the tree (workspace file, `SavedScreen`, `HandOver`), the focused part after a reconnect | splits that stay, shared with JetBrains Client |
+| 4 | Open in Right Split with ⇧Enter and Alt+double click in Project, Find, Recent Files, Switcher and Search Everywhere; `openMode` from the backend; Move to / Open in Opposite Group; Change Splitter Orientation | the issue is done |
+
+Until push 3 a split project is saved as one list of tabs, each file once, so no tab is lost.
+
+Left out, each with its own issue (section 10): Stretch Editor, Maximize Editor / Normalize Splits, the advanced settings
+(`editor.normalize.splits`, open in the inactive splitter), dragging a tab to a window's edge to split, a tab in a
+window of its own (`NEW_WINDOW`, issue-sized by itself).
+
+## 9. Tests
+
+- `EditorsSplittersTest`: every rule in 2, without a screen.
+- `EditSessionTwoEditorsTest`: typing in one moves the other's caret; an answer that differs takes both back; undo; a
+  backend caret move for the editor without the focus.
+- `EditorSplitsSessionTest` with `FakeBackend`: a second `requestComposite` for the second window, `visible` for both,
+  one `selectionChanged` per change of window, closing one keeps the other, two composites and actions still answered.
+- `JetBrainsWorkspaceTest`: a real client's split file read, saved again and compared; a nested split; a file with a
+  tree Ideate can't read stays untouched.
+- `EditorSplitsScreenshotTest`: side by side, stacked, nested, upright phone, light and dark.
+- Live: two halves on one file against the scratch backend, typing in both in turn, a reconnect in between, the same
+  project in JetBrains Client afterwards. Then the tablet upright and the Redmi.
+
+## 10. Decided (2026-12-24, 22:33 IST, intellij-head)
+
+1. One file in two windows: way 1, a caret model per editor inside `EditSession`. Typing never waits when the window
+   changes.
+2. The phone layout of section 7. The current window stays the one being typed in when the keyboard opens and closes, and
+   the other windows have the same scroll places as before when they come back.
+3. Left out, one issue each: Stretch Editor (761), Maximize Editor and Normalize Splits (762), the advanced settings
+   (763), dragging a tab to an edge (764), a tab in its own window (765).
+
+Added:
+
+- **Push 1**, before it lands: the existing typing and replay tests, and the time of one keystroke with one editor,
+  measured before and after (the same within noise). Text typed without a connection in a file open in two windows comes
+  back once, not twice. The kept copy (`KeptEdits`) and the merge window (issues 690, 727) see one document.
+- **Push 2** has a test for a workspace file that JetBrains Client saved with a split: Ideate drops nothing of its other
+  half and writes no file into it twice. This matters until push 3 reads the whole tree.
+- A file that disappears, is renamed, or is closed by the backend: it goes out of every window, or gets its new name in
+  every window. A window that is empty afterwards is removed, as in IntelliJ.
+- Issue 752 (strips) lands before push 2 and changes `EditorArea`; push 2 starts from it. Issue 739 (Text and Preview)
+  builds on `EditorWindowView`; its chosen view belongs to the window and path.
