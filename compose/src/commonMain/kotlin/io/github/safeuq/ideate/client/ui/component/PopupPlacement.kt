@@ -20,6 +20,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import io.github.safeuq.ideate.client.connect.WindowBounds
+import io.github.safeuq.ideate.client.ui.theme.ZoomedLayer
 
 /**
  * Shows the app's menus and popups (docs/intellij-look.md section 24). The default is Compose's
@@ -102,7 +103,10 @@ object WindowLayerPopupHost : PopupHost {
     focusable: Boolean,
     frame: PopupFrame?,
     content: @Composable () -> Unit,
-  ) = Popup(position, onDismissRequest, PopupProperties(focusable = focusable), content)
+  ) =
+    Popup(position, onDismissRequest, PopupProperties(focusable = focusable)) {
+      ZoomedLayer(content)
+    }
 }
 
 val LocalPopupHost = staticCompositionLocalOf<PopupHost> { WindowLayerPopupHost }
@@ -125,7 +129,7 @@ fun LayerPopup(
   content: @Composable () -> Unit,
 ) =
   Popup(position, onDismissRequest, PopupProperties(focusable = true)) {
-    LocalPopupHost.current.Content(content)
+    ZoomedLayer { LocalPopupHost.current.Content(content) }
   }
 
 /**

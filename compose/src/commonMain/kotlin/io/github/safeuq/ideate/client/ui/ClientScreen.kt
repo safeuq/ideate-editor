@@ -100,6 +100,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -168,6 +169,7 @@ import io.github.safeuq.ideate.client.ui.terminal.TerminalWindowEffects
 import io.github.safeuq.ideate.client.ui.terminal.terminalCellGap
 import io.github.safeuq.ideate.client.ui.terminal.terminalEditorTabMenu
 import io.github.safeuq.ideate.client.ui.terminal.terminalGearMenu
+import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.caretBlinking
@@ -355,7 +357,8 @@ fun ClientScreen(
           quickSwitch.perform(actionId) ||
           selectIn.perform(actionId) ||
           session.debugAction(actionId) ||
-          toolWindowKeys.activate(actionId)
+          toolWindowKeys.activate(actionId) ||
+          IdeScale.perform(actionId)
       }
 
       override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) =
@@ -617,19 +620,23 @@ fun ClientScreen(
     var weights by panes::weights
     // The room of the panes and the editor, a gap larger than painted (ThreePanes); null: not
     // measured yet.
-    var paneRoom by remember { mutableStateOf<DpSize?>(null) }
+    var paneRoomPx by remember { mutableStateOf<IntSize?>(null) }
     val paneGap = paneGap()
-    val windowSize = DpSize(maxWidth, maxHeight)
-    val measurePanes = Modifier.onSizeChanged {
-      with(paneDensity) { paneRoom = DpSize(it.width.toDp() + paneGap, it.height.toDp() + paneGap) }
+    val paneRoom = paneRoomPx?.let {
+      with(paneDensity) { DpSize(it.width.toDp() + paneGap, it.height.toDp() + paneGap) }
     }
+    // Not maxWidth: for a moment after a zoom that is still in dp of the density before.
+    val windowSize =
+      with(paneDensity) { DpSize(constraints.maxWidth.toDp(), constraints.maxHeight.toDp()) }
+    panes.follow(paneDensity.density)
+    val measurePanes = Modifier.onSizeChanged { paneRoomPx = it }
     // One per tool window, so each keeps its position; the pager asks the ones on screen.
     val windowScrolls = remember { mutableMapOf<ToolWindow, SidewaysScroll>() }
     fun scrollOf(window: ToolWindow) = windowScrolls.getOrPut(window) { SidewaysScroll() }
     // The project's layout as read from JetBrains Client's file: the bars take its places and
     // order.
     var buttonsLayout by remember { mutableStateOf<SavedLayout?>(null) }
-    // The window Resize ▸ Maximize Tool Window maximized, with its size before, in dp.
+    // The window Resize ▸ Maximize Tool Window maximized, with its size before, in dp at 100 %.
     var maximized by remember { mutableStateOf<Pair<String, Float>?>(null) }
     // What Hide All Tool Windows hid, until its key brings it back; one per project.
     var hiddenLayout by remember(state.projectId) { mutableStateOf<HiddenLayout?>(null) }
@@ -970,10 +977,10 @@ fun ClientScreen(
     // Resize ▸ Maximize Tool Window: as ToolWindowPane.setMaximized, the side as large as the
     // editor's least size allows; the second time its size before.
     fun toggleMaximized(window: ToolWindow) {
-      val before = maximized?.takeIf { it.first == window.id }?.second
+      val before = maximized?.takeIf { it.first == window.id }?.second?.div(IdeScale.factor)
       maximized = null
       resize(window) { shown ->
-        if (before == null) maximized = window.id to shown
+        if (before == null) maximized = window.id to shown * IdeScale.factor
         before ?: Float.MAX_VALUE
       }
     }

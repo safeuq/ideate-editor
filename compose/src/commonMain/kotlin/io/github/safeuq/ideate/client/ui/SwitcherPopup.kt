@@ -446,7 +446,7 @@ private fun PathLine(model: SwitcherModel) {
     contentAlignment = Alignment.CenterStart,
   ) {
     val shown =
-      remember(text, style, constraints.maxWidth) {
+      remember(text, style, constraints.maxWidth, measurer) {
         cutAtStart(text) {
           measurer.measure(it, style, maxLines = 1, softWrap = false).size.width <=
             constraints.maxWidth

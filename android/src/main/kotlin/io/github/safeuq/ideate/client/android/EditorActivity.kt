@@ -21,6 +21,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
@@ -36,7 +37,6 @@ import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.ui.DarkBars
 import io.github.safeuq.ideate.client.ui.FollowDarkBars
-import io.github.safeuq.ideate.client.ui.IconProvider
 import io.github.safeuq.ideate.client.ui.LocalBackHandler
 import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
@@ -49,8 +49,10 @@ import io.github.safeuq.ideate.client.ui.component.LocalResizePointers
 import io.github.safeuq.ideate.client.ui.component.ResizePointers
 import io.github.safeuq.ideate.client.ui.lux.setLuxScreen
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
+import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.SyncThemeWithOs
+import io.github.safeuq.ideate.client.ui.theme.ZoomedWindow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -61,7 +63,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal object IdeateProcess {
   var controller: ConnectController? = null
   var fonts: ClientFonts? = null
-  var icons: IconProvider? = null
+  var icons: AndroidResources.SvgIcons? = null
   var windowBounds: WindowBoundsStore? = null
 
   /**
@@ -206,7 +208,7 @@ internal fun ComponentActivity.reportLuxScreen() =
 @Composable
 internal fun IdeateWindow(
   fonts: ClientFonts,
-  icons: IconProvider,
+  icons: AndroidResources.SvgIcons,
   bars: () -> DarkBars,
   content: @Composable () -> Unit,
 ) {
@@ -216,26 +218,29 @@ internal fun IdeateWindow(
     activity?.edgeToEdge(now)
     activity?.transparentCaptionBar(now.top)
   }
-  CompositionLocalProvider(
-    LocalClientFonts provides fonts,
-    LocalIcons provides icons,
-    LocalPictureDecoder provides AndroidPictureDecoder,
-    LocalEditorTextInput provides ::editorTextInput,
-    LocalBackHandler provides { enabled, onBack -> BackHandler(enabled, onBack) },
-    LocalDialog provides
-      { onDismiss, properties, content ->
-        KeyboardAwareDialog(onDismiss, properties, content)
-      },
-    LocalLandscapeRequest provides { needed -> LandscapeRequest(needed) },
-    LocalTitleBarArea provides rememberCaptionBar(),
-    // A mouse over a split's border (component/SplitPane.kt).
-    LocalResizePointers provides
-      ResizePointers(
-        sideBySide = PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW),
-        stacked = PointerIcon(android.view.PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW),
-      ),
-  ) {
-    Box(Modifier.backKeyToActivity(), propagateMinConstraints = true) { content() }
+  val zoom = IdeScale.factor
+  ZoomedWindow {
+    CompositionLocalProvider(
+      LocalClientFonts provides fonts,
+      LocalIcons provides remember(icons, zoom) { icons.zoomed(zoom) },
+      LocalPictureDecoder provides AndroidPictureDecoder,
+      LocalEditorTextInput provides ::editorTextInput,
+      LocalBackHandler provides { enabled, onBack -> BackHandler(enabled, onBack) },
+      LocalDialog provides
+        { onDismiss, properties, content ->
+          KeyboardAwareDialog(onDismiss, properties, content)
+        },
+      LocalLandscapeRequest provides { needed -> LandscapeRequest(needed) },
+      LocalTitleBarArea provides rememberCaptionBar(),
+      // A mouse over a split's border (component/SplitPane.kt).
+      LocalResizePointers provides
+        ResizePointers(
+          sideBySide = PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW),
+          stacked = PointerIcon(android.view.PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW),
+        ),
+    ) {
+      Box(Modifier.backKeyToActivity(), propagateMinConstraints = true) { content() }
+    }
   }
 }
 

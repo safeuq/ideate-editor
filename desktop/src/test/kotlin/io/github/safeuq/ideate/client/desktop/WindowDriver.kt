@@ -11,6 +11,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.lux.PngDecoder
 import io.github.safeuq.ideate.client.ui.lux.pngDecoder
+import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import java.awt.Window
@@ -147,4 +148,5 @@ internal fun makeProcessStateFirst() {
   LafManager.currentTheme
   KeymapManager.activeKeymap
   KeymapDispatcher.waitingText
+  IdeScale.percent
 }

@@ -59,6 +59,9 @@ object AndroidResources {
   class SvgIcons(private val jar: IconJar, private val density: Float) : IconProvider {
     private val cache = ConcurrentHashMap<String, Painter?>()
 
+    /** These icons at the zoom [factor], drawn for its pixels. */
+    fun zoomed(factor: Float) = if (factor == 1f) this else SvgIcons(jar, density * factor)
+
     /** Reads [LafManager.currentTheme], so a composable asking for an icon redraws on a switch. */
     override fun painter(path: String): Painter? = painter(path, LafManager.currentTheme.isDark)
 

@@ -74,7 +74,7 @@ internal fun LookupPopup(lookup: Lookup, onChoose: (String) -> Unit) {
       }
     }
   val width =
-    remember(lookup.items, lookup.advertisement, itemStyle) {
+    remember(lookup.items, lookup.advertisement, itemStyle, measurer) {
       with(density) {
         val rows =
           lookup.items

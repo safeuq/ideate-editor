@@ -35,6 +35,7 @@ import io.github.safeuq.ideate.client.ui.component.OutlinedButton
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
 import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.ZoomedLayer
 import io.github.safeuq.ideate.client.ui.theme.label
 
 /**
@@ -55,49 +56,53 @@ fun StartProgress(title: String, detail: String, fonts: ClientFonts, onCancel: (
         usePlatformDefaultWidth = false,
       ),
   ) {
-    // Gateway's 459 dp when it fits with a 16 dp margin each side, Cancel beside the text.
-    // Narrower screens get the space left (a 411 dp phone: 379 dp) and, instead of the button,
-    // IntelliJ's compact cancel: the round × after the bar, as in its status bar and Background
-    // Tasks popup (InlineProgressIndicator.createCancelButton).
-    BoxWithConstraints {
-      val narrow = maxWidth < Popup.width + Popup.screenMargin * 2
-      val width = if (narrow) maxWidth - Popup.screenMargin * 2 else Popup.width
-      // Gateway shows Cancel focused (its focus ring), so Enter cancels.
-      val cancelFocus = remember { FocusRequester() }
-      val cancel: @Composable () -> Unit = {
-        if (onCancel != null) {
-          OutlinedButton(
-            IdeateBundle.message("dialog.cancel"),
-            Modifier.focusRequester(cancelFocus),
-            onClick = onCancel,
-          )
+    ZoomedLayer {
+      // Gateway's 459 dp when it fits with a 16 dp margin each side, Cancel beside the text.
+      // Narrower screens get the space left (a 411 dp phone: 379 dp) and, instead of the button,
+      // IntelliJ's compact cancel: the round × after the bar, as in its status bar and Background
+      // Tasks popup (InlineProgressIndicator.createCancelButton).
+      BoxWithConstraints {
+        val narrow = maxWidth < Popup.width + Popup.screenMargin * 2
+        val width = if (narrow) maxWidth - Popup.screenMargin * 2 else Popup.width
+        // Gateway shows Cancel focused (its focus ring), so Enter cancels.
+        val cancelFocus = remember { FocusRequester() }
+        val cancel: @Composable () -> Unit = {
+          if (onCancel != null) {
+            OutlinedButton(
+              IdeateBundle.message("dialog.cancel"),
+              Modifier.focusRequester(cancelFocus),
+              onClick = onCancel,
+            )
+          }
         }
+        val popup =
+          Modifier.width(width)
+            .popupContainer(0.dp) // Gateway's popup is square (measured)
+            .padding(start = Popup.inset, end = Popup.inset, top = 10.dp, bottom = 12.dp)
+        if (narrow) {
+          Box(popup) {
+            ProgressText(
+              title,
+              detail,
+              fonts,
+              afterBar =
+                onCancel?.let {
+                  { StopButton(Modifier.focusRequester(cancelFocus), onClick = it) }
+                },
+            )
+          }
+        } else {
+          Row(
+            popup,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            ProgressText(title, detail, fonts, Modifier.weight(1f))
+            cancel()
+          }
+        }
+        if (onCancel != null) LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
       }
-      val popup =
-        Modifier.width(width)
-          .popupContainer(0.dp) // Gateway's popup is square (measured)
-          .padding(start = Popup.inset, end = Popup.inset, top = 10.dp, bottom = 12.dp)
-      if (narrow) {
-        Box(popup) {
-          ProgressText(
-            title,
-            detail,
-            fonts,
-            afterBar =
-              onCancel?.let { { StopButton(Modifier.focusRequester(cancelFocus), onClick = it) } },
-          )
-        }
-      } else {
-        Row(
-          popup,
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          ProgressText(title, detail, fonts, Modifier.weight(1f))
-          cancel()
-        }
-      }
-      if (onCancel != null) LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
     }
   }
 }

@@ -21,6 +21,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.util.lifetime.LifetimeStatus
 import com.jetbrains.rd.util.lifetime.isAlive
@@ -70,6 +74,7 @@ import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 import io.github.safeuq.ideate.client.ui.neighbourProject
 import io.github.safeuq.ideate.client.ui.screenLayout
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
+import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.toolWindowButtons
 import kotlin.concurrent.thread
@@ -2037,7 +2042,17 @@ class ConnectController(
  */
 @Composable
 fun ConnectApp(controller: ConnectController, fonts: ClientFonts, modifier: Modifier = Modifier) {
-  Box(Modifier.fillMaxSize().background(Gateway.background)) {
+  // The zoom's keys come only to a window with something focused, which no page but This device
+  // has.
+  val focus = remember { FocusRequester() }
+  Box(
+    Modifier.fillMaxSize()
+      .background(Gateway.background)
+      .onPreviewKeyEvent(IdeScale::onKey)
+      .focusRequester(focus)
+      .focusTarget(),
+  ) {
+    LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(Unit) { controller.refresh() }
     Column(modifier) {
       // Where the app draws the window's title bar (ui/TitleBar.kt): a strip titled "Ideate" that

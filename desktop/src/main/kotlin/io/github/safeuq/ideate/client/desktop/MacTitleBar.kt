@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import com.jetbrains.JBR
 import io.github.safeuq.ideate.client.ui.TitleBarArea
+import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import java.awt.event.MouseAdapter
@@ -38,7 +39,9 @@ fun rememberMacTitleBar(window: ComposeWindow): TitleBarArea? {
   val decorations = JBR.getWindowDecorations()
   val titleBar = remember(window) { decorations.createCustomTitleBar() }
   val controls = remember(window) { ControlAreas() }
-  val height = Islands.toolbarHeight
+  // The title bar is in the window's points, the toolbar in zoomed dp.
+  val zoom = IdeScale.factor
+  val height = Islands.toolbarHeight * zoom
   // Set once per window and height, as MacToolbarFrameHeader does, never again on entering full
   // screen: JBR's updateCustomTitleBar then calls setWindowControlsHidden:NO, which hides its
   // full-screen buttons (MacFullScreenControlsManager) and brings back macOS's own, shown only on
@@ -83,10 +86,10 @@ fun rememberMacTitleBar(window: ComposeWindow): TitleBarArea? {
   }
   // The room for the traffic lights, in a window and in full screen alike: IntelliJ's fixed gap
   // (MacToolbarFrameHeader.updateBorders) rather than JBR's leftInset, which is 0 in full screen.
-  return remember(controls) {
+  return remember(controls, zoom) {
     TitleBarArea(
-      start = GAP_FOR_BUTTONS.dp,
-      end = titleBar.rightInset.dp,
+      start = (GAP_FOR_BUTTONS / zoom).dp,
+      end = (titleBar.rightInset / zoom).dp,
       height = 0.dp,
       control = Modifier.then(ControlAreaElement(controls)),
     )

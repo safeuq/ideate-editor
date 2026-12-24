@@ -16,7 +16,16 @@ import kotlin.math.roundToInt
  * The backend then sends images at this scale and its transforms include it, as for JetBrains
  * Client, which reports its AWT screen's default transform. [LuxPainter] takes it back out.
  */
-@Volatile var luxScreenScale: Float = 1f
+var luxScreenScale: Float
+  get() = deviceScale * zoom
+  set(value) {
+    deviceScale = value / zoom
+  }
+
+/** [luxScreenScale] and [luxScreenSize] at 100 %, and Ideate's zoom, e.g. 1.25 at 125 %. */
+@Volatile private var deviceScale = 1f
+
+@Volatile private var zoom = 1f
 
 private val DESKTOP_SCREEN = IntSize(1920, 1200)
 
@@ -26,7 +35,15 @@ private val DESKTOP_SCREEN = IntSize(1920, 1200)
  * dialog such as "Trust and Open Project" no wider than the phone. The desktop keeps 1920 × 1200.
  * shortcut: a later rotation isn't re-sent, only a new scale; send it when a dialog needs it.
  */
-@Volatile var luxScreenSize: IntSize = DESKTOP_SCREEN
+var luxScreenSize: IntSize
+  get() =
+    if (zoom == 1f) deviceSize
+    else IntSize((deviceSize.width / zoom).roundToInt(), (deviceSize.height / zoom).roundToInt())
+  set(value) {
+    deviceSize = value
+  }
+
+@Volatile private var deviceSize = DESKTOP_SCREEN
 
 /**
  * How many dp a backend pixel is: 1, or what Android's font size setting makes of 13 sp, so text in
@@ -51,10 +68,20 @@ internal fun addLuxScreenListener(listener: () -> Unit): () -> Unit {
  */
 fun setLuxScreen(density: Density, widthDp: Int, heightDp: Int) {
   val scale = luxDensity(density).density
-  if (scale == luxScreenScale && luxScreenSize != DESKTOP_SCREEN) return
+  if (scale == deviceScale && deviceSize != DESKTOP_SCREEN) return
   luxFactor = scale / density.density
-  luxScreenScale = scale
-  luxScreenSize = IntSize((widthDp / luxFactor).roundToInt(), (heightDp / luxFactor).roundToInt())
+  deviceScale = scale
+  deviceSize = IntSize((widthDp / luxFactor).roundToInt(), (heightDp / luxFactor).roundToInt())
+  screenListeners.forEach { it() }
+}
+
+/**
+ * Tells the backend's screen from Ideate's zoom: at 125 % it has 1.25 times the scale and as much
+ * less room, so its panels are as large and as sharp as the rest.
+ */
+internal fun zoomLuxScreen(factor: Float) {
+  if (factor == zoom) return
+  zoom = factor
   screenListeners.forEach { it() }
 }
 

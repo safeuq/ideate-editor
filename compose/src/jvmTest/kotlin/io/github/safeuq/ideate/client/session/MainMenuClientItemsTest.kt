@@ -139,7 +139,7 @@ class MainMenuClientItemsTest {
   fun `a live row is on when IntelliJ enables it`() {
     fun on(state: SessionState) =
       MainMenuClientItems.ROWS.filter { it.on?.test?.invoke(state) == true }.map { it.actionId }
-    assertEquals(emptyList(), on(SessionState()))
+    assertEquals(listOf(MainMenuClientItems.SWITCH_IDE_SCALE), on(SessionState()))
     val file = SessionState(selectedEditor = "/a.txt")
     assertTrue("ExpandAllRegions" in on(file) && "GotoLine" in on(file))
     assertFalse("StepInto" in on(file))

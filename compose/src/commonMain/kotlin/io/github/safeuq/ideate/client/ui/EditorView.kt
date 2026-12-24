@@ -723,7 +723,7 @@ fun EditorView(
       fonts.label(Color.Unspecified)
     }
   val annotationWidths =
-    remember(file.annotations, annotationProviders, annotationStyle) {
+    remember(file.annotations, annotationProviders, annotationStyle, measurer) {
       annotationProviders.map { id ->
         file.annotations
           .filter { it.providerId == id && it.text.isNotEmpty() }
@@ -5071,9 +5071,11 @@ private fun EditorLine(
         }
     }
   val layout =
-    remember(annotated, textStyle) { measurer.measure(annotated, textStyle, softWrap = false) }
+    remember(annotated, textStyle, measurer) {
+      measurer.measure(annotated, textStyle, softWrap = false)
+    }
   val inlineLayouts =
-    remember(inlineValues, hoveredInlineValue, isExecutionLine, scheme, textStyle) {
+    remember(inlineValues, hoveredInlineValue, isExecutionLine, scheme, textStyle, measurer) {
       inlineValues.map { value ->
         measurer.measure(
           inlineText(value, scheme, isExecutionLine, value.row == hoveredInlineValue),
@@ -5105,6 +5107,7 @@ private fun EditorLine(
       displayedNumber,
       showLineNumbers,
       rowPart?.wrap,
+      measurer,
     ) {
       measureNumber(
         when {
@@ -5115,11 +5118,11 @@ private fun EditorLine(
       )
     }
   val additionalLineNumber =
-    remember(line, lineNumberStyle, unifiedLineNumbers, showLineNumbers) {
+    remember(line, lineNumberStyle, unifiedLineNumbers, showLineNumbers, measurer) {
       measureNumber(unifiedLineNumbers?.right(line))
     }
   val annotationLayouts =
-    remember(annotations, annotationStyle) {
+    remember(annotations, annotationStyle, measurer) {
       annotations.mapIndexedNotNull { column, annotation ->
         annotation?.let {
           Triple(column, it, measurer.measure(AnnotatedString(it.text), annotationStyle))

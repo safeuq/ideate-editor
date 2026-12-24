@@ -1,8 +1,10 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.SubMenu
+import io.github.safeuq.ideate.client.ui.theme.IdeScale
 
 /**
  * The main menu items JetBrains Client adds from its own actions, which the backend's `MainMenu`
@@ -36,6 +38,7 @@ internal object MainMenuClientItems {
 
   /** When IntelliJ enables an action, as its `update` says. */
   enum class On(val test: (SessionState) -> Boolean, val isHiddenWhenOff: Boolean = false) {
+    ALWAYS({ true }),
     PROJECT({ it.shownProject != null }),
     /** Search Everywhere can open. */
     SEARCH({ it.searchAvailable }),
@@ -64,6 +67,15 @@ internal object MainMenuClientItems {
   /** False for an action of the table that is off now; true for every other id. */
   fun isOn(actionId: String, state: SessionState): Boolean =
     live[actionId]?.on?.test?.invoke(state) ?: true
+
+  /** Its label names the zoom now ([label]). */
+  const val SWITCH_IDE_SCALE = "SwitchIdeScaleAction"
+
+  /** The text of [row] now: "Zoom IDE (Current: 125%)…" for the one that changes. */
+  fun label(row: Row): String =
+    if (row.actionId == SWITCH_IDE_SCALE)
+      IdeateBundle.message("switch.ide.scale.action.format", IdeScale.percent)
+    else row.label
 
   val ROWS =
     listOf(
@@ -327,7 +339,8 @@ internal object MainMenuClientItems {
         "Zoom IDE (Current: 100%)…",
         Kind.ITEM,
         "Compact Mode",
-        "SwitchIdeScaleAction",
+        SWITCH_IDE_SCALE,
+        On.ALWAYS,
       ),
       Row(
         "View",
@@ -952,9 +965,13 @@ internal object MainMenuClientItems {
         ?.let { wanted -> entries.indexOfFirst { labelOf(it) == wanted } }
         ?.takeIf { it >= 0 }
         ?.plus(1)
-    if (entries.any { labelOf(it) == row.label })
+    // By its id too: the label of Zoom IDE changes.
+    fun isRow(entry: MenuEntry) =
+      labelOf(entry) == row.label ||
+        entry is MenuItem && entry.id != null && entry.id == liveItem?.id
+    if (entries.any(::isRow))
       return if (liveItem == null) entries
-      else entries.map { if (it is MenuItem && it.label == row.label) liveItem else it }
+      else entries.map { if (it is MenuItem && isRow(it)) liveItem else it }
     val entry =
       when (row.kind) {
         Kind.ITEM -> liveItem ?: MenuItem(row.label, enabled = false)

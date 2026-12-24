@@ -15,8 +15,5 @@ internal val MISSING_ACTIONS: Map<String, String> = buildMap {
   put("EditSourceInNewWindow", "Open Tab in New Window")
   put("RestoreDefaultLayout", "Restore Current Layout")
   put("EditorToggleInsertState", "Toggle Insert/Overwrite")
-  put("ZoomInIdeAction", "Zoom In IDE")
-  put("ZoomOutIdeAction", "Zoom Out IDE")
-  put("ResetIdeScaleAction", "Reset IDE Scale")
   put("ShowNavBar", "Jump to Navigation Bar")
 }

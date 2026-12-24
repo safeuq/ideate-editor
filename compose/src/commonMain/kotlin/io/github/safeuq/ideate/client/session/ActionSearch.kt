@@ -125,7 +125,11 @@ internal class ActionSearch {
   fun clientPresentations(isOn: (actionId: String) -> Boolean = { true }) =
     clientActions.mapValues { (id, action) ->
       val shown = action.presentation
-      if (isOn(id)) shown else PresentationModel(VISIBLE_ONLY, shown.text, null, null, null, false)
+      // Zoom IDE's text has the zoom of now; the list was made at another one.
+      val text = if (id == zoom.actionId) MainMenuClientItems.label(zoom) else shown.text
+      val flags = if (isOn(id)) ENABLED_AND_VISIBLE else VISIBLE_ONLY
+      if (isOn(id) && text == shown.text) shown
+      else PresentationModel(flags, text, null, null, null, false)
     }
 
   /**
@@ -612,6 +616,9 @@ val NAVIGATION_CLIENT_ACTIONS =
       null,
       IdeateBundle.message("action.group.active.tool.window"),
     ),
+    ClientAction("ZoomInIdeAction", IdeateBundle.message("action.zoom.in.ide"), null),
+    ClientAction("ZoomOutIdeAction", IdeateBundle.message("action.zoom.out.ide"), null),
+    ClientAction("ResetIdeScaleAction", IdeateBundle.message("action.reset.ide.scale"), null),
   )
 
 /**
@@ -637,6 +644,9 @@ internal val FRONTEND_ONLY_CLIENT_ACTIONS =
         enabled = row.on != null,
       )
     }
+
+private val zoom =
+  MainMenuClientItems.ROWS.first { it.actionId == MainMenuClientItems.SWITCH_IDE_SCALE }
 
 /** `Presentation`'s IS_ENABLED and IS_VISIBLE flags. */
 private const val ENABLED_AND_VISIBLE = 0x3

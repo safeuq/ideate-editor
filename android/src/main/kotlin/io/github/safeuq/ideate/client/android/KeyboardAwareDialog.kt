@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.safeuq.ideate.client.ui.LocalDialog
+import io.github.safeuq.ideate.client.ui.theme.ZoomedLayer
 
 /**
  * [LocalDialog] on Android: a dialog in what the system bars and the soft keyboard leave free. By
@@ -63,7 +64,9 @@ internal fun KeyboardAwareDialog(
         .windowInsetsPadding(appInsets()),
       contentAlignment = Alignment.Center,
     ) {
-      Box(Modifier.onGloballyPositioned { contentBounds = it.boundsInRoot() }) { content() }
+      Box(Modifier.onGloballyPositioned { contentBounds = it.boundsInRoot() }) {
+        ZoomedLayer(content)
+      }
     }
   }
 }

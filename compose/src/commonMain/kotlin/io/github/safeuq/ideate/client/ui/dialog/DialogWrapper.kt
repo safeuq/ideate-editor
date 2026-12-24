@@ -54,6 +54,7 @@ import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
 import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.alertButtonWidth
+import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -213,7 +214,7 @@ internal fun DialogWindow(
             Key.Enter,
             Key.NumPadEnter -> actions.firstOrNull()?.takeIf { it.enabled }?.onClick?.invoke()
             Key.Escape -> onCancel()
-            else -> return@onKeyEvent false
+            else -> return@onKeyEvent IdeScale.onKey(event)
           }
           true
         },

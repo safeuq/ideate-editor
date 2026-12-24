@@ -532,7 +532,7 @@ internal fun RowField(
   val name = if (value.isWatch) "" else value.nameAndSeparator.joinToString("") { it.text }
   val measurer = rememberTextMeasurer()
   val style = LocalClientFonts.current.label()
-  val nameWidth = remember(name, style) { measurer.measure(name, style).size.width }
+  val nameWidth = remember(name, style, measurer) { measurer.measure(name, style).size.width }
   val density = LocalDensity.current
   val start = with(density) { (at.x + nameWidth).toDp() } + 23.dp
   WatchField(
@@ -879,7 +879,7 @@ private fun ThreadBox(
         val measurer = rememberTextMeasurer()
         val style = LocalClientFonts.current.label()
         val name =
-          remember(thread.name, constraints.maxWidth, style) {
+          remember(thread.name, constraints.maxWidth, style, measurer) {
             trimCenter(thread.name, constraints.maxWidth) {
               measurer.measure(it, style, maxLines = 1, softWrap = false).size.width
             }

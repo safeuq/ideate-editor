@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -284,6 +285,7 @@ import io.github.safeuq.ideate.client.ui.lux.luxFactor
 import io.github.safeuq.ideate.client.ui.lux.toBackendPixels
 import io.github.safeuq.ideate.client.ui.replacementInFile
 import io.github.safeuq.ideate.client.ui.replacementRefused
+import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
 import io.github.safeuq.ideate.client.ui.toolWindowButtons
@@ -310,6 +312,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.emptyFlow
@@ -1852,8 +1855,9 @@ class ClientSession(
    * the menu as it was last published, and nothing asks for a new one then.
    */
   private suspend fun followClientRows() {
-    state
-      .map { current -> MainMenuClientItems.ROWS.map { it.on?.test?.invoke(current) } }
+    combine(state, snapshotFlow { IdeScale.percent }) { current, percent ->
+        MainMenuClientItems.ROWS.map { it.on?.test?.invoke(current) } to percent
+      }
       .distinctUntilChanged()
       .collect {
         mutableState.update {
@@ -2573,7 +2577,12 @@ class ClientSession(
         val on = row.on
         if (actionId == null || on == null) null
         else
-          MenuItem(row.label, ActionMenus.shortcutText(actionId), enabled = on.test(state)) {
+          MenuItem(
+            MainMenuClientItems.label(row),
+            ActionMenus.shortcutText(actionId),
+            enabled = on.test(state),
+            id = actionId.takeIf { it == MainMenuClientItems.SWITCH_IDE_SCALE },
+          ) {
             mutableState.update { it.copy(chosenAction = actionId) }
           }
       }
@@ -3808,7 +3817,9 @@ class ClientSession(
       val presentations =
         answers.filterKeys { it in candidates } +
           actionSearch
-            .clientPresentations { MainMenuClientItems.isOn(it, mutableState.value) }
+            .clientPresentations {
+              IdeScale.isOn(it) && MainMenuClientItems.isOn(it, mutableState.value)
+            }
             .filterKeys { it in candidates }
       fun answerWith(options: SearchableOptions?, isLoading: Boolean) =
         answer(

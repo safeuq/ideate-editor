@@ -13,6 +13,7 @@ import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.theme.HIGH_CONTRAST
+import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.QuickChangeLookAndFeel
 import kotlinx.coroutines.delay
@@ -32,17 +33,17 @@ internal class SchemeStep(
 /**
  * IntelliJ's `QuickChangeSchemesAction` (Quick Switch Scheme, ⌃`): a numbered list of what can be
  * switched, then the list of the chosen one, as each of its `QuickSwitchSchemeAction`s opens. Theme
- * (`QuickChangeLookAndFeel`) and Keymap (`QuickChangeKeymapAction`) only; the others and the rows
- * for plugins are left out (docs/plans/frontend-actions.md).
+ * (`QuickChangeLookAndFeel`) Keymap (`QuickChangeKeymapAction`) and Zoom only; the others and the
+ * rows for plugins are left out (docs/plans/frontend-actions.md).
  */
 internal class QuickSwitchScheme(private val openKeymapSettings: () -> Unit) {
   var step by mutableStateOf<SchemeStep?>(null)
     private set
 
   fun perform(actionId: String): Boolean {
-    if (actionId != "QuickChangeScheme") return false
+    if (actionId !in setOf("QuickChangeScheme", "SwitchIdeScaleAction")) return false
     close()
-    step = schemes()
+    step = if (actionId == "QuickChangeScheme") schemes() else zooms()
     return true
   }
 
@@ -68,11 +69,12 @@ internal class QuickSwitchScheme(private val openKeymapSettings: () -> Unit) {
           enabled = !LafManager.autodetect,
         ),
         PopupRow(null, IdeateBundle.message("quick.switch.keymap"), number = "2"),
+        PopupRow(null, IdeateBundle.message("quick.switch.zoom"), number = "3"),
       )
     return SchemeStep(
       IdeateBundle.message("quick.switch.title"),
       PopupList(rows, listPopup = true, searchEnabled = true),
-      listOf({ step = themes() }, { step = keymaps() }),
+      listOf({ step = themes() }, { step = keymaps() }, { step = zooms() }),
     )
   }
 
@@ -93,6 +95,23 @@ internal class QuickSwitchScheme(private val openKeymapSettings: () -> Unit) {
       // `ide.instant.theme.switch`, on by default.
       preview = { themes.getOrNull(it)?.let(QuickChangeLookAndFeel::switchLafAndUpdateUI) },
       cancelled = { QuickChangeLookAndFeel.switchLafAndUpdateUI(initial) },
+    )
+  }
+
+  /** `QuickChangeIdeScaleAction`: the zoom of the selected row shows, Escape takes it back. */
+  private fun zooms(): SchemeStep {
+    val initial = IdeScale.percent
+    return SchemeStep(
+      IdeateBundle.message("quick.switch.zoom"),
+      PopupList(
+          IdeScale.STEPS.map { PopupRow(null, "$it%") },
+          listPopup = true,
+          searchEnabled = true,
+        )
+        .also { it.selected = IdeScale.STEPS.indexOf(initial) },
+      IdeScale.STEPS.map { { IdeScale.zoomTo(it) } },
+      preview = { IdeScale.STEPS.getOrNull(it)?.let(IdeScale::zoomTo) },
+      cancelled = { IdeScale.zoomTo(initial) },
     )
   }
 

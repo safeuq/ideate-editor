@@ -8,6 +8,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
+import io.github.safeuq.ideate.client.ui.theme.ZoomedLayer
 
 /**
  * Loads IntelliJ icons by their path in the icons jar, e.g. `expui/nodes/folder.svg`; the platform
@@ -61,7 +62,9 @@ val LocalDialog =
     (onDismiss: () -> Unit, properties: DialogProperties, content: @Composable () -> Unit) -> Unit,
   > {
     { onDismiss, properties, content ->
-      Dialog(onDismiss, properties) { LocalPopupHost.current.Content(content) }
+      Dialog(onDismiss, properties) {
+        ZoomedLayer { LocalPopupHost.current.Content(content) }
+      }
     }
   }
 

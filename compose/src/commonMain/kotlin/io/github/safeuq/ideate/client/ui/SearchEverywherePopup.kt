@@ -459,7 +459,7 @@ private fun RowScope.SeTargetItemPresentationRenderer(row: TargetRow, selected: 
     fun width(value: String) =
       with(density) { measurer.stringWidth(value, style, density).dp.roundToPx() }
     val container =
-      remember(row, constraints.maxWidth) {
+      remember(row, constraints.maxWidth, density) {
         row.container?.let { text ->
           val room =
             with(density) {
@@ -477,7 +477,7 @@ private fun RowScope.SeTargetItemPresentationRenderer(row: TargetRow, selected: 
     // renderer does (nonLocationContentWidth < width). The room goes, in order, to the name, the
     // location's icon, the folder and last the location's text, which is cut at the row's end.
     val widths =
-      remember(row, container, constraints.maxWidth) {
+      remember(row, container, constraints.maxWidth, density) {
         with(density) {
           val gap = Looks.gap.roundToPx()
           val icon = Looks.iconSize.roundToPx()

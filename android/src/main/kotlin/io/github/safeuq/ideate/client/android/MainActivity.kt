@@ -41,6 +41,7 @@ import io.github.safeuq.ideate.client.ui.keymap.AbbreviationManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.lux.PngDecoder
 import io.github.safeuq.ideate.client.ui.lux.pngDecoder
+import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 
 /**
@@ -141,6 +142,11 @@ class MainActivity : ComponentActivity() {
       val switcherText = preferenceText("ideate", "switcher-popup.json")
       SwitcherPopupState.storage = switcherText
       SwitcherPopupState.loadState(switcherText.read())
+    }
+    if (IdeScale.storage == null) {
+      val zoomText = preferenceText("ideate", "ide-scale")
+      IdeScale.storage = zoomText
+      IdeScale.loadState(zoomText.read())
     }
     // IntelliJ's SettingsEditor properties: the Settings window's last page and split.
     if (SettingsDialogState.storage == null) {

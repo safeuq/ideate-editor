@@ -62,9 +62,11 @@ import io.github.safeuq.ideate.client.ui.lux.PngDecoder
 import io.github.safeuq.ideate.client.ui.lux.luxScreenScale
 import io.github.safeuq.ideate.client.ui.lux.pngDecoder
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
+import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.SyncThemeWithOs
+import io.github.safeuq.ideate.client.ui.theme.ZoomedWindow
 import java.awt.Desktop
 import java.awt.GraphicsEnvironment
 import java.io.File
@@ -180,6 +182,9 @@ fun main(arguments: Array<String>) {
   val switcherText = FileText(dataFolder.resolve("switcher-popup.json"))
   SwitcherPopupState.storage = switcherText
   SwitcherPopupState.loadState(switcherText.read())
+  val zoomText = FileText(dataFolder.resolve("ide-scale.txt"))
+  IdeScale.storage = zoomText
+  IdeScale.loadState(zoomText.read())
   // JetBrains Client's TrustedDomainsSettings; its own list is read at the first start only.
   val workspace = jetBrainsWorkspace(dataFolder)
   val trustedDomainsText = FileText(dataFolder.resolve("trusted-domains.json"))
@@ -318,13 +323,7 @@ private fun IdeateWindow(
     // background before Compose has drawn the new size; AWT's default is white.
     val windowBackground = Islands.windowBackground
     SideEffect { paintWindowBackground(window, windowBackground) }
-    IdeateLocals(
-      window,
-      clientLib,
-      fonts,
-    ) {
-      content()
-    }
+    ZoomedWindow { IdeateLocals(window, clientLib, fonts) { content() } }
   }
 }
 

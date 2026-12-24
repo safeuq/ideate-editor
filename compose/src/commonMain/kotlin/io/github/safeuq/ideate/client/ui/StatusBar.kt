@@ -70,6 +70,7 @@ import io.github.safeuq.ideate.client.ui.component.DeterminateHorizontalProgress
 import io.github.safeuq.ideate.client.ui.component.IndeterminateHorizontalProgressBar
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.ZoomedLayer
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.stringWidth
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
@@ -518,48 +519,50 @@ private fun ProcessesPopup(
     onDismissRequest = onDismiss,
     properties = PopupProperties(focusable = true),
   ) {
-    Column(
-      Modifier.widthIn(min = 300.dp, max = 500.dp)
-        .background(Islands.popupBackground, Look.popupShape)
-        .border(1.dp, Islands.popupBorder, Look.popupShape),
-    ) {
-      Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        BasicText(
-          IdeateBundle.message("status.processes"),
-          Modifier.fillMaxWidth().align(Alignment.Center),
-          style =
-            fonts.label().copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
-        )
-        Box(
-          Modifier.align(Alignment.CenterEnd).clickable(onClick = onDismiss).semantics {
-            contentDescription = IdeateBundle.message("status.processes.hide")
-          },
-        ) {
-          Icon("expui/general/hide.svg", null)
-        }
-      }
-      Column(Modifier.verticalScroll(rememberScrollState())) {
-        tasks.asReversed().forEachIndexed { index, task ->
-          if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
-          Column(
-            Modifier.fillMaxWidth()
-              .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+    ZoomedLayer {
+      Column(
+        Modifier.widthIn(min = 300.dp, max = 500.dp)
+          .background(Islands.popupBackground, Look.popupShape)
+          .border(1.dp, Islands.popupBorder, Look.popupShape),
+      ) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+          BasicText(
+            IdeateBundle.message("status.processes"),
+            Modifier.fillMaxWidth().align(Alignment.Center),
+            style =
+              fonts.label().copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
+          )
+          Box(
+            Modifier.align(Alignment.CenterEnd).clickable(onClick = onDismiss).semantics {
+              contentDescription = IdeateBundle.message("status.processes.hide")
+            },
           ) {
-            BasicText(task.title, maxLines = 2, style = fonts.uiWrappedText())
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Bar(task, Modifier.weight(1f))
-              Spacer(Modifier.width(8.dp))
-              TaskButtons(task, session)
+            Icon("expui/general/hide.svg", null)
+          }
+        }
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+          tasks.asReversed().forEachIndexed { index, task ->
+            if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
+            Column(
+              Modifier.fillMaxWidth()
+                .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 18.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              BasicText(task.title, maxLines = 2, style = fonts.uiWrappedText())
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Bar(task, Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                TaskButtons(task, session)
+              }
+              val lines = listOfNotNull(task.text?.takeIf { it != task.title }, task.details)
+              if (lines.isNotEmpty())
+                BasicText(
+                  lines.joinToString("\n"),
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                  style = fonts.uiWrappedText(color = Islands.textSecondary),
+                )
             }
-            val lines = listOfNotNull(task.text?.takeIf { it != task.title }, task.details)
-            if (lines.isNotEmpty())
-              BasicText(
-                lines.joinToString("\n"),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                style = fonts.uiWrappedText(color = Islands.textSecondary),
-              )
           }
         }
       }

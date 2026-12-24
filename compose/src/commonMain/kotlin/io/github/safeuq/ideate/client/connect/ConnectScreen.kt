@@ -60,6 +60,7 @@ import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.ZoomedLayer
 import io.github.safeuq.ideate.client.ui.theme.h3
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
@@ -859,7 +860,9 @@ internal fun ProjectMenu(onDismiss: () -> Unit, items: List<MenuItem>) {
     onDismissRequest = onDismiss,
     properties = PopupProperties(focusable = true),
   ) {
-    Menu({ items }, rowHeight = Gateway.menuRowHeight, close = onDismiss)
+    ZoomedLayer {
+      Menu({ items }, rowHeight = Gateway.menuRowHeight, close = onDismiss)
+    }
   }
 }
 

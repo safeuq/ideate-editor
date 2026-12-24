@@ -40,6 +40,20 @@ internal class PaneSizes(private val saved: MutableState<PaneWeights>) {
       saved.value = value
     }
 
+  private var density = 0f
+
+  /**
+   * At another [density] (Zoom IDE) every area takes its size from its share again, which the zoom
+   * leaves alone: as many pixels as before, as in IntelliJ, and no share grows by rounding.
+   * Example: 300 dp of 1200 are 240 dp of the 960 there are at 125 %.
+   */
+  fun follow(density: Float) {
+    if (density == this.density) return
+    this.density = density
+    wanted = emptyMap()
+    ofOtherProjects.clear()
+  }
+
   /** The size [pane] should have in [window], header, bars and status bar included. */
   fun wanted(pane: Pane, window: DpSize): Float = wanted[pane] ?: fromShare(pane, window)
 

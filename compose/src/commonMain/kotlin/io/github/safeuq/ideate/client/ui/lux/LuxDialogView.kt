@@ -128,9 +128,11 @@ import io.github.safeuq.ideate.client.ui.keymap.keyCodeOf
 import io.github.safeuq.ideate.client.ui.popup.PopupLayer
 import io.github.safeuq.ideate.client.ui.previewAt
 import io.github.safeuq.ideate.client.ui.reportsFocus
+import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.ThemeKeys
+import io.github.safeuq.ideate.client.ui.theme.ZoomedLayer
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlin.math.abs
 import kotlin.math.min
@@ -372,7 +374,9 @@ private fun LuxPopup(popup: LuxDialog, owner: LuxDialog, fit: Float, session: Cl
     onDismissRequest = if (popup.focusableWindowState) ({ closeWindow(::send) }) else null,
     properties = PopupProperties(focusable = popup.focusableWindowState),
   ) {
-    Box(Modifier.dialogFrame()) { LuxSurface(popup, session, fit, ::send, softKeyboard = false) }
+    ZoomedLayer {
+      Box(Modifier.dialogFrame()) { LuxSurface(popup, session, fit, ::send, softKeyboard = false) }
+    }
   }
 }
 
@@ -958,6 +962,9 @@ private class LuxKeyboard(
   private val clipboardText: () -> String?,
 ) : EditorTextTarget {
   fun key(event: KeyEvent): Boolean {
+    // Before anything is sent: the backend would zoom itself, the user's own IntelliJ setting
+    // (D84).
+    if (IdeScale.onKey(event)) return true
     val character = event.utf16CodePoint.takeIf { it in 32..<0xFFFF && it != 127 }?.toChar()
     val modifiers = modifiersOf(event)
     // AltGr (Ctrl+Alt on Windows and Linux) or ⌥ made the character, e.g. `[` on a German keyboard.

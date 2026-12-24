@@ -182,3 +182,8 @@ with the same date.
 
 `QuickEvaluateExpression` shows the value at the caret while a program is paused, and is off the list. See the addendum of
 the same day in [debug-tool-window.md](debug-tool-window.md).
+
+## Addendum (2026-12-25, 00:53 IST): Zoom IDE (issue 740)
+
+`ZoomInIdeAction`, `ZoomOutIdeAction`, `ResetIdeScaleAction` and `SwitchIdeScaleAction` work and are off the list. The Quick
+Switch list has the row Zoom now. See [zoom-ide.md](zoom-ide.md).
