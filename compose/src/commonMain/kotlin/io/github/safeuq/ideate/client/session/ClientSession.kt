@@ -200,6 +200,8 @@ import com.jetbrains.rd.ide.model.TooltipProviderModel
 import com.jetbrains.rd.ide.model.UndoParametersDocumentExtension
 import com.jetbrains.rd.ide.model.VcsGutterMarkHighlighterModel
 import com.jetbrains.rd.ide.model.VcsGutterMarkerId
+import com.jetbrains.rd.ide.model.VirtualFileArrayTimestampModel
+import com.jetbrains.rd.ide.model.VirtualFileTimestampModel
 import com.jetbrains.rd.ide.model.VisibleRange
 import com.jetbrains.rd.ide.model.altEnterModel
 import com.jetbrains.rd.ide.model.asyncActionsModel
@@ -5812,7 +5814,17 @@ class ClientSession(
     val fileSession = editSessions.entries.firstOrNull { pathOf(it.key) == path }?.value
     val editor =
       fileSession?.actionTimestamps()?.models
-        ?: listOfNotNull(pictureEditorIds[path]?.let(::FileEditorTimestampModel))
+        ?: pictureEditorIds[path]
+          ?.let { id ->
+            // The backend finds no file from the `images` editor alone and answers with nothing.
+            val fileId = id.compositeId.fileId
+            listOf(
+              FileEditorTimestampModel(id),
+              VirtualFileTimestampModel(fileId),
+              VirtualFileArrayTimestampModel(listOf(fileId)),
+            )
+          }
+          .orEmpty()
     breadcrumbs.refresh(ActionTimestampSetModel(listOf(ProjectTimestampModel(project)) + editor))
   }
 

@@ -7,6 +7,7 @@ import com.jetbrains.rd.ide.model.FileEditorTimestampModel
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileEditorId
 import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.VirtualFileTimestampModel
 import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -151,6 +152,9 @@ class PictureTabTest {
     fakeBackend.settle()
     val editors = asked.last().models.filterIsInstance<FileEditorTimestampModel>()
     assertEquals(listOf("images"), editors.map { it.fileEditorId.providerId })
+    // Without the file the real backend answers with no crumbs.
+    val files = asked.last().models.filterIsInstance<VirtualFileTimestampModel>()
+    assertEquals(editors.map { it.fileEditorId.compositeId.fileId }, files.map { it.fileId })
   }
 
   private companion object {
