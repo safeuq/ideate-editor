@@ -18,8 +18,6 @@ internal val MISSING_ACTIONS: Map<String, String> = buildMap {
   put("ZoomInIdeAction", "Zoom In IDE")
   put("ZoomOutIdeAction", "Zoom Out IDE")
   put("ResetIdeScaleAction", "Reset IDE Scale")
-  put("EditorIncreaseFontSizeGlobal", "Increase Font Size in All Editors")
-  put("EditorDecreaseFontSizeGlobal", "Decrease Font Size in All Editors")
   put("QuickChangeScheme", "Quick Switch Scheme")
   put("ShowNavBar", "Jump to Navigation Bar")
   put("SelectIn", "Select In")

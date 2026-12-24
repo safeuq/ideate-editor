@@ -6831,6 +6831,11 @@ class ClientSession(
     return savedEditors?.editorFont(id) ?: EditorFont()
   }
 
+  /** Keeps the size chosen for all editors; [editorFont] gives it from then on. */
+  fun saveEditorFontSize(size: Float) {
+    savedEditors?.saveEditorFontSize(size)
+  }
+
   /**
    * The console's font size and line spacing ([JetBrainsWorkspace.consoleFont]); IntelliJ's
    * defaults while no project is shown.

@@ -91,3 +91,19 @@ stays on the list: it needs named layouts, which have their own issue.
 The keys for the levels start with the number pad's `*`, as in IntelliJ, so a keyboard without a number pad needs other
 keys in Settings | Keymap. Find Action doesn't list the editor's own actions yet: issue 735. `EditorToggleInsertState`
 stays on the list: typing, Enter, the completion list and the caret's shape all change with it, issue 736.
+
+## Addendum (2026-12-24, 20:04 IST): the font size of all editors, and what splits and tabs need
+
+`EditorIncreaseFontSizeGlobal` and `EditorDecreaseFontSizeGlobal` change the size by 1 between 8 and 40, after
+`ChangeEditorFontSizeAction`. All open editors follow at once: files, consoles, diffs and the fields of the debugger. The
+size is kept in Ideate's own file, not in `editor-font.xml` (deviation D24). A terminal without a font of its own follows
+at the next start, as in IntelliJ. In a console that has its own font (`console-font.xml`), the keys change the other
+editors and not the console itself; IntelliJ also changes that one console until it closes.
+
+Correction to "Splits are there" above: only the terminal has splits. These stay on the list, each with its issue:
+
+| Action | Needs | Issue |
+|---|---|---|
+| `OpenInRightSplit` | a second editor area | 737 |
+| `EditSourceInNewWindow` | a second window with editors for one project | 738 |
+| `NextEditorTab`, `PreviousEditorTab` | files with several views, such as Text and Preview | 739 |

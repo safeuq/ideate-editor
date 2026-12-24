@@ -156,6 +156,7 @@ import io.github.safeuq.ideate.client.ui.terminal.terminalGearMenu
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.caretBlinking
+import io.github.safeuq.ideate.client.ui.theme.chosenEditorFontSize
 import io.github.safeuq.ideate.client.ui.theme.consoleFont
 import io.github.safeuq.ideate.client.ui.theme.editorFont
 import io.github.safeuq.ideate.client.ui.theme.editorShown
@@ -377,6 +378,16 @@ fun ClientScreen(
     editorShown = withContext(Dispatchers.IO) { session.editorShown() }
     terminalFont = withContext(Dispatchers.IO) { session.terminalFont() }
     terminalOptions = withContext(Dispatchers.IO) { session.terminalOptions() }
+    // Only now, so that a size chosen meanwhile isn't overwritten by the one just read.
+    snapshotFlow { chosenEditorFontSize }
+      .filterNotNull()
+      .collect { size ->
+        consoleFont =
+          withContext(Dispatchers.IO) {
+            session.saveEditorFontSize(size)
+            session.consoleFont()
+          }
+      }
   }
   // The last press was a finger's; before any press too, so that a phone's keyboard stays closed.
   // Compose's InputMode can't tell: a mouse click counts as Touch there.

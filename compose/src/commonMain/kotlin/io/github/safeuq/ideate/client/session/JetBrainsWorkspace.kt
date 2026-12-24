@@ -924,14 +924,16 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * component `DefaultFont`): the size is `FONT_SIZE_2D` when it is not IntelliJ's default, else
    * `FONT_SIZE` (`AppFontOptions.copyState`, lines 74-75); the line spacing is `LINE_SPACING` (line
    * 80). A missing file, option or an unparsable value gives IntelliJ's default for that field:
-   * `FontPreferences.java`:21 `DEFAULT_FONT_SIZE` and :23 `DEFAULT_LINE_SPACING`.
+   * `FontPreferences.java`:21 `DEFAULT_FONT_SIZE` and :23 `DEFAULT_LINE_SPACING`. A size chosen in
+   * Ideate ([chosenSize], deviation D24) goes before the file's, here and where the console and the
+   * terminal take the editor's font.
    */
-  fun editorFont(projectId: String): EditorFont {
+  fun editorFont(projectId: String, chosenSize: Float? = null): EditorFont {
     val lineSpacing =
       optionValue(projectId, "editor-font.xml", "DefaultFont", "LINE_SPACING")?.toFloatOrNull()
         ?: 1.2f
     return EditorFont(
-      size = fontSize(projectId, "editor-font.xml", "DefaultFont"),
+      size = chosenSize ?: fontSize(projectId, "editor-font.xml", "DefaultFont"),
       lineSpacing = lineSpacing,
     )
   }
@@ -1161,7 +1163,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * `LINE_SPACING`, missing → 1.2 (`FontPreferences.DEFAULT_LINE_SPACING`,
    * FontPreferences.java:23).
    */
-  fun consoleFont(projectId: String): EditorFont {
+  fun consoleFont(projectId: String, chosenSize: Float? = null): EditorFont {
     if (optionValue(projectId, "console-font.xml", "ConsoleFont", "USE_EDITOR_FONT") == "false") {
       return EditorFont(
         size = fontSize(projectId, "console-font.xml", "ConsoleFont"),
@@ -1170,7 +1172,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
             ?: 1.2f,
       )
     }
-    return editorFont(projectId)
+    return editorFont(projectId, chosenSize)
   }
 
   /**
@@ -1183,7 +1185,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * (`ConsoleFont`) has `USE_EDITOR_FONT` = "false", then the console file's; and when that line
    * spacing is the default 1.2 (lines 101-104) the terminal uses 1.0.
    */
-  fun terminalFont(projectId: String): EditorFont {
+  fun terminalFont(projectId: String, chosenSize: Float? = null): EditorFont {
     if (File(rootFor(projectId), "options/terminal-font.xml").isFile) {
       return EditorFont(
         size = fontSize(projectId, "terminal-font.xml", "TerminalFontOptions"),
@@ -1199,7 +1201,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       )
     }
     // NoStateLoaded: the console's font, and its line spacing unless it is the default 1.2.
-    val console = consoleFont(projectId)
+    val console = consoleFont(projectId, chosenSize)
     return EditorFont(
       size = console.size,
       lineSpacing =

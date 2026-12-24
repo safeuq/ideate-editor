@@ -101,9 +101,15 @@ class OpenEditors(
 
       override fun ligatures(projectId: String) = workspace.ligatures(projectId)
 
-      override fun editorFont(projectId: String) = workspace.editorFont(projectId)
+      override fun editorFont(projectId: String) = workspace.editorFont(projectId, chosenFontSize())
 
-      override fun consoleFont(projectId: String) = workspace.consoleFont(projectId)
+      override fun saveEditorFontSize(size: Float) =
+        uiChoices.choose(EDITOR_FONT_SIZE, size.toString())
+
+      private fun chosenFontSize() = uiChoices.choices()[EDITOR_FONT_SIZE]?.toFloatOrNull()
+
+      override fun consoleFont(projectId: String) =
+        workspace.consoleFont(projectId, chosenFontSize())
 
       override fun lineNumberFontSizeDelta(projectId: String) =
         workspace.lineNumberFontSizeDelta(projectId)
@@ -134,7 +140,8 @@ class OpenEditors(
 
       override fun editorShown(projectId: String) = workspace.editorShown(projectId)
 
-      override fun terminalFont(projectId: String) = workspace.terminalFont(projectId)
+      override fun terminalFont(projectId: String) =
+        workspace.terminalFont(projectId, chosenFontSize())
 
       override fun readProblemsOptions(projectId: String) = workspace.readProblemsOptions(projectId)
 
@@ -205,6 +212,9 @@ class OpenEditors(
 
     /** The editor's font size and line spacing ([JetBrainsWorkspace.editorFont]). */
     fun editorFont(projectId: String): EditorFont = EditorFont()
+
+    /** Keeps the size chosen in Ideate for all editors; it goes before the file's. */
+    fun saveEditorFontSize(size: Float) {}
 
     /** The console's font size and line spacing ([JetBrainsWorkspace.consoleFont]). */
     fun consoleFont(projectId: String): EditorFont = EditorFont()
@@ -285,6 +295,9 @@ class OpenEditors(
 
   private companion object {
     const val PROJECT_PREFIX = "project:"
+
+    /** Named after the option of `editor-font.xml`. */
+    const val EDITOR_FONT_SIZE = "FONT_SIZE_2D"
   }
 
   private fun all(): JsonObject = Json.parseToJsonElement(storage.read() ?: "{}").jsonObject

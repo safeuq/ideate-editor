@@ -202,6 +202,7 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.caretBlinking
+import io.github.safeuq.ideate.client.ui.theme.changeEditorFontSize
 import io.github.safeuq.ideate.client.ui.theme.consoleFont
 import io.github.safeuq.ideate.client.ui.theme.editorFont
 import io.github.safeuq.ideate.client.ui.theme.editorShown
@@ -2376,6 +2377,8 @@ fun EditorView(
         fold(Folding.toLevel(folds, EXPAND_TO_LEVEL.getValue(actionId), caret, lines::lineOf))
       in EXPAND_ALL_TO_LEVEL ->
         fold(Folding.toLevel(folds, EXPAND_ALL_TO_LEVEL.getValue(actionId), null, lines::lineOf))
+      "EditorIncreaseFontSizeGlobal" -> changeEditorFontSize(fontFor(isConsole).size + 1)
+      "EditorDecreaseFontSizeGlobal" -> changeEditorFontSize(fontFor(isConsole).size - 1)
       "EditorAddCaretPerSelectedLine",
       "SelectNextOccurrence",
       "UnselectPreviousOccurrence",

@@ -50,6 +50,20 @@ var ligatures by mutableStateOf(Ligatures())
  */
 var editorFont by mutableStateOf(EditorFont())
 
+/** A size chosen with [changeEditorFontSize]; `ClientScreen` keeps it for the next start. */
+var chosenEditorFontSize by mutableStateOf<Float?>(null)
+  private set
+
+/**
+ * `ChangeEditorFontSizeAction` for all editors: [size], that of the editor with the focus, one step
+ * further. Outside 8 to 40 (`EditorFontsConstants.getMaxEditorFontSize`) nothing changes.
+ */
+fun changeEditorFontSize(size: Float) {
+  if (size !in 8f..40f) return
+  editorFont = editorFont.copy(size = size)
+  chosenEditorFontSize = size
+}
+
 /**
  * The console's font size and line spacing, as read for the shown project (`ClientScreen`);
  * IntelliJ's defaults until then.

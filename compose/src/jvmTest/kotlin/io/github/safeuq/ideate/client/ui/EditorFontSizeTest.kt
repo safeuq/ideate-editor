@@ -1,0 +1,144 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeysDown
+import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorFont
+import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
+import io.github.safeuq.ideate.client.session.OpenEditors
+import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.MemoryText
+import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.keymap.Keymap
+import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.changeEditorFontSize
+import io.github.safeuq.ideate.client.ui.theme.consoleFont
+import io.github.safeuq.ideate.client.ui.theme.editorFont
+import java.nio.file.Files
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/**
+ * Increase and Decrease Font Size in All Editors.
+ *
+ * Bug: https://github.com/safeuq/ideate-editor/issues/678
+ */
+@OptIn(ExperimentalTestApi::class)
+class EditorFontSizeTest {
+  @AfterTest
+  fun reset() {
+    changeEditorFontSize(13f)
+    editorFont = EditorFont()
+    consoleFont = EditorFont()
+    KeymapDispatcher.reset()
+    KeymapManager.loadState(null)
+  }
+
+  /** The macOS keys ⌃⇧. and ⌃⇧, one step each, from 8 to 40. */
+  @Test
+  fun theKeysChangeTheSizeWithinItsLimits() {
+    KeymapManager.loadState("""<active_keymap name="${Keymap.MAC_OS_X_10_5_PLUS_KEYMAP}" />""")
+    val scheme =
+      EditorScheme(
+        "Test",
+        listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22))),
+        listOf(emptyMap()),
+        emptyMap(),
+      )
+    val file = EditorFile("/A.java", "a\nb\n", emptyList(), emptyList(), editable = true)
+    val actions = EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {})
+    showUi(
+      200,
+      100,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(file, scheme, actions, Modifier.size(200.dp, 100.dp).testTag("editor"))
+        }
+      },
+    ) {
+      fun press(key: Key) {
+        onNodeWithTag("editor").performKeyInput {
+          withKeysDown(listOf(Key.CtrlLeft, Key.ShiftLeft)) { pressKey(key) }
+        }
+        waitForIdle()
+      }
+      onNodeWithTag("editor").performMouseInput { click() }
+      press(Key.Period)
+      press(Key.Period)
+      assertEquals(EditorFont(size = 15f), editorFont)
+      press(Key.Comma)
+      assertEquals(14f, editorFont.size)
+      editorFont = EditorFont(size = 40f)
+      waitForIdle()
+      press(Key.Period)
+      assertEquals(40f, editorFont.size)
+      editorFont = EditorFont(size = 8f)
+      waitForIdle()
+      press(Key.Comma)
+      assertEquals(8f, editorFont.size)
+    }
+  }
+
+  /**
+   * The size is kept in Ideate's own file (deviation D24), goes before the one in
+   * `editor-font.xml`, and the console and the terminal, which take the editor's font, follow.
+   */
+  @Test
+  fun theChosenSizeIsKept() {
+    val root = Files.createTempDirectory("ideate").toFile()
+    val settings = root.resolve("options/editor-font.xml").apply { parentFile.mkdirs() }
+    settings.writeText(
+      """<application><component name="DefaultFont"><option name="FONT_SIZE" value="16" />
+        <option name="LINE_SPACING" value="1.4" /></component></application>""",
+    )
+    val before = settings.readText()
+    val choices = MemoryText()
+    fun slot() =
+      OpenEditors(MemoryText(), JetBrainsWorkspace(emptyList(), root), choices).slot("link")
+    val fakeBackend = FakeBackend()
+    try {
+      fakeBackend.backend { protocol -> protocol.addSolution(1, "/home/demo") }
+      fakeBackend.settle()
+      val session = fakeBackend.session("/home/demo", savedEditors = slot())
+      fakeBackend.settle()
+      showUi(
+        1200,
+        900,
+        {
+          CompositionLocalProvider(LocalClientFonts provides testFonts) {
+            ClientScreen(session.state.collectAsState().value, session)
+          }
+        },
+      ) {
+        waitUntil { editorFont.size == 16f }
+        runOnIdle { changeEditorFontSize(17f) }
+        waitUntil { consoleFont.size == 17f }
+      }
+    } finally {
+      fakeBackend.close()
+    }
+    assertEquals(EditorFont(size = 17f, lineSpacing = 1.4f), slot().editorFont("p1"))
+    assertEquals(17f, slot().consoleFont("p1").size)
+    assertEquals(17f, slot().terminalFont("p1").size)
+    assertEquals(before, settings.readText())
+  }
+}
