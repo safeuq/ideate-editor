@@ -519,3 +519,12 @@ JetBrains Client opens no tab for it. `DetailViewImpl.navigateInPreviewEditor` t
 - **Unsaved changes:** `getContent` gives the saved text. JetBrains Client then binds the preview's document (`FrontendTextControlHost.bindEditor`, `ThinClientEditorBindingPolicy`), which brings the backend's unsaved text. Ideate doesn't, so in such a file the shown line can be off until it is saved.
 - **Limits:** 2,500,000 bytes, 10 s, UTF-8, colours for Java and Kotlin, as in Find in Files.
 - **Checked on the desktop, 15:30 IST:** `Main.java` without a tab. The dialog showed its line 7, "Evaluate and log" offered the local variable `total`, and `tot` got red as an error. An unreadable file was only checked with a test.
+
+## Addendum 2026-12-24 19:32 IST: unsaved changes in a file without a tab (issue 700)
+
+The previews and the expression fields use `ClientSession.readShownFile` now, which has the backend's unsaved text.
+
+- **How:** the client adds the file's document to `DocumentsOperationModel.documents`, as `FrontendDocumentHost.bindDocument` does: creation side Frontend, extensions `MarkupDocumentExtension` and `UndoParametersDocumentExtension(false)`. The backend finds the live document (`BackendDocumentHost.synchronizeDocument`) and sends its text at once (`sendInitialTextChange`). Read from the bytecode. No text control is needed, so no editor opens there.
+- **How long:** until the text is here. JetBrains Client keeps the document as long as the preview, so it also shows later changes; Ideate doesn't. Only when the file is being opened meanwhile does the document stay, because the backend uses it for the tab.
+- **A file without a document:** the backend takes the document away again, and the saved text shows.
+- `readFile` still reads the saved text: the check whether a file is saved needs that.

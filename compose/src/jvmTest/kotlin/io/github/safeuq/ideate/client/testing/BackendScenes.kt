@@ -352,7 +352,7 @@ private fun caretAtStart(version: RdDocumentVersion, control: KernelAwareTextCon
  * creationSide: CreationSide, extensions: Array<TextControlExtension>, initialState:
  * TextControlInitialState, deferFrontendBound: Boolean.
  */
-private fun textControlModel(
+internal fun textControlModel(
   extensions: Array<TextControlExtension> = emptyArray(),
 ): PatchEngineTextControlModel =
   PatchEngineTextControlModel::class

@@ -69,6 +69,7 @@ import com.jetbrains.rd.ide.model.ColorizedIconModel
 import com.jetbrains.rd.ide.model.ComponentRect
 import com.jetbrains.rd.ide.model.CompositionIconModel
 import com.jetbrains.rd.ide.model.ControlTimestampModel
+import com.jetbrains.rd.ide.model.CreationSide
 import com.jetbrains.rd.ide.model.CropIconModel
 import com.jetbrains.rd.ide.model.CustomDataSerialized
 import com.jetbrains.rd.ide.model.CustomDataTimestampModel
@@ -135,6 +136,7 @@ import com.jetbrains.rd.ide.model.NotificationTimestampModel
 import com.jetbrains.rd.ide.model.OffsetIconModel
 import com.jetbrains.rd.ide.model.OpenWithFocusRequest
 import com.jetbrains.rd.ide.model.OriginKind
+import com.jetbrains.rd.ide.model.PatchEngineDocumentModel
 import com.jetbrains.rd.ide.model.PopupKindModel
 import com.jetbrains.rd.ide.model.ProjectFileIconModel
 import com.jetbrains.rd.ide.model.ProjectTimestampModel
@@ -191,6 +193,7 @@ import com.jetbrains.rd.ide.model.TextControlModel
 import com.jetbrains.rd.ide.model.ToolWindowComponentId
 import com.jetbrains.rd.ide.model.ToolbarKindModel
 import com.jetbrains.rd.ide.model.TooltipProviderModel
+import com.jetbrains.rd.ide.model.UndoParametersDocumentExtension
 import com.jetbrains.rd.ide.model.VcsGutterMarkHighlighterModel
 import com.jetbrains.rd.ide.model.VcsGutterMarkerId
 import com.jetbrains.rd.ide.model.VisibleRange
@@ -2426,7 +2429,7 @@ class ClientSession(
         return it
       }
     val read = CompletableDeferred<BackendFile?>()
-    onRdOr({ read.complete(null) }) { readFile(path, onRead = read::complete) }
+    onRdOr({ read.complete(null) }) { readShownFile(path, read::complete) }
     val text = (withTimeoutOrNull(PREVIEW_MS) { read.await() } ?: return null).text
     val scheme = mutableState.value.scheme ?: return null
     return EditorFile(
@@ -2441,11 +2444,9 @@ class ClientSession(
 
   /**
    * The file at [path], which needs no tab, to [onRead]; null when it can't be read or is too large
-   * (`ThinClientVirtualFileManager`: `findFile`, then `getContent`).
-   *
-   * shortcut: the text as saved. JetBrains Client then binds the document
-   * (`FrontendTextControlHost. bindEditor`), which brings changes the backend hasn't saved; do that
-   * if they matter here. With [fromDisk] the backend looks first whether the file changed on disk.
+   * (`ThinClientVirtualFileManager`: `findFile`, then `getContent`). The text is the saved one;
+   * [readShownFile] has the backend's unsaved changes too. With [fromDisk] the backend looks first
+   * whether the file changed on disk.
    */
   internal fun readFile(
     path: String,
@@ -2470,6 +2471,51 @@ class ClientSession(
         }
     }
   }
+
+  /** Who waits for the text of a document [readShownFile] added. */
+  private val previewTexts = mutableMapOf<RdDocumentId, (String?) -> Unit>()
+
+  /**
+   * [readFile], with the changes the backend hasn't saved. As JetBrains Client for a preview's
+   * editor (`FrontendDocumentHost.bindDocument`): the client adds the file's document, and the
+   * backend sends its text (`BackendDocumentHost.synchronizeDocument`, `sendInitialTextChange`).
+   *
+   * shortcut: the document goes when its text is here, so later changes don't show; JetBrains
+   * Client keeps it as long as the preview. An edit session would follow them.
+   */
+  internal fun readShownFile(path: String, onRead: (BackendFile?) -> Unit) =
+    readFile(path) { file ->
+      val documents = luxProtocol?.documentsOperationModel?.documents
+      if (file == null || documents == null) return@readFile onRead(file)
+      val documentId = RdDocumentIdWithFileId(file.id)
+      val shown = { text: String? -> onRead(BackendFile(file.id, text ?: file.text, file.isWritable)) }
+      val waiting = previewTexts[documentId]
+      if (waiting != null) {
+        previewTexts[documentId] = { text ->
+          waiting(text)
+          shown(text)
+        }
+        return@readFile
+      }
+      if (documentId in documents)
+        return@readFile shown(editSessions[documentId]?.takeIf { it.isReady }?.text)
+      val hadTab = path in compositeIds
+      previewTexts[documentId] = { text ->
+        shown(text)
+        // A click on the preview can open the file meanwhile: the backend then uses this document
+        // for the tab.
+        val opens = path in opening || (!hadTab && path in compositeIds)
+        if (!opens && documents[documentId]?.textControls?.isEmpty() == true)
+          documents.remove(documentId)
+      }
+      documents[documentId] =
+        PatchEngineDocumentModel(
+          listOf(MarkupDocumentExtension(), UndoParametersDocumentExtension(false)),
+          CreationSide.Frontend,
+          true,
+          FleetRpc.newUid(),
+        )
+    }
 
   /**
    * Puts the edits back into the file at [path] that made [result] of [base] ([restoredEdits]).
@@ -4507,7 +4553,7 @@ class ClientSession(
     if (tabFileId != null)
       whenTextIsThere(path) { text -> openExpressionEditor(key, field, tabFileId, text, onShown) }
     else
-      readFile(path) { file ->
+      readShownFile(path) { file ->
         if (file == null) log("Can't read $path; no expression editor")
         else openExpressionEditor(key, field, file.id, file.text, onShown)
       }
@@ -5578,6 +5624,7 @@ class ClientSession(
           documentTexts[documentId] = change.text
           publishDocument(documentId)
         }
+        previewTexts.remove(documentId)?.invoke(change.text)
       }
     }
     // Every backend action with its shortcuts per keymap, for the actions the client's keymap files
@@ -5663,6 +5710,8 @@ class ClientSession(
       }
     }
     documentsModel.documents.view(lifetime) { documentLifetime, documentId, document ->
+      // A preview's ([readShownFile]), whichever session added it: no tab until an editor comes.
+      if (document.creationSide == CreationSide.Frontend) untabbedDocuments += documentId
       // Like JetBrains Client: the client adds the document's markup models, one without a project
       // and one per
       // project. The backend fills the per-project one with code analysis results (errors,
@@ -5837,7 +5886,9 @@ class ClientSession(
         loggedFolds.remove(documentId)
         loggedVcsMarkers.remove(documentId)
         foreignDocuments.remove(documentId)
-        untabbedDocuments.remove(documentId)
+        val hadTab = !untabbedDocuments.remove(documentId)
+        // The backend takes a document away whose file it doesn't find.
+        previewTexts.remove(documentId)?.invoke(null)
         embeddedKeys.remove(documentId)?.let { key ->
           // The box ends while it has the focus (Commit hidden, a new commit panel): typing goes
           // back to the main editor at once instead of waiting for a focus event.
@@ -5854,9 +5905,11 @@ class ClientSession(
         documentHighlights.remove(documentId)
         daemonStates.remove(documentId)
         val path = pathOf(documentId)
-        mutableState.update { state ->
-          state.copy(editors = state.editors.filterNot { it.path == path })
-        }
+        // A tab of the same file that waits for its own document stays.
+        if (hadTab)
+          mutableState.update { state ->
+            state.copy(editors = state.editors.filterNot { it.path == path })
+          }
       }
     }
 
