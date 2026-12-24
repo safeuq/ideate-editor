@@ -134,3 +134,36 @@ project; on the emulator, a tap on a crumb listed its children and a tap on `1:1
 `GotoLine` (⌘L, Ctrl+G) isn't among the actions the backend registers, but its dialog is the one a click on the
 `Position` widget opens. So the shortcut, Navigate | Line:Column… and the Actions tab send that click
 (`ClientSession.goToLine`). Seen on macOS and on the Redmi: `462:23` jumps there.
+
+## Addendum (2026-12-25, 01:17 IST): issue 746, Jump to Navigation Bar and the breadcrumbs' keys
+
+`ShowNavBar` (⌘↑ or ⌥Home on macOS, Alt+Home elsewhere) selects the last crumb but one and opens its list, as
+`NavBarVmImpl.selectTail` does. In `demo › src › Main.java` that is `src`, with `Main.java` selected in the list. The
+action is Ideate's own work: the backend has none.
+
+| Key | Without a list | With the list open |
+|---|---|---|
+| ← → | the crumb before or after, round the ends | the same, and its list opens |
+| Home, End | the first, the last crumb | the same; while something is typed they move in the search |
+| ↓ ↑, Enter | opens the crumb's list | moves in the list; Enter chooses |
+| Escape | the editor gets the keyboard | closes the list, the crumb stays selected |
+
+- **Choosing.** A file, class or member opens in the editor. A folder becomes the last crumb and its list opens; folders with
+  only one child are skipped through (`NavBarVmImpl.autoExpand`). Example: `com` in `src` gives
+  `project › src › com › example › deep` with the list of `deep`. Before, a folder's list replaced the list and the bar
+  stayed as it was.
+- **Order.** Folders first, then by name (`naturalCompare`). The backend's own order isn't that: it sent `Beta` before
+  `Alpha`. JetBrains Client sorts the answer again, in `NavBarItem.children`.
+- **Place.** Always over the bar (`NewNavBarPanel.getItemPopupLocation`), also when a short list fits under it.
+
+Sizes, dp, from IntelliJ's sources 263.7307.200, not measured: JetBrains Client doesn't open this list while its window is in
+the background.
+
+| Part | Value |
+|---|---|
+| list | 5 round the rows, 20 rows at most |
+| row | 21 high; icon 3 from the selection's edge, 4 between icon and text |
+| popup | its bottom at the crumb's top; left 5 before the chevron, for the first crumb at the crumb |
+
+Checked with a Mac backend: a list of two rows is 102 × 52, one row 31 high. Left out: the right-click menu, and other keys
+than these if the keymap changes them. Not checked: a click outside the list, because the test app never has the focus.

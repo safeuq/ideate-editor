@@ -143,10 +143,10 @@ class DesktopDriverTest {
         val crumbs = session.state.value.breadcrumbs
         val folder = crumbs.getOrNull(crumbs.size - 2) ?: crumbs.first()
         onAllNodesWithText(folder.text).onFirst().performClick()
-        waitUntil(timeoutMillis = 10_000) { session.state.value.crumbMenu != null }
+        waitUntil(timeoutMillis = 10_000) { session.state.value.crumbBar?.items != null }
         waitForIdle()
         shot("status-2-crumb-list")
-        session.closeCrumbMenu()
+        session.closeCrumbBar()
         // A background task: Gradle's Sync All Gradle Projects from its toolbar.
         if (has("Gradle")) {
           onNodeWithContentDescription("Gradle").performClick()

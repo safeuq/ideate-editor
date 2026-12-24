@@ -578,7 +578,15 @@ class ClientSession(
   private val breadcrumbs =
     Breadcrumbs(
       { icon -> iconPaths(icon).firstOrNull() },
-      publish = { crumbs -> mutableState.update { it.copy(breadcrumbs = crumbs) } },
+      publish = { crumbs ->
+        // The selection stays while the bar has the keyboard (`NavBarService.contextItems`).
+        mutableState.update { state ->
+          state.copy(
+            breadcrumbs = crumbs,
+            crumbBar = state.crumbBar?.takeIf { it.hasKeyboard },
+          )
+        }
+      },
       log = ::log,
     )
   /** Asks for the breadcrumbs again this long after the caret stops moving. */
@@ -2116,28 +2124,79 @@ class ClientSession(
    */
   fun goToLine() = clickStatusWidget(POSITION_WIDGET, IntRect.Zero)
 
-  /** A tap on a breadcrumb: its children in [SessionState.crumbMenu], as IntelliJ's list. */
-  fun openCrumb(nodeId: Long) = onRd {
-    breadcrumbs.children(nodeId) { items ->
-      mutableState.update { it.copy(crumbMenu = CrumbMenu(nodeId, items)) }
+  /**
+   * Jump to Navigation Bar (`NavBarVmImpl.selectTail`): the list of the last crumb but one, with
+   * the last one selected in it, e.g. `src` with `Main`.
+   */
+  fun jumpToNavigationBar() =
+    openCrumb((mutableState.value.shownBreadcrumbs.size - 2).coerceAtLeast(0))
+
+  /** Selects crumb [index] and opens the list of its children, if it has any. */
+  fun openCrumb(index: Int) = onRd {
+    val crumbs = mutableState.value.shownBreadcrumbs
+    if (index !in crumbs.indices) return@onRd
+    val bar = CrumbBar(crumbs, index)
+    mutableState.update { it.copy(crumbBar = bar) }
+    if (crumbs[index].nodeId == NO_CRUMB_NODE) return@onRd
+    breadcrumbs.children(crumbs[index].nodeId) { items ->
+      if (items.isEmpty()) return@children
+      val next = crumbs.getOrNull(index + 1)
+      val row = items.indexOfFirst { it.text == next?.text && it.inFile == next.inFile }
+      replaceCrumbBar(bar, bar.copy(items = items, selectedItem = row.coerceAtLeast(0)))
     }
   }
 
-  fun closeCrumbMenu() = mutableState.update { it.copy(crumbMenu = null) }
+  /** Selects crumb [index], round at both ends; an open list moves along with the selection. */
+  fun selectCrumb(index: Int) {
+    val bar = mutableState.value.crumbBar ?: return
+    val target = index.mod(bar.crumbs.size)
+    if (bar.items != null) openCrumb(target) else replaceCrumbBar(bar, bar.copy(selected = target))
+  }
+
+  /** Closes the open list; the crumb stays selected, with the keyboard if [keepKeyboard]. */
+  fun closeCrumbList(keepKeyboard: Boolean) = mutableState.update { state ->
+    state.copy(crumbBar = state.crumbBar?.copy(items = null, hasKeyboard = keepKeyboard))
+  }
+
+  fun closeCrumbBar() = mutableState.update { it.copy(crumbBar = null) }
 
   /**
-   * An item chosen in a breadcrumb's list: a file, class or member opens in the editor; a folder
-   * lists its own children in the same place, as IntelliJ's list goes one level down.
+   * An item chosen in a breadcrumb's list (`NavBarVmImpl.popupLoop`): a file, class or member opens
+   * in the editor, as does an item without children; a folder comes after the selected crumb and
+   * opens its own list.
    */
   fun chooseCrumbItem(item: Crumb) = onRd {
-    val anchor = mutableState.value.crumbMenu?.anchorNodeId ?: item.nodeId
-    if (item.inFile) {
-      mutableState.update { it.copy(crumbMenu = null) }
-      breadcrumbs.navigate(item.nodeId)
-    } else
-      breadcrumbs.children(item.nodeId) { items ->
-        mutableState.update { it.copy(crumbMenu = CrumbMenu(anchor, items)) }
+    val bar = mutableState.value.crumbBar ?: return@onRd
+    if (item.inFile) openCrumbItem(item) else expandCrumbItem(bar, emptyList(), item)
+  }
+
+  private fun openCrumbItem(item: Crumb) {
+    closeCrumbBar()
+    breadcrumbs.navigate(item.nodeId)
+  }
+
+  /**
+   * `autoExpand`: goes on through folders with a single child, e.g. `com › example`. [passed] are
+   * the folders before [item].
+   */
+  private fun expandCrumbItem(bar: CrumbBar, passed: List<Crumb>, item: Crumb) {
+    fun open(folders: List<Crumb>, items: List<Crumb>) {
+      val crumbs = bar.crumbs.take(bar.selected + 1) + folders
+      replaceCrumbBar(bar, CrumbBar(crumbs, crumbs.lastIndex, items))
+    }
+    breadcrumbs.children(item.nodeId) { children ->
+      when {
+        passed.isEmpty() && children.isEmpty() -> openCrumbItem(item)
+        children.isEmpty() || (children.size == 1 && item.inFile) -> open(passed, listOf(item))
+        children.size == 1 -> expandCrumbItem(bar, passed + item, children.single())
+        else -> open(passed + item, children)
       }
+    }
+  }
+
+  /** [new] in place of [old]; nothing when the bar changed while the backend answered. */
+  private fun replaceCrumbBar(old: CrumbBar, new: CrumbBar) = mutableState.update {
+    if (it.crumbBar == old) it.copy(crumbBar = new) else it
   }
 
   fun cancelTask(id: Long) = onRd { backgroundTasks?.cancel(id) }
@@ -9669,6 +9728,7 @@ class ClientSession(
     // The label of MainMenuClientItems' row and of the backend's CloseProject action.
     const val CLOSE_PROJECT_LABEL = "Close Project"
     const val CLOSE_PROJECT = "CloseProject"
+    const val SHOW_NAV_BAR = "ShowNavBar"
     const val SHOW_SETTINGS = "ShowSettings"
     /** File's Project Structure…, which Settings… goes before (`FileMainSettingsGroup`). */
     const val SHOW_PROJECT_STRUCTURE = "ShowProjectStructureSettings"

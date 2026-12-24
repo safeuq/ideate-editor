@@ -339,6 +339,10 @@ fun ClientScreen(
           session.openFileStructure()
           return true
         }
+        if (actionId == ClientSession.SHOW_NAV_BAR) {
+          session.jumpToNavigationBar()
+          return true
+        }
         if (actionId == ClientSession.QUICK_DOCUMENTATION) {
           session.openQuickDocumentation()
           return true
@@ -1115,8 +1119,9 @@ fun ClientScreen(
     }
     // EditorsSplitters' ACTIVATE_EDITOR_ON_ESCAPE_HANDLER: Escape no view took.
     toolWindowKeys.focusEditor = {
-      if (activeWindow != null) editorFocusRequests++
-      activeWindow != null
+      val takesFocus = activeWindow != null || session.state.value.crumbBar != null
+      if (takesFocus) editorFocusRequests++
+      takesFocus
     }
     // JetBrains Client's ActivateToolWindowAction, which runs on the frontend: the window that has
     // the focus hides and the focus goes back to the editor (hideToolWindow, moveFocus = true); any
@@ -1869,6 +1874,7 @@ fun ClientScreen(
     val backendPopupShown =
       state.backendPopups.any { !it.atCaret } ||
         state.fileStructure != null ||
+        state.crumbBar?.hasKeyboard == true ||
         switcher.host.model != null ||
         quickSwitch.step != null
     var editorBeforeBackendPopup by remember { mutableStateOf(false) }

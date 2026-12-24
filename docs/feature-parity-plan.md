@@ -1188,3 +1188,7 @@ Measured in JetBrains Client 263.7307.200 with the inspector before building, wi
 
 Find in Files and Replace in Files have New Line in both fields (`FindPopupPanel` uses `SearchTextArea` too): the button
 and ⇧⌘Enter, which opened the Find window before. A match over a line's end is found, shown and replaced.
+
+## Addendum (2026-12-25, 01:17 IST): the balloon's shadow
+
+The missing soft shadow round the replacement preview is issue 788.

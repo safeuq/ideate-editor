@@ -819,6 +819,10 @@ class DropDownPosition(
   private val mirrored: Boolean = false,
   /** The button's place in the window, px, when it is not the parent layout. */
   val button: IntRect? = null,
+  /** Moves the popup sideways, px. */
+  private val offsetX: Int = 0,
+  /** Over the button even with room under it. */
+  private val above: Boolean = false,
 ) : PopupPositionProvider {
   override fun calculatePosition(
     anchorBounds: IntRect,
@@ -831,9 +835,9 @@ class DropDownPosition(
         beside && mirrored -> anchorBounds.left - popupContentSize.width
         beside -> anchorBounds.right
         else -> anchorBounds.left
-      }
+      } + offsetX
     var y = if (beside) anchorBounds.top else anchorBounds.bottom
-    if (y + popupContentSize.height > windowSize.height)
+    if (above || y + popupContentSize.height > windowSize.height)
       y = (if (beside) anchorBounds.bottom else anchorBounds.top) - popupContentSize.height
     return windowSize.keep(x, y, popupContentSize)
   }

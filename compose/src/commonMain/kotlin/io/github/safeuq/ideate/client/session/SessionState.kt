@@ -789,8 +789,8 @@ data class SessionState(
   val statusWidgets: List<StatusWidget> = emptyList(),
   /** The status bar's breadcrumbs to the caret, e.g. `smoke › src › demo › Main › main`. */
   val breadcrumbs: List<Crumb> = emptyList(),
-  /** A breadcrumb's open list: the crumb and its children; null when none is open. */
-  val crumbMenu: CrumbMenu? = null,
+  /** The breadcrumbs while one is selected; null when none is. */
+  val crumbBar: CrumbBar? = null,
   /** The backend's running tasks, newest last. */
   val tasks: List<BackgroundTask> = emptyList(),
   /** The Problems window's Project Errors rows, in the order they appeared. */
@@ -815,7 +815,7 @@ data class SessionState(
     get() =
       selectedTerminalEditor?.let {
         listOf(Crumb(NO_CRUMB_NODE, it.name, null, canNavigate = false, inFile = false))
-      } ?: breadcrumbs
+      } ?: crumbBar?.crumbs ?: breadcrumbs
 
   /**
    * The status bar's widgets: without the file's own (its caret, encoding, …) while a terminal is
@@ -980,10 +980,19 @@ data class LookupItem(
 data class ClipboardText(val text: String, val serial: Int)
 
 /**
- * The list a breadcrumb opens, under crumb [anchorNodeId]: [items] are the children of the crumb or
- * of the folder chosen in it last, e.g. the files of `src`.
+ * The breadcrumbs with crumb [selected] of [crumbs] selected (IntelliJ's `NavBarVmImpl`). [crumbs]
+ * are the caret's, or end with a folder chosen in a list, e.g. `demo › src › util`.
  */
-data class CrumbMenu(val anchorNodeId: Long, val items: List<Crumb>)
+data class CrumbBar(
+  val crumbs: List<Crumb>,
+  val selected: Int,
+  /** The open list: the selected crumb's children; null when it is closed. */
+  val items: List<Crumb>? = null,
+  /** The row of [items] the list opens with. */
+  val selectedItem: Int = 0,
+  /** False after a click outside the open list, which leaves the keyboard where that click was. */
+  val hasKeyboard: Boolean = true,
+)
 
 /**
  * A logpoint box that just opened: JetBrains Client's `XLogpointPromptObserver.createPrompt` calls

@@ -187,3 +187,8 @@ the same day in [debug-tool-window.md](debug-tool-window.md).
 
 `ZoomInIdeAction`, `ZoomOutIdeAction`, `ResetIdeScaleAction` and `SwitchIdeScaleAction` work and are off the list. The Quick
 Switch list has the row Zoom now. See [zoom-ide.md](zoom-ide.md).
+
+## Addendum (2026-12-25, 01:17 IST): Jump to Navigation Bar (issue 746)
+
+`ShowNavBar` works and is off the list; Navigate | Jump to Navigation Bar runs it. See the addendum of the same day in
+[status-bar.md](../status-bar.md).

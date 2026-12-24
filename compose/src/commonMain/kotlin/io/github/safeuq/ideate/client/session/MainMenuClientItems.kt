@@ -527,7 +527,15 @@ internal object MainMenuClientItems {
         On.PREVIOUS_CHANGE,
       ),
       Row("Navigate", "", "Select In…", Kind.ITEM, "Navigate in File", "SelectIn", On.EDITOR),
-      Row("Navigate", "", "Jump to Navigation Bar", Kind.ITEM, "Select In…", "ShowNavBar"),
+      Row(
+        "Navigate",
+        "",
+        "Jump to Navigation Bar",
+        Kind.ITEM,
+        "Select In…",
+        "ShowNavBar",
+        On.PROJECT,
+      ),
       Row(
         "Navigate",
         "",

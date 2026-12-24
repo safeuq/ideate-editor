@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -34,13 +37,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -63,11 +75,17 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BackgroundTask
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.Crumb
+import io.github.safeuq.ideate.client.session.CrumbBar
 import io.github.safeuq.ideate.client.session.NO_CRUMB_NODE
+import io.github.safeuq.ideate.client.session.PopupList
+import io.github.safeuq.ideate.client.session.PopupRow
+import io.github.safeuq.ideate.client.session.RowInsets
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.StatusWidget
+import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.DeterminateHorizontalProgressBar
 import io.github.safeuq.ideate.client.ui.component.IndeterminateHorizontalProgressBar
+import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.ZoomedLayer
@@ -190,8 +208,10 @@ internal fun EditorBorder(color: Color, modifier: Modifier = Modifier) {
 /**
  * IntelliJ's status bar breadcrumbs (`NavBarItemComponent`): icon and text, 4 dp apart, inside a
  * 2/4 dp padding that takes the hover fill, a chevron before every crumb but the first. A tap lists
- * the crumb's children; a file or member there opens in the editor, a folder lists its own. When
- * they don't fit, the start is cut and the end (the file and member) stays.
+ * the crumb's children; a file or member there opens in the editor, a folder becomes the last crumb
+ * and lists its own. When they don't fit, the start is cut and the end (the file and member) stays.
+ *
+ * With a crumb selected and no list open, the bar takes the keys itself.
  */
 @Composable
 private fun Breadcrumbs(state: SessionState, session: ClientSession, modifier: Modifier) {
@@ -199,27 +219,80 @@ private fun Breadcrumbs(state: SessionState, session: ClientSession, modifier: M
   if (crumbs.isEmpty()) return
   val scroll = rememberScrollState()
   LaunchedEffect(crumbs, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
-  Row(modifier.horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
+  val focus = remember { FocusRequester() }
+  var isFocused by remember { mutableStateOf(false) }
+  val bar = state.crumbBar
+  val takesKeys = bar?.hasKeyboard == true && bar.items == null
+  LaunchedEffect(takesKeys) { if (takesKeys) runCatching { focus.requestFocus() } }
+  Row(
+    modifier
+      .onKeyEvent { takesKeys && it.type == KeyEventType.KeyDown && crumbKey(it.key, bar, session) }
+      .onFocusChanged {
+        // The keyboard went elsewhere, e.g. to the editor with Escape. An opening list takes it
+        // too.
+        if (isFocused && !it.isFocused && session.state.value.crumbBar?.items == null)
+          session.closeCrumbBar()
+        isFocused = it.isFocused
+      }
+      .focusRequester(focus)
+      .focusable(takesKeys)
+      .horizontalScroll(scroll),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
     crumbs.forEachIndexed { index, crumb ->
       if (index > 0) Icon("expui/general/chevronRight.svg", null)
-      CrumbItem(crumb, state, session)
+      // Only the first, the last and those in a file have an icon (`effectiveIcon`).
+      val hasIcon = index == 0 || index == crumbs.lastIndex || crumb.inFile
+      CrumbItem(index, if (hasIcon) crumb else crumb.copy(iconPath = null), bar, session)
     }
   }
 }
 
+/** The keys of `NavBarActionHandlerImpl`, in the bar and in an open list; true when taken. */
+// shortcut: fixed keys, not those the keymap has for EditorLeft etc., read it when a keymap that
+// moves the caret with other keys (Emacs) matters here.
+private fun crumbKey(key: Key, bar: CrumbBar?, session: ClientSession): Boolean {
+  if (bar == null) return false
+  when (key) {
+    Key.DirectionLeft -> session.selectCrumb(bar.selected - 1)
+    Key.DirectionRight -> session.selectCrumb(bar.selected + 1)
+    Key.MoveHome -> session.selectCrumb(0)
+    Key.MoveEnd -> session.selectCrumb(bar.crumbs.lastIndex)
+    Key.DirectionUp,
+    Key.DirectionDown,
+    Key.Enter,
+    Key.NumPadEnter -> session.openCrumb(bar.selected)
+    else -> return false
+  }
+  return true
+}
+
 @Composable
-private fun CrumbItem(crumb: Crumb, state: SessionState, session: ClientSession) {
+private fun CrumbItem(index: Int, crumb: Crumb, bar: CrumbBar?, session: ClientSession) {
   val fonts = LocalClientFonts.current
   val interaction = remember { MutableInteractionSource() }
   val hovered by interaction.collectIsHoveredAsState()
-  val open = state.crumbMenu?.anchorNodeId == crumb.nodeId
-  Box {
+  val selected = bar?.selected == index
+  val active = selected && bar?.hasKeyboard == true && bar.items == null
+  val intoView = remember { BringIntoViewRequester() }
+  LaunchedEffect(selected) { if (selected) intoView.bringIntoView() }
+  Box(Modifier.bringIntoViewRequester(intoView)) {
     Row(
-      Modifier.background(if (hovered || open) Look.hover else Color.Transparent, Look.shape)
+      Modifier.background(
+          when {
+            hovered -> Look.hover
+            selected -> Look.crumbSelection(active)
+            else -> Color.Transparent
+          },
+          Look.shape,
+        )
         .hoverable(interaction)
+        // The keyboard is the bar's.
+        .focusProperties { canFocus = false }
         .clickable(interaction, indication = null, enabled = crumb.nodeId != NO_CRUMB_NODE) {
-          session.openCrumb(crumb.nodeId)
+          session.openCrumb(index)
         }
+        .semantics { this.selected = selected }
         .padding(horizontal = 4.dp, vertical = 2.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -228,18 +301,52 @@ private fun CrumbItem(crumb: Crumb, state: SessionState, session: ClientSession)
       BasicText(
         crumb.text,
         maxLines = 1,
-        style = fonts.label(if (hovered || open) Look.hoverText else Look.text),
+        style =
+          fonts.label(
+            when {
+              hovered -> Look.hoverText
+              selected -> Look.crumbSelectionText(active)
+              else -> Look.text
+            },
+          ),
       )
     }
-    val menu = state.crumbMenu
-    if (open && menu != null)
-      DropDownMenu(
-        menu.items.map { item ->
-          MenuItem(item.text, iconPath = item.iconPath, onClick = { session.chooseCrumbItem(item) })
-        },
-        beside = false,
-        onDismiss = session::closeCrumbMenu,
-      )
+    val items = bar?.items
+    if (selected && items != null) CrumbList(index, bar, items, session)
+  }
+}
+
+/** The list of a crumb's children (`NewNavBarPanel.showPopup`), 20 rows at most. */
+@Composable
+private fun CrumbList(index: Int, bar: CrumbBar, items: List<Crumb>, session: ClientSession) {
+  val list =
+    remember(items) {
+      PopupList(
+          items.map { PopupRow(it.iconPath, it.text, insets = Look.crumbRowInsets) },
+          listPopup = true,
+          searchEnabled = true,
+        )
+        .apply { selected = bar.selectedItem }
+    }
+  // IntelliJ's crumb starts at its chevron (16), and all but the first open 5 to the left.
+  val offset = with(LocalDensity.current) { if (index == 0) 0 else -21.dp.roundToPx() }
+  AppPopup(
+    DropDownPosition(beside = false, offsetX = offset, above = true),
+    onDismissRequest = { session.closeCrumbList(keepKeyboard = false) },
+  ) {
+    ClientListPopupView(
+      list,
+      onChoose = { row -> session.chooseCrumbItem(items[list.rows.indexOf(row)]) },
+      onCancel = { session.closeCrumbList(keepKeyboard = true) },
+      maximumRows = 20,
+      listInset = 5.dp,
+      rowHeight = 21.dp,
+      // While something is typed, Home and End are the search's (`NavBarActions.Home`).
+      onOtherKey = {
+        val isEnd = it.key == Key.MoveHome || it.key == Key.MoveEnd
+        !(isEnd && list.filter.isNotEmpty()) && crumbKey(it.key, bar, session)
+      },
+    )
   }
 }
 
@@ -622,6 +729,24 @@ private object Look {
 
   val hover
     get() = Islands.color("StatusBar.Widget.hoverBackground") // toolbar-bg-hovered
+
+  /** `NavBarItemComponent.highlightColor`; [active]: the bar has the keyboard. */
+  fun crumbSelection(active: Boolean): Color {
+    val state = if (active) "selection" else "selectionInactive"
+    return Islands.color("StatusBar.Breadcrumbs.${state}Background") {
+      Islands.color("List.${state}Background")
+    }
+  }
+
+  fun crumbSelectionText(active: Boolean): Color {
+    val state = if (active) "selection" else "selectionInactive"
+    return Islands.color("StatusBar.Breadcrumbs.${state}Foreground") {
+      Islands.color("List.${state}Foreground")
+    }
+  }
+
+  /** `NavBarPopupItemComponent`: 3 from the selection's edge (ipad 2, border 1), icon gap 4. */
+  val crumbRowInsets = RowInsets(left = 11, right = 11, iconGap = 4)
 
   val shape = RoundedCornerShape(4.dp)
   val popupShape = RoundedCornerShape(8.dp)

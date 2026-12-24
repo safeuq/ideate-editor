@@ -75,7 +75,7 @@ internal class Breadcrumbs(
     val navigationBar = model ?: return
     navigationBar.getChildren.start(lifetime, nodeId).result.advise(lifetime) { result ->
       runCatching { result.unwrap() }
-        .onSuccess { elements -> onResult(elements.map(::crumbOf)) }
+        .onSuccess { elements -> onResult(elements.sortedWith(siblingOrder).map(::crumbOf)) }
         .onFailure { failure -> log("Breadcrumb children not loaded: ${failure.message}") }
     }
   }
@@ -84,6 +84,14 @@ internal class Breadcrumbs(
   fun navigate(nodeId: Long) {
     model?.navigate?.fire(NavBarNavigateArgs(nodeId, true))
   }
+
+  /**
+   * `NavBarItem.children`, which JetBrains Client runs on the backend's list: folders first
+   * (`PsiNavBarItem.weight`), then by name.
+   */
+  private val siblingOrder =
+    compareByDescending<NavBarElementModel> { it.isDirectory }
+      .then { first, second -> naturalCompare(first.text, second.text) }
 
   private fun crumbOf(element: NavBarElementModel) =
     Crumb(

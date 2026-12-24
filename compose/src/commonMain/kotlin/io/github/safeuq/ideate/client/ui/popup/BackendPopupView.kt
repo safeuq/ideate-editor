@@ -343,12 +343,17 @@ internal fun ClientListPopupView(
    * Kotlin UI DSL's, `GroupedComboBoxRenderer`) gets a list popup's insets. Null: those insets.
    */
   plainInset: Dp? = null,
+  /** The list's border, at the sides and ends. */
+  listInset: Dp = Look.listInset,
+  rowHeight: Dp = Look.rowHeight,
+  /** A key the list doesn't take itself, e.g. Home in a breadcrumb's list; true when taken. */
+  onOtherKey: (KeyEvent) -> Boolean = { false },
 ) {
   val popupFocus = remember { FocusRequester() }
   LaunchedEffect(Unit) { runCatching { popupFocus.requestFocus() } }
   val scroll = rememberScrollState()
   val scrolls = list.rows.size > maximumRows
-  val rowPixels = with(LocalDensity.current) { Look.rowHeight.roundToPx() }
+  val rowPixels = with(LocalDensity.current) { rowHeight.roundToPx() }
   if (scrolls)
     LaunchedEffect(list.selected) {
       val top = list.selected * rowPixels
@@ -369,17 +374,16 @@ internal fun ClientListPopupView(
         } else if (event.key == Key.DirectionLeft && onLeft != null) {
           onLeft()
           true
-        } else false
+        } else onOtherKey(event)
       }
       .padding(
-        start = if (plainInset == null) Look.listInset else 0.dp,
-        top = if (title == null) plainInset ?: Look.listInset else 0.dp,
-        end = if (plainInset == null) Look.listInset else 0.dp,
-        bottom = plainInset ?: Look.listInset,
+        start = if (plainInset == null) listInset else 0.dp,
+        top = if (title == null) plainInset ?: listInset else 0.dp,
+        end = if (plainInset == null) listInset else 0.dp,
+        bottom = plainInset ?: listInset,
       )
       .then(
-        if (scrolls) Modifier.height(Look.rowHeight * maximumRows).verticalScroll(scroll)
-        else Modifier,
+        if (scrolls) Modifier.height(rowHeight * maximumRows).verticalScroll(scroll) else Modifier,
       ),
   ) {
     if (title != null)
@@ -390,7 +394,13 @@ internal fun ClientListPopupView(
         style = LocalClientFonts.current.label().copy(fontWeight = FontWeight.SemiBold),
         maxLines = 1,
       )
-    PopupListView(list, plain = plainInset != null, ownList = true, onChoose = onChoose)
+    PopupListView(
+      list,
+      plain = plainInset != null,
+      ownList = true,
+      rowHeight = rowHeight,
+      onChoose = onChoose,
+    )
   }
 }
 
@@ -480,6 +490,7 @@ internal fun PopupListView(
   plain: Boolean = false,
   /** The client's own list: `PopupListElementRenderer`'s number column, not the backend's. */
   ownList: Boolean = false,
+  rowHeight: Dp = Look.rowHeight,
   onChoose: (PopupRow) -> Unit,
 ) {
   val text = LocalClientFonts.current.label()
@@ -531,8 +542,7 @@ internal fun PopupListView(
       Row(
         Modifier.fillMaxWidth()
           .then(
-            if (insets.top == 0 && insets.bottom == 0) Modifier.height(Look.rowHeight)
-            else Modifier,
+            if (insets.top == 0 && insets.bottom == 0) Modifier.height(rowHeight) else Modifier,
           )
           .background(
             if (index == list.selected) Islands.selectionBackground else Color.Transparent,
