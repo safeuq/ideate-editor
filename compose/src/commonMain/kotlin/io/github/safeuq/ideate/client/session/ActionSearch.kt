@@ -197,7 +197,7 @@ internal class ActionSearch {
         return it.tree
       }
     val runnable = own.filterKeys { !it.startsWith(FRONTEND_ONLY_ID_PREFIX) }
-    val menuGroups = clientGroups.mapValues { it.value.first() }
+    val menuGroups = clientGroups.filterKeys(runnable::containsKey).mapValues { it.value.first() }
     val inheritedFrom = { id: String ->
       KeymapShortcuts.boundTo(id).takeIf { KeymapShortcuts.isBorrowed(id, keymap) }
     }

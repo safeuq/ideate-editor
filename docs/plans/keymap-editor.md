@@ -487,3 +487,7 @@ so the dialog, Find Shortcut's mouse area and the dispatcher come together.
 - Middle click on `println` opens `PrintStream` at the method; ⌘-click on `writeln` there goes to it.
 - Add Mouse Shortcut for Reformat Code, ⌘-click on the pad: "⌘Click", already assigned to Go to Declaration or Usages.
 - Find Shortcut with a middle click finds Go to Declaration or Usages, Paste from X Clipboard and the rectangular selection.
+
+## Addendum (2026-12-24, 11:26 IST): no raw ids at the end of a menu (issue `#553`)
+
+Ideate lists some of JetBrains Client's actions that it can't run (`FRONTEND_ONLY_CLIENT_ACTIONS`), for the Actions tab. The Keymap page left them out of its actions, but not out of the menus' extra rows, so File ended with rows like `ideate.frontendOnly:File//Power Save Mode`: an action without a registered text shows its id, as in the client. The menus' extra rows are now only the actions Ideate runs.

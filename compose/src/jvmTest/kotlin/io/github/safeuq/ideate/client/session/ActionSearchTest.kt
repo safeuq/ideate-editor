@@ -9,6 +9,7 @@ import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
 import com.jetbrains.rd.ide.model.ToggleActionModel
 import io.github.safeuq.ideate.client.ui.keymap.AbbreviationManager
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -451,6 +452,43 @@ class ActionSearchTest {
     assertEquals("RenameElement", ids("reformat").first())
     assertEquals(4, ids("reformat").size)
     assertEquals(listOf("RenameElement"), ids("rename"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/553
+   *
+   * The Keymap page's tree has none of the rows Ideate can't run, whose id would be their name.
+   */
+  @Test
+  fun `the Keymap page's tree leaves out the frontend-only actions`() {
+    val search = ActionSearch()
+    search.backendRegistered(
+      listOf(
+        group("MainMenu", "", popup = false),
+        group("FileMenu", "_File", popup = true),
+        action("SaveAll", presentation("_Save All")),
+      ),
+    )
+    search.clientActionsShown(
+      FRONTEND_ONLY_CLIENT_ACTIONS + ClientAction("Own", "Own Action", null, "File"),
+    )
+    search.groupsRead(
+      mapOf(
+        "MainMenu" to listOf(ActionReferenceModel("FileMenu")),
+        "FileMenu" to listOf(ActionReferenceModel("SaveAll")),
+      ),
+    )
+    fun names(rows: List<KeymapTreeRow>): List<String> = rows.flatMap {
+      when (it) {
+        is KeymapTreeRow.Action -> listOf(it.name)
+        is KeymapTreeRow.Group -> names(it.children)
+        KeymapTreeRow.Separator -> emptyList()
+      }
+    }
+    assertEquals(
+      listOf("Save All", "Own Action"),
+      names(search.keymapTree(KeymapManager.activeKeymap)),
+    )
   }
 
   private fun page(
