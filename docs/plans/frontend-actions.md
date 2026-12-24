@@ -32,7 +32,7 @@ code; only ⌘E, ⌘L, ⌘F12 and F1 were pressed live.
 
 ## A shortcut without its action
 
-`KeymapDispatcher` says "Recent Locations isn't in Ideate yet" in the status bar for 5 seconds, in the place where
+`KeymapDispatcher` says "Select Next Tab in Multi-Editor File isn't in Ideate yet" in the status bar for 5 seconds, in the place where
 it says that the backend gave no answer. A second press renews it. Only the actions of `MissingActions.kt` do this,
 the ones a user would miss: many keys above still do their work without the action (Enter, Tab, ⌘A, Esc), and a
 notice there would be wrong. An action leaves the list in the commit that brings it; `MissingActionsTest` fails when
@@ -240,3 +240,7 @@ submenu is at the right. "expand all to level" finds the group first and the fiv
 
 Tried on macOS: "expand all to level", Down and Enter folds as level 1; "page down" and Enter moves the caret a page down.
 Not opened: the Folding submenu in the app. A test covers that its two level submenus are filled.
+
+## Addendum (2026-12-25): Recent Locations is built
+
+⇧⌘E opens it, also from View | Recent Locations: `docs/plans/recent-files.md`.

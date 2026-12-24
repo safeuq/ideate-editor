@@ -204,17 +204,17 @@ class ActionSearchTest {
   fun `frontend-only client actions show disabled, and not twice when the backend has the same text`() {
     search.clientActionsShown(FRONTEND_ONLY_CLIENT_ACTIONS)
     val results =
-      search.results("recent loc", includeDisabled = false, search.clientPresentations())
+      search.results("compact mo", includeDisabled = false, search.clientPresentations())
     val row = results.rows.first()
-    assertEquals("Recent Locations", row.text)
+    assertEquals("Compact Mode", row.text)
     assertEquals(false, row.enabled)
     assertEquals(true, results.autoIncluded)
     search.backendRegistered(
-      listOf(action("BackendLocations", presentation("Recent Locations"))),
+      listOf(action("BackendCompactMode", presentation("Compact Mode"))),
     )
     assertEquals(
-      listOf("BackendLocations"),
-      ids("recent locations", includeDisabled = true),
+      listOf("BackendCompactMode"),
+      ids("compact mode", includeDisabled = true),
     )
   }
 
@@ -597,7 +597,7 @@ class ActionSearchTest {
     )
     assertTrue(names.containsAll(listOf("Close Project", "Own Action", "View Breakpoints…")))
     assertEquals(emptyList(), names.filter { it.startsWith(FRONTEND_ONLY_ID_PREFIX) })
-    assertFalse("Recent Locations" in names)
+    assertFalse("Compact Mode" in names)
   }
 
   private fun page(

@@ -349,7 +349,7 @@ fun ClientScreen(
         // The terminal splits its own tab with these keys.
         if (session.activeToolWindow != ToolWindow.TERMINAL.id && session.runSplitAction(actionId))
           return true
-        return switcher.host.perform(actionId) ||
+        return switcher.perform(actionId) ||
           quickSwitch.perform(actionId) ||
           layoutActions.perform(actionId) ||
           selectIn.perform(actionId) ||
@@ -1761,6 +1761,7 @@ fun ClientScreen(
         state.fileStructure != null ||
         state.crumbBar?.hasKeyboard == true ||
         switcher.host.model != null ||
+        switcher.locations.isOpen ||
         quickSwitch.step != null
     // After composition, before the popup's own focus request runs.
     SideEffect { if (backendPopupShown && focus.inEditor) focus.editorBeforePopup = true }
@@ -1909,6 +1910,13 @@ private fun ScreenPopups(
     if (!isFingerPress() || switcherIsWindow) focusEditor()
   }
   Box(Modifier.fillMaxSize()) { SwitcherPopup(switcher.host, state.recentFiles) }
+  state.scheme?.let { scheme ->
+    Box(Modifier.fillMaxSize()) {
+      RecentLocationsPopup(switcher.locations, scheme, { fileIconPath(state, it) }) {
+        isFingerPress() && !switcherIsWindow
+      }
+    }
+  }
   Box(Modifier.fillMaxSize()) { QuickSwitchSchemePopup(quickSwitch) }
   ToolWindowLayoutDialogs(layoutActions)
   state.findInFiles?.let { opened ->
@@ -2458,6 +2466,7 @@ private fun EditorWindowView(
             selectRanges = session::selectRanges,
             placeCarets = session::placeCarets,
             toggleColumnMode = session::toggleColumnMode,
+            leavesFor = session::leavesFor,
             toggleInsertMode = session::toggleInsertMode,
             cloneCarets = session::cloneCarets,
             hintClicked = session::hintClicked,

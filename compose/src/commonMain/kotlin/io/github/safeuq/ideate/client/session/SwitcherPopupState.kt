@@ -19,7 +19,11 @@ object SwitcherPopupState {
 
   @Serializable data class Size(val width: Int, val height: Int)
 
-  @Serializable private data class State(@SerialName("SwitcherDM") val size: Size? = null)
+  @Serializable
+  private data class State(
+    @SerialName("SwitcherDM") val size: Size? = null,
+    @SerialName("recent.locations.popup") val locations: Size? = null,
+  )
 
   private val json = Json { ignoreUnknownKeys = true }
 
@@ -27,13 +31,28 @@ object SwitcherPopupState {
   var size by mutableStateOf<Size?>(null)
     private set
 
+  /** The same of Recent Locations. */
+  var locationsSize by mutableStateOf<Size?>(null)
+    private set
+
   fun resized(changed: Size) {
     size = changed
-    storage?.write(json.encodeToString(State.serializer(), State(changed)))
+    save()
+  }
+
+  fun locationsResized(changed: Size) {
+    locationsSize = changed
+    save()
+  }
+
+  private fun save() {
+    storage?.write(json.encodeToString(State.serializer(), State(size, locationsSize)))
   }
 
   // A file that can't be read only costs the size.
   fun loadState(text: String?) {
-    size = text?.let { runCatching { json.decodeFromString<State>(it) }.getOrNull() }?.size
+    val state = text?.let { runCatching { json.decodeFromString<State>(it) }.getOrNull() }
+    size = state?.size
+    locationsSize = state?.locations
   }
 }

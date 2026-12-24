@@ -365,7 +365,15 @@ internal object MainMenuClientItems {
         "QuickJavaDoc",
         On.FILE,
       ),
-      Row("View", "", "Recent Locations", Kind.ITEM, "Context Info", "RecentLocations"),
+      Row(
+        "View",
+        "",
+        "Recent Locations",
+        Kind.ITEM,
+        "Context Info",
+        "RecentLocations",
+        On.PROJECT,
+      ),
       Row("View", "", "Recent Files", Kind.ITEM, "Recent Changes", "RecentFiles", On.PROJECT),
       Row(
         "View",

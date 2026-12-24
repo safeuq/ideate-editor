@@ -2376,13 +2376,14 @@ class ClientSession(
       if (before.terminals.any { it.id == id }) checkNotNull(terminalSessions).close(id)
       return
     }
-    if (before.editors.none { it.path == path }) return
+    val closing = before.editors.firstOrNull { it.path == path } ?: return
     val splitters = before.splitters
     val closesIn = window?.takeIf { path in splitters.windows[it]?.paths.orEmpty() }
     val tabWindow = closesIn ?: splitters.windowToOpen(path).id
     if (splitters.windowsWith(path).size > 1)
       return changeWindows { it.closeTab(tabWindow, path) }.also { saveEditors() }
     windowComposites -= EditorTab(tabWindow, path)
+    if (recentFileId(path) != null) recentPlaces.closed(closing)
     val after = mutableState.updateAndGet { it.withoutEditor(path) }
     val next = after.selectedEditor
     tabOrder -= path
@@ -2446,6 +2447,15 @@ class ClientSession(
   fun moveCaret(offset: Int, anchor: Int = offset) = onRd {
     completion?.cancel()
     selectedEditSession()?.moveCaret(offset, anchor)
+  }
+
+  /** The caret is about to go to [offset] by a click, not by a key: Recent Locations keeps it. */
+  fun leavesFor(offset: Int) = onRd { selectedFile()?.let { recentPlaces.moves(it, offset) } }
+
+  /** To [offset] of the selected file, from a list beside it. */
+  fun jumpTo(offset: Int) {
+    leavesFor(offset)
+    moveCaret(offset)
   }
 
   /** Moves every caret of the selected file ([EditSession.moveCarets]). */
@@ -8239,6 +8249,43 @@ class ClientSession(
   /** Recent Files (⌘E) and the Switcher (⌃Tab); null without a project. */
   private var recentFiles: RecentFiles? = null
 
+  /** Recent Locations (⇧⌘E). */
+  private val recentPlaces = RecentPlaces()
+
+  private fun openFileTab(path: String) = mutableState.value.editors.firstOrNull { it.path == path }
+
+  /** The selected tab's file; null for a terminal, a diff or none. */
+  private fun selectedFile() =
+    mutableState.value.selectedEditor?.takeIf { recentFileId(it) != null }?.let(::openFileTab)
+
+  /**
+   * The places for the popup, first those known here, then without the files the backend no longer
+   * has.
+   */
+  fun recentPlaces(onlyEdited: Boolean, found: (List<ShownPlace>) -> Unit) = onRd {
+    found(recentPlaces.shown(onlyEdited, ::openFileTab))
+    for (path in recentPlaces.closedPaths(::openFileTab)) vfs
+      ?.findFile
+      ?.start(lifetime, findFileParams(path, tabUrls[path]))
+      ?.result
+      ?.advise(
+        lifetime,
+      ) { answer ->
+        if (runCatching { answer.unwrap() }.getOrNull() != null) return@advise
+        recentPlaces.deleted(path)
+        found(recentPlaces.shown(onlyEdited, ::openFileTab))
+      }
+  }
+
+  fun openRecentPlace(place: ShownPlace) {
+    if (mutableState.value.selectedEditor == place.path) leavesFor(place.offset)
+    openAt(place.path, onMissing = { recentPlaces.deleted(place.path) }) { text ->
+      place.offset.coerceAtMost(text.length).let { it to it }
+    }
+  }
+
+  fun removeRecentPlace(place: ShownPlace) = onRd { recentPlaces.remove(place, ::openFileTab) }
+
   /** [path]'s file for the recent files; null for a terminal or a diff (they aren't files). */
   private fun recentFileId(path: String): RdFileIdNew? =
     if (path in diffEditorIds) null else compositeIds[path]?.fileId as? RdFileIdNew
@@ -8384,6 +8431,7 @@ class ClientSession(
     }
     refreshMainMenu()
     val fileId = recentFileId(path)
+    if (fileId != null) recentPlaces.tabShown(path, ::openFileTab)
     if (fileId == null) recentFiles?.nothingShown()
     else recentFiles?.shown(fileId, path.substringAfterLast('/'))
     terminalIdOf(path)?.let { terminalId ->
@@ -9180,12 +9228,14 @@ class ClientSession(
     // marks came before its session, and the replayed full-text insert at 0 pushed every mark past
     // the end of the text, so none was drawn (Show Diff from the Git log, row 69 step 4).
     var replayingEarlyPatches = true
+    var backendCaretMoves = 0
     val session =
       EditSession(
         identity,
         commands,
         ::sendRequest,
         changed = { edits ->
+          val before = selectedFile()?.takeIf { it.path == pathOf(documentId) && it.editable }
           // A tab opened over a preview takes the text the highlights refer to already.
           val sameText = editSessions[documentId]?.text == documentTexts[documentId]
           if (!replayingEarlyPatches && edits.isNotEmpty() && !sameText) {
@@ -9197,9 +9247,20 @@ class ClientSession(
             // The backend can't be the one who edits then.
             disconnectedRequests.edited(pathOf(documentId))
             filePathOf(documentId)?.let(savedTexts::edited)
+            if (!documentTexts[documentId].isNullOrEmpty())
+              recentPlaces.textChanged(pathOf(documentId), edits)
           }
           caretsTyped(documentId, edits)
           publishDocument(documentId)
+          val movedByBackend = editSessions[documentId]?.backendCaretMoves ?: 0
+          val after = selectedFile()?.takeIf { it.path == before?.path }
+          if (before != null && after != null)
+            when {
+              edits.isEmpty() ->
+                if (movedByBackend > backendCaretMoves) recentPlaces.moves(before, after.caret)
+              edits.none { it.wholeText } -> recentPlaces.changed(after, after.caret)
+            }
+          backendCaretMoves = movedByBackend
           editSessions[documentId]?.let { restoreCaret(pathOf(documentId), it) }
           textMayBeThere(pathOf(documentId))
           saveEditorsSoon()
@@ -10183,6 +10244,7 @@ class ClientSession(
     const val RECENT_FILES = "RecentFiles"
     const val RECENT_FILES_LABEL = "Recent Files"
     const val RECENT_CHANGED_FILES = "RecentChangedFiles"
+    const val RECENT_LOCATIONS = "RecentLocations"
     const val RECENT_CHANGED_FILES_LABEL = "Recently Changed Files"
     /** The Switcher (⌃Tab, ⌃⇧Tab). */
     const val SWITCHER = "Switcher"

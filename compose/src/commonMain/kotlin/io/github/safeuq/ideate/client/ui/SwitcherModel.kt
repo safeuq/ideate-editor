@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import com.intellij.psi.codeStyle.MinusculeMatcher
 import com.intellij.psi.codeStyle.NameUtil
 import com.intellij.util.text.NameUtilCore
+import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.RecentFile
 import io.github.safeuq.ideate.client.session.RecentFileKind
 import io.github.safeuq.ideate.client.session.RecentFileLists
@@ -16,7 +18,11 @@ internal data class SwitcherWindow(
   val window: ToolWindow,
   val mnemonic: String?,
   val shortcut: String?,
-)
+) {
+  /** The last row, which opens that popup and is no window (`SwitcherRecentLocations`). */
+  val isRecentLocations
+    get() = window.id == ClientSession.RECENT_LOCATIONS
+}
 
 /** What Enter, a click or letting go of Ctrl chose. */
 internal sealed interface SwitcherChoice {
@@ -76,7 +82,21 @@ internal class SwitcherModel(
     get() = allFiles.filter { matches(textOf(it)) }
 
   val windows: List<SwitcherWindow>
-    get() = allWindows.filter { matches(it.window.title) }
+    get() = (allWindows + listOfNotNull(recentLocations)).filter { matches(it.window.title) }
+
+  private val recentLocations: SwitcherWindow?
+    get() {
+      if (!isPinned || allWindows.isEmpty()) return null
+      val title =
+        if (onlyEdited) IdeateBundle.message("recent.locations.edited")
+        else IdeateBundle.message("recent.locations.title")
+      val id = ClientSession.RECENT_LOCATIONS
+      return SwitcherWindow(
+        ToolWindow(id, title, null, Place.LEFT_TOP),
+        mnemonic = null,
+        if (onlyEdited) null else SwitcherHost.shortcutText(id),
+      )
+    }
 
   val selectedFile: RecentFile?
     get() = if (isInFiles) files.getOrNull(index) else null

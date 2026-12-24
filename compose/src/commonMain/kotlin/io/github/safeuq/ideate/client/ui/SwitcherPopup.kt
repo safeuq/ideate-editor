@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -179,6 +180,8 @@ internal fun SwitcherContent(
             else IdeateBundle.message("switcher.tool.windows.empty"),
           Modifier.width(SwitcherLook.windowsWidth(model)),
         ) { index, window ->
+          if (window.isRecentLocations)
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.separator))
           WindowRow(
             model,
             window,
@@ -212,7 +215,7 @@ internal fun SwitcherContent(
   }
 }
 
-private suspend fun LazyListState.show(index: Int) {
+internal suspend fun LazyListState.show(index: Int) {
   if (index < 0) return
   val rows = layoutInfo.visibleItemsInfo
   val row = rows.firstOrNull { it.index == index }
@@ -308,8 +311,8 @@ private fun WindowRow(
           ),
         maxLines = 1,
       )
-    RowIcon(row.window.icon)
-    MatchedText(model, row.window.title, "", style.color, false, Modifier.weight(1f))
+    if (!row.isRecentLocations) RowIcon(row.window.icon)
+    MatchedText(row.window.title, "", model::matchedRanges, style, false, Modifier.weight(1f))
     row.shortcut?.let {
       BasicText(it, Modifier.padding(start = 4.dp), style.copy(Islands.textSecondary), maxLines = 1)
     }
@@ -325,7 +328,14 @@ private fun FileRow(
   SwitcherRow(isSelected, file.background?.color(), onClick) {
     RowIcon(file.iconPath)
     val foreground = file.foreground?.takeIf { !isSelected }?.color() ?: Islands.text
-    MatchedText(model, file.name, file.pathText, foreground, file.hasProblems, Modifier.weight(1f))
+    MatchedText(
+      file.name,
+      file.pathText,
+      model::matchedRanges,
+      LocalClientFonts.current.label(foreground),
+      file.hasProblems,
+      Modifier.weight(1f),
+    )
   }
 
 @Composable
@@ -368,16 +378,16 @@ private fun RowIcon(path: String?) {
 
 /** `renderMainText` and the grey [path] after it, with what was typed marked in both. */
 @Composable
-private fun MatchedText(
-  model: SwitcherModel,
+internal fun MatchedText(
   name: String,
   path: String,
-  foreground: Color,
+  matchedRanges: (String) -> List<IntRange>,
+  style: TextStyle,
   hasProblems: Boolean,
   modifier: Modifier,
 ) {
   val text = if (path.isEmpty()) name else "$name $path"
-  val matches = model.matchedRanges(text)
+  val matches = matchedRanges(text)
   val label = buildAnnotatedString {
     append(name)
     if (path.isNotEmpty()) withStyle(SpanStyle(Islands.textSecondary)) { append(" $path") }
@@ -399,7 +409,7 @@ private fun MatchedText(
           laidOut.getLineBaseline(0),
         )
     },
-    style = LocalClientFonts.current.label(foreground),
+    style = style,
     maxLines = 1,
     overflow = TextOverflow.Ellipsis,
     onTextLayout = { layout = it },
@@ -430,6 +440,9 @@ private fun PathLine(model: SwitcherModel) {
   val text =
     when {
       file != null -> file.statusText
+      window?.isRecentLocations == true ->
+        if (model.onlyEdited) IdeateBundle.message("recent.locations.open.edited")
+        else IdeateBundle.message("recent.locations.open")
       window != null -> IdeateBundle.message("switcher.show.tool.window", window.window.title)
       else -> ""
     }

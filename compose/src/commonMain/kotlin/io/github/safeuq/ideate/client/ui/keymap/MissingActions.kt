@@ -8,7 +8,6 @@ package io.github.safeuq.ideate.client.ui.keymap
  * whole list: docs/plans/frontend-actions.md.
  */
 internal val MISSING_ACTIONS: Map<String, String> = buildMap {
-  put("RecentLocations", "Recent Locations")
   put("NextEditorTab", "Select Next Tab in Multi-Editor File")
   put("PreviousEditorTab", "Select Previous Tab in Multi-Editor File")
   put("OpenInRightSplit", "Open in Right Split")

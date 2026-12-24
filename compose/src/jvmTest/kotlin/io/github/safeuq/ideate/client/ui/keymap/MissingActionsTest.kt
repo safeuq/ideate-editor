@@ -43,10 +43,10 @@ class MissingActionsTest {
   @Test
   fun aShortcutWithoutAnActionSaysSo() {
     KeymapManager.loadState("""<active_keymap name="${Keymap.MAC_OS_X_10_5_PLUS_KEYMAP}" />""")
-    assertFalse(press("shift meta E"))
+    assertFalse(press("control shift RIGHT"))
     val first = checkNotNull(KeymapDispatcher.givenUp)
-    assertEquals("Recent Locations isn't in Ideate yet", first.text)
-    press("shift meta E")
+    assertEquals("Select Next Tab in Multi-Editor File isn't in Ideate yet", first.text)
+    press("control shift RIGHT")
     val second = checkNotNull(KeymapDispatcher.givenUp)
     assertEquals(first.text, second.text)
     assertTrue(second.number > first.number)
@@ -64,7 +64,8 @@ class MissingActionsTest {
   @Test
   fun aDisabledBackendActionOnTheSameKeyDoesntHideTheNotice() {
     KeymapManager.loadState("""<active_keymap name="${Keymap.MAC_OS_X_10_5_PLUS_KEYMAP}" />""")
-    val sameKey = KeyboardShortcutModel(checkNotNull(KeyStrokeText.parse("shift meta E")), null)
+    val sameKey =
+      KeyboardShortcutModel(checkNotNull(KeyStrokeText.parse("control shift RIGHT")), null)
     KeymapShortcuts.backend =
       mapOf(
         "RecentFilesFallback" to
@@ -78,8 +79,11 @@ class MissingActionsTest {
       disabled,
     )
     assertEquals(before, KeymapDispatcher.givenUp)
-    assertFalse(press("shift meta E", disabled))
-    assertEquals("Recent Locations isn't in Ideate yet", KeymapDispatcher.givenUp?.text)
+    assertFalse(press("control shift RIGHT", disabled))
+    assertEquals(
+      "Select Next Tab in Multi-Editor File isn't in Ideate yet",
+      KeymapDispatcher.givenUp?.text,
+    )
   }
 
   /**

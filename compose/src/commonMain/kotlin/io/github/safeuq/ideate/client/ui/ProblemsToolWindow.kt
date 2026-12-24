@@ -120,7 +120,7 @@ fun ProblemsToolWindow(
   fun goTo(node: TreeNode) {
     val problem = problemOf(node) ?: return
     select(node)
-    session.moveCaret(problem.offset)
+    session.jumpTo(problem.offset)
     onNavigated()
   }
   val clipboard = LocalClipboardManager.current

@@ -19,6 +19,7 @@ import io.github.safeuq.ideate.client.session.RecentFile
 import io.github.safeuq.ideate.client.session.RecentFileKind
 import io.github.safeuq.ideate.client.session.RecentFileLists
 import io.github.safeuq.ideate.client.session.SearchTab
+import io.github.safeuq.ideate.client.session.ShownPlace
 import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
@@ -42,6 +43,8 @@ internal interface SwitcherActions {
   fun open(window: ToolWindow)
 
   fun hide(window: ToolWindow)
+
+  fun openLocations(onlyEdited: Boolean)
 
   fun goToFile(text: String)
 }
@@ -173,10 +176,13 @@ internal class SwitcherHost(private val actions: SwitcherActions) {
   }
 
   private fun go(choice: SwitcherChoice?) {
+    val onlyEdited = model?.onlyEdited == true
     close()
     when (choice) {
       is SwitcherChoice.File -> actions.open(choice.file)
-      is SwitcherChoice.Window -> actions.open(choice.window)
+      is SwitcherChoice.Window ->
+        if (choice.window.id == ClientSession.RECENT_LOCATIONS) actions.openLocations(onlyEdited)
+        else actions.open(choice.window)
       is SwitcherChoice.Search -> actions.goToFile(choice.text)
       null -> Unit
     }
@@ -186,7 +192,8 @@ internal class SwitcherHost(private val actions: SwitcherActions) {
   private fun closeSelected() {
     val model = model ?: return
     model.selectedWindow?.let {
-      return actions.hide(it.window)
+      if (!it.isRecentLocations) actions.hide(it.window)
+      return
     }
     val file = model.selectedFile ?: return
     model.remove(file)
@@ -233,9 +240,11 @@ internal class SwitcherHost(private val actions: SwitcherActions) {
   }
 }
 
-/** The Switcher of a project's screen, which gives it its tool windows. */
-internal class ScreenSwitcher(private val session: ClientSession) : SwitcherActions {
+/** The Switcher and Recent Locations of a project's screen, which gives them its tool windows. */
+internal class ScreenSwitcher(private val session: ClientSession) :
+  SwitcherActions, RecentLocationsActions {
   val host = SwitcherHost(this)
+  val locations = RecentLocationsHost(this)
   var stripeWindows: () -> List<ToolWindow> = { emptyList() }
   var openWindow: (ToolWindow) -> Unit = {}
   var hideWindow: (ToolWindow) -> Unit = {}
@@ -261,6 +270,21 @@ internal class ScreenSwitcher(private val session: ClientSession) : SwitcherActi
   override fun open(window: ToolWindow) = openWindow(window)
 
   override fun hide(window: ToolWindow) = hideWindow(window)
+
+  override fun openLocations(onlyEdited: Boolean) = locations.show(onlyEdited)
+
+  override fun places(onlyEdited: Boolean, found: (List<ShownPlace>) -> Unit) =
+    session.recentPlaces(onlyEdited, found)
+
+  override fun open(place: ShownPlace) {
+    session.openRecentPlace(place)
+    fileChosen()
+  }
+
+  override fun remove(place: ShownPlace) = session.removeRecentPlace(place)
+
+  /** Runs the action when it is one of these popups'. */
+  fun perform(actionId: String) = host.perform(actionId) || locations.perform(actionId)
 
   override fun goToFile(text: String) {
     val search = session.searchEverywhere ?: return

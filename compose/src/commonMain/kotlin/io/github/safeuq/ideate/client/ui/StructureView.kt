@@ -65,7 +65,7 @@ fun StructureView(
     selected = keys[node.id]
     val structureNode = structure.nodes[node.sortKey]
     if (structure === state.structurePhysical) session.navigateToPhysicalElement(structureNode.id)
-    else if (structureNode.offset >= 0) session.moveCaret(structureNode.offset)
+    else if (structureNode.offset >= 0) session.jumpTo(structureNode.offset)
   }
   ProjectTreeView(
     tree = tree,

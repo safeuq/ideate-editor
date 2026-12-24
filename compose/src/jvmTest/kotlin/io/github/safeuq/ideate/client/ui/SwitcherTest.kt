@@ -67,6 +67,10 @@ class SwitcherTest {
         done += "hide ${window.id}"
       }
 
+      override fun openLocations(onlyEdited: Boolean) {
+        done += "locations $onlyEdited"
+      }
+
       override fun goToFile(text: String) {
         done += "find $text"
       }
@@ -242,7 +246,28 @@ class SwitcherTest {
     assertEquals("Older", selected())
     press(listOf(Key.DirectionLeft, Key.Backspace))
     assertEquals("hide Terminal", done.last())
-    assertEquals(2, host.model?.windows?.size)
+    assertEquals(3, host.model?.windows?.size)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/724
+   *
+   * The tool windows' last row opens Recent Locations, with the box as it is here. The Switcher
+   * that lasts as long as its key has no such row.
+   */
+  @Test
+  fun theLastRowOpensRecentLocations() = runComposeUiTest {
+    show()
+    host.perform(ClientSession.RECENT_FILES)
+    waitForIdle()
+    onNodeWithText("Recent Locations").assertExists()
+    host.perform(ClientSession.RECENT_FILES)
+    waitForIdle()
+    press(listOf(Key.DirectionLeft, Key.MoveEnd, Key.Delete))
+    onNodeWithText("Recently Edited Locations").assertExists()
+    assertEquals("RecentLocations", selected())
+    press(listOf(Key.Enter))
+    assertEquals(listOf("locations true"), done)
   }
 
   /**

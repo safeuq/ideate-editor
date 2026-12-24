@@ -514,6 +514,8 @@ class EditorActions(
   val replacedAll: (count: Int) -> Unit = {},
   /** Keeps Scroll to Results During Typing for the next start. */
   val saveScrollToResults: (Boolean) -> Unit = {},
+  /** A click is about to move the caret to this offset (ClientSession.leavesFor). */
+  val leavesFor: (Int) -> Unit = {},
   /** Every caret's new place, for an editor that can have several; null for one with one caret. */
   val moveCarets: ((List<EditorCaret>) -> Unit)? = null,
   /** Adds or removes carets (ClientSession.caretAction), null as for [moveCarets]. */
@@ -1687,6 +1689,12 @@ fun EditorView(
     if (move.past > 0 && placeCarets != null)
       placeCarets(listOf(CaretPlace(target, anchor ?: target, move.past)))
     else actions.moveCaret(target, anchor ?: target)
+  }
+
+  /** As a click does, which Recent Locations counts, unlike a key. */
+  fun clickTo(move: CaretMove) {
+    actions.leavesFor(move.offset)
+    moveTo(move, anchor = null)
   }
 
   fun moveTo(offset: Int, extend: Boolean) =
@@ -2954,7 +2962,7 @@ fun EditorView(
     }
     if (KeymapDispatcher.mouseActionIds(stroke).isEmpty()) return false
     focus.focusRequester.requestFocus()
-    moveTo(place, anchor = null)
+    clickTo(place)
     return KeymapDispatcher.dispatch(stroke, latest.mouseContext)
   }
 
@@ -3396,7 +3404,7 @@ fun EditorView(
                 val current = latest.file
                 val start = minOf(current.selectionStart, current.selectionEnd)
                 val end = maxOf(current.selectionStart, current.selectionEnd)
-                if (start == end || offset !in start..end) moveTo(place, anchor = null)
+                if (start == end || offset !in start..end) clickTo(place)
                 // The backend opens a declarative hint's own menu as a popup.
                 val hint = hintAt(position)
                 if (hint?.first?.hint?.kind == InlineHint.Kind.DECLARATIVE) {
@@ -3793,14 +3801,14 @@ fun EditorView(
                     if (clickHint(position)) {
                       // The press moves the caret first (EditorImpl), then the hint gets its click.
                       focus.focusRequester.requestFocus()
-                      moveTo(clickedPlaceAt(position), anchor = null)
+                      clickTo(clickedPlaceAt(position))
                       return@detectTapGestures
                     }
                     if (runMouseShortcut(position)) return@detectTapGestures
                     if (inlineValues.click(position, listState, scroll, metrics)) {
                       // A finger's click leaves the focus: the keyboard would cover the popup.
                       if (!press.fingerPress) focus.focusRequester.requestFocus()
-                      moveTo(clickedPlaceAt(position), anchor = null)
+                      clickTo(clickedPlaceAt(position))
                       return@detectTapGestures
                     }
                     // A text annotation: the provider's action (Git blame: the commit), as
@@ -3859,7 +3867,7 @@ fun EditorView(
                           minMarkHeight,
                         )
                     if (mark != null) {
-                      moveTo(mark.offset, extend = false)
+                      clickTo(CaretMove(mark.offset))
                       val linesInView = (size.height / metrics.lineHeight).toInt()
                       stickyScroll.launch {
                         listState.scrollToItem(
@@ -3890,8 +3898,7 @@ fun EditorView(
                       return@detectTapGestures
                     }
                     // Shift alone extends the selection (EditorImpl.processMousePressed).
-                    if (press.shiftPress) extendTo(position)
-                    else moveTo(clickedPlaceAt(position), anchor = null)
+                    if (press.shiftPress) extendTo(position) else clickTo(clickedPlaceAt(position))
                     textLinkAt(position)?.let { actions.followLink?.invoke(it.id) }
                   },
                 )

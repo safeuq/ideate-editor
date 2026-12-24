@@ -593,6 +593,12 @@ val NAVIGATION_CLIENT_ACTIONS =
       IdeateBundle.message("action.group.view"),
     ),
     ClientAction(
+      ClientSession.RECENT_LOCATIONS,
+      IdeateBundle.message("recent.locations.title"),
+      null,
+      IdeateBundle.message("action.group.view"),
+    ),
+    ClientAction(
       ClientSession.SWITCHER,
       IdeateBundle.message("switcher.title"),
       null,

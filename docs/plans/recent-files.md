@@ -1,6 +1,6 @@
-# Recent Files and Switcher
+# Recent Files, Switcher and Recent Locations
 
-Issue 676. State of 2026-12-24, 19:10 IST. "Recent Locations" (⇧⌘E) is issue 724.
+Issue 676. State of 2026-12-24, 19:10 IST. "Recent Locations" (⇧⌘E), issue 724, is at the end.
 
 Both are one popup in IntelliJ, `Switcher.SwitcherPanel` (module `intellij.platform.recentFiles.frontend`), and one here:
 
@@ -60,7 +60,6 @@ On an upright phone (393 dp) both lists stay side by side and 22 characters of a
 
 ## Not built
 
-- "Recent Locations", its key and its row at the end of the tool windows: issue 724. The key shows the notice.
 - ⇧Enter (`OpenInRightSplit`) and ⇧F4 (`EditSourceInNewWindow`) in the popup show the notice, issue 678. The split icon of a row is missing too.
 
 ## Seen live
@@ -74,3 +73,52 @@ weren't tried.
 
 SM-P619: Ctrl+Tab switched to the previous file and Ctrl+E opened the popup, so neither Android nor One UI takes the keys. Sent
 with adb again; a real keyboard is still open.
+
+## Addendum (2026-12-25): Recent Locations
+
+⇧⌘E, View | Recent Locations, Search Everywhere and the last row of Recent Files' tool windows open a list of the places
+the caret was at, each with its file's name, the time and up to five lines of code.
+
+| File | What it has | IntelliJ's class |
+|---|---|---|
+| `session/RecentPlaces.kt` | the places and the lines shown | `IdeDocumentHistoryImpl`, `RecentLocationsDataModel` |
+| `ui/RecentLocationsHost.kt` | keys, search, selection | `RecentLocationsAction` |
+| `ui/RecentLocationsPopup.kt` | the looks | `RecentLocationsAction.showPopup`, `RecentLocationsRenderer` |
+| `session/SwitcherPopupState.kt` | the size after resizing, key `recent.locations.popup` | `WindowStateService` |
+
+The backend has no call for them: IntelliJ's client keeps them itself, and so does Ideate, per project and only in memory.
+
+**What is a place.** The caret's old place when it goes to another line by a click, a jump from Structure or Problems, or
+another tab, and the caret's place after a change of the text ("Show edited only"). Arrow keys and scrolling leave none.
+Example: a click from line 6 into line 40 leaves line 6; one from line 6 into line 8 of the same screen does too, but the
+next place less than 4 lines away takes its row. At most 150 are kept and 25 shown, newest first, one per line.
+
+**One kind counts here and not in IntelliJ.** When the backend moves the caret (Go to Declaration, a usage, Undo), Ideate
+can't see which action did it, so each such move to another line counts. The echo of our own typing or click doesn't.
+
+**Files that close, move or go.** A place moves with the text while its file is open. When the tab closes only the lines
+shown are kept. For files without a tab the backend is asked whether they are still there each time the popup opens; the
+places of the others go. So a renamed file's places go when its tab closes: the open tab itself keeps the old path (issue
+804).
+
+**Keys.** ⇧⌘E again flips "Show edited only". Enter, a double click, or one tap with a finger goes there. Delete and
+Backspace take the place off the list; in a search Backspace takes a letter away, and Escape ends the search first. The
+search looks in the file's name and the code, and marks every match.
+
+**Sizes**, measured in JetBrains Client 263.7307.200:
+
+| Part | Size or colour (dark) |
+|---|---|
+| Popup | 700 x 530, at least 600 x 450 |
+| Title | 29, `Popup.Header.activeBackground` 26282C |
+| List | 4 above and below, the editor's background |
+| A place's head | 33, icon 16, bold name one size smaller, time at the right, 8 from the sides |
+| Its code | line numbers 4 from the left, 6 below the last line; five lines are 116 |
+| Selection | only the code, `RECENT_LOCATIONS_SELECTION` 2B2D30 |
+| Between places | 1, `METHOD_SEPARATORS_COLOR` 43454A |
+
+The code has syntax colours only: unused code isn't grey and errors aren't red, as in `calcItemHighlights`.
+What differs from IntelliJ on purpose: D89.
+
+**Seen live** on macOS, dark, 2026-12-25: opening, edited only, search, Enter, double click, Delete, a closed file, a deleted
+file, the row in Recent Files. Not yet: the light theme, resizing, Android.
