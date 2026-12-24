@@ -472,6 +472,10 @@ Rows are IntelliJ's 24 dp however the menu was opened. Until 2026-11-20 a menu o
 rows, the tool window dropdowns always had them, and New ▸ Java Class's kinds were 32 dp; the user asked for
 IntelliJ's sizes everywhere, with no extra padding for touch, now and in anything new.
 
+Addendum (2026-12-25 IST, issue 803): whether the window is a phone's is asked of `LocalWindowInfo`, e.g. 1400 x 900. Before,
+it was the size of the layout's root, which is 0 x 0 in the desktop's real window, so every right-click menu opened in
+the middle of the screen. Test: `TouchMenuRowsTest`.
+
 The gesture is watched in Compose's `Initial` pass, before the content sees it. A right click or a long press is
 consumed, so it doesn't also become a tap, a drag or a text selection underneath. A long press is a touch held for
 the long-press time (`viewConfiguration.longPressTimeoutMillis`) without moving past the touch slop.

@@ -4,7 +4,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,8 +20,6 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
@@ -127,41 +124,38 @@ fun ContextMenuArea(
   // current state (the editor's gutter icons arrive after the first composition).
   val currentOnOpen by rememberUpdatedState(onOpen)
   val currentOpensMenu by rememberUpdatedState(opensMenu)
-  var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+  val windowSize = LocalWindowInfo.current.containerSize
   val density = LocalDensity.current
 
   Box(
-    modifier
-      .onGloballyPositioned { coordinates = it }
-      .pointerInput(Unit) {
-        fun show(position: Offset, byTouch: Boolean) {
-          val menu = currentOpensMenu(position)
-          currentOnOpen(position, byTouch)
-          if (menu) open = OpenMenu(position, byTouch)
-        }
-        awaitEachGesture {
-          // The Initial pass sees the press before [content] does, so a menu gesture can be kept
-          // from turning into a tap or a drag there.
-          val down =
-            awaitPointerEvent(PointerEventPass.Initial).let { event ->
-              event.changes.firstOrNull { it.pressed } ?: return@awaitEachGesture
-            }
-          if (currentEvent.buttons.isSecondaryPressed) {
-            down.consume()
-            show(down.position, byTouch = false)
-            consumeUntilUp()
-            return@awaitEachGesture
+    modifier.pointerInput(Unit) {
+      fun show(position: Offset, byTouch: Boolean) {
+        val menu = currentOpensMenu(position)
+        currentOnOpen(position, byTouch)
+        if (menu) open = OpenMenu(position, byTouch)
+      }
+      awaitEachGesture {
+        // The Initial pass sees the press before [content] does, so a menu gesture can be kept
+        // from turning into a tap or a drag there.
+        val down =
+          awaitPointerEvent(PointerEventPass.Initial).let { event ->
+            event.changes.firstOrNull { it.pressed } ?: return@awaitEachGesture
           }
-          if (down.type != PointerType.Touch) return@awaitEachGesture
-          if (!isLongPress(down)) return@awaitEachGesture
-          show(down.position, byTouch = true)
+        if (currentEvent.buttons.isSecondaryPressed) {
+          down.consume()
+          show(down.position, byTouch = false)
           consumeUntilUp()
+          return@awaitEachGesture
         }
-      },
+        if (down.type != PointerType.Touch) return@awaitEachGesture
+        if (!isLongPress(down)) return@awaitEachGesture
+        show(down.position, byTouch = true)
+        consumeUntilUp()
+      }
+    },
   ) {
     content()
     open?.let { menu ->
-      val windowSize = coordinates?.let { windowSizeOf(it) } ?: IntSize.Zero
       val phone =
         with(density) { minOf(windowSize.width, windowSize.height).toDp() } < PHONE_SMALLEST_SIDE
       val centered = menu.byTouch || phone
@@ -287,12 +281,6 @@ private class SpinnerPosition(private val anchor: Offset?) : PopupPositionProvid
 private data class OpenMenu(val anchor: Offset, val byTouch: Boolean)
 
 internal val PHONE_SMALLEST_SIDE = 600.dp
-
-private fun windowSizeOf(coordinates: LayoutCoordinates): IntSize {
-  var root = coordinates
-  while (root.parentLayoutCoordinates != null) root = root.parentLayoutCoordinates!!
-  return root.size
-}
 
 internal suspend fun AwaitPointerEventScope.consumeUntilUp() {
   while (true) {
