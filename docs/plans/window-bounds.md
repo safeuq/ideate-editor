@@ -101,3 +101,23 @@ Checked live there: the size came back for two projects on one address and from 
 replace the user's; maximize and restore; a move right before the x; the editor moved into a split screen and one
 started from a split screen saved nothing; full screen looks as before. Not checked: DeX, an external screen, a turned
 tablet, other makers' desktops.
+
+## Addendum (2026-12-24, 12:37 IST): a Samsung tablet with Android 14, and moving a window from API 37
+
+**`AppTask.moveTaskTo` is not for Ideate.** It needs `REPOSITION_SELF_WINDOWS`. Its protection level is `signature|role` (Android's reference, and the platform 37.1 manifest), and it is "only extended to the default browser and OEM specific signature apps". An ordinary app can't get it, so D56 stays as it is for API 37 too.
+
+**SM-P619, Android 14, One UI 6.1**, app windows without DeX, 2000 × 1200:
+
+| Question | Answer |
+|---|---|
+| Is a place saved? | Not before `#654`: Samsung draws the window's bar outside the app's frame, so there was no caption bar inset and the window counted as a split screen |
+| What does the system restore? | Position and size, also after the app was stopped, but one place for each activity: alpha opened at gamma's (300, 220), 1200 × 780 |
+| The bar | dark grey with white buttons, above the app's content; Ideate can't change it before API 35 |
+| Split screen | (0, 36) to (994, 1128): the narrow layout. Samsung also splits a half again, e.g. (1006, 588) to (2000, 1128) |
+| 1800, 1500, 1200, 700 and 1800 px wide | the Project window keeps its pixels and is back after the narrow layout; the editor stays at the same lines |
+
+**Fixed with `#654`:**
+
+- A window is a desktop window with a caption bar, or when the configuration's text says `mWindowingMode=freeform`. The mode has no public getter. Its text reads `fullscreen` for full screen, also turned, and `multi-window` for a split.
+- A project without a place asks for IntelliJ's default (`setDefaultSize`): at most 1400 × 1000 dp, at most the free width − 20 and the free height − 40, in the middle. Without that Samsung opened it at the last project's place. On this tablet: (15, 66) to (1985, 1098).
+- Checked there with two projects on two addresses: gamma left at (300, 220) with 1200 × 780 and alpha at (240, 200) with 1400 × 840 both opened exactly there after the app was stopped. Samsung follows the position too, not only the size. Full screen saved nothing.

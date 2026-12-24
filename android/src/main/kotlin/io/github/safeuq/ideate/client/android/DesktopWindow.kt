@@ -17,6 +17,8 @@ internal fun Activity.desktopWindow(): AndroidWindow? {
   return androidWindow(
     isInMultiWindowMode,
     insets.getInsets(WindowInsets.Type.captionBar()).top,
+    // The window's mode is only in the configuration's text. Without it the caption bar decides.
+    freeform = "mWindowingMode=freeform" in resources.configuration.toString(),
     windowManager.currentWindowMetrics.bounds.toWindowBounds(),
     display.bounds.toWindowBounds(),
     resources.configuration.densityDpi,

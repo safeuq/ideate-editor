@@ -4,12 +4,18 @@ import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.view.WindowManager
 import androidx.test.core.app.ApplicationProvider
+import io.github.safeuq.ideate.client.connect.AndroidWindow
+import io.github.safeuq.ideate.client.connect.OpenedAs
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -85,18 +91,42 @@ class AndroidWindowsTest {
    * window, and sits on top in the same task otherwise.
    */
   @Test
-  fun editorOpensInItsOwnTaskOnlyInMultiWindow() {
+  fun editorOpensInItsOwnTaskOnlyInMultiWindow() = runBlocking {
     val from = Robolectric.buildActivity(Activity::class.java).setup().get()
     val ownTask = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
 
-    EditorActivity.start(from)
+    EditorActivity.start(from, OpenedAs("link:127.0.0.1:5990", null))
     val sameTask = shadowOf(from).nextStartedActivity
     assertEquals(EditorActivity::class.java.name, sameTask.component?.className)
     assertEquals(0, sameTask.flags and ownTask)
 
     shadowOf(from).setInMultiWindowMode(true)
-    EditorActivity.start(from)
+    EditorActivity.start(from, OpenedAs("link:127.0.0.1:5990", null))
     assertEquals(ownTask, shadowOf(from).nextStartedActivity.flags and ownTask)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/654
+   *
+   * A free window is recognised without a caption bar inset; a split screen, full screen and a
+   * turned tablet are no windows.
+   */
+  @Test
+  fun onlyAFreeWindowIsADesktopWindow() {
+    val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    fun window(mode: Int, multiWindow: Boolean): AndroidWindow? {
+      shadowOf(activity).setInMultiWindowMode(multiWindow)
+      val configuration = activity.resources.configuration
+      val window = Configuration::class.java.getField("windowConfiguration").get(configuration)
+      window.javaClass.getMethod("setWindowingMode", Int::class.java).invoke(window, mode)
+      return activity.desktopWindow()
+    }
+    // WindowConfiguration: WINDOWING_MODE_FULLSCREEN 1, _FREEFORM 5, _MULTI_WINDOW 6 (a split).
+    assertNotNull(window(5, multiWindow = true))
+    assertNull(window(6, multiWindow = true))
+    assertNull(window(1, multiWindow = false))
+    activity.resources.configuration.orientation = Configuration.ORIENTATION_LANDSCAPE
+    assertNull(window(1, multiWindow = false))
   }
 
   /**

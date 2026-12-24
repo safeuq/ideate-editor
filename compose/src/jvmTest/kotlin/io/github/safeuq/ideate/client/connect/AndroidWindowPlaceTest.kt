@@ -17,6 +17,7 @@ class AndroidWindowPlaceTest {
   private val place = AndroidWindowPlace(store, opened)
   private val asked = WindowBounds(300, 200, 1200, 800)
   private val givenBySystem = WindowBounds(680, 288, 1200, 800)
+  private val default = WindowBounds(20, 88, 2520, 1360)
   private val chosen = WindowBounds(500, 300, 1500, 1000)
 
   private fun window(
@@ -24,7 +25,18 @@ class AndroidWindowPlaceTest {
     captionBar: Int = 80,
     multiWindow: Boolean = true,
     display: WindowBounds = WindowBounds(0, 0, 2560, 1600),
-  ) = androidWindow(multiWindow, captionBar, bounds, display, 320, barsTop = 48, barsBottom = 112)
+    freeform: Boolean = false,
+  ) =
+    androidWindow(
+      multiWindow,
+      captionBar,
+      freeform,
+      bounds,
+      display,
+      320,
+      barsTop = 48,
+      barsBottom = 112,
+    )
 
   private fun AndroidWindowPlace.alpha(window: AndroidWindow?) =
     settled(window, "alpha", "/work/alpha")
@@ -36,12 +48,12 @@ class AndroidWindowPlaceTest {
   @Test
   fun aWindowOpensAsTheUserLeftIt() {
     place.alpha(window(givenBySystem))
-    assertNull(launch(), "Nothing chosen yet: the system's own place")
+    assertEquals(default, launch(), "Nothing chosen yet")
     place.alpha(window(chosen))
     assertEquals(chosen, launch())
     // Another project on the same address has its own.
     place.settled(window(chosen), "beta", "/work/beta")
-    assertNull(launch())
+    assertEquals(default, launch(), "Not alpha's place")
     place.settled(window(asked), "beta", "/work/beta")
     assertEquals(asked, launch())
     assertEquals(
@@ -74,11 +86,25 @@ class AndroidWindowPlaceTest {
     place.alpha(window(givenBySystem))
     place.alpha(half)
     place.alpha(full)
-    assertNull(launch())
+    assertEquals(default, launch())
     place.alpha(window(chosen))
     assertNull(launch(from = half), "Started from a split screen")
     assertNull(launch(from = full))
     assertEquals(chosen, launch())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/654 — Samsung's Android 14 draws the bar
+   * outside the app, so there is no caption bar inset.
+   */
+  @Test
+  fun aFreeWindowWithoutACaptionBarIsAWindow() {
+    fun free(bounds: WindowBounds) = window(bounds, captionBar = 0, freeform = true)
+    place.alpha(free(givenBySystem))
+    place.alpha(free(chosen))
+    assertEquals(chosen, launch(from = free(asked)))
+    place.settled(free(chosen), "beta", "/work/beta")
+    assertEquals(default, launch(from = free(asked)), "Not alpha's place")
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/631 */
@@ -102,7 +128,11 @@ class AndroidWindowPlaceTest {
     place.alpha(window(chosen))
     // The system moved it there: not the user's place on that display.
     place.alpha(window(WindowBounds(100, 100, 900, 700), display = external))
-    assertNull(launch(from = window(asked, display = external)))
+    assertEquals(
+      WindowBounds(20, 88, 1880, 840),
+      launch(from = window(asked, display = external)),
+      "The default on that display",
+    )
     assertEquals(chosen, launch())
   }
 }
