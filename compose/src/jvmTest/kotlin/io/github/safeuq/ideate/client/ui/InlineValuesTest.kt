@@ -30,6 +30,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
+import io.github.safeuq.ideate.client.connection.JoinLink
+import io.github.safeuq.ideate.client.session.BackendMenu
+import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.CodeVisionEntry
 import io.github.safeuq.ideate.client.session.CodeVisionLayout
 import io.github.safeuq.ideate.client.session.DebugValue
@@ -40,6 +43,7 @@ import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.ExecutionPoint
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.FullText
+import io.github.safeuq.ideate.client.session.GutterArea
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.InlinePiece
 import io.github.safeuq.ideate.client.session.InlineValue
@@ -692,9 +696,9 @@ class InlineValuesTest {
     val asked = mutableListOf<Boolean>()
     val run = mutableListOf<String>()
     fun labels(vararg ids: String, canRunToCursor: Boolean = true) =
-      ids
-        .map { MenuItem(it, id = it) }
+      BackendMenu(1, ids.map { MenuItem(it, id = it) }, isEditorPopup = true)
         .withDebugItems(canRunToCursor, { run += it }) { asked += it }
+        .orEmpty()
         .onEach { if (it is MenuItem && it.id == null) it.onClick() }
         .filterIsInstance<MenuItem>()
         .map { it.label }
@@ -706,6 +710,31 @@ class InlineValuesTest {
     assertEquals(listOf("EvaluateExpression", "RunToCursor", "ForceRunToCursor"), run)
     assertEquals(listOf("Find") + added, labels("Find"))
     assertEquals(listOf("Find") + (added - cursor), labels("Find", canRunToCursor = false))
+  }
+
+  /**
+   * While a program is paused, only the editor's own menu gets the debugger's rows: not the menu of
+   * a gutter icon (Run, Debug) nor the gutter's.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/771
+   */
+  @Test
+  fun onlyTheEditorsMenuGetsTheDebuggersRows() {
+    val link = JoinLink("127.0.0.1", 1, "token", "AB", "tcp://127.0.0.1:1")
+    val session = ClientSession(link, initialFile = null)
+    fun rows(open: ClientSession.() -> Unit): Int {
+      session.open()
+      val menu = checkNotNull(session.state.value.contextMenu)
+      val answered = menu.copy(entries = listOf(MenuItem("Debug", id = "RunClass")))
+      return checkNotNull(answered.withDebugItems(true, {}, {})).size
+    }
+    try {
+      assertEquals(1, rows { gutterMenu("group") }, "a gutter icon's")
+      assertEquals(1, rows { gutterAreaMenu(GutterArea.LINE_NUMBERS, 3) }, "the gutter's")
+      assertTrue(rows { editorMenu() } > 1, "the editor's")
+    } finally {
+      session.stop()
+    }
   }
 
   /**

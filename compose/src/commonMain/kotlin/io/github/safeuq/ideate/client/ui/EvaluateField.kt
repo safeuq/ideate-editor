@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
+import io.github.safeuq.ideate.client.session.BackendMenu
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DebugTab
 import io.github.safeuq.ideate.client.session.EVALUATE_EXPRESSION
@@ -349,18 +350,19 @@ internal fun EvaluateField(
  * is the client's, and stands before the run items. [run] gets an action's id. An action that can't
  * run isn't in a context menu (`XDebuggerActionBase.myHideDisabledInPopup`).
  */
-internal fun List<MenuEntry>.withDebugItems(
+internal fun BackendMenu.withDebugItems(
   canRunToCursor: Boolean,
   run: (actionId: String) -> Unit,
   onAdd: (inline: Boolean) -> Unit,
-): List<MenuEntry> {
+): List<MenuEntry>? {
+  val entries = this.entries?.takeIf { isEditorPopup } ?: return this.entries
   fun action(id: String, label: String, icon: String) =
     MenuItem(label, ActionMenus.shortcutText(id), iconPath = "expui/run/$icon.svg") { run(id) }
-  val above = indexOfLast {
+  val above = entries.indexOfLast {
     val id = (it as? MenuItem)?.id ?: (it as? SubMenu)?.id
     id in setOf("RenameElement", "RefactoringMenu", "Generate")
   }
-  val at = if (above < 0) size else above + 1
+  val at = if (above < 0) entries.size else above + 1
   val items =
     listOfNotNull(
       MenuSeparator,
@@ -386,5 +388,5 @@ internal fun List<MenuEntry>.withDebugItems(
         onAdd(true)
       },
     )
-  return take(at) + items + drop(at)
+  return entries.take(at) + items + entries.drop(at)
 }

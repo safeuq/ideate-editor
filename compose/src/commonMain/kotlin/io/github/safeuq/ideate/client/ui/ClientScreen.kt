@@ -2390,12 +2390,11 @@ private fun EditorIsland(
           closeNotFoundHint =
             session::closeNotFoundHint.takeIf { state.notFoundHint == selected.path },
           backendMenu = {
-            val entries = contextMenu?.entries
             val debugged = session.state.value.debug.selectedTab?.takeIf { it.paused }
-            if (debugged == null) entries
+            if (debugged == null) contextMenu?.entries
             else
-              entries?.withDebugItems(debugged.canRunToCursor, { session.debugAction(it) }) { inline
-                ->
+              contextMenu?.withDebugItems(debugged.canRunToCursor, { session.debugAction(it) }) {
+                inline ->
                 session.addWatchFromEditor(selected.path, inline)
               }
           },

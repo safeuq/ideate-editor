@@ -4521,7 +4521,7 @@ class ClientSession(
    * `EditorPopupMenu` in the editor's context, as JetBrains Client asks for it.
    */
   fun editorMenu() {
-    val serial = startMenu()
+    val serial = startMenu(isEditorPopup = true)
     onRd {
       val session = selectedEditSession() ?: return@onRd log("No editor; no menu")
       // CLIENT_EDITOR_MENU_GROUP: a debug aid, another group in the editor's place, e.g.
@@ -5742,9 +5742,11 @@ class ClientSession(
   }
 
   /** Clears the last menu at once, so the new one waits (a spinner) until the backend answers. */
-  private fun startMenu(): Int {
+  private fun startMenu(isEditorPopup: Boolean = false): Int {
     val serial = menuSerials.incrementAndGet()
-    mutableState.update { it.copy(contextMenu = BackendMenu(serial, null)) }
+    mutableState.update {
+      it.copy(contextMenu = BackendMenu(serial, null, isEditorPopup = isEditorPopup))
+    }
     return serial
   }
 

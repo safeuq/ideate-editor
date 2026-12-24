@@ -848,6 +848,8 @@ data class BackendMenu(
    * click 236 dp down the window. Null: the middle of the window.
    */
   val anchor: DpOffset? = null,
+  /** `EditorPopupMenu`, not e.g. that of an icon in the gutter. */
+  val isEditorPopup: Boolean = false,
 )
 
 /**
